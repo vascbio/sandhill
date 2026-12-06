@@ -422,12 +422,19 @@ their property tests can try every combination instead.
 | A program is replaced only by renaming, in its own folder, a fully received file whose SHA-256 matched | `crates/link/src/ssh.rs:598`–`600`, `:620`–`622`, `:646` | Runtime |
 | A program and its ownership record always change together | `crates/link/src/ssh.rs:646`–`647`, `:611`–`613` | Runtime |
 | The ownership record's text is the same in the Rust code, the shell script and the daemon | `crates/link/src/ssh.rs:541`–`547`, `:612`, `:710` | Property |
-| Nothing on the server changes until every download it needs has arrived and been checked | `crates/link/src/ssh.rs:106`–`131`, `:155`–`167`; `crates/link/src/downloads.rs:188` | Runtime |
+| A program on the server only ever comes from a checked download, and one that couldn't be checked is named | `crates/link/src/ssh.rs` `connect`; `crates/link/src/downloads.rs` `fetch`; `app/src/welcome/mod.rs` `missing_line` | Runtime (a stand-in ssh test, and a screen test) |
 | A download is kept only if its size and SHA-256 match; otherwise its temporary file goes | `crates/link/src/downloads.rs:226`–`242`, `:280`–`291` | Runtime (suspected broken, 3.7) |
 | A release's name keeps its downloads inside its own folder | `crates/link/src/downloads.rs:97`, `:113`–`116` | Prove |
 | The downloads folder holds only Sandhill's files (tidying deletes anything else in it) | `crates/link/src/downloads.rs:316`–`336` | Out of reach (a rule about people, not code) |
 | A newer app never runs an older daemon | `crates/link/src/ssh.rs:89`–`139`; `crates/daemon/src/main.rs:523`–`557` | Runtime (three edges unguarded, 3.7) |
 | Only the latest connect attempt for a server is applied, and reconnecting waits while one is under way | `app/src/devices.rs:245`–`256`, `:293`–`358` | Property |
+
+- **The download rule, reworded (2026-12-06):** it read "nothing on the
+  server changes until every download it needs has arrived and been
+  checked". Juanjose chose B (Q707): when ty, ruff or Ark arrives damaged,
+  Connect still installs sandhilld and connects, the damaged file is thrown
+  away, and the server's page in Settings names what is missing and what
+  that turns off until a later Connect brings it.
 
 ### 3.6 The app's editor, tabs and data grid
 

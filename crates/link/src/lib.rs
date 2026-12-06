@@ -81,6 +81,50 @@ pub struct Connection {
     pub client: Client,
     /// The `attach` (or `ssh`) process; dropping it ends the connection.
     pub child: Child,
+    /// What the server works without this time, and why: a program on a
+    /// server only ever comes from a checked download, and one that
+    /// couldn't be checked is named (Juanjose, 2026-12-06, Q707).
+    pub missing: Vec<Missing>,
+}
+
+/// A program a server works without until a later Connect brings it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Missing {
+    pub helper: Helper,
+    pub why: Why,
+}
+
+/// The programs a server can work without.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Helper {
+    /// The Ark R kernel, with R's language server.
+    Ark,
+    /// Python's language server, with ruff.
+    Ty,
+    /// Python's problem marks, which Python's language server starts with.
+    Ruff,
+}
+
+impl Helper {
+    /// Its name as the app shows it: `Ark`, `ty`, `ruff`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Helper::Ark => "Ark",
+            Helper::Ty => "ty",
+            Helper::Ruff => "ruff",
+        }
+    }
+}
+
+/// Why a server works without a program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Why {
+    /// It arrived, but its checksum didn't match, so it was thrown away.
+    Damaged,
+    /// Its download didn't arrive.
+    NotDownloaded,
+    /// It arrived and was checked, but couldn't be installed on the server.
+    NotInstalled,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -139,7 +183,11 @@ async fn attach(
 
     let error = match tokio::time::timeout(timeout, client.ping()).await {
         Ok(Ok(ping)) if ping.protocol_version == PROTOCOL_VERSION => {
-            return Ok(Connection { client, child });
+            return Ok(Connection {
+                client,
+                child,
+                missing: Vec::new(),
+            });
         }
         Ok(Ok(ping)) => {
             let update = if ping.protocol_version < PROTOCOL_VERSION {

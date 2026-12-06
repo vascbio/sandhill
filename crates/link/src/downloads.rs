@@ -128,19 +128,31 @@ pub(crate) fn platform(os: &str, arch: &str) -> String {
 /// progress line. Each that arrives is ready to install. Stops at the
 /// first failure, whose plain explanation is the error; that build and
 /// the ones after it keep their `download`.
+/// A download that didn't arrive, or arrived damaged and was thrown away.
+#[derive(Debug)]
+pub(crate) struct Failed {
+    /// Its checksum or size didn't match the list.
+    pub(crate) damaged: bool,
+    pub(crate) error: Error,
+}
+
+/// Downloads each named build that is still to download, one after
+/// another. One that fails keeps its `download`, and the others are still
+/// tried; each failure comes back with its build's name.
 pub(crate) async fn fetch(
-    builds: Vec<&mut Build>,
+    builds: Vec<(&'static str, &mut Build)>,
     platform: &str,
     list: &List,
     options: &Options,
     progress: &(dyn Fn(&str) + Send + Sync),
-) -> Result<(), Error> {
-    if builds.iter().all(|build| build.download.is_none()) {
-        return Ok(());
+) -> Vec<(&'static str, Failed)> {
+    let mut failed = Vec::new();
+    if builds.iter().all(|(_, build)| build.download.is_none()) {
+        return failed;
     }
     let total: u64 = builds
         .iter()
-        .filter_map(|build| build.download.as_ref())
+        .filter_map(|(_, build)| build.download.as_ref())
         .map(|download| download.packed_bytes)
         .sum();
     let total_mb = total.div_ceil(MB).max(1);
@@ -150,7 +162,7 @@ pub(crate) async fn fetch(
     let agent = agent(options.proxy.as_deref());
     let mut done = 0;
     let mut shown = 0;
-    for build in builds {
+    for (name, build) in builds {
         let Some(download) = build.download.clone() else {
             continue;
         };
@@ -178,17 +190,24 @@ pub(crate) async fn fetch(
             .unwrap_or_else(|err| Err(format!("the download stopped: {err}")));
         if let Err(reason) = result {
             let from = host(&list.url);
-            return Err(Error::Failed(format!(
-                "Sandhill couldn't download its files for {platform} from {from}: {reason}. \
-                 Reconnect to try again, or use the full download of Sandhill, which has \
-                 these files inside: {}",
-                list.page
-            )));
+            failed.push((
+                name,
+                Failed {
+                    damaged: reason == DAMAGED,
+                    error: Error::Failed(format!(
+                        "Sandhill couldn't download its files for {platform} from {from}: \
+                         {reason}. Reconnect to try again, or use the full download of \
+                         Sandhill, which has these files inside: {}",
+                        list.page
+                    )),
+                },
+            ));
+            continue;
         }
         build.download = None;
         done += download.packed_bytes;
     }
-    Ok(())
+    failed
 }
 
 /// The host in `url`, for messages: `github.com`.

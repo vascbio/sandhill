@@ -33,7 +33,7 @@ use sandhill_proto::{
 };
 
 use crate::downloads::{self, Download, List};
-use crate::{Connection, Error, Options};
+use crate::{Connection, Error, Helper, Missing, Options, Why};
 
 /// Checking a server includes starting its login shell once.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(45);
@@ -110,29 +110,30 @@ pub(crate) async fn connect(
         .find(&server, "ruff")?
         .filter(|ruff| server.ruff.as_ref() != Some(&ruff.sha256));
     // Download what the app leaves out before changing the server.
-    let fetched = match &builds.list {
+    let mut failed = match &builds.list {
         Some((list, _)) => {
-            let needed = [
-                (!has_daemon).then_some(&mut daemon),
-                Some(&mut ark),
-                Some(&mut ty),
-                Some(&mut ruff),
-            ]
-            .into_iter()
-            .flatten()
-            .filter_map(Option::as_mut)
-            .collect();
+            let mut needed = Vec::new();
+            if !has_daemon && let Some(build) = daemon.as_mut() {
+                needed.push(("sandhilld", build));
+            }
+            for (name, build) in [("ark", &mut ark), ("ty", &mut ty), ("ruff", &mut ruff)] {
+                if let Some(build) = build.as_mut() {
+                    needed.push((name, build));
+                }
+            }
             let platform = downloads::platform(&server.os, &server.arch);
-            downloads::fetch(needed, &platform, list, options, progress)
-                .await
-                .err()
+            downloads::fetch(needed, &platform, list, options, progress).await
         }
-        None => None,
+        None => Vec::new(),
     };
+    let daemon_failed = failed
+        .iter()
+        .position(|(name, _)| *name == "sandhilld")
+        .map(|at| failed.remove(at).1.error);
     let program = match (&daemon, &server.installed) {
         _ if has_daemon => DAEMON_PATH,
         (Some(build), _) if build.download.is_some() => {
-            return Err(fetched.unwrap_or_else(|| {
+            return Err(daemon_failed.unwrap_or_else(|| {
                 Error::Failed(format!("cannot download sandhilld for {destination}"))
             }));
         }
@@ -152,7 +153,23 @@ pub(crate) async fn connect(
     };
     let mut command = ssh(destination, options);
     command.arg(attach_command(program, server.path.as_deref())?);
-    let connection = crate::attach(command, "ssh", ANSWER_TIMEOUT).await?;
+    let mut connection = crate::attach(command, "ssh", ANSWER_TIMEOUT).await?;
+    // A helper that couldn't come from a checked download is left out, and
+    // named: the server works without it until a later Connect brings it.
+    let mut missing: Vec<Missing> = failed
+        .into_iter()
+        .map(|(name, failed)| {
+            tracing::warn!("{destination} works without {name}: {}", failed.error);
+            Missing {
+                helper: helper(name),
+                why: if failed.damaged {
+                    Why::Damaged
+                } else {
+                    Why::NotDownloaded
+                },
+            }
+        })
+        .collect();
     if program == DAEMON_PATH && server.legacy {
         remove_old_daemon(destination, options, progress).await;
     }
@@ -165,6 +182,10 @@ pub(crate) async fn connect(
         // A server without Ark still works, just without that R kernel.
         if let Err(err) = install(destination, options, ark, ARK_PATH, progress).await {
             tracing::warn!("cannot install Ark on {destination}: {err}");
+            missing.push(Missing {
+                helper: Helper::Ark,
+                why: Why::NotInstalled,
+            });
         }
     }
     for (name, target, build) in [("ty", TY_PATH, &ty), ("ruff", RUFF_PATH, &ruff)] {
@@ -174,13 +195,25 @@ pub(crate) async fn connect(
             progress(&format!("Installing {name} on {destination}…"));
             if let Err(err) = install(destination, options, build, target, progress).await {
                 tracing::warn!("cannot install {name} on {destination}: {err}");
+                missing.push(Missing {
+                    helper: helper(name),
+                    why: Why::NotInstalled,
+                });
             }
         }
     }
-    if let Some(err) = fetched {
-        tracing::warn!("{destination} works without what wasn't downloaded: {err}");
-    }
+    missing.sort_by_key(|missing| missing.helper);
+    connection.missing = missing;
     Ok(connection)
+}
+
+/// The helper a download or install of `name` is for.
+fn helper(name: &str) -> Helper {
+    match name {
+        "ark" => Helper::Ark,
+        "ty" => Helper::Ty,
+        _ => Helper::Ruff,
+    }
 }
 
 /// `ssh` for running one command on `destination`, without prompts: the
