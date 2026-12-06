@@ -4,6 +4,7 @@
 //! The app (`app/`) uses this module for live events too, so both follow
 //! the same rules; `tests/fixtures/outputs.json` holds the cases.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use sandhill_proto::{CellOutputs, FileOutputs, Plot, SessionPlots, SessionRun, SessionRuns};
@@ -35,6 +36,7 @@ pub fn file_outputs(journal: &Journal, file: &str) -> Result<FileOutputs> {
             session: run.session_id,
             language: run.language,
             code: Some(run.code),
+            quarto_source: run.quarto_source,
             started_ms: run.started_ms,
             finished_ms: run.finished_ms,
             status: run.status,
@@ -67,6 +69,7 @@ pub fn file_outputs(journal: &Journal, file: &str) -> Result<FileOutputs> {
                     session: String::new(),
                     language: cell.language,
                     code: Some(cell.code),
+                    quarto_source: cell.quarto_source,
                     started_ms: cell.started_ms,
                     finished_ms: cell.finished_ms,
                     status: cell.status,
@@ -76,9 +79,24 @@ pub fn file_outputs(journal: &Journal, file: &str) -> Result<FileOutputs> {
             }));
         }
     }
+    let quarto_sources = cells
+        .iter()
+        .filter_map(|cell| cell.quarto_source.as_deref())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|hash| {
+            let bytes = journal
+                .blobs()
+                .get(hash)
+                .ok()
+                .or_else(|| std::fs::read(sidecar::blob_path(document, hash)?).ok())?;
+            Some((hash.to_string(), String::from_utf8(bytes).ok()?))
+        })
+        .collect();
     Ok(FileOutputs {
         file: file.to_string(),
         cells,
+        quarto_sources,
         seq,
     })
 }

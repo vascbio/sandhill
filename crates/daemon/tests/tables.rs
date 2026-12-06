@@ -942,6 +942,7 @@ async fn check_table_copy(client: &mut Client, session: &str, language: &str) {
             .into(),
             cell: None,
             by: None,
+            quarto_text: None,
             quiet: false,
         })
         .await
@@ -1178,6 +1179,7 @@ async fn run_events(client: &mut Client, session: &str, code: &str) -> Vec<sandh
             cell: None,
             quiet: false,
             by: None,
+            quarto_text: None,
         })
         .await
         .unwrap();

@@ -215,6 +215,9 @@ pub struct Blob {
 pub struct FileOutputs {
     pub file: String,
     pub cells: Vec<CellOutputs>,
+    /// Document snapshots, shared by runs made from the same Quarto text.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub quarto_sources: std::collections::BTreeMap<String, String>,
     /// The journal position these outputs reflect. Subscribe with this as
     /// `since_seq` to receive what happens next without gaps or repeats.
     pub seq: i64,
@@ -230,6 +233,9 @@ pub struct CellOutputs {
     /// The source that produced these outputs, if known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    /// The hash of the document as it was when this Quarto chunk ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarto_source: Option<String>,
     pub started_ms: i64,
     /// `None` while the run is queued or executing.
     #[serde(default, skip_serializing_if = "Option::is_none")]

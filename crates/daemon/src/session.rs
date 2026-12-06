@@ -53,6 +53,7 @@ enum Command {
     Execute {
         code: String,
         cell: Option<CellRef>,
+        quarto_text: Option<String>,
         quiet: bool,
         only_when_idle: bool,
         by: Option<String>,
@@ -420,11 +421,13 @@ impl SessionHandle {
         cell: Option<CellRef>,
         quiet: bool,
         by: Option<String>,
+        quarto_text: Option<String>,
     ) -> Result<RunStarted> {
         let (reply, rx) = oneshot::channel();
         self.send(Command::Execute {
             code,
             cell,
+            quarto_text,
             quiet,
             only_when_idle: false,
             by,
@@ -441,6 +444,7 @@ impl SessionHandle {
         self.send(Command::Execute {
             code,
             cell: None,
+            quarto_text: None,
             quiet: true,
             only_when_idle: true,
             by: None,
@@ -746,6 +750,7 @@ impl Actor {
             Command::Execute {
                 code,
                 cell,
+                quarto_text,
                 quiet,
                 only_when_idle,
                 by,
@@ -763,7 +768,7 @@ impl Actor {
                     let _ = reply.send(Err(anyhow!(CELLMAP_BUSY)));
                     return;
                 }
-                let _ = reply.send(self.execute(code, cell, quiet, by).await);
+                let _ = reply.send(self.execute(code, cell, quiet, by, quarto_text).await);
             }
             Command::Complete {
                 code,
@@ -955,6 +960,7 @@ impl Actor {
         cell: Option<CellRef>,
         quiet: bool,
         by: Option<String>,
+        quarto_text: Option<String>,
     ) -> Result<RunStarted> {
         let request = ExecuteRequest {
             code: code.clone(),
@@ -968,10 +974,14 @@ impl Actor {
         let msg = JupyterMessage::new(request, None);
         let msg_id = msg.header.msg_id.clone();
         let run_id = uuid::Uuid::new_v4().simple().to_string();
+        let quarto_source = cell.as_ref().and_then(|cell| {
+            crate::sidecar::source_for_run(self.journal.blobs(), cell, &code, quarto_text)
+        });
         let run = NewRun {
             cell: cell.as_ref(),
             quiet,
             by: by.as_deref(),
+            quarto_source: quarto_source.as_deref(),
         };
         self.journal
             .insert_run(&run_id, &self.record.id, &msg_id, &code, run)?;

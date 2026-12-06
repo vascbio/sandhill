@@ -1050,7 +1050,7 @@ impl Daemon {
         let handle = self.live(&session)?;
         let mut events = handle.subscribe();
         let started = handle
-            .execute(code, None, false, Some("Sandhill".into()))
+            .execute(code, None, false, Some("Sandhill".into()), None)
             .await?;
         let finished = async {
             loop {

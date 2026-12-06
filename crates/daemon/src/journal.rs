@@ -104,6 +104,7 @@ const MIGRATIONS: &[&str] = &[
      );
      CREATE INDEX IF NOT EXISTS file_versions_by_file ON file_versions(project, path, id DESC);
      CREATE INDEX IF NOT EXISTS file_versions_by_hash ON file_versions(sha256);",
+    "ALTER TABLE runs ADD COLUMN quarto_source TEXT;",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -153,6 +154,7 @@ pub struct NewRun<'a> {
     pub quiet: bool,
     /// The agent that ran it.
     pub by: Option<&'a str>,
+    pub quarto_source: Option<&'a str>,
 }
 
 /// One of a session's runs, for its Console.
@@ -190,6 +192,7 @@ pub struct CellRun {
     pub language: String,
     pub kernel: String,
     pub code: String,
+    pub quarto_source: Option<String>,
     pub started_ms: i64,
     pub finished_ms: Option<i64>,
     pub status: Option<String>,
@@ -471,8 +474,8 @@ impl Journal {
     ) -> Result<()> {
         self.conn.lock().unwrap().execute(
             "INSERT INTO runs (id, session_id, msg_id, code, cell_file, cell_id, started_ms,
-                               quiet, origin)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                               quiet, origin, quarto_source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 id,
                 session_id,
@@ -483,6 +486,7 @@ impl Journal {
                 now_ms(),
                 run.quiet,
                 run.by,
+                run.quarto_source,
             ],
         )?;
         Ok(())
@@ -807,7 +811,7 @@ impl Journal {
 
 const CELL_RUN_SELECT: &str = "
     SELECT r.cell_file, r.cell_id, r.id, r.session_id, s.language, s.kernel, r.code,
-           r.started_ms, r.finished_ms, r.status, r.execution_count
+           r.started_ms, r.finished_ms, r.status, r.execution_count, r.quarto_source
     FROM runs r JOIN sessions s ON s.id = r.session_id";
 
 fn cell_run_from_row(row: &rusqlite::Row) -> rusqlite::Result<CellRun> {
@@ -823,6 +827,7 @@ fn cell_run_from_row(row: &rusqlite::Row) -> rusqlite::Result<CellRun> {
         finished_ms: row.get(8)?,
         status: row.get(9)?,
         execution_count: row.get::<_, Option<i64>>(10)?.map(|n| n as u64),
+        quarto_source: row.get(11)?,
     })
 }
 

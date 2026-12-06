@@ -68,6 +68,13 @@ const LOW_CODE: &str = r#"text:print("low gene:", genes[log2fc.index(min(log2fc)
 
 const TP53_CHUNK: &str = "```{python}\nprint('TP53 counts:', [3, 8])\n```\n";
 
+const COLLIDING_LABELS: &str = concat!(
+    "```{python}\n#| label: setup\nprint('TP53 counts:', [3, 8])\n```\n\n",
+    "Next gene.\n\n",
+    "```{python}\n#| label: setup\nprint('GAPDH counts:', [5, 2])\n```\n\n",
+    "End of counts.\n",
+);
+
 /// One chunk of each other kind. The picture is a PNG made with the
 /// standard library: the test Python has no plotting package.
 const KINDS: &str = r##"---
@@ -232,6 +239,8 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
     std::fs::write(project.join("kinds.qmd"), KINDS).unwrap();
     let copies = format!("# Copying a chunk\n\n{TP53_CHUNK}\nEnd of TP53 results.\n");
     std::fs::write(project.join("copies.qmd"), &copies).unwrap();
+    let collisions = project.join("collisions.qmd");
+    std::fs::write(&collisions, COLLIDING_LABELS).unwrap();
     saved_results(&project);
     let mut serve = support::start_daemon(
         support::daemon_command(&exe, &state)
@@ -512,6 +521,29 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
         tp53_result,
         "text:Before the original.",
         "text:End of TP53 results.",
+    );
+
+    app.press("text:collisions.qmd").unwrap();
+    app.wait_for_within("text:End of counts.", long).unwrap();
+    app.press("id:run-all").unwrap();
+    let gapdh_result = "text:GAPDH counts: [5, 2]";
+    app.wait_for_within(tp53_result, run).unwrap();
+    app.wait_for_within(gapdh_result, run).unwrap();
+    under(
+        &app,
+        tp53_result,
+        "text:print('TP53 counts:', [3, 8])",
+        "text:Next gene.",
+    );
+    under(
+        &app,
+        gapdh_result,
+        "text:print('GAPDH counts:', [5, 2])",
+        "text:End of counts.",
+    );
+    assert_eq!(
+        std::fs::read_to_string(collisions).unwrap(),
+        COLLIDING_LABELS
     );
 
     drop(app);

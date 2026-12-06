@@ -739,6 +739,7 @@ impl Console {
                         cell: None,
                         quiet: false,
                         by: None,
+                        quarto_text: None,
                     })
                     .await
                     .map(|_| ())

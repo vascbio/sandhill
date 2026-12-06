@@ -4,7 +4,7 @@
 //! tested pasting copies (`chunks.rs`); these try adding, editing, moving
 //! and deleting.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use proptest::prelude::*;
 
@@ -114,15 +114,53 @@ fn edited(before: &[Written], edit: &Edit) -> (Vec<Written>, Vec<Option<usize>>)
 }
 
 /// A saved result: the id it is kept under and the code that made it.
-struct Result(String, Option<String>);
+struct Result {
+    id: String,
+    code: String,
+    language: String,
+}
 
 impl Saved for Result {
     fn id(&self) -> &str {
-        &self.0
+        &self.id
     }
     fn code(&self) -> Option<&str> {
-        self.1.as_deref()
+        Some(&self.code)
     }
+    fn language(&self) -> &str {
+        &self.language
+    }
+    fn quarto_source(&self) -> Option<&str> {
+        Some("before")
+    }
+}
+
+fn saved(before: &str, stale: &[bool]) -> Vec<Result> {
+    read(before)
+        .into_iter()
+        .enumerate()
+        .map(|(i, chunk)| {
+            let mut code = code_of(&chunk);
+            if stale.get(i) == Some(&true) {
+                code.push_str("\nprint(1)");
+            }
+            Result {
+                id: chunk.cell_id,
+                code,
+                language: chunk.language,
+            }
+        })
+        .collect()
+}
+
+fn reopen(before: String, after: &str, saved: &[Result]) -> Vec<Option<usize>> {
+    tie_saved(
+        after,
+        &read(after),
+        saved,
+        &BTreeMap::from([("before".into(), before)]),
+    )
+    .runs
 }
 
 proptest! {
@@ -146,11 +184,9 @@ proptest! {
     #[test]
     fn an_edit_moves_no_saved_results(before in document(), edit in edit()) {
         let (after, was) = edited(&before, &edit);
-        let saved: Vec<Result> = read(&text(&before))
-            .iter()
-            .map(|c| Result(c.cell_id.clone(), Some(code_of(c))))
-            .collect();
-        let tied = tie_saved(&read(&text(&after)), &saved);
+        let before = text(&before);
+        let saved = saved(&before, &[]);
+        let tied = reopen(before, &text(&after), &saved);
         prop_assert_eq!(tied, was);
     }
 }
@@ -161,22 +197,15 @@ proptest! {
     /// moves another chunk's result to it. (A result whose chunk both
     /// changed and moved can be lost: nothing is left to know it by.)
     #[test]
-    #[ignore = "the last \"by id\" step on open is the approved Quarto page plan's (Tying results to chunks); a fix waits for Juanjose"]
     fn an_edit_moves_no_results_saved_before_a_chunk_changed(
         before in document(),
         edit in edit(),
         stale in prop::collection::vec(any::<bool>(), 7),
     ) {
         let (after, was) = edited(&before, &edit);
-        let saved: Vec<Result> = read(&text(&before))
-            .iter()
-            .zip(&stale)
-            .map(|(c, stale)| {
-                let code = code_of(c);
-                Result(c.cell_id.clone(), Some(if *stale { format!("{code}\nprint(1)") } else { code }))
-            })
-            .collect();
-        let tied = tie_saved(&read(&text(&after)), &saved);
+        let before = text(&before);
+        let saved = saved(&before, &stale);
+        let tied = reopen(before, &text(&after), &saved);
         for (j, (tied, was)) in tied.iter().zip(&was).enumerate() {
             prop_assert!(tied.is_none() || tied == was, "chunk {j} got result {tied:?}, made by {was:?}");
         }
@@ -189,7 +218,6 @@ proptest! {
 /// TP53's old result, marked "edited since run", and the TP53 chunk shows
 /// none.
 #[test]
-#[ignore = "the last \"by id\" step on open is the approved Quarto page plan's (Tying results to chunks); a fix waits for Juanjose"]
 fn a_chunk_added_above_an_edited_chunk_takes_none_of_its_results() {
     let before = [
         Written {
@@ -203,10 +231,8 @@ fn a_chunk_added_above_an_edited_chunk_takes_none_of_its_results() {
             code: "summary(GAPDH_counts)".into(),
         },
     ];
-    let saved: Vec<Result> = read(&text(&before))
-        .iter()
-        .map(|c| Result(c.cell_id.clone(), Some(code_of(c))))
-        .collect();
+    let previous_text = text(&before);
+    let saved = saved(&previous_text, &[true, false]);
     let mut after = before.to_vec();
     after[0].code = "summary(TP53_counts, digits = 3)".into();
     after.insert(
@@ -217,9 +243,19 @@ fn a_chunk_added_above_an_edited_chunk_takes_none_of_its_results() {
             code: "plot(ACTB_counts)".into(),
         },
     );
-    // Today: [Some(0), None, Some(1)], the new chunk with TP53's result.
-    let tied = tie_saved(&read(&text(&after)), &saved);
-    assert_eq!(tied[0], None, "the new chunk took a result");
-    assert!(matches!(tied[1], None | Some(0)), "{tied:?}");
-    assert_eq!(tied[2], Some(1));
+    let tied = reopen(previous_text, &text(&after), &saved);
+    assert_eq!(tied, [None, Some(0), Some(1)]);
+}
+
+#[test]
+fn an_outside_paste_of_identical_unlabelled_chunks_leaves_ambiguous_results_unattached() {
+    let before = "```{r}\nsummary(TP53_counts)\n```\n";
+    let saved = saved(before, &[]);
+    let after = format!("{before}\n{before}");
+    assert_eq!(reopen(before.into(), &after, &saved), [None, None]);
+    assert_eq!(
+        tie_saved(&after, &read(&after), &saved, &BTreeMap::new()).runs,
+        [None, None],
+        "a missing snapshot must not fall back to an ordinal"
+    );
 }

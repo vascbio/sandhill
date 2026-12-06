@@ -4,13 +4,20 @@
 //! same id in both, as outputs are saved under it; `tests/fixtures/chunks.json`
 //! holds the cases.
 
+use std::collections::{HashMap, HashSet};
+
+const COLLISION_PREFIX: &str = "quarto-id-";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chunk {
     /// Lower-case engine name: `r`, `python`, ...
     pub language: String,
     pub label: Option<String>,
-    /// The label, else `chunk-<position>` (1-based, among executable chunks).
+    /// The unique ID used for runs and edits.
     pub cell_id: String,
+    /// The label or `chunk-<position>` used by older versions. All chunks
+    /// with this same ID have a separate `cell_id` when it collides.
+    pub legacy_id: String,
     /// Byte offsets of the opening fence line's start and the closing
     /// fence line's end.
     pub from: usize,
@@ -56,12 +63,14 @@ pub fn parse_chunks(text: &str) -> Vec<Chunk> {
             };
             let code = text[code_from..code_to.max(code_from)].to_string();
             let label = label_from(header_rest, &code);
+            let legacy_id = label
+                .clone()
+                .unwrap_or_else(|| format!("chunk-{}", chunks.len() + 1));
             let last_line = if closed { end } else { lines.len() - 1 };
             chunks.push(Chunk {
                 language: language.to_lowercase(),
-                cell_id: label
-                    .clone()
-                    .unwrap_or_else(|| format!("chunk-{}", chunks.len() + 1)),
+                cell_id: legacy_id.clone(),
+                legacy_id,
                 label,
                 from: lines[start].start,
                 to: lines[last_line].end,
@@ -75,7 +84,117 @@ pub fn parse_chunks(text: &str) -> Vec<Chunk> {
         }
         i = if closed { end + 1 } else { lines.len() };
     }
+    distinguish_collisions(&mut chunks);
     chunks
+}
+
+fn distinguish_collisions(chunks: &mut [Chunk]) {
+    let mut occupied = HashSet::new();
+    let mut next_number = HashMap::new();
+    for chunk in &*chunks {
+        if !occupied.insert(chunk.legacy_id.clone()) {
+            next_number.insert(chunk.legacy_id.clone(), 1);
+        }
+    }
+    for chunk in chunks {
+        let Some(number) = next_number.get_mut(&chunk.legacy_id) else {
+            continue;
+        };
+        loop {
+            let id = format!("{COLLISION_PREFIX}{number}-{}", chunk.legacy_id);
+            *number += 1;
+            if occupied.insert(id.clone()) {
+                chunk.cell_id = id;
+                break;
+            }
+        }
+    }
+}
+
+/// The original ID encoded in a disambiguated ID. A label can also have
+/// this shape, so callers check the document's legacy IDs first.
+pub fn collision_base(id: &str) -> Option<&str> {
+    let (number, base) = id.strip_prefix(COLLISION_PREFIX)?.split_once('-')?;
+    (number.parse::<usize>().ok()? > 0).then_some(base)
+}
+
+/// Which earlier chunk each current chunk can be identified with after an
+/// outside edit. Positions delimit the search for edited code between
+/// surviving chunks. Position alone is never evidence of identity.
+pub fn match_edited_chunks(before: &[Chunk], after: &[Chunk]) -> Vec<Option<usize>> {
+    let mut matched = vec![None; after.len()];
+    match_unique(before, after, &mut matched, |old, new| {
+        before[old].label.is_some()
+            && before[old].label == after[new].label
+            && before[old].language == after[new].language
+    });
+    match_unique(before, after, &mut matched, |old, new| {
+        before[old].label == after[new].label
+            && before[old].language == after[new].language
+            && before[old].code == after[new].code
+    });
+    let bounds: Vec<_> = (0..after.len())
+        .map(|i| {
+            let start = matched[..i].iter().flatten().max().map_or(0, |i| i + 1);
+            let end = matched[i + 1..]
+                .iter()
+                .flatten()
+                .min()
+                .copied()
+                .unwrap_or(before.len());
+            start..end
+        })
+        .collect();
+    match_unique(before, after, &mut matched, |old, new| {
+        bounds[new].contains(&old)
+            && before[old].language == after[new].language
+            && before[old].label == after[new].label
+            && continues_code(&before[old].code, &after[new].code)
+    });
+    matched
+}
+
+fn match_unique(
+    before: &[Chunk],
+    after: &[Chunk],
+    matched: &mut [Option<usize>],
+    compatible: impl Fn(usize, usize) -> bool,
+) {
+    let used: HashSet<_> = matched.iter().flatten().copied().collect();
+    for (new, slot) in matched.iter_mut().enumerate() {
+        if slot.is_some() {
+            continue;
+        }
+        let mut candidates = (0..before.len()).filter(|&old| compatible(old, new));
+        if let Some(old) = candidates.next()
+            && !used.contains(&old)
+            && candidates.next().is_none()
+            && (0..after.len()).filter(|&i| compatible(old, i)).count() == 1
+        {
+            *slot = Some(old);
+        }
+    }
+}
+
+fn continues_code(before: &str, after: &str) -> bool {
+    // An unchanged statement is evidence even if the lines around it
+    // changed. A call with added arguments can also keep its original
+    // identifying words, such as summary(TP53_counts).
+    if before.lines().map(str::trim).any(|line| {
+        !line.is_empty()
+            && !line.starts_with('#')
+            && line.chars().any(char::is_alphabetic)
+            && after.lines().map(str::trim).any(|new| line == new)
+    }) {
+        return true;
+    }
+    fn words(code: &str) -> impl Iterator<Item = &str> {
+        code.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|word| !word.is_empty())
+    }
+    let old: Vec<_> = words(before).collect();
+    let new: Vec<_> = words(after).collect();
+    old.len().min(new.len()) >= 2 && old != new && (old.starts_with(&new) || new.starts_with(&old))
 }
 
 /// The kernel the YAML front matter names with `jupyter: python3` or
@@ -260,7 +379,6 @@ mod tests {
 
     proptest! {
         #[test]
-        #[ignore = "repeated chunk labels share an ID, awaiting Juanjose's decision on chunk IDs"]
         fn repeated_labels_have_distinct_chunk_ids(
             label in prop::sample::select(vec!["setup", "TP53", "GAPDH"]),
         ) {
@@ -273,7 +391,6 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "labels can share an ID with unlabelled chunks, awaiting Juanjose's decision on chunk IDs"]
         fn explicit_label_and_unlabelled_position_have_distinct_chunk_ids(
             preceding in 0..10usize,
         ) {
@@ -286,6 +403,28 @@ mod tests {
             prop_assert_eq!(chunks.len(), position);
             prop_assert_ne!(&chunks[preceding].cell_id, &chunks[preceding + 1].cell_id);
         }
+    }
+
+    #[test]
+    fn duplicate_gene_chunks_do_not_take_an_existing_label() {
+        let text = concat!(
+            "```{r setup}\nsummary(TP53_counts)\n```\n\n",
+            "```{r setup}\nsummary(GAPDH_counts)\n```\n\n",
+            "```{r quarto-id-1-setup}\nsummary(ACTB_counts)\n```\n",
+        );
+        let chunks = parse_chunks(text);
+        let ids: Vec<_> = chunks.iter().map(|chunk| chunk.cell_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "quarto-id-2-setup",
+                "quarto-id-3-setup",
+                "quarto-id-1-setup"
+            ]
+        );
+        assert_eq!(chunks[0].label.as_deref(), Some("setup"));
+        assert_eq!(chunks[1].label.as_deref(), Some("setup"));
+        assert_eq!(chunks[2].label.as_deref(), Some("quarto-id-1-setup"));
     }
 
     /// The cases the app's parser is tested against too.
@@ -305,6 +444,14 @@ mod tests {
                 assert_eq!(chunk.code, want["code"], "{name}");
                 assert_eq!(chunk.open_line as u64, want["open_line"], "{name}");
                 assert_eq!(chunk.close_line as u64, want["close_line"], "{name}");
+            }
+            if let Some(previous) = case["previous_text"].as_str() {
+                let matched = match_edited_chunks(&parse_chunks(previous), &chunks);
+                assert_eq!(
+                    serde_json::json!(matched),
+                    case["previous_chunks"],
+                    "{name}"
+                );
             }
         }
     }
