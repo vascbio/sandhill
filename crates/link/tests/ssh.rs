@@ -800,6 +800,77 @@ async fn downloads_builds_the_app_leaves_out_once_and_checks_them() {
     );
 }
 
+/// Nothing on a server changes until every download it needs has arrived
+/// and matched its checksum (property tests plan, section 3.5). Today a
+/// damaged ty is thrown away, as it should be, but sandhilld is still
+/// installed and the connection made, without ty and without a word.
+#[tokio::test]
+#[ignore = "a damaged ty download is skipped while sandhilld still installs; whether Connect stops or says so waits for Juanjose"]
+async fn a_damaged_helper_download_changes_nothing_on_the_server() {
+    let Some(source_builds) = daemon_builds() else {
+        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        return;
+    };
+    let files = [
+        (
+            format!("sandhilld-{}", this_triple()),
+            std::fs::read(bundled_daemon(&source_builds)).unwrap(),
+        ),
+        (
+            format!("ty-{}", this_triple()),
+            b"#!/bin/sh\n# a stand-in for ty\n".to_vec(),
+        ),
+    ];
+    let packed: Vec<_> = files
+        .iter()
+        .map(|(name, bytes)| (format!("{name}.gz"), gzip(bytes)))
+        .collect();
+    let packed_sizes: Vec<_> = packed.iter().map(|(_, bytes)| bytes.len()).collect();
+    let web = release(packed);
+    let builds = tempfile::tempdir().unwrap();
+    let listed: Vec<_> = files
+        .iter()
+        .zip(&packed_sizes)
+        .map(|((name, bytes), packed_size)| {
+            // sandhilld arrives as listed; ty's checksum can't match.
+            let sha256 = if name.starts_with("ty-") {
+                "0".repeat(64)
+            } else {
+                sandhill_proto::hex(&Sha256::digest(bytes))
+            };
+            serde_json::json!({
+                "name": name, "sha256": sha256, "bytes": bytes.len(),
+                "packed_bytes": packed_size,
+            })
+        })
+        .collect();
+    let list = serde_json::json!({
+        "version": 1, "release": "v9", "url": web.url,
+        "page": "https://github.com/vascbio/sandhill/releases/tag/v9",
+        "files": listed,
+    });
+    std::fs::write(builds.path().join("downloads.json"), list.to_string()).unwrap();
+    let downloads = tempfile::tempdir().unwrap();
+    let server = Server::new();
+    let options = Options {
+        downloads: Some(downloads.path().into()),
+        ..server.options(Some(builds.path()))
+    };
+    let connected = connect(&lab(), &options, &|_| {}).await;
+    assert!(
+        !server.home.path().join(TY_PATH).exists(),
+        "a damaged ty reached the server"
+    );
+    assert!(
+        connected.is_err(),
+        "connected though ty's download was damaged"
+    );
+    assert!(
+        !server.installed().exists(),
+        "sandhilld was installed before every download was checked"
+    );
+}
+
 #[tokio::test]
 async fn rejects_an_installed_legacy_bridge_without_exit_confirmation() {
     let server = Server::new();
