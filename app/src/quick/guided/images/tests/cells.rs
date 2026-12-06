@@ -1539,3 +1539,65 @@ fn a_vessels_only_analysis_shows_the_cell_steps_skipped() {
     let texts = draw(i, a, GuidedStepId::FindCells);
     assert!(!texts.iter().any(|t| t == words::SKIPPED_WHY), "{texts:?}");
 }
+
+mod vessels_only {
+    use super::super::super::{area_facts, skipped};
+    use super::*;
+    use proptest::prelude::*;
+
+    const CELL_STEPS: [GuidedStepId; 3] = [
+        GuidedStepId::FindCells,
+        GuidedStepId::CheckCells,
+        GuidedStepId::PositiveCells,
+    ];
+
+    fn status() -> impl Strategy<Value = GuidedStatus> {
+        prop::sample::select(vec![
+            GuidedStatus::NotRun,
+            GuidedStatus::Done,
+            GuidedStatus::Warning,
+            GuidedStatus::OutOfDate,
+        ])
+    }
+
+    proptest! {
+        /// In an analysis without cells (Measure counts none; areas or
+        /// vessels are measured), every cell step shows as skipped,
+        /// whatever else is recorded (939909de): its status, cells found
+        /// before Measure changed, QuPath's ticks; and the Guide never opens
+        /// one or moves on to one.
+        #[test]
+        fn every_cell_step_is_skipped_without_cells(
+            statuses in prop::collection::vec(status(), 16),
+            found_before in any::<bool>(),
+            markers in prop::collection::vec((1..4u32, any::<bool>()), 1..3),
+            asked in prop::option::of(prop::sample::select(CELL_STEPS.to_vec())),
+        ) {
+            let mut a = analysis(&imaging(), true);
+            ready(&mut a);
+            for (s, status) in a.steps.iter_mut().zip(&statuses) {
+                s.status = *status;
+            }
+            let markers: Vec<_> = markers
+                .iter()
+                .map(|(channel, vessels)| json!({"channel": channel, "positive_area": true, "vessels": vessels}))
+                .collect();
+            step(&mut a, GuidedStepId::Channels).facts =
+                json!({"positive_cells": [], "area_markers": markers});
+            if found_before {
+                step(&mut a, GuidedStepId::FindCells).facts =
+                    json!({"full": run(&[600, 620, 640, 610, 600, 590, 605, 600, 610])});
+            }
+            for id in CELL_STEPS {
+                prop_assert!(skipped(&a, id).is_some(), "{id:?} not skipped");
+            }
+            prop_assert!(!area_facts::qupath_export_defaults(&a).cells);
+            let opened = crate::quick::guided::open_step(&a, asked);
+            prop_assert!(opened.is_none_or(|id| !CELL_STEPS.contains(&id)), "opened {opened:?}");
+            for s in &a.steps {
+                let next = crate::quick::guided::next_step(&a, s.id);
+                prop_assert!(next.is_none_or(|id| !CELL_STEPS.contains(&id)), "{:?} goes to {next:?}", s.id);
+            }
+        }
+    }
+}
