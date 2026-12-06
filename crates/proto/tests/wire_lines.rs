@@ -109,19 +109,22 @@ fn request() -> impl Strategy<Value = Request> {
         text(),
         prop::option::of((text(), text())),
         any::<bool>(),
-        prop::option::of(text()),
+        (prop::option::of(text()), prop::option::of(text())),
     )
-        .prop_map(|(id, project, session, code, cell, quiet, by)| Request {
-            id,
-            project,
-            call: Call::Execute {
-                session,
-                code,
-                cell: cell.map(|(file, cell_id)| CellRef { file, cell_id }),
-                quiet,
-                by,
+        .prop_map(
+            |(id, project, session, code, cell, quiet, (by, quarto_text))| Request {
+                id,
+                project,
+                call: Call::Execute {
+                    session,
+                    code,
+                    cell: cell.map(|(file, cell_id)| CellRef { file, cell_id }),
+                    quiet,
+                    by,
+                    quarto_text,
+                },
             },
-        })
+        )
 }
 
 /// What a reader of the stream gets back: the bytes up to the first line
@@ -263,8 +266,8 @@ fn full_and_older() -> impl Strategy<Value = (Value, Value)> {
         .unwrap()
     };
     prop_oneof![
-        (text(), text(), text(), (text(), text()), text()).prop_map(
-            move |(project, session, code, (file, cell_id), by)| {
+        (text(), text(), text(), (text(), text()), (text(), text())).prop_map(
+            move |(project, session, code, (file, cell_id), (by, quarto_text))| {
                 let full = request(
                     Some(project),
                     Call::Execute {
@@ -273,6 +276,7 @@ fn full_and_older() -> impl Strategy<Value = (Value, Value)> {
                         cell: Some(CellRef { file, cell_id }),
                         quiet: true,
                         by: Some(by),
+                        quarto_text: Some(quarto_text),
                     },
                 );
                 let older = request(
@@ -283,6 +287,7 @@ fn full_and_older() -> impl Strategy<Value = (Value, Value)> {
                         cell: None,
                         quiet: false,
                         by: None,
+                        quarto_text: None,
                     },
                 );
                 (full, older)

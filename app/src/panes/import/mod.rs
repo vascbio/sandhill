@@ -554,6 +554,7 @@ pub fn run_import(wb: &Workbench) {
                     cell: None,
                     quiet: false,
                     by: None,
+                    quarto_text: None,
                 })
                 .await
         }

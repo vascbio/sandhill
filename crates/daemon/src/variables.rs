@@ -583,7 +583,7 @@ pub async fn run_quietly(
         handle,
         journal,
         timeout,
-        handle.execute(code, None, true, None),
+        handle.execute(code, None, true, None, None),
     )
     .await
 }

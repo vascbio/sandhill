@@ -697,6 +697,7 @@ mod tests {
             session: "s".into(),
             language: "r".into(),
             code: None,
+            quarto_source: None,
             started_ms,
             finished_ms: None,
             status: None,
@@ -710,6 +711,7 @@ mod tests {
         let mut outputs = FileOutputs {
             file: "/p/a.R".into(),
             cells: vec![],
+            quarto_sources: Default::default(),
             seq: 0,
         };
         assert_eq!(next_console_slot(&outputs), "console-0");
@@ -731,6 +733,7 @@ mod tests {
             session: "s1".into(),
             language: "python".into(),
             code: Some("1/0".into()),
+            quarto_source: None,
             started_ms: 0,
             finished_ms: Some(5),
             status: Some("error".into()),

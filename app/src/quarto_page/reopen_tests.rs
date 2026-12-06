@@ -1,7 +1,9 @@
 //! On opening, saved results find their chunks
 //! (`docs/design/property-tests-plan.md`, section 3.6; `chunks::tie_saved`).
-//! Kept in a file of its own and to what holds whatever order the passes
-//! take: other work changes how results are matched on reopening.
+//! Kept in a file of its own and to what holds whatever order the matching
+//! takes: other work changes how results are matched on reopening.
+
+use std::collections::BTreeMap;
 
 use proptest::prelude::*;
 
@@ -11,6 +13,8 @@ use super::chunks::{Saved, read, tie_saved};
 struct Result {
     id: String,
     code: Option<String>,
+    /// The saved document's snapshot the run started from, if recorded.
+    source: Option<String>,
 }
 
 impl Saved for Result {
@@ -19,6 +23,12 @@ impl Saved for Result {
     }
     fn code(&self) -> Option<&str> {
         self.code.as_deref()
+    }
+    fn language(&self) -> &str {
+        "r"
+    }
+    fn quarto_source(&self) -> Option<&str> {
+        self.source.as_deref()
     }
 }
 
@@ -40,7 +50,7 @@ fn document() -> impl Strategy<Value = String> {
         let mut text = String::from("# Expression\n\n");
         let mut used = Vec::new();
         for (label, code) in chunks {
-            // Labels stay unique here: repeated labels wait for Juanjose.
+            // Unique labels: repeated ones have rules of their own.
             let label = label.filter(|l| !used.contains(l));
             if let Some(l) = label {
                 used.push(l);
@@ -53,12 +63,14 @@ fn document() -> impl Strategy<Value = String> {
 }
 
 proptest! {
-    /// Each saved result goes to one chunk at most; a chunk's label finds
-    /// the result kept under it; and an unchanged document finds every
-    /// chunk's own result.
+    /// An unchanged document finds every chunk's own result, recorded with
+    /// the document's text or not, in any order; with other results beside
+    /// them, each result goes to one chunk at most, and a chunk's label
+    /// finds the result kept under it.
     #[test]
     fn saved_results_find_their_chunks_on_opening(
         text in document(),
+        snapshot in any::<bool>(),
         extra in prop::collection::vec(
             (
                 prop::sample::select(vec!["setup", "TP53", "chunk-1", "chunk-2", "chunk-5"]),
@@ -69,25 +81,31 @@ proptest! {
         shuffle in any::<u64>(),
     ) {
         let found = read(&text);
-        // Unchanged: every chunk's own result, in any order.
+        let sources = BTreeMap::from([("text-1".to_string(), text.clone())]);
         let mut own: Vec<Result> = found
             .iter()
-            .map(|c| Result { id: c.cell_id.clone(), code: Some(c.code.clone()) })
+            .map(|c| Result {
+                id: c.cell_id.clone(),
+                code: Some(super::chunks::code_of(c)),
+                source: snapshot.then(|| "text-1".to_string()),
+            })
             .collect();
         let n = own.len();
         if n > 1 {
             own.rotate_left((shuffle % n as u64) as usize);
         }
-        let tied = tie_saved(&found, &own);
+        let tied = tie_saved(&text, &found, &own, &sources).runs;
         for (chunk, t) in found.iter().zip(&tied) {
             let t = t.expect("an unchanged chunk found no result");
             prop_assert_eq!(&own[t].id, &chunk.cell_id);
         }
-        // With other results beside them: one chunk each at most, and a
-        // label finds its own.
         let mut saved = own.clone();
-        saved.extend(extra.into_iter().map(|(id, code)| Result { id: id.into(), code: code.map(Into::into) }));
-        let tied = tie_saved(&found, &saved);
+        saved.extend(extra.into_iter().map(|(id, code)| Result {
+            id: id.into(),
+            code: code.map(Into::into),
+            source: None,
+        }));
+        let tied = tie_saved(&text, &found, &saved, &sources).runs;
         let mut taken: Vec<usize> = tied.iter().flatten().copied().collect();
         let count = taken.len();
         taken.sort_unstable();

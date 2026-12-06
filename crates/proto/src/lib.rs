@@ -266,6 +266,9 @@ pub enum Call {
         /// "Claude". The Console marks the run as theirs.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<String>,
+        /// The Quarto document as it was in the editor when this run started.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quarto_text: Option<String>,
     },
     /// The session's latest runs, oldest first, for its Console: code typed
     /// there, scripts' lines, agents' runs and notebook cells. Quiet runs

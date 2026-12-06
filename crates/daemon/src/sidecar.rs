@@ -6,7 +6,7 @@
 //! analysis.qmd
 //! .analysis.qmd.out/
 //!   index.json      cell id -> code, status and nbformat outputs
-//!   blobs/<sha256>  plots and other large values the outputs refer to
+//!   blobs/<sha256>  plots, other large results, and saved document text
 //! ```
 //!
 //! The daemon updates the sidecar whenever a run from such a file finishes,
@@ -41,6 +41,8 @@ pub struct Index {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SavedCell {
     pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarto_source: Option<String>,
     pub language: String,
     pub kernel: String,
     pub run: String,
@@ -80,6 +82,35 @@ fn is_blob_hash(hash: &str) -> bool {
         && hash
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Capture the source before the kernel starts. Use the editor's unsaved
+/// text when supplied, or the file for a run requested directly from the
+/// daemon. The ID and code must agree before this text can identify the run.
+pub(crate) fn source_for_run(
+    store: &BlobStore,
+    cell: &sandhill_proto::CellRef,
+    code: &str,
+    editor_text: Option<String>,
+) -> Option<String> {
+    let path = Path::new(&cell.file);
+    if !path.is_absolute() || !applies_to(path) {
+        return None;
+    }
+    let text = editor_text.or_else(|| std::fs::read_to_string(path).ok())?;
+    if !crate::qmd::parse_chunks(&text).iter().any(|chunk| {
+        chunk.cell_id == cell.cell_id
+            && chunk.code.trim_end_matches(['\n', '\r']) == code.trim_end_matches(['\n', '\r'])
+    }) {
+        return None;
+    }
+    match store.put(text.as_bytes()) {
+        Ok(hash) => Some(hash),
+        Err(err) => {
+            tracing::warn!(file = %path.display(), "could not keep Quarto source: {err}");
+            None
+        }
+    }
 }
 
 /// Writes the outputs of a finished run into its document's sidecar.
@@ -123,6 +154,7 @@ fn record(store: &BlobStore, document: &Path, run: &CellRun, outputs: Vec<Value>
         run.cell_id.clone(),
         SavedCell {
             code: run.code.clone(),
+            quarto_source: run.quarto_source.clone(),
             language: run.language.clone(),
             kernel: run.kernel.clone(),
             run: run.run_id.clone(),
@@ -222,6 +254,12 @@ fn referenced_blobs(index: &Index) -> BTreeSet<String> {
         .filter_map(|o| o["data"].as_object())
         .flat_map(|data| data.values())
         .filter_map(|v| v[BLOB_KEY].as_str())
+        .chain(
+            index
+                .cells
+                .values()
+                .filter_map(|c| c.quarto_source.as_deref()),
+        )
         .filter(|hash| is_blob_hash(hash))
         .map(str::to_string)
         .collect()

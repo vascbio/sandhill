@@ -1,9 +1,9 @@
 //! The page's chunks as read from its text, and which results are whose
 //! (`docs/design/quarto-page-plan.md`, "Tying results to chunks"):
 //!
-//! - On open ([`tie_saved`]): by label; else by id when the saved code
-//!   still matches; else by identical code (an unlabelled chunk that
-//!   moved); else by id, so its run line says "edited since run".
+//! - On open ([`tie_saved`]): compare the current text with the saved
+//!   text. Older runs fall back to label, id and code. An old shared id
+//!   needs the code and language to identify one chunk.
 //! - While typing ([`tie`]): a moment after typing stops, the chunks are
 //!   read again and each is the one it was by label, then identical code
 //!   (using closing fences carried by the editor to distinguish copies),
@@ -11,7 +11,7 @@
 //!
 //! Pure functions, so the page's own code only applies what they say.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sandhill_daemon::qmd;
 
@@ -23,8 +23,7 @@ pub struct Chunk {
     /// Stays with the chunk while it moves and its id changes: its blocks
     /// are named by it, so they keep what they show.
     pub key: u64,
-    /// The id its runs are kept under: its label, else `chunk-<n>`, its
-    /// place among the chunks (`qmd::parse_chunks`).
+    /// The unique id its runs are kept under (`qmd::parse_chunks`).
     pub id: String,
     pub label: Option<String>,
     pub language: String,
@@ -75,11 +74,24 @@ pub fn tie(
 ) -> Vec<Option<usize>> {
     let mut tied: Vec<Option<usize>> = vec![None; found.len()];
     let mut used = HashSet::new();
-    // By label.
+    // A label can identify a chunk on its own only while unique on both
+    // sides of the edit. Copies with the same label use their fences.
+    let mut label_counts = HashMap::<&str, (usize, usize)>::new();
+    for label in known.iter().filter_map(|c| c.label.as_deref()) {
+        label_counts.entry(label).or_default().0 += 1;
+    }
+    for label in found.iter().filter_map(|c| c.label.as_deref()) {
+        label_counts.entry(label).or_default().1 += 1;
+    }
     for (j, chunk) in found.iter().enumerate() {
-        let Some(label) = &chunk.label else { continue };
-        if let Some(i) =
-            (0..known.len()).find(|i| !used.contains(i) && known[*i].label.as_ref() == Some(label))
+        let Some(label) = chunk.label.as_deref() else {
+            continue;
+        };
+        if label_counts[label] != (1, 1) {
+            continue;
+        }
+        if let Some(i) = (0..known.len())
+            .find(|i| !used.contains(i) && known[*i].label.as_deref() == Some(label))
         {
             tied[j] = Some(i);
             used.insert(i);
@@ -89,14 +101,14 @@ pub fn tie(
     // A copy and its original can have the same code and language. Match
     // surviving closing fences before looking for moved chunks by code.
     for (j, (chunk, code)) in found.iter().zip(&codes).enumerate() {
-        if tied[j].is_some() || chunk.label.is_some() {
+        if tied[j].is_some() {
             continue;
         }
         let close = chunk.close_line.saturating_sub(1) as u32;
         if let Some(i) = (0..known.len()).find(|i| {
             let old = &known[*i];
             !used.contains(i)
-                && old.label.is_none()
+                && old.label == chunk.label
                 && old.language == chunk.language
                 && old.code == *code
                 && carried.get(&old.key) == Some(&close)
@@ -106,14 +118,14 @@ pub fn tie(
         }
     }
     // By identical code, nearest place first for the remaining chunks.
-    for (j, code) in codes.iter().enumerate() {
+    for (j, (chunk, code)) in found.iter().zip(&codes).enumerate() {
         if tied[j].is_some() {
             continue;
         }
         let mut candidates: Vec<usize> = (0..known.len())
             .filter(|i| !used.contains(i) && known[*i].code == *code)
             .collect();
-        candidates.sort_by_key(|i| i.abs_diff(j));
+        candidates.sort_by_key(|i| (known[*i].label != chunk.label, i.abs_diff(j)));
         if let Some(&i) = candidates.first() {
             tied[j] = Some(i);
             used.insert(i);
@@ -144,6 +156,13 @@ pub fn tie(
 pub trait Saved {
     fn id(&self) -> &str;
     fn code(&self) -> Option<&str>;
+    fn language(&self) -> &str;
+    fn quarto_source(&self) -> Option<&str> {
+        None
+    }
+    fn started_ms(&self) -> i64 {
+        0
+    }
 }
 
 impl Saved for sandhill_proto::CellOutputs {
@@ -153,45 +172,157 @@ impl Saved for sandhill_proto::CellOutputs {
     fn code(&self) -> Option<&str> {
         self.code.as_deref()
     }
+    fn language(&self) -> &str {
+        &self.language
+    }
+    fn quarto_source(&self) -> Option<&str> {
+        self.quarto_source.as_deref()
+    }
+    fn started_ms(&self) -> i64 {
+        self.started_ms
+    }
 }
 
-/// For each chunk of `found`, which of `saved` (results from the daemon:
-/// its journal, else the results folder) is its, on open: by label; else
-/// by id when the saved code still matches; else by identical code (an
-/// unlabelled chunk that moved); else by id, made by other code (the run
-/// line then says "edited since run").
-pub fn tie_saved<S: Saved>(found: &[qmd::Chunk], saved: &[S]) -> Vec<Option<usize>> {
-    let mut tied: Vec<Option<usize>> = vec![None; found.len()];
+#[derive(Debug)]
+pub struct SavedTies {
+    /// Index of each chunk's saved result, if one was found.
+    pub runs: Vec<Option<usize>>,
+    /// An old shared ID whose owner we could identify, by chunk index
+    /// and saved result index. Clear removes this copy too.
+    pub legacy: Vec<(usize, usize)>,
+    /// Chunks with an ambiguous older result and no result of their own.
+    pub rerun: Vec<usize>,
+}
+
+/// Results from the journal or the results folder, matched on open.
+pub fn tie_saved<S: Saved>(
+    text: &str,
+    found: &[qmd::Chunk],
+    saved: &[S],
+    sources: &BTreeMap<String, String>,
+) -> SavedTies {
+    let mut by_legacy_id = HashMap::<&str, Vec<usize>>::new();
+    for (i, chunk) in found.iter().enumerate() {
+        by_legacy_id.entry(&chunk.legacy_id).or_default().push(i);
+    }
+    let mut runs = vec![None; found.len()];
+    let mut source_matches = HashMap::new();
+    for (i, result) in saved.iter().enumerate() {
+        let Some(hash) = result.quarto_source() else {
+            continue;
+        };
+        let Some(source) = sources.get(hash) else {
+            // A missing snapshot cannot establish that an ID stayed put.
+            continue;
+        };
+        let by_id = source_matches.entry(hash).or_insert_with(|| {
+            let old = read(source);
+            let tied = if source == text {
+                (0..found.len()).map(Some).collect()
+            } else {
+                qmd::match_edited_chunks(&old, found)
+            };
+            tied.into_iter()
+                .enumerate()
+                .filter_map(|(current, old_i)| Some((old[old_i?].cell_id.clone(), current)))
+                .collect::<HashMap<_, _>>()
+        });
+        if let Some(&current) = by_id.get(result.id())
+            && runs[current].is_none_or(|other: usize| {
+                (saved[other].started_ms(), other) < (result.started_ms(), i)
+            })
+        {
+            runs[current] = Some(i);
+        }
+    }
     let mut used = HashSet::new();
     let mut pass = |tied: &mut Vec<Option<usize>>, matches: &dyn Fn(&qmd::Chunk, &S) -> bool| {
         for (j, chunk) in found.iter().enumerate() {
             if tied[j].is_some() {
                 continue;
             }
-            if let Some(i) =
-                (0..saved.len()).find(|i| !used.contains(i) && matches(chunk, &saved[*i]))
-            {
+            if let Some(i) = (0..saved.len()).find(|i| {
+                let result = &saved[*i];
+                !used.contains(i)
+                    && result.quarto_source().is_none()
+                    && !by_legacy_id
+                        .get(result.id())
+                        .is_some_and(|group| group.len() > 1)
+                    && matches(chunk, result)
+            }) {
                 tied[j] = Some(i);
                 used.insert(i);
             }
         }
     };
-    let same = |chunk: &qmd::Chunk, s: &S| s.code().is_some_and(|c| same_code(&code_of(chunk), c));
-    pass(&mut tied, &|c, s| c.label.as_deref() == Some(s.id()));
-    pass(&mut tied, &|c, s| c.cell_id == s.id() && same(c, s));
+    let same = |chunk: &qmd::Chunk, s: &S| {
+        s.code()
+            .is_some_and(|c| same_code(chunk.code.trim_end_matches(['\n', '\r']), c))
+    };
+    let same_source =
+        |c: &qmd::Chunk, s: &S| c.language.eq_ignore_ascii_case(s.language()) && same(c, s);
+    pass(&mut runs, &|c, s| c.label.as_deref() == Some(s.id()));
+    pass(&mut runs, &|c, s| c.cell_id == s.id() && same(c, s));
+    // Within a group of colliding IDs, identical code can follow a chunk
+    // when its position changes, if it identifies just one chunk.
+    pass(&mut runs, &|c, s| {
+        !by_legacy_id.contains_key(s.id())
+            && qmd::collision_base(s.id()) == Some(c.legacy_id.as_str())
+            && same_source(c, s)
+            && by_legacy_id[c.legacy_id.as_str()]
+                .iter()
+                .filter(|&&i| same_source(&found[i], s))
+                .count()
+                == 1
+    });
     // Identical code moves only unlabelled results: a label's result is
     // its label's.
-    pass(&mut tied, &|c, s| {
+    pass(&mut runs, &|c, s| {
         c.label.is_none() && s.id().starts_with("chunk-") && same(c, s)
     });
-    pass(&mut tied, &|c, s| c.cell_id == s.id());
-    tied
+    pass(&mut runs, &|c, s| c.cell_id == s.id());
+
+    let mut legacy = Vec::new();
+    let mut ambiguous = HashSet::new();
+    for (i, saved) in saved.iter().enumerate() {
+        if saved.quarto_source().is_some() {
+            continue;
+        }
+        let Some(group) = by_legacy_id.get(saved.id()).filter(|group| group.len() > 1) else {
+            continue;
+        };
+        let owners: Vec<_> = group
+            .iter()
+            .copied()
+            .filter(|&i| same_source(&found[i], saved))
+            .collect();
+        match owners.as_slice() {
+            [owner] => {
+                runs[*owner].get_or_insert(i);
+                legacy.push((*owner, i));
+            }
+            [] => ambiguous.extend(group.iter().copied()),
+            _ => ambiguous.extend(owners),
+        }
+    }
+    let rerun = (0..found.len())
+        .filter(|i| runs[*i].is_none() && ambiguous.contains(i))
+        .collect();
+    SavedTies {
+        runs,
+        legacy,
+        rerun,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    fn tie_legacy(found: &[qmd::Chunk], saved: &[S]) -> SavedTies {
+        tie_saved("", found, saved, &BTreeMap::new())
+    }
 
     fn known(text: &str) -> Vec<Chunk> {
         let found = read(text);
@@ -320,6 +451,9 @@ mod tests {
         fn code(&self) -> Option<&str> {
             self.1
         }
+        fn language(&self) -> &str {
+            "R"
+        }
     }
 
     #[test]
@@ -333,16 +467,84 @@ mod tests {
             S("chunk-1", Some("x <- 1")),
             S("chunk-4", Some("print(1)")),
         ];
-        let tied = tie_saved(&found, &saved);
+        let tied = tie_legacy(&found, &saved);
         // The new chunk is chunk-1 now, with other code: x <- 1's result
         // moved with its code to chunk-2.
-        assert_eq!(tied, [None, Some(1), Some(0), Some(2)]);
+        assert_eq!(tied.runs, [None, Some(1), Some(0), Some(2)]);
     }
 
     #[test]
     fn a_result_of_other_code_stays_under_its_id() {
         let found = read("```{r}\nx <- 2\n```\n");
-        let tied = tie_saved(&found, &[S("chunk-1", Some("x <- 1"))]);
-        assert_eq!(tied, [Some(0)]);
+        let tied = tie_legacy(&found, &[S("chunk-1", Some("x <- 1"))]);
+        assert_eq!(tied.runs, [Some(0)]);
+    }
+
+    #[test]
+    fn pasting_a_copy_with_a_label_keeps_the_originals_result() {
+        let chunk = "```{r setup}\nsummary(TP53_counts)\n```\n";
+        assert_eq!(
+            keys_after_with_fences(chunk, &chunk.repeat(2), &HashMap::from([(1, 5)])),
+            [0, 1]
+        );
+    }
+
+    #[test]
+    fn old_shared_ids_need_one_owner_and_yield_to_a_newer_result_for_that_chunk() {
+        let found = read(
+            "```{r chunk-2}\nsummary(TP53_counts)\n```\n\n```{r}\nsummary(GAPDH_counts)\n```\n",
+        );
+        let old = S("chunk-2", Some("summary(GAPDH_counts)"));
+        let ties = tie_legacy(&found, &[old]);
+        assert_eq!(ties.runs, [None, Some(0)]);
+        assert_eq!(ties.legacy, [(1, 0)]);
+        assert!(ties.rerun.is_empty());
+
+        let ties = tie_legacy(
+            &found,
+            &[
+                S("chunk-2", Some("summary(GAPDH_counts)")),
+                S("quarto-id-2-chunk-2", Some("summary(GAPDH_counts)")),
+            ],
+        );
+        assert_eq!(ties.runs, [None, Some(1)]);
+        assert_eq!(ties.legacy, [(1, 0)]);
+        assert!(ties.rerun.is_empty());
+    }
+
+    #[test]
+    fn an_ambiguous_old_result_marks_only_chunks_that_still_need_a_rerun() {
+        let chunk = "```{r setup}\nsummary(TP53_counts)\n```\n";
+        let found = read(&format!("{chunk}\n{chunk}"));
+        let ties = tie_legacy(&found, &[S("setup", Some("summary(TP53_counts)"))]);
+        assert_eq!(ties.runs, [None, None]);
+        assert_eq!(ties.rerun, [0, 1]);
+        assert!(ties.legacy.is_empty());
+
+        let ties = tie_legacy(
+            &found,
+            &[
+                S("setup", None),
+                S("quarto-id-1-setup", Some("summary(TP53_counts)")),
+            ],
+        );
+        assert_eq!(ties.runs, [Some(1), None]);
+        assert_eq!(ties.rerun, [1]);
+        assert!(ties.legacy.is_empty());
+    }
+
+    #[test]
+    fn reordering_duplicate_labels_keeps_each_distinct_saved_result() {
+        let found = read(
+            "```{r setup}\nsummary(GAPDH_counts)\n```\n\n```{r setup}\nsummary(TP53_counts)\n```\n",
+        );
+        let ties = tie_legacy(
+            &found,
+            &[
+                S("quarto-id-1-setup", Some("summary(TP53_counts)")),
+                S("quarto-id-2-setup", Some("summary(GAPDH_counts)")),
+            ],
+        );
+        assert_eq!(ties.runs, [Some(1), Some(0)]);
     }
 }

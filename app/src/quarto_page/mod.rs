@@ -13,8 +13,8 @@
 //! The document stays `Format::Quarto` in its Source form
 //! (`Notebook::quarto_source`): one text, saved as it is, and it runs with
 //! the notebook's kernel, session and run code (`Workbench::run_cell`), each
-//! chunk under its id from `qmd::parse_chunks` (its label, else
-//! `chunk-<n>`). Results live in `Workbench::cell_runs` under those ids, as
+//! chunk under its id from `qmd::parse_chunks`. Results live in
+//! `Workbench::cell_runs` under those ids, as
 //! in today's cell view, so ⋯ "Show as Cells" (kept until phase 4) shows
 //! the same results.
 //!
@@ -49,8 +49,7 @@ use crate::notebook::{self, Notebook};
 use crate::workbench::{Session, Workbench};
 
 /// The id the page's one text is kept under among the document's
-/// (`Workbench::edited`); never a chunk's, whose ids are labels or
-/// `chunk-<n>`.
+/// (`Workbench::edited`).
 pub const PAGE_CELL: &str = "quarto-page";
 
 /// How long typing pauses before the chunks are read again.
@@ -158,9 +157,10 @@ impl Page {
             }
             // Typed back: the label, else the code, of a deleted chunk.
             let code = chunks::code_of(chunk);
-            let back = graves.iter().position(|g| match &chunk.label {
-                Some(label) => g.label.as_ref() == Some(label),
-                None => g.label.is_none() && g.code == code,
+            let shared_label = chunk.label.is_some()
+                && found.iter().filter(|c| c.label == chunk.label).count() > 1;
+            let back = graves.iter().position(|g| {
+                g.label == chunk.label && (chunk.label.is_some() && !shared_label || g.code == code)
             });
             if let Some(g) = back {
                 let grave = graves.remove(g);
@@ -319,7 +319,7 @@ pub fn clear(wb: &Workbench, ids: Vec<String>) {
     if let Some(daemon) = wb.daemon() {
         let cleared = daemon.call::<usize>(Call::ClearCellOutputs {
             file: path,
-            cell_ids: ids,
+            cell_ids: wb.quarto_clear_ids(&ids),
         });
         let notice = wb.notice;
         wb.task(async move {

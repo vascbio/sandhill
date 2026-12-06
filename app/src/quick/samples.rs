@@ -493,6 +493,7 @@ impl Workbench {
                 cell: None,
                 quiet: false,
                 by: Some("Sandhill".into()),
+                quarto_text: None,
             });
         let wb = self.clone();
         self.task(async move {

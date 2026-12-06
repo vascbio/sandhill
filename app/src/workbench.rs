@@ -137,6 +137,44 @@ pub struct RunView {
     pub session: String,
 }
 
+/// How the Quarto results on screen relate to their saved copies.
+#[derive(Clone, Default, PartialEq)]
+pub struct RestoredQuarto {
+    /// Chunks that need to be rerun because their older result was ambiguous.
+    pub rerun: HashSet<String>,
+    legacy_ids: HashMap<String, String>,
+    /// Where a proved match was saved. `None` means its storage ID has
+    /// since been used by another run, so only its on-screen result remains.
+    snapshot_ids: HashMap<String, Option<String>>,
+}
+
+impl RestoredQuarto {
+    fn saved_id<'a>(&'a self, current: &'a str) -> Option<&'a str> {
+        match self.snapshot_ids.get(current) {
+            Some(saved) => saved.as_deref(),
+            None => {
+                // A chunk with no result of its own can have the same
+                // ordinal as another chunk's saved result.
+                (!self
+                    .snapshot_ids
+                    .values()
+                    .any(|id| id.as_deref() == Some(current)))
+                .then_some(current)
+            }
+        }
+    }
+
+    fn finished_run(&mut self, cell: &str) {
+        self.rerun.remove(cell);
+        self.snapshot_ids.remove(cell);
+        for saved in self.snapshot_ids.values_mut() {
+            if saved.as_deref() == Some(cell) {
+                *saved = None;
+            }
+        }
+    }
+}
+
 /// An image fetched for the screen: a `data:` URL, or why it failed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Picture {
@@ -258,6 +296,7 @@ pub struct Workbench {
     pub session: Signal<Session>,
     /// The latest run of each cell, by cell id.
     pub cell_runs: Signal<HashMap<String, RunView>>,
+    pub restored_quarto: Signal<RestoredQuarto>,
     /// Cells sent to run whose run hasn't started yet.
     pub waiting: Signal<Vec<String>>,
     pub pictures: Signal<HashMap<String, Picture>>,
@@ -383,6 +422,7 @@ struct Parked {
     session: Session,
     live_kernel: Option<String>,
     cell_runs: HashMap<String, RunView>,
+    restored_quarto: RestoredQuarto,
     runs: HashMap<String, RunEvents>,
     markdown_rendered: bool,
     /// Cells sent to run while its kernel was starting.
@@ -432,6 +472,7 @@ impl Workbench {
             doc_error: signal(None),
             session: signal(Session::None),
             cell_runs: signal(HashMap::new()),
+            restored_quarto: signal(RestoredQuarto::default()),
             waiting: signal(Vec::new()),
             pictures: signal(HashMap::new()),
             pages: signal(HashMap::new()),
@@ -1067,6 +1108,7 @@ impl Workbench {
         self.session.set(Session::None);
         self.live_kernel.set(None);
         self.cell_runs.set(HashMap::new());
+        self.restored_quarto.set(RestoredQuarto::default());
         self.waiting.set(Vec::new());
         self.focused_cell.set(None);
         self.selected_cell.set(None);
@@ -1149,6 +1191,7 @@ impl Workbench {
             session: self.session.get_untracked(),
             live_kernel: self.live_kernel.get_untracked(),
             cell_runs: self.cell_runs.get_untracked(),
+            restored_quarto: self.restored_quarto.get_untracked(),
             runs: std::mem::take(&mut *self.inner.runs.borrow_mut()),
             markdown_rendered: self.markdown_rendered.get_untracked(),
             waiting: self.waiting.get_untracked(),
@@ -1190,6 +1233,7 @@ impl Workbench {
             self.waiting.set(parked.waiting);
             self.live_kernel.set(parked.live_kernel);
             self.cell_runs.set(parked.cell_runs);
+            self.restored_quarto.set(parked.restored_quarto);
             self.markdown_rendered.set(parked.markdown_rendered);
             self.notebook.set(Some(nb.clone()));
         });
@@ -1808,17 +1852,48 @@ impl Workbench {
                     .max_by_key(|c| c.started_ms)
                     .map(|c| c.session.clone());
                 let mut views = HashMap::new();
-                // A Quarto page's results go to their chunks as the plan
-                // ties them (by label, by id with the same code, by
-                // identical code, by id); a notebook's by cell id.
+                // A Quarto page can also have older results whose ID was
+                // shared by more than one chunk. A notebook uses cell IDs.
                 let mine: Vec<(String, sandhill_proto::CellOutputs)> = match &page_chunks {
                     Some(found) => {
-                        let tied = crate::quarto_page::chunks::tie_saved(found, &saved.cells);
+                        let tied = crate::quarto_page::chunks::tie_saved(
+                            &nb.cells[0].source,
+                            found,
+                            &saved.cells,
+                            &saved.quarto_sources,
+                        );
+                        wb.restored_quarto.set(RestoredQuarto {
+                            rerun: tied
+                                .rerun
+                                .into_iter()
+                                .map(|i| found[i].cell_id.clone())
+                                .collect(),
+                            legacy_ids: tied
+                                .legacy
+                                .into_iter()
+                                .map(|(chunk, old)| {
+                                    (
+                                        found[chunk].cell_id.clone(),
+                                        saved.cells[old].cell_id.clone(),
+                                    )
+                                })
+                                .collect(),
+                            snapshot_ids: found
+                                .iter()
+                                .zip(&tied.runs)
+                                .filter_map(|(chunk, index)| {
+                                    let cell = &saved.cells[(*index)?];
+                                    cell.quarto_source.as_ref().map(|_| {
+                                        (chunk.cell_id.clone(), Some(cell.cell_id.clone()))
+                                    })
+                                })
+                                .collect(),
+                        });
                         let mut cells: Vec<Option<sandhill_proto::CellOutputs>> =
                             saved.cells.into_iter().map(Some).collect();
                         found
                             .iter()
-                            .zip(tied)
+                            .zip(tied.runs)
                             .filter_map(|(chunk, tie)| {
                                 Some((chunk.cell_id.clone(), cells[tie?].take()?))
                             })
@@ -2121,6 +2196,24 @@ impl Workbench {
             .insert(id.to_string(), code.to_string());
     }
 
+    /// Include any old result known to belong to a Quarto chunk being cleared.
+    pub(crate) fn quarto_clear_ids(&self, ids: &[String]) -> Vec<String> {
+        self.restored_quarto.with_untracked(|restored| {
+            self.page.chunks.with_untracked(|chunks| {
+                ids.iter()
+                    .filter_map(|id| restored.saved_id(id))
+                    .chain(
+                        ids.iter()
+                            .filter_map(|id| restored.legacy_ids.get(id))
+                            .filter(|old| !chunks.iter().any(|chunk| &chunk.id == *old))
+                            .map(String::as_str),
+                    )
+                    .map(str::to_owned)
+                    .collect()
+            })
+        })
+    }
+
     /// Cells' ids changed (`(old, new)` pairs; a Quarto page's unlabelled
     /// chunk moved, which changes its `chunk-<n>`): their runs, the runs
     /// still under way and waiting ones, and their code, move to the new
@@ -2144,6 +2237,24 @@ impl Workbench {
             }
         };
         self.cell_runs.update(|runs| moved(runs));
+        self.restored_quarto.update(|restored| {
+            let current_id = |id: String| match map.get(id.as_str()) {
+                Some(&new) => new.to_string(),
+                None => id,
+            };
+            restored.rerun = std::mem::take(&mut restored.rerun)
+                .into_iter()
+                .map(current_id)
+                .collect();
+            restored.legacy_ids = std::mem::take(&mut restored.legacy_ids)
+                .into_iter()
+                .map(|(id, old)| (current_id(id), old))
+                .collect();
+            restored.snapshot_ids = std::mem::take(&mut restored.snapshot_ids)
+                .into_iter()
+                .map(|(id, old)| (current_id(id), old))
+                .collect();
+        });
         for run in self.inner.runs.borrow_mut().values_mut() {
             if let Some(new) = run.cell.as_deref().and_then(|c| map.get(c)) {
                 run.cell = Some(new.to_string());
@@ -2650,7 +2761,8 @@ impl Workbench {
                 },
             );
         });
-        self.send_run(session, cell, nb.path, code);
+        let quarto_text = quarto_run_text(&nb, &self.inner.sources.borrow());
+        self.send_run(session, cell, nb.path, code, quarto_text);
     }
 
     /// A cell queued in a parked tab, run once its kernel has started: its
@@ -2660,7 +2772,9 @@ impl Workbench {
         let path_code = {
             let mut parked = self.inner.parked.borrow_mut();
             parked.get_mut(rel).and_then(|doc| {
-                let path = doc.notebook.as_ref()?.path.clone();
+                let notebook = doc.notebook.as_ref()?;
+                let path = notebook.path.clone();
+                let quarto_text = quarto_run_text(notebook, &doc.sources);
                 let code = doc.sources.get(&cell).cloned().unwrap_or_default();
                 doc.cell_runs.insert(
                     cell.clone(),
@@ -2670,17 +2784,24 @@ impl Workbench {
                         ..RunView::default()
                     },
                 );
-                Some((path, code))
+                Some((path, code, quarto_text))
             })
         };
-        if let Some((path, code)) = path_code {
-            self.send_run(session, cell, path, code);
+        if let Some((path, code, quarto_text)) = path_code {
+            self.send_run(session, cell, path, code, quarto_text);
         }
     }
 
     /// Asks the daemon to run `code` as `cell` of the document at `path`;
     /// the run is kept with that document, shown or parked by then.
-    fn send_run(&self, session: String, cell: String, path: String, code: String) {
+    fn send_run(
+        &self,
+        session: String,
+        cell: String,
+        path: String,
+        code: String,
+        quarto_text: Option<String>,
+    ) {
         let Some(daemon) = self.daemon() else {
             return;
         };
@@ -2695,6 +2816,7 @@ impl Workbench {
             }),
             quiet: false,
             by: None,
+            quarto_text,
         });
         let wb = self.clone();
         self.task(async move {
@@ -2774,6 +2896,9 @@ impl Workbench {
                 if event.msg_type == sandhill_proto::EVENT_SESSION_ENDED {
                     doc.session = Session::Failed("The kernel stopped".into());
                 } else if let Some((cell, view, _)) = apply_event(&mut doc.runs, &event) {
+                    if event.msg_type == sandhill_proto::EVENT_RUN_FINISHED {
+                        doc.restored_quarto.finished_run(&cell);
+                    }
                     doc.cell_runs.insert(cell, view);
                 }
             }
@@ -2799,6 +2924,13 @@ impl Workbench {
                 r.insert(cell.clone(), view.clone());
             });
             if finished_now {
+                if self.restored_quarto.with_untracked(|r| {
+                    r.rerun.contains(&cell)
+                        || r.snapshot_ids.contains_key(&cell)
+                        || r.saved_id(&cell).is_none()
+                }) {
+                    self.restored_quarto.update(|r| r.finished_run(&cell));
+                }
                 // Run All: a next-cell suggestion waits for the last cell.
                 let more = self.waiting.with_untracked(|w| !w.is_empty())
                     || self
@@ -2935,7 +3067,19 @@ impl Workbench {
     }
 }
 
-/// The key a fetched page is kept under in `Workbench::pages`.
+/// The full Quarto source, including any edits still in the editor.
+fn quarto_run_text(notebook: &Notebook, sources: &HashMap<String, String>) -> Option<String> {
+    if notebook.format != notebook::Format::Quarto {
+        return None;
+    }
+    let current: Vec<_> = notebook
+        .cells
+        .iter()
+        .map(|cell| sources.get(&cell.id).unwrap_or(&cell.source).clone())
+        .collect();
+    notebook.render(&current).ok()
+}
+
 /// One kernel event added to the runs it belongs to: the cell it ran for,
 /// its run as it now reads, and whether pictures came.
 fn apply_event(
@@ -3134,6 +3278,26 @@ mod outputs_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_a_restored_quarto_result_uses_the_id_it_was_saved_under() {
+        let mut restored = RestoredQuarto {
+            snapshot_ids: [
+                ("chunk-2".into(), Some("chunk-1".into())),
+                ("chunk-3".into(), Some("chunk-2".into())),
+            ]
+            .into(),
+            ..RestoredQuarto::default()
+        };
+        assert_eq!(restored.saved_id("chunk-1"), None);
+        assert_eq!(restored.saved_id("chunk-2"), Some("chunk-1"));
+        assert_eq!(restored.saved_id("chunk-3"), Some("chunk-2"));
+
+        restored.finished_run("chunk-1");
+        assert_eq!(restored.saved_id("chunk-1"), Some("chunk-1"));
+        assert_eq!(restored.saved_id("chunk-2"), None);
+        assert_eq!(restored.saved_id("chunk-3"), Some("chunk-2"));
+    }
 
     #[test]
     fn different_letter_case_reopens_the_same_file_tab() {

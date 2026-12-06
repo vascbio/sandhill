@@ -153,8 +153,12 @@ mod tests {
             let journal = open(&db);
             journal.open_project(&path).unwrap();
             let conn = rusqlite::Connection::open(&db).unwrap();
-            conn.execute_batch("DROP TABLE trusted_folders; PRAGMA user_version = 5;")
-                .unwrap();
+            conn.execute_batch(
+                "DROP TABLE trusted_folders;
+                 ALTER TABLE runs DROP COLUMN quarto_source;
+                 PRAGMA user_version = 5;",
+            )
+            .unwrap();
         }
         let upgraded = open(&db);
         assert!(is_trusted(&upgraded, &path).unwrap());
