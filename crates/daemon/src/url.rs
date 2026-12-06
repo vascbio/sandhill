@@ -63,12 +63,13 @@ pub fn decode_legacy_lossy(text: &str) -> String {
         .into_owned()
 }
 
-/// Rules Kani proves for every short input, and the property tests try for
-/// longer ones (`docs/design/property-tests-plan.md`, sections 3.1 and
-/// 3.8). Each rule is one function that asserts it, so both check the same
-/// thing. Kani runs only in GitHub's Deep checks; normal builds leave out
-/// the `proofs` module.
-#[cfg(any(test, kani))]
+/// Rules the property tests try (`docs/design/property-tests-plan.md`,
+/// sections 3.1 and 3.8), each one function that asserts it. Kani proved
+/// them for short texts until 2026-12-06, when its proofs were removed:
+/// even texts of 2 to 5 bytes ran out of time, because the rules are the
+/// heavy parts themselves (percent-encoding's formatting, UTF-8 decoding
+/// with replacement, searching for "%+").
+#[cfg(test)]
 mod rules {
     use super::*;
 
@@ -146,47 +147,6 @@ mod rules {
             ) {
                 encoded_path_reads_back(&path);
             }
-        }
-    }
-
-    /// Kani's proofs: every input up to the size in each one's comment,
-    /// one length at a time (`crate::kani_inputs`). Each unwind limit is
-    /// the longest loop the proof can reach, plus one or two. The first
-    /// run's sizes (8 bytes, 3 + 3 and 6, with limits up to 20) were too
-    /// big to finish.
-    #[cfg(kani)]
-    mod proofs {
-        use super::*;
-        use crate::kani_inputs::every_text;
-
-        /// Every text of up to 5 bytes of UTF-8 (was 8): room for an escape
-        /// with text on both sides ("a%41b"), the old plus form the same
-        /// way ("a%+Ab") or two escapes in a row ("%+%41").
-        #[kani::proof]
-        #[kani::unwind(8)]
-        fn checking_and_decoding_never_crash() {
-            every_text::<5>(decoding_never_crashes);
-        }
-
-        /// Every hex digit between texts of up to 2 bytes of UTF-8 each
-        /// (was 3): room for a percent sign, a plus sign or another hex
-        /// digit on either side. The texts are at most 7 bytes.
-        #[kani::proof]
-        #[kani::unwind(9)]
-        fn the_old_plus_form_still_reads() {
-            let digit: u8 = kani::any_where(|d: &u8| d.is_ascii_hexdigit());
-            every_text::<2>(|before| {
-                every_text::<2>(|after| plus_form_still_reads(before, digit, after));
-            });
-        }
-
-        /// Every path of up to 3 bytes of UTF-8 (was 6): one character of
-        /// up to three bytes, or slashes, percent signs, spaces and letters
-        /// mixed. Encoded, a path is at most 9 bytes.
-        #[kani::proof]
-        #[kani::unwind(11)]
-        fn strict_decoding_of_an_encoded_path_gives_it_back() {
-            every_text::<3>(encoded_path_reads_back);
         }
     }
 }

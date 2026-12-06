@@ -469,10 +469,14 @@ mod rules {
 
     /// Removing colour codes leaves no escape character, leaves text
     /// without one unchanged, and doing it twice is the same as once.
+    /// The escape is looked for byte by byte: it is one byte, never part
+    /// of a longer character, and a text search is a loop within a loop
+    /// for Kani.
     pub(super) fn colour_codes_go_and_nothing_else(text: &str) {
+        let escape = |text: &str| text.bytes().any(|byte| byte == 0x1b);
         let once = strip_ansi(text);
-        assert!(!once.contains('\u{1b}'));
-        if !text.contains('\u{1b}') {
+        assert!(!escape(&once));
+        if !escape(text) {
             assert_eq!(once, text);
         }
         assert_eq!(strip_ansi(&once), once);
@@ -501,20 +505,23 @@ mod rules {
         }
     }
 
-    /// Kani's proof: every text of up to 6 bytes of UTF-8 (was 8), one
-    /// length at a time (`crate::kani_inputs`): a whole colour code with
-    /// text after it ("\x1b[0mab"), an OSC string ended either way, or
-    /// characters of up to four bytes inside a code. The unwind limit is
-    /// the 7 lengths tried, plus one.
+    /// Kani's proof: every text of up to 4 bytes of UTF-8 (was 6, and 8
+    /// before; 6 ran out of time, 2026-12-06), one length at a time
+    /// (`crate::kani_inputs`): a whole colour code ("\x1b[0m"), one with
+    /// text after it ("\x1b[ma"), an OSC string ended either way
+    /// ("\x1b]\x07", "\x1b]\x1b\\"), an escape at the very end, or a
+    /// character of up to two bytes inside a code ("\x1b[é"). Longer codes
+    /// are left to the property test. The unwind limit is the 5 lengths
+    /// tried, plus one.
     #[cfg(kani)]
     mod proofs {
         use super::*;
         use crate::kani_inputs::every_text;
 
         #[kani::proof]
-        #[kani::unwind(8)]
+        #[kani::unwind(6)]
         fn removing_colour_codes_leaves_no_escape_and_keeps_plain_text() {
-            every_text::<6>(colour_codes_go_and_nothing_else);
+            every_text::<4>(colour_codes_go_and_nothing_else);
         }
     }
 }

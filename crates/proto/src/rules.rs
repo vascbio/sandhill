@@ -81,6 +81,9 @@ mod tests {
             bytes in prop::collection::vec(any::<u8>(), 0..80),
         ) {
             hex_reads_back(&bytes);
+            // As Rust's formatting writes it, which `hex` used before.
+            let formatted: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+            prop_assert_eq!(hex(&bytes), formatted);
         }
 
         /// The word reads back through the reader Kani's proof uses, and
@@ -88,6 +91,8 @@ mod tests {
         #[test]
         fn a_word_quoted_for_the_shell_reads_back_as_that_word(word in word()) {
             quoted_word_reads_back(&word);
+            // As `format!` and `replace` wrote it before.
+            prop_assert_eq!(shell_quote(&word), format!("'{}'", word.replace('\'', r"'\''")));
             let output = std::process::Command::new("/bin/sh")
                 .arg("-c")
                 .arg(format!("printf %s {}", shell_quote(&word)))
@@ -104,20 +109,24 @@ mod tests {
 /// a loop over an input of unknown length to the proof's whole unwind
 /// limit, the standard library's loops included; that is what made the
 /// first proofs too big to finish. Each unwind limit is the longest loop
-/// the proof can reach, plus one or two.
+/// the proof can reach, plus one or two. The second run (2026-12-06) ran
+/// out of memory on both: Rust's formatting (`write!`, `format!`) was the
+/// heavy part, and `hex` and `shell_quote` no longer use it.
 #[cfg(kani)]
 mod proofs {
     use super::*;
 
     /// Every UTF-8 text of up to `N` bytes, one length at a time. Every
     /// shorter text is the start of some valid `N`-byte text, so the starts
-    /// of one symbolic text cover them all.
+    /// of one symbolic text cover them all. `get` rather than `[..len]`:
+    /// cutting a text can't fail there, so the work of a failed cut's
+    /// message stays out of the proof.
     fn every_text<const N: usize>(mut check: impl FnMut(&str)) {
         let bytes: [u8; N] = kani::any();
         if let Ok(text) = std::str::from_utf8(&bytes) {
             for len in 0..=N {
-                if text.is_char_boundary(len) {
-                    check(&text[..len]);
+                if let Some(start) = text.get(..len) {
+                    check(start);
                 }
             }
         }

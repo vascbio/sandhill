@@ -96,8 +96,10 @@ jobs:
   # with Kani's own pinned nightly Rust, which answers whether that
   # compiler builds it, then runs its one proof and ends with a one-line
   # verdict, also shown on the run's summary page. The limits: 15 minutes
-  # for the two proofs without text, 60 for the five heaviest, 30 for the
-  # rest. Kani and CBMC run only here: nothing ships or links.
+  # for the two proofs without text, 60 for the four heaviest, 30 for the
+  # rest. Kani and CBMC run only here: nothing ships or links. The URL and
+  # Quarto fence proofs were taken out on 2026-12-06, their rules left to
+  # the property tests (docs/design/property-tests-plan.md, phase 5).
   kani:
     name: Kani, ${{ matrix.rule }}
     runs-on: ubuntu-24.04
@@ -130,26 +132,10 @@ jobs:
             crate: link
             proof: downloads::rules::proofs::a_release_name_stays_in_its_folder
             minutes: 30
-          - rule: URL decoding never crashes
-            crate: daemon
-            proof: url::rules::proofs::checking_and_decoding_never_crash
-            minutes: 30
-          - rule: URL old plus form
-            crate: daemon
-            proof: url::rules::proofs::the_old_plus_form_still_reads
-            minutes: 30
-          - rule: URL path round trip
-            crate: daemon
-            proof: url::rules::proofs::strict_decoding_of_an_encoded_path_gives_it_back
-            minutes: 30
           - rule: colour codes
             crate: daemon
             proof: mcp::text::rules::proofs::removing_colour_codes_leaves_no_escape_and_keeps_plain_text
             minutes: 30
-          - rule: Quarto fence readers
-            crate: daemon
-            proof: qmd::rules::proofs::the_fence_readers_never_crash_or_cut_a_character
-            minutes: 60
           - rule: restored run ids
             crate: daemon
             proof: outputs::rules::proofs::a_restored_run_id_is_never_shared

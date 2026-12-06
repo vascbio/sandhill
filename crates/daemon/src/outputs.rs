@@ -102,9 +102,16 @@ pub fn file_outputs(journal: &Journal, file: &str) -> Result<FileOutputs> {
 /// The run id of a result restored from `file`'s results folder for
 /// `cell_id`. Two copies of a document can have identical sidecars, so
 /// restored runs get their own identity in each document: the file's
-/// length keeps every file and cell pair's id its own.
+/// length keeps every file and cell pair's id its own. Built without
+/// `format!`, which is far too big for Kani's proof of that rule
+/// (`rules`) to finish; a number's `to_string` doesn't use it.
 fn restored_run_id(file: &str, cell_id: &str) -> String {
-    format!("sidecar:{}:{file}{cell_id}", file.len())
+    let mut id = String::from("sidecar:");
+    id.push_str(&file.len().to_string());
+    id.push(':');
+    id.push_str(file);
+    id.push_str(cell_id);
+    id
 }
 
 /// A session's latest `limit` runs with their outputs, for its Console, as
@@ -450,7 +457,7 @@ mod rules {
     fn read_back(run: &str) -> Option<(&str, &str)> {
         let (length, rest) = run.strip_prefix("sidecar:")?.split_once(':')?;
         let length: usize = length.parse().ok()?;
-        rest.is_char_boundary(length).then(|| rest.split_at(length))
+        rest.split_at_checked(length)
     }
 
     /// A restored result's run id is never shared by two different file
@@ -484,6 +491,11 @@ mod rules {
                 moved in 0usize..4,
             ) {
                 restored_run_ids_are_their_own(&file, &cell_id);
+                // As `format!` wrote it before.
+                prop_assert_eq!(
+                    restored_run_id(&file, &cell_id),
+                    format!("sidecar:{}:{file}{cell_id}", file.len())
+                );
                 // The pair that would collide without the length: part of
                 // the file moved to the cell.
                 let at = file.char_indices().rev().nth(moved).map_or(0, |(at, _)| at);
@@ -498,12 +510,13 @@ mod rules {
         }
     }
 
-    /// Kani's proof: every file and cell of up to 3 bytes of UTF-8 each
-    /// (was 6), every pair of lengths on its own (`crate::kani_inputs`):
-    /// room for the pairs only the length tells apart ("a:" with "b", "a"
-    /// with ":b") and for a character of up to three bytes. With known
-    /// lengths the number in the id is known too. The unwind limit is the
-    /// 8 bytes of "sidecar:", plus two.
+    /// Kani's proof: every file and cell of up to 2 bytes of UTF-8 each
+    /// (was 3, and 6 before; 3 ran out of time, 2026-12-06, with the id
+    /// written by `format!`), every pair of lengths on its own
+    /// (`crate::kani_inputs`): room for the pairs only the length tells
+    /// apart ("a:" with "b", "a" with ":b") and for a character of up to
+    /// two bytes. With known lengths the number in the id is known too.
+    /// The unwind limit is the 8 bytes of "sidecar:", plus two.
     #[cfg(kani)]
     mod proofs {
         use super::*;
@@ -512,8 +525,8 @@ mod rules {
         #[kani::proof]
         #[kani::unwind(10)]
         fn a_restored_run_id_is_never_shared() {
-            every_text::<3>(|file| {
-                every_text::<3>(|cell_id| restored_run_ids_are_their_own(file, cell_id));
+            every_text::<2>(|file| {
+                every_text::<2>(|cell_id| restored_run_ids_are_their_own(file, cell_id));
             });
         }
     }

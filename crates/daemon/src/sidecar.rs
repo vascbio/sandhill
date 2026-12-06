@@ -479,7 +479,9 @@ mod rules {
     /// A picture's name read from a results folder's `index.json`, which
     /// travels with the project, never reaches outside its `blobs/`
     /// folder: only 64 lowercase hex digits make a path, and that path is
-    /// the name inside `blobs/`.
+    /// the name inside `blobs/`. The path is compared as bytes, the
+    /// folder's then `/` then the name's: reading a path's parts is a
+    /// loop within a loop for Kani.
     pub(super) fn results_folder_names_stay_in_blobs(name: &str) {
         let document = Path::new("/project/TP53.qmd");
         match blob_path(document, name) {
@@ -487,7 +489,12 @@ mod rules {
             Some(path) => {
                 assert!(sha256_name(name));
                 let blobs = dir_for(document).unwrap().join("blobs");
-                assert_eq!(path.parent(), Some(blobs.as_path()));
+                let inside = path
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .strip_prefix(blobs.as_os_str().as_encoded_bytes())
+                    .and_then(|rest| rest.strip_prefix(b"/"));
+                assert_eq!(inside, Some(name.as_bytes()));
             }
         }
     }
@@ -512,24 +519,23 @@ mod rules {
 
     /// Kani's proof: every ASCII name of 63, 64 or 65 characters (was every
     /// UTF-8 name of up to 65 bytes, whose length Kani didn't know), each
-    /// length on its own (`crate::kani_inputs`). Read from the code, not
-    /// proved here: a name of any other length, or with a byte past ASCII,
-    /// is refused the same way, as in `blobs`. The unwind limit covers
-    /// finding the path's parent, which reads back over the 64 characters
-    /// to the slash before them, plus two.
+    /// length its own text (`crate::kani_inputs`), so nothing is cut. Read
+    /// from the code, not proved here: a name of any other length, or with
+    /// a byte past ASCII, is refused the same way, as in `blobs`. The
+    /// second run (2026-12-06) ran out of memory: the proof cut texts with
+    /// `[..]` and compared the path's parent part by part. The unwind
+    /// limit is the 64 characters compared, plus two.
     #[cfg(kani)]
     mod proofs {
         use super::*;
         use crate::kani_inputs::ascii_text;
 
         #[kani::proof]
-        #[kani::unwind(67)]
+        #[kani::unwind(66)]
         fn a_results_folder_name_never_reaches_outside_blobs() {
-            ascii_text::<65>(|name| {
-                for len in 63..=65 {
-                    results_folder_names_stay_in_blobs(&name[..len]);
-                }
-            });
+            ascii_text::<63>(results_folder_names_stay_in_blobs);
+            ascii_text::<64>(results_folder_names_stay_in_blobs);
+            ascii_text::<65>(results_folder_names_stay_in_blobs);
         }
     }
 }

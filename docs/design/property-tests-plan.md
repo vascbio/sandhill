@@ -628,9 +628,9 @@ inputs.
 | --- | --- |
 | A checksum's hex has two lowercase digits per byte and reads back | `crates/proto/src/lib.rs:136` |
 | A word quoted for the shell reads back as exactly that word | `crates/proto/src/lib.rs:147` |
-| URL escapes: checking and decoding never crash; strict decoding of an encoded path gives it back | `crates/daemon/src/url.rs:25`–`64` |
+| URL escapes: checking and decoding never crash; strict decoding of an encoded path gives it back (proofs removed on 2026-12-06, see phase 5) | `crates/daemon/src/url.rs:25`–`64` |
 | Removing colour codes leaves no escape character, and text without one is unchanged | `crates/daemon/src/mcp/text.rs:130` |
-| The Quarto fence readers never crash or cut a character in two | `crates/daemon/src/qmd.rs:151`–`218` |
+| The Quarto fence readers never crash or cut a character in two (proof removed on 2026-12-06, see phase 5) | `crates/daemon/src/qmd.rs:151`–`218` |
 | A restored result's run id is never shared by two different file and cell pairs (once that line is its own small function) | `crates/daemon/src/outputs.rs:63` |
 | A server name that passes the check never starts with `-` and holds only letters, digits and `._-@[]:%` | `crates/link/src/ssh.rs:50` |
 | What the install and removal scripts hold unquoted is one of their four paths or a 64-character checksum | `crates/link/src/ssh.rs:549`–`615` |
@@ -849,6 +849,74 @@ dataset, mouse, and R package install or restore checks. The workspace
 reported 851 passed, 2 ignored and 15 filtered per run. The app reported
 820 passed and 3 filtered per run. These timings cover phase 0 setup
 with zero property tests. GitHub timings come from the next push.
+
+### Phase 5: the proofs after their second run (2026-12-06)
+
+The second Kani run (Deep checks, Kani proofs only, on b0ca1928) proved
+2 of the 17 proofs: a run's end and bubblewrap's kernel, in about half a
+minute each. Six ran out of time, eight ran out of memory or probably
+did, and blob names read "Failed" although no check had failed. Kani
+can't run on Juanjose's Mac, so what follows was read from the logs and
+the code, not measured. The Kani code was type-checked with a stand-in
+for Kani's library, and every normal check passes.
+
+**What made them heavy.** Kani unrolls each loop whose end depends on
+the input up to the proof's unwind limit, and a loop inside such a loop
+multiplies. Cutting the sizes alone hadn't been enough, so the heavy
+code was cut out instead:
+- Rust's formatting (`format!`, `write!`): `hex`, `shell_quote`,
+  `restored_run_id` and the install script's text used it. The first
+  three now build their text directly, with the same result (each
+  property test compares it with the old way); the install proofs now
+  check only the script's input check.
+- A text search for each character, a loop within a loop: a server
+  name's marks, the colour codes' escape.
+- Cutting a text with `[..]` where the cut could fail: the standard
+  library builds a failed cut's panic message with loops of its own.
+  The proofs' inputs now cut with `get`, and `path_for` with
+  `split_at_checked`.
+- Reading a path's parts (`parent`, comparing paths): the results
+  folder rule now compares the path's bytes.
+
+**The verdict.** Kani 0.68 says FAILED when a check's status is ERROR,
+CBMC's solver having stopped on it without an answer (most often for
+memory), and counts such a check neither failed nor passed. Blob names'
+"0 of 1830 failed" was that, and the workflow read it as "Kani found an
+input that breaks the rule". It now reads it as "Not checked: CBMC's
+solver stopped with an error, most likely out of memory, so some checks
+have no answer (not a bug)", and "Failed" needs a failed check. The
+warning about unsupported constructs in the logs (`caller_location`,
+foreign functions) comes from compiling the whole crate and appears for
+the two proofs that passed too, so it said nothing about blob names; a
+construct reached for real still reads "Not checked: the proof reaches
+code Kani doesn't support". Kani's output is now regular, not terse:
+the log keeps CBMC's sizes and times, how it stopped and every check's
+status, and a proof not proved gets "Where CBMC was" under its verdict.
+All 17 verdicts of the second run come out the same from the new rule,
+blob names apart.
+
+| Proof | Second run | Now |
+| --- | --- | --- |
+| Checksum hex | Every run of up to 4 bytes; probably out of memory (14 of 30 minutes) | The same; `hex` looks each digit up instead of formatting it |
+| Shell quoting | Every word of up to 3 bytes; probably out of memory (5 of 60) | The same; `shell_quote` builds the word a character at a time instead of `format!` and `replace` |
+| Server names | Up to 6 bytes, unwind 10; out of time (30) | Up to 4 bytes, unwind 6; `Destination::parse` matches the marks directly |
+| Install script paths | ASCII targets up to 24 characters, unwind 66; probably out of memory (30 of 60) | The same sizes; checks `install_component`, the script's input check now in a function of its own, so the script's text (some 50 parts of `format!`) is out of reach. The property test checks the script is written exactly when that check passes |
+| Install script checksums | ASCII checksums of 63, 64 and 65 characters cut from one text, unwind 66; probably out of memory (30 of 60) | Each length its own text, nothing cut; checks `install_component` |
+| Release names | Up to 6 bytes, unwind 9; probably out of memory (10 of 30) | Up to 3 bytes, unwind 7 |
+| Colour codes | Up to 6 bytes, unwind 8; out of time (30) | Up to 4 bytes, unwind 6; the rule looks for the escape byte by byte |
+| Restored run ids | File and cell of up to 3 bytes each, unwind 10; out of time (30) | Up to 2 bytes each, unwind 10; the id is built with `push_str` and the length's `to_string`, which since Rust 1.89 doesn't format, and read back with `split_at_checked` |
+| Blob names | ASCII names of 63, 64 and 65 characters cut from one text, unwind 66; the solver's error (3 of 30) | Each length its own text; `path_for` splits with `split_at_checked` |
+| Results folder names | The same, unwind 67; probably out of memory (11 of 60) | Each length its own text, unwind 66; the path is compared as bytes (folder, `/`, name) |
+| Archive names | Up to 8 bytes, unwind 10; probably out of memory (2 of 30) | Up to 5 bytes, unwind 7; the ending is compared in place, not through a lower-case copy. ".tar.gz" (8 bytes with a stem) is left to the property test |
+| URL decoding never crashes, URL old plus form, URL path round trip | Up to 5 bytes; 2 + 2 around a hex digit; up to 3; all out of time (30) | Removed, their rules left to the property tests: the rules are the heavy code themselves (percent-encoding's formatting, UTF-8 decoding with replacement, the search for "%+") |
+| Quarto fence readers | A line of up to 6 bytes with another of up to 3; probably out of memory (31 of 60) | Removed, its rule left to the property test: the readers are many text searches and Unicode trimming, which no smaller size leaves out |
+| A run's end, bubblewrap's kernel | Proved | Unchanged |
+
+That leaves 13 proofs, one job each. Least sure to fit, because their
+loops within loops are in the code they prove and only their sizes were
+cut: archive names, colour codes, release names, then server names and
+restored run ids. The install, checksum hex, blob and results folder
+proofs lost their heavy parts outright.
 
 ## 7. What couldn't be checked without running anything
 

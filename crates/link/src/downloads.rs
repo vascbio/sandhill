@@ -542,20 +542,24 @@ mod rules {
         }
     }
 
-    /// Kani's proof: every name of up to 6 bytes of UTF-8 (was 8), one
-    /// length at a time (`crate::kani_inputs`): "." and "..", a slash
-    /// anywhere ("a/b", "./a", "a/"), a leading dot ("..a"), and characters
-    /// of up to four bytes. The unwind limit is the 7 lengths tried, plus
-    /// two.
+    /// Kani's proof: every name of up to 3 bytes of UTF-8 (was 6, and 8
+    /// before), one length at a time (`crate::kani_inputs`): "." and "..",
+    /// a slash anywhere ("a/b", "./a", "a/", "/a"), a leading dot ("..a"),
+    /// and characters of up to three bytes. 6 bytes ran out of memory
+    /// (2026-12-06): reading a path's parts is a loop within a loop. The
+    /// check reads only `/` and a leading `.`, both single bytes that are
+    /// never part of a longer character, so longer names are left to the
+    /// property test. The unwind limit covers reading the parts of a
+    /// 3-byte path, a few steps each, with room to spare.
     #[cfg(kani)]
     mod proofs {
         use super::*;
         use crate::kani_inputs::every_text;
 
         #[kani::proof]
-        #[kani::unwind(9)]
+        #[kani::unwind(7)]
         fn a_release_name_stays_in_its_folder() {
-            every_text::<6>(release_name_stays_in_its_folder);
+            every_text::<3>(release_name_stays_in_its_folder);
         }
     }
 }

@@ -53,9 +53,10 @@ impl Destination {
         let ok = !host.is_empty()
             && host.len() <= 255
             && !host.starts_with('-')
-            && host
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "._-@[]:%".contains(c));
+            && host.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(c, '.' | '_' | '-' | '@' | '[' | ']' | ':' | '%')
+            });
         if ok {
             Ok(Destination(host.to_string()))
         } else {
@@ -608,7 +609,11 @@ fn install_manifest(component: &str, target: &str, sha256: &str) -> String {
     )
 }
 
-pub(crate) fn install_script(target: &str, sha256: &str) -> Result<String, Error> {
+/// The component an install script may put at `target`, if `target` is
+/// one of its four paths and `sha256` is 64 lowercase hex digits: all the
+/// script holds unquoted besides its own text. On its own so that Kani's
+/// proof of that rule (`rules`) leaves out the writing of the script.
+fn install_component(target: &str, sha256: &str) -> Result<&'static str, Error> {
     let component = match target {
         DAEMON_PATH => "sandhilld",
         ARK_PATH => "ark",
@@ -623,6 +628,11 @@ pub(crate) fn install_script(target: &str, sha256: &str) -> Result<String, Error
     {
         return Err(Error::Failed("invalid component checksum".into()));
     }
+    Ok(component)
+}
+
+pub(crate) fn install_script(target: &str, sha256: &str) -> Result<String, Error> {
+    let component = install_component(target, sha256)?;
     let (dir, name) = target.rsplit_once('/').expect("allowlisted path");
     let manifest = install_manifest(component, target, sha256);
     let old_bin = legacy_dir(BIN_PATH);
@@ -1553,12 +1563,13 @@ mod rules {
 
     /// What the install script holds unquoted comes only from one of its
     /// four paths and a 64-character lowercase checksum: any other target
-    /// or checksum is refused before the script is written.
+    /// or checksum is refused before the script is written, by the check
+    /// the script starts with (`install_component`).
     pub(super) fn install_script_refuses_other_inputs(target: &str, sha256: &str) {
         if TARGETS.contains(&target) && lowercase_sha256(sha256) {
             return;
         }
-        assert!(install_script(target, sha256).is_err());
+        assert!(install_component(target, sha256).is_err());
     }
 
     #[cfg(test)]
@@ -1634,6 +1645,11 @@ mod rules {
                 sha256 in sha256(),
             ) {
                 install_script_refuses_other_inputs(&target, &sha256);
+                // The script is written exactly when its check passes.
+                prop_assert_eq!(
+                    install_script(&target, &sha256).is_ok(),
+                    install_component(&target, &sha256).is_ok()
+                );
                 if TARGETS.contains(&target.as_str()) && lowercase_sha256(&sha256) {
                     prop_assert!(install_script(&target, &sha256).is_ok());
                 }
@@ -1644,58 +1660,55 @@ mod rules {
     /// Kani's proofs: every input up to the size in each one's comment,
     /// one length at a time, so that Kani knows each input's length
     /// (`crate::kani_inputs`). Each unwind limit is the longest loop the
-    /// proof can reach, plus one or two. The install script's own text
-    /// (some 50 parts) stays within Kani's reach whenever the input could
-    /// be valid, even though the rule returns before writing it then, so
-    /// those two proofs are the heaviest.
+    /// proof can reach, plus one or two. The second run (2026-12-06) ran
+    /// out of time or memory on all three: a server name's marks were
+    /// looked up with a text search for each character, a loop within a
+    /// loop, and the install script's own text (some 50 parts of
+    /// `format!`) stayed within Kani's reach. The marks are now matched
+    /// directly, and the install proofs check the script's input check
+    /// (`install_component`), which writes nothing.
     #[cfg(kani)]
     mod proofs {
         use super::*;
-        use crate::kani_inputs::{ascii_text, every_text};
+        use crate::kani_inputs::{ascii_text, every_ascii_text, every_text};
 
-        /// Every name of up to 6 bytes of UTF-8 (was 8): a leading dash,
-        /// `user@host` names ("a@b.c"), brackets and colons, and characters
-        /// of up to four bytes among them. The 255-byte limit is left to
-        /// the property test. The unwind limit covers looking a character
-        /// up among the eight allowed marks, plus two.
+        /// Every name of up to 4 bytes of UTF-8 (was 6, and 8 before):
+        /// a leading dash, `user@host` names ("a@b"), brackets and colons
+        /// ("[a]:"), and characters of up to four bytes among them. The
+        /// 255-byte limit is left to the property test. The unwind limit
+        /// is the 5 lengths tried, plus one.
         #[kani::proof]
-        #[kani::unwind(10)]
+        #[kani::unwind(6)]
         fn a_destination_that_passes_never_reads_as_an_option() {
-            every_text::<6>(destination_is_a_host_not_an_option);
+            every_text::<4>(destination_is_a_host_not_an_option);
         }
 
-        /// Every ASCII target of up to 24 characters (was every UTF-8 text
-        /// of up to 24 bytes, whose length Kani didn't know; the longest
-        /// path is 23), with a valid checksum. Read from the code, not
-        /// proved here: the four paths are ASCII and the script compares
-        /// whole texts, so a target with a byte past ASCII is refused too.
-        /// The unwind limit is the valid checksum's 64 digits, which the
-        /// rule reads, plus two (was 26).
+        /// Every ASCII target of up to 24 characters (the longest path is
+        /// 23), with a valid checksum. Read from the code, not proved
+        /// here: the four paths are ASCII and the check compares whole
+        /// texts, so a target with a byte past ASCII is refused too. The
+        /// unwind limit is the valid checksum's 64 digits, which the rule
+        /// reads, plus two.
         #[kani::proof]
         #[kani::unwind(66)]
         fn the_install_script_takes_only_its_four_paths() {
             let sha256 = "0123456789abcdef".repeat(4);
-            ascii_text::<24>(|text| {
-                for len in 0..=24 {
-                    install_script_refuses_other_inputs(&text[..len], &sha256);
-                }
-            });
+            every_ascii_text::<24>(|target| install_script_refuses_other_inputs(target, &sha256));
         }
 
-        /// Every ASCII checksum text of 63, 64 or 65 characters (was every
-        /// UTF-8 text of up to 65 bytes, whose length Kani didn't know), for
-        /// the daemon's path. Read from the code, not proved here: the
-        /// script reads the length first and then byte by byte, so a text
-        /// of any other length, or with a byte past ASCII, is refused the
-        /// same way. The unwind limit is the 64 digits, plus two (was 67).
+        /// Every ASCII checksum text of 63, 64 or 65 characters, each
+        /// length its own text, for the daemon's path. Read from the code,
+        /// not proved here: the check reads the length first and then byte
+        /// by byte, so a text of any other length, or with a byte past
+        /// ASCII, is refused the same way. The unwind limit is the 64
+        /// digits, plus two.
         #[kani::proof]
         #[kani::unwind(66)]
         fn the_install_script_takes_only_lowercase_checksums() {
-            ascii_text::<65>(|text| {
-                for len in 63..=65 {
-                    install_script_refuses_other_inputs(DAEMON_PATH, &text[..len]);
-                }
-            });
+            let check = |sha256: &str| install_script_refuses_other_inputs(DAEMON_PATH, sha256);
+            ascii_text::<63>(check);
+            ascii_text::<64>(check);
+            ascii_text::<65>(check);
         }
     }
 }

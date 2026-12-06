@@ -172,20 +172,35 @@ pub fn decode_base64(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
     LENIENT.decode(text)
 }
 
-/// Bytes as lowercase hexadecimal, the way checksums are written.
+/// Bytes as lowercase hexadecimal, the way checksums are written. Each
+/// digit is looked up rather than formatted: Rust's formatting is far too
+/// big for Kani's proof of this rule (`rules`) to finish.
 pub fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(text, "{byte:02x}");
+    for &byte in bytes {
+        text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        text.push(char::from(DIGITS[usize::from(byte & 0xf)]));
     }
     text
 }
 
 /// `word` as one word to a POSIX shell (`sh`): quoted whole, its own
-/// quotes written as `'\''`.
+/// quotes written as `'\''`. Built a character at a time, without
+/// `format!` or `replace`, which are far too big for Kani's proof of
+/// this rule (`rules`) to finish.
 pub fn shell_quote(word: &str) -> String {
-    format!("'{}'", word.replace('\'', r"'\''"))
+    let mut quoted = String::with_capacity(word.len() + 2);
+    quoted.push('\'');
+    for c in word.chars() {
+        if c == '\'' {
+            quoted.push_str(r"'\''");
+        } else {
+            quoted.push(c);
+        }
+    }
+    quoted.push('\'');
+    quoted
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

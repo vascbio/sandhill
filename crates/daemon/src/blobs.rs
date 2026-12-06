@@ -68,13 +68,20 @@ impl BlobStore {
     }
 
     /// `None` unless `hash` is 64 lowercase hex characters, which also keeps
-    /// client-supplied hashes from escaping the blob directory.
+    /// client-supplied hashes from escaping the blob directory. A valid
+    /// hash always splits after two characters; `split_at_checked` says so
+    /// without a cut that could panic, whose message is big for Kani's
+    /// proof (`rules`).
     fn path_for(&self, hash: &str) -> Option<PathBuf> {
         let valid = hash.len() == 64
             && hash
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        valid.then(|| self.dir.join(&hash[..2]).join(&hash[2..]))
+        if !valid {
+            return None;
+        }
+        let (folder, name) = hash.split_at_checked(2)?;
+        Some(self.dir.join(folder).join(name))
     }
 
     pub fn dir(&self) -> &Path {
@@ -212,13 +219,17 @@ pub(crate) mod rules {
 
     /// Kani's proof: every ASCII name of 63, 64 or 65 characters (was every
     /// UTF-8 name of up to 65 bytes, whose length Kani didn't know), each
-    /// length on its own (`crate::kani_inputs`). The rule is about
-    /// 64-character names, so the size is past the plan's six to eight.
-    /// Read from the code, not proved here: the check reads the length
-    /// first, so a name of any other length is refused before its
-    /// characters are read; and it reads byte by byte, so a byte past
+    /// length its own text (`crate::kani_inputs`), so nothing is cut. The
+    /// rule is about 64-character names, so the size is past the plan's
+    /// six to eight. Read from the code, not proved here: the check reads
+    /// the length first, so a name of any other length is refused before
+    /// its characters are read; and it reads byte by byte, so a byte past
     /// ASCII is refused like any other that isn't a lowercase hex digit.
-    /// The unwind limit is the 64 bytes checked, plus two.
+    /// The second run (2026-12-06) ended with CBMC's solver stopping
+    /// without an answer, most likely out of memory: the proof and
+    /// `path_for` both cut texts with `[..]`, whose panic message the
+    /// standard library builds with loops of its own. The unwind limit is
+    /// the 64 bytes checked, plus two.
     #[cfg(kani)]
     mod proofs {
         use super::*;
@@ -228,11 +239,10 @@ pub(crate) mod rules {
         #[kani::unwind(66)]
         fn a_blob_name_never_reaches_outside_the_store() {
             let store = BlobStore::new("/data/store");
-            ascii_text::<65>(|name| {
-                for len in 63..=65 {
-                    only_sha256_names_make_a_path(&store, &name[..len]);
-                }
-            });
+            let check = |name: &str| only_sha256_names_make_a_path(&store, name);
+            ascii_text::<63>(check);
+            ascii_text::<64>(check);
+            ascii_text::<65>(check);
         }
     }
 }

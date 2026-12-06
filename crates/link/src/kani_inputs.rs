@@ -5,6 +5,10 @@
 //! unwind limit, the standard library's loops included; that is what made
 //! the first proofs too big to finish. Only Kani's compiler builds this
 //! module.
+//!
+//! The starts are cut with `get`, never `[..len]`: a cut that can fail
+//! brings in the standard library's work for its panic message, which is
+//! big for Kani and never needed here.
 
 /// Every UTF-8 text of up to `N` bytes, one length at a time, so that each
 /// `check` sees a text whose length Kani knows. Every shorter text is the
@@ -14,11 +18,23 @@ pub(crate) fn every_text<const N: usize>(mut check: impl FnMut(&str)) {
     let bytes: [u8; N] = kani::any();
     if let Ok(text) = std::str::from_utf8(&bytes) {
         for len in 0..=N {
-            if text.is_char_boundary(len) {
-                check(&text[..len]);
+            if let Some(start) = text.get(..len) {
+                check(start);
             }
         }
     }
+}
+
+/// Every ASCII text of up to `N` characters, one length at a time, as
+/// `every_text` does for UTF-8.
+pub(crate) fn every_ascii_text<const N: usize>(mut check: impl FnMut(&str)) {
+    ascii_text::<N>(|text| {
+        for len in 0..=N {
+            if let Some(start) = text.get(..len) {
+                check(start);
+            }
+        }
+    });
 }
 
 /// Any ASCII text of exactly `N` characters: checking UTF-8 on dozens of

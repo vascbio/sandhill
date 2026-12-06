@@ -477,12 +477,12 @@ mod tests {
     }
 }
 
-/// The rule Kani proves for every short line, and the property test tries
-/// for longer ones (`docs/design/property-tests-plan.md`, sections 3.6 and
-/// 3.8). `parse_chunks` itself stays out of the proof: it keeps ids in hash
-/// sets, whose random seed Kani can't take. Kani runs only in GitHub's Deep
-/// checks; normal builds leave out the `proofs` module.
-#[cfg(any(test, kani))]
+/// The rule the property test tries (`docs/design/property-tests-plan.md`,
+/// sections 3.6 and 3.8). Kani proved it for short lines until
+/// 2026-12-06, when its proof was removed: lines of 6 bytes ran out of
+/// memory, because the readers are many text searches and Unicode
+/// trimming, which no smaller size leaves out.
+#[cfg(test)]
 mod rules {
     use super::*;
 
@@ -539,29 +539,6 @@ mod rules {
             fn the_fence_readers_never_crash_or_cut_a_character(line in line(), other in line()) {
                 fence_readers_keep_characters_whole(&line, &other);
             }
-        }
-    }
-
-    /// Kani's proof: every line of up to 6 bytes of UTF-8 (was 8), one
-    /// length at a time, each with every other line or chunk code of up to
-    /// 3 bytes (was 6), whose length is left unknown so that the two
-    /// sizes don't multiply (`crate::kani_inputs`). That is room for a
-    /// fence with its info string ("```r"), a header ("{r a}", "```{r}"),
-    /// "label=", and a character of up to three bytes after a fence or of
-    /// up to four after an indent. A `#| label:` line is longer than 3 bytes, so reading one is
-    /// left to the property test. The unwind limit is the 7 lengths tried,
-    /// plus two.
-    #[cfg(kani)]
-    mod proofs {
-        use super::*;
-        use crate::kani_inputs::{any_text, every_text};
-
-        #[kani::proof]
-        #[kani::unwind(9)]
-        fn the_fence_readers_never_crash_or_cut_a_character() {
-            every_text::<6>(|line| {
-                any_text::<3>(|other| fence_readers_keep_characters_whole(line, other));
-            });
         }
     }
 }
