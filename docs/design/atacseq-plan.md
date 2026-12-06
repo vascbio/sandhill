@@ -189,14 +189,16 @@ numbers the background program already reports):
 | System | Intel/AMD Linux (ARM Linux is refused at Connect) | the same |
 | Cores | 8 | 16 |
 | Memory | 32 GB | 64 GB |
-| Free disk | about 6 times the compressed reads, plus about 20 GB once (BWA's index, the tools' images) | more, for a second study |
 | Containers | Apptainer or Singularity, else Docker this account may use (as approved) | the same |
 | Network | GitHub, Nextflow's plugin registry, and the image registries at Seqera, Galaxy and Quay | the same |
 | Rights | an ordinary account, no administrator password | the same |
 
 **Why lower than RNA-seq's line.** The full RNA-seq pipeline's 64 GB came
 from STAR, which keeps a 30 GB index in memory. BWA, nf-core/atacseq's
-default aligner, needs about 6 GB for the human genome (**estimate**).
+default aligner, peaked at 7.40–7.93 GB of resident memory per sample on the
+lab server (**measured**). Building its index peaked at 4.66 GB. Picard's
+duplicate marking had the highest individual task peak, 28.99 GB in the
+merged K562 group.
 nf-core's steps still ask for up to 12 cores and 72 GB, one kind for 200 GB
 (**read**, 2.1.2's `conf/base.config`), and the limits file caps them at
 the server's size. One known exception: 2.1.2 sorts each group's merged
@@ -204,12 +206,19 @@ coverage in memory (`bedtools sort`), which one user measured at "80-120Gb
 in total" for GRCh38 (**read**, nf-core/atacseq issue 344). The
 development version fixes it; until then, on a server under 64 GB that
 step can fail for deep groups, and section 5 says what Sandhill offers.
-The minimums above are written into the review only after phase 1 has
-measured a real run.
+The [phase 1 run](#phase-1-on-the-lab-server-2026-12-06) measured one server
+with 16 physical cores, 32 logical CPUs and 132.61 GB of usable RAM. The
+8-core, 32-GB review line is still provisional.
+
+**Free disk.** Phase 1 occupied 238.49 GB for work and results with
+18.60 GB of compressed inputs already on the server. The kept BWA index
+and tools' images used another 9.91 GB.
 
 **A typical study** of 6 samples (2 groups of 3) with 50 million read
-pairs each, about 30 GB of compressed reads: about 200 GB of free disk and
-12 to 24 hours on a 16-core server (**estimates**; BWA aligning dominates).
+pairs each, about 30 GB of compressed reads. The first estimate was 200 GB
+free and 12 to 24 hours on a 16-core server. Phase 1 exceeded that disk
+estimate with four smaller samples. The six-sample requirement and runtime
+still need a measurement.
 
 **What a server doesn't need:** an administrator, R or Python of the
 person's own (the analysis's R is set up as for every Guide), a scheduler.
@@ -618,9 +627,9 @@ step. Each warning names the sample and offers Leave Out a Sample….
 **What is kept, and cleaning.** The filtered alignments, per sample and per
 group, are kept and listed with their size, with Delete the Alignments…
 asked in their row, as approved. Deleting the work folder is offered as
-approved (about 5 times the compressed reads, **estimate**). nf-core's
-copy of the genome in `genome/` (about 3 GB, **estimate**) stays while the
-Motifs step needs it and is listed with its size.
+approved (194.02 GB, 10.43 times the compressed reads on the phase 1 run).
+nf-core's copy of the genome in `genome/` (3.15 GB on that run) stays while
+the Motifs step needs it and is listed with its size.
 
 ## 7. The Guide after the peaks
 
@@ -871,9 +880,9 @@ Each ends with something Juanjose opens on real human data.
    pipelines, Your reads with groups and replicates, the review, progress
    rows, Stop and Continue, failures, the kept BWA index, hand-over, Read
    quality and its marks, MultiQC and ataqv paths for the Viewer, and
-   Delete the Work Folder. Draw and approve the screens separately. The
-   lab run measures time, memory and disk per sample, the index and the
-   images to replace the estimates.
+   Delete the Work Folder. Draw and approve the screens separately.
+   [Lab run measurements](#phase-1-on-the-lab-server-2026-12-06) record time,
+   memory and disk per sample, the index and the images.
    *Juanjose opens:* ENCODE's GM12878 and K562 ATAC-seq on the lab server,
    with Read quality beside ENCODE's own numbers (question 11).
 2. **The peaks Guide.** Your samples, Quality check, Nearby genes, Find
@@ -896,9 +905,9 @@ folder, CUT&Tag, CUT&RUN and ChIP-seq, clusters, and public FASTQ.
   each, paired-end 2×100, 35 to 42 million pairs per replicate, 18.6 GB of
   FASTQ in all (**read**, ENCODE's records). ENCODE publishes each
   replicate's NRF, PBC1, PBC2, FRiP, mitochondrial share, usable fragments
-  and its reproducible (IDR) peaks; its TSS enrichment records answered
-  "forbidden" to anonymous reading (**read**). No paper of its own; the
-  expected difference is well known (PU.1, IRF and EBF motifs open in the
+  and its reproducible (IDR) peaks. The experiment JSON also embeds the
+  per-replicate TSS values. The expected difference is well known
+  (PU.1, IRF and EBF motifs open in the
   B-cell line, GATA in K562; **estimate**, not checked against a paper on
   these data).
 - **GSE247591, LNCaP prostate cancer cells, vehicle against 10 nM R1881**
@@ -916,10 +925,11 @@ folder, CUT&Tag, CUT&RUN and ChIP-seq, clusters, and public FASTQ.
 - **Terms:** ENCODE: "freely download, analyze and publish results… without
   restrictions" (**read**); reads in SRA and ENA carry "no use restrictions
   or licensing requirements" (**read**, ENA's policy page).
-- **What the lab server needs for them** (**estimates**, by section 1's
-  rule): about 130 GB free and 6 to 10 hours for the ENCODE pair; about
-  250 GB free and 12 to 24 hours for LNCaP. This Mac needs nothing for the
-  runs, and about 2 to 3 GB to copy one study's tracks for IGV.
+- **What the lab server used for the ENCODE pair** (**measured**): 4 h 12 min
+  for Nextflow and 238.49 GB of work and results with the reads already on
+  the server. The built index and images used another 9.91 GB. LNCaP's
+  earlier estimate of 250 GB free and 12 to 24 hours awaits its run. The
+  ENCODE study's six IGV tracks total 1.579 GB.
 
 ### The gates
 
@@ -945,8 +955,9 @@ taken for a fault.
   overlapped by the peaks Sandhill found for that cell line (its group's
   merged peaks);
 - recorded, with no pass line: FRiP beside ENCODE's, usable fragments
-  beside ENCODE's, and TSS enrichment beside ENCODE's bands (ENCODE's own
-  TSS values aren't public).
+  beside ENCODE's, and TSS enrichment beside ENCODE's bands. The
+  [lab comparison](#phase-1-on-the-lab-server-2026-12-06) also includes the
+  ENCODE TSS values found in the experiment JSON.
 
 If it fails, building stops and the numbers go to Juanjose.
 
@@ -1076,14 +1087,13 @@ Written into the decision files, with the date, once approved.
 
 ## 14. Measurements to make
 
-Each replaces an estimate here, as phase 1 of the RNA-seq plans did:
-- the stub run's result on 26.10.7, and whether the plugin is served;
-- per sample, on the lab server: time, memory and disk of each step, and
-  the work folder's and results' sizes;
-- BWA's index: time, memory, size;
-- the tools' images: count and size;
-- the tracks' sizes, and the time to copy them to the Mac;
-- the Guide's R steps: time and memory on the LNCaP study.
+- The [startup check](#phase-1-startup-check-2026-11-29) confirmed Nextflow
+  26.10.7 can fetch the plugin and start the pinned workflow.
+- The [phase 1 lab run](#phase-1-on-the-lab-server-2026-12-06) measured time,
+  peak memory and retained disk per task, the work and results folders,
+  BWA index time, memory and size, image count and size, and track sizes.
+- Still to measure are the time to copy tracks to the Mac and the Guide's
+  R steps' time and memory on LNCaP.
 
 ## 15. What was read on the web, and what wasn't
 
@@ -1132,8 +1142,9 @@ check them (ENCFF356LFX, ENCFF493CCB, ENCFF766FGL, together about 490 KB).
 - whether featureCounts' summary counts a fragment once when it overlaps
   two consensus regions, and the names of ataqv's fields for uniquely
   placed pairs (its duplicate and peak fields were read in its source);
-- how ENCODE made its TSS list (inferred from its size), and its TSS
-  enrichment values for the studies (not public);
+- how ENCODE made its TSS list (inferred from its size). The later
+  [lab comparison](#phase-1-on-the-lab-server-2026-12-06) found its TSS
+  enrichment values for GM12878 and K562 in the experiment JSON;
 - the GENCODE and IGV names for scaffolds (estimated);
 - excluderanges' BED form (BEDbase answered "not found");
 - any measured time, memory or disk for nf-core/atacseq (its pages give
@@ -1378,3 +1389,260 @@ Questions 382 to 387, on `docs/design/ui/atacseq/screens-page.html`; every recom
 ## Juanjose's answer on the built screens' words (2026-11-29)
 
 Question 397: **the words the builder added beyond the drawings are fine**, as listed in [atacseq-words.md](atacseq-words.md) (Your reads' group lines, the review and progress lines, Read quality's single-end, FRiP and ENCODE-band lines, and leaving a sample out of finished counts).
+
+## Phase 1 on the lab server (2026-12-06)
+
+Find the peaks finished on four paired-end human libraries with GENCODE
+50, nf-core/atacseq 2.2.0dev at `73155d2b`, Nextflow 26.10.7 and
+Apptainer. The analysis used the eight FASTQs in `atac-encode-reads`.
+Their recorded checksums match the portal's files by biological replicate
+and mate. The analysis folder `atac-encode-reads analysis` holds the trace,
+the finished Read quality record and the hand-over.
+
+### Read quality beside ENCODE
+
+Pairs below are **Sandhill / ENCODE**. Sandhill's values come from ataqv
+on the unfiltered, duplicate-marked alignments (mitochondrial share,
+autosomal duplicates and TSS), filtered BAM flagstat's `read1` (usable
+fragments), featureCounts' sample-consensus summary (`Assigned` divided by
+all statuses), and MACS3's peak totals. Sandhill uses the nonduplicate
+share as its NRF stand-in. PBC1 and PBC2 are ENCODE-only values.
+
+| Sample | Mitochondrial % before filtering | Nonduplicate / NRF | ENCODE PBC1 / PBC2 | Usable fragments | FRiP % (consensus / IDR) | ENCODE FRiP % (pseudoreplicated) | TSS enrichment | Sandhill MACS3 peaks |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| GM12878 1 | 13.55 / 13.93 | 0.795037 / 0.797448 | 0.805035 / 5.211989 | 22,552,218 / 23,478,485 | 66.86 / 55.24 | 61.47 | 5.5 / 29.60 | 72,199 |
+| GM12878 2 | 9.70 / 10.31 | 0.885045 / 0.885662 | 0.892109 / 9.578795 | 23,862,929 / 24,897,361 | 58.13 / 46.63 | 52.59 | 4.7 / 23.12 | 78,070 |
+| K562 1 | 11.41 / 12.08 | 0.817700 / 0.817303 | 0.826487 / 5.993679 | 24,927,853 / 25,799,449 | 44.25 / 34.05 | 38.82 | 4.7 / 21.90 | 69,281 |
+| K562 2 | 12.58 / 13.14 | 0.825114 / 0.823590 | 0.832691 / 6.206465 | 23,019,122 / 23,893,400 | 41.59 / 30.53 | 35.42 | 4.5 / 18.51 | 62,117 |
+
+The GRCh38 alignment files in the experiment JSON give ENCODE's
+`frac_mito_reads` on unfiltered alignments and `read1`, NRF, PBC1, PBC2 and
+TSS on the filtered files. Sandhill divides mitochondrial reads by ataqv's
+total reads. ENCODE divides by the sum of mitochondrial and non-mitochondrial
+mapped reads from separate alignments, both before filtering. Individual
+ENCODE TSS metric URLs returned HTTP 403. The experiment JSON includes
+the scores anonymously in each filtered file's `quality_metrics`.
+Per-replicate FRiP comes from the replicate-specific IDR BEDs
+ENCFF917REN, ENCFF614SMH, ENCFF117MSK and ENCFF976CEI and the
+pseudoreplicated BEDs ENCFF851FBD, ENCFF158ORB, ENCFF656YON and ENCFF858JFG,
+in table order. [GM12878 experiment JSON](https://www.encodeproject.org/experiments/ENCSR095QNB/?format=json)
+· [K562 experiment JSON](https://www.encodeproject.org/experiments/ENCSR483RKN/?format=json)
+· [ENCODE mitochondrial share calculation](https://github.com/ENCODE-DCC/atac-seq-pipeline/blob/v1.8.0/src/encode_task_frac_mito.py#L36-L64)
+
+### Gate verdicts
+
+- **Finished and handed over, pass.** All four libraries have peaks. Find
+  the peaks is marked done with `results/peaks/regions.bed`,
+  `region_counts.tsv` and `library_sizes.tsv`. The 136,618 region IDs
+  match in both files, each region has a summit inside it, and the counts
+  contain integers for all four libraries. All four sizes match filtered
+  flagstat and the featureCounts summary totals.
+- **Mitochondrial share, pass.** Absolute differences in table order are
+  0.38, 0.61, 0.67 and 0.56 percentage points, within 5 in every library.
+- **Nonduplicate stand-in versus NRF, pass.** Absolute differences in
+  table order are 0.002411, 0.000617, 0.000397 and 0.001524, within 0.1 in
+  every library.
+- **Reproducible peaks, pass for both cell lines.** Bedtools 2.31.1
+  `intersect -u` counted each ENCODE peak once if it shared at least one
+  base with that cell line's merged MACS3 narrow peaks. An independent
+  interval count agreed. The released pooled BEDs have IDR cutoff 0.05.
+  The conservative BEDs give the same verdict.
+
+| Cell line | Sandhill merged peaks | ENCODE GRCh38 BED | ENCODE peaks overlapped | Verdict at 90% |
+|---|---:|---|---:|---|
+| GM12878 | 89,367 | [ENCFF945SYZ](https://www.encodeproject.org/files/ENCFF945SYZ/) | 149,194 / 155,153 (96.16%) | Pass |
+| K562 | 91,679 | [ENCFF925CYR](https://www.encodeproject.org/files/ENCFF925CYR/) | 118,760 / 123,009 (96.55%) | Pass |
+
+The conservative sets overlap at 134,829 of 138,366 (97.44%) in GM12878
+and 115,596 of 119,271 (96.92%) in K562.
+[GM12878 conservative BED](https://www.encodeproject.org/files/ENCFF346CZA/)
+· [K562 conservative BED](https://www.encodeproject.org/files/ENCFF695IGF/)
+
+FRiP, usable fragments and TSS enrichment are recorded without a pass
+line. All FRiP values are above the 30% benchmark, with different peak
+sets behind the numbers. Sandhill's usable counts are below 25 million
+and above 10 million in all four libraries. ENCODE reaches 25 million in
+K562 replicate 1. Using the GRCh38 bands on the screen (below 5 concerning,
+5–7 acceptable, above 7 ideal), Sandhill's first GM12878 replicate is
+acceptable and the other three are concerning. All four ENCODE scores
+are in the ideal band. ENCODE labels those bands for GRCh38 RefSeq TSS
+annotation. Sandhill used ENCODE's GENCODE v29 gene starts
+(`ENCFF766FGL`) with the GENCODE 50 alignment reference.
+[ENCODE's bands](https://www.encodeproject.org/atac-seq/#standards)
+· [Gene-start BED](https://www.encodeproject.org/files/ENCFF766FGL/)
+
+The TSS methods help explain the gap. ataqv 1.3.1 counts coverage over
+whole high-quality autosomal fragments within 1 kb on either side,
+normalizes against the outer 100 bases at each end, and reports the
+center base. ENCODE v1.8.0 uses shifted reads from the filtered,
+deduplicated BAM, normalizes against the outer 100 bases of a 2 kb
+window on each side, and reports the highest of 400 bins. Whole
+fragments can spread the signal and raise the surrounding coverage.
+The maximum of each saved ataqv profile was less than 0.008 above its
+center score, so changing the choice of position alone would close
+little of this gap.
+[ataqv coverage](https://github.com/ParkerLab/ataqv/blob/1.3.1/src/cpp/Metrics.cpp#L958-L1054)
+· [ataqv score](https://github.com/ParkerLab/ataqv/blob/1.3.1/src/cpp/Metrics.cpp#L1156-L1200)
+· [ENCODE TSS calculation](https://github.com/ENCODE-DCC/atac-seq-pipeline/blob/v1.8.0/src/encode_task_tss_enrich.py#L51-L100)
+
+### Time, memory and disk
+
+Nextflow took **4 h 12 min** from session start to exit and completed all
+189 tasks with zero failures or retries in that session. An earlier
+genome download attempt failed before Nextflow started. The 4 h 12 min
+covers the successful session, including building the index and getting
+the images. Nextflow recorded up to seven tasks and 16 task CPUs at once.
+The server had 16 physical cores, 32 logical CPUs and 132.61 GB RAM.
+
+| What was measured | Result | Estimate it updates |
+|---|---|---|
+| ENCODE study runtime | 4 h 12 min | Section 11's 6–10 h for the ENCODE study |
+| Work folder | 194.02 GB, 10.43 times the 18.60 GB of compressed inputs | Section 6's work-folder estimate of about 5 times the reads |
+| Results | 44.47 GB, including 44.46 GB of nf-core results and 14.48 MB of Sandhill tables and regions | Section 14's results size |
+| Work, results and one-time assets | 238.49 GB for work and results plus 9.91 GB for the index and images, about 248.41 GB with FASTQs already present | Section 1's 6 times the reads plus 20 GB and section 11's 130 GB for this study. This is the retained footprint from one run |
+| BWA MEM | 7.40–7.93 GB peak per sample, 9 min 57 s to 14 min 10 s per sample | Section 1's 6 GB alignment estimate |
+| BWA 0.7.19 index | 38 min 04 s, 4.66 GB peak RAM, 5.425 GB kept in five index files | Section 14's whole-genome measurement, following the small human fixture check |
+| Apptainer images | 25 distinct files used by traced tasks, 4.489 GB on disk (23.1–852.3 MB per image) | Section 14 and the pin's 25-image, 4.49 GB registry estimate |
+| Published reference and filtered alignments | Genome FASTA 3.15 GB. Four sample BAMs 10.80 GB, two merged BAMs 10.78 GB, excluding indexes | Section 6 and the phase 1 background notes |
+| IGV bigWig tracks | GM12878 187.7 MB and 210.4 MB, merged 329.8 MB. K562 234.2 MB and 221.9 MB, merged 395.1 MB. Total 1.579 GB | Section 11's 2–3 GB estimate for this study. Copy time remains to be measured |
+
+Picard duplicate marking used the most memory (27.94–27.95 GB per sample
+and 28.37–28.99 GB per merged group). deepTools' scaled-region matrix took
+12 min 40 s to 13 min 21 s per sample and peaked at 16.09–16.16 GB.
+These measurements leave the review's core and RAM minimums and the
+estimates for LNCaP and a six-sample study provisional.
+
+Each cell below is **task seconds / peak resident memory (MB) / retained
+task disk (MB)**. Time and peak RSS are Nextflow's `realtime` and
+`peak_rss` from `execution_trace_2026-12-06_05-47-57.txt`. The short
+tasks with zero time or zero RSS have that value in the trace. Disk is
+allocated space from `du` on each task directory after completion, with
+staged symlinks counted only as links. The trace has no transient disk
+peak. Times overlap and are measured separately for each task. MB and GB
+are decimal.
+
+**Per sample (140 tasks).**
+
+| Step | GM12878 1 | GM12878 2 | K562 1 | K562 2 |
+|---|---:|---:|---:|---:|
+| Reads, FASTQC | 120.0 / 3,733 / 2.29 | 112.0 / 3,757 / 2.29 | 131.0 / 3,801 / 2.35 | 125.0 / 3,704 / 2.35 |
+| Reads, TRIMGALORE | 157.3 / 82.6 / 6,611 | 148.0 / 68.2 / 6,128 | 166.8 / 96.1 / 7,300 | 159.9 / 88.0 / 6,898 |
+| Alignment, BWA_MEM | 596.9 / 7,404 / 5,746 | 600.3 / 7,504 / 5,345 | 850.4 / 7,910 / 6,540 | 799.3 / 7,928 / 6,181 |
+| Alignment, SAMTOOLS_SORT | 56.7 / 5,577 / 3,805 | 57.7 / 5,573 / 3,774 | 69.7 / 5,584 / 4,694 | 64.5 / 5,583 / 4,437 |
+| Alignment, SAMTOOLS_INDEX | 6.66 / 26.0 / 3.03 | 5.99 / 25.0 / 2.79 | 7.35 / 26.9 / 2.83 | 7.80 / 26.4 / 2.86 |
+| Alignment, SAMTOOLS_IDXSTATS | 0.07 / 12.7 / 0.05 | 0.07 / 3.55 / 0.05 | 0.07 / 3.49 / 0.05 | 0.12 / 3.43 / 0.05 |
+| Alignment, SAMTOOLS_FLAGSTAT | 13.8 / 7.69 / 0.05 | 11.8 / 7.73 / 0.05 | 13.9 / 7.71 / 0.05 | 14.9 / 7.71 / 0.05 |
+| Alignment, SAMTOOLS_STATS | 56.1 / 10.7 / 0.16 | 52.6 / 10.5 / 0.16 | 64.1 / 10.5 / 0.16 | 62.8 / 10.8 / 0.16 |
+| Alignment, PICARD_MERGESAMFILES_LIBRARY | 0.62 / 34.5 / 0.04 | 0.64 / 27.3 / 0.04 | 0.62 / 28.3 / 0.04 | 0.65 / 27.8 / 0.04 |
+| Duplicate marking, PICARD_MARKDUPLICATES | 394.2 / 27,948 / 3,995 | 377.7 / 27,941 / 3,935 | 468.7 / 27,937 / 4,898 | 431.3 / 27,936 / 4,628 |
+| Duplicate marking, SAMTOOLS_INDEX | 5.95 / 25.9 / 3.05 | 5.76 / 25.7 / 2.81 | 9.40 / 26.6 / 2.85 | 6.75 / 26.4 / 2.88 |
+| Duplicate marking, SAMTOOLS_IDXSTATS | 0.07 / 13.2 / 0.05 | 0.07 / 11.8 / 0.05 | 0.07 / 3.56 / 0.05 | 0.07 / 12.4 / 0.05 |
+| Duplicate marking, SAMTOOLS_FLAGSTAT | 12.2 / 7.82 / 0.05 | 11.3 / 7.45 / 0.05 | 14.7 / 7.80 / 0.05 | 13.3 / 7.59 / 0.05 |
+| Duplicate marking, SAMTOOLS_STATS | 54.8 / 10.6 / 0.16 | 52.5 / 10.6 / 0.16 | 65.2 / 10.7 / 0.16 | 61.0 / 10.5 / 0.16 |
+| Filtering, BAMTOOLS_FILTER | 311.0 / 14.3 / 2,527 | 342.0 / 14.5 / 2,840 | 370.0 / 14.4 / 3,150 | 349.0 / 14.6 / 2,958 |
+| Filtering, SAMTOOLS_SORT (before orphan removal) | 56.2 / 5,550 / 3,397 | 58.8 / 5,545 / 3,716 | 61.8 / 5,551 / 3,922 | 57.7 / 5,549 / 3,667 |
+| Filtering, BAM_REMOVE_ORPHANS | 98.0 / 22.0 / 3,258 | 107.0 / 22.2 / 3,561 | 111.0 / 22.2 / 3,716 | 110.0 / 22.2 / 3,474 |
+| Filtering, SAMTOOLS_SORT (after orphan removal) | 32.2 / 5,547 / 2,393 | 37.9 / 5,541 / 2,689 | 37.8 / 5,549 / 2,947 | 34.3 / 5,544 / 2,767 |
+| Filtering, SAMTOOLS_INDEX | 4.21 / 25.5 / 2.85 | 4.21 / 25.2 / 2.61 | 4.99 / 22.9 / 2.56 | 4.54 / 23.9 / 2.59 |
+| Filtering, SAMTOOLS_IDXSTATS | 0.08 / 3.58 / 0.05 | 0.07 / 8.93 / 0.05 | 0.07 / 8.72 / 0.05 | 0.07 / 9.28 / 0.05 |
+| Filtering, SAMTOOLS_FLAGSTAT | 8.17 / 7.70 / 0.05 | 9.09 / 7.48 / 0.05 | 9.69 / 7.56 / 0.05 | 8.60 / 7.29 / 0.05 |
+| Filtering, SAMTOOLS_STATS | 37.0 / 9.48 / 0.15 | 39.9 / 9.57 / 0.15 | 44.0 / 9.51 / 0.15 | 39.9 / 9.49 / 0.15 |
+| Quality, PICARD_COLLECTMULTIPLEMETRICS | 104.3 / 2,313 / 0.18 | 105.8 / 2,414 / 0.19 | 114.8 / 2,449 / 0.20 | 99.9 / 2,314 / 0.19 |
+| Signal, BEDTOOLS_GENOMECOV | 51.8 / 2,954 / 862.0 | 55.4 / 2,000 / 1,014 | 61.1 / 5,274 / 1,204 | 56.2 / 4,788 / 1,146 |
+| Signal, UCSC_BEDGRAPHTOBIGWIG | 18.0 / 105.7 / 187.8 | 19.0 / 83.3 / 210.5 | 23.0 / 111.7 / 234.3 | 22.0 / 122.8 / 222.0 |
+| Peaks, MACS3_CALLPEAK | 117.0 / 1,048 / 18.0 | 127.6 / 1,090 / 19.5 | 135.2 / 1,137 / 16.6 | 126.2 / 1,088 / 14.9 |
+| Peaks, FRIP_SCORE | 75.0 / 64.8 / 0.06 | 81.0 / 68.5 / 0.06 | 84.0 / 62.7 / 0.06 | 79.0 / 58.3 / 0.06 |
+| Peaks, MULTIQC_CUSTOM_PEAKS | 0.01 / 0.00 / 0.06 | 0.02 / 3.04 / 0.06 | 0.01 / 0.00 / 0.06 | 0.01 / 0.00 / 0.06 |
+| Quality, ATAQV | 86.2 / 85.4 / 6.97 | 91.1 / 80.5 / 7.50 | 98.5 / 79.7 / 6.49 | 90.3 / 77.0 / 5.84 |
+| Peaks, HOMER_ANNOTATEPEAKS | 553.8 / 17,538 / 16.6 | 558.4 / 17,576 / 17.9 | 552.9 / 17,549 / 15.5 | 546.5 / 17,475 / 13.9 |
+| Quality, DEEPTOOLS_PLOTFINGERPRINT | 9.00 / 1,459 / 1.35 | 13.0 / 1,518 / 1.55 | 14.0 / 1,515 / 1.68 | 10.0 / 1,521 / 1.63 |
+| Signal plots, DEEPTOOLS_COMPUTEMATRIX_REFERENCE_POINT | 18.0 / 1,024 / 81.8 | 18.0 / 1,034 / 87.3 | 19.0 / 1,024 / 92.1 | 19.0 / 1,017 / 90.9 |
+| Signal plots, DEEPTOOLS_PLOTHEATMAP | 11.0 / 1,349 / 12.1 | 12.0 / 1,351 / 12.9 | 13.0 / 591.7 / 13.5 | 11.0 / 1,350 / 13.1 |
+| Signal plots, DEEPTOOLS_COMPUTEMATRIX_SCALE_REGIONS | 760.0 / 16,091 / 2,852 | 761.0 / 16,159 / 3,084 | 801.0 / 16,146 / 3,303 | 779.0 / 16,144 / 3,263 |
+| Signal plots, DEEPTOOLS_PLOTPROFILE | 80.0 / 5,687 / 0.07 | 81.0 / 5,489 / 0.07 | 83.0 / 12,267 / 0.07 | 75.0 / 5,418 / 0.07 |
+
+**Per cell line (24 tasks).**
+
+| Step | GM12878 | K562 |
+|---|---:|---:|
+| Group alignment, PICARD_MERGESAMFILES_REPLICATE | 374.9 / 1,484 / 5,119 | 404.1 / 1,477 / 5,671 |
+| Group duplicate marking, PICARD_MARKDUPLICATES | 493.3 / 28,367 / 5,116 | 532.3 / 28,995 / 5,665 |
+| Group duplicate marking, SAMTOOLS_INDEX | 7.25 / 27.0 / 2.91 | 8.30 / 27.1 / 3.01 |
+| Group duplicate marking, SAMTOOLS_IDXSTATS | 0.07 / 3.54 / 0.05 | 0.07 / 11.9 / 0.05 |
+| Group duplicate marking, SAMTOOLS_FLAGSTAT | 14.8 / 7.65 / 0.05 | 16.0 / 7.55 / 0.05 |
+| Group duplicate marking, SAMTOOLS_STATS | 69.5 / 9.55 / 0.16 | 76.1 / 10.3 / 0.16 |
+| Group peaks, MACS3_CALLPEAK | 243.7 / 2,040 / 21.0 | 272.7 / 2,166 / 20.7 |
+| Group signal, BEDTOOLS_GENOMECOV | 93.9 / 5,681 / 1,715 | 105.9 / 5,184 / 2,241 |
+| Group signal, UCSC_BEDGRAPHTOBIGWIG | 32.0 / 162.5 / 329.8 | 41.0 / 198.0 / 395.1 |
+| Group peaks, FRIP_SCORE | 154.0 / 75.5 / 0.06 | 162.0 / 76.9 / 0.06 |
+| Group peaks, MULTIQC_CUSTOM_PEAKS | 0.01 / 0.00 / 0.06 | 0.01 / 0.00 / 0.06 |
+| Group peaks, HOMER_ANNOTATEPEAKS | 546.1 / 17,612 / 20.0 | 553.1 / 17,533 / 20.1 |
+
+**Shared (25 tasks).**
+
+| Step | Seconds / peak RSS in MB / retained MB |
+|---|---:|
+| Reference, GUNZIP_TSS_BED | 0.01 / 3.57 / 0.96 |
+| Reference, GUNZIP_BLACKLIST | 0.01 / 3.82 / 0.06 |
+| Input, SAMPLESHEET_CHECK | 0.00 / 4.96 / 0.04 |
+| Reference, GUNZIP_GTF | 8.70 / 5.50 / 4,689 |
+| Reference, GUNZIP_FASTA | 10.5 / 5.60 / 3,151 |
+| Reference, SAMTOOLS_FAIDX | 1.94 / 6.88 / 0.05 |
+| Reference, GET_AUTOSOMES | 0.00 / 4.78 / 0.04 |
+| Reference, GENOME_BLACKLIST_REGIONS | 0.00 / 8.05 / 0.07 |
+| Reference, GTF2BED | 43.0 / 11,625 / 91.3 |
+| Reference, BWA_INDEX | 2,284 / 4,658 / 5,425 |
+| Sample consensus, MACS3_CONSENSUS | 3.00 / 14.1 / 64.7 |
+| Peaks, PLOT_MACS3_QC | 3.00 / 317.7 / 2.60 |
+| Sample consensus, SUBREAD_FEATURECOUNTS | 21.0 / 234.5 / 7.86 |
+| Sample consensus, HOMER_ANNOTATEPEAKS | 552.7 / 17,750 / 28.6 |
+| Reports, ATAQV_MKARV | 0.63 / 5.78 / 5.37 |
+| Peaks, PLOT_HOMER_ANNOTATEPEAKS | 4.00 / 252.7 / 0.12 |
+| Sample consensus, DESEQ2_QC | 13.0 / 810.0 / 6.90 |
+| Group consensus, MACS3_CONSENSUS | 2.00 / 113.6 / 47.9 |
+| Reports, IGV | 0.00 / 3.00 / 0.18 |
+| Group peaks, PLOT_MACS3_QC | 3.00 / 265.9 / 1.90 |
+| Group consensus, SUBREAD_FEATURECOUNTS | 23.0 / 136.9 / 8.36 |
+| Group peaks, PLOT_HOMER_ANNOTATEPEAKS | 2.00 / 246.6 / 0.11 |
+| Group consensus, DESEQ2_QC | 13.0 / 826.7 / 7.27 |
+| Group consensus, HOMER_ANNOTATEPEAKS | 542.8 / 17,653 / 30.5 |
+| Reports, MULTIQC | 18.3 / 234.3 / 15.6 |
+
+### The two Read quality screen findings
+
+- **Usable fragments warning.** The daemon's `Measure::Usable` sets
+  `Warning` at 10 million through just under 25 million and `Fail` below
+  10 million. The approved drawing also gives its 23.1-million example a
+  warning mark. Section 6 and the card's words call for a note in the
+  middle band and a warning below 10 million. The app's warning tile and
+  Guide rail count every outcome other than `Pass`, and the usable
+  fragments table uses the warning colour below 25 million. Four of the
+  12 marks come from this band. The smallest fix is to put the four
+  middle-band messages in Read quality's existing plain notes, drop the
+  middle-band table tint, and use `Warning` below 10 million. Reassess
+  the saved quality numbers when opening the screen so the fix works for
+  this run. [Daemon bands](../../crates/daemon/src/quick/reads/pipeline/atac_quality/words.rs)
+  · [App marks and table](../../app/src/quick/guided/reads/atac/quality.rs)
+  · [Approved drawing](ui/atacseq/screens-page.html)
+- **Acceptable nonduplicate and TSS bands.** The daemon's shared `band`
+  function explicitly maps acceptable to `Warning` and concerning to
+  `Fail`. This accounts for four acceptable nonduplicate marks, one
+  acceptable TSS mark, and three concerning TSS marks among the 12.
+  Section 6 calls the middle bands acceptable and the approved drawing
+  uses ideal examples for both measures. The warning treatment for these
+  acceptable bands comes from the implementation. The usable-fragments
+  fix would leave eight marks. [Daemon bands](../../crates/daemon/src/quick/reads/pipeline/atac_quality/words.rs)
+  · [Approved drawing](ui/atacseq/screens-page.html)
+- **Dimmed MultiQC button.** The 1.65 MB HTML exists at
+  `results/pipeline/multiqc/narrow_peak/atac-encode-reads-analysis_multiqc_report.html`.
+  The task passes the analysis title to MultiQC, which puts it in the
+  filename. The daemon looks for `multiqc_report.html` at that location
+  and saves an empty `multiqc_report` path. The app enables the button
+  only when that path is present. ataqv's fixed `html/index.html` exists
+  and was saved. The smallest fix is to let the daemon resolve the
+  default name or a single title-prefixed report in that folder, both
+  when saving the quality record and when opening a saved analysis whose
+  path is empty. The existing button can open the path it receives.
+  [Default path](../../crates/proto/src/atac.rs)
+  · [Daemon report lookup](../../crates/daemon/src/quick/reads/pipeline/atac_quality.rs)
+  · [App button](../../app/src/quick/guided/reads/atac/quality.rs)
