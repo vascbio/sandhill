@@ -68,6 +68,8 @@ Read quality
 • The opening sentence uses “reads” for a single-end study and “reads or read pairs” for a mixed study.
 • Passing marks can say “in [number] measured samples” or “in the other [number] samples” and use the singular “sample” when there is one. The usable count says “at or above ENCODE’s 25 million per replicate” and uses reads, fragments, or reads or fragments as measured.
 • “Peaks: [range] in the other samples, at least a third of the median.”
+• “[Sample]: [number] million usable [reads or fragments]. ENCODE’s target is 25 million per replicate.” This is a plain note from 10 million up to the target.
+• “[Sample]: [number] million usable [reads or fragments]. This is below Sandhill’s warning line of 10 million.”
 • “[Sample]: [percent] aligned. ENCODE says above 95% is ideal and above 80% may be acceptable.”
 • “[Sample]: [percent] of autosomal reads are nonduplicates. The ENCODE library-complexity bands are above 90%, 70–90%, and below 70%. This is a stand-in for ENCODE’s NRF.”
 • “[Sample]: Sandhill’s fragment-size check did not find both features. ENCODE expects a peak under 100 bases and a bump from 147 to 294 bases.”

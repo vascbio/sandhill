@@ -60,15 +60,8 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
 
 pub(crate) fn rail(quality: &AtacQuality) -> Option<String> {
     let names = quality
-        .samples
-        .iter()
-        .filter(|sample| {
-            sample
-                .checks
-                .iter()
-                .any(|check| check.outcome != GuidedOutcome::Pass)
-        })
-        .map(|sample| sample.sample.clone())
+        .warned_samples()
+        .map(str::to_owned)
         .collect::<Vec<_>>();
     let count = quality
         .checks
@@ -154,10 +147,18 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> V
     for check in &report.checks {
         notes = notes.child(mark_line(check.outcome, check.text.clone(), true));
     }
+    for note in &report.advisories {
+        notes = notes.child(muted(note.clone()));
+    }
     if let Some(state) =
         state.filter(|state| state.stage == PipelineStage::Done && state.counts.is_some())
     {
-        if let Some(Asking::LeaveOut(sample)) = &page.pipeline.asking {
+        let can_leave_out =
+            |name: &str| state.assignment_samples.iter().any(|sample| sample == name);
+        if let Some(Asking::LeaveOut(sample)) = &page.pipeline.asking
+            && can_leave_out(sample)
+            && report.warned_samples().any(|name| name == sample)
+        {
             notes = notes.child(ask_row(
                 format!("Leave out {sample}?"),
                 "Its column leaves the region counts. The regions stay as found.".into(),
@@ -166,7 +167,7 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> V
                 pipeline,
                 &pipeline.leave_out,
             ));
-        } else if state.assignment_samples.len() > 1 {
+        } else if state.assignment_samples.len() > 1 && report.warned_samples().any(can_leave_out) {
             notes = notes.child(
                 row().child(
                     small_button(
@@ -360,8 +361,6 @@ pub(super) fn table(samples: &[AtacQualitySample]) -> View {
                 p.faint
             } else if ix == 2 && sample.usable_fragments.is_some_and(|n| n < 10_000_000) {
                 p.err
-            } else if ix == 2 && sample.usable_fragments.is_some_and(|n| n < 25_000_000) {
-                p.warn
             } else {
                 p.text
             };

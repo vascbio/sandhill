@@ -170,20 +170,20 @@ fn your_reads_draws_guessed_confirmed_sheet_and_names_without_numbers() {
 fn report(single_end: bool, one: bool) -> AtacQuality {
     let samples = NAMES[..if one { 1 } else { 4 }].iter().enumerate().map(|(i, &name)| {
         let paired = !(single_end && (i >= 2 || one));
-        let flagged = i == 1;
+        let flagged = i == 1 && !single_end;
         let checks = if flagged { vec![GuidedCheck {
-            text: "GM12878_2: 23.1 million usable fragments. ENCODE’s target is 25 million per replicate.".into(),
-            outcome: GuidedOutcome::Warning,
+            text: "GM12878_2: TSS enrichment is 4.7. ENCODE’s GRCh38 bands are below 5, 5–7, and above 7.".into(),
+            outcome: GuidedOutcome::Fail,
         }] } else { Vec::new() };
         AtacQualitySample {
             sample: name.into(),
             paired,
             reads: Some((38_000_000 + (i * 200_000)) as u64),
-            usable_fragments: Some(if flagged { 23_100_000 } else { 26_600_000 }),
+            usable_fragments: Some(if i == 1 { 23_100_000 } else { 26_600_000 }),
             alignment: Some(0.986),
             mitochondrial: (paired || i == 2).then_some(0.182),
             duplicate_autosomal: (paired || i == 2).then_some(0.086),
-            tss_enrichment: paired.then_some(14.2),
+            tss_enrichment: paired.then_some(if flagged { 4.7 } else { 14.2 }),
             frip: (!one).then_some(0.41),
             peaks: Some([96_412, 88_960, 104_233, 98_600][i]),
             fragment_sizes: if paired { vec![(50, 100), (180, 40), (390, 15)] } else { vec![] },
@@ -201,6 +201,13 @@ fn report(single_end: bool, one: bool) -> AtacQuality {
         sentence: format!("{} samples, 38 million read pairs each.", samples.len()),
         samples,
         checks,
+        advisories: if one {
+            vec![]
+        } else {
+            vec![
+            "GM12878_2: 23.1 million usable fragments. ENCODE’s target is 25 million per replicate.".into(),
+        ]
+        },
         notes: vec!["Mitochondrial reads are counted before filtering.".into()],
         table: "results/peaks/read_quality.tsv".into(),
         multiqc_report: Some(ATAC_MULTIQC.into()),
@@ -365,6 +372,11 @@ fn read_quality_draws_figures_dashes_report_buttons_and_the_finished_leave_out()
     ] {
         has(&app, "quality-single-end", label);
     }
+    assert!(
+        !app.screen()
+            .matches("id:quality-single-end >> id:atac-leave-out")
+            .unwrap()
+    );
     for label in [
         "FRiP needs two or more samples with peaks",
         "The steps after Read quality need two or more samples with peaks",

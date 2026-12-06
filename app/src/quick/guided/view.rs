@@ -710,6 +710,9 @@ fn frame(s: &Shown) -> View {
                             drawn.status = GuidedStatus::Warning;
                             summary
                         } else {
+                            if drawn.status == GuidedStatus::Warning {
+                                drawn.status = GuidedStatus::Done;
+                            }
                             report.sentence.clone()
                         }
                     } else {

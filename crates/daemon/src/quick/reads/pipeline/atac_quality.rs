@@ -386,7 +386,7 @@ pub(super) fn measure(
         .iter()
         .map(|sample| measure_sample(project, sample, assignments.get(&sample.name).copied()))
         .collect();
-    let checks = words::assess(&mut samples, organism);
+    let (checks, advisories) = words::assess(&mut samples, organism);
     let mut text = String::from(
         "sample\tpaired_end\treads_or_pairs\ttrimmed\talignment\thigh_quality_autosomal_share\tusable_fragments\tmitochondrial\tduplicate_autosomal\ttss_enrichment\tfrip\tfragments_assigned\tfragments_counted\tpeaks\n",
     );
@@ -417,6 +417,7 @@ pub(super) fn measure(
         sentence: words::sentence(&samples),
         samples,
         checks,
+        advisories,
         notes: words::NOTES.iter().map(|line| (*line).into()).collect(),
         table: TABLE.into(),
         multiqc_report: has(Assay::Atac.multiqc()),
@@ -434,64 +435,55 @@ pub(crate) fn saved(project: &Path) -> Option<AtacQuality> {
     serde_json::from_slice(&fs::read(project.join(QUALITY)).ok()?).ok()
 }
 
-/// Open results made before the screens as well. The old record left out
-/// ataqv's single-end numbers even when the source JSON had them.
+/// Apply the current bands to the saved measurements.
 pub(crate) fn for_view(project: &Path) -> Option<AtacQuality> {
     let mut report = saved(project)?;
-    if !report.sentence.starts_with("Read quality for ") {
-        return Some(report);
-    }
     let analysis = crate::quick::guided::read(project).ok();
     let pipeline = analysis
         .as_ref()
         .and_then(|a| a.reads.as_ref()?.pipeline.as_ref());
-    let (reference, source_samples) = if let Some(pipeline) = pipeline {
-        (
-            &pipeline.reference,
-            pipeline
-                .atac
-                .as_ref()
-                .map(|atac| atac.samples.clone())
-                .unwrap_or_default(),
-        )
-    } else {
-        let Ok(work) = super::work(project) else {
-            return Some(report);
-        };
+    if let Some(pipeline) = pipeline {
+        let samples = pipeline.atac.as_ref().map_or(&[][..], |atac| &atac.samples);
+        update_words(project, &mut report, Some(&pipeline.reference), samples);
+    } else if let Ok(work) = super::work(project) {
         let samples: Vec<_> = work
             .active_samples()
             .into_iter()
             .filter_map(|row| row.atac)
             .collect();
         let reference = work.plan.reference.reference;
-        update_words(project, &mut report, &reference, &samples);
-        return Some(report);
-    };
-    update_words(project, &mut report, reference, &source_samples);
+        update_words(project, &mut report, Some(&reference), &samples);
+    } else {
+        let reference = analysis
+            .as_ref()
+            .and_then(|a| a.reads.as_ref()?.reference.as_ref());
+        update_words(project, &mut report, reference, &[]);
+    }
     Some(report)
 }
 
 fn update_words(
     project: &Path,
     report: &mut AtacQuality,
-    reference: &sandhill_proto::ReadsReferenceUsed,
+    reference: Option<&sandhill_proto::ReadsReferenceUsed>,
     source_samples: &[sandhill_proto::AtacSample],
 ) {
-    let organism = if reference.origin.is_gencode() {
-        reference.organism
-    } else {
-        ReadsOrganism::Other
-    };
-    for sample in report.samples.iter_mut().filter(|sample| !sample.paired) {
-        if let Some(metrics) = source_samples
-            .iter()
-            .find(|row| row.assignment.sample == sample.sample)
-            .and_then(|row| ataqv(project, &row.pipeline_sample()))
-        {
-            apply_ataqv(sample, &metrics);
+    let organism = reference
+        .filter(|reference| reference.origin.is_gencode())
+        .map_or(ReadsOrganism::Other, |reference| reference.organism);
+    // Records before the screens left out single-end ataqv numbers.
+    if report.sentence.starts_with("Read quality for ") {
+        for sample in report.samples.iter_mut().filter(|sample| !sample.paired) {
+            if let Some(metrics) = source_samples
+                .iter()
+                .find(|row| row.assignment.sample == sample.sample)
+                .and_then(|row| ataqv(project, &row.pipeline_sample()))
+            {
+                apply_ataqv(sample, &metrics);
+            }
         }
     }
-    report.checks = words::assess(&mut report.samples, organism);
+    (report.checks, report.advisories) = words::assess(&mut report.samples, organism);
     report.sentence = words::sentence(&report.samples);
     report.notes = words::NOTES.iter().map(|line| (*line).into()).collect();
 }

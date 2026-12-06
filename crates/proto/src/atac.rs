@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GuidedCheck, PipelineStepState, ReadsSheet};
+use crate::{GuidedCheck, GuidedOutcome, PipelineStepState, ReadsSheet};
 
 pub const ATAC_COUNTS: &str = "results/peaks/region_counts.tsv";
 pub const ATAC_REGIONS: &str = "results/peaks/regions.bed";
@@ -179,8 +179,23 @@ pub struct AtacQuality {
     /// Passing measurements summarized across samples, followed by individual flags.
     #[serde(default)]
     pub checks: Vec<GuidedCheck>,
+    /// Per-sample results in acceptable bands, displayed without marks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub advisories: Vec<String>,
     pub notes: Vec<String>,
     pub table: String,
     pub multiqc_report: Option<String>,
     pub ataqv_report: Option<String>,
+}
+
+impl AtacQuality {
+    pub fn warned_samples(&self) -> impl Iterator<Item = &str> {
+        self.samples.iter().filter_map(|sample| {
+            sample
+                .checks
+                .iter()
+                .any(|check| check.outcome != GuidedOutcome::Pass)
+                .then_some(sample.sample.as_str())
+        })
+    }
 }

@@ -8,7 +8,7 @@ pub(super) const NOTES: [&str; 3] = [
     "Sandhill’s FRiP counts each fragment once across the consensus regions. ENCODE’s benchmark uses its own reproducible peaks, so compare with care.",
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Measure {
     Alignment,
     Usable,
@@ -18,6 +18,11 @@ enum Measure {
     Frip,
     Peaks,
     HighQuality,
+}
+
+enum Assessment {
+    Check(GuidedCheck),
+    Note(String),
 }
 
 impl Measure {
@@ -53,33 +58,35 @@ impl Measure {
         value: f64,
         organism: ReadsOrganism,
         median: f64,
-    ) -> Option<GuidedCheck> {
+    ) -> Option<Assessment> {
         let name = &sample.sample;
         let (outcome, text) = match self {
             Self::Alignment => (
-                band(value, 80., 95.),
+                band(value, 80., 95., false),
                 format!(
                     "{name}: {value:.1}% aligned. ENCODE says above 95% is ideal and above 80% may be acceptable."
                 ),
             ),
             Self::Usable => {
-                let outcome = if value >= 25. {
-                    Mark::Pass
-                } else if value >= 10. {
-                    Mark::Warning
-                } else {
-                    Mark::Fail
-                };
+                let outcome = band(value, 10., 25., true);
                 let unit = if sample.paired { "fragments" } else { "reads" };
+                let depth = if (9.95..10.).contains(&value) || (24.95..25.).contains(&value) {
+                    format!("{value:.6}").trim_end_matches('0').into()
+                } else {
+                    format!("{value:.1}")
+                };
+                let detail = if outcome == Some(Mark::Fail) {
+                    "This is below Sandhill’s warning line of 10 million."
+                } else {
+                    "ENCODE’s target is 25 million per replicate."
+                };
                 (
                     outcome,
-                    format!(
-                        "{name}: {value:.1} million usable {unit}. ENCODE’s target is 25 million per replicate; Sandhill flags fewer than 10 million."
-                    ),
+                    format!("{name}: {depth} million usable {unit}. {detail}"),
                 )
             }
             Self::Nonduplicate => (
-                band(value, 70., 90.),
+                band(value, 70., 90., false),
                 format!(
                     "{name}: {value:.1}% of autosomal reads are nonduplicates. The ENCODE library-complexity bands are above 90%, 70–90%, and below 70%. This is a stand-in for ENCODE’s NRF."
                 ),
@@ -87,14 +94,14 @@ impl Measure {
             Self::FragmentSizes => {
                 if value > 0. {
                     (
-                        Mark::Pass,
+                        Some(Mark::Pass),
                         format!(
                             "{name}: Both fragment-size features are visible, a peak under 100 bases and a bump from 147 to 294."
                         ),
                     )
                 } else {
                     (
-                        Mark::Warning,
+                        Some(Mark::Warning),
                         format!(
                             "{name}: Sandhill’s fragment-size check did not find both features. ENCODE expects a peak under 100 bases and a bump from 147 to 294 bases."
                         ),
@@ -104,14 +111,14 @@ impl Measure {
             Self::Tss => {
                 let (acceptable, ideal, source) = tss_bands(organism)?;
                 (
-                    band(value, acceptable, ideal),
+                    band(value, acceptable, ideal, false),
                     format!(
                         "{name}: TSS enrichment is {value:.1}. {source} are below {acceptable}, {acceptable}–{ideal}, and above {ideal}."
                     ),
                 )
             }
             Self::Frip => (
-                band(value, 20., 30.),
+                band(value, 20., 30., false),
                 format!(
                     "{name}: {value:.1}% of fragments counted were in consensus regions. ENCODE’s peak benchmark is above 30%, with above 20% acceptable."
                 ),
@@ -120,7 +127,7 @@ impl Measure {
                 let peaks = whole(value);
                 if value * 3. < median {
                     (
-                        Mark::Warning,
+                        Some(Mark::Warning),
                         format!(
                             "{name}: {peaks} peaks, fewer than a third of the study median ({}).",
                             whole(median)
@@ -129,18 +136,21 @@ impl Measure {
                 } else if value == 0. {
                     return None;
                 } else {
-                    (Mark::Pass, format!("{name}: {peaks} peaks."))
+                    (Some(Mark::Pass), format!("{name}: {peaks} peaks."))
                 }
             }
             Self::HighQuality if value < 50. => (
-                Mark::Warning,
+                Some(Mark::Warning),
                 format!(
                     "{name}: {value:.1}% are high-quality autosomal alignments. Check the organism, duplicate and mitochondrial shares."
                 ),
             ),
             Self::HighQuality => return None,
         };
-        Some(GuidedCheck { outcome, text })
+        Some(match outcome {
+            Some(outcome) => Assessment::Check(GuidedCheck { outcome, text }),
+            None => Assessment::Note(text),
+        })
     }
 
     fn pass(
@@ -223,13 +233,13 @@ impl Measure {
     }
 }
 
-fn band(value: f64, acceptable: f64, ideal: f64) -> Mark {
-    if value > ideal {
-        Mark::Pass
+fn band(value: f64, acceptable: f64, ideal: f64, include_ideal: bool) -> Option<Mark> {
+    if value > ideal || (include_ideal && value == ideal) {
+        Some(Mark::Pass)
     } else if value >= acceptable {
-        Mark::Warning
+        None
     } else {
-        Mark::Fail
+        Some(Mark::Fail)
     }
 }
 
@@ -244,7 +254,7 @@ fn tss_bands(organism: ReadsOrganism) -> Option<(f64, f64, &'static str)> {
 pub(super) fn assess(
     samples: &mut [AtacQualitySample],
     organism: ReadsOrganism,
-) -> Vec<GuidedCheck> {
+) -> (Vec<GuidedCheck>, Vec<String>) {
     let mut peaks: Vec<_> = samples.iter().filter_map(|sample| sample.peaks).collect();
     peaks.sort_unstable();
     let median = if peaks.is_empty() {
@@ -257,25 +267,33 @@ pub(super) fn assess(
     }
     let mut passes = Vec::new();
     let mut flags = Vec::new();
+    let mut advisories = Vec::new();
     for measure in Measure::ALL {
         let mut passed = Vec::new();
         let before = flags.len();
+        let before_notes = advisories.len();
         for (i, sample) in samples.iter_mut().enumerate() {
             if let Some(value) = measure.value(sample)
-                && let Some(check) = measure.check(sample, value, organism, median)
+                && let Some(assessment) = measure.check(sample, value, organism, median)
             {
-                if check.outcome == Mark::Pass {
-                    passed.push((i, value));
-                } else {
-                    flags.push(check.clone());
+                match assessment {
+                    Assessment::Check(check) => {
+                        if check.outcome == Mark::Pass {
+                            passed.push((i, value));
+                        } else {
+                            flags.push(check.clone());
+                        }
+                        sample.checks.push(check);
+                    }
+                    Assessment::Note(note) => advisories.push(note),
                 }
-                sample.checks.push(check);
             }
         }
-        passes.extend(measure.pass(&passed, samples, organism, flags.len() != before));
+        let has_other_bands = flags.len() != before || advisories.len() != before_notes;
+        passes.extend(measure.pass(&passed, samples, organism, has_other_bands));
     }
     passes.extend(flags);
-    passes
+    (passes, advisories)
 }
 
 fn read_unit<'a>(
@@ -344,4 +362,74 @@ pub(super) fn sentence(samples: &[AtacQualitySample]) -> String {
     }
     sentence.push('.');
     sentence
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_failed_bands_get_warning_marks() {
+        use Measure::*;
+
+        let sample = AtacQualitySample {
+            sample: "GM12878_1".into(),
+            paired: true,
+            ..Default::default()
+        };
+        let fail = Some(Mark::Fail);
+        let pass = Some(Mark::Pass);
+        let warning = Some(Mark::Warning);
+        let cases = [
+            (Usable, 9.999999, Some(fail)),
+            (Usable, 10., Some(None)),
+            (Usable, 24.999999, Some(None)),
+            (Usable, 25., Some(pass)),
+            (Nonduplicate, 69.999, Some(fail)),
+            (Nonduplicate, 70., Some(None)),
+            (Nonduplicate, 90., Some(None)),
+            (Nonduplicate, 90.001, Some(pass)),
+            (Tss, 4.999, Some(fail)),
+            (Tss, 5., Some(None)),
+            (Tss, 7., Some(None)),
+            (Tss, 7.001, Some(pass)),
+            (Alignment, 79.999, Some(fail)),
+            (Alignment, 80., Some(None)),
+            (Alignment, 95., Some(None)),
+            (Alignment, 95.001, Some(pass)),
+            (Frip, 19.999, Some(fail)),
+            (Frip, 20., Some(None)),
+            (Frip, 30., Some(None)),
+            (Frip, 30.001, Some(pass)),
+            (FragmentSizes, 0., Some(warning)),
+            (FragmentSizes, 1., Some(pass)),
+            (Peaks, 9., Some(warning)),
+            (Peaks, 10., Some(pass)),
+            (HighQuality, 49.999, Some(warning)),
+            (HighQuality, 50., None),
+        ];
+        for (measure, value, expected) in cases {
+            let outcome = measure
+                .check(&sample, value, ReadsOrganism::Human, 30.)
+                .map(|assessment| match assessment {
+                    Assessment::Check(check) => Some(check.outcome),
+                    Assessment::Note(_) => None,
+                });
+            assert_eq!(outcome, expected, "{measure:?} at {value}");
+        }
+        let mut samples = [AtacQualitySample {
+            usable_fragments: Some(22_552_218),
+            duplicate_autosomal: Some(0.205),
+            tss_enrichment: Some(5.5),
+            ..sample
+        }];
+        let (checks, advisories) = assess(&mut samples, ReadsOrganism::Human);
+        assert!(checks.is_empty());
+        assert!(samples[0].checks.is_empty());
+        assert_eq!(advisories.len(), 3);
+        assert_eq!(
+            advisories[0],
+            "GM12878_1: 22.6 million usable fragments. ENCODE’s target is 25 million per replicate."
+        );
+    }
 }

@@ -600,6 +600,9 @@ differs, this wins.
   a single-end sample lacks show a dash with one explanatory line.
   MultiQC and ataqv each have a button. Leaving a sample out of a
   finished run removes its count column and keeps the consensus regions.
+  Read quality counts only failed checks as warnings (question 778,
+  2026-12-06). Acceptable values appear as plain notes. In Read quality
+  the Leave Out a Sample… menu offers samples with failed checks.
   Both counts (built 2026-11-28, phase 4b of the plan): Read quality ends
   with "Both counts, side by side": two cards with Use These Counts, per
   sample, per gene with the figure and the genes that differ most, the

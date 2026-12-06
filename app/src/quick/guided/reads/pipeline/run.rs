@@ -653,13 +653,26 @@ impl Workbench {
     /// the one picked is asked about in the row.
     pub fn pipeline_pick_leave_out(&self) {
         use nsh_core::element::desktop::{MenuItem, popup_menu};
-        let names: Vec<String> = self.pipeline_untracked(|g| {
-            let Some(state) = g.state.as_ref() else {
+        let atac = self.is_atac();
+        let names: Vec<String> = self.guide.reads.with_untracked(|reads| {
+            let Some(state) = reads.pipeline.state.as_ref() else {
                 return Vec::new();
             };
-            if self.is_atac() && state.stage == sandhill_proto::PipelineStage::Done {
+            if atac && state.stage == sandhill_proto::PipelineStage::Done {
                 return if state.counts.is_some() && state.assignment_samples.len() > 1 {
-                    state.assignment_samples.clone()
+                    reads
+                        .atac
+                        .quality
+                        .iter()
+                        .flat_map(|quality| quality.warned_samples())
+                        .filter(|name| {
+                            state
+                                .assignment_samples
+                                .iter()
+                                .any(|sample| sample == *name)
+                        })
+                        .map(str::to_owned)
+                        .collect()
                 } else {
                     Vec::new()
                 };

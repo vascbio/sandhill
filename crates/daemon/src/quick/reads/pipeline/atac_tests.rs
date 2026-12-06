@@ -503,6 +503,40 @@ fn atac_stand_in_hands_over_counts_and_read_quality_and_deletes_the_work_folder(
     assert!(!fixture.work.work_folder.exists());
     assert!(project.join(ATAC_COUNTS).is_file() && kept.is_dir());
 
+    let mut older = quality;
+    let sample = &mut older.samples[0];
+    sample.usable_fragments = Some(22_552_218);
+    sample.duplicate_autosomal = Some(0.205);
+    sample.tss_enrichment = Some(5.5);
+    let old_warning = sandhill_proto::GuidedCheck {
+        outcome: sandhill_proto::GuidedOutcome::Warning,
+        text: "Old warning".into(),
+    };
+    sample.checks.push(old_warning.clone());
+    older.checks.push(old_warning);
+    let saved = serde_json::to_string(&older).unwrap();
+    let path = project.join(".sandhill/pipeline/atac-quality.json");
+    fs::write(&path, &saved).unwrap();
+    let reopened = atac_quality::for_view(project).unwrap();
+    for measurement in [
+        "22.6 million usable fragments",
+        "79.5% of autosomal reads are nonduplicates",
+        "TSS enrichment is 5.5",
+    ] {
+        assert!(
+            reopened
+                .advisories
+                .iter()
+                .any(|note| note.contains(measurement))
+        );
+    }
+    assert!(
+        !reopened
+            .warned_samples()
+            .any(|name| name == older.samples[0].sample)
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), saved);
+
     let regions = fs::read(project.join(ATAC_REGIONS)).unwrap();
     let original_peaks = state.samples[0].atac.as_ref().unwrap().peaks;
     let initial = guided::read(project)
