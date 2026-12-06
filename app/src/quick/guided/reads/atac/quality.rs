@@ -31,6 +31,7 @@ pub(crate) const LAST: &str =
     "Read quality is the last step for now: the steps after it aren’t built yet.";
 const WAITING: &str = "Read quality opens once the peaks are found.";
 const EXPLANATION: &str = "How good each sample’s library is, from the measurements nf-core’s tools made, against ENCODE’s marks for ATAC-seq.";
+const TSS_METHOD: &str = "TSS enrichment follows ENCODE’s ATAC-seq pipeline v1.8.0 and uses filtered, deduplicated alignments.";
 
 pub(crate) struct Page<'a> {
     pub report: Option<&'a AtacQuality>,
@@ -215,7 +216,7 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> V
     if let Some(detail) = single_end_note(&report.samples) {
         body = body.child(line(detail, p.muted).test_id("atac-single-end-note"));
     }
-    body = body.child(table(&report.samples));
+    body = body.child(table(&report.samples)).child(muted(TSS_METHOD));
     for (title, detail, path, name, id) in [
         (
             "Open MultiQC’s Report",
@@ -300,9 +301,6 @@ fn single_end_note(samples: &[AtacQualitySample]) -> Option<String> {
     }
     if single.iter().any(|s| s.duplicate_autosomal.is_none()) {
         missing.push("nonduplicates".into());
-    }
-    if single.iter().any(|s| s.tss_enrichment.is_none()) {
-        missing.push("TSS enrichment".into());
     }
     let ataqv = if missing.is_empty() {
         String::new()

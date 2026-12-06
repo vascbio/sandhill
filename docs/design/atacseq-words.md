@@ -51,7 +51,8 @@ Find the peaks progress and handover
 
 Read quality
 
-• The single-end note begins “[Sample] is single-end”, “[Samples] are single-end” or “Every sample is single-end”, followed by “with one end of each fragment there are no fragment sizes.” When measurements are missing it adds “Where ataqv has no measurement for [measurements], the table shows —.” The measurements can be mitochondrial share, nonduplicates or TSS enrichment. For mixed studies it adds “The fragment-size figure draws paired-end samples only.”
+• The single-end note begins “[Sample] is single-end”, “[Samples] are single-end” or “Every sample is single-end”, followed by “with one end of each fragment there are no fragment sizes.” When measurements are missing it adds “Where ataqv has no measurement for [measurements], the table shows —.” The measurements can be mitochondrial share or nonduplicates. For mixed studies it adds “The fragment-size figure draws paired-end samples only.”
+• “TSS enrichment follows ENCODE’s ATAC-seq pipeline v1.8.0 and uses filtered, deduplicated alignments.”
 • “Median usable reads”
 • “Usable reads (millions)” and “Usable reads or fragments (millions)”
 • The figure axes read “Fragment length (bases)”, “Fragments (scaled)”, “Distance from the gene start”, “Mean signal (reads per million)”, “Usable fragments (millions)” and “Fragments in consensus regions (%)”.

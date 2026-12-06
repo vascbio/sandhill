@@ -176,6 +176,9 @@ pub struct AtacQualitySample {
 pub struct AtacQuality {
     pub sentence: String,
     pub samples: Vec<AtacQualitySample>,
+    /// The TSS scores were measured from filtered alignments using ENCODE v1.8.0.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub encode_tss: bool,
     /// Passing measurements summarized across samples, followed by individual flags.
     #[serde(default)]
     pub checks: Vec<GuidedCheck>,

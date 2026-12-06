@@ -603,6 +603,8 @@ differs, this wins.
   Read quality counts only failed checks as warnings (question 778,
   2026-12-06). Acceptable values appear as plain notes. In Read quality
   the Leave Out a Sample… menu offers samples with failed checks.
+  TSS enrichment uses ENCODE's v1.8.0 method on filtered, deduplicated
+  alignments (question 779, 2026-12-06). The ataqv report remains available.
   Both counts (built 2026-11-28, phase 4b of the plan): Read quality ends
   with "Both counts, side by side": two cards with Use These Counts, per
   sample, per gene with the figure and the genes that differ most, the

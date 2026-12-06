@@ -200,6 +200,7 @@ fn report(single_end: bool, one: bool) -> AtacQuality {
     AtacQuality {
         sentence: format!("{} samples, 38 million read pairs each.", samples.len()),
         samples,
+        encode_tss: true,
         checks,
         advisories: if one {
             vec![]
@@ -330,6 +331,7 @@ fn read_quality_draws_figures_dashes_report_buttons_and_the_finished_leave_out()
         "Aligned: 98.6%",
         "23.1 million usable fragments",
         "What to look at",
+        "TSS enrichment follows ENCODE’s ATAC-seq pipeline v1.8.0",
         "Open MultiQC’s Report",
         "Open ataqv’s Report",
         "Leave Out a Sample…",

@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use super::{Assay, SheetSample, Work, atac_outputs, quality};
 
+mod tss;
 mod words;
 
 const QUALITY: &str = ".sandhill/pipeline/atac-quality.json";
@@ -163,7 +164,6 @@ struct AtaqvMetrics {
     total_autosomal_reads: Option<u64>,
     total_mitochondrial_reads: Option<u64>,
     duplicate_autosomal_reads: Option<u64>,
-    tss_enrichment: Option<f64>,
     #[serde(default)]
     fragment_length_counts: Vec<(u32, u64, Option<f64>)>,
 }
@@ -183,7 +183,6 @@ fn apply_ataqv(sample: &mut AtacQualitySample, metrics: &AtaqvMetrics) {
         metrics.duplicate_autosomal_reads,
         metrics.total_autosomal_reads,
     );
-    sample.tss_enrichment = metrics.tss_enrichment.filter(|n| n.is_finite() && *n >= 0.);
     if sample.paired {
         sample.high_quality_autosomal_share = fraction(metrics.hqaa, metrics.total_reads);
     }
@@ -386,14 +385,47 @@ pub(super) fn measure(
         .iter()
         .map(|sample| measure_sample(project, sample, assignments.get(&sample.name).copied()))
         .collect();
+    let source_samples: Vec<_> = active.iter().filter_map(|row| row.atac.clone()).collect();
+    let scores = tss::measure(project, work, active);
+    apply_tss(&mut samples, &source_samples, scores.as_ref());
     let (checks, advisories) = words::assess(&mut samples, organism);
+    let has = |path: &str| project.join(path).is_file().then(|| path.into());
+    let quality = AtacQuality {
+        sentence: words::sentence(&samples),
+        samples,
+        encode_tss: scores.is_some(),
+        checks,
+        advisories,
+        notes: words::NOTES.iter().map(|line| (*line).into()).collect(),
+        table: TABLE.into(),
+        multiqc_report: has(Assay::Atac.multiqc()),
+        ataqv_report: has(ATAC_ATAQV),
+    };
+    save(project, &quality)?;
+    Ok(quality)
+}
+
+fn apply_tss(
+    samples: &mut [AtacQualitySample],
+    sources: &[sandhill_proto::AtacSample],
+    scores: Option<&BTreeMap<String, f64>>,
+) {
+    for sample in samples {
+        sample.tss_enrichment = sources
+            .iter()
+            .find(|row| row.assignment.sample == sample.sample)
+            .and_then(|row| scores?.get(&row.pipeline_sample()).copied());
+    }
+}
+
+fn save(project: &Path, quality: &AtacQuality) -> Result<()> {
     let mut text = String::from(
         "sample\tpaired_end\treads_or_pairs\ttrimmed\talignment\thigh_quality_autosomal_share\tusable_fragments\tmitochondrial\tduplicate_autosomal\ttss_enrichment\tfrip\tfragments_assigned\tfragments_counted\tpeaks\n",
     );
     fn cell(value: Option<impl ToString>) -> String {
         value.map_or_else(|| "NA".into(), |value| value.to_string())
     }
-    for row in &samples {
+    for row in &quality.samples {
         let values = [
             row.sample.clone(),
             row.paired.to_string(),
@@ -412,23 +444,8 @@ pub(super) fn measure(
         ];
         writeln!(text, "{}", values.join("\t"))?;
     }
-    let has = |path: &str| project.join(path).is_file().then(|| path.into());
-    let quality = AtacQuality {
-        sentence: words::sentence(&samples),
-        samples,
-        checks,
-        advisories,
-        notes: words::NOTES.iter().map(|line| (*line).into()).collect(),
-        table: TABLE.into(),
-        multiqc_report: has(Assay::Atac.multiqc()),
-        ataqv_report: has(ATAC_ATAQV),
-    };
     crate::files::write_atomic(&project.join(TABLE), text.as_bytes())?;
-    crate::files::write_atomic(
-        &project.join(QUALITY),
-        &serde_json::to_vec_pretty(&quality)?,
-    )?;
-    Ok(quality)
+    crate::files::write_atomic(&project.join(QUALITY), &serde_json::to_vec_pretty(quality)?)
 }
 
 pub(crate) fn saved(project: &Path) -> Option<AtacQuality> {
@@ -438,6 +455,27 @@ pub(crate) fn saved(project: &Path) -> Option<AtacQuality> {
 /// Apply the current bands to the saved measurements.
 pub(crate) fn for_view(project: &Path) -> Option<AtacQuality> {
     let mut report = saved(project)?;
+    let mut updated_tss = false;
+    let lock = (!report.encode_tss)
+        .then(|| super::try_lock(project).ok())
+        .flatten();
+    if lock.is_some() {
+        report = saved(project)?;
+        if !report.encode_tss
+            && let Ok(work) = super::work(project)
+        {
+            let active = work.active_samples();
+            if let Some(scores) = tss::measure(project, &work, &active) {
+                let sources: Vec<_> = active.into_iter().filter_map(|row| row.atac).collect();
+                apply_tss(&mut report.samples, &sources, Some(&scores));
+                report.encode_tss = true;
+                updated_tss = true;
+            }
+        }
+    }
+    if !report.encode_tss {
+        apply_tss(&mut report.samples, &[], None);
+    }
     let analysis = crate::quick::guided::read(project).ok();
     let pipeline = analysis
         .as_ref()
@@ -458,6 +496,9 @@ pub(crate) fn for_view(project: &Path) -> Option<AtacQuality> {
             .as_ref()
             .and_then(|a| a.reads.as_ref()?.reference.as_ref());
         update_words(project, &mut report, reference, &[]);
+    }
+    if updated_tss && let Err(error) = save(project, &report) {
+        tracing::warn!(%error, "could not save updated ATAC TSS enrichment");
     }
     Some(report)
 }

@@ -478,7 +478,7 @@ fn atac_stand_in_hands_over_counts_and_read_quality_and_deletes_the_work_folder(
     assert_eq!(quality.samples[0].frip, Some(0.6));
     assert_eq!(quality.samples[0].mitochondrial, Some(0.15));
     assert_eq!(quality.samples[0].duplicate_autosomal, Some(0.06));
-    assert_eq!(quality.samples[0].tss_enrichment, Some(8.5));
+    assert_eq!(quality.samples[0].tss_enrichment, None);
     assert_eq!(
         quality.samples[0].tss_profile[2..4],
         [(-500, 7.), (500, 6.)]
@@ -516,6 +516,13 @@ fn atac_stand_in_hands_over_counts_and_read_quality_and_deletes_the_work_folder(
     older.checks.push(old_warning);
     let saved = serde_json::to_string(&older).unwrap();
     let path = project.join(".sandhill/pipeline/atac-quality.json");
+    fs::write(&path, &saved).unwrap();
+    let legacy = atac_quality::for_view(project).unwrap();
+    assert_eq!(legacy.samples[0].tss_enrichment, None);
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+
+    older.encode_tss = true;
+    let saved = serde_json::to_string(&older).unwrap();
     fs::write(&path, &saved).unwrap();
     let reopened = atac_quality::for_view(project).unwrap();
     for measurement in [
@@ -609,7 +616,7 @@ fn a_single_end_sample_finishes_with_its_peaks_and_the_available_ataqv_numbers()
     let report = atac_quality::saved(&fixture.project).unwrap();
     let sample = &report.samples[0];
     assert_eq!(sample.duplicate_autosomal, Some(0.06));
-    assert_eq!(sample.tss_enrichment, Some(8.5));
+    assert_eq!(sample.tss_enrichment, None);
     assert_eq!(sample.mitochondrial, Some(0.15));
     assert_eq!(sample.usable_fragments, Some(30_000_000));
     assert_eq!(sample.frip, None);

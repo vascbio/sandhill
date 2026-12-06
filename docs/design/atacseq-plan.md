@@ -605,15 +605,26 @@ a third kind of table needs no new mechanism.
 | Mitochondrial share | ataqv, on the alignments before filtering | shown, never a warning by itself; its cost shows in usable fragments | nf-core: some cell types and tissues give "typically 20–80%" (**read**) |
 | Duplicates (a stand-in for library complexity) | ataqv: duplicates among reads on the autosomes (`duplicate_autosomal_reads` of `total_autosomal_reads`, **read**, its source) | 1 minus that share, against ENCODE's ATAC bands for NRF: ideal above 0.9, acceptable 0.7 to 0.9, concerning under 0.7 | ENCODE's ATAC-seq library complexity table (**read**). Its real measures (NRF, PBC1, PBC2) need the read positions before duplicates are removed, which nf-core neither keeps nor computes; the step says this is a stand-in. Autosomes only, because mitochondrial DNA is small and heavily duplicated and would make a sample look worse than it is |
 | Fragment sizes | Picard's insert sizes, and ataqv's | a nucleosome-free peak under 100 bases and a mononucleosome bump between 147 and 294 bases | ENCODE: both "must be present" (**read**); Sandhill's rule for "present" (a local high in each range) proposed and tried on phase 1's data |
-| TSS enrichment | ataqv, "calculated according to the ENCODE data standards" (**read**), on ENCODE's gene starts | human: concerning under 5, acceptable 5 to 7, ideal above 7; mouse: ENCODE's mm10 row, acceptable 10 to 15, ideal above 15, as a proposal | ENCODE's table (**read**) |
+| TSS enrichment | ENCODE v1.8.0 on nf-core's filtered, deduplicated BAM and the shipped gene starts. Shift the reads towards their cut sites, take 400 bins over 2 kb on either side, divide by the background in the outer 100 bases at each end, and report the highest bin | Human: concerning under 5, acceptable 5 to 7, ideal above 7. Mouse: ENCODE's mm10 bands of 10 to 15 acceptable and above 15 ideal, proposed and untested for GRCm39 | [ENCODE's bands](https://www.encodeproject.org/atac-seq/#standards) and [v1.8.0 calculation](https://github.com/ENCODE-DCC/atac-seq-pipeline/blob/v1.8.0/src/encode_task_tss_enrich.py#L51-L100) |
 | FRiP | featureCounts' summary on the consensus regions: fragments assigned, out of all it read, as DiffBind reports FRiP | ideal above 0.3, acceptable above 0.2; a warning under 0.2 (proposed for this measure) | ENCODE: "should be >0.3, though values greater than 0.2 are acceptable" (**read**), but on its own reproducible peaks; that the summary counts each fragment once is checked when building |
 | Peaks per sample | MACS3 | shown; a warning under a third of the study's median, the Quality check's rule for library sizes | ENCODE's numbers (more than 150,000 replicated, 70,000 IDR peaks; **read**) describe its own pooled and reproducible sets made with a looser cut-off: shown as context, not used as a pass mark |
 | Replicates agreeing | the Quality check's PCA and correlation on the region counts | the Quality check's rules | ENCODE uses IDR, which nf-core doesn't compute |
 
 ataqv gets each sample's alignments with duplicates marked but nothing yet
 filtered, its own peaks, the gene starts and the mitochondrial name
-(**read**, 2.1.2's workflow), so one file per sample gives most of the
-numbers; FRiP is the exception, for the reason in section 2.
+(**read**, 2.1.2's workflow), so one file per sample gives the mitochondrial,
+nonduplicate and high-quality shares. The ataqv report keeps its own
+calculations. Read quality's TSS score uses the ENCODE calculation
+(question 779, 2026-12-06) and its FRiP uses featureCounts.
+
+The TSS calculation uses the pysam already in nf-core's pinned deepTools
+image, the published BAM and index, and the gene starts passed to the
+pipeline. It runs when Read quality is prepared and when a saved analysis
+with a legacy score is opened. The four finished human libraries scored
+30.30, 23.61, 22.11 and 18.71 against ENCODE's 29.60, 23.12, 21.90 and
+18.51 in GM12878 replicate order followed by K562 replicate order. Each
+was ideal and within 2.4% of ENCODE. A small indexed alignment with a
+known peak-to-background ratio of 8 scored 8.
 
 **Figures:** fragment sizes per sample, signal around gene starts
 (deepTools' profile), usable fragments per sample and FRiP per sample.
