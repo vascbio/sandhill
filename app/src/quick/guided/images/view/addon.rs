@@ -260,7 +260,7 @@ pub fn review_view(
         row()
             .child(
                 prose(
-                    "Added to sandhill-imaging in Sandhill’s own folder. In Settings → R and Python it shows under sandhill-imaging.",
+                    "Added to sandhill-imaging in Sandhill’s own folder. In Welcome → R and Python it shows under sandhill-imaging.",
                 )
                 .flex_1()
                 .min_w(px(0.0)),

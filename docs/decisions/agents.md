@@ -15,8 +15,8 @@ differs, this wins.
   with no agent signed in, the right column opens on Plots and the AI tab
   says how to sign in (Juanjose, 2026-11-29, question 390; `window.md`):
   "Sign in to Claude Code or Codex to start a conversation: Settings, then
-  Agents.", above Open Agents (question 392; "…Agents in Welcome." until
-  Welcome became the Settings window, 2026-12-01). While the message
+  Agents in Welcome.", above Open Agents (question 392; "…Agents." from
+  2026-12-01 to 2026-12-06, while Welcome was the Settings window). While the message
   box shows its own Open Agents (the chosen agent isn't installed), the
   line goes without one, so the tab never shows two (Juanjose,
   2026-11-29). An agent whose sign-in Sandhill hasn't checked yet counts
@@ -173,7 +173,7 @@ differs, this wins.
   Connectors · Usage, beside the device tabs, each the page it was
   (Juanjose, 2026-11-27, `docs/design/ui/welcome-sidebar/sidebar-page.html`:
   Skills, Connectors and Usage were sidebar rows of their own). Its pages
-  show the device chosen in Settings, and a link from a project window or
+  show the device chosen in Welcome, and a link from a project window or
   its AI pane (Manage Accounts…, Open Agents, the usage line) brings that
   window's device; Explore a Table's Set Up an AI Helper… brings This Mac.
   Agents are turned on or off on Settings → Agents (Juanjose, 2026-11-15), a

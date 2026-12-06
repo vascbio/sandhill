@@ -320,7 +320,7 @@ pub fn note(s: impl Into<String>) -> View {
 
 /// The hairline of a box or a choice: the line, as buttons, menus and
 /// dialogs have it (the main window's Start page had a stronger one in
-/// Dark until stage 4 of `docs/design/welcome-back-plan.md`).
+/// Dark until stage 4 of `docs/design/done/welcome-back-plan.md`).
 pub fn box_line() -> AdaptiveColor {
     wp().line
 }

@@ -1,6 +1,6 @@
 //! Welcome (the Settings window from 2026-12-01 to 2026-12-06) on nsh's
 //! headless driver, with no window: Sandhill starts on Welcome alone (stage
-//! 2 of `docs/design/welcome-back-plan.md`), and ⌘, opens it on General; a folder opened from This Mac's
+//! 2 of `docs/design/done/welcome-back-plan.md`), and ⌘, opens it on General; a folder opened from This Mac's
 //! page opens in the main window, lists there and can be pinned; General's
 //! theme is saved; Connect to Server refuses names it can't use; a device
 //! is renamed from its right-click menu; Trusted Folders lists the folder
@@ -44,7 +44,7 @@ fn wait_settings(home: &std::path::Path, ok: impl Fn(&serde_json::Value) -> bool
 }
 
 /// Waits until Welcome shows, in front: the ☰ menu's Welcome brings it
-/// back as it was left (stage 4 of `docs/design/welcome-back-plan.md`).
+/// back as it was left (stage 4 of `docs/design/done/welcome-back-plan.md`).
 fn shown(app: &mut Headless) {
     for _ in 0..100 {
         if app
@@ -343,7 +343,7 @@ fn settings_opens_projects_and_keeps_its_settings() {
         .unwrap();
     app.wait_for_gone("id:project-capsule-atac", long).unwrap();
     // It was the last project: the main window closes and Welcome stays
-    // (stage 3 of `docs/design/welcome-back-plan.md`). gbm opens again,
+    // (stage 3 of `docs/design/done/welcome-back-plan.md`). gbm opens again,
     // and Welcome comes back from the ☰ menu.
     support::welcome_back(&mut app, long);
     app.on_pick_paths(vec![project.clone()]).unwrap();

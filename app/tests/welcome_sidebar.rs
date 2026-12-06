@@ -1,6 +1,6 @@
 //! Welcome's sidebar as Juanjose chose it on 2026-11-27 (direction B of
 //! `docs/design/ui/welcome-sidebar/sidebar-page.html`), back since stage 1
-//! of `docs/design/welcome-back-plan.md` (the Settings window's eight rows
+//! of `docs/design/done/welcome-back-plan.md` (the Settings window's eight rows
 //! from 2026-12-01 to 2026-12-06), on nsh's headless driver against a
 //! test-owned sandhilld and a temporary home, with This Mac and one saved
 //! server, lab-gpu, that isn't connected:

@@ -28,13 +28,15 @@ where an older plan differs, this wins.
   stopping their daemons (Juanjose, 2026-11-08). Save edits first; failures keep the
   app open. Never force-kill remaining processes without a separate confirmation.
   Ordinary Disconnect/Reconnect and daemon upgrades retain independent processes.
-  Closing the last project shows the main window's Start page, and
-  closing the main window (its red button, File → Close Window ⇧⌘W) asks
-  the quit question at once, as ⌘Q does, closing no project one by one
-  (Juanjose, 2026-11-30, `docs/design/done/welcome-to-main-window-plan.md`,
-  built 2026-12-01; closing a project returned to Welcome until then).
-  The quit question always shows in the main window; closing the
-  Settings window only hides it and never asks. The quit question (Juanjose,
+  Closing a project alone still returns to Welcome when it is the last;
+  closing the main window (its red button, File → Close Window ⇧⌘W)
+  closes its projects one by one, asking as each one's × does, and brings
+  Welcome back (Juanjose, 2026-12-06,
+  `docs/design/done/welcome-back-plan.md`; from 2026-12-01 to 2026-12-06
+  closing the last project showed the Start page and closing the main
+  window asked the quit question at once). The quit question shows in the
+  main window while it is open, else in Welcome; closing Welcome while
+  the main window is open only hides it. The quit question (Juanjose,
   2026-11-13) is a 380px card: the crane and "Quit Sandhill?" on one row,
   one sentence naming the connected devices, then full-width buttons stacked:
   Keep Running and Quit (default), Stop All and Quit, Cancel. A stop failure
@@ -128,7 +130,7 @@ where an older plan differs, this wins.
   and a Back button at its foot (Juanjose, 2026-11-27,
   `docs/design/ui/welcome-sidebar/sidebar-page.html`: it was the sidebar
   row On This Computer, whose title said This Computer on a server too).
-  It shows the device chosen in Settings, and lists, any time and per device,
+  It shows the device chosen in Welcome, and lists, any time and per device,
   Sandhill's folder part by part with sizes, the places the system
   decides (macOS's folders for `dev.sandhill.ide` and the temporary socket
   folder), shared folders Sandhill created for agent accounts,
@@ -154,7 +156,7 @@ where an older plan differs, this wins.
   the older versions' files. Builds of `main` and local builds stay full.
 - A damaged helper download (Juanjose, 2026-12-06, Q707 B): when ty, ruff
   or Ark arrives damaged, Connect still installs sandhilld and connects;
-  the damaged file is thrown away, and the server's page in Settings says
+  the damaged file is thrown away, and the server's page in Welcome says
   which helper is missing, why, and what it turns off until a later
   Connect brings it.
 - ARM Linux servers are dropped for now (Juanjose, 2026-11-25). Sandhill keeps
@@ -246,6 +248,6 @@ where an older plan differs, this wins.
   work keeps completed mask blocks when stopped and can reuse them with
   the same inputs. Detect the NVIDIA card, driver and compute capability
   on the server and offer the pinned CUDA runtime with its review in
-  Find the cells and list it in Settings. Bio-Formats is a separate
+  Find the cells and list it in Welcome's R and Python. Bio-Formats is a separate
   reviewed addition and reads fluorescence VSI by window on the
   measuring device.

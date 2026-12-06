@@ -1,5 +1,5 @@
 //! Start an Analysis → A study in GEO in Welcome (where Sandhill starts
-//! again since stage 2 of `docs/design/welcome-back-plan.md`), on nsh's
+//! again since stage 2 of `docs/design/done/welcome-back-plan.md`), on nsh's
 //! headless driver, against a
 //! test-owned sandhilld whose GEO is a local stand-in serving saved copies
 //! of NCBI's pages for GSE159851 (`crates/daemon/tests/fixtures/geo`), so

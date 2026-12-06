@@ -2,7 +2,7 @@
 //! test-owned sandhilld in its own state folder: the devices with open
 //! projects, Open on Another Device… and the title bar's `+`, which open
 //! Welcome on the device's page (stage 4 of
-//! `docs/design/welcome-back-plan.md`), USAGE and its rings (one opens its details in the menu's place), the device's
+//! `docs/design/done/welcome-back-plan.md`), USAGE and its rings (one opens its details in the menu's place), the device's
 //! header, Restart sandhilld (this Mac's running daemon offers it rather
 //! than Reconnect and Disconnect), the sandhilld log, and the KERNELS list
 //! once a kernel runs, with the Kernels tab's rows (what uses it, Shut down
@@ -155,7 +155,7 @@ fn the_device_menu_measures_and_lists_the_device() {
     // The menu: the devices with open projects (this Mac's row, with its
     // count, ticked), Open on Another Device…, USAGE and its rings once
     // measured, the header, the actions and the version (question Q725 of
-    // `docs/design/welcome-back-plan.md`, as before 2026-12-01).
+    // `docs/design/done/welcome-back-plan.md`, as before 2026-12-01).
     app.press("id:device-capsule").unwrap();
     app.wait_for_within("id:device-menu", long).unwrap();
     app.wait_for_within(
@@ -247,7 +247,7 @@ fn the_device_menu_measures_and_lists_the_device() {
 
     // Open on Another Device…: Welcome, on this device's page; then the
     // title bar's `+` does the same (stage 4 of
-    // `docs/design/welcome-back-plan.md`).
+    // `docs/design/done/welcome-back-plan.md`).
     let welcome_on_this_mac = |app: &mut Headless| {
         for _ in 0..100 {
             if app

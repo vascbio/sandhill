@@ -105,8 +105,8 @@
 //!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;
 //! - `job-start COMMAND`, `job-latest`, `quit` (at once);
 //! - `project-settings`: Project settings… (the title bar menu's);
-//!   `project-settings close`: its Not now or Cancel (`settings` before
-//!   stage 5, now the Settings window's);
+//!   `project-settings close`: its Not now or Cancel (called `settings`
+//!   until 2026-12-01; `settings` now means `welcome`);
 //! - `samples factor NAME SAMPLE=LEVEL,…` (a factor with each sample's
 //!   level, the first level the reference),
 //!   `samples levels|rename FACTOR`, `samples keep SAMPLE on|off`,

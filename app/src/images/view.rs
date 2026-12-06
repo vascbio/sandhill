@@ -788,7 +788,7 @@ fn swatch(rgb: [f32; 3]) -> View {
         .bg(data_colour(rgb))
 }
 
-/// A tick box, as Kit's (the Settings window's look, in the main window).
+/// A tick box, as Kit's (Welcome's look, in the main window).
 pub(crate) fn tick_box(on: bool) -> View {
     let p = palette();
     let bx = view()

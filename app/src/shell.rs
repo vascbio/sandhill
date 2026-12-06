@@ -226,7 +226,7 @@ impl Shell {
     /// Closes project `id`. With unsaved changes it doesn't: the project
     /// comes to the front with its save question. The last project closing
     /// closes the window and brings Welcome back (stage 3 of
-    /// `docs/design/welcome-back-plan.md`). Whether it closed.
+    /// `docs/design/done/welcome-back-plan.md`). Whether it closed.
     pub fn close(&self, id: u64) -> bool {
         self.close_then(id, false)
     }
@@ -276,7 +276,7 @@ impl Shell {
         // In front: another project on its device comes forward, else one on
         // another device (question 441). The last project closing closes
         // the window, and Welcome comes back as it was left (stage 3 of
-        // `docs/design/welcome-back-plan.md`).
+        // `docs/design/done/welcome-back-plan.md`).
         let front = self.current.get_untracked() == Some(id);
         let (list, next) = {
             let used = self.last_used.borrow();
@@ -296,7 +296,7 @@ impl Shell {
     /// project closes in turn, each asking what its × asks; Cancel on any
     /// of them stops there, the window staying with the projects not yet
     /// closed. The last one closing brings Welcome back (stage 3 of
-    /// `docs/design/welcome-back-plan.md`).
+    /// `docs/design/done/welcome-back-plan.md`).
     pub fn close_all(&self) -> bool {
         let ids = self.entries.with_untracked(|e| rules::projects(e));
         if ids.is_empty() {
@@ -413,7 +413,7 @@ impl Shell {
 
 /// Closing the main window (its red button, File → Close Window ⇧⌘W): its
 /// projects close one by one, then Welcome comes back ([`Shell::close_all`]),
-/// as before 2026-12-01 (stage 3 of `docs/design/welcome-back-plan.md`).
+/// as before 2026-12-01 (stage 3 of `docs/design/done/welcome-back-plan.md`).
 pub fn close_pressed() {
     if let Some(shell) = Shell::current_shell() {
         shell.close_all();
@@ -423,7 +423,7 @@ pub fn close_pressed() {
 /// As Sandhill starts: the projects `saved` at the last quit on a server
 /// Sandhill was uninstalled from, or under maintenance, stay in the saved
 /// list while the main window saves its own (question 445). Nothing
-/// reopens by itself (stage 2 of `docs/design/welcome-back-plan.md`).
+/// reopens by itself (stage 2 of `docs/design/done/welcome-back-plan.md`).
 pub fn keep_left_out(saved: &crate::settings::Places) {
     let left = rules::left_out(saved, blocked);
     LEFT_OUT.with(|l| *l.borrow_mut() = left);
@@ -558,7 +558,7 @@ pub fn close_project_unasked(wb: &Workbench) -> bool {
 /// on the command line), `front` the one in front, then the projects asked
 /// for while it wasn't open, the last of them in front. It always opens on
 /// a project: with none, Welcome is the window (stage 4 of
-/// `docs/design/welcome-back-plan.md`).
+/// `docs/design/done/welcome-back-plan.md`).
 pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
     let shell = Shell {
         entries: signal(Vec::new()),
@@ -991,7 +991,7 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
         }))
         // A round title-bar button like the others (it was 22 wide): Welcome
         // on the device's page, its projects and Open Folder… (stage 4 of
-        // `docs/design/welcome-back-plan.md`, as before 2026-12-01).
+        // `docs/design/done/welcome-back-plan.md`, as before 2026-12-01).
         .child(
             look::icon_button("add", true, || false)
                 .test_id("new-project")

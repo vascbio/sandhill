@@ -1,7 +1,7 @@
 //! Start an Analysis and the Guide on nsh's headless driver, with no
 //! window. Welcome offers first-run setup and opens on Start an Analysis
 //! when nothing is recent (again since stage 2 of
-//! `docs/design/welcome-back-plan.md`; the main window's Start page and its
+//! `docs/design/done/welcome-back-plan.md`; the main window's Start page and its
 //! set-up row from 2026-12-01). The bulk RNA-seq analysis links to the count
 //! table and opens in the guided layout with the Guide as its first tab.
 //! The ☰ menu switches the layout and remembers it in the shared settings.

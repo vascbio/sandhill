@@ -1,5 +1,5 @@
 //! Welcome's Start group, back since stage 1 of
-//! `docs/design/welcome-back-plan.md`, on nsh's headless driver: Welcome
+//! `docs/design/done/welcome-back-plan.md`, on nsh's headless driver: Welcome
 //! opens on Recent and, with nothing recent on this Mac, moves to Start an
 //! Analysis by itself, but not once a page was picked; an empty Recent
 //! offers Start an Analysis and Open Folder…; Start an Analysis has its

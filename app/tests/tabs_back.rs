@@ -4,7 +4,7 @@
 //! to them and restores your tabs"); a file gone since is left out. A
 //! guided analysis comes back with its tabs too, its Guide and guided
 //! layout as they were. Nothing reopens by itself as Sandhill starts
-//! (stage 2 of `docs/design/welcome-back-plan.md`): each project's tabs
+//! (stage 2 of `docs/design/done/welcome-back-plan.md`): each project's tabs
 //! are saved with the project and come back when it is opened.
 //!
 //! Against a test-owned sandhilld and a temporary home. Skips (with a
@@ -152,7 +152,7 @@ fn a_project_comes_back_with_its_tabs() {
     let long = Duration::from_secs(60);
     let mut sent = String::new();
     // Sandhill starts on Welcome (stage 2 of
-    // `docs/design/welcome-back-plan.md`).
+    // `docs/design/done/welcome-back-plan.md`).
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
 
     // gbm with three files open, notes/plan.md shown.
@@ -178,7 +178,7 @@ fn a_project_comes_back_with_its_tabs() {
     // Closed, README.md moved away, then gbm from Recent: its tabs come
     // back, the one gone left out, notes/plan.md shown.
     // The last project: the main window closes and Welcome comes back
-    // (stage 3 of `docs/design/welcome-back-plan.md`), on This Mac.
+    // (stage 3 of `docs/design/done/welcome-back-plan.md`), on This Mac.
     app.press("id:close-project-gbm").unwrap();
     support::welcome_back(&mut app, long);
     std::fs::rename(project.join("README.md"), root.join("README.md")).unwrap();

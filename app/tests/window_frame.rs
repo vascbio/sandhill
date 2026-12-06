@@ -840,7 +840,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
 
     // The ☰ menu's Welcome, with the house, brings Welcome up, as the
     // title bar's house button did (stage 4 of
-    // `docs/design/welcome-back-plan.md`).
+    // `docs/design/done/welcome-back-plan.md`).
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:main-menu-list", long).unwrap();
     let open = bounds(&app, "id:mm-open");

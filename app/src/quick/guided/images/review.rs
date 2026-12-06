@@ -257,10 +257,10 @@ pub fn size_note(estimated: Option<bool>) -> &'static str {
 }
 
 /// "Made in Sandhill’s own folder on This Mac, beside its other
-/// environments; Check and Repair is on R and Python in Settings."
+/// environments; Check and Repair is on R and Python in Welcome."
 pub fn place_line(device: &str) -> String {
     format!(
-        "Made in Sandhill’s own folder on {device}, beside its other environments; Check and Repair is on R and Python in Settings."
+        "Made in Sandhill’s own folder on {device}, beside its other environments; Check and Repair is on R and Python in Welcome."
     )
 }
 

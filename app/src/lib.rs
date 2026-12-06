@@ -65,7 +65,7 @@ static FOLDER: OnceLock<Option<String>> = OnceLock::new();
 /// The projects open at the last quit, read once as Sandhill starts,
 /// before the main window saves its own: first in Recent throughout this
 /// launch, one click away. Nothing reopens by itself (stage 2 of
-/// `docs/design/welcome-back-plan.md`; they reopened from 2026-12-01 to
+/// `docs/design/done/welcome-back-plan.md`; they reopened from 2026-12-01 to
 /// 2026-12-06).
 static LAST_OPEN: OnceLock<settings::Places> = OnceLock::new();
 
@@ -78,7 +78,7 @@ pub(crate) fn last_open_projects() -> &'static [settings::Place] {
 }
 
 /// The app's root: Welcome alone, on Recent (stage 2 of
-/// `docs/design/welcome-back-plan.md`, as before 2026-12-01), or the main
+/// `docs/design/done/welcome-back-plan.md`, as before 2026-12-01), or the main
 /// window on the folder named on the command line. The projects open at
 /// the last quit are first in Recent; none reopens by itself. Since nsh 0.7
 /// the root itself is an invisible host: only windows the app opens show.

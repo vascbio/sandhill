@@ -1,14 +1,16 @@
 # Welcome comes back
 
-Juanjose, 2026-12-06. Status: **approved by Juanjose on 2026-12-06** with
-his answers to questions 724 to 729, each the recommended one (below, "His
-answers to the open questions"). Built in the stages below, Juanjose
-seeing each before the next; the settled decisions are rewritten in the
-last stage.
+Juanjose, 2026-12-06. Status: approved by Juanjose on 2026-12-06 with
+his answers to questions Q724 to Q729, each the recommended one (below,
+"His answers to the open questions"); built in the five stages below,
+Juanjose seeing each before the next, the last on 2026-12-06, and moved
+to `docs/design/done/`. The settled decisions it rewrites (below,
+"Settled decisions it rewrites") are rewritten in `docs/decisions/`,
+which win where this plan differs.
 
 The drawings, in Light and Dark (the page's own switch flips them), with
 the questions:
-[docs/design/ui/welcome-back/plan-page.html](ui/welcome-back/plan-page.html).
+[docs/design/ui/welcome-back/plan-page.html](../ui/welcome-back/plan-page.html).
 
 ## Why
 
@@ -17,7 +19,7 @@ Juanjose, 2026-12-06, after using the new layout for a few days:
 very unfamiliar now, I can't get used to it.")
 
 On 2026-11-30 he approved moving Welcome into the main window
-([the Welcome move](done/welcome-to-main-window-plan.md)), built in six
+([the Welcome move](welcome-to-main-window-plan.md)), built in six
 stages and finished on 2026-12-01. He now wants **all five** of its parts
 changed back:
 
@@ -417,7 +419,7 @@ date and saying until when, as the move's rewrite did. Proposed words:
    menu lists the devices with open projects (how many, a dot for
    attention), choosing one brings back its project used last, then Open
    on Another Device… (Welcome on the device in front's page), then the
-   connection (Juanjose, 2026-12-06, `docs/design/welcome-back-plan.md`;
+   connection (Juanjose, 2026-12-06, `docs/design/done/welcome-back-plan.md`;
    from 2026-12-01 to 2026-12-06 it listed every device and Connect to
    Server…)."
 5. **`window.md`, Windows**: "There is one main window: Window → New Window
@@ -429,7 +431,7 @@ date and saying until when, as the move's rewrite did. Proposed words:
    Welcome, a Data Explorer of its own)".
 6. **`window.md`, Starting and quitting**, rewritten whole: "Starting and
    quitting (Juanjose, 2026-12-06: "能不能再改回去，现在看起来很不适应";
-   `docs/design/welcome-back-plan.md`): Sandhill starts on Welcome alone,
+   `docs/design/done/welcome-back-plan.md`): Sandhill starts on Welcome alone,
    on Recent, or on Start an Analysis when nothing is recent and no page
    was picked. The projects open at the last quit appear first in their
    Recent groups, one click away, and their kernels keep running if Keep
@@ -712,6 +714,22 @@ Welcome, closing projects one by one, New Window) and
    decisions rewritten with their dates; `CLAUDE.md`'s lines; this plan
    moved to `docs/design/done/`.
    Tests: the tests that check those words; every `app/` check.
+   Built on 2026-12-06. What the plan didn't say:
+   - **No screen test checked these sentences**, so `first_start` now
+     checks the first start's "You can also set up later from R and
+     Python in Welcome."; the others are words only.
+   - **The window's title, the ☰ menu's Welcome, the This Mac menu's
+     Open on Another Device…, the fourth choice and the empty Recent's
+     buttons** came back with stages 1 and 4, where those parts were
+     built.
+   - **The decisions' wording is the plan's**, with the links pointing at
+     this plan in `docs/design/done/`. In `window.md` the opening of the
+     old Settings window paragraph (the ☰ menu's Settings… and closing it
+     only hiding it) went too: both are in the new Starting and quitting
+     paragraph. In `look.md` the Start page's sentence, which named the
+     main window's own Button for it (question 437), went whole.
+   - **Comments in the code** that called Welcome the Settings window say
+     Welcome.
 
 ### Code that goes, comes back, or stays
 

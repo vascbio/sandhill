@@ -103,7 +103,7 @@ fn set_menus(wb: &Workbench) {
                     .on_select(move || open_folder(&open)),
                 // Welcome on Start an Analysis, on the device in front, and
                 // Welcome with the card that adds a server (question Q727
-                // of `docs/design/welcome-back-plan.md`).
+                // of `docs/design/done/welcome-back-plan.md`).
                 MenuItem::new("Start an Analysis…")
                     .on_select(move || crate::welcome::start_an_analysis(&start.host)),
                 MenuItem::new("Connect to Server…").on_select(crate::welcome::ask_server),
@@ -297,8 +297,8 @@ fn settings_item() -> MenuItem {
         .on_select(|| crate::welcome::show_page(crate::welcome::Page::General))
 }
 
-/// The Settings window's menus, put up while it has the focus: File →
-/// Open Folder… on the device chosen in Settings (opening in the main
+/// Welcome's menus, put up while it has the focus: File → Open Folder…
+/// on the device chosen in Welcome (opening in the main
 /// window), Connect to Server…, Close Window, which hides it while the
 /// main window is open and else asks to quit, and Window → New Window.
 pub fn bind_welcome_keys() {
@@ -382,7 +382,7 @@ pub fn open_folder(wb: &Workbench) {
 
 /// Window → New Window, in both windows' Window menus: Welcome, as it was
 /// left; projects open in the one main window (stage 3 of
-/// `docs/design/welcome-back-plan.md`, as before 2026-12-01).
+/// `docs/design/done/welcome-back-plan.md`, as before 2026-12-01).
 pub fn new_window() {
     crate::welcome::show();
 }

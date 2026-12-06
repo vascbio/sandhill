@@ -486,7 +486,7 @@ pub const PANE_PAD_Y: f32 = 8.0;
 pub const CARD_WIDTH: f32 = 380.0;
 /// The width of a card that is a form: one with fields, choices or a list
 /// to fill in (project settings, import, keeping a session, an archive's
-/// tables, Git's squash and reorder, the Settings window's dialogs). The
+/// tables, Git's squash and reorder, Welcome's dialogs). The
 /// shortest forms are 520; the folder chooser is 720.
 pub const CARD_FORM_WIDTH: f32 = 560.0;
 /// The room inside the edge of every card over a window, questions and
@@ -834,7 +834,7 @@ pub struct Palette {
 /// The `wall` colour's alpha over the blur with Glass on, at Finder's
 /// See-through (the default; 166 of 255 since the GPUI app).
 const WALL_A: f32 = 166.0 / 255.0;
-/// The Settings window's sidebar's alpha over the wall with Glass on, at
+/// Welcome's sidebar's alpha over the wall with Glass on, at
 /// Finder's See-through.
 const GLASS_A: f32 = 0.62;
 /// Both at the most see-through, where the sidebar material is gone: two
@@ -866,7 +866,7 @@ pub struct GlassMix {
     pub material: f32,
     /// The `wall` colour's alpha over the blur.
     pub wall: f32,
-    /// The Settings window's sidebar's alpha over the wall.
+    /// Welcome's sidebar's alpha over the wall.
     pub glass: f32,
 }
 
@@ -958,7 +958,7 @@ pub fn wall() -> AdaptiveColor {
     }
 }
 
-/// The Settings window's sidebar's translucent surface over the window's
+/// Welcome's sidebar's translucent surface over the window's
 /// glass (opaque with Glass off), live, as General's See-through has it.
 /// The project window's side columns use Finder's sidebar instead
 /// ([`side_pane`]).

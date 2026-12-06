@@ -1,4 +1,4 @@
-//! Stage 2 of `docs/design/welcome-back-plan.md` on nsh's headless driver:
+//! Stage 2 of `docs/design/done/welcome-back-plan.md` on nsh's headless driver:
 //! a first start, before R and Python's first set-up, is Welcome alone,
 //! which moves by itself to R and Python's set-up on its first step, Start
 //! → R and Python selected, as before 2026-12-01 (from then to 2026-12-06
@@ -93,6 +93,13 @@ fn a_first_start_is_welcome_offering_r_and_pythons_set_up() {
         .unwrap();
     app.wait_for_within("text:Everything in one folder", long)
         .unwrap();
+    // Its words name Welcome again (stage 5 of
+    // `docs/design/done/welcome-back-plan.md`).
+    app.wait_for_within(
+        "text:You can also set up later from R and Python in Welcome.",
+        long,
+    )
+    .unwrap();
     let row = app
         .screen()
         .view_style("id:welcome-sidebar >> id:page-ready")

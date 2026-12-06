@@ -166,7 +166,7 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
     // Sandhill starts on Welcome (stage 2 of
-    // `docs/design/welcome-back-plan.md`). With no recent projects, Welcome
+    // `docs/design/done/welcome-back-plan.md`). With no recent projects, Welcome
     // opens Start an Analysis once the local daemon answers. Wait for that
     // redraw before pressing R and Python.
     app.wait_for_within("id:welcome-sidebar", wait).unwrap();

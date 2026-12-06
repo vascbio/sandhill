@@ -362,7 +362,7 @@ fn existing_changes(
 /// The first time Sandhill runs, Welcome asks where R and Python come from
 /// (unless it was put off), once this Mac's daemon answers, while Welcome
 /// shows Recent, Start an Analysis or R and Python and the user hasn't
-/// picked a page (stage 2 of `docs/design/welcome-back-plan.md`, as before
+/// picked a page (stage 2 of `docs/design/done/welcome-back-plan.md`, as before
 /// 2026-12-01; the Start page's "Set up R and Python" row offered it from
 /// 2026-12-01 to 2026-12-06, question 431).
 pub fn offer_first_setup(w: &Welcome) {
@@ -1034,7 +1034,7 @@ pub(super) fn setup_page(w: &Welcome) -> Option<View> {
             panel = panel
                 .child(found.as_ref().map(|found| detail(detected(found))))
                 .child(detail(
-                    "You can also set up later from R and Python in Settings.",
+                    "You can also set up later from R and Python in Welcome.",
                 ))
                 .child(boxed(rows));
         }

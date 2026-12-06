@@ -15,7 +15,7 @@
 //! here opens in the main window and Welcome hides. It was the Settings
 //! window from 2026-12-01 to 2026-12-06
 //! (`docs/design/done/welcome-to-main-window-plan.md`); stage 1 of
-//! `docs/design/welcome-back-plan.md` gave it its Start group back, and
+//! `docs/design/done/welcome-back-plan.md` gave it its Start group back, and
 //! stage 4 took the main window's Start page, which drew Recent and Start
 //! an Analysis too, away.
 
@@ -64,7 +64,7 @@ pub const CONTENT_PAD: f32 = 28.0;
 pub const WELCOME_WIDTH: f32 = SIDEBAR_WIDTH + CONTENT_WIDTH + 2.0 * CONTENT_PAD;
 /// Welcome's title, which the Window menu and Mission Control show
 /// ("Settings" from 2026-12-01 to 2026-12-06; stage 1 of
-/// `docs/design/welcome-back-plan.md`); the check aid finds the window by
+/// `docs/design/done/welcome-back-plan.md`); the check aid finds the window by
 /// it.
 pub const WELCOME_TITLE: &str = "Welcome to Sandhill";
 
@@ -220,7 +220,7 @@ impl Welcome {
             devices,
             selected_host: signal(sandhill_link::LOCAL.to_string()),
             // Welcome opens on Recent (stage 1 of
-            // `docs/design/welcome-back-plan.md`).
+            // `docs/design/done/welcome-back-plan.md`).
             page: signal(Page::Projects),
             dialog: signal(None),
             menu: signal(None),
@@ -976,7 +976,7 @@ pub fn show_device(host: &str) {
 /// Start an Analysis… on `host` from the main window (the File menu's, the
 /// Guide's Start Again, a single-sample ATAC result's): Welcome on Start an
 /// Analysis, on the analysis's device (stage 4 of
-/// `docs/design/welcome-back-plan.md`, as before 2026-12-01).
+/// `docs/design/done/welcome-back-plan.md`, as before 2026-12-01).
 pub fn start_an_analysis(host: &str) {
     show_page_on(Page::Analysis, host);
 }
@@ -1107,7 +1107,7 @@ fn hide() {
 /// while the main window is open, and whatever it was doing goes on (an
 /// install, Resources' stop or clean, an uninstall's report, a sign-in).
 /// Alone, as Sandhill starts on it, the app quits, asking first
-/// (`docs/design/welcome-back-plan.md`; it only hid from 2026-12-01 to
+/// (`docs/design/done/welcome-back-plan.md`; it only hid from 2026-12-01 to
 /// 2026-12-06).
 pub fn close_pressed() {
     if crate::shell::Shell::current_shell().is_some() {
@@ -1296,7 +1296,7 @@ fn sidebar(w: &Welcome) -> View {
 /// Connect to Server…) and Settings (General, Agents, Resources and
 /// Storage, Trusted Folders): ten rows that all show at 600 points high
 /// with two devices (Juanjose, 2026-11-27, direction B; again from
-/// 2026-12-06, stage 1 of `docs/design/welcome-back-plan.md`). Agents' tabs
+/// 2026-12-06, stage 1 of `docs/design/done/welcome-back-plan.md`). Agents' tabs
 /// and Sandhill's Files keep their row selected.
 fn sidebar_rows(w: &Welcome) -> View {
     let p = wp();

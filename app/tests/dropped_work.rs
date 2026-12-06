@@ -5,7 +5,7 @@
 //! - Open Folder… on an empty Recent opens the folder chosen (the press
 //!   turns Welcome to This Mac's page, drawing Recent away; This Mac's page
 //!   in the Settings window from 2026-12-01 until stage 1 of
-//!   `docs/design/welcome-back-plan.md` gave Welcome its Recent back);
+//!   `docs/design/done/welcome-back-plan.md` gave Welcome its Recent back);
 //! - Recent, chosen from another page, reads each device's projects again;
 //! - a device tab on Agents connects the server, which ends in Connected or
 //!   in why not, never in Connecting… for good;

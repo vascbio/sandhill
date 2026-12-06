@@ -202,7 +202,7 @@ by sentence); where an older plan differs, this wins.
   For an uncertain launcher: “Sandhill could not confirm OmicVerse usage
   reporting was blocked during this analysis.” Omit the methods line when
   OmicVerse was not used.
-  On Settings → R and Python, each open Python card shows one quiet line
+  On Welcome → R and Python, each open Python card shows one quiet line
   for its kernel's entry, with no button (2026-11-26): reviewed, “Sandhill
   sets up a block for OmicVerse’s known location lookup and usage report
   in every Python session it starts.”; not reviewed, “Sandhill sets up a
@@ -236,7 +236,7 @@ by sentence); where an older plan differs, this wins.
 - Full status/errors remain in tooltips. List only runnable kernels, including
   conda/mamba kernels; do not add a separate environment inventory or disabled
   rows for environments without a kernel (Juanjose, 2026-11-08). This is the
-  pickers' rule: Settings → R and Python lists conda environments with
+  pickers' rule: Welcome → R and Python lists conda environments with
   Python but no ipykernel, only to offer Add ipykernel (Juanjose, 2026-11-19;
   `docs/design/python-ready-plan.md`). Kernels whose
   program is gone (left behind by an upgraded or removed R or Python) are

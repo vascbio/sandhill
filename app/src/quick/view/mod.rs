@@ -187,7 +187,7 @@ fn facts_column(wb: &Workbench, q: &Quick) -> View {
                 .gap(px(look::GAP_8))
                 .items_start()
                 .child(line(
-                    "R isn't ready to explore tables on this Mac yet. Open R and Python in Settings to see what's missing.",
+                    "R isn't ready to explore tables on this Mac yet. Open R and Python in Welcome to see what's missing.",
                     p.warn,
                 ))
                 .child(small_button("Open R and Python", Kind::Plain, true, {
@@ -203,7 +203,7 @@ fn facts_column(wb: &Workbench, q: &Quick) -> View {
                 .gap(px(look::GAP_4))
                 .items_start()
                 .child(line(
-                    "Everything here works without AI. To set up a helper, go to Settings, then Agents.",
+                    "Everything here works without AI. To set up a helper, go to Settings, then Agents in Welcome.",
                     p.muted,
                 ))
                 .child(small_button("Set Up an AI Helper…", Kind::Plain, true, || {

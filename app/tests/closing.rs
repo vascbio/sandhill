@@ -1,5 +1,5 @@
 //! Closing as before 2026-12-01, stage 3 of
-//! `docs/design/welcome-back-plan.md`, on nsh's headless driver: Window →
+//! `docs/design/done/welcome-back-plan.md`, on nsh's headless driver: Window →
 //! New Window shows Welcome as it was left, and closing Welcome while the
 //! main window is open hides it. Closing the main window closes its
 //! projects one by one, each asking what its × asks: a project with an

@@ -36,20 +36,16 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   and #141414 while the window is behind others). The title bar matches
   the columns below it, colour only (Juanjose, 2026-11-29: "Match what's
   below"; window.md, Title bar), and the columns stay flat (Juanjose,
-  2026-11-29: "Keep them flat"). The Settings window (Welcome, renamed on
-  2026-12-01) keeps Welcome's look. The main window's Start page uses the
-  middle column's surface (white in Light, #1E1E1E in Dark), its boxes and
-  choices with a stronger hairline in Dark, #333333 (`look::start_line`,
-  as the drawings Juanjose approved on 2026-11-30 have it; Light keeps
-  #E5E5E5), and the main window's own Button (Juanjose, 2026-11-30,
-  question 437).
+  2026-11-29: "Keep them flat"). Welcome keeps its look (the main
+  window's Start page, with its stronger #333333 hairline in Dark, went on
+  2026-12-06).
   Pane bars are solid (Juanjose, 2026-11-29, question 380, replacing the
   bars and tool rows floating over their content at 82% opacity of
   2026-11-11): every bar stands above its content, never over it; in the
   middle a bar is its surface, and the side columns' bars have no colour
   of their own, so the sidebar shows, with their lists below them (the
   right column's as the left's, 2026-11-29); the notebook's bar and
-  the Settings window's title strip are solid too (question 389). Notebook cells hide
+  Welcome's title strip are solid too (question 389). Notebook cells hide
   line numbers; scripts and Quarto Source view keep them. [2026-12-04: the Quarto
   Source view is replaced by the Quarto page, which keeps them.]
   Sandhill's theme supplies neutral surfaces, semantic status, chart and
@@ -82,7 +78,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   end, Finder's sidebar about 3:1). The blur's strength stays the Mac's:
   no private AppKit calls. Above the default a window behind others
   shows the glass too, where Finder's sidebar turns opaque grey. It applies wherever Sandhill's glass shows: the main
-  window's side columns and title bar and the Settings window's sidebar;
+  window's side columns and title bar and Welcome's sidebar;
   the middle column stays solid, and popups and cards keep their own
   surfaces. It changes as the slider moves, follows Light and Dark, and is
   saved on this Mac as Glass is; with Glass off the slider is faded and
@@ -121,10 +117,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   "Reduce the capsule height by 2px"), growing with the Interface size;
   the title bar's buttons at its right have no capsule around them
   (2026-11-29, `window.md`).
-  A selected row in a list (the Settings window's sidebar, a guided step) is raised
+  A selected row in a list (Welcome's sidebar, a guided step) is raised
   the same way, a touch quieter in dark (12%; `look::selected()`, Juanjose,
-  2026-11-26, question 7). A page's group of rows (the Settings window's
-  and the Start page's lists and
+  2026-11-26, question 7). A page's group of rows (Welcome's lists and
   settings, R and Python's boxes, the agents' pages, Resources, the
   explored table's cards) has one look, `look::group()`: a hairline edge,
   12-point corners and no fill (2026-11-26; some were filled with the
@@ -172,7 +167,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   for an R without it, and with no kernel "No kernels found" and Open R
   and Python…. Cards and dialogs (quit, save, folder trust, keep,
   project settings, import, IRkernel, Git's rewrite, the daemon log,
-  the Settings window's dialogs) use the floating surface with 20 inside and 12
+  Welcome's dialogs) use the floating surface with 20 inside and 12
   between parts, text at the body size with details small; one that
   stops the window dims what is behind it a little. A question asked in
   a row (Juanjose, 2026-11-15, and the shared rules): the row keeps its
@@ -224,7 +219,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   One icon button: a `tab_track()` square with 6-point corners in bars
   and rows, a `control_card()` circle in the title bar; nothing to press
   under 20. One close button (`look::close_button`) for cards, notices,
-  banners, the Settings window's and the Start page's rows, the Terminal's
+  banners, Welcome's rows, the Terminal's
   and the Data Explorer's tabs and
   filter chips: an `n + 2` circle with a small cross, answering in 20
   points. The title bar's file tabs keep their own close (today's 16-point
@@ -349,8 +344,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   medium for the name that leads a row (a variable, a package, a project,
   a conversation, a branch) and table headers; semibold for titles,
   headings, group headings, single-letter badges and the project
-  capsules; bold only for the Settings window's page titles (the Start
-  page's headings are at the title size, semibold). Weight never changes on
+  capsules; bold only for Welcome's page titles. Weight never changes on
   hover or selection, and group headings are never in capitals. The system font and SF Mono are
   reached through AppKit's system-font routes (`system-ui` and
   `ui-monospace`), which bring their optical sizes, Apple's letter spacing

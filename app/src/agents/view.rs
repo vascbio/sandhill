@@ -842,7 +842,7 @@ fn sign_in_note(host: &str, own_button: bool) -> View {
         .test_id("agent-sign-in")
         .child(
             small(
-                "Sign in to Claude Code or Codex to start a conversation: Settings, then Agents.",
+                "Sign in to Claude Code or Codex to start a conversation: Settings, then Agents in Welcome.",
             )
             .text_center(),
         );
@@ -1892,7 +1892,7 @@ fn allowance_line(wb: &Workbench) -> Option<View> {
             .cursor_pointer()
             .test_id("agent-allowance")
             .role(AccessibilityRole::Button)
-            .label("Plan limits on Settings → Agents → Usage")
+            .label("Plan limits on Welcome → Agents → Usage")
             .on_press(move || welcome::show_page_on(welcome::Page::Usage, &host))
             .child(
                 view()

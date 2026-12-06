@@ -353,7 +353,7 @@ fn choose_appearance(theme: Option<&str>) {
 }
 
 /// The ☰ menu's Welcome: brings Welcome up as it was left, beside the
-/// main window (stage 4 of `docs/design/welcome-back-plan.md`, as before
+/// main window (stage 4 of `docs/design/done/welcome-back-plan.md`, as before
 /// 2026-12-01).
 pub fn show_welcome(_wb: &Workbench) {
     crate::welcome::show();
@@ -961,7 +961,7 @@ pub(crate) fn main_menu(wb: &Workbench) -> AnyElement {
                             ),
                         )
                         // Welcome with the house, as it was left (stage 4 of
-                        // `docs/design/welcome-back-plan.md`).
+                        // `docs/design/done/welcome-back-plan.md`).
                         .child(row("mm-welcome", Some("welcome"), "Welcome", "").on_press(
                             move || {
                                 open.set(false);

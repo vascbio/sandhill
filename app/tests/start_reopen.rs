@@ -1,4 +1,4 @@
-//! Stage 2 of `docs/design/welcome-back-plan.md` on nsh's headless driver:
+//! Stage 2 of `docs/design/done/welcome-back-plan.md` on nsh's headless driver:
 //! a start after a quit with projects open is Welcome alone, on Recent,
 //! those projects first, one click away; none reopens by itself (they did
 //! from 2026-12-01 to 2026-12-06, questions 435 and 446). A project on a

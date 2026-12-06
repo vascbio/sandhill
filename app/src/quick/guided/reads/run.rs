@@ -1438,14 +1438,14 @@ impl Workbench {
     }
 
     /// Use a Server…: Connect to Server, in Welcome (stage 4 of
-    /// `docs/design/welcome-back-plan.md`, as before 2026-12-01).
+    /// `docs/design/done/welcome-back-plan.md`, as before 2026-12-01).
     pub fn reads_use_server(&self) {
         crate::welcome::ask_server();
     }
 
     /// A single-sample ATAC result's Start an Analysis…, and the Guide's
     /// Start Again: Welcome on Start an Analysis, on the analysis's device
-    /// (stage 4 of `docs/design/welcome-back-plan.md`).
+    /// (stage 4 of `docs/design/done/welcome-back-plan.md`).
     pub fn guide_start_an_analysis(&self) {
         crate::welcome::start_an_analysis(&self.host);
     }

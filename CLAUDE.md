@@ -34,6 +34,10 @@ like PR and CI.
 - `docs/design/gpui-plan.md`: the plan for the move to GPUI.
 - `docs/design/done/nsh-rewrite-plan.md`: the rewrite of the Mac app on nsh,
   switched over on 2026-11-26.
+- `docs/design/done/welcome-back-plan.md`: Welcome back as the window
+  Sandhill starts on, with Recent and Start an Analysis, undoing the move
+  of 2026-12-01 into the main window; approved by Juanjose and built on
+  2026-12-06. Drawings in `docs/design/ui/welcome-back/`.
 - `docs/design/look-refresh-plan.md`: the look and feel refresh (calmer
   conversations, message box, panes, popups and motion), answered by Juanjose
   on 2026-11-26; next to be built. Drawings in
@@ -64,7 +68,7 @@ its date.
 - `docs/decisions/look.md`: glass, colours, tabs and capsules, popups and
   dropdowns, icons, the crane, fonts, agent marks.
 - `docs/decisions/window.md`: the three columns, pane sizes, the title
-  bar, windows, the Start page, the Settings window, choosing folders.
+  bar, windows, Welcome, the Settings group, choosing folders.
 - `docs/decisions/editor-and-kernels.md`: the editor, notebook cells and
   outputs, kernels and the Console, Plots, completion, documentation and
   Help, the data explorer.
@@ -86,8 +90,7 @@ its date.
   copy their numbers. See the light and dark examples in
   [Sandhill UI rules](docs/design/ui/consistency.html).
 - Use Sandhill's Button for labelled actions (`window::button` in the main
-  window, its Start page included, and `welcome::widgets::button` in the
-  Settings window). For a destructive
+  window and `welcome::widgets::button` in Welcome). For a destructive
   action on one item, ask “Verb name?” in its row, with Cancel before the red verb button.
   The row keeps its height, one line says what will happen, and Escape is Cancel.
   Keep a card for actions that affect a whole file, project or the app.

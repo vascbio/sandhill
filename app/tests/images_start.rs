@@ -1,6 +1,6 @@
 //! Start an Analysis from microscope images in Welcome (on the main
 //! window's Start page from 2026-12-01 until stage 1 of
-//! `docs/design/welcome-back-plan.md`), on nsh's headless driver, against a test-owned sandhilld and a
+//! `docs/design/done/welcome-back-plan.md`), on nsh's headless driver, against a test-owned sandhilld and a
 //! temporary home: "Immunofluorescence images", Your images finding the
 //! files by their names (an empty folder first), a sample sheet chosen,
 //! removed and chosen again, Name and place, Back and on again, then the
@@ -91,7 +91,7 @@ fn start_from_microscope_images_and_name_the_analysis() {
     let long = Duration::from_secs(60);
 
     // Welcome on Start an Analysis (stage 1 of
-    // `docs/design/welcome-back-plan.md`), the check aid's `welcome page
+    // `docs/design/done/welcome-back-plan.md`), the check aid's `welcome page
     // analysis` standing for its sidebar row. The main window's Start page
     // draws the same steps until stage 4, so each press is Welcome's.
     std::fs::write(

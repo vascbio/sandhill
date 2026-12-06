@@ -10,7 +10,7 @@
 //! selecting one opens its details in the menu's place), the devices with
 //! open projects (how many, a dot for attention, the current one ticked),
 //! Open on Another Device… (as before 2026-12-01: question Q725 of
-//! `docs/design/welcome-back-plan.md`), the device and its connection, its
+//! `docs/design/done/welcome-back-plan.md`), the device and its connection, its
 //! running kernels with what uses them and Shut down (the left column's
 //! Kernels tab until 2026-11-29), the connection's actions,
 //! Manage resources and storage…, Open the sandhilld log, and Sandhill's
@@ -880,7 +880,7 @@ pub fn menu(shell: &Shell, wb: &Workbench) -> View {
 
 /// The devices with open projects: how many, a dot for attention, the
 /// current one ticked (as before 2026-12-01: question Q725 of
-/// `docs/design/welcome-back-plan.md`).
+/// `docs/design/done/welcome-back-plan.md`).
 fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
     let p = palette();
     let (shell, here) = (shell.clone(), wb.host.clone());

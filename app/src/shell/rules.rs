@@ -1,7 +1,7 @@
 //! The main window's rules for its open projects, as plain functions over
 //! the list of entries, so they are tested on their own. Every entry is a
 //! project: with none, the window closes and Welcome comes back (stages 3
-//! and 4 of `docs/design/welcome-back-plan.md`).
+//! and 4 of `docs/design/done/welcome-back-plan.md`).
 
 use std::collections::HashMap;
 
@@ -69,7 +69,7 @@ pub fn projects(entries: &[Entry]) -> Vec<u64> {
 /// Project `id` closed. The list as it becomes, and what comes forward:
 /// another project on the same device, else one on another device
 /// (question 441). `None` when no project is left: the main window closes
-/// and Welcome comes back (stage 3 of `docs/design/welcome-back-plan.md`).
+/// and Welcome comes back (stage 3 of `docs/design/done/welcome-back-plan.md`).
 pub fn close(entries: &[Entry], used: &HashMap<u64, u64>, id: u64) -> (Vec<Entry>, Option<u64>) {
     let host = entries
         .iter()

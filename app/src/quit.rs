@@ -187,7 +187,7 @@ pub fn request() {
         s.phase.set(Phase::Asking);
     });
     // In the main window when it is open, else in Welcome (stage 1 of
-    // `docs/design/welcome-back-plan.md`; always the main window from
+    // `docs/design/done/welcome-back-plan.md`; always the main window from
     // 2026-12-01 to 2026-12-06).
     if !crate::shell::focus_main() {
         crate::welcome::show();

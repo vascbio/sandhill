@@ -238,7 +238,7 @@ fn dialog(wb: &Workbench, offer: &RWithoutIrkernel) -> AnyElement {
     }
     card = card.child(widgets::small(
         if offer.needs_library {
-            "It runs in the Jobs tab and goes on if Sandhill disconnects. To take it out later, go to What Sandhill Installed under R and Python in Settings."
+            "It runs in the Jobs tab and goes on if Sandhill disconnects. To take it out later, go to What Sandhill Installed under R and Python in Welcome."
         } else {
             "It runs in the Jobs tab and goes on if Sandhill disconnects. Sandhill never removes it; uninstall it yourself if you no longer want it."
         },

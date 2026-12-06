@@ -1272,7 +1272,7 @@ impl Workbench {
     }
 
     /// [`Self::save_all_then`] where no card can be answered (uninstalling,
-    /// from the Settings window): a linked data file stays unsaved, as
+    /// from Welcome): a linked data file stays unsaved, as
     /// [`Self::autosave_then`].
     pub fn autosave_all_then(&self, done: impl FnOnce(bool) + 'static) {
         self.save_each(

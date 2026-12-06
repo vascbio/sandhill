@@ -180,7 +180,7 @@ pub fn open_project(app: &mut nsh_testing::Headless, project: &Path, wait: Durat
 }
 
 /// Waits until the main window has closed and Welcome shows: what the last
-/// project closing does (stage 3 of `docs/design/welcome-back-plan.md`).
+/// project closing does (stage 3 of `docs/design/done/welcome-back-plan.md`).
 pub fn welcome_back(app: &mut nsh_testing::Headless, wait: Duration) {
     let start = Instant::now();
     loop {
