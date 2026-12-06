@@ -139,3 +139,83 @@ mod tests {
         assert!(store.get(&"A".repeat(64)).is_err());
     }
 }
+
+/// The rule Kani proves for every name of up to 65 bytes, and the property
+/// test tries for others (`docs/design/property-tests-plan.md`, sections
+/// 3.2 and 3.8). The results folder checks its names the same way
+/// (`sidecar::blob_path`, proved beside it). Kani runs only in GitHub's
+/// Deep checks; normal builds leave out the `proofs` module.
+#[cfg(any(test, kani))]
+pub(crate) mod rules {
+    use super::*;
+
+    /// 64 lowercase hex digits: a SHA-256 written as Sandhill writes it.
+    pub(crate) fn sha256_name(name: &str) -> bool {
+        name.len() == 64 && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    }
+
+    /// A blob's name never reaches outside the store: only 64 lowercase hex
+    /// digits make a path. Hex holds no `/` and no `.`, so the path's two
+    /// last parts are plain names inside the store; the property test
+    /// checks that too.
+    pub(super) fn only_sha256_names_make_a_path(store: &BlobStore, name: &str) {
+        assert_eq!(store.path_for(name).is_some(), sha256_name(name));
+    }
+
+    #[cfg(test)]
+    pub(crate) mod tests {
+        use super::*;
+        use proptest::prelude::*;
+        use std::path::Component;
+
+        /// Real checksums, ones with a stray character or the wrong length,
+        /// and other names, some reaching for a parent folder.
+        pub(crate) fn name() -> impl Strategy<Value = String> {
+            let valid =
+                prop::collection::vec(any::<u8>(), 32).prop_map(|b| sandhill_proto::hex(&b));
+            prop_oneof![
+                valid.clone(),
+                (
+                    valid.clone(),
+                    0usize..64,
+                    prop::sample::select(vec!['A', 'g', '/', '.', 'é'])
+                )
+                    .prop_map(|(name, at, c)| {
+                        let mut chars: Vec<char> = name.chars().collect();
+                        chars[at] = c;
+                        chars.into_iter().collect()
+                    }),
+                valid.prop_map(|name| name[1..].to_string()),
+                "(\\.\\./)*[./a-f0-9]{0,8}",
+            ]
+        }
+
+        proptest! {
+            #[test]
+            fn a_blob_name_never_reaches_outside_the_store(name in name()) {
+                let store = BlobStore::new("/data/store");
+                only_sha256_names_make_a_path(&store, &name);
+                if let Some(path) = store.path_for(&name) {
+                    let inside: Vec<_> = path.strip_prefix(store.dir()).unwrap().components().collect();
+                    prop_assert_eq!(inside.len(), 2);
+                    prop_assert!(inside.iter().all(|part| matches!(part, Component::Normal(_))));
+                }
+            }
+        }
+    }
+
+    /// Kani's proof: every name of up to 65 bytes of UTF-8. The rule is
+    /// about 64-character names, so the bound is past the plan's six to
+    /// eight.
+    #[cfg(kani)]
+    mod proofs {
+        use super::*;
+
+        #[kani::proof]
+        #[kani::unwind(67)]
+        fn a_blob_name_never_reaches_outside_the_store() {
+            let name: String = kani::bounded_any::<String, 65>();
+            only_sha256_names_make_a_path(&BlobStore::new("/data/store"), &name);
+        }
+    }
+}
