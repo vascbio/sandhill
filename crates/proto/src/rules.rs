@@ -10,6 +10,7 @@
 //! daemon in another process would never hear of it.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -96,7 +97,11 @@ pub fn broken(name: &str, detail: std::fmt::Arguments<'_>) -> ! {
     } else {
         format!(": {detail}")
     };
-    eprintln!("Sandhill rule broken at {place}: {name}{detail}");
+    // Straight to stderr: a test's captured output is lost when it stops.
+    let _ = writeln!(
+        std::io::stderr(),
+        "Sandhill rule broken at {place}: {name}{detail}"
+    );
     // A rule broken inside a cleanup finds the list in use: stop at once.
     if let Ok(cleanups) = BEFORE_STOPPING.try_lock() {
         for (_, cleanup) in cleanups.iter() {
@@ -108,6 +113,7 @@ pub fn broken(name: &str, detail: std::fmt::Arguments<'_>) -> ! {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::process::Command;
 
     const CHILD: &str = "SANDHILL_RULES_TEST_CHILD";
@@ -122,8 +128,13 @@ mod tests {
     #[test]
     fn a_broken_rule_stops_the_program_and_names_itself() {
         if std::env::var_os(CHILD).is_some() {
-            let _kept = super::before_stopping(|| eprintln!("cleaned up ACTB"));
-            drop(super::before_stopping(|| eprintln!("forgotten GAPDH")));
+            let say = |text: &'static str| {
+                move || {
+                    let _ = writeln!(std::io::stderr(), "{text}");
+                }
+            };
+            let _kept = super::before_stopping(say("cleaned up ACTB"));
+            drop(super::before_stopping(say("forgotten GAPDH")));
             let gene = "TP53";
             crate::rule!("a broken rule stops", gene == "GAPDH", "{gene}");
             unreachable!("a broken rule returned");
@@ -132,7 +143,6 @@ mod tests {
             .args([
                 "--exact",
                 "rules::tests::a_broken_rule_stops_the_program_and_names_itself",
-                "--nocapture",
                 "--test-threads=1",
             ])
             .env(CHILD, "1")
