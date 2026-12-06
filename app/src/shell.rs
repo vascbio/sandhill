@@ -1078,15 +1078,23 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
             ),
         );
     }
+    // A table explored in Sandhill's own storage goes by its table's name,
+    // not its folder's id (question 772), once its session is read.
+    let named = wb.clone();
     pill = pill.child(
-        text(name)
-            .text_size(move || px(look::small()))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(if picked { p.text } else { p.muted })
-            // The icon gap from its picture, with the capsule's own gap.
-            .ml(move || px(look::icon_gap() - look::GAP_2))
-            .max_w(px(180.0))
-            .number_of_lines(1),
+        text(move || {
+            named
+                .as_ref()
+                .and_then(Workbench::quick_capsule_name)
+                .unwrap_or_else(|| name.clone())
+        })
+        .text_size(move || px(look::small()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(if picked { p.text } else { p.muted })
+        // The icon gap from its picture, with the capsule's own gap.
+        .ml(move || px(look::icon_gap() - look::GAP_2))
+        .max_w(px(180.0))
+        .number_of_lines(1),
     );
     if picked {
         pill = pill.child(close_button);

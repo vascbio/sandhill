@@ -1608,6 +1608,17 @@ impl Workbench {
         .unwrap_or_default()
     }
 
+    /// The name a table explored in Sandhill's own storage goes by in the
+    /// title bar's capsule (tracked): [`Self::quick_name`], as its keep
+    /// question says it, since its folder is named by an id. `None` for a
+    /// project, which its folder names.
+    pub fn quick_capsule_name(&self) -> Option<String> {
+        if self.with_quick(|q| q.card.scratch) != Some(true) {
+            return None;
+        }
+        Some(self.quick_name()).filter(|name| !name.is_empty())
+    }
+
     /// Still only in Sandhill's storage: keeping asks where first.
     pub fn quick_unkept(&self) -> bool {
         self.with_quick_untracked(|q| q.card.scratch && q.card.kept.is_none())
