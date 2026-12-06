@@ -133,7 +133,7 @@ pub fn glyph(name: &str, size: impl IconSize) -> Svg {
     glyph_of(move || name.clone(), size)
 }
 
-/// [`glyph`] whose icon can change (a layout toggle's filled column).
+/// [`glyph`] whose icon can change (a fold chevron pointing down while open).
 pub fn glyph_of(name: impl Fn() -> String + 'static, size: impl IconSize) -> Svg {
     svg(move || lined(&name(), size.points()))
         .size(move || px(size.points()))

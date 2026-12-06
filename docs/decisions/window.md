@@ -104,13 +104,19 @@ differs, this wins.
   column's button brings the panes back with that column shown, or hidden
   if it was the one filling (question 388). Filling the window is never
   saved.
-  The title bar's layout buttons are one family, drawn for Sandhill
-  (2026-11-26): a window in three columns, the part the button shows
-  filled while it shows (the shape says it is on, with no wash). The left
-  column's is "Show or hide the left panes", the right column's "Show or
-  hide the right panes" (question 358), and the Console's, with the
-  Console's place under the middle, "Show or hide the Console" (question
-  388). The middle column's button went with the design (2026-11-28). The
+  The title bar's buttons that show and hide columns follow Apple's look
+  (Juanjose, 2026-12-06: "I want Apple's look"; this replaces the
+  three-column family of 2026-11-26), drawn for Sandhill in Lucide's
+  line, not copied from Apple's symbols: the left panes' is a window with
+  a narrow sidebar on the left, set off by a line, with three short list
+  lines in it ("Show or hide the left panes" ⌘B), the right panes' its
+  mirror ("Show or hide the right panes" ⌘I; question 358), and the
+  Console's the same window with a panel along the bottom and a short
+  line of text in it ("Show or hide the Console" ⌘J; question 388). As in
+  Apple's apps, a button stays the same whether its column is shown or
+  hidden, in the same muted colour as search and the menu beside it: the
+  column appearing or going is the only sign. The middle column's button
+  went with the design (2026-11-28). The
   AI tab's conversation row shows the conversation's name
   as plain text, then its buttons, as drawn (2026-11-28); AI replies
   colour code blocks in Python, R, shell, JSON, YAML, TOML, Markdown, SQL,
