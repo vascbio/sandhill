@@ -60,9 +60,7 @@ pub fn file_outputs(journal: &Journal, file: &str) -> Result<FileOutputs> {
                 if cleared.contains(&cell.run) {
                     return None;
                 }
-                // Two copies of a document can have identical sidecars.
-                // Give restored runs their own identity in each document.
-                let run = format!("sidecar:{}:{file}{cell_id}", file.len());
+                let run = restored_run_id(file, &cell_id);
                 Some(CellOutputs {
                     cell_id,
                     run,
@@ -99,6 +97,14 @@ pub fn file_outputs(journal: &Journal, file: &str) -> Result<FileOutputs> {
         quarto_sources,
         seq,
     })
+}
+
+/// The run id of a result restored from `file`'s results folder for
+/// `cell_id`. Two copies of a document can have identical sidecars, so
+/// restored runs get their own identity in each document: the file's
+/// length keeps every file and cell pair's id its own.
+fn restored_run_id(file: &str, cell_id: &str) -> String {
+    format!("sidecar:{}:{file}{cell_id}", file.len())
 }
 
 /// A session's latest `limit` runs with their outputs, for its Console, as
@@ -428,6 +434,81 @@ mod tests {
                 "case {}",
                 case["name"]
             );
+        }
+    }
+}
+
+/// The rule Kani proves for every short file and cell, and the property
+/// test tries for longer ones (`docs/design/property-tests-plan.md`,
+/// sections 3.1 and 3.8). Kani runs only in GitHub's Deep checks; normal
+/// builds leave out the `proofs` module.
+#[cfg(any(test, kani))]
+mod rules {
+    use super::restored_run_id;
+
+    /// The file and cell a restored run id was made from.
+    fn read_back(run: &str) -> Option<(&str, &str)> {
+        let (length, rest) = run.strip_prefix("sidecar:")?.split_once(':')?;
+        let length: usize = length.parse().ok()?;
+        rest.is_char_boundary(length).then(|| rest.split_at(length))
+    }
+
+    /// A restored result's run id is never shared by two different file
+    /// and cell pairs: the pair reads back from it.
+    pub(super) fn restored_run_ids_are_their_own(file: &str, cell_id: &str) {
+        assert_eq!(
+            read_back(&restored_run_id(file, cell_id)),
+            Some((file, cell_id))
+        );
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Names with digits and colons, the id's own marks, and paths.
+        fn name() -> impl Strategy<Value = String> {
+            prop::collection::vec(
+                prop::sample::select(vec!['1', '2', ':', '/', 'a', '.', 'q', 'd', '-', 'é']),
+                0..16,
+            )
+            .prop_map(|c| c.into_iter().collect())
+        }
+
+        proptest! {
+            #[test]
+            fn a_restored_run_id_is_never_shared(
+                file in name(),
+                cell_id in name(),
+                moved in 0usize..4,
+            ) {
+                restored_run_ids_are_their_own(&file, &cell_id);
+                // The pair that would collide without the length: part of
+                // the file moved to the cell.
+                let at = file.char_indices().rev().nth(moved).map_or(0, |(at, _)| at);
+                let other = (&file[..at], format!("{}{cell_id}", &file[at..]));
+                if at < file.len() {
+                    prop_assert_ne!(
+                        restored_run_id(&file, &cell_id),
+                        restored_run_id(other.0, &other.1)
+                    );
+                }
+            }
+        }
+    }
+
+    /// Kani's proof: every file and cell of up to 6 bytes of UTF-8 each.
+    #[cfg(kani)]
+    mod proofs {
+        use super::*;
+
+        #[kani::proof]
+        #[kani::unwind(24)]
+        fn a_restored_run_id_is_never_shared() {
+            let file: String = kani::bounded_any::<String, 6>();
+            let cell_id: String = kani::bounded_any::<String, 6>();
+            restored_run_ids_are_their_own(&file, &cell_id);
         }
     }
 }
