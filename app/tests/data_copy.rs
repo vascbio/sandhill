@@ -451,6 +451,12 @@ fn select_and_copy_a_block_of_cells() {
     app.press_key("mod+c").unwrap();
     block(&mut app, "Copying 12,000 cells…", wait);
     block(&mut app, "Copied 12,000 cells", wait);
+    // Read under the sort, filters and search shown, by the runtime check.
+    assert!(
+        sandhill_proto::checks::checked(
+            "copied rows are the rows shown under the current sort, filters and search"
+        ) > 0
+    );
     let clipboard = app.screen().clipboard().unwrap();
     assert_eq!(clipboard.lines().count(), 3000);
     assert!(clipboard.starts_with("AAAC000000-1\t800\t1\tCD4 T\n"));

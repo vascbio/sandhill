@@ -10,6 +10,7 @@
 mod atac;
 mod bounded;
 mod cellmap;
+pub mod checks;
 pub mod client;
 mod connectors;
 mod files;

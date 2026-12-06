@@ -9,10 +9,17 @@ impl Daemon {
     }
 
     pub(super) fn insert(&self, handle: SessionHandle) {
-        self.sessions
+        let id = handle.id.clone();
+        let replaced = self
+            .sessions
             .lock()
             .unwrap()
-            .insert(handle.id.clone(), Arc::new(handle));
+            .insert(id.clone(), Arc::new(handle));
+        sandhill_proto::rule!(
+            "a session id names one kernel launch for its whole life",
+            replaced.is_none_or(|old| !old.is_running()),
+            "a second live handle for session {id}"
+        );
     }
 
     /// Runs a tool's code quietly in an idle session: the code `code` gives

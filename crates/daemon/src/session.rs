@@ -1,6 +1,7 @@
 //! One kernel session: an actor that owns the kernel connection, journals
 //! every output, and tracks when each run finishes.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -15,7 +16,7 @@ use jupyter_protocol::{
 use sandhill_proto::{
     CELLMAP_BUSY, CellRef, CompletionReply, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST,
     EVENT_RUN_FINISHED, EVENT_RUN_STARTED, EVENT_SESSION_ENDED, EVENT_VIEW, Event, InspectReply,
-    IsCompleteReply, RunFinished, RunStarted, SessionStatus,
+    IsCompleteReply, RunFinished, RunStarted, SessionStatus, rule,
 };
 use serde_json::json;
 use tokio::process::Child;
@@ -36,6 +37,10 @@ const JOURNALED: &[&str] = &[
     "error",
     "clear_output",
 ];
+
+/// A runtime check (`sandhill_proto::checks`) on outputs and run ids.
+const RUN_ID_RULE: &str =
+    "every event of a run carries that run's id, and the run belongs to the session that sent it";
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
@@ -320,6 +325,14 @@ impl SessionHandle {
         };
         match attempt.await {
             Ok((mut conn, rx, identity, ark)) => {
+                rule!(
+                    "a session id names one kernel launch for its whole life",
+                    record.pid.is_none_or(|pid| pid == identity.pid),
+                    "session {} recorded kernel {:?}, adopting {}",
+                    record.id,
+                    record.pid,
+                    identity.pid
+                );
                 // The ownership file might have been written just before
                 // the previous daemon could save the PID and Ready status.
                 if record.pid != Some(identity.pid) {
@@ -337,6 +350,7 @@ impl SessionHandle {
                         run.msg_id.clone(),
                         RunState {
                             run_id: run.id.clone(),
+                            order: 0,
                             reply: None,
                             idle: false,
                             recovered: true,
@@ -381,6 +395,7 @@ impl SessionHandle {
         let (commands, command_rx) = mpsc::channel(64);
         let (events, _) = broadcast::channel(1024);
         let id = record.id.clone();
+        let started_with = begin.prelude.clone();
         let actor = Actor {
             sidecars: SidecarUpdates::start(journal.clone()),
             record,
@@ -401,6 +416,10 @@ impl SessionHandle {
             completeness_checks: HashMap::new(),
             lsp_starts: HashMap::new(),
             asking: begin.asking,
+            started_with,
+            next_order: 1,
+            last_count: 0,
+            published: Cell::new(0),
         };
         let task = tokio::spawn(actor.run());
         SessionHandle {
@@ -601,6 +620,9 @@ struct Begin {
 
 struct RunState {
     run_id: String,
+    /// When it was sent among this daemon's runs of the session, for the
+    /// rule that a kernel answers them in order.
+    order: u64,
     /// `(status, execution_count)` from `execute_reply`.
     reply: Option<(String, Option<u64>)>,
     /// Saw `status: idle` on IOPub for this run.
@@ -708,6 +730,14 @@ struct Actor {
     completeness_checks: HashMap<String, PendingLanguage<IsCompleteReply>>,
     lsp_starts: HashMap<String, PendingLanguage<Result<u16>>>,
     asking: Option<Asking>,
+    /// What the runtime checks remember (`sandhill_proto::checks`); nothing
+    /// else reads them. The `msg_id` of the code run at start, kept after
+    /// `prelude` is cleared, the order of the next run, the highest run
+    /// count seen and the last position published.
+    started_with: Option<String>,
+    next_order: u64,
+    last_count: u64,
+    published: Cell<i64>,
 }
 
 impl Actor {
@@ -1001,10 +1031,13 @@ impl Actor {
         };
         self.journal
             .insert_run(&run_id, &self.record.id, &msg_id, &code, run)?;
+        let order = self.next_order;
+        self.next_order += 1;
         self.runs.insert(
             msg_id.clone(),
             RunState {
                 run_id: run_id.clone(),
+                order,
                 reply: None,
                 idle: false,
                 recovered: false,
@@ -1034,6 +1067,11 @@ impl Actor {
             // An unreaped child's PID can't be reused. Under bubblewrap the
             // kernel is its child, which ends only after the kernel.
             let pid = child.id().context("the kernel process has exited")?;
+            rule!(
+                "a child the daemon hasn't reaped keeps its process number, so signalling it is safe",
+                kernel::unreaped_child(pid),
+                "interrupting {pid}"
+            );
             let pid = kernel::kernel_pid(pid, self.record.pid).unwrap_or(pid);
             kernel::send_signal(pid, libc::SIGINT)?;
         } else {
@@ -1151,6 +1189,11 @@ impl Actor {
         if let Some(child) = self.child.as_mut() {
             // An unreaped child cannot have its PID reused.
             if let Some(pid) = child.id() {
+                rule!(
+                    "a child the daemon hasn't reaped keeps its process number, so signalling it is safe",
+                    kernel::unreaped_child(pid),
+                    "force stopping {pid}"
+                );
                 // Bubblewrap's kernel leads its own group, pinned while
                 // bubblewrap, ending only after it, is unreaped.
                 if let Some(kernel) = kernel::kernel_pid(pid, self.record.pid) {
@@ -1286,6 +1329,19 @@ impl Actor {
             return;
         }
         let run_id = parent.as_deref().and_then(|p| self.run_id_for(p));
+        if run_id.is_none()
+            && let Some(parent) = parent.as_deref()
+        {
+            rule!(
+                RUN_ID_RULE,
+                !self.runs.contains_key(parent)
+                    && !matches!(
+                        self.journal.run_by_msg_id(parent),
+                        Ok(Some(run)) if run.session_id == self.record.id
+                    ),
+                "{msg_type} from run request {parent} has no run id"
+            );
+        }
         let content = match serde_json::to_value(&msg.content) {
             Ok(content) => content,
             Err(err) => return tracing::warn!("cannot serialize {msg_type}: {err}"),
@@ -1386,6 +1442,34 @@ impl Actor {
                     .and_then(|v| v.as_str().map(str::to_string))
                     .unwrap_or_else(|| "unknown".to_string());
                 let count = Some(reply.execution_count.0 as u64).filter(|&n| n > 0);
+                rule!(
+                    "the code each new kernel runs first succeeds (its reply is never read)",
+                    self.started_with.as_deref() != Some(parent.as_str()) || status == "ok",
+                    "{status}: {:?}",
+                    reply.error
+                );
+                if cfg!(debug_assertions)
+                    && let Some(run) = self.runs.get(&parent)
+                    && !run.recovered
+                {
+                    let order = run.order;
+                    rule!(
+                        "a kernel answers requests in order, so a reply to a later request means earlier runs ended",
+                        self.runs.values().all(|earlier| earlier.recovered
+                            || earlier.order >= order
+                            || earlier.reply.is_some()),
+                        "run {order} answered before an earlier one"
+                    );
+                    if let Some(count) = count {
+                        rule!(
+                            "run counts never go down within a session",
+                            count >= self.last_count,
+                            "count {count} after {}",
+                            self.last_count
+                        );
+                        self.last_count = count;
+                    }
+                }
                 if let Some(run) = self.runs.get_mut(&parent) {
                     // An aborted request (queued behind an error) runs no
                     // code, and IRkernel sends no idle status for it, so
@@ -1468,6 +1552,7 @@ impl Actor {
             .append(&self.record.id, run_id, msg_type, content)
         {
             Ok(event) => {
+                self.check_published(&event);
                 if JOURNALED.contains(&msg_type)
                     && let Some(run) = run_id
                     && !self.runs.values().any(|active| active.run_id == run)
@@ -1478,6 +1563,32 @@ impl Actor {
                 let _ = self.events.send(event);
             }
             Err(err) => tracing::error!("cannot journal {msg_type}: {err}"),
+        }
+    }
+
+    /// The rules every event this session sends keeps: positions in
+    /// order, and a run's events name a run of this session.
+    fn check_published(&self, event: &Event) {
+        if !cfg!(debug_assertions) {
+            return;
+        }
+        let before = self.published.replace(event.seq);
+        rule!(
+            "a session's events go out in position order",
+            event.seq > before,
+            "{} at {} after {before}",
+            event.msg_type,
+            event.seq
+        );
+        if let Some(run) = event.run.as_deref() {
+            rule!(
+                RUN_ID_RULE,
+                self.runs.values().any(|active| active.run_id == run)
+                    || self.journal.run_session(run).ok().flatten().as_deref()
+                        == Some(self.record.id.as_str()),
+                "{} names run {run} of another session",
+                event.msg_type
+            );
         }
     }
 
@@ -1492,6 +1603,7 @@ impl Actor {
             self.maybe_finish_run(&msg_id);
         }
         if let Some(event) = end_session(&self.journal, &self.record.id, reason) {
+            self.check_published(&event);
             let _ = self.events.send(event);
         }
         let _ = std::fs::remove_file(&self.record.connection_file);

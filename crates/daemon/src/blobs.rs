@@ -58,7 +58,13 @@ impl BlobStore {
         let path = self.path_for(hash).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a blob hash")
         })?;
-        std::fs::read(path)
+        let bytes = std::fs::read(path)?;
+        sandhill_proto::rule!(
+            "a saved output's bytes always hash to its name",
+            sandhill_proto::hex(&Sha256::digest(&bytes)) == hash,
+            "{hash}"
+        );
+        Ok(bytes)
     }
 
     /// `None` unless `hash` is 64 lowercase hex characters, which also keeps
