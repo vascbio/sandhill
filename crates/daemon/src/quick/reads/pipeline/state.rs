@@ -424,9 +424,28 @@ pub(crate) fn state(
         .filter(|row| row.reason == super::atac_outputs::LEFT_OUT_AFTER_FINISH)
         .collect::<Vec<_>>();
     for sample in &active {
-        let view = sample_view_for(assay, &progress, running, |tag| {
-            work.sample_for_tag(tag, &active, &all) == Some(sample.name.as_str())
-        });
+        let ours =
+            |tag: &str| work.sample_for_tag(tag, &active, &all) == Some(sample.name.as_str());
+        // Every step nf-core runs for a sample has its place in the row:
+        // the pinned release's per-sample steps are all known.
+        sandhill_proto::rule!(
+            "every per-sample step of the pinned nf-core release is known",
+            progress
+                .tasks
+                .values()
+                .filter(|task| task.tag.as_deref().is_some_and(ours))
+                .all(|task| sample_step(assay, &task.process).is_some()),
+            "{} has {:?}",
+            sample.name,
+            progress
+                .tasks
+                .values()
+                .filter(|task| task.tag.as_deref().is_some_and(ours))
+                .filter(|task| sample_step(assay, &task.process).is_none())
+                .map(|task| &task.process)
+                .collect::<Vec<_>>()
+        );
+        let view = sample_view_for(assay, &progress, running, ours);
         let numbers = measured.get(&sample.name);
         let atac_numbers = (assay == Assay::Atac).then(|| {
             atac_quality
