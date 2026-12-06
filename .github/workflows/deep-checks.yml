@@ -5,6 +5,14 @@ on:
     # Sundays at 08:23 UTC.
     - cron: "23 8 * * 0"
   workflow_dispatch:
+    inputs:
+      only:
+        description: What to run
+        type: choice
+        options:
+          - Everything
+          - Kani proofs only
+        default: Everything
 
 permissions:
   contents: read
@@ -16,6 +24,7 @@ env:
 jobs:
   workspace:
     name: Linux (workspace)
+    if: inputs.only != 'Kani proofs only'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -47,6 +56,7 @@ jobs:
 
   app:
     name: macOS (Apple silicon, app)
+    if: inputs.only != 'Kani proofs only'
     runs-on: macos-15
     env:
       GHOSTTY_VT_FROM_SOURCE: "1"
@@ -79,4 +89,33 @@ jobs:
         env:
           SANDHILL_DAEMON: ${{ github.workspace }}/target/release/sandhilld
 
-  # Phase 5 placeholder: add the weekly Kani trial job here.
+  # The Kani trial (docs/design/property-tests-plan.md, sections 3.8 and
+  # 4.2): weekly and by hand, never on pushes. Kani builds each crate with
+  # its own pinned nightly Rust, not Sandhill's, so the first step answers
+  # the trial's first question, whether that compiler builds the crate, and
+  # the second runs the crate's proofs (the `proofs` modules, under
+  # cfg(kani)). One job per crate, so one that doesn't build hides nothing
+  # of the others. Kani and CBMC run only here: nothing ships or links.
+  kani:
+    name: Kani proofs (${{ matrix.crate }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [proto, link, daemon]
+    steps:
+      - uses: actions/checkout@v7
+      # Installs Kani 0.68.0 (nightly-2026-08-21 and CBMC), then builds the
+      # crate with Kani's compiler without checking anything yet.
+      - name: Build with Kani's compiler
+        uses: model-checking/kani-github-action@f838096619a707b0f6b2118cf435eaccfa33e51f # v1.1
+        with:
+          kani-version: "0.68.0"
+          working-directory: crates/${{ matrix.crate }}
+          args: --only-codegen
+      # Each proof gets at most 15 minutes; one that runs out is reported
+      # as such, and the others still run.
+      - name: Run the proofs
+        working-directory: crates/${{ matrix.crate }}
+        run: cargo kani -Z unstable-options --harness-timeout 15m
