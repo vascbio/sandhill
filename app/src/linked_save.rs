@@ -23,7 +23,7 @@ use crate::icons::picture;
 use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
 use crate::window::button;
-use crate::workbench::{Edit, Saved, Workbench};
+use crate::workbench::{Saved, Workbench};
 
 /// The original's full path, when `err` is the daemon refusing a save
 /// because the file links to it.
@@ -43,9 +43,9 @@ pub struct LinkedSave {
     /// The open file (relative to the project) and the original's full
     /// path as the daemon gave it, while the card shows.
     pub shown: Signal<Option<(String, String)>>,
-    /// The edit asked about, as it was when Save was pressed, and who
-    /// waits for the answer.
-    pending: Rc<RefCell<Option<(Edit, Answered)>>>,
+    /// The document asked about (its full path, as opened) and who waits
+    /// for the answer.
+    pending: Rc<RefCell<Option<(String, Answered)>>>,
 }
 
 impl LinkedSave {
@@ -61,10 +61,10 @@ impl LinkedSave {
         self.shown.with_untracked(Option::is_some)
     }
 
-    /// Shows the card about `edit` to `file`, which links to `original`;
-    /// `done` hears the answer.
-    pub(crate) fn ask(&self, file: String, original: String, edit: Edit, done: Answered) {
-        *self.pending.borrow_mut() = Some((edit, done));
+    /// Shows the card about the document at `path`, open as `file`, which
+    /// links to `original`; `done` hears the answer.
+    pub(crate) fn ask(&self, file: String, original: String, path: String, done: Answered) {
+        *self.pending.borrow_mut() = Some((path, done));
         self.shown.set(Some((file, original)));
     }
 
@@ -83,9 +83,10 @@ impl LinkedSave {
         });
     }
 
-    /// Save Original: the edit written to the original the card shows,
-    /// through the link, which stays. The card stays, saying Saving…, until
-    /// the daemon answers; the edit stays unsaved unless it was written.
+    /// Save Original: the document as it is now written to the original
+    /// the card shows, through the link, which stays. The card stays,
+    /// saying Saving…, until the daemon answers; the edit stays unsaved
+    /// unless it was written.
     fn save_original(&self, wb: &Workbench) {
         if wb.saving.get_untracked() {
             return;
@@ -96,12 +97,12 @@ impl LinkedSave {
         else {
             return;
         };
-        let Some((edit, done)) = self.pending.borrow_mut().take() else {
+        let Some((path, done)) = self.pending.borrow_mut().take() else {
             return;
         };
         let shown = self.shown;
         wb.write_linked(
-            edit,
+            &path,
             original,
             Box::new(move |saved| {
                 batch(|| {

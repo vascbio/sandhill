@@ -240,9 +240,11 @@ fn a_linked_data_file_asks_before_its_original_is_saved() {
     untouched(first);
 
     // Save Original writes to the original and keeps the link; the tab is
-    // saved.
+    // saved. What was typed while the card showed (the editor keeps the
+    // keyboard) is written too, not lost.
     app.press_key("mod+s").unwrap();
     app.wait_for_within("id:linked-card", long).unwrap();
+    app.type_text("id:document", "CDKN1A\n").unwrap();
     app.press("id:linked-save").unwrap();
     app.wait_for_gone("id:linked-card", long).unwrap();
     app.wait_until("the original saved", long, |_| {
@@ -251,8 +253,13 @@ fn a_linked_data_file_asks_before_its_original_is_saved() {
     .unwrap();
     let saved = fs::read_to_string(&original).unwrap();
     assert!(
-        saved.contains("TP53\t1.2") && saved.contains("MDM2"),
+        saved.contains("TP53\t1.2") && saved.contains("MDM2") && saved.contains("CDKN1A"),
         "{saved:?}"
+    );
+    assert!(
+        app.screen()
+            .matches("id:document >> text:/CDKN1A/")
+            .unwrap()
     );
     assert!(
         fs::symlink_metadata(&link)

@@ -112,9 +112,8 @@ pub enum Saved {
     Cancelled,
 }
 
-/// The open document as one save writes it, kept while the linked file's
-/// card asks about it (`crate::linked_save`).
-pub(crate) struct Edit {
+/// The open document as one save writes it.
+struct Edit {
     path: String,
     text: String,
     /// The cells' text it was rendered from.
@@ -2263,28 +2262,13 @@ impl Workbench {
     /// The open document's save: asked about first when `asks` and it is a
     /// linked data file.
     fn save_with(&self, asks: bool, done: Box<dyn FnOnce(Saved)>) {
-        let (Some(_), Some(nb)) = (self.daemon(), self.notebook.get_untracked()) else {
-            return done(Saved::Failed);
-        };
         // One save at a time, and none while the linked file's card waits
         // for its answer.
         if self.saving.get_untracked() || self.linked.asking() {
             return done(Saved::Failed);
         }
-        let sources = self.current_sources();
-        let text = match nb.render(&sources) {
-            Ok(text) => text,
-            Err(err) => {
-                self.notice.problem(format!("Saving failed: {err:#}"));
-                return done(Saved::Failed);
-            }
-        };
-        let edit = Edit {
-            path: nb.path.clone(),
-            text,
-            sources,
-            mtime_ms: self.inner.mtime_ms.get(),
-            nb,
+        let Some(edit) = self.edit_now() else {
+            return done(Saved::Failed);
         };
         let expected_mtime_ms = Some(edit.mtime_ms);
         let write = match edit.nb.format {
@@ -2304,10 +2288,37 @@ impl Workbench {
         self.write_edit(write, edit, asks, done);
     }
 
-    /// Save Original on the linked file's card: `edit` written to
-    /// `original`, the file the card named, through the link, which stays.
-    /// The modification time is the one the edit started from.
-    pub(crate) fn write_linked(&self, edit: Edit, original: String, done: Box<dyn FnOnce(Saved)>) {
+    /// The open document as a save writes it now, from its cells' text and
+    /// the modification time it was last read or saved at; `None` with no
+    /// connection or document, or when it can't be written out (said).
+    fn edit_now(&self) -> Option<Edit> {
+        self.daemon()?;
+        let nb = self.notebook.get_untracked()?;
+        let sources = self.current_sources();
+        let text = match nb.render(&sources) {
+            Ok(text) => text,
+            Err(err) => {
+                self.notice.problem(format!("Saving failed: {err:#}"));
+                return None;
+            }
+        };
+        Some(Edit {
+            path: nb.path.clone(),
+            text,
+            sources,
+            mtime_ms: self.inner.mtime_ms.get(),
+            nb,
+        })
+    }
+
+    /// Save Original on the linked file's card: the document at `path`, as
+    /// it is now, written to `original`, the file the card named, through
+    /// the link, which stays. The modification time is still the one from
+    /// when it was opened or last saved: nothing was written since.
+    pub(crate) fn write_linked(&self, path: &str, original: String, done: Box<dyn FnOnce(Saved)>) {
+        let Some(edit) = self.edit_now().filter(|edit| edit.path == path) else {
+            return done(Saved::Failed);
+        };
         let format = match edit.nb.format {
             notebook::Format::Ipynb => sandhill_proto::LinkedFileFormat::Notebook,
             _ => sandhill_proto::LinkedFileFormat::Text,
@@ -2352,7 +2363,9 @@ impl Workbench {
             };
             if let Some(original) = crate::linked_save::refused_original(&err) {
                 match wb.open_file.get_untracked() {
-                    Some(file) if asks && still_open => wb.linked.ask(file, original, edit, done),
+                    Some(file) if asks && still_open => {
+                        wb.linked.ask(file, original, edit.path, done)
+                    }
                     _ => done(Saved::Failed),
                 }
             } else if format!("{err:#}").contains(sandhill_proto::CONFLICT_ERROR) {

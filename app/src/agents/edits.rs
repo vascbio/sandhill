@@ -202,6 +202,12 @@ pub(super) fn make_edit(
         !wb.saving.get_untracked(),
         "Wait for the open file to finish saving"
     );
+    // While the linked file's card waits, the edit it asks about is the
+    // one Save Original writes: a change made now would be undone by it.
+    ensure!(
+        !wb.linked.asking(),
+        "Wait for the person to answer whether to save the linked file"
+    );
     let file = params["file"].as_str().context("No file was given")?;
     let mut nb = wb
         .notebook
