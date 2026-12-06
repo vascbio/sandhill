@@ -611,6 +611,22 @@ struct RunState {
     quiet: bool,
 }
 
+/// How a run ends, once it has (`None` until then): with its reply's status
+/// and count when its idle status came too; or, for a run started before a
+/// daemon restart, as "unknown" once it is idle, since its reply went to
+/// the daemon instance that sent the request.
+fn run_end(
+    reply: Option<&(String, Option<u64>)>,
+    idle: bool,
+    recovered: bool,
+) -> Option<(&str, Option<u64>)> {
+    match (reply, idle, recovered) {
+        (Some((status, count)), true, _) => Some((status.as_str(), *count)),
+        (None, true, true) => Some(("unknown", None)),
+        _ => None,
+    }
+}
+
 /// A question the running code asked, waiting for the user's answer.
 struct Asking {
     /// The `msg_id` of the run's execute request.
@@ -1410,12 +1426,10 @@ impl Actor {
         let Some(run) = self.runs.get(msg_id) else {
             return;
         };
-        let (status, count) = match (&run.reply, run.idle, run.recovered) {
-            (Some((status, count)), true, _) => (status.clone(), *count),
-            // The reply went to the daemon instance that sent the request.
-            (None, true, true) => ("unknown".to_string(), None),
-            _ => return,
+        let Some((status, count)) = run_end(run.reply.as_ref(), run.idle, run.recovered) else {
+            return;
         };
+        let status = status.to_string();
         let run = self.runs.remove(msg_id).unwrap();
         // A run that ends (interrupted, or failed) asks nothing any more.
         if self.asking.as_ref().is_some_and(|a| a.msg_id == msg_id) {
@@ -1631,5 +1645,88 @@ mod tests {
         assert_eq!(version_number("4.4.1"), "4.4.1");
         assert_eq!(version_number("3.11.9"), "3.11.9");
         assert_eq!(version_number(" nightly "), "nightly");
+    }
+}
+
+/// The rule Kani proves for every input (`docs/design/property-tests-plan.md`,
+/// sections 3.3 and 3.8). A reply's status is one of three words and the
+/// rest is numbers and yes or no, so the proof covers every case; the
+/// property test runs the same rule with every `cargo test`. Kani runs
+/// only in GitHub's Deep checks; normal builds leave out the `proofs`
+/// module.
+#[cfg(any(test, kani))]
+mod rules {
+    use super::run_end;
+
+    /// The statuses a kernel's reply carries, as the session writes them
+    /// from jupyter-protocol's `ReplyStatus` (checked below); never
+    /// "unknown".
+    pub(super) const REPLY_STATUSES: [&str; 3] = ["ok", "error", "aborted"];
+
+    /// A run ends only once it is idle: with its reply's status and count
+    /// when a reply came, and as "unknown" exactly when none did (a run
+    /// from before a restart). It ends once because `maybe_finish_run`
+    /// removes it as it ends; that one line is outside this rule.
+    pub(super) fn a_run_ends_unknown_exactly_without_a_reply(
+        reply: Option<(String, Option<u64>)>,
+        idle: bool,
+        recovered: bool,
+    ) {
+        let end = run_end(reply.as_ref(), idle, recovered);
+        if end.is_some() {
+            assert!(idle);
+        }
+        match &reply {
+            Some((status, count)) => assert_eq!(end, idle.then_some((status.as_str(), *count))),
+            None => assert_eq!(end, (idle && recovered).then_some(("unknown", None))),
+        }
+        if let Some((status, _)) = end {
+            assert_eq!(status == "unknown", reply.is_none());
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use jupyter_protocol::ReplyStatus;
+        use proptest::prelude::*;
+
+        /// The statuses above are the ones the session writes for a reply.
+        #[test]
+        fn reply_statuses_are_the_kernels_own() {
+            for status in [ReplyStatus::Ok, ReplyStatus::Error, ReplyStatus::Aborted] {
+                let written = serde_json::to_value(&status).unwrap();
+                assert!(REPLY_STATUSES.contains(&written.as_str().unwrap()));
+            }
+        }
+
+        proptest! {
+            #[test]
+            fn a_run_ends_with_unknown_exactly_when_no_reply_came(
+                reply in prop::option::of((
+                    prop::sample::select(REPLY_STATUSES.to_vec()).prop_map(String::from),
+                    any::<Option<u64>>(),
+                )),
+                idle in any::<bool>(),
+                recovered in any::<bool>(),
+            ) {
+                a_run_ends_unknown_exactly_without_a_reply(reply, idle, recovered);
+            }
+        }
+    }
+
+    /// Kani's proof: every reply or none, with every count, idle or not,
+    /// from before a restart or not.
+    #[cfg(kani)]
+    mod proofs {
+        use super::*;
+
+        #[kani::proof]
+        #[kani::unwind(8)]
+        fn a_run_ends_with_unknown_exactly_when_no_reply_came() {
+            let status = REPLY_STATUSES[kani::any_where(|&i: &usize| i < REPLY_STATUSES.len())];
+            let reply = kani::any::<bool>().then(|| (status.to_string(), kani::any()));
+            a_run_ends_unknown_exactly_without_a_reply(reply, kani::any(), kani::any());
+        }
     }
 }
