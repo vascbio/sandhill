@@ -2368,10 +2368,10 @@ mod tests {
     #[test]
     fn a_new_analysis_writes_its_first_record_under_the_lock() {
         const LOCKED: &str = "every change to analysis.json holds its lock";
-        let before = sandhill_proto::rules::checked(LOCKED);
+        let before = sandhill_proto::checks::checked(LOCKED);
         let dir = crate::quick::test_common::tempdir().unwrap();
         let project = made(dir.path());
-        assert!(sandhill_proto::rules::checked(LOCKED) > before);
+        assert!(sandhill_proto::checks::checked(LOCKED) > before);
         assert!(
             !record_locked(&project),
             "the lock is let go once it is made"

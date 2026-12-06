@@ -465,3 +465,62 @@ mod tests {
         assert!(blob_path(Path::new("/w/a.qmd"), "../x").is_none());
     }
 }
+
+/// The rule Kani proves for every name of up to 65 bytes, and the property
+/// test tries for others (`docs/design/property-tests-plan.md`, sections
+/// 3.2 and 3.8), as for the blob store's own names (`blobs::rules`). Kani
+/// runs only in GitHub's Deep checks; normal builds leave out the `proofs`
+/// module.
+#[cfg(any(test, kani))]
+mod rules {
+    use super::*;
+    use crate::blobs::rules::sha256_name;
+
+    /// A picture's name read from a results folder's `index.json`, which
+    /// travels with the project, never reaches outside its `blobs/`
+    /// folder: only 64 lowercase hex digits make a path, and that path is
+    /// the name inside `blobs/`.
+    pub(super) fn results_folder_names_stay_in_blobs(name: &str) {
+        let document = Path::new("/project/TP53.qmd");
+        match blob_path(document, name) {
+            None => assert!(!sha256_name(name)),
+            Some(path) => {
+                assert!(sha256_name(name));
+                let blobs = dir_for(document).unwrap().join("blobs");
+                assert_eq!(path.parent(), Some(blobs.as_path()));
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn a_results_folder_name_never_reaches_outside_blobs(
+                name in crate::blobs::rules::tests::name(),
+            ) {
+                results_folder_names_stay_in_blobs(&name);
+                if let Some(path) = blob_path(Path::new("/project/TP53.qmd"), &name) {
+                    prop_assert_eq!(path.file_name(), Some(name.as_ref()));
+                }
+            }
+        }
+    }
+
+    /// Kani's proof: every name of up to 65 bytes of UTF-8 (the rule is
+    /// about 64-character names).
+    #[cfg(kani)]
+    mod proofs {
+        use super::*;
+
+        #[kani::proof]
+        #[kani::unwind(67)]
+        fn a_results_folder_name_never_reaches_outside_blobs() {
+            let name: String = kani::bounded_any::<String, 65>();
+            results_folder_names_stay_in_blobs(&name);
+        }
+    }
+}

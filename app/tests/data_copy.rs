@@ -453,7 +453,7 @@ fn select_and_copy_a_block_of_cells() {
     block(&mut app, "Copied 12,000 cells", wait);
     // Read under the sort, filters and search shown, by the runtime check.
     assert!(
-        sandhill_proto::rules::checked(
+        sandhill_proto::checks::checked(
             "copied rows are the rows shown under the current sort, filters and search"
         ) > 0
     );

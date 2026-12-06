@@ -459,7 +459,7 @@ async fn real_kernel_explicit_stop_confirms_os_exit() {
 /// Clear History keeps journal positions rising: the next session's events
 /// come after every position given out before, so an app still holding an
 /// old position misses none of them. Driven through the runtime checks of
-/// `sandhill_proto::rules` (property tests plan, phase 4).
+/// `sandhill_proto::checks` (property tests plan, phase 4).
 #[tokio::test]
 async fn journal_positions_keep_rising_after_clear_history() {
     const RISE: &str =
@@ -470,8 +470,8 @@ async fn journal_positions_keep_rising_after_clear_history() {
         return;
     }
     let (rise, never_twice) = (
-        sandhill_proto::rules::checked(RISE),
-        sandhill_proto::rules::checked(NEVER_TWICE),
+        sandhill_proto::checks::checked(RISE),
+        sandhill_proto::checks::checked(NEVER_TWICE),
     );
     let fixture = Fixture::new().await;
     let socket = fixture.daemon.state().socket_path();
@@ -489,7 +489,7 @@ async fn journal_positions_keep_rising_after_clear_history() {
         })
         .await;
     assert_eq!(cleaned["success"], true, "{cleaned}");
-    assert!(sandhill_proto::rules::checked(NEVER_TWICE) > never_twice);
+    assert!(sandhill_proto::checks::checked(NEVER_TWICE) > never_twice);
 
     let second = client.start_session("python3", Some(cwd)).await.unwrap().id;
     common::daemon::run(&mut client, &second, "print('GAPDH')", None, None).await;
@@ -500,5 +500,5 @@ async fn journal_positions_keep_rising_after_clear_history() {
         events.first().map(|event| event.seq)
     );
     client.shutdown(&second).await.unwrap();
-    assert!(sandhill_proto::rules::checked(RISE) > rise);
+    assert!(sandhill_proto::checks::checked(RISE) > rise);
 }

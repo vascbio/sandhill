@@ -472,7 +472,7 @@ the shared formats:
 | Chunks written into a document are found again with the same language, label and code | `crates/daemon/src/qmd.rs:35` | Property |
 | Typing outside chunks changes no chunk's id or code | `crates/daemon/src/qmd.rs:35` | Property |
 | Results stay with their chunk: unchanged text keeps every chunk's results, each result goes to one chunk at most, and adding, editing or deleting one chunk never moves another's results | `app/src/quarto_page/chunks.rs:70`–`116` | Property (suspected broken, 3.7) |
-| On opening, saved results find their chunks by label, then by code, then by id | `app/src/quarto_page/chunks.rs:139` | Property |
+| On opening, results saved with the document's text from their run find their chunks by comparing that text with the current file: a result shows only under a chunk it can identify, and an edited chunk keeps "edited since run". Results saved without that text keep the old order (unique label, then id with the same code, then the same code for unlabelled chunks, then id); an older result under an id several chunks share needs its code and language to pick one, else Sandhill asks for a rerun | `app/src/quarto_page/chunks.rs:198`–`316`; `crates/daemon/src/qmd.rs:124`–`198`; "edited since run" in `app/src/quarto_page/results.rs:349`–`354` | Property |
 | A copied block, read back as tab-separated text, gives the same cells; a single cell is its bare text | `crates/daemon/src/tables/copy.rs:26`–`81` | Property |
 | Every number R or Python writes reaches the table with the same value | `crates/daemon/src/tables.rs:763` | Property (suspected broken, 3.7) |
 | Undoing the kernel's escaping of a table cell gives back the cell | `crates/daemon/src/tables.rs:781` | Property |
@@ -480,6 +480,10 @@ the shared formats:
 | Every field of an imaging analysis gets a shown name no other field has | `app/src/quick/guided/images/words.rs:1548` | Property (suspected broken, 3.7) |
 | Sizes and durations keep their one format at every value: never 1000 or more of a unit, never "10.0s" | `app/src/units.rs:10`–`46` | Property (suspected broken, 3.7) |
 | A duration is written without crashing, for every number of milliseconds | `app/src/units.rs:10` | Property (the app builds only on macOS, so not Kani) |
+
+The row on opening Quarto documents was reworded on 2026-12-06 to
+follow Juanjose's choice of 2026-12-05 that Quarto results keep the
+document text from their run (`docs/decisions/editor-and-kernels.md`).
 
 ### 3.7 Rules suspected broken (to confirm when building)
 

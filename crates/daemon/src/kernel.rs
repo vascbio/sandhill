@@ -511,7 +511,17 @@ pub(crate) fn child_running(pid: u32) -> bool {
 /// recorded kernel when it differs (bubblewrap's child, see `launch`),
 /// as long as bubblewrap runs, since it ends right after the kernel.
 pub(crate) fn kernel_pid(child: u32, recorded: Option<u32>) -> Option<u32> {
-    recorded.filter(|&pid| pid != child && child_running(child))
+    recorded_kernel(child, recorded, || child_running(child))
+}
+
+/// [`kernel_pid`]'s choice, given whether `child` still runs; that is
+/// asked only when the recorded kernel isn't `child` itself.
+fn recorded_kernel(
+    child: u32,
+    recorded: Option<u32>,
+    child_runs: impl FnOnce() -> bool,
+) -> Option<u32> {
+    recorded.filter(|&pid| pid != child && child_runs())
 }
 
 pub fn send_signal(pid: u32, signal: libc::c_int) -> std::io::Result<()> {
@@ -597,5 +607,75 @@ mod tests {
         // Exited, not yet reaped: its kernel's number may be reused.
         assert_eq!(kernel_pid(pid, Some(pid + 1)), None);
         assert!(child.try_wait().unwrap().is_some());
+    }
+}
+
+/// The rule Kani proves for every input (`docs/design/property-tests-plan.md`,
+/// sections 3.3 and 3.8). Its inputs are two process numbers and a yes or
+/// no, so the proof covers every one; the property test runs the same rule
+/// with every `cargo test`. Kani runs only in GitHub's Deep checks; normal
+/// builds leave out the `proofs` module.
+#[cfg(any(test, kani))]
+mod rules {
+    use super::recorded_kernel;
+    use std::cell::Cell;
+
+    /// Under bubblewrap, the kernel's recorded number is signalled only
+    /// while bubblewrap (the process started for it, `child`) runs, and
+    /// always then; `child` itself is never picked, and whether it runs is
+    /// asked only when a different kernel was recorded.
+    pub(super) fn the_recorded_kernel_only_while_bubblewrap_runs(
+        child: u32,
+        recorded: Option<u32>,
+        runs: bool,
+    ) {
+        let asked = Cell::new(false);
+        let picked = recorded_kernel(child, recorded, || {
+            asked.set(true);
+            runs
+        });
+        let other = recorded.filter(|&pid| pid != child);
+        assert_eq!(asked.get(), other.is_some());
+        if let Some(pid) = picked {
+            assert!(runs && pid != child && recorded == Some(pid));
+        }
+        if runs {
+            assert_eq!(picked, other);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn the_recorded_kernel_is_signalled_only_while_bubblewrap_runs(
+                child in any::<u32>(),
+                recorded in prop_oneof![
+                    Just(None),
+                    any::<u32>().prop_map(Some),
+                    (0u32..3).prop_map(Some),
+                ],
+                runs in any::<bool>(),
+            ) {
+                // Small numbers make the recorded kernel and `child` the
+                // same now and then.
+                the_recorded_kernel_only_while_bubblewrap_runs(child % 3, recorded, runs);
+                the_recorded_kernel_only_while_bubblewrap_runs(child, recorded, runs);
+            }
+        }
+    }
+
+    /// Kani's proof: every pair of process numbers, either way bubblewrap is.
+    #[cfg(kani)]
+    mod proofs {
+        use super::*;
+
+        #[kani::proof]
+        fn the_recorded_kernel_is_signalled_only_while_bubblewrap_runs() {
+            the_recorded_kernel_only_while_bubblewrap_runs(kani::any(), kani::any(), kani::any());
+        }
     }
 }

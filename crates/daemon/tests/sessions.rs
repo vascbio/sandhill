@@ -1938,10 +1938,10 @@ async fn finds_missing_packages_in_files_and_real_sessions() {
 }
 
 /// How many times this test program has checked the runtime rule `name`
-/// (`sandhill_proto::rules`): a broken rule stops the program, so a count
+/// (`sandhill_proto::checks`): a broken rule stops the program, so a count
 /// that rose says the check ran and held.
 fn checked(name: &str) -> u64 {
-    sandhill_proto::rules::checked(name)
+    sandhill_proto::checks::checked(name)
 }
 
 const ANSWERED_IN_ORDER: &str =

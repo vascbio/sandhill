@@ -13,7 +13,7 @@ pub struct TempDir {
     dir: tempfile::TempDir,
     roots: Vec<String>,
     /// A broken rule stops the test program at once, without this drop.
-    _before_stopping: sandhill_proto::rules::BeforeStopping,
+    _before_stopping: sandhill_proto::checks::BeforeStopping,
 }
 
 pub fn tempdir() -> io::Result<TempDir> {
@@ -33,7 +33,7 @@ impl TempDir {
         {
             roots.push(real.to_string_lossy().into_owned());
         }
-        let _before_stopping = sandhill_proto::rules::before_stopping({
+        let _before_stopping = sandhill_proto::checks::before_stopping({
             let roots = roots.clone();
             move || {
                 let _ = stop_processes(&roots);

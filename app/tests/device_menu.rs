@@ -414,9 +414,9 @@ fn the_device_menu_measures_and_lists_the_device() {
     let _ = serve.kill();
     let _ = serve.wait();
     // This Mac's link was applied once, on its own attempt, by the
-    // runtime check (`sandhill_proto::rules`).
+    // runtime check (`sandhill_proto::checks`).
     assert!(
-        sandhill_proto::rules::checked("only the latest connect attempt for a server is applied")
+        sandhill_proto::checks::checked("only the latest connect attempt for a server is applied")
             > 0
     );
 }

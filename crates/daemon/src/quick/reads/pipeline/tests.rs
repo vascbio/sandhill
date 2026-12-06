@@ -338,7 +338,7 @@ fn state(project: &Path) -> sandhill_proto::PipelineRunState {
 #[test]
 fn a_full_run_hands_over_rounded_counts_and_read_quality() {
     const KNOWN: &str = "every per-sample step of the pinned nf-core release is known";
-    let known = sandhill_proto::rules::checked(KNOWN);
+    let known = sandhill_proto::checks::checked(KNOWN);
     let mut fixture = standin("success");
     let stop = AtomicBool::new(false);
     attempt(&mut fixture, false, &stop, &quiet()).unwrap();
@@ -348,7 +348,7 @@ fn a_full_run_hands_over_rounded_counts_and_read_quality() {
     assert_eq!(state.completed_samples, 3);
     // Each sample's steps in the played-back trace had their place in its
     // row, by the runtime check.
-    assert!(sandhill_proto::rules::checked(KNOWN) >= known + 3);
+    assert!(sandhill_proto::checks::checked(KNOWN) >= known + 3);
     assert!(
         state
             .samples

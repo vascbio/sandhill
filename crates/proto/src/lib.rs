@@ -10,6 +10,7 @@
 mod atac;
 mod bounded;
 mod cellmap;
+pub mod checks;
 pub mod client;
 mod connectors;
 mod files;
@@ -23,7 +24,8 @@ mod pipeline;
 mod projects;
 mod quick;
 mod reads;
-pub mod rules;
+#[cfg(any(test, kani))]
+mod rules;
 mod sessions;
 mod skills;
 mod system;

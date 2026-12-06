@@ -476,3 +476,84 @@ mod tests {
         assert_eq!(&text[chunk.code_from..chunk.code_to], "library(x)");
     }
 }
+
+/// The rule Kani proves for every short line, and the property test tries
+/// for longer ones (`docs/design/property-tests-plan.md`, sections 3.6 and
+/// 3.8). `parse_chunks` itself stays out of the proof: it keeps ids in hash
+/// sets, whose random seed Kani can't take. Kani runs only in GitHub's Deep
+/// checks; normal builds leave out the `proofs` module.
+#[cfg(any(test, kani))]
+mod rules {
+    use super::*;
+
+    /// Whether `part` lies within `whole`, as a slice of it does.
+    fn within(part: &str, whole: &str) -> bool {
+        let range = whole.as_bytes().as_ptr_range();
+        let part = part.as_bytes().as_ptr_range();
+        range.start <= part.start && part.end <= range.end
+    }
+
+    /// The readers of a chunk's fences and header never crash or cut a
+    /// character in two, and what they return lies within what they read.
+    /// A closing fence is checked against a fence `open_fence` found, as
+    /// `parse_chunks` does.
+    pub(super) fn fence_readers_keep_characters_whole(line: &str, other: &str) {
+        if let Some(rest) = strip_indent(line) {
+            assert!(within(rest, line));
+        }
+        if let Some((fence, info)) = open_fence(line) {
+            assert!(fence.len() >= 3 && within(fence, line) && within(info, line));
+            let _ = is_closing_fence(line, fence);
+            let _ = is_closing_fence(other, fence);
+        }
+        if let Some((language, rest)) = engine(line) {
+            assert!(!language.is_empty() && within(language, line) && within(rest, line));
+        }
+        if let Some(value) = label_argument(line) {
+            assert!(within(value, line));
+        }
+        let _ = label_from(line, other);
+        let _ = unquote(line);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Lines thick with fence marks, braces, options and quotes.
+        fn line() -> impl Strategy<Value = String> {
+            prop::collection::vec(
+                prop_oneof![
+                    3 => prop::sample::select(vec!['`', '~', '{', '}', ',', '=', ' ', '\t']),
+                    2 => prop::sample::select(vec!['r', 'l', 'a', 'b', 'e', '#', '|', ':', '\n']),
+                    1 => prop::sample::select(vec!['"', '\'', 'é', '🧬', '\r']),
+                ],
+                0..32,
+            )
+            .prop_map(|c| c.into_iter().collect())
+        }
+
+        proptest! {
+            #[test]
+            fn the_fence_readers_never_crash_or_cut_a_character(line in line(), other in line()) {
+                fence_readers_keep_characters_whole(&line, &other);
+            }
+        }
+    }
+
+    /// Kani's proof: every line of up to 8 bytes of UTF-8, with every other
+    /// line or chunk code of up to 6.
+    #[cfg(kani)]
+    mod proofs {
+        use super::*;
+
+        #[kani::proof]
+        #[kani::unwind(10)]
+        fn the_fence_readers_never_crash_or_cut_a_character() {
+            let line: String = kani::bounded_any::<String, 8>();
+            let other: String = kani::bounded_any::<String, 6>();
+            fence_readers_keep_characters_whole(&line, &other);
+        }
+    }
+}

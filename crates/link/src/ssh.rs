@@ -1477,3 +1477,171 @@ mod tests {
         }
     }
 }
+
+/// Rules Kani proves for every short input, and the property tests try for
+/// longer ones (`docs/design/property-tests-plan.md`, sections 3.5 and
+/// 3.8). Each rule is one function that asserts it, so both check the same
+/// thing. Kani runs only in GitHub's Deep checks; normal builds leave out
+/// the `proofs` module.
+///
+/// The removal script (`remove_old_daemon_script`) takes no input, so it
+/// holds only its constants; its tests read it as it is.
+#[cfg(any(test, kani))]
+mod rules {
+    use super::*;
+
+    /// The four places the install script may put a program.
+    const TARGETS: [&str; 4] = [DAEMON_PATH, ARK_PATH, TY_PATH, RUFF_PATH];
+
+    /// 64 lowercase hex digits, the only checksum the install script takes.
+    fn lowercase_sha256(text: &str) -> bool {
+        text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    }
+
+    /// A server name that passes the check never starts with `-` and holds
+    /// only letters, digits and `._-@[]:%`, so ssh never reads it as an
+    /// option; and every such name of up to 255 bytes passes.
+    pub(super) fn destination_is_a_host_not_an_option(host: &str) {
+        let host_like = !host.is_empty()
+            && host.len() <= 255
+            && !host.starts_with('-')
+            && host.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(c, '.' | '_' | '-' | '@' | '[' | ']' | ':' | '%')
+            });
+        match Destination::parse(host) {
+            Ok(destination) => {
+                assert!(host_like);
+                assert_eq!(destination.as_str(), host);
+            }
+            Err(_) => assert!(!host_like),
+        }
+    }
+
+    /// What the install script holds unquoted comes only from one of its
+    /// four paths and a 64-character lowercase checksum: any other target
+    /// or checksum is refused before the script is written.
+    pub(super) fn install_script_refuses_other_inputs(target: &str, sha256: &str) {
+        if TARGETS.contains(&target) && lowercase_sha256(sha256) {
+            return;
+        }
+        assert!(install_script(target, sha256).is_err());
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Names made of what a server name holds, what it mustn't, and a
+        /// leading dash now and then; some past the 255-byte limit.
+        fn host() -> impl Strategy<Value = String> {
+            let char = prop_oneof![
+                4 => prop::sample::select(vec!['l', 'a', 'b', '0', '1', '.', '_', '-', '@']),
+                2 => prop::sample::select(vec!['[', ']', ':', '%', 'Z']),
+                1 => prop::sample::select(vec![
+                    ' ', '\'', '"', ';', '$', '/', '=', '\n', '\t', 'é', '🧬',
+                ]),
+            ];
+            prop_oneof![
+                prop::collection::vec(char, 0..20).prop_map(|c| c.into_iter().collect()),
+                (250usize..260).prop_map(|n| "a".repeat(n)),
+            ]
+        }
+
+        /// One of the four paths, one changed a little, or other text.
+        fn target() -> impl Strategy<Value = String> {
+            prop_oneof![
+                prop::sample::select(TARGETS.to_vec()).prop_map(String::from),
+                (
+                    prop::sample::select(TARGETS.to_vec()),
+                    "[./a-zA-Z ]{0,2}",
+                    any::<bool>()
+                )
+                    .prop_map(|(path, change, before)| if before {
+                        format!("{change}{path}")
+                    } else {
+                        format!("{path}{change}")
+                    }),
+                "[./a-z]{0,24}",
+            ]
+        }
+
+        /// A real checksum, one with a wrong digit or length, or other text.
+        fn sha256() -> impl Strategy<Value = String> {
+            let valid =
+                prop::collection::vec(any::<u8>(), 32).prop_map(|b| sandhill_proto::hex(&b));
+            prop_oneof![
+                valid.clone(),
+                (
+                    valid.clone(),
+                    0usize..64,
+                    prop::sample::select(vec!['A', 'F', 'g', ' ', '/', 'é'])
+                )
+                    .prop_map(|(sha, at, c)| {
+                        let mut chars: Vec<char> = sha.chars().collect();
+                        chars[at] = c;
+                        chars.into_iter().collect()
+                    }),
+                valid.clone().prop_map(|sha| sha[1..].to_string()),
+                valid.prop_map(|sha| format!("{sha}0")),
+                ".{0,8}",
+            ]
+        }
+
+        proptest! {
+            #[test]
+            fn a_destination_that_passes_never_reads_as_an_option(host in host()) {
+                destination_is_a_host_not_an_option(&host);
+            }
+
+            #[test]
+            fn the_install_script_takes_only_its_four_paths_and_lowercase_checksums(
+                target in target(),
+                sha256 in sha256(),
+            ) {
+                install_script_refuses_other_inputs(&target, &sha256);
+                if TARGETS.contains(&target.as_str()) && lowercase_sha256(&sha256) {
+                    prop_assert!(install_script(&target, &sha256).is_ok());
+                }
+            }
+        }
+    }
+
+    /// Kani's proofs: every input up to the size in each one's comment.
+    #[cfg(kani)]
+    mod proofs {
+        use super::*;
+
+        /// Every name of up to 8 bytes of UTF-8.
+        #[kani::proof]
+        #[kani::unwind(10)]
+        fn a_destination_that_passes_never_reads_as_an_option() {
+            let host: String = kani::bounded_any::<String, 8>();
+            destination_is_a_host_not_an_option(&host);
+        }
+
+        /// Every target of up to 24 bytes (the longest path is 23), with a
+        /// valid checksum. Assuming the target isn't one of the four keeps
+        /// Kani out of writing the script itself, whose text no rule needs.
+        #[kani::proof]
+        #[kani::unwind(26)]
+        fn the_install_script_takes_only_its_four_paths() {
+            let target: String = kani::bounded_any::<String, 24>();
+            kani::assume(!TARGETS.contains(&target.as_str()));
+            install_script_refuses_other_inputs(&target, &"0123456789abcdef".repeat(4));
+        }
+
+        /// Every checksum text of up to 65 bytes, for the daemon's path:
+        /// the rule is about 64-character checksums, so the bound is past
+        /// the plan's six to eight. As above, only checksums that aren't
+        /// 64 lowercase hex digits.
+        #[kani::proof]
+        #[kani::unwind(67)]
+        fn the_install_script_takes_only_lowercase_checksums() {
+            let sha256: String = kani::bounded_any::<String, 65>();
+            kani::assume(!lowercase_sha256(&sha256));
+            install_script_refuses_other_inputs(DAEMON_PATH, &sha256);
+        }
+    }
+}

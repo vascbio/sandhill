@@ -522,8 +522,8 @@ mod lifecycle_tests {
         const ONE_REPLY: &str = "every request gets exactly one reply with its id";
         const UTF8: &str = "every line is valid UTF-8: one bad byte closes the whole connection";
         let (replies, lines) = (
-            sandhill_proto::rules::checked(ONE_REPLY),
-            sandhill_proto::rules::checked(UTF8),
+            sandhill_proto::checks::checked(ONE_REPLY),
+            sandhill_proto::checks::checked(UTF8),
         );
         let temp = tempfile::tempdir().unwrap();
         let state = StateDir::new(temp.path().join("state"));
@@ -552,8 +552,8 @@ mod lifecycle_tests {
                 .expect("a request was never answered");
             assert!(answered.unwrap());
         }
-        assert!(sandhill_proto::rules::checked(ONE_REPLY) >= replies + 21);
-        assert!(sandhill_proto::rules::checked(UTF8) > lines);
+        assert!(sandhill_proto::checks::checked(ONE_REPLY) >= replies + 21);
+        assert!(sandhill_proto::checks::checked(UTF8) > lines);
 
         let (server, peer) = tokio::io::duplex(8192);
         let (reader, writer) = tokio::io::split(server);

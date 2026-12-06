@@ -1143,7 +1143,7 @@ mod tests {
     #[test]
     fn a_line_r_adds_survives_the_next_rewrite_under_the_lock() {
         const LOCKED: &str = "lines R adds to the install record are whole and never lost: every rewrite holds its lock";
-        let before = sandhill_proto::rules::checked(LOCKED);
+        let before = sandhill_proto::checks::checked(LOCKED);
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join(FILE);
         let _record = lock(&path, true).unwrap();
@@ -1171,7 +1171,7 @@ mod tests {
             .map(|item| item.name)
             .collect();
         assert_eq!(names, ["DESeq2", "limma", "edgeR"]);
-        assert!(sandhill_proto::rules::checked(LOCKED) >= before + 2);
+        assert!(sandhill_proto::checks::checked(LOCKED) >= before + 2);
     }
 
     fn recorded_kernel(place: String) -> QuickInstalled {

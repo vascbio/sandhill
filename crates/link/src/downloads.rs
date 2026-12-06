@@ -484,3 +484,55 @@ mod tests {
         }
     }
 }
+
+/// The rule Kani proves for every short name, and the property test tries
+/// for longer ones (`docs/design/property-tests-plan.md`, sections 3.5 and
+/// 3.8). Kani runs only in GitHub's Deep checks; normal builds leave out
+/// the `proofs` module.
+#[cfg(any(test, kani))]
+mod rules {
+    use super::*;
+    use std::path::Component;
+
+    /// A release's name keeps its downloads inside its own folder: a name
+    /// that passes is one plain folder name (never empty, `.`, `..` or a
+    /// path), so `downloads/<release>/<build>` stays in `downloads`.
+    pub(super) fn release_name_stays_in_its_folder(name: &str) {
+        if plain_name(name) {
+            let mut parts = Path::new(name).components();
+            assert_eq!(parts.next(), Some(Component::Normal(name.as_ref())));
+            assert_eq!(parts.next(), None);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn a_release_name_stays_in_its_folder(
+                name in prop::collection::vec(
+                    prop::sample::select(vec!['.', '/', 'v', '0', '1', '-', '\\', ' ', 'é']),
+                    0..12,
+                ).prop_map(|c| c.into_iter().collect::<String>()),
+            ) {
+                release_name_stays_in_its_folder(&name);
+            }
+        }
+    }
+
+    /// Kani's proof: every name of up to 8 bytes of UTF-8.
+    #[cfg(kani)]
+    mod proofs {
+        use super::*;
+
+        #[kani::proof]
+        #[kani::unwind(10)]
+        fn a_release_name_stays_in_its_folder() {
+            let name: String = kani::bounded_any::<String, 8>();
+            release_name_stays_in_its_folder(&name);
+        }
+    }
+}
