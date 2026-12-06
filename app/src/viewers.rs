@@ -551,10 +551,9 @@ pub(crate) fn set_colouring(wb: &Workbench, choice: Option<&str>) {
         .and_then(|c| wb.cell_source(&c.id))
         .unwrap_or_default();
     crate::settings::save_text_colouring(&wb.host, &nb.path, choice);
-    let Ok(mut again) = notebook::parse(&nb.path, &text) else {
+    let Ok(again) = notebook::parse_loaded(&nb.path, &text, nb.truncated) else {
         return;
     };
-    again.truncated = nb.truncated;
     let again = match choice {
         Some(choice) => again.recoloured(choice),
         None => again,
