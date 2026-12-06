@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>The reference from This Mac: the plan's screens</title>
+<style>
+  /* ---- Page bits (the kit paints the page itself) ---- */
+  .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .how b { color: var(--gx-fg); font-weight: 600; }
+  .why { margin: 0; padding-left: 18px; } .why li { margin: 4px 0; }
+  .gx-frame > [data-draw] { width: max-content; }
+  [data-draw] { width: max-content; margin: 0 auto; }
+  .tblwrap { overflow-x: auto; }
+  .tblwrap td, .tblwrap th { vertical-align: top; overflow-wrap: anywhere; }
+  .tblwrap td:first-child { white-space: nowrap; overflow-wrap: normal; }
+
+  /* ---- Sandhill as built, drawn the way docs/design/ui/atacseq/screens-page.html draws it (app/src/look.rs,
+     welcome/widgets.rs, quick/guided/view.rs and quick/guided/reads/view.rs) at Interface size 14: Guide text
+     12, labels 13, the step's title 17, row buttons look::control_row() = 19 high with 8 each side, corners 6,
+     the column's gap 6 and the row's gap 8. Dark first; the light set under [data-gx-theme=light]. ---- */
+  .sh { --bg: #0c0c0c; --text: #fafafa; --mu: rgba(250,250,250,.85); --mu2: #a3a3a3; --fa: rgba(82,82,82,.9); --line: #262626; --ac: #8dacd5; --onac: #142844;
+    --ok: #4ade80; --warn: #facc15; --err: #f87171; --busy: #22d3ee; --chunk: #262626; --chrome: #171717; --gedge: rgba(38,38,38,.55); --gfa: rgba(250,250,250,.8);
+    --ink6: rgba(250,250,250,.06);
+    color: var(--text); font: 14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: none; text-size-adjust: none; }
+  [data-gx-theme=light] .sh { --bg: #ffffff; --text: #0a0a0a; --mu: #737373; --mu2: #737373; --fa: rgba(163,163,163,.9); --line: #e5e5e5; --ac: #142844; --onac: #ffffff;
+    --ok: #22c55e; --warn: #eab308; --err: #ef4444; --busy: #06b6d4; --chunk: #f5f5f5; --chrome: #f8f8f8; --gedge: rgba(10,10,10,.09); --gfa: #737373;
+    --ink6: rgba(10,10,10,.06); }
+  .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
+  .sh p, .sh h1, .sh h2, .sh h3, .sh ul, .sh li { margin: 0; padding: 0; font-size: inherit; line-height: inherit; color: inherit; font-weight: inherit; border: 0; }
+  .sh .mu { color: var(--mu); } .sh .err { color: var(--err); } .sh .ok { color: var(--ok); } .sh .warn { color: var(--warn); }
+  .sh .b { font-weight: 600; }
+  .sh .flex { flex: 1; min-width: 0; }
+  .sh .ic { display: inline-block; flex: none; vertical-align: middle; }
+  .sh .ici { display: inline-flex; flex: none; }
+
+  /* Buttons (welcome/widgets.rs at Size::Row) */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 19px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--chunk); color: var(--text); font-size: 13px; white-space: nowrap; flex: none; }
+  .btn.pri { background: var(--ac); border-color: var(--ac); color: var(--onac); }
+  .btn.dis { opacity: .5; }
+  .brow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  /* The step's page and its footer, cropped as a card (the ATAC drawings' failure cards) */
+  .fcard { width: 760px; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--gedge); box-shadow: 0 1px 2px rgba(10,10,10,.09); font-size: 12px; line-height: 1.35; }
+  .gin { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .gtitle { font-size: 17px; line-height: 1.3; font-weight: 600; }
+  .top { display: flex; flex-direction: column; gap: 2px; max-width: 560px; }
+  .chk { display: flex; gap: 4px; align-items: flex-start; max-width: 560px; }
+  .chk .ici { margin-top: 2px; }
+  .chk.tint { padding: 6px; border-radius: 6px; }
+  .chk.tint.e { background: color-mix(in srgb, var(--err) 6%, transparent); }
+  .gfoot { min-height: 27px; flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--chrome); border-top: 1px solid var(--gedge); }
+  .gfoot .msg { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gfoot .msg .t { overflow: hidden; text-overflow: ellipsis; }
+  .dotb { width: 7px; height: 7px; border-radius: 50%; background: var(--busy); display: inline-block; flex: none; }
+  /* The transfer card (reference_send.rs): a column, gap 6, its lines at most 560 wide */
+  .xfer { display: flex; flex-direction: column; gap: 6px; max-width: 560px; }
+  .xfer .ln { max-width: 560px; overflow-wrap: anywhere; }
+  .xfer .bz { display: flex; gap: 4px; align-items: flex-start; }
+  .xfer .bz .dotb { margin: 4px 2.5px 0; }
+  .new { } /* marks what the plan adds, for the captions; drawn as the app draws it */
+</style>
+</head>
+<body>
+<gx-questions submit="Send to the coordinator">
+  <header>
+    <span class="gx-eyebrow">Sandhill · the reference from This Mac · plan</span>
+    <h1>The reference from This Mac: the plan's screens</h1>
+    <p class="gx-lede">When a server can't download the reference, the two full pipelines get Download on This Mac and Send, the card single-cell and the quick count already use. Drawn in Find the peaks, with ENCODE's GM12878 and K562 on lab-server, as on 2026-12-06. The page's light and dark switch flips the drawings too.</p>
+    <div class="gx-chips">
+      <span class="gx-chip">Full pipelines</span>
+      <span class="gx-chip">Servers only</span>
+      <span class="gx-chip"><b>974 MB</b> for human</span>
+      <span class="gx-chip"><b>8</b> questions</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">
+    <p><b>What the drawings settle</b></p>
+    <ul class="why">
+      <li><b>The sending is built;</b> the full pipelines just never reached it. Their failure offered only Change…, the server's receiving end accepted files only for a quick count, and the card's last step continued the quick count. The plan fixes those three; the card itself is reused.</li>
+      <li><b>The failure</b> gets Download on This Mac and Send before Change…, and its advice starts with it.</li>
+      <li><b>The card opens in place of the page</b>, as on Count the reads: review both devices, download on This Mac, send, stop and Send Again, then the server's check and Continue Finding Peaks (Continue Counting for RNA-seq).</li>
+      <li><b>Only what the server lacks is sent:</b> the genome (846 MB) and the GTF (129 MB). The sizes are the pinned files'; the free space, progress and names are made up. Each caption says what is new; the card is drawn with the recommended answer to Q764.</li>
+    </ul>
+  </div>
+
+  <h2>1. The failure, today and with the plan</h2>
+  <p class="how">The background program's words for a refused connection, as built this morning (commit 50615c34), then with the plan. The app shows the server's reference folder in full where these show <b>~/.sandhill/references/human-50/sources</b>.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="With the plan"><figure class="gx-figure"><div class="gx-frame"><div data-draw="f-new"></div></div><figcaption>New: Download on This Mac and Send before Change…, and the advice starts with what it brings (974 MB)</figcaption></figure></section>
+      <section data-tab="Today"><figure class="gx-figure"><div class="gx-frame"><div data-draw="f-today"></div></div><figcaption>Today: Change… is the only way on the page; the footer’s Continue Finding Peaks waits for the files to appear by hand</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+  <gx-question tag="Q760" title="Download on This Mac and Send for the reference: both full pipelines, or ATAC-seq only?">
+    <p>I recommend both: RNA-seq’s full pipeline and ATAC-seq’s Find the peaks share the reference step and this failure, so it is one change, and a server that blocks EBI blocks both. Single-cell and the quick count already have it.</p>
+    <gx-choice value="both full pipelines" recommended>A. Both full pipelines<small>RNA-seq’s full pipeline and ATAC-seq’s Find the peaks.</small></gx-choice>
+    <gx-choice value="ATAC-seq only">B. ATAC-seq only<small>The RNA-seq full pipeline keeps Change… alone.</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q761" title="When the full pipelines offer Download on This Mac and Send: any failed download, or only a refused connection?">
+    <p>I recommend any failed download of a published reference file: the server couldn’t connect, the download broke off, or the file came back damaged (a firewall that rewrites secure connections does that). A copy from This Mac helps in each. Folder problems (no room, can’t write) never offer it, since sending would fail the same way.</p>
+    <gx-choice value="any failed download" recommended>A. Any failed download<small>Couldn’t connect, broke off, or arrived damaged.</small></gx-choice>
+    <gx-choice value="only when it couldn't connect">B. Only when it couldn’t connect<small>Today’s case: refused, not found, timed out, unreachable.</small></gx-choice>
+  </gx-question>
+
+  <h2>2. Download on This Mac and Send, step by step</h2>
+  <p class="how">The card as built for single-cell and the quick count, opened in place of the page; the footer steps aside until Close or Cancel. New for the pipelines: the last line and button carry the analysis’s verb, and its Continue continues the pipeline.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Checking"><figure class="gx-figure"><div class="gx-frame"><div data-draw="t-check"></div></div><figcaption>Both devices are asked what they have and how much room</figcaption></figure></section>
+      <section data-tab="The review"><figure class="gx-figure"><div class="gx-frame"><div data-draw="t-review"></div></div><figcaption>Only the two files the server lacks; This Mac has neither yet. With Q764’s A, the server is named</figcaption></figure></section>
+      <section data-tab="This Mac has them"><figure class="gx-figure"><div class="gx-frame"><div data-draw="t-have"></div></div><figcaption>A second server, or a second try: nothing to download, so the verb is Send Files. New with Q764’s A: “has the checked files” in place of “0 B to download”</figcaption></figure></section>
+      <section data-tab="Downloading"><figure class="gx-figure"><div class="gx-frame"><div data-draw="t-down"></div></div><figcaption>The download runs as a job on This Mac, which keeps the Mac awake; the GTF is done, the genome under way</figcaption></figure></section>
+      <section data-tab="Sending"><figure class="gx-figure"><div class="gx-frame"><div data-draw="t-send"></div></div><figcaption>Parts of at most 1 MiB, each confirmed by the server. New with Q764’s A: the busy dot and the server’s name</figcaption></figure></section>
+      <section data-tab="Stopped"><figure class="gx-figure"><div class="gx-frame"><div data-draw="t-stopped"></div></div><figcaption>Send Again (new with Q764’s A, Try Again today) picks up from the last part the server saved</figcaption></figure></section>
+      <section data-tab="Checked"><figure class="gx-figure"><div class="gx-frame"><div data-draw="t-ready"></div></div><figcaption>New: the line and the button carry the analysis’s verb, and the button continues the pipeline. Each file was checked against the checksum pinned inside Sandhill as its last part arrived, so Continue Finding Peaks downloads nothing</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+  <gx-question tag="Q762" title="What Download on This Mac and Send carries for the full pipelines: only what they need, or the transcripts file too?">
+    <p>I recommend only the files the analysis needs that the server lacks: the genome and the GTF, 974 MB for human, the least to send over a slow link. Adding the quick count’s transcripts file (184 MB, 1.2 GB in all) would spare a later quick count on that server its download, but that quick count can send it itself when it needs it.</p>
+    <gx-choice value="only what it needs" recommended>A. Only what it needs<small>Genome and GTF: 974 MB.</small></gx-choice>
+    <gx-choice value="the transcripts file too">B. The transcripts file too<small>All three: 1.2 GB.</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q763" title="Keep This Mac awake while it sends the reference to a server?">
+    <p>I recommend yes. The download on This Mac is a job, and jobs already keep the Mac awake; the sending is not, so an hour’s send stops whenever the Mac dozes off. Closing the lid would still put it to sleep, and Send Again picks up either way: only time is lost, never data.</p>
+    <gx-choice value="keep it awake" recommended>A. Keep it awake while sending<small>From idle sleep, as jobs do; the lid still sleeps it.</small></gx-choice>
+    <gx-choice value="no">B. No<small>Send Again is enough.</small></gx-choice>
+  </gx-question>
+
+  <h2>3. The card’s words and marks</h2>
+  <p class="how">The reference card and cell finding’s card say the same things differently. Today the quick count’s failure has Try Again beside the card, and the card’s own Try Again after a stop means something else (send again).</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:420px">
+    <section data-question="Q764" data-choice="match cell finding, everywhere"><span class="gx-ribbon">Recommended</span><h3>A. Match cell finding, everywhere</h3><p class="how">Send Again after a stop, the server’s name, “has the checked files” when This Mac has them, and a busy dot while it works. Single-cell, both counts and both pipelines alike.</p><div class="gx-frame"><div data-draw="q764-a"></div></div></section>
+    <section data-question="Q764" data-choice="only on the full pipelines"><h3>B. Only on the full pipelines</h3><p class="how">The pipelines’ card as in A; single-cell and the quick count keep C. Two cards that look alike but say different things.</p></section>
+    <section data-question="Q764" data-choice="keep today's words"><h3>C. Keep today’s words</h3><p class="how">“Server”, “0 B to download”, Try Again after a stop, no busy dot. Nothing changes for single-cell or the quick count.</p><div class="gx-frame"><div data-draw="q764-c"></div></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q764" title="The reference card’s words: match cell finding’s for every analysis, only for the full pipelines, or keep today’s?">
+    <p>Pick one. I recommend A: one card, one set of words, and no second Try Again that means “send again”.</p>
+    <gx-choice value="match cell finding, everywhere" recommended>A. Match cell finding, everywhere</gx-choice>
+    <gx-choice value="only on the full pipelines">B. Only on the full pipelines</gx-choice>
+    <gx-choice value="keep today's words">C. Keep today’s words</gx-choice>
+  </gx-question>
+
+  <h2>4. When This Mac can’t download either</h2>
+  <p class="how">Juanjose’s Mac once got a refused connection from ftp.ebi.ac.uk too. Today the card says only “The Mac download failed.” and the job’s last line. The plan names what happened on This Mac in the same words the server uses, and what to do when neither device can reach the site; the site’s name comes from the files’ own addresses.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:420px">
+    <section data-question="Q765" data-choice="with Show in Finder"><span class="gx-ribbon">Recommended</span><h3>A. With Show in Finder</h3><p class="how">Opens This Mac’s reference folder, where files downloaded another way go; Show in Finder opens folders elsewhere in Sandhill too.</p><div class="gx-frame"><div data-draw="q765-a"></div></div></section>
+    <section data-question="Q765" data-choice="the folder named only"><h3>B. The folder named only</h3><p class="how">The words name the folder; finding it is up to you.</p><div class="gx-frame"><div data-draw="q765-b"></div></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q765" title="When This Mac can’t download the reference either: add Show in Finder, or name the folder only?">
+    <p>Pick one. I recommend A: the words tell you to put the files in This Mac’s reference folder, so the button that opens it belongs beside them.</p>
+    <gx-choice value="with Show in Finder" recommended>A. With Show in Finder</gx-choice>
+    <gx-choice value="the folder named only">B. The folder named only</gx-choice>
+  </gx-question>
+
+  <h2>5. After sending</h2>
+  <gx-question tag="Q766" title="Does This Mac keep its copy of the reference after sending it?">
+    <p>I recommend keeping it, as single-cell and the quick count do today: about 1 GB in This Mac’s reference folder, listed in Sandhill’s Files under References with Remove, and ready for the next server without downloading again.</p>
+    <gx-choice value="keep it" recommended>A. Keep it<small>Remove it from Sandhill’s Files when you like.</small></gx-choice>
+    <gx-choice value="delete it">B. Delete it once the server has checked both files</gx-choice>
+  </gx-question>
+
+  <h2>6. RNA-seq’s full pipeline</h2>
+  <p class="how">The same failure and card on Count the reads, with the full pipeline’s verb. After a quick count with the smaller index, only the genome is missing.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="The failure"><figure class="gx-figure"><div class="gx-frame"><div data-draw="r-fail"></div></div><figcaption>The full pipeline’s failure: only the genome is missing (846 MB)</figcaption></figure></section>
+      <section data-tab="Checked"><figure class="gx-figure"><div class="gx-frame"><div data-draw="r-ready"></div></div><figcaption>New: Continue Counting continues the full pipeline, not the quick count</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>7. What it changes, and how it would be built</h2>
+  <div class="tblwrap"><table>
+    <thead><tr><th>Where</th><th>What changes</th></tr></thead>
+    <tbody>
+      <tr><td>The server</td><td>The reference failure offers “download and send” with the new advice. The receiving end, asked for the pipeline, takes only the genome and GTF of the pipeline’s approved review, and only while the pipeline isn’t running.</td></tr>
+      <tr><td>Between them</td><td>A “for the full pipeline” switch on two of the server’s calls, said back by the server; an older Sandhill on the server gets “Update Sandhill on lab-server…” instead of a send. This Mac’s side is unchanged.</td></tr>
+      <tr><td>The app</td><td>The button on both pipelines’ failure, the card working for a pipeline with its verb, its Continue continuing the pipeline, the footer stepping aside.</td></tr>
+    </tbody>
+  </table></div>
+  <ol class="why" style="margin-top:12px">
+    <li><b>The server accepts the pipeline’s files</b>, with tests for the files listed, the lock and the failure’s words.</li>
+    <li><b>The full pipelines’ screens reach the card</b>, with tests for the button, the verb and Continue.</li>
+    <li><b>The answers to Q763 to Q766</b>: keeping the Mac awake, the card’s words, Show in Finder, what This Mac keeps.</li>
+    <li><b>The decisions written in, then a real check</b> on lab-server (human only, when Juanjose asks for a build): an empty reference folder, so the server’s own download is refused for real.</li>
+  </ol>
+  <gx-question tag="Q767" title="Approve this plan? (the reference from This Mac)" preselect="false">
+    <p>Approving takes the answers above, the drawings and the decisions’ proposed words in the plan. Building then starts with stage 1. To change something, pick the second choice and say how in the note.</p>
+    <gx-choice value="approve" recommended>Approve<small>As drawn, with my answers above.</small></gx-choice>
+    <gx-choice value="change it">Change it<small>Say how in the note.</small></gx-choice>
+  </gx-question>
+</gx-questions>
+
+<script>
+(function () {
+'use strict';
+/* Sandhill's icon art (docs/design/ui/icons/system), as the ATAC drawings embed it */
+var SYS = {"step.done": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m16 9-5.5 5.5L8 12\" />"}, "warning": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" />\n  <path d=\"M12 9v4\" />\n  <path d=\"M12 17h.01\" />"}, "step.failed": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m15 9-6 6\" />\n  <path d=\"m9 9 6 6\" />"}, "folder": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />"}, "check": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 6 9 17l-5-5\" />"}};
+function I(name, size) {
+  var d = SYS[name];
+  if (!d) return '';
+  var g = d.g.replace(/stroke-width="[^"]*"/, 'stroke-width="' + (24 / size).toFixed(3) + '"');
+  return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="0 0 16 16" aria-hidden="true"><g ' + g + '>' + d['in'] + '</g></svg>';
+}
+function RB(l, k) { return '<span class="btn' + (k ? ' ' + k : '') + '">' + l + '</span>'; }
+function mk(kind) {
+  if (kind === 'ok') return '<span class="ok ici">' + I('step.done', 12) + '</span>';
+  if (kind === 'warn') return '<span class="warn ici">' + I('warning', 12) + '</span>';
+  if (kind === 'no') return '<span class="err ici">' + I('step.failed', 12) + '</span>';
+  return '';
+}
+var NEW = function (html) { return '<span class="new">' + html + '</span>'; };
+var FOLDER = '~/.sandhill/references/human-50/sources';
+var GTF = 'gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz', FA = 'GRCh38.primary_assembly.genome.fa.gz';
+var CONNECT = 'Sandhill couldn’t connect to ftp.ebi.ac.uk after 3 tries while downloading ' + GTF + '. The connection was refused.';
+
+function top(t) { return '<div class="top"><span class="b">' + t + '</span></div>'; }
+function red(t) { return '<span class="err" style="max-width:560px">' + t + '</span>'; }
+function mu(t) { return '<span class="mu" style="max-width:560px">' + t + '</span>'; }
+function brow(b) { return '<div class="brow">' + b + '</div>'; }
+function foot(msg, btns) { return '<div class="gfoot"><span class="msg">' + mk('warn') + '<span class="t">' + msg + '</span></span>' + btns + '</div>'; }
+function fcard(body, f, w) { w = w || 760; return '<div class="sh fcard" data-w="' + w + '" style="width:' + w + 'px"><div class="gin">' + body + '</div>' + (f || '') + '</div>'; }
+
+/* The failure (pipeline/words.rs, K::Reference): the top line, the red sentence, the advice, the buttons, the footer */
+function failure(v) {
+  var verb = v === 'rna' ? 'Continue Counting' : 'Continue Finding Peaks';
+  var missing = v === 'rna' ? FA : GTF;
+  var msg = 'Sandhill couldn’t connect to ftp.ebi.ac.uk after 3 tries while downloading ' + missing + '. The connection was refused. The problem could be with the site or the server’s network.';
+  var files = v === 'rna' ? FA : GTF + ', ' + FA;
+  var advice, buttons;
+  if (v === 'today') {
+    advice = 'Ask whoever runs the server to allow connections to ftp.ebi.ac.uk. Or put the missing reference files (' + files + ') in ' + FOLDER + '. Sandhill reuses files whose sizes and checksums match. Then select ' + verb + '.';
+    buttons = RB('Change…');
+  } else {
+    advice = '<span class="new">Download on This Mac and Send brings the missing files from this Mac (' + (v === 'rna' ? '846 MB' : '974 MB') + ').</span> Or ask whoever runs the server to allow connections to ftp.ebi.ac.uk, or put the files (' + files + ') in ' + FOLDER + ' yourself: Sandhill reuses files whose sizes and checksums match. Then select ' + verb + '.';
+    buttons = NEW(RB('Download on This Mac and Send')) + RB('Change…');
+  }
+  return fcard(top('The pipeline stopped before its first step.') + red(msg) + mu(advice) + brow(buttons),
+    foot('Sandhill couldn’t connect to ftp.ebi.ac.uk after 3 tries while downloading ' + missing + '.', RB('Show Log') + RB(verb, 'pri')));
+}
+
+/* The transfer card (reference_send.rs), in place of the page; drawn with Q764's recommended words */
+function card(lines, buttons) { return '<div class="xfer"><span class="b">Download on This Mac and Send</span>' + lines.join('') + (buttons ? brow(buttons) : '') + '</div>'; }
+function ln(t) { return '<span class="ln mu">' + t + '</span>'; }
+function bz(t) { return '<div class="bz"><span class="dotb"></span><span class="ln">' + t + '</span></div>'; }
+function okl(t) { return '<div class="chk">' + mk('ok') + '<span>' + t + '</span></div>'; }
+function nol(t) { return '<div class="chk tint e">' + mk('no') + '<span>' + t + '</span></div>'; }
+var FILES = [ln(GTF + ' · 129 MB'), ln(FA + ' · 846 MB')];
+function page(title, body) { return fcard('<div class="gtitle">' + title + '</div>' + body, '', 560); }
+function transfer(k, words) {
+  words = words || 'a';
+  var verb = k === 'r-ready' ? 'Continue Counting' : 'Continue Finding Peaks';
+  var server = words === 'a' ? 'lab-server' : 'Server';
+  var C = {
+    check: [ln('Checking the files and free space on both devices…')],
+    review: [ln('This Mac · 974 MB to download · 212 GB free'), ln(server + ' · 974 MB left to send · 1.6 TB free')].concat(FILES),
+    have: [ln(words === 'a' ? NEW('This Mac · has the checked files') + ' · 212 GB free' : 'This Mac · 0 B to download · 212 GB free'), ln(server + ' · 974 MB left to send · 1.6 TB free')].concat(FILES),
+    down: [words === 'a' ? bz('Downloading the checked files on this Mac…') : ln('Downloading the checked files on this Mac…'), ln(FA + ': 412 MB of 974 MB downloaded')],
+    send: [words === 'a' ? bz('Sending to ' + NEW('lab-server') + ' · 512 MB of 974 MB') : ln('Sending to the server · 512 MB of 974 MB')],
+    stopped: [ln('Sending stopped. You can pick up from the last part the server received.')],
+    ready: [okl(NEW('lab-server checked the files against their pinned checksums. ' + verb + ' uses them.'))],
+    'r-ready': [okl(NEW('lab-server checked the file against its pinned checksum. Continue Counting uses it.'))]
+  }[k];
+  var B = {
+    check: '', review: RB('Cancel') + RB('Download and Send', 'pri'), have: RB('Cancel') + RB('Send Files', 'pri'),
+    down: RB('Stop Download'), send: RB('Stop Sending'),
+    stopped: RB('Close') + (words === 'a' ? NEW(RB('Send Again', 'pri')) : RB('Try Again', 'pri')),
+    ready: NEW(RB(verb, 'pri')), 'r-ready': NEW(RB('Continue Counting', 'pri'))
+  }[k];
+  return card(C, B);
+}
+function macFail(finder) {
+  return card([
+    nol(NEW('This Mac couldn’t download the files.')),
+    ln(CONNECT),
+    ln(NEW('When neither device can reach ftp.ebi.ac.uk, the site may be turning connections away for now. Try again later or from another network, or download the files another way and put them in this Mac’s reference folder (' + FOLDER + '): Sandhill reuses files whose sizes and checksums match.'))
+  ], RB('Close') + (finder ? NEW(RB('Show in Finder')) : '') + RB('Try Again', 'pri'));
+}
+function both(a, b) { return a + '<div style="height:6px"></div>' + b; }
+
+var DRAW = {
+  'f-today': function () { return failure('today'); },
+  'f-new': function () { return failure('new'); },
+  't-check': function () { return page('Find the peaks', transfer('check')); },
+  't-review': function () { return page('Find the peaks', transfer('review')); },
+  't-have': function () { return page('Find the peaks', transfer('have')); },
+  't-down': function () { return page('Find the peaks', transfer('down')); },
+  't-send': function () { return page('Find the peaks', transfer('send')); },
+  't-stopped': function () { return page('Find the peaks', transfer('stopped')); },
+  't-ready': function () { return page('Find the peaks', transfer('ready')); },
+  'q764-a': function () { return fcard(both(transfer('send', 'a'), transfer('stopped', 'a')), '', 400); },
+  'q764-c': function () { return fcard(both(transfer('send', 'c'), transfer('stopped', 'c')), '', 400); },
+  'q765-a': function () { return fcard(macFail(true), '', 400); },
+  'q765-b': function () { return fcard(macFail(false), '', 400); },
+  'r-fail': function () { return failure('rna'); },
+  'r-ready': function () { return page('Count the reads', transfer('r-ready')); }
+};
+document.querySelectorAll('[data-draw]').forEach(function (el) { var f = DRAW[el.getAttribute('data-draw')]; if (f) el.innerHTML = f(); });
+
+/* Drawings shrink to the band's width, never below half size */
+/* The band, not the frame or the figure: those shrink with the drawing they hold */
+function fit() {
+  document.querySelectorAll('.fcard[data-w]').forEach(function (card) {
+    var option = card.closest('section[data-question]');
+    var band = option || card.closest('gx-wide') || card.closest('.gx-frame');
+    if (!band) return;
+    var w = band.clientWidth - (option ? 40 : 8);
+    if (w <= 0) return;
+    card.style.zoom = String(Math.max(0.5, Math.min(1, w / +card.getAttribute('data-w'))));
+  });
+}
+if (window.ResizeObserver) {
+  var ro = new ResizeObserver(fit);
+  document.querySelectorAll('gx-wide, .gx-frame, section').forEach(function (f) { ro.observe(f); });
+}
+window.addEventListener('resize', fit);
+fit();
+})();
+</script>
+</body>
+</html>
