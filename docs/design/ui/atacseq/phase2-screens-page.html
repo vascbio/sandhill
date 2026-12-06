@@ -1,0 +1,1117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Bulk ATAC-seq phase 2: the Guide after the peaks</title>
+<style>
+  /* ---- Page bits (the kit paints the page itself) ---- */
+  .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .how b { color: var(--gx-fg); font-weight: 600; }
+  .why { margin: 0; padding-left: 18px; } .why li { margin: 4px 0; }
+  .sizebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; font-size: 13px; color: var(--gx-muted); }
+  .gx-frame > [data-draw] { width: max-content; }
+  [data-draw] { width: max-content; margin: 0 auto; }
+  [data-draw="words"] { width: auto; }
+  .szs { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; }
+  .szs > figure { margin: 0; min-width: 0; max-width: 100%; }
+  .words td:first-child { color: var(--gx-muted); }
+  .words td { vertical-align: top; }
+  .words td:last-child { overflow-wrap: anywhere; }
+  .tblwrap { overflow-x: auto; }
+
+  /* ---- Sandhill as built (app/src/look.rs, welcome/widgets.rs, quick/guided/view.rs), at Interface size 14.
+     The Guide's colours are the approved drawings' (docs/design/ui/fastq-nfcore); the project window's are
+     sampled from the window as built on its branch (title bar, columns, lines). ---- */
+  .sh { --bg: #0c0c0c; --text: #fafafa; --mu: rgba(250,250,250,.85); --mu2: #a3a3a3; --fa: rgba(82,82,82,.9); --line: #262626; --ac: #8dacd5; --onac: #142844;
+    --ok: #4ade80; --warn: #facc15; --err: #f87171; --busy: #22d3ee; --chunk: #262626; --side: #121212; --wall: #171717;
+    --float: #1c1c1c; --fedge: rgba(255,255,255,.09); --fsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5);
+    --ink3: rgba(250,250,250,.03); --ink4: rgba(250,250,250,.04); --ink6: rgba(250,250,250,.06); --ink8: rgba(250,250,250,.08); --ink12: rgba(250,250,250,.12); --ink40: rgba(250,250,250,.4);
+    --capbg: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20); --raised: rgba(250,250,250,.12); --tabsh: 0 1px 2px rgba(10,10,10,.35);
+    --chrome: #171717; --gedge: rgba(38,38,38,.55); --gfa: rgba(250,250,250,.8);
+    --tb: #2b2b2b; --hair: #222222; --div: rgba(250,250,250,.16); --box: rgba(250,250,250,.24);
+    --winsh: 0 0 0 .5px rgba(0,0,0,.9), 0 24px 60px rgba(0,0,0,.42);
+    color: var(--text); font: 14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: none; text-size-adjust: none; }
+  [data-gx-theme=light] .sh { --bg: #ffffff; --text: #0a0a0a; --mu: #737373; --mu2: #737373; --fa: rgba(163,163,163,.9); --line: #e5e5e5; --ac: #142844; --onac: #ffffff;
+    --ok: #22c55e; --warn: #eab308; --err: #ef4444; --busy: #06b6d4; --chunk: #f5f5f5; --side: #f7f7f7; --wall: #f0f0f0;
+    --float: #ffffff; --fedge: rgba(0,0,0,.08); --fsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14);
+    --ink3: rgba(10,10,10,.03); --ink4: rgba(10,10,10,.04); --ink6: rgba(10,10,10,.06); --ink8: rgba(10,10,10,.08); --ink12: rgba(10,10,10,.12); --ink40: rgba(10,10,10,.4);
+    --capbg: rgba(10,10,10,.055); --capon: #ffffff; --raised: #ffffff; --tabsh: 0 0 0 .5px rgba(10,10,10,.06), 0 1px 3px rgba(10,10,10,.10);
+    --chrome: #f8f8f8; --gedge: rgba(10,10,10,.09); --gfa: #737373;
+    --tb: #f0f0f0; --hair: #e1e1e1; --div: rgba(10,10,10,.16); --box: rgba(10,10,10,.24);
+    --winsh: 0 0 0 .5px rgba(0,0,0,.28), 0 24px 60px rgba(0,0,0,.16); }
+  .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
+  .sh p, .sh h1, .sh h2, .sh h3, .sh ul, .sh li { margin: 0; padding: 0; font-size: inherit; line-height: inherit; color: inherit; font-weight: inherit; border: 0; }
+  .sh .mu { color: var(--mu); } .sh .mu2 { color: var(--mu2); } .sh .fa { color: var(--fa); } .sh .warn { color: var(--warn); } .sh .err { color: var(--err); } .sh .ok { color: var(--ok); } .sh .busy { color: var(--busy); }
+  .sh .sm { font-size: 12px; line-height: 16px; } .sh .lab { font-size: 13px; } .sh .b { font-weight: 600; } .sh .med { font-weight: 500; }
+  .sh .num { font-variant-numeric: tabular-nums; }
+  .sh .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+  .sh .flex { flex: 1; min-width: 0; }
+  .sh .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sh .ic { display: inline-block; flex: none; vertical-align: middle; }
+  .sh .ici { display: inline-flex; flex: none; }
+  .sh img.fi { width: 14px; height: 14px; flex: none; vertical-align: middle; }
+  .sh .lt { display: none; }
+  [data-gx-theme=light] .sh .dk { display: none; }
+  [data-gx-theme=light] .sh .lt { display: inline-block; }
+  .sh table { border-collapse: collapse; margin: 0; background: none; border: 0; width: auto; min-width: 0; }
+  .sh th, .sh td { border: 0; background: none; padding: 0; text-transform: none; letter-spacing: 0; color: inherit; font: inherit; text-align: left; }
+
+  /* Buttons (welcome/widgets.rs, window::button) */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 25px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--chunk); color: var(--text); font-size: 13px; white-space: nowrap; flex: none; }
+  .btn.row { height: 19px; padding: 0 8px; }
+  .btn.pri { background: var(--ac); border-color: var(--ac); color: var(--onac); }
+  .btn.dan { background: var(--err); border-color: var(--err); color: #fff; }
+  .btn.dis { opacity: .5; }
+  .brow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .brow.r { justify-content: flex-end; }
+  .brow.nowrap { flex-wrap: nowrap; }
+  .lbl110 { width: 110px; flex: none; }
+  .field { height: 25px; display: flex; align-items: center; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); font-size: 12px; }
+
+  /* ---- Welcome (welcome/mod.rs): 1036 wide, half a 13-inch screen high (600) ---- */
+  .wwin { width: 1036px; border-radius: 12px; background: var(--wall); box-shadow: var(--winsh); display: flex; overflow: hidden; position: relative; }
+  .lights2 { position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; z-index: 2; }
+  .lights2 i, .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); display: block; }
+  .lights2 i:nth-child(2), .lights i:nth-child(2) { background: #febc2e; } .lights2 i:nth-child(3), .lights i:nth-child(3) { background: #28c840; }
+  .wside3 { width: 260px; flex: none; background: var(--side); border-right: 1px solid var(--line); padding: 43px 12px 0; display: flex; flex-direction: column; gap: 2px; }
+  .wside3 .it { display: flex; align-items: center; gap: 6px; min-height: 27px; padding: 0 8px; border-radius: 6px; color: var(--mu); white-space: nowrap; }
+  .wside3 .it.dev { color: var(--text); }
+  .wside3 .it.on { background: var(--raised); box-shadow: var(--tabsh); color: var(--text); }
+  .wside3 .hd { padding: 6px 8px; font-size: 12px; font-weight: 600; color: var(--mu); }
+  .wside3 .hd.gap { margin-top: 12px; }
+  .wside3 .brand { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px; }
+  .wside3 .brand img { width: 62px; height: 62px; }
+  .wtheme { position: absolute; right: 7px; top: 3px; width: 25px; height: 25px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); z-index: 2; }
+  .wmain3 { flex: 1; min-width: 0; background: var(--bg); padding: 59px 28px 28px; display: flex; justify-content: center; overflow: hidden; }
+  .wcol { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 12px; }
+  .ptitle { font-size: 26px; line-height: 32px; font-weight: 700; }
+  .phead .ln { font-size: 13px; color: var(--mu); margin-top: 6px; }
+  .choice { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; }
+  .choice.hov { background: var(--ink6); }
+  .choice .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .h2b { font-weight: 600; }
+  .found { display: flex; flex-direction: column; gap: 2px; }
+  .dot2 { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+
+  /* ---- The project window as built (layout.rs, window.rs, look.rs on the window's branch): 1470 × 956 the
+     first time it opens; a 46-point title bar (30-point capsules with 8 above and below); flat columns
+     2 : 5 : 3; the guided layout hides the left column, folds the Console and opens the AI tab. ---- */
+  .nwin { width: 1470px; height: 956px; border-radius: 12px; background: var(--tb); box-shadow: var(--winsh); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .ntb { height: 46px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 78px; position: relative; white-space: nowrap; font-size: 13px; }
+  .ntb .lights { position: absolute; left: 20px; top: 17px; display: flex; gap: 8px; }
+  .ncap { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px 0 10px; border-radius: 99px; background: var(--capbg); flex: none; }
+  .ncap.proj { padding: 0 4px 0 9px; gap: 5px; }
+  .ncap .pn { font-weight: 600; }
+  .xc { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu2); flex: none; }
+  .cdiv { width: 1px; height: 16px; background: var(--div); margin: 0 2px; flex: none; display: inline-block; }
+  .ntab { display: inline-flex; align-items: center; gap: 6px; height: 23px; padding: 0 5px 0 10px; border-radius: 99px; background: var(--capon); box-shadow: var(--tabsh); }
+  .nplus { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu2); flex: none; }
+  .nrb { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; color: var(--mu2); }
+  .nrb .b { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
+  .nrb .g { display: inline-flex; gap: 2px; margin: 0 8px; }
+  .ncols { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--hair); }
+  .ncol { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); overflow: hidden; flex: none; }
+  .ncol.mid { width: 1029px; }
+  .ncol.right { width: 441px; box-shadow: inset 1px 0 0 var(--hair); }
+  /* The Console, folded to its header (Console, Terminal and Jobs as tabs) */
+  .ncon { height: 30px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; border-top: 1px solid var(--hair); font-size: 13px; white-space: nowrap; }
+  .track { display: inline-flex; align-items: center; gap: 1px; height: 23px; padding: 2px; border-radius: 99px; background: var(--capbg); flex: none; }
+  .ptab { display: inline-flex; align-items: center; height: 19px; padding: 0 8px; border-radius: 99px; color: var(--mu); font-size: 13px; white-space: nowrap; }
+  .ptab.on { background: var(--capon); color: var(--text); box-shadow: var(--tabsh); }
+  .kpick { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 6px 0 8px; border-radius: 99px; background: var(--capbg); font-size: 13px; white-space: nowrap; flex: none; }
+  .ib { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu2); flex: none; }
+  .rot { transform: rotate(180deg); }
+  /* The right column: icon tabs, the pane's row, the AI's empty conversation */
+  .itabs { height: 34px; flex: none; display: flex; align-items: center; justify-content: center; gap: 2px; border-bottom: 1px solid var(--hair); }
+  .itab { width: 32px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu2); flex: none; }
+  .itab.on { background: var(--capon); color: var(--text); box-shadow: var(--tabsh); }
+  .phd { height: 30px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--hair); font-size: 13px; white-space: nowrap; min-width: 0; }
+  .aiempty { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 12px 8px; }
+  .aicenter { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; }
+  .aicenter img { width: 32px; height: 32px; }
+  .aicenter .an { font-size: 17px; line-height: 22px; }
+  .sth { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .strow { display: flex; align-items: center; min-height: 27px; padding: 4px 12px; border-radius: 6px; background: var(--ink4); margin-top: 4px; }
+  .cbox { flex: none; margin-top: 12px; border: 1px solid var(--box); border-radius: 12px; }
+  .cbox .ct { min-height: 44px; padding: 8px 8px 0; line-height: 19px; }
+  .cbox .ph { color: var(--mu); }
+  .cbox .hint { display: block; font-size: 12px; line-height: 16px; color: var(--fa); margin-top: 2px; }
+  .cbox .ca { display: flex; align-items: center; gap: 3px; padding: 4px 4px 5px; min-width: 0; }
+  .cbox .ca .pl.fg { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .cbox .ca .pl.fg .ell { flex: 0 1 auto; }
+  .pl { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--capbg); font-size: 12px; color: var(--mu); white-space: nowrap; flex: none; }
+  .pl.fg { color: var(--text); }
+  .sendr { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--capbg); color: var(--fa); }
+  .allow { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 2px 0; font-size: 12px; line-height: 16px; color: var(--mu); white-space: nowrap; }
+  .meter { width: 48px; height: 4px; border-radius: 99px; background: var(--ink8); flex: none; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 64%; border-radius: 99px; background: var(--mu2); }
+
+  /* ---- The Guide in the middle column (guide/mod.rs, quick/guided/view.rs): its header row in the editor bar's
+     place, the 232-point rail, the step's page and its footer ---- */
+  .gh { height: 34px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); font-size: 12px; white-space: nowrap; min-width: 0; }
+  .gh .facts { max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+  .gchip { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 6px; border-radius: 6px; background: var(--ink8); flex: none; }
+  .gbody { flex: 1; min-height: 0; display: flex; }
+  .grail { width: 232px; flex: none; background: var(--chrome); border-right: 1px solid var(--gedge); padding: 8px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; font-size: 12px; line-height: 1.35; }
+  .grail.alone { border: 1px solid var(--gedge); border-radius: 12px; }
+  .gstep { display: flex; gap: 8px; padding: 6px; min-height: 27px; border-radius: 6px; }
+  .gstep.on { background: var(--raised); box-shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.10); }
+  .gstep .mk { width: 14px; flex: none; display: flex; justify-content: center; padding-top: 1px; }
+  .gstep .tx { display: flex; flex-direction: column; min-width: 0; }
+  .gstep .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gstep .su { color: var(--mu); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .gstep.later .nm { font-weight: 400; color: var(--mu2); }
+  .ring { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--gfa); margin: 1px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .ring.on { border-color: var(--ac); }
+  .ring.on::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ac); }
+  .ring.faint { border-color: var(--fa); }
+  .gmain { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; line-height: 1.35; }
+  .gscroll { flex: 1; min-height: 0; overflow: hidden; }
+  .gin { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .gtitle { font-size: 17px; line-height: 1.3; font-weight: 600; }
+  .prose { color: var(--mu); max-width: 480px; }
+  .line { max-width: 560px; }
+  .chk { display: flex; gap: 4px; align-items: flex-start; max-width: 560px; }
+  .chk .ici { margin-top: 2px; }
+  .chk.tint { padding: 6px; border-radius: 6px; }
+  .chk.tint.w { background: color-mix(in srgb, var(--warn) 6%, transparent); }
+  .chk.tint.e { background: color-mix(in srgb, var(--err) 6%, transparent); }
+  .gsplit { display: flex; gap: 12px; align-items: flex-start; }
+  .gsplit .res { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .gsplit .notes { width: 40%; flex: none; display: flex; flex-direction: column; gap: 6px; }
+  .makes { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+  .makes .h { font-size: 13px; font-weight: 600; }
+  .makes .g { font-weight: 600; }
+  .makes .it { display: flex; gap: 6px; }
+  .makes .it i { width: 12px; flex: none; }
+  .tiles { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tile { min-width: 88px; padding: 4px 8px; border: 1px solid var(--gedge); border-radius: 12px; background: var(--chrome); display: flex; flex-direction: column; }
+  .tile b { font-size: 17px; line-height: 1.3; font-weight: 600; }
+  .trow { display: flex; align-items: center; gap: 6px; max-width: 560px; }
+  .figs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .thumb { width: calc(50% - 3px); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .thumb .fr { width: 100%; aspect-ratio: 4 / 3; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .thumb .fr svg { width: 100%; height: 100%; }
+  .thumb .fr.note { background: var(--ink4); color: var(--mu); text-align: center; padding: 12px; }
+  .thumb .lb { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .gfoot { min-height: 27px; flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--chrome); border-top: 1px solid var(--gedge); }
+  .gfoot .msg { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gfoot .msg b { font-weight: 600; }
+  .gfoot.ask { background: color-mix(in srgb, var(--text) 6%, var(--chrome)); }
+  .gfoot .btn, .gin .btn { height: 19px; padding: 0 8px; }
+  .fmsg { display: inline-flex; flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--gfa); }
+  .dotb { width: 7px; height: 7px; border-radius: 50%; background: var(--busy); display: inline-block; flex: none; }
+  .stt { display: inline-flex; align-items: center; gap: 4px; }
+  .top { display: flex; flex-direction: column; gap: 2px; max-width: 560px; }
+  .wh { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
+  .whl { display: flex; gap: 6px; align-items: flex-start; }
+  .whl .ici { margin-top: 1px; }
+  .pills { display: inline-flex; gap: 2px; flex-wrap: wrap; }
+  .pill { height: 19px; padding: 0 8px; border-radius: 99px; display: inline-flex; align-items: center; color: var(--mu); font-size: 13px; }
+  .pill.on { background: var(--capon); color: var(--text); box-shadow: var(--tabsh); }
+  .frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  /* Tables (the Guide's) */
+  .tbl { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .tbl table { border-collapse: collapse; width: 100%; }
+  .tbl th, .tbl td { padding: 0 8px; height: 27px; text-align: left; white-space: nowrap; border-top: 1px solid var(--line); font-size: 12px; vertical-align: middle; }
+  .tbl thead th { border-top: 0; background: var(--ink6); font-weight: 600; }
+  .tbl tbody tr:nth-child(even) td { background: var(--ink3); }
+  .tbl td.r, .tbl th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  .tbl tr.subh td { background: var(--ink6) !important; font-weight: 600; }
+  .tbl tr.off td { color: var(--mu); }
+  .tbl td .ici { vertical-align: middle; }
+  .tbl td.files { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+  .cbx { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--ink40); display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--onac); vertical-align: middle; }
+  .cbx.on { background: var(--ac); border-color: var(--ac); }
+  .nf { display: inline-block; vertical-align: middle; height: 19px; line-height: 17px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nf.w { width: 84px; } .nf.n { width: 34px; text-align: center; }
+  .nf.focus { border-color: var(--ac); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 35%, transparent); }
+  .tagg { font-size: 10px; font-weight: 600; padding: 0 4px; border-radius: 4px; background: var(--ink8); color: var(--mu); margin-left: 4px; }
+  /* At the Guide's 1029 points the side cards sit under the table, so the table keeps its columns */
+  .lay { display: flex; flex-direction: column; gap: 8px; }
+  .tbl.fixed table { table-layout: fixed; }
+  .tbl.fixed td, .tbl.fixed th { overflow: hidden; text-overflow: ellipsis; }
+  /* Natural widths; a cell wraps only when its text is enlarged and the row has no room */
+  .tbl.soft th, .tbl.soft td { white-space: normal; }
+  .scard { width: 246px; flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; }
+  .scard .h { font-weight: 600; }
+  .scards { display: flex; gap: 6px; align-items: stretch; }
+  .setaside { display: flex; flex-direction: column; gap: 4px; max-width: 560px; }
+  .setaside .r { display: flex; gap: 6px; align-items: flex-start; }
+  /* The review, before anything installs or downloads */
+  .rbox { max-width: 560px; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--gedge); border-radius: 6px; background: var(--chrome); }
+  .rsect { font-size: 12px; font-weight: 600; color: var(--mu); margin-top: 4px; }
+  .pk { display: flex; flex-direction: column; padding-left: 12px; gap: 2px; }
+  .pk .p { display: flex; flex-direction: column; }
+  .cmd { padding: 8px; border-radius: 6px; background: var(--ink6); font: 12px/1.45 "SF Mono", ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .fname { font-size: 12px; font-weight: 500; margin-top: 2px; }
+  .chead { font-size: 13px; font-weight: 600; margin-top: 6px; }
+  /* Setting-up lines: done, running (the busy dot in the mark's slot) or still to come */
+  .setup { display: flex; flex-direction: column; gap: 4px; max-width: 560px; }
+  .setup .bz { display: flex; gap: 4px; align-items: flex-start; }
+  .setup .bz .dotb { margin: 4px 2.5px 0; }
+  .setup .bz .slot { width: 12px; flex: none; }
+  /* A row of the step that holds a file group: its picture, its words, its button */
+  .box { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .krow { display: flex; align-items: flex-start; gap: 8px; min-height: 27px; padding: 8px 12px; }
+  .krow .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .krow .pic { margin-top: 1px; display: inline-flex; flex: none; }
+  .krow.ask { background: var(--ink6); align-items: center; }
+  .box > .krow + .krow { border-top: 1px solid var(--line); }
+  .kbox { max-width: 560px; }
+  .fcard { width: 760px; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--gedge); box-shadow: 0 1px 2px rgba(10,10,10,.09); font-size: 12px; line-height: 1.35; }
+  .crop { border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--gedge); box-shadow: 0 1px 2px rgba(10,10,10,.09); font-size: 12px; line-height: 1.35; }
+
+  /* ---- The Viewer in the right column (panes/viewer.rs): back and next, "1 of 2", the title, Reload, Open in
+     browser, Close; the reports themselves are sketched, since MultiQC and ataqv draw their own pages ---- */
+  .vbody { flex: 1; min-height: 0; background: #fff; color: #333; font: 11px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; overflow: hidden; display: flex; flex-direction: column; }
+  .vbody .h { font-size: 15px; color: #222; font-weight: 600; }
+  .vbody .h2 { font-size: 13px; color: #222; font-weight: 600; margin-top: 4px; }
+  .vbody .sk { height: 8px; border-radius: 2px; background: #e6e6e6; }
+  .vbody table { border-collapse: collapse; width: 100%; margin: 0; background: none; }
+  .vbody th, .vbody td { border: 0; border-bottom: 1px solid #eee; padding: 3px 5px; text-align: left; font-size: 10.5px; color: #333; background: none; text-transform: none; letter-spacing: 0; font-weight: 400; white-space: nowrap; }
+  .vbody th { font-weight: 600; }
+  .vbody td.r, .vbody th.r { text-align: right; }
+  .mqcin { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .mqcbar { display: flex; gap: 6px; align-items: center; }
+  .mqcbar span:first-child { width: 86px; flex: none; }
+  .atqtop { height: 34px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: #24292e; color: #fff; font-size: 12px; }
+  .atqtop b { font-size: 14px; }
+  .atqtop .on { border-bottom: 2px solid #fff; padding-bottom: 2px; }
+  .atqtop .off { opacity: .7; }
+  /* ---- Phase 2's additions, in the same palette ---- */
+  .sh { --hi: #fb9a99; --lo: #a6cee3; }
+  [data-gx-theme=light] .sh { --hi: #e41a1c; --lo: #1f78b4; }
+  .hd { font-size: 13px; font-weight: 600; color: var(--mu); padding-top: 8px; }
+  .opts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 600px; }
+  .brow.tight { gap: 4px; }
+  .cbrow { display: inline-flex; align-items: center; gap: 6px; }
+  .nfield { display: inline-flex; align-items: center; height: 19px; width: 52px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-variant-numeric: tabular-nums; }
+  .mcard { max-width: 560px; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; }
+  .mcard .mu { line-height: 1.45; }
+  .stbl { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 12px; flex: none; }
+  .stbl .r { display: flex; align-items: center; height: 27px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .stbl .r:last-child { border-bottom: 0; }
+  .stbl .r.h { background: var(--ink6); font-weight: 600; }
+  .stbl .r.alt { background: var(--ink3); }
+  .stbl .c { flex: none; padding-right: 6px; display: flex; align-items: center; }
+  .slay { display: flex; gap: 8px; align-items: stretch; }
+  .scol { width: 15.75em; flex: none; display: flex; flex-direction: column; gap: 8px; }
+  .scol .scard { width: auto; align-self: stretch; }
+  .crow { display: inline-flex; align-items: center; gap: 4px; }
+  .lab2 { width: 120px; flex: none; color: var(--mu); }
+  /* The estimate's table, in the page's own look */
+  .est td:nth-child(2), .est td:nth-child(3) { font-variant-numeric: tabular-nums; }
+  .est td { vertical-align: top; }
+  .est .k { white-space: nowrap; font-size: 11px; color: var(--gx-muted); }
+  .stepline { margin: 4px 0 12px; font-size: 14px; line-height: 1.5; }
+  .stepline b { font-weight: 600; }
+</style>
+</head>
+<body>
+<gx-questions submit="Send to the coordinator">
+  <header>
+    <span class="gx-eyebrow">Sandhill · bulk ATAC-seq · phase 2</span>
+    <h1>Bulk ATAC-seq phase 2: the Guide after the peaks</h1>
+    <p class="gx-lede">The seven steps after Read quality, in R: Your samples, Quality check, Nearby genes, Find changed regions, Motifs, Pathways and Report. Each is drawn in the project window at the size it opens (1470 × 956), on the LNCaP androgen study you open at the end of phase 2 (GSE247591, 3 against 3). The page’s light and dark switch flips the drawings too.</p>
+    <div class="gx-chips">
+      <span class="gx-chip">Phase 2</span>
+      <span class="gx-chip">R only</span>
+      <span class="gx-chip">LNCaP, vehicle against R1881</span>
+      <span class="gx-chip"><b>5</b> questions</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">
+    <p><b>What the drawings settle</b></p>
+    <ul class="why">
+      <li><b>The rail’s seven faint names become steps,</b> with marks and lines like RNA-seq’s, and Read quality’s footer says “Ready to continue” instead of “the last step for now”.</li>
+      <li><b>Four steps are RNA-seq’s own,</b> made to work on regions: Your samples, Quality check, Find changed genes (renamed Find changed regions) and Pathways. Report is RNA-seq’s too, with an ATAC-seq methods card. Each section below says in one line what comes from RNA-seq and what is new for regions.</li>
+      <li><b>Two steps are new:</b> Nearby genes (ChIPseeker) and Motifs (monaLisa with JASPAR 2024). They use the same frame as every step: what it is for, what it makes, its button, then tiles, figures, tables and What to look at.</li>
+      <li><b>Regions speak of opened and closed,</b> not higher and lower, and are labelled by their nearest gene. Find changed regions shows its MA plot first and normalises by usable fragments.</li>
+      <li><b>Left for phase 3:</b> the region figure (each group’s signal at the most changed regions), IGV and Copy the Tracks, as section 11 of the plan says.</li>
+      <li><b>The numbers in the drawings are made up,</b> chosen to look like the study’s. Only the estimate near the end uses real numbers: phase 1’s measurements and ENA’s records of the study.</li>
+    </ul>
+  </div>
+
+  <div class="sizebar"><span class="gx-seg" id="sizeseg"><button type="button" aria-pressed="true" data-z="fit">Fit</button><button type="button" aria-pressed="false" data-z="real">Real size</button></span><span>Fit shrinks a window drawing to the page’s width, down to half its size; Real size draws it point for point. The Guide gets 1029 points and the AI tab 441.</span></div>
+
+  <h2>1. The Guide with all ten steps</h2>
+  <p class="stepline"><b>From phase 1:</b> the header, the rail and the footer. <b>New:</b> steps 4 to 10 are live, each with its mark and its line: a result once it has run, what it is for before.</p>
+  <gx-wide size="full">
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="g-window"></div></div><figcaption>Find changed regions, done: 18,904 regions opened and 5,412 closed with R1881</figcaption></figure>
+  </gx-wide>
+
+  <h2>2. Your samples</h2>
+  <p class="stepline"><b>From RNA-seq:</b> the step, its table with Keep, + Factor, Levels… and the cards. <b>New for regions:</b> the groups arrive from Your reads and their menus are off (Levels… still sets their order); the Gene symbols card becomes a Regions card.</p>
+  <gx-wide size="full">
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="s-ready"></div></div><figcaption>The groups come from Your reads, where nf-core used them for one track per group; a batch or donor is still added with + Factor</figcaption></figure>
+  </gx-wide>
+
+  <h2>3. Quality check</h2>
+  <p class="stepline"><b>From RNA-seq:</b> the step, its four figures, its checks and Leave Out a Sample…. <b>New for regions:</b> library sizes are usable fragments from the hand-over, with the part in regions drawn inside each bar; the other figures count regions instead of genes.</p>
+  <gx-wide size="full">
+    <gx-tabs>
+      <section data-tab="Before it runs"><figure class="gx-figure"><div class="gx-frame"><div data-draw="qc-before"></div></div><figcaption>What it makes, said first, as every step does</figcaption></figure></section>
+      <section data-tab="Done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="qc-done"></div></div><figcaption>No warnings: libraries of similar size, each sample most like its own group</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>4. Nearby genes</h2>
+  <p class="stepline"><b>From RNA-seq:</b> the step’s frame, Open Table and the way missing packages are asked for. <b>New for regions:</b> ChIPseeker names each region’s nearest gene, its distance and where it falls, with a gene table made from GENCODE 50; it runs before Find changed regions, which uses the names.</p>
+  <gx-wide size="full">
+    <gx-tabs>
+      <section data-tab="Before it runs"><figure class="gx-figure"><div class="gx-frame"><div data-draw="ng-before"></div></div><figcaption>The promoter distance is ChIPseeker’s default, 3 kb either side of a gene start; Change… sets another</figcaption></figure></section>
+      <section data-tab="Packages missing"><figure class="gx-figure"><div class="gx-frame"><div data-draw="ng-missing"></div></div><figcaption>As DESeq2 is today: the run stops before anything installs, and Open R and Python installs into the analysis’s R</figcaption></figure></section>
+      <section data-tab="Done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="ng-done"></div></div><figcaption>Every consensus region named by its nearest gene; most sit away from gene starts</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h3>Where the gene table is kept</h3>
+  <p class="how">ChIPseeker needs a table of every gene’s place, made once from GENCODE 50’s annotation (a few minutes and 2 to 4 GB of memory, the plan’s estimate). The plan doesn’t say where it lives.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:420px">
+    <section data-question="Q788" data-choice="kept with the reference"><span class="gx-ribbon">Recommended</span><h3>A. Kept with the reference</h3><p class="how">Made once per server for GENCODE 50 and kept in the reference folder beside BWA’s index, with the same lock and receipt; listed in Sandhill’s Files.</p><div class="gx-frame"><div data-draw="q788-a"></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>Each later analysis</small><b>no wait</b></div><div class="gx-stat"><small>Disk</small><b>once</b></div></div></section>
+    <section data-question="Q788" data-choice="made in each analysis"><h3>B. Made in each analysis</h3><p class="how">Made into each analysis’s results, so the analysis carries its own copy; every ATAC-seq analysis waits for it again.</p><div class="gx-frame"><div data-draw="q788-b"></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>Each later analysis</small><b>~3 min</b></div><div class="gx-stat"><small>Disk</small><b>per analysis</b></div></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q788" title="Nearby genes’ gene table: kept with the reference on each server, or made in each analysis?">
+    <p>Pick one. I recommend A: the table depends only on GENCODE 50, like BWA’s index, so making it once saves every later analysis a few minutes. Its cost is one more kept file per release (about 100 to 200 MB, an estimate) under the reference folder’s rules. B keeps each analysis whole by itself, at a few minutes and the same size every time.</p>
+    <gx-choice value="kept with the reference" recommended>A. Kept with the reference</gx-choice>
+    <gx-choice value="made in each analysis">B. Made in each analysis</gx-choice>
+  </gx-question>
+
+  <h2>5. Find changed regions</h2>
+  <p class="stepline"><b>From RNA-seq:</b> Find changed genes: DESeq2 by default with edgeR and limma-voom offered, the same designs, batch handling, cutoffs, tiles and tables. <b>New for regions:</b> normalised by usable fragments, with Reads in regions under Change…; the MA plot comes first; “opened” and “closed” for up and down; regions labelled by their nearest gene; no gene symbols to add.</p>
+  <gx-wide size="full">
+    <gx-tabs>
+      <section data-tab="Before it runs"><figure class="gx-figure"><div class="gx-frame"><div data-draw="cr-before"></div></div><figcaption>The comparison, the cutoffs and the normalising, each said in one line before it runs</figcaption></figure></section>
+      <section data-tab="Comparison and Method"><figure class="gx-figure"><div class="gx-frame"><div data-draw="cr-change"></div></div><figcaption>Change… › Comparison and Method: RNA-seq’s panel with one new row, Normalise by</figcaption></figure></section>
+      <section data-tab="Done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="cr-done"></div></div><figcaption>The MA plot first, then the volcano labelled by nearest genes and the heatmap of the most changed regions</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h3>The cutoffs for a changed region</h3>
+  <p class="how">The plan proposes genes’ cutoffs for regions too. The paper’s 73,415 opened and 29,993 closed regions came from DiffBind, whose report uses the adjusted p alone. Phase 2’s gate asks for at least 10,000 opened regions, so this is best settled before the LNCaP run. Both cards show made-up numbers.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:420px">
+    <section data-question="Q789" data-choice="adjusted p and 2-fold"><span class="gx-ribbon">Recommended</span><h3>A. Adjusted p and 2-fold</h3><p class="how">Genes’ cutoffs, the plan’s proposal: one rule across Sandhill, and shorter lists for Motifs and Pathways.</p><div class="gx-frame"><div data-draw="q789-a"></div></div></section>
+    <section data-question="Q789" data-choice="adjusted p alone"><h3>B. Adjusted p alone</h3><p class="how">DiffBind’s default: counts like the paper’s, but most tested regions can count as changed in a strong study.</p><div class="gx-frame"><div data-draw="q789-b"></div></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q789" title="Find changed regions’ cutoffs: adjusted p below 0.05 and more than 2-fold, or the adjusted p alone?">
+    <p>Pick one; either can be changed under Change… › Cutoffs. I recommend A: regions then mean what genes mean in Sandhill, and Motifs and Pathways get lists short enough to say something. Its cost: fewer changed regions than the paper reports, so phase 2’s gate (at least 10,000 opened, more opened than closed) is judged on a stricter count. B matches DiffBind and the paper, at the cost of very long lists (around 100,000 regions here) and longer Motifs runs.</p>
+    <gx-choice value="adjusted p and 2-fold" recommended>A. Adjusted p and 2-fold</gx-choice>
+    <gx-choice value="adjusted p alone">B. Adjusted p alone</gx-choice>
+  </gx-question>
+
+  <h2>6. Motifs</h2>
+  <p class="stepline"><b>From RNA-seq:</b> the step’s frame, Open Table, and Pathways’ way of downloading once (its line, and Download in the button’s name). <b>New for regions:</b> monaLisa bins the changed regions by fold change, reads 200 bases around each summit from nf-core’s genome copy, and tests JASPAR 2024’s core vertebrate motifs; a heatmap and a table with each motif’s transcription factor and adjusted p.</p>
+  <gx-wide size="full">
+    <gx-tabs>
+      <section data-tab="Before it runs"><figure class="gx-figure"><div class="gx-frame"><div data-draw="mo-before"></div></div><figcaption>Closed and opened regions are binned apart, as monaLisa’s own binning does around zero, so no bin mixes them. The JASPAR line gives the size, where it goes and its licence; the button names the download</figcaption></figure></section>
+      <section data-tab="Running"><figure class="gx-figure"><div class="gx-frame"><div data-draw="mo-running"></div></div><figcaption>A long step says where it is in the footer, as Pathways does</figcaption></figure></section>
+      <section data-tab="Done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="mo-done"></div></div><figcaption>Androgen-receptor family, FOXA1 and HOXB13 motifs dark in the most opened bin, AP-1 in the most closed</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h3>How many regions Motifs reads</h3>
+  <p class="how">The plan’s time (10 to 30 minutes on 4 cores) was worked out for 10,000 changed regions. This study can have two to ten times that, depending on the cutoffs above. Times are estimates, scaled from the plan’s.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:420px">
+    <section data-question="Q790" data-choice="at most 2,000 per bin"><span class="gx-ribbon">Recommended</span><h3>A. At most 2,000 per bin</h3><p class="how">Five bins from every changed region, then up to 2,000 regions picked from each bin, the same way every time; the step’s line says how many.</p><div class="gx-frame"><div data-draw="q790-a"></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>24,316 changed</small><b>10–30 min</b></div><div class="gx-stat"><small>~100,000 changed</small><b>10–30 min</b></div></div></section>
+    <section data-question="Q790" data-choice="every changed region"><h3>B. Every changed region</h3><p class="how">Five bins holding every changed region, as the plan reads; the time grows with the count.</p><div class="gx-frame"><div data-draw="q790-b"></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>24,316 changed</small><b>25–75 min</b></div><div class="gx-stat"><small>~100,000 changed</small><b>2–5 h</b></div></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q790" title="Motifs on a big study: at most 2,000 regions from each of the five bins, or every changed region?">
+    <p>Pick one. I recommend A: the time stays near the plan’s whatever the study, and monaLisa’s own examples use bins of a few hundred to a few thousand regions. Its cost: a motif that is only slightly enriched may not reach the cutoff in a sample, and the numbers differ a little from a full run (they repeat, since the picking is fixed). B reads everything, at hours of R on the server when many regions change.</p>
+    <gx-choice value="at most 2,000 per bin" recommended>A. At most 2,000 per bin</gx-choice>
+    <gx-choice value="every changed region">B. Every changed region</gx-choice>
+  </gx-question>
+
+  <h2>7. Pathways</h2>
+  <p class="stepline"><b>From RNA-seq:</b> the step, its gene sets, cutoffs, dot and bar plots and tables. <b>New for regions:</b> its lists are the genes nearest to opened regions and to closed regions, run apart, against every gene nearest to a tested region; a Regions choice; GSEA isn’t offered, since a region gives no ranking of genes.</p>
+  <gx-wide size="full">
+    <gx-tabs>
+      <section data-tab="Before it runs"><figure class="gx-figure"><div class="gx-frame"><div data-draw="pw-before"></div></div><figcaption>Which genes, said in one line before it runs</figcaption></figure></section>
+      <section data-tab="Change…"><figure class="gx-figure"><div class="gx-frame"><div data-draw="pw-change"></div></div><figcaption>RNA-seq’s choices without GSEA, and the new Regions row</figcaption></figure></section>
+      <section data-tab="Done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="pw-done"></div></div><figcaption>Terms near opened regions and near closed regions, apart</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h3>Which regions give Pathways its genes</h3>
+  <p class="how">The plan offers “a choice” that keeps only regions within the promoter distance, without saying which is the default. Both cards show made-up numbers.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:420px">
+    <section data-question="Q791" data-choice="every changed region"><span class="gx-ribbon">Recommended</span><h3>A. Every changed region</h3><p class="how">Each changed region’s nearest gene, wherever the region is: the plan as approved.</p><div class="gx-frame"><div data-draw="q791-a"></div></div></section>
+    <section data-question="Q791" data-choice="only regions at promoters"><h3>B. Only regions at promoters</h3><p class="how">Only regions within 3 kb of a gene start, against the genes with a tested region there.</p><div class="gx-frame"><div data-draw="q791-b"></div></div></section>
+  </div></gx-wide>
+  <gx-question tag="Q791" title="Pathways’ default genes: the nearest gene of every changed region, or only of regions at promoters?">
+    <p>Pick one; the other stays under Change…. I recommend A: androgen’s effect is mostly at enhancers away from gene starts (KLK3’s and TMPRSS2’s among them), and A is what you approved. Its cost: when many regions change, the lists can hold half the genes in the background, so fewer terms stand out. B gives sharper lists but leaves out most enhancers.</p>
+    <gx-choice value="every changed region" recommended>A. Every changed region</gx-choice>
+    <gx-choice value="only regions at promoters">B. Only regions at promoters</gx-choice>
+  </gx-question>
+
+  <h2>8. Report</h2>
+  <p class="stepline"><b>From RNA-seq:</b> the step, the Quarto file, Make the HTML and the Methods card bulk RNA-seq shows for the quick count. <b>New for regions:</b> the card’s paragraph for ATAC-seq, written from the record: the pinned pipeline and its tools, the reference and its three files, Read quality’s marks, samples left out, then each Guide step’s packages, versions and citations.</p>
+  <gx-wide size="full">
+    <gx-tabs>
+      <section data-tab="Before it runs"><figure class="gx-figure"><div class="gx-frame"><div data-draw="rp-before"></div></div><figcaption>Today’s step</figcaption></figure></section>
+      <section data-tab="Written"><figure class="gx-figure"><div class="gx-frame"><div data-draw="rp-done"></div></div><figcaption>The methods as the report writes them, with the pin phase 1 runs (2.2.0dev at 73155d2b), not 2.1.2</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>9. What the LNCaP study needs on lab-server</h2>
+  <p>About <b>520 GB of free disk</b> (between 450 and 740 GB) and about <b>10 hours</b> for Find the peaks (between 6½ and 11), once the 38.5 GB of FASTQ files are on the server. That is twice phase 1’s disk and more than twice its time, mostly because 51-base reads put nearly twice as many read pairs in each GB of FASTQ as ENCODE’s 100-base reads.</p>
+  <div class="tblwrap"><table class="est">
+    <thead><tr><th></th><th>ENCODE GM12878 and K562 (phase 1)</th><th>LNCaP GSE247591 (phase 2)</th></tr></thead>
+    <tbody>
+      <tr><td>Samples and reads</td><td>4 (2 against 2), paired 2×100 <span class="k">read</span></td><td>6 (3 against 3), paired 2×51, in 12 runs <span class="k">read</span></td></tr>
+      <tr><td>Read pairs</td><td>154,331,939 <span class="k">read</span></td><td>593,961,853, 3.85 times as many <span class="k">read</span></td></tr>
+      <tr><td>FASTQ files</td><td>18.60 GB <span class="k">read</span></td><td>38.51 GB, 2.07 times as much <span class="k">read</span></td></tr>
+      <tr><td>Work folder</td><td>194.02 GB <span class="k">measured</span></td><td>about 430 GB (370 to 620) <span class="k">estimate</span></td></tr>
+      <tr><td>Results</td><td>44.47 GB <span class="k">measured</span></td><td>about 90 GB (77 to 120) <span class="k">estimate</span></td></tr>
+      <tr><td>Free disk the run fills</td><td>238.49 GB <span class="k">measured</span></td><td>about 520 GB (450 to 740), plus Sandhill’s free-space reserve <span class="k">estimate</span></td></tr>
+      <tr><td>BWA index and images</td><td>9.91 GB; the index took 38 min <span class="k">measured</span></td><td>nothing new: both kept on lab-server from phase 1 <span class="k">estimate</span></td></tr>
+      <tr><td>Find the peaks</td><td>4 h 12 min, building the index included <span class="k">measured</span></td><td>about 10 hours (6½ to 11) <span class="k">estimate</span></td></tr>
+      <tr><td>Most memory in one step</td><td>28.99 GB, Picard marking duplicates <span class="k">measured</span></td><td>about the same: Picard used 27.9 to 29.0 GB on every sample, whatever its size <span class="k">estimate</span></td></tr>
+      <tr><td>The Guide’s steps in R</td><td>—</td><td>minutes for most; Motifs 10 to 30 minutes on 10,000 regions, longer on more (Q790) <span class="k">plan’s estimate</span></td></tr>
+    </tbody>
+  </table></div>
+  <p class="how">How it was worked out. Phase 1’s 189 tasks add up to exactly the measured 194.02 GB work folder, so each kind of file was scaled by what makes it. Trimmed reads grow with the FASTQ bytes (×2.07). Alignments grow with the read pairs, but a 51-base read takes less room than a 100-base one: ×2.07 at the low end, ×3.85 at the high end, ×2.5 as the likely middle. Files made once per sample, such as deepTools’ 3 GB matrices, grow with the number of samples (×1.5); the genome and annotation copies don’t grow. Time is phase 1’s 3 h 34 min without the index: the 63% of task time spent on reads scaled by the bases (×1.96) to the read pairs (×3.85), the 36% spent once per sample by ×1.5. It assumes the FASTQs are already on lab-server, GENCODE 50 again, and the server as it was on 2026-12-06 (16 cores, 132 GB). Delete the Work Folder frees the work folder afterwards.</p>
+
+  <h2>New wording for your approval</h2>
+  <p class="how">The words these screens add or change. RNA-seq’s own words are used as written everywhere else.</p>
+  <div class="tblwrap" data-draw="words"></div>
+
+  <h2>These screens, as drawn</h2>
+  <p class="how">With your answers to the four questions above, phase 2 is built from these drawings and ends with you opening GSE247591 through to the motifs and the report. The step texts, What to look at and the cutoffs are proposals you read again before phase 2 ships, as for every step.</p>
+  <gx-question tag="Q792" title="Build ATAC-seq phase 2’s screens as drawn, or change something first?">
+    <p>Pick one, and say what to change in the note if you pick the second. I recommend building them as drawn: they follow the plan you approved and RNA-seq’s steps as built.</p>
+    <gx-choice value="build as drawn" recommended>Build as drawn</gx-choice>
+    <gx-choice value="change something first">Change something first</gx-choice>
+  </gx-question>
+</gx-questions>
+
+<script>
+(function () {
+'use strict';
+/* Sandhill's icon art (docs/design/ui/icons, the crane from app/assets/brand), embedded so the page needs no files beside it */
+var SYS = {"add":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M5 12h14\" />\n  <path d=\"M12 5v14\" />"},"check":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M20 6 9 17l-5-5\" />"},"chevron.down":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"m6 9 6 6 6-6\" />"},"chevron.right":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"m9 18 6-6-6-6\" />"},"close":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M18 6 6 18\" />\n  <path d=\"m6 6 12 12\" />"},"cpu":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M12 20v2\" />\n  <path d=\"M12 2v2\" />\n  <path d=\"M17 20v2\" />\n  <path d=\"M17 2v2\" />\n  <path d=\"M2 12h2\" />\n  <path d=\"M2 17h2\" />\n  <path d=\"M2 7h2\" />\n  <path d=\"M20 12h2\" />\n  <path d=\"M20 17h2\" />\n  <path d=\"M20 7h2\" />\n  <path d=\"M7 20v2\" />\n  <path d=\"M7 2v2\" />\n  <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" />\n  <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" />"},"delete":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M10 11v6\" />\n  <path d=\"M14 11v6\" />\n  <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" />\n  <path d=\"M3 6h18\" />\n  <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />"},"device.linux":{"g":" fill=\"currentColor\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139zm.529 3.405h.013c.213 0 .396.062.584.198.19.135.33.332.438.533.105.259.158.459.166.724 0-.02.006-.04.006-.06v.105a.086.086 0 01-.004-.021l-.004-.024a1.807 1.807 0 01-.15.706.953.953 0 01-.213.335.71.71 0 00-.088-.042c-.104-.045-.198-.064-.284-.133a1.312 1.312 0 00-.22-.066c.05-.06.146-.133.183-.198.053-.128.082-.264.088-.402v-.02a1.21 1.21 0 00-.061-.4c-.045-.134-.101-.2-.183-.333-.084-.066-.167-.132-.267-.132h-.016c-.093 0-.176.03-.262.132a.8.8 0 00-.205.334 1.18 1.18 0 00-.09.4v.019c.002.089.008.179.02.267-.193-.067-.438-.135-.607-.202a1.635 1.635 0 01-.018-.2v-.02a1.772 1.772 0 01.15-.768c.082-.22.232-.406.43-.533a.985.985 0 01.594-.2zm-2.962.059h.036c.142 0 .27.048.399.135.146.129.264.288.344.465.09.199.14.4.153.667v.004c.007.134.006.2-.002.266v.08c-.03.007-.056.018-.083.024-.152.055-.274.135-.393.2.012-.09.013-.18.003-.267v-.015c-.012-.133-.04-.2-.082-.333a.613.613 0 00-.166-.267.248.248 0 00-.183-.064h-.021c-.071.006-.13.04-.186.132a.552.552 0 00-.12.27.944.944 0 00-.023.33v.015c.012.135.037.2.08.334.046.134.098.2.166.268.01.009.02.018.034.024-.07.057-.117.07-.176.136a.304.304 0 01-.131.068 2.62 2.62 0 01-.275-.402 1.772 1.772 0 01-.155-.667 1.759 1.759 0 01.08-.668 1.43 1.43 0 01.283-.535c.128-.133.26-.2.418-.2zm1.37 1.706c.332 0 .733.065 1.216.399.293.2.523.269 1.052.468h.003c.255.136.405.266.478.399v-.131a.571.571 0 01.016.47c-.123.31-.516.643-1.063.842v.002c-.268.135-.501.333-.775.465-.276.135-.588.292-1.012.267a1.139 1.139 0 01-.448-.067 3.566 3.566 0 01-.322-.198c-.195-.135-.363-.332-.612-.465v-.005h-.005c-.4-.246-.616-.512-.686-.71-.07-.268-.005-.47.193-.6.224-.135.38-.271.483-.336.104-.074.143-.102.176-.131h.002v-.003c.169-.202.436-.47.839-.601.139-.036.294-.065.466-.065zm2.8 2.142c.358 1.417 1.196 3.475 1.735 4.473.286.534.855 1.659 1.102 3.024.156-.005.33.018.513.064.646-1.671-.546-3.467-1.089-3.966-.22-.2-.232-.335-.123-.335.59.534 1.365 1.572 1.646 2.757.13.535.16 1.104.021 1.67.067.028.135.06.205.067 1.032.534 1.413.938 1.23 1.537v-.043c-.06-.003-.12 0-.18 0h-.016c.151-.467-.182-.825-1.065-1.224-.915-.4-1.646-.336-1.77.465-.008.043-.013.066-.018.135-.068.023-.139.053-.209.064-.43.268-.662.669-.793 1.187-.13.533-.17 1.156-.205 1.869v.003c-.02.334-.17.838-.319 1.35-1.5 1.072-3.58 1.538-5.348.334a2.645 2.645 0 00-.402-.533 1.45 1.45 0 00-.275-.333c.182 0 .338-.03.465-.067a.615.615 0 00.314-.334c.108-.267 0-.697-.345-1.163-.345-.467-.931-.995-1.788-1.521-.63-.4-.986-.87-1.15-1.396-.165-.534-.143-1.085-.015-1.645.245-1.07.873-2.11 1.274-2.763.107-.065.037.135-.408.974-.396.751-1.14 2.497-.122 3.854a8.123 8.123 0 01.647-2.876c.564-1.278 1.743-3.504 1.836-5.268.048.036.217.135.289.202.218.133.38.333.59.465.21.201.477.335.876.335.039.003.075.006.11.006.412 0 .73-.134.997-.268.29-.134.52-.334.74-.4h.005c.467-.135.835-.402 1.044-.7zm2.185 8.958c.037.6.343 1.245.882 1.377.588.134 1.434-.333 1.791-.765l.211-.01c.315-.007.577.01.847.268l.003.003c.208.199.305.53.391.876.085.4.154.78.409 1.066.486.527.645.906.636 1.14l.003-.007v.018l-.003-.012c-.015.262-.185.396-.498.595-.63.401-1.746.712-2.457 1.57-.618.737-1.37 1.14-2.036 1.191-.664.053-1.237-.2-1.574-.898l-.005-.003c-.21-.4-.12-1.025.056-1.69.176-.668.428-1.344.463-1.897.037-.714.076-1.335.195-1.814.12-.465.308-.797.641-.984l.045-.022zm-10.814.049h.01c.053 0 .105.005.157.014.376.055.706.333 1.023.752l.91 1.664.003.003c.243.533.754 1.064 1.189 1.637.434.598.77 1.131.729 1.57v.006c-.057.744-.48 1.148-1.125 1.294-.645.135-1.52.002-2.395-.464-.968-.536-2.118-.469-2.857-.602-.369-.066-.61-.2-.723-.4-.11-.2-.113-.602.123-1.23v-.004l.002-.003c.117-.334.03-.752-.027-1.118-.055-.401-.083-.71.043-.94.16-.334.396-.4.69-.533.294-.135.64-.202.915-.47h.002v-.002c.256-.268.445-.601.668-.838.19-.201.38-.336.663-.336zm7.159-9.074c-.435.201-.945.535-1.488.535-.542 0-.97-.267-1.28-.466-.154-.134-.28-.268-.373-.335-.164-.134-.144-.333-.074-.333.109.016.129.134.199.2.096.066.215.2.36.333.292.2.68.467 1.167.467.485 0 1.053-.267 1.398-.466.195-.135.445-.334.648-.467.156-.136.149-.267.279-.267.128.016.034.134-.147.332a8.097 8.097 0 01-.69.468zm-1.082-1.583V5.64c-.006-.02.013-.042.029-.05.074-.043.18-.027.26.004.063 0 .16.067.15.135-.006.049-.085.066-.135.066-.055 0-.092-.043-.141-.068-.052-.018-.146-.008-.163-.065zm-.551 0c-.02.058-.113.049-.166.066-.047.025-.086.068-.14.068-.05 0-.13-.02-.136-.068-.01-.066.088-.133.15-.133.08-.031.184-.047.259-.005.019.009.036.03.03.05v.02h.003z\" />"},"device.mac":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\" />\n  <line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\" />\n  <line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\" />"},"disk":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M10 16h.01\" />\n  <path d=\"M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />\n  <path d=\"M21.946 12.013H2.054\" />\n  <path d=\"M6 16h.01\" />"},"doc.download":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M12 15V3\" />\n  <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />\n  <path d=\"m7 10 5 5 5-5\" />"},"doc.log":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M10 9H8\" />\n  <path d=\"M16 13H8\" />\n  <path d=\"M16 17H8\" />"},"folder":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />"},"globe":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" />\n  <path d=\"M2 12h20\" />"},"help":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3\" />\n  <path d=\"M12 17h.01\" />"},"history":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" />\n  <path d=\"M3 3v5h5\" />\n  <path d=\"M12 7v5l4 2\" />"},"layout.left":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" />\n  <path d=\"M9 4v16M4.75 8h1.5M4.75 11h1.5M4.75 14h1.5\" />"},"layout.left.on":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" />\n  <path d=\"M9 4v16M4.75 8h1.5M4.75 11h1.5M4.75 14h1.5\" />"},"layout.middle.on":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<rect x=\"7\" y=\"4\" width=\"10\" height=\"16\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\" />\n  <rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" />\n  <path d=\"M7 4v16M17 4v16\" />"},"layout.right.on":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" />\n  <path d=\"M15 4v16M17.75 8h1.5M17.75 11h1.5M17.75 14h1.5\" />"},"memory":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M12 12v-2\" />\n  <path d=\"M12 18v-2\" />\n  <path d=\"M16 12v-2\" />\n  <path d=\"M16 18v-2\" />\n  <path d=\"M2 11h1.5\" />\n  <path d=\"M20 18v-2\" />\n  <path d=\"M20.5 11H22\" />\n  <path d=\"M4 18v-2\" />\n  <path d=\"M8 12v-2\" />\n  <path d=\"M8 18v-2\" />\n  <rect x=\"2\" y=\"6\" width=\"20\" height=\"10\" rx=\"2\" />"},"menu":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M4 5h16\" />\n  <path d=\"M4 12h16\" />\n  <path d=\"M4 19h16\" />"},"more":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"19\" cy=\"12\" r=\"1\" />\n  <circle cx=\"5\" cy=\"12\" r=\"1\" />"},"package":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z\" />\n  <path d=\"M12 22V12\" />\n  <polyline points=\"3.29 7 12 12 20.71 7\" />\n  <path d=\"m7.5 4.27 9 5.15\" />"},"refresh":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" />\n  <path d=\"M21 3v5h-5\" />\n  <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" />\n  <path d=\"M8 16H3v5\" />"},"run":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" />"},"search":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"m21 21-4.34-4.34\" />\n  <circle cx=\"11\" cy=\"11\" r=\"8\" />"},"settings":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />"},"skill":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72\" />\n  <path d=\"m14 7 3 3\" />\n  <path d=\"M5 6v4\" />\n  <path d=\"M19 14v4\" />\n  <path d=\"M10 2v2\" />\n  <path d=\"M7 8H3\" />\n  <path d=\"M21 16h-4\" />\n  <path d=\"M11 3H9\" />"},"sort":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"m3 16 4 4 4-4\" />\n  <path d=\"M7 20V4\" />\n  <path d=\"M20 8h-5\" />\n  <path d=\"M15 10V6.5a2.5 2.5 0 0 1 5 0V10\" />\n  <path d=\"M15 14h5l-5 6h5\" />"},"step.done":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m16 9-5.5 5.5L8 12\" />"},"step.failed":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m15 9-6 6\" />\n  <path d=\"m9 9 6 6\" />"},"stop":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\" fill=\"currentColor\" />"},"table":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M3 9h18\" />\n  <path d=\"M9 3v18\" />\n  <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" />"},"warning":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" />\n  <path d=\"M12 9v4\" />\n  <path d=\"M12 17h.01\" />"},"chat":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\" />\n  <path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\" />"},"context.show":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />"},"window.pop-out":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6\" />\n  <path d=\"m21 3-9 9\" />\n  <path d=\"M15 3h6v6\" />"},"previous":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"m12 19-7-7 7-7\" />\n  <path d=\"M19 12H5\" />"},"next":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M5 12h14\" />\n  <path d=\"m12 5 7 7-7 7\" />"},"power":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M12 2v10\" />\n  <path d=\"M18.4 6.6a9 9 0 1 1-12.77.04\" />"},"terminal":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"m7 11 2-2-2-2\" />\n  <path d=\"M11 13h4\" />\n  <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" />"},"lock":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<circle cx=\"12\" cy=\"16\" r=\"1\" />\n  <rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\" />\n  <path d=\"M7 10V7a5 5 0 0 1 10 0v3\" />"},"link":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\" />\n  <path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\" />"},"agent":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M12 8V4H8\" />\n  <rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\" />\n  <path d=\"M2 14h2\" />\n  <path d=\"M20 14h2\" />\n  <path d=\"M15 13v2\" />\n  <path d=\"M9 13v2\" />"},"plan":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M13 5h8\" />\n  <path d=\"M13 12h8\" />\n  <path d=\"M13 19h8\" />\n  <path d=\"m3 17 2 2 4-4\" />\n  <path d=\"m3 7 2 2 4-4\" />"},"welcome":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" />\n  <path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />"},"theme.light":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<circle cx=\"12\" cy=\"12\" r=\"4\" />\n  <path d=\"M12 2v2\" />\n  <path d=\"M12 20v2\" />\n  <path d=\"m4.93 4.93 1.41 1.41\" />\n  <path d=\"m17.66 17.66 1.41 1.41\" />\n  <path d=\"M2 12h2\" />\n  <path d=\"M20 12h2\" />\n  <path d=\"m6.34 17.66-1.41 1.41\" />\n  <path d=\"m19.07 4.93-1.41 1.41\" />"},"theme.dark":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\" />"},"edit.copy":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" />\n  <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />"},"interrupt":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" />\n  <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" />"},"pane.fill":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M12 2v20\" />\n  <path d=\"m8 18 4 4 4-4\" />\n  <path d=\"m8 6 4-4 4 4\" />"},"filter":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z\" />"},"arrow.up":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"m5 12 7-7 7 7\" />\n  <path d=\"M12 19V5\" />"},"sparkle":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />\n  <path d=\"M20 2v4\" />\n  <path d=\"M22 4h-4\" />\n  <circle cx=\"4\" cy=\"20\" r=\"2\" />"},"zoom":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<circle cx=\"11\" cy=\"11\" r=\"8\" />\n  <line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\" />\n  <line x1=\"11\" x2=\"11\" y1=\"8\" y2=\"14\" />\n  <line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\" />"},"chart":{"g":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"","in":"<path d=\"M3 3v16a2 2 0 0 0 2 2h16\" />\n  <path d=\"m19 9-5 5-4-4-3 3\" />"}};
+var IMG = {"fastq":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJGQVNUUSByZWFkcyB3aXRoIHF1YWxpdGllcyI+PCEtLSBTYW5kaGlsbDogRkFTVFEgcmVhZHM6IGEgaGVsaXggb3ZlciBwZXItYmFzZSBxdWFsaXR5IGJhcnMuIERyYXduIGZvciBTYW5kaGlsbCBpbiBHcnV2Ym94IE1hdGVyaWFsJ3MgZG9jdW1lbnQgc3R5bGUgKEp1YW5qb3NlLCAyMDI2LTExLTE0KS4gLS0+PGcgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxtYXNrIGlkPSJmaWxlLWZhc3RxLWN1dCIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij4KPHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJ3aGl0ZSIgLz4KPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTcgMTEuNWMyLjUgMCAyLjUgNCA1IDRzMi41LTQgNS00TTcgMTUuNWMyLjUgMCAyLjUtNCA1LTRzMi41IDQgNSA0IiAvPjxwYXRoIGQ9Ik04IDIwdi0xLjJNMTEgMjB2LTIuNE0xNCAyMHYtMU0xNyAyMHYtMiIgLz48L2c+CjwvbWFzaz4KPHBhdGggZmlsbD0iI2QzYWE2NCIgbWFzaz0idXJsKCNmaWxlLWZhc3RxLWN1dCkiIGQ9Ik02IDJoOGw2IDZ2MTJhMiAyIDAgMCAxLTIgMkg2YTIgMiAwIDAgMS0yLTJWNGEyIDIgMCAwIDEgMi0ybTcgMS41VjloNS41eiIgLz4KPC9nPjx0aXRsZT5GQVNUUSByZWFkcyB3aXRoIHF1YWxpdGllczwvdGl0bGU+PC9zdmc+Cg==","fastq.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJGQVNUUSByZWFkcyB3aXRoIHF1YWxpdGllcyI+PCEtLSBTYW5kaGlsbDogRkFTVFEgcmVhZHM6IGEgaGVsaXggb3ZlciBwZXItYmFzZSBxdWFsaXR5IGJhcnMuIERyYXduIGZvciBTYW5kaGlsbCBpbiBHcnV2Ym94IE1hdGVyaWFsJ3MgZG9jdW1lbnQgc3R5bGUgKEp1YW5qb3NlLCAyMDI2LTExLTE0KS4gLS0+PGcgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxtYXNrIGlkPSJmaWxlLWZhc3RxLWN1dCIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij4KPHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJ3aGl0ZSIgLz4KPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTcgMTEuNWMyLjUgMCAyLjUgNCA1IDRzMi41LTQgNS00TTcgMTUuNWMyLjUgMCAyLjUtNCA1LTRzMi41IDQgNSA0IiAvPjxwYXRoIGQ9Ik04IDIwdi0xLjJNMTEgMjB2LTIuNE0xNCAyMHYtMU0xNyAyMHYtMiIgLz48L2c+CjwvbWFzaz4KPHBhdGggZmlsbD0iIzhkNjcxZCIgbWFzaz0idXJsKCNmaWxlLWZhc3RxLWN1dCkiIGQ9Ik02IDJoOGw2IDZ2MTJhMiAyIDAgMCAxLTIgMkg2YTIgMiAwIDAgMS0yLTJWNGEyIDIgMCAwIDEgMi0ybTcgMS41VjloNS41eiIgLz4KPC9nPjx0aXRsZT5GQVNUUSByZWFkcyB3aXRoIHF1YWxpdGllczwvdGl0bGU+PC9zdmc+Cg==","alignment":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJBbGlnbmVkIHJlYWRzIChCQU0sIFNBTSwgQ1JBTSkiPjwhLS0gU2FuZGhpbGw6IEJBTS9TQU0vQ1JBTTogcmVhZHMgc3RhY2tlZCBpbiBhIHBpbGV1cC4gRHJhd24gZm9yIFNhbmRoaWxsIGluIEdydXZib3ggTWF0ZXJpYWwncyBkb2N1bWVudCBzdHlsZSAoSnVhbmpvc2UsIDIwMjYtMTEtMTQpLiAtLT48ZyB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PG1hc2sgaWQ9ImZpbGUtYWxpZ25tZW50LWN1dCIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij4KPHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJ3aGl0ZSIgLz4KPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTcgMTJoNU0xNC41IDEyaDIuNU05IDE0Ljc1aDcuNU03IDE3LjVoMy41TTEzIDE3LjVoNE0xMCAyMC4yaDciIC8+PC9nPgo8L21hc2s+CjxwYXRoIGZpbGw9IiNkM2FhNjQiIG1hc2s9InVybCgjZmlsZS1hbGlnbm1lbnQtY3V0KSIgZD0iTTYgMmg4bDYgNnYxMmEyIDIgMCAwIDEtMiAySDZhMiAyIDAgMCAxLTItMlY0YTIgMiAwIDAgMSAyLTJtNyAxLjVWOWg1LjV6IiAvPgo8L2c+PHRpdGxlPkFsaWduZWQgcmVhZHMgKEJBTSwgU0FNLCBDUkFNKTwvdGl0bGU+PC9zdmc+Cg==","alignment.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJBbGlnbmVkIHJlYWRzIChCQU0sIFNBTSwgQ1JBTSkiPjwhLS0gU2FuZGhpbGw6IEJBTS9TQU0vQ1JBTTogcmVhZHMgc3RhY2tlZCBpbiBhIHBpbGV1cC4gRHJhd24gZm9yIFNhbmRoaWxsIGluIEdydXZib3ggTWF0ZXJpYWwncyBkb2N1bWVudCBzdHlsZSAoSnVhbmpvc2UsIDIwMjYtMTEtMTQpLiAtLT48ZyB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PG1hc2sgaWQ9ImZpbGUtYWxpZ25tZW50LWN1dCIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij4KPHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJ3aGl0ZSIgLz4KPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTcgMTJoNU0xNC41IDEyaDIuNU05IDE0Ljc1aDcuNU03IDE3LjVoMy41TTEzIDE3LjVoNE0xMCAyMC4yaDciIC8+PC9nPgo8L21hc2s+CjxwYXRoIGZpbGw9IiM4ZDY3MWQiIG1hc2s9InVybCgjZmlsZS1hbGlnbm1lbnQtY3V0KSIgZD0iTTYgMmg4bDYgNnYxMmEyIDIgMCAwIDEtMiAySDZhMiAyIDAgMCAxLTItMlY0YTIgMiAwIDAgMSAyLTJtNyAxLjVWOWg1LjV6IiAvPgo8L2c+PHRpdGxlPkFsaWduZWQgcmVhZHMgKEJBTSwgU0FNLCBDUkFNKTwvdGl0bGU+PC9zdmc+Cg==","intervals":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJHZW5vbWljIGludGVydmFscyAoQkVEKSI+PCEtLSBTYW5kaGlsbDogQkVEOiBnZW5vbWljIGludGVydmFscyB3aXRoIHRoZWlyIGJvdW5kcy4gRHJhd24gZm9yIFNhbmRoaWxsIGluIEdydXZib3ggTWF0ZXJpYWwncyBkb2N1bWVudCBzdHlsZSAoSnVhbmpvc2UsIDIwMjYtMTEtMTQpLiAtLT48ZyB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PG1hc2sgaWQ9ImZpbGUtaW50ZXJ2YWxzLWN1dCIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij4KPHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJ3aGl0ZSIgLz4KPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTcgMTNoNU03IDExLjh2Mi40TTEyIDExLjh2Mi40TTEwIDE4LjVoN00xMCAxNy4zdjIuNE0xNyAxNy4zdjIuNCIgLz48L2c+CjwvbWFzaz4KPHBhdGggZmlsbD0iI2UzOTI4YiIgbWFzaz0idXJsKCNmaWxlLWludGVydmFscy1jdXQpIiBkPSJNNiAyaDhsNiA2djEyYTIgMiAwIDAgMS0yIDJINmEyIDIgMCAwIDEtMi0yVjRhMiAyIDAgMCAxIDItMm03IDEuNVY5aDUuNXoiIC8+CjwvZz48dGl0bGU+R2Vub21pYyBpbnRlcnZhbHMgKEJFRCk8L3RpdGxlPjwvc3ZnPgo=","intervals.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJHZW5vbWljIGludGVydmFscyAoQkVEKSI+PCEtLSBTYW5kaGlsbDogQkVEOiBnZW5vbWljIGludGVydmFscyB3aXRoIHRoZWlyIGJvdW5kcy4gRHJhd24gZm9yIFNhbmRoaWxsIGluIEdydXZib3ggTWF0ZXJpYWwncyBkb2N1bWVudCBzdHlsZSAoSnVhbmpvc2UsIDIwMjYtMTEtMTQpLiAtLT48ZyB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PG1hc2sgaWQ9ImZpbGUtaW50ZXJ2YWxzLWN1dCIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij4KPHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJ3aGl0ZSIgLz4KPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTcgMTNoNU03IDExLjh2Mi40TTEyIDExLjh2Mi40TTEwIDE4LjVoN00xMCAxNy4zdjIuNE0xNyAxNy4zdjIuNCIgLz48L2c+CjwvbWFzaz4KPHBhdGggZmlsbD0iI2E3NWM1NiIgbWFzaz0idXJsKCNmaWxlLWludGVydmFscy1jdXQpIiBkPSJNNiAyaDhsNiA2djEyYTIgMiAwIDAgMS0yIDJINmEyIDIgMCAwIDEtMi0yVjRhMiAyIDAgMCAxIDItMm03IDEuNVY5aDUuNXoiIC8+CjwvZz48dGl0bGU+R2Vub21pYyBpbnRlcnZhbHMgKEJFRCk8L3RpdGxlPjwvc3ZnPgo=","signal":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJTaWduYWwgdHJhY2sgKGJpZ1dpZywgd2lnZ2xlKSI+PCEtLSBTYW5kaGlsbDogU2lnbmFsIHRyYWNrcyAoYmlnV2lnLCB3aWdnbGUpOiBjb3ZlcmFnZSBhbG9uZyB0aGUgZ2Vub21lLiBEcmF3biBmb3IgU2FuZGhpbGwgaW4gR3J1dmJveCBNYXRlcmlhbCdzIGRvY3VtZW50IHN0eWxlIChKdWFuam9zZSwgMjAyNi0xMS0xNCkuIC0tPjxnIHRyYW5zZm9ybT0ibWF0cml4KDAuNjY2NjY3IDAgMCAwLjY2NjY2NyAwIDApIj48bWFzayBpZD0iZmlsZS1zaWduYWwtY3V0IiBtYXNrVW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4PSIwIiB5PSIwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiPgo8cmVjdCB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IndoaXRlIiAvPgo8ZyBmaWxsPSJub25lIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNyAxOC44YzEuMiAwIDEuMy01IDIuNS01czEuMyAyLjggMi41IDIuOCAxLjMtNS4zIDIuNS01LjMgMS4zIDcuNSAyLjUgNy41IiAvPjwvZz4KPC9tYXNrPgo8cGF0aCBmaWxsPSIjZTM5MjhiIiBtYXNrPSJ1cmwoI2ZpbGUtc2lnbmFsLWN1dCkiIGQ9Ik02IDJoOGw2IDZ2MTJhMiAyIDAgMCAxLTIgMkg2YTIgMiAwIDAgMS0yLTJWNGEyIDIgMCAwIDEgMi0ybTcgMS41VjloNS41eiIgLz4KPC9nPjx0aXRsZT5TaWduYWwgdHJhY2sgKGJpZ1dpZywgd2lnZ2xlKTwvdGl0bGU+PC9zdmc+Cg==","signal.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJTaWduYWwgdHJhY2sgKGJpZ1dpZywgd2lnZ2xlKSI+PCEtLSBTYW5kaGlsbDogU2lnbmFsIHRyYWNrcyAoYmlnV2lnLCB3aWdnbGUpOiBjb3ZlcmFnZSBhbG9uZyB0aGUgZ2Vub21lLiBEcmF3biBmb3IgU2FuZGhpbGwgaW4gR3J1dmJveCBNYXRlcmlhbCdzIGRvY3VtZW50IHN0eWxlIChKdWFuam9zZSwgMjAyNi0xMS0xNCkuIC0tPjxnIHRyYW5zZm9ybT0ibWF0cml4KDAuNjY2NjY3IDAgMCAwLjY2NjY2NyAwIDApIj48bWFzayBpZD0iZmlsZS1zaWduYWwtY3V0IiBtYXNrVW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4PSIwIiB5PSIwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiPgo8cmVjdCB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IndoaXRlIiAvPgo8ZyBmaWxsPSJub25lIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNyAxOC44YzEuMiAwIDEuMy01IDIuNS01czEuMyAyLjggMi41IDIuOCAxLjMtNS4zIDIuNS01LjMgMS4zIDcuNSAyLjUgNy41IiAvPjwvZz4KPC9tYXNrPgo8cGF0aCBmaWxsPSIjYTc1YzU2IiBtYXNrPSJ1cmwoI2ZpbGUtc2lnbmFsLWN1dCkiIGQ9Ik02IDJoOGw2IDZ2MTJhMiAyIDAgMCAxLTIgMkg2YTIgMiAwIDAgMS0yLTJWNGEyIDIgMCAwIDEgMi0ybTcgMS41VjloNS41eiIgLz4KPC9nPjx0aXRsZT5TaWduYWwgdHJhY2sgKGJpZ1dpZywgd2lnZ2xlKTwvdGl0bGU+PC9zdmc+Cg==","table":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJUYWJsZSAoQ1NWLCBUU1YpIj48ZyB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PHBhdGggZmlsbD0iI2E4ZGI5ZCIgZD0iTTYgMmg4bDYgNnYxMmEyIDIgMCAwIDEtMiAySDZhMiAyIDAgMCAxLTItMlY0YTIgMiAwIDAgMSAyLTJtNyAxLjVWOWg1LjV6bTQgNy41aC00djJoMWwtMiAxLjY3TDEwIDEzaDF2LTJIN3YyaDFsMyAyLjVMOCAxOEg3djJoNHYtMmgtMWwyLTEuNjdMMTQgMThoLTF2Mmg0di0yaC0xbC0zLTIuNSAzLTIuNWgxeiIgLz48L2c+PHRpdGxlPlRhYmxlIChDU1YsIFRTVik8L3RpdGxlPjwvc3ZnPgo=","table.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJUYWJsZSAoQ1NWLCBUU1YpIj48ZyB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PHBhdGggZmlsbD0iIzM3NjUyZCIgZD0iTTYgMmg4bDYgNnYxMmEyIDIgMCAwIDEtMiAySDZhMiAyIDAgMCAxLTItMlY0YTIgMiAwIDAgMSAyLTJtNyAxLjVWOWg1LjV6bTQgNy41aC00djJoMWwtMiAxLjY3TDEwIDEzaDF2LTJIN3YyaDFsMyAyLjVMOCAxOEg3djJoNHYtMmgtMWwyLTEuNjdMMTQgMThoLTF2Mmg0di0yaC0xbC0zLTIuNSAzLTIuNWgxeiIgLz48L2c+PHRpdGxlPlRhYmxlIChDU1YsIFRTVik8L3RpdGxlPjwvc3ZnPgo=","fasta":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJGQVNUQSBzZXF1ZW5jZXMiPjwhLS0gU2FuZGhpbGw6IEZBU1RBIHNlcXVlbmNlczogYSBETkEgaGVsaXguIERyYXduIGZvciBTYW5kaGlsbCBpbiBHcnV2Ym94IE1hdGVyaWFsJ3MgZG9jdW1lbnQgc3R5bGUgKEp1YW5qb3NlLCAyMDI2LTExLTE0KS4gLS0+PGcgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxtYXNrIGlkPSJmaWxlLWZhc3RhLWN1dCIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij4KPHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJ3aGl0ZSIgLz4KPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTcgMTIuNWMyLjUgMCAyLjUgNiA1IDZzMi41LTYgNS02TTcgMTguNWMyLjUgMCAyLjUtNiA1LTZzMi41IDYgNSA2IiAvPjxwYXRoIGQ9Ik0xMiAxMy42djMuOCIgLz48L2c+CjwvbWFzaz4KPHBhdGggZmlsbD0iI2QzYWE2NCIgbWFzaz0idXJsKCNmaWxlLWZhc3RhLWN1dCkiIGQ9Ik02IDJoOGw2IDZ2MTJhMiAyIDAgMCAxLTIgMkg2YTIgMiAwIDAgMS0yLTJWNGEyIDIgMCAwIDEgMi0ybTcgMS41VjloNS41eiIgLz4KPC9nPjx0aXRsZT5GQVNUQSBzZXF1ZW5jZXM8L3RpdGxlPjwvc3ZnPgo=","fasta.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJGQVNUQSBzZXF1ZW5jZXMiPjwhLS0gU2FuZGhpbGw6IEZBU1RBIHNlcXVlbmNlczogYSBETkEgaGVsaXguIERyYXduIGZvciBTYW5kaGlsbCBpbiBHcnV2Ym94IE1hdGVyaWFsJ3MgZG9jdW1lbnQgc3R5bGUgKEp1YW5qb3NlLCAyMDI2LTExLTE0KS4gLS0+PGcgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxtYXNrIGlkPSJmaWxlLWZhc3RhLWN1dCIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij4KPHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJ3aGl0ZSIgLz4KPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTcgMTIuNWMyLjUgMCAyLjUgNiA1IDZzMi41LTYgNS02TTcgMTguNWMyLjUgMCAyLjUtNiA1LTZzMi41IDYgNSA2IiAvPjxwYXRoIGQ9Ik0xMiAxMy42djMuOCIgLz48L2c+CjwvbWFzaz4KPHBhdGggZmlsbD0iIzhkNjcxZCIgbWFzaz0idXJsKCNmaWxlLWZhc3RhLWN1dCkiIGQ9Ik02IDJoOGw2IDZ2MTJhMiAyIDAgMCAxLTIgMkg2YTIgMiAwIDAgMS0yLTJWNGEyIDIgMCAwIDEgMi0ybTcgMS41VjloNS41eiIgLz4KPC9nPjx0aXRsZT5GQVNUQSBzZXF1ZW5jZXM8L3RpdGxlPjwvc3ZnPgo=","index":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJJbmRleCAoQkFJLCBGQUksIFRCSSkiPjwhLS0gU2FuZGhpbGw6IEluZGV4IGZpbGVzIChCQUksIEZBSSwgVEJJKTogZW50cmllcyB0aGF0IHBvaW50IGludG8gYW5vdGhlciBmaWxlLiBEcmF3biBmb3IgU2FuZGhpbGwgaW4gR3J1dmJveCBNYXRlcmlhbCdzIGRvY3VtZW50IHN0eWxlIChKdWFuam9zZSwgMjAyNi0xMS0xNCkuIC0tPjxnIHRyYW5zZm9ybT0ibWF0cml4KDAuNjY2NjY3IDAgMCAwLjY2NjY2NyAwIDApIj48bWFzayBpZD0iZmlsZS1pbmRleC1jdXQiIG1hc2tVbml0cz0idXNlclNwYWNlT25Vc2UiIHg9IjAiIHk9IjAiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCI+CjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0id2hpdGUiIC8+CjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iYmxhY2siIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik03LjIgMTJoLjAxTTEwIDEyaDdNNy4yIDE1LjNoLjAxTTEwIDE1LjNoN003LjIgMTguNmguMDFNMTAgMTguNmg0LjUiIC8+PC9nPgo8L21hc2s+CjxwYXRoIGZpbGw9IiNhNGE0YTQiIG1hc2s9InVybCgjZmlsZS1pbmRleC1jdXQpIiBkPSJNNiAyaDhsNiA2djEyYTIgMiAwIDAgMS0yIDJINmEyIDIgMCAwIDEtMi0yVjRhMiAyIDAgMCAxIDItMm03IDEuNVY5aDUuNXoiIC8+CjwvZz48dGl0bGU+SW5kZXggKEJBSSwgRkFJLCBUQkkpPC90aXRsZT48L3N2Zz4K","index.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJJbmRleCAoQkFJLCBGQUksIFRCSSkiPjwhLS0gU2FuZGhpbGw6IEluZGV4IGZpbGVzIChCQUksIEZBSSwgVEJJKTogZW50cmllcyB0aGF0IHBvaW50IGludG8gYW5vdGhlciBmaWxlLiBEcmF3biBmb3IgU2FuZGhpbGwgaW4gR3J1dmJveCBNYXRlcmlhbCdzIGRvY3VtZW50IHN0eWxlIChKdWFuam9zZSwgMjAyNi0xMS0xNCkuIC0tPjxnIHRyYW5zZm9ybT0ibWF0cml4KDAuNjY2NjY3IDAgMCAwLjY2NjY2NyAwIDApIj48bWFzayBpZD0iZmlsZS1pbmRleC1jdXQiIG1hc2tVbml0cz0idXNlclNwYWNlT25Vc2UiIHg9IjAiIHk9IjAiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCI+CjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0id2hpdGUiIC8+CjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iYmxhY2siIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik03LjIgMTJoLjAxTTEwIDEyaDdNNy4yIDE1LjNoLjAxTTEwIDE1LjNoN003LjIgMTguNmguMDFNMTAgMTguNmg0LjUiIC8+PC9nPgo8L21hc2s+CjxwYXRoIGZpbGw9IiM1MjUyNTIiIG1hc2s9InVybCgjZmlsZS1pbmRleC1jdXQpIiBkPSJNNiAyaDhsNiA2djEyYTIgMiAwIDAgMS0yIDJINmEyIDIgMCAwIDEtMi0yVjRhMiAyIDAgMCAxIDItMm03IDEuNVY5aDUuNXoiIC8+CjwvZz48dGl0bGU+SW5kZXggKEJBSSwgRkFJLCBUQkkpPC90aXRsZT48L3N2Zz4K","shell":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJTaGVsbCBzY3JpcHQiPjxnIHRyYW5zZm9ybT0ibWF0cml4KDEgMCAwIDEgMCAwKSI+PHBhdGggZmlsbD0iIzgxY2ZmYyIgZD0iTTIgMmExIDEgMCAwIDAtMSAxdjEwYzAgLjU1NC40NDYgMSAxIDFoMTJjLjU1NCAwIDEtLjQ0NiAxLTFWM2ExIDEgMCAwIDAtMS0xem0wIDNoMTJ2OEgyem0xIDIgMiAyLTIgMiAxIDEgMy0zLTMtM3ptNSAzLjVWMTJoNXYtMS41eiIgLz48L2c+PHRpdGxlPlNoZWxsIHNjcmlwdDwvdGl0bGU+PC9zdmc+Cg==","shell.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJTaGVsbCBzY3JpcHQiPjxnIHRyYW5zZm9ybT0ibWF0cml4KDEgMCAwIDEgMCAwKSI+PHBhdGggZmlsbD0iIzA2NjU4ZSIgZD0iTTIgMmExIDEgMCAwIDAtMSAxdjEwYzAgLjU1NC40NDYgMSAxIDFoMTJjLjU1NCAwIDEtLjQ0NiAxLTFWM2ExIDEgMCAwIDAtMS0xem0wIDNoMTJ2OEgyem0xIDIgMiAyLTIgMiAxIDEgMy0zLTMtM3ptNSAzLjVWMTJoNXYtMS41eiIgLz48L2c+PHRpdGxlPlNoZWxsIHNjcmlwdDwvdGl0bGU+PC9zdmc+Cg==","yaml":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJZQU1MIj48ZyB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PHBhdGggZmlsbD0iI2E0YTRhNCIgZD0iTTEzIDloNS41TDEzIDMuNXpNNiAyaDhsNiA2djEyYzAgMS4xLS45IDItMiAySDZjLTEuMSAwLTItLjktMi0yVjRjMC0xLjEuOS0yIDItMm0xMiAxNnYtMkg5djJ6bS00LTR2LTJINnYyeiIgLz48L2c+PHRpdGxlPllBTUw8L3RpdGxlPjwvc3ZnPgo=","yaml.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJZQU1MIj48ZyB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PHBhdGggZmlsbD0iIzUyNTI1MiIgZD0iTTEzIDloNS41TDEzIDMuNXpNNiAyaDhsNiA2djEyYzAgMS4xLS45IDItMiAySDZjLTEuMSAwLTItLjktMi0yVjRjMC0xLjEuOS0yIDItMm0xMiAxNnYtMkg5djJ6bS00LTR2LTJINnYyeiIgLz48L2c+PHRpdGxlPllBTUw8L3RpdGxlPjwvc3ZnPgo=","file":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJPdGhlciBmaWxlIj48ZyBmaWxsPSJub25lIiB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PHBhdGggZD0iTTAgMGgyNHYyNEgweiIgLz48cGF0aCBmaWxsPSIjYTRhNGE0IiBkPSJNOCAxNmg4djJIOHptMC00aDh2Mkg4em02LTEwSDZjLTEuMSAwLTIgLjktMiAydjE2YzAgMS4xLjg5IDIgMS45OSAySDE4YzEuMSAwIDItLjkgMi0yVjh6bTQgMThINlY0aDd2NWg1eiIgLz48L2c+PHRpdGxlPk90aGVyIGZpbGU8L3RpdGxlPjwvc3ZnPgo=","file.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJPdGhlciBmaWxlIj48ZyBmaWxsPSJub25lIiB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PHBhdGggZD0iTTAgMGgyNHYyNEgweiIgLz48cGF0aCBmaWxsPSIjNTI1MjUyIiBkPSJNOCAxNmg4djJIOHptMC00aDh2Mkg4em02LTEwSDZjLTEuMSAwLTIgLjktMiAydjE2YzAgMS4xLjg5IDIgMS45OSAySDE4YzEuMSAwIDItLjkgMi0yVjh6bTQgMThINlY0aDd2NWg1eiIgLz48L2c+PHRpdGxlPk90aGVyIGZpbGU8L3RpdGxlPjwvc3ZnPgo=","nextflow":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJOZXh0ZmxvdyI+PCEtLSBTYW5kaGlsbDogTmV4dGZsb3c6IGEgd29ya2Zsb3cgam9pbmluZyBzdGVwcy4gRHJhd24gZm9yIFNhbmRoaWxsIGluIEdydXZib3ggTWF0ZXJpYWwncyBkb2N1bWVudCBzdHlsZSAoSnVhbmpvc2UsIDIwMjYtMTEtMTQpLiAtLT48ZyB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PG1hc2sgaWQ9ImZpbGUtbmV4dGZsb3ctY3V0IiBtYXNrVW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4PSIwIiB5PSIwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiPgo8cmVjdCB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IndoaXRlIiAvPgo8ZyBmaWxsPSJub25lIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSI4LjUiIGN5PSIxMi44IiByPSIxLjQiIC8+PGNpcmNsZSBjeD0iMTUuNSIgY3k9IjEyLjgiIHI9IjEuNCIgLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE4LjYiIHI9IjEuNCIgLz48cGF0aCBkPSJNOS4zIDE0bDEuOSAzLjNNMTQuNyAxNGwtMS45IDMuMyIgLz48L2c+CjwvbWFzaz4KPHBhdGggZmlsbD0iIzgxY2ZmYyIgbWFzaz0idXJsKCNmaWxlLW5leHRmbG93LWN1dCkiIGQ9Ik02IDJoOGw2IDZ2MTJhMiAyIDAgMCAxLTIgMkg2YTIgMiAwIDAgMS0yLTJWNGEyIDIgMCAwIDEgMi0ybTcgMS41VjloNS41eiIgLz4KPC9nPjx0aXRsZT5OZXh0ZmxvdzwvdGl0bGU+PC9zdmc+Cg==","nextflow.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJOZXh0ZmxvdyI+PCEtLSBTYW5kaGlsbDogTmV4dGZsb3c6IGEgd29ya2Zsb3cgam9pbmluZyBzdGVwcy4gRHJhd24gZm9yIFNhbmRoaWxsIGluIEdydXZib3ggTWF0ZXJpYWwncyBkb2N1bWVudCBzdHlsZSAoSnVhbmpvc2UsIDIwMjYtMTEtMTQpLiAtLT48ZyB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PG1hc2sgaWQ9ImZpbGUtbmV4dGZsb3ctY3V0IiBtYXNrVW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4PSIwIiB5PSIwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiPgo8cmVjdCB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IndoaXRlIiAvPgo8ZyBmaWxsPSJub25lIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSI4LjUiIGN5PSIxMi44IiByPSIxLjQiIC8+PGNpcmNsZSBjeD0iMTUuNSIgY3k9IjEyLjgiIHI9IjEuNCIgLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE4LjYiIHI9IjEuNCIgLz48cGF0aCBkPSJNOS4zIDE0bDEuOSAzLjNNMTQuNyAxNGwtMS45IDMuMyIgLz48L2c+CjwvbWFzaz4KPHBhdGggZmlsbD0iIzA2NjU4ZSIgbWFzaz0idXJsKCNmaWxlLW5leHRmbG93LWN1dCkiIGQ9Ik02IDJoOGw2IDZ2MTJhMiAyIDAgMCAxLTIgMkg2YTIgMiAwIDAgMS0yLTJWNGEyIDIgMCAwIDEgMi0ybTcgMS41VjloNS41eiIgLz4KPC9nPjx0aXRsZT5OZXh0ZmxvdzwvdGl0bGU+PC9zdmc+Cg==","project":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJQcm9qZWN0IHJvb3QiPjxnIHRyYW5zZm9ybT0ibWF0cml4KDEgMCAwIDEgMCAwKSI+PHBhdGggaWQ9ImZvbGRlci1wcm9qZWN0LWZvbGRlciIgZmlsbD0iIzQ5NGQ1NCIgZD0ibTYuOTIyIDMuNzY4LS42NDQtLjUzNkExIDEgMCAwIDAgNS42MzggM0gyYTEgMSAwIDAgMC0xIDF2OGExIDEgMCAwIDAgMSAxaDEyYTEgMSAwIDAgMCAxLTFWNWExIDEgMCAwIDAtMS0xSDcuNTYyYTEgMSAwIDAgMS0uNjQtLjIzMiIgLz48cGF0aCBpZD0iZm9sZGVyLXByb2plY3QtbW90aXZlIiBmaWxsPSIjYTRhNGE0IiBkPSJNMTMuNjc3IDEwLjQzNiAxNiAxMi42N2wtMS4zNyAxLjMxMy0yLjMwNy0yLjIzNnYtLjM2OGwuOTc0LS45NDV6bS4zNzYtMS4wMTItLjQtLjM4NC0xLjk3NyAxLjkydi43ODhMOS4zNTMgMTQgOCAxMi42NzJsMi4zMDYtMi4yMzdoLjgxM2wuMzIyLS4zMTItMS41ODUtMS41NEg5LjMyTDguMTYgNy40NDkgOS4yNDMgNi40bDEuMTU1IDEuMTJ2LjUyNGwxLjYwNSAxLjUzNkwxMy4xIDguNTE2bC0uMzk1LS40MDQuNTM1LS41MjRoLTEuMDk4bC0uMjY4LS4yNkwxMy4yNCA2bC4yNzIuMjYzdjEuMDY1bC41NDEtLjUyOSAxLjM1MyAxLjMxM2ExLjExIDEuMTEgMCAwIDEgMCAxLjU5MmwtLjgxMy0uODA1WiIgLz48L2c+PHRpdGxlPlByb2plY3Qgcm9vdDwvdGl0bGU+PC9zdmc+Cg==","project.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJQcm9qZWN0IHJvb3QiPjxnIHRyYW5zZm9ybT0ibWF0cml4KDEgMCAwIDEgMCAwKSI+PHBhdGggaWQ9ImZvbGRlci1wcm9qZWN0LWZvbGRlciIgZmlsbD0iI2Q2ZGJlMyIgZD0ibTYuOTIyIDMuNzY4LS42NDQtLjUzNkExIDEgMCAwIDAgNS42MzggM0gyYTEgMSAwIDAgMC0xIDF2OGExIDEgMCAwIDAgMSAxaDEyYTEgMSAwIDAgMCAxLTFWNWExIDEgMCAwIDAtMS0xSDcuNTYyYTEgMSAwIDAgMS0uNjQtLjIzMiIgLz48cGF0aCBpZD0iZm9sZGVyLXByb2plY3QtbW90aXZlIiBmaWxsPSIjNTI1MjUyIiBkPSJNMTMuNjc3IDEwLjQzNiAxNiAxMi42N2wtMS4zNyAxLjMxMy0yLjMwNy0yLjIzNnYtLjM2OGwuOTc0LS45NDV6bS4zNzYtMS4wMTItLjQtLjM4NC0xLjk3NyAxLjkydi43ODhMOS4zNTMgMTQgOCAxMi42NzJsMi4zMDYtMi4yMzdoLjgxM2wuMzIyLS4zMTItMS41ODUtMS41NEg5LjMyTDguMTYgNy40NDkgOS4yNDMgNi40bDEuMTU1IDEuMTJ2LjUyNGwxLjYwNSAxLjUzNkwxMy4xIDguNTE2bC0uMzk1LS40MDQuNTM1LS41MjRoLTEuMDk4bC0uMjY4LS4yNkwxMy4yNCA2bC4yNzIuMjYzdjEuMDY1bC41NDEtLjUyOSAxLjM1MyAxLjMxM2ExLjExIDEuMTEgMCAwIDEgMCAxLjU5MmwtLjgxMy0uODA1WiIgLz48L2c+PHRpdGxlPlByb2plY3Qgcm9vdDwvdGl0bGU+PC9zdmc+Cg==","results":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJyZXN1bHRzIj48ZyB0cmFuc2Zvcm09Im1hdHJpeCgxIDAgMCAxIDAgMCkiPjxwYXRoIGlkPSJmb2xkZXItcmVzdWx0cy1mb2xkZXIiIGZpbGw9IiM0OTRkNTQiIGQ9Im02LjkyMiAzLjc2OC0uNjQ0LS41MzZBMSAxIDAgMCAwIDUuNjM4IDNIMmExIDEgMCAwIDAtMSAxdjhhMSAxIDAgMCAwIDEgMWgxMmExIDEgMCAwIDAgMS0xVjVhMSAxIDAgMCAwLTEtMUg3LjU2MmExIDEgMCAwIDEtLjY0LS4yMzIiIC8+PHBhdGggaWQ9ImZvbGRlci1yZXN1bHRzLW1vdGl2ZSIgZmlsbD0iI2E4ZGI5ZCIgZD0iTTE1IDdoLTJWNmwtMS0xaC0yTDkgNnYxSDdhMSAxIDAgMCAwLTEgMXY1YTEgMSAwIDAgMCAxIDFoOGExIDEgMCAwIDAgMS0xVjhhMSAxIDAgMCAwLTEtMW0tNSAwVjZoMnYxeiIgLz48L2c+PHRpdGxlPnJlc3VsdHM8L3RpdGxlPjwvc3ZnPgo=","results.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJyZXN1bHRzIj48ZyB0cmFuc2Zvcm09Im1hdHJpeCgxIDAgMCAxIDAgMCkiPjxwYXRoIGlkPSJmb2xkZXItcmVzdWx0cy1mb2xkZXIiIGZpbGw9IiNkNmRiZTMiIGQ9Im02LjkyMiAzLjc2OC0uNjQ0LS41MzZBMSAxIDAgMCAwIDUuNjM4IDNIMmExIDEgMCAwIDAtMSAxdjhhMSAxIDAgMCAwIDEgMWgxMmExIDEgMCAwIDAgMS0xVjVhMSAxIDAgMCAwLTEtMUg3LjU2MmExIDEgMCAwIDEtLjY0LS4yMzIiIC8+PHBhdGggaWQ9ImZvbGRlci1yZXN1bHRzLW1vdGl2ZSIgZmlsbD0iIzM3NjUyZCIgZD0iTTE1IDdoLTJWNmwtMS0xaC0yTDkgNnYxSDdhMSAxIDAgMCAwLTEgMXY1YTEgMSAwIDAgMCAxIDFoOGExIDEgMCAwIDAgMS0xVjhhMSAxIDAgMCAwLTEtMW0tNSAwVjZoMnYxeiIgLz48L2c+PHRpdGxlPnJlc3VsdHM8L3RpdGxlPjwvc3ZnPgo=","qc":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJxYywgZmFzdHFjLCBtdWx0aXFjIj48IS0tIFNhbmRoaWxsOiBxdWFsaXR5LWNvbnRyb2wgZm9sZGVyOiBhIGJhZGdlIHdpdGggYSB0aWNrLiBEcmF3biBmb3IgU2FuZGhpbGwgb24gR3J1dmJveCBNYXRlcmlhbCdzIGZvbGRlciAoSnVhbmpvc2UsIDIwMjYtMTEtMTYpLiAtLT48ZyB0cmFuc2Zvcm09Im1hdHJpeCgxIDAgMCAxIDAgMCkiPjxwYXRoIGlkPSJmb2xkZXItcWMtZm9sZGVyIiBmaWxsPSIjNDk0ZDU0IiBkPSJtNi45MjIgMy43NjgtLjY0NC0uNTM2QTEgMSAwIDAgMCA1LjYzOCAzSDJhMSAxIDAgMCAwLTEgMXY4YTEgMSAwIDAgMCAxIDFoMTJhMSAxIDAgMCAwIDEtMVY1YTEgMSAwIDAgMC0xLTFINy41NjJhMSAxIDAgMCAxLS42NC0uMjMyIiAvPjxnIGlkPSJmb2xkZXItcWMtbW90aXZlIj48bWFzayBpZD0iZm9sZGVyLXFjLXRpY2siIG1hc2tVbml0cz0idXNlclNwYWNlT25Vc2UiIHg9IjAiIHk9IjAiIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiI+PHJlY3Qgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiBmaWxsPSJ3aGl0ZSIgLz48cGF0aCBkPSJNMTAuMiAxMC4ybDEuMyAxLjMgMi40LTIuNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIxLjEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgLz48L21hc2s+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMC41IiByPSIzLjgiIGZpbGw9IiNkM2FhNjQiIG1hc2s9InVybCgjZm9sZGVyLXFjLXRpY2spIiAvPjwvZz48L2c+PHRpdGxlPnFjLCBmYXN0cWMsIG11bHRpcWM8L3RpdGxlPjwvc3ZnPgo=","qc.light":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJxYywgZmFzdHFjLCBtdWx0aXFjIj48IS0tIFNhbmRoaWxsOiBxdWFsaXR5LWNvbnRyb2wgZm9sZGVyOiBhIGJhZGdlIHdpdGggYSB0aWNrLiBEcmF3biBmb3IgU2FuZGhpbGwgb24gR3J1dmJveCBNYXRlcmlhbCdzIGZvbGRlciAoSnVhbmpvc2UsIDIwMjYtMTEtMTYpLiAtLT48ZyB0cmFuc2Zvcm09Im1hdHJpeCgxIDAgMCAxIDAgMCkiPjxwYXRoIGlkPSJmb2xkZXItcWMtZm9sZGVyIiBmaWxsPSIjZDZkYmUzIiBkPSJtNi45MjIgMy43NjgtLjY0NC0uNTM2QTEgMSAwIDAgMCA1LjYzOCAzSDJhMSAxIDAgMCAwLTEgMXY4YTEgMSAwIDAgMCAxIDFoMTJhMSAxIDAgMCAwIDEtMVY1YTEgMSAwIDAgMC0xLTFINy41NjJhMSAxIDAgMCAxLS42NC0uMjMyIiAvPjxnIGlkPSJmb2xkZXItcWMtbW90aXZlIj48bWFzayBpZD0iZm9sZGVyLXFjLXRpY2siIG1hc2tVbml0cz0idXNlclNwYWNlT25Vc2UiIHg9IjAiIHk9IjAiIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiI+PHJlY3Qgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiBmaWxsPSJ3aGl0ZSIgLz48cGF0aCBkPSJNMTAuMiAxMC4ybDEuMyAxLjMgMi40LTIuNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIxLjEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgLz48L21hc2s+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMC41IiByPSIzLjgiIGZpbGw9IiM4ZDY3MWQiIG1hc2s9InVybCgjZm9sZGVyLXFjLXRpY2spIiAvPjwvZz48L2c+PHRpdGxlPnFjLCBmYXN0cWMsIG11bHRpcWM8L3RpdGxlPjwvc3ZnPgo=","claude":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJDbGF1ZGUgQ29kZSI+PGcgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB0cmFuc2Zvcm09Im1hdHJpeCgwLjY2NjY2NyAwIDAgMC42NjY2NjcgMCAwKSI+PHBhdGggZmlsbD0iI0Q5Nzc1NyIgZD0ibTQuNzA5IDE1Ljk1NSA0LjcyLTIuNjQ3LjA4LS4yMy0uMDgtLjEyOEg5LjJsLS43OS0uMDQ4LTIuNjk4LS4wNzMtMi4zMzktLjA5Ny0yLjI2Ni0uMTIyLS41NzEtLjEyMUwwIDExLjc4NGwuMDU1LS4zNTIuNDgtLjMyMS42ODYuMDYgMS41Mi4xMDMgMi4yNzguMTU4IDEuNjUyLjA5NyAyLjQ0OS4yNTVoLjM4OWwuMDU1LS4xNTctLjEzNC0uMDk4LS4xMDMtLjA5Ny0yLjM1OC0xLjU5Ni0yLjU1Mi0xLjY4OC0xLjMzNi0uOTcyLS43MjQtLjQ5MS0uMzY0LS40NjItLjE1OC0xLjAwOC42NTYtLjcyMi44ODEuMDYuMjI1LjA2MS44OTMuNjg2IDEuOTA4IDEuNDc2IDIuNDkxIDEuODMzLjM2NS4zMDQuMTQ1LS4xMDMuMDE5LS4wNzMtLjE2NC0uMjc0LTEuMzU1LTIuNDQ2LTEuNDQ2LTIuNDktLjY0NC0xLjAzMi0uMTctLjYxOWEzIDMgMCAwIDEtLjEwNC0uNzI5TDYuMjgzLjEzNCA2LjY5NiAwbC45OTYuMTM0LjQyLjM2NC42MiAxLjQxNCAxLjAwMiAyLjIyOSAxLjU1NSAzLjAzLjQ1Ni44OTguMjQzLjgzMi4wOTEuMjU1aC4xNThWOS4wMWwuMTI4LTEuNzA2LjIzNy0yLjA5NS4yMy0yLjY5NS4wOC0uNzYuMzc2LS45MS43NDctLjQ5Mi41ODQuMjguNDguNjg1LS4wNjcuNDQ0LS4yODYgMS44NTEtLjU1OSAyLjkwMy0uMzY0IDEuOTQyaC4yMTJsLjI0My0uMjQyLjk4NS0xLjMwNiAxLjY1Mi0yLjA2NC43My0uODIuODUtLjkwNC41NDctLjQzMWgxLjAzM2wuNzYgMS4xMjktLjM0IDEuMTY2LTEuMDY0IDEuMzQ3LS44ODEgMS4xNDItMS4yNjQgMS43LS43OSAxLjM2LjA3My4xMS4xODgtLjAyIDIuODU2LS42MDYgMS41NDMtLjI4IDEuODQxLS4zMTUuODMzLjM4OC4wOTEuMzk1LS4zMjguODA3LTEuOTY5LjQ4Ni0yLjMwOS40NjItMy40MzkuODEzLS4wNDIuMDMuMDQ5LjA2MSAxLjU0OS4xNDYuNjYyLjAzNmgxLjYyMmwzLjAyLjIyNS43OS41MjIuNDc0LjYzOC0uMDc5LjQ4NS0xLjIxNS42Mi0xLjY0LS4zODktMy44MjktLjkxLTEuMzEyLS4zMjloLS4xODJ2LjExbDEuMDkzIDEuMDY4IDIuMDA2IDEuODEgMi41MDkgMi4zMy4xMjcuNTc4LS4zMjIuNDU1LS4zNC0uMDQ5LTIuMjA1LTEuNjU3LS44NTEtLjc0Ny0xLjkyNi0xLjYyaC0uMTI4di4xN2wuNDQ0LjY0OSAyLjM0NSAzLjUyMS4xMjIgMS4wOC0uMTcuMzUzLS42MDguMjEzLS42NjgtLjEyMi0xLjM3NC0xLjkyNS0xLjQxNS0yLjE2Ny0xLjE0My0xLjk0My0uMTQuMDgtLjY3NCA3LjI1NC0uMzE2LjM3LS43MjkuMjgtLjYwNy0uNDYxLS4zMjItLjc0Ny4zMjItMS40NzYuMzg5LTEuOTI0LjMxNS0xLjUzLjI4Ni0xLjkuMTctLjYzMi0uMDEyLS4wNDItLjE0LjAxOC0xLjQzNCAxLjk2Ny0yLjE4IDIuOTQ1LTEuNzI2IDEuODQ1LS40MTQuMTY0LS43MTctLjM3LjA2Ny0uNjYyLjQwMS0uNTg5IDIuMzg4LTMuMDM2IDEuNDQtMS44ODIuOTMtMS4wODYtLjAwNi0uMTU4aC0uMDU1TDQuMTMyIDE4LjU2bC0xLjEzLjE0Ni0uNDg3LS40NTYuMDYxLS43NDYuMjMxLS4yNDMgMS45MDgtMS4zMTJ6IiAvPjwvZz48dGl0bGU+Q2xhdWRlIENvZGU8L3RpdGxlPjwvc3ZnPgo=","crane":"data:image/png;base64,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"};
+
+/* ---------- Shared pieces, as built (welcome/widgets.rs, look.rs, icons.rs) ---------- */
+function I(name, size, cls) {
+  var d = SYS[name];
+  if (!d) return '';
+  var g = d.g.replace(/stroke-width="[^"]*"/, 'stroke-width="' + (24 / size).toFixed(3) + '"');
+  return '<svg class="ic' + (cls ? ' ' + cls : '') + '" width="' + size + '" height="' + size + '" viewBox="0 0 16 16" aria-hidden="true"><g ' + g + '>' + d['in'] + '</g></svg>';
+}
+function B(l, k) { return '<span class="btn' + (k ? ' ' + k : '') + '">' + l + '</span>'; }
+function RB(l, k) { return B(l, 'row' + (k ? ' ' + k : '')); }
+function mk(kind, size) {
+  size = size || 12;
+  if (kind === 'ok') return '<span class="ok ici">' + I('step.done', size) + '</span>';
+  if (kind === 'warn') return '<span class="warn ici">' + I('warning', size) + '</span>';
+  if (kind === 'no') return '<span class="err ici">' + I('step.failed', size) + '</span>';
+  if (kind === 'busy') return '<span class="dotb" style="margin:0 2.5px"></span>';
+  return '<span class="mu ici">' + I(kind, size) + '</span>';
+}
+function cbx(on) { return '<span class="cbx' + (on ? ' on' : '') + '">' + (on ? I('check', 10) : '') + '</span>'; }
+function two(name) { return '<img class="fi dk" src="' + IMG[name] + '" alt=""><img class="fi lt" src="' + IMG[name + '.light'] + '" alt="">'; }
+
+/* ---------- The project window, guided layout ---------- */
+var N = (function () {
+  function titlebar() {
+    return '<div class="ntb"><span class="lights"><i></i><i></i><i></i></span>' +
+      '<span class="ncap">' + I('device.linux', 14) + '<span>lab-server</span><span class="dot2" style="background:var(--ok)"></span></span>' +
+      '<span class="ncap proj">' + two('project') + '<span class="pn">lncap-r1881</span><span class="xc">' + I('close', 10) + '</span><span class="cdiv"></span>' +
+      '<span class="ntab">' + I('skill', 14) + '<span>Guide</span></span></span>' +
+      '<span class="nplus">' + I('add', 14) + '</span>' +
+      '<span class="nrb"><span class="b">' + I('welcome', 16) + '</span><span class="g"><span class="b">' + I('layout.left', 16) + '</span><span class="b" style="color:var(--text)">' + I('layout.middle.on', 16) + '</span><span class="b" style="color:var(--text)">' + I('layout.right.on', 16) + '</span></span>' +
+      '<span class="b">' + I('search', 16) + '</span><span class="b">' + I('menu', 16) + '</span></span></div>';
+  }
+  function consoleRow() {
+    return '<div class="ncon"><span class="track"><span class="ptab on">Console</span><span class="ptab">Terminal</span><span class="ptab">Jobs</span></span><span class="flex"></span>' +
+      '<span class="kpick"><span class="mu">Choose Kernel</span><span class="dot2" style="background:var(--fa)"></span><span class="mu ici">' + I('chevron.down', 10) + '</span></span>' +
+      '<span class="ib"><span class="ici rot">' + I('chevron.down', 12) + '</span></span></div>';
+  }
+  function itabs(on) {
+    return '<div class="itabs">' + [['chat', 'ai'], ['chart', 'plots'], ['context.show', 'viewer'], ['help', 'help']].map(function (t) {
+      return '<span class="itab' + (t[1] === on ? ' on' : '') + '">' + I(t[0], 16) + '</span>';
+    }).join('') + '</div>';
+  }
+  function ib(name) { return '<span class="ib">' + I(name, 14) + '</span>'; }
+  function ai() {
+    return itabs('ai') + '<div class="phd"><span class="flex">New conversation</span>' + ib('add') + ib('history') + '</div>' +
+      '<div class="aiempty"><div class="aicenter"><img src="' + IMG.claude + '" alt=""><span class="an">Claude</span><span class="sm mu">Claude’s default model · your Claude plan</span><span class="mu" style="padding-top:4px">Works on all of lncap-r1881.</span></div>' +
+      '<div><div class="sth">Start with</div><div class="strow">Explain what this project does</div><div class="strow">Suggest what to do next in this analysis</div></div>' +
+      '<div class="cbox"><div class="ct"><span class="ph">Ask Claude…</span><span class="hint">@ files and variables · # cells · / commands</span></div>' +
+      '<div class="ca"><span class="ib">' + I('add', 14) + '</span><span class="pl">Default</span><span class="pl">Console</span><span class="flex"></span><span class="pl fg"><img src="' + IMG.claude + '" alt="" style="width:12px;height:12px;flex:none"><span class="ell">Claude’s default model</span><span class="mu" style="flex:none">Medium</span>' + I('chevron.down', 10) + '</span><span class="sendr">' + I('arrow.up', 14) + '</span></div></div>' +
+      '<div class="allow"><span class="meter"><i></i></span>5-hour: 64% left · resets in 2h 10m</div></div>';
+  }
+  function viewer(v) {
+    return itabs('viewer') + '<div class="phd" style="padding-left:6px">' + ib('previous') + ib('next') + '<span class="mu">' + v.n + ' of ' + v.of + '</span><span class="ell flex" style="padding-left:4px">' + v.title + '</span>' + ib('refresh') + ib('globe') + ib('close') + '</div>' +
+      '<div class="vbody">' + v.page + '</div>';
+  }
+  function win(mid, right) {
+    return '<div class="sh nwin" data-w="1470">' + titlebar() + '<div class="ncols"><div class="ncol mid">' + mid + consoleRow() + '</div><div class="ncol right">' + (right || ai()) + '</div></div></div>';
+  }
+  return { win: win, viewer: viewer };
+})();
+
+
+
+/* ---------- The example: GSE247591, LNCaP cells, vehicle against 10 nM R1881 for 24 hours, 3 against 3.
+   Every number below is made up; they only look like the study's. ---------- */
+var S = [
+  { n: 'Vehicle_1', g: 'Vehicle', use: 41.8, inr: 0.41, pc: [-24, 6] },
+  { n: 'Vehicle_2', g: 'Vehicle', use: 43.5, inr: 0.39, pc: [-21, -7] },
+  { n: 'Vehicle_3', g: 'Vehicle', use: 55.2, inr: 0.43, pc: [-26, 2] },
+  { n: 'R1881_1', g: 'R1881', use: 60.9, inr: 0.44, pc: [25, 4] },
+  { n: 'R1881_2', g: 'R1881', use: 53.1, inr: 0.42, pc: [22, -5] },
+  { n: 'R1881_3', g: 'R1881', use: 48.6, inr: 0.40, pc: [24, 9] }
+];
+var COL = { Vehicle: '#1F77B4', R1881: '#FF7F0E' };
+var UP = '#e41a1c', DN = '#1f78b4';
+function rnd(seed) { var s = seed; return function () { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
+function gauss(r) { return Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r()); }
+
+/* ---------- Figures in PubOmixR's look (as the approved RNA-seq figures): theme_classic, a thin black frame,
+   D3 group colours, the volcano's red and blue ---------- */
+var FIG = (function () {
+  var FONT = 'font-family="Helvetica Neue, Helvetica, Arial, sans-serif"';
+  var W = 400, H = 300, x0 = 50, y0 = 30, pw = W - x0 - 12, ph = H - y0 - 50;
+  function svg(inner) { return '<svg class="fig" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' + inner + '</svg>'; }
+  function legend(items, x) {
+    var lx = x || x0;
+    return items.map(function (l) {
+      var s = '<rect x="' + lx + '" y="10" width="9" height="9" fill="' + l[1] + '"/><text x="' + (lx + 13) + '" y="18.5" font-size="10">' + l[0] + '</text>';
+      lx += 26 + l[0].length * 5.6;
+      return s;
+    }).join('');
+  }
+  var LEG = legend([['Vehicle', COL.Vehicle], ['R1881', COL.R1881]]);
+  function frame(a, b, c, d) { a = a == null ? x0 : a; b = b == null ? y0 : b; c = c == null ? pw : c; d = d == null ? ph : d; return '<rect x="' + a + '" y="' + b + '" width="' + c + '" height="' + d + '" fill="none" stroke="#000" stroke-width=".8"/>'; }
+  function ylab(t) { return '<text transform="translate(13,' + (y0 + ph / 2) + ') rotate(-90)" font-size="11" text-anchor="middle">' + t + '</text>'; }
+  function xlab(t) { return '<text x="' + (x0 + pw / 2) + '" y="' + (y0 + ph + 32) + '" font-size="11" text-anchor="middle">' + t + '</text>'; }
+  function yticks(ticks, sy, fmt) {
+    return ticks.map(function (t) {
+      return '<line x1="' + (x0 - 4) + '" y1="' + sy(t) + '" x2="' + x0 + '" y2="' + sy(t) + '" stroke="#000"/><text x="' + (x0 - 7) + '" y="' + (sy(t) + 3.5) + '" font-size="10" text-anchor="end">' + (fmt ? fmt(t) : t) + '</text>';
+    }).join('');
+  }
+  function xticks(ticks, sx, fmt) {
+    return ticks.map(function (t) {
+      return '<line x1="' + sx(t) + '" y1="' + (y0 + ph) + '" x2="' + sx(t) + '" y2="' + (y0 + ph + 4) + '" stroke="#000"/><text x="' + sx(t) + '" y="' + (y0 + ph + 15) + '" font-size="10" text-anchor="middle">' + (fmt ? fmt(t) : t) + '</text>';
+    }).join('');
+  }
+  function dash(x1, y1, x2, y2) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#7f7f7f" stroke-dasharray="4 3"/>'; }
+  function label(x, y, t, anchor) { return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" font-size="9.5" font-weight="700" text-anchor="' + (anchor || 'start') + '" fill="#222" stroke="#fff" stroke-width="2.5" paint-order="stroke">' + t + '</text>'; }
+
+  /* Library sizes: usable fragments per sample, the part in regions darker */
+  function libraries() {
+    var max = 70, sy = function (v) { return y0 + ph - v / max * ph; }, bw = pw / S.length, out = '';
+    S.forEach(function (q, i) {
+      var x = x0 + i * bw + bw * 0.2, w = bw * 0.6;
+      out += '<rect x="' + x.toFixed(1) + '" y="' + sy(q.use).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + (sy(0) - sy(q.use)).toFixed(1) + '" fill="' + COL[q.g] + '" fill-opacity=".35"/>';
+      out += '<rect x="' + x.toFixed(1) + '" y="' + sy(q.use * q.inr).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + (sy(0) - sy(q.use * q.inr)).toFixed(1) + '" fill="' + COL[q.g] + '"/>';
+      out += '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (y0 + ph + 15) + '" font-size="9.5" text-anchor="middle">' + q.n + '</text>';
+    });
+    var key = '<rect x="260" y="10" width="9" height="9" fill="#777"/><text x="273" y="18.5" font-size="10">in regions</text><rect x="330" y="10" width="9" height="9" fill="#777" fill-opacity=".35"/><text x="343" y="18.5" font-size="10">all</text>';
+    return svg(out + frame() + yticks([0, 20, 40, 60], sy) + ylab('Usable fragments (millions)') + LEG + key);
+  }
+  /* Count distribution: a box per sample of log2(count + 1) over its regions */
+  function boxes() {
+    var sy = function (v) { return y0 + ph - v / 12 * ph; }, bw = pw / S.length, out = '';
+    S.forEach(function (q, i) {
+      var c = x0 + (i + 0.5) * bw, w = bw * 0.45, m = 5.4 + (q.use - 50) * 0.02, q1 = m - 1.3, q3 = m + 1.2;
+      out += '<line x1="' + c + '" y1="' + sy(0.6) + '" x2="' + c + '" y2="' + sy(q1) + '" stroke="#333"/><line x1="' + c + '" y1="' + sy(q3) + '" x2="' + c + '" y2="' + sy(10.6) + '" stroke="#333"/>';
+      out += '<rect x="' + (c - w / 2).toFixed(1) + '" y="' + sy(q3).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + (sy(q1) - sy(q3)).toFixed(1) + '" fill="' + COL[q.g] + '" fill-opacity=".75" stroke="#333" stroke-width=".7"/>';
+      out += '<line x1="' + (c - w / 2).toFixed(1) + '" y1="' + sy(m).toFixed(1) + '" x2="' + (c + w / 2).toFixed(1) + '" y2="' + sy(m).toFixed(1) + '" stroke="#111" stroke-width="1.4"/>';
+      out += '<text x="' + c.toFixed(1) + '" y="' + (y0 + ph + 15) + '" font-size="9.5" text-anchor="middle">' + q.n + '</text>';
+    });
+    return svg(out + frame() + yticks([0, 4, 8, 12], sy) + ylab('log2(count + 1)') + LEG);
+  }
+  function pca() {
+    var sx = function (v) { return x0 + (v + 40) / 80 * pw; }, sy = function (v) { return y0 + ph - (v + 20) / 40 * ph; }, out = '';
+    S.forEach(function (q) {
+      out += '<circle cx="' + sx(q.pc[0]).toFixed(1) + '" cy="' + sy(q.pc[1]).toFixed(1) + '" r="4.5" fill="' + COL[q.g] + '"/>';
+      out += label(sx(q.pc[0]) + 7, sy(q.pc[1]) + 3.5, q.n);
+    });
+    return svg(out + frame() + yticks([-20, -10, 0, 10, 20], sy) + xticks([-40, -20, 0, 20, 40], sx) + ylab('PC2: 9% of variance') + xlab('PC1: 71% of variance') + LEG);
+  }
+  function correlation() {
+    var n = S.length, cs = 30, gx = 112, gy = 46, out = '';
+    var ramp = function (v) { var t = (v - 0.9) / 0.1; t = Math.max(0, Math.min(1, t)); var r = Math.round(255 - 0 * t), g = Math.round(245 - 200 * t), b = Math.round(240 - 210 * t); return 'rgb(' + r + ',' + g + ',' + b + ')'; };
+    for (var i = 0; i < n; i++) for (var j = 0; j < n; j++) {
+      var same = S[i].g === S[j].g, v = i === j ? 1 : same ? 0.975 + 0.004 * ((i + j) % 3) : 0.925 + 0.004 * ((i * j) % 4);
+      out += '<rect x="' + (gx + j * cs) + '" y="' + (gy + i * cs) + '" width="' + cs + '" height="' + cs + '" fill="' + ramp(v) + '" stroke="#fff" stroke-width=".6"/>';
+    }
+    S.forEach(function (q, i) {
+      out += '<text x="' + (gx - 6) + '" y="' + (gy + i * cs + cs / 2 + 3.5) + '" font-size="9.5" text-anchor="end">' + q.n + '</text>';
+      out += '<text transform="translate(' + (gx + i * cs + cs / 2 + 3) + ',' + (gy + n * cs + 6) + ') rotate(60)" font-size="9.5">' + q.n + '</text>';
+      out += '<rect x="' + (gx + i * cs) + '" y="' + (gy - 8) + '" width="' + cs + '" height="5" fill="' + COL[q.g] + '"/>';
+    });
+    var key = '';
+    for (var k = 0; k < 5; k++) key += '<rect x="' + (gx + n * cs + 22) + '" y="' + (gy + k * 22) + '" width="12" height="22" fill="' + ramp(1 - k * 0.025) + '"/>';
+    key += '<text x="' + (gx + n * cs + 38) + '" y="' + (gy + 8) + '" font-size="9.5">1.00</text><text x="' + (gx + n * cs + 38) + '" y="' + (gy + 108) + '" font-size="9.5">0.90</text>';
+    return svg(out + key + LEG);
+  }
+  /* Nearby genes: where the regions fall, ChIPseeker's places in its order */
+  var PLACES = [['Promoter (≤ 1 kb)', 14.2], ['Promoter (1–2 kb)', 3.9], ['Promoter (2–3 kb)', 2.6], ['5′ UTR', 0.3], ['3′ UTR', 1.4], ['First exon', 1.2], ['Other exon', 2.1], ['First intron', 13.8], ['Other intron', 26.4], ['Downstream (≤ 300 b)', 0.8], ['Between genes', 33.3]];
+  function places() {
+    var lx = 132, sx = function (v) { return lx + v / 40 * (W - lx - 26); }, rh = 21.5, out = '';
+    PLACES.forEach(function (p, i) {
+      var y = y0 + i * rh;
+      out += '<text x="' + (lx - 6) + '" y="' + (y + rh / 2 + 3.5) + '" font-size="9.5" text-anchor="end">' + p[0] + '</text>';
+      out += '<rect x="' + lx + '" y="' + (y + 4) + '" width="' + (sx(p[1]) - lx).toFixed(1) + '" height="' + (rh - 8) + '" fill="#4d4d4d"/>';
+      out += '<text x="' + (sx(p[1]) + 4).toFixed(1) + '" y="' + (y + rh / 2 + 3.5) + '" font-size="9">' + p[1].toFixed(1) + '%</text>';
+    });
+    var axisY = y0 + PLACES.length * rh + 4;
+    out += '<line x1="' + lx + '" y1="' + axisY + '" x2="' + sx(40) + '" y2="' + axisY + '" stroke="#000"/>';
+    [0, 10, 20, 30, 40].forEach(function (t) { out += '<line x1="' + sx(t) + '" y1="' + axisY + '" x2="' + sx(t) + '" y2="' + (axisY + 4) + '" stroke="#000"/><text x="' + sx(t) + '" y="' + (axisY + 14) + '" font-size="10" text-anchor="middle">' + t + '</text>'; });
+    out += '<line x1="' + lx + '" y1="' + y0 + '" x2="' + lx + '" y2="' + axisY + '" stroke="#000"/>';
+    out += '<text x="' + ((lx + sx(40)) / 2) + '" y="' + (axisY + 28) + '" font-size="11" text-anchor="middle">Share of regions (%)</text>';
+    return svg(out);
+  }
+  /* Distance to the nearest gene start, upstream to the left */
+  function distance() {
+    var bins = ['0–1 kb', '1–3 kb', '3–10 kb', '10–100 kb', '> 100 kb'], up = [9.1, 3.4, 8.2, 19.6, 4.9], dn = [9.3, 3.1, 9.4, 26.5, 6.5];
+    var cx = x0 + pw / 2, sx = function (v) { return v / 40 * (pw / 2); }, rh = ph / bins.length, out = '';
+    bins.forEach(function (b, i) {
+      var y = y0 + i * rh + rh * 0.2, h = rh * 0.6;
+      out += '<rect x="' + (cx - sx(up[i])).toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + sx(up[i]).toFixed(1) + '" height="' + h.toFixed(1) + '" fill="#6a6a6a"/>';
+      out += '<rect x="' + cx + '" y="' + y.toFixed(1) + '" width="' + sx(dn[i]).toFixed(1) + '" height="' + h.toFixed(1) + '" fill="#a9a9a9"/>';
+      out += label(cx + sx(dn[i]) + 4, y + h / 2 + 3.5, b);
+    });
+    out += '<line x1="' + cx + '" y1="' + y0 + '" x2="' + cx + '" y2="' + (y0 + ph) + '" stroke="#000"/>';
+    var sxx = function (t) { return cx + sx(t); };
+    var key = '<rect x="' + x0 + '" y="10" width="9" height="9" fill="#6a6a6a"/><text x="' + (x0 + 13) + '" y="18.5" font-size="10">upstream</text><rect x="' + (x0 + 74) + '" y="10" width="9" height="9" fill="#a9a9a9"/><text x="' + (x0 + 87) + '" y="18.5" font-size="10">downstream</text>';
+    return svg(out + frame() + xticks([-40, -20, 0, 20, 40], sxx, function (t) { return Math.abs(t); }) + xlab('Share of regions (%), by distance from the gene start') + key);
+  }
+  /* Changed regions: made-up points, the same every time */
+  var PTS = (function () {
+    var r = rnd(20261206), pts = [];
+    for (var i = 0; i < 1500; i++) {
+      var a = 3 + Math.pow(r(), 0.8) * 10, sd = 0.22 + 1.6 / a, lfc = gauss(r) * sd + 0.04;
+      var kind = r();
+      if (kind < 0.13) lfc = 1.05 + Math.abs(gauss(r)) * 1.1 + r() * 0.5;
+      else if (kind < 0.165) lfc = -(1.02 + Math.abs(gauss(r)) * 0.8);
+      else if (kind < 0.42) { lfc = 0.3 + r() * 0.68; a = 7 + r() * 6; }
+      else if (kind < 0.52) { lfc = -(0.3 + r() * 0.66); a = 7 + r() * 6; }
+      var z = Math.abs(lfc) / (sd * 0.62), p = Math.min(48, z * z / 4.6 * (0.55 + 0.9 * r()));
+      if (kind >= 0.165 && kind < 0.52) p = 1.4 + Math.abs(lfc) * (5 + 15 * r());
+      pts.push({ a: a, l: lfc, p: p, ch: Math.abs(lfc) > 1 && p > 1.3 });
+    }
+    return pts;
+  })();
+  var NAMED = [['KLK3', 3.6, 41], ['TMPRSS2', 3.1, 37], ['FKBP5', 3.4, 44], ['NKX3-1', 2.6, 30], ['ZBTB16', 4.2, 26], ['KLK2', 2.9, 25], ['UGT2B17', -2.7, 21], ['DDC', -2.2, 17]];
+  function ma() {
+    var sx = function (v) { return x0 + (v - 2) / 12 * pw; }, sy = function (v) { return y0 + ph / 2 - v / 6 * (ph / 2); }, out = '';
+    PTS.forEach(function (q) {
+      var c = q.ch ? (q.l > 0 ? UP : DN) : '#9e9e9e';
+      out += '<circle cx="' + sx(q.a).toFixed(1) + '" cy="' + sy(Math.max(-5.8, Math.min(5.8, q.l))).toFixed(1) + '" r="1.5" fill="' + c + '" fill-opacity="' + (q.ch ? '.8' : '.45') + '"/>';
+    });
+    out += '<line x1="' + x0 + '" y1="' + sy(0) + '" x2="' + (x0 + pw) + '" y2="' + sy(0) + '" stroke="#111" stroke-width="1"/>';
+    return svg(out + frame() + yticks([-4, -2, 0, 2, 4], sy) + xticks([4, 8, 12], sx) + ylab('log2 fold change, R1881 against Vehicle') + xlab('Mean of normalised counts (log2)') +
+      legend([['opened', UP], ['closed', DN], ['not changed', '#9e9e9e']]));
+  }
+  function volcano() {
+    var sx = function (v) { return x0 + (v + 6) / 12 * pw; }, sy = function (v) { return y0 + ph - v / 50 * ph; }, out = '';
+    PTS.forEach(function (q) {
+      var c = q.ch ? (q.l > 0 ? UP : DN) : '#9e9e9e';
+      out += '<circle cx="' + sx(Math.max(-5.8, Math.min(5.8, q.l))).toFixed(1) + '" cy="' + sy(q.p).toFixed(1) + '" r="1.5" fill="' + c + '" fill-opacity="' + (q.ch ? '.8' : '.45') + '"/>';
+    });
+    NAMED.forEach(function (n) {
+      out += '<circle cx="' + sx(n[1]).toFixed(1) + '" cy="' + sy(n[2]).toFixed(1) + '" r="2.4" fill="' + (n[1] > 0 ? UP : DN) + '" stroke="#000" stroke-width=".5"/>';
+      out += label(sx(n[1]) + (n[1] > 0 ? 4 : -4), sy(n[2]) - 3, n[0], n[1] > 0 ? 'start' : 'end');
+    });
+    out += dash(sx(-1), y0, sx(-1), y0 + ph) + dash(sx(1), y0, sx(1), y0 + ph) + dash(x0, sy(1.3), x0 + pw, sy(1.3));
+    return svg(out + frame() + yticks([0, 10, 20, 30, 40, 50], sy) + xticks([-6, -3, 0, 3, 6], sx) + ylab('−log10 adjusted p') + xlab('log2 fold change, R1881 against Vehicle') +
+      legend([['opened', UP], ['closed', DN], ['not changed', '#9e9e9e']]));
+  }
+  function heat(rows, cols, cell, top, rowLabels) {
+    /* rows x cols cells in a box, a colour bar over the columns */
+    var gx = 108, gy = 40, gw = 230, gh = 222, cw = gw / cols.length, rh = gh / rows, out = '';
+    for (var i = 0; i < rows; i++) for (var j = 0; j < cols.length; j++) out += '<rect x="' + (gx + j * cw).toFixed(1) + '" y="' + (gy + i * rh).toFixed(2) + '" width="' + (cw + 0.3).toFixed(1) + '" height="' + (rh + 0.3).toFixed(2) + '" fill="' + cell(i, j) + '"/>';
+    cols.forEach(function (c, j) {
+      out += '<rect x="' + (gx + j * cw).toFixed(1) + '" y="' + (gy - 9) + '" width="' + cw.toFixed(1) + '" height="6" fill="' + top(j) + '"/>';
+      out += '<text transform="translate(' + (gx + j * cw + cw / 2 + 3).toFixed(1) + ',' + (gy + gh + 5) + ') rotate(60)" font-size="9">' + c + '</text>';
+    });
+    (rowLabels || []).forEach(function (l) { out += '<text x="' + (gx - 5) + '" y="' + (gy + l[0] * rh + rh / 2 + 3).toFixed(1) + '" font-size="9" text-anchor="end">' + l[1] + '</text>'; });
+    return out + frame(gx, gy, gw, gh);
+  }
+  function zcol(v) { var t = Math.max(-1, Math.min(1, v / 2)); return t >= 0 ? 'rgb(255,' + Math.round(255 - 205 * t) + ',' + Math.round(255 - 215 * t) + ')' : 'rgb(' + Math.round(255 + 200 * t) + ',' + Math.round(255 + 140 * t) + ',255)'; }
+  function regionsHeat() {
+    var r = rnd(7), n = 60;
+    var out = heat(n, S.map(function (q) { return q.n; }), function (i, j) { var up = i < n / 2, sign = (S[j].g === 'R1881') === up ? 1 : -1; return zcol(sign * (1.05 + gauss(r) * 0.28)); }, function (j) { return COL[S[j].g]; },
+      [[2, 'KLK3'], [9, 'FKBP5'], [17, 'TMPRSS2'], [24, 'NKX3-1'], [34, 'UGT2B17'], [45, 'DDC'], [53, 'SERPINI1']]);
+    var key = '';
+    for (var k = 0; k < 5; k++) key += '<rect x="352" y="' + (40 + k * 22) + '" width="12" height="22" fill="' + zcol(2 - k) + '"/>';
+    key += '<text x="368" y="48" font-size="9.5">2</text><text x="368" y="152" font-size="9.5">−2</text><text x="352" y="32" font-size="9.5">z</text>';
+    return svg(out + key + LEG);
+  }
+  /* Motifs: monaLisa's heatmap, bins from most closed (left) to most opened (right) */
+  var MOTIFS = ['AR', 'NR3C1', 'PGR', 'FOXA1', 'FOXA2', 'HOXB13', 'GRHL2', 'NKX3-1', 'CEBPB', 'NFYA', 'SP1', 'TEAD1', 'FOS::JUN', 'JUNB'];
+  var MSCORE = [[0, 0, 1, 9, 24], [0, 0, 1, 8, 22], [0, 0, 1, 7, 19], [0, 0, 2, 7, 15], [0, 0, 1, 6, 13], [0, 0, 1, 5, 12], [0, 1, 2, 4, 8], [0, 0, 1, 3, 7], [2, 1, 0, 1, 4], [5, 2, 0, 0, 0], [6, 2, 1, 0, 0], [8, 3, 0, 0, 0], [16, 6, 1, 0, 0], [14, 5, 1, 0, 0]];
+  var BINCOL = ['#2166ac', '#92c5de', '#fddbc7', '#f4a582', '#b2182b'];
+  function motifHeat() {
+    var gx = 92, gy = 44, gw = 200, gh = 206, cols = ['−5.2 to −1.7', '−1.7 to −1.0', '1.0 to 1.5', '1.5 to 2.2', '2.2 to 6.1'], cw = gw / 5, rh = gh / MOTIFS.length, out = '';
+    var c = function (v) { var t = Math.min(1, v / 24); return 'rgb(' + Math.round(255 - 215 * t) + ',' + Math.round(255 - 170 * t) + ',' + Math.round(255 - 95 * t) + ')'; };
+    MOTIFS.forEach(function (m, i) {
+      out += '<text x="' + (gx - 5) + '" y="' + (gy + i * rh + rh / 2 + 3.2).toFixed(1) + '" font-size="9" text-anchor="end">' + m + '</text>';
+      for (var j = 0; j < 5; j++) out += '<rect x="' + (gx + j * cw) + '" y="' + (gy + i * rh).toFixed(1) + '" width="' + cw + '" height="' + (rh + 0.3).toFixed(1) + '" fill="' + c(MSCORE[i][j]) + '" stroke="#fff" stroke-width=".5"/>';
+    });
+    cols.forEach(function (t, j) {
+      out += '<rect x="' + (gx + j * cw) + '" y="' + (gy - 12) + '" width="' + cw + '" height="8" fill="' + BINCOL[j] + '"/>';
+      out += '<text transform="translate(' + (gx + j * cw + cw / 2 + 3) + ',' + (gy + gh + 5) + ') rotate(50)" font-size="9">' + t + '</text>';
+    });
+    var key = '';
+    for (var k = 0; k < 5; k++) key += '<rect x="318" y="' + (gy + k * 20) + '" width="12" height="20" fill="' + c(24 - k * 6) + '"/>';
+    key += '<text x="318" y="' + (gy - 6) + '" font-size="9">−log10 adj. p</text><text x="334" y="' + (gy + 10) + '" font-size="9">24</text><text x="334" y="' + (gy + 98) + '" font-size="9">0</text>';
+    return svg(out + frame(gx, gy, gw, gh) + key + '<text x="' + (gx + gw / 2) + '" y="20" font-size="10" text-anchor="middle">Bins by log2 fold change</text>');
+  }
+  /* The bins: the changed regions' fold changes, split into five bins */
+  function bins() {
+    var sx = function (v) { return x0 + (v + 5) / 10 * pw; }, sy = function (v) { return y0 + ph - v / 0.62 * ph; }, edges = [-5, -1.7, -1, 1, 1.5, 2.2, 5], spans = [[0, 1], [1, 2], [3, 4], [4, 5], [5, 6]], out = '';
+    spans.forEach(function (sp, j) { out += '<rect x="' + sx(edges[sp[0]]).toFixed(1) + '" y="' + y0 + '" width="' + (sx(edges[sp[1]]) - sx(edges[sp[0]])).toFixed(1) + '" height="' + ph + '" fill="' + BINCOL[j] + '" fill-opacity=".3"/>'; });
+    var pts = [];
+    for (var v = -5; v <= 5; v += 0.05) {
+      var d = Math.abs(v) < 1 ? 0 : (v > 0 ? 0.58 * Math.exp(-Math.pow(v - 1.25, 2) / 0.9) : 0.24 * Math.exp(-Math.pow(v + 1.3, 2) / 0.5));
+      pts.push(sx(v).toFixed(1) + ',' + sy(d).toFixed(1));
+    }
+    out += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="#111" stroke-width="1.3"/>';
+    ['2,706', '2,706', '6,301', '6,301', '6,302'].forEach(function (t, j) { out += label((sx(edges[spans[j][0]]) + sx(edges[spans[j][1]])) / 2, y0 + 14 + (j % 2) * 12, t, 'middle'); });
+    return svg(out + frame() + yticks([0, 0.2, 0.4, 0.6], sy) + xticks([-4, -2, 0, 2, 4], sx) + ylab('Density') + xlab('log2 fold change, R1881 against Vehicle'));
+  }
+  /* Pathways: dots per term, opened and closed side by side */
+  var TERMS_UP = [['androgen receptor signaling pathway', 0.042, 31, 9], ['response to steroid hormone', 0.061, 45, 8], ['prostate gland development', 0.028, 21, 7], ['regulation of lipid metabolic process', 0.054, 40, 5], ['epithelial cell proliferation', 0.049, 36, 4]];
+  var TERMS_DN = [['cell–substrate adhesion', 0.051, 30, 6], ['regulation of cell migration', 0.068, 40, 5], ['actin filament organization', 0.047, 28, 4]];
+  function dots() {
+    var lx = 210, rx = W - 18, sx = function (v) { return lx + (v - 0.02) / 0.06 * (rx - lx); }, rh = 24, out = '';
+    var row = function (t, i, side) {
+      var y = y0 + 8 + i * rh, col = 'rgb(' + Math.round(60 + 25 * t[3]) + ',60,' + Math.round(230 - 22 * t[3]) + ')';
+      out += '<text x="' + (lx - 8) + '" y="' + (y + 3.5) + '" font-size="9" text-anchor="end">' + t[0] + '</text>';
+      out += '<circle cx="' + sx(t[1]).toFixed(1) + '" cy="' + y + '" r="' + (2.5 + t[2] / 9).toFixed(1) + '" fill="' + col + '"/>';
+      return side;
+    };
+    TERMS_UP.forEach(function (t, i) { row(t, i); });
+    var mid = y0 + 8 + TERMS_UP.length * rh;
+    out += '<text x="' + lx + '" y="' + (y0 - 4) + '" font-size="10" font-weight="700">Opened</text><text x="' + lx + '" y="' + (mid + 6) + '" font-size="10" font-weight="700">Closed</text>';
+    TERMS_DN.forEach(function (t, i) { row(t, i + TERMS_UP.length + 0.75); });
+    var ay = y0 + ph;
+    out += '<line x1="' + lx + '" y1="' + ay + '" x2="' + rx + '" y2="' + ay + '" stroke="#000"/>' + '<line x1="' + lx + '" y1="' + y0 + '" x2="' + lx + '" y2="' + ay + '" stroke="#000"/>';
+    [0.02, 0.04, 0.06, 0.08].forEach(function (t) { out += '<line x1="' + sx(t) + '" y1="' + ay + '" x2="' + sx(t) + '" y2="' + (ay + 4) + '" stroke="#000"/><text x="' + sx(t) + '" y="' + (ay + 14) + '" font-size="10" text-anchor="middle">' + t + '</text>'; });
+    out += '<text x="' + ((lx + rx) / 2) + '" y="' + (ay + 30) + '" font-size="11" text-anchor="middle">Gene ratio</text>';
+    return svg(out);
+  }
+  function barsTerms() {
+    var lx = 200, cx = 300, sx = function (v) { return v / 10 * 90; }, rh = 22, out = '', all = TERMS_UP.map(function (t) { return [t[0], t[3]]; }).concat(TERMS_DN.map(function (t) { return [t[0], -t[3]]; }));
+    all.forEach(function (t, i) {
+      var y = y0 + i * rh;
+      out += '<text x="' + (lx - 6) + '" y="' + (y + rh / 2 + 3.2) + '" font-size="9" text-anchor="end">' + t[0] + '</text>';
+      var w = sx(Math.abs(t[1]));
+      out += '<rect x="' + (t[1] > 0 ? cx : cx - w).toFixed(1) + '" y="' + (y + 4) + '" width="' + w.toFixed(1) + '" height="' + (rh - 8) + '" fill="' + (t[1] > 0 ? UP : DN) + '"/>';
+    });
+    var ay = y0 + all.length * rh + 4;
+    out += '<line x1="' + cx + '" y1="' + y0 + '" x2="' + cx + '" y2="' + ay + '" stroke="#000"/><line x1="' + (cx - 90) + '" y1="' + ay + '" x2="' + (cx + 90) + '" y2="' + ay + '" stroke="#000"/>';
+    [-10, -5, 0, 5, 10].forEach(function (t) { out += '<text x="' + (cx + sx(t)) + '" y="' + (ay + 14) + '" font-size="10" text-anchor="middle">' + Math.abs(t) + '</text>'; });
+    out += '<text x="' + cx + '" y="' + (ay + 30) + '" font-size="11" text-anchor="middle">−log10 adjusted p</text>';
+    return svg(out + legend([['opened', UP], ['closed', DN]], 210));
+  }
+  /* A small volcano for the cutoff question's cards */
+  function miniVolcano(alone) {
+    var sx = function (v) { return x0 + (v + 6) / 12 * pw; }, sy = function (v) { return y0 + ph - v / 50 * ph; }, out = '';
+    PTS.forEach(function (q) {
+      var ch = alone ? q.p > 1.3 : q.ch, c = ch ? (q.l > 0 ? UP : DN) : '#9e9e9e';
+      out += '<circle cx="' + sx(Math.max(-5.8, Math.min(5.8, q.l))).toFixed(1) + '" cy="' + sy(q.p).toFixed(1) + '" r="1.5" fill="' + c + '" fill-opacity="' + (ch ? '.8' : '.45') + '"/>';
+    });
+    out += (alone ? '' : dash(sx(-1), y0, sx(-1), y0 + ph) + dash(sx(1), y0, sx(1), y0 + ph)) + dash(x0, sy(1.3), x0 + pw, sy(1.3));
+    return svg(out + frame() + yticks([0, 25, 50], sy) + xticks([-6, -3, 0, 3, 6], sx) + ylab('−log10 adjusted p') + xlab('log2 fold change'));
+  }
+  return { libraries: libraries, boxes: boxes, pca: pca, correlation: correlation, places: places, distance: distance, ma: ma, volcano: volcano, regionsHeat: regionsHeat, motifHeat: motifHeat, bins: bins, dots: dots, barsTerms: barsTerms, miniVolcano: miniVolcano };
+})();
+
+/* ---------- The Guide: header, rail of ten live steps, page, footer (guide/mod.rs, quick/guided/view.rs) ---------- */
+var G = (function () {
+  var NAMES = ['Your reads', 'Find the peaks', 'Read quality', 'Your samples', 'Quality check', 'Nearby genes', 'Find changed regions', 'Motifs', 'Pathways', 'Report'];
+  var PURPOSE = ['the FASTQ files of each sample', 'where each sample’s DNA is open', 'how good each sample’s library is', 'which group each sample is in', 'how alike the samples are',
+    'the gene nearest each region', 'the regions that differ between groups', 'the DNA words in the changed regions', 'what the genes near changed regions do together', 'figures, tables and methods in one document'];
+  var RESULT = ['6 samples in 2 groups, paired-end, 38.5 GB', 'Peaks in 6 of 6 samples in 9h 40m', '6 samples, 82 to 119 million read pairs each; TSS enrichment 14.8 to 17.9', '6 samples · 2 conditions', 'No warnings',
+    '182,406 regions near 19,288 genes', '24,316 changed regions', 'Most opened: AR, FOXA1 and HOXB13 motifs', '86 terms found', 'Report written'];
+  function mark(k) {
+    if (k === 'done') return '<span class="ok ici">' + I('step.done', 12) + '</span>';
+    if (k === 'warn') return '<span class="warn ici">' + I('warning', 12) + '</span>';
+    if (k === 'on') return '<span class="ring on"></span>';
+    return '<span class="ring"></span>';
+  }
+  /* Steps before `upto` are done; `upto` is open (done too when `ran`) */
+  function rail(upto, ran) {
+    return '<div class="grail">' + NAMES.map(function (nm, i) {
+      var done = i < upto || (i === upto && ran), m = done ? 'done' : (i === upto ? 'on' : 'todo');
+      return '<div class="gstep' + (i === upto ? ' on' : '') + '"><span class="mk">' + mark(m) + '</span><span class="tx"><span class="nm">' + (i + 1) + ' ' + nm + '</span><span class="su">' + (done ? RESULT[i] : PURPOSE[i]) + '</span></span></div>';
+    }).join('') + '</div>';
+  }
+  var FACTS = 'Bulk ATAC-seq · human, GENCODE 50 · 6 samples';
+  function header() {
+    return '<div class="gh"><span class="facts">' + FACTS + '</span><span class="flex"></span><span class="gchip"><span class="mu ici">' + I('folder', 12) + '</span>lncap-atac · 24 FASTQ files</span></div>';
+  }
+  function foot(msg, k, btns) {
+    var m = k === 'ok' ? mk('ok') : k === 'warn' ? mk('warn') : k === 'busy' ? '<span class="dotb"></span>' : '<span class="fmsg"></span>';
+    return '<div class="gfoot"><span class="msg">' + m + '<span>' + msg + '</span></span>' + (btns || '') + '</div>';
+  }
+  function guide(o) {
+    return header() + '<div class="gbody">' + rail(o.step, o.ran) + '<div class="gmain"><div class="gscroll"><div class="gin"' + (o.scroll ? ' style="margin-top:-' + o.scroll + 'px"' : '') + '>' + o.page + '</div></div>' + o.foot + '</div></div>';
+  }
+  function win(o) { return N.win(guide(o)); }
+  var title = function (t) { return '<div class="gtitle">' + t + '</div>'; };
+  var prose = function (t) { return '<div class="prose">' + t + '</div>'; };
+  var line = function (t, c) { return '<div class="line' + (c ? ' ' + c : '') + '">' + t + '</div>'; };
+  function chk(k, t, tint) { return '<div class="chk' + (tint ? ' tint ' + tint : '') + '">' + mk(k) + '<span>' + t + '</span></div>'; }
+  function tiles(arr) { return '<div class="tiles">' + arr.map(function (t) { return '<div class="tile"><b style="color:' + (t[2] || 'var(--text)') + '">' + t[0] + '</b><span>' + t[1] + '</span></div>'; }).join('') + '</div>'; }
+  function figs(list) { return '<div class="figs">' + list.map(function (f) { return '<div class="thumb"><div class="fr">' + f[1] + '</div><span class="lb">' + f[0] + '</span></div>'; }).join('') + '</div>'; }
+  function split(res, notes) { return '<div class="gsplit"><div class="res">' + res + '</div><div class="notes">' + notes + '</div></div>'; }
+  function makes(groups) {
+    var it = function (x) { return '<div class="it"><i></i><span><b>' + x[0] + '</b><br><span class="mu">' + x[1] + '</span></span></div>'; };
+    return '<div class="makes"><span class="h">What this step makes</span>' + groups.map(function (g) { return '<span class="g">' + g[0] + '</span>' + g[1].map(it).join(''); }).join('') + '</div>';
+  }
+  function look(t) { return '<div style="max-width:480px"><b>What to look at</b><div class="mu">' + t + '</div></div>'; }
+  function table(label, btn) { return '<div class="brow"><span class="crow"><span class="mu ici">' + I('table', 12) + '</span>' + label + '</span>' + (btn || RB('Open Table')) + '</div>'; }
+  function hd(t) { return '<div class="hd">' + t + '</div>'; }
+  function pick(list, on) { return '<div class="brow tight">' + list.map(function (l, i) { return RB(l, i === on ? 'pri' : ''); }).join('') + '</div>'; }
+  function tick(on, t) { return '<span class="cbrow">' + cbx(on) + '<span>' + t + '</span></span>'; }
+  return { win: win, title: title, prose: prose, line: line, chk: chk, tiles: tiles, figs: figs, split: split, makes: makes, look: look, table: table, hd: hd, pick: pick, tick: tick, foot: foot, header: header, rail: rail };
+})();
+
+/* ---------- The steps ---------- */
+var P = (function () {
+  var g = G;
+  var READY = function (extra) { return g.foot('Ready to continue', 'ok', (extra || '') + RB('Run Again') + RB('Continue', 'pri')); };
+  var TODO = function (verb) { return g.foot('Run this step to continue.', 'ring', RB('Change...') + RB(verb, 'pri')); };
+
+  /* 4 Your samples */
+  function samples() {
+    var caret = function (t, off) { return '<span class="btn row' + (off ? ' dis' : '') + '">' + t + ' <span class="mu ici">' + I('chevron.down', 12) + '</span></span>'; };
+    var rows = S.map(function (q) { return '<tr><td>' + cbx(true) + '</td><td>' + q.n + '</td><td>' + caret(q.g, true) + '</td><td></td></tr>'; }).join('');
+    var table = '<div class="tbl" style="flex:none;align-self:flex-start"><table style="width:auto"><thead><tr><th><span class="crow">' + cbx(true) + 'Keep</span></th><th>Sample</th><th>' + caret('Group') + '</th><th>' + caret('+ Factor') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    var cards = '<div class="scol">' +
+      '<div class="scard"><span class="h">Sample sheet</span><span class="mu">Groups came from Your reads. Import a sheet to add a batch or a donor.</span>' + RB('Import a Sample Sheet...') + '</div>' +
+      '<div class="scard"><span class="h">Regions</span><span class="mu">182,406 consensus regions, named by place. Nearby genes gives each its nearest gene.</span></div>' +
+      '<div class="scard"><span class="h">View assignments</span><span class="mu">Open the sample data frame in the Data Explorer.</span>' + RB('Open as Table') + '</div></div>';
+    var page = g.title('Your samples') + g.prose('Check which condition each sample belongs to. If samples were prepared on different days, record that as a batch.') +
+      g.line('Your files stay where they are: data/ links to them. Moving or deleting them stops this analysis.', 'mu') +
+      g.line('The groups were set in Your reads, where nf-core used them for one track per group. Levels… still sets their order.', 'mu') +
+      '<div style="display:flex;flex-direction:column;gap:6px"><span class="b">6 samples · 2 conditions (Vehicle 3, R1881 3)</span><div class="slay">' + table + cards + '</div></div>';
+    return g.win({ step: 3, ran: true, page: page, foot: g.foot('Ready to continue', 'ok', RB('Change...') + RB('Continue', 'pri')) });
+  }
+
+  /* 5 Quality check */
+  var QC_PROSE = 'Before comparing groups, check the samples look as expected: libraries of similar size, and replicates of a group more like each other than like the other groups.';
+  function quality(done) {
+    if (!done) {
+      var page = g.title('Quality check') + g.prose(QC_PROSE) + g.makes([['Plots', [['Library sizes', 'Compare usable fragments in each sample, and the part in regions.'], ['Count distribution', 'Compare how counts are spread in each sample.'], ['PCA', 'See which samples look alike overall.'], ['Sample correlation', 'Check how closely each pair of samples agrees.']]]]);
+      return g.win({ step: 4, page: page, foot: TODO('Run the Quality Check') });
+    }
+    var res = g.tiles([['0', 'Warnings', 'var(--ok)'], ['6', 'Libraries']]) + g.figs([['Library sizes', FIG.libraries()], ['Count distribution', FIG.boxes()], ['PCA', FIG.pca()], ['Sample correlation', FIG.correlation()]]);
+    var notes = g.chk('ok', 'Library sizes are similar: 41.8 to 60.9 million usable fragments.') + g.chk('ok', 'Each sample is most like its own group.') +
+      g.look('in the PCA, samples of one group should sit near each other and apart from the other groups; in the correlation heatmap, replicates should be the most alike.');
+    return g.win({ step: 4, ran: true, page: g.title('Quality check') + g.prose(QC_PROSE) + g.split(res, notes), foot: g.foot('Ready to continue', 'ok', RB('Change...') + RB('Run Again') + RB('Continue', 'pri')) });
+  }
+
+  /* 6 Nearby genes */
+  var NG_PROSE = 'Give each region the gene whose start is nearest, and say where the region falls: at a promoter, in a gene or between genes. Find changed regions labels its figures with these genes.';
+  var NG_MAKES = [['Plots', [['Where the regions fall', 'See the share of regions at promoters, in genes and between genes.'], ['Distance to the nearest gene start', 'See how far regions sit from gene starts, upstream and downstream.']]], ['Tables', [['Regions and nearest genes', 'Read each region’s nearest gene, its distance and where it falls.']]]];
+  var NG_LINES = g.line('Promoters: within 3 kb either side of a gene start, ChIPseeker’s default.') +
+    g.line('The gene table is made once from GENCODE 50’s annotation on lab-server and kept with the reference: about 3 minutes, the first time.', 'mu');
+  function nearby(v) {
+    if (v === 'before' || v === 'missing') {
+      var page = g.title('Nearby genes') + g.prose(NG_PROSE);
+      if (v === 'missing') page += g.line('Missing R packages: ChIPseeker, txdbmaker.', 'err');
+      page += g.makes(NG_MAKES) + NG_LINES;
+      if (v === 'missing') page += '<div class="brow">' + RB('Open R and Python') + '</div>';
+      var foot = v === 'missing' ? g.foot('Missing R packages: ChIPseeker, txdbmaker.', 'warn', RB('Change...') + RB('Find Nearby Genes', 'pri')) : TODO('Find Nearby Genes');
+      return g.win({ step: 5, page: page, foot: foot });
+    }
+    var res = g.tiles([['182,406', 'Regions'], ['19,288', 'Genes'], ['21%', 'At promoters']]) + g.figs([['Where the regions fall', FIG.places()], ['Distance to the nearest gene start', FIG.distance()]]) +
+      g.table('Regions and nearest genes');
+    var notes = g.look('most of a cell’s open DNA sits away from gene starts, in introns and between genes, where enhancers are. A study with nearly every region at a promoter may have found little else.');
+    return g.win({ step: 5, ran: true, page: g.title('Nearby genes') + g.prose(NG_PROSE) + g.split(res, notes), foot: g.foot('Ready to continue', 'ok', RB('Change...') + RB('Run Again') + RB('Continue', 'pri')) });
+  }
+
+  /* 7 Find changed regions */
+  var CR_CUT = 'Changed: adjusted p below 0.05 and more than 2-fold (|log2 fold change| above 1).';
+  var CR_NORM = 'Normalised by each sample’s usable fragments, DiffBind’s default.';
+  var CR_MAKES = [['Plots', [['MA plot', 'See whether most regions sit on zero, and how fold change varies with the counts.'], ['Volcano', 'See the size of each change and the evidence for it.'], ['Heatmap', 'The 50 most changed regions each way across the samples.']]],
+    ['Tables', [['All results', 'Read the fold changes and adjusted p-values for every region.'], ['Changed regions', 'See only the regions that pass the cutoffs.']]]];
+  function changed(v) {
+    var head = g.title('Find changed regions');
+    if (v === 'before' || v === 'change') {
+      var page = head + g.prose('Compare the groups and get a fold change and an adjusted p-value for each region.') + g.makes(CR_MAKES) +
+        '<div>Compares R1881 vs Vehicle.</div><div>' + CR_CUT + '</div><div>' + CR_NORM + '</div>';
+      if (v === 'change') {
+        page += '<div class="opts">' + RB('Hide Setup') +
+          g.hd('Method') + g.pick(['DESeq2', 'edgeR', 'limma-voom'], 0) + g.tick(false, 'Shrink fold changes with apeglm') +
+          g.hd('Normalise by') + g.pick(['Usable fragments', 'Reads in regions'], 0) +
+          '<span class="mu" style="max-width:480px">Usable fragments: each sample’s whole library, DiffBind’s default. Reads in regions: DESeq2’s own way, for a study where only a few regions should change. If the MA plot’s cloud sits off zero, try the other.</span>' +
+          g.hd('What do you want to find?') + g.pick(['Ready-made design', 'Write my own formula'], 0) +
+          '<span class="mu">Use the sample factors: Group.</span>' +
+          g.hd('Fold change to show') + '<div class="brow tight"><span class="btn row">R1881 <span class="mu ici">' + I('chevron.down', 12) + '</span></span><span class="mu">compared with</span><span class="btn row">Vehicle <span class="mu ici">' + I('chevron.down', 12) + '</span></span></div></div>';
+      }
+      return g.win({ step: 6, page: page, foot: TODO('Find Changed Regions') });
+    }
+    var res = '<span class="mu">DESeq2 · R1881 compared with Vehicle</span>' +
+      g.tiles([['18,904', 'Opened', 'var(--hi)'], ['5,412', 'Closed', 'var(--lo)'], ['24,316', 'In all']]) +
+      g.figs([['MA plot', FIG.ma()], ['Volcano', FIG.volcano()], ['Heatmap', FIG.regionsHeat()]]) +
+      g.table('All results') + g.table('Changed regions');
+    var notes = g.look('the MA plot first: most regions should sit on the zero line. A cloud lifted above or below it means the normalising doesn’t suit this study; try the other under Change…. Then, on the volcano, the farther a dot is from zero, the more that region opened (right) or closed (left); higher dots have smaller adjusted p-values. Each label is the region’s nearest gene.');
+    return g.win({ step: 6, ran: true, page: head + g.split(res, notes), foot: g.foot('Ready to continue', 'ok', RB('Change...') + RB('Run Again') + RB('Continue', 'pri')) });
+  }
+
+  /* 8 Motifs */
+  var MO_PROSE = 'Find the short DNA words, motifs, that are more common in regions that opened or closed than in the others, and the transcription factors that bind them.';
+  var MO_MAKES = [['Plots', [['Motifs by bin', 'See which motifs stand out in each bin, from most closed to most opened.'], ['The bins', 'See how the changed regions were split by fold change.']]], ['Tables', [['Enriched motifs', 'Read each motif’s transcription factor and adjusted p in each bin.']]]];
+  var MO_LINES = '<div>10,000 of the 24,316 changed regions: the closed regions in two bins by fold change and the opened in three, then up to 2,000 picked from each bin, the same way every time.</div>' +
+    '<div>Each region is read as the 200 bases around its summit, and searched for JASPAR 2024’s core vertebrate motifs with monaLisa, whose test follows HOMER’s.</div>' +
+    '<div class="chk"><span class="mu ici">' + I('doc.download', 12) + '</span><span class="mu">JASPAR 2024’s motifs (11.8 MB): downloaded once into results/motifs, then offline. Free to use with credit (CC BY 4.0).</span></div>';
+  function motifs(v) {
+    var head = g.title('Motifs');
+    if (v === 'before' || v === 'running') {
+      var page = head + g.prose(MO_PROSE) + g.makes(MO_MAKES) + MO_LINES;
+      var foot = v === 'running' ? g.foot('Finding motifs in bin 3 of 5 · 6m 12s so far', 'busy', RB('Change...', 'dis') + RB('Download and Find Motifs', 'pri dis')) : TODO('Download and Find Motifs');
+      return g.win({ step: 7, page: page, foot: foot });
+    }
+    var res = '<span class="mu">monaLisa · JASPAR 2024 · 10,000 of 24,316 changed regions in 5 bins</span>' +
+      g.tiles([['41', 'Motifs, most opened', 'var(--hi)'], ['17', 'Motifs, most closed', 'var(--lo)'], ['64', 'In any bin']]) +
+      g.figs([['Motifs by bin', FIG.motifHeat()], ['The bins', FIG.bins()]]) + g.table('Enriched motifs');
+    var notes = g.look('read the heatmap from left to right: the most opened bin is on the right, and a motif dark there is common in regions that opened. Factors of one family bind almost the same word (AR, NR3C1 and PGR here), so a motif points to a family more than to one factor.');
+    return g.win({ step: 7, ran: true, page: head + g.split(res, notes), foot: g.foot('Ready to continue', 'ok', RB('Change...') + RB('Run Again') + RB('Continue', 'pri')) });
+  }
+
+  /* 9 Pathways */
+  var PW_MAKES = [['Plots', [['Dot plot', 'Compare the share of genes near changed regions in each term.'], ['Bar plot', 'See terms associated with opened and closed regions.']]], ['Tables', [['Opened terms', 'Read the terms found among genes near opened regions.'], ['Closed terms', 'Read the terms found among genes near closed regions.']]]];
+  var PW_LINES = '<div class="prose">For R1881 vs Vehicle.</div><div class="prose">The genes nearest to opened regions, and to closed regions, apart; against every gene nearest to a tested region.</div>';
+  function pathways(v) {
+    var head = g.title('Pathways');
+    if (v === 'before' || v === 'change') {
+      var page = head + g.prose('Pathways and other gene sets that stand out among the genes near changed regions. The usual choices are picked; change them if you like.') + g.makes(PW_MAKES) + PW_LINES;
+      if (v === 'change') {
+        page += '<div class="opts"><span class="mu" style="max-width:480px">Gene sets shared by more of the genes near changed regions than chance would give, for opened and closed apart, with every gene near a tested region as the background.</span>' +
+          g.hd('Method') + g.pick(['Over-representation (clusterProfiler)', 'Over-representation (g:Profiler)'], 0) +
+          g.hd('Regions') + g.pick(['Every changed region', 'Only regions at promoters'], 0) +
+          '<span class="mu">Promoters: within 3 kb of a gene start, as Nearby genes found them.</span>' +
+          g.hd('Gene sets') + g.pick(['GO biological process', 'GO cellular component', 'GO molecular function', 'KEGG pathways (free for academic use)', 'Reactome', 'WikiPathways', 'Transcription factor targets', 'My own GMT file…'], 0) +
+          g.hd('Cutoffs') + '<div class="brow tight"><span>Terms with an adjusted p below</span><span class="nfield">0.05</span></div>' +
+          '<div class="brow tight"><span>Gene sets of</span><span class="nfield">10</span><span>to</span><span class="nfield">500</span><span>genes</span></div>' + g.tick(true, 'Merge similar GO terms') + '</div>';
+      }
+      return g.win({ step: 8, page: page, foot: g.foot('Run this step to continue.', 'ring', RB(v === 'change' ? 'Hide Choices' : 'Change...') + RB('Find Enriched Pathways', 'pri')) });
+    }
+    var res = '<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start"><span class="b">R1881 vs Vehicle</span>' +
+      g.tiles([['61', 'Opened', 'var(--hi)'], ['25', 'Closed', 'var(--lo)'], ['86', 'Term hits']]) + g.figs([['Dot plot', FIG.dots()], ['Bar plot', FIG.barsTerms()]]) +
+      g.table('Opened terms') + g.table('Closed terms') + '</div>';
+    var notes = g.look('in the dot plots, each dot is a term: further right, a larger share of the genes near changed regions are in it; bigger dots hold more genes, and the colour shows how sure.');
+    return g.win({ step: 8, ran: true, page: head + g.split(res, notes), foot: g.foot('Ready to continue', 'ok', RB('Change...') + RB('Run Again') + RB('Continue', 'pri')) });
+  }
+
+  /* 10 Report */
+  var RP_PROSE = 'One document with every step’s figures, explanations and methods, to share or keep with the results. Its code is folded away: a click shows it.';
+  var METHODS = 'Reads were trimmed, aligned, filtered and their peaks found with nf-core/atacseq 2.2.0dev (commit 73155d2b) on Nextflow 26.10.7, with nf-core’s default settings and narrow peaks: BWA 0.7.19 against GENCODE 50’s GRCh38 primary assembly, reads in ENCODE’s GRCh38 exclusion list removed, and peaks found with MACS3 3.0.4 in each sample, then merged into 182,406 consensus regions and counted with featureCounts. Read quality was judged by ENCODE’s ATAC-seq standards; TSS enrichment was computed as ENCODE’s pipeline 1.8.0 does, on ENCODE’s gene starts. No sample was left out. Each region’s nearest gene came from ChIPseeker 1.50.0, with a gene table made from GENCODE 50 by txdbmaker 1.9.0 and promoters within 3 kb of a gene start. Changed regions were found with DESeq2 1.54.0, normalised by each sample’s usable fragments; a region changed with an adjusted p below 0.05 and more than 2-fold. Motifs were tested with monaLisa 1.20.0 on JASPAR 2024’s core vertebrate motifs (JASPAR2024 0.99.7, TFBSTools 1.52.0), 200 bases around each summit, in five bins by fold change (two of closed regions, three of opened), up to 2,000 regions from each. Pathways were found with clusterProfiler on GO biological process, for the genes nearest to opened and to closed regions apart, against every gene nearest to a tested region.';
+  function report(done) {
+    var head = g.title('Report') + g.prose(RP_PROSE);
+    if (!done) return g.win({ step: 9, page: head + g.makes([['Files', [['Quarto report', 'Keep the analysis, figures and methods in one editable document.'], ['HTML report', 'Render a version you can open in a browser or share.']]]]), foot: g.foot('Write the report to finish.', 'ring', RB('Make the HTML') + RB('Write the Report', 'pri')) });
+    var page = head + '<div class="brow"><span>Wrote report.qmd.</span>' + RB('Open report.qmd') + RB('Show the HTML in Finder') + '</div>' +
+      '<div class="mcard"><span class="b">Methods, as the report writes them</span><span class="mu">' + METHODS + '</span><span class="mu">With the citations nf-core/atacseq, Nextflow, BWA, MACS3, featureCounts, ENCODE, GENCODE, ChIPseeker, DESeq2, monaLisa, JASPAR and clusterProfiler ask for.</span></div>';
+    return g.win({ step: 9, ran: true, page: page, foot: g.foot('Report written', 'ok', RB('Make the HTML') + RB('Write Again')) });
+  }
+
+  /* Crops for the questions' cards: a part of a step, in the Guide's look */
+  function crop(inner, w) { return '<div class="sh crop" style="width:' + w + 'px"><div class="gin">' + inner + '</div></div>'; }
+  function q788(v) {
+    return crop(g.title('Nearby genes') + g.line('Promoters: within 3 kb either side of a gene start, ChIPseeker’s default.') +
+      (v === 'a' ? g.line('The gene table is made once from GENCODE 50’s annotation on lab-server and kept with the reference: about 3 minutes, the first time.', 'mu') +
+        '<div class="box" style="margin-top:4px"><div class="krow"><span class="pic">' + two('index') + '</span><span class="t"><span class="b">ChIPseeker gene table · GENCODE 50</span><span class="mu">Kept with the reference on lab-server · made 2026-12-08</span></span></div></div>'
+        : g.line('The gene table is made from GENCODE 50’s annotation into this analysis’s results: about 3 minutes, each time a new analysis runs this step.', 'mu') +
+        '<div class="box" style="margin-top:4px"><div class="krow"><span class="pic">' + two('index') + '</span><span class="t"><span class="b">results/nearby/genes.sqlite</span><span class="mu">This analysis’s own copy</span></span></div></div>'), 400);
+  }
+  function q789(v) {
+    var a = v === 'a';
+    return crop('<span class="mu">DESeq2 · R1881 compared with Vehicle</span>' +
+      g.tiles(a ? [['18,904', 'Opened', 'var(--hi)'], ['5,412', 'Closed', 'var(--lo)'], ['24,316', 'In all']] : [['71,880', 'Opened', 'var(--hi)'], ['30,511', 'Closed', 'var(--lo)'], ['102,391', 'In all']]) +
+      '<div>' + (a ? CR_CUT : 'Changed: adjusted p below 0.05 and |log2 fold change| above 0.') + '</div>' +
+      '<div class="figs"><div class="thumb" style="width:100%"><div class="fr">' + FIG.miniVolcano(!a) + '</div><span class="lb">Volcano</span></div></div>', 400);
+  }
+  function q790(v) {
+    var a = v === 'a';
+    return crop(g.title('Motifs') + (a ? '<div>10,000 of the 24,316 changed regions: the closed regions in two bins by fold change and the opened in three, then up to 2,000 picked from each bin, the same way every time.</div>'
+      : '<div>All 24,316 changed regions: the closed regions in two bins by fold change (2,706 each) and the opened in three (about 6,300 each).</div>') +
+      '<div class="gfoot" style="margin:4px -12px -8px"><span class="msg"><span class="dotb"></span><span>Finding motifs in bin 3 of 5 · ' + (a ? '6m 12s' : '18m 40s') + ' so far</span></span></div>', 400);
+  }
+  function q791(v) {
+    var a = v === 'a';
+    return crop(g.hd('Regions') + g.pick(['Every changed region', 'Only regions at promoters'], a ? 0 : 1) +
+      '<span class="mu">' + (a ? 'Genes: 9,812 near opened regions and 3,906 near closed, against 17,960 near a tested region.' : 'Genes: 2,104 near opened regions and 1,187 near closed, against 11,230 with a tested region at their promoter.') + '</span>' +
+      g.tiles([[a ? '38' : '57', 'Opened', 'var(--hi)'], [a ? '12' : '19', 'Closed', 'var(--lo)'], [a ? '50' : '76', 'Term hits']]), 400);
+  }
+  return { samples: samples, quality: quality, nearby: nearby, changed: changed, motifs: motifs, pathways: pathways, report: report, q788: q788, q789: q789, q790: q790, q791: q791 };
+})();
+
+/* ---------- New wording ---------- */
+function words() {
+  var R = [
+    ['The rail', '4 Your samples to 10 Report as steps, not faint names · purposes: “the gene nearest each region”, “the regions that differ between groups”, “the DNA words in the changed regions”, “what the genes near changed regions do together” · results: “182,406 regions near 19,288 genes”, “24,316 changed regions”, “Most opened: AR, FOXA1 and HOXB13 motifs”'],
+    ['Read quality’s footer', '“Ready to continue” with Continue, in place of “Read quality is the last step for now: the steps after it aren’t built yet.”'],
+    ['Your samples', '“The groups were set in Your reads, where nf-core used them for one track per group. Levels… still sets their order.” · the Group menus are off; Rename… and Remove Factor are off in its header’s menu · Sample sheet: “Groups came from Your reads. Import a sheet to add a batch or a donor.” · a Regions card, in place of Gene symbols: “182,406 consensus regions, named by place. Nearby genes gives each its nearest gene.”'],
+    ['Quality check', 'Library sizes: “Compare usable fragments in each sample, and the part in regions.” · its check: “Library sizes are similar: 41.8 to 60.9 million usable fragments.”'],
+    ['Nearby genes', 'The step’s name, purpose, explanation, What this step makes, What to look at and tiles as drawn · “Promoters: within 3 kb either side of a gene start, ChIPseeker’s default.” · the gene table’s line (Q788) · Find Nearby Genes'],
+    ['Find changed regions', 'The name, and “region” for “gene” in the explanation, What this step makes and the table names · “Normalised by each sample’s usable fragments, DiffBind’s default.” · Change…’s Normalise by row and its line · tiles Opened and Closed for Higher and Lower · the MA plot first, and its What to look at · Find Changed Regions'],
+    ['Motifs', 'The step’s name, purpose, explanation, the bins line (Q790), the method line, the JASPAR line, What this step makes, tiles and What to look at as drawn · Download and Find Motifs (Run Again once downloaded) · “Finding motifs in bin 3 of 5”'],
+    ['Pathways', '“genes near changed regions” for “changed genes” in the explanation, method line and What to look at · “The genes nearest to opened regions, and to closed regions, apart; against every gene nearest to a tested region.” · Change…’s Regions row (Q791) · no GSEA · tables Opened terms and Closed terms'],
+    ['Report', 'The methods card for ATAC-seq, as drawn, with its citations line']
+  ];
+  return '<table class="words"><thead><tr><th>Where</th><th>Words</th></tr></thead><tbody>' + R.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</tbody></table>';
+}
+
+/* ---------- Fill the page ---------- */
+var DRAW = {
+  'g-window': function () { return P.changed('done'); },
+  's-ready': P.samples,
+  'qc-before': function () { return P.quality(false); }, 'qc-done': function () { return P.quality(true); },
+  'ng-before': function () { return P.nearby('before'); }, 'ng-missing': function () { return P.nearby('missing'); }, 'ng-done': function () { return P.nearby('done'); },
+  'q788-a': function () { return P.q788('a'); }, 'q788-b': function () { return P.q788('b'); },
+  'cr-before': function () { return P.changed('before'); }, 'cr-change': function () { return P.changed('change'); }, 'cr-done': function () { return P.changed('done'); },
+  'q789-a': function () { return P.q789('a'); }, 'q789-b': function () { return P.q789('b'); },
+  'mo-before': function () { return P.motifs('before'); }, 'mo-running': function () { return P.motifs('running'); }, 'mo-done': function () { return P.motifs('done'); },
+  'q790-a': function () { return P.q790('a'); }, 'q790-b': function () { return P.q790('b'); },
+  'pw-before': function () { return P.pathways('before'); }, 'pw-change': function () { return P.pathways('change'); }, 'pw-done': function () { return P.pathways('done'); },
+  'q791-a': function () { return P.q791('a'); }, 'q791-b': function () { return P.q791('b'); },
+  'rp-before': function () { return P.report(false); }, 'rp-done': function () { return P.report(true); },
+  'words': words
+};
+document.querySelectorAll('[data-draw]').forEach(function (el) { var f = DRAW[el.getAttribute('data-draw')]; if (f) el.innerHTML = f(); });
+
+/* ---------- Fit or real size: window drawings shrink to the page's width unless Real size is picked ---------- */
+var real = false;
+function fit() {
+  document.querySelectorAll('.nwin[data-w]').forEach(function (win) {
+    var band = win.closest('gx-wide') || win.closest('.gx-frame');
+    if (!band) return;
+    var w = band.clientWidth;
+    if (!w) return;
+    win.style.zoom = real ? '' : String(Math.max(0.5, Math.min(1, (w - 8) / +win.getAttribute('data-w'))));
+  });
+}
+var seg = document.getElementById('sizeseg');
+if (seg) seg.addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  real = b.getAttribute('data-z') === 'real';
+  seg.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+  fit();
+});
+if (window.ResizeObserver) {
+  var ro = new ResizeObserver(fit);
+  document.querySelectorAll('gx-wide, .gx-frame').forEach(function (f) { ro.observe(f); });
+}
+window.addEventListener('resize', fit);
+fit();
+})();
+</script>
+</body>
+</html>

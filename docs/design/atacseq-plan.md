@@ -924,7 +924,8 @@ folder, CUT&Tag, CUT&RUN and ChIP-seq, clusters, and public FASTQ.
 - **GSE247591, LNCaP prostate cancer cells, vehicle against 10 nM R1881**
   (a synthetic androgen) for 24 hours: 3 against 3, paired-end 2×51, 82 to
   119 million pairs per sample in two runs each, 38.5 GB of FASTQ
-  (**read**, ENA's records). The paper (Safi and others, Nature
+  (**read**, ENA's records; on 2026-12-06 ENA listed 593,961,853 read
+  pairs and 38.51 GB in the 12 runs of these six samples). The paper (Safi and others, Nature
   Communications 2024) reports 73,415 regions opened and 29,993 closed with
   DiffBind, and androgen response elements, FOXA1 and HOXB13 as the top
   motifs (**read**). The authors' per-sample peaks and tracks are on GEO
@@ -938,9 +939,29 @@ folder, CUT&Tag, CUT&RUN and ChIP-seq, clusters, and public FASTQ.
   or licensing requirements" (**read**, ENA's policy page).
 - **What the lab server used for the ENCODE pair** (**measured**): 4 h 12 min
   for Nextflow and 238.49 GB of work and results with the reads already on
-  the server. The built index and images used another 9.91 GB. LNCaP's
-  earlier estimate of 250 GB free and 12 to 24 hours awaits its run. The
+  the server. The built index and images used another 9.91 GB. The
   ENCODE study's six IGV tracks total 1.579 GB.
+- **What LNCaP should need on the lab server** (**estimate**, scaled on
+  2026-12-06 from the ENCODE run for the phase 2 drawings; it replaces the
+  earlier estimate of 250 GB free and 12 to 24 hours): about **520 GB of
+  free disk** for work and results (450 to 740 GB: a work folder of about
+  430 GB, 370 to 620, and results of about 90 GB, 77 to 120), plus
+  Sandhill's free-space reserve, and about **10 hours** for Nextflow (6½
+  to 11). It assumes the FASTQs are already on the server, GENCODE 50 again,
+  and BWA's index and the images kept from phase 1; on another server add
+  9.91 GB and the index's 38 minutes. How: phase 1's 189 tasks add up to
+  exactly its measured 194.02 GB work folder, so each kind of file was
+  scaled by what makes it. LNCaP has 3.85 times the read pairs and 2.07
+  times the FASTQ bytes (**read**). Trimmed reads grow with the bytes
+  (×2.07); alignments between the bytes and the pairs (×2.07 to ×3.85,
+  about ×2.5 likely, since a 51-base read takes less room than a 100-base
+  one); files made once per sample, such as deepTools' 3 GB matrices, with
+  the samples (×1.5). Time: the 63% of phase 1's task time spent on reads
+  scaled by the bases (×1.96) to the pairs (×3.85), the 36% spent once per
+  sample by ×1.5, from the 3 h 34 min left without building the index.
+  Picard's 27.9 to 29.0 GB peak was the same for every sample, so the most
+  memory one step needs should stay about the same. The Guide's R steps:
+  minutes each, Motifs 10 to 30 minutes on 10,000 regions (section 7).
 
 ### The gates
 
