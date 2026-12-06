@@ -735,3 +735,47 @@ pub fn compare(a: &GuidedAnalysis) -> CompareFacts {
 pub fn report(a: &GuidedAnalysis) -> ReportFacts {
     of(step_of(a, GuidedStepId::Report))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+    use std::collections::BTreeSet;
+
+    const REGIONS: [&str; 4] = ["Tumour", "Stroma", "Necrosis", "Invasive margin"];
+
+    proptest! {
+        /// Compare groups lists each region once in its pairs (af7f2a0e:
+        /// each field lists its regions, so two fields with Tumour and
+        /// Stroma gave Tumour against Tumour): never a region against
+        /// itself, each pair once, each region within the groups once.
+        #[test]
+        fn compare_groups_lists_each_region_once(
+            order in prop::collection::vec(prop::sample::select(REGIONS.to_vec()), 0..12),
+            region_groups in prop::collection::btree_map(
+                prop::sample::select(REGIONS.to_vec()).prop_map(String::from),
+                prop::collection::btree_map(
+                    prop::sample::select(vec!["Control", "Treated"]).prop_map(String::from),
+                    prop::collection::vec(prop::sample::select(vec!["P01", "P02", "P03"]).prop_map(String::from), 0..3),
+                    0..3,
+                ),
+                0..5,
+            ),
+            groups in prop::collection::btree_set(prop::sample::select(vec!["Control", "Treated"]).prop_map(String::from), 0..3),
+        ) {
+            let order: Vec<String> = order.into_iter().map(String::from).collect();
+            let groups: Vec<String> = groups.into_iter().collect();
+            let options = region_options(&order, &groups, &region_groups);
+            let mut pairs = BTreeSet::new();
+            for pair in &options.pairs {
+                prop_assert_ne!(&pair.a, &pair.b);
+                prop_assert!(region_groups.contains_key(&pair.a) && region_groups.contains_key(&pair.b));
+                let key = if pair.a < pair.b { (&pair.a, &pair.b) } else { (&pair.b, &pair.a) };
+                prop_assert!(pairs.insert(key), "{} and {} listed twice", pair.a, pair.b);
+                prop_assert!(pair.samples > 0);
+            }
+            let within: BTreeSet<&String> = options.within.iter().collect();
+            prop_assert_eq!(within.len(), options.within.len(), "{:?}", options.within);
+        }
+    }
+}
