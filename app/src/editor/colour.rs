@@ -932,4 +932,56 @@ mod tests {
         );
         assert_eq!(Look::default().italic().class(), "italic");
     }
+
+    proptest::proptest! {
+        /// The edit found between two texts, spliced into the old one,
+        /// gives the new one (`edit_between`;
+        /// `docs/design/property-tests-plan.md`, section 3.6): it starts and
+        /// ends on character boundaries, keeps their common start and end,
+        /// and its rows and columns are the bytes' own.
+        #[test]
+        fn the_edit_between_two_texts_makes_the_old_into_the_new(
+            old in "(TP53|GAPDH|\n|é|😀|\u{301}|x){0,10}",
+            new in "(TP53|GAPDH|\n|é|😀|\u{301}|x){0,10}",
+            splice in proptest::option::of((
+                proptest::prelude::any::<proptest::sample::Index>(),
+                proptest::prelude::any::<proptest::sample::Index>(),
+                "(BRCA1|\n|é|🧬){0,3}",
+            )),
+        ) {
+            // Often a real edit of the old text, else any other text.
+            let new = match splice {
+                Some((a, b, typed)) => {
+                    let bounds: Vec<usize> =
+                        old.char_indices().map(|(i, _)| i).chain([old.len()]).collect();
+                    let (a, b) = (bounds[a.index(bounds.len())], bounds[b.index(bounds.len())]);
+                    let (a, b) = (a.min(b), a.max(b));
+                    format!("{}{typed}{}", &old[..a], &old[b..])
+                }
+                None => new,
+            };
+            let Some(edit) = edit_between(&old, &new) else {
+                proptest::prop_assert_eq!(&old, &new);
+                return Ok(());
+            };
+            proptest::prop_assert_ne!(&old, &new);
+            let (start, old_end, new_end) = (edit.start_byte, edit.old_end_byte, edit.new_end_byte);
+            proptest::prop_assert!(start <= old_end && start <= new_end);
+            for (text, at) in [(&old, start), (&old, old_end), (&new, start), (&new, new_end)] {
+                proptest::prop_assert!(text.is_char_boundary(at));
+            }
+            let spliced = format!("{}{}{}", &old[..start], &new[start..new_end], &old[old_end..]);
+            proptest::prop_assert_eq!(&spliced, &new);
+            let point = |text: &str, at: usize| {
+                let before = &text[..at];
+                Point {
+                    row: before.matches('\n').count(),
+                    column: before.len() - before.rfind('\n').map_or(0, |n| n + 1),
+                }
+            };
+            proptest::prop_assert_eq!(edit.start_position, point(&old, start));
+            proptest::prop_assert_eq!(edit.old_end_position, point(&old, old_end));
+            proptest::prop_assert_eq!(edit.new_end_position, point(&new, new_end));
+        }
+    }
 }
