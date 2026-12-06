@@ -2999,6 +2999,9 @@ fn tab_for_path<'a>(
 }
 
 #[cfg(test)]
+mod outputs_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
