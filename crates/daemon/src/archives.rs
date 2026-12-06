@@ -960,16 +960,20 @@ mod rules {
         }
     }
 
-    /// Kani's proof: every name of up to 8 bytes of UTF-8 (".tar.gz" is 7).
+    /// Kani's proof: every name of up to 8 bytes of UTF-8 (unchanged; the
+    /// stem can't be empty and ".tar.gz" is 7), now one length at a time
+    /// (`crate::kani_inputs`): one letter before ".tar.gz", or a character
+    /// of up to four bytes before the shorter endings. The unwind limit is
+    /// the 9 lengths tried, plus one.
     #[cfg(kani)]
     mod proofs {
         use super::*;
+        use crate::kani_inputs::every_text;
 
         #[kani::proof]
         #[kani::unwind(10)]
         fn an_archive_name_splits_into_stem_and_ending_on_a_character_boundary() {
-            let name: String = kani::bounded_any::<String, 8>();
-            archive_names_split_whole(&name);
+            every_text::<8>(archive_names_split_whole);
         }
     }
 }
