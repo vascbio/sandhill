@@ -176,11 +176,11 @@ fn settings_opens_projects_and_keeps_its_settings() {
     .unwrap();
     app.on_pick_paths(vec![project.clone()]).unwrap();
     app.press("id:open-folder").unwrap();
-    // It opens in the main window, and Settings steps aside.
+    // It opens in the main window, and Welcome steps aside.
     app.wait_for_within("text:Trust gbm?", long).unwrap();
     app.press("text:Open in Restricted Mode").unwrap();
     app.wait_for_within("text:analysis.R", long).unwrap();
-    // Settings again: This Mac's page lists the project, open.
+    // Welcome again: This Mac's page lists the project, open.
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:mm-welcome", long).unwrap();
     app.press("id:mm-welcome").unwrap();
