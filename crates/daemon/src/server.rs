@@ -1126,7 +1126,7 @@ impl Daemon {
                 text,
                 expected_mtime_ms,
             } => {
-                self.write_notebook(path, text, expected_mtime_ms, project)
+                self.write_notebook(path, text, expected_mtime_ms, None, project)
                     .await?
             }
             Call::WriteFile {
@@ -1136,8 +1136,43 @@ impl Daemon {
                 base64,
                 create,
             } => {
-                self.write_file(path, text, expected_mtime_ms, base64, create, project)
+                use document_calls::FileSave;
+                let save = if create {
+                    FileSave::Create
+                } else {
+                    FileSave::Replace { original: None }
+                };
+                self.write_file(path, text, expected_mtime_ms, base64, save, project)
                     .await?
+            }
+            Call::WriteLinkedFile {
+                path,
+                original,
+                text,
+                expected_mtime_ms,
+                format,
+            } => {
+                use sandhill_proto::LinkedFileFormat;
+                let expected_mtime_ms = Some(expected_mtime_ms);
+                match format {
+                    LinkedFileFormat::Notebook => {
+                        self.write_notebook(path, text, expected_mtime_ms, Some(original), project)
+                            .await?
+                    }
+                    LinkedFileFormat::Text | LinkedFileFormat::Base64 => {
+                        self.write_file(
+                            path,
+                            text,
+                            expected_mtime_ms,
+                            format == LinkedFileFormat::Base64,
+                            document_calls::FileSave::Replace {
+                                original: Some(original),
+                            },
+                            project,
+                        )
+                        .await?
+                    }
+                }
             }
             Call::ListDir { path, sizes, marks } => {
                 serde_json::to_value(blocking(move || files::list_dir(&path, sizes, marks)).await?)?

@@ -29,6 +29,8 @@ pub enum ClientError {
     Json(#[from] serde_json::Error),
     #[error("daemon error: {0}")]
     Remote(String),
+    #[error(transparent)]
+    LinkedFile(#[from] crate::LinkedFile),
     #[error("connection to the daemon closed")]
     Disconnected,
     #[error("cannot read file: {0}")]
@@ -199,7 +201,13 @@ impl Client {
         }
         match rx.await.map_err(|_| ClientError::Disconnected)? {
             Outcome::Result(value) => Ok(serde_json::from_value(value)?),
-            Outcome::Error(message) => Err(ClientError::Remote(message)),
+            Outcome::Error(message) => match message.strip_prefix(crate::LINKED_FILE_ERROR) {
+                Some(original) => Err(crate::LinkedFile {
+                    original: original.into(),
+                }
+                .into()),
+                None => Err(ClientError::Remote(message)),
+            },
         }
     }
 
