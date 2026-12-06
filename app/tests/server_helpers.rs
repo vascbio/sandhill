@@ -29,7 +29,7 @@ mod support;
 const SERVER: &str = "lab";
 
 /// What the server's page says while it works without ty.
-const MISSING: &str = "Connected. ty couldn't be downloaded (it arrived damaged), so Python's language server is off here until you reconnect.";
+const MISSING: &str = "ty couldn't be downloaded (it arrived damaged), so Python's language server is off here until you reconnect.";
 
 /// This Mac's builds are the "server's", as the stand-in runs here.
 const TRIPLE: &str = "aarch64-apple-darwin";

@@ -722,9 +722,9 @@ pub fn connected_summary(projects: Option<usize>, kernels: usize) -> String {
 }
 
 /// What a connected server works without, and why, in one line under its
-/// state ("Connected. ty couldn't be downloaded (it arrived damaged), so
-/// Python's language server is off here until you reconnect."); `None`
-/// when it has everything (Juanjose, 2026-12-06, Q707).
+/// state ("ty couldn't be downloaded (it arrived damaged), so Python's
+/// language server is off here until you reconnect."); `None` when it has
+/// everything (Juanjose, 2026-12-06, Q707).
 pub fn missing_line(missing: &[sandhill_link::Missing]) -> Option<String> {
     use sandhill_link::{Helper, Why};
     if missing.is_empty() {
@@ -765,7 +765,7 @@ pub fn missing_line(missing: &[sandhill_link::Missing]) -> Option<String> {
         }
     }
     Some(format!(
-        "Connected. {}, so {} {} off here until you reconnect.",
+        "{}, so {} {} off here until you reconnect.",
         clauses.join(", and "),
         and_list(&off),
         if off.len() == 1 { "is" } else { "are" }
@@ -1815,25 +1815,25 @@ mod tests {
         assert_eq!(
             missing(&[(Helper::Ty, Why::Damaged)]).as_deref(),
             Some(
-                "Connected. ty couldn't be downloaded (it arrived damaged), so Python's language server is off here until you reconnect."
+                "ty couldn't be downloaded (it arrived damaged), so Python's language server is off here until you reconnect."
             )
         );
         assert_eq!(
             missing(&[(Helper::Ruff, Why::Damaged)]).as_deref(),
             Some(
-                "Connected. ruff couldn't be downloaded (it arrived damaged), so Python's language server is off here until you reconnect."
+                "ruff couldn't be downloaded (it arrived damaged), so Python's language server is off here until you reconnect."
             )
         );
         assert_eq!(
             missing(&[(Helper::Ark, Why::Damaged)]).as_deref(),
             Some(
-                "Connected. Ark couldn't be downloaded (it arrived damaged), so the Ark R kernel and R's language server are off here until you reconnect."
+                "Ark couldn't be downloaded (it arrived damaged), so the Ark R kernel and R's language server are off here until you reconnect."
             )
         );
         assert_eq!(
             missing(&[(Helper::Ty, Why::Damaged), (Helper::Ruff, Why::Damaged)]).as_deref(),
             Some(
-                "Connected. ty and ruff couldn't be downloaded (they arrived damaged), so Python's language server is off here until you reconnect."
+                "ty and ruff couldn't be downloaded (they arrived damaged), so Python's language server is off here until you reconnect."
             )
         );
         assert_eq!(
@@ -1843,7 +1843,7 @@ mod tests {
             ])
             .as_deref(),
             Some(
-                "Connected. ty couldn't be downloaded, and Ark couldn't be installed, so the Ark R kernel, R's language server and Python's language server are off here until you reconnect."
+                "ty couldn't be downloaded, and Ark couldn't be installed, so the Ark R kernel, R's language server and Python's language server are off here until you reconnect."
             )
         );
     }
