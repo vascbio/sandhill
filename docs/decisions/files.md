@@ -28,6 +28,10 @@ wins.
   Python, R, FASTA, FASTQ, genomics table, tree, Nextflow, WDL, BibTeX),
   remembered per file on this Mac; colour only. A `.txt` whose first lines
   (2–20) have the same number of tabs opens tab-separated.
+  When the whole file was read, its last line counts even without a final
+  line break. A cut-off preview leaves its partial last line out of
+  detection. Detected tables get coloured columns and a pinned header
+  (Juanjose, 2026-12-05).
   Bounded text reads use the established chunked `read_bytes` protocol for
   compatibility with older servers. Import choices never display internal IDs.
   Every file row shows its size after the name, including empty files.
