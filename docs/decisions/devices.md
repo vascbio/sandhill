@@ -18,6 +18,9 @@ where an older plan differs, this wins.
   app build if it meets both checks. A protocol mismatch gives an update
   message, and an unreadable bridge gives a file permissions message
   (Juanjose, 2026-12-05).
+- Sandhill keeps the Mac awake while it sends files to a server, as for
+  jobs; closing the lid still puts it to sleep (Juanjose, 2026-12-06,
+  [the reference from This Mac](../design/reference-from-mac-plan.md)).
 
 ## Quitting and closing
 - Quitting defaults to keeping background work. The alternate choice stops all

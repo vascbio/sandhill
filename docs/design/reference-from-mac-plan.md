@@ -363,6 +363,34 @@ Each stage is checked and committed before the next.
    server's own download is refused for real; This Mac sends the two
    files; the server checks them; Continue Finding Peaks starts.
 
+## As built (2026-12-06)
+
+Stages 1 to 3 are built (commits on `ghostex/c6840999`), and the
+decisions above are written in with the date. What came out differently
+from the plan:
+
+- **A failed download that isn't a connection problem** (it broke off,
+  or what arrived failed its checksum) gets its own advice without "ask
+  whoever runs the server": "Download on This Mac and Send brings the
+  missing files from this Mac (974 MB). Or put the files (…) in
+  …/sources yourself: …". The size counts only the files still missing
+  when the download failed. Not drawn on the page.
+- **A stopped download on this Mac** now says "Download stopped. This Mac
+  keeps the files it finished; Send Again downloads the rest."
+- **A failed send** shows its sentence with the failure mark, tinted, as
+  cell finding's does.
+- **Choose Another Folder…** on the pipeline's card does what the
+  pipeline's own Change… for the reference folder already does: it
+  reviews the quick count again rather than the pipeline. Unchanged
+  here.
+- **An older server on an ATAC-seq analysis** is recognised by the
+  sentence its build answers with ("Review and start the count before
+  sending its reference."), since it ignores the switch.
+- **Question 766** needed no code: this Mac already keeps its copy.
+- **The keep-awake** is the app's own: it runs `caffeinate -i -s` while
+  it sends (the download is a job, already kept awake by the
+  background program).
+
 ## Not in this plan
 
 - Carrying nf-core's pipeline, Nextflow's plugins or the tools' images

@@ -566,7 +566,13 @@ differs, this wins.
   Continue Counting says how many finished steps it reused. Each failure
   has its words and one way forward (Use the Quick Count, Free Up Space,
   Leave Out a Sample… asked in its row, Show the Step's Log, Try Again,
-  Check and Repair, Change the Organism…); after any stop or failure the
+  Check and Repair, Change the Organism…). When the server can't
+  download the reference, Download on This Mac and Send comes before
+  Change…: single-cell's review, progress and stop, carrying only the
+  genome FASTA and GTF the server still lacks. The server checks each
+  against its pin; Continue Counting then uses them (Juanjose,
+  2026-12-06, [the reference from This
+  Mac](../design/reference-from-mac-plan.md)). After any stop or failure the
   work folder's size and Delete are asked in its row ("The next start
   begins from the start."). When it ends: the hand-over and "Files the
   run kept": the alignments with Delete the Alignments (size)… and the
@@ -594,7 +600,10 @@ differs, this wins.
   reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)).
   Your reads confirms the groups and replicates before Find the peaks.
   The first phase then opens Read quality with MultiQC and ataqv for the
-  Viewer. The run resumes with Continue Finding Peaks. The phase 1
+  Viewer. The run resumes with Continue Finding Peaks. After a reference
+  download fails, Find the peaks offers the same Download on This Mac
+  and Send; Continue Finding Peaks then uses the checked files
+  (Juanjose, 2026-12-06). The phase 1
   screens (Juanjose, 2026-11-29, questions 382–387) show all ten step
   names with the seven later ones faint. The provisional 8-core, 32-GB
   estimate warns and lets the run start. When only one sample has
@@ -693,7 +702,13 @@ differs, this wins.
   review has Change… for the device's reference folder. After a server
   download fails, Download on This Mac and Send reviews both devices
   and carries the missing published files and pinned barcode lists. The
-  server checks each file and builds the index.
+  server checks each file and builds the index. A stop keeps what the
+  server received, and Send Again picks up from there; the card names
+  the server, as cell finding's does (Juanjose, 2026-12-06). When this
+  Mac can't download the files either, the card says so with the
+  download's own sentence, names the site from the files' addresses,
+  and offers Close, Show in Finder (this Mac's reference folder) and
+  Try Again. This Mac keeps its copy, listed in Sandhill's Files.
   [Phase 3 plan and zebrafish measurement](../design/fastq-singlecell-plan.md#phase-3-ensembl-index-measurement-2026-11-28)
   **Focus on human and mouse; other species and own files stay as
   options, never tested** (Juanjose, 2026-11-28: "keep the option for
