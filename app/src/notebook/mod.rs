@@ -867,3 +867,6 @@ fn sort_keys(value: &mut Value) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod round_trip_tests;
