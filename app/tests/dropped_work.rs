@@ -2,11 +2,11 @@
 //! again the part of the page that drew the button (`crate::tasks`): nsh
 //! ends a task with the owner it was started under, and a press runs under
 //! that part. Each case here hung, did nothing or showed old data before:
-//! - Open Folder… on This Mac's page in Settings opens the folder chosen
-//!   (before stage 5 of `docs/design/done/welcome-to-main-window-plan.md`,
-//!   from Welcome's empty Recent, which the press drew away);
-//! - This Mac's page, chosen from another page, reads its projects again
-//!   (Recent's, before Recent moved to the main window);
+//! - Open Folder… on an empty Recent opens the folder chosen (the press
+//!   turns Welcome to This Mac's page, drawing Recent away; This Mac's page
+//!   in the Settings window from 2026-12-01 until stage 1 of
+//!   `docs/design/welcome-back-plan.md` gave Welcome its Recent back);
+//! - Recent, chosen from another page, reads each device's projects again;
 //! - a device tab on Agents connects the server, which ends in Connected or
 //!   in why not, never in Connecting… for good;
 //! - Connect to Server says why a server couldn't be reached;
@@ -151,32 +151,32 @@ fn pressed_work_runs_to_its_end() {
     config.viewport = size(px(1036.0), px(800.0));
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
-    // Settings opens on General.
-    app.wait_for_within("id:page-general", long).unwrap();
-    app.wait_for_within("text:Code font", long).unwrap();
+    app.wait_for_within("id:page-projects", long).unwrap();
+    // Nothing is recent yet, so Welcome turned to Start an Analysis once
+    // it had read This Mac's projects.
+    app.wait_for_within("text:What do you have?", long).unwrap();
 
-    // ---- Open Folder… on This Mac's page opens the folder chosen ----
-    app.press("id:device-local").unwrap();
-    app.wait_for_within(
-        "text:No projects yet. Open a folder with your analysis to start one.",
-        long,
-    )
-    .unwrap();
+    // ---- Open Folder… on an empty Recent opens the folder chosen ----
+    app.press("id:page-projects").unwrap();
+    app.wait_for_within("id:recent-empty >> id:recent-open-folder", long)
+        .unwrap();
     app.on_pick_paths(vec![first.clone()]).unwrap();
-    app.press("id:open-folder").unwrap();
+    app.press("id:recent-open-folder").unwrap();
     app.wait_for_within("text:Trust atac?", long)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     app.press("text:Open in Restricted Mode").unwrap();
     app.wait_for_gone("text:Trust atac?", long).unwrap();
-    // The main window's ☰ menu's Settings… brings Settings back.
+    // The main window's ☰ menu brings Welcome back (its Settings… row, on
+    // General, until stage 4 of `docs/design/welcome-back-plan.md`).
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:mm-welcome", long).unwrap();
     app.press("id:mm-welcome").unwrap();
 
-    // ---- This Mac's page reads its projects again when it is chosen ----
+    // ---- Recent reads the projects again when it is chosen ----
+    app.press("id:page-general").unwrap();
     app.wait_for_within("text:Code font", long).unwrap();
     open_project(&socket, &project);
-    app.press("id:device-local").unwrap();
+    app.press("id:page-projects").unwrap();
     let row = format!("id:project-{}", project.display());
     app.wait_for_within(&row, long)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
