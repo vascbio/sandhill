@@ -149,35 +149,44 @@ mod rules {
         }
     }
 
-    /// Kani's proofs: every input up to the size in each one's comment.
+    /// Kani's proofs: every input up to the size in each one's comment,
+    /// one length at a time (`crate::kani_inputs`). Each unwind limit is
+    /// the longest loop the proof can reach, plus one or two. The first
+    /// run's sizes (8 bytes, 3 + 3 and 6, with limits up to 20) were too
+    /// big to finish.
     #[cfg(kani)]
     mod proofs {
         use super::*;
+        use crate::kani_inputs::every_text;
 
-        /// Every text of up to 8 bytes of UTF-8.
+        /// Every text of up to 5 bytes of UTF-8 (was 8): room for an escape
+        /// with text on both sides ("a%41b"), the old plus form the same
+        /// way ("a%+Ab") or two escapes in a row ("%+%41").
         #[kani::proof]
-        #[kani::unwind(12)]
+        #[kani::unwind(8)]
         fn checking_and_decoding_never_crash() {
-            let text: String = kani::bounded_any::<String, 8>();
-            decoding_never_crashes(&text);
+            every_text::<5>(decoding_never_crashes);
         }
 
-        /// Every hex digit between texts of up to 3 bytes each.
+        /// Every hex digit between texts of up to 2 bytes of UTF-8 each
+        /// (was 3): room for a percent sign, a plus sign or another hex
+        /// digit on either side. The texts are at most 7 bytes.
         #[kani::proof]
-        #[kani::unwind(12)]
+        #[kani::unwind(9)]
         fn the_old_plus_form_still_reads() {
-            let before: String = kani::bounded_any::<String, 3>();
             let digit: u8 = kani::any_where(|d: &u8| d.is_ascii_hexdigit());
-            let after: String = kani::bounded_any::<String, 3>();
-            plus_form_still_reads(&before, digit, &after);
+            every_text::<2>(|before| {
+                every_text::<2>(|after| plus_form_still_reads(before, digit, after));
+            });
         }
 
-        /// Every path of up to 6 bytes of UTF-8; encoded, at most 18.
+        /// Every path of up to 3 bytes of UTF-8 (was 6): one character of
+        /// up to three bytes, or slashes, percent signs, spaces and letters
+        /// mixed. Encoded, a path is at most 9 bytes.
         #[kani::proof]
-        #[kani::unwind(20)]
+        #[kani::unwind(11)]
         fn strict_decoding_of_an_encoded_path_gives_it_back() {
-            let path: String = kani::bounded_any::<String, 6>();
-            encoded_path_reads_back(&path);
+            every_text::<3>(encoded_path_reads_back);
         }
     }
 }

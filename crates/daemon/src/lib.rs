@@ -25,6 +25,8 @@ pub mod inline;
 pub mod irkernel;
 pub mod jobs;
 pub mod journal;
+#[cfg(kani)]
+mod kani_inputs;
 pub mod kernel;
 pub mod kernel_versions;
 pub mod kernelspecs;
