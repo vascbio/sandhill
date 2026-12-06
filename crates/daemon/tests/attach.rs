@@ -705,12 +705,11 @@ fn wire_fixture(root: &Path, mode: &str) -> tokio::process::Child {
 }
 
 #[tokio::test]
-#[ignore = "refusing an unknown build may break working connections; waits for Juanjose"]
-async fn an_unreadable_attach_executable_cannot_verify_an_older_daemon() {
+async fn an_unreadable_attach_executable_reports_permissions() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let state = common::tempdir().unwrap();
-    let attach = state.path().join("sandhilld-attach");
+    let attach = state.path().join("TP53-sandhilld-attach");
     std::fs::copy(DAEMON, &attach).unwrap();
     // An execute-only copy can run, but build_id cannot hash its bytes.
     std::fs::set_permissions(&attach, std::fs::Permissions::from_mode(0o111)).unwrap();
@@ -721,24 +720,24 @@ async fn an_unreadable_attach_executable_cannot_verify_an_older_daemon() {
         }
         Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied),
     }
-    let _legacy = wire_fixture(state.path(), "legacy-ready");
+    let mut legacy = wire_fixture(state.path(), "legacy-ready");
     wait_for_socket(&state.path().join("sandhilld.sock")).await;
     let mut command = Command::new(&attach);
     command
         .envs(common::daemon_env(state.path(), false))
         .arg("--state-dir")
         .arg(state.path())
-        .args(["attach", "--start", "--confirm-exit"]);
-    let (client, _bridge) = Client::connect_command(command).await.unwrap();
-    let reply = tokio::time::timeout(Duration::from_secs(30), client.ping())
+        .args(["attach", "--start", "--confirm-exit"])
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(30), command.output())
         .await
-        .expect("attach did not finish checking the older daemon");
-    if let Ok(reply) = reply {
-        assert_ne!(
-            reply.build, "legacy-fixture",
-            "reused a daemon of unknown build"
-        );
-    }
+        .expect("attach did not finish checking the older daemon")
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "reused an older daemon: {stderr}");
+    assert!(stderr.contains("Check its file permissions"), "{stderr}");
+    assert!(legacy.try_wait().unwrap().is_none());
+    assert!(!state.path().join("stop-acknowledged").exists());
 }
 
 #[tokio::test]

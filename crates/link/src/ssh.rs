@@ -85,6 +85,11 @@ pub(crate) async fn connect(
             "ARM Linux servers aren't supported in this build of Sandhill.".into(),
         ));
     }
+    if server.daemon_unreadable {
+        return Err(Error::Failed(
+            "Cannot read sandhilld. Check its file permissions and try again.".into(),
+        ));
+    }
     let builds = Builds::new(options);
     let mut daemon = builds.find(&server, "sandhilld")?;
     let has_daemon = matches!(
@@ -211,6 +216,7 @@ struct Server {
     current: bool,
     legacy: bool,
     installed: Option<Installed>,
+    daemon_unreadable: bool,
     /// Whether R is on that `PATH`.
     r: bool,
     /// The sha256 of the Ark the app installed, if there is one.
@@ -287,8 +293,12 @@ else
   d=$(PATH="${p:-$PATH}"; command -v sandhilld 2>/dev/null)
 fi
 if [ -n "$d" ] && [ -x "$d" ]; then
-  h=$(sha256sum "$d" 2>/dev/null || shasum -a 256 "$d" 2>/dev/null)
-  echo "installed=${h%% *} $d"
+  if [ -r "$d" ]; then
+    h=$(sha256sum "$d" 2>/dev/null || shasum -a 256 "$d" 2>/dev/null)
+    echo "installed=${h%% *} $d"
+  else
+    echo "daemon_unreadable=yes"
+  fi
 fi
 (PATH="${p:-$PATH}"; command -v R >/dev/null 2>&1) && echo "r=yes"
 a="$bin/ark"
@@ -372,6 +382,7 @@ fn parse_probe(text: &str, marker: &str) -> Option<Server> {
             "ruff" => server.ruff = Some(value.trim().to_string()).filter(|h| h.len() == 64),
             "current" => server.current = value == "yes",
             "legacy" => server.legacy = value == "yes",
+            "daemon_unreadable" => server.daemon_unreadable = value == "yes",
             "installed" => {
                 server.installed = value.split_once(' ').and_then(|(sha256, path)| {
                     (sha256.len() == 64).then(|| Installed {
@@ -862,6 +873,7 @@ mod tests {
                     path: format!("/home/me/{DAEMON_PATH}"),
                     sha256: hash.clone(),
                 }),
+                daemon_unreadable: false,
                 r: true,
                 ark: Some(hash),
                 ty: None,

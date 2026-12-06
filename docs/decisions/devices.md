@@ -13,6 +13,11 @@ where an older plan differs, this wins.
   Python, Ark for R; IRkernel also works).
 - Every kernel output is journaled by the daemon so clients can disconnect and
   replay. Never make output delivery depend on a client being connected.
+- The app requires the same protocol version from the daemon and a readable
+  `sandhilld` bridge. A manually installed server daemon can connect without an
+  app build if it meets both checks. A protocol mismatch gives an update
+  message, and an unreadable bridge gives a file permissions message
+  (Juanjose, 2026-12-05).
 
 ## Quitting and closing
 - Quitting defaults to keeping background work. The alternate choice stops all
