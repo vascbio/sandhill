@@ -188,6 +188,8 @@ fn create_project(
         fs::create_dir(&data)?;
         fs::create_dir(dest.join("results"))?;
         fs::create_dir(dest.join(".sandhill"))?;
+        // Every change to the record holds its lock, its first one too.
+        let _record = record_lock(&dest)?;
         if language == GuidedLanguage::Python {
             super::python_run::write_templates(&dest)?;
         }
@@ -372,6 +374,7 @@ pub fn start_again(project: &Path, language: GuidedLanguage) -> Result<PathBuf> 
         ))
     })?;
     if copy_counted {
+        let _record = record_lock(&result)?;
         let mut fresh = read(&result)?;
         fresh.steps[..3].clone_from_slice(&analysis.steps[..3]);
         save_record(&result, &fresh)?;
@@ -1802,11 +1805,33 @@ pub(super) fn record_lock(project: &Path) -> Result<fs::File> {
 }
 
 pub(super) fn save_record(project: &Path, analysis: &GuidedAnalysis) -> Result<()> {
+    sandhill_proto::rule!(
+        "every change to analysis.json holds its lock",
+        record_locked(project),
+        "{}",
+        project.display()
+    );
     write_atomic(
         &project.join(GUIDED_RECORD),
         &serde_json::to_vec_pretty(analysis)?,
     )
     .context("cannot save the analysis")
+}
+
+/// Whether the analysis record's lock is held: another open of its lock
+/// file can't take it, as locks conflict between open files even within
+/// one process. For the runtime check in [`save_record`].
+fn record_locked(project: &Path) -> bool {
+    let Ok(file) = fs::File::open(project.join(".sandhill/.analysis-record.lock")) else {
+        return false;
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
+        Err(_) => true,
+    }
 }
 
 pub(super) fn file_sha256(path: &Path) -> Result<String> {
@@ -2338,6 +2363,21 @@ mod tests {
         assert!(!text.contains(['—', '–']));
     }
 
+    /// A new analysis writes its first record under the record's lock, as
+    /// every later change does: a runtime check found it didn't.
+    #[test]
+    fn a_new_analysis_writes_its_first_record_under_the_lock() {
+        const LOCKED: &str = "every change to analysis.json holds its lock";
+        let before = sandhill_proto::rules::checked(LOCKED);
+        let dir = crate::quick::test_common::tempdir().unwrap();
+        let project = made(dir.path());
+        assert!(sandhill_proto::rules::checked(LOCKED) > before);
+        assert!(
+            !record_locked(&project),
+            "the lock is let go once it is made"
+        );
+    }
+
     #[test]
     fn a_record_with_a_repeated_step_can_be_saved_after_reopening() {
         let dir = crate::quick::test_common::tempdir().unwrap();
@@ -2347,7 +2387,10 @@ mod tests {
         old.steps[0].sentence = Some("TP53 samples are ready.".into());
         let samples = old.steps[0].clone();
         old.steps.push(GuidedStep::new(samples.id));
-        save_record(&project, &old).unwrap();
+        {
+            let _record = record_lock(&project).unwrap();
+            save_record(&project, &old).unwrap();
+        }
 
         let mut reopened = read(&project).unwrap();
         assert_eq!(reopened.steps[0], samples);
