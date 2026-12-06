@@ -583,6 +583,11 @@ Welcome, closing projects one by one, New Window) and
    (`welcome`); the empty Recent's buttons; a folder and a table dropped
    on Welcome; A project folder opening the folder window; the microscope
    images and Name and place steps from Welcome (`images_start`, moved).
+   Built on 2026-12-06 (tests `welcome_start`, `welcome_sidebar`,
+   `welcome`, `images_start`). One thing the plan didn't say: Welcome
+   reads the devices' projects again as its window opens, as bringing it
+   back already did, because the main window's Start page may have read
+   them first; without it Welcome never learnt that nothing was recent.
 2. **Sandhill starts on Welcome.** No reopening at start; last time's
    projects first in Recent; a folder on the command line opens the main
    window; Welcome's first-run R and Python offer comes back; the Start

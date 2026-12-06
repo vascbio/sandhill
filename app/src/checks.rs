@@ -114,8 +114,9 @@
 //!   Your samples' menus and panels (`quick::samples::view::check`);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
 //!   `close-window`: the main window's red button (the same question);
-//! - `settings COMMAND`: one of the Settings window's
-//!   (`src/welcome/checks.rs`); `welcome COMMAND` is another name for it;
+//! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`);
+//!   `settings COMMAND` is another name for it (the window was the
+//!   Settings window from 2026-12-01 to 2026-12-06);
 //! - `start COMMAND`: one of the main window's Start page's (`state`, `row`,
 //!   `menu`, `pin`, `choice`, `back`, `open-folder`, `drop`, `set-up`,
 //!   `close`: `src/welcome/start_page.rs`);
@@ -293,8 +294,8 @@ async fn run(dir: &std::path::Path, line: &str) {
     };
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.trim().to_string();
-    // The Settings window's own commands (`settings page general`...);
-    // `welcome` is another name for them, as before stage 5.
+    // Welcome's own commands (`welcome page general`...); `settings` is
+    // another name for them, as from 2026-12-01 to 2026-12-06.
     if cmd == "settings" || cmd == "welcome" {
         match crate::welcome::checks::run(&arg).await {
             Ok(said) => log(dir, &format!("did: {line}{said}")),

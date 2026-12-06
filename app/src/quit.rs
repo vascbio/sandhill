@@ -119,8 +119,7 @@ pub fn active() -> bool {
 }
 
 /// Makes ⌘Q and the Quit item ask first, for as long as the window that
-/// calls it is open (the main window and the Settings window both do); it
-/// asks in the main window.
+/// calls it is open (Welcome and the main window both do).
 pub fn install() {
     desktop::on_quit_request(request);
 }
@@ -186,11 +185,11 @@ pub fn request() {
         s.show_details.set(false);
         s.phase.set(Phase::Asking);
     });
-    // Always in the main window, brought forward (stage 5 of
-    // `docs/design/done/welcome-to-main-window-plan.md`: never in Settings). It is
-    // always open; were it not, it opens on its Start page to ask.
+    // In the main window when it is open, else in Welcome (stage 1 of
+    // `docs/design/welcome-back-plan.md`; always the main window from
+    // 2026-12-01 to 2026-12-06).
     if !crate::shell::focus_main() {
-        desktop::open_window(crate::shell::window_spec(Vec::new(), 0));
+        crate::welcome::show();
     }
 }
 
@@ -388,14 +387,16 @@ fn save_failed(s: &State) {
     });
 }
 
-/// The card, over the main window: the only window that asks. While a
-/// project's linked data file card shows (quitting saves it), that card
-/// is in its place: one card at a time, Escape its alone.
-pub fn card() -> AnyElement {
+/// The card over a window: `here` says whether this window shows it (the
+/// main window when open, else Welcome). While a project's linked data
+/// file card shows (quitting saves it), that card is in its place: one
+/// card at a time, Escape its alone. Welcome shows the card only with no
+/// main window open, and then no project, nor any linked file, is open.
+pub fn card(here: impl Fn() -> bool + 'static) -> AnyElement {
     let s = state();
     let phase = s.phase;
     when(
-        move || phase.get() != Phase::Idle && !linked_card_shows(),
+        move || phase.get() != Phase::Idle && here() && !linked_card_shows(),
         move || card_view(&s),
     )
     .into_element()

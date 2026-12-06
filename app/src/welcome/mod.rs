@@ -6,18 +6,20 @@
 //! `docs/design/done/welcome-to-main-window-plan.md`); Welcome is a view over
 //! it. Disconnecting only releases that link, never work on a device.
 //!
-//! Since stage 5 of `docs/design/done/welcome-to-main-window-plan.md` the
-//! window is the Settings window, titled "Settings" (its code keeps
-//! Welcome's name): General, Agents, R and Python, Resources and Storage,
-//! Trusted Folders, then Devices. Sandhill starts on the main window; ⌘,,
-//! the ☰ menu's Settings… and the links from project windows open this one,
-//! 1036 wide and half the display high, never smaller than 800 × 600. A
-//! project chosen here opens in the main window and Settings hides; closing
-//! it only hides it, and it never asks to quit.
+//! Welcome is its own window, titled "Welcome to Sandhill", 1036 wide and
+//! half the display high, never smaller than 800 × 600: Start (Recent,
+//! Start an Analysis, R and Python), Devices (each device, Connect to
+//! Server…) and Settings (General, Agents, Resources and Storage, Trusted
+//! Folders). It opens on Recent, or on Start an Analysis when nothing is
+//! recent and no page was picked; ⌘, opens it on General. A project chosen
+//! here opens in the main window and Welcome hides. It was the Settings
+//! window from 2026-12-01 to 2026-12-06
+//! (`docs/design/done/welcome-to-main-window-plan.md`); stage 1 of
+//! `docs/design/welcome-back-plan.md` gave it its Start group back.
 //!
-//! Recent, Start an Analysis (`start_analysis`) and Explore a Table are the
-//! main window's Start page's (`start_page`, a second view over the same
-//! list); on this window they send it there.
+//! Until stage 4 of that plan the main window's Start page (`start_page`, a
+//! second view over the same list) also draws Recent, Start an Analysis
+//! (`start_analysis`) and Explore a Table.
 
 pub(crate) mod agent_pages;
 pub mod checks;
@@ -64,11 +66,11 @@ pub const CONTENT_PAD: f32 = 28.0;
 /// Welcome's opening width: the sidebar and the widest page, no wider, so
 /// lists don't end in empty space (Juanjose, 2026-11-13).
 pub const WELCOME_WIDTH: f32 = SIDEBAR_WIDTH + CONTENT_WIDTH + 2.0 * CONTENT_PAD;
-/// The Settings window's title, which the Window menu and Mission Control
-/// show (Welcome to Sandhill before stage 5 of
-/// `docs/design/done/welcome-to-main-window-plan.md`); the check aid finds the
-/// window by it.
-pub const SETTINGS_TITLE: &str = "Settings";
+/// Welcome's title, which the Window menu and Mission Control show
+/// ("Settings" from 2026-12-01 to 2026-12-06; stage 1 of
+/// `docs/design/welcome-back-plan.md`); the check aid finds the window by
+/// it.
+pub const WELCOME_TITLE: &str = "Welcome to Sandhill";
 
 /// What Welcome's right side shows; the sidebar selects it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,6 +217,8 @@ struct Inner {
     owner: Owner,
     server_attempt: Cell<u64>,
     problem_generation: Cell<u64>,
+    /// The user picked a page, so Welcome no longer moves by itself.
+    page_chosen: Cell<bool>,
     opening: Cell<bool>,
 }
 
@@ -240,10 +244,11 @@ impl Welcome {
         Welcome {
             devices,
             selected_host: signal(sandhill_link::LOCAL.to_string()),
-            // The Settings window opens on General; the Start page on Start
-            // an Analysis, Recent beside it.
+            // Welcome opens on Recent (stage 1 of
+            // `docs/design/welcome-back-plan.md`); the Start page on Start an
+            // Analysis, Recent beside it.
             page: signal(match surface {
-                Surface::Window => Page::General,
+                Surface::Window => Page::Projects,
                 Surface::Start => Page::Analysis,
             }),
             dialog: signal(None),
@@ -263,6 +268,7 @@ impl Welcome {
                 owner: Owner::current(),
                 server_attempt: Cell::default(),
                 problem_generation: Cell::default(),
+                page_chosen: Cell::default(),
                 opening: Cell::default(),
             }),
         }
@@ -363,17 +369,6 @@ impl Welcome {
             self.show_on_start(page, None);
             return;
         }
-        // The Settings window has no Recent, Start an Analysis or Explore
-        // a Table (stage 5): they are the main window's, on This Mac's
-        // Start page or a Start tab beside its projects; Recent is the
-        // Start page's other side.
-        if matches!(page, Page::Projects | Page::Analysis | Page::Explore) {
-            start_page::start_an_analysis(sandhill_link::LOCAL);
-            if page == Page::Explore {
-                Welcome::start_view().show_page(Page::Explore);
-            }
-            return;
-        }
         // An uninstall keeps Welcome on its report.
         if self.footprint.running() && page != Page::Footprint {
             return;
@@ -407,6 +402,7 @@ impl Welcome {
                 self.selected_host.set(self.ready.host_now());
             }
         }
+        self.inner.page_chosen.set(true);
         batch(|| {
             self.page.set(page);
             self.menu.set(None);
@@ -1041,6 +1037,19 @@ pub(crate) fn set_up_r_and_python() {
     ready::begin_first_setup(&w);
 }
 
+/// A device's projects were read: with nothing recent on this Mac, Welcome
+/// opens on Start an Analysis (Juanjose, 2026-11-21), unless a page was
+/// chosen.
+pub(crate) fn fetched(nothing_recent: bool) {
+    if let Some(w) = Welcome::current()
+        && nothing_recent
+        && !w.inner.page_chosen.get()
+        && w.page.get_untracked() == Page::Projects
+    {
+        w.page.set(Page::Analysis);
+    }
+}
+
 /// Opens a project in the main window, or brings it forward; Welcome then
 /// hides (`open_place`).
 pub fn open_project_window(host: &str, path: &str) {
@@ -1101,7 +1110,7 @@ pub fn window_spec() -> desktop::Window {
     crate::screens::place(
         desktop::window()
             .id("welcome")
-            .title(SETTINGS_TITLE)
+            .title(WELCOME_TITLE)
             .default_size(welcome_size())
             .attributes(attributes)
             .content(welcome_window),
@@ -1143,10 +1152,11 @@ fn hide() {
     }
 }
 
-/// Closing the Settings window (its red button, File → Close Window ⇧⌘W):
-/// it hides, and whatever it was doing goes on (an install, Resources' stop
-/// or clean, an uninstall's report, a sign-in). It never quits Sandhill,
-/// nor asks to (stage 5 of `docs/design/done/welcome-to-main-window-plan.md`).
+/// Closing Welcome (its red button, File → Close Window ⇧⌘W): it hides,
+/// and whatever it was doing goes on (an install, Resources' stop or clean,
+/// an uninstall's report, a sign-in). The main window is always open until
+/// stage 3 of `docs/design/welcome-back-plan.md`, which makes closing
+/// Welcome alone quit again.
 pub fn close_pressed() {
     hide();
 }
@@ -1180,7 +1190,7 @@ pub fn welcome_window() -> impl IntoElement {
     bar.height = Some(px(look::TITLE_BAR));
     bar.controls_offset = Some(point(px(12.0), px(10.0)));
     let mut attributes = WindowAttributes::default();
-    attributes.title = Some(SETTINGS_TITLE.into());
+    attributes.title = Some(WELCOME_TITLE.into());
     attributes.title_bar = Some(bar);
     attributes.min_size = Some(Some(size(px(800.0), px(600.0))));
     // Closing Welcome hides it while a project window is open; with none,
@@ -1198,6 +1208,11 @@ pub fn welcome_window() -> impl IntoElement {
     // opens and as servers are added, and keeps its links after Welcome
     // closes.
     w.devices.start();
+    // Each connected device's projects read again, as bringing Welcome
+    // back does (`show`): the main window may have read them before
+    // Welcome opened, and with nothing recent Welcome moves to Start an
+    // Analysis once they are read (`fetched`).
+    w.refresh();
 
     let p = wp();
     // Glass as the project windows have it (`glass.rs`): the Mac's blur,
@@ -1225,6 +1240,10 @@ pub fn welcome_window() -> impl IntoElement {
         .child(menus(&w))
         .child(dialogs(&w))
         .child(folder_dialog::render(&w))
+        // The quit question, here while no main window is open.
+        .child(crate::quit::card(|| {
+            crate::shell::Shell::current_shell().is_none()
+        }))
 }
 
 // ---- Sidebar -----------------------------------------------------------
@@ -1315,13 +1334,12 @@ fn sidebar(w: &Welcome) -> View {
         .child(brand())
 }
 
-/// The Settings window's rows (stage 5 of
-/// `docs/design/done/welcome-to-main-window-plan.md`, "The Settings window"):
-/// General, Agents, R and Python, Resources and Storage and Trusted
-/// Folders with no heading, then Devices (each device, Connect to
-/// Server…): eight rows with two devices. Recent and Start an Analysis
-/// live in the main window. Agents' tabs and Sandhill's Files keep their
-/// row selected.
+/// Start (Recent, Start an Analysis, R and Python), Devices (each device,
+/// Connect to Server…) and Settings (General, Agents, Resources and
+/// Storage, Trusted Folders): ten rows that all show at 600 points high
+/// with two devices (Juanjose, 2026-11-27, direction B; again from
+/// 2026-12-06, stage 1 of `docs/design/welcome-back-plan.md`). Agents' tabs
+/// and Sandhill's Files keep their row selected.
 fn sidebar_rows(w: &Welcome) -> View {
     let p = wp();
     let _ = w.tick.get();
@@ -1329,23 +1347,16 @@ fn sidebar_rows(w: &Welcome) -> View {
     let selected_host = w.selected_host.get();
     let mut list = view()
         .gap(px(look::GAP_2))
-        .child(page_row(w, Page::General, "settings", "General", &[]))
+        .child(sidebar_heading("Start"))
+        .child(page_row(w, Page::Projects, "history", "Recent", &[]))
         .child(page_row(
             w,
-            Page::Accounts,
-            "agent",
-            "Agents",
-            &[Page::Skills, Page::Connectors, Page::Usage],
+            Page::Analysis,
+            "plan",
+            "Start an Analysis",
+            &[Page::Explore],
         ))
         .child(page_row(w, Page::Ready, "languages", "R and Python", &[]))
-        .child(page_row(
-            w,
-            Page::Resources,
-            "resources",
-            "Resources and Storage",
-            &[Page::Footprint],
-        ))
-        .child(page_row(w, Page::Trusted, "lock", "Trusted Folders", &[]))
         .child(sidebar_heading("Devices").mt(px(look::GAP_12)));
     let machines = w.machines.get();
     for device in w.hosts() {
@@ -1414,6 +1425,24 @@ fn sidebar_rows(w: &Welcome) -> View {
             .test_id("connect-server")
             .on_press(move || add.ask_server()),
     )
+    // Named as Sandhill → Settings… (⌘,), which opens General.
+    .child(sidebar_heading("Settings").mt(px(look::GAP_12)))
+    .child(page_row(w, Page::General, "settings", "General", &[]))
+    .child(page_row(
+        w,
+        Page::Accounts,
+        "agent",
+        "Agents",
+        &[Page::Skills, Page::Connectors, Page::Usage],
+    ))
+    .child(page_row(
+        w,
+        Page::Resources,
+        "resources",
+        "Resources and Storage",
+        &[Page::Footprint],
+    ))
+    .child(page_row(w, Page::Trusted, "lock", "Trusted Folders", &[]))
 }
 
 /// The crane, the version and the line under it, at the sidebar's foot.
@@ -1538,6 +1567,7 @@ fn content(w: &Welcome) -> impl IntoElement {
         .h_full()
         .bg(p.bg)
         .element_ref(&w.page_scroll())
+        .test_id("welcome-page")
         // Folders dragged from Finder open as projects on this Mac, and
         // tables in Explore a Table (Juanjose, 2026-11-19).
         .on_file_drop(move |e: &FileDropEvent| {

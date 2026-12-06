@@ -737,7 +737,7 @@ pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
         .child(row_menu)
         .child(cards)
         .child(chooser)
-        .child(crate::quit::card())
+        .child(crate::quit::card(|| true))
 }
 
 /// One project's body, made once and kept while it is open; shown while

@@ -499,11 +499,16 @@ impl Devices {
         self.task(async move {
             let (ping, recent, sessions, terminals) =
                 (ping.await, recent.await, sessions.await, terminals.await);
+            let nothing_recent = host == sandhill_link::LOCAL
+                && prefs::quick_sessions().is_empty()
+                && recent.as_ref().is_ok_and(|list| list.is_empty());
+            let mut current = false;
             d.machines.update(|m| {
                 if let Some(machine) = m.get_mut(&host)
                     && machine.attempt == attempt
                     && machine.ready()
                 {
+                    current = true;
                     if let Ok(ping) = ping {
                         machine.home = Some(ping.home);
                     }
@@ -512,6 +517,10 @@ impl Devices {
                     machine.terminals = terminals.unwrap_or_default();
                 }
             });
+            // With nothing recent, Welcome moves to Start an Analysis.
+            if current {
+                crate::welcome::fetched(nothing_recent);
+            }
         });
     }
 
