@@ -189,7 +189,10 @@ analysis.qmd
   Mac connected, so the folder is always current.
 - A chunk's **id** is its label (`#| label: top-genes`, or
   `{r top-genes}` in R Markdown), else `chunk-<n>`, its place among the
-  chunks (`crates/daemon/src/qmd.rs`).
+  chunks (`crates/daemon/src/qmd.rs`). If two or more chunks would share
+  that id, Sandhill gives each a separate internal id so both can run and
+  keep their own results. The document text stays as written
+  (Juanjose, 2026-12-05).
 - **On open**, the app asks the daemon for the document's results
   (`FileOutputs`): each chunk's latest run from the journal, else from the
   folder. So results come back after closing the app, restarting the Mac,
@@ -199,16 +202,20 @@ analysis.qmd
 
 ### Tying results to chunks
 
-- **On open**: by label; else by id when the saved code still matches;
+- **On open**: by unique label; else by id when the saved code still matches;
   else by identical code (an unlabelled chunk that moved); else by id,
   marked "edited since run". Today's unused Source-to-cells switch
   matches much the same way (`as_quarto_notebook`: label or identical
-  code, then place).
+  code, then place). For an older result saved under a shared id, the
+  code and language must identify exactly one of its chunks. If the
+  owner is ambiguous, Sandhill asks for a rerun of the affected chunks
+  that still need results (Juanjose, 2026-12-05).
 - **While typing**: the editor carries each block with its line. A moment
   after typing stops, the app reads the chunks again and ties results by
-  label, then identical code, then order. Until then results stay where
-  they are, so typing a new fence (which turns the text below it into a
-  chunk until it is closed) does not make them jump.
+  unique label, then identical code, then order. The editor's carried
+  closing fences distinguish copies with the same code. Until then results
+  stay where they are, so typing a new fence (which turns the text below
+  it into a chunk until it is closed) does not make them jump.
 
 ### When a chunk is edited (stale)
 
@@ -219,7 +226,8 @@ Nothing runs again by itself.
 
 ### When a chunk moves
 
-- A labelled chunk keeps its id, so its result goes with it everywhere.
+- A uniquely labelled chunk keeps its id, so its result goes with it
+  everywhere.
 - An unlabelled chunk's result goes with it in the page. Its id changes
   with its place (`chunk-3` becomes `chunk-4`), so **on save** the app tells
   the daemon which ids moved, and the daemon moves the results in the

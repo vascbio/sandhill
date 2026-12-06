@@ -46,8 +46,7 @@ pub enum CellKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     /// The id outputs are journaled under: the `.ipynb` cell id, or the
-    /// Quarto chunk's label or `chunk-<n>`, as the daemon and the web UI
-    /// give it.
+    /// Quarto chunk id from the daemon's shared parser.
     pub id: String,
     pub kind: CellKind,
     pub source: String,

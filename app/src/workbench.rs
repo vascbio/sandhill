@@ -117,6 +117,14 @@ pub struct RunView {
     pub session: String,
 }
 
+/// Saved Quarto results whose old IDs were shared by several chunks.
+#[derive(Clone, Default, PartialEq)]
+pub struct RestoredQuarto {
+    /// Chunks that need to be rerun because their older result was ambiguous.
+    pub rerun: HashSet<String>,
+    legacy_ids: HashMap<String, String>,
+}
+
 /// An image fetched for the screen: a `data:` URL, or why it failed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Picture {
@@ -235,6 +243,7 @@ pub struct Workbench {
     pub session: Signal<Session>,
     /// The latest run of each cell, by cell id.
     pub cell_runs: Signal<HashMap<String, RunView>>,
+    pub restored_quarto: Signal<RestoredQuarto>,
     /// Cells sent to run whose run hasn't started yet.
     pub waiting: Signal<Vec<String>>,
     pub pictures: Signal<HashMap<String, Picture>>,
@@ -360,6 +369,7 @@ struct Parked {
     session: Session,
     live_kernel: Option<String>,
     cell_runs: HashMap<String, RunView>,
+    restored_quarto: RestoredQuarto,
     runs: HashMap<String, RunEvents>,
     markdown_rendered: bool,
     /// Cells sent to run while its kernel was starting.
@@ -408,6 +418,7 @@ impl Workbench {
             doc_error: signal(None),
             session: signal(Session::None),
             cell_runs: signal(HashMap::new()),
+            restored_quarto: signal(RestoredQuarto::default()),
             waiting: signal(Vec::new()),
             pictures: signal(HashMap::new()),
             pages: signal(HashMap::new()),
@@ -1043,6 +1054,7 @@ impl Workbench {
         self.session.set(Session::None);
         self.live_kernel.set(None);
         self.cell_runs.set(HashMap::new());
+        self.restored_quarto.set(RestoredQuarto::default());
         self.waiting.set(Vec::new());
         self.focused_cell.set(None);
         self.selected_cell.set(None);
@@ -1125,6 +1137,7 @@ impl Workbench {
             session: self.session.get_untracked(),
             live_kernel: self.live_kernel.get_untracked(),
             cell_runs: self.cell_runs.get_untracked(),
+            restored_quarto: self.restored_quarto.get_untracked(),
             runs: std::mem::take(&mut *self.inner.runs.borrow_mut()),
             markdown_rendered: self.markdown_rendered.get_untracked(),
             waiting: self.waiting.get_untracked(),
@@ -1166,6 +1179,7 @@ impl Workbench {
             self.waiting.set(parked.waiting);
             self.live_kernel.set(parked.live_kernel);
             self.cell_runs.set(parked.cell_runs);
+            self.restored_quarto.set(parked.restored_quarto);
             self.markdown_rendered.set(parked.markdown_rendered);
             self.notebook.set(Some(nb.clone()));
         });
@@ -1774,17 +1788,33 @@ impl Workbench {
                     .max_by_key(|c| c.started_ms)
                     .map(|c| c.session.clone());
                 let mut views = HashMap::new();
-                // A Quarto page's results go to their chunks as the plan
-                // ties them (by label, by id with the same code, by
-                // identical code, by id); a notebook's by cell id.
+                // A Quarto page can also have older results whose ID was
+                // shared by more than one chunk. A notebook uses cell IDs.
                 let mine: Vec<(String, sandhill_proto::CellOutputs)> = match &page_chunks {
                     Some(found) => {
                         let tied = crate::quarto_page::chunks::tie_saved(found, &saved.cells);
+                        wb.restored_quarto.set(RestoredQuarto {
+                            rerun: tied
+                                .rerun
+                                .into_iter()
+                                .map(|i| found[i].cell_id.clone())
+                                .collect(),
+                            legacy_ids: tied
+                                .legacy
+                                .into_iter()
+                                .map(|(chunk, old)| {
+                                    (
+                                        found[chunk].cell_id.clone(),
+                                        saved.cells[old].cell_id.clone(),
+                                    )
+                                })
+                                .collect(),
+                        });
                         let mut cells: Vec<Option<sandhill_proto::CellOutputs>> =
                             saved.cells.into_iter().map(Some).collect();
                         found
                             .iter()
-                            .zip(tied)
+                            .zip(tied.runs)
                             .filter_map(|(chunk, tie)| {
                                 Some((chunk.cell_id.clone(), cells[tie?].take()?))
                             })
@@ -2087,6 +2117,22 @@ impl Workbench {
             .insert(id.to_string(), code.to_string());
     }
 
+    /// Include any old result known to belong to a Quarto chunk being cleared.
+    pub(crate) fn quarto_clear_ids(&self, ids: &[String]) -> Vec<String> {
+        self.restored_quarto.with_untracked(|restored| {
+            self.page.chunks.with_untracked(|chunks| {
+                ids.iter()
+                    .chain(
+                        ids.iter()
+                            .filter_map(|id| restored.legacy_ids.get(id))
+                            .filter(|old| !chunks.iter().any(|chunk| &chunk.id == *old)),
+                    )
+                    .cloned()
+                    .collect()
+            })
+        })
+    }
+
     /// Cells' ids changed (`(old, new)` pairs; a Quarto page's unlabelled
     /// chunk moved, which changes its `chunk-<n>`): their runs, the runs
     /// still under way and waiting ones, and their code, move to the new
@@ -2110,6 +2156,20 @@ impl Workbench {
             }
         };
         self.cell_runs.update(|runs| moved(runs));
+        self.restored_quarto.update(|restored| {
+            let current_id = |id: String| match map.get(id.as_str()) {
+                Some(&new) => new.to_string(),
+                None => id,
+            };
+            restored.rerun = std::mem::take(&mut restored.rerun)
+                .into_iter()
+                .map(current_id)
+                .collect();
+            restored.legacy_ids = std::mem::take(&mut restored.legacy_ids)
+                .into_iter()
+                .map(|(id, old)| (current_id(id), old))
+                .collect();
+        });
         for run in self.inner.runs.borrow_mut().values_mut() {
             if let Some(new) = run.cell.as_deref().and_then(|c| map.get(c)) {
                 run.cell = Some(new.to_string());
@@ -2645,6 +2705,9 @@ impl Workbench {
                 if event.msg_type == sandhill_proto::EVENT_SESSION_ENDED {
                     doc.session = Session::Failed("The kernel stopped".into());
                 } else if let Some((cell, view, _)) = apply_event(&mut doc.runs, &event) {
+                    if event.msg_type == sandhill_proto::EVENT_RUN_FINISHED {
+                        doc.restored_quarto.rerun.remove(&cell);
+                    }
                     doc.cell_runs.insert(cell, view);
                 }
             }
@@ -2670,6 +2733,14 @@ impl Workbench {
                 r.insert(cell.clone(), view.clone());
             });
             if finished_now {
+                if self
+                    .restored_quarto
+                    .with_untracked(|r| r.rerun.contains(&cell))
+                {
+                    self.restored_quarto.update(|r| {
+                        r.rerun.remove(&cell);
+                    });
+                }
                 // Run All: a next-cell suggestion waits for the last cell.
                 let more = self.waiting.with_untracked(|w| !w.is_empty())
                     || self

@@ -4,13 +4,20 @@
 //! same id in both, as outputs are saved under it; `tests/fixtures/chunks.json`
 //! holds the cases.
 
+use std::collections::{HashMap, HashSet};
+
+const COLLISION_PREFIX: &str = "quarto-id-";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chunk {
     /// Lower-case engine name: `r`, `python`, ...
     pub language: String,
     pub label: Option<String>,
-    /// The label, else `chunk-<position>` (1-based, among executable chunks).
+    /// The unique ID used for runs and edits.
     pub cell_id: String,
+    /// The label or `chunk-<position>` used by older versions. All chunks
+    /// with this same ID have a separate `cell_id` when it collides.
+    pub legacy_id: String,
     /// Byte offsets of the opening fence line's start and the closing
     /// fence line's end.
     pub from: usize,
@@ -56,12 +63,14 @@ pub fn parse_chunks(text: &str) -> Vec<Chunk> {
             };
             let code = text[code_from..code_to.max(code_from)].to_string();
             let label = label_from(header_rest, &code);
+            let legacy_id = label
+                .clone()
+                .unwrap_or_else(|| format!("chunk-{}", chunks.len() + 1));
             let last_line = if closed { end } else { lines.len() - 1 };
             chunks.push(Chunk {
                 language: language.to_lowercase(),
-                cell_id: label
-                    .clone()
-                    .unwrap_or_else(|| format!("chunk-{}", chunks.len() + 1)),
+                cell_id: legacy_id.clone(),
+                legacy_id,
                 label,
                 from: lines[start].start,
                 to: lines[last_line].end,
@@ -75,7 +84,38 @@ pub fn parse_chunks(text: &str) -> Vec<Chunk> {
         }
         i = if closed { end + 1 } else { lines.len() };
     }
+    distinguish_collisions(&mut chunks);
     chunks
+}
+
+fn distinguish_collisions(chunks: &mut [Chunk]) {
+    let mut occupied = HashSet::new();
+    let mut next_number = HashMap::new();
+    for chunk in &*chunks {
+        if !occupied.insert(chunk.legacy_id.clone()) {
+            next_number.insert(chunk.legacy_id.clone(), 1);
+        }
+    }
+    for chunk in chunks {
+        let Some(number) = next_number.get_mut(&chunk.legacy_id) else {
+            continue;
+        };
+        loop {
+            let id = format!("{COLLISION_PREFIX}{number}-{}", chunk.legacy_id);
+            *number += 1;
+            if occupied.insert(id.clone()) {
+                chunk.cell_id = id;
+                break;
+            }
+        }
+    }
+}
+
+/// The original ID encoded in a disambiguated ID. A label can also have
+/// this shape, so callers check the document's legacy IDs first.
+pub fn collision_base(id: &str) -> Option<&str> {
+    let (number, base) = id.strip_prefix(COLLISION_PREFIX)?.split_once('-')?;
+    (number.parse::<usize>().ok()? > 0).then_some(base)
 }
 
 /// The kernel the YAML front matter names with `jupyter: python3` or
@@ -260,7 +300,6 @@ mod tests {
 
     proptest! {
         #[test]
-        #[ignore = "repeated chunk labels share an ID, awaiting Juanjose's decision on chunk IDs"]
         fn repeated_labels_have_distinct_chunk_ids(
             label in prop::sample::select(vec!["setup", "TP53", "GAPDH"]),
         ) {
@@ -273,7 +312,6 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "labels can share an ID with unlabelled chunks, awaiting Juanjose's decision on chunk IDs"]
         fn explicit_label_and_unlabelled_position_have_distinct_chunk_ids(
             preceding in 0..10usize,
         ) {
@@ -286,6 +324,28 @@ mod tests {
             prop_assert_eq!(chunks.len(), position);
             prop_assert_ne!(&chunks[preceding].cell_id, &chunks[preceding + 1].cell_id);
         }
+    }
+
+    #[test]
+    fn duplicate_gene_chunks_do_not_take_an_existing_label() {
+        let text = concat!(
+            "```{r setup}\nsummary(TP53_counts)\n```\n\n",
+            "```{r setup}\nsummary(GAPDH_counts)\n```\n\n",
+            "```{r quarto-id-1-setup}\nsummary(ACTB_counts)\n```\n",
+        );
+        let chunks = parse_chunks(text);
+        let ids: Vec<_> = chunks.iter().map(|chunk| chunk.cell_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "quarto-id-2-setup",
+                "quarto-id-3-setup",
+                "quarto-id-1-setup"
+            ]
+        );
+        assert_eq!(chunks[0].label.as_deref(), Some("setup"));
+        assert_eq!(chunks[1].label.as_deref(), Some("setup"));
+        assert_eq!(chunks[2].label.as_deref(), Some("quarto-id-1-setup"));
     }
 
     /// The cases the app's parser is tested against too.

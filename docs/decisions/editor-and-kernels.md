@@ -71,6 +71,10 @@ by sentence); where an older plan differs, this wins.
     in today's Source view, so he can look and undo before saving
     (Juanjose, 2026-12-04, Q622). This replaces the plan's "make the
     change, save" for the cell tools before phase 3.
+- When two Quarto chunks would share an id, each gets its own internal
+  id and keeps its own results. The document text stays as written.
+  Sandhill asks for a rerun when it cannot identify the owner of an
+  older saved result (Juanjose, 2026-12-05).
 - Clicking notebook code or output strengthens both frame borders without
   changing width or showing a left selection stripe. [Replaced for Quarto
   on 2026-12-04: the Quarto page has no cells to select, and the caret

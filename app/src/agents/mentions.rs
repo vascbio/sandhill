@@ -385,7 +385,9 @@ pub(super) fn open_cells(wb: &Workbench, path: &str) -> Option<Vec<DocCell>> {
                 chunk += 1;
                 let name = match notebook.format {
                     Format::Ipynb => format!("cell {}", index + 1),
-                    _ if cell.id.starts_with("chunk-") => format!("chunk {chunk}"),
+                    Format::Quarto => notebook
+                        .chunk_label(index)
+                        .map_or_else(|| format!("chunk {chunk}"), str::to_string),
                     _ => cell.id.clone(),
                 };
                 DocCell {
