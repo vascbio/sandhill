@@ -5,14 +5,9 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 
 | Sandhill ID | Legacy mockup IDs | Source | Substitution note |
 |---|---|---|---|
-| `layout.left` |  | `sandhill/icons/layout-columns.svg` | The title bar's left-panes toggle: a window in three columns (Juanjose, 2026-11-26). |
-| `layout.left.on` | i-sbl | `sandhill/icons/layout-left-on.svg` | The left panes' column filled while they show. |
-| `layout.middle` |  | `sandhill/icons/layout-columns.svg` | The title bar's middle-column toggle: the same window. |
-| `layout.middle.on` |  | `sandhill/icons/layout-middle-on.svg` | The middle column filled while it shows. |
-| `layout.right` |  | `sandhill/icons/layout-columns.svg` | The title bar's right column toggle: the same window. |
-| `layout.right.on` |  | `sandhill/icons/layout-right-on.svg` | The right column filled while it shows. |
-| `layout.bottom` |  | `sandhill/icons/layout-console.svg` | The title bar's Console toggle: the same window with the Console's place under the middle column (Juanjose's design for the window, 2026-11-28). |
-| `layout.bottom.on` |  | `sandhill/icons/layout-console-on.svg` | The Console's place filled while it shows. |
+| `layout.left` |  | `sandhill/icons/layout-left.svg` | The title bar's left panes button in the shape of Apple's sidebar: a window with a narrow sidebar on the left, set off by a line, three short list lines in it; the same shown or hidden (Juanjose, 2026-12-06). |
+| `layout.right` |  | `sandhill/icons/layout-right.svg` | The title bar's right panes button: the left panes' window mirrored (Juanjose, 2026-12-06). |
+| `layout.bottom` |  | `sandhill/icons/layout-bottom.svg` | The title bar's Console button: the same window with a panel along the bottom, a short line of text in it (Juanjose, 2026-12-06). |
 | `pane.maximize` |  | `lucide/icons/maximize.svg` | Corners out: the pane fills the window (Juanjose, 2026-11-13). |
 | `pane.restore` |  | `lucide/icons/minimize.svg` | Corners in: back from filling the window. |
 | `welcome` |  | `lucide/icons/house.svg` |  |

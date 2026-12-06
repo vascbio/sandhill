@@ -7,50 +7,17 @@
       "group": "window",
       "label": "Show or hide the left panes"
     },
-    "layout.left.on": {
-      "file": "system/layout.left.on.svg",
-      "kind": "system",
-      "group": "window",
-      "label": "Left panes (shown)",
-      "v31": [
-        "i-sbl"
-      ]
-    },
-    "layout.middle": {
-      "file": "system/layout.middle.svg",
-      "kind": "system",
-      "group": "window",
-      "label": "Show or hide the middle column"
-    },
-    "layout.middle.on": {
-      "file": "system/layout.middle.on.svg",
-      "kind": "system",
-      "group": "window",
-      "label": "Middle column (shown)"
-    },
     "layout.right": {
       "file": "system/layout.right.svg",
       "kind": "system",
       "group": "window",
       "label": "Show or hide the right panes"
     },
-    "layout.right.on": {
-      "file": "system/layout.right.on.svg",
-      "kind": "system",
-      "group": "window",
-      "label": "Right panes (shown)"
-    },
     "layout.bottom": {
       "file": "system/layout.bottom.svg",
       "kind": "system",
       "group": "window",
       "label": "Show or hide the Console"
-    },
-    "layout.bottom.on": {
-      "file": "system/layout.bottom.on.svg",
-      "kind": "system",
-      "group": "window",
-      "label": "Console (shown)"
     },
     "pane.maximize": {
       "file": "system/pane.maximize.svg",

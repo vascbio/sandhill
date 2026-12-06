@@ -1,6 +1,6 @@
 # Sandhill icons
 
-Sandhill's 191 shared interface, file, folder, language and integration icons
+Sandhill's 186 shared interface, file, folder, language and integration icons
 use [Gruvbox Material Icons](https://github.com/navernoedenis/gruvbox-material-icons),
 [Lucide](https://github.com/lucide-icons/lucide) and
 [Developer Icons](https://github.com/xandemon/developer-icons), selected by
@@ -10,8 +10,8 @@ bioinformatics folders added on 2026-11-16; Jupyter, Quarto, Word,
 PowerPoint and Snakemake drawn without their owners' logos on 2026-11-26). The look refresh (Juanjose,
 2026-11-26) adds the new pane buttons, a down arrow, a gauge and a page
 with lines from Lucide, and draws the title bar's three layout toggles
-(each with an "on" version, its column filled) and a filled stop in
-Lucide's style; the 2026-11-14 pane-height drawings and the old sidebar
+(each with an "on" version, its column filled; replaced on 2026-12-06,
+below) and a filled stop in Lucide's style; the 2026-11-14 pane-height drawings and the old sidebar
 toggles are retired, and `stop` is the filled square
 (`../../look-refresh-plan.md`, step 27). This replaces Atom Material.
 The title bar uses Simple Icons' Tux for Linux and Lucide's monitor on a
@@ -25,10 +25,15 @@ Lucide (his answer after stage 1): Manage resources and storage is a
 monitor with a cog (`resources`), R and Python building blocks
 (`languages`), Codex's Read Only mode an open book (`read.only`) and the
 folder chooser's hidden files a folder with a dot (`files.hidden`); the
-crossed-out eye went. The title bar's Console button joins the layout
-buttons' family, drawn for Sandhill: the window in three columns with the
-Console's place under the middle, filled while it shows (`layout.bottom`,
-`layout.bottom.on`).
+crossed-out eye went. The title bar's buttons that show and hide columns
+follow Apple's look (Juanjose, 2026-12-06), drawn for Sandhill in
+Lucide's line and not copied from Apple's symbols: the left panes' a
+window with a narrow sidebar on the left and three short list lines in
+it (`layout.left`), the right panes' its mirror (`layout.right`), and the
+Console's the same window with a panel along the bottom and a short line
+of text in it (`layout.bottom`). Each is one icon whether its column is
+shown or hidden; the "on" versions and the middle column's icons are
+gone.
 The cell map (2026-12-04, `../../cell-map-plan.md`) takes Lucide's scatter
 chart for its button in Variables (`cellmap`) and its four corners for Fit
 (`fit`).
@@ -40,7 +45,7 @@ Open [`preview.html`](preview.html) for every current icon in light and dark the
 
 | Output folder | Purpose | Count |
 |---|---|---|
-| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 127 |
+| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 122 |
 | `bio/` | File types, including bioinformatics formats | 43 |
 | `folders/` | Project, data, results, figures, notebooks, QC, FASTQ, BAM, 10x output and other folders: one quiet folder, the emblem in its family's colour | 14 |
 | `agents/` | Claude Code, Codex and saved conversation history | 3 |
