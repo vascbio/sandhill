@@ -24,7 +24,7 @@ mod pipeline;
 mod projects;
 mod quick;
 mod reads;
-#[cfg(any(test, kani))]
+#[cfg(test)]
 mod rules;
 mod sessions;
 mod skills;
@@ -173,8 +173,9 @@ pub fn decode_base64(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
 }
 
 /// Bytes as lowercase hexadecimal, the way checksums are written. Each
-/// digit is looked up rather than formatted: Rust's formatting is far too
-/// big for Kani's proof of this rule (`rules`) to finish.
+/// digit is looked up rather than formatted, as written for Kani's proof
+/// of this rule, removed on 2026-12-06; the property test (`rules`)
+/// checks it matches formatting.
 pub fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(bytes.len() * 2);
@@ -187,8 +188,9 @@ pub fn hex(bytes: &[u8]) -> String {
 
 /// `word` as one word to a POSIX shell (`sh`): quoted whole, its own
 /// quotes written as `'\''`. Built a character at a time, without
-/// `format!` or `replace`, which are far too big for Kani's proof of
-/// this rule (`rules`) to finish.
+/// `format!` or `replace`, as written for Kani's proof of this rule,
+/// removed on 2026-12-06; the property test (`rules`) checks it matches
+/// them.
 pub fn shell_quote(word: &str) -> String {
     let mut quoted = String::with_capacity(word.len() + 2);
     quoted.push('\'');

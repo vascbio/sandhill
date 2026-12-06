@@ -64,9 +64,9 @@ pub fn decode_legacy_lossy(text: &str) -> String {
 }
 
 /// Rules the property tests try (`docs/design/property-tests-plan.md`,
-/// sections 3.1 and 3.8), each one function that asserts it. Kani proved
-/// them for short texts until 2026-12-06, when its proofs were removed:
-/// even texts of 2 to 5 bytes ran out of time, because the rules are the
+/// sections 3.1 and 3.8), each one function that asserts it. Kani's
+/// proofs of them, for short texts, were removed on 2026-12-06: even
+/// texts of 2 to 5 bytes ran out of time, because the rules are the
 /// heavy parts themselves (percent-encoding's formatting, UTF-8 decoding
 /// with replacement, searching for "%+").
 #[cfg(test)]

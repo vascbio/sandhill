@@ -156,8 +156,8 @@ mod tests {
 /// The rule Kani proves for every name of up to 65 bytes, and the property
 /// test tries for others (`docs/design/property-tests-plan.md`, sections
 /// 3.2 and 3.8). The results folder checks its names the same way
-/// (`sidecar::blob_path`, proved beside it). Kani runs only in GitHub's
-/// Deep checks; normal builds leave out the `proofs` module.
+/// (`sidecar::blob_path`), with a property test of its own. Kani runs only
+/// in GitHub's Deep checks; normal builds leave out the `proofs` module.
 #[cfg(any(test, kani))]
 pub(crate) mod rules {
     use super::*;

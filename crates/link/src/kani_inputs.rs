@@ -25,18 +25,6 @@ pub(crate) fn every_text<const N: usize>(mut check: impl FnMut(&str)) {
     }
 }
 
-/// Every ASCII text of up to `N` characters, one length at a time, as
-/// `every_text` does for UTF-8.
-pub(crate) fn every_ascii_text<const N: usize>(mut check: impl FnMut(&str)) {
-    ascii_text::<N>(|text| {
-        for len in 0..=N {
-            if let Some(start) = text.get(..len) {
-                check(start);
-            }
-        }
-    });
-}
-
 /// Any ASCII text of exactly `N` characters: checking UTF-8 on dozens of
 /// unknown bytes would cost more than the rules it feeds.
 pub(crate) fn ascii_text<const N: usize>(check: impl FnOnce(&str)) {

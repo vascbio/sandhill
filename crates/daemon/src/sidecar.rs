@@ -466,12 +466,12 @@ mod tests {
     }
 }
 
-/// The rule Kani proves for every name of up to 65 bytes, and the property
-/// test tries for others (`docs/design/property-tests-plan.md`, sections
-/// 3.2 and 3.8), as for the blob store's own names (`blobs::rules`). Kani
-/// runs only in GitHub's Deep checks; normal builds leave out the `proofs`
-/// module.
-#[cfg(any(test, kani))]
+/// The rule the property test tries (`docs/design/property-tests-plan.md`,
+/// sections 3.2 and 3.8), as for the blob store's own names
+/// (`blobs::rules`). Kani's proof of it, for ASCII names of 63 to 65
+/// characters, was removed on 2026-12-06: it ran out of memory, though
+/// the blob store's own proof fits.
+#[cfg(test)]
 mod rules {
     use super::*;
     use crate::blobs::rules::sha256_name;
@@ -480,8 +480,7 @@ mod rules {
     /// travels with the project, never reaches outside its `blobs/`
     /// folder: only 64 lowercase hex digits make a path, and that path is
     /// the name inside `blobs/`. The path is compared as bytes, the
-    /// folder's then `/` then the name's: reading a path's parts is a
-    /// loop within a loop for Kani.
+    /// folder's then `/` then the name's.
     pub(super) fn results_folder_names_stay_in_blobs(name: &str) {
         let document = Path::new("/project/TP53.qmd");
         match blob_path(document, name) {
@@ -514,28 +513,6 @@ mod rules {
                     prop_assert_eq!(path.file_name(), Some(name.as_ref()));
                 }
             }
-        }
-    }
-
-    /// Kani's proof: every ASCII name of 63, 64 or 65 characters (was every
-    /// UTF-8 name of up to 65 bytes, whose length Kani didn't know), each
-    /// length its own text (`crate::kani_inputs`), so nothing is cut. Read
-    /// from the code, not proved here: a name of any other length, or with
-    /// a byte past ASCII, is refused the same way, as in `blobs`. The
-    /// second run (2026-12-06) ran out of memory: the proof cut texts with
-    /// `[..]` and compared the path's parent part by part. The unwind
-    /// limit is the 64 characters compared, plus two.
-    #[cfg(kani)]
-    mod proofs {
-        use super::*;
-        use crate::kani_inputs::ascii_text;
-
-        #[kani::proof]
-        #[kani::unwind(66)]
-        fn a_results_folder_name_never_reaches_outside_blobs() {
-            ascii_text::<63>(results_folder_names_stay_in_blobs);
-            ascii_text::<64>(results_folder_names_stay_in_blobs);
-            ascii_text::<65>(results_folder_names_stay_in_blobs);
         }
     }
 }

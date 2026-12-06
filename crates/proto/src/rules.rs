@@ -1,11 +1,10 @@
-//! Rules Kani proves for every short input, and the property tests try for
-//! longer ones (`docs/design/property-tests-plan.md`, section 3.8). Each
-//! rule is one function that asserts it, so both check the same thing:
+//! Rules the property tests try (`docs/design/property-tests-plan.md`,
+//! section 3.8), each one function that asserts it:
 //! - checksum hex (section 3.1): [`hex_reads_back`];
 //! - shell quoting (section 3.5): [`quoted_word_reads_back`].
 //!
-//! Kani runs only in GitHub's Deep checks; normal builds leave out the
-//! `proofs` module, and `cargo test` runs the property tests.
+//! Kani's proofs of them, for short inputs, were removed on 2026-12-06:
+//! even runs of up to 4 bytes and words of up to 3 ran out of memory.
 
 use crate::{hex, shell_quote};
 
@@ -32,9 +31,8 @@ pub(crate) fn quoted_word_reads_back(word: &str) {
 /// single-quoted parts (everything kept up to the next quote) and
 /// backslashes outside them (the next byte kept); otherwise `None`. It
 /// reads bytes: quotes, backslashes and line breaks are single bytes that
-/// are never part of a longer UTF-8 character, and reading bytes keeps
-/// Kani's proof small. The property test checks this against a real
-/// `/bin/sh`.
+/// are never part of a longer UTF-8 character. The property test checks
+/// this against a real `/bin/sh`.
 fn read_as_sh(text: &str) -> Option<Vec<u8>> {
     let mut word = Vec::new();
     let mut quoted = false;
@@ -86,8 +84,8 @@ mod tests {
             prop_assert_eq!(hex(&bytes), formatted);
         }
 
-        /// The word reads back through the reader Kani's proof uses, and
-        /// through a real `/bin/sh`, which checks that reader too.
+        /// The word reads back through the rule's reader, and through a
+        /// real `/bin/sh`, which checks that reader too.
         #[test]
         fn a_word_quoted_for_the_shell_reads_back_as_that_word(word in word()) {
             quoted_word_reads_back(&word);
@@ -101,56 +99,5 @@ mod tests {
             prop_assert!(output.status.success(), "{:?}", output);
             prop_assert_eq!(String::from_utf8_lossy(&output.stdout), word);
         }
-    }
-}
-
-/// Kani's proofs: every input up to the size in each one's comment, one
-/// length at a time, so that Kani knows each input's length. Kani unrolls
-/// a loop over an input of unknown length to the proof's whole unwind
-/// limit, the standard library's loops included; that is what made the
-/// first proofs too big to finish. Each unwind limit is the longest loop
-/// the proof can reach, plus one or two. The second run (2026-12-06) ran
-/// out of memory on both: Rust's formatting (`write!`, `format!`) was the
-/// heavy part, and `hex` and `shell_quote` no longer use it.
-#[cfg(kani)]
-mod proofs {
-    use super::*;
-
-    /// Every UTF-8 text of up to `N` bytes, one length at a time. Every
-    /// shorter text is the start of some valid `N`-byte text, so the starts
-    /// of one symbolic text cover them all. `get` rather than `[..len]`:
-    /// cutting a text can't fail there, so the work of a failed cut's
-    /// message stays out of the proof.
-    fn every_text<const N: usize>(mut check: impl FnMut(&str)) {
-        let bytes: [u8; N] = kani::any();
-        if let Ok(text) = std::str::from_utf8(&bytes) {
-            for len in 0..=N {
-                if let Some(start) = text.get(..len) {
-                    check(start);
-                }
-            }
-        }
-    }
-
-    /// Every run of up to 4 bytes (was 8): each byte is written the same
-    /// two-digit way wherever it sits, so four places with all 256 values
-    /// each, at every length up to four, cover the rule.
-    #[kani::proof]
-    #[kani::unwind(8)]
-    fn a_checksums_hex_has_two_lowercase_digits_per_byte_and_reads_back() {
-        let bytes: [u8; 4] = kani::any();
-        for len in 0..=4 {
-            hex_reads_back(&bytes[..len]);
-        }
-    }
-
-    /// Every word of up to 3 bytes of UTF-8 (was 6): a quote between two
-    /// characters ("a'b"), quotes and backslashes side by side, or one
-    /// character of up to three bytes. Quoted, a word is at most 14 bytes,
-    /// which sets the unwind limit (was 28).
-    #[kani::proof]
-    #[kani::unwind(16)]
-    fn a_word_quoted_for_the_shell_reads_back_as_that_word() {
-        every_text::<3>(quoted_word_reads_back);
     }
 }

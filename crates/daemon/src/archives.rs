@@ -903,11 +903,10 @@ mod tests {
     }
 }
 
-/// The rule Kani proves for every short name, and the property test tries
-/// for longer ones (`docs/design/property-tests-plan.md`, sections 3.2 and
-/// 3.8). Kani runs only in GitHub's Deep checks; normal builds leave out
-/// the `proofs` module.
-#[cfg(any(test, kani))]
+/// The rule the property test tries (`docs/design/property-tests-plan.md`,
+/// sections 3.2 and 3.8). Kani's proof of it, for short names, was removed
+/// on 2026-12-06: even names of up to 5 bytes ran out of memory.
+#[cfg(test)]
 mod rules {
     use super::*;
 
@@ -962,26 +961,6 @@ mod rules {
             ) {
                 archive_names_split_whole(&name);
             }
-        }
-    }
-
-    /// Kani's proof: every name of up to 5 bytes of UTF-8 (was 8, which
-    /// ran out of memory in two minutes, 2026-12-06), one length at a time
-    /// (`crate::kani_inputs`): one letter before ".tgz", ".zip" or ".bgz",
-    /// a character of up to two bytes before ".gz", in any letter case,
-    /// or a name that only looks like one ("a.gZ", "a.tg", "gz"). The
-    /// ".tar.gz" ending needs 8 and is left to the property test: it is
-    /// ASCII like the others, so its cut is read the same way. The unwind
-    /// limit is the 6 lengths tried, plus one.
-    #[cfg(kani)]
-    mod proofs {
-        use super::*;
-        use crate::kani_inputs::every_text;
-
-        #[kani::proof]
-        #[kani::unwind(7)]
-        fn an_archive_name_splits_into_stem_and_ending_on_a_character_boundary() {
-            every_text::<5>(archive_names_split_whole);
         }
     }
 }

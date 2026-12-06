@@ -1521,8 +1521,8 @@ mod tests {
     }
 }
 
-/// Rules Kani proves for every short input, and the property tests try for
-/// longer ones (`docs/design/property-tests-plan.md`, sections 3.5 and
+/// Rules the property tests try, and Kani proves for every short input
+/// where it can (`docs/design/property-tests-plan.md`, sections 3.5 and
 /// 3.8). Each rule is one function that asserts it, so both check the same
 /// thing. Kani runs only in GitHub's Deep checks; normal builds leave out
 /// the `proofs` module.
@@ -1666,11 +1666,14 @@ mod rules {
     /// loop, and the install script's own text (some 50 parts of
     /// `format!`) stayed within Kani's reach. The marks are now matched
     /// directly, and the install proofs check the script's input check
-    /// (`install_component`), which writes nothing.
+    /// (`install_component`), which writes nothing. The third run proved
+    /// the two below; the one for the install script's paths (every ASCII
+    /// target of up to 24 characters) still ran out of memory and was
+    /// removed, its rule left to the property test.
     #[cfg(kani)]
     mod proofs {
         use super::*;
-        use crate::kani_inputs::{ascii_text, every_ascii_text, every_text};
+        use crate::kani_inputs::{ascii_text, every_text};
 
         /// Every name of up to 4 bytes of UTF-8 (was 6, and 8 before):
         /// a leading dash, `user@host` names ("a@b"), brackets and colons
@@ -1681,19 +1684,6 @@ mod rules {
         #[kani::unwind(6)]
         fn a_destination_that_passes_never_reads_as_an_option() {
             every_text::<4>(destination_is_a_host_not_an_option);
-        }
-
-        /// Every ASCII target of up to 24 characters (the longest path is
-        /// 23), with a valid checksum. Read from the code, not proved
-        /// here: the four paths are ASCII and the check compares whole
-        /// texts, so a target with a byte past ASCII is refused too. The
-        /// unwind limit is the valid checksum's 64 digits, which the rule
-        /// reads, plus two.
-        #[kani::proof]
-        #[kani::unwind(66)]
-        fn the_install_script_takes_only_its_four_paths() {
-            let sha256 = "0123456789abcdef".repeat(4);
-            every_ascii_text::<24>(|target| install_script_refuses_other_inputs(target, &sha256));
         }
 
         /// Every ASCII checksum text of 63, 64 or 65 characters, each

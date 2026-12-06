@@ -103,8 +103,8 @@ pub fn file_outputs(journal: &Journal, file: &str) -> Result<FileOutputs> {
 /// `cell_id`. Two copies of a document can have identical sidecars, so
 /// restored runs get their own identity in each document: the file's
 /// length keeps every file and cell pair's id its own. Built without
-/// `format!`, which is far too big for Kani's proof of that rule
-/// (`rules`) to finish; a number's `to_string` doesn't use it.
+/// `format!`, as written for Kani's proof of that rule, removed on
+/// 2026-12-06; the property test (`rules`) checks it matches `format!`.
 fn restored_run_id(file: &str, cell_id: &str) -> String {
     let mut id = String::from("sidecar:");
     id.push_str(&file.len().to_string());
@@ -445,11 +445,11 @@ mod tests {
     }
 }
 
-/// The rule Kani proves for every short file and cell, and the property
-/// test tries for longer ones (`docs/design/property-tests-plan.md`,
-/// sections 3.1 and 3.8). Kani runs only in GitHub's Deep checks; normal
-/// builds leave out the `proofs` module.
-#[cfg(any(test, kani))]
+/// The rule the property test tries (`docs/design/property-tests-plan.md`,
+/// sections 3.1 and 3.8). Kani's proof of it, for short files and cells,
+/// was removed on 2026-12-06: even a file and a cell of up to 2 bytes each
+/// ran out of memory.
+#[cfg(test)]
 mod rules {
     use super::restored_run_id;
 
@@ -507,27 +507,6 @@ mod rules {
                     );
                 }
             }
-        }
-    }
-
-    /// Kani's proof: every file and cell of up to 2 bytes of UTF-8 each
-    /// (was 3, and 6 before; 3 ran out of time, 2026-12-06, with the id
-    /// written by `format!`), every pair of lengths on its own
-    /// (`crate::kani_inputs`): room for the pairs only the length tells
-    /// apart ("a:" with "b", "a" with ":b") and for a character of up to
-    /// two bytes. With known lengths the number in the id is known too.
-    /// The unwind limit is the 8 bytes of "sidecar:", plus two.
-    #[cfg(kani)]
-    mod proofs {
-        use super::*;
-        use crate::kani_inputs::every_text;
-
-        #[kani::proof]
-        #[kani::unwind(10)]
-        fn a_restored_run_id_is_never_shared() {
-            every_text::<2>(|file| {
-                every_text::<2>(|cell_id| restored_run_ids_are_their_own(file, cell_id));
-            });
         }
     }
 }

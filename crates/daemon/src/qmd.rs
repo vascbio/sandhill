@@ -478,9 +478,9 @@ mod tests {
 }
 
 /// The rule the property test tries (`docs/design/property-tests-plan.md`,
-/// sections 3.6 and 3.8). Kani proved it for short lines until
-/// 2026-12-06, when its proof was removed: lines of 6 bytes ran out of
-/// memory, because the readers are many text searches and Unicode
+/// sections 3.6 and 3.8). Kani's proof of it, for short lines, was
+/// removed on 2026-12-06: lines of 6 bytes ran out of memory, because
+/// the readers are many text searches and Unicode
 /// trimming, which no smaller size leaves out.
 #[cfg(test)]
 mod rules {

@@ -55,12 +55,14 @@ nothing. Nothing was built, run or tested to write it.
 - **All invariants: no.** "All" can't be listed. Section 3 lists the 137
   rules that matter in the six areas: 13 can be proven with a tool, 77
   checked with property tests, 45 need a check while the program runs,
-  2 are out of reach.
-- **Proofs fit a handful.** Kani can prove 13 small functions (checksum
-  hex, shell quoting, URL escapes, colour codes, Quarto fences, server
-  names and a few more). Most of Sandhill is async code, files,
-  processes and the screen, which no proof tool takes. Recommended as a
-  weekly trial (Q657).
+  2 are out of reach. (Kani's trial kept 5 proofs; phase 5.)
+- **Proofs fit a handful.** Kani was expected to prove 13 small
+  functions (3.8). Most of Sandhill is async code, files, processes and
+  the screen, which no proof tool takes. Recommended as a weekly trial
+  (Q657). The trial kept 5 proofs on 2026-12-06: server names, the
+  install script's checksums, blob names, bubblewrap's kernel and a
+  run's end. The others ran out of memory or time and were removed,
+  their rules left to property tests (phase 5).
 - **42 suspected breaks**, found by reading, none run, each to confirm
   when building. The ones that could lose work:
   - two Quarto chunks can share an id, and with it their results;
@@ -74,7 +76,7 @@ nothing. Nothing was built, run or tested to write it.
 - **The plan, in six phases:** set-up; the suspected breaks first, each
   with its test and fix; the past bugs; the other rules; runtime checks;
   a Kani trial. About 95 property tests, 18 example tests, about 45
-  runtime checks and 13 proofs.
+  runtime checks and 13 proofs (5 kept after the trial, phase 5).
 - **Time:** at most 3 to 5 minutes more per push when all is built
   (property tests under a minute of it, the rest integration tests),
   plus a weekly deep run that pushes don't wait for (Q658).
@@ -118,9 +120,11 @@ ones the brief named.
 | **All** | **137** | **13** | **77** | **45** | **2** |
 
 - **Formal proof fits 13 (9%)**, all small functions in the protocol,
-  the link and the daemon (3.8). Thirteen more are as small but live in
-  the app, which a proof tool likely can't build; property tests try
-  every short input there instead.
+  the link and the daemon (3.8). Kani's trial kept proofs for 5 of them,
+  two only in part; the rest are left to their property tests (phase
+  5). Thirteen more are as small but live in the app, which a proof
+  tool likely can't build; property tests try every short input there
+  instead.
 - **Property tests fit 77 (56%).**
 - **45 (33%) need a check while the program runs**: files, processes,
   timing and real kernels.
@@ -313,12 +317,12 @@ URL escapes, colour codes):
 | An update to a display changes only the outputs with its display id, never how many there are | `crates/daemon/src/outputs.rs:285` | Property |
 | A clear that waits (`clear_output` with `wait`) clears exactly when the next output arrives, never before | `crates/daemon/src/outputs.rs:277`, `:356` | Property |
 | Outputs shown live equal those replayed later, in whatever order a run's events arrive (the app rebuilds them from all the run's events, by position) | `app/src/workbench.rs:132`, `:2828` | Property |
-| A result restored from the results folder gets a run id that no other file and cell can get (`sidecar:<length>:<file><cell>`) | `crates/daemon/src/outputs.rs:63` | Prove |
+| A result restored from the results folder gets a run id that no other file and cell can get (`sidecar:<length>:<file><cell>`) | `crates/daemon/src/outputs.rs:63` | Prove (proof removed on 2026-12-06, phase 5) |
 | A snapshot taken at position N, plus the events after N, gives every output exactly once ("nothing arrives twice or not at all") | `crates/daemon/src/outputs.rs:28` | Runtime |
 | Every form of base64 a kernel sends decodes to the same bytes | `crates/proto/src/lib.rs:124` | Property |
-| A checksum is written as two lowercase hex digits per byte, and reads back | `crates/proto/src/lib.rs:136` | Prove |
-| Encoding a path for a URL and decoding it gives the path back; decoding never crashes; the old `%+A` form still reads | `crates/daemon/src/url.rs:17`–`64` | Prove |
-| Removing colour codes leaves no escape character, leaves text without one unchanged, and twice is the same as once | `crates/daemon/src/mcp/text.rs:130` | Prove |
+| A checksum is written as two lowercase hex digits per byte, and reads back | `crates/proto/src/lib.rs:136` | Prove (proof removed on 2026-12-06, phase 5) |
+| Encoding a path for a URL and decoding it gives the path back; decoding never crashes; the old `%+A` form still reads | `crates/daemon/src/url.rs:17`–`64` | Prove (proof removed on 2026-12-06, phase 5) |
+| Removing colour codes leaves no escape character, leaves text without one unchanged, and twice is the same as once | `crates/daemon/src/mcp/text.rs:130` | Prove (proof removed on 2026-12-06, phase 5) |
 
 ### 3.2 File writing and journaling
 
@@ -337,7 +341,7 @@ settings (`crates/daemon/src/projects/settings.rs:107`), its
 | A save that expects a file's time never overwrites a change made outside Sandhill | `files.rs:102`–`110`, `:153` | Runtime |
 | Any file that opens can also be saved | `files.rs:139`–`143` | Property (suspected broken, 3.7) |
 | A blob's bytes always hash to its name | `blobs.rs:47`–`57` | Runtime |
-| A name read from a results folder's `index.json`, which travels with the project, never reaches outside its `blobs/` folder | `sidecar.rs:168`–`173`; `blobs.rs:69`–`75` | Prove |
+| A name read from a results folder's `index.json`, which travels with the project, never reaches outside its `blobs/` folder | `sidecar.rs:168`–`173`; `blobs.rs:69`–`75` | Prove (the blob store's proof kept; the results folder's removed on 2026-12-06, phase 5) |
 | Journal positions rise in the order rows are written, so "everything since N" never skips one | `journal.rs:45`, `:644`–`651`, `:760`–`764` | Runtime |
 | A journal position is never used twice, even after Clear History | `journal.rs:45`, `:242` | Runtime (a power cut can undo one: out of reach) |
 | One file's history never holds two versions with the same text, and each text is stored once | `journal.rs:103`; `journal/file_history.rs:55`, `:92`–`104` | Runtime (the database enforces it) |
@@ -348,7 +352,7 @@ settings (`crates/daemon/src/projects/settings.rs:107`), its
 | A numbered free name ("results 2") never overwrites anything | `archives.rs:313`–`386` | Property for the names; Runtime for two extractions at once (suspected broken, 3.7) |
 | No archive entry lands outside its folder, and one that would fails the whole extraction | `archives.rs:283`–`288` | Runtime, with crafted archives (suspected broken for `.tar.gz`, 3.7) |
 | Cancel leaves nothing behind, and "stopped" means nothing was made | `archives.rs:82`–`88`, `:175`–`186`, `:256` | Runtime (suspected broken, 3.7) |
-| An archive's name splits into its stem and ending on a character boundary | `archives.rs:239`–`253` | Prove |
+| An archive's name splits into its stem and ending on a character boundary | `archives.rs:239`–`253` | Prove (proof removed on 2026-12-06, phase 5) |
 | Saving and loading the record of what Sandhill installed gives back the same entries | `quick/record.rs:67`–`118` | Property (suspected broken, 3.7) |
 | Lines R adds to that record are whole and never lost | `quick/record.rs:55`–`57`, `:686`–`700` | Runtime |
 | A download whose SHA-256 differs never replaces the old program | `connectors/programs.rs:250`–`296` | Runtime |
@@ -412,8 +416,8 @@ their property tests can try every combination instead.
 | Rule | Where | Check |
 | --- | --- | --- |
 | A server name is never read by ssh as an option: the check refuses a leading `-` and allows only letters, digits and `._-@[]:%`, and `--` comes before the name | `crates/link/src/ssh.rs:50`–`63`, `:196` | Prove |
-| A word quoted for the remote shell reads back as exactly that word | `crates/proto/src/lib.rs:147`; used at `crates/link/src/ssh.rs:474`, `:661` | Prove |
-| What goes into the install and removal scripts unquoted is a constant or checked first (one of four paths, a 64-character checksum) | `crates/link/src/ssh.rs:549`–`615`, `:710` | Prove |
+| A word quoted for the remote shell reads back as exactly that word | `crates/proto/src/lib.rs:147`; used at `crates/link/src/ssh.rs:474`, `:661` | Prove (proof removed on 2026-12-06, phase 5) |
+| What goes into the install and removal scripts unquoted is a constant or checked first (one of four paths, a 64-character checksum) | `crates/link/src/ssh.rs:549`–`615`, `:710` | Prove (the checksums' proof kept; the paths' removed on 2026-12-06, phase 5) |
 | A script sent as `sh -c '…'` reaches `sh` unchanged under every login shell promised (sh, bash, zsh, fish, csh) | promise at `crates/link/src/ssh.rs:16`; scripts at `:474`, `:661` | Runtime (suspected broken for csh, 3.7) |
 | The command that attaches holds only constants or text that passes the quoting check; a path that can't be quoted is refused | `crates/link/src/ssh.rs:730`–`758` | Property |
 | The check script's output is read the same, whatever the login shell prints before it | `crates/link/src/ssh.rs:279`–`282`, `:347`–`375` | Property (suspected broken, 3.7) |
@@ -424,7 +428,7 @@ their property tests can try every combination instead.
 | The ownership record's text is the same in the Rust code, the shell script and the daemon | `crates/link/src/ssh.rs:541`–`547`, `:612`, `:710` | Property |
 | A program on the server only ever comes from a checked download, and one that couldn't be checked is named | `crates/link/src/ssh.rs` `connect`; `crates/link/src/downloads.rs` `fetch`; `app/src/welcome/mod.rs` `missing_line` | Runtime (a stand-in ssh test, and a screen test) |
 | A download is kept only if its size and SHA-256 match; otherwise its temporary file goes | `crates/link/src/downloads.rs:226`–`242`, `:280`–`291` | Runtime (suspected broken, 3.7) |
-| A release's name keeps its downloads inside its own folder | `crates/link/src/downloads.rs:97`, `:113`–`116` | Prove |
+| A release's name keeps its downloads inside its own folder | `crates/link/src/downloads.rs:97`, `:113`–`116` | Prove (proof removed on 2026-12-06, phase 5) |
 | The downloads folder holds only Sandhill's files (tidying deletes anything else in it) | `crates/link/src/downloads.rs:316`–`336` | Out of reach (a rule about people, not code) |
 | A newer app never runs an older daemon | `crates/link/src/ssh.rs:89`–`139`; `crates/daemon/src/main.rs:523`–`557` | Runtime (three edges unguarded, 3.7) |
 | Only the latest connect attempt for a server is applied, and reconnecting waits while one is under way | `app/src/devices.rs:245`–`256`, `:293`–`358` | Property |
@@ -473,7 +477,7 @@ the shared formats:
 | Rule | Where | Check |
 | --- | --- | --- |
 | A Quarto chunk's offsets are in order, on character boundaries, and its code is the text between them | `crates/daemon/src/qmd.rs:35`–`80` | Property |
-| The readers of a chunk's fences and header never crash or cut a character in two | `crates/daemon/src/qmd.rs:151`–`218` | Prove |
+| The readers of a chunk's fences and header never crash or cut a character in two | `crates/daemon/src/qmd.rs:151`–`218` | Prove (proof removed on 2026-12-06, phase 5) |
 | No two chunks of a document share an id | `crates/daemon/src/qmd.rs:62`; results kept by id in `crates/daemon/src/sidecar.rs:37` | Property (suspected broken, 3.7) |
 | A document with Windows line endings (CRLF) has the same chunks | `crates/daemon/src/qmd.rs:221` | Property |
 | Chunks written into a document are found again with the same language, label and code | `crates/daemon/src/qmd.rs:35` | Property |
@@ -626,22 +630,23 @@ inputs.
 
 | Proof | Where |
 | --- | --- |
-| A checksum's hex has two lowercase digits per byte and reads back | `crates/proto/src/lib.rs:136` |
-| A word quoted for the shell reads back as exactly that word | `crates/proto/src/lib.rs:147` |
+| A checksum's hex has two lowercase digits per byte and reads back (proof removed on 2026-12-06, see phase 5) | `crates/proto/src/lib.rs:136` |
+| A word quoted for the shell reads back as exactly that word (proof removed on 2026-12-06, see phase 5) | `crates/proto/src/lib.rs:147` |
 | URL escapes: checking and decoding never crash; strict decoding of an encoded path gives it back (proofs removed on 2026-12-06, see phase 5) | `crates/daemon/src/url.rs:25`–`64` |
-| Removing colour codes leaves no escape character, and text without one is unchanged | `crates/daemon/src/mcp/text.rs:130` |
+| Removing colour codes leaves no escape character, and text without one is unchanged (proof removed on 2026-12-06, see phase 5) | `crates/daemon/src/mcp/text.rs:130` |
 | The Quarto fence readers never crash or cut a character in two (proof removed on 2026-12-06, see phase 5) | `crates/daemon/src/qmd.rs:151`–`218` |
-| A restored result's run id is never shared by two different file and cell pairs (once that line is its own small function) | `crates/daemon/src/outputs.rs:63` |
+| A restored result's run id is never shared by two different file and cell pairs (once that line is its own small function; proof removed on 2026-12-06, see phase 5) | `crates/daemon/src/outputs.rs:63` |
 | A server name that passes the check never starts with `-` and holds only letters, digits and `._-@[]:%` | `crates/link/src/ssh.rs:50` |
-| What the install and removal scripts hold unquoted is one of their four paths or a 64-character checksum | `crates/link/src/ssh.rs:549`–`615` |
-| A release's name keeps its downloads inside its own folder | `crates/link/src/downloads.rs:97`, `:113`–`116` |
-| A saved picture's name from a results folder never reaches outside `blobs/` (64 lowercase hex characters, checked before use) | `crates/daemon/src/blobs.rs:69`–`75` |
-| An archive's name splits into stem and ending on a character boundary | `crates/daemon/src/archives.rs:239`–`253` |
+| What the install and removal scripts hold unquoted is one of their four paths or a 64-character checksum (the checksums' proof kept; the paths' proof removed on 2026-12-06, see phase 5) | `crates/link/src/ssh.rs:549`–`615` |
+| A release's name keeps its downloads inside its own folder (proof removed on 2026-12-06, see phase 5) | `crates/link/src/downloads.rs:97`, `:113`–`116` |
+| A saved picture's name from a results folder never reaches outside `blobs/` (64 lowercase hex characters, checked before use; the blob store's proof kept, the results folder's removed on 2026-12-06, see phase 5) | `crates/daemon/src/blobs.rs:69`–`75` |
+| An archive's name splits into stem and ending on a character boundary (proof removed on 2026-12-06, see phase 5) | `crates/daemon/src/archives.rs:239`–`253` |
 | Under bubblewrap, the kernel's recorded number is signalled only while bubblewrap runs (once that choice is its own small function) | `crates/daemon/src/kernel.rs:473`–`475` |
 | A run finishes exactly once, "unknown" exactly when no reply came (once that choice is its own small function) | `crates/daemon/src/session.rs:1317`–`1323` |
 
 That is 13 proofs. Three need a few lines moved into a function of their
-own first, with no change in behaviour.
+own first, with no change in behaviour. Kani's trial ended with 5 proofs
+on 2026-12-06 (phase 5).
 
 Another 13 rules are just as small but live in the app: three of the
 editor's offset conversions, bracket depth, the `.txt` table check, the
@@ -810,8 +815,8 @@ green after each one. Times are per push, with Q658 A.
 | 2 | The past bugs' 25 rules (2.1) not already in phase 1, and an example test for each of the 18 single-case fixes that have none (2.2) | 23 property tests, 18 example tests | about 15 seconds |
 | 3 | The other property-test rules of section 3, area by area | about 45 property tests | about 30 seconds |
 | 4 | Runtime checks: `debug_assert!` lines and integration tests for the rules marked Runtime that phase 1 didn't reach | about 30 checks | 1 to 2 minutes |
-| 5 | The Kani trial, only with Q657 B: first, does Kani's Rust build the protocol, the link and the daemon? Then the 13 proofs of 3.8 | 13 proofs | none (10 to 20 minutes in the weekly run) |
-| **All** | | **about 95 property tests, 18 example tests, about 45 runtime checks, 13 proofs** | **3 to 5 minutes at most** |
+| 5 | The Kani trial, only with Q657 B: first, does Kani's Rust build the protocol, the link and the daemon? Then the 13 proofs of 3.8 | 13 proofs (5 kept after the trial, see below) | none (10 to 20 minutes in the weekly run) |
+| **All** | | **about 95 property tests, 18 example tests, about 45 runtime checks, 13 proofs (5 kept)** | **3 to 5 minutes at most** |
 
 - **Phase 1's fixes.** A fix that changes something Juanjose decided
   waits for his answer, as section 5 says: how chunk ids are made
@@ -912,17 +917,76 @@ blob names apart.
 | Quarto fence readers | A line of up to 6 bytes with another of up to 3; probably out of memory (31 of 60) | Removed, its rule left to the property test: the readers are many text searches and Unicode trimming, which no smaller size leaves out |
 | A run's end, bubblewrap's kernel | Proved | Unchanged |
 
-That leaves 13 proofs, one job each. Least sure to fit, because their
-loops within loops are in the code they prove and only their sizes were
-cut: archive names, colour codes, release names, then server names and
-restored run ids. The install, checksum hex, blob and results folder
-proofs lost their heavy parts outright.
+That left 13 proofs, one job each. The guess of which were least sure
+to fit (archive names, colour codes, release names, then server names
+and restored run ids, whose loops within loops are in the code they
+prove) was only half right: the third run proved server names, while
+checksum hex, the install script's paths and results folder names ran
+out of memory although their heavy parts were gone.
 
 Juanjose kept the rewritten shipped code that lets these proofs fit
 (`hex`, `shell_quote`, `restored_run_id`, `BlobStore::path_for`,
 `Destination::parse` and the `install_component` split), each giving the
 same output as before, rather than removing those proofs (2026-12-06,
 question 741: "保留", keep).
+
+### Phase 5: the third run, and eight proofs removed (2026-12-06)
+
+The third Kani run (Deep checks, Kani proofs only, on 0c4bd75a,
+https://github.com/vascbio/sandhill/actions/runs/47696354828) proved 5
+of the 13 proofs. None of the other 8 found an input that breaks its
+rule: seven ran out of memory (CBMC's 12 GiB) and one ran out of time.
+The verdicts read each job right.
+
+| Proof | Third run (of its limit, in minutes) | Now |
+| --- | --- | --- |
+| Server names | Proved in 1m 40s (of 30) | Kept: every name of up to 4 bytes, unwind 6 |
+| Install script checksums | Proved in 33s (of 60) | Kept: ASCII checksums of 63, 64 and 65 characters, unwind 66 |
+| Blob names | Proved in 3m 19s (of 30) | Kept: ASCII names of 63, 64 and 65 characters, unwind 66 |
+| Bubblewrap's kernel | Proved in 23s (of 15) | Kept |
+| A run's end | Proved in 24s (of 15) | Kept |
+| Checksum hex | Out of memory after 10m 28s (of 30) | Removed |
+| Shell quoting | Out of memory after 25m 8s (of 60) | Removed |
+| Install script paths | Out of memory after 51m 36s (of 60) | Removed |
+| Release names | Out of memory after 1m 21s (of 30) | Removed |
+| Colour codes | Out of time (30 minutes) | Removed |
+| Restored run ids | Out of memory after 4m 47s (of 30) | Removed |
+| Results folder names | Out of memory after 12m 10s (of 60) | Removed |
+| Archive names | Out of memory after 1m 30s (of 30) | Removed |
+
+Juanjose's answer (2026-12-06, question 781: "现在就去掉这 8 个", remove
+these 8 now): the eight were removed with no further attempt to shrink
+them. Their jobs left Deep checks, their harnesses left the code, and so
+did the Kani-only helpers no proof used any more (`every_ascii_text` in
+the link, `every_text` in the daemon, and the protocol's own
+`every_text`). The protocol has no Kani code left. Its rules, and those
+of the release names, colour codes, restored run ids, results folder
+names and archive names, are now built only for `cargo test`.
+
+Each of the eight rules already had a property test that calls the same
+rule function, so none was added. Pushes try 256 cases and Deep checks
+10,000:
+
+| Rule | Property test |
+| --- | --- |
+| Checksum hex | `a_checksums_hex_has_two_lowercase_digits_per_byte_and_reads_back` (`crates/proto/src/rules.rs`), which also compares `hex` with formatting |
+| Shell quoting | `a_word_quoted_for_the_shell_reads_back_as_that_word` (`crates/proto/src/rules.rs`), which also reads each word back through a real `/bin/sh` |
+| Install script paths | `the_install_script_takes_only_its_four_paths_and_lowercase_checksums` (`crates/link/src/ssh.rs`), paths and checksums together |
+| Release names | `a_release_name_stays_in_its_folder` (`crates/link/src/downloads.rs`) |
+| Colour codes | `removing_colour_codes_leaves_no_escape_and_keeps_plain_text` (`crates/daemon/src/mcp/text.rs`) |
+| Restored run ids | `a_restored_run_id_is_never_shared` (`crates/daemon/src/outputs.rs`) |
+| Results folder names | `a_results_folder_name_never_reaches_outside_blobs` (`crates/daemon/src/sidecar.rs`) |
+| Archive names | `an_archive_name_splits_into_stem_and_ending_on_a_character_boundary` (`crates/daemon/src/archives.rs`) |
+
+The rewritten shipped code stays, as Juanjose chose in question 741:
+`hex`, `shell_quote`, `restored_run_id`, `BlobStore::path_for`,
+`Destination::parse` and the `install_component` split, each with the
+same output as before. `path_for`, `Destination::parse` and
+`install_component` are still what the blob names, server names and
+install script checksums proofs check.
+
+That leaves 5 proofs, one job each, in the link and the daemon. Their
+time limits are unchanged; the longest took 3m 19s.
 
 ## 7. What couldn't be checked without running anything
 
