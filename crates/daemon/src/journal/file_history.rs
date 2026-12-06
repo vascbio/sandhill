@@ -224,90 +224,114 @@ fn sweep_version_blobs(dir: &Path, live: &HashSet<String>) -> std::io::Result<()
 mod tidy_tests {
     use super::*;
     use proptest::prelude::*;
+    use proptest::test_runner::TestRunner;
 
-    proptest! {
-        /// Tidying to the total limit keeps the newest versions that fit,
-        /// counting each text once (`tidy_file_versions`;
-        /// `docs/design/property-tests-plan.md`, section 3.2): what stays is
-        /// every version newer than some point, its texts together fit, and
-        /// the newest version that went would not have fitted.
-        #[test]
-        fn tidying_keeps_the_newest_versions_that_fit(
+    /// Tidying to the total limit keeps the newest versions that fit,
+    /// counting each text once (`tidy_file_versions`;
+    /// `docs/design/property-tests-plan.md`, section 3.2): what stays is
+    /// every version newer than some point, its texts together fit, and
+    /// the newest version that went would not have fitted. One journal for
+    /// every case, emptied before each.
+    #[test]
+    fn tidying_keeps_the_newest_versions_that_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::open(
+            &dir.path().join("j.sqlite"),
+            BlobStore::new(dir.path().join("blobs")),
+        )
+        .unwrap();
+        let inputs = (
             // Which file and which text each version holds, oldest first.
-            versions in prop::collection::vec((0..3usize, 0..6usize), 0..20),
+            prop::collection::vec((0..3usize, 0..6usize), 0..20),
             // Each text's size, in tenths of a megabyte.
-            tenths in prop::collection::vec(1..13u64, 6),
-            total_mb in 1..4u32,
-        ) {
-            let dir = tempfile::tempdir().unwrap();
-            let journal =
-                Journal::open(&dir.path().join("j.sqlite"), BlobStore::new(dir.path().join("blobs")))
+            prop::collection::vec(1..13u64, 6),
+            1..4u32,
+        );
+        let mut runner = TestRunner::new(ProptestConfig {
+            source_file: Some(file!()),
+            ..ProptestConfig::default()
+        });
+        runner
+            .run(&inputs, |(versions, tenths, total_mb)| {
+                journal
+                    .conn
+                    .lock()
+                    .unwrap()
+                    .execute("DELETE FROM file_versions", [])
                     .unwrap();
-            let size = |text: usize| tenths[text] * MB / 10;
-            // One file holds one text once (the table's own rule).
-            let mut rows: Vec<(usize, usize)> = Vec::new();
-            for version in versions {
-                if !rows.contains(&version) {
-                    rows.push(version);
+                let size = |text: usize| tenths[text] * MB / 10;
+                // One file holds one text once (the table's own rule).
+                let mut rows: Vec<(usize, usize)> = Vec::new();
+                for version in versions {
+                    if !rows.contains(&version) {
+                        rows.push(version);
+                    }
                 }
-            }
-            let mut ids = Vec::new();
-            {
-                let conn = journal.conn.lock().unwrap();
-                for (file, text) in &rows {
-                    conn.execute(
-                        "INSERT INTO file_versions
+                let mut ids = Vec::new();
+                {
+                    let conn = journal.conn.lock().unwrap();
+                    for (file, text) in &rows {
+                        conn.execute(
+                            "INSERT INTO file_versions
                              (project, path, time_ms, saved, size, sha256, added, removed)
                          VALUES ('/TP53', ?1, ?2, 1, ?3, ?4, 0, 0)",
-                        params![
-                            format!("GAPDH-{file}.qmd"),
-                            now_ms(),
-                            size(*text) as i64,
-                            format!("text-{text}"),
-                        ],
-                    )
-                    .unwrap();
-                    ids.push(conn.last_insert_rowid());
+                            params![
+                                format!("GAPDH-{file}.qmd"),
+                                now_ms(),
+                                size(*text) as i64,
+                                format!("text-{text}"),
+                            ],
+                        )
+                        .unwrap();
+                        ids.push(conn.last_insert_rowid());
+                    }
                 }
-            }
-            let limits = FileHistoryLimits {
-                days: 30,
-                per_file: 1000,
-                file_mb: 100,
-                total_mb,
-            };
-            journal.tidy_file_versions(limits, false).unwrap();
-            let kept: HashSet<i64> = {
-                let conn = journal.conn.lock().unwrap();
-                let mut query = conn.prepare("SELECT id FROM file_versions").unwrap();
-                query
-                    .query_map([], |row| row.get(0))
-                    .unwrap()
-                    .collect::<rusqlite::Result<_>>()
-                    .unwrap()
-            };
-            let limit = u64::from(total_mb) * MB;
-            // Newest first: kept until the first that is gone.
-            let newest_first: Vec<(i64, usize)> =
-                ids.iter().copied().zip(rows.iter().map(|(_, text)| *text)).rev().collect();
-            let gone = newest_first.iter().position(|(id, _)| !kept.contains(id));
-            if let Some(gone) = gone {
-                prop_assert!(
-                    newest_first[gone..].iter().all(|(id, _)| !kept.contains(id)),
-                    "an older version stayed after a newer one went"
-                );
-            }
-            let kept_rows = &newest_first[..gone.unwrap_or(newest_first.len())];
-            let texts: HashSet<usize> = kept_rows.iter().map(|(_, text)| *text).collect();
-            let bytes: u64 = texts.iter().map(|text| size(*text)).sum();
-            prop_assert!(bytes <= limit, "{bytes} bytes kept past the {limit} limit");
-            if let Some(gone) = gone {
-                let (_, text) = newest_first[gone];
-                prop_assert!(
-                    !texts.contains(&text) && bytes + size(text) > limit,
-                    "the newest version that went would have fitted"
-                );
-            }
-        }
+                let limits = FileHistoryLimits {
+                    days: 30,
+                    per_file: 1000,
+                    file_mb: 100,
+                    total_mb,
+                };
+                journal.tidy_file_versions(limits, false).unwrap();
+                let kept: HashSet<i64> = {
+                    let conn = journal.conn.lock().unwrap();
+                    let mut query = conn.prepare("SELECT id FROM file_versions").unwrap();
+                    query
+                        .query_map([], |row| row.get(0))
+                        .unwrap()
+                        .collect::<rusqlite::Result<_>>()
+                        .unwrap()
+                };
+                let limit = u64::from(total_mb) * MB;
+                // Newest first: kept until the first that is gone.
+                let newest_first: Vec<(i64, usize)> = ids
+                    .iter()
+                    .copied()
+                    .zip(rows.iter().map(|(_, text)| *text))
+                    .rev()
+                    .collect();
+                let gone = newest_first.iter().position(|(id, _)| !kept.contains(id));
+                if let Some(gone) = gone {
+                    prop_assert!(
+                        newest_first[gone..]
+                            .iter()
+                            .all(|(id, _)| !kept.contains(id)),
+                        "an older version stayed after a newer one went"
+                    );
+                }
+                let kept_rows = &newest_first[..gone.unwrap_or(newest_first.len())];
+                let texts: HashSet<usize> = kept_rows.iter().map(|(_, text)| *text).collect();
+                let bytes: u64 = texts.iter().map(|text| size(*text)).sum();
+                prop_assert!(bytes <= limit, "{bytes} bytes kept past the {limit} limit");
+                if let Some(gone) = gone {
+                    let (_, text) = newest_first[gone];
+                    prop_assert!(
+                        !texts.contains(&text) && bytes + size(text) > limit,
+                        "the newest version that went would have fitted"
+                    );
+                }
+                Ok(())
+            })
+            .unwrap();
     }
 }
