@@ -241,4 +241,124 @@ mod tests {
     fn percent_encoding_editor_file_uris() {
         assert_eq!(file_uri("/a: b+%Z~/ä.R"), "file:///a:%20b%2B%25Z~/%C3%A4.R");
     }
+
+    /// Code a cell can hold: every kind of line ending (a lone carriage
+    /// return included), characters of one to four bytes and two UTF-16
+    /// units, combining marks, and no final line break or several.
+    fn cell_text() -> impl Strategy<Value = String> {
+        prop::collection::vec(
+            prop_oneof![
+                4 => prop::sample::select(vec!["TP53", "GAPDH", " <- ", "mean(", ")", "x"]),
+                2 => prop::sample::select(vec!["\n", "\r\n", "\r"]),
+                1 => prop::sample::select(vec!["é", "µ", "→", "😀", "🧬", "e\u{301}", "\u{1F1EF}\u{1F1F5}"]),
+            ],
+            0..12,
+        )
+        .prop_map(|pieces| pieces.concat())
+    }
+
+    /// The lines of `text` as the server counts them: split at `\r\n`,
+    /// `\n` or a lone `\r`.
+    fn server_lines(text: &str) -> Vec<String> {
+        text.replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .split('\n')
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Where `byte` lands back: the same byte, except inside a line ending
+    /// (between `\r` and `\n`), which counts as the end of its line.
+    fn landing(text: &str, byte: usize) -> usize {
+        let byte = text.floor_char_boundary(byte.min(text.len()));
+        if byte > 0 && text[..byte].ends_with('\r') && text[byte..].starts_with('\n') {
+            byte - 1
+        } else {
+            byte
+        }
+    }
+
+    proptest! {
+        /// Turning a byte offset into a language server's position and back
+        /// gives the same offset, always on a character boundary; and every
+        /// position, even one past its line or inside a character of two
+        /// UTF-16 units, turns into a character boundary.
+        #[test]
+        fn byte_offsets_and_server_positions_turn_into_each_other(
+            text in cell_text(),
+            byte in 0..80usize,
+            line in 0..8u32,
+            character in 0..20u32,
+        ) {
+            let back = position_byte(&text, byte_position(&text, byte));
+            prop_assert_eq!(back, landing(&text, byte));
+            prop_assert!(text.is_char_boundary(back));
+            let lines = server_lines(&text);
+            let position = Position::new(line, character);
+            let at = position_byte(&text, position);
+            prop_assert!(text.is_char_boundary(at));
+            if let Some(row) = lines.get(line as usize) {
+                let units = row.encode_utf16().count() as u32;
+                // A position on a character boundary comes back as it was.
+                let on_boundary = character <= units
+                    && row.char_indices().map(|(b, _)| row[..b].encode_utf16().count() as u32)
+                        .chain([units])
+                        .any(|u| u == character);
+                if on_boundary {
+                    prop_assert_eq!(byte_position(&text, at), position);
+                }
+            }
+        }
+
+        /// A notebook's cells are joined by one blank line for the language
+        /// server, and each server position maps to at most one cell: the
+        /// cell whose lines hold it, none on the blank lines between cells;
+        /// and a cell's own byte offset comes back from the server's
+        /// position to the same cell.
+        #[test]
+        fn notebook_cells_join_with_one_blank_line_and_positions_map_to_one_cell(
+            cells in prop::collection::vec(cell_text(), 1..5),
+            line in 0..30u32,
+            character in 0..20u32,
+            byte in 0..80usize,
+            which in any::<prop::sample::Index>(),
+        ) {
+            let doc = Document::new(
+                "/data/TP53.ipynb",
+                "r",
+                false,
+                None,
+                cells.iter().cloned().enumerate().map(|(i, text)| (i * 2, text)),
+            );
+            let joined: Vec<String> = cells.iter().map(|c| server_lines(c).join("\n")).collect();
+            prop_assert_eq!(&doc.text, &joined.join("\n\n"));
+            // The server lines each cell holds.
+            let mut spans = Vec::new();
+            let mut first = 0u32;
+            for text in &cells {
+                let rows = server_lines(text);
+                let last = first + rows.len() as u32 - 1;
+                let width = rows.last().unwrap().encode_utf16().count() as u32;
+                spans.push((first, last, width));
+                first = last + 2;
+            }
+            let position = Position::new(line, character);
+            let holders: Vec<usize> = spans
+                .iter()
+                .enumerate()
+                .filter(|(_, (first, last, width))| {
+                    *first <= line && (line < *last || (line == *last && character <= *width))
+                })
+                .map(|(i, _)| i * 2)
+                .collect();
+            prop_assert!(holders.len() <= 1);
+            let found = doc.local(position).map(|(cell, _)| cell);
+            prop_assert_eq!(found, holders.first().copied());
+
+            let i = which.index(cells.len());
+            let server = doc.position(i * 2, byte).unwrap();
+            let text = &cells[i];
+            prop_assert_eq!(doc.local(server), Some((i * 2, landing(text, byte))));
+        }
+    }
 }
