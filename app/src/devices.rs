@@ -311,6 +311,17 @@ impl Devices {
         streams: crate::daemon::Streams,
         report: Option<Report>,
     ) {
+        // A link lands on its own attempt's Connecting row, or on a row
+        // made way for it (Connect to Server), never over a live link.
+        sandhill_proto::rule!(
+            "only the latest connect attempt for a server is applied",
+            self.machines.with_untracked(|machines| {
+                machines
+                    .get(&host)
+                    .is_none_or(|machine| matches!(machine.link, Link::Connecting))
+            }),
+            "{host} was already linked"
+        );
         let attempt = self.next_attempt();
         self.inner
             .daemons
