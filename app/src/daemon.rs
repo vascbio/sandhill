@@ -67,6 +67,8 @@ pub struct Daemon {
     lsp: std::sync::Mutex<Option<UnboundedReceiver<sandhill_proto::LspMessage>>>,
     /// The `sandhilld attach` process; the connection ends with it.
     _child: Arc<tokio::sync::Mutex<Child>>,
+    /// The helpers the server works without this time, and why.
+    missing: Vec<sandhill_link::Missing>,
 }
 
 /// The builds of sandhilld to install on servers: `Contents/Resources/daemons`
@@ -162,6 +164,7 @@ impl Daemon {
                     queue,
                     lsp: std::sync::Mutex::new(lsp),
                     _child: Arc::new(tokio::sync::Mutex::new(conn.child)),
+                    missing: conn.missing,
                 },
                 events,
             ))
@@ -177,6 +180,13 @@ impl Daemon {
         Fut: Future<Output = ()> + Send + 'static,
     {
         self.rt.spawn(work(self.client.clone()));
+    }
+
+    /// The helpers the server works without since this connection was
+    /// made, and why: a damaged download is thrown away and named
+    /// (Juanjose, 2026-12-06, Q707).
+    pub fn missing(&self) -> &[sandhill_link::Missing] {
+        &self.missing
     }
 
     /// The connection's client, for the editor's language servers.

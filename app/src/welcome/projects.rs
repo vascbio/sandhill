@@ -1063,13 +1063,25 @@ pub fn device_page(w: &Welcome) -> AnyElement {
             },
         ));
     }
-    let mut column = view().w_full().gap(px(look::GAP_12)).child(
-        view().gap(px(look::GAP_6)).child(title).child(
-            text(subtitle)
-                .text_size(move || px(look::label()))
-                .text_color(if failed { p.err } else { p.muted }),
-        ),
+    let mut state = view().gap(px(look::GAP_6)).child(title).child(
+        text(subtitle)
+            .text_size(move || px(look::label()))
+            .text_color(if failed { p.err } else { p.muted }),
     );
+    // What this connection works without, and why (Q707).
+    if connected
+        && let Some(line) = machine
+            .as_ref()
+            .and_then(|m| super::missing_line(&m.missing))
+    {
+        state = state.child(
+            text(line)
+                .test_id("device-missing")
+                .text_size(move || px(look::label()))
+                .text_color(p.warn),
+        );
+    }
+    let mut column = view().w_full().gap(px(look::GAP_12)).child(state);
     if !local {
         let auto = w.clone();
         let auto_host = host.clone();

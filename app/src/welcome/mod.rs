@@ -721,6 +721,66 @@ pub fn connected_summary(projects: Option<usize>, kernels: usize) -> String {
     text
 }
 
+/// What a connected server works without, and why, in one line under its
+/// state ("Connected. ty couldn't be downloaded (it arrived damaged), so
+/// Python's language server is off here until you reconnect."); `None`
+/// when it has everything (Juanjose, 2026-12-06, Q707).
+pub fn missing_line(missing: &[sandhill_link::Missing]) -> Option<String> {
+    use sandhill_link::{Helper, Why};
+    if missing.is_empty() {
+        return None;
+    }
+    let mut clauses = Vec::new();
+    for why in [Why::Damaged, Why::NotDownloaded, Why::NotInstalled] {
+        let names: Vec<&str> = missing
+            .iter()
+            .filter(|m| m.why == why)
+            .map(|m| m.helper.name())
+            .collect();
+        if names.is_empty() {
+            continue;
+        }
+        let one = names.len() == 1;
+        clauses.push(match why {
+            Why::Damaged => format!(
+                "{} couldn't be downloaded ({} arrived damaged)",
+                and_list(&names),
+                if one { "it" } else { "they" }
+            ),
+            Why::NotDownloaded => format!("{} couldn't be downloaded", and_list(&names)),
+            Why::NotInstalled => format!("{} couldn't be installed", and_list(&names)),
+        });
+    }
+    let mut off: Vec<&str> = Vec::new();
+    for missing in missing {
+        let turned_off: &[&str] = match missing.helper {
+            Helper::Ark => &["the Ark R kernel", "R's language server"],
+            // Python's language server starts only with both.
+            Helper::Ty | Helper::Ruff => &["Python's language server"],
+        };
+        for thing in turned_off {
+            if !off.contains(thing) {
+                off.push(thing);
+            }
+        }
+    }
+    Some(format!(
+        "Connected. {}, so {} {} off here until you reconnect.",
+        clauses.join(", and "),
+        and_list(&off),
+        if off.len() == 1 { "is" } else { "are" }
+    ))
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn and_list(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// Running conversations by project folder (not shells or jobs).
 pub fn agent_counts(terminals: &[TerminalInfo]) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
@@ -1737,6 +1797,55 @@ mod tests {
             "Connected · 1 project · 1 kernel running"
         );
         assert_eq!(connected_summary(None, 0), "Connected · 0 kernels running");
+    }
+
+    /// What a connected server works without says which helper and why,
+    /// and what that turns off until the next Connect (Q707).
+    #[test]
+    fn the_missing_line_names_each_helper_why_and_what_is_off() {
+        use sandhill_link::{Helper, Missing, Why};
+        let missing = |list: &[(Helper, Why)]| {
+            let list: Vec<Missing> = list
+                .iter()
+                .map(|&(helper, why)| Missing { helper, why })
+                .collect();
+            missing_line(&list)
+        };
+        assert_eq!(missing(&[]), None);
+        assert_eq!(
+            missing(&[(Helper::Ty, Why::Damaged)]).as_deref(),
+            Some(
+                "Connected. ty couldn't be downloaded (it arrived damaged), so Python's language server is off here until you reconnect."
+            )
+        );
+        assert_eq!(
+            missing(&[(Helper::Ruff, Why::Damaged)]).as_deref(),
+            Some(
+                "Connected. ruff couldn't be downloaded (it arrived damaged), so Python's language server is off here until you reconnect."
+            )
+        );
+        assert_eq!(
+            missing(&[(Helper::Ark, Why::Damaged)]).as_deref(),
+            Some(
+                "Connected. Ark couldn't be downloaded (it arrived damaged), so the Ark R kernel and R's language server are off here until you reconnect."
+            )
+        );
+        assert_eq!(
+            missing(&[(Helper::Ty, Why::Damaged), (Helper::Ruff, Why::Damaged)]).as_deref(),
+            Some(
+                "Connected. ty and ruff couldn't be downloaded (they arrived damaged), so Python's language server is off here until you reconnect."
+            )
+        );
+        assert_eq!(
+            missing(&[
+                (Helper::Ark, Why::NotInstalled),
+                (Helper::Ty, Why::NotDownloaded)
+            ])
+            .as_deref(),
+            Some(
+                "Connected. ty couldn't be downloaded, and Ark couldn't be installed, so the Ark R kernel, R's language server and Python's language server are off here until you reconnect."
+            )
+        );
     }
 
     #[test]

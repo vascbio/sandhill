@@ -49,6 +49,9 @@ pub struct Machine {
     pub recent: Option<Result<Vec<ProjectInfo>, String>>,
     pub sessions: Vec<SessionInfo>,
     pub terminals: Vec<TerminalInfo>,
+    /// The helpers its link works without, and why, until a later Connect
+    /// brings them ([`crate::welcome::missing_line`]).
+    pub missing: Vec<sandhill_link::Missing>,
 }
 
 impl Machine {
@@ -60,6 +63,7 @@ impl Machine {
             recent: None,
             sessions: Vec::new(),
             terminals: Vec::new(),
+            missing: Vec::new(),
         }
     }
 
@@ -323,12 +327,15 @@ impl Devices {
             "{host} was already linked"
         );
         let attempt = self.next_attempt();
+        let missing = daemon.missing().to_vec();
         self.inner
             .daemons
             .borrow_mut()
             .insert(host.clone(), (attempt, Rc::new(daemon)));
         self.machines.update(|machines| {
-            machines.insert(host.clone(), Machine::new(Link::Ready, attempt));
+            let mut machine = Machine::new(Link::Ready, attempt);
+            machine.missing = missing;
+            machines.insert(host.clone(), machine);
         });
         if let Err(error) = prefs::set_server_uninstalled(&host, false) {
             match &report {
