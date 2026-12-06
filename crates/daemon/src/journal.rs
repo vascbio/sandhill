@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use sandhill_proto::{Event, SessionInfo, SessionStatus};
@@ -204,6 +205,9 @@ pub struct Journal {
     blobs: BlobStore,
     db_path: PathBuf,
     db_identity: (u64, u64),
+    /// The last position this journal wrote, for the rule that positions
+    /// only rise: a client asks for everything since the last one it saw.
+    written: AtomicI64,
 }
 
 impl Journal {
@@ -221,6 +225,7 @@ impl Journal {
             blobs,
             db_path: db_path.to_path_buf(),
             db_identity: (metadata.dev(), metadata.ino()),
+            written: AtomicI64::new(0),
         })
     }
 
@@ -240,6 +245,19 @@ impl Journal {
     pub(crate) fn clear_history(&self) -> Result<()> {
         let mut conn = self.conn.lock().unwrap();
         self.check_history_storage()?;
+        let highest = |conn: &Connection| -> i64 {
+            conn.query_row(
+                "SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'events'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0)
+        };
+        let before = if cfg!(debug_assertions) {
+            highest(&conn)
+        } else {
+            0
+        };
         let transaction = conn.transaction()?;
         // Old guide checks can still refer to runs in an existing journal.
         transaction.execute_batch("DELETE FROM analysis_checks; DELETE FROM analyses; DELETE FROM events; DELETE FROM runs; DELETE FROM sessions; DELETE FROM file_versions;")?;
@@ -247,6 +265,11 @@ impl Journal {
         conn.execute_batch(
             "PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);",
         )?;
+        sandhill_proto::rule!(
+            "a journal position is never used twice, even after Clear History",
+            highest(&conn) >= before,
+            "the next position fell below {before}"
+        );
         Ok(())
     }
 
@@ -668,8 +691,18 @@ impl Journal {
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![session_id, run_id, msg_type, ts_ms, text],
         )?;
+        let seq = conn.last_insert_rowid();
+        if cfg!(debug_assertions) {
+            // Under the connection's lock, so rows count in the order written.
+            let before = self.written.swap(seq, Ordering::Relaxed);
+            sandhill_proto::rule!(
+                "journal positions rise in the order rows are written, even after Clear History",
+                seq > before,
+                "position {seq} after {before}"
+            );
+        }
         Ok(Event {
-            seq: conn.last_insert_rowid(),
+            seq,
             session: session_id.to_string(),
             run: run_id.map(str::to_string),
             msg_type: msg_type.to_string(),

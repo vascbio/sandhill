@@ -455,3 +455,50 @@ async fn real_kernel_explicit_stop_confirms_os_exit() {
     assert_eq!(force["stopped"], true, "{force}");
     assert!(!sandhill_daemon::kernel::pid_alive(session.pid.unwrap()));
 }
+
+/// Clear History keeps journal positions rising: the next session's events
+/// come after every position given out before, so an app still holding an
+/// old position misses none of them. Driven through the runtime checks of
+/// `sandhill_proto::rules` (property tests plan, phase 4).
+#[tokio::test]
+async fn journal_positions_keep_rising_after_clear_history() {
+    const RISE: &str =
+        "journal positions rise in the order rows are written, even after Clear History";
+    const NEVER_TWICE: &str = "a journal position is never used twice, even after Clear History";
+    if common::find_kernel("python3", None).await.is_err() {
+        eprintln!("skipping: python3 kernel is not installed");
+        return;
+    }
+    let (rise, never_twice) = (
+        sandhill_proto::rules::checked(RISE),
+        sandhill_proto::rules::checked(NEVER_TWICE),
+    );
+    let fixture = Fixture::new().await;
+    let socket = fixture.daemon.state().socket_path();
+    let mut client = Client::connect_unix(&socket).await.unwrap();
+    let cwd = fixture.root.to_str().unwrap();
+    let first = client.start_session("python3", Some(cwd)).await.unwrap().id;
+    common::daemon::run(&mut client, &first, "print('TP53')", None, None).await;
+    let given = client.history(&first, 0, None).await.unwrap().events;
+    let last = given.last().expect("the first session's events").seq;
+    client.shutdown(&first).await.unwrap();
+
+    let cleaned = fixture
+        .call(Call::CleanStorage {
+            categories: vec!["history".into()],
+        })
+        .await;
+    assert_eq!(cleaned["success"], true, "{cleaned}");
+    assert!(sandhill_proto::rules::checked(NEVER_TWICE) > never_twice);
+
+    let second = client.start_session("python3", Some(cwd)).await.unwrap().id;
+    common::daemon::run(&mut client, &second, "print('GAPDH')", None, None).await;
+    let events = client.history(&second, 0, None).await.unwrap().events;
+    assert!(
+        events.first().is_some_and(|event| event.seq > last),
+        "positions started again at {:?} after {last}",
+        events.first().map(|event| event.seq)
+    );
+    client.shutdown(&second).await.unwrap();
+    assert!(sandhill_proto::rules::checked(RISE) > rise);
+}
