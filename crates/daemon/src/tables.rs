@@ -1008,4 +1008,43 @@ mod tests {
         let page = code.find("        page = idx[").unwrap();
         assert!(search < sort && sort < page);
     }
+
+    /// The kernel's escaping of a table cell, as R's `.esc` and Python's
+    /// `esc` write it: backslashes first, then tabs and line ends.
+    fn kernel_escape(text: &str) -> String {
+        text.replace('\\', "\\\\")
+            .replace('\t', "\\t")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r")
+    }
+
+    proptest! {
+        /// Undoing the kernel's escaping of a table cell gives back the
+        /// cell (`unescape`; `docs/design/property-tests-plan.md`, section
+        /// 3.6), and the escaped cell holds no tab or line end to split a
+        /// row on. The escaping above is pinned to the kernels' own lines.
+        #[test]
+        fn undoing_the_kernels_escaping_gives_back_the_cell(
+            cell in "(TP53|\\\\|\\\\t|\t|\n|\r|\r\n|t|n|r|é|😀){0,8}",
+        ) {
+            let escaped = kernel_escape(&cell);
+            prop_assert!(!escaped.contains(['\t', '\n', '\r']));
+            prop_assert_eq!(unescape(&escaped), cell);
+        }
+    }
+
+    #[test]
+    fn the_kernels_escape_backslashes_first_then_tabs_and_line_ends() {
+        let r = [
+            "gsub(\"\\\\\", \"\\\\\\\\\"",
+            "gsub(\"\\t\"",
+            "gsub(\"\\n\"",
+            "gsub(\"\\r\"",
+        ];
+        let at: Vec<usize> = r.iter().map(|line| R.find(line).expect(line)).collect();
+        assert!(at.is_sorted(), "{at:?}");
+        assert!(PYTHON.contains(
+            r#"s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")"#
+        ));
+    }
 }
