@@ -1071,6 +1071,9 @@ pub fn results_of(q: &Quick) -> Vec<(QuickCardTable, QuickComparison)> {
 }
 
 #[cfg(test)]
+mod save_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use sandhill_proto::{GuidedKind, GuidedLanguage};
