@@ -918,6 +918,12 @@ cut: archive names, colour codes, release names, then server names and
 restored run ids. The install, checksum hex, blob and results folder
 proofs lost their heavy parts outright.
 
+Juanjose kept the rewritten shipped code that lets these proofs fit
+(`hex`, `shell_quote`, `restored_run_id`, `BlobStore::path_for`,
+`Destination::parse` and the `install_component` split), each giving the
+same output as before, rather than removing those proofs (2026-12-06,
+question 741: "保留", keep).
+
 ## 7. What couldn't be checked without running anything
 
 All of these are to confirm when building:
