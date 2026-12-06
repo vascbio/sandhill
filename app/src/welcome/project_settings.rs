@@ -538,7 +538,7 @@ fn card_body(card: &Card, d: &Dialog) -> View {
         .max_w(percentage(0.95))
         .max_h(move || px((layout.window.get().1 - 2.0 * CARD_MARGIN).max(200.0)))
         .gap(px(look::GAP_12))
-        .p(px(20.0))
+        .p(px(look::CARD_PAD))
         .on_float()
         .test_id("settings-card")
         .on_press(|| {})

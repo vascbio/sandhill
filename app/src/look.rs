@@ -479,9 +479,12 @@ pub const GAP_12: f32 = 12.0;
 pub const INPUT_PAD_Y: f32 = 7.0;
 pub const PANE_PAD_X: f32 = 12.0;
 pub const PANE_PAD_Y: f32 = 8.0;
-/// A card that stops the window (closing a file, trusting a folder,
-/// quitting, saving a linked file): its width and the room inside its edge.
+/// The width of a card that asks a question and stops the window (closing
+/// a file, trusting a folder, quitting, saving a linked file). Forms and
+/// the folder chooser are wider (`docs/design/look-refresh-plan.md`).
 pub const CARD_WIDTH: f32 = 380.0;
+/// The room inside the edge of every card over a window, questions and
+/// forms alike; only the daemon log's card has less.
 pub const CARD_PAD: f32 = 20.0;
 /// Icon sizes are roles that follow General's Interface size `n`, like
 /// text: an icon is the size of the text beside it, in whole points, never

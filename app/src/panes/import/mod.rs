@@ -697,7 +697,7 @@ fn question_card(wb: &Workbench) -> View {
     view()
         .w(px(520.0))
         .max_h(relative(0.9))
-        .p(px(20.0))
+        .p(px(look::CARD_PAD))
         .gap(px(look::GAP_12))
         .test_id("csv-question")
         .child(dynamic(move || {
@@ -922,7 +922,7 @@ fn import_card(wb: &Workbench) -> View {
         .w(px(560.0))
         .max_w(relative(0.9))
         .max_h(relative(0.9))
-        .p(px(20.0))
+        .p(px(look::CARD_PAD))
         .test_id("import-card")
         .child(dynamic(move || {
             card.get().map(|c| card_body(&wb, &c)).unwrap_or_else(view)

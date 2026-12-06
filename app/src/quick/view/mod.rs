@@ -354,7 +354,7 @@ fn over_window(card: View) -> AnyElement {
         .bg(p.scrim)
         .child(
             card.max_w(relative(0.95))
-                .p(px(20.0))
+                .p(px(look::CARD_PAD))
                 .gap(px(look::GAP_12))
                 .on_float()
                 .rises_in()

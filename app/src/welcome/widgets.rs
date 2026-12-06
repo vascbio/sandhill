@@ -507,7 +507,7 @@ pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'stati
                         .max_w(percentage(0.9))
                         .max_h(percentage(0.9))
                         .gap(px(look::GAP_12))
-                        .p(px(20.0))
+                        .p(px(look::CARD_PAD))
                         .on_float()
                         .rises_in()
                         .text_color(p.text)
