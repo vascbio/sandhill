@@ -200,9 +200,11 @@ jobs:
           start=$(date +%s)
           rc=0
           # Kani stops CBMC after the proof's minutes; `timeout` stops
-          # everything five minutes later, should Kani itself hang.
+          # everything five minutes later, should Kani itself hang. The
+          # regular output (not terse) keeps CBMC's own messages, its sizes
+          # and times and how it stopped, and every check's status.
           timeout --kill-after=1m "$((MINUTES + 5))m" \
-            cargo kani --harness "$PROOF" --exact --output-format terse \
+            cargo kani --harness "$PROOF" --exact --output-format regular \
               -Z unstable-options --harness-timeout "${MINUTES}m" \
               -Z concrete-playback --concrete-playback=print \
             > kani.log 2>&1 || rc=$?
@@ -211,10 +213,14 @@ jobs:
           cat kani.log
           echo "::endgroup::"
 
+          # The verdict, from Kani's output alone (the block up to "End of
+          # the verdict" is the whole rule, so it can be tried on saved logs).
           checks=$(grep 'Failed Checks:' kani.log || true)
           # CBMC stops with status 6 when memory runs out under the cap
-          # (also for its internal errors); the OS killing it gives 137.
+          # (also for its own errors); the OS killing it gives 137.
           status=$(grep -oE 'CBMC failed with status [0-9]+' kani.log | grep -oE '[0-9]+$' | head -n 1 || true)
+          # Kani's count, "** 2 of 1830 failed": empty when CBMC gave none.
+          failed=$(grep -oE '\*\* [0-9]+ of [0-9]+ failed' kani.log | head -n 1 | grep -oE '[0-9]+' | head -n 1 || true)
           if [ "$rc" = 0 ] && grep -q 'VERIFICATION:- SUCCESSFUL' kani.log; then
             verdict="Proved"
           elif grep -q 'Failed to match' kani.log; then
@@ -222,24 +228,42 @@ jobs:
           elif [ "$rc" = 124 ] || grep -q 'CBMC timed out' kani.log \
             || { [ "$rc" = 137 ] && [ "$took" -ge $((MINUTES * 60)) ]; }; then
             verdict="Ran out of time (${MINUTES} minutes)"
-          elif [ "$rc" = 137 ] || [ "$status" = 137 ] || grep -qiE 'out of memory|bad_alloc' kani.log; then
+          elif [ "$rc" = 137 ] || [ "$status" = 137 ] || awk '
+              /Description:|Failed Checks:/ { next }
+              tolower($0) ~ /out of memory|bad_alloc/ { found = 1 }
+              END { exit !found }' kani.log; then
             verdict="Ran out of memory (12 GiB)"
           elif [ "$status" = 6 ]; then
             verdict="Probably ran out of memory: CBMC stopped with status 6, its code for that (and for its own errors)"
           elif [ -n "$checks" ] && ! grep -v 'unwinding assertion' <<<"$checks" | grep -q .; then
             verdict="Size limit too small: raise the proof's unwind (not a bug)"
-          elif grep -qiE 'not currently supported|unsupported' <<<"$checks"; then
+          elif grep -q 'not currently supported by Kani was found to be reachable' kani.log \
+            || grep -qiE 'not currently supported|unsupported' <<<"$checks"; then
             verdict="Not checked: the proof reaches code Kani doesn't support"
-          elif [ -n "$checks" ] || { [ -z "$status" ] && grep -q 'VERIFICATION:- FAILED' kani.log; }; then
+          elif [ "${failed:-1}" = 0 ]; then
+            # FAILED with no check failed: Kani 0.68 says FAILED when a
+            # check's status is ERROR, CBMC's solver having stopped on it
+            # without an answer, most often for memory, and counts such
+            # checks neither failed nor passed ("0 of 1830 failed" for the
+            # blob names, 2026-12-06).
+            verdict="Not checked: CBMC's solver stopped with an error, most likely out of memory, so some checks have no answer (not a bug)"
+          elif [ -n "$checks" ] || [ "${failed:-0}" -gt 0 ]; then
             verdict="Failed: Kani found an input that breaks the rule"
           else
             verdict="Kani stopped with an error (exit $rc${status:+, CBMC status $status})"
           fi
+          # End of the verdict.
           time="$((took / 60))m $((took % 60))s of ${MINUTES}m"
+          # Where CBMC was when it stopped: its last sizes and times.
+          progress=$(grep -E '^(size of program expression|Generated [0-9]+ VCC|Runtime [A-Za-z ]+:|Solving with|Running propositional|[0-9]+ variables)' kani.log | tail -n 8 || true)
 
           echo "Verdict for $RULE ($PROOF): $verdict, in $time"
           if [ -n "$checks" ]; then
             grep -A1 'Failed Checks:' kani.log | head -n 20
+          fi
+          if [ "$verdict" != Proved ] && [ -n "$progress" ]; then
+            echo "Where CBMC was:"
+            echo "$progress"
           fi
           if grep -q 'Concrete playback unit test' kani.log; then
             sed -n '/Concrete playback unit test/,$p' kani.log | head -n 80
@@ -252,6 +276,14 @@ jobs:
               echo
               echo '````text'
               grep -A1 'Failed Checks:' kani.log | head -n 20
+              echo '````'
+            fi
+            if [ "$verdict" != Proved ] && [ -n "$progress" ]; then
+              echo
+              echo "Where CBMC was:"
+              echo
+              echo '````text'
+              echo "$progress"
               echo '````'
             fi
             if grep -q 'Concrete playback unit test' kani.log; then
