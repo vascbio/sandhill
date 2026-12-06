@@ -52,8 +52,8 @@ one of the new parts is a real choice, it is a question at the end.
 - The title bar's **`+`**, the ☰ menu's **Welcome** (the house again) and
   **Window → New Window** open Welcome.
 - **The Start page and the `+` list go**, and the Start tab too (proposed,
-  question Q710). The This Mac menu goes back to the devices with open
-  projects and Open on Another Device… (proposed, question Q709).
+  question Q726). The This Mac menu goes back to the devices with open
+  projects and Open on Another Device… (proposed, question Q725).
 - **What stays from the move**, because nobody sees it or it fixed
   something: the one list of devices for the whole app (it keeps long work
   going when Welcome hides), a project reopened from Recent coming back
@@ -113,7 +113,7 @@ shows its Start page, with a "Set up R and Python" row at a first start
 
 **What goes with it:** reopening last time's projects at start, and the
 waiting tabs of question 435, which only exist because of that reopening.
-Question Q708 asks whether to keep the reopening as a choice on General;
+Question Q724 asks whether to keep the reopening as a choice on General;
 the plan recommends letting it go.
 
 ### 2. Recent and Start an Analysis in Welcome
@@ -182,7 +182,7 @@ Welcome's sidebar and sent their links to the Start page.
   which opens Welcome on the device in front's page, then the device in
   front and its connection, its kernels, Restart sandhilld, Connect,
   Reconnect or Disconnect, Manage resources and storage…, Open the
-  sandhilld log and the version. (Question Q709: the plan recommends this;
+  sandhilld log and the version. (Question Q725: the plan recommends this;
   the other choice keeps today's list of every device and Connect to
   Server… there too.)
 
@@ -282,15 +282,15 @@ Window.
 | Part | After the change back | Why |
 |---|---|---|
 | The Start page | **Goes.** The main window always holds a project; with none, Welcome is the window. | Parts 1, 2 and 5. |
-| The Start tab (Start an Analysis… beside open projects) | **Goes** (question Q710). The Guide's Start Again and a single-sample ATAC result's Start an Analysis… open Welcome on Start an Analysis, on the analysis's device, as before. | Welcome's Start an Analysis does the same job. |
+| The Start tab (Start an Analysis… beside open projects) | **Goes** (question Q726). The Guide's Start Again and a single-sample ATAC result's Start an Analysis… open Welcome on Start an Analysis, on the analysis's device, as before. | Welcome's Start an Analysis does the same job. |
 | The `+` list | **Goes.** `+` opens Welcome on the device in front's page. | Part 5. |
-| The This Mac menu's every-device list and Connect to Server… | **Back to before** (question Q709): the devices with open projects and Open on Another Device…. | Part 3. |
-| Reopening last time's projects at start, with their tabs; waiting tabs (question 435) | **Goes** (question Q708). Last time's projects come first in Recent; a project reopened from Recent still comes back with its tabs. | Part 1. |
+| The This Mac menu's every-device list and Connect to Server… | **Back to before** (question Q725): the devices with open projects and Open on Another Device…. | Part 3. |
+| Reopening last time's projects at start, with their tabs; waiting tabs (question 435) | **Goes** (question Q724). Last time's projects come first in Recent; a project reopened from Recent still comes back with its tabs. | Part 1. |
 | Closing the main window quits | **Goes.** It closes the projects and brings Welcome back. | Part 5. |
 | The Settings window's rows: General, Agents, Resources and Storage, Trusted Folders | **Stay as they are**, as Welcome's Settings group. | Part 4. |
 | R and Python | **Back in Start.** | Part 2. |
-| The File menu's Start an Analysis… and Connect to Server… (question 447) | **Stay**, opening Welcome on Start an Analysis and the Connect to Server card over Welcome (question Q711). | Nothing is lost, and they are one more way to Welcome. |
-| Folders dropped anywhere on the main window open as projects on this Mac | **Stay** (question Q712), and dropping on Welcome works again as before. | Handy, and nothing else uses that drop. |
+| The File menu's Start an Analysis… and Connect to Server… (question 447) | **Stay**, opening Welcome on Start an Analysis and the Connect to Server card over Welcome (question Q727). | Nothing is lost, and they are one more way to Welcome. |
+| Folders dropped anywhere on the main window open as projects on this Mac | **Stay** (question Q728), and dropping on Welcome works again as before. | Handy, and nothing else uses that drop. |
 | ⌘O in the main window: Open Folder… on the device in front | **Stays.** | It already did this before the move. |
 | The one list of devices for the whole app (the move's stage 1) | **Stays.** | Nobody sees it, and it keeps long work (an install, a GEO download, a sign-in) going when Welcome hides or closes. |
 | Another device's project comes forward when a device's last project closes (question 441) | **Stays.** Only the very last project brings Welcome. | It agrees with part 5. |
@@ -334,10 +334,10 @@ every-device list in the This Mac menu, and the reopening at start.
 | Sandhill → Settings… ⌘, | The Settings window on General | Welcome on General (its Settings group) |
 | ⌘N | New File… in the main window; nothing in Settings | The same; New Window has no key, as before |
 | Window menu (both windows) | Minimize, Zoom, Full Screen | The same, then **New Window** (opens Welcome) |
-| File (main window) | New File… ⌘N, New Folder… ⌥⌘N, Open Folder… ⌘O, Start an Analysis…, Connect to Server…, Save ⌘S, File History…, Close Tab ⌘W, Close Window ⇧⌘W (the quit question) | The same items (per question Q711); Start an Analysis… and Connect to Server… open Welcome; ⌘W no longer closes a Start tab; Close Window closes the projects one by one, then Welcome |
+| File (main window) | New File… ⌘N, New Folder… ⌥⌘N, Open Folder… ⌘O, Start an Analysis…, Connect to Server…, Save ⌘S, File History…, Close Tab ⌘W, Close Window ⇧⌘W (the quit question) | The same items (per question Q727); Start an Analysis… and Connect to Server… open Welcome; ⌘W no longer closes a Start tab; Close Window closes the projects one by one, then Welcome |
 | File (Welcome) | Open Folder… ⌘O, Connect to Server…, Close Window ⇧⌘W (hides) | The same; Close Window hides it while the main window is open, else asks to quit |
 | The ☰ menu | Open project… ⌘O, **Settings…** (cog), This Mac ›, … | Open project… ⌘O, **Welcome** (house), This Mac ›, …; the shorter Start-page-alone menu goes |
-| The This Mac menu | Rings, Devices (every device), Connect to Server…, the device in front… | Rings, the devices with open projects, **Open on Another Device…**, the device in front… (per question Q709) |
+| The This Mac menu | Rings, Devices (every device), Connect to Server…, the device in front… | Rings, the devices with open projects, **Open on Another Device…**, the device in front… (per question Q725) |
 | The title bar's `+` | The `+` list | Welcome, on the device in front's page |
 | Dock icon | The main window | The main window, else Welcome |
 
@@ -351,7 +351,7 @@ back, or change because their page moves:
 |---|---|---|
 | The window's title | Settings | Welcome to Sandhill |
 | ☰ menu | Settings… (cog) | Welcome (house) |
-| This Mac menu | Connect to Server…; a Devices heading; Not connected, Connecting…, Connection failed | Open on Another Device…; no heading; only devices with open projects (question Q709) |
+| This Mac menu | Connect to Server…; a Devices heading; Not connected, Connecting…, Connection failed | Open on Another Device…; no heading; only devices with open projects (question Q725) |
 | Start an Analysis | three choices | a fourth again: **A project folder** / "Open it as a project, with everything Sandhill has." |
 | Recent, empty | "Nothing here yet" and its line, no buttons | The same with **Start an Analysis** and **Open Folder…** |
 | AI pane, signed out (question 392's words) | …start a conversation: Settings, then Agents. | …start a conversation: Settings, then Agents in Welcome. |
@@ -392,7 +392,7 @@ date and saying until when, as the move's rewrite did. Proposed words:
    house icon, until 2026-12-01)" becomes "Home is the ☰ menu's Welcome,
    after Open project…, with the house icon (Juanjose, 2026-12-06; its
    Settings…, with the cog, from 2026-12-01 to 2026-12-06)".
-4. **`window.md`, the device capsule's menu** (if question Q709 is A): "Its
+4. **`window.md`, the device capsule's menu** (if question Q725 is A): "Its
    menu lists the devices with open projects (how many, a dot for
    attention), choosing one brings back its project used last, then Open
    on Another Device… (Welcome on the device in front's page), then the
@@ -433,7 +433,7 @@ date and saying until when, as the move's rewrite did. Proposed words:
    (Juanjose, 2026-11-30, questions 428–433) went on 2026-12-06; the File
    menu keeps Open Folder… ⌘O (on the device in front), Start an
    Analysis… and Connect to Server…, which open Welcome (question 447;
-   question Q711)." Closing a project keeps "brings forward another on its
+   question Q727)." Closing a project keeps "brings forward another on its
    device, else one on another device (question 441)", ending "else
    Welcome comes back".
 8. **`window.md`, the Settings window paragraph** becomes Welcome's:
@@ -467,7 +467,7 @@ date and saying until when, as the move's rewrite did. Proposed words:
     Finder onto Welcome open as projects on this Mac and tables open in
     Explore a Table; folders dropped anywhere on the main window open as
     projects on this Mac too (2026-12-01, kept on 2026-12-06, question
-    Q712)".
+    Q728)".
 12. **`window.md`, Settings**: "the Settings window (Welcome's Settings
     group until 2026-12-01, called Manage until 2026-11-27 …) starts with
     General" becomes "Welcome's Settings group (called Manage until
@@ -589,7 +589,7 @@ Welcome, closing projects one by one, New Window) and
    with the main window open hides it; New Window shows Welcome.
 4. **The main window's own ways back, and the new parts removed.** `+`
    opens Welcome on the device in front's page; the ☰ menu's Welcome with
-   the house; the This Mac menu as before (question Q709); the Guide's
+   the house; the This Mac menu as before (question Q725); the Guide's
    Start Again and ATAC's Start an Analysis… open Welcome's Start an
    Analysis on the analysis's device, and Use a Server… opens Welcome with
    the Connect to Server card. Then the Start page, the `+` list, the
@@ -657,32 +657,32 @@ Welcome, closing projects one by one, New Window) and
 
 Numbered after question 707, the last one asked; renumber if needed.
 
-- **Q708. Reopening last time's projects at start.** A (recommended): it
+- **Q724. Reopening last time's projects at start.** A (recommended): it
   goes; Welcome opens on Recent with those projects first, one click away,
   as before 2026-12-01 and as part 1 asks. B: keep it as a choice on
   General, "Reopen last time's projects at start", off unless you turn it
   on; with it on, they reopen with their tabs and Welcome stays hidden.
   Why A: you asked for Welcome first; B is extra to build and test.
-- **Q709. The This Mac menu's devices.** A (recommended): as before: the
+- **Q725. The This Mac menu's devices.** A (recommended): as before: the
   devices with open projects, then Open on Another Device…, which opens
   Welcome on the device's page. B: keep today's list of every device with
   its state, and Connect to Server…, in the menu as well as in Welcome.
   Why A: part 3 puts devices back in Welcome; B keeps two places for the
   same list.
-- **Q710. The Start tab.** A (recommended): it goes; Start an Analysis
+- **Q726. The Start tab.** A (recommended): it goes; Start an Analysis
   happens in Welcome, and the Guide's Start Again opens Welcome there. B:
   keep it, so Start an Analysis… from the File menu or the Guide opens a
   Start tab beside your projects instead of Welcome. Why A: Welcome's
   Start an Analysis does the same job, and you asked for it back there.
-- **Q711. The File menu's Start an Analysis… and Connect to Server…**
+- **Q727. The File menu's Start an Analysis… and Connect to Server…**
   (added 2026-12-01). A (recommended): keep them, opening Welcome on Start
   an Analysis and the Connect to Server card over Welcome. B: remove them,
   as before. Why A: nothing is lost and they are one more way to Welcome.
-- **Q712. Folders dropped on the main window** (open as projects on this
+- **Q728. Folders dropped on the main window** (open as projects on this
   Mac, added 2026-12-01). A (recommended): keep it, and dropping on Welcome
   works again too. B: only on Welcome, as before. Why A: handy, and
   nothing else uses that drop.
-- **Q713. Approve this plan?** Approve, or change it (say how in the
+- **Q729. Approve this plan?** Approve, or change it (say how in the
   note). Approving also approves the words above and the decisions'
   proposed wording; building then starts with stage 1.
 
