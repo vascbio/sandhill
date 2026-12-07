@@ -24,12 +24,11 @@ sandhill_device <- function(file, ...) {
 }
 
 # The sample names under the bars: their size and slant, and the margins (in
-# lines) that keep them inside the picture, as RNA-seq's Read quality has them
-# (Juanjose, 2026-12-07, Q879). The bottom holds the longest name as drawn,
-# never less than a quarter of the picture's height nor more than half of it.
-# On the right, the last names lean past the frame, which spans .4 to n + .6:
-# the margin leaves them room, never less than `least` lines nor more than half
-# the width.
+# lines) that keep them inside the picture (Juanjose, 2026-12-07, Q879). The
+# bottom holds the longest name as drawn, never more than half the picture's
+# height; unlike RNA-seq's, it has no floor of a quarter (Q887). On the right,
+# the last names lean past the frame, which spans .4 to n + .6: the margin
+# leaves them room, never less than `least` lines nor more than half the width.
 name_cex <- .72
 name_angle <- 310
 name_slant <- (360 - name_angle) * pi / 180
@@ -37,7 +36,7 @@ bottom_margin <- function(sample) {
     room <- max(strwidth(sample, "inches", cex = name_cex)) * sin(name_slant) +
         strheight("M", "inches", cex = name_cex) * cos(name_slant)
     height <- par("din")[2L]
-    min(height / 2, max(height / 4, room + par("csi"))) / par("csi")
+    min(height / 2, room + par("csi")) / par("csi")
 }
 right_margin <- function(sample, left, least) {
     line <- par("csi")

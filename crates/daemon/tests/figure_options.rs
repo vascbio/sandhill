@@ -640,10 +640,11 @@ fn a_base_r_figure_is_drawn_at_a_papers_size_when_asked() {
 
 #[test]
 fn read_qualitys_margins_keep_the_names_inside_the_picture() {
-    // Juanjose, 2026-12-07, Q877 and Q879: under the bars, room for the
-    // longest sample name, never less than a quarter of the page (RNA-seq's
-    // 6-inch picture keeps its 7.5 lines) nor more than half of it; on the
-    // right, room for the last names, which lean past the frame.
+    // Juanjose, 2026-12-07, Q877, Q879 and Q887: under the bars, room for
+    // the longest sample name, never more than half of the page, and on
+    // RNA-seq's never less than a quarter (its 6-inch picture keeps its 7.5
+    // lines); ATAC-seq's has no floor. On the right, room for the last
+    // names, which lean past the frame.
     let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT")
         .map(PathBuf::from)
         .or_else(|| Some(rscript()))
@@ -752,10 +753,20 @@ cat(at(8, 6, ordinary), at(7, 3, ordinary), at(8, 6, long), at(7, 3, endless))"#
         else {
             panic!("{name}: {got:?}");
         };
-        assert!(
-            (step - 1.5).abs() < 1e-9,
-            "{name}: a quarter of 6 in: {step}"
-        );
+        if name == "atac-read-quality.R" {
+            // The names alone, the same on any page: below a quarter even of
+            // 3 in, where Q879's floor gave 1.5 in and 0.75 in.
+            assert!((step - paper).abs() < 1e-9, "{name}: {step} {paper}");
+            assert!(step > 0.5 && step < 0.75, "{name}: {step}");
+        } else {
+            assert!(
+                (step - 1.5).abs() < 1e-9,
+                "{name}: a quarter of 6 in: {step}"
+            );
+            // On 7 by 3 in the bottom takes a quarter, where it took 1.5 in
+            // (Q877: a third of the height for the frame, now 58%).
+            assert!((paper - 0.75).abs() < 0.01, "{name}: {paper}");
+        }
         assert!(
             (step_right - least).abs() < 1e-9,
             "{name}: ordinary names keep the right margin"
@@ -764,9 +775,6 @@ cat(at(8, 6, ordinary), at(7, 3, ordinary), at(8, 6, long), at(7, 3, endless))"#
             step_past <= 0.0 && paper_past <= 0.0,
             "{name}: {step_past} {paper_past}"
         );
-        // On 7 by 3 in the bottom takes a quarter, where it took 1.5 in or
-        // more (Q877: a third of the height for the frame, now 58%).
-        assert!((paper - 0.75).abs() < 0.01, "{name}: {paper}");
         assert!(
             long > 1.9,
             "{name}: long names get the room they need: {long}"
