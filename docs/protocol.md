@@ -33,7 +33,7 @@ Responses can arrive out of order; match them by `id`.
 | `lsp_send` | `lsp`, `message` | `null` after forwarding/handling the JSON-RPC object |
 | `lsp_stop` | `lsp` | `null`; detaches only this connection |
 | `session_runs` | `session`, `limit?` | `{session, runs, seq}`: the session's latest runs, for its Console |
-| `session_plots` | `session`, `limit?` | `{session, plots, seq}`: the images the session's runs showed, for the Plots pane |
+| `session_plots` | `session`, `limit?` | `{session, plots, seq}`: the images the session's runs showed, for the plot window, the @ menu and agents |
 | `session_pages` | `session`, `limit?` | `{session, plots, seq}`: the web pages the session's Console and scripts showed, for the Viewer |
 | `serve_page` | `path` | `{port, path}`: where the daemon serves a file and its folder, including HTML and binary PDF/image previews |
 | `serve_html` | `html?`, `blob?` | `{port, path}`: where the daemon serves an output's HTML |
@@ -279,10 +279,10 @@ as in "only plots R drew can be drawn again". Without
 `file`, the call only asks. With it, the session draws the plot into `file`
 (a path, or `~/...`; its folder is made) as `format` (`png`, `svg` or `pdf`),
 `width` × `height` inches (0.5 to 100) at `dpi` (36 to 2400, for PNG), out of
-sight, so nothing shows in the Console or the Plots pane. It fails while the
-session is busy. With `show: true` it draws a PNG to show instead (`file` and
-`format` are ignored) and answers it in `png`, in base64, keeping nothing: the
-Plots pane asks for one at its own size.
+sight, so nothing shows in the Console. It fails while the session is busy.
+With `show: true` it draws a PNG to show instead (`file` and `format` are
+ignored) and answers it in `png`, in base64, keeping nothing: the plot
+window's Redraw preview asks for one at its own size.
 
 `list_variables` runs a quiet snippet in the session and returns `Variables`:
 `{session, path, variables: [{name, kind, class, size?, children, table,

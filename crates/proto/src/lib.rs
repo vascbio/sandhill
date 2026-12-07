@@ -299,7 +299,7 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<u32>,
     },
-    /// The session's latest plots, oldest first, for the Plots pane: every
+    /// The session's latest plots, oldest first, for the plot window: every
     /// image a run in it showed (a PNG, JPEG or SVG), whatever ran the code.
     /// Quiet runs are left out. Returns [`SessionPlots`].
     SessionPlots {

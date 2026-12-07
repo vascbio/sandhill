@@ -884,7 +884,7 @@ fn tool_list(explore: bool) -> Value {
         {
             "name": "get_plots",
             "title": "See the user's plots",
-            "description": "The latest plots of one of the user's sessions, as images, with the code that drew each, as the Plots pane shows them.",
+            "description": "The latest plots of one of the user's sessions, as images, with the code that drew each, as the plot window shows them.",
             "inputSchema": {"type": "object", "properties": {
                 "language": {"type": "string", "enum": ["r", "python"]},
                 "session": {"type": "string", "description": "A session id (or its start) from list_sessions."},

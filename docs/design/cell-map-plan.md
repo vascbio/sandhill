@@ -9,7 +9,10 @@ about 40 frames a second, under the limit of 60, so `shader` is off
 again and the next step waits for Juanjose (numbers under "To confirm
 while building"). A measuring copy of nsh with a fourth frame buffer
 (Q625) reached 60 the same day; what that would take is under "A fourth
-buffer".
+buffer". Plots went on 2026-12-07 (question 847,
+`docs/design/remove-plots-pane-plan.md`): step 4's figure shows in the
+Console like any run and opens in the plot window, as
+`docs/decisions/editor-and-kernels.md` says.
 Juanjose picked it on 2026-12-04 from the features nsh 0.8 makes possible
 (item 5, "Interactive cell maps drawn by the graphics card"). That page
 advised waiting, so this plan says plainly whether it is worth doing.
@@ -572,10 +575,11 @@ working names.
     order and zoomed region: `sc.pl.embedding(…)` with axis limits,
     `DimPlot` or `FeaturePlot` with `coord_cartesian(…)`,
     `scater::plotReducedDim`.
-  - It shows the line, runs it, and the picture lands in Plots like any
-    plot, with its recipe, sizes, PDF and Export.
+  - It shows the line, runs it, and the picture shows in the Console like
+    any run and opens in the plot window, with its recipe, sizes, PDF and
+    Save (it landed in Plots until Plots went, 2026-12-07, question 847).
   - The figure in a paper then comes from code he can keep and run again.
-    Every picture in Plots still comes from a session.
+    Every picture in the plot window still comes from a session.
   - It needs an idle session, and takes as long as that plot takes.
 - **B. Also Copy Picture: the map as it looks.**
   - Instant, with no session: handy for a message or a slide.
@@ -664,7 +668,7 @@ Following `docs/decisions/look.md`, with the values in `app/src/look.rs`.
 | 1. See the map | The map button in Variables; positions; colour by a column; the legend; zoom, pan and Fit; the cell under the pointer; live after each run; a window of its own. **Checking clusters works.** | Large |
 | 2. Colour by gene | The gene field, the colour bar, recent genes kept, labels on the map. **Finding a gene's cells works.** | Medium |
 | 3. Pick cells | The lasso, Copy Names, Send to Python or R. **Picking cells works.** | Medium |
-| 4. Save as Figure | R or Python draws the same view into Plots. | Small |
+| 4. Save as Figure | R or Python draws the same view; it shows in the Console like any run and opens in the plot window (into Plots until it went, 2026-12-07). | Small |
 | 5. Later, each its own decision | A map straight from an `.h5ad` file with no session; maps in the guided steps; opening one from code, as `View()` and `%view` open a table. | Separate plans |
 
 - **Step 0 decides.** It reports the app's size before and after, the

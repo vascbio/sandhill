@@ -140,7 +140,8 @@ pub fn session_runs(journal: &Journal, session: &str, limit: u32) -> Result<Sess
     })
 }
 
-/// A session's latest plots, for the Plots pane: the images its runs showed.
+/// A session's latest plots, for the plot window, the @ menu and agents:
+/// the images its runs showed.
 pub fn session_plots(journal: &Journal, session: &str, limit: u32) -> Result<SessionPlots> {
     let seq = journal.max_seq()?;
     let plots = journal
@@ -275,7 +276,7 @@ fn is_script(file: &str) -> bool {
     lower.ends_with(".r") || lower.ends_with(".py")
 }
 
-/// The image types the Plots pane shows.
+/// The image types the plot window shows.
 pub fn is_plot_mime(mime: &str) -> bool {
     matches!(
         mime,

@@ -1,4 +1,4 @@
-//! The Plots pane, against real kernels: the images a session's runs
+//! A session's plots, against real kernels: the images its runs
 //! showed, and saving one as a file. Each test skips (and says so) when its
 //! kernel isn't installed.
 
@@ -353,7 +353,7 @@ async fn plots_are_drawn_again_at_a_new_size() {
             std::fs::read(&pdf).unwrap().starts_with(b"%PDF"),
             "{kernel}"
         );
-        // Drawn to show at the Plots pane's size, on a Retina screen.
+        // Drawn to show at the plot window's size, on a Retina screen.
         let shown: PlotRedraw = client
             .call(Call::RedrawPlot {
                 session: session.clone(),
@@ -512,7 +512,7 @@ const SHOWN_ORDER: &[&str] = &[
 ];
 
 /// An R plot shows as an image under its cell and in the Console, before
-/// and after the Plots pane draws it again at its own size.
+/// and after the plot window draws it again at its own size.
 #[tokio::test]
 async fn r_plots_show_under_their_cell() {
     let dir = common::tempdir().unwrap();
@@ -589,7 +589,7 @@ async fn r_plots_show_under_their_cell() {
             })
             .await
             .unwrap();
-        check(&mut client, "after the Plots pane drew it").await;
+        check(&mut client, "after the plot window drew it").await;
         client.shutdown(&session).await.unwrap();
     }
 }

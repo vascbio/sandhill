@@ -7,7 +7,8 @@ now. Its settled decisions (section 5) were written into
 `docs/decisions/` that day. Drawings, light and dark:
 [`ui/remove-plots-pane/remove-plots-pane-page.html`](ui/remove-plots-pane/remove-plots-pane-page.html).
 The page still shows every choice as it was asked; where it differs from
-the answers, the answers win. Nothing here is built yet.
+the answers, the answers win. Built on 2026-12-07, in the four steps of
+section 6, each its own commit.
 
 ## What Juanjose asked (2026-12-06)
 

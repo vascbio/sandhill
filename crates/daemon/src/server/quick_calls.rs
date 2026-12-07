@@ -842,7 +842,8 @@ impl Daemon {
     }
 
     /// Defines the templates quietly, then runs the request as one visible
-    /// line, shown as run by Sandhill so its plot reaches Plots.
+    /// line, shown as run by Sandhill: its plot shows in the Console, and
+    /// the app opens a pressed button's plot in the plot window.
     pub(super) async fn quick_run(
         &self,
         session: String,

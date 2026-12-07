@@ -172,7 +172,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
     );
     assert!(sentence.contains("doesn't say which group is higher"));
 
-    // Shown as run by Sandhill, so the plot reaches Plots.
+    // Shown as run by Sandhill, among the session's plots.
     let plots: Value = client
         .call(Call::SessionPlots {
             session: session.id.clone(),
@@ -184,7 +184,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
         plots["plots"]
             .as_array()
             .is_some_and(|p| p.iter().any(|plot| plot["by"] == "Sandhill")),
-        "no plot in Plots: {plots}"
+        "no plot by Sandhill: {plots}"
     );
 
     let top = run(QuickRequest::Plot {
@@ -704,7 +704,7 @@ async fn only_explore_tools_reach_the_registered_explore_window() {
         plots["plots"]
             .as_array()
             .is_some_and(|plots| plots.iter().any(|plot| plot["by"] == "Sandhill")),
-        "no Up/Down plot in Plots: {plots}"
+        "no Up/Down plot by Sandhill: {plots}"
     );
     assert_eq!(made["numbers"]["up"], 20);
     assert_eq!(made["numbers"]["down"], 10);

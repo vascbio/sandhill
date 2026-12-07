@@ -280,7 +280,7 @@ pub struct SessionRun {
     pub outputs: Vec<Value>,
 }
 
-/// A session's plots, for the Plots pane.
+/// A session's plots, for the plot window, the @ menu and agents.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionPlots {
     pub session: String,

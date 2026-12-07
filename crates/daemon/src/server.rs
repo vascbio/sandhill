@@ -63,7 +63,7 @@ const HISTORY_LIMIT: u32 = 5000;
 /// How many runs the Console gets back unless it asks for another number.
 const CONSOLE_RUNS: u32 = 100;
 const MAX_CONSOLE_RUNS: u32 = 1000;
-/// How many plots the Plots pane gets back unless it asks for another number.
+/// How many plots `session_plots` returns unless asked for another number.
 const PLOTS: u32 = 100;
 const MAX_PLOTS: u32 = 500;
 /// Pages the Viewer reads back from a session's journal.
