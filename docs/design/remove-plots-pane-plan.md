@@ -60,7 +60,8 @@ with a dot on the AI tab while an agent works or waits.
 | A notebook cell or Quarto chunk | Shown under its cell, with **no Zoom or Copy**. In Plots only with General's "Show their plots in Plots" (off at first). In the Console only with "Show their runs in the Console" (off at first). | Shown under its cell, now **with Zoom and Copy** (question 826). A plot saved in the file from an earlier session opens in the plot window too, shown and saved as drawn. |
 | An AI agent | Its turn's card shows the plots as small pictures; a click opens the plot window, found by its run in the project's sessions. A run in the Console shows there under the agent's name and reaches Plots only by sending or auto-send, as any Console run; code it runs in a script or a notebook cell follows those rows. A picture with no run behind it does nothing when clicked. | Unchanged, except that **a picture with no run behind it now opens too**, shown and saved as drawn. |
 | The Guide's saved figures (`results/figures/`) | Thumbnails in the step; a click opens the plot window, saved as drawn (a PNG with no session behind it). Never in the Plots list. | Unchanged. |
-| The Guide's draw buttons, Explore a Table's Make Plots and the pathway plot buttons | Sandhill runs the plot in the Console's session, under the name "Sandhill" and with no file. By the code's rule that makes it a Console run, so it reaches Plots only with auto-send on. The Guide's buttons then open the Plots tab, which by default doesn't get the new plot (read in the code; not run). The plot does show in the Console, which the guided layout keeps folded. | **The plot opens in the plot window once drawn** (question 825), and stays in the Console's history. |
+| The Guide's draw buttons, Explore a Table's Make Plots and the pathway plot buttons | Sandhill runs the plot in the Console's session, under the name "Sandhill" and with no file. By the code's rule that makes it a Console run, so it reaches Plots only with auto-send on. The Guide's buttons then open the Plots tab, which by default doesn't get the new plot (read in the code; not run). The plot does show in the Console, which the guided layout keeps folded. | **A plot asked for by a press opens in the plot window once drawn** (question 825), and stays in the Console's history. Only the presses open it: the buttons that call `guide_show_plots()` today and Explore's Make Plots buttons (`quick/view/make.rs`). |
+| Sandhill's own draws, and plots an agent asks Explore for | After Find Enriched Pathways, Sandhill draws the first result plot by itself (`quick_enrich`). An agent can ask for one of Explore's plots (`quick_make`), and its answer carries the numbers but no picture. Both are Console runs, so they reach Plots only with auto-send on. | They stay in the Console, with Zoom and Copy, and **never open the plot window by themselves**, so nothing pops up over the Guide after a pathway search or while an agent works. |
 | The Guide's "Open Plots" (single-cell steps whose figures couldn't be shown) | Opens the Plots tab. | Becomes **Show in Console**: the Console unfolds, where the step's runs show their plots, each with Zoom and Copy. |
 | Python's matplotlib (or any image R or Python shows) | Same as the place that ran it. | Same as the place that ran it. |
 | Jobs (a script run in the background) | Never in Plots. A job is its own program; its pictures are files (an `Rplots.pdf`, a `savefig` PNG), seen in Files. | Unchanged: Files and its previews. |
@@ -316,13 +317,19 @@ plots and steps from <table>?" is about keeping an explored table.
 lines of `ui.rs` and 450 of `mod.rs`) moves to `app/src/plot_window/`,
 reached as `wb.plot_window` instead of `wb.side.plots`.
 
-**What is added** (about 200 lines): Zoom and Copy on notebook and
-Quarto plots; Copy beside Zoom in the Console and in the plot window's
-title row; opening any picture with no session behind it as drawn (PNG,
-JPEG, GIF or SVG, not only a Guide's PNG); Previous and Next over the
-session's plots; the plot window after a Guide or Explore button; the
-Console unfolding for a script's plot; reading `plots` in saved layouts;
-the one-time settings clean-up.
+**What is added** (about 200 lines):
+- Zoom and Copy on notebook and Quarto plots. Sandhill remembers which
+  session ran a cell but not which run, so the plot window finds the
+  plot in that session's list by its picture; it can then be drawn
+  again at any size, as PDF and SVG too. Only a plot kept in the file,
+  with no live session behind it, is shown and saved as drawn.
+- Copy beside Zoom in the Console, and in the plot window's title row.
+- Opening any picture with no session behind it as drawn (PNG, JPEG, GIF
+  or SVG, not only a Guide's PNG).
+- Previous and Next over the session's plots; the plot window after a
+  press on a Guide or Explore button; the Console unfolding for a
+  script's plot; reading `plots` in saved layouts; the one-time settings
+  clean-up.
 
 **Tests.**
 - `app/tests/headless.rs`: its Plots part (about 70 lines: Send, the size
@@ -413,7 +420,8 @@ built unless Juanjose asks, and nothing is pushed until he says.
 - **Q825, a plot made by a Guide or Explore button:** A (recommended):
   it opens in the plot window. B: the Console unfolds. C: it is saved to
   `results/figures` and shows in the step, as the step's figures do
-  (Guide only).
+  (Guide only). Whatever the answer, only a press does it; plots Sandhill
+  or an agent draws on their own stay in the Console.
 - **Q826, Zoom and Copy on notebook and Quarto plots:** A (recommended):
   over the plot's top right corner while the pointer is on it, as the
   cell's own toolbar. B: a row under every plot, as in the Console.
