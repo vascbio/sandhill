@@ -885,6 +885,13 @@ async fn a_human_plan_continues_where_the_reads_are() {
     // Every sample named as planned; treated3, single-end, is still fine
     // for changed genes.
     assert!(design.compared.is_empty(), "{:?}", design.compared);
+    // The plan's samples list, copied with it, is the sample sheet.
+    let sheet = analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.selection.sample_sheet.clone())
+        .unwrap_or_default();
+    assert!(sheet.ends_with("design/samples.csv"), "{sheet}");
     // Only design/ files are copied.
     let refused = client
         .call::<String>(Call::GuidedContinuePlan {

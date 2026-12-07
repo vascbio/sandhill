@@ -91,6 +91,12 @@ impl Daemon {
             Ok(made)
         })
         .await?;
+        // The plan's samples list, copied with it, is the sample sheet.
+        let mut selection = selection;
+        let sheet = made.join(sandhill_proto::DESIGN_SAMPLES);
+        if selection.sample_sheet.is_none() && sheet.is_file() {
+            selection.sample_sheet = Some(sheet.to_string_lossy().into_owned());
+        }
         let root = made.clone();
         if let Err(error) = blocking(move || reads::attach_plan(&root, selection)).await {
             let _ = std::fs::remove_dir_all(&made);

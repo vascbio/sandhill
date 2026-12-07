@@ -226,9 +226,9 @@
     {
       "id": "S28",
       "short": "nf-core/atacseq’s documentation",
-      "citation": "nf-core/atacseq's documentation on mitochondrial reads, as read for Sandhill's ATAC-seq plan (docs/design/atacseq-plan.md).",
+      "citation": "nf-core/atacseq's documentation on mitochondrial reads, as read for Sandhill's ATAC-seq plan (docs/design/atacseq-plan.md): some cell types and tissues give a large share of mitochondrial reads.",
       "url": "https://nf-co.re/atacseq/",
-      "quote": "Some cell types and tissues give typically 20–80% mitochondrial reads.",
+      "quote": "typically 20–80%",
       "checked": "2026-12-06"
     }
   ],

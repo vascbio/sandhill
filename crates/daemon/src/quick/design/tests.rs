@@ -1066,3 +1066,82 @@ proptest! {
         prop_assert_eq!(check(&answers), Ok(()));
     }
 }
+
+/// A human plan and the reads that came for it: some planned samples, some
+/// not planned, each paired or single-end, read `length` long.
+fn plan_and_reads() -> impl Strategy<Value = (DesignAnswers, Vec<(String, bool)>, Option<u32>)> {
+    (
+        proptest::collection::vec(1u32..6, 1..4),
+        any::<bool>(),
+        any::<bool>(),
+        proptest::collection::vec((any::<bool>(), any::<bool>()), 0..30),
+        proptest::collection::vec(any::<bool>(), 0..3),
+        20u32..200,
+    )
+        .prop_map(|(sizes, paired, splicing, picks, extras, length)| {
+            let answers = DesignAnswers {
+                find: Some(if splicing {
+                    DesignFind::Splicing
+                } else {
+                    DesignFind::Changed
+                }),
+                groups: sizes
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, &n)| DesignGroup::new(&format!("Group {ix}"), n))
+                    .collect(),
+                paired,
+                ..tumour_and_normal()
+            };
+            let planned: Vec<String> = design_sample_names(&answers.groups, answers.paired)
+                .into_iter()
+                .flatten()
+                .collect();
+            let mut came: Vec<(String, bool)> = planned
+                .iter()
+                .zip(&picks)
+                .filter(|(_, (arrives, _))| *arrives)
+                .map(|(name, (_, pairs))| (name.clone(), *pairs))
+                .collect();
+            for (ix, pairs) in extras.iter().enumerate() {
+                came.push((format!("Extra_{}", ix + 1), *pairs));
+            }
+            let length = (!came.is_empty()).then_some(length);
+            (answers, came, length)
+        })
+}
+
+proptest! {
+    /// The comparison of the reads with the plan: every planned name is
+    /// either missing or arrived; the layout line shows exactly when the
+    /// plan asked for pairs and a sample is single-end, or the reads are
+    /// shorter than suggested; and Your reads' lines and the report's
+    /// sentence say something exactly when the other does.
+    #[test]
+    fn the_reads_are_compared_with_any_human_plan((answers, came, length) in plan_and_reads()) {
+        let names: Vec<(&str, bool)> = came.iter().map(|(n, p)| (n.as_str(), *p)).collect();
+        let samples = arrived(&names);
+        let advice = advise(&answers);
+        let got = sequenced(&answers, &samples, length);
+        let planned: Vec<String> = design_sample_names(&answers.groups, answers.paired)
+            .into_iter()
+            .flatten()
+            .collect();
+        prop_assert_eq!(got.planned as usize, planned.len());
+        prop_assert_eq!(got.samples as usize, came.len());
+        let arrived_planned = came.iter().filter(|(n, _)| planned.contains(n)).count();
+        prop_assert_eq!(got.missing.len() + arrived_planned, planned.len());
+        prop_assert_eq!(got.extra.len(), came.len() - arrived_planned);
+        let layout = advice.suggestions.iter().find(|s| s.setting == "layout").unwrap();
+        let single = came.iter().any(|(_, pairs)| !pairs);
+        let short = matches!((layout.length_from, length), (Some(from), Some(n)) if n < from);
+        let differs = (layout.paired == Some(true) && single) || short;
+        let lines = compare_reads(&answers, &advice.suggestions, &got);
+        prop_assert_eq!(lines.iter().any(|l| l.starts_with("Planned ") && l.contains("; these reads") || l.contains("some of these reads")), differs, "{:?}", lines);
+        let sentence = as_sequenced(&answers, &advice.suggestions, &got);
+        prop_assert_eq!(lines.is_empty(), sentence.is_none(), "{:?} / {:?}", lines, sentence);
+        if came.is_empty() {
+            prop_assert!(lines.is_empty());
+        }
+    }
+}
