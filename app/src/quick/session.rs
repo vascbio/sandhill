@@ -796,6 +796,11 @@ impl Workbench {
                 .filter(|name| quick.tables.iter().any(|t| &t.name == name))
                 .or_else(|| quick.card.tables.first().map(|t| t.name.clone()));
         });
+        // ATAC-seq's groups come from Your reads, not from the sample names
+        // the table reader guesses from.
+        if self.is_atac() {
+            self.atac_group_factor();
+        }
         self.quick_save_card();
         if let Some(name) = shown {
             if matches!(mode, TableLoad::New) || !relinked && !self.guide_selected() {

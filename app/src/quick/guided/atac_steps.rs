@@ -80,7 +80,7 @@ pub(crate) fn look_at(id: GuidedStepId) -> Option<&'static str> {
             "most of a cell’s open DNA sits away from gene starts, in introns and between genes, where enhancers are. A study with nearly every region at a promoter may have found little else."
         }
         GuidedStepId::Changed => {
-            "the MA plot first: most regions should sit on the zero line. A cloud lifted above or below it means the normalising doesn’t suit this study; try the other under Change…. Then, on the volcano, the farther a dot is from zero, the more that region opened (right) or closed (left); higher dots have smaller adjusted p-values. Each label is the region’s nearest gene."
+            "the MA plot first: most regions should sit on the zero line. A cloud lifted above or below it means the normalising doesn’t suit this study, and Change… offers the other way. Then, on the volcano, the farther a dot is from zero, the more that region opened (right) or closed (left); higher dots have smaller adjusted p-values. Each label is the region’s nearest gene."
         }
         GuidedStepId::Motifs => {
             "read the heatmap from left to right: the most opened bin is on the right, and a motif dark there is common in regions that opened. Factors of one family bind almost the same word, so a motif points to a family more than to one factor."

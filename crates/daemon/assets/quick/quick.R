@@ -1766,6 +1766,8 @@ sandhill_quick <- local({
                error = function(e) fail("Could not write the pathway table to the results folder."))
       describe_table(name, df)
     }
+    # Its plots say “More open in” for an ATAC-seq study's regions.
+    if (regions) attr(res, "regions") <- TRUE
     assign(s$object, res, envir = .GlobalEnv)
     tryCatch(saveRDS(res, file.path(s$directory, paste0(s$object, ".rds"))),
              error = function(e) fail("Could not save the enrichment result to the results folder."))
@@ -1871,7 +1873,7 @@ sandhill_quick <- local({
       if (!facts$up && !facts$down) skip_figure("Pathway figure skipped because no terms passed the cutoff.")
       p <- if (plot == "enrichment_dot") {
         titles <- if (is.null(comparison)) c("Positive fold change", "Negative fold change") else
-          paste("Higher in", c(comparison$higher, comparison$lower))
+          paste(if (isTRUE(attr(res, "regions"))) "More open in" else "Higher in", c(comparison$higher, comparison$lower))
         PubOmixR::vizEnrichment(res, type = "dot", title_up = titles[1L], title_down = titles[2L])
       } else {
         PubOmixR::vizEnrichment(res, type = "bar", title = title)
