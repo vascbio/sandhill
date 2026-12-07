@@ -503,6 +503,22 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
         picture_bottom - picture_top >= 120.0,
         "the picture is drawn at its size"
     );
+    // Copy and Zoom over the picture's corner (question 826): Zoom finds
+    // it among its session's plots, where it has a place.
+    app.set_clipboard(Some("before".into()));
+    app.press("id:result-fails-0 >> id:output-plot-copy")
+        .unwrap();
+    app.wait_until("the chunk's picture copied", long, |s| {
+        s.clipboard().is_none()
+    })
+    .unwrap();
+    app.press("id:result-fails-0 >> id:output-plot-zoom")
+        .unwrap();
+    app.wait_for_within("id:plot-zoom-card", long).unwrap();
+    app.wait_for_within("id:plot-zoom-card >> text:/^[0-9]+ of [0-9]+$/", long)
+        .unwrap();
+    app.press("id:plot-zoom-close").unwrap();
+    app.wait_for_gone("id:plot-zoom-card", long).unwrap();
     // Run on its own, a missing package's error has Install under it.
     caret_to(&mut app, KINDS, "End of the report.");
     app.wait_for_within("id:run-line-missing >> id:chunk-run", long)
