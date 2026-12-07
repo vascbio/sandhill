@@ -1147,7 +1147,8 @@ fn reads_device_row(s: &Shown, d: &DesignGuide, atac: bool) -> View {
         .items_center()
         .gap(px(look::GAP_6))
         .test_id("design-reads-host")
-        .child(t(label).w(px(FACT_LABEL)).flex_shrink_0());
+        // "Find the peaks on:" is wider than the other labels: it never wraps.
+        .child(t(label).min_w(px(FACT_LABEL)).flex_shrink_0());
     if hosts.is_empty() {
         let wb = s.wb.clone();
         return picker
