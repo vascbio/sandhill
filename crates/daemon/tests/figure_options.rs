@@ -661,7 +661,11 @@ fn read_qualitys_bottom_margin_fits_the_names_and_the_page() {
             include_str!("../assets/quick/pipeline-read-quality.R"),
         ),
     ] {
-        // The file's own helper, as it draws.
+        // The bars use it, and the file's own helper is checked as it draws.
+        assert!(
+            source.contains("par(mar = c(bottom_margin(sample), 5, 2.5, 1)"),
+            "{name}"
+        );
         let start = source.find("name_cex <- ").expect(name);
         let end = start + source[start..].find("\n}\n").expect(name) + 3;
         let helper = dir.path().join(format!("helper-{name}"));
