@@ -23,6 +23,9 @@ use crate::workbench::Workbench;
 
 /// The options' column, and the width of a label in it.
 const COLUMN: f32 = 280.0;
+/// The figure's widest: as large as fits beside the column with the
+/// buttons still in view at the window's first size (the drawing's 470).
+const FIGURE: f32 = 560.0;
 const LABEL: f32 = 104.0;
 const CONTROL: f32 = COLUMN - LABEL - look::GAP_6;
 
@@ -56,10 +59,12 @@ pub fn panel(s: &Shown, panel: &Panel) -> View {
         )
         .child(view().flex_1())
         .child(line(status, p.muted).test_id("figure-options-status"));
-    let mut figure =
-        view().flex_1().min_w(px(0.0)).gap(px(look::GAP_4)).child(
-            thumbnail_box(panel.preview.clone(), "Drawing…").test_id("figure-options-picture"),
-        );
+    let mut figure = view()
+        .flex_1()
+        .min_w(px(0.0))
+        .max_w(px(FIGURE))
+        .gap(px(look::GAP_4))
+        .child(thumbnail_box(panel.preview.clone(), "Drawing…").test_id("figure-options-picture"));
     if let Some(note) = &panel.note {
         figure = figure.child(line(note.clone(), p.err).test_id("figure-options-note"));
     }
@@ -77,6 +82,7 @@ pub fn panel(s: &Shown, panel: &Panel) -> View {
         .child(options(s, panel));
     let mut card = view()
         .w_full()
+        .max_w(px(FIGURE + look::GAP_12 + COLUMN + 2.0 * look::GAP_8 + 2.0))
         .gap(px(look::GAP_8))
         .p(px(look::GAP_8))
         .border_1()
@@ -620,9 +626,9 @@ fn labels(s: &Shown, panel: &Panel) -> View {
         g = g.child(number_row(
             wb,
             if gsea {
-                "Sets on each side"
+                "Sets per side"
             } else {
-                "Terms on each side"
+                "Terms per side"
             },
             "figure-options-terms",
             panel.figure.terms.unwrap_or(10),
@@ -906,17 +912,16 @@ pub fn redraw_note(s: &Shown, panel: &Panel) -> Option<String> {
     if panel.colours == panel.kept_colours {
         return None;
     }
-    let step = super::step(&s.analysis, panel.step)?;
     let mut others = Vec::new();
-    for (_, request) in redraws(&s.analysis, panel) {
+    for (id, request) in redraws(&s.analysis, panel) {
         let QuickRequest::Plot { plot, table, .. } = request else {
             continue;
         };
-        if let Some(figure) = step
-            .figures
-            .iter()
-            .find(|f| f.plot == Some(plot) && f.table.as_deref() == Some(table.as_str()))
-        {
+        if let Some(figure) = super::step(&s.analysis, id).and_then(|step| {
+            step.figures
+                .iter()
+                .find(|f| f.plot == Some(plot) && f.table.as_deref() == Some(table.as_str()))
+        }) {
             others.push(figure.label.clone());
         }
     }

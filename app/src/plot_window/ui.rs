@@ -417,6 +417,9 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
     let save_it = (wb.clone(), save.clone());
     let unit = (wb.clone(), save.clone());
     let room = save.room;
+    // A Guide figure is drawn again by its step: no following the window,
+    // no live preview, no recipe (docs/design/figure-options-plan.md).
+    let guide = save.guide;
     let formats = view()
         .flex_row()
         .gap(px(look::GAP_2))
@@ -495,24 +498,41 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
             |o, s| o.dpi = s,
             true,
         ))
-        .child(check(
-            "Size follows window",
-            move || options.with(|o| o.follow),
-            move || {
-                toggle_follow.1.update(
-                    &toggle_follow.0,
-                    |o| {
-                        if o.follow {
-                            (o.width, o.height) = o.room_fields(room.get_untracked());
-                        }
-                        o.follow = !o.follow;
-                    },
-                    true,
-                );
-            },
-        ))
+        .child(dynamic(move || {
+            guide
+                .with(|g| {
+                    g.as_ref().map(|g| {
+                        note(
+                            format!("Drawn again by {} with this figure's options.", g.step_name),
+                            p.muted,
+                        )
+                        .test_id("plot-guide-note")
+                    })
+                })
+                .map_or_else(view, |n| view().child(n))
+        }))
+        .child(
+            check(
+                "Size follows window",
+                move || options.with(|o| o.follow),
+                move || {
+                    toggle_follow.1.update(
+                        &toggle_follow.0,
+                        |o| {
+                            if o.follow {
+                                (o.width, o.height) = o.room_fields(room.get_untracked());
+                            }
+                            o.follow = !o.follow;
+                        },
+                        true,
+                    );
+                },
+            )
+            .style_when(move || guide.with(Option::is_some), |s| s.hidden()),
+        )
         .child(when(
-            move || options.with(|o| o.format == "pdf"),
+            // A Guide figure's PDF is drawn again by R, never as pixels.
+            move || options.with(|o| o.format == "pdf") && guide.with(Option::is_none),
             move || {
                 let context = toggle_raster.clone();
                 check(
@@ -527,16 +547,23 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
                 .tooltip(look::tip("Draw the plot as pixels at the resolution above"))
             },
         ))
-        .child(note("Preview", p.text).font_weight(FontWeight::MEDIUM))
-        .child(check(
-            "Redraw preview",
-            move || options.with(|o| o.redraw),
-            move || {
-                toggle_redraw
-                    .1
-                    .update(&toggle_redraw.0, |o| o.redraw = !o.redraw, true);
-            },
-        ));
+        .child(
+            note("Preview", p.text)
+                .font_weight(FontWeight::MEDIUM)
+                .style_when(move || guide.with(Option::is_some), |s| s.hidden()),
+        )
+        .child(
+            check(
+                "Redraw preview",
+                move || options.with(|o| o.redraw),
+                move || {
+                    toggle_redraw
+                        .1
+                        .update(&toggle_redraw.0, |o| o.redraw = !o.redraw, true);
+                },
+            )
+            .style_when(move || guide.with(Option::is_some), |s| s.hidden()),
+        );
     let files = view()
         .gap(px(look::GAP_4))
         .child(note("Save to", p.text).font_weight(FontWeight::MEDIUM))
@@ -565,19 +592,22 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
             |o, s| o.name = s,
             false,
         ))
-        .child(check(
-            "Save recipe beside it",
-            move || options.with(|o| o.recipe),
-            move || {
-                toggle_recipe
-                    .1
-                    .update(&toggle_recipe.0, |o| o.recipe = !o.recipe, false);
-                settings::save_side_preference(
-                    "plotRecipe",
-                    options.with_untracked(|o| o.recipe).into(),
-                );
-            },
-        ));
+        .child(
+            check(
+                "Save recipe beside it",
+                move || options.with(|o| o.recipe),
+                move || {
+                    toggle_recipe
+                        .1
+                        .update(&toggle_recipe.0, |o| o.recipe = !o.recipe, false);
+                    settings::save_side_preference(
+                        "plotRecipe",
+                        options.with_untracked(|o| o.recipe).into(),
+                    );
+                },
+            )
+            .style_when(move || guide.with(Option::is_some), |s| s.hidden()),
+        );
     view()
         .flex_none()
         .w(px(260.0))

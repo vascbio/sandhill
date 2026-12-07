@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::{notebook, workbench::Workbench};
 
+pub(crate) use save::GuideFigure;
 pub(crate) use ui::copy;
 pub use ui::window;
 
@@ -522,6 +523,21 @@ impl PlotWindow {
         self.open_drawn(wb, item, "this figure is a saved PNG");
     }
 
+    /// A Guide figure (`docs/design/figure-options-plan.md`, phase 4): shown
+    /// as its step saved it; its Save draws it again with the step's code
+    /// and the figure's options.
+    pub(crate) fn open_guide_png(
+        &self,
+        wb: &Workbench,
+        file: &str,
+        base64: String,
+        mtime_ms: Option<i64>,
+        guide: save::GuideFigure,
+    ) {
+        self.open_saved_png(wb, file, base64, mtime_ms);
+        self.save.guide(guide);
+    }
+
     /// Where the plot shown is among its session's plots, from 1, and how
     /// many there are: "3 of 12" (tracked).
     fn place(&self) -> Option<(usize, usize)> {
@@ -546,6 +562,36 @@ impl PlotWindow {
             fetch(wb, std::slice::from_ref(&next));
             self.show(wb, &next);
         }
+    }
+
+    /// The check aid's `plot-export`: the Save's format, and its size in
+    /// inches at `dpi`, as typed in its column.
+    pub(crate) fn check_export(
+        &self,
+        wb: &Workbench,
+        format: &str,
+        width: &str,
+        height: &str,
+        dpi: &str,
+    ) {
+        let (format, width, height, dpi) = (
+            format.to_string(),
+            width.to_string(),
+            height.to_string(),
+            dpi.to_string(),
+        );
+        self.save.update(
+            wb,
+            move |o| {
+                o.format = format;
+                o.follow = false;
+                o.unit = save::Unit::Inches;
+                o.width = width;
+                o.height = height;
+                o.dpi = dpi;
+            },
+            false,
+        );
     }
 
     pub(crate) fn check_save(&self, wb: &Workbench) {

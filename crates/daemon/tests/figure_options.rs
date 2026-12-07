@@ -475,3 +475,47 @@ stopifnot(identical(plain[[1L]]$labels$title, "Higher in R1881"))
         eprintln!("PubOmixR before 0.3.0: the pathway plots' colours and text size wait for it");
     }
 }
+
+#[test]
+fn a_copy_for_a_paper_is_drawn_in_each_format_at_its_size() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{}",
+        r##"
+dir.create("export", showWarnings = FALSE)
+paper <- function(format) {
+  set.seed(1)
+  sandhill_quick(list(action = "plot", plot = "volcano", table = "res", settings = settings,
+                      figure_directory = file.path(getwd(), "export"), figure_prefix = "t",
+                      figure_name = "volcano", figure_label = "Volcano",
+                      figure_relative = ".sandhill/figure-preview/export", figure_quiet = TRUE,
+                      figure_format = format, figure_width = 3.5, figure_height = 2.6, figure_dpi = 300))
+}
+# PNG: 3.5 by 2.6 inches at 300 dpi.
+out <- paper("png")
+stopifnot(identical(out$figures[[1]]$file, ".sandhill/figure-preview/export/t-volcano.png"))
+stopifnot(identical(dim(png::readPNG(file.path("export", "t-volcano.png")))[1:2], c(780L, 1050L)))
+# PDF: its page 3.5 by 2.6 inches (252 by 187.2 points).
+out <- paper("pdf")
+pdf <- readBin(file.path("export", "t-volcano.pdf"), "raw", 1e7)
+text <- rawToChar(pdf[pdf != as.raw(0)])
+box <- regmatches(text, regexpr("/MediaBox \\[0 0 [0-9.]+ [0-9.]+\\]", text, useBytes = TRUE))
+size <- as.numeric(strsplit(gsub("[^0-9. ]", "", box), " +")[[1L]])
+size <- size[!is.na(size)]
+stopifnot(abs(size[3L] - 252) < 0.5, abs(size[4L] - 187.2) < 0.5)
+# SVG: 252 by 187.2 points.
+out <- paper("svg")
+svg <- paste(readLines(file.path("export", "t-volcano.svg"), warn = FALSE), collapse = " ")
+points <- function(what) as.numeric(sub(paste0('.*', what, '="([0-9.]+)pt".*'), "\\1", svg))
+stopifnot(abs(points("width") - 252) < 0.5, abs(points("height") - 187.2) < 0.5)
+# Nothing reached a device.
+stopifnot(is.null(grDevices::dev.list()))
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &["jsonlite", "ggplot2", "ggrepel", "PubOmixR", "png"],
+        "a copy for a paper",
+    );
+}

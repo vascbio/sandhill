@@ -3,7 +3,8 @@
 //! Find changed genes ran, with made-up human results. Options… under the
 //! volcano opens its options in the step, drawn in the project's R; Cancel
 //! leaves the figure's file untouched; Keep after a change replaces the
-//! picture, records the options and puts the Report out of date.
+//! picture, records the options and puts the Report out of date; the
+//! plot window's Save draws the figure again as a PDF.
 //!
 //! Against a test-owned sandhilld and a temporary home with IRkernel. R's
 //! installed libraries are only read. Skips (with a message) unless
@@ -323,6 +324,25 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
         .find(|s| s.id == GuidedStepId::Report)
         .unwrap();
     assert_eq!(report.status, GuidedStatus::OutOfDate);
+
+    // The plot window's Save draws the Guide figure again, with its options,
+    // at the size and in the format picked (phase 4).
+    app.press(&format!("id:guide-figure-{FIGURE}")).unwrap();
+    app.wait_for_within("id:plot-zoom-card", wait).unwrap();
+    app.wait_for_within(
+        "text:Drawn again by Find changed genes with this figure's options.",
+        wait,
+    )
+    .unwrap();
+    app.press("text:PDF").unwrap();
+    app.press("id:plot-save-file").unwrap();
+    let pdf = folder.join("find-changed-genes-volcano-trt-vs-ctrl.pdf");
+    app.wait_until("the PDF saved", wait, |_| pdf.is_file())
+        .unwrap();
+    let bytes = std::fs::read(&pdf).unwrap();
+    assert!(bytes.starts_with(b"%PDF"), "a PDF, drawn again in R");
+    // The step's own picture stays as kept.
+    assert_eq!(std::fs::read(folder.join(FIGURE)).unwrap(), kept);
 
     drop(app);
     let _ = serve.kill();

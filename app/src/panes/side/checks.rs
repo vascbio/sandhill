@@ -16,6 +16,15 @@ pub(crate) fn run(
                 wb.plot_window.open_newest(wb, &session);
             }
             "plot-write" => wb.plot_window.check_save(wb),
+            // The Save's format and size, as typed: `pdf 3.5 2.6 300`
+            // (inches and dpi; a Guide figure's copy for a paper).
+            "plot-export" => {
+                let parts: Vec<&str> = value.split_whitespace().collect();
+                let [format, width, height, dpi] = parts[..] else {
+                    return Err("plot-export FORMAT WIDTH HEIGHT DPI".into());
+                };
+                wb.plot_window.check_export(wb, format, width, height, dpi);
+            }
             // The plot window's Previous or Next.
             "plot-step" => wb.plot_window.check_step(wb, value == "next"),
             "plot-close" => wb.plot_window.close(),

@@ -1,7 +1,9 @@
 use std::{path::Path, time::Duration};
 
 use nsh_core::prelude::*;
-use sandhill_proto::{Call, FileStat, Packages, PlotRedraw};
+use sandhill_proto::{
+    Call, FigureExport, FileStat, GuidedStepId, Packages, PlotRedraw, QuickRequest, QuickResult,
+};
 use serde_json::{Value, json};
 
 use super::{Item, original};
@@ -139,9 +141,24 @@ fn dimension(value: f64, unit: Unit) -> String {
     }
 }
 
+/// A Guide figure in the plot window (`docs/design/figure-options-plan.md`,
+/// phase 4): its Save draws it again with its step's code and options in
+/// the project's R, at the size, resolution and format picked.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GuideFigure {
+    pub step: GuidedStepId,
+    pub request: QuickRequest,
+    /// "Find changed genes", for the note.
+    pub step_name: String,
+    /// The step's picture, in inches at its 200 dpi.
+    pub size: (f64, f64),
+}
+
 #[derive(Clone)]
 pub(super) struct Save {
     pub item: Signal<Option<Item>>,
+    /// Set when the picture is a Guide figure's.
+    pub guide: Signal<Option<GuideFigure>>,
     pub position: Signal<(f32, f32, f32, f32)>,
     pub drag_origin: Signal<(f32, f32, f32, f32)>,
     pub room: Signal<(f32, f32)>,
@@ -160,6 +177,7 @@ impl Default for Save {
     fn default() -> Self {
         Self {
             item: signal(Default::default()),
+            guide: signal(Default::default()),
             position: signal(Default::default()),
             drag_origin: signal(Default::default()),
             room: signal(Default::default()),
@@ -240,6 +258,7 @@ impl Save {
         opt.name = item.filename();
         batch(|| {
             self.item.set(Some(item.clone()));
+            self.guide.set(None);
             self.options.set(opt);
             self.preview.set(None);
             self.can.set(None);
@@ -298,9 +317,35 @@ impl Save {
         }
     }
 
+    /// The picture shown is a Guide figure's: Save draws it again at any
+    /// size and format, from the step's picture's 8 by 6 inches at 300 dpi.
+    pub fn guide(&self, guide: GuideFigure) {
+        let (width, height) = guide.size;
+        self.options.update(|o| {
+            o.format = "png".into();
+            o.follow = false;
+            o.redraw = false;
+            o.recipe = false;
+            o.unit = Unit::Inches;
+            o.dpi = "300".into();
+            o.width = dimension(width, Unit::Inches);
+            o.height = dimension(height, Unit::Inches);
+        });
+        self.can.set(Some(PlotRedraw {
+            can: true,
+            reason: None,
+            png: None,
+        }));
+        self.guide.set(Some(guide));
+    }
+
     pub fn preview(&self, wb: &Workbench) {
         self.revision.update(|n| *n += 1);
         self.preview.set(None);
+        if self.guide.with_untracked(Option::is_some) {
+            // The step's picture is the preview.
+            return;
+        }
         let (Some(daemon), Some(item)) = (wb.daemon(), self.item.get_untracked()) else {
             return;
         };
@@ -438,6 +483,15 @@ impl Save {
         };
         let path = format!("{}/{name}.{format}", folder.trim_end_matches('/'));
         let format = format.to_string();
+        let guide = self.guide.get_untracked().filter(|_| can);
+        let session = wb
+            .with_quick_untracked(|q| q.loaded_in.clone())
+            .flatten()
+            .unwrap_or_default();
+        let options = Options {
+            recipe: options.recipe && guide.is_none(),
+            ..options
+        };
         let confirmed = self.replace.get_untracked();
         let mut paths = vec![path.clone(), folder.clone()];
         let recipe_path = format!("{path}.recipe.md");
@@ -472,7 +526,34 @@ impl Save {
                         })
                         .await?;
                 }
-                if let Some(size) = size.filter(|_| can) {
+                if let (Some(guide), Some((width, height, dpi))) = (&guide, size) {
+                    anyhow::ensure!(!session.is_empty(), "R isn't ready yet.");
+                    // Drawn again by its step, with its options.
+                    let result = daemon
+                        .call::<QuickResult>(Call::GuidedFigureDraw {
+                            session: session.clone(),
+                            project: project.clone(),
+                            step: guide.step,
+                            request: guide.request.clone(),
+                            export: Some(FigureExport {
+                                file: path.clone(),
+                                format: format.clone(),
+                                width,
+                                height,
+                                dpi,
+                            }),
+                        })
+                        .await?;
+                    if result.figures.is_empty() {
+                        anyhow::bail!(
+                            "{}",
+                            result
+                                .sentence
+                                .or(result.problem.map(|p| p.message))
+                                .unwrap_or_else(|| "R drew nothing.".into())
+                        );
+                    }
+                } else if let Some(size) = size.filter(|_| can) {
                     let result = daemon
                         .call_in_order::<PlotRedraw>(redraw(
                             &item,

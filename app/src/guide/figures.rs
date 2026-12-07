@@ -239,7 +239,14 @@ impl Workbench {
                 .strip_prefix("data:image/png;base64,")
                 .unwrap_or(&url)
                 .to_string();
-            self.plot_window.open_saved_png(self, file, base64, mtime);
+            // A figure with options knows its step and request, so its Save
+            // draws it again (`docs/design/figure-options-plan.md`, phase 4).
+            if let Some(guide) = self.guide_figure(id, file, &base64) {
+                self.plot_window
+                    .open_guide_png(self, file, base64, mtime, guide);
+            } else {
+                self.plot_window.open_saved_png(self, file, base64, mtime);
+            }
             return;
         }
         if self
@@ -248,6 +255,34 @@ impl Workbench {
         {
             self.open_file(file.to_string());
         }
+    }
+}
+
+impl Workbench {
+    /// A Guide figure with options, as the plot window's Save draws it.
+    fn guide_figure(
+        &self,
+        id: GuidedStepId,
+        file: &str,
+        base64: &str,
+    ) -> Option<crate::plot_window::GuideFigure> {
+        self.with_quick_untracked(|q| {
+            let analysis = q.analysis.as_ref()?;
+            crate::quick::guided::figure_options::figure_has_options(analysis, id, file)?;
+            let (_, request) =
+                crate::quick::guided::figure_options::figure_request(analysis, id, file)?;
+            let head = base64::engine::general_purpose::STANDARD
+                .decode(base64.get(..64)?)
+                .ok()?;
+            let (w, h) = png_size(&head)?;
+            Some(crate::plot_window::GuideFigure {
+                step: id,
+                request: request.clone(),
+                step_name: id.label_in(analysis.kind).to_string(),
+                size: (f64::from(w) / 200.0, f64::from(h) / 200.0),
+            })
+        })
+        .flatten()
     }
 }
 
