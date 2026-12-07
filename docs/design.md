@@ -438,7 +438,7 @@ Since the move to nsh (2026-11-26) a plot under a cell has had no Zoom or
 Copy of its own; removing the Plots pane gives it both, over its top right
 corner while the pointer is on it, and Zoom opens the plot window, where it
 is saved (Juanjose, 2026-12-07, question 847;
-[design/remove-plots-pane-plan.md](design/remove-plots-pane-plan.md)).
+[design/done/remove-plots-pane-plan.md](design/done/remove-plots-pane-plan.md)).
 Each code cell shows line numbers starting at 1; Markdown does not.
 R and Python function calls italicize only named argument identifiers in
 `name = value`, not the equals sign, value expressions, formal parameters,
@@ -956,7 +956,7 @@ Positron is the target experience. The plan is to keep its features and drop its
 - *Resizable enlarged preview (2026-11-09, Juanjose's approved direction).* Drag the zoom card's bottom-right corner to change width and height independently; window resizing also changes its drawing area. Once the measured preview size is stable for 400 ms, use the existing daemon-only `redraw_plot(show: true)` request at that logical size and the display's backing resolution. Keep at most one request in flight per preview, coalesce later sizes, and reject replies for an old size, plot, closed preview or connection. R replays its recorded plot and matplotlib renders its retained Figure; never rerun the analysis or stretch the original image. Preserve explicit fixed-aspect settings (`asp`, `coord_fixed`, `aspect="equal"`). Busy/ended sessions, missing recordings and plain images retain their image with an explanation. Preview geometry is separate from the labelled Export dimensions; changing plots retains the card size, and new live output does not silently replace the enlarged plot.
 - *Zoom must settle (2026-11-11).* The preview's status line is a single fixed-height line, so changing messages ("Waiting for the preview size to settle…", "Redrawing preview…") never changes the measured canvas, and sizes within one logical pixel count as unchanged. Only a real size or display-scale change starts the debounced redraw; an idle enlarged plot never moves.
 - *The pane removed (Juanjose, 2026-12-07, question 847;
-  [design/remove-plots-pane-plan.md](design/remove-plots-pane-plan.md)).*
+  [design/done/remove-plots-pane-plan.md](design/done/remove-plots-pane-plan.md)).*
   There is no Plots pane any more. A plot stays where it was drawn: under
   its Console run with Zoom and Copy, under its notebook cell or Quarto
   chunk with Zoom and Copy over its corner, in the card of the AI turn

@@ -59,10 +59,11 @@ like PR and CI.
   running them again, for the Bulk RNA-seq and ATAC-seq Guides; approved
   by Juanjose on 2026-12-06 (Q807–Q812). Drawings in
   `docs/design/ui/report-slides/`.
-- `docs/design/remove-plots-pane-plan.md`: taking the Plots pane out of
-  the right column, each plot staying where it was drawn and opening in
-  the plot window; approved by Juanjose on 2026-12-07 (question 847,
-  with Q821–Q826). Drawings in `docs/design/ui/remove-plots-pane/`.
+- `docs/design/done/remove-plots-pane-plan.md`: taking the Plots pane
+  out of the right column, each plot staying where it was drawn and
+  opening in the plot window; approved by Juanjose on 2026-12-07
+  (question 847, with Q821–Q826) and built the same day. Drawings in
+  `docs/design/ui/remove-plots-pane/`.
 - `docs/design/experiment-design-plan.md`: Experiment design, a first
   step of the Bulk RNA-seq and ATAC-seq Guides, used before sequencing:
   it suggests how to prepare the samples and what to ask the sequencing

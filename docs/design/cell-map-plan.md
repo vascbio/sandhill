@@ -10,7 +10,7 @@ again and the next step waits for Juanjose (numbers under "To confirm
 while building"). A measuring copy of nsh with a fourth frame buffer
 (Q625) reached 60 the same day; what that would take is under "A fourth
 buffer". Plots went on 2026-12-07 (question 847,
-`docs/design/remove-plots-pane-plan.md`): step 4's figure shows in the
+`docs/design/done/remove-plots-pane-plan.md`): step 4's figure shows in the
 Console like any run and opens in the plot window, as
 `docs/decisions/editor-and-kernels.md` says.
 Juanjose picked it on 2026-12-04 from the features nsh 0.8 makes possible

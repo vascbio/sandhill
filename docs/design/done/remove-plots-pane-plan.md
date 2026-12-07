@@ -5,7 +5,7 @@ Plan for taking the Plots pane out of the right column. Drawn on
 approved the plan as a whole on 2026-12-07 (question 847), to be built
 now. Its settled decisions (section 5) were written into
 `docs/decisions/` that day. Drawings, light and dark:
-[`ui/remove-plots-pane/remove-plots-pane-page.html`](ui/remove-plots-pane/remove-plots-pane-page.html).
+[`ui/remove-plots-pane/remove-plots-pane-page.html`](../ui/remove-plots-pane/remove-plots-pane-page.html).
 The page still shows every choice as it was asked; where it differs from
 the answers, the answers win. Built on 2026-12-07, in the four steps of
 section 6, each its own commit.
@@ -220,7 +220,7 @@ as it stood, then as it reads now.
    (question 356). The row naming Plots under the icon tabs keeps its
    tools (question 354)." → "There is no Plots pane (Juanjose,
    2026-12-06, question 818, and 2026-12-07, question 847;
-   `docs/design/remove-plots-pane-plan.md`). A plot stays where it was
+   `docs/design/done/remove-plots-pane-plan.md`). A plot stays where it was
    drawn: under its Console run, its notebook cell or Quarto chunk, in the
    card of the AI turn that made it, or in its Guide step, and each place
    opens it in the plot window. This replaces the pane of 2026-11-28

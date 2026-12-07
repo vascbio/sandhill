@@ -304,7 +304,7 @@ by sentence); where an older plan differs, this wins.
 
 ## Plots
 - There is no Plots pane (Juanjose, 2026-12-06, question 818, and
-  2026-12-07, question 847; `docs/design/remove-plots-pane-plan.md`). A
+  2026-12-07, question 847; `docs/design/done/remove-plots-pane-plan.md`). A
   plot stays where it was drawn: under its Console run, its notebook cell
   or Quarto chunk, in the card of the AI turn that made it, or in its
   Guide step, and each place opens it in the plot window. This replaces
