@@ -1683,6 +1683,26 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             );
             table.recognition.kind = QuickTableKind::Unknown;
             result.table = Some(table);
+            // Motifs against the genome's table (Q903-Q908), absent
+            // when there were too few regions to test.
+            if !reply["genome_table"].is_null() {
+                let raw: RawTable = serde_json::from_value(reply["genome_table"].take())
+                    .context("the table of motifs against the genome can't be read")?;
+                if raw.name != format!("{}_vs_genome", settings.output) {
+                    bail!("The template returned an unexpected table.");
+                }
+                let mut genome = raw.recognized(
+                    format!(
+                        "{}/{}/{}",
+                        sandhill_proto::ATAC_MOTIFS_DIR,
+                        settings.output,
+                        sandhill_proto::ATAC_MOTIFS_GENOME_TABLE
+                    ),
+                    None,
+                );
+                genome.recognition.kind = QuickTableKind::Unknown;
+                result.tables.push(genome);
+            }
             result.sentence = reply["sentence"].as_str().map(str::to_owned);
         }
         QuickRequest::ScMarkers { table, .. } => {

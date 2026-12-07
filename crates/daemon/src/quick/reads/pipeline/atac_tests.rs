@@ -1092,6 +1092,7 @@ fn the_guide_after_the_peaks_finds_its_files_and_keeps_one_gene_table() {
             human: false,
             cutoffs: Default::default(),
             per_bin: 0,
+            genome_regions: sandhill_proto::ATAC_MOTIFS_GENOME_REGIONS,
             seed: 1,
             width: 200,
             cores: 0,

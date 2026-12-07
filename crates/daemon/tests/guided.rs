@@ -4498,6 +4498,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
                 human: false,
                 cutoffs: QuickCutoffs::default(),
                 per_bin: 2000,
+                genome_regions: sandhill_proto::ATAC_MOTIFS_GENOME_REGIONS,
                 seed: 1,
                 width: 200,
                 cores: 1,
@@ -4539,10 +4540,22 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         !project.join(sandhill_proto::JASPAR_FILE).exists(),
         "nothing downloaded"
     );
-    assert_eq!(motifs.figures.len(), 2, "{:?}", motifs.figures);
+    // Motifs by bin, the bins, and Motifs against the genome (Q903-Q908)
+    // with its own table.
+    assert_eq!(motifs.figures.len(), 3, "{:?}", motifs.figures);
     for figure in &motifs.figures {
         assert_png(&project, &figure.file);
     }
+    assert!(
+        project
+            .join("results/motifs/motifs_r1881/motifs_vs_genome.csv")
+            .is_file()
+    );
+    assert_eq!(
+        motifs.tables.first().map(|table| table.file.as_str()),
+        Some("results/motifs/motifs_r1881/motifs_vs_genome.csv")
+    );
+    assert!(motifs.facts["genome"]["regions"].as_u64().unwrap() > 0);
 
     // Pathways: the genes near opened regions, apart from those near
     // closed ones, against every gene near a tested region.

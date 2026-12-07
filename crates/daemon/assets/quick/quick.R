@@ -4264,7 +4264,11 @@ sandhill_quick <- local({
     list(bins = bins, labels = unname(ranges))
   }
 
-  atac_motif_matrices <- function(s) {
+  atac_motif_matrices <- function(s) TFBSTools::toPWM(atac_motif_pfms(s))
+
+  # The motifs' counts, which Motifs against the genome also compares
+  # with each other to find motifs that are nearly the same word.
+  atac_motif_pfms <- function(s) {
     if (!is.null(s$pwms)) {
       # Motifs given in the request (the tests' own small list).
       pfms <- lapply(s$pwms, function(m) {
@@ -4272,7 +4276,7 @@ sandhill_quick <- local({
         rownames(mat) <- c("A", "C", "G", "T")
         TFBSTools::PFMatrix(ID = m$id, name = m$name, profileMatrix = mat)
       })
-      return(TFBSTools::toPWM(do.call(TFBSTools::PFMatrixList, pfms)))
+      return(do.call(TFBSTools::PFMatrixList, pfms))
     }
     if (!file.exists(s$jaspar)) atac_download_jaspar(s)
     opts <- list(collection = "CORE", tax_group = "vertebrates", matrixtype = "PFM", all_versions = FALSE)
@@ -4288,7 +4292,7 @@ sandhill_quick <- local({
       factors <- vapply(chosen, function(pfm) toupper(trimws(TFBSTools::name(pfm))), character(1))
       pfms <- do.call(TFBSTools::PFMatrixList, unname(chosen[!duplicated(factors)]))
     }
-    TFBSTools::toPWM(pfms)
+    pfms
   }
 
   # The height in inches of everything in `plot` but its panel, drawn
@@ -4375,7 +4379,8 @@ sandhill_quick <- local({
             ggplot2::guide_colourbar(theme = ggplot2::theme(legend.key.width = grid::unit(bar, "pt")))
           } else ggplot2::guide_colourbar(barwidth = grid::unit(bar, "pt"))
         ) +
-        ggplot2::labs(x = "Bins by log2 fold change", y = NULL, title = "Motifs by bin", caption = note) +
+        ggplot2::labs(x = "Bins by log2 fold change", y = NULL, title = "Motifs by bin",
+                      subtitle = "Each bin against the other bins", caption = note) +
         theme + ggplot2::theme(axis.text.y = ggplot2::element_text(size = size))
     }
     n <- length(unique(names))
@@ -4393,6 +4398,213 @@ sandhill_quick <- local({
            width = round(width * 200), height = round(fit$height * 200))
     if (!isTRUE(attr(render, "quiet"))) draw_wide(p, width, fit$height)
     invisible(list(plot = p, fit = fit))
+  }
+
+  # Motifs against the genome (Juanjose, 2026-12-07, Q903-Q908;
+  # docs/design/motifs-against-the-genome-plan.md). Motifs by bin compares
+  # the bins with each other, so a factor whose motif sits in every open
+  # region never stands out there. This asks which motifs are more common
+  # in the open regions than in the rest of the genome: 20,000 consensus
+  # regions picked the same way every time, against monaLisa's genome
+  # background (two random stretches of the chromosomes outside the open
+  # regions for each region, one of each two kept to match the regions'
+  # GC, then weighed by GC); and the opened, unchanged and closed regions,
+  # up to 5,000 of each, the same way, for the table only.
+  # `group` is each consensus region's: "opened", "unchanged", "closed"
+  # or NA. Gives the table, the facts and the step's line.
+  atac_motifs_genome <- function(s, bed, group, fasta, lengths, half, pfms, pwms, workers, render) {
+    seed <- if (is.null(s$seed)) 1L else as.integer(s$seed)
+    wanted <- if (is.null(s$genome_regions)) 20000L else as.integer(s$genome_regions)
+    # The chromosomes: sequences of at least 1 Mb (not scaffolds or chrM).
+    main <- names(lengths)[lengths >= 1e6]
+    if (!length(main)) main <- names(lengths)
+    usable <- which(bed$chr %in% main & bed$summit + 1 - half >= 1 & bed$summit + half <= lengths[bed$chr])
+    if (length(usable) < 10L) return(NULL)
+    windows <- function(rows) {
+      seqs <- Rsamtools::scanFa(fasta, GenomicRanges::GRanges(bed$chr[rows],
+                                                              IRanges::IRanges(bed$summit[rows] + 1 - half,
+                                                                               bed$summit[rows] + half)))
+      names(seqs) <- bed$id[rows]
+      seqs
+    }
+    set.seed(seed)
+    picked <- if (length(usable) > wanted) sort(sample(usable, wanted)) else usable
+    set.seed(seed)
+    per_group <- lapply(split(usable, factor(group[usable], levels = c("opened", "unchanged", "closed"))),
+                        function(rows) if (length(rows) > 5000L) sort(sample(rows, 5000L)) else rows)
+    per_group <- per_group[lengths(per_group) >= 10L]
+    genome <- Rsamtools::scanFa(fasta, GenomicRanges::GRanges(main, IRanges::IRanges(1L, lengths[main])))
+    names(genome) <- main
+    on.exit(rm(genome), add = TRUE)
+    open <- GenomicRanges::reduce(GenomicRanges::GRanges(bed$chr[bed$chr %in% main],
+                                                         IRanges::IRanges(bed$start[bed$chr %in% main] + 1,
+                                                                          bed$end[bed$chr %in% main])))
+    GenomeInfoDb::seqlevels(open) <- main
+    GenomeInfoDb::seqlengths(open) <- lengths[main]
+    outside <- GenomicRanges::gaps(open)
+    outside <- outside[as.character(GenomicRanges::strand(outside)) == "*"]
+    # Its own random numbers for each part, whatever the cores.
+    bp <- if (workers > 1L) BiocParallel::MulticoreParam(workers, RNGseed = seed) else BiocParallel::SerialParam(RNGseed = seed)
+    test <- function(seqs, bins) {
+      suppressMessages(suppressWarnings(monaLisa::calcBinnedMotifEnrR(
+        seqs = seqs, bins = bins, pwmL = pwms, background = "genome", genome = genome, genome.regions = outside,
+        genome.oversample = 2, BPPARAM = bp)))
+    }
+    numbers <- function(se, j) {
+      a <- function(name) SummarizedExperiment::assay(se, name)[, j]
+      p <- a("negLog10Padj")
+      p[!is.finite(p)] <- 0
+      cd <- SummarizedExperiment::colData(se)
+      list(log2 = a("log2enr"), p = p, fg = a("sumForegroundWgtWithHits") / cd$totalWgtForeground[j],
+           bg = a("sumBackgroundWgtWithHits") / cd$totalWgtBackground[j])
+    }
+    all <- test(windows(picked), NULL)
+    ids <- as.character(SummarizedExperiment::rowData(all)$motif.id)
+    names <- as.character(SummarizedExperiment::rowData(all)$motif.name)
+    main_numbers <- numbers(all, 1L)
+    groups <- NULL
+    if (length(per_group)) {
+      rows <- unlist(per_group, use.names = FALSE)
+      bins <- factor(rep(names(per_group), lengths(per_group)), levels = names(per_group))
+      groups <- test(windows(rows), bins)
+    }
+    pfm_ids <- vapply(pfms, TFBSTools::ID, character(1))
+    family <- vapply(pfms, function(p) {
+      f <- unlist(TFBSTools::tags(p)$family)
+      if (is.null(f) || !length(f)) "" else paste(f, collapse = "; ")
+    }, character(1))[match(ids, pfm_ids)]
+    out <- data.frame(motif_id = ids, transcription_factor = names, family = family, figure_row = "",
+                      figure_order = NA_integer_, share_of_open_regions = round(main_numbers$fg, 4),
+                      share_of_genome = round(main_numbers$bg, 4), times_more_common = round(2^main_numbers$log2, 3),
+                      log2_enrichment = round(main_numbers$log2, 4), adjusted_p = signif(10^(-main_numbers$p), 4),
+                      stringsAsFactors = FALSE)
+    if (!is.null(groups)) {
+      for (j in seq_len(ncol(groups))) {
+        g <- numbers(groups, j)
+        out[[paste0("times_more_common_", colnames(groups)[j])]] <- round(2^g$log2, 3)
+        out[[paste0("adjusted_p_", colnames(groups)[j])]] <- signif(10^(-g$p), 4)
+      }
+    }
+    order_by <- order(-main_numbers$p, -main_numbers$log2)
+    out <- out[order_by, , drop = FALSE]
+    p_sorted <- main_numbers$p[order_by]
+    # The figure's rows: the most significant motifs more common than in
+    # the genome, those that are nearly the same word (monaLisa's motif
+    # similarity, 0.75 or more) merged, named by their family or factors.
+    candidates <- utils::head(which(p_sorted > -log10(0.05) & out$log2_enrichment > 0), 150L)
+    rows <- character()
+    if (length(candidates)) {
+      alike <- if (length(candidates) > 1L) {
+        set <- pfms[match(out$motif_id[candidates], pfm_ids)]
+        similar <- monaLisa::motifSimilarity(set, BPPARAM = bp)
+        stats::cutree(stats::hclust(stats::as.dist(1 - similar), "average"), h = 0.25)
+      } else 1L
+      shown <- utils::head(unique(alike), 15L)
+      for (k in seq_along(shown)) {
+        members <- candidates[alike == shown[k]]
+        factors <- unique(out$transcription_factor[members])
+        families <- unique(out$family[members])
+        label <- if (length(factors) > 4L && length(families) == 1L && nzchar(families)) {
+          paste0(sub(" factors$", "", sub("/winged helix", "", families)), ": ", length(factors), " factors")
+        } else if (length(factors) > 3L) {
+          paste0(paste(factors[1:3], collapse = ", "), " and ", length(factors) - 3L, " alike")
+        } else paste(factors, collapse = ", ")
+        out$figure_row[members] <- label
+        out$figure_order[members] <- k
+        rows <- c(rows, label)
+      }
+    }
+    file <- file.path(s$directory, "motifs_vs_genome.csv")
+    tryCatch(utils::write.csv(out, file, row.names = FALSE, na = ""),
+             error = function(e) fail("Could not write the table of motifs against the genome."))
+    name <- paste0(s$output, "_vs_genome")
+    assign(name, out, envir = .GlobalEnv)
+    if (length(rows)) {
+      motifs_genome_figure(out, length(picked), length(usable), render, s, stem = paste0("genome-", s$output))
+    }
+    # The step's line names the first three rows, a family once.
+    lead <- out[!is.na(out$figure_order), , drop = FALSE]
+    lead <- lead[order(lead$figure_order), , drop = FALSE]
+    lead <- lead[!duplicated(lead$figure_order), , drop = FALSE]
+    short <- ifelse(grepl(": [0-9]+ factors$", lead$figure_row), sub(": [0-9]+ factors$", "", lead$figure_row),
+                    lead$transcription_factor)
+    key <- ifelse(nzchar(lead$family), lead$family, short)
+    top <- utils::head(short[!duplicated(key)], 3L)
+    said <- if (length(top) <= 1L) paste(top, collapse = "") else
+      paste(paste(utils::head(top, -1L), collapse = ", "), "and", utils::tail(top, 1L))
+    line <- if (length(top)) paste0("Across all open regions: ", said, " motifs stand out against the genome") else
+      "Across all open regions: no motif stands out against the genome"
+    group_words <- c(opened = "opened", unchanged = "unchanged", closed = "closed")
+    methods <- paste0(
+      "Against the genome, monaLisa's genome background (calcBinnedMotifEnrR with background \"genome\"): ",
+      atac_number(length(picked)), " of the ", atac_number(length(usable)),
+      " consensus regions on the chromosomes, picked at random (seed ", seed, "), each read as the ", 2L * half,
+      " bases around its summit, against random stretches of the same length from the chromosomes outside the ",
+      "open regions, two drawn for each region and one of each two kept to match the regions' GC content, ",
+      "then weighted by GC; ",
+      if (length(per_group)) paste0("the ", paste(group_words[names(per_group)], collapse = ", "),
+                                    " regions, at most 5,000 of each, the same way; "),
+      "p-values adjusted by Benjamini and Hochberg. Motifs at least 0.75 alike (monaLisa's motifSimilarity) share ",
+      "a row of the figure.")
+    list(table = describe_table(name, out), line = line, methods = methods,
+         facts = list(regions = length(picked), open_regions = length(usable), rows = I(rows), top = I(top),
+                      groups = I(as.list(lengths(per_group))), file = file))
+  }
+
+  # Motifs in all open regions, against the genome: for each row of the
+  # table's figure rows, its strongest motif's share of open regions
+  # against its share of the genome, and how many times more common.
+  motifs_genome_figure <- function(tab, regions, total, render, s, stem) {
+    tab <- tab[!is.na(tab$figure_order) & nzchar(tab$figure_row), , drop = FALSE]
+    if (!nrow(tab)) return(invisible(NULL))
+    tab <- tab[order(tab$figure_order), , drop = FALSE]
+    tab <- tab[!duplicated(tab$figure_order), , drop = FALSE]
+    rows <- factor(tab$figure_row, levels = rev(tab$figure_row))
+    long <- rbind(data.frame(row = rows, where = "Random genome, same GC", share = 100 * tab$share_of_genome),
+                  data.frame(row = rows, where = "Open regions", share = 100 * tab$share_of_open_regions))
+    long$where <- factor(long$where, levels = c("Random genome, same GC", "Open regions"))
+    ends <- data.frame(row = rows, from = 100 * tab$share_of_genome, to = 100 * tab$share_of_open_regions,
+                       fold = sprintf("%.1f×", tab$times_more_common))
+    theme <- plot_theme(legend = "bottom", s = s)
+    size <- ggplot2::calc_element("axis.text.x", theme)$size
+    p <- ggplot2::ggplot() +
+      ggplot2::geom_segment(data = ends, ggplot2::aes(x = from, xend = to, y = row, yend = row),
+                            colour = "grey75", linewidth = 1) +
+      ggplot2::geom_point(data = long, ggplot2::aes(x = share, y = row, colour = where), size = 3) +
+      ggplot2::geom_text(data = ends, ggplot2::aes(x = pmax(from, to), y = row, label = fold), hjust = -0.4,
+                         size = 0.85 * size / ggplot2::.pt) +
+      ggplot2::scale_colour_manual(values = c("Random genome, same GC" = "grey65", "Open regions" = "grey10"),
+                                   name = NULL) +
+      ggplot2::scale_x_continuous(limits = c(0, NA), expand = ggplot2::expansion(mult = c(0, 0.12)),
+                                  labels = function(v) paste0(v, "%")) +
+      ggplot2::labs(x = "Regions with the motif", y = NULL, title = "Motifs in all open regions, against the genome",
+                    subtitle = paste(atac_number(regions), "of", atac_number(total),
+                                     "open regions, against random stretches of the genome with the same GC"),
+                    caption = "A row: motifs that are nearly the same DNA word. ×: how many times more common than in the genome.") +
+      theme +
+      ggplot2::theme(plot.title.position = "plot", plot.caption.position = "plot",
+                     plot.title = ggplot2::element_text(hjust = 0),
+                     plot.subtitle = ggplot2::element_text(size = ggplot2::rel(0.8)),
+                     plot.caption = ggplot2::element_text(hjust = 0, size = ggplot2::rel(0.7), colour = "grey30"),
+                     panel.grid.major.y = ggplot2::element_line(colour = "grey93", linewidth = 0.3),
+                     plot.margin = ggplot2::margin(8, 22, 8, 8))
+    # 7 by 9 inches for 15 rows, shorter for fewer.
+    render(p, stem = stem, label = "Motifs against the genome", width = 1800L,
+           height = as.integer(round(200 * max(4, 2.5 + 0.3 * nrow(tab)))))
+    invisible(p)
+  }
+
+  # The figure again from its saved table, for the Report's script:
+  # nothing is analysed again.
+  atac_motifs_genome_plot <- function(request, render) {
+    need_packages("ggplot2")
+    if (requireNamespace("PubOmixR", quietly = TRUE)) invisible(loadNamespace("PubOmixR"))
+    tab <- tryCatch(utils::read.csv(request$table, stringsAsFactors = FALSE),
+                    error = function(e) fail("Could not read the table of motifs against the genome."))
+    s <- request$settings
+    p <- motifs_genome_figure(tab, s$regions, s$open_regions, render, s, stem = request$figure_name)
+    if (is.null(p)) skip_figure("No motif stands out against the genome.")
+    list(facts = list(rows = sum(!duplicated(tab$figure_order[!is.na(tab$figure_order)]))))
   }
 
   # JASPAR 2024's database, downloaded once into the analysis after the step's
@@ -4415,8 +4627,10 @@ sandhill_quick <- local({
 
   atac_motifs <- function(request, render) {
     s <- request$settings
+    # PubOmixR's style too, loaded here so the figures look the same
+    # whatever ran before (Juanjose, 2026-12-07, Q910).
     need_packages(c("monaLisa", "TFBSTools", "Biostrings", "Rsamtools", "GenomicRanges", "SummarizedExperiment",
-                    "ggplot2", if (is.null(s$pwms)) "RSQLite"))
+                    "ggplot2", "PubOmixR", if (is.null(s$pwms)) "RSQLite"))
     tab <- get_table(request$table)
     ids <- as.character(column(tab, s$gene, "region IDs"))
     fc <- column(tab, s$fc, "fold change", numeric = TRUE)
@@ -4466,7 +4680,8 @@ sandhill_quick <- local({
     gr <- GenomicRanges::GRanges(picked$chr, IRanges::IRanges(picked$summit + 1 - half, picked$summit + half))
     seqs <- Rsamtools::scanFa(fasta, gr)
     names(seqs) <- picked$id
-    pwms <- atac_motif_matrices(s)
+    pfms <- atac_motif_pfms(s)
+    pwms <- TFBSTools::toPWM(pfms)
     workers <- if (is.null(s$cores)) 1L else max(1L, as.integer(s$cores))
     bp <- if (workers > 1L) BiocParallel::MulticoreParam(workers) else BiocParallel::SerialParam()
     bins <- droplevels(picked$bin)
@@ -4519,6 +4734,16 @@ sandhill_quick <- local({
       ggplot2::labs(x = "log2 fold change", y = "Changed regions", title = "The bins")
     render(bp_plot + plot_theme(), stem = paste0("bins-", s$output), label = "The bins")
 
+    # Each consensus region's group, then the motifs against the genome.
+    group <- rep(NA_character_, nrow(bed))
+    at_table <- match(ids, bed$id)
+    known <- !is.na(at_table)
+    group[at_table[known & changed & fc > 0]] <- "opened"
+    group[at_table[known & changed & fc < 0]] <- "closed"
+    group[at_table[known & tested]] <- "unchanged"
+    against <- atac_motifs_genome(s, bed, group, fasta, lengths, half, pfms, pwms, workers, render)
+    if (!is.null(against)) sentence <- paste(sentence, against$line, sep = "\n")
+
     bins_facts <- Map(function(label, total, used) list(label = label, regions = total, used = used),
                       all_labels, as.integer(table(every$bin)), as.integer(table(factor(picked$bin, levels(every$bin)))),
                       USE.NAMES = FALSE)
@@ -4531,13 +4756,15 @@ sandhill_quick <- local({
                       "with the unchanged regions as a reference bin between them, ",
                       "and at most ", atac_number(per_bin), " regions were picked from each bin (seed ",
                       if (is.null(s$seed)) 1L else as.integer(s$seed), "); each was read as the ", 2L * half,
-                      " bases around its summit. R ", getRversion(), "; ", paste(versions, collapse = ", "), ".")
+                      " bases around its summit. ", if (!is.null(against)) paste0(against$methods, " "),
+                      "R ", getRversion(), "; ", paste(versions, collapse = ", "), ".")
     list(sentence = sentence, table = describe_table(s$output, out),
+         genome_table = if (!is.null(against)) against$table,
          facts = list(changed = nrow(chosen), used = used_changed, unchanged = nrow(unchanged),
                       unchanged_used = nrow(picked) - used_changed, bins = I(bins_facts), enriched = any_bin,
                       opened = I(opened), closed = I(closed),
                       most_opened = sum(enriched[, last]), most_closed = sum(enriched[, 1L]),
-                      motifs = nrow(out), methods = methods))
+                      motifs = nrow(out), genome = against$facts, methods = methods))
   }
 
   enrichment_plot_names <- c("enrichment_dot", "enrichment_bar", "gsea_volcano", "gsea_ridge", "gsea_bar")
@@ -4570,6 +4797,7 @@ sandhill_quick <- local({
     if (request$action == "enrich") return(enrich(request))
     if (request$action == "atac_nearby") return(atac_nearby(request, render))
     if (request$action == "atac_motifs") return(atac_motifs(request, render))
+    if (request$action == "atac_motifs_genome_plot") return(atac_motifs_genome_plot(request, render))
     if (request$action == "pairs") {
       tab <- get_table(request$table)
       key <- as.character(column(tab, request$key, "the samples"))

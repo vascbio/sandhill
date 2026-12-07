@@ -83,7 +83,7 @@ pub(crate) fn look_at(id: GuidedStepId) -> Option<&'static str> {
             "the MA plot first: most regions should sit on the zero line. A cloud lifted above or below it means the normalising doesn’t suit this study, and Change… offers the other way. Then, on the volcano, the farther a dot is from zero, the more that region opened (right) or closed (left); higher dots have smaller adjusted p-values. Each label is the region’s nearest gene."
         }
         GuidedStepId::Motifs => {
-            "read the heatmap from left to right: the most opened bin is on the right, and a motif dark there is common in regions that opened. Factors of one family bind almost the same word, so a motif points to a family more than to one factor."
+            "read the heatmap from left to right: the most opened bin is on the right, and a motif dark there is common in regions that opened. Then the motifs against the genome: a factor open everywhere, changed or not, shows there and not in the heatmap. Factors of one family bind almost the same word, so a motif points to a family more than to one factor."
         }
         GuidedStepId::Pathways => {
             "in the dot plots, each dot is a term: further right, a larger share of the genes near changed regions are in it; bigger dots hold more genes, and the colour shows how sure."
@@ -165,11 +165,21 @@ pub(crate) fn outputs(id: GuidedStepId) -> Option<(Outputs, Outputs)> {
                     "The bins",
                     "See how the changed regions were split by fold change.",
                 ),
+                (
+                    "Motifs against the genome",
+                    "See which motifs are common in all open regions, against the rest of the genome.",
+                ),
             ],
-            &[(
-                "Enriched motifs",
-                "Read each motif’s transcription factor and adjusted p in each bin.",
-            )],
+            &[
+                (
+                    "Enriched motifs",
+                    "Read each motif’s transcription factor and adjusted p in each bin.",
+                ),
+                (
+                    "Motifs against the genome",
+                    "Read how much more common each motif is in open regions than in the genome, also for opened, unchanged and closed regions.",
+                ),
+            ],
         ),
         GuidedStepId::Pathways => (
             &[
@@ -352,6 +362,7 @@ impl Workbench {
                     human: false,
                     cutoffs,
                     per_bin: sandhill_proto::ATAC_MOTIFS_PER_BIN,
+                    genome_regions: sandhill_proto::ATAC_MOTIFS_GENOME_REGIONS,
                     seed: 1,
                     width: 200,
                     cores: 0,
@@ -385,6 +396,10 @@ impl Workbench {
                     if let Some(table) = &result.table {
                         outputs.push(table.file.clone());
                     }
+                    // Motifs against the genome's table (Q903-Q908).
+                    let genome = result.tables.iter().map(|table| table.file.clone());
+                    let main = outputs.last().cloned();
+                    outputs.extend(genome);
                     figures.extend(result.figures);
                     sentence = sentence.or(result.sentence);
                     if methods.is_none() {
@@ -395,8 +410,8 @@ impl Workbench {
                     if let Some(c) = &settings.comparison {
                         entry["comparison"] = serde_json::Value::String(comparison_label(c));
                     }
-                    if let Some(file) = outputs.last() {
-                        entry["file"] = serde_json::Value::String(file.clone());
+                    if let Some(file) = main {
+                        entry["file"] = serde_json::Value::String(file);
                     }
                     facts.push(entry);
                 }
@@ -464,7 +479,11 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
                 )))
                 .child(t(
                     "Each region is read as the 200 bases around its summit, and searched for JASPAR 2024’s core vertebrate motifs with monaLisa, whose test follows HOMER’s.",
-                ));
+                ))
+                .child(t(format!(
+                    "Against the genome: {} open regions, the same ones every time, against random stretches of the rest of the genome with the same GC content.",
+                    count(u64::from(sandhill_proto::ATAC_MOTIFS_GENOME_REGIONS))
+                )));
             if !ran(&s.analysis, GuidedStepId::Motifs) {
                 body = body.child(
                     view()

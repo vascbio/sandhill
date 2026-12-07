@@ -98,6 +98,11 @@ ma_plot <- function(table, ..., file) sandhill_draw("ma", table, list(...), file
 changed_heatmap <- function(table, ..., file) sandhill_draw("results_heatmap", table, list(...), file)
 up_down_plot <- function(table, ..., file) sandhill_draw("up_down", table, list(...), file)
 
+# Motifs against the genome, from the table its step saved
+motifs_genome_plot <- function(table, ..., file) {
+  sandhill_run(list(action = "atac_motifs_genome_plot", table = table, settings = list(...)), file)
+}
+
 # Pathways, from the saved result in results/<result>.rds
 pathway_dot_plot <- function(result, ..., file) sandhill_draw("enrichment_dot", result, list(...), file, load = FALSE)
 pathway_bar_plot <- function(result, ..., file) sandhill_draw("enrichment_bar", result, list(...), file, load = FALSE)

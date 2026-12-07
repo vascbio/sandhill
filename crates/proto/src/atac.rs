@@ -27,6 +27,11 @@ pub const JASPAR_SHA256: &str = "63980aa1a71602cc33e38d47405639ee8972ae391c4a527
 pub const ATAC_PROMOTER: u32 = 3000;
 /// Motifs reads at most this many regions from each bin (question 790).
 pub const ATAC_MOTIFS_PER_BIN: u32 = 2000;
+/// Motifs against the genome reads this many open regions, picked the same
+/// way every time (Juanjose, 2026-12-07, Q903).
+pub const ATAC_MOTIFS_GENOME_REGIONS: u32 = 20_000;
+/// Motifs against the genome's table, beside `enriched_motifs.csv`.
+pub const ATAC_MOTIFS_GENOME_TABLE: &str = "motifs_vs_genome.csv";
 
 /// Nearby genes: ChIPseeker's `annotatePeak` on the consensus regions with
 /// the release's gene table. The daemon fills in the paths.
@@ -71,6 +76,10 @@ pub struct AtacMotifSettings {
     #[serde(default)]
     pub cutoffs: crate::QuickCutoffs,
     pub per_bin: u32,
+    /// Open regions read for Motifs against the genome; older records
+    /// lack it and take [`ATAC_MOTIFS_GENOME_REGIONS`].
+    #[serde(default = "genome_regions")]
+    pub genome_regions: u32,
     pub seed: u32,
     /// Bases read around each summit.
     pub width: u32,
@@ -99,6 +108,10 @@ pub struct AtacMotifSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pwms: Option<Vec<AtacMotif>>,
 }
+const fn genome_regions() -> u32 {
+    ATAC_MOTIFS_GENOME_REGIONS
+}
+
 pub const ATAC_MULTIQC: &str = "results/pipeline/multiqc/narrow_peak/multiqc_report.html";
 pub const ATAC_ATAQV: &str =
     "results/pipeline/bwa/merged_library/ataqv/narrow_peak/html/index.html";

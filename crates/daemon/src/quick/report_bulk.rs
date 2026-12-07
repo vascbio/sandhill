@@ -394,6 +394,14 @@ fn figure_request<'a>(step: &'a GuidedStep, figure: &GuidedFigure) -> Option<&'a
     })
 }
 
+/// Motifs against the genome's figure, `<prefix>-genome-<output>.png`.
+fn is_genome_figure(file: &str) -> bool {
+    Path::new(file)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.contains("-genome-"))
+}
+
 /// "R1881 vs Vehicle" → its higher and lower groups.
 fn groups_of(comparison: &str) -> Option<(&str, &str)> {
     comparison.split_once(" vs ")
@@ -536,6 +544,19 @@ pub(crate) fn take_home(
             let Some(entry) = comparison_facts(step, comparison, &comparisons) else {
                 return label;
             };
+            if is_genome_figure(&figure.file) {
+                let top: Vec<String> = entry["genome"]["top"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect();
+                return if top.is_empty() {
+                    "No motif stands out against the genome".into()
+                } else {
+                    format!("Across all open regions: {} motifs", join_and(&top))
+                };
+            }
             if figure.file.contains("-bins-") {
                 let bins = entry["bins"].as_array().map_or(0, |bins| {
                     bins.iter()
@@ -1250,6 +1271,32 @@ fn figure_script(
                 "Its figures come out of Nearby genes' analysis, so this runs the step again,\n# writing into results/redrawn/ (seconds).",
             )
         }
+        QuickRequest::AtacMotifs { settings, .. } if is_genome_figure(&figure.file) => {
+            // Motifs against the genome: drawn again from the table the
+            // step saved (Q903-Q908).
+            let entry = step.facts["comparisons"]
+                .as_array()?
+                .iter()
+                .find(|entry| entry["table"].as_str() == Some(settings.output.as_str()))?;
+            let genome = &entry["genome"];
+            args.push((
+                "table".into(),
+                r_string(&format!(
+                    "{}/{}",
+                    settings.directory,
+                    sandhill_proto::ATAC_MOTIFS_GENOME_TABLE
+                )),
+            ));
+            args.push(("regions".into(), genome["regions"].as_u64()?.to_string()));
+            args.push((
+                "open_regions".into(),
+                genome["open_regions"].as_u64()?.to_string(),
+            ));
+            (
+                "motifs_genome_plot",
+                "Draws the figure again from the table its step saved; nothing is analysed again.",
+            )
+        }
         QuickRequest::AtacMotifs { table, settings } => {
             let mut value = serde_json::to_value(settings).ok()?;
             moved_value(&mut value, outputs, REDRAWN);
@@ -1616,6 +1663,77 @@ mod tests {
             report
                 .contains("utils::read.csv(\"results/region_counts_deseq2_R1881_vs_Vehicle.csv\"")
         );
+    }
+
+    /// Motifs against the genome (Q903-Q908): its slide says what stands
+    /// out, and its script draws it from the saved table, running nothing.
+    #[test]
+    fn motifs_against_the_genome_gets_its_slide_and_a_script_from_its_table() {
+        let mut analysis = atac();
+        let file = "results/figures/motifs-genome-motifs_region_counts_deseq2_R1881_vs_Vehicle.png";
+        let step = analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == GuidedStepId::Motifs)
+            .unwrap();
+        step.figures.push(GuidedFigure {
+            file: file.into(),
+            label: "Motifs against the genome".into(),
+            plot: None,
+            table: None,
+        });
+        step.facts["comparisons"][0]["genome"] = serde_json::json!({
+            "regions": 300, "open_regions": 300, "top": ["FOX", "CTCF", "AR"],
+            "rows": ["FOX: 28 factors", "CTCF", "AR, NR3C1, NR3C2 and 1 alike"]
+        });
+        let deck = deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: None,
+                exists: &|_| true,
+            },
+        );
+        let genome = deck.figures.iter().find(|f| f.file == file).unwrap();
+        assert_eq!(
+            genome.title,
+            "Across all open regions: FOX, CTCF and AR motifs"
+        );
+        let heatmap = deck
+            .figures
+            .iter()
+            .find(|f| f.file.contains("motifs-heatmap-"))
+            .unwrap();
+        assert_eq!(heatmap.title, "Most opened regions: HSF2 and ZBTB12 motifs");
+        let script = genome.script.clone().unwrap();
+        let written = scripts(&analysis, &deck);
+        let (_, text) = written.iter().find(|(name, _)| *name == script).unwrap();
+        assert!(text.contains("motifs_genome_plot("), "{text}");
+        assert!(text.contains(
+            "table = \"results/motifs/motifs_region_counts_deseq2_R1881_vs_Vehicle/motifs_vs_genome.csv\""
+        ));
+        assert!(text.contains("regions = 300") && text.contains("open_regions = 300"));
+        assert!(text.contains("nothing is analysed again"), "{text}");
+        // An analysis saved before the check: no facts, the label stays.
+        let step = analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == GuidedStepId::Motifs)
+            .unwrap();
+        step.facts["comparisons"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("genome");
+        let deck = super::deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: None,
+                exists: &|_| true,
+            },
+        );
+        let genome = deck.figures.iter().find(|f| f.file == file).unwrap();
+        assert_eq!(genome.title, "No motif stands out against the genome");
     }
 
     #[test]

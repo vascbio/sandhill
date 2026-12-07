@@ -115,3 +115,14 @@ Every recommended answer:
   bin.
 - **Q910**, with it: Motifs loads PubOmixR's style itself, so its figures
   look the same whatever ran before.
+
+## As built (2026-12-07)
+
+On LNCaP (human, read-only) the whole Motifs step took 2 minutes 50
+seconds and 8.6 GB on 4 cores; Motifs by bin's table and sentence came out
+exactly as before. The gate (Q908) passed: the forkhead row ("FOX: 28
+factors", FOXA1 among them) came first against the genome, FOXA1's own
+motif 11th of 816 at 2.4 times (20% of open regions against 8.2% of the
+genome, and 2.5, 2.5 and 2.3 times in opened, unchanged and closed
+regions), and AR first in the most-opened bin, with GR and PR in its top
+10.

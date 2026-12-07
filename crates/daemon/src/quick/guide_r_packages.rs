@@ -90,6 +90,9 @@ pub(crate) fn remaining(
                     "IRanges",
                     "GenomeInfoDb",
                     "ggplot2",
+                    // Its figures in PubOmixR's style, loaded by the step
+                    // itself (Juanjose, 2026-12-07, Q910).
+                    "PubOmixR",
                 ]);
                 if !matches!(request, QuickRequest::AtacMotifs { settings, .. } if settings.pwms.is_some())
                 {

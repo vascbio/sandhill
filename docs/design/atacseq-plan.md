@@ -749,9 +749,12 @@ genome, always, with no setting (Q907):
   from that table; Motifs by bin gains the subtitle "Each bin against the
   other bins".
 
-On LNCaP's 205,757 regions the check took 1.5 minutes and 8.4 GB on 4
-cores (the whole genome is read into memory, about 3 GB); all regions
-would take 12 minutes and 33 GB.
+On LNCaP's 205,757 regions, as built, the whole Motifs step took 2 minutes
+50 seconds and 8.6 GB on 4 cores (the genome is read into memory, about
+3 GB), within the app's 10-minute wait; all regions would take 12 minutes
+and 33 GB. The LNCaP gate passed: FOXA1's row (forkhead, 28 factors) came
+first against the genome, FOXA1's own motif 11th of 816 at 2.4 times, and
+AR first in the most-opened bin (2026-12-07).
 
 JASPAR2024's package downloads JASPAR's database, 11,755,520 bytes, on first
 use (**read**); Sandhill fetches it once into the analysis, after a line
@@ -1010,8 +1013,8 @@ folder, CUT&Tag, CUT&RUN and ChIP-seq, clusters, and public FASTQ.
   Picard's 27.9 to 29.0 GB peak was the same for every sample, so the most
   memory one step needs should stay about the same. The Guide's R steps:
   minutes each, Motifs 10 to 30 minutes on 10,000 regions (section 7;
-  measured on LNCaP: 41 seconds, and 1.5 minutes more against the
-  genome).
+  measured on LNCaP: 41 seconds, then 2 minutes 50 seconds with the
+  check against the genome).
 
 ### The gates
 
