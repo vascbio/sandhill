@@ -82,8 +82,11 @@ async fn a_fastq_analysis_is_trusted_linked_and_reviewed_before_it_can_run() {
         .await
         .unwrap();
     assert_eq!(analysis.kind, GuidedKind::BulkRnaseq);
-    assert_eq!(analysis.steps.len(), 8);
-    assert_eq!(analysis.steps[0].id, GuidedStepId::Reads);
+    // Experiment design first, skipped: started from the reads (Q844).
+    assert_eq!(analysis.steps.len(), 9);
+    assert_eq!(analysis.steps[0].id, GuidedStepId::Design);
+    assert!(analysis.design.as_ref().is_some_and(|d| d.skipped()));
+    assert_eq!(analysis.steps[1].id, GuidedStepId::Reads);
     let file = &analysis.inputs[0];
     assert_eq!(file.role, GuidedInputRole::Fastq);
     assert!(file.bytes.is_some_and(|bytes| bytes > 0));

@@ -459,6 +459,7 @@ fn the_header_and_lines_name_every_reference_as_single_cell_does() {
         steps: Vec::new(),
         report_file: None,
         report_sha256: None,
+        design: None,
     };
     let facts = |a: &GuidedAnalysis| super::super::header_facts(a);
     assert_eq!(facts(&analysis).as_deref(), Some("Danio rerio · 6 samples"));

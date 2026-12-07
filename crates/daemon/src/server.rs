@@ -720,6 +720,22 @@ impl Daemon {
                 self.guided_create(kind, language, parent, name, inputs, sheet)
                     .await?
             }
+            Call::GuidedCreatePlan { kind, parent, name } => {
+                self.guided_create_plan(kind, parent, name).await?
+            }
+            Call::GuidedDesignAdvice { answers } => {
+                serde_json::to_value(crate::quick::design::advise(&answers))?
+            }
+            Call::GuidedDesignSave { project, answers } => {
+                self.guided_design_save(project, answers).await?
+            }
+            Call::GuidedDesignSheet { project } => self.guided_design_sheet(project).await?,
+            Call::GuidedPlanReads { project, selection } => {
+                self.guided_plan_reads(project, selection).await?
+            }
+            Call::GuidedPlanCounts { project, counts } => {
+                self.guided_plan_counts(project, counts).await?
+            }
             Call::GeoLookup { query } => self.geo_lookup(query).await?,
             Call::GeoPreviewAuthors {
                 accession,

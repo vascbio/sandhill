@@ -1105,6 +1105,7 @@ fn which_way_count_the_reads_shows() {
         steps: Vec::new(),
         report_file: None,
         report_sha256: None,
+        design: None,
     };
     let mut guide = ReadsGuide::default();
     // Nothing counted: the quick count, the full pipeline once picked on a

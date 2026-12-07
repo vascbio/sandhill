@@ -51,6 +51,32 @@ impl Daemon {
         .await
     }
 
+    /// The reads came for a plan (`docs/design/experiment-design-plan.md`).
+    pub(super) async fn guided_plan_reads(
+        &self,
+        project: String,
+        selection: ReadsSelection,
+    ) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        self.trusted(vec![root.clone()], "use the reads for the plan")
+            .await?;
+        let analysis = blocking(move || reads::attach_plan(&root, selection)).await?;
+        Ok(serde_json::to_value(analysis)?)
+    }
+
+    /// Use a Count Table Instead…, for a plan.
+    pub(super) async fn guided_plan_counts(
+        &self,
+        project: String,
+        counts: String,
+    ) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        self.trusted(vec![root.clone()], "use the count table for the plan")
+            .await?;
+        let analysis = blocking(move || crate::quick::guided::plan_counts(&root, &counts)).await?;
+        Ok(serde_json::to_value(analysis)?)
+    }
+
     pub(super) async fn save_reads(
         &self,
         project: String,

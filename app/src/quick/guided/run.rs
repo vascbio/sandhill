@@ -1161,6 +1161,7 @@ mod tests {
             ],
             report_file: None,
             report_sha256: None,
+            design: None,
         };
         let mut submitted = analysis.clone();
         submitted.steps[1].status = GuidedStatus::Done;

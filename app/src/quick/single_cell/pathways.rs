@@ -210,6 +210,7 @@ mod tests {
             steps: kind.steps().iter().copied().map(GuidedStep::new).collect(),
             report_file: None,
             report_sha256: None,
+            design: None,
         };
         analysis.steps[0].facts = json!({"organism": organism});
         let compare = &mut analysis.steps[5];

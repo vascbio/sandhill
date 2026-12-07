@@ -75,6 +75,7 @@ impl Shown {
 /// What a step is for, on its line before it runs.
 fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
+        GuidedStepId::Design => super::design::PURPOSE,
         GuidedStepId::Reads
         | GuidedStepId::CountReads
         | GuidedStepId::FindPeaks
@@ -108,6 +109,7 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
 /// What the open step explains first.
 pub(crate) fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
+        GuidedStepId::Design => super::design::EXPLANATION,
         GuidedStepId::Normalise
         | GuidedStepId::Reads
         | GuidedStepId::CountReads
@@ -524,6 +526,21 @@ pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
             images::words::header(imaging)
         );
     }
+    // A plan: "Bulk RNA-seq · human · 12 samples planned".
+    if analysis.waits_for_reads()
+        && let Some(answers) = super::design::design(analysis).and_then(|d| d.answers.as_ref())
+    {
+        let mut facts = analysis.kind.label().to_string();
+        if let Some(organism) = answers.organism {
+            facts.push_str(&format!(" · {}", organism.label().to_lowercase()));
+        }
+        let n = answers.total_samples();
+        facts.push_str(&format!(
+            " · {n} {} planned",
+            if n == 1 { "sample" } else { "samples" }
+        ));
+        return facts;
+    }
     // "Bulk RNA-seq · human, GENCODE 50 · 12 samples".
     if let Some(reads) = reads::header_facts(analysis) {
         let way = reads::pipeline::header_way(analysis)
@@ -683,7 +700,54 @@ fn frame(s: &Shown) -> View {
             .as_ref()
             .is_some_and(atac::quality::later_needs_samples)
     });
+    let waits = s.analysis.waits_for_reads();
+    let small_rna = super::design::small_rna_plan(&s.analysis);
     for (ix, step) in s.analysis.steps.iter().enumerate() {
+        // Experiment design: skipped (and pressable) in an analysis made
+        // from data; its short suggestion once the sheet is made.
+        if step.id == GuidedStepId::Design {
+            if let Some(summary) = super::design::skipped(&s.analysis, step.id) {
+                rows.push(super::design::view::skipped_row(
+                    &s.wb,
+                    ix,
+                    step.id.label(),
+                    summary,
+                    open == Some(step.id),
+                ));
+            } else {
+                let summary = super::design::view::rail(step)
+                    .unwrap_or_else(|| super::design::PURPOSE.into());
+                rows.push(step_row(
+                    s,
+                    ix,
+                    step,
+                    open == Some(step.id),
+                    narrow,
+                    summary,
+                ));
+            }
+            continue;
+        }
+        // A plan before its reads: Your reads waits for them; a small RNA
+        // plan's later steps stay faint (section 7).
+        if waits && step.id == GuidedStepId::Reads {
+            rows.push(step_row(
+                s,
+                ix,
+                step,
+                open == Some(step.id),
+                narrow,
+                super::design::WAITING.into(),
+            ));
+            continue;
+        }
+        if small_rna && !narrow {
+            rows.push(super::design::view::faint_row(
+                ix,
+                step.id.label_in(s.analysis.kind),
+            ));
+            continue;
+        }
         if imaging {
             if let Some(summary) = images::skipped(&s.analysis, step.id) {
                 rows.push(images::guide::skipped_row(
@@ -1052,6 +1116,15 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         && let Some(page) = images::guide::body(s, step)
     {
         return page;
+    }
+    if step.id == GuidedStepId::Design {
+        return super::design::view::body(s, step);
+    }
+    if s.analysis.waits_for_reads() {
+        if step.id == GuidedStepId::Reads {
+            return super::design::view::reads_body(s);
+        }
+        return planned_waiting(s, step.id);
     }
     let p = gp();
     let q = &s.q;
@@ -2190,7 +2263,53 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
         | Step::PositiveAreas
         | Step::CompareGroups
         | Step::NearbyGenes
-        | Step::Motifs => (&[], &[]),
+        | Step::Motifs
+        | Step::Design => (&[], &[]),
+    }
+}
+
+/// A plan's steps after Experiment design, before the reads come: Your
+/// reads waits for them, and the others open once they are counted.
+fn planned_waiting(s: &Shown, id: GuidedStepId) -> View {
+    let p = gp();
+    let single_cell = s.single_cell();
+    let name = id.label_in(s.analysis.kind);
+    let explained = match id {
+        GuidedStepId::Reads => reads::words::READS_EXPLANATION,
+        GuidedStepId::CountReads => {
+            "Sandhill counts how many reads fall on each gene, on the device that holds the reads."
+        }
+        GuidedStepId::ReadQuality => reads::quality::PURPOSE,
+        id => {
+            slides_report_sentence(&s.analysis, id).unwrap_or_else(|| explanation(id, single_cell))
+        }
+    };
+    let mut page = column()
+        .child(
+            text(name)
+                .text_size(move || px(look::title()))
+                .line_height(look::title_line())
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(prose(explained))
+        .child(line(planned_footer(id), p.muted).max_w(px(GUIDE_PROSE)));
+    if id == GuidedStepId::Reads {
+        page = page.child(
+            line(
+                "Your plan’s samples, groups and organism are ready for them in design/samples.csv. The reads must come to the device this plan is kept on.",
+                p.muted,
+            )
+            .max_w(px(GUIDE_PROSE)),
+        );
+    }
+    page
+}
+
+fn planned_footer(id: GuidedStepId) -> &'static str {
+    match id {
+        GuidedStepId::Reads => "Waiting for the reads from the sequencing facility.",
+        GuidedStepId::CountReads => "Count the reads opens once the reads come.",
+        _ => "This step opens once the reads are counted.",
     }
 }
 
@@ -2422,6 +2541,15 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     {
         return footer;
     }
+    if step.id == GuidedStepId::Design {
+        return super::design::view::footer(s, step);
+    }
+    if s.analysis.waits_for_reads() {
+        if step.id == GuidedStepId::Reads {
+            return super::design::view::reads_footer(s);
+        }
+        return reads::view::footer_bar(None, planned_footer(step.id).into(), Vec::new());
+    }
     match step.id {
         GuidedStepId::Reads if s.analysis.kind == GuidedKind::BulkAtacseq => {
             return atac_inputs(s, true);
@@ -2646,7 +2774,8 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
     }
     type Run = fn(&Workbench);
     let (label, run, invalid): (&str, Run, bool) = match step.id {
-        Step::Reads
+        Step::Design
+        | Step::Reads
         | Step::CountReads
         | Step::FindPeaks
         | Step::ReadQuality
@@ -3173,7 +3302,14 @@ fn reads_page_body(s: &Shown) -> View {
         rename: s.wb.guide.reads_text,
         reference_name: s.wb.guide.reads_reference_name,
     };
-    reads::view::reads_body(&page, &reads_actions(&s.wb))
+    // The plan's lines on how the reads differ come first (section 6).
+    match super::design::view::from_plan(s) {
+        Some(lines) => column()
+            .gap(px(look::GAP_8))
+            .child(lines)
+            .child(reads::view::reads_body(&page, &reads_actions(&s.wb))),
+        None => reads::view::reads_body(&page, &reads_actions(&s.wb)),
+    }
 }
 
 fn reads_page_footer(s: &Shown) -> View {

@@ -158,6 +158,7 @@ fn analysis(imaging: &GuidedImaging, confirmed: bool) -> GuidedAnalysis {
         steps,
         report_file: None,
         report_sha256: None,
+        design: None,
     }
 }
 

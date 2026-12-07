@@ -60,7 +60,11 @@ fn a_quick_count_after_the_pipeline_waits_beside_it_until_use_these_counts() {
     );
     // The later steps had run on the pipeline's table.
     update_record(&project, |analysis| {
-        for step in analysis.steps.iter_mut().skip(3).take(2) {
+        for step in analysis
+            .steps
+            .iter_mut()
+            .filter(|step| matches!(step.id, GuidedStepId::Samples | GuidedStepId::Quality))
+        {
             step.status = GuidedStatus::Done;
         }
         Ok(())

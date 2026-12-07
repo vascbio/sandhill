@@ -16,6 +16,7 @@
 
 pub mod geo;
 pub mod images;
+pub mod plan;
 pub mod reads;
 
 use std::path::Path;
@@ -35,6 +36,8 @@ pub enum Stage {
     /// What do you have?
     #[default]
     Question,
+    /// What will you sequence? (a plan, before sequencing).
+    Plan,
     /// The kind of experiment.
     Kind,
     /// What the analysis starts from.
@@ -56,6 +59,7 @@ impl Stage {
     pub fn from_name(name: &str) -> Option<Stage> {
         Some(match name {
             "question" => Stage::Question,
+            "plan" => Stage::Plan,
             "kind" => Stage::Kind,
             "from" => Stage::From,
             "reads" => Stage::Reads,
@@ -94,6 +98,10 @@ pub struct Setup {
     pub reads: Signal<reads::ReadsStart>,
     /// Your images, for immunofluorescence images.
     pub images: Signal<images::ImagesStart>,
+    /// An experiment being planned, before sequencing: no data yet.
+    pub planning: Signal<bool>,
+    /// Keep it on: the device the plan is kept on.
+    pub plan_host: Signal<String>,
 }
 
 thread_local! {
@@ -135,6 +143,8 @@ pub fn setup() -> Setup {
                 from_fastq: signal(false),
                 reads: signal(reads::ReadsStart::default()),
                 images: signal(images::ImagesStart::default()),
+                planning: signal(false),
+                plan_host: signal(LOCAL.to_string()),
             })
         })
     })
@@ -162,6 +172,7 @@ impl Setup {
     /// and place again. Single-cell asks R or Python next; bulk is R's.
     pub fn choose_kind(&self, kind: GuidedKind) {
         batch(|| {
+            self.planning.set(false);
             if self.kind.get_untracked() != kind || self.inputs().is_empty() {
                 self.parent.set(None);
                 self.name.set(String::new());
@@ -316,6 +327,8 @@ impl Setup {
     fn clear(&self) {
         batch(|| {
             self.stage.set(Stage::Question);
+            self.planning.set(false);
+            self.plan_host.set(LOCAL.to_string());
             self.language.set(GuidedLanguage::R);
             self.compare.set(false);
             self.counts.set(None);
@@ -563,6 +576,8 @@ impl Welcome {
 /// chosen in a file window:
 /// - `analysis-stage question|kind|language|files|place`;
 /// - `analysis-own-data`, `analysis-kind bulk|single-cell`: the choices;
+/// - `analysis-plan`, `analysis-plan-kind bulk`, `analysis-keep-on HOST`:
+///   an experiment being planned, what it sequences and where it is kept;
 /// - `analysis-language r|python`: "Work in R or Python?"'s choices;
 ///   `analysis-compare`: its "How the two differ", opened or closed;
 /// - `analysis-state`: logs the stage, the kind, the language, whether
@@ -582,7 +597,16 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
     let index = || arg.parse::<usize>().map_err(|e| format!("{arg:?}: {e}"));
     match cmd {
         "analysis-stage" => s.back(Stage::from_name(arg).ok_or(format!("no stage {arg:?}"))?),
-        "analysis-own-data" => s.stage.set(Stage::Kind),
+        "analysis-own-data" => {
+            s.planning.set(false);
+            s.stage.set(Stage::Kind);
+        }
+        "analysis-plan" => plan::start(),
+        "analysis-plan-kind" => plan::choose(match arg {
+            "bulk" => GuidedKind::BulkRnaseq,
+            _ => return Err(format!("analysis-plan-kind bulk, not {arg:?}")),
+        }),
+        "analysis-keep-on" => plan::choose_host(arg.to_string()),
         "analysis-kind" => w.analysis_choose_kind(match arg {
             "bulk" => GuidedKind::BulkRnaseq,
             "single-cell" => GuidedKind::SingleCell,
@@ -663,6 +687,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         "analysis-continue" => s.to_place(),
         "analysis-name" => s.name.set(arg.to_string()),
         "analysis-parent" => s.parent.set(Some(arg.to_string())),
+        "analysis-create" if s.planning.get_untracked() => plan::create(w),
         "analysis-create" if s.kind.get_untracked() == GuidedKind::Immunofluorescence => {
             images::create(w)
         }
@@ -781,7 +806,9 @@ pub fn page(w: &Welcome) -> AnyElement {
     // R and Python's check, for "This Mac needs a few things", hidden for
     // a study read on a server.
     untracked(|| super::ready::check(w));
-    if (geo_shows && !geo::on_server() || !geo_shows && !s.atac() && !s.imaging())
+    // A plan needs no R or Python until its reads are counted.
+    if (geo_shows && !geo::on_server()
+        || !geo_shows && !s.atac() && !s.imaging() && !s.planning.get())
         && super::ready::not_ready(w)
     {
         page = page.child(
@@ -814,6 +841,8 @@ pub fn page(w: &Welcome) -> AnyElement {
     } else {
         match s.stage.get() {
             Stage::Question => question(w, page),
+            Stage::Plan => plan::plan_page(page),
+            Stage::Place if s.planning.get() => plan::place_page(w, page),
             Stage::Kind => {
                 let w = w.clone();
                 kinds(page, move |kind| w.analysis_choose_kind(kind))
@@ -864,10 +893,19 @@ fn question(w: &Welcome, page: View) -> View {
     let page = page
         .child(heading("What do you have?"))
         .child(choice(
+            "analysis-plan",
+            plan::PLAN_TITLE,
+            plan::PLAN_LINE,
+            plan::start,
+        ))
+        .child(choice(
             "analysis-own-data",
             "Data from my own experiment",
             "Files from sequencing or a microscope: Sandhill takes you through the analysis.",
-            move || s.stage.set(Stage::Kind),
+            move || {
+                s.planning.set(false);
+                s.stage.set(Stage::Kind);
+            },
         ))
         // Explore a Table is its own page (Welcome's Explore, phase 6).
         .child(choice(

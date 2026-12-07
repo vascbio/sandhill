@@ -584,8 +584,9 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         })
     };
     let run = |request| run_for(None, request);
+    // Experiment design comes first, skipped: made from a count table.
     let step = |id: GuidedStepId| {
-        GuidedKind::BulkRnaseq
+        1 + GuidedKind::BulkRnaseq
             .steps()
             .iter()
             .position(|s| *s == id)

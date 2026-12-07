@@ -1,0 +1,597 @@
+use std::collections::HashSet;
+
+use proptest::prelude::*;
+use sandhill_proto::{
+    DesignAmount, DesignCollected, DesignFind, DesignGroup, DesignKept, DesignOrganism,
+    DesignQuality, DesignRna, DesignTubes,
+};
+
+use super::*;
+
+/// A human study: frozen tumour and normal tissue from 6 people, paired,
+/// in batches (the drawings' made-up study).
+fn tumour_and_normal() -> DesignAnswers {
+    DesignAnswers {
+        samples: Some(DesignSamples::Tissue),
+        kept: Some(DesignKept::Frozen),
+        organism: Some(DesignOrganism::Human),
+        find: Some(DesignFind::Changed),
+        rna: Some(DesignRna::Mrna),
+        amount: Some(DesignAmount::Over100),
+        quality: Some(DesignQuality::RinOver7),
+        groups: vec![DesignGroup::new("Normal", 6), DesignGroup::new("Tumour", 6)],
+        paired: true,
+        collected: Some(DesignCollected::InBatches),
+        ..DesignAnswers::default()
+    }
+}
+
+/// Human whole blood not drawn yet, two groups of 4.
+fn whole_blood() -> DesignAnswers {
+    DesignAnswers {
+        samples: Some(DesignSamples::WholeBlood),
+        collected_in: Some(DesignTubes::NotYet),
+        organism: Some(DesignOrganism::Human),
+        find: Some(DesignFind::Changed),
+        rna: Some(DesignRna::Mrna),
+        amount: Some(DesignAmount::From10To100),
+        quality: Some(DesignQuality::RinOver7),
+        groups: vec![
+            DesignGroup::new("Healthy", 4),
+            DesignGroup::new("Sepsis", 4),
+        ],
+        collected: Some(DesignCollected::AtOnce),
+        ..DesignAnswers::default()
+    }
+}
+
+fn rules_of(answers: &DesignAnswers) -> Vec<String> {
+    advise(answers)
+        .suggestions
+        .into_iter()
+        .map(|s| s.rule)
+        .collect()
+}
+
+#[test]
+fn work_it_out_gives_hart_et_als_worked_example() {
+    // α 0.05 two-sided, 90% power, 20 reads, σ 0.6, a 2-fold change: the
+    // paper's 18 per group (only (ln Δ)² gives it).
+    let n = per_group(1.96, 1.2816, 20.0, 0.6, 2.0);
+    assert!((n - 17.93).abs() < 0.01, "{n}");
+    assert_eq!(n.ceil() as u32, 18);
+}
+
+#[test]
+fn work_it_out_gives_the_plans_table() {
+    let table = work_it_out_table();
+    let people: Vec<u32> = table.iter().map(|row| row.people).collect();
+    let inbred: Vec<u32> = table.iter().map(|row| row.inbred).collect();
+    assert_eq!(people, [30, 11, 5]);
+    assert_eq!(inbred, [9, 3, 3]);
+    assert_eq!(samples_per_group(2.0, DesignVariation::NotSure), 11);
+}
+
+#[test]
+fn every_rule_names_a_setting_and_sources_that_exist_and_every_source_is_used() {
+    let rules = rules();
+    let settings: HashSet<&str> = rules.settings.iter().map(|s| s.id.as_str()).collect();
+    let sources: HashSet<&str> = rules.sources.iter().map(|s| s.id.as_str()).collect();
+    let mut used: HashSet<&str> = ["S8", "S9"].into_iter().collect();
+    let mut ids = HashSet::new();
+    for rule in &rules.rules {
+        assert!(ids.insert(rule.id.as_str()), "{} twice", rule.id);
+        assert!(settings.contains(rule.setting.as_str()), "{}", rule.id);
+        assert_eq!(rule.checked.len(), 10, "{}", rule.id);
+        for id in &rule.sources {
+            assert!(sources.contains(id.as_str()), "{} cites {id}", rule.id);
+            used.insert(id);
+        }
+        if rule.show {
+            assert!(!rule.suggest.is_empty(), "{}", rule.id);
+        }
+    }
+    for source in &rules.sources {
+        assert!(used.contains(source.id.as_str()), "{} unused", source.id);
+        assert!(source.url.starts_with("https://"), "{}", source.id);
+        assert!(
+            !source.quote.is_empty() && !source.short.is_empty() && !source.citation.is_empty()
+        );
+        assert_eq!(source.checked, rules.checked);
+    }
+    // Each setting's last rule matches anything, so every setting gets one.
+    for setting in &rules.settings {
+        let last = rules
+            .rules
+            .iter()
+            .rfind(|rule| rule.setting == setting.id)
+            .unwrap_or_else(|| panic!("{} has no rule", setting.id));
+        let catch_all = last.when.iter().any(|alternative| alternative.is_empty());
+        let covered_by_kind = matches!(setting.id.as_str(), "library" | "reads" | "samples");
+        assert!(catch_all || covered_by_kind, "{} may get none", setting.id);
+    }
+}
+
+#[test]
+fn frozen_human_tissue_in_pairs_gets_poly_a_and_six_per_group() {
+    let answers = tumour_and_normal();
+    let advice = advise(&answers);
+    assert!(advice.complete);
+    assert_eq!(
+        advice.summary,
+        "Poly(A), stranded · 20 to 30 million reads per sample · single-end 50 to 75, or paired-end at the same price · 6 per group, in pairs"
+    );
+    assert_eq!(advice.rail, "Poly(A) · SE 50–75 · 20–30M · 6 per group");
+    assert_eq!(
+        rules_of(&answers),
+        [
+            "library-poly-a",
+            "strand-stranded",
+            "reads-changed",
+            "layout-genes",
+            "samples-6-to-11",
+            "pairs-paired",
+            "batches-paired",
+            "umis-no",
+            "spike-ins-choice",
+            "prep-tissue",
+            "prep-quality-rin",
+            "prep-together",
+        ]
+    );
+    let library = &advice.suggestions[0];
+    assert_eq!(library.label, "Library");
+    assert_eq!(
+        library
+            .sources
+            .iter()
+            .map(|s| s.short.as_str())
+            .collect::<Vec<_>>(),
+        ["Conesa et al. 2016", "NEB’s poly(A) protocol"]
+    );
+    assert!(!library.rule_of_thumb);
+    let reads = advice
+        .suggestions
+        .iter()
+        .find(|s| s.setting == "reads")
+        .unwrap();
+    assert!(reads.rule_of_thumb);
+    assert_eq!(
+        advice.suggestions[4].suggest,
+        "6 per group, as planned; 12 when small changes matter"
+    );
+}
+
+#[test]
+fn human_whole_blood_gets_rna_tubes_globin_removal_and_more_reads() {
+    let answers = whole_blood();
+    let rules = rules_of(&answers);
+    for rule in [
+        "library-blood",
+        "tubes-not-yet",
+        "reads-blood",
+        "prep-blood",
+        "samples-3-to-5",
+    ] {
+        assert!(rules.iter().any(|r| r == rule), "{rule} in {rules:?}");
+    }
+    for rule in [
+        "globin-blood-rrna",
+        "prep-tissue",
+        "species-globin",
+        "species-depletion",
+    ] {
+        assert!(!rules.iter().any(|r| r == rule), "{rule} in {rules:?}");
+    }
+    // Collected already in RNA tubes: no tubes line.
+    let drawn = DesignAnswers {
+        collected_in: Some(DesignTubes::RnaTubes),
+        ..whole_blood()
+    };
+    assert!(!rules_of(&drawn).iter().any(|r| r == "tubes-not-yet"));
+    // All RNA from blood: rRNA depletion, and the globin counts dropped.
+    let all = DesignAnswers {
+        rna: Some(DesignRna::All),
+        ..whole_blood()
+    };
+    let rules = rules_of(&all);
+    assert!(rules.iter().any(|r| r == "library-all-rna"));
+    assert!(rules.iter().any(|r| r == "globin-blood-rrna"));
+}
+
+#[test]
+fn human_ffpe_gets_rrna_depletion_dv200_and_a_third_more_reads() {
+    let answers = DesignAnswers {
+        kept: Some(DesignKept::Ffpe),
+        quality: Some(DesignQuality::NotMeasured),
+        ..tumour_and_normal()
+    };
+    assert!(answers.asks_dv200());
+    let rules = rules_of(&answers);
+    for rule in [
+        "library-degraded",
+        "quality-ffpe-unmeasured",
+        "reads-degraded",
+        "prep-quality-dv200",
+    ] {
+        assert!(rules.iter().any(|r| r == rule), "{rule} in {rules:?}");
+    }
+    assert!(!rules.iter().any(|r| r == "prep-tissue"));
+    // A RIN pill on FFPE isn't an answer to its DV200 question.
+    let rin = DesignAnswers {
+        quality: Some(DesignQuality::RinOver7),
+        ..answers.clone()
+    };
+    assert!(!rin.complete());
+    let low = DesignAnswers {
+        quality: Some(DesignQuality::Dv200Under30),
+        ..answers
+    };
+    assert!(rules_of(&low).iter().any(|r| r == "quality-dv200-low"));
+}
+
+#[test]
+fn under_ten_nanograms_of_human_rna_gets_a_low_input_kit_and_umis() {
+    let answers = DesignAnswers {
+        samples: Some(DesignSamples::Cells),
+        kept: Some(DesignKept::Fresh),
+        amount: Some(DesignAmount::Under10),
+        ..tumour_and_normal()
+    };
+    let rules = rules_of(&answers);
+    for rule in ["input-low", "umis-yes", "prep-cells"] {
+        assert!(rules.iter().any(|r| r == rule), "{rule} in {rules:?}");
+    }
+}
+
+#[test]
+fn human_small_rna_gets_its_own_library_and_says_it_isnt_analysed_yet() {
+    let answers = DesignAnswers {
+        rna: Some(DesignRna::Small),
+        ..tumour_and_normal()
+    };
+    let advice = advise(&answers);
+    let rules: Vec<&str> = advice.suggestions.iter().map(|s| s.rule.as_str()).collect();
+    for rule in [
+        "library-small-rna",
+        "extraction-small-rna",
+        "reads-small-rna",
+        "layout-small-rna",
+        "umis-yes",
+        "note-small-rna",
+    ] {
+        assert!(rules.contains(&rule), "{rule} in {rules:?}");
+    }
+    assert!(
+        advice
+            .summary
+            .starts_with("Small RNA library · 10 million reads per sample · single-end 50")
+    );
+    let isoforms = DesignAnswers {
+        find: Some(DesignFind::Splicing),
+        ..tumour_and_normal()
+    };
+    let rules = rules_of(&isoforms);
+    for rule in ["reads-splicing", "layout-isoforms", "note-isoforms"] {
+        assert!(rules.iter().any(|r| r == rule), "{rule} in {rules:?}");
+    }
+}
+
+#[test]
+fn an_unfinished_plan_has_no_suggestions_yet() {
+    let advice = advise(&DesignAnswers::first());
+    assert!(!advice.complete);
+    assert!(advice.suggestions.is_empty());
+    assert_eq!(advice.work_it_out.len(), 3);
+}
+
+#[test]
+fn the_sheet_lists_the_plan_and_every_planned_sample() {
+    let answers = tumour_and_normal();
+    let advice = advise(&answers);
+    let sheet = Sheet::new("Tumour and normal", &answers, &advice, "2026-12-07");
+    let text = sheet.text();
+    assert!(text.starts_with("Sequencing request\nTumour and normal · 7 December 2026\n\n"));
+    assert!(text.contains("Organism: Human (Homo sapiens)\n"));
+    assert!(text.contains("Kind: Frozen tissue; total RNA, over 100 ng each, RIN over 7\n"));
+    assert!(text.contains("Library: Poly(A) selection, stranded\n"));
+    assert!(text.contains("Sample  Group   Person  Batch  RNA (ng/µl)  RIN\n"));
+    assert!(text.contains("P1_N    Normal  P1\n"));
+    assert!(text.contains("P6_T    Tumour  P6\n"));
+    assert!(
+        text.trim_end()
+            .ends_with("please tell us if your usual settings differ.")
+    );
+    let csv = sheet.samples_csv();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines[0], "sample,group,person,batch");
+    assert_eq!(lines[1], "P1_N,Normal,P1,");
+    assert_eq!(lines.len(), 13);
+    let md = sheet.summary_md();
+    assert!(md.contains("- **Library:** Poly(A) selection, stranded. It keeps"));
+    assert!(md.contains("[Conesa et al. 2016](https://doi.org/10.1186/s13059-016-0881-8)"));
+    let qmd = sheet.qmd();
+    assert!(qmd.contains("format:\n  typst:"));
+    assert!(qmd.contains("engine: markdown"));
+    assert!(!qmd.contains("```"), "no code chunks: Quarto starts no R");
+    let paragraph = methods_paragraph(&answers, &advice, sandhill_proto::DesignStart::Planned);
+    assert!(paragraph.starts_with("The experiment was planned in Sandhill before sequencing, with suggestions checked against published sources on 6 December 2026: frozen tissue, 12 samples in 2 groups (Normal 6, Tumour 6), paired, collected in batches; the suggested library was poly(A) selection, stranded;"), "{paragraph}");
+    // Filled in for data already sequenced, it says so.
+    let later = methods_paragraph(&answers, &advice, sandhill_proto::DesignStart::FromData);
+    assert!(
+        later.starts_with("The experiment's design was recorded in Sandhill after sequencing"),
+        "{later}"
+    );
+}
+
+#[test]
+fn quarto_versions_read_from_its_first_line() {
+    assert_eq!(quarto_version("1.6.40\n"), Some((1, 6)));
+    assert_eq!(quarto_version("1.3.450"), Some((1, 3)));
+    assert_eq!(quarto_version("v1"), None);
+    assert!((1, 6) >= QUARTO_TYPST && (1, 3) < QUARTO_TYPST);
+}
+
+// ---- Every combination of answers ------------------------------------------
+
+/// The kinds of samples with how they are kept: 11 in all.
+fn kinds() -> Vec<DesignAnswers> {
+    let mut out = Vec::new();
+    for kept in [DesignKept::Fresh, DesignKept::Frozen] {
+        out.push(DesignAnswers {
+            samples: Some(DesignSamples::Cells),
+            kept: Some(kept),
+            ..DesignAnswers::default()
+        });
+    }
+    for kept in DesignKept::ALL {
+        for rich_in_blood in [false, true] {
+            out.push(DesignAnswers {
+                samples: Some(DesignSamples::Tissue),
+                kept: Some(kept),
+                rich_in_blood,
+                ..DesignAnswers::default()
+            });
+        }
+    }
+    for tubes in DesignTubes::ALL {
+        out.push(DesignAnswers {
+            samples: Some(DesignSamples::WholeBlood),
+            collected_in: Some(tubes),
+            ..DesignAnswers::default()
+        });
+    }
+    out
+}
+
+/// What must hold for any complete answers: every setting gets exactly one
+/// rule, the ones always shown are shown, every suggestion has a source (a
+/// step to prepare may be a rule of thumb instead) and a checked date.
+fn check(answers: &DesignAnswers) -> Result<(), String> {
+    if !answers.complete() {
+        return Err(format!("incomplete: {answers:?}"));
+    }
+    for (setting, rule) in picked(answers) {
+        let rule = rule.ok_or_else(|| format!("{} got no rule for {answers:?}", setting.id))?;
+        if setting.always && !rule.show {
+            return Err(format!("{} hidden for {answers:?}", setting.id));
+        }
+    }
+    let advice = advise(answers);
+    for s in &advice.suggestions {
+        let sourced = !s.sources.is_empty();
+        let ok = match s.group.as_str() {
+            "suggest" => sourced,
+            "prepare" => sourced || s.rule_of_thumb,
+            _ => true,
+        };
+        if !ok || s.checked.len() != 10 {
+            return Err(format!("{} lacks a source or date", s.rule));
+        }
+        if s.suggest.contains('{') {
+            return Err(format!("{} left a placeholder", s.rule));
+        }
+    }
+    let settings: HashSet<&str> = advice
+        .suggestions
+        .iter()
+        .map(|s| s.setting.as_str())
+        .collect();
+    if settings.len() != advice.suggestions.len() {
+        return Err("a setting shown twice".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn every_combination_of_answers_gets_one_suggestion_per_setting() {
+    let mut n = 0;
+    for kind in kinds() {
+        let qualities = if kind.asks_dv200() {
+            DesignQuality::DV200
+        } else {
+            DesignQuality::RIN
+        };
+        for organism in DesignOrganism::ALL {
+            for find in DesignFind::ALL {
+                for rna in DesignRna::ALL {
+                    for amount in DesignAmount::ALL {
+                        for quality in qualities {
+                            for size in [2, 4, 6, 12] {
+                                let answers = DesignAnswers {
+                                    organism: Some(organism),
+                                    find: Some(find),
+                                    rna: Some(rna),
+                                    amount: Some(amount),
+                                    quality: Some(quality),
+                                    groups: vec![
+                                        DesignGroup::new("Control", size),
+                                        DesignGroup::new("Treated", size),
+                                    ],
+                                    collected: Some(DesignCollected::InBatches),
+                                    paired: size % 4 == 0,
+                                    ..kind.clone()
+                                };
+                                check(&answers).unwrap();
+                                n += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(n, 11 * 5 * 4 * 3 * 4 * 4 * 4);
+}
+
+fn answers_strategy() -> impl Strategy<Value = DesignAnswers> {
+    (
+        0..11usize,
+        0..5usize,
+        0..4usize,
+        0..3usize,
+        0..4usize,
+        0..4usize,
+        proptest::collection::vec(1u32..40, 1..5),
+        any::<bool>(),
+        any::<bool>(),
+    )
+        .prop_map(
+            |(kind, organism, find, rna, amount, quality, sizes, paired, batches)| {
+                let kind = kinds().swap_remove(kind);
+                let qualities = if kind.asks_dv200() {
+                    DesignQuality::DV200
+                } else {
+                    DesignQuality::RIN
+                };
+                DesignAnswers {
+                    organism: Some(DesignOrganism::ALL[organism]),
+                    find: Some(DesignFind::ALL[find]),
+                    rna: Some(DesignRna::ALL[rna]),
+                    amount: Some(DesignAmount::ALL[amount]),
+                    quality: Some(qualities[quality]),
+                    groups: sizes
+                        .iter()
+                        .enumerate()
+                        .map(|(ix, &n)| DesignGroup::new(&format!("Group {ix}"), n))
+                        .collect(),
+                    paired,
+                    collected: Some(if batches {
+                        DesignCollected::InBatches
+                    } else {
+                        DesignCollected::AtOnce
+                    }),
+                    ..kind
+                }
+            },
+        )
+}
+
+proptest! {
+    #[test]
+    fn any_answers_get_one_sourced_suggestion_per_setting(answers in answers_strategy()) {
+        prop_assert_eq!(check(&answers), Ok(()));
+    }
+
+    #[test]
+    fn work_it_out_never_suggests_fewer_than_three(
+        fold in 1.05f64..20.0,
+        inbred in any::<bool>(),
+    ) {
+        let variation = if inbred { DesignVariation::Inbred } else { DesignVariation::People };
+        prop_assert!(samples_per_group(fold, variation) >= 3);
+    }
+
+    #[test]
+    fn work_it_out_needs_more_samples_for_smaller_changes(a in 1.05f64..10.0, b in 1.05f64..10.0) {
+        let (small, big) = if a < b { (a, b) } else { (b, a) };
+        prop_assert!(
+            samples_per_group(small, DesignVariation::People)
+                >= samples_per_group(big, DesignVariation::People)
+        );
+    }
+}
+
+// ---- When the reads come ---------------------------------------------------
+
+fn arrived(names: &[(&str, bool)]) -> Vec<sandhill_proto::ReadsSample> {
+    names
+        .iter()
+        .map(|(name, paired)| sandhill_proto::ReadsSample {
+            name: (*name).into(),
+            included: true,
+            lanes: vec![sandhill_proto::ReadsLane {
+                lane: "L001".into(),
+                run: None,
+                read1: sandhill_proto::ReadsFile {
+                    path: format!("/data/{name}_R1.fastq.gz"),
+                    bytes: 1,
+                },
+                read2: paired.then(|| sandhill_proto::ReadsFile {
+                    path: format!("/data/{name}_R2.fastq.gz"),
+                    bytes: 1,
+                }),
+            }],
+            sample_name: None,
+            kit: None,
+            expected_cells: None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_reads_that_came_are_compared_with_the_planned_samples() {
+    let answers = DesignAnswers {
+        groups: vec![DesignGroup::new("Normal", 2), DesignGroup::new("Tumour", 2)],
+        ..tumour_and_normal()
+    };
+    // All as planned: nothing to say.
+    let all = arrived(&[
+        ("P1_N", true),
+        ("P2_N", true),
+        ("P1_T", true),
+        ("P2_T", true),
+    ]);
+    assert!(compare_reads(&answers, &all).is_empty());
+    // One short, one new.
+    let short = arrived(&[
+        ("P1_N", true),
+        ("P2_N", true),
+        ("P1_T", true),
+        ("P3_T", true),
+    ]);
+    assert_eq!(
+        compare_reads(&answers, &short),
+        [
+            "Planned 4 samples; 4 arrived. P2_T is missing.",
+            "P3_T wasn’t in the plan."
+        ]
+    );
+    // Names the plan doesn't know: the sample sheet matches them.
+    let renamed = arrived(&[("control1", true), ("treated1", false)]);
+    assert_eq!(
+        compare_reads(&answers, &renamed),
+        [
+            "Planned 4 samples; 2 arrived.",
+            "None of the samples is named as planned: Your reads matches the sample sheet to them."
+        ]
+    );
+    // Single-end reads where the plan needs pairs.
+    let isoforms = DesignAnswers {
+        find: Some(DesignFind::Splicing),
+        ..answers
+    };
+    let single = arrived(&[
+        ("P1_N", true),
+        ("P2_N", false),
+        ("P1_T", true),
+        ("P2_T", true),
+    ]);
+    assert_eq!(
+        compare_reads(&isoforms, &single),
+        [
+            "Planned paired-end reads for splicing and isoforms; some of these reads are single-end. They are counted as they are."
+        ]
+    );
+    assert_eq!(as_sequenced(&[]), None);
+}

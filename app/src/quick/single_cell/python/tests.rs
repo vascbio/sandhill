@@ -462,6 +462,7 @@ fn analysis(steps: Vec<GuidedStep>) -> GuidedAnalysis {
         steps,
         report_file: None,
         report_sha256: None,
+        design: None,
     }
 }
 

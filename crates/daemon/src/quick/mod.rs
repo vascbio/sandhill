@@ -4,6 +4,7 @@
 
 pub(crate) mod archive;
 mod cell_ranger;
+pub mod design;
 mod download;
 pub(crate) mod env_actions;
 mod env_check;

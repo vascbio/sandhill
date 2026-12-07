@@ -7,6 +7,7 @@
 //! Guide draws it (`view`). Ported from `app/src/quick/guided.rs`.
 
 pub mod atac_steps;
+pub mod design;
 pub mod images;
 pub mod links;
 pub mod reads;
@@ -233,13 +234,17 @@ pub fn step_summary(step: &GuidedStep, samples: Option<String>, purpose: &str) -
 /// step that has not finished.
 pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Option<GuidedStepId> {
     let applies = |id| images::skipped(analysis, id).is_none();
+    // Experiment design in an analysis made from data opens only when
+    // pressed: the Guide opens where it did before the step (Q844).
     asked
         .filter(|id| applies(*id) && step(analysis, *id).is_some())
         .or_else(|| {
             analysis
                 .steps
                 .iter()
-                .find(|s| applies(s.id) && !finished(s.status))
+                .find(|s| {
+                    applies(s.id) && !design::passed_over(analysis, s.id) && !finished(s.status)
+                })
                 .map(|s| s.id)
         })
         .or_else(|| {
@@ -877,6 +882,7 @@ mod tests {
                 .collect(),
             report_file: None,
             report_sha256: None,
+            design: None,
         };
         assert_eq!(
             set_samples_kept(&mut analysis, vec!["c3".into()], false),
@@ -1005,6 +1011,7 @@ mod tests {
                 .collect(),
             report_file: None,
             report_sha256: None,
+            design: None,
         };
         step_mut(&mut analysis, GuidedStepId::Pathways)
             .unwrap()
@@ -1121,6 +1128,7 @@ mod tests {
                 .collect(),
             report_file: None,
             report_sha256: None,
+            design: None,
         };
         step_mut(&mut analysis, GuidedStepId::Changed)
             .unwrap()

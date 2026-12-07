@@ -1,0 +1,634 @@
+//! Experiment design, the Bulk RNA-seq Guide's first step (Juanjose,
+//! 2026-12-07, `docs/design/experiment-design-plan.md`; drawn in
+//! `docs/design/ui/experiment-design/experiment-design-page.html`): the
+//! questions on one page with the suggestions below (Q841), Work It Out
+//! (Q842), Make the Sheet (Q843), and the skipped step of an analysis made
+//! from data with its Fill In (Q844). The daemon works out the suggestions
+//! from its rules; this module only keeps the answers being typed and
+//! draws what the daemon returns.
+
+pub mod view;
+
+use sandhill_proto::{
+    Call, DESIGN_SHEET_TEXT, DesignAdvice, DesignAnswers, DesignGroup, DesignRna, DesignSheet,
+    DesignStart, GuidedAnalysis, GuidedDesign, GuidedStepId,
+};
+
+use crate::workbench::Workbench;
+
+/// The rail's line before it is answered.
+pub const PURPOSE: &str = "before sequencing: samples, library and reads";
+/// What the page says first.
+pub const EXPLANATION: &str = "Answer a few questions about your samples and what you want to find. Sandhill suggests how to prepare them and what to ask the sequencing facility for, with the reason and the source of each suggestion. Your facility’s advice comes first.";
+/// Your reads' line in a plan with no reads yet.
+pub const WAITING: &str = "waiting for the reads from the facility";
+/// The faint steps' tooltip in a small RNA plan.
+pub const SMALL_RNA_LATER: &str = "Small RNA analysis isn’t in Sandhill yet.";
+
+/// The step's state while the page is open: the answers as typed, saved
+/// as they change, and the daemon's suggestions for them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DesignGuide {
+    /// The project these answers belong to.
+    pub project: Option<String>,
+    pub answers: Option<DesignAnswers>,
+    pub advice: Option<DesignAdvice>,
+    /// A save is on its way; `dirty`: the answers changed since it left.
+    pub saving: bool,
+    pub dirty: bool,
+    /// Make the Sheet is running.
+    pub making: bool,
+    /// The sheet just made (also in the record).
+    pub made: Option<DesignSheet>,
+    /// Work It Out's panel is open.
+    pub work_it_out: bool,
+    /// Organism's Other… row is open.
+    pub other_organism: bool,
+    /// The group being renamed, and the group asked "Remove …?".
+    pub renaming: Option<usize>,
+    pub removing: Option<usize>,
+    pub error: Option<String>,
+    /// A plan's Your reads: the folder chosen, what was found there, and
+    /// whether they are being used.
+    pub reads_folder: Option<String>,
+    pub looking: bool,
+    pub found: Option<Result<sandhill_proto::ReadsFound, String>>,
+    pub attaching: bool,
+    pub reads_error: Option<String>,
+}
+
+pub fn design(analysis: &GuidedAnalysis) -> Option<&GuidedDesign> {
+    analysis
+        .has_design()
+        .then_some(analysis.design.as_deref())
+        .flatten()
+}
+
+/// The skipped step's rail line: an analysis made from data, not filled in.
+pub fn skipped(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&'static str> {
+    (id == GuidedStepId::Design && design(analysis).is_some_and(GuidedDesign::skipped)).then_some(
+        if analysis.reads.is_some() {
+            "Skipped: started from the reads"
+        } else {
+            "Skipped: started from a count table"
+        },
+    )
+}
+
+/// The Guide opens past the step in an analysis made from data, filled in
+/// or not; a press still opens it.
+pub fn passed_over(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+    id == GuidedStepId::Design
+        && design(analysis).is_some_and(|design| design.start == DesignStart::FromData)
+}
+
+/// A plan of small RNA: the steps after Your reads stay faint (section 7).
+pub fn small_rna_plan(analysis: &GuidedAnalysis) -> bool {
+    analysis.waits_for_reads()
+        && design(analysis)
+            .and_then(|design| design.answers.as_ref())
+            .is_some_and(|answers| answers.rna == Some(DesignRna::Small))
+}
+
+/// The page's line for the skipped step.
+pub fn skipped_page(analysis: &GuidedAnalysis) -> &'static str {
+    if analysis.reads.is_some() {
+        "You started from the reads, so this step was skipped. Fill it in to have Sandhill check the reads against your plan and add the plan to the report."
+    } else {
+        "You started from a count table, so this step was skipped. Fill it in to add the plan to the report."
+    }
+}
+
+/// The sheet to open: the PDF when there is one, else the text.
+pub fn sheet_file(sheet: &DesignSheet) -> &str {
+    sheet.pdf.as_deref().unwrap_or(DESIGN_SHEET_TEXT)
+}
+
+impl Workbench {
+    /// Keeps the page's answers with the open project's record: read once
+    /// per project, with the suggestions the rules give them now.
+    pub fn design_sync(&self, analysis: &GuidedAnalysis) {
+        let project = self.project_path();
+        if self
+            .guide
+            .design
+            .with_untracked(|d| d.project == project && (d.answers.is_some() || d.saving))
+        {
+            return;
+        }
+        let answers = design(analysis).and_then(|d| d.answers.clone());
+        let made = design(analysis).and_then(|d| d.sheet.clone());
+        let fresh = DesignGuide {
+            project: project.clone(),
+            answers: answers.clone(),
+            made,
+            ..DesignGuide::default()
+        };
+        if self.guide.design.with_untracked(|d| *d == fresh) {
+            return;
+        }
+        self.guide.design.set(fresh);
+        let (Some(answers), Some(daemon)) = (answers, self.daemon()) else {
+            return;
+        };
+        let wb = self.clone();
+        self.task(async move {
+            let advice = daemon
+                .call::<DesignAdvice>(Call::GuidedDesignAdvice { answers })
+                .await;
+            wb.guide.design.update(|d| {
+                if d.project != project {
+                    return;
+                }
+                match advice {
+                    Ok(advice) => d.advice = Some(advice),
+                    Err(err) => d.error = Some(format!("{err:#}")),
+                }
+            });
+        });
+    }
+
+    /// An answer changed: kept at once, saved, and the suggestions asked
+    /// for again.
+    pub fn design_change(&self, change: impl FnOnce(&mut DesignAnswers)) {
+        let mut started = false;
+        self.guide.design.update(|d| {
+            let answers = d.answers.get_or_insert_with(DesignAnswers::first);
+            change(answers);
+            if d.saving {
+                d.dirty = true;
+            } else {
+                d.saving = true;
+                started = true;
+            }
+        });
+        if started {
+            self.design_save();
+        }
+    }
+
+    /// Fill In: the skipped step's first answers.
+    pub fn design_fill_in(&self) {
+        self.design_change(|_| {});
+    }
+
+    /// Saves the answers as they are, again while they changed meanwhile,
+    /// then reads the record back (the step's status may have changed).
+    fn design_save(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            self.guide.design.update(|d| d.saving = false);
+            return;
+        };
+        let wb = self.clone();
+        self.task(async move {
+            while let Some(answers) = wb.guide.design.with_untracked(|d| {
+                (d.project.as_deref() == Some(project.as_str()))
+                    .then(|| d.answers.clone())
+                    .flatten()
+            }) {
+                wb.guide.design.update(|d| d.dirty = false);
+                let saved = daemon
+                    .call::<DesignAdvice>(Call::GuidedDesignSave {
+                        project: project.clone(),
+                        answers,
+                    })
+                    .await;
+                let again = wb.guide.design.with_untracked(|d| d.dirty);
+                wb.guide.design.update(|d| match saved {
+                    Ok(advice) => {
+                        d.advice = Some(advice);
+                        d.error = None;
+                    }
+                    Err(err) => d.error = Some(format!("{err:#}")),
+                });
+                if !again {
+                    break;
+                }
+            }
+            wb.guide.design.update(|d| d.saving = false);
+            wb.design_reread(&daemon, &project).await;
+        });
+    }
+
+    async fn design_reread(&self, daemon: &crate::daemon::Daemon, project: &str) {
+        let read = daemon
+            .call::<GuidedAnalysis>(Call::GuidedRead {
+                project: project.to_owned(),
+            })
+            .await;
+        if self.project_path().as_deref() != Some(project) {
+            return;
+        }
+        if let Ok(mut analysis) = read {
+            analysis.add_missing_steps();
+            self.update_quick(|q| q.analysis = Some(analysis));
+        }
+    }
+
+    /// Make the Sheet: the files in `design/`, then the record read back.
+    pub fn design_make_sheet(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let ready = self.guide.design.with_untracked(|d| {
+            !d.making && !d.saving && d.answers.as_ref().is_some_and(DesignAnswers::complete)
+        });
+        if !ready {
+            return;
+        }
+        self.guide.design.update(|d| {
+            d.making = true;
+            d.error = None;
+        });
+        // The step stays open, with Open the Sheet and Continue, once the
+        // record says it is done.
+        self.update_quick(|q| q.step_open = Some(GuidedStepId::Design));
+        let wb = self.clone();
+        self.task(async move {
+            let made = daemon
+                .call::<DesignSheet>(Call::GuidedDesignSheet {
+                    project: project.clone(),
+                })
+                .await;
+            wb.guide.design.update(|d| {
+                d.making = false;
+                match made {
+                    Ok(sheet) => d.made = Some(sheet),
+                    Err(err) => d.error = Some(format!("{err:#}")),
+                }
+            });
+            wb.design_reread(&daemon, &project).await;
+        });
+    }
+
+    /// Open the Sheet: the PDF, else the text, in Sandhill.
+    pub fn design_open_sheet(&self) {
+        if let Some(sheet) = self.guide.design.with_untracked(|d| d.made.clone()) {
+            self.open_file(sheet_file(&sheet).to_owned());
+        }
+    }
+
+    /// Show in Finder: the design folder's sheet.
+    pub fn design_show_in_finder(&self) {
+        let (Some(project), Some(sheet)) = (
+            self.project_path(),
+            self.guide.design.with_untracked(|d| d.made.clone()),
+        ) else {
+            return;
+        };
+        crate::panes::files::reveal(self, format!("{project}/{}", sheet_file(&sheet)));
+    }
+
+    /// A group renamed: the name typed in its row.
+    pub fn design_rename_done(&self) {
+        let Some(ix) = self.guide.design.with_untracked(|d| d.renaming) else {
+            return;
+        };
+        let name = self.guide.design_text.get_untracked().trim().to_string();
+        self.guide.design.update(|d| d.renaming = None);
+        if !name.is_empty() {
+            self.design_change(|a| {
+                if let Some(group) = a.groups.get_mut(ix) {
+                    group.name = name;
+                }
+            });
+        }
+    }
+
+    pub fn design_rename(&self, ix: usize) {
+        let name = self.guide.design.with_untracked(|d| {
+            d.answers
+                .as_ref()
+                .and_then(|a| a.groups.get(ix))
+                .map(|g| g.name.clone())
+        });
+        if let Some(name) = name {
+            self.guide.design_text.set(name);
+            self.guide.design.update(|d| {
+                d.renaming = Some(ix);
+                d.removing = None;
+            });
+        }
+    }
+
+    pub fn design_add_group(&self) {
+        self.design_change(|a| {
+            let n = a.groups.len() + 1;
+            a.groups.push(DesignGroup::new(&format!("Group {n}"), 3));
+        });
+    }
+
+    pub fn design_remove_group(&self, ix: usize) {
+        self.guide.design.update(|d| d.removing = None);
+        self.design_change(|a| {
+            if a.groups.len() > 1 && ix < a.groups.len() {
+                a.groups.remove(ix);
+            }
+        });
+    }
+
+    /// A group's samples, one more or fewer, never under 1.
+    pub fn design_group_samples(&self, ix: usize, by: i32) {
+        self.design_change(|a| {
+            if let Some(group) = a.groups.get_mut(ix) {
+                group.samples = group.samples.saturating_add_signed(by).clamp(1, 200);
+            }
+        });
+    }
+}
+
+impl Workbench {
+    /// A plan's Your reads: Choose the Folder…, then what is there.
+    pub fn design_reads_folder(&self) {
+        let wb = self.clone();
+        self.pick_device_folder("Choose", "Choose the Reads Folder", move |path| {
+            wb.design_find_reads(path)
+        });
+    }
+
+    /// Looks in `folder` for FASTQ files, on the plan's device.
+    pub fn design_find_reads(&self, folder: String) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        self.guide.design.update(|d| {
+            d.reads_folder = Some(folder.clone());
+            d.looking = true;
+            d.found = None;
+            d.reads_error = None;
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let found = daemon
+                .call::<sandhill_proto::ReadsFound>(Call::FindReads {
+                    folder: folder.clone(),
+                    single_cell: false,
+                })
+                .await;
+            wb.guide.design.update(|d| {
+                if d.reads_folder.as_deref() == Some(folder.as_str()) {
+                    d.looking = false;
+                    d.found = Some(found.map_err(|err| format!("{err:#}")));
+                }
+            });
+        });
+    }
+
+    /// Use These Reads: linked to the plan, with its samples list as the
+    /// sample sheet and its organism; then today's Your reads.
+    pub fn design_use_reads(&self) {
+        let (Some(daemon), Some(project), Some(analysis)) =
+            (self.daemon(), self.project_path(), self.guided_analysis())
+        else {
+            return;
+        };
+        let Some(Ok(found)) = self.guide.design.with_untracked(|d| d.found.clone()) else {
+            return;
+        };
+        let organism = design(&analysis)
+            .and_then(|d| d.answers.as_ref())
+            .and_then(|a| a.organism)
+            .unwrap_or(sandhill_proto::DesignOrganism::Human);
+        let (picked, species) = organism.reads();
+        // Own files are chosen in Your reads once the reads are in.
+        let (picked, reference) = match species {
+            Some(species) => (
+                picked,
+                Some(sandhill_proto::ReadsReferenceInput::Ensembl {
+                    species: species.into(),
+                }),
+            ),
+            None if picked == sandhill_proto::ReadsOrganism::Other => {
+                (sandhill_proto::ReadsOrganism::Human, None)
+            }
+            None => (picked, None),
+        };
+        let sheet = design(&analysis)
+            .and_then(|d| d.sheet.as_ref())
+            .map(|_| format!("{project}/{}", sandhill_proto::DESIGN_SAMPLES));
+        let selection = sandhill_proto::ReadsSelection {
+            organism: picked,
+            samples: found.samples,
+            sample_sheet: sheet,
+            reference,
+        };
+        self.guide.design.update(|d| {
+            d.attaching = true;
+            d.reads_error = None;
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let used = daemon
+                .call::<GuidedAnalysis>(Call::GuidedPlanReads {
+                    project: project.clone(),
+                    selection,
+                })
+                .await;
+            wb.guide.design.update(|d| d.attaching = false);
+            match used {
+                Ok(_) if wb.project_path().as_deref() == Some(project.as_str()) => {
+                    wb.update_quick(|q| q.step_open = Some(GuidedStepId::Reads));
+                    // The reads' Guide and R start as for an analysis of reads.
+                    wb.quick_start();
+                }
+                Ok(_) => {}
+                Err(err) => wb
+                    .guide
+                    .design
+                    .update(|d| d.reads_error = Some(format!("{err:#}"))),
+            }
+        });
+    }
+
+    /// Use a Count Table Instead…: this Mac's file window, then the
+    /// count-table steps, keeping the plan.
+    pub fn design_use_counts(&self) {
+        let picked = crate::checks::pick_paths(
+            nsh_core::file_dialog::OpenDialog::files().button_label("Use This Table"),
+        );
+        let wb = self.clone();
+        self.task(async move {
+            if let Ok(Some(paths)) = picked.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                wb.design_use_counts_at(path.to_string_lossy().into_owned());
+            }
+        });
+    }
+
+    pub fn design_use_counts_at(&self, counts: String) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        self.guide.design.update(|d| {
+            d.attaching = true;
+            d.reads_error = None;
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let used = daemon
+                .call::<GuidedAnalysis>(Call::GuidedPlanCounts {
+                    project: project.clone(),
+                    counts,
+                })
+                .await;
+            wb.guide.design.update(|d| d.attaching = false);
+            match used {
+                Ok(_) if wb.project_path().as_deref() == Some(project.as_str()) => {
+                    wb.update_quick(|q| q.step_open = Some(GuidedStepId::Samples));
+                    wb.quick_start();
+                }
+                Ok(_) => {}
+                Err(err) => wb
+                    .guide
+                    .design
+                    .update(|d| d.reads_error = Some(format!("{err:#}"))),
+            }
+        });
+    }
+}
+
+/// The check aid's commands (`guide design-…`), each doing what its click
+/// does: `design-samples cells|tissue|whole-blood`, `design-kept
+/// fresh|frozen|ffpe`, `design-rich on|off`, `design-tubes
+/// rna-tubes|ordinary|not-yet`, `design-organism
+/// human|mouse|zebrafish|rat|own`, `design-find
+/// changed|low-expressed|splicing|new-transcripts`, `design-rna
+/// mrna|all|small`, `design-amount over-100|10-to-100|under-10|not-measured`,
+/// `design-quality rin-over-7|…|not-measured`, `design-group N NAME COUNT`
+/// (from 1), `design-add-group`, `design-remove-group N`, `design-paired
+/// on|off`, `design-collected at-once|in-batches`, `design-work-it-out`
+/// (its panel opened or closed), `design-fold 1.5|2|3`, `design-variation
+/// inbred|people|not-sure`, `design-fill-in`, `design-sheet` (Make the
+/// Sheet), `design-open-sheet`, `design-reads-folder PATH` (a plan's
+/// Your reads, the folder as if chosen), `design-use-reads`,
+/// `design-use-counts PATH`, `design-state`.
+pub fn check(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
+    fn wire<T: serde::de::DeserializeOwned>(arg: &str) -> Result<T, String> {
+        serde_json::from_value(serde_json::Value::String(arg.to_string()))
+            .map_err(|e| format!("{arg:?}: {e}"))
+    }
+    let on = || match arg {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err(format!("on|off, not {arg:?}")),
+    };
+    match cmd {
+        "design-samples" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.samples = Some(v));
+        }
+        "design-kept" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.kept = Some(v));
+        }
+        "design-rich" => {
+            let v = on()?;
+            wb.design_change(|a| a.rich_in_blood = v);
+        }
+        "design-tubes" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.collected_in = Some(v));
+        }
+        "design-organism" => {
+            let v: sandhill_proto::DesignOrganism = wire(arg)?;
+            wb.guide.design.update(|d| {
+                d.other_organism = !matches!(
+                    v,
+                    sandhill_proto::DesignOrganism::Human | sandhill_proto::DesignOrganism::Mouse
+                )
+            });
+            wb.design_change(|a| a.organism = Some(v));
+        }
+        "design-find" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.find = Some(v));
+        }
+        "design-rna" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.rna = Some(v));
+        }
+        "design-amount" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.amount = Some(v));
+        }
+        "design-quality" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.quality = Some(v));
+        }
+        "design-group" => {
+            let mut parts = arg.splitn(3, ' ');
+            let (Some(n), Some(name), Some(count)) = (parts.next(), parts.next(), parts.next())
+            else {
+                return Err("design-group N NAME COUNT".into());
+            };
+            let ix = n
+                .parse::<usize>()
+                .map_err(|e| format!("{n:?}: {e}"))?
+                .checked_sub(1)
+                .ok_or("groups count from 1")?;
+            let count: u32 = count.parse().map_err(|e| format!("{count:?}: {e}"))?;
+            let name = name.replace('_', " ");
+            wb.design_change(|a| {
+                while a.groups.len() <= ix {
+                    let n = a.groups.len() + 1;
+                    a.groups.push(DesignGroup::new(&format!("Group {n}"), 3));
+                }
+                a.groups[ix] = DesignGroup::new(&name, count);
+            });
+        }
+        "design-add-group" => wb.design_add_group(),
+        "design-remove-group" => {
+            let n: usize = arg.parse().map_err(|e| format!("{arg:?}: {e}"))?;
+            wb.design_remove_group(n.saturating_sub(1));
+        }
+        "design-paired" => {
+            let v = on()?;
+            wb.design_change(|a| a.paired = v);
+        }
+        "design-collected" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.collected = Some(v));
+        }
+        "design-work-it-out" => wb.guide.design.update(|d| d.work_it_out = !d.work_it_out),
+        "design-fold" => {
+            let fold: f64 = arg.parse().map_err(|e| format!("{arg:?}: {e}"))?;
+            wb.design_change(|a| {
+                let variation = a
+                    .work_it_out
+                    .map_or(sandhill_proto::DesignVariation::People, |w| w.variation);
+                a.work_it_out = Some(sandhill_proto::WorkItOutChoice { fold, variation });
+            });
+        }
+        "design-variation" => {
+            let variation = wire(arg)?;
+            wb.design_change(|a| {
+                let fold = a.work_it_out.map_or(2.0, |w| w.fold);
+                a.work_it_out = Some(sandhill_proto::WorkItOutChoice { fold, variation });
+            });
+        }
+        "design-fill-in" => wb.design_fill_in(),
+        "design-reads-folder" => wb.design_find_reads(arg.to_string()),
+        "design-use-reads" => wb.design_use_reads(),
+        "design-use-counts" => wb.design_use_counts_at(arg.to_string()),
+        "design-sheet" => wb.design_make_sheet(),
+        "design-open-sheet" => wb.design_open_sheet(),
+        "design-state" => {
+            let d = wb.guide.design.get_untracked();
+            return Ok(Some(format!(
+                ": complete {}, saving {}, making {}, summary {:?}, made {:?}, error {:?}",
+                d.answers.as_ref().is_some_and(DesignAnswers::complete),
+                d.saving,
+                d.making,
+                d.advice.as_ref().map(|a| a.summary.clone()),
+                d.made.as_ref().map(|s| (s.pdf.clone(), s.note.clone())),
+                d.error
+            )));
+        }
+        _ => return Err(format!("unknown Experiment design command {cmd:?}")),
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests;

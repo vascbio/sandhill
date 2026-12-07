@@ -665,7 +665,7 @@ fn join_and(items: &[String]) -> String {
 }
 
 /// "2026-12-06" → "6 December 2026".
-fn long_date(date: &str) -> String {
+pub(crate) fn long_date(date: &str) -> String {
     const MONTHS: [&str; 12] = [
         "January",
         "February",

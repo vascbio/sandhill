@@ -179,6 +179,7 @@ fn analysis_with(compare: Option<GuidedStep>, organism: &str) -> GuidedAnalysis 
         steps,
         report_file: None,
         report_sha256: None,
+        design: None,
     }
 }
 

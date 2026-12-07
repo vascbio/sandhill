@@ -103,6 +103,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             .flatten()
             .ok_or("no guided analysis is open")
     };
+    if cmd.starts_with("design-") {
+        return crate::quick::guided::design::check(wb, cmd, arg);
+    }
     match cmd {
         "figure" => {
             let n: usize = arg.parse().map_err(|_| format!("no figure {arg:?}"))?;
@@ -141,6 +144,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             | GuidedStepId::FindPeaks
             | GuidedStepId::ReadQuality => {
                 return Err("Use the FASTQ daemon requests for this step.".into());
+            }
+            GuidedStepId::Design => {
+                return Err("a Python analysis has no Experiment design step".into());
             }
             GuidedStepId::Images
             | GuidedStepId::Channels
@@ -187,6 +193,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                     return Err("Use the image daemon requests for this step.".into());
                 }
                 (GuidedStepId::Samples, _) => return Err("Your samples has no Run".into()),
+                (GuidedStepId::Design, _) => wb.design_make_sheet(),
                 (GuidedStepId::Quality, true) => wb.sc_run_quality(),
                 (GuidedStepId::Quality, false) => wb.guided_run_quality(),
                 (GuidedStepId::Normalise, _) => {

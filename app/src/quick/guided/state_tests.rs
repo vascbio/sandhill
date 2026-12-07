@@ -51,6 +51,7 @@ fn analysis() -> impl Strategy<Value = GuidedAnalysis> {
                 .collect(),
             report_file: None,
             report_sha256: None,
+            design: None,
         })
 }
 
@@ -237,6 +238,7 @@ proptest! {
                 .collect(),
             report_file: None,
             report_sha256: None,
+            design: None,
         };
         let changed_at = before.steps.iter().position(|s| s.id == GuidedStepId::Changed).unwrap();
         before.steps[changed_at].requests = plots.iter().map(|p| plot(*p)).collect();

@@ -118,6 +118,79 @@ fn create_with_groups(
     )
 }
 
+/// The reads came for a plan: linked as Start an Analysis links them, the
+/// Your reads step done, the plan's differences recorded, the plan kept
+/// (`docs/design/experiment-design-plan.md`, section 6).
+pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Result<GuidedAnalysis> {
+    let _record = guided::record_lock(project)?;
+    let mut analysis = guided::read(project)?;
+    ensure!(
+        analysis.waits_for_reads(),
+        "This analysis already has its reads or a count table."
+    );
+    let answers = analysis
+        .design
+        .as_ref()
+        .and_then(|design| design.answers.clone())
+        .context("Fill in Experiment design first.")?;
+    ensure!(
+        answers.rna != Some(sandhill_proto::DesignRna::Small),
+        "Sandhill can’t analyse small RNA yet: the plan and its sheet are kept, and the reads aren’t counted here."
+    );
+    let organism = reference::selection_name(&selection, false)?;
+    find::validate(&mut selection, false)?;
+    let data = project.join("data");
+    ensure!(
+        fs::symlink_metadata(&data)?.is_dir(),
+        "The analysis data folder has moved."
+    );
+    let compared = super::design::compare_reads(&answers, &selection.samples);
+    analysis.inputs = link(&data, &selection, false, None)?;
+    analysis.reads = Some(GuidedReads {
+        selection,
+        reference: None,
+        tools: Vec::new(),
+        counts: None,
+        pipeline: None,
+        compare_in_report: false,
+        atac: None,
+    });
+    if let Some(step) = analysis
+        .steps
+        .iter_mut()
+        .find(|step| step.id == sandhill_proto::GuidedStepId::Reads)
+    {
+        step.status = sandhill_proto::GuidedStatus::Done;
+        step.outputs = vec![sandhill_proto::READS_SHEET.into()];
+    }
+    if let Some(design) = analysis.design.as_mut() {
+        design.compared = compared.clone();
+    }
+    if let Some(step) = analysis
+        .steps
+        .iter_mut()
+        .find(|step| step.id == sandhill_proto::GuidedStepId::Design)
+        && let Some(methods) = step.methods.as_mut()
+        && let Some(sentence) = super::design::as_sequenced(&compared)
+    {
+        methods.push(' ');
+        methods.push_str(&sentence);
+    }
+    guided::save_record(project, &analysis)?;
+    if let Some(reads) = &analysis.reads {
+        super::design::write_as_sequenced(project, &reads.selection.samples, &compared)?;
+    }
+    let mut card = folder::card(project)?;
+    card.organism = Some(sandhill_proto::Known::found(organism));
+    card.sources = analysis
+        .inputs
+        .iter()
+        .map(|file| file.source.clone())
+        .collect();
+    folder::save_card(project, &card)?;
+    Ok(analysis)
+}
+
 pub(crate) fn save_selection(project: &Path, selection: ReadsSelection) -> Result<GuidedAnalysis> {
     save_selection_with_groups(project, selection, None)
 }

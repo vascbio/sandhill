@@ -237,10 +237,15 @@ fn start_from_fastq_files_and_review_the_count() {
         .unwrap();
     app.wait_for_within("text:fastq · 13 FASTQ files", long)
         .unwrap();
-    app.wait_for_within("text:1 Your reads", long).unwrap();
-    app.wait_for_within("text:2 Count the reads", long).unwrap();
-    app.wait_for_within("text:3 Read quality", long).unwrap();
-    app.wait_for_within("text:4 Your samples", long).unwrap();
+    // Experiment design first, skipped: started from the reads (Q844).
+    app.wait_for_within("text:1 Experiment design", long)
+        .unwrap();
+    app.wait_for_within("text:Skipped: started from the reads", long)
+        .unwrap();
+    app.wait_for_within("text:2 Your reads", long).unwrap();
+    app.wait_for_within("text:3 Count the reads", long).unwrap();
+    app.wait_for_within("text:4 Read quality", long).unwrap();
+    app.wait_for_within("text:5 Your samples", long).unwrap();
     // A new analysis opens on Your reads, where the organism is chosen.
     app.wait_for_within("id:reads-page", long).unwrap();
     app.wait_for_within(
@@ -290,12 +295,12 @@ fn start_from_fastq_files_and_review_the_count() {
         app.wait_for_gone("id:reads-review", long).unwrap();
     }
     // Read quality waits for the counts. Your samples already lets people name groups.
-    app.press("id:guided-step-3").unwrap();
+    app.press("id:guided-step-4").unwrap();
     app.wait_for_within("text:Read quality shows once the reads are counted.", long)
         .unwrap();
     app.wait_for_within("text:Finish the earlier steps first.", long)
         .unwrap();
-    app.press("id:guided-step-4").unwrap();
+    app.press("id:guided-step-5").unwrap();
     app.wait_for_within(
         "text:Its checks on the counts wait for the counts. You can name the groups now.",
         long,

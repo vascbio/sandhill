@@ -176,6 +176,7 @@ pub(crate) mod tests {
             steps: Vec::new(),
             report_file: None,
             report_sha256: None,
+            design: None,
         };
         analysis.add_missing_steps();
         analysis

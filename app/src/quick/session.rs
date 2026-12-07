@@ -1853,6 +1853,10 @@ fn select_source(quick: &mut Quick, name: &str) {
 /// its region counts do too, and its R starts once Find the peaks has
 /// handed them over.
 fn no_r_yet(analysis: &GuidedAnalysis) -> bool {
+    // A plan before sequencing needs no R until its reads are counted.
+    if analysis.waits_for_reads() {
+        return true;
+    }
     match analysis.kind {
         sandhill_proto::GuidedKind::Immunofluorescence => true,
         sandhill_proto::GuidedKind::BulkAtacseq => !super::guided::reads::counted(analysis),

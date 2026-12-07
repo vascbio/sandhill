@@ -13,6 +13,7 @@ mod cellmap;
 pub mod checks;
 pub mod client;
 mod connectors;
+mod design;
 mod files;
 mod geo;
 mod git;
@@ -36,6 +37,7 @@ mod usage;
 pub use atac::*;
 pub use cellmap::*;
 pub use connectors::*;
+pub use design::*;
 pub use files::*;
 pub use geo::*;
 pub use git::*;
@@ -2165,6 +2167,51 @@ pub enum Call {
         inputs: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sheet: Option<String>,
+    },
+    /// Makes an analysis from a plan, before sequencing
+    /// (`docs/design/experiment-design-plan.md`): the folder `parent/name`
+    /// with `design/`, `data/` and `results/` (empty) and the record, whose
+    /// Guide opens on Experiment design and waits for the reads. Bulk
+    /// RNA-seq only. Returns the new folder's path.
+    GuidedCreatePlan {
+        kind: GuidedKind,
+        parent: String,
+        name: String,
+    },
+    /// Experiment design's suggestions for `answers`, from Sandhill's own
+    /// rules, saving nothing. Returns [`DesignAdvice`].
+    GuidedDesignAdvice {
+        answers: DesignAnswers,
+    },
+    /// Saves Experiment design's answers (Fill In saves the first ones of
+    /// an analysis made from data) with the suggestions they get. Nothing
+    /// already run changes. Returns [`DesignAdvice`].
+    GuidedDesignSave {
+        project: String,
+        answers: DesignAnswers,
+    },
+    /// Make the Sheet: writes `design/` (the facility's sheet as text, and
+    /// as a PDF when Quarto 1.4 or later is there; `samples.csv`;
+    /// `design.md`) and marks Experiment design done. Returns
+    /// [`DesignSheet`].
+    GuidedDesignSheet {
+        project: String,
+    },
+    /// The reads came for a plan (`docs/design/experiment-design-plan.md`,
+    /// section 6): links them as Start an Analysis's Your reads does, with
+    /// the plan's `design/samples.csv` as the sample sheet when it is
+    /// there, and records how they differ from the plan. Refused for a
+    /// small RNA plan. Returns [`GuidedAnalysis`].
+    GuidedPlanReads {
+        project: String,
+        selection: ReadsSelection,
+    },
+    /// Use a Count Table Instead…: a plan's analysis starts from the count
+    /// table the facility sent (absolute path), keeping the plan. Returns
+    /// [`GuidedAnalysis`].
+    GuidedPlanCounts {
+        project: String,
+        counts: String,
     },
     /// Finds a GEO series by accession or GEO page URL. Returns [`GeoStudy`].
     GeoLookup {

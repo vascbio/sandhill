@@ -258,6 +258,7 @@ mod tests {
             steps: kind.steps().iter().copied().map(GuidedStep::new).collect(),
             report_file: None,
             report_sha256: None,
+            design: None,
         }
     }
 

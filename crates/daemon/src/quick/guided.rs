@@ -14,10 +14,10 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
-    GUIDED_RECORD, GeneIds, GeoMatchMethod, GuidedAnalysis, GuidedAuthorCounts, GuidedDownload,
-    GuidedFigure, GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind, GuidedLanguage,
-    GuidedMissingInput, GuidedOutcome, GuidedReads, GuidedReportWritten, GuidedStatus, GuidedStep,
-    GuidedStepId, QuickCard, QuickRequest, hex,
+    DesignStart, GUIDED_RECORD, GeneIds, GeoMatchMethod, GuidedAnalysis, GuidedAuthorCounts,
+    GuidedDesign, GuidedDownload, GuidedFigure, GuidedInput, GuidedInputRole, GuidedInputsStatus,
+    GuidedKind, GuidedLanguage, GuidedMissingInput, GuidedOutcome, GuidedReads,
+    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickCard, QuickRequest, hex,
 };
 use sha2::{Digest, Sha256};
 
@@ -148,7 +148,24 @@ pub(super) fn create_prepared(
     name: &str,
     prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard, Option<GuidedReads>)>,
 ) -> Result<PathBuf> {
-    create_project(kind, language, parent, name, None, prepare)
+    create_project(kind, language, parent, name, None, false, prepare)
+}
+
+/// Makes an analysis from a plan, before sequencing: no inputs yet, the
+/// Guide opening on Experiment design (`docs/design/experiment-design-plan.md`).
+pub fn create_plan(kind: GuidedKind, parent: &str, name: &str) -> Result<PathBuf> {
+    anyhow::ensure!(
+        kind == GuidedKind::BulkRnaseq,
+        "Only Bulk RNA-seq can be planned in Sandhill for now."
+    );
+    create_project(kind, GuidedLanguage::R, parent, name, None, true, |data| {
+        let design = data
+            .parent()
+            .context("Missing analysis folder.")?
+            .join(sandhill_proto::DESIGN_FOLDER);
+        fs::create_dir(&design)?;
+        Ok((Vec::new(), QuickCard::default(), None))
+    })
 }
 
 pub(super) fn create_imaging(
@@ -163,6 +180,7 @@ pub(super) fn create_imaging(
         parent,
         name,
         Some(Box::new(imaging)),
+        false,
         |data| {
             let (inputs, card) = prepare(data)?;
             Ok((inputs, card, None))
@@ -176,6 +194,7 @@ fn create_project(
     parent: &str,
     name: &str,
     imaging: Option<Box<sandhill_proto::GuidedImaging>>,
+    planned: bool,
     prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard, Option<GuidedReads>)>,
 ) -> Result<PathBuf> {
     anyhow::ensure!(
@@ -207,20 +226,32 @@ fn create_project(
             steps: Vec::new(),
             report_file: None,
             report_sha256: None,
+            // Every new Bulk RNA-seq analysis has Experiment design first:
+            // answered in a plan, skipped in one made from data (Q844).
+            design: (kind == GuidedKind::BulkRnaseq).then(|| {
+                Box::new(GuidedDesign::new(if planned {
+                    DesignStart::Planned
+                } else {
+                    DesignStart::FromData
+                }))
+            }),
         };
         analysis.add_missing_steps();
         if analysis.reads.is_some() {
-            if !analysis
+            let confirm = analysis
                 .reads
                 .as_ref()
                 .and_then(|reads| reads.atac.as_ref())
-                .is_some_and(|groups| groups.needs_confirmation)
-            {
-                analysis.steps[0].status = GuidedStatus::Done;
+                .is_some_and(|groups| groups.needs_confirmation);
+            let reads = analysis
+                .steps
+                .iter_mut()
+                .find(|step| step.id == GuidedStepId::Reads)
+                .context("An analysis of reads has no Your reads step.")?;
+            if !confirm {
+                reads.status = GuidedStatus::Done;
             }
-            analysis.steps[0]
-                .outputs
-                .push(sandhill_proto::READS_SHEET.into());
+            reads.outputs.push(sandhill_proto::READS_SHEET.into());
         }
         save_record(&dest, &analysis)?;
         Ok(fs::canonicalize(&dest)?)
@@ -229,6 +260,48 @@ fn create_project(
         let _ = fs::remove_dir_all(&dest);
     }
     made
+}
+
+/// Use a Count Table Instead…: a plan starts from the count table the
+/// facility sent, keeping the plan; its steps become the count table's
+/// (Your samples after Experiment design).
+pub fn plan_counts(project: &Path, counts: &str) -> Result<GuidedAnalysis> {
+    let source = folder::table_path(counts)?.canonicalize()?;
+    let _record = record_lock(project)?;
+    let mut analysis = read(project)?;
+    anyhow::ensure!(
+        analysis.waits_for_reads(),
+        "This analysis already has its reads or a count table."
+    );
+    let file_name = source
+        .file_name()
+        .context("The count table has no file name.")?
+        .to_string_lossy()
+        .into_owned();
+    let to = project.join("data").join(&file_name);
+    symlink(&source, &to)
+        .with_context(|| format!("cannot link {} into the analysis", source.display()))?;
+    analysis.inputs = vec![GuidedInput {
+        bytes: None,
+        role: GuidedInputRole::Counts,
+        file: format!("data/{file_name}"),
+        sha256: file_sha256(&to)?,
+        source: source.to_string_lossy().into_owned(),
+        downloaded: None,
+        sample: None,
+    }];
+    // The reads' steps go; the others keep what they hold.
+    let order = analysis.step_order();
+    analysis.steps.retain(|step| order.contains(&step.id));
+    analysis.add_missing_steps();
+    if let Err(error) = save_record(project, &analysis) {
+        let _ = fs::remove_file(&to);
+        return Err(error);
+    }
+    let mut card = folder::card(project)?;
+    card.sources = vec![source.to_string_lossy().into_owned()];
+    folder::save_card(project, &card)?;
+    Ok(analysis)
 }
 
 /// Reuse input links at their current locations. Copy inputs that the first
@@ -351,7 +424,7 @@ pub fn start_again(project: &Path, language: GuidedLanguage) -> Result<PathBuf> 
             for relative in folders {
                 copy_counted_results(&project.join(&relative), &dest.join(&relative))?;
             }
-            for step in analysis.steps.iter().take(3) {
+            for step in analysis.steps.iter().filter(|step| reads_step(step.id)) {
                 for file in &step.outputs {
                     let source = inside(project, file)?;
                     let copy = inside(dest, file)?;
@@ -376,10 +449,28 @@ pub fn start_again(project: &Path, language: GuidedLanguage) -> Result<PathBuf> 
     if copy_counted {
         let _record = record_lock(&result)?;
         let mut fresh = read(&result)?;
-        fresh.steps[..3].clone_from_slice(&analysis.steps[..3]);
+        keep_reads_steps(&mut fresh.steps, &analysis.steps);
         save_record(&result, &fresh)?;
     }
     Ok(result)
+}
+
+/// Your reads, Count the reads and Read quality: the steps the reads'
+/// job records.
+fn reads_step(id: GuidedStepId) -> bool {
+    matches!(
+        id,
+        GuidedStepId::Reads | GuidedStepId::CountReads | GuidedStepId::ReadQuality
+    )
+}
+
+/// Puts `from`'s reads steps in place of `into`'s, each by its id.
+fn keep_reads_steps(into: &mut [GuidedStep], from: &[GuidedStep]) {
+    for step in into.iter_mut().filter(|step| reads_step(step.id)) {
+        if let Some(kept) = from.iter().find(|kept| kept.id == step.id) {
+            *step = kept.clone();
+        }
+    }
 }
 
 fn copy_counted_results(source: &Path, dest: &Path) -> Result<()> {
@@ -679,13 +770,28 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
     if stored.reads.is_some() {
         // The background job can finish while the Guide is saving Your
         // samples. Its steps and provenance are authoritative.
-        analysis.steps[..3].clone_from_slice(&stored.steps[..3]);
+        keep_reads_steps(&mut analysis.steps, &stored.steps);
+    }
+    // Experiment design is the daemon's: its answers and its step change
+    // only through GuidedDesignSave and GuidedDesignSheet.
+    if let (Some(design), Some(kept)) = (
+        analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == GuidedStepId::Design),
+        stored
+            .steps
+            .iter()
+            .find(|step| step.id == GuidedStepId::Design),
+    ) {
+        *design = kept.clone();
     }
     save_record(
         project,
         &GuidedAnalysis {
             name: stored.name,
             inputs: stored.inputs,
+            design: stored.design,
             reads: stored.reads,
             imaging: stored.imaging,
             geo_symbol_package: stored.geo_symbol_package,
@@ -1522,7 +1628,16 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
             annotation.genome
         ))
     });
-    let mut methods: Vec<_> = geo_method.into_iter().chain(geo_symbols).collect();
+    // Experiment design's paragraph first among the steps' (the plan, Q811's
+    // one methods slide per step).
+    let design = done
+        .iter()
+        .filter(|step| step.id == GuidedStepId::Design)
+        .filter_map(|step| step.methods.as_deref())
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned);
+    let mut methods: Vec<_> = design.chain(geo_method).chain(geo_symbols).collect();
     methods.extend(super::reads::summary::methods(analysis, done));
     if analysis.language == GuidedLanguage::Python {
         methods.extend(super::python_report::methods(done));
@@ -1534,6 +1649,7 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
                 .filter(|step| {
                     !(analysis.kind == GuidedKind::BulkAtacseq
                         && step.id == GuidedStepId::FindPeaks)
+                        && step.id != GuidedStepId::Design
                 })
                 .filter_map(|step| step.methods.as_deref())
                 .map(str::trim)
@@ -1863,6 +1979,9 @@ pub(super) fn explanation(
         GuidedStepId::ReadQuality => {
             "These measurements describe how each sample's reads were trimmed and counted. The share counted uses the trimmed reads. The ribosomal and mitochondrial shares use the unrounded counts Salmon assigned to transcripts. Duplication is estimated within each lane and averaged by read depth. High duplication alone is common in highly expressed RNA."
         }
+        GuidedStepId::Design => {
+            "Sandhill suggested how to prepare the samples and what to ask the sequencing facility for, from the answers given about the samples and the aim, each suggestion with its reason and a published source; the facility's own advice comes first. The answers, each suggestion with its source, and the request for the facility are in the design folder."
+        }
         GuidedStepId::Reads
         | GuidedStepId::CountReads
         | GuidedStepId::FindPeaks
@@ -2183,7 +2302,10 @@ mod tests {
             }
         );
         let ids: Vec<_> = analysis.steps.iter().map(|s| s.id).collect();
-        assert_eq!(ids, GuidedKind::BulkRnaseq.steps());
+        // Experiment design first, skipped: made from a count table (Q844).
+        assert_eq!(ids[0], GuidedStepId::Design);
+        assert_eq!(ids[1..], *GuidedKind::BulkRnaseq.steps());
+        assert!(analysis.design.as_ref().is_some_and(|d| d.skipped()));
         assert!(
             analysis
                 .steps
@@ -2741,21 +2863,26 @@ mod tests {
 
         for outside in ["../elsewhere.csv", "/tmp/x.csv"] {
             let mut escaped = stored.clone();
-            escaped.steps[2].outputs = vec![outside.into()];
+            escaped.steps[3].outputs = vec![outside.into()];
             assert!(save(&project, escaped).is_err(), "{outside}");
         }
 
-        // A good save, which can't move the inputs or the report.
+        // A good save, which can't move the inputs, the report or
+        // Experiment design (the daemon's own).
         let mut done = stored.clone();
         done.steps[0].status = GuidedStatus::Done;
-        done.steps[2].outputs = vec!["results/treated_vs_control.csv".into()];
+        done.steps[1].status = GuidedStatus::Done;
+        done.steps[3].outputs = vec!["results/treated_vs_control.csv".into()];
         done.inputs.clear();
         done.report_file = Some("data/counts.csv".into());
+        done.design = None;
         save(&project, done).unwrap();
         let saved = read(&project).unwrap();
-        assert_eq!(saved.steps[0].status, GuidedStatus::Done);
-        assert_eq!(saved.steps[2].outputs, ["results/treated_vs_control.csv"]);
+        assert_eq!(saved.steps[0].status, GuidedStatus::NotRun);
+        assert_eq!(saved.steps[1].status, GuidedStatus::Done);
+        assert_eq!(saved.steps[3].outputs, ["results/treated_vs_control.csv"]);
         assert_eq!(saved.inputs, stored.inputs);
+        assert_eq!(saved.design, stored.design);
         assert_eq!(saved.report_file, None);
     }
 
@@ -2824,6 +2951,7 @@ mod tests {
             steps,
             report_file: None,
             report_sha256: None,
+            design: None,
         }
     }
 
@@ -3042,7 +3170,14 @@ mod tests {
             Some("report-3.qmd")
         );
         mark_rendered(&project, "report-3.html").unwrap();
-        let outputs = read(&project).unwrap().steps[4].outputs.clone();
+        let outputs = read(&project)
+            .unwrap()
+            .steps
+            .iter()
+            .find(|step| step.id == GuidedStepId::Report)
+            .unwrap()
+            .outputs
+            .clone();
         assert_eq!(outputs.first().map(String::as_str), Some("report-3.qmd"));
         assert_eq!(outputs.last().map(String::as_str), Some("report-3.html"));
         assert!(
@@ -3377,7 +3512,10 @@ mod tests {
                     prop_assert_eq!(saved.is_ok(), takes, "{:?}", saved);
                     let now = read(&project).unwrap();
                     if takes {
-                        prop_assert_eq!(now, sent);
+                        // Experiment design stays as the daemon keeps it.
+                        let mut kept = sent;
+                        kept.steps[0] = stored.steps[0].clone();
+                        prop_assert_eq!(now, kept);
                     } else {
                         prop_assert_eq!(now, stored);
                     }

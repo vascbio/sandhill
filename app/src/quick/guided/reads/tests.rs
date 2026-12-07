@@ -883,6 +883,7 @@ fn counted_analysis(counts: Option<&str>, input: &str) -> sandhill_proto::Guided
         steps: Vec::new(),
         report_file: None,
         report_sha256: None,
+        design: None,
     };
     analysis.add_missing_steps();
     for step in &mut analysis.steps {

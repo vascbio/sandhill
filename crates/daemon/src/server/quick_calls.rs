@@ -17,8 +17,8 @@ use tokio::sync::broadcast::error::RecvError;
 use super::*;
 use crate::quick::geo;
 use crate::quick::{
-    archive, folder, guide_workbook, guided, guided_python, install, own, pathway_libraries,
-    python, record, run, scsa, setup,
+    archive, design, folder, guide_workbook, guided, guided_python, install, own,
+    pathway_libraries, python, record, run, scsa, setup,
 };
 use crate::quick::{
     env_actions, env_updates, environments, package_search, python_report, python_run,
@@ -1190,6 +1190,104 @@ impl Daemon {
         })
         .await?;
         Ok(Value::String(made.to_string_lossy().into_owned()))
+    }
+
+    /// An analysis from a plan, before sequencing (`docs/design/experiment-design-plan.md`).
+    pub(super) async fn guided_create_plan(
+        &self,
+        kind: GuidedKind,
+        parent: String,
+        name: String,
+    ) -> Result<Value> {
+        let journal = self.journal.clone();
+        let made = blocking(move || {
+            let made = guided::create_plan(kind, &parent, &name)?;
+            projects::trust::trust(&journal, &made.to_string_lossy())?;
+            Ok(made)
+        })
+        .await?;
+        Ok(Value::String(made.to_string_lossy().into_owned()))
+    }
+
+    pub(super) async fn guided_design_save(
+        &self,
+        project: String,
+        answers: sandhill_proto::DesignAnswers,
+    ) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        let advice = blocking(move || design::save(&root, answers)).await?;
+        Ok(serde_json::to_value(advice)?)
+    }
+
+    /// Make the Sheet: the text, samples list and summary always; the PDF
+    /// with Quarto 1.4 or later, else a line saying why there is none.
+    pub(super) async fn guided_design_sheet(&self, project: String) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        self.trusted(vec![root.clone()], "make the sequencing sheet")
+            .await?;
+        let date = design::today();
+        let (files, qmd) = blocking({
+            let root = root.clone();
+            let date = date.clone();
+            move || design::write_sheet(&root, &date)
+        })
+        .await?;
+        let own = self.own_folder();
+        let quarto = blocking({
+            let root = root.clone();
+            move || {
+                let search = crate::kernelspecs::Search::from_env()
+                    .in_project(Some(&root))
+                    .in_own(own);
+                Ok(crate::preview::find_quarto(&search))
+            }
+        })
+        .await?;
+        let mut sheet = sandhill_proto::DesignSheet {
+            files,
+            pdf: None,
+            note: None,
+            date,
+        };
+        match quarto {
+            None => sheet.note = Some(design::no_pdf(None)),
+            Some(quarto) => {
+                let version = tokio::time::timeout(
+                    Duration::from_secs(60),
+                    tokio::process::Command::new(&quarto)
+                        .arg("--version")
+                        .stdin(std::process::Stdio::null())
+                        .kill_on_drop(true)
+                        .output(),
+                )
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .and_then(|out| design::quarto_version(&String::from_utf8_lossy(&out.stdout)));
+                match version {
+                    Some(found) if found < design::QUARTO_TYPST => {
+                        sheet.note = Some(design::no_pdf(Some(found)));
+                    }
+                    _ => {
+                        let env = guided::render_env(&root, None);
+                        match guided::render_to(&root, &qmd, "pdf", &quarto, env).await {
+                            Ok(pdf) => sheet.pdf = Some(pdf),
+                            Err(error) => {
+                                sheet.note = Some(format!(
+                                    "The PDF wasn't made; the plain text has everything. {error:#}"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        blocking({
+            let sheet = sheet.clone();
+            move || design::finish_sheet(&root, &sheet)
+        })
+        .await?;
+        Ok(serde_json::to_value(sheet)?)
     }
 
     pub(super) async fn guided_start_again(

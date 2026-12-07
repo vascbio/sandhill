@@ -58,6 +58,10 @@ pub struct Guide {
     pub reads_cells_loaded: Signal<String>,
     /// The immunofluorescence steps: the review, the jobs, the drafts.
     pub images: Signal<crate::quick::guided::images::ImagesGuide>,
+    /// Experiment design: the answers being typed and their suggestions.
+    pub design: Signal<crate::quick::guided::design::DesignGuide>,
+    /// A group's name as typed in Experiment design.
+    pub design_text: Signal<String>,
     /// The open step's page, scrolled by the check aid's `guide scroll Y`.
     pub page: ElementRef,
 }
@@ -86,6 +90,8 @@ impl Guide {
             reads_cores: signal(String::new()),
             reads_cells_loaded: signal(String::new()),
             images: signal(Default::default()),
+            design: signal(Default::default()),
+            design_text: signal(String::new()),
             page: element_ref(),
         }
     }

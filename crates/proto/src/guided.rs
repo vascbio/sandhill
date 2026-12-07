@@ -41,22 +41,64 @@ pub struct GuidedAnalysis {
     pub report_file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report_sha256: Option<String>,
+    /// Experiment design (`docs/design/experiment-design-plan.md`): set
+    /// when the analysis is made, so it says whether the analysis has the
+    /// step. Analyses made before it have none and never get the step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design: Option<Box<crate::GuidedDesign>>,
 }
 
+/// Bulk RNA-seq from reads, Experiment design first; without the step,
+/// the order from `[1..]`.
+const BULK_READS_DESIGN: [GuidedStepId; 9] = [
+    GuidedStepId::Design,
+    GuidedStepId::Reads,
+    GuidedStepId::CountReads,
+    GuidedStepId::ReadQuality,
+    GuidedStepId::Samples,
+    GuidedStepId::Quality,
+    GuidedStepId::Changed,
+    GuidedStepId::Pathways,
+    GuidedStepId::Report,
+];
+
+/// Bulk RNA-seq from a count table, Experiment design first.
+const BULK_COUNTS_DESIGN: [GuidedStepId; 6] = [
+    GuidedStepId::Design,
+    GuidedStepId::Samples,
+    GuidedStepId::Quality,
+    GuidedStepId::Changed,
+    GuidedStepId::Pathways,
+    GuidedStepId::Report,
+];
+
 impl GuidedAnalysis {
+    /// Whether the analysis has the Experiment design step.
+    pub fn has_design(&self) -> bool {
+        self.kind == GuidedKind::BulkRnaseq && self.design.is_some()
+    }
+
+    /// Made from a plan and still waiting for the reads: no reads chosen
+    /// and no count table. Its steps are the reads' steps.
+    pub fn waits_for_reads(&self) -> bool {
+        self.design
+            .as_ref()
+            .is_some_and(|design| design.start == crate::DesignStart::Planned)
+            && self.reads.is_none()
+            && !self.inputs.iter().any(|input| input.role.is_counts())
+    }
+
+    /// The analysis counts reads, or will once they come.
+    pub fn from_reads(&self) -> bool {
+        self.reads.is_some() || self.waits_for_reads()
+    }
+
     pub fn step_order(&self) -> &'static [GuidedStepId] {
         use GuidedStepId::*;
-        match (self.kind, self.language, self.reads.is_some()) {
-            (GuidedKind::BulkRnaseq, _, true) => &[
-                Reads,
-                CountReads,
-                ReadQuality,
-                Samples,
-                Quality,
-                Changed,
-                Pathways,
-                Report,
-            ],
+        let design = usize::from(!self.has_design());
+        match (self.kind, self.language, self.from_reads()) {
+            (GuidedKind::BulkRnaseq, _, true) => &BULK_READS_DESIGN[design..],
+            (GuidedKind::BulkRnaseq, _, false) => &BULK_COUNTS_DESIGN[design..],
             (GuidedKind::SingleCell, GuidedLanguage::R, true) => &[
                 Reads,
                 CountReads,
@@ -459,6 +501,9 @@ impl GuidedMissingInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GuidedStepId {
+    /// Bulk RNA-seq: the samples, library and reads, planned before
+    /// sequencing (`docs/design/experiment-design-plan.md`).
+    Design,
     Reads,
     CountReads,
     FindPeaks,
@@ -507,6 +552,7 @@ pub enum GuidedStepId {
 impl GuidedStepId {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Design => "Experiment design",
             Self::Reads => "Your reads",
             Self::CountReads => "Count the reads",
             Self::FindPeaks => "Find the peaks",

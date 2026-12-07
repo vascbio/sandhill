@@ -1,0 +1,585 @@
+{
+  "about": "Experiment design's rules for Bulk RNA-seq (docs/design/experiment-design-plan.md, sections 3 and 4). For each setting, in order, the first rule whose answers match is the suggestion; a rule with show false shows nothing. A rule's when is a list of alternatives: any one matches when each of its answers is one of those listed. Every number that is Sandhill's reading of the sources rather than a number a source states is marked rule_of_thumb. Updating a rule changes this file, its checked date and a test; nothing else.",
+  "version": 1,
+  "checked": "2026-12-06",
+  "sources": [
+    {
+      "id": "S1",
+      "short": "ENCODE’s RNA-seq standards",
+      "citation": "ENCODE, Bulk RNA-seq Data Standards (updated June 2017).",
+      "url": "https://www.encodeproject.org/data-standards/rna-seq/long-rnas/",
+      "quote": "Experiments should have two or more replicates. Each replicate should have 30 million aligned reads, although older projects aimed for 20 million reads. The read length should be a minimum of 50 base pairs. Sequencing may be paired- or single-end. ERCC spike-ins should be used in library preparation.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S2",
+      "short": "ENCODE’s small RNA standards",
+      "citation": "ENCODE, Small RNA-seq Data Standards (updated June 2017).",
+      "url": "https://www.encodeproject.org/data-standards/rna-seq/small-rnas/",
+      "quote": "Each replicate should have 30 million aligned reads, although older projects aimed for 10 million aligned reads. The read length should be a minimum of 50 base pairs. Sequencing should be single-ended.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S3",
+      "short": "ENCODE’s microRNA standards",
+      "citation": "ENCODE, microRNA-seq Data Standards (updated May 2017).",
+      "url": "https://www.encodeproject.org/microrna/microrna-seq/",
+      "quote": "Each replicate should have a minimum of 2 million aligned reads. Sequencing should be single-ended. Library insert size range must be <30.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S5",
+      "short": "Conesa et al. 2016",
+      "citation": "Conesa A et al. A survey of best practices for RNA-seq data analysis. Genome Biol. 2016;17:13.",
+      "url": "https://doi.org/10.1186/s13059-016-0881-8",
+      "quote": "Poly(A) selection typically requires a relatively high proportion of mRNA with minimal degradation as measured by RNA integrity number (RIN)… The cheaper, short SE reads are normally sufficient for studies of gene expression levels in well-annotated organisms, whereas longer and PE reads are preferable to characterize poorly annotated transcriptomes. …three replicates being the minimum for any inferential analysis. …randomize samples across library preparation batches and lanes… include all samples in each lane… sRNA-seq libraries are rarely sequenced as deeply as regular RNA-seq libraries…, with a typical range of 2–10 million reads.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S6",
+      "short": "Schurch et al. 2016",
+      "citation": "Schurch NJ et al. How many biological replicates are needed in an RNA-seq experiment and which differential expression tool should you use? RNA. 2016;22(6):839–851.",
+      "url": "https://doi.org/10.1261/rna.053959.115",
+      "quote": "…at least six biological replicates should be used, rising to at least 12 when it is important to identify SDE genes for all fold changes.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S7",
+      "short": "Liu et al. 2014",
+      "citation": "Liu Y, Zhou J, White KP. RNA-seq differential expression studies: more sequence or more replication? Bioinformatics. 2014;30(3):301–304.",
+      "url": "https://doi.org/10.1093/bioinformatics/btt688",
+      "quote": "…adding more sequencing depth after 10 M reads gives diminishing returns on power to detect DE genes, whereas adding biological replicates improves power significantly regardless of sequencing depth.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S8",
+      "short": "Hart et al. 2013",
+      "citation": "Hart SN, Therneau TM, Zhang Y, Poland GA, Kocher JP. Calculating sample size estimates for RNA sequencing data. J Comput Biol. 2013;20(12):970–978. With Bioconductor's RNASeqPower 1.54.0.",
+      "url": "https://doi.org/10.1089/cmb.2012.0283",
+      "quote": "Equation 1; human σ90 values range from 0.32 to 0.74 with a median of 0.43; Figure 3 uses 80% power at alpha=0.01; the worked example gives 18 per group. RNASeqPower: For human samples this latter will often be .4-1, for inbred animal lines values are commonly .1 or less.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S9",
+      "short": "edgeR’s user’s guide",
+      "citation": "Chen Y et al. edgeR User's Guide (revised 22 November 2026, Bioconductor 3.24), section 2.13.",
+      "url": "https://bioconductor.org/packages/release/bioc/vignettes/edgeR/inst/doc/edgeRUsersGuide.pdf",
+      "quote": "Typical values for the common BCV (square-root-dispersion) for datasets arising from well-controlled experiments are 0.4 for human data, 0.1 for data on genetically identical model organisms or 0.01 for technical replicates.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S10",
+      "short": "Shin et al. 2014",
+      "citation": "Shin H et al. Variation in RNA-Seq transcriptome profiles of peripheral whole blood from healthy individuals with and without globin depletion. PLoS One. 2014;9(3):e91041.",
+      "url": "https://doi.org/10.1371/journal.pone.0091041",
+      "quote": "Globin depletion reduced the proportion of globin-mapped reads (mean 81% vs. 17% of reads mapping to globin transcripts…).",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S11",
+      "short": "Harrington et al. 2020",
+      "citation": "Harrington CA et al. RNA-Seq of human whole blood: Evaluation of globin RNA depletion on Ribo-Zero library method. Sci Rep. 2020;10:6271.",
+      "url": "https://doi.org/10.1038/s41598-020-62801-6",
+      "quote": "In the non-hgbRNA depleted libraries, hgbRNA reads from individual RNA samples ranged from 5.9% to 18.5% of total reads. …a standard ribosomal RNA depletion method for library preparation coupled with bioinformatic removal of globin gene counts is sufficient for reproducible and sensitive measurement of both coding and noncoding RNAs… PAXgene or Tempus Blood Tubes limit RNA degradation…",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S12",
+      "short": "Rainen et al. 2002",
+      "citation": "Rainen L et al. Stabilization of mRNA expression in whole blood samples. Clin Chem. 2002;48(11):1883–1890 (abstract).",
+      "url": "https://doi.org/10.1093/clinchem/48.11.1883",
+      "quote": "Specific mRNA concentrations in blood stored in EDTA tubes at any temperature changed substantially… These changes were eliminated or markedly reduced when whole blood was stored in PAXgene tubes.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S13",
+      "short": "Illumina’s FFPE notes",
+      "citation": "Illumina, Evaluating RNA Quality from FFPE Samples (technical note 470-2014-001), and Illumina Knowledge, Recommended quality control of FFPE samples.",
+      "url": "https://www.illumina.com/content/dam/illumina-marketing/documents/products/technotes/evaluating-rna-quality-from-ffpe-samples-technical-note-470-2014-001.pdf",
+      "quote": "…we have found that RIN values from degraded FFPE samples are not a sensitive measure of RNA quality. …using RNA samples with DV200 < 30% is not recommended. Stranded Total RNA Prep with Ribo-Zero Plus: DV200 > 55%; RNA Prep with Enrichment: DV200 ≥ 36.5%; TruSight Oncology 500: ≥ 20%.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S14",
+      "short": "Adiconis et al. 2013",
+      "citation": "Adiconis X et al. Comparative analysis of RNA sequencing methods for degraded or low-input samples. Nat Methods. 2013;10(7):623–629.",
+      "url": "https://doi.org/10.1038/nmeth.2483",
+      "quote": "…the RNase H method performed best for chemically fragmented, low-quality RNA… the need to sequence deeper to compensate for higher rRNA levels; oligo(dT) selection is not appropriate for low quality RNA-Seq.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S19",
+      "short": "Auer and Doerge 2010",
+      "citation": "Auer PL, Doerge RW. Statistical design and analysis of RNA sequencing data. Genetics. 2010;185(2):405–416.",
+      "url": "https://doi.org/10.1534/genetics.110.114983",
+      "quote": "Replication, randomization, and blocking are essential components of any well planned and properly analyzed design. …we recommend the use of block designs to protect against observed differences that are attributable to these potential sources of variation.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S20",
+      "short": "Lovén et al. 2012",
+      "citation": "Lovén J et al. Revisiting global gene expression analysis. Cell. 2012;151(3):476–482.",
+      "url": "https://doi.org/10.1016/j.cell.2012.10.012",
+      "quote": "…cells with high levels of c-Myc can amplify their gene expression program, producing 2–3 times more total RNA… the use of spike-in controls normalized to cell number should become the default standard for all expression experiments…",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S21",
+      "short": "Fu et al. 2018",
+      "citation": "Fu Y, Wu PH, Beane T, Zamore PD, Weng Z. Elimination of PCR duplicates in RNA-seq and small RNA-seq using unique molecular identifiers. BMC Genomics. 2018;19:531.",
+      "url": "https://doi.org/10.1186/s12864-018-4933-1",
+      "quote": "…the amount of starting material and sequencing depth, but not the number of PCR cycles, determine PCR duplicate frequency. …libraries made from a small number of cells or from a small amount of tissue or RNA… are more severely affected by PCR duplicates. Short RNAs, such as miRNAs and piRNAs… are particularly susceptible…",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S22",
+      "short": "Zhao et al. 2015",
+      "citation": "Zhao S et al. Comparison of stranded and non-stranded RNA-seq transcriptome profiling and investigation of gene overlap. BMC Genomics. 2015;16:675.",
+      "url": "https://doi.org/10.1186/s12864-015-1876-7",
+      "quote": "Stranded RNA-seq provides a more accurate estimate of transcript expression compared with non-stranded RNA-seq, and is therefore the recommended RNA-seq approach… an estimated 19 % (about 11,000) of overlapping genes transcribed from the opposite strands.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S23",
+      "short": "Illumina’s library pages",
+      "citation": "Illumina product pages: Stranded mRNA Prep, and Stranded Total RNA Prep with Ribo-Zero Plus.",
+      "url": "https://www.illumina.com/products/by-type/sequencing-kits/library-prep-kits/stranded-total-rna-prep.html",
+      "quote": "Stranded mRNA Prep: 25-1000 ng standard-quality total RNA; Not compatible with FFPE samples. Stranded Total RNA Prep: 1–1000 ng total RNA…; 10 ng total RNA minimum recommended; Ribo-Zero Plus depletes… human cytoplasmic and mitochondrial rRNA, mouse rRNA, rat rRNA, bacteria… rRNA, and human beta globin transcripts.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S24",
+      "short": "NEB’s poly(A) protocol",
+      "citation": "New England Biolabs, NEBNext Poly(A) mRNA Magnetic Isolation Module (E7490), on protocols.io (2024).",
+      "url": "https://doi.org/10.17504/protocols.io.yxmvmeb55g3p/v1",
+      "quote": "For Poly(A) mRNA enrichment, high quality RNA with a RIN score > 7 is required. Inputs as low as 10 ng can be used…",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S25",
+      "short": "Illumina’s small RNA notes",
+      "citation": "Illumina, Small RNA sequencing.",
+      "url": "https://www.illumina.com/techniques/sequencing/rna-sequencing/small-rna-seq.html",
+      "quote": "Single‑end sequencing is recommended for small RNA‑Seq and miRNA sequencing… the full small RNA insert is captured in a single read.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S26",
+      "short": "QIAGEN’s RNeasy notes",
+      "citation": "QIAGEN, RNeasy and miRNeasy kit pages.",
+      "url": "https://www.qiagen.com/us/products/discovery-and-translational-research/dna-rna-purification/rna-purification/total-rna/rneasy-kits",
+      "quote": "RNeasy: Total RNA (> 200 nt); Buffer RW1 should not be used for isolation of small RNAs, for example, microRNAs…, as these smaller fragments will be washed away. miRNeasy: …total RNA, which includes RNA from approximately 18 nucleotides (nt) upwards.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S27",
+      "short": "Sims et al. 2014",
+      "citation": "Sims D et al. Sequencing depth and coverage: key considerations in genomic analyses. Nat Rev Genet. 2014;15(2):121–132 (Key Points).",
+      "url": "https://doi.org/10.1038/nrg3642",
+      "quote": "In human cells, 80% of transcripts that are expressed at >10 fragments per kilobase of exon per million reads mapped (FPKM) can be accurately quantified with ~36 million 100-bp paired-end sequenced reads.",
+      "checked": "2026-12-06"
+    }
+  ],
+  "settings": [
+    {"id": "library", "label": "Library", "group": "suggest", "always": true},
+    {"id": "globin", "label": "Globin", "group": "suggest"},
+    {"id": "tubes", "label": "Blood tubes", "group": "suggest"},
+    {"id": "extraction", "label": "Extraction", "group": "suggest"},
+    {"id": "input", "label": "RNA amount", "group": "suggest"},
+    {"id": "quality", "label": "RNA quality", "group": "suggest"},
+    {"id": "strand", "label": "Strand", "group": "suggest", "always": true},
+    {"id": "reads", "label": "Reads", "group": "suggest", "always": true},
+    {"id": "reads-degraded", "label": "More reads", "group": "suggest", "adds_to": "reads"},
+    {"id": "reads-blood", "label": "More reads", "group": "suggest", "adds_to": "reads"},
+    {"id": "layout", "label": "Read length", "group": "suggest", "always": true},
+    {"id": "samples", "label": "Samples", "group": "suggest", "always": true},
+    {"id": "pairs", "label": "Pairs", "group": "suggest"},
+    {"id": "batches", "label": "Batches", "group": "suggest"},
+    {"id": "umis", "label": "UMIs", "group": "suggest", "always": true},
+    {"id": "spike-ins", "label": "Spike-ins", "group": "suggest", "always": true},
+    {"id": "species", "label": "Species", "group": "suggest"},
+    {"id": "prep-tissue", "label": "Tissue", "group": "prepare"},
+    {"id": "prep-cells", "label": "Cells", "group": "prepare"},
+    {"id": "prep-blood", "label": "Whole blood", "group": "prepare"},
+    {"id": "prep-quality", "label": "RNA quality", "group": "prepare", "always": true},
+    {"id": "prep-together", "label": "Together", "group": "prepare", "always": true},
+    {"id": "note-kind", "label": "Not in Sandhill yet", "group": "note"}
+  ],
+  "rules": [
+    {
+      "id": "library-small-rna", "setting": "library",
+      "when": [{"rna": ["small"]}],
+      "suggest": "A small RNA library, size-selected",
+      "why": "ENCODE’s microRNA libraries hold inserts under 30 bases, and in animals most microRNAs are 22 or 23 bases long.",
+      "short": "Small RNA library", "rail": "Small RNA",
+      "sources": ["S3", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "library-degraded", "setting": "library",
+      "when": [
+        {"kept": ["ffpe"]},
+        {"quality": ["rin-5-to-7", "rin-under-5", "dv200-over-55", "dv200-30-to-55", "dv200-under-30"]}
+      ],
+      "suggest": "rRNA depletion (or capture of the coding regions), stranded; not poly(A)",
+      "why": "Poly(A) selection needs RNA with little breakage: it did worst on degraded RNA, and Illumina’s poly(A) kit isn’t made for FFPE.",
+      "short": "rRNA depletion, stranded", "rail": "rRNA depletion",
+      "sources": ["S5", "S14", "S13", "S23"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "library-all-rna", "setting": "library",
+      "when": [{"rna": ["all"]}],
+      "suggest": "rRNA depletion, stranded",
+      "why": "Poly(A) selection keeps only RNAs with a tail; rRNA depletion measures coding and non-coding RNA.",
+      "short": "rRNA depletion, stranded", "rail": "rRNA depletion",
+      "sources": ["S23", "S11"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "library-blood", "setting": "library",
+      "when": [{"samples": ["whole-blood"]}],
+      "suggest": "Remove the globin messages: globin depletion with poly(A) selection, or rRNA depletion (which leaves less globin, and its counts can be dropped in the analysis); stranded",
+      "why": "In poly(A) libraries of whole blood about 81% of reads are globin’s, 17% after depletion; rRNA-depleted libraries had 6 to 19%.",
+      "short": "Globin depletion with poly(A), or rRNA depletion; stranded", "rail": "Globin removed",
+      "sources": ["S10", "S11"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "library-poly-a", "setting": "library",
+      "when": [{"rna": ["mrna"], "quality": ["rin-over-7"]}],
+      "suggest": "Poly(A) selection, stranded",
+      "why": "It keeps the protein-coding messages and leaves ribosomal RNA out. It pulls each message by its tail, so it needs intact RNA: a RIN over 7.",
+      "short": "Poly(A), stranded", "rail": "Poly(A)",
+      "sources": ["S5", "S24"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "library-poly-a-unmeasured", "setting": "library",
+      "when": [{"rna": ["mrna"], "quality": ["not-measured"]}],
+      "suggest": "Poly(A) selection, stranded, if the RIN is over 7; rRNA depletion if it is lower",
+      "why": "Poly(A) selection pulls each message by its tail, so it needs intact RNA: measure the RIN first.",
+      "short": "Poly(A) if the RIN is over 7, else rRNA depletion; stranded", "rail": "Poly(A) if RIN > 7",
+      "sources": ["S5", "S24"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "globin-blood-rrna", "setting": "globin",
+      "when": [
+        {"samples": ["whole-blood"], "rna": ["all"]},
+        {"samples": ["whole-blood"], "rna": ["mrna"], "quality": ["rin-5-to-7", "rin-under-5"]}
+      ],
+      "suggest": "rRNA depletion leaves some globin; its genes’ counts can be dropped in the analysis",
+      "why": "In rRNA-depleted libraries of whole blood 6 to 19% of reads were globin’s; removing those counts afterwards was enough for reproducible measurements.",
+      "sources": ["S11"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "globin-rich-tissue", "setting": "globin",
+      "when": [{"samples": ["tissue"], "rich-in-blood": ["yes"], "rna": ["mrna", "all"]}],
+      "suggest": "Ask the facility whether removing globin helps",
+      "why": "Globin messages crowd out other genes in blood; in tissue rich in blood they do too, less than in blood.",
+      "sources": ["S10"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {"id": "globin-none", "setting": "globin", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "tubes-not-yet", "setting": "tubes",
+      "when": [{"samples": ["whole-blood"], "collected-in": ["not-yet"]}],
+      "suggest": "Draw the blood into RNA tubes (PAXgene or Tempus)",
+      "why": "RNA in ordinary EDTA tubes changes after drawing; these tubes stop that.",
+      "sources": ["S12", "S11"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {"id": "tubes-none", "setting": "tubes", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "extraction-small-rna", "setting": "extraction",
+      "when": [{"rna": ["small"]}],
+      "suggest": "A method that keeps RNA shorter than 200 bases",
+      "why": "Some extraction columns keep only RNA longer than 200 bases, and wash microRNAs away.",
+      "sources": ["S26"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {"id": "extraction-none", "setting": "extraction", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "input-low", "setting": "input",
+      "when": [{"amount": ["under-10"]}],
+      "suggest": "A low-input kit, and ask about UMIs",
+      "why": "Standard kits go down to about 10 ng; with less RNA, more of the reads are PCR copies.",
+      "sources": ["S24", "S23", "S21"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "input-unmeasured", "setting": "input",
+      "when": [{"amount": ["not-measured"]}],
+      "suggest": "Measure how much RNA each sample has before choosing the kit",
+      "why": "Standard kits go down to about 10 ng; with less, a low-input kit is needed.",
+      "sources": ["S24", "S23"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {"id": "input-none", "setting": "input", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "quality-dv200-low", "setting": "quality",
+      "when": [{"quality": ["dv200-under-30"]}],
+      "suggest": "Ask the facility before sending: a DV200 under 30% is below what Illumina recommends for its capture kits",
+      "why": "Illumina doesn’t recommend RNA with a DV200 under 30% for its capture kits; its other kits accept from about 20% to over 55%.",
+      "sources": ["S13"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "quality-ffpe-unmeasured", "setting": "quality",
+      "when": [{"kept": ["ffpe"], "quality": ["not-measured"]}],
+      "suggest": "Measure DV200, the share of RNA pieces longer than 200 bases; the facility decides whether it is enough",
+      "why": "RIN isn’t a sensitive measure for FFPE RNA; kits accept from about 20% to over 55% DV200.",
+      "sources": ["S13"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "quality-ffpe", "setting": "quality",
+      "when": [{"kept": ["ffpe"]}],
+      "suggest": "Send the DV200 with the samples; the facility decides whether it is enough for its kit",
+      "why": "RIN isn’t a sensitive measure for FFPE RNA; kits accept from about 20% to over 55% DV200.",
+      "sources": ["S13"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "quality-rin-unmeasured", "setting": "quality",
+      "when": [{"quality": ["not-measured"]}],
+      "suggest": "Measure the RIN on a Bioanalyzer or TapeStation before choosing the library",
+      "why": "Poly(A) selection needs a RIN over 7; with less intact RNA, rRNA depletion.",
+      "sources": ["S24", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {"id": "quality-none", "setting": "quality", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "strand-stranded", "setting": "strand",
+      "when": [{}],
+      "suggest": "Stranded",
+      "why": "About one gene in five overlaps another on the opposite strand; stranded reads count them apart and give more accurate numbers.",
+      "sources": ["S5", "S22"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "reads-small-rna", "setting": "reads",
+      "when": [{"rna": ["small"]}],
+      "suggest": "10 million reads per sample",
+      "why": "Small RNA libraries are usually read to 2 to 10 million; ENCODE’s microRNA floor is 2 million aligned reads (its standard for all small RNAs under 200 bases asks 30 million).",
+      "short": "10 million reads per sample", "rail": "10M reads",
+      "sources": ["S5", "S3", "S2"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "reads-new-transcripts", "setting": "reads",
+      "when": [{"find": ["new-transcripts"]}],
+      "suggest": "100 million read pairs or more per sample",
+      "why": "Finding transcripts needs paired, longer reads, and depth for the rare ones.",
+      "short": "100 million read pairs or more per sample", "rail": "100M+ pairs",
+      "sources": ["S5"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "reads-splicing", "setting": "reads",
+      "when": [{"find": ["splicing"]}],
+      "suggest": "50 to 100 million read pairs per sample",
+      "why": "About 36 million 100-base pairs measure 80% of well-expressed transcripts; rarer forms need more.",
+      "short": "50 to 100 million read pairs per sample", "rail": "50–100M pairs",
+      "sources": ["S27", "S5"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "reads-low-expressed", "setting": "reads",
+      "when": [{"find": ["low-expressed"]}],
+      "suggest": "50 to 100 million reads per sample (read pairs, if paired-end)",
+      "why": "Some sequence up to 100 million reads to measure lowly expressed genes precisely.",
+      "short": "50 to 100 million reads per sample", "rail": "50–100M",
+      "sources": ["S5"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "reads-changed", "setting": "reads",
+      "when": [{"find": ["changed"]}],
+      "suggest": "20 to 30 million reads per sample (read pairs, if paired-end)",
+      "why": "ENCODE asks for 30 million aligned reads per replicate (20 million in older projects); past about 10 million, adding samples helps more than adding reads.",
+      "short": "20 to 30 million reads per sample", "rail": "20–30M",
+      "sources": ["S1", "S7"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "reads-degraded", "setting": "reads-degraded",
+      "when": [
+        {"kept": ["ffpe"], "rna": ["mrna", "all"]},
+        {"quality": ["rin-5-to-7", "rin-under-5"], "rna": ["mrna", "all"]}
+      ],
+      "suggest": "About a third more reads",
+      "why": "rRNA-depleted libraries of degraded RNA need deeper sequencing to make up for leftover ribosomal RNA.",
+      "sources": ["S14"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {"id": "reads-degraded-none", "setting": "reads-degraded", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "reads-blood", "setting": "reads-blood",
+      "when": [{"samples": ["whole-blood"], "rna": ["mrna", "all"]}],
+      "suggest": "About a fifth more reads",
+      "why": "6 to 19% of reads stay globin’s after rRNA depletion.",
+      "sources": ["S11"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {"id": "reads-blood-none", "setting": "reads-blood", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "layout-small-rna", "setting": "layout",
+      "when": [{"rna": ["small"]}],
+      "suggest": "Single-end 50",
+      "why": "ENCODE asks for single-end reads of at least 50 bases; one read covers the whole small RNA.",
+      "short": "single-end 50", "rail": "SE 50",
+      "sources": ["S2", "S25"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "layout-isoforms", "setting": "layout",
+      "when": [{"find": ["splicing", "new-transcripts"]}],
+      "suggest": "Paired-end, 2×100 or longer",
+      "why": "Paired reads are better for isoforms and finding transcripts, and longer reads place reads better.",
+      "short": "paired-end 2×100 or longer", "rail": "2×100+",
+      "sources": ["S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "layout-genes", "setting": "layout",
+      "when": [{}],
+      "suggest": "Single-end 50 to 75 is enough; paired-end 2×100 or 2×150 is fine when the facility charges the same",
+      "why": "Short single-end reads are normally enough for gene levels in well-annotated organisms; ENCODE asks for at least 50 bases.",
+      "short": "single-end 50 to 75, or paired-end at the same price", "rail": "SE 50–75",
+      "sources": ["S5", "S1"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "samples-under-3", "setting": "samples",
+      "when": [{"group-size": ["under-3"]}],
+      "suggest": "At least 3 per group; 6 recommended, and 12 when small changes matter",
+      "why": "Three is the minimum for any test; at least six biological replicates per condition are recommended for every experiment, rising to twelve to find most changed genes.",
+      "short": "at least 3 per group", "rail": "3+ per group",
+      "sources": ["S5", "S6"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "samples-3-to-5", "setting": "samples",
+      "when": [{"group-size": ["3-to-5"]}],
+      "suggest": "6 per group recommended; at least 3, and 12 when small changes matter",
+      "why": "Three is the minimum for any test; at least six biological replicates per condition are recommended for every experiment, rising to twelve to find most changed genes.",
+      "short": "6 per group", "rail": "6 per group",
+      "sources": ["S6", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "samples-6-to-11", "setting": "samples",
+      "when": [{"group-size": ["6-to-11"]}],
+      "suggest": "{planned} per group, as planned; 12 when small changes matter",
+      "why": "At least six biological replicates per condition are recommended for every experiment, rising to twelve to find most changed genes.",
+      "short": "{planned} per group", "rail": "{planned} per group",
+      "sources": ["S6"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "samples-12-or-more", "setting": "samples",
+      "when": [{"group-size": ["12-or-more"]}],
+      "suggest": "{planned} per group, as planned: enough to find most changed genes",
+      "why": "At least twelve biological replicates per condition find most changed genes, whatever their fold change.",
+      "short": "{planned} per group", "rail": "{planned} per group",
+      "sources": ["S6"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "pairs-paired", "setting": "pairs",
+      "when": [{"paired": ["yes"]}],
+      "suggest": "Keep the pairs; Find changed genes compares within each person",
+      "why": "A block design takes known differences, here between people, out of the comparison.",
+      "short": "in pairs",
+      "sources": ["S19"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {"id": "pairs-none", "setting": "pairs", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "batches-paired", "setting": "batches",
+      "when": [{"collected": ["in-batches"], "paired": ["yes"]}],
+      "suggest": "Keep each person’s samples in the same batch, and put every group in each batch; the batch goes in the sample sheet",
+      "why": "Otherwise a batch’s effect can’t be told from the groups’; block designs protect against it.",
+      "sources": ["S19", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "batches-spread", "setting": "batches",
+      "when": [{"collected": ["in-batches"]}],
+      "suggest": "Put every group in each batch, and write the batch in the sample sheet",
+      "why": "Otherwise a batch’s effect can’t be told from the groups’; block designs protect against it.",
+      "sources": ["S19", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {"id": "batches-none", "setting": "batches", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "umis-yes", "setting": "umis",
+      "when": [{"amount": ["under-10"]}, {"rna": ["small"]}],
+      "suggest": "UMIs",
+      "why": "Small amounts and short RNAs are the most affected by PCR copies. Sandhill doesn’t use UMIs yet: the facility’s report covers them, and the Guide counts the genes as usual.",
+      "sources": ["S21"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "umis-unmeasured", "setting": "umis",
+      "when": [{"amount": ["not-measured"]}],
+      "suggest": "UMIs if a sample has less than 10 ng of RNA",
+      "why": "Copies depend on the starting amount and the depth; small amounts are the most affected.",
+      "sources": ["S21"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "umis-no", "setting": "umis",
+      "when": [{}],
+      "suggest": "No UMIs",
+      "why": "Copies depend on the starting amount and the depth; with 10 ng or more they matter less.",
+      "sources": ["S21"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "spike-ins-choice", "setting": "spike-ins",
+      "when": [{}],
+      "suggest": "Spike-ins are your choice; add ERCC spike-ins if the treatment may change how much RNA each cell makes",
+      "why": "Comparing samples assumes every cell makes about the same amount of RNA; cells with high c-Myc made 2 to 3 times more. Lovén et al. argue for spike-ins in every study, and ENCODE adds them to all its RNA-seq. Sandhill doesn’t count spike-ins yet: the facility’s report covers them.",
+      "sources": ["S20", "S1"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "species-depletion", "setting": "species",
+      "when": [
+        {"organism": ["zebrafish", "own"], "rna": ["all"]},
+        {"organism": ["zebrafish", "own"], "kept": ["ffpe"]},
+        {"organism": ["zebrafish", "own"], "quality": ["rin-5-to-7", "rin-under-5"]},
+        {"organism": ["zebrafish", "own"], "samples": ["whole-blood"]}
+      ],
+      "suggest": "Ask the facility whether its depletion works for this species",
+      "why": "Depletion is made for particular species: Illumina’s Ribo-Zero Plus lists human, mouse and rat ribosomal RNA, and human beta globin.",
+      "sources": ["S23"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "species-globin", "setting": "species",
+      "when": [{"organism": ["mouse", "rat"], "samples": ["whole-blood"]}],
+      "suggest": "Ask the facility whether its globin depletion works for this species",
+      "why": "Depletion is made for particular species: among the globins, Illumina’s Ribo-Zero Plus lists human beta globin.",
+      "sources": ["S23"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {"id": "species-none", "setting": "species", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "prep-tissue", "setting": "prep-tissue",
+      "when": [{"samples": ["tissue"], "kept": ["fresh", "frozen"]}],
+      "suggest": "Freeze each piece within minutes, the same way for every sample",
+      "sources": [], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {"id": "prep-tissue-none", "setting": "prep-tissue", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "prep-cells", "setting": "prep-cells",
+      "when": [{"samples": ["cells"]}],
+      "suggest": "The same number of cells in each sample, lysed in the kit’s RNA-protecting buffer, then frozen",
+      "sources": [], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {"id": "prep-cells-none", "setting": "prep-cells", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "prep-blood", "setting": "prep-blood",
+      "when": [{"samples": ["whole-blood"]}],
+      "suggest": "RNA tubes (PAXgene or Tempus), every sample kept the same way",
+      "sources": ["S12"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {"id": "prep-blood-none", "setting": "prep-blood", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "prep-quality-dv200", "setting": "prep-quality",
+      "when": [{"kept": ["ffpe"]}],
+      "suggest": "Measure DV200 before sending, and send the numbers with the samples",
+      "sources": ["S13"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "prep-quality-rin", "setting": "prep-quality",
+      "when": [{}],
+      "suggest": "Measure RIN on a Bioanalyzer or TapeStation before sending, and send the numbers with the samples",
+      "sources": ["S24"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "prep-together", "setting": "prep-together",
+      "when": [{}],
+      "suggest": "Make the libraries of a batch together, and put every sample in each sequencing lane",
+      "sources": ["S5", "S19"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "note-small-rna", "setting": "note-kind",
+      "when": [{"rna": ["small"]}],
+      "suggest": "Sandhill can’t analyse small RNA yet: the advice and the sheet are here, and the steps after Your reads stay faint.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "note-isoforms", "setting": "note-kind",
+      "when": [{"find": ["splicing", "new-transcripts"]}],
+      "suggest": "Sandhill’s Guide counts genes. Splicing, isoforms and new transcripts aren’t analysed in Sandhill yet; the full pipeline keeps the alignments other tools need.",
+      "checked": "2026-12-06"
+    },
+    {"id": "note-none", "setting": "note-kind", "when": [{}], "show": false, "checked": "2026-12-06"}
+  ]
+}

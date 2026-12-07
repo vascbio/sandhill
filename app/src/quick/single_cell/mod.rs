@@ -532,6 +532,7 @@ mod tests {
                 .collect(),
             report_file: None,
             report_sha256: None,
+            design: None,
         }
     }
 
