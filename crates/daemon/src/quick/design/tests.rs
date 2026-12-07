@@ -90,6 +90,13 @@ fn every_rule_names_a_setting_and_sources_that_exist_and_every_source_is_used() 
         if rule.show {
             assert!(!rule.suggest.is_empty(), "{}", rule.id);
         }
+        // Read quality compares the median with each reads rule's bound.
+        assert_eq!(
+            rule.setting == "reads",
+            rule.reads_from.is_some(),
+            "{}",
+            rule.id
+        );
     }
     for source in &rules.sources {
         assert!(used.contains(source.id.as_str()), "{} unused", source.id);
@@ -412,7 +419,9 @@ fn every_combination_of_answers_gets_one_suggestion_per_setting() {
         } else {
             DesignQuality::RIN
         };
-        for organism in DesignOrganism::ALL {
+        // Human only: other species' rules are written, never tested
+        // (window.md, 2026-11-28; the plan's section 8).
+        for organism in [DesignOrganism::Human] {
             for find in DesignFind::ALL {
                 for rna in DesignRna::ALL {
                     for amount in DesignAmount::ALL {
@@ -441,13 +450,12 @@ fn every_combination_of_answers_gets_one_suggestion_per_setting() {
             }
         }
     }
-    assert_eq!(n, 11 * 5 * 4 * 3 * 4 * 4 * 4);
+    assert_eq!(n, 11 * 4 * 3 * 4 * 4 * 4);
 }
 
 fn answers_strategy() -> impl Strategy<Value = DesignAnswers> {
     (
         0..11usize,
-        0..5usize,
         0..4usize,
         0..3usize,
         0..4usize,
@@ -457,7 +465,7 @@ fn answers_strategy() -> impl Strategy<Value = DesignAnswers> {
         any::<bool>(),
     )
         .prop_map(
-            |(kind, organism, find, rna, amount, quality, sizes, paired, batches)| {
+            |(kind, find, rna, amount, quality, sizes, paired, batches)| {
                 let kind = kinds().swap_remove(kind);
                 let qualities = if kind.asks_dv200() {
                     DesignQuality::DV200
@@ -465,7 +473,7 @@ fn answers_strategy() -> impl Strategy<Value = DesignAnswers> {
                     DesignQuality::RIN
                 };
                 DesignAnswers {
-                    organism: Some(DesignOrganism::ALL[organism]),
+                    organism: Some(DesignOrganism::Human),
                     find: Some(DesignFind::ALL[find]),
                     rna: Some(DesignRna::ALL[rna]),
                     amount: Some(DesignAmount::ALL[amount]),

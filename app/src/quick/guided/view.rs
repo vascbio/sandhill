@@ -3810,7 +3810,16 @@ fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
             .collect(),
         wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
     };
-    reads::quality::body(page, &quality_actions(&s.wb, report))
+    // The plan's notes (stranded, the reads' median) come first; today's
+    // checks still decide warnings (section 6).
+    let notes = shown
+        .as_ref()
+        .and_then(|(quality, _)| super::design::view::quality_notes(s, quality));
+    let body = reads::quality::body(page, &quality_actions(&s.wb, report));
+    match notes {
+        Some(notes) => column().gap(px(look::GAP_8)).child(notes).child(body),
+        None => body,
+    }
 }
 
 fn quality_page_footer(s: &Shown) -> View {

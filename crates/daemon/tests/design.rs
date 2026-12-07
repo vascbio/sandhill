@@ -509,3 +509,86 @@ async fn the_reads_come_for_a_human_plan_and_are_compared_with_it() {
         .await
         .unwrap();
 }
+
+/// An analysis made from the human test reads, filled in later: making the
+/// sheet compares the reads with the plan, as a plan's reads are.
+#[tokio::test]
+async fn a_fastq_analysis_filled_in_later_is_compared_with_its_plan() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (client, _child) = daemon(&root).await;
+    let fastq = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reads/fastq");
+    let reads_folder = root.join("human reads");
+    fs::create_dir(&reads_folder).unwrap();
+    for entry in fs::read_dir(&fastq).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), reads_folder.join(entry.file_name())).unwrap();
+    }
+    let found: sandhill_proto::ReadsFound = client
+        .call(Call::FindReads {
+            folder: reads_folder.to_string_lossy().into_owned(),
+            single_cell: false,
+        })
+        .await
+        .unwrap();
+    let folder: String = client
+        .call(Call::CreateReads {
+            parent: root.to_string_lossy().into_owned(),
+            name: "Control and treated reads".into(),
+            selection: sandhill_proto::ReadsSelection {
+                organism: sandhill_proto::ReadsOrganism::Human,
+                samples: found.samples,
+                sample_sheet: None,
+                reference: None,
+            },
+            language: None,
+        })
+        .await
+        .unwrap();
+    let analysis = read(&client, &folder).await;
+    assert!(analysis.design.as_ref().unwrap().skipped());
+    // Fill In, then the answers: isoforms need paired reads, and one
+    // sample is single-end.
+    let _: DesignAdvice = client
+        .call(Call::GuidedDesignSave {
+            project: folder.clone(),
+            answers: DesignAnswers {
+                find: Some(DesignFind::Splicing),
+                groups: vec![
+                    DesignGroup::new("Control", 3),
+                    DesignGroup::new("Treated", 3),
+                ],
+                paired: false,
+                ..tumour_and_normal()
+            },
+        })
+        .await
+        .unwrap();
+    let _: DesignSheet = client
+        .call(Call::GuidedDesignSheet {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let analysis = read(&client, &folder).await;
+    let compared = &analysis.design.as_ref().unwrap().compared;
+    assert!(
+        compared
+            .iter()
+            .any(|line| line.starts_with("Planned paired-end reads")),
+        "{compared:?}"
+    );
+    let step = analysis
+        .steps
+        .iter()
+        .find(|step| step.id == GuidedStepId::Design)
+        .unwrap();
+    let methods = step.methods.as_deref().unwrap();
+    assert!(
+        methods.starts_with("The experiment's design was recorded in Sandhill after sequencing"),
+        "{methods}"
+    );
+    assert!(methods.contains(" As sequenced: "), "{methods}");
+    let summary = fs::read_to_string(Path::new(&folder).join("design/design.md")).unwrap();
+    assert!(summary.contains("## As sequenced\n"), "{summary}");
+}

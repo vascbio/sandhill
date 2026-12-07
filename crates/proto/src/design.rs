@@ -363,6 +363,59 @@ pub struct DesignSuggestion {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rule_of_thumb: bool,
     pub checked: String,
+    /// Reads per sample: the suggestion's lower bound, which Read quality
+    /// compares with the median.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_reads: Option<u64>,
+}
+
+/// Read quality's notes on how the counted reads differ from the plan
+/// (`docs/design/experiment-design-plan.md`, section 6): stranded as every
+/// rule suggests, and the reads' median against the suggestion's lower
+/// bound. Notes only: today's checks decide warnings.
+pub fn design_quality_notes(design: &GuidedDesign, quality: &crate::ReadsQuality) -> Vec<String> {
+    let mut notes = Vec::new();
+    let suggested = |setting: &str| design.suggestions.iter().find(|s| s.setting == setting);
+    if suggested("strand").is_some() {
+        let typed: Vec<&str> = quality
+            .samples
+            .iter()
+            .filter_map(|s| s.library_type.as_deref())
+            .collect();
+        // Salmon's library types end in U when the reads are unstranded.
+        let unstranded = typed.iter().filter(|t| t.ends_with('U')).count();
+        if unstranded > 0 && unstranded == typed.len() {
+            notes.push(
+                "Planned stranded; Salmon found these reads unstranded. Ask the facility which kit it used."
+                    .into(),
+            );
+        } else if unstranded > 0 {
+            notes.push(format!(
+                "Planned stranded; Salmon found {unstranded} of {} samples unstranded. Ask the facility which kit it used.",
+                typed.len()
+            ));
+        }
+    }
+    if let (Some(least), Some(median)) = (
+        suggested("reads").and_then(|s| s.min_reads),
+        quality.median_reads,
+    ) && median < least as f64
+    {
+        let millions = |n: f64| {
+            let m = n / 1e6;
+            if m >= 10.0 {
+                format!("{m:.0}")
+            } else {
+                format!("{m:.1}")
+            }
+        };
+        notes.push(format!(
+            "Planned at least {} million reads per sample; the median is {} million.",
+            millions(least as f64),
+            millions(median)
+        ));
+    }
+    notes
 }
 
 /// A source as the page names it, with its address.
@@ -643,6 +696,59 @@ mod tests {
         );
         let groups = [DesignGroup::new("  ", 1)];
         assert_eq!(design_sample_names(&groups, false), [["Group_1"]]);
+    }
+
+    #[test]
+    fn read_quality_notes_say_where_human_reads_differ_from_the_plan() {
+        let suggestion = |setting: &str, min_reads: Option<u64>| DesignSuggestion {
+            rule: setting.into(),
+            setting: setting.into(),
+            label: setting.into(),
+            group: "suggest".into(),
+            suggest: String::new(),
+            why: String::new(),
+            sources: Vec::new(),
+            rule_of_thumb: false,
+            checked: "2026-12-06".into(),
+            min_reads,
+        };
+        let mut design = GuidedDesign::new(DesignStart::Planned);
+        design.suggestions = vec![
+            suggestion("strand", None),
+            suggestion("reads", Some(20_000_000)),
+        ];
+        let sample = |name: &str, library: &str| crate::ReadsQualitySample {
+            sample: name.into(),
+            library_type: Some(library.into()),
+            ..Default::default()
+        };
+        let mut quality = crate::ReadsQuality {
+            route: Default::default(),
+            summary: String::new(),
+            samples: vec![sample("P1_N", "ISR"), sample("P1_T", "ISR")],
+            median_reads: Some(25_000_000.0),
+            median_percent_counted: None,
+            warning_count: 0,
+            checks: Vec::new(),
+            table: String::new(),
+            figures: Vec::new(),
+            figure_notes: Vec::new(),
+            multiqc_report: None,
+        };
+        assert!(design_quality_notes(&design, &quality).is_empty());
+        quality.samples[1].library_type = Some("IU".into());
+        quality.median_reads = Some(12_400_000.0);
+        assert_eq!(
+            design_quality_notes(&design, &quality),
+            [
+                "Planned stranded; Salmon found 1 of 2 samples unstranded. Ask the facility which kit it used.",
+                "Planned at least 20 million reads per sample; the median is 12 million."
+            ]
+        );
+        quality.samples[0].library_type = Some("IU".into());
+        assert!(
+            design_quality_notes(&design, &quality)[0].contains("found these reads unstranded")
+        );
     }
 
     #[test]

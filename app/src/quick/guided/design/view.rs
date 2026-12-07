@@ -1076,24 +1076,35 @@ pub fn reads_footer(s: &Shown) -> View {
     footer_bar(mark, message.into(), buttons)
 }
 
-/// "From your plan": how the reads that came differ, on Your reads.
-pub fn from_plan(s: &Shown) -> Option<View> {
+/// Read quality's notes from the plan: stranded, and the reads' median.
+pub fn quality_notes(s: &Shown, quality: &sandhill_proto::ReadsQuality) -> Option<View> {
+    let design = super::design(&s.analysis)?;
+    let notes = sandhill_proto::design_quality_notes(design, quality);
+    notes_row(notes, "design-quality-notes")
+}
+
+fn notes_row(notes: Vec<String>, id: &str) -> Option<View> {
     let p = gp();
-    let compared = &super::design(&s.analysis)?.compared;
-    if compared.is_empty() {
+    if notes.is_empty() {
         return None;
     }
     let mut lines = view().gap(px(look::GAP_2)).flex_1().min_w(px(0.0));
-    for said in compared {
-        lines = lines.child(line(said.clone(), p.text).max_w(px(GUIDE_PROSE + 80.0)));
+    for said in notes {
+        lines = lines.child(line(said, p.text).max_w(px(GUIDE_PROSE + 80.0)));
     }
     Some(
         view()
             .flex_row()
             .items_start()
             .gap(px(look::GAP_8))
-            .test_id("design-from-plan")
+            .test_id(id)
             .child(t("From your plan").w(px(FACT_LABEL)).flex_shrink_0())
             .child(lines),
     )
+}
+
+/// "From your plan": how the reads that came differ, on Your reads.
+pub fn from_plan(s: &Shown) -> Option<View> {
+    let compared = super::design(&s.analysis)?.compared.clone();
+    notes_row(compared, "design-from-plan")
 }

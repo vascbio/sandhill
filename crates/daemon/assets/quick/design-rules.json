@@ -1,5 +1,5 @@
 {
-  "about": "Experiment design's rules for Bulk RNA-seq (docs/design/experiment-design-plan.md, sections 3 and 4). For each setting, in order, the first rule whose answers match is the suggestion; a rule with show false shows nothing. A rule's when is a list of alternatives: any one matches when each of its answers is one of those listed. Every number that is Sandhill's reading of the sources rather than a number a source states is marked rule_of_thumb. Updating a rule changes this file, its checked date and a test; nothing else.",
+  "about": "Experiment design's rules for Bulk RNA-seq (docs/design/experiment-design-plan.md, sections 3 and 4). For each setting, in order, the first rule whose answers match is the suggestion; a rule with show false shows nothing. A rule's when is a list of alternatives: any one matches when each of its answers is one of those listed. A reads rule's reads_from is its lower bound, which Read quality compares with the median reads. Every number that is Sandhill's reading of the sources rather than a number a source states is marked rule_of_thumb. Updating a rule changes this file, its checked date and a test; nothing else.",
   "version": 1,
   "checked": "2026-12-06",
   "sources": [
@@ -343,7 +343,7 @@
       "sources": ["S5", "S22"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "reads-small-rna", "setting": "reads",
+      "id": "reads-small-rna", "setting": "reads", "reads_from": 10000000,
       "when": [{"rna": ["small"]}],
       "suggest": "10 million reads per sample",
       "why": "Small RNA libraries are usually read to 2 to 10 million; ENCODE’s microRNA floor is 2 million aligned reads (its standard for all small RNAs under 200 bases asks 30 million).",
@@ -351,7 +351,7 @@
       "sources": ["S5", "S3", "S2"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "reads-new-transcripts", "setting": "reads",
+      "id": "reads-new-transcripts", "setting": "reads", "reads_from": 100000000,
       "when": [{"find": ["new-transcripts"]}],
       "suggest": "100 million read pairs or more per sample",
       "why": "Finding transcripts needs paired, longer reads, and depth for the rare ones.",
@@ -359,7 +359,7 @@
       "sources": ["S5"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "reads-splicing", "setting": "reads",
+      "id": "reads-splicing", "setting": "reads", "reads_from": 50000000,
       "when": [{"find": ["splicing"]}],
       "suggest": "50 to 100 million read pairs per sample",
       "why": "About 36 million 100-base pairs measure 80% of well-expressed transcripts; rarer forms need more.",
@@ -367,7 +367,7 @@
       "sources": ["S27", "S5"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "reads-low-expressed", "setting": "reads",
+      "id": "reads-low-expressed", "setting": "reads", "reads_from": 50000000,
       "when": [{"find": ["low-expressed"]}],
       "suggest": "50 to 100 million reads per sample (read pairs, if paired-end)",
       "why": "Some sequence up to 100 million reads to measure lowly expressed genes precisely.",
@@ -375,7 +375,7 @@
       "sources": ["S5"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "reads-changed", "setting": "reads",
+      "id": "reads-changed", "setting": "reads", "reads_from": 20000000,
       "when": [{"find": ["changed"]}],
       "suggest": "20 to 30 million reads per sample (read pairs, if paired-end)",
       "why": "ENCODE asks for 30 million aligned reads per replicate (20 million in older projects); past about 10 million, adding samples helps more than adding reads.",

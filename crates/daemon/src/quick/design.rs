@@ -89,6 +89,9 @@ pub(crate) struct Rule {
     #[serde(default)]
     pub rule_of_thumb: bool,
     pub checked: String,
+    /// A reads rule's lower bound, for Read quality's note.
+    #[serde(default)]
+    pub reads_from: Option<u64>,
 }
 
 fn yes() -> bool {
@@ -276,6 +279,7 @@ pub fn advise(answers: &DesignAnswers) -> DesignAdvice {
                 sources: rule.sources.iter().filter_map(|id| source(id)).collect(),
                 rule_of_thumb: rule.rule_of_thumb,
                 checked: rule.checked.clone(),
+                min_reads: rule.reads_from,
             })
         })
         .collect();
@@ -426,7 +430,21 @@ pub fn finish_sheet(project: &Path, sheet: &DesignSheet) -> Result<()> {
     design.rules_version = advice.rules_version;
     design.rules_checked = advice.rules_checked.clone();
     design.sheet = Some(sheet.clone());
-    let methods = methods_paragraph(&answers, &advice, design.start);
+    let mut methods = methods_paragraph(&answers, &advice, design.start);
+    // The reads are there (a plan whose reads came, or an analysis made
+    // from them and filled in later): how they differ, again.
+    let samples = analysis
+        .reads
+        .as_ref()
+        .map(|reads| reads.selection.samples.clone());
+    if let Some(samples) = &samples {
+        design.compared = compare_reads(&answers, samples);
+        if let Some(sentence) = as_sequenced(&design.compared) {
+            methods.push(' ');
+            methods.push_str(&sentence);
+        }
+    }
+    let compared = design.compared.clone();
     if let Some(step) = analysis
         .steps
         .iter_mut()
@@ -440,7 +458,11 @@ pub fn finish_sheet(project: &Path, sheet: &DesignSheet) -> Result<()> {
         step.outputs = sheet.files.clone();
         step.outputs.extend(sheet.pdf.clone());
     }
-    save_record(project, &analysis)
+    save_record(project, &analysis)?;
+    match samples {
+        Some(samples) => write_as_sequenced(project, &samples, &compared),
+        None => Ok(()),
+    }
 }
 
 /// Quarto's version from `quarto --version`: "1.6.40" → (1, 6).
