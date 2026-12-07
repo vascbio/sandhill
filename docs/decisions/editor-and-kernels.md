@@ -351,6 +351,12 @@ by sentence); where an older plan differs, this wins.
   picture's height nor more than half of it: a short page for a paper
   gives the bars most of its height, and the step's own picture stays
   as it was for ordinary names (Juanjose, 2026-12-07, question 877).
+  ATAC-seq's Read quality bars (usable fragments and fragments in
+  consensus regions) follow the same rule; in all these bar figures the
+  right margin leaves room for the last slanted names, so long names
+  stay inside the picture; and the full pipeline's read pairs keep their
+  bars when every aligned share is a whole number (Juanjose, 2026-12-07,
+  question 879).
 - A cell map is not a plot; a figure saved from one is drawn by R or
   Python, shows in the Console like any run, and opens in the plot
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell

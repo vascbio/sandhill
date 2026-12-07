@@ -7,7 +7,8 @@ labelled and which, the text size, the axes and the titles. Written on
 recommended choice (below), and approved the plan the same day (question
 864), to be built now, in phases (section 8). Its settled decisions
 (section 7) were written into `docs/decisions/` that day. Once the first
-build was shown, Juanjose answered Q873–Q877 the same day (below).
+build was shown, Juanjose answered Q873–Q877 and Q879 the same day
+(below).
 
 Drawings, light and dark:
 [`ui/figure-options/figure-options-page.html`](ui/figure-options/figure-options-page.html).
@@ -73,6 +74,16 @@ built (question 817); they are built (`report-slides-plan.md`).
   inch page the frame grows from a third of the height to 58%. It
   applies to the quick count's and the full pipeline's Read quality, in
   the step and in Save for a paper.
+- **Q879:** three follow-ups to Q877. ATAC-seq's Read quality bars
+  (usable fragments, fragments in consensus regions) take the same
+  bottom margin; on their 8 by 6 inch step picture the floor raises it
+  from about 1.08 in to 1.5 in for ordinary names, and on 7 by 3 inches
+  their frame grows from 45% to 56% of the height. Its two line figures
+  (fragment sizes, signal around gene starts) have no sample names and
+  keep their margins. In every Read quality bar figure the right margin
+  leaves room for the last slanted names. The full pipeline's read pairs
+  no longer lose their bars when every aligned share is a whole number
+  (R read them as integers and the product overflowed).
 
 ## Today, before this plan
 
