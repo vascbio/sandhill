@@ -58,8 +58,8 @@ Offered a plan, he chose to have it written now (question 837).
   Sandhill yet.
 - **Advice, never orders:** the sheet and the step say the facility's own
   advice comes first. Every rule lives in one file with its source and the
-  date it was checked, so it can be reviewed and updated. 27 of the 28
-  sources below were read on 2026-12-06; the last is quoted from the
+  date it was checked, so it can be reviewed and updated. 28 of the 29
+  sources below were read on 2026-12-06; [S28] is quoted from the
   ATAC-seq plan.
 - **Phases:** RNA-seq first (questions, suggestions, the sheet), then the
   answers carrying into the later steps, then ATAC-seq.
@@ -393,7 +393,7 @@ is rougher still. "A rough guide, not a promise."
 
 | File | What it holds | Format |
 |---|---|---|
-| `sequencing-request.pdf` | The sheet for the facility, one page: the analysis's name and date; the samples (number, organism, kind, how kept, RNA amount and quality); the library (type, strandedness, extras); the sequencing (single or paired, read length, reads per sample); what to send back (gzipped FASTQ files with each sample's name in its file names, the files' md5 checksums, the facility's quality report); a table of the samples (name, group, person when paired, batch, and empty columns for RNA concentration and RIN); one line: "Sandhill's suggestions from your answers, checked against published sources on 6 December 2026. Your facility's own advice comes first: please tell us if your usual settings differ." | PDF, made with Quarto's Typst output when Quarto is on the device (question Q843) |
+| `sequencing-request.pdf` | The sheet for the facility, one page: the analysis's name and date; the samples (number, organism, kind, how kept, RNA amount and quality); the library (type, strandedness, extras); the sequencing (single or paired, read length, reads per sample); what to send back (gzipped FASTQ files with each sample's name in its file names, the files' md5 checksums, the facility's quality report); a table of the samples (name, group, person when paired, batch, and empty columns for RNA concentration and RIN); one line: "Sandhill's suggestions from your answers, checked against published sources on 6 December 2026. Your facility's own advice comes first: please tell us if your usual settings differ." | PDF, made with Quarto's Typst output when Quarto 1.4 or later is on the device (question Q843) |
 | `sequencing-request.txt` | The same, as plain text, to paste into an email or the facility's form | text |
 | `samples.csv` | One row per planned sample: sample, group, person (when paired), batch (and replicate for ATAC-seq) | Sandhill's own sample-sheet kind, so Your reads reads it as the sample sheet |
 | `design.md` | The design summary kept in the project: each answer, each suggestion with its reason and source, the date the rules were checked, and, once the reads come, "As sequenced" beside "As planned" | Markdown |
@@ -403,9 +403,12 @@ is rougher still. "A rough guide, not a promise."
   usually puts them in the FASTQ file names, so Your reads matches the
   files to the plan without guessing.
 - **The PDF** comes from a small `.qmd` rendered with `format: typst`
-  through the same `render_to` the Report uses; Typst needs neither LaTeX
-  nor R. **Without Quarto** the PDF is left out and one line says so; the
-  text file has everything.
+  through the same `render_to` the Report uses. Quarto 1.4 and later
+  include the Typst program and render it straight to a PDF [S29], so
+  nothing else is installed: no LaTeX, no R. **Without Quarto, or with one
+  older than 1.4,** the PDF is left out and one line says so; the text file
+  has everything. Sandhill's own environment installs conda-forge's current
+  Quarto.
 - The record (`.sandhill/analysis.json`) keeps the answers, the
   suggestions as shown, the rules' version and checked date, so the step
   shows what was suggested even after the rules change. A newer rule shows
@@ -438,6 +441,8 @@ So nothing is typed twice:
 what arrived; the plan stays as planned; one plain line says what differs,
 in the step that sees it; and the report says both.
 
+- "Planned paired-end 2×150; these reads are single-end 75. They are
+  counted as they are." (Your reads)
 - "Planned 2×150; these reads are 2×100. They are counted as they are."
   (Your reads)
 - "Planned 12 samples; 11 arrived. P4_T is missing." (Your reads)
@@ -560,7 +565,11 @@ words that would replace or add to them.
 
    Unchanged; section 8 follows it.
 
-8. **agents.md, the built-in guides removed on 2026-11-27.**
+8. **look.md.** Nothing changes: the step uses the existing pills (Kit's
+   small tabs), Sandhill's Button, the Guide's cards and the skipped-row
+   look the immunofluorescence Guide already has.
+
+9. **agents.md, the built-in guides removed on 2026-11-27.**
    > Built-in bioinformatics guides (Juanjose, 2026-11-27): "remove all those
    > built-in guides. There're many good guides. User can install whatever they
    > likes." … Start an
@@ -689,8 +698,9 @@ tests).
   (recommended), or one question at a time.
 - **Q842:** How many samples: the rule and Work It Out (recommended), or
   the rule alone.
-- **Q843:** The facility sheet: PDF and plain text (recommended), plain
-  text only, or plain text and an HTML page to print.
+- **Q843:** The facility sheet: PDF and plain text (recommended; the PDF
+  needs Quarto 1.4 or later), plain text only, or plain text and an HTML
+  page to print.
 - **Q844:** Analyses made from data: Experiment design as a skipped first
   step that can be filled in (recommended), or no step.
 - **Q845:** Approve this plan, with RNA-seq first.
@@ -910,3 +920,11 @@ text, checked against the published abstract where the quote is in it.
 - **[S28] nf-core/atacseq's documentation on mitochondrial reads**, as
   read for `docs/design/atacseq-plan.md`: some cell types and tissues give
   "typically 20–80%".
+- **[S29] Quarto, Typst Basics**
+  (<https://quarto.org/docs/output-formats/typst.html>) and the Quarto 1.4
+  release post (<https://opensource.posit.co/blog/2024-01-24_1.4-release/>).
+  "Quarto includes the Typst CLI so no separate installation of Typst is
+  required." "Rendering or previewing this document will invoke the Typst
+  CLI to create `hello-typst.pdf`, a PDF file". "Quarto 1.4 includes the
+  Typst CLI, so all you need to get started creating PDFs via Typst is to
+  use `format: typst`".
