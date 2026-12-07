@@ -78,12 +78,16 @@ built (question 817); they are built (`report-slides-plan.md`).
   (usable fragments, fragments in consensus regions) take the same
   bottom margin; on their 8 by 6 inch step picture the floor raises it
   from about 1.08 in to 1.5 in for ordinary names, and on 7 by 3 inches
-  their frame grows from 45% to 56% of the height. Its two line figures
-  (fragment sizes, signal around gene starts) have no sample names and
-  keep their margins. In every Read quality bar figure the right margin
-  leaves room for the last slanted names. The full pipeline's read pairs
-  no longer lose their bars when every aligned share is a whole number
-  (R read them as integers and the product overflowed).
+  their frame grows from 45% to 56% of the height. Q879 named all four
+  of ATAC-seq's figures; its two line figures (fragment sizes, signal
+  around gene starts) were left as they were, waiting for Juanjose's
+  word: they have no sample names, so the rule would only add its floor,
+  raising their step pictures' bottom from 0.9 in to 1.5 in of blank
+  space, and on 7 by 3 inches give less room (0.75 in) than their axis
+  numbers and title have now. In every Read quality bar figure the right
+  margin leaves room for the last slanted names. The full pipeline's
+  read pairs no longer lose their bars when every aligned share is a
+  whole number (R read them as integers and the product overflowed).
 
 ## Today, before this plan
 
