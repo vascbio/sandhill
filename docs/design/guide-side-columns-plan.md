@@ -1,13 +1,30 @@
 # More room for the Guide's open step
 
 A plan, with drawings, for giving the Guide's open step more room. Drawn
-on 2026-12-07 in two rounds. **Nothing here is built.** Juanjose turned
-down the first round's four layouts the same day. The second round keeps
-the steps where they are and asks how wide the Guide's right column
-should be (Q919) and whether its figures should grow when the middle
-column is wider (Q920). Both questions are on the Live page
+on 2026-12-07 in two rounds. **Approved by Juanjose on 2026-12-07 (Q919,
+Q920); not built yet.** He turned down the first round's four layouts
+the same day. The second round keeps the steps where they are, narrows
+the Guide's right column to 30% with a fix that keeps the middle
+column's text out of it, and lets the figures grow when the middle
+column is wider. Both questions were on the Live page
 `docs/design/ui/guide-side-columns/notes-column-page.html`, in Chinese,
-light and dark.
+light and dark. The decision is written in the Guide paragraph of
+`docs/decisions/window.md`.
+
+## Juanjose's answers (2026-12-07)
+
+Both recommended answers:
+- **Q919: A, 30%.** The right column is 30% of the step's width, with
+  the fix for every width (below): it starts at the step's title,
+  nothing in the middle column is drawn past its edge, and below a
+  760-point step the notes go under the results. At 1512 with the AI
+  shown, the middle column goes from 469 to 549 points and the right
+  column from 321 to 241.
+- **Q920: A, the figures grow:** two to a row, each as wide as the
+  middle column allows, up to 560 points (today at most 280). With the
+  30% column they are 261 points at 1512 with the AI shown (today 222),
+  417 with the AI hidden and 513 at 2560 with the AI shown (today 269 at
+  both).
 
 ## Juanjose's answer to the first round (2026-12-07)
 
@@ -88,7 +105,7 @@ The immunofluorescence Guide already lays out its notes another way: a
 fixed 300-point column that goes under the results when they would be
 narrower than 420 points (`images/view/mod.rs`, `split`).
 
-## The right column's width: four choices
+## The right column's width: four choices (A chosen)
 
 Points. "Figures" is each picture's width with today's rule, then with
 Q920's recommended rule (two to a row, each at most 560).
@@ -141,10 +158,11 @@ blank unless that rule changes:
   269-point figures. At 2560 with A, the middle column is 1063 points,
   two figures take 566, and about 500 points stay blank.
 
-That is Q920. With its recommended answer, A gives 417-point figures at
-1512 with the AI hidden and 513 at 2560.
+That was Q920. Juanjose chose its recommended answer, so with the 30%
+column the figures are 417 points at 1512 with the AI hidden and 513 at
+2560.
 
-## What I recommend
+## What I recommended (both chosen)
 
 **Q919: A, 30%, with the fix.**
 
@@ -159,26 +177,27 @@ That is Q920. With its recommended answer, A gives 417-point figures at
 Options… panel draws them), so the room the narrower column gives isn't
 blank on wide windows.
 
-## Questions for Juanjose
+## The questions (answered on 2026-12-07)
 
-On the Live page `docs/design/ui/guide-side-columns/notes-column-page.html`:
+They were on the Live page
+`docs/design/ui/guide-side-columns/notes-column-page.html`:
 
 - **Q919: How wide should the Guide's right column be?**
-  - **A (recommended): 30%.**
+  - **A (recommended, chosen): 30%.**
   - B: 25%.
   - C: A fixed 300 points.
   - D: Keep 40%, with the fix only.
 - **Q920: When the middle column is wider, should the Guide's figures
   grow?**
-  - **A (recommended): Yes, two to a row, each at most 560.**
+  - **A (recommended, chosen): Yes, two to a row, each at most 560.**
   - B: More to a row, each at most 280.
   - C: As today.
 
-Q920 replaces the first round's unanswered question about the figures.
-The page also asks Juanjose to paste a screenshot if the screen where he
-saw the overflow isn't the one drawn.
+Q920 replaced the first round's unanswered question about the figures.
+The page also asked Juanjose to paste a screenshot if the screen where
+he saw the overflow wasn't the one drawn.
 
-## How it would be built
+## How it will be built
 
 - **One function lays out a step beside its notes**, used by the seven
   places:
@@ -189,17 +208,26 @@ saw the overflow isn't the one drawn.
     `reads/atac/quality.rs`.
 
   It takes the step's opening lines into the middle column, gives the
-  right column the chosen width, clips the middle column, and decides
-  when the notes go under the results. With C, the immunofluorescence
-  Guide's `split` could use it too.
+  right column 30% of the step, clips the middle column, and puts the
+  notes under the results below a 760-point step. The immunofluorescence
+  Guide's own notes column (`split`, a fixed 300 points) is not part of
+  this.
 - **The reads pages' `wide` test** (today the 760-point
   `GUIDE_RESULT_SPLIT`) follows the same rule.
-- **With Q920 A,** `plot_grid` and `FIGURE_MAX_WIDTH` take the larger
-  limit.
+- **The figures (Q920 A)** are held at 280 points in three places, all
+  read from `FIGURE_MAX_WIDTH` in `app/src/guide/figures.rs`: the
+  thumbnail's own width there, the row in `plot_grid`
+  (`app/src/quick/guided/view.rs`, two figures and the gap) and the
+  ATAC-seq charts in `reads/atac/figures.rs`. All three take 560.
+  `plot_grid` is shared, so the figures of the immunofluorescence
+  Guide's comparison and of the reads pages' comparison grow too. The
+  saved pictures need to stay sharp at 560 points, the size the
+  Options… panel already draws them.
 - **Tests:** the rule as a plain function of the step's width, at 1470,
   1512 and 2560, with and without the AI.
-- **Docs:** the Guide paragraph of `docs/decisions/window.md`, once
-  built.
+- **Docs:** the decision is already in the Guide paragraph of
+  `docs/decisions/window.md`; the build changes it only where it builds
+  something different.
 
 ## Drawings
 
@@ -224,7 +252,7 @@ the window's side columns (Juanjose's idea), the steps alone moved there,
 a step list that folds to numbers, and a Guide that puts its notes under
 the results until there is room beside them. Juanjose turned down all
 four (above). Its questions are closed. The layout question was answered
-"none of the four". The figures question is asked again as Q920. The
+"none of the four". The figures question was asked again as Q920. The
 others no longer apply.
 
 ### What Juanjose asked (2026-12-07)

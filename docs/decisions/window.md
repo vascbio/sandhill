@@ -418,6 +418,26 @@ differs, this wins.
   Reset to Sandhill's brings back Sandhill's. They are kept with the
   project, also when the step runs again (Juanjose, 2026-12-07, question
   864, with question 831; `docs/design/figure-options-plan.md`).
+  A finished step's notes, its checks and What to look at, sit in a
+  right column beside its results that is 30% of the step's width
+  (Juanjose, 2026-12-07, Q919, `docs/design/guide-side-columns-plan.md`,
+  replacing a notes column of 40% of the step; the same day he turned
+  down the plan's first four layouts, among them the steps and notes in
+  the window's side columns).
+  The right column starts at the step's title: the title, the
+  explanation and the step's one-line messages wrap in the middle
+  column, so no text runs into the right column, and its checks,
+  warnings first, start beside the title. Nothing in the middle column
+  is drawn past its edge. A step narrower than 760 points (the room
+  right of the step list, inside its padding) puts the notes, warnings
+  included, under the results, as before. This holds wherever the
+  notes sit beside the results: the Bulk RNA-seq, ATAC-seq and
+  single-cell Guides, in R and Python, and their reads pages. A step's
+  figures sit two to a row, each as wide as the middle column allows,
+  up to 560 points, the size the Options… panel draws them (Juanjose,
+  2026-12-07, Q920, replacing at most 280 points in a row of at most
+  566): 261 points on a 1512-point window with the AI shown, 417 with
+  it hidden, and 513 on a 2560-point window with the AI shown.
   "+ Factor" offers the sample sheet's
   columns, then Combine Factors…, then New Factor… (Juanjose, 2026-11-23).
   Your samples (Juanjose, 2026-11-23, `docs/design/your-samples-plan.md`):
