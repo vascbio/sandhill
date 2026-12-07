@@ -1120,6 +1120,20 @@ differs, this wins.
   in plain words. On a Mac an agent with its own sandbox on (Codex
   outside Full access, Claude Code with its sandbox enabled) runs under
   that instead, since sandboxes can't nest there (Juanjose, 2026-11-21).
+  On Linux, with Sandhill's own R and Python chosen, the lock has one
+  pipeline exception (Juanjose, 2026-12-07, Q893). It applies only to the
+  full ATAC-seq and Bulk RNA-seq pipelines run with Apptainer. The
+  pipeline worker, Nextflow, Java, the Apptainer launcher, and Read
+  quality's R run outside the lock. They can write wherever the account
+  normally can, including the user's other R, Python, conda and Homebrew
+  folders when those are writable by the account. Apptainer gives
+  Nextflow's tasks read-only inputs and writable work and temporary
+  folders. The user's home and the host's temporary folders are left
+  out of the default mounts. The separate ATAC gene-start quality check
+  asks Apptainer for a clean environment and private temporary folders,
+  leaves out the user's home, and gets the pipeline results read-only.
+  A narrower version is possible later, with only a small helper that
+  launches Apptainer running outside the lock.
   R and Python → Advanced holds the download sources
   (the fastest working one chosen by Sandhill, China's Tsinghua and
   USTC mirrors included, the system's proxy followed), the suggested
