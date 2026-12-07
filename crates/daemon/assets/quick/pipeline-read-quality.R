@@ -96,7 +96,9 @@ tryCatch({
     scale <- if (any(s$reads >= 1000000)) 1000000 else 1
     units <- if (all(d$paired)) "Read pairs" else if (any(d$paired)) "Reads or read pairs" else "Reads"
     if (scale > 1) units <- paste(units, "(millions)")
-    aligned <- s$kept * s$percent_aligned / 100
+    # In decimals: whole-number shares make R read the columns as integers,
+    # whose product overflows past 2^31 (Q879).
+    aligned <- as.numeric(s$kept) * s$percent_aligned / 100
     bars("read-pairs-per-sample", rbind(aligned, pmax(0, s$reads - aligned)) / scale,
          s$sample, s$group, units, median(d$reads, na.rm = TRUE) / (3 * scale), "a third of the median")
 }, error = function(e) message("Read pairs per sample skipped. ", conditionMessage(e)))

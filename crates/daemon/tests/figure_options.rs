@@ -723,6 +723,69 @@ cat(at(8, 6, ordinary), at(7, 3, ordinary), at(8, 6, long), at(7, 3, endless))"#
     }
 }
 
+#[test]
+fn whole_number_aligned_shares_keep_the_pipelines_read_pairs_bars() {
+    // Q879: with every aligned share a whole number, R read the column as
+    // integers and kept × share overflowed, so the read-pairs figure was
+    // drawn without its bars.
+    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT")
+        .map(PathBuf::from)
+        .or_else(|| Some(rscript()))
+        .filter(|r| r.is_file() || r.as_os_str() == "Rscript")
+    else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let at = dir.path();
+    let script = at.join("pipeline-read-quality.R");
+    std::fs::write(
+        &script,
+        include_str!("../assets/quick/pipeline-read-quality.R"),
+    )
+    .unwrap();
+    let mut table = String::from(
+        "sample\tgroup\tpaired\treads\tkept\tpercent_aligned\tpercent_ribosomal\tlibrary_type\n",
+    );
+    for (i, sample) in ["Vehicle_1", "Vehicle_2", "Vehicle_3"].iter().enumerate() {
+        // 30 million kept at 90% is past 2^31.
+        table.push_str(&format!(
+            "{sample}\tVehicle\ttrue\t{}\t{}\t{}\t2.5\tISR\n",
+            31_000_000 + i * 500_000,
+            30_000_000 + i * 500_000,
+            88 + i
+        ));
+    }
+    std::fs::write(at.join("read_quality.tsv"), table).unwrap();
+    let out = match Command::new(&rscript)
+        .args(["--vanilla"])
+        .arg(&script)
+        .arg(at.join("read_quality.tsv"))
+        .arg(at.join("no-coverage.tsv"))
+        .arg(at)
+        .env("R_PROFILE_USER", "/dev/null")
+        .env("R_ENVIRON_USER", "/dev/null")
+        .env("SANDHILL_FIGURE_DEVICE", "svg 7 3 72")
+        .output()
+    {
+        Ok(out) => out,
+        Err(_) => {
+            eprintln!("skipping the pipeline's whole-number shares: R is needed");
+            return;
+        }
+    };
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(at.join("read-pairs-per-sample.png")).unwrap();
+    // The group's blue fills its legend key and each of the three bars.
+    let blue = svg
+        .matches("fill=\"rgb(12.156863%, 46.666667%, 70.588235%)\"")
+        .count();
+    assert_eq!(blue, 4, "{}", String::from_utf8_lossy(&out.stderr));
+}
+
 /// Q874 in the daemon with a real IRkernel: the plot window's Save on Read
 /// quality's figure draws it again with the project's R, from what the
 /// counting measured, at the size and format asked; the step's own
