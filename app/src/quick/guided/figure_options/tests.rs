@@ -303,31 +303,31 @@ fn a_figure_without_options_has_no_button() {
 }
 
 #[test]
-fn the_colour_line_says_which_colours_look_alike() {
-    // Sandhill's light red turns grey for protan readers.
-    assert_eq!(
-        look_alike_line(QuickPlot::Volcano, &QuickColours::sandhill(), &[]).as_deref(),
-        Some("Light red and grey look alike to some colour-blind readers.")
-    );
-    // The MA plot doesn't use the light shades.
-    assert_eq!(
-        look_alike_line(QuickPlot::Ma, &QuickColours::sandhill(), &[]),
-        None
-    );
-    assert_eq!(
-        look_alike_line(QuickPlot::Volcano, &QuickColours::colour_blind(), &[]),
-        None
-    );
-    // D3's orange and green, the second and third groups, for protan readers.
+fn the_colour_line_warns_only_for_colours_picked_by_hand() {
     let groups: Vec<String> = ["Vehicle", "R1881", "DHT"].map(String::from).to_vec();
+    // Sandhill's own colours never warn (Q873), even its light red and
+    // grey or D3's orange and green, and the colour-blind safe ones don't.
+    for colours in [QuickColours::sandhill(), QuickColours::colour_blind()] {
+        for plot in [QuickPlot::Volcano, QuickPlot::Ma, QuickPlot::Pca] {
+            assert_eq!(look_alike_line(plot, &colours, &groups), None);
+        }
+    }
+    // Your own: green for higher and red for lower, picked by hand.
+    let mut own = QuickColours::sandhill();
+    set_colour(&mut own, Swatch::Higher, "#2CA02C", &groups);
+    set_colour(&mut own, Swatch::Lower, "#D62728", &groups);
     assert_eq!(
-        look_alike_line(QuickPlot::Pca, &QuickColours::sandhill(), &groups).as_deref(),
-        Some("Orange and green look alike to some colour-blind readers.")
+        look_alike_line(QuickPlot::Ma, &own, &groups).as_deref(),
+        Some("Green and red look alike to some colour-blind readers.")
     );
-    assert_eq!(
-        look_alike_line(QuickPlot::Pca, &QuickColours::colour_blind(), &groups),
-        None
-    );
+    // Your own, but only a colour that doesn't clash picked: D3's orange
+    // and green, pinned from Sandhill's, say nothing.
+    let mut own = QuickColours::sandhill();
+    set_colour(&mut own, Swatch::Group(0), "#000000", &groups);
+    assert_eq!(look_alike_line(QuickPlot::Pca, &own, &groups), None);
+    // A group picked orange next to D3's orange: they look alike.
+    set_colour(&mut own, Swatch::Group(2), "#E69F00", &groups);
+    assert!(look_alike_line(QuickPlot::Pca, &own, &groups).is_some());
 }
 
 #[test]

@@ -282,23 +282,72 @@ pub fn used_colours(
     used
 }
 
-/// "Light red and grey look alike to some colour-blind readers."
+/// Whether `code` was picked by hand: neither preset's colour for its
+/// place (Sandhill's or the colour-blind safe one).
+fn picked(code: &str, presets: [&str; 2]) -> bool {
+    let colour = parse_colour(code);
+    !presets.iter().any(|preset| parse_colour(preset) == colour)
+}
+
+/// "Green and red look alike to some colour-blind readers.": only for
+/// colours picked by hand under Your own, never for Sandhill's or the
+/// colour-blind safe ones (Juanjose, 2026-12-07, Q873). A pair warns when
+/// one of its colours was picked and protan or deutan readers can hardly
+/// tell them apart.
 pub fn look_alike_line(
     plot: QuickPlot,
     colours: &QuickColours,
     groups: &[String],
 ) -> Option<String> {
+    if colours.scheme != QuickColourScheme::Own {
+        return None;
+    }
+    let (sandhill, safe) = (QuickColours::sandhill(), QuickColours::colour_blind());
+    let higher = picked(&colours.higher, [&sandhill.higher, &safe.higher]);
+    let lower = picked(&colours.lower, [&sandhill.lower, &safe.lower]);
+    let unchanged = picked(&colours.unchanged, [&sandhill.unchanged, &safe.unchanged]);
+    // Each used colour, in `used_colours`' order, with whether it was
+    // picked; the light shades go with their colour.
+    let mut flags = match plot {
+        QuickPlot::Volcano => vec![higher, higher, lower, lower, unchanged],
+        QuickPlot::Ma => vec![higher, lower, unchanged],
+        plot if uses_change_colours(plot) => vec![higher, lower],
+        _ => Vec::new(),
+    };
+    if shows_groups(plot) {
+        flags.extend(groups.iter().enumerate().map(|(at, group)| {
+            picked(
+                &colours.group(group, at),
+                [
+                    sandhill_proto::D3_GROUPS[at % sandhill_proto::D3_GROUPS.len()],
+                    sandhill_proto::OKABE_ITO_GROUPS[at % sandhill_proto::OKABE_ITO_GROUPS.len()],
+                ],
+            )
+        }));
+    }
     let used = used_colours(plot, colours, groups);
-    let (a, b) = *look_alike(&used).first()?;
+    let mut pair = None;
+    'pairs: for (i, (name_a, a)) in used.iter().enumerate() {
+        for (j, (name_b, b)) in used.iter().enumerate().skip(i + 1) {
+            if !(flags[i] || flags[j]) {
+                continue;
+            }
+            if !look_alike(&[(name_a.clone(), a.clone()), (name_b.clone(), b.clone())]).is_empty() {
+                pair = Some((name_a.clone(), name_b.clone()));
+                break 'pairs;
+            }
+        }
+    }
+    let (a, b) = pair?;
     Some(if a == b {
         "Two of these colours look alike to some colour-blind readers.".into()
     } else {
-        let mut first = a.to_string();
+        let mut first = a;
         if let Some(c) = first.get_mut(0..1) {
             c.make_ascii_uppercase();
         }
         let second = if b.starts_with('#') {
-            b.to_string()
+            b
         } else {
             b.to_lowercase()
         };
