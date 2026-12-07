@@ -3822,7 +3822,8 @@ async fn pubomixr_styles_a_grouped_plot_in_a_real_r_session() {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../PubOmixR"));
     if !source.join("DESCRIPTION").is_file() {
         eprintln!(
-            "skipping the PubOmixR plot: set SANDHILL_PUBOMIXR_SOURCE to the local 0.2.0 checkout"
+            "skipping the PubOmixR plot: set SANDHILL_PUBOMIXR_SOURCE to a local checkout of the pinned {}",
+            sandhill_daemon::quick::setup::PUBOMIXR_VERSION
         );
         return;
     }
@@ -3874,10 +3875,11 @@ async fn pubomixr_styles_a_grouped_plot_in_a_real_r_session() {
         r#"lib <- {}
 .libPaths(c(lib, .libPaths()))
 stopifnot(normalizePath(find.package("PubOmixR")) == normalizePath(file.path(lib, "PubOmixR")),
-          getNamespaceVersion("PubOmixR") == "0.2.0")
+          getNamespaceVersion("PubOmixR") == {})
 ggplot2::ggplot(iris, ggplot2::aes(Petal.Length, Petal.Width, colour = Species)) +
   ggplot2::geom_point() + PubOmixR::theme_pubomixr() + PubOmixR::scale_colour_pubomixr()"#,
-        serde_json::json!(library)
+        serde_json::json!(library),
+        serde_json::json!(sandhill_daemon::quick::setup::PUBOMIXR_VERSION)
     );
     let run = client.execute(&session, &code, None).await.unwrap().run;
     tokio::time::timeout(Duration::from_secs(90), async {
