@@ -498,6 +498,11 @@ impl Workbench {
 
     /// Shows the Console, unfolded, on its Console tab: Show in Console.
     pub fn guide_show_console(&self) {
+        // On the Guide's own session, whose runs drew what is to be seen:
+        // the Console may show a notebook's (`quick_session_changed`).
+        if let Some(Some(session)) = self.with_quick_untracked(|q| q.loaded_in.clone()) {
+            self.bottom.console.follow_document(self, session);
+        }
         let l = self.layout;
         batch(|| {
             l.unfill();

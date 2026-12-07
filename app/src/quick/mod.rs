@@ -219,6 +219,11 @@ pub struct Quick {
     pub show_differential: bool,
     /// The session the tables were loaded into.
     pub loaded_in: Option<String>,
+    /// The session the last full read of the tables finished in, having
+    /// read something or found nothing to read: a guided analysis keeps
+    /// it while it runs, whatever session the Console turns to
+    /// (`quick_session_changed`).
+    pub tables_read_in: Option<String>,
     /// What is happening, in a few words.
     pub busy: Option<String>,
     pub error: Option<String>,

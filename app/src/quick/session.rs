@@ -412,17 +412,21 @@ impl Workbench {
     }
 
     /// The R session became ready (or another one did): the tables are read
-    /// into it. A Python analysis takes only its chosen Python's session
+    /// into it, unless a guided analysis's own R, where they were read,
+    /// still runs. A Python analysis takes only its chosen Python's session
     /// (`single_cell::python::run`).
     pub fn quick_session_changed(&self, current: Option<(String, String)>, failed: Option<String>) {
-        let Some((record, analysis_read, card_read, loaded_in)) = self.with_quick_untracked(|q| {
-            (
-                q.record,
-                q.analysis.is_some(),
-                q.card_read,
-                q.loaded_in.clone(),
-            )
-        }) else {
+        let Some((record, analysis_read, card_read, loaded_in, read_in)) = self
+            .with_quick_untracked(|q| {
+                (
+                    q.record,
+                    q.analysis.is_some(),
+                    q.card_read,
+                    q.loaded_in.clone(),
+                    q.tables_read_in.clone(),
+                )
+            })
+        else {
             return;
         };
         if record == GuideRecord::Analysis && !analysis_read {
@@ -446,6 +450,21 @@ impl Workbench {
         if !card_read
             || loaded_in.as_deref() == Some(&session)
             || !language.eq_ignore_ascii_case("r")
+        {
+            return;
+        }
+        // A guided analysis keeps the R its tables were read into while
+        // that R runs: another session the Console turns to, such as a
+        // notebook's own R, is left alone, so the Guide never reads its
+        // tables into a document's kernel or runs there (as a Python
+        // analysis, `py_session_changed`). It used to follow a notebook's
+        // R while the notebook's cell ran, where the table couldn't be
+        // read, and its tab said "no variable named" (2026-12-07). A
+        // session where the read failed isn't kept, so the Guide's own R
+        // starting after it is still taken.
+        if analysis_read
+            && let Some(own) = loaded_in.filter(|own| read_in.as_ref() == Some(own))
+            && self.bottom.console.live_ids().contains(&own)
         {
             return;
         }
@@ -765,12 +784,19 @@ impl Workbench {
         let relinked = matches!(mode, TableLoad::Relinked(..));
         let recovered_counts = matches!(mode, TableLoad::Relinked(_, role) if role.is_counts());
         let new_names: Vec<String> = loaded.iter().map(|(t, _)| t.name.clone()).collect();
+        // A full read that read nothing (the session refused it, or the
+        // files are missing) left no table in the session to show.
+        let all = matches!(mode, TableLoad::All);
+        let read_nothing = all && new_names.is_empty() && !problems.is_empty();
         // The session's tables start the new conversation as @ chips.
-        if matches!(mode, TableLoad::All) {
+        if all {
             crate::agents::quick::seed_explore_files(self);
         }
         let mut shown = None;
         self.update_quick(|quick| {
+            if all && !read_nothing {
+                quick.tables_read_in = Some(session.clone());
+            }
             quick.busy = None;
             quick.error = (!problems.is_empty()).then(|| problems.join("\n"));
             for (table, symbols) in loaded {
@@ -802,7 +828,7 @@ impl Workbench {
             self.atac_group_factor();
         }
         self.quick_save_card();
-        if let Some(name) = shown {
+        if let Some(name) = shown.filter(|_| !read_nothing) {
             if matches!(mode, TableLoad::New) || !relinked && !self.guide_selected() {
                 self.quick_show(session.clone(), name);
             } else {

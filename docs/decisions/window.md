@@ -936,6 +936,14 @@ differs, this wins.
   "isn't ready in Python yet" line, Python's start and wait lines, the
   own-environment and repair lines on R and Python, and the Quality
   check's corrected rules line), on 2026-11-27.
+  The Guide keeps the R its tables were read into while that R runs,
+  as it keeps its Python: when the Console moves to a notebook's or
+  script's own kernel, or to another session picked in its kernel
+  picker, the Guide stays where it is, and Show in Console brings the
+  Guide's session back to the Console. Running a notebook in a guided
+  analysis used to move the Guide to the notebook's R while the cell
+  ran, where the count table couldn't be read, and left a table tab
+  saying "no variable named" (fixed at Juanjose's request, 2026-12-07).
   Python calculations (Juanjose, 2026-11-27): Quality check starts
   at 500 counts, 250 genes and 20% mitochondrial, with Python
   scDblFinder per sample. Hemoglobin and ribosomal percentages are
