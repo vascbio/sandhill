@@ -54,6 +54,11 @@ like PR and CI.
 - `docs/design/property-tests-plan.md`: property tests for past bugs
   and the rules the code relies on, approved by Juanjose on
   2026-12-05; built in phases.
+- `docs/design/report-slides-plan.md`: the Report step's slides and
+  scripts, and the report placing the figures the steps saved instead of
+  running them again, for the Bulk RNA-seq and ATAC-seq Guides; approved
+  by Juanjose on 2026-12-06 (Q807–Q812). Drawings in
+  `docs/design/ui/report-slides/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
