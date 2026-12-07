@@ -27,6 +27,7 @@ fn analysis() -> impl Strategy<Value = GuidedAnalysis> {
         prop::collection::vec(status(), 9),
     )
         .prop_map(|(language, statuses)| GuidedAnalysis {
+            figure_colours: None,
             reads: None,
             language,
             version: 1,

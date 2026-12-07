@@ -81,6 +81,29 @@ pub fn figure_path(project: &str, file: &str) -> Option<String> {
     .then(|| format!("{project}/{file}"))
 }
 
+/// A figure's preview in the project (`guided::figure_options`), only
+/// for PNGs directly under `.sandhill/figure-preview/`.
+pub fn preview_path(project: &str, file: &str) -> Option<String> {
+    let tail = file.strip_prefix(".sandhill/figure-preview/")?;
+    (tail.ends_with(".png") && !tail.contains(['/', '\\', '\0']) && tail != ".png")
+        .then(|| format!("{project}/{file}"))
+}
+
+/// A saved figure or a preview, read whole as a `data:` URL.
+pub async fn read_picture(
+    daemon: &crate::daemon::Daemon,
+    path: String,
+) -> Result<String, &'static str> {
+    let (_, bytes) = read_file(daemon, path).await?;
+    if !png_size(&bytes).is_some_and(|(w, h)| u64::from(w) * u64::from(h) <= MAX_PIXELS) {
+        return Err("Could not load image");
+    }
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
 /// Reads a file through the daemon in pieces, checking that it didn't
 /// change between them.
 async fn read_file(
@@ -287,6 +310,12 @@ mod tests {
         assert!(figure_path("/p", "results/figures/../secret.png").is_none());
         assert!(figure_path("/p", "results/tables/de.png").is_none());
         assert!(figure_path("/p", "results/figures/pca.pdf").is_none());
+        assert_eq!(
+            preview_path("/p", ".sandhill/figure-preview/v.png").as_deref(),
+            Some("/p/.sandhill/figure-preview/v.png")
+        );
+        assert!(preview_path("/p", ".sandhill/figure-preview/../v.png").is_none());
+        assert!(preview_path("/p", ".sandhill/analysis.json").is_none());
     }
 
     #[test]

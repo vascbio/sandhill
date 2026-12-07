@@ -314,6 +314,16 @@ sandhill_quick <- local({
 
   # A gene's label: its symbol when the card has a label column
   # (s$label) and the gene has one, else its ID, else its row number.
+  # A gene's row, found by its symbol or its ID, as written, then ignoring
+  # case; NA when it isn't there.
+  find_gene <- function(name, labels, genes) {
+    row <- match(name, labels)
+    if (is.na(row)) row <- match(name, genes)
+    if (is.na(row)) row <- match(tolower(name), tolower(labels))
+    if (is.na(row)) row <- match(tolower(name), tolower(genes))
+    row
+  }
+
   gene_labels <- function(tab, s, rows) {
     ids <- column(tab, s$gene, "gene names", optional = TRUE)
     labels <- if (is.null(ids)) as.character(rows) else as.character(ids[rows])
@@ -878,19 +888,87 @@ sandhill_quick <- local({
     "Update PubOmixR to 0.2.0 or later in Getting Ready, then restart this R session"
   }
 
-  plot_theme <- function(angled_x = FALSE, legend = "bottom") {
-    theme <- if (pubomixr_style_loaded()) PubOmixR::theme_pubomixr() else ggplot2::theme_classic(base_size = 13)
+  plot_theme <- function(angled_x = FALSE, legend = "bottom", s = NULL) {
+    # A Guide figure's text size (docs/design/figure-options-plan.md).
+    size <- figure_number(s, "text_size")
+    theme <- if (pubomixr_style_loaded()) {
+      if (is.null(size)) PubOmixR::theme_pubomixr() else PubOmixR::theme_pubomixr(base_size = size)
+    } else ggplot2::theme_classic(base_size = if (is.null(size)) 13 else size)
     theme <- theme + ggplot2::theme(legend.position = legend)
     if (angled_x) theme <- theme + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
     theme
   }
 
-  change_palette <- function() {
+  # A Guide figure's options and colours (docs/design/figure-options-plan.md),
+  # read from a request's lists or a script's vectors; none: Sandhill's.
+  figure_value <- function(s, name) {
+    value <- s$figure[[name]]
+    if (is.null(value) || !length(value)) NULL else value
+  }
+  figure_number <- function(s, name) {
+    value <- figure_value(s, name)
+    if (is.null(value)) return(NULL)
+    value <- suppressWarnings(as.numeric(unlist(value, use.names = FALSE))[1L])
+    if (is.finite(value)) value else NULL
+  }
+  figure_text <- function(s, name) {
+    value <- figure_value(s, name)
+    if (is.null(value)) return(character())
+    value <- as.character(unlist(value, use.names = FALSE))
+    value[!is.na(value)]
+  }
+  # The change colours a figure was asked to use, named as PubOmixR's are.
+  figure_change_colours <- function(s) {
+    colours <- s$colours
+    keys <- c("higher", "higher_light", "lower", "lower_light", "unchanged")
+    if (is.null(colours) || !all(keys %in% names(colours))) return(NULL)
+    colour <- function(key) as.character(unlist(colours[[key]], use.names = FALSE))[1L]
+    c(up = colour("higher"), down = colour("lower"), unchanged = colour("unchanged"),
+      up_low = colour("higher_light"), down_low = colour("lower_light"))
+  }
+
+  okabe_ito <- c("#0072B2", "#D55E00", "#009E73", "#E69F00", "#CC79A7", "#56B4E9", "#F0E442", "#000000")
+
+  # The groups' colours a figure was asked to use, for `labels` in order:
+  # each group's own (pairs from a request, or a script's named colours),
+  # else the scheme's colour for its place; NULL: Sandhill's.
+  figure_group_colours <- function(s, labels) {
+    colours <- s$colours
+    if (is.null(colours) || !length(labels)) return(NULL)
+    scheme <- as.character(unlist(colours$scheme))
+    out <- if (identical(scheme, "colour_blind")) okabe_ito[(seq_along(labels) - 1L) %% 8L + 1L]
+    own <- colours$groups
+    if (length(own)) {
+      pairs <- if (!is.null(names(own)) && all(nzchar(names(own)))) {
+        stats::setNames(as.character(unlist(own, use.names = FALSE)), names(own))
+      } else {
+        stats::setNames(vapply(own, function(p) as.character(p[[2L]]), character(1)),
+                        vapply(own, function(p) as.character(p[[1L]]), character(1)))
+      }
+      if (is.null(out)) out <- unname(default_group_colours(length(labels)))
+      hit <- labels %in% names(pairs)
+      out[hit] <- pairs[labels[hit]]
+    }
+    out
+  }
+
+  change_palette <- function(s = NULL) {
+    own <- figure_change_colours(s)
+    if (!is.null(own)) return(own)
     if (pubomixr_style_loaded()) return(PubOmixR::pubomixr_palette("change"))
     c(up = "#E41A1C", down = "#1F78B4", unchanged = "grey70")
   }
 
-  plot_scale <- function(aesthetic, groups = NULL, ...) {
+  plot_scale <- function(aesthetic, groups = NULL, ..., s = NULL) {
+    own <- if (is.null(groups)) {
+      figure_change_colours(s)
+    } else if (!is.null(figure_group_colours(s, levels(groups)))) {
+      group_palette(groups, s)
+    }
+    if (!is.null(own)) {
+      scale <- switch(aesthetic, fill = ggplot2::scale_fill_manual, colour = ggplot2::scale_colour_manual)
+      return(scale(values = own, ...))
+    }
     if (pubomixr_style_loaded()) {
       scale <- switch(aesthetic, fill = PubOmixR::scale_fill_pubomixr, colour = PubOmixR::scale_colour_pubomixr)
       return(scale(if (is.null(groups)) "change" else "groups", ...))
@@ -928,9 +1006,11 @@ sandhill_quick <- local({
     paste0(things, " with an adjusted p below ", format(cut$padj), fold, " were counted as changed.")
   }
 
-  write_figure <- function(directory, file, plot, draw, width, height) {
+  # A figure as a PNG of `width` by `height` pixels at `res` dots per inch;
+  # as an SVG or PDF the same size in inches (the plot window's devices).
+  write_figure <- function(directory, file, plot, draw, width, height, format = "png", res = 200) {
     sc_result_paths(directory)
-    part <- tempfile(".sandhill-figure-", tmpdir = directory, fileext = ".png")
+    part <- tempfile(".sandhill-figure-", tmpdir = directory, fileext = paste0(".", format))
     seed <- get0(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
     on.exit({
       unlink(part, expand = FALSE)
@@ -944,8 +1024,12 @@ sandhill_quick <- local({
     })
     was <- grDevices::dev.cur()
     # The graphics device interprets percent signs as page-number formats.
-    grDevices::png(gsub("%", "%%", part, fixed = TRUE), width = width, height = height, res = 200,
-                  type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
+    target <- gsub("%", "%%", part, fixed = TRUE)
+    switch(format,
+      svg = grDevices::svg(target, width = width / res, height = height / res),
+      pdf = grDevices::pdf(target, width = width / res, height = height / res),
+      grDevices::png(target, width = width, height = height, res = res,
+                     type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
     device <- grDevices::dev.cur()
     # The live draw already emitted any plot messages and warnings.
     tryCatch(suppressWarnings(suppressMessages(draw(plot))), finally = {
@@ -957,8 +1041,8 @@ sandhill_quick <- local({
     }
   }
 
-  finish_plot <- function(plot, facts, render, angled_x = FALSE, legend = "bottom") {
-    render(plot + plot_theme(angled_x, legend))
+  finish_plot <- function(plot, facts, render, angled_x = FALSE, legend = "bottom", s = NULL) {
+    render(plot + plot_theme(angled_x, legend, s))
     list(facts = facts)
   }
 
@@ -1003,13 +1087,18 @@ sandhill_quick <- local({
       return(list(facts = list(rows = length(changed)), output = output))
     }
     if (plot == "results_heatmap") {
-      top_up <- best(up, 50L)
-      top_down <- best(down, 50L)
+      # The figure's options: genes on each side, their names, a title.
+      shown <- figure_number(s, "genes_shown")
+      shown <- if (is.null(shown)) 50L else max(1L, as.integer(shown))
+      top_up <- best(up, shown)
+      top_down <- best(down, shown)
       changed <- c(top_up, top_down)
       title <- if (isTRUE(s$regions)) "Most significant changed regions" else "Most significant changed genes"
       if (!is.null(s$comparison)) {
         title <- paste(title, paste(s$comparison$higher, "vs", s$comparison$lower), sep = "\n")
       }
+      own_title <- figure_text(s, "title")
+      if (length(own_title)) title <- own_title[1L]
       facts <- list(genes = length(changed), up = length(top_up), down = length(top_down),
                     samples = length(s$samples))
       if (!length(changed)) {
@@ -1037,7 +1126,8 @@ sandhill_quick <- local({
                    labels_row = gene_labels(tab, s, changed), title = plot_title(title, corrected$note),
                    group_name = s$group_name, cluster_rows = FALSE, grouped_cols = TRUE,
                    gaps_row = if (length(top_up) && length(top_down)) length(top_up),
-                   height = max(1200L, 500L + 20L * length(changed)))
+                   height = max(1200L, 500L + 20L * length(changed)), s = s,
+                   show_rownames = !isFALSE(as.logical(unlist(figure_value(s, "gene_names")))[1L]))
       facts$batch <- corrected$note
       return(list(facts = facts))
     }
@@ -1064,7 +1154,7 @@ sandhill_quick <- local({
       d <- data.frame(change = factor(keys[1:2], levels = rev(keys[1:2])), n = c(length(up), length(down)))
       p <- ggplot2::ggplot(d, ggplot2::aes(x = n, y = change, fill = change)) + ggplot2::geom_col(width = 0.65) +
         ggplot2::scale_y_discrete(labels = stats::setNames(change_labels, keys)) +
-        plot_scale("fill", guide = "none") + ggplot2::labs(x = "Genes", y = NULL)
+        plot_scale("fill", guide = "none", s = s) + ggplot2::labs(x = "Genes", y = NULL)
       return(finish_plot(p, facts, render))
     }
 
@@ -1079,25 +1169,85 @@ sandhill_quick <- local({
       if (!is.null(s[["mean"]]) && !isTRUE(s$mean_log)) {
         v$baseMean <- column(tab, s[["mean"]], "average expression", numeric = TRUE)[rows]
       }
-      top <- if (is.null(s$gene)) 0L else 10L
+      # The figure's options (docs/design/figure-options-plan.md).
+      labelled <- figure_number(s, "labelled")
+      top <- if (is.null(s$gene)) 0L else if (is.null(labelled)) 10L else max(0L, as.integer(labelled))
+      typed <- figure_text(s, "label_genes")
+      typed <- unique(typed[nzchar(trimws(typed))])
+      ids <- if (!is.null(s$gene)) as.character(column(tab, s$gene, "gene names"))[rows]
+      not_found <- character()
+      no_changed <- character()
       label_genes <- NULL
       if (isTRUE(s$regions) && !is.null(v$symbol)) {
         # Many regions share a nearest gene, and vizVolcano labels every
         # row named like its top genes: Sandhill picks the rows itself.
-        v$symbol <- volcano_region_labels(v$symbol, v$log2FoldChange, v$padj, p_cutoff, lfc, top)
+        nearest <- v$symbol
+        v$symbol <- volcano_region_labels(nearest, v$log2FoldChange, v$padj, p_cutoff, lfc, top)
+        # A typed gene labels its most significant changed region; one
+        # with none is said, never labelled at an unchanged region.
+        changed_region <- is.finite(v$padj) & v$padj < p_cutoff & abs(v$log2FoldChange) > lfc
+        for (name in typed) {
+          hits <- which(nearest == name | ids == name)
+          if (!length(hits)) hits <- which(tolower(nearest) == tolower(name) | tolower(ids) == tolower(name))
+          if (!length(hits)) {
+            not_found <- c(not_found, name)
+            next
+          }
+          hits <- hits[changed_region[hits]]
+          if (!length(hits)) {
+            no_changed <- c(no_changed, name)
+            next
+          }
+          row <- hits[order(v$padj[hits], -abs(v$log2FoldChange[hits]))][1L]
+          v$symbol[row] <- nearest[row]
+        }
         label_genes <- unique(v$symbol[nzchar(v$symbol)])
         if (!length(label_genes)) label_genes <- NULL
         facts$labels <- I(as.character(label_genes))
         top <- 0L
+      } else if (length(typed)) {
+        found <- character()
+        for (name in typed) {
+          row <- if (is.null(v$symbol)) NA_integer_ else find_gene(name, v$symbol, ids)
+          if (is.na(row)) not_found <- c(not_found, name) else found <- c(found, v$symbol[row])
+        }
+        if (length(found)) label_genes <- unique(found)
       }
-      # vizVolcano prints and returns the same ggplot invisibly.
-      p <- suppressMessages(PubOmixR::vizVolcano(
+      if (length(not_found)) facts$not_found <- I(not_found)
+      if (length(no_changed)) facts$no_changed_region <- I(no_changed)
+      dots <- figure_text(s, "dots")
+      dots <- if (length(dots)) gsub(" ", "_", tolower(dots[1L]), fixed = TRUE) else "by_average"
+      if (dots != "by_average") v$baseMean <- NULL
+      titles <- figure_text(s, "group_titles")
+      title_up <- if (length(titles) >= 1L) titles[1L] else comparison$higher
+      title_down <- if (length(titles) >= 2L) titles[2L] else comparison$lower
+      blank <- function(x) if (is.null(x) || !nzchar(trimws(x))) NULL else x
+      title <- figure_text(s, "title")
+      args <- list(
         v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
         top_n_labels = top, label_genes = label_genes,
-        xlab = "log2 fold change", title = NULL,
-        title_up = comparison$higher,
-        title_down = comparison$lower
-      ))
+        xlab = "log2 fold change", title = if (length(title)) blank(title[1L]),
+        title_up = blank(title_up), title_down = blank(title_down)
+      )
+      if (dots != "by_average") args$point_size <- switch(dots, small = 0.8, large = 2, 1.2)
+      colours <- figure_change_colours(s)
+      if (!is.null(colours)) {
+        args <- c(args, list(col_up_high = colours[["up"]], col_up_low = colours[["up_low"]],
+                             col_down_high = colours[["down"]], col_down_low = colours[["down_low"]],
+                             col_ns = colours[["unchanged"]]))
+      }
+      text_size <- figure_number(s, "text_size")
+      if (!is.null(text_size)) {
+        args$label_size <- 4 * text_size / 13
+        # PubOmixR 0.3.0 sizes every text of the figure together.
+        if ("base_size" %in% names(formals(PubOmixR::vizVolcano))) args$base_size <- text_size
+      }
+      x_limit <- figure_number(s, "fold_change_limit")
+      if (!is.null(x_limit) && x_limit > 0) args$xlim <- c(-x_limit, x_limit)
+      y_limit <- figure_number(s, "significance_limit")
+      if (!is.null(y_limit) && y_limit > 0) args$ylim <- c(0, y_limit)
+      # vizVolcano prints and returns the same ggplot invisibly.
+      p <- suppressMessages(do.call(PubOmixR::vizVolcano, args))
       render(p, draw_live = FALSE)
       return(list(facts = facts))
     }
@@ -1108,24 +1258,37 @@ sandhill_quick <- local({
     rows <- rows[is.finite(average[rows]) & (isTRUE(s$mean_log) | average[rows] > 0)]
     if (!length(rows)) skip_figure("MA plot skipped because no tested genes have usable average expression values.")
     d <- data.frame(average = average[rows], fc = fc[rows], change = factor(status[rows], keys))
+    # The figure's options: dots, and the fold change axis (dots beyond it
+    # drawn at its edge, as the volcano's are).
+    dots <- figure_text(s, "dots")
+    dot_size <- if (!length(dots)) 1.2 else switch(dots[1L], small = 0.8, large = 2, 1.2)
+    limit <- figure_number(s, "fold_change_limit")
+    if (!is.null(limit) && limit > 0) d$fc <- pmax(pmin(d$fc, limit), -limit)
     p <- ggplot2::ggplot(d, ggplot2::aes(x = average, y = fc, colour = change)) +
       ggplot2::geom_hline(yintercept = c(-lfc, lfc), linetype = "dashed", colour = "grey40", linewidth = 0.5) +
-      ggplot2::geom_point(size = 1.2, alpha = 0.7) +
+      ggplot2::geom_point(size = dot_size, alpha = 0.7) +
       ggplot2::labs(x = if (regions) "Average normalised count" else "Average expression", y = fc_label)
     if (!isTRUE(s$mean_log)) p <- p + ggplot2::scale_x_log10()
-    finish_plot(p + plot_scale("colour", name = NULL, limits = keys, labels = change_labels), facts, render)
+    if (!is.null(limit) && limit > 0) p <- p + ggplot2::coord_cartesian(ylim = c(-limit, limit))
+    finish_plot(p + plot_scale("colour", name = NULL, limits = keys, labels = change_labels, s = s), facts, render,
+                s = s)
   }
 
-  group_palette <- function(groups) {
-    labels <- levels(groups)
-    n <- length(labels)
-    colours <- if (pubomixr_style_loaded()) {
+  default_group_colours <- function(n) {
+    if (pubomixr_style_loaded()) {
       PubOmixR::pubomixr_palette(n = n)
     } else if (n <= 10L) {
       ggsci::pal_d3("category10")(max(n, 1L))[seq_len(n)]
     } else {
       c(ggsci::pal_d3("category20")(20L), if (n > 20L) grDevices::hcl.colors(n - 20L, "Dark 3"))[seq_len(n)]
     }
+  }
+
+  # Each group's colour; a Guide figure's `s` can bring the project's.
+  group_palette <- function(groups, s = NULL) {
+    labels <- levels(groups)
+    colours <- figure_group_colours(s, labels)
+    if (is.null(colours)) colours <- default_group_colours(length(labels))
     stats::setNames(colours, labels)
   }
 
@@ -1198,7 +1361,11 @@ sandhill_quick <- local({
   # Z-scores are centred at zero; positive correlations can use their own span.
   draw_heatmap <- function(x, group, render, labels_row = rownames(x), title, bound = max(1, abs(x)),
                            group_name = NULL, range = NULL, cluster_rows = nrow(x) > 1L,
-                           grouped_cols = FALSE, gaps_row = NULL, height = 1200L) {
+                           grouped_cols = FALSE, gaps_row = NULL, height = 1200L, s = NULL,
+                           show_rownames = TRUE) {
+    colours <- figure_change_colours(s)
+    # The figure's text size, from pheatmap's 10 points at Sandhill's 13.
+    scale <- if (is.null(figure_number(s, "text_size"))) 1 else figure_number(s, "text_size") / 13
     need_packages(c("pheatmap", if (!is.null(group)) "ggsci"))
     gaps_col <- NULL
     if (grouped_cols && !is.null(group)) {
@@ -1208,8 +1375,10 @@ sandhill_quick <- local({
       gaps_col <- utils::head(cumsum(rle(as.integer(group))$lengths), -1L)
     }
     annotation <- if (!is.null(group)) setNames(data.frame(group, row.names = colnames(x)), plot_group_name(group_name))
-    colours <- if (!is.null(group)) setNames(list(group_palette(group)), plot_group_name(group_name))
-    stops <- if (pubomixr_style_loaded()) PubOmixR::pubomixr_palette("continuous") else
+    bands <- if (!is.null(group)) setNames(list(group_palette(group, s)), plot_group_name(group_name))
+    stops <- if (!is.null(colours)) {
+      unname(c(colours[["down"]], colours[["down_low"]], "white", colours[["up_low"]], colours[["up"]]))
+    } else if (pubomixr_style_loaded()) PubOmixR::pubomixr_palette("continuous") else
       c(change_palette()[["down"]], "#A6CEE3", "white", "#FB9A99", change_palette()[["up"]])
     gradient <- grDevices::colorRampPalette(stops)(100L)
     if (is.null(range)) range <- c(-bound, bound)
@@ -1217,9 +1386,10 @@ sandhill_quick <- local({
     p <- pheatmap::pheatmap(x, color = gradient, breaks = breaks,
                             cluster_rows = cluster_rows, cluster_cols = !grouped_cols,
                             gaps_row = gaps_row, gaps_col = gaps_col, annotation_col = annotation,
-                            annotation_colors = colours, labels_row = labels_row, main = title,
-                            border_color = NA, angle_col = 45, fontsize = 10,
-                            fontsize_row = if (nrow(x) > 30L) 6 else 9)
+                            annotation_colors = bands, labels_row = labels_row, main = title,
+                            border_color = NA, angle_col = 45, fontsize = 10 * scale,
+                            fontsize_row = (if (nrow(x) > 30L) 6 else 9) * scale,
+                            show_rownames = show_rownames)
     render(p$gtable, draw_live = FALSE, draw = draw_grid, height = height)
   }
 
@@ -1239,25 +1409,25 @@ sandhill_quick <- local({
         ggplot2::geom_col(ggplot2::aes(y = counted, fill = group)) +
         ggplot2::labs(x = NULL, y = "Usable fragments (millions)",
                       caption = "Darker: the fragments counted in the consensus regions")
-      p <- if (is.null(group)) p + ggplot2::scale_fill_manual(values = c(all = change_palette()[["down"]]), guide = "none") else
-        p + plot_scale("fill", groups = group, name = plot_group_name(s$group_name))
+      p <- if (is.null(group)) p + ggplot2::scale_fill_manual(values = c(all = change_palette(s)[["down"]]), guide = "none") else
+        p + plot_scale("fill", groups = group, name = plot_group_name(s$group_name), s = s)
       size <- function(i) list(sample = names(full)[i], millions = unname(full[i]),
                                in_regions = unname(counted[names(full)][i] / full[i]))
       return(finish_plot(p, list(smallest = size(which.min(full)), largest = size(which.max(full))),
-                         render, angled_x = TRUE))
+                         render, angled_x = TRUE, s = s))
     }
     if (plot == "library_sizes") {
       millions <- colSums(expr$x) / 1e6
       d <- data.frame(sample = factor(names(millions), levels = names(millions)), millions = unname(millions))
       p <- ggplot2::ggplot(d, ggplot2::aes(x = sample, y = millions)) + ggplot2::labs(x = NULL, y = "Total counts (millions)")
-      if (is.null(group)) p <- p + ggplot2::geom_col(fill = change_palette()[["down"]]) else {
+      if (is.null(group)) p <- p + ggplot2::geom_col(fill = change_palette(s)[["down"]]) else {
         d$group <- group
         p <- p + ggplot2::geom_col(data = d, ggplot2::aes(fill = group)) +
-          plot_scale("fill", groups = group, name = plot_group_name(s$group_name))
+          plot_scale("fill", groups = group, name = plot_group_name(s$group_name), s = s)
       }
       size <- function(i) list(sample = names(millions)[i], millions = unname(millions[i]))
       return(finish_plot(p, list(smallest = size(which.min(millions)), largest = size(which.max(millions))),
-                         render, angled_x = TRUE))
+                         render, angled_x = TRUE, s = s))
     }
 
     x <- expr$x
@@ -1268,23 +1438,19 @@ sandhill_quick <- local({
       p <- ggplot2::ggplot(d, ggplot2::aes(x = sample, y = count)) +
         ggplot2::labs(title = "Count distribution", x = NULL, y = "log2(raw count + 1)")
       if (is.null(group)) {
-        p <- p + ggplot2::geom_boxplot(fill = change_palette()[["down"]], outlier.size = 0.5)
+        p <- p + ggplot2::geom_boxplot(fill = change_palette(s)[["down"]], outlier.size = 0.5)
       } else {
         d$group <- rep(group, each = nrow(x))
         p <- p + ggplot2::geom_boxplot(data = d, ggplot2::aes(fill = group), outlier.size = 0.5) +
-          plot_scale("fill", groups = group, name = plot_group_name(s$group_name))
+          plot_scale("fill", groups = group, name = plot_group_name(s$group_name), s = s)
       }
-      return(finish_plot(p, list(genes = nrow(x), samples = ncol(x)), render, angled_x = TRUE))
+      return(finish_plot(p, list(genes = nrow(x), samples = ncol(x)), render, angled_x = TRUE, s = s))
     }
     if (plot == "gene_by_group") {
       genes <- as.character(column(tab, s$gene, "gene names"))
       if (is.null(s$show_gene) || !nzchar(s$show_gene)) fail("Choose a gene to show.")
-      # Found by its symbol or its ID, as written, then ignoring case.
       labels <- gene_labels(tab, s, seq_along(genes))
-      row <- match(s$show_gene, labels)
-      if (is.na(row)) row <- match(s$show_gene, genes)
-      if (is.na(row)) row <- match(tolower(s$show_gene), tolower(labels))
-      if (is.na(row)) row <- match(tolower(s$show_gene), tolower(genes))
+      row <- find_gene(s$show_gene, labels, genes)
       if (is.na(row)) fail(paste0("Could not find the gene '", s$show_gene, "'."))
       label <- if (is.null(group)) "Sample" else plot_group_name(s$group_name)
       if (is.null(group)) group <- factor(colnames(x), levels = colnames(x))
@@ -1321,7 +1487,7 @@ sandhill_quick <- local({
       # runs from the lowest correlation (down to the next 0.05) to 1.
       low <- floor(min(r) * 20) / 20
       draw_heatmap(r, group, render, title = plot_title("Sample correlation", corrected$note), group_name = s$group_name,
-                   bound = 1, range = if (low >= 0 && low < 1) c(low, 1))
+                   bound = 1, range = if (low >= 0 && low < 1) c(low, 1), s = s)
       return(list(facts = list(lowest = list(a = colnames(r)[pairs[i, 2L]], b = colnames(r)[pairs[i, 1L]],
                                              r = round(r[pairs[i, , drop = FALSE]], 3L)), batch = corrected$note)))
     }
@@ -1342,13 +1508,23 @@ sandhill_quick <- local({
     d <- data.frame(sample = colnames(x), pc1 = pc$x[, 1L], pc2 = pc$x[, 2L])
     p <- ggplot2::ggplot(d, ggplot2::aes(x = pc1, y = pc2)) +
       ggplot2::labs(x = sprintf("PC1 (%.1f%%)", percent[1L]), y = sprintf("PC2 (%.1f%%)", percent[2L]), subtitle = corrected$note)
-    if (is.null(group)) p <- p + ggplot2::geom_point(colour = change_palette()[["down"]], size = 2.6) else {
+    # The figure's options: dots, sample names, a title, the text size.
+    dots <- figure_text(s, "dots")
+    dot_size <- if (length(dots) && dots[1L] == "large") 4 else 2.6
+    if (is.null(group)) p <- p + ggplot2::geom_point(colour = change_palette(s)[["down"]], size = dot_size) else {
       d$group <- group
-      p <- p + ggplot2::geom_point(data = d, ggplot2::aes(colour = group), size = 2.6) +
-        plot_scale("colour", groups = group, name = plot_group_name(s$group_name))
+      p <- p + ggplot2::geom_point(data = d, ggplot2::aes(colour = group), size = dot_size) +
+        plot_scale("colour", groups = group, name = plot_group_name(s$group_name), s = s)
     }
-    p <- p + ggrepel::geom_text_repel(ggplot2::aes(label = sample), max.overlaps = Inf, seed = 42L, size = 3)
-    finish_plot(p, list(pc1 = percent[1L], pc2 = percent[2L], genes = length(selected), batch = corrected$note), render)
+    if (!isFALSE(as.logical(unlist(figure_value(s, "sample_names")))[1L])) {
+      text_size <- figure_number(s, "text_size")
+      p <- p + ggrepel::geom_text_repel(ggplot2::aes(label = sample), max.overlaps = Inf, seed = 42L,
+                                        size = if (is.null(text_size)) 3 else 3 * text_size / 13)
+    }
+    own_title <- figure_text(s, "title")
+    if (length(own_title) && nzchar(own_title[1L])) p <- p + ggplot2::labs(title = own_title[1L])
+    finish_plot(p, list(pc1 = percent[1L], pc2 = percent[2L], genes = length(selected), batch = corrected$note), render,
+                s = s)
   }
 
   enrich_plots <- function(plot, tab, s, render) {
@@ -1897,12 +2073,45 @@ sandhill_quick <- local({
     if (!gsea && kind == "gsea") fail("This is a GSEA result; use the GSEA plots.")
     comparison <- s$comparison
     title <- if (!is.null(comparison)) paste(comparison$higher, "vs", comparison$lower)
+    # The figure's options (docs/design/figure-options-plan.md): terms on
+    # each side, where names wrap, the panels' titles, the sets labelled;
+    # the text size and the project's colours need PubOmixR 0.3.0.
+    looks <- list()
+    terms <- figure_number(s, "terms")
+    if (!is.null(terms)) looks$showCategory <- max(1L, as.integer(terms))
+    wrap <- figure_number(s, "wrap")
+    if (!is.null(wrap) && plot == "enrichment_dot") looks$label_wrap <- max(10L, as.integer(wrap))
+    takes <- names(formals(PubOmixR::vizEnrichment))
+    size <- figure_number(s, "text_size")
+    if (!is.null(size) && "base_size" %in% takes) looks$base_size <- size
+    colours <- figure_change_colours(s)
+    if (!is.null(colours) && "col_up" %in% takes) {
+      looks <- c(looks, list(col_up = colours[["up"]], col_down = colours[["down"]], col_ns = colours[["unchanged"]]))
+    }
     if (gsea) {
       result <- res$result
       if (is.null(result) || !nrow(result)) skip_figure("Pathway figure skipped because no gene sets passed the cutoff.")
       facts <- list(up = sum(result$NES > 0), down = sum(result$NES < 0))
-      p <- PubOmixR::vizEnrichment(res, type = switch(plot, gsea_volcano = "volcano", gsea_ridge = "ridge", gsea_bar = "bar"),
-                                   title = title)
+      if (plot == "gsea_volcano") {
+        labelled <- figure_number(s, "labelled")
+        if (!is.null(labelled)) looks$top_n_labels <- max(0L, as.integer(labelled))
+        # Sets typed by name, as written, then ignoring case.
+        typed <- figure_text(s, "label_genes")
+        typed <- unique(typed[nzchar(trimws(typed))])
+        names <- as.character(result$term_name)
+        found <- character()
+        missing <- character()
+        for (name in typed) {
+          at <- match(name, names)
+          if (is.na(at)) at <- match(tolower(name), tolower(names))
+          if (is.na(at)) missing <- c(missing, name) else found <- c(found, names[at])
+        }
+        if (length(found)) looks$label_terms <- unique(found)
+        if (length(missing)) facts$not_found <- I(missing)
+      }
+      p <- do.call(PubOmixR::vizEnrichment, c(list(res, type = switch(plot, gsea_volcano = "volcano",
+                                                                        gsea_ridge = "ridge", gsea_bar = "bar"),
+                                                   title = title), looks))
     } else {
       terms <- function(x) {
         df <- if (is.data.frame(x)) x else x$result
@@ -1913,16 +2122,18 @@ sandhill_quick <- local({
       p <- if (plot == "enrichment_dot") {
         titles <- if (is.null(comparison)) c("Positive fold change", "Negative fold change") else
           paste(if (isTRUE(attr(res, "regions"))) "More open in" else "Higher in", c(comparison$higher, comparison$lower))
-        PubOmixR::vizEnrichment(res, type = "dot", title_up = titles[1L], title_down = titles[2L])
+        own <- figure_text(s, "panel_titles")
+        if (length(own) >= 2L) titles <- own[1:2]
+        do.call(PubOmixR::vizEnrichment, c(list(res, type = "dot", title_up = titles[1L], title_down = titles[2L]), looks))
       } else {
-        PubOmixR::vizEnrichment(res, type = "bar", title = title)
+        do.call(PubOmixR::vizEnrichment, c(list(res, type = "bar", title = title), looks))
       }
     }
     if (plot == "enrichment_dot" && facts$up && facts$down) {
       # Two panels side by side with long term names: at the kernel's 7 by
       # 7 inches the dots get no room, so this one is drawn 14 by 7.
       render(p, draw_live = FALSE, width = 2800L, height = 1400L)
-      draw_wide(p, 14, 7)
+      if (!isTRUE(attr(render, "quiet"))) draw_wide(p, 14, 7)
     } else {
       render(p)
     }
@@ -4148,16 +4359,36 @@ sandhill_quick <- local({
     drew <- FALSE
     directory <- request$figure_directory
     if (isTRUE(request$report)) directory <- NULL
+    # A figure's preview or a copy at a paper's size
+    # (docs/design/figure-options-plan.md) is drawn only into its file,
+    # never live as well: nothing reaches the Console or the session's plots.
+    quiet <- isTRUE(request$figure_quiet)
+    relative <- if (is.null(request$figure_relative)) file.path("results", "figures") else request$figure_relative
+    format <- if (is.null(request$figure_format)) "png" else request$figure_format
+    size <- function(width, height) {
+      inches <- c(request$figure_width, request$figure_height)
+      if (length(inches) != 2L) return(list(width = width, height = height, res = 200))
+      res <- if (is.null(request$figure_dpi)) 200 else request$figure_dpi
+      list(width = round(inches[[1L]] * res), height = round(inches[[2L]] * res), res = res)
+    }
     render <- function(plot, stem = request$figure_name, label = request$figure_label,
                        draw = print, draw_live = TRUE, width = 1600L, height = 1200L) {
-      if (draw_live) draw(plot)
+      if (draw_live && !quiet) draw(plot)
       drew <<- TRUE
       if (!is.null(directory)) {
-        file <- paste0(request$figure_prefix, "-", stem, ".png")
-        write_figure(directory, file, plot, draw, width, height)
-        figures[[length(figures) + 1L]] <<- list(file = file.path("results", "figures", file), label = label)
+        file <- paste0(request$figure_prefix, "-", stem, ".", format)
+        at <- size(width, height)
+        write_figure(directory, file, plot, draw, at$width, at$height, format, at$res)
+        figures[[length(figures) + 1L]] <<- list(file = file.path(relative, file), label = label)
       }
       invisible(NULL)
+    }
+    attr(render, "quiet") <- quiet
+    if (quiet) {
+      # PubOmixR's volcano and pheatmap draw as they are made: into nothing.
+      grDevices::pdf(NULL)
+      nothing <- grDevices::dev.cur()
+      on.exit(if (nothing %in% grDevices::dev.list()) grDevices::dev.off(nothing), add = TRUE)
     }
     result <- run(request, render)
     if (length(figures)) result$figures <- I(figures)

@@ -444,6 +444,7 @@ fn both_counts_side_by_side_in_each_state() {
 
 fn analysis(counts: &str) -> GuidedAnalysis {
     let mut analysis = GuidedAnalysis {
+        figure_colours: None,
         version: 1,
         kind: GuidedKind::BulkRnaseq,
         language: GuidedLanguage::R,

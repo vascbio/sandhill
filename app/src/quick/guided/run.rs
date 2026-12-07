@@ -544,6 +544,9 @@ impl Workbench {
             return;
         };
         requests.extend(quality);
+        // Its figures keep their options and the project's colours.
+        let (earlier, colours) = self.guided_figure_options_before(GuidedStepId::Quality);
+        super::figure_options::carry_options(&earlier, &mut requests, colours.as_ref());
         self.guided_run(
             Some(GuidedStepId::Quality),
             "Checking the samples…",
@@ -648,6 +651,9 @@ impl Workbench {
         };
         requests.push(request);
         let gene_ids = usable(&table.gene_ids);
+        // The figures' options, before the run replaces the requests
+        // (`figure_options::carry_options`).
+        let (earlier, colours) = self.guided_figure_options_before(GuidedStepId::Changed);
         self.guided_run(
             Some(GuidedStepId::Changed),
             "Finding changed genes…",
@@ -694,10 +700,30 @@ impl Workbench {
                     }
                 });
                 wb.quick_save_card();
-                let plots = wb.guided_changed_plots(compared);
+                let mut plots = wb.guided_changed_plots(compared);
+                carry_plot_options(&earlier, &mut plots, colours.as_ref());
                 wb.guided_plots_into(GuidedStepId::Changed, plots, false);
             },
         );
+    }
+
+    /// A step's requests as last run and the project's colours, for the
+    /// figures' options to carry over when it runs again.
+    pub(crate) fn guided_figure_options_before(
+        &self,
+        id: GuidedStepId,
+    ) -> (Vec<QuickRequest>, Option<sandhill_proto::QuickColours>) {
+        self.with_quick_untracked(|q| {
+            let analysis = q.analysis.as_ref()?;
+            Some((
+                step(analysis, id)
+                    .map(|s| s.requests.clone())
+                    .unwrap_or_default(),
+                analysis.figure_colours.clone(),
+            ))
+        })
+        .flatten()
+        .unwrap_or_default()
     }
 
     /// Plot requests for each results table that was made.
@@ -945,6 +971,7 @@ impl Workbench {
             requests.push(enrich);
         }
         let comparisons: Vec<QuickComparison> = results.into_iter().map(|(_, c)| c).collect();
+        let (earlier, colours) = self.guided_figure_options_before(GuidedStepId::Pathways);
         self.guided_run(
             Some(GuidedStepId::Pathways),
             "Finding enriched pathways…",
@@ -1012,6 +1039,7 @@ impl Workbench {
                     wb.update_quick(|q| q.card.enrichment.gmt = Some(gmt));
                 }
                 wb.quick_add_tables(tables);
+                carry_plot_options(&earlier, &mut plots, colours.as_ref());
                 wb.guided_plots_into(GuidedStepId::Pathways, plots, false);
             },
         );
@@ -1136,6 +1164,20 @@ pub fn results_of(q: &Quick) -> Vec<(QuickCardTable, QuickComparison)> {
         .collect()
 }
 
+/// The options of the earlier figures of the same kind and comparison,
+/// and the project's colours, on freshly made plot requests.
+pub(crate) fn carry_plot_options(
+    earlier: &[QuickRequest],
+    plots: &mut [(QuickRequest, String)],
+    colours: Option<&sandhill_proto::QuickColours>,
+) {
+    let mut requests: Vec<QuickRequest> = plots.iter().map(|(r, _)| r.clone()).collect();
+    super::figure_options::carry_options(earlier, &mut requests, colours);
+    for ((request, _), carried) in plots.iter_mut().zip(requests) {
+        *request = carried;
+    }
+}
+
 #[cfg(test)]
 mod save_tests;
 
@@ -1147,6 +1189,7 @@ mod tests {
     #[test]
     fn an_edit_during_a_failed_step_save_is_kept() {
         let analysis = GuidedAnalysis {
+            figure_colours: None,
             version: 1,
             kind: GuidedKind::BulkRnaseq,
             language: GuidedLanguage::R,

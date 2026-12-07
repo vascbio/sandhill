@@ -32,6 +32,7 @@ fn analysis() -> impl Strategy<Value = GuidedAnalysis> {
         prop::collection::vec(status(), 12),
     )
         .prop_map(|(kind, language, statuses)| GuidedAnalysis {
+            figure_colours: None,
             reads: None,
             language,
             version: 1,
@@ -222,6 +223,7 @@ proptest! {
         lfc in 0.0..3.0f64,
     ) {
         let mut before = GuidedAnalysis {
+figure_colours: None,
             reads: None,
             language: GuidedLanguage::R,
             version: 1,

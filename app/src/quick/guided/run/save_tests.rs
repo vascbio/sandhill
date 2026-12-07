@@ -49,6 +49,7 @@ proptest! {
         attempts in prop::collection::vec(attempt(), 1..6),
     ) {
         let before = GuidedAnalysis {
+figure_colours: None,
             version: 1,
             kind: GuidedKind::BulkRnaseq,
             language: GuidedLanguage::R,

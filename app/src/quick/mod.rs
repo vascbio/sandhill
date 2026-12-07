@@ -129,6 +129,16 @@ pub struct Inputs {
     pub keep_name: Signal<String>,
     /// Why a sample is left out of a guided analysis.
     pub reason: Signal<String>,
+    /// A Guide figure's options (`guided::figure_options`): the names
+    /// also labelled, the axes' limits, the names above the volcano, its
+    /// title, and a colour typed under Other Colour….
+    pub figure_genes: Signal<String>,
+    pub figure_fold: Signal<String>,
+    pub figure_significance: Signal<String>,
+    pub figure_up: Signal<String>,
+    pub figure_down: Signal<String>,
+    pub figure_title: Signal<String>,
+    pub figure_colour: Signal<String>,
 }
 
 impl Inputs {
@@ -149,6 +159,13 @@ impl Inputs {
             max_size: field(),
             keep_name: field(),
             reason: field(),
+            figure_genes: field(),
+            figure_fold: field(),
+            figure_significance: field(),
+            figure_up: field(),
+            figure_down: field(),
+            figure_title: field(),
+            figure_colour: field(),
         }
     }
 }
@@ -285,6 +302,8 @@ pub struct Quick {
     pub enriched: Vec<QuickRequest>,
     /// The panel open below Your samples' table (`samples`).
     pub sample_edit: Option<samples::SampleEdit>,
+    /// A Guide figure's options, open in its step (`guided::figure_options`).
+    pub figure_options: Option<guided::figure_options::Panel>,
 }
 
 #[derive(Clone)]

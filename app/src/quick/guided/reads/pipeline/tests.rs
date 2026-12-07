@@ -1081,6 +1081,7 @@ fn which_way_count_the_reads_shows() {
         READS_COUNTS, ReadsOrganism, ReadsSelection,
     };
     let mut analysis = GuidedAnalysis {
+        figure_colours: None,
         version: 1,
         kind: GuidedKind::BulkRnaseq,
         language: GuidedLanguage::R,

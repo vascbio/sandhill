@@ -501,12 +501,26 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
     Some(body)
 }
 
-/// The numbers opened, closed and in all, in PubOmixR's volcano colours.
-pub(crate) fn region_tiles(counts: DirectionalCounts, total: &'static str) -> View {
+/// The numbers opened, closed and in all, in the project's colours
+/// (`docs/design/figure-options-plan.md`), PubOmixR's unless it chose
+/// others: each colour on light, its light shade on dark.
+pub(crate) fn region_tiles(
+    counts: DirectionalCounts,
+    total: &'static str,
+    colours: &sandhill_proto::QuickColours,
+) -> View {
     let p = gp();
-    let hex = |c: u32| rgb(c).to_hsla();
-    let opened = AdaptiveColor::new(hex(0xe41a1c), hex(0xfb9a99));
-    let closed = AdaptiveColor::new(hex(0x1f78b4), hex(0xa6cee3));
+    let hex = |code: &str, fallback: u32| {
+        rgb(sandhill_proto::parse_colour(code).map_or(fallback, |c| c.as_u32())).to_hsla()
+    };
+    let opened = AdaptiveColor::new(
+        hex(&colours.higher, 0xe41a1c),
+        hex(&colours.higher_light, 0xfb9a99),
+    );
+    let closed = AdaptiveColor::new(
+        hex(&colours.lower, 0x1f78b4),
+        hex(&colours.lower_light, 0xa6cee3),
+    );
     row()
         .gap(px(look::GAP_6))
         .child(text_tile("Opened", count(counts.up), opened))

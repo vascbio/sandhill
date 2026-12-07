@@ -147,6 +147,7 @@ fn analysis(imaging: &GuidedImaging, confirmed: bool) -> GuidedAnalysis {
         steps[0].status = GuidedStatus::Done;
     }
     GuidedAnalysis {
+        figure_colours: None,
         version: 1,
         kind: GuidedKind::Immunofluorescence,
         language: GuidedLanguage::R,

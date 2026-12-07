@@ -173,6 +173,7 @@ pub(crate) mod tests {
             }),
             imaging: None,
             geo_symbol_package: None,
+            figure_colours: None,
             steps: Vec::new(),
             report_file: None,
             report_sha256: None,

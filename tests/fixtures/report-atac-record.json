@@ -963,7 +963,24 @@
        "lfc": 1.0
       },
       "label": "nearest_gene",
-      "regions": true
+      "regions": true,
+      "figure": {
+       "labelled": 5,
+       "label_genes": [
+        "KLK3",
+        "TMPRSS2"
+       ],
+       "text_size": 16.0,
+       "fold_change_limit": 4.0
+      },
+      "colours": {
+       "scheme": "colour_blind",
+       "higher": "#D55E00",
+       "higher_light": "#E8A673",
+       "lower": "#0072B2",
+       "lower_light": "#73B1D5",
+       "unchanged": "grey70"
+      }
      }
     },
     {
@@ -1345,5 +1362,13 @@
   }
  ],
  "report_file": "report.qmd",
- "report_sha256": "f108bb8a36ed4f0f32459f30544d88aa50558d646d4045edcaef4562a219739e"
+ "report_sha256": "f108bb8a36ed4f0f32459f30544d88aa50558d646d4045edcaef4562a219739e",
+ "figure_colours": {
+  "scheme": "colour_blind",
+  "higher": "#D55E00",
+  "higher_light": "#E8A673",
+  "lower": "#0072B2",
+  "lower_light": "#73B1D5",
+  "unchanged": "grey70"
+ }
 }

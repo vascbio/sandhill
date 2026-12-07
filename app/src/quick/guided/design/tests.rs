@@ -12,6 +12,7 @@ use super::{batches_line, next_batches, passed_over, skipped, small_rna_plan};
 
 fn analysis(start: DesignStart, counts: bool) -> GuidedAnalysis {
     let mut analysis = GuidedAnalysis {
+        figure_colours: None,
         version: 1,
         kind: GuidedKind::BulkRnaseq,
         language: GuidedLanguage::R,

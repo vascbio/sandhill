@@ -14,6 +14,7 @@ pub mod checks;
 pub mod client;
 mod connectors;
 mod design;
+mod figure;
 mod files;
 mod geo;
 mod git;
@@ -38,6 +39,7 @@ pub use atac::*;
 pub use cellmap::*;
 pub use connectors::*;
 pub use design::*;
+pub use figure::*;
 pub use files::*;
 pub use geo::*;
 pub use git::*;
@@ -1334,6 +1336,27 @@ pub enum Call {
         /// The Guide step asking for this run, including its saved figures if any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         guided_step: Option<GuidedStepId>,
+    },
+    /// Draws a Guide figure again with `request`'s options in `session`,
+    /// quietly, drawn only into its file and never recorded
+    /// (`docs/design/figure-options-plan.md`): a preview into
+    /// `.sandhill/figure-preview/`, or with `export` a copy at that size
+    /// and format written to its `file`. Returns [`QuickResult`], its
+    /// figure the preview's file relative to the project.
+    GuidedFigureDraw {
+        session: String,
+        project: String,
+        step: GuidedStepId,
+        request: QuickRequest,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        export: Option<FigureExport>,
+    },
+    /// Keep: moves `request`'s preview into `results/figures/`, under the
+    /// figure's own name. Returns that file, relative to the project.
+    GuidedFigureKeep {
+        project: String,
+        step: GuidedStepId,
+        request: QuickRequest,
     },
     /// Inspect the local database and review its source, size and destination.
     /// Downloads nothing. Returns [`ScsaDownloadPlan`].

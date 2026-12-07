@@ -73,6 +73,12 @@ pub fn define_code() -> String {
         request$figure_prefix <- figures$prefix
         request$figure_name <- figures$name
         request$figure_label <- figures$label
+        request$figure_relative <- figures$relative
+        request$figure_quiet <- figures$quiet
+        request$figure_format <- figures$format
+        request$figure_width <- figures$width
+        request$figure_height <- figures$height
+        request$figure_dpi <- figures$dpi
       }}
       result <- tryCatch(sandhill_quick(request), sandhill_missing_packages = function(e) {{
         list(problem = list(message = conditionMessage(e), missing_packages = I(e$packages)))
@@ -1157,9 +1163,15 @@ pub(super) fn figure_file(file: &str) -> bool {
 
 #[derive(Serialize)]
 pub(crate) struct FigureTarget {
-    directory: String,
-    prefix: &'static str,
-    plot: Option<(String, &'static str)>,
+    pub(crate) directory: String,
+    pub(crate) prefix: &'static str,
+    pub(crate) plot: Option<(String, &'static str)>,
+    /// A figure's preview or export (`figure_options`): the folder the
+    /// result names its file in, relative to the project; drawn only into
+    /// the file.
+    pub(crate) relative: Option<String>,
+    /// The export's format, width and height in inches, and dpi.
+    pub(crate) export: Option<(String, f64, f64, u32)>,
 }
 
 /// Live Guide plots and Explore's differential heatmap save figures.
@@ -1266,6 +1278,8 @@ pub(crate) fn figure_target(
         directory,
         prefix,
         plot,
+        relative: None,
+        export: None,
     }))
 }
 
@@ -1342,6 +1356,18 @@ pub(crate) fn visible_code(
                 ", name = {}, label = {}",
                 r_string(name),
                 r_string(label)
+            ));
+        }
+        if let Some(relative) = &target.relative {
+            args.push_str(&format!(
+                ", relative = {}, quiet = TRUE",
+                r_string(relative)
+            ));
+        }
+        if let Some((format, width, height, dpi)) = &target.export {
+            args.push_str(&format!(
+                ", format = {}, width = {width}, height = {height}, dpi = {dpi}",
+                r_string(format)
             ));
         }
         args.push(')');

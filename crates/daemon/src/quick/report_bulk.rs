@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use sandhill_proto::{
-    GuidedAnalysis, GuidedFigure, GuidedKind, GuidedLanguage, GuidedStep, GuidedStepId,
-    QuickRequest,
+    FigureOption, GuidedAnalysis, GuidedFigure, GuidedKind, GuidedLanguage, GuidedStep,
+    GuidedStepId, QuickDots, QuickFigure, QuickPlot, QuickRequest, QuickSettings,
 };
 use serde_json::Value;
 
@@ -940,6 +940,11 @@ fn readme(listed: &[String]) -> String {
          The scripts need R and the packages the steps used; methods.txt names them with\n\
          their versions. Sandhill writes these files again each time you write the report,\n\
          so copy a script elsewhere before changing it.\n\n\
+         Under \"How it looks\", a figure's script names the options set with Options… in\n\
+         the Guide, Sandhill's own included: colours and group_colours, text_size, and as\n\
+         the figure has them labelled, label_genes, dots, the axes' limits, group_titles,\n\
+         title, genes_shown, gene_names, sample_names, terms, wrap and panel_titles.\n\
+         Change them and run the script again; NULL keeps Sandhill's choice.\n\n\
          The figures' scripts:\n",
     );
     for line in listed {
@@ -1185,14 +1190,18 @@ fn figure_script(
     let stem = Path::new(script).file_stem()?.to_str()?;
     let target = format!("{REDRAWN}/{stem}.png");
     let mut args: Vec<(String, String)> = Vec::new();
+    // The figure's options (Options… in the Guide), after the settings.
+    let mut look: Vec<(String, String, &'static str)> = Vec::new();
     let (function, note) = match request {
         QuickRequest::Plot {
-            plot,
+            plot: kind,
             table,
-            settings,
+            settings: recorded,
             ..
         } => {
-            let plot = serde_json::to_value(plot).ok()?.as_str()?.to_owned();
+            look = look_args(*kind, recorded);
+            let plot = serde_json::to_value(kind).ok()?.as_str()?.to_owned();
+            let settings = recorded;
             let (function, load) = plot_function(&plot)?;
             if load {
                 args.push(("table".into(), r_string(files.get(table)?)));
@@ -1210,6 +1219,9 @@ fn figure_script(
             };
             keys.sort_by_key(|(key, _)| rank(key));
             for (key, value) in keys {
+                if matches!(key.as_str(), "figure" | "colours") {
+                    continue;
+                }
                 let skip = value.is_null()
                     || value == &Value::Bool(false)
                     || value.as_array().is_some_and(Vec::is_empty);
@@ -1261,15 +1273,172 @@ fn figure_script(
         step.id.label_in(kind),
         r_string(script),
     );
-    let last = args.len() - 1;
-    for (at, (name, value)) in args.iter().enumerate() {
-        out.push_str(&format!(
-            "  {name} = {value}{}\n",
-            if at == last { "" } else { "," }
-        ));
+    let file = args.pop()?;
+    for (name, value) in &args {
+        out.push_str(&format!("  {name} = {value},\n"));
     }
-    out.push_str(")\n");
+    if !look.is_empty() {
+        out.push_str("  # How it looks (Options… in the Guide). Change these and run again.\n");
+        for (name, value, note) in &look {
+            let line = format!("  {name} = {value},");
+            if note.is_empty() {
+                out.push_str(&format!("{line}\n"));
+            } else {
+                out.push_str(&format!("{line:<44}# {note}\n"));
+            }
+        }
+    }
+    out.push_str(&format!("  {} = {}\n)\n", file.0, file.1));
     Some(out)
+}
+
+/// An R character vector, or `NULL` when empty.
+fn r_strings(items: &[String]) -> String {
+    if items.is_empty() {
+        return "NULL".into();
+    }
+    let items: Vec<String> = items.iter().map(|item| r_string(item)).collect();
+    format!("c({})", items.join(", "))
+}
+
+fn r_number(value: Option<f64>) -> String {
+    value.map_or_else(|| "NULL".into(), |n| format!("{n}"))
+}
+
+/// A figure's options as its script's named arguments, Sandhill's
+/// included, so a reader sees every one (`docs/design/figure-options-plan.md`,
+/// section 4); `sandhill_settings()` in `sandhill-figures.R` gathers them
+/// back.
+fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, &'static str)> {
+    let Some(options) = sandhill_proto::figure_options(plot) else {
+        return Vec::new();
+    };
+    let drawn = QuickFigure::drawn(plot, settings);
+    let colours = settings.colours.clone().unwrap_or_default();
+    let pair = |pair: &Option<(String, String)>| {
+        pair.as_ref().map_or_else(
+            || "NULL".into(),
+            |(a, b)| r_strings(&[a.clone(), b.clone()]),
+        )
+    };
+    let mut out = Vec::new();
+    for option in options {
+        let (name, value, note) = match option {
+            FigureOption::Colours => (
+                "colours",
+                format!(
+                    "c(higher = {}, higher_light = {}, lower = {},\n              lower_light = {}, unchanged = {})",
+                    r_string(&colours.higher),
+                    r_string(&colours.higher_light),
+                    r_string(&colours.lower),
+                    r_string(&colours.lower_light),
+                    r_string(&colours.unchanged)
+                ),
+                "",
+            ),
+            FigureOption::Labelled => (
+                "labelled",
+                r_number(drawn.labelled.map(f64::from)),
+                if settings.regions {
+                    "regions labelled on each side"
+                } else {
+                    "genes labelled on each side"
+                },
+            ),
+            FigureOption::LabelGenes => (
+                "label_genes",
+                r_strings(&drawn.label_genes),
+                "also labelled, by name",
+            ),
+            FigureOption::TextSize => ("text_size", r_number(drawn.text_size), "points"),
+            FigureOption::Dots => (
+                "dots",
+                r_string(match drawn.dots {
+                    Some(QuickDots::ByAverage) => "by average",
+                    Some(QuickDots::Small) => "small",
+                    Some(QuickDots::Large) => "large",
+                    _ => "medium",
+                }),
+                if plot == QuickPlot::Volcano && sandhill_proto::has_average(settings) {
+                    "or \"small\", \"medium\", \"large\""
+                } else {
+                    "\"small\", \"medium\" or \"large\""
+                },
+            ),
+            FigureOption::FoldChangeLimit => (
+                "fold_change_limit",
+                r_number(drawn.fold_change_limit),
+                "NULL: automatic, the same both sides",
+            ),
+            FigureOption::SignificanceLimit => (
+                "significance_limit",
+                r_number(drawn.significance_limit),
+                "NULL: automatic",
+            ),
+            FigureOption::GroupTitles => ("group_titles", pair(&drawn.group_titles), ""),
+            FigureOption::Title => (
+                "title",
+                drawn
+                    .title
+                    .as_deref()
+                    .map_or_else(|| "NULL".into(), r_string),
+                if plot == QuickPlot::Volcano {
+                    "NULL: no title"
+                } else {
+                    "NULL: Sandhill's title"
+                },
+            ),
+            FigureOption::GenesShown => (
+                "genes_shown",
+                r_number(drawn.genes_shown.map(f64::from)),
+                "on each side",
+            ),
+            FigureOption::GeneNames => ("gene_names", r_bool(drawn.gene_names.unwrap_or(true)), ""),
+            FigureOption::SampleNames => (
+                "sample_names",
+                r_bool(drawn.sample_names.unwrap_or(true)),
+                "",
+            ),
+            FigureOption::Terms => (
+                "terms",
+                r_number(drawn.terms.map(f64::from)),
+                "on each side",
+            ),
+            FigureOption::Wrap => (
+                "wrap",
+                r_number(drawn.wrap.map(f64::from)),
+                "letters before a term name wraps",
+            ),
+            FigureOption::PanelTitles => ("panel_titles", pair(&drawn.panel_titles), ""),
+        };
+        out.push((name.to_string(), value, note));
+        if *option == FigureOption::Colours && sandhill_proto::shows_groups(plot) {
+            // Each group's colour as drawn, by its name.
+            let groups: Vec<String> = sandhill_proto::group_names(settings)
+                .iter()
+                .enumerate()
+                .map(|(at, group)| {
+                    format!(
+                        "{} = {}",
+                        r_name(group),
+                        r_string(&colours.group(group, at))
+                    )
+                })
+                .collect();
+            if !groups.is_empty() {
+                out.push((
+                    "group_colours".into(),
+                    format!("c({})", groups.join(", ")),
+                    "",
+                ));
+            }
+        }
+    }
+    out
+}
+
+fn r_bool(value: bool) -> String {
+    if value { "TRUE" } else { "FALSE" }.into()
 }
 
 /// An ATAC-seq Read quality figure's script: its function called with the
@@ -1539,6 +1708,186 @@ mod tests {
         );
         assert!(files["scripts/README.txt"].contains("05-volcano-r1881-vs-vehicle.R  slide 5"));
         assert!(files.contains_key("scripts/sandhill-figures.R"));
+    }
+
+    #[test]
+    fn a_figures_options_are_written_by_name_sandhills_included() {
+        let analysis = atac();
+        let deck = deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: None,
+                exists: &|_| true,
+            },
+        );
+        let files: HashMap<String, String> = scripts(&analysis, &deck).into_iter().collect();
+        let volcano = &files["scripts/05-volcano-r1881-vs-vehicle.R"];
+        let look = volcano
+            .split("  # How it looks (Options… in the Guide). Change these and run again.\n")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{volcano}"));
+        assert!(look.starts_with(
+            "  colours = c(higher = \"#D55E00\", higher_light = \"#E8A673\", lower = \"#0072B2\",\n              lower_light = \"#73B1D5\", unchanged = \"grey70\"),\n"
+        ), "{look}");
+        let noted = |line: &str, note: &str| format!("{line:<44}# {note}\n");
+        for line in [
+            noted("  labelled = 5,", "regions labelled on each side"),
+            noted(
+                "  label_genes = c(\"KLK3\", \"TMPRSS2\"),",
+                "also labelled, by name",
+            ),
+            noted("  text_size = 16,", "points"),
+            noted(
+                "  dots = \"by average\",",
+                "or \"small\", \"medium\", \"large\"",
+            ),
+            noted(
+                "  fold_change_limit = 4,",
+                "NULL: automatic, the same both sides",
+            ),
+            noted("  significance_limit = NULL,", "NULL: automatic"),
+            "  group_titles = c(\"R1881\", \"Vehicle\"),\n".to_string(),
+            noted("  title = NULL,", "NULL: no title"),
+        ] {
+            assert!(look.contains(&line), "{line}\n{look}");
+        }
+        assert!(
+            look.ends_with("  file = \"results/redrawn/05-volcano-r1881-vs-vehicle.png\"\n)\n")
+        );
+        assert!(!volcano.contains("figure = list("), "{volcano}");
+        // A figure with no options of its own: Sandhill's, written all the same.
+        let ma = files
+            .iter()
+            .find(|(name, _)| name.contains("-ma-"))
+            .map(|(_, text)| text)
+            .unwrap();
+        assert!(ma.contains("  colours = c(higher = \"#E41A1C\""), "{ma}");
+        // Figures without options have no such lines.
+        let pca = files
+            .iter()
+            .find(|(name, _)| name.contains("pca"))
+            .unwrap()
+            .1;
+        assert!(!pca.contains("How it looks"), "{pca}");
+    }
+
+    /// The R for figure tests: `SANDHILL_TEST_RSCRIPT`, else Homebrew's.
+    fn test_rscript() -> Option<std::path::PathBuf> {
+        std::env::var_os("SANDHILL_TEST_RSCRIPT")
+            .map_or_else(
+                || std::path::PathBuf::from("/opt/homebrew/bin/Rscript"),
+                std::path::PathBuf::from,
+            )
+            .canonicalize()
+            .ok()
+            .filter(|path| path.is_file())
+    }
+
+    #[test]
+    fn a_kept_figures_script_draws_the_same_picture_in_r() {
+        let Some(rscript) = test_rscript() else {
+            eprintln!(
+                "skipping a kept figure's script: R is needed (SANDHILL_TEST_RSCRIPT or /opt/homebrew/bin/Rscript)"
+            );
+            return;
+        };
+        let analysis = atac();
+        let deck = deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: None,
+                exists: &|_| true,
+            },
+        );
+        let files: HashMap<String, String> = scripts(&analysis, &deck).into_iter().collect();
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path();
+        for folder in ["scripts", "results", ".sandhill"] {
+            std::fs::create_dir_all(at.join(folder)).unwrap();
+        }
+        std::fs::write(at.join(".sandhill/quick.R"), super::super::run::SCRIPT).unwrap();
+        for name in [
+            "scripts/sandhill-figures.R",
+            "scripts/05-volcano-r1881-vs-vehicle.R",
+        ] {
+            std::fs::write(at.join(name), &files[name]).unwrap();
+        }
+        let request = analysis
+            .steps
+            .iter()
+            .flat_map(|step| &step.requests)
+            .find(|r| {
+                matches!(
+                    r,
+                    QuickRequest::Plot {
+                        plot: QuickPlot::Volcano,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        std::fs::write(
+            at.join("request.json"),
+            serde_json::to_string(request).unwrap(),
+        )
+        .unwrap();
+        // Made-up human regions near prostate genes, and their samples' values.
+        let test = r#"
+needed <- c("jsonlite", "ggplot2", "ggrepel", "PubOmixR")
+missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), needed)
+if (length(missing)) { cat("MISSING", missing, "\n"); quit(status = 0) }
+set.seed(3)
+n <- 300L
+genes <- c("KLK3", "TMPRSS2", "FKBP5", "NKX3-1", "KLK2", "AR", sprintf("LNC%03d", 7:n))
+fc <- c(3, 0.1, stats::rnorm(n - 2L, 0, 1.6))
+padj <- c(1e-9, 0.7, 10^-stats::runif(n - 2L, 0, 8))
+utils::write.csv(data.frame(region_id = sprintf("chr21:%d-%d", 1:n * 1000, 1:n * 1000 + 400),
+                            nearest_gene = genes, baseMean = round(exp(stats::runif(n, 3, 8))),
+                            log2FoldChange = fc, padj = padj),
+                 "results/region_counts_deseq2_R1881_vs_Vehicle.csv", row.names = FALSE)
+samples <- c("Vehicle_1", "Vehicle_2", "Vehicle_3", "R1881_1", "R1881_2", "R1881_3")
+values <- matrix(stats::rnorm(n * 6L, 8), n, dimnames = list(NULL, samples))
+utils::write.csv(data.frame(region_id = sprintf("chr21:%d-%d", 1:n * 1000, 1:n * 1000 + 400), values),
+                 "results/region_counts_deseq2_normalized.csv", row.names = FALSE)
+source("scripts/sandhill-figures.R")
+set.seed(1)
+source("scripts/05-volcano-r1881-vs-vehicle.R")
+# The Guide's own drawing of the recorded request, as Keep saved it.
+request <- jsonlite::fromJSON(readLines("request.json"), simplifyVector = FALSE)
+request$table <- sandhill_table("results/region_counts_deseq2_R1881_vs_Vehicle.csv")
+dir.create("guide")
+request$figure_directory <- file.path(getwd(), "guide")
+request$figure_prefix <- "kept"
+request$figure_name <- "volcano"
+request$figure_label <- "Volcano"
+request$figure_quiet <- TRUE
+set.seed(1)
+invisible(sandhill_quick(request))
+same <- identical(unname(tools::md5sum("results/redrawn/05-volcano-r1881-vs-vehicle.png")),
+                  unname(tools::md5sum("guide/kept-volcano.png")))
+stopifnot(same)
+cat("SAME\n")
+"#;
+        std::fs::write(at.join("test.R"), test).unwrap();
+        let out = std::process::Command::new(rscript)
+            .args(["--vanilla", "test.R"])
+            .current_dir(at)
+            .env("R_PROFILE_USER", "/dev/null")
+            .env("R_ENVIRON_USER", "/dev/null")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        if let Some(line) = stdout.lines().find(|l| l.starts_with("MISSING")) {
+            eprintln!("skipping a kept figure's script: R lacks{}", &line[7..]);
+            return;
+        }
+        assert!(
+            out.status.success() && stdout.contains("SAME"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     /// The made-up study as Bulk RNA-seq from reads, with the counting's

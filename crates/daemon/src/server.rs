@@ -39,6 +39,7 @@ mod cellmap_calls;
 mod compare_calls;
 mod connections;
 mod document_calls;
+mod figure_calls;
 mod file_history;
 mod help_calls;
 mod image_calls;
@@ -434,6 +435,21 @@ impl Daemon {
                 self.quick_run(session, project, request, guided_step)
                     .await?
             }
+            Call::GuidedFigureDraw {
+                session,
+                project,
+                step,
+                request,
+                export,
+            } => {
+                self.guided_figure_draw(session, project, step, request, export)
+                    .await?
+            }
+            Call::GuidedFigureKeep {
+                project,
+                step,
+                request,
+            } => self.guided_figure_keep(project, step, request).await?,
             Call::PlanScsaDownload { project } => self.plan_scsa_download(project).await?,
             Call::RunScsaDownload { project } => self.run_scsa_download(project).await?,
             Call::PathwayLibraries { project, organism } => {

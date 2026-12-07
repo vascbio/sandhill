@@ -10,6 +10,7 @@ pub(crate) mod env_actions;
 mod env_check;
 pub(crate) mod env_updates;
 pub(crate) mod environments;
+pub(crate) mod figure_options;
 pub mod folder;
 pub(crate) mod geo;
 pub(crate) mod guide_workbook;

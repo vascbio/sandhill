@@ -856,6 +856,7 @@ fn counted_analysis(counts: Option<&str>, input: &str) -> sandhill_proto::Guided
         GuidedStatus, GuidedStepId,
     };
     let mut analysis = GuidedAnalysis {
+        figure_colours: None,
         version: 1,
         kind: GuidedKind::BulkRnaseq,
         language: GuidedLanguage::R,

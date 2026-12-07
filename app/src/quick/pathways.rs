@@ -293,6 +293,8 @@ pub fn plot_request(plot: QuickPlot, settings: &QuickEnrichSettings) -> QuickReq
         table: settings.object.clone(),
         settings: Box::new(QuickSettings {
             comparison: settings.comparison.clone(),
+            // Regions' panels say "More open in" (the figure's options).
+            regions: settings.regions.is_some(),
             ..QuickSettings::default()
         }),
         output: None,

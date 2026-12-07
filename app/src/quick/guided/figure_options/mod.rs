@@ -1,0 +1,764 @@
+//! A Guide figure's options (`docs/design/figure-options-plan.md`):
+//! Options… under a figure of the Bulk RNA-seq and ATAC-seq Guides opens
+//! them in its step, in place of the step's figures. A change draws the
+//! figure again half a second later into `.sandhill/figure-preview/`,
+//! quietly; Keep makes that picture the figure's own and records its
+//! options in its request, Cancel forgets them. The colours are the
+//! project's: keeping new ones draws the step's other figures again.
+
+pub mod view;
+
+#[cfg(test)]
+mod tests;
+
+use std::time::Duration;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    Call, FigureOption, GuidedAnalysis, GuidedFigure, GuidedStatus, GuidedStepId, QuickColours,
+    QuickFigure, QuickPlot, QuickRequest, QuickResult, QuickSettings, figure_options, parse_names,
+};
+
+use super::{comparison_label, finished, step, step_mut};
+use crate::guide::figures;
+use crate::workbench::Workbench;
+
+/// A change waits this long for the next before the figure is drawn.
+const PAUSE: Duration = Duration::from_millis(500);
+/// How often a waiting preview looks whether R is free.
+const WAIT: Duration = Duration::from_millis(400);
+
+/// Which colour a swatch sets: a change colour, or the `n`-th group's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Swatch {
+    Higher,
+    Lower,
+    Unchanged,
+    Group(usize),
+}
+
+/// The options panel of one figure, open in its step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panel {
+    /// Which opening of a panel this is: answers for an earlier one are
+    /// dropped.
+    pub opened: u64,
+    pub step: GuidedStepId,
+    pub plot: QuickPlot,
+    /// The figure's table, which with `plot` names its request.
+    pub table: String,
+    /// The figure's picture in `results/figures/` and its name.
+    pub file: String,
+    pub label: String,
+    /// "R1881 vs Vehicle".
+    pub comparison: Option<String>,
+    /// The request's settings, without options.
+    pub settings: QuickSettings,
+    /// The options as chosen so far (the typed ones are read from the
+    /// window's inputs before each drawing).
+    pub figure: QuickFigure,
+    /// The project's colours as chosen so far, and as they were.
+    pub colours: QuickColours,
+    pub kept_colours: QuickColours,
+    /// The preview's picture, as a `data:` URL.
+    pub preview: Option<String>,
+    /// Bumped by every change; `drawn` is the one the preview shows and
+    /// `drawing` the one R is drawing.
+    pub generation: u64,
+    pub drawn: Option<u64>,
+    pub drawing: Option<u64>,
+    /// R is busy with a step: the preview waits.
+    pub waiting: bool,
+    /// Why the last drawing didn't change the picture.
+    pub note: Option<String>,
+    /// Names typed that the table lacks, and on ATAC-seq names with no
+    /// changed region.
+    pub not_found: Vec<String>,
+    pub no_changed: Vec<String>,
+    /// Other comparisons' volcanoes take the same options on Keep.
+    pub same_for_all: bool,
+    /// Keep was pressed while the newest options were still drawing.
+    pub keep_asked: bool,
+    pub keeping: bool,
+    /// The swatch whose Other Colour… field is open.
+    pub other_colour: Option<Swatch>,
+}
+
+impl Panel {
+    /// "Volcano options · R1881 vs Vehicle".
+    pub fn title(&self) -> String {
+        match &self.comparison {
+            Some(c) => format!("{} options · {c}", self.label),
+            None => format!("{} options", self.label),
+        }
+    }
+
+    pub fn has(&self, option: FigureOption) -> bool {
+        figure_options(self.plot).is_some_and(|options| options.contains(&option))
+    }
+
+    /// The request drawn with the options and colours as chosen.
+    pub fn request(&self) -> QuickRequest {
+        let mut settings = self.settings.clone();
+        settings.figure = Some(self.figure.clone());
+        settings.colours = Some(self.colours.clone());
+        QuickRequest::Plot {
+            plot: self.plot,
+            table: self.table.clone(),
+            settings: Box::new(settings),
+            output: None,
+        }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.drawing.is_some() || self.waiting || self.drawn != Some(self.generation)
+    }
+
+    /// Keep saves the picture drawn with exactly these options: never
+    /// one drawn before a change that failed.
+    pub fn can_keep(&self) -> bool {
+        !self.keeping && self.preview.is_some() && self.note.is_none()
+    }
+}
+
+/// The figure saved as `file` in `step`, and the request that drew it.
+pub fn figure_request<'a>(
+    analysis: &'a GuidedAnalysis,
+    id: GuidedStepId,
+    file: &str,
+) -> Option<(&'a GuidedFigure, &'a QuickRequest)> {
+    let step = step(analysis, id)?;
+    let figure = step.figures.iter().find(|f| f.file == file)?;
+    let (plot, table) = (figure.plot?, figure.table.as_deref()?);
+    let request = step.requests.iter().find(|r| same_figure(r, plot, table))?;
+    Some((figure, request))
+}
+
+fn same_figure(request: &QuickRequest, plot: QuickPlot, table: &str) -> bool {
+    matches!(request, QuickRequest::Plot { plot: p, table: t, .. } if *p == plot && t == table)
+}
+
+/// Whether a saved figure has options, and they are the user's own.
+pub fn figure_has_options(analysis: &GuidedAnalysis, id: GuidedStepId, file: &str) -> Option<bool> {
+    if !super::slides_report(analysis) {
+        return None;
+    }
+    let (_, request) = figure_request(analysis, id, file)?;
+    let QuickRequest::Plot { plot, settings, .. } = request else {
+        return None;
+    };
+    figure_options(*plot)?;
+    Some(QuickFigure::is_own(*plot, settings))
+}
+
+/// The project's colours: its own, else Sandhill's.
+pub fn project_colours(analysis: &GuidedAnalysis) -> QuickColours {
+    analysis.figure_colours.clone().unwrap_or_default()
+}
+
+/// Keep: the figure's request records the options and colours it was
+/// drawn with, its picture is the kept file, the project takes the
+/// colours, and the Report is out of date. Nothing else changes: not the
+/// step's other figures, its counts or its sentence.
+pub fn apply_keep(analysis: &mut GuidedAnalysis, panel: &Panel, kept: &str) {
+    if panel.colours != QuickColours::sandhill() || analysis.figure_colours.is_some() {
+        analysis.figure_colours = Some(panel.colours.clone());
+    }
+    if let Some(step) = step_mut(analysis, panel.step) {
+        for request in &mut step.requests {
+            if same_figure(request, panel.plot, &panel.table)
+                && let QuickRequest::Plot { settings, .. } = request
+            {
+                settings.figure = Some(panel.figure.clone());
+                settings.colours = Some(panel.colours.clone());
+            }
+        }
+        if !step.figures.iter().any(|f| f.file == kept) {
+            let mut figures = step.figures.clone();
+            figures.push(GuidedFigure {
+                file: kept.to_string(),
+                label: panel.label.clone(),
+                plot: Some(panel.plot),
+                table: Some(panel.table.clone()),
+            });
+            step.set_figures(figures);
+        }
+    }
+    report_out_of_date(analysis);
+}
+
+fn report_out_of_date(analysis: &mut GuidedAnalysis) {
+    if let Some(report) = step_mut(analysis, GuidedStepId::Report)
+        && finished(report.status)
+    {
+        report.status = GuidedStatus::OutOfDate;
+    }
+}
+
+/// The figures drawn again after Keep: with new colours, every other
+/// figure with options in the project; with "The same for every
+/// comparison's volcano", the step's other volcanoes with these options,
+/// each keeping its own group names. Each comes with its step.
+pub fn redraws(analysis: &GuidedAnalysis, panel: &Panel) -> Vec<(GuidedStepId, QuickRequest)> {
+    let recolour = panel.colours != panel.kept_colours;
+    let mut out = Vec::new();
+    for step in &analysis.steps {
+        if !finished(step.status) && step.id != panel.step {
+            continue;
+        }
+        for request in &step.requests {
+            let QuickRequest::Plot {
+                plot,
+                table,
+                settings,
+                output,
+            } = request
+            else {
+                continue;
+            };
+            let shown = step
+                .figures
+                .iter()
+                .any(|f| f.plot == Some(*plot) && f.table.as_deref() == Some(table));
+            if (step.id == panel.step && *plot == panel.plot && *table == panel.table)
+                || figure_options(*plot).is_none()
+                || !shown
+            {
+                continue;
+            }
+            let mut settings = settings.clone();
+            let mut changed = false;
+            if panel.same_for_all && step.id == panel.step && *plot == panel.plot {
+                let mut figure = panel.figure.clone();
+                figure.group_titles = settings
+                    .figure
+                    .as_ref()
+                    .and_then(|f| f.group_titles.clone());
+                settings.figure = Some(figure);
+                changed = true;
+            }
+            if recolour {
+                settings.colours = Some(panel.colours.clone());
+                changed = true;
+            }
+            if changed {
+                out.push((
+                    step.id,
+                    QuickRequest::Plot {
+                        plot: *plot,
+                        table: table.clone(),
+                        settings,
+                        output: output.clone(),
+                    },
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// After a step's plot requests are made fresh (it ran again): each takes
+/// the options of the earlier request for the same kind of figure and the
+/// same comparison, never matched by its table's name (which holds the
+/// method), and the project's colours.
+pub fn carry_options(
+    earlier: &[QuickRequest],
+    fresh: &mut [QuickRequest],
+    colours: Option<&QuickColours>,
+) {
+    for request in fresh {
+        let QuickRequest::Plot { plot, settings, .. } = request else {
+            continue;
+        };
+        if figure_options(*plot).is_none() {
+            continue;
+        }
+        let before = earlier.iter().find_map(|r| match r {
+            QuickRequest::Plot {
+                plot: p,
+                settings: s,
+                ..
+            } if p == plot && s.comparison == settings.comparison => Some(s),
+            _ => None,
+        });
+        if let Some(before) = before {
+            settings.figure = before.figure.clone();
+        }
+        if let Some(colours) = colours {
+            settings.colours = Some(colours.clone());
+        }
+    }
+}
+
+/// A number typed for an axis: empty (or not a positive number) is
+/// automatic.
+fn limit(text: &str) -> Option<f64> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite() && *n > 0.0)
+}
+
+/// A title typed: `None` when empty.
+fn typed(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Bumped by each keystroke in the panel's fields.
+static TYPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+impl Workbench {
+    /// Options… under a figure: its options in its step, drawn at once
+    /// with the code of today (an older picture can differ a little).
+    pub fn figure_options_open(&self, id: GuidedStepId, file: &str) {
+        let Some(analysis) = self.guided_analysis() else {
+            return;
+        };
+        let Some((figure, request)) = figure_request(&analysis, id, file) else {
+            return;
+        };
+        let QuickRequest::Plot {
+            plot,
+            table,
+            settings,
+            ..
+        } = request
+        else {
+            return;
+        };
+        let drawn = QuickFigure::drawn(*plot, settings);
+        let mut plain = (**settings).clone();
+        plain.figure = None;
+        plain.colours = None;
+        let colours = project_colours(&analysis);
+        let panel = Panel {
+            opened: OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            step: id,
+            plot: *plot,
+            table: table.clone(),
+            file: figure.file.clone(),
+            label: figure.label.clone(),
+            comparison: settings.comparison.as_ref().map(comparison_label),
+            settings: plain,
+            figure: drawn.clone(),
+            colours: colours.clone(),
+            kept_colours: colours,
+            preview: None,
+            generation: 1,
+            drawn: None,
+            drawing: None,
+            waiting: false,
+            note: None,
+            not_found: Vec::new(),
+            no_changed: Vec::new(),
+            same_for_all: false,
+            keep_asked: false,
+            keeping: false,
+            other_colour: None,
+        };
+        self.figure_inputs_from(&drawn);
+        self.update_quick(|q| q.figure_options = Some(panel));
+        self.figure_options_draw_when_free(1);
+    }
+
+    /// The typed fields as the options have them.
+    fn figure_inputs_from(&self, figure: &QuickFigure) {
+        let number = |n: Option<f64>| n.map(|n| format!("{n}")).unwrap_or_default();
+        let (up, down) = figure
+            .group_titles
+            .clone()
+            .or_else(|| figure.panel_titles.clone())
+            .unwrap_or_default();
+        let values = [
+            figure.label_genes.join(", "),
+            number(figure.fold_change_limit),
+            number(figure.significance_limit),
+            up,
+            down,
+            figure.title.clone().unwrap_or_default(),
+        ];
+        self.with_quick_untracked(|q| {
+            if let Some(inputs) = q.inputs {
+                for (signal, value) in [
+                    inputs.figure_genes,
+                    inputs.figure_fold,
+                    inputs.figure_significance,
+                    inputs.figure_up,
+                    inputs.figure_down,
+                    inputs.figure_title,
+                ]
+                .into_iter()
+                .zip(values)
+                {
+                    signal.set(value);
+                }
+                inputs.figure_colour.set(String::new());
+            }
+        });
+    }
+
+    /// Changes the panel's options or colours, then draws them half a
+    /// second after the last change.
+    pub fn figure_options_change(&self, change: impl FnOnce(&mut Panel)) {
+        let mut generation = None;
+        self.update_quick(|q| {
+            if let Some(panel) = q.figure_options.as_mut() {
+                change(panel);
+                panel.generation += 1;
+                generation = Some(panel.generation);
+            }
+        });
+        if let Some(generation) = generation {
+            self.figure_options_redraw_later(generation);
+        }
+    }
+
+    /// A typed field changed: read once typing pauses, so the panel isn't
+    /// drawn again under the keyboard.
+    pub fn figure_options_typed(&self) {
+        let typing = TYPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let wb = self.clone();
+        self.task(async move {
+            timer(PAUSE).await;
+            if TYPED.load(std::sync::atomic::Ordering::Relaxed) == typing {
+                wb.figure_options_read_typed(true);
+            }
+        });
+    }
+
+    /// The typed fields into the panel's options, drawn at once when they
+    /// changed; whether they did.
+    fn figure_options_read_typed(&self, draw_now: bool) -> bool {
+        let read = |pick: fn(&crate::quick::Inputs) -> Signal<String>| self.quick_input(pick);
+        let genes = parse_names(&read(|i| i.figure_genes));
+        let fold = limit(&read(|i| i.figure_fold));
+        let significance = limit(&read(|i| i.figure_significance));
+        let up = read(|i| i.figure_up).trim().to_string();
+        let down = read(|i| i.figure_down).trim().to_string();
+        let title = typed(&read(|i| i.figure_title));
+        let mut generation = None;
+        self.update_quick(|q| {
+            let Some(panel) = q.figure_options.as_mut() else {
+                return;
+            };
+            let mut figure = panel.figure.clone();
+            figure.label_genes = genes;
+            figure.fold_change_limit = fold;
+            figure.significance_limit = significance;
+            if panel.has(FigureOption::GroupTitles) {
+                figure.group_titles = Some((up, down));
+            } else if panel.has(FigureOption::PanelTitles) {
+                figure.panel_titles = Some((up, down));
+            }
+            if panel.has(FigureOption::Title) {
+                figure.title = title;
+            }
+            if figure != panel.figure {
+                panel.figure = figure;
+                panel.generation += 1;
+                generation = Some(panel.generation);
+            }
+        });
+        if let Some(generation) = generation
+            && draw_now
+        {
+            self.figure_options_draw_when_free(generation);
+        }
+        generation.is_some()
+    }
+
+    fn figure_options_redraw_later(&self, generation: u64) {
+        let wb = self.clone();
+        self.task(async move {
+            timer(PAUSE).await;
+            wb.figure_options_draw_when_free(generation);
+        });
+    }
+
+    /// Draws `generation` once R is free, unless a newer change came.
+    fn figure_options_draw_when_free(&self, generation: u64) {
+        let wb = self.clone();
+        self.task(async move {
+            loop {
+                let state = wb
+                    .with_quick_untracked(|q| {
+                        let panel = q.figure_options.as_ref()?;
+                        Some((
+                            panel.generation,
+                            panel.drawing,
+                            q.busy.is_some() || q.guide_draft.is_some() || q.loaded_in.is_none(),
+                        ))
+                    })
+                    .flatten();
+                let Some((newest, drawing, busy)) = state else {
+                    return;
+                };
+                if newest != generation || drawing.is_some() {
+                    // A newer change draws itself; a drawing in flight
+                    // draws the newest when it ends.
+                    return;
+                }
+                if !busy {
+                    break;
+                }
+                wb.update_quick(|q| {
+                    if let Some(panel) = q.figure_options.as_mut() {
+                        panel.waiting = true;
+                    }
+                });
+                timer(WAIT).await;
+            }
+            wb.figure_options_draw();
+        });
+    }
+
+    /// Draws the panel's newest options into the preview.
+    fn figure_options_draw(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some((session, panel)) = self
+            .with_quick_untracked(|q| Some((q.loaded_in.clone()?, q.figure_options.clone()?)))
+            .flatten()
+        else {
+            return;
+        };
+        let generation = panel.generation;
+        self.update_quick(|q| {
+            if let Some(p) = q.figure_options.as_mut() {
+                p.drawing = Some(generation);
+                p.waiting = false;
+            }
+        });
+        let call = daemon.call::<QuickResult>(Call::GuidedFigureDraw {
+            session,
+            project: project.clone(),
+            step: panel.step,
+            request: panel.request(),
+            export: None,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let outcome = match call.await {
+                Ok(result) => match result.figures.first() {
+                    Some(figure) => match figures::preview_path(&project, &figure.file) {
+                        Some(path) => match figures::read_picture(&daemon, path).await {
+                            Ok(url) => Ok((url, result)),
+                            Err(why) => Err(why.to_string()),
+                        },
+                        None => Err("The preview isn't where Sandhill draws previews.".into()),
+                    },
+                    None => Err(result
+                        .sentence
+                        .or(result.problem.map(|p| p.message))
+                        .unwrap_or_else(|| "R drew nothing with these options.".into())),
+                },
+                Err(err) => Err(format!("{err:#}")),
+            };
+            let mut again = None;
+            let mut keep = false;
+            wb.update_quick(|q| {
+                let Some(p) = q
+                    .figure_options
+                    .as_mut()
+                    .filter(|p| p.opened == panel.opened)
+                else {
+                    return;
+                };
+                p.drawing = None;
+                match outcome {
+                    Ok((url, result)) => {
+                        p.preview = Some(url);
+                        p.drawn = Some(generation);
+                        p.note = None;
+                        let names = |key: &str| -> Vec<String> {
+                            result.facts[key]
+                                .as_array()
+                                .map(|names| {
+                                    names
+                                        .iter()
+                                        .filter_map(|n| n.as_str().map(str::to_string))
+                                        .collect()
+                                })
+                                .unwrap_or_default()
+                        };
+                        p.not_found = names("not_found");
+                        p.no_changed = names("no_changed_region");
+                    }
+                    Err(why) => {
+                        // The last picture stays; one line says why.
+                        p.drawn = Some(generation);
+                        p.note = Some(why);
+                    }
+                }
+                if p.generation != generation {
+                    again = Some(p.generation);
+                } else if p.keep_asked {
+                    p.keep_asked = false;
+                    keep = p.can_keep();
+                }
+            });
+            if let Some(newest) = again {
+                wb.figure_options_draw_when_free(newest);
+            } else if keep {
+                wb.figure_options_keep();
+            }
+        });
+    }
+
+    /// Reset to Sandhill's: every option of this figure as Sandhill draws
+    /// it; the project's colours stay (they have their own reset).
+    pub fn figure_options_reset(&self) {
+        let Some(sandhill) = self
+            .with_quick_untracked(|q| {
+                let p = q.figure_options.as_ref()?;
+                Some(QuickFigure::sandhill(p.plot, &p.settings))
+            })
+            .flatten()
+        else {
+            return;
+        };
+        self.figure_inputs_from(&sandhill);
+        self.figure_options_change(move |panel| panel.figure = sandhill);
+    }
+
+    /// Cancel (or Escape): the panel closes and nothing changes.
+    pub fn figure_options_cancel(&self) {
+        self.update_quick(|q| q.figure_options = None);
+    }
+
+    /// Keep: the preview becomes the figure's picture and its options are
+    /// recorded; with new colours, the other figures are drawn again.
+    pub fn figure_options_keep(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        // Typing not read yet is drawn first, then kept.
+        TYPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.figure_options_read_typed(false);
+        let Some(panel) = self
+            .with_quick_untracked(|q| q.figure_options.clone())
+            .flatten()
+        else {
+            return;
+        };
+        if panel.keeping {
+            return;
+        }
+        if panel.busy() {
+            // Kept once the newest options are drawn.
+            self.update_quick(|q| {
+                if let Some(p) = q.figure_options.as_mut() {
+                    p.keep_asked = true;
+                }
+            });
+            if panel.drawing.is_none() && !panel.waiting {
+                self.figure_options_draw_when_free(panel.generation);
+            }
+            return;
+        }
+        if !panel.can_keep() {
+            return;
+        }
+        self.update_quick(|q| {
+            if let Some(p) = q.figure_options.as_mut() {
+                p.keeping = true;
+                p.keep_asked = false;
+            }
+        });
+        let call = daemon.call::<String>(Call::GuidedFigureKeep {
+            project,
+            step: panel.step,
+            request: panel.request(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            match call.await {
+                Ok(kept) => {
+                    let mut again = Vec::new();
+                    wb.guided_update(|analysis| {
+                        apply_keep(analysis, &panel, &kept);
+                        again = redraws(analysis, &panel);
+                    });
+                    wb.update_quick(|q| q.figure_options = None);
+                    wb.guide.figures.invalidate(panel.step);
+                    wb.guided_redraw_figures(again);
+                }
+                Err(err) => wb.update_quick(|q| {
+                    if let Some(p) = q.figure_options.as_mut() {
+                        p.keeping = false;
+                        p.note = Some(format!("Could not keep the figure: {err:#}"));
+                    }
+                }),
+            }
+        });
+    }
+
+    /// Draws `figures` again in their steps, one after another, saying
+    /// "Drawing the figures again: 2 of 3…", and records each as drawn.
+    pub fn guided_redraw_figures(&self, figures: Vec<(GuidedStepId, QuickRequest)>) {
+        if figures.is_empty() {
+            return;
+        }
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some(session) = self.with_quick_untracked(|q| q.loaded_in.clone()).flatten() else {
+            return;
+        };
+        let total = figures.len();
+        let wb = self.clone();
+        self.update_quick(|q| q.busy = Some(format!("Drawing the figures again: 1 of {total}…")));
+        self.task(async move {
+            let mut drawn = Vec::new();
+            let mut failed = None;
+            for (at, (id, request)) in figures.into_iter().enumerate() {
+                wb.update_quick(|q| {
+                    q.busy = Some(format!("Drawing the figures again: {} of {total}…", at + 1));
+                });
+                let run = daemon
+                    .call::<QuickResult>(Call::QuickRun {
+                        session: session.clone(),
+                        project: project.clone(),
+                        request: request.clone(),
+                        guided_step: Some(id),
+                    })
+                    .await;
+                match run {
+                    Ok(result) if result.problem.is_none() && !result.figures.is_empty() => {
+                        drawn.push((id, request));
+                    }
+                    Ok(result) => {
+                        failed = result.sentence.or(result.problem.map(|p| p.message));
+                    }
+                    Err(err) => failed = Some(format!("{err:#}")),
+                }
+            }
+            wb.guided_update(|analysis| {
+                for (id, request) in &drawn {
+                    let QuickRequest::Plot { plot, table, .. } = request else {
+                        continue;
+                    };
+                    if let Some(step) = step_mut(analysis, *id) {
+                        for recorded in &mut step.requests {
+                            if same_figure(recorded, *plot, table) {
+                                *recorded = request.clone();
+                            }
+                        }
+                    }
+                }
+            });
+            let steps: std::collections::HashSet<GuidedStepId> =
+                drawn.iter().map(|(id, _)| *id).collect();
+            for id in steps {
+                wb.guide.figures.invalidate(id);
+            }
+            wb.update_quick(|q| {
+                q.busy = None;
+                q.error = failed;
+            });
+        });
+    }
+}

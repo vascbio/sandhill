@@ -168,6 +168,7 @@ fn analysis_with(compare: Option<GuidedStep>, organism: &str) -> GuidedAnalysis 
         *slot = compare;
     }
     GuidedAnalysis {
+        figure_colours: None,
         reads: None,
         version: 1,
         kind: GuidedKind::SingleCell,

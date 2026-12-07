@@ -1,0 +1,973 @@
+//! The options panel (drawn as `fo` in `docs/design/ui/figure-options/`):
+//! the figure as large as fits on the left, a 280-point column of options
+//! in groups on the right, Reset to Sandhill's, Cancel and Keep under them.
+//! It takes the place of the step's figures and its notes.
+
+use std::rc::Rc;
+
+use nsh_core::element::desktop::{MenuItem, popup_menu};
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    FigureOption, LABELLED_CHOICES, NAMED_COLOURS, QuickColourScheme, QuickColours, QuickDots,
+    QuickPlot, QuickRequest, TEXT_SIZES, colour_name, dots_choices, group_names, has_average,
+    look_alike, parse_colour, shows_groups,
+};
+
+use super::super::view::{Shown, bold, row, t, thumbnail_box};
+use super::{Panel, Swatch, redraws};
+use crate::icons::icon;
+use crate::look;
+use crate::quick::view::{field, gp, line, small_button};
+use crate::welcome::widgets::{Kind, checkbox};
+use crate::workbench::Workbench;
+
+/// The options' column, and the width of a label in it.
+const COLUMN: f32 = 280.0;
+const LABEL: f32 = 104.0;
+const CONTROL: f32 = COLUMN - LABEL - look::GAP_6;
+
+type Act = Rc<dyn Fn()>;
+
+/// The panel, in place of the step's figures and notes.
+pub fn panel(s: &Shown, panel: &Panel) -> View {
+    let p = gp();
+    let wb = s.wb.clone();
+    let escape = wb.clone();
+    on_key("escape", move |_| escape.figure_options_cancel());
+    let status = if panel.keeping {
+        "Keeping…"
+    } else if panel.waiting {
+        "Waiting for R…"
+    } else if panel.drawing.is_some() || panel.drawn != Some(panel.generation) {
+        "Redrawing…"
+    } else {
+        ""
+    };
+    let head = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .child(bold(format!("{} options", panel.label)))
+        .children(
+            panel
+                .comparison
+                .as_ref()
+                .map(|c| line(format!("· {c}"), p.muted)),
+        )
+        .child(view().flex_1())
+        .child(line(status, p.muted).test_id("figure-options-status"));
+    let mut figure =
+        view().flex_1().min_w(px(0.0)).gap(px(look::GAP_4)).child(
+            thumbnail_box(panel.preview.clone(), "Drawing…").test_id("figure-options-picture"),
+        );
+    if let Some(note) = &panel.note {
+        figure = figure.child(line(note.clone(), p.err).test_id("figure-options-note"));
+    }
+    if panel.figure.fold_change_limit.is_some() || panel.figure.significance_limit.is_some() {
+        figure = figure.child(line(
+            "Dots beyond an axis limit are drawn at its edge.",
+            p.muted,
+        ));
+    }
+    let body = view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_12))
+        .child(figure)
+        .child(options(s, panel));
+    let mut card = view()
+        .w_full()
+        .gap(px(look::GAP_8))
+        .p(px(look::GAP_8))
+        .border_1()
+        .border_color(p.line)
+        .rounded(px(12.0))
+        .test_id("figure-options")
+        .child(head)
+        .child(body);
+    if let Some(tick) = same_for_all(s, panel) {
+        card = card.child(tick);
+    }
+    card.child(foot(s, panel))
+}
+
+/// The options in groups, each only where the figure has them.
+fn options(s: &Shown, panel: &Panel) -> View {
+    let mut col = view()
+        .w(px(COLUMN))
+        .flex_none()
+        .gap(px(look::GAP_8))
+        .test_id("figure-options-column");
+    if panel.has(FigureOption::Colours) {
+        col = col.child(colours(s, panel));
+    }
+    if [
+        FigureOption::Labelled,
+        FigureOption::LabelGenes,
+        FigureOption::GenesShown,
+        FigureOption::GeneNames,
+        FigureOption::SampleNames,
+        FigureOption::Terms,
+        FigureOption::Wrap,
+    ]
+    .iter()
+    .any(|&o| panel.has(o))
+    {
+        col = col.child(labels(s, panel));
+    }
+    if panel.has(FigureOption::TextSize) || panel.has(FigureOption::Dots) {
+        col = col.child(text_and_dots(s, panel));
+    }
+    if panel.has(FigureOption::FoldChangeLimit) || panel.has(FigureOption::SignificanceLimit) {
+        col = col.child(axes(s, panel));
+    }
+    if panel.has(FigureOption::GroupTitles)
+        || panel.has(FigureOption::PanelTitles)
+        || panel.has(FigureOption::Title)
+    {
+        col = col.child(titles(s, panel));
+    }
+    col
+}
+
+fn group(name: &str) -> View {
+    view().gap(px(look::GAP_4)).child(bold(name.to_string()))
+}
+
+/// A label and its control, on one line.
+fn option_row(label: &str, control: View) -> View {
+    let p = gp();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .min_w(px(0.0))
+        .child(
+            line(label.to_string(), p.muted)
+                .w(px(LABEL))
+                .flex_none()
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail),
+        )
+        .child(control)
+}
+
+/// A dropdown's face; its menu of `items` (`None` separates).
+fn dropdown(
+    value: &str,
+    swatch: Option<&str>,
+    width: f32,
+    id: &str,
+    items: Vec<Option<(String, bool, Act)>>,
+) -> View {
+    let p = gp();
+    let mut face = view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .w(px(width))
+        .h(move || px(look::control_row()))
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.bg)
+        .cursor_pointer()
+        .role(AccessibilityRole::Button)
+        .label(value.to_string())
+        .test_id(id)
+        .on_press(move || {
+            let menu = items
+                .iter()
+                .map(|item| match item {
+                    Some((label, on, act)) => {
+                        let act = act.clone();
+                        MenuItem::new(label.clone())
+                            .checked(*on)
+                            .on_select(move || act())
+                    }
+                    None => MenuItem::separator(),
+                })
+                .collect();
+            drop(popup_menu(menu));
+        });
+    if let Some(colour) = swatch.and_then(parse_colour) {
+        face = face.child(crate::quick::guided::images::view::swatch(look::both(
+            colour.as_u32(),
+            colour.as_u32(),
+        )));
+    }
+    face.child(
+        t(value.to_string())
+            .number_of_lines(1)
+            .text_overflow(nsh_core::EllipsizeMode::Tail)
+            .flex_1()
+            .min_w(px(0.0)),
+    )
+    .child(icon("chevron.down", look::icon_tick, p.muted))
+}
+
+fn act(wb: &Workbench, change: impl Fn(&mut Panel) + 'static) -> Act {
+    let wb = wb.clone();
+    Rc::new(move || wb.figure_options_change(&change))
+}
+
+/// The names of the higher, lower and not changed colours' rows.
+fn change_names(panel: &Panel) -> [String; 3] {
+    let more = if panel.settings.regions {
+        "More open in"
+    } else {
+        "Higher in"
+    };
+    match &panel.settings.comparison {
+        Some(c) => [
+            format!("{more} {}", c.higher),
+            format!("{more} {}", c.lower),
+            "Not changed".into(),
+        ],
+        None => ["Higher".into(), "Lower".into(), "Not changed".into()],
+    }
+}
+
+/// Whether a figure of `plot` uses the higher, lower and not changed
+/// colours (the heatmaps' scales are made from them).
+pub fn uses_change_colours(plot: QuickPlot) -> bool {
+    matches!(
+        plot,
+        QuickPlot::Volcano | QuickPlot::Ma | QuickPlot::ResultsHeatmap | QuickPlot::Correlation
+    ) || !shows_groups(plot)
+}
+
+/// The colours a figure of `plot` uses, named, for the colour-blind
+/// check: its change colours and its groups' colours.
+pub fn used_colours(
+    plot: QuickPlot,
+    colours: &QuickColours,
+    groups: &[String],
+) -> Vec<(String, String)> {
+    let named = |code: &String| (colour_name(code), code.clone());
+    let mut used = match plot {
+        QuickPlot::Volcano => vec![
+            named(&colours.higher),
+            named(&colours.higher_light),
+            named(&colours.lower),
+            named(&colours.lower_light),
+            named(&colours.unchanged),
+        ],
+        QuickPlot::Ma => vec![
+            named(&colours.higher),
+            named(&colours.lower),
+            named(&colours.unchanged),
+        ],
+        plot if uses_change_colours(plot) => {
+            vec![named(&colours.higher), named(&colours.lower)]
+        }
+        _ => Vec::new(),
+    };
+    if shows_groups(plot) {
+        used.extend(
+            groups
+                .iter()
+                .enumerate()
+                .map(|(at, group)| named(&colours.group(group, at))),
+        );
+    }
+    used
+}
+
+/// "Light red and grey look alike to some colour-blind readers."
+pub fn look_alike_line(
+    plot: QuickPlot,
+    colours: &QuickColours,
+    groups: &[String],
+) -> Option<String> {
+    let used = used_colours(plot, colours, groups);
+    let (a, b) = *look_alike(&used).first()?;
+    Some(if a == b {
+        "Two of these colours look alike to some colour-blind readers.".into()
+    } else {
+        let mut first = a.to_string();
+        if let Some(c) = first.get_mut(0..1) {
+            c.make_ascii_uppercase();
+        }
+        let second = if b.starts_with('#') {
+            b.to_string()
+        } else {
+            b.to_lowercase()
+        };
+        format!("{first} and {second} look alike to some colour-blind readers.")
+    })
+}
+
+fn colours(s: &Shown, panel: &Panel) -> View {
+    let p = gp();
+    let wb = &s.wb;
+    let scheme = panel.colours.scheme;
+    let schemes = [
+        QuickColourScheme::Sandhill,
+        QuickColourScheme::ColourBlind,
+        QuickColourScheme::Own,
+    ]
+    .into_iter()
+    .map(|choice| {
+        Some((
+            choice.label().to_string(),
+            choice == scheme,
+            act(wb, move |panel| match choice {
+                QuickColourScheme::Own => panel.colours.scheme = QuickColourScheme::Own,
+                _ => panel.colours = QuickColours::of(choice),
+            }),
+        ))
+    })
+    .collect();
+    let mut g = group("Colours")
+        .child(line("For every figure in this project", p.muted))
+        .child(dropdown(
+            scheme.label(),
+            None,
+            COLUMN,
+            "figure-options-scheme",
+            schemes,
+        ));
+    let mut swatches: Vec<(Swatch, String, String, String)> = Vec::new();
+    if uses_change_colours(panel.plot) {
+        let names = change_names(panel);
+        for ((swatch, colour, id), name) in [
+            (Swatch::Higher, &panel.colours.higher, "higher"),
+            (Swatch::Lower, &panel.colours.lower, "lower"),
+            (Swatch::Unchanged, &panel.colours.unchanged, "unchanged"),
+        ]
+        .into_iter()
+        .zip(names)
+        {
+            swatches.push((swatch, colour.clone(), id.to_string(), name));
+        }
+    }
+    let groups = group_names(&panel.settings);
+    if shows_groups(panel.plot) {
+        for (at, group) in groups.iter().enumerate() {
+            swatches.push((
+                Swatch::Group(at),
+                panel.colours.group(group, at),
+                format!("group-{at}"),
+                group.clone(),
+            ));
+        }
+    }
+    for (swatch, colour, id, name) in swatches {
+        g = g.child(option_row(&name, swatch_menu(wb, swatch, &colour, &id)));
+        if panel.other_colour == Some(swatch) {
+            g = g.child(other_colour(wb, swatch));
+        }
+    }
+    if let Some(warning) = look_alike_line(panel.plot, &panel.colours, &groups) {
+        let mut warn = view()
+            .gap(px(look::GAP_4))
+            .test_id("figure-options-colour-warning")
+            .child(line(warning, p.warn));
+        if scheme != QuickColourScheme::ColourBlind {
+            warn = warn.child(row().child(small_button(
+                "Use Colour-Blind Safe",
+                Kind::Plain,
+                true,
+                {
+                    let act = act(wb, |panel| panel.colours = QuickColours::colour_blind());
+                    move || act()
+                },
+            )));
+        }
+        g = g.child(warn);
+    }
+    g
+}
+
+/// A colour's swatch and name; its menu holds the named colours and
+/// Other Colour….
+fn swatch_menu(wb: &Workbench, swatch: Swatch, colour: &str, id: &str) -> View {
+    let set = |code: &'static str| {
+        act(wb, move |panel| {
+            set_colour(
+                &mut panel.colours,
+                swatch,
+                code,
+                &group_names(&panel.settings),
+            );
+            panel.other_colour = None;
+        })
+    };
+    let mut items = Vec::new();
+    let mut section = "";
+    let current = parse_colour(colour);
+    for (heading, name, code) in NAMED_COLOURS {
+        if heading != section {
+            if !section.is_empty() {
+                items.push(None);
+            }
+            section = heading;
+        }
+        items.push(Some((
+            name.to_string(),
+            parse_colour(code) == current,
+            set(code),
+        )));
+    }
+    items.push(None);
+    let other = {
+        let wb = wb.clone();
+        Rc::new(move || {
+            let wb2 = wb.clone();
+            wb.update_quick(|q| {
+                if let Some(panel) = q.figure_options.as_mut() {
+                    panel.other_colour = Some(swatch);
+                }
+            });
+            wb2.with_quick_untracked(|q| q.inputs.map(|i| i.figure_colour.set(String::new())));
+        }) as Act
+    };
+    items.push(Some(("Other Colour…".to_string(), false, other)));
+    dropdown(
+        &colour_name(colour),
+        Some(colour),
+        CONTROL,
+        &format!("figure-options-{id}"),
+        items,
+    )
+}
+
+/// Your own colour for one swatch: the scheme becomes Your own, the
+/// higher and lower colours bring their light shades, and the other
+/// groups keep the colours they showed.
+pub fn set_colour(colours: &mut QuickColours, swatch: Swatch, code: &str, groups: &[String]) {
+    if colours.scheme != QuickColourScheme::Own {
+        // Pin the groups' colours as the scheme drew them.
+        for (at, group) in groups.iter().enumerate() {
+            if !colours.groups.iter().any(|(g, _)| g == group) {
+                let colour = colours.group(group, at);
+                colours.groups.push((group.clone(), colour));
+            }
+        }
+    }
+    colours.scheme = QuickColourScheme::Own;
+    match swatch {
+        Swatch::Higher => colours.set_higher(code),
+        Swatch::Lower => colours.set_lower(code),
+        Swatch::Unchanged => colours.unchanged = code.to_string(),
+        Swatch::Group(at) => {
+            if let Some(group) = groups.get(at) {
+                colours.groups.retain(|(g, _)| g != group);
+                colours.groups.push((group.clone(), code.to_string()));
+            }
+        }
+    }
+}
+
+/// Other Colour…: a code typed, used when it reads as one colour.
+fn other_colour(wb: &Workbench, swatch: Swatch) -> View {
+    let p = gp();
+    let Some(inputs) = wb.with_quick_untracked(|q| q.inputs).flatten() else {
+        return view();
+    };
+    let typed = inputs.figure_colour.get();
+    let read = parse_colour(&typed);
+    let use_wb = wb.clone();
+    let mut v = view().gap(px(look::GAP_4)).child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_6))
+            .child(view().w(px(LABEL)).flex_none())
+            .child(
+                view().flex_1().min_w(px(0.0)).child(
+                    field(inputs.figure_colour, "#7B3294")
+                        .w_full()
+                        .test_id("figure-options-other-colour")
+                        .on_change({
+                            let wb = wb.clone();
+                            move |text: &str| {
+                                inputs.figure_colour.set(text.to_string());
+                                // Use wakes as the code reads whole.
+                                wb.update_quick(|_| {});
+                            }
+                        }),
+                ),
+            )
+            .child(small_button(
+                "Use",
+                Kind::Plain,
+                read.is_some(),
+                move || {
+                    if let Some(colour) = read {
+                        let code = colour.hex();
+                        use_wb.figure_options_change(move |panel| {
+                            set_colour(
+                                &mut panel.colours,
+                                swatch,
+                                &code,
+                                &group_names(&panel.settings),
+                            );
+                            panel.other_colour = None;
+                        });
+                    }
+                },
+            )),
+    );
+    if !typed.trim().is_empty() && read.is_none() {
+        v = v.child(line("Type a colour code such as #7B3294.", p.muted));
+    }
+    v
+}
+
+/// A dropdown row of numbers: "10 on each side".
+fn number_row(
+    wb: &Workbench,
+    label: &str,
+    id: &str,
+    now: u32,
+    choices: &[u32],
+    word: fn(u32) -> String,
+    set: fn(&mut Panel, u32),
+) -> View {
+    let items = choices
+        .iter()
+        .map(|&n| Some((word(n), n == now, act(wb, move |panel| set(panel, n)))))
+        .collect();
+    option_row(label, dropdown(&word(now), None, CONTROL, id, items))
+}
+
+/// A Shown or Hidden row.
+fn shown_row(
+    wb: &Workbench,
+    label: &str,
+    id: &str,
+    shown: bool,
+    set: fn(&mut Panel, bool),
+) -> View {
+    let items = [("Shown", true), ("Hidden", false)]
+        .into_iter()
+        .map(|(word, on)| {
+            Some((
+                word.to_string(),
+                on == shown,
+                act(wb, move |panel| set(panel, on)),
+            ))
+        })
+        .collect();
+    option_row(
+        label,
+        dropdown(
+            if shown { "Shown" } else { "Hidden" },
+            None,
+            CONTROL,
+            id,
+            items,
+        ),
+    )
+}
+
+fn labels(s: &Shown, panel: &Panel) -> View {
+    let p = gp();
+    let wb = &s.wb;
+    let pathways = panel.has(FigureOption::Terms);
+    let gsea = matches!(
+        panel.plot,
+        QuickPlot::GseaVolcano | QuickPlot::GseaRidge | QuickPlot::GseaBar
+    );
+    let mut g = group(if pathways && !panel.has(FigureOption::Labelled) {
+        "Terms"
+    } else {
+        "Labels"
+    });
+    let regions = panel.settings.regions;
+    if panel.has(FigureOption::GenesShown) {
+        g = g.child(number_row(
+            wb,
+            if regions {
+                "Regions shown"
+            } else {
+                "Genes shown"
+            },
+            "figure-options-genes-shown",
+            panel.figure.genes_shown.unwrap_or(50),
+            &sandhill_proto::GENES_SHOWN_CHOICES,
+            |n| format!("{n} on each side"),
+            |panel, n| panel.figure.genes_shown = Some(n),
+        ));
+    }
+    if panel.has(FigureOption::GeneNames) {
+        g = g.child(shown_row(
+            wb,
+            if regions {
+                "Region names"
+            } else {
+                "Gene names"
+            },
+            "figure-options-gene-names",
+            panel.figure.gene_names.unwrap_or(true),
+            |panel, on| panel.figure.gene_names = Some(on),
+        ));
+    }
+    if panel.has(FigureOption::SampleNames) {
+        g = g.child(shown_row(
+            wb,
+            "Sample names",
+            "figure-options-sample-names",
+            panel.figure.sample_names.unwrap_or(true),
+            |panel, on| panel.figure.sample_names = Some(on),
+        ));
+    }
+    if panel.has(FigureOption::Terms) {
+        g = g.child(number_row(
+            wb,
+            if gsea {
+                "Sets on each side"
+            } else {
+                "Terms on each side"
+            },
+            "figure-options-terms",
+            panel.figure.terms.unwrap_or(10),
+            &sandhill_proto::TERMS_CHOICES,
+            |n| n.to_string(),
+            |panel, n| panel.figure.terms = Some(n),
+        ));
+    }
+    if panel.has(FigureOption::Wrap) {
+        g = g.child(number_row(
+            wb,
+            "Names wrap at",
+            "figure-options-wrap",
+            panel.figure.wrap.unwrap_or(40),
+            &sandhill_proto::WRAP_CHOICES,
+            |n| format!("{n} letters"),
+            |panel, n| panel.figure.wrap = Some(n),
+        ));
+    }
+    if panel.has(FigureOption::Labelled) {
+        let now = panel.figure.labelled.unwrap_or(0);
+        let label = |n: u32| {
+            if n == 0 {
+                "None".to_string()
+            } else {
+                format!("{n} on each side")
+            }
+        };
+        let items = LABELLED_CHOICES
+            .iter()
+            .map(|&n| {
+                Some((
+                    label(n),
+                    n == now,
+                    act(wb, move |panel| panel.figure.labelled = Some(n)),
+                ))
+            })
+            .collect();
+        g = g.child(option_row(
+            if gsea {
+                "Sets labelled"
+            } else if regions {
+                "Regions labelled"
+            } else {
+                "Genes labelled"
+            },
+            dropdown(&label(now), None, CONTROL, "figure-options-labelled", items),
+        ));
+    }
+    if panel.has(FigureOption::LabelGenes)
+        && let Some(inputs) = wb.with_quick_untracked(|q| q.inputs).flatten()
+    {
+        let typed = wb.clone();
+        g = g.child(option_row(
+            "Also label",
+            view().w(px(CONTROL)).flex_none().child(
+                field(
+                    inputs.figure_genes,
+                    if gsea {
+                        "Gene set names, commas between"
+                    } else {
+                        "Gene names, commas between"
+                    },
+                )
+                .w_full()
+                .test_id("figure-options-genes")
+                .on_change(move |text: &str| {
+                    inputs.figure_genes.set(text.to_string());
+                    typed.figure_options_typed();
+                }),
+            ),
+        ));
+        if !panel.not_found.is_empty() {
+            g = g.child(
+                line(
+                    format!("Not in this table: {}", panel.not_found.join(", ")),
+                    p.warn,
+                )
+                .test_id("figure-options-not-found"),
+            );
+        }
+        if !panel.no_changed.is_empty() {
+            g = g.child(line(
+                format!("No changed region: {}", panel.no_changed.join(", ")),
+                p.warn,
+            ));
+        }
+    }
+    g
+}
+
+fn text_and_dots(s: &Shown, panel: &Panel) -> View {
+    let wb = &s.wb;
+    let mut g = group("Text and dots");
+    if panel.has(FigureOption::TextSize) {
+        let now = panel.figure.text_size.unwrap_or(sandhill_proto::TEXT_SIZE);
+        let items = TEXT_SIZES
+            .map(|size| {
+                let size = f64::from(size);
+                Some((
+                    format!("{size} points"),
+                    (size - now).abs() < 1e-9,
+                    act(wb, move |panel| panel.figure.text_size = Some(size)),
+                ))
+            })
+            .collect();
+        g = g.child(option_row(
+            "Text size",
+            dropdown(
+                &format!("{now} points"),
+                None,
+                CONTROL,
+                "figure-options-text-size",
+                items,
+            ),
+        ));
+    }
+    if panel.has(FigureOption::Dots) {
+        let choices = dots_choices(panel.plot, has_average(&panel.settings));
+        let now = panel.figure.dots.unwrap_or(QuickDots::Medium);
+        let items = choices
+            .iter()
+            .map(|&dots| {
+                Some((
+                    dots.label().to_string(),
+                    dots == now,
+                    act(wb, move |panel| panel.figure.dots = Some(dots)),
+                ))
+            })
+            .collect();
+        g = g.child(option_row(
+            "Dots",
+            dropdown(now.label(), None, CONTROL, "figure-options-dots", items),
+        ));
+    }
+    g
+}
+
+/// A typed field of the panel: drawn again after a pause in typing.
+fn typed_field(wb: &Workbench, value: Signal<String>, placeholder: &str, id: &str) -> View {
+    let wb = wb.clone();
+    view().w(px(CONTROL)).flex_none().child(
+        field(value, placeholder)
+            .w_full()
+            .test_id(id)
+            .on_change(move |text: &str| {
+                value.set(text.to_string());
+                wb.figure_options_typed();
+            }),
+    )
+}
+
+fn axes(s: &Shown, panel: &Panel) -> View {
+    let wb = &s.wb;
+    let mut g = group("Axes");
+    let Some(inputs) = wb.with_quick_untracked(|q| q.inputs).flatten() else {
+        return g;
+    };
+    if panel.has(FigureOption::FoldChangeLimit) {
+        g = g.child(option_row(
+            "Fold change ±",
+            typed_field(wb, inputs.figure_fold, "Automatic", "figure-options-fold"),
+        ));
+    }
+    if panel.has(FigureOption::SignificanceLimit) {
+        g = g.child(option_row(
+            "Significance",
+            typed_field(
+                wb,
+                inputs.figure_significance,
+                "Automatic",
+                "figure-options-significance",
+            ),
+        ));
+    }
+    g
+}
+
+fn titles(s: &Shown, panel: &Panel) -> View {
+    let wb = &s.wb;
+    let mut g = group("Titles");
+    let Some(inputs) = wb.with_quick_untracked(|q| q.inputs).flatten() else {
+        return g;
+    };
+    if panel.has(FigureOption::PanelTitles) {
+        g = g
+            .child(option_row(
+                "Higher panel",
+                typed_field(wb, inputs.figure_up, "None", "figure-options-up"),
+            ))
+            .child(option_row(
+                "Lower panel",
+                typed_field(wb, inputs.figure_down, "None", "figure-options-down"),
+            ));
+    }
+    if panel.has(FigureOption::GroupTitles) {
+        g = g
+            .child(option_row(
+                "Right",
+                typed_field(wb, inputs.figure_up, "None", "figure-options-up"),
+            ))
+            .child(option_row(
+                "Left",
+                typed_field(wb, inputs.figure_down, "None", "figure-options-down"),
+            ));
+    }
+    if panel.has(FigureOption::Title) {
+        // The heatmap has a title of Sandhill's; the volcano and PCA none.
+        let placeholder = if panel.plot == QuickPlot::ResultsHeatmap {
+            "Sandhill's title"
+        } else {
+            "None"
+        };
+        g = g.child(option_row(
+            "Title",
+            typed_field(wb, inputs.figure_title, placeholder, "figure-options-title"),
+        ));
+    }
+    g
+}
+
+/// "The same for every comparison's volcano", with two or more.
+fn same_for_all(s: &Shown, panel: &Panel) -> Option<View> {
+    if panel.plot != QuickPlot::Volcano {
+        return None;
+    }
+    let step = super::step(&s.analysis, panel.step)?;
+    let volcanoes = step
+        .requests
+        .iter()
+        .filter(|r| {
+            matches!(
+                r,
+                QuickRequest::Plot {
+                    plot: QuickPlot::Volcano,
+                    ..
+                }
+            )
+        })
+        .count();
+    (volcanoes >= 2).then(|| {
+        let wb = s.wb.clone();
+        let on = panel.same_for_all;
+        checkbox(on, "The same for every comparison's volcano", move |on| {
+            wb.update_quick(|q| {
+                if let Some(panel) = q.figure_options.as_mut() {
+                    panel.same_for_all = on;
+                }
+            });
+        })
+        .test_id("figure-options-same")
+    })
+}
+
+/// "the MA plot", "the heatmap".
+fn the(label: &str) -> String {
+    let shouting = label.chars().take(2).all(|c| c.is_ascii_uppercase());
+    if shouting {
+        format!("the {label}")
+    } else {
+        let mut chars = label.chars();
+        match chars.next() {
+            Some(first) => format!("the {}{}", first.to_lowercase(), chars.as_str()),
+            None => String::new(),
+        }
+    }
+}
+
+/// What Keep also draws again in the new colours.
+pub fn redraw_note(s: &Shown, panel: &Panel) -> Option<String> {
+    if panel.colours == panel.kept_colours {
+        return None;
+    }
+    let step = super::step(&s.analysis, panel.step)?;
+    let mut others = Vec::new();
+    for (_, request) in redraws(&s.analysis, panel) {
+        let QuickRequest::Plot { plot, table, .. } = request else {
+            continue;
+        };
+        if let Some(figure) = step
+            .figures
+            .iter()
+            .find(|f| f.plot == Some(plot) && f.table.as_deref() == Some(table.as_str()))
+        {
+            others.push(figure.label.clone());
+        }
+    }
+    if others.is_empty() {
+        return None;
+    }
+    let mut unique: Vec<String> = Vec::new();
+    for label in &others {
+        if !unique.contains(label) {
+            unique.push(label.clone());
+        }
+    }
+    let what = if unique.len() == others.len() {
+        let named: Vec<String> = unique.iter().map(|l| the(l)).collect();
+        super::super::listed(&named)
+    } else {
+        format!("{} other figures", others.len())
+    };
+    Some(format!("Keep also draws {what} again in these colours."))
+}
+
+fn foot(s: &Shown, panel: &Panel) -> View {
+    let p = gp();
+    let wb = s.wb.clone();
+    let reset = wb.clone();
+    let cancel = wb.clone();
+    let keep = wb.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .child(
+            small_button(
+                "Reset to Sandhill's",
+                Kind::Plain,
+                !panel.keeping,
+                move || reset.figure_options_reset(),
+            )
+            .test_id("figure-options-reset"),
+        )
+        .child(view().flex_1())
+        .children(redraw_note(s, panel).map(|note| {
+            line(note, p.muted)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .min_w(px(0.0))
+                .test_id("figure-options-redraw-note")
+        }))
+        .child(
+            small_button("Cancel", Kind::Plain, !panel.keeping, move || {
+                cancel.figure_options_cancel()
+            })
+            .test_id("figure-options-cancel"),
+        )
+        .child(
+            small_button(
+                "Keep",
+                Kind::Primary,
+                panel.can_keep() || panel.busy() && !panel.keeping,
+                move || keep.figure_options_keep(),
+            )
+            .test_id("figure-options-keep"),
+        )
+}

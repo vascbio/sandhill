@@ -24,9 +24,27 @@ sandhill_table <- function(file) {
   name
 }
 
+# How a figure looks (Options… in the Guide): each option a named argument,
+# gathered back into the figure's options; `colours` stays as it is.
+sandhill_looks <- c("labelled", "label_genes", "text_size", "dots", "fold_change_limit",
+                    "significance_limit", "group_titles", "title", "genes_shown", "gene_names",
+                    "sample_names", "terms", "wrap", "panel_titles")
+
 # The figure's settings from the named arguments: names as Sandhill records
-# them, the groups as sample and group pairs, the expression table read in.
+# them, the groups as sample and group pairs, the expression table read in,
+# the options together. NULL options are Sandhill's (automatic, no title).
 sandhill_settings <- function(args) {
+  looks <- names(args) %in% sandhill_looks
+  if (any(looks)) {
+    figure <- Filter(Negate(is.null), args[looks])
+    args <- args[!looks]
+    args$figure <- lapply(figure, function(value) if (length(value) > 1L) as.list(value) else value)
+  }
+  if (!is.null(args$colours)) args$colours <- as.list(args$colours)
+  if (!is.null(args$group_colours)) {
+    args$colours$groups <- as.list(args$group_colours)
+    args$group_colours <- NULL
+  }
   if (!is.null(args$groups)) {
     args$groups <- unname(Map(function(sample, group) list(sample, group),
                               names(args$groups), unname(args$groups)))

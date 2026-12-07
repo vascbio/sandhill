@@ -440,6 +440,7 @@ fn the_header_and_lines_name_every_reference_as_single_cell_does() {
         "Your reference Tiny reference: ready (single-cell index)."
     );
     let mut analysis = GuidedAnalysis {
+        figure_colours: None,
         version: 1,
         kind: sandhill_proto::GuidedKind::BulkRnaseq,
         language: sandhill_proto::GuidedLanguage::R,

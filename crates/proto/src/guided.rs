@@ -46,6 +46,10 @@ pub struct GuidedAnalysis {
     /// step. Analyses made before it have none and never get the step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design: Option<Box<crate::GuidedDesign>>,
+    /// The project's colours for every figure with options
+    /// (`docs/design/figure-options-plan.md`); none: Sandhill's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figure_colours: Option<crate::QuickColours>,
 }
 
 /// Bulk RNA-seq from reads, Experiment design first; without the step,

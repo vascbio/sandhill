@@ -451,6 +451,7 @@ fn the_table_has_the_rows_drawn_for_each_mode() {
 
 fn analysis(steps: Vec<GuidedStep>) -> GuidedAnalysis {
     GuidedAnalysis {
+        figure_colours: None,
         reads: None,
         version: 1,
         kind: GuidedKind::SingleCell,

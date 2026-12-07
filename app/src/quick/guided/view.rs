@@ -354,10 +354,29 @@ fn guide_checks(step: &GuidedStep, show_passes: bool) -> Option<View> {
 
 /// The numbers higher, lower and in all, in PubOmixR's volcano colours.
 pub fn result_tiles(counts: DirectionalCounts, total: &'static str) -> View {
+    result_tiles_in(counts, total, &sandhill_proto::QuickColours::sandhill())
+}
+
+/// The numbers higher, lower and in all, in the project's colours
+/// (`docs/design/figure-options-plan.md`): each colour on light, its light
+/// shade on dark.
+pub fn result_tiles_in(
+    counts: DirectionalCounts,
+    total: &'static str,
+    colours: &sandhill_proto::QuickColours,
+) -> View {
     let p = gp();
-    let hex = |c: u32| rgb(c).to_hsla();
-    let higher = AdaptiveColor::new(hex(0xe41a1c), hex(0xfb9a99));
-    let lower = AdaptiveColor::new(hex(0x1f78b4), hex(0xa6cee3));
+    let hex = |code: &str, fallback: u32| {
+        rgb(sandhill_proto::parse_colour(code).map_or(fallback, |c| c.as_u32())).to_hsla()
+    };
+    let higher = AdaptiveColor::new(
+        hex(&colours.higher, 0xe41a1c),
+        hex(&colours.higher_light, 0xfb9a99),
+    );
+    let lower = AdaptiveColor::new(
+        hex(&colours.lower, 0x1f78b4),
+        hex(&colours.lower_light, 0xa6cee3),
+    );
     row()
         .gap(px(look::GAP_6))
         .child(number_tile("Higher", counts.up, higher))
@@ -434,20 +453,78 @@ pub(crate) fn look_at_note(text: impl Into<String>) -> View {
         .child(line(text, gp().muted))
 }
 
-/// A saved figure's thumbnail with its label under it.
+/// A saved figure's thumbnail with its label under it; a figure with
+/// options has Options… beside its name, and "Your options" under it when
+/// they are the user's own (`docs/design/figure-options-plan.md`).
 pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> View {
-    view()
+    let (options, panel_open) = wb
+        .with_quick_untracked(|q| {
+            (
+                q.analysis
+                    .as_ref()
+                    .and_then(|a| super::figure_options::figure_has_options(a, step, &figure.file)),
+                q.figure_options.is_some(),
+            )
+        })
+        .unwrap_or((None, false));
+    let name = t(figure.label.clone())
+        .number_of_lines(1)
+        .text_overflow(nsh_core::EllipsizeMode::Tail);
+    let mut cell = view()
         .w_full()
         .min_w(px(0.0))
         .gap(px(look::GAP_4))
         .p(px(look::GAP_4))
-        .child(figures::thumbnail(wb, step, &figure.file, &figure.label))
-        .child(
-            t(figure.label.clone())
-                .number_of_lines(1)
-                .text_overflow(nsh_core::EllipsizeMode::Tail)
-                .text_center(),
-        )
+        .child(figures::thumbnail(wb, step, &figure.file, &figure.label));
+    match options {
+        Some(own) => {
+            let open = wb.clone();
+            let file = figure.file.clone();
+            cell = cell.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(look::GAP_6))
+                    .min_w(px(0.0))
+                    .child(name.min_w(px(0.0)))
+                    .child(
+                        small_button("Options…", Kind::Plain, !panel_open, move || {
+                            open.figure_options_open(step, &file)
+                        })
+                        .test_id(&format!("figure-options-open-{}", figure.file)),
+                    ),
+            );
+            if own {
+                cell = cell.child(
+                    line("Your options", gp().muted)
+                        .text_center()
+                        .test_id(&format!("figure-own-options-{}", figure.file)),
+                );
+            }
+        }
+        None => cell = cell.child(name.text_center()),
+    }
+    cell
+}
+
+/// A picture fitted in a 4:3 box, or a word while there is none.
+pub fn thumbnail_box(url: Option<String>, waiting: &str) -> View {
+    let p = gp();
+    let frame = view()
+        .w_full()
+        .aspect_ratio(figures::FIGURE_RATIO)
+        .rounded(px(look::CONTROL_RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.panel)
+        .overflow_hidden()
+        .items_center()
+        .justify_center();
+    match url {
+        Some(url) => frame.child(image(url).w_full().h_full().object_fit(ResizeMode::Contain)),
+        None => frame.child(line(waiting.to_string(), p.muted)),
+    }
 }
 
 /// A step's saved figures, or Show in Console when they can't be shown:
@@ -1324,6 +1401,15 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         ),
         _ => body,
     };
+    // A figure's options take the place of the step's figures and notes.
+    let options = q.figure_options.as_ref().filter(|p| p.step == id);
+    let header = match (header, options) {
+        (Some(header), Some(panel)) => {
+            body = header.child(super::figure_options::view::panel(s, panel));
+            None
+        }
+        (header, _) => header,
+    };
     if let Some(header) = header {
         let notes = atac
             .then(|| super::atac_steps::look_at(id))
@@ -1698,9 +1784,17 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         let mut visuals = column();
         if let Some(counts) = counts {
             visuals = visuals.child(if atac {
-                super::atac_steps::region_tiles(counts, "In all")
+                super::atac_steps::region_tiles(
+                    counts,
+                    "In all",
+                    &super::figure_options::project_colours(&s.analysis),
+                )
             } else {
-                result_tiles(counts, "In all")
+                result_tiles_in(
+                    counts,
+                    "In all",
+                    &super::figure_options::project_colours(&s.analysis),
+                )
             });
         }
         visuals = visuals
@@ -1759,9 +1853,17 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         let mut group = column().items_start().child(bold(label));
         if let Some(counts) = counts {
             group = group.child(if atac {
-                super::atac_steps::region_tiles(counts, "Term hits")
+                super::atac_steps::region_tiles(
+                    counts,
+                    "Term hits",
+                    &super::figure_options::project_colours(&s.analysis),
+                )
             } else {
-                result_tiles(counts, "Term hits")
+                result_tiles_in(
+                    counts,
+                    "Term hits",
+                    &super::figure_options::project_colours(&s.analysis),
+                )
             });
         }
         if counts.is_none_or(|n| n.total > 0) {

@@ -8,6 +8,7 @@
 
 pub mod atac_steps;
 pub mod design;
+pub mod figure_options;
 pub mod images;
 pub mod links;
 pub mod reads;
@@ -864,6 +865,7 @@ mod tests {
     #[test]
     fn samples_and_quality_exclusions_apply_at_their_own_steps() {
         let mut analysis = GuidedAnalysis {
+            figure_colours: None,
             reads: None,
             language: Default::default(),
             version: 1,
@@ -993,6 +995,7 @@ mod tests {
     #[test]
     fn a_changed_step_puts_the_steps_after_it_out_of_date_and_opens_the_first_not_done() {
         let mut analysis = GuidedAnalysis {
+            figure_colours: None,
             reads: None,
             language: Default::default(),
             version: 1,
@@ -1110,6 +1113,7 @@ mod tests {
             }),
         };
         let mut analysis = GuidedAnalysis {
+            figure_colours: None,
             reads: None,
             language: Default::default(),
             version: 1,

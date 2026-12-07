@@ -955,6 +955,14 @@ pub struct QuickSettings {
     /// ATAC-seq: the rows are regions, said as opened and closed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub regions: bool,
+    /// A Guide figure's options (`docs/design/figure-options-plan.md`);
+    /// none: Sandhill's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figure: Option<crate::QuickFigure>,
+    /// The colours the figure is drawn with: the project's when it drew;
+    /// none: Sandhill's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colours: Option<crate::QuickColours>,
 }
 
 /// How Find changed regions normalises: by each sample's usable fragments

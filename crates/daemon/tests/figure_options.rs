@@ -1,0 +1,250 @@
+//! A Guide figure's options in real R (`docs/design/figure-options-plan.md`):
+//! the volcano drawn with each option from a made-up human table, its
+//! labels, colours, axes and size as asked, unknown names said, and the
+//! picture with Sandhill's options the same as with none. Skips (and says
+//! so) without R or the packages the figures use.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn rscript() -> PathBuf {
+    std::env::var_os("SANDHILL_TEST_RSCRIPT").map_or_else(
+        || {
+            if Path::new("/opt/homebrew/bin/Rscript").is_file() {
+                PathBuf::from("/opt/homebrew/bin/Rscript")
+            } else {
+                PathBuf::from("Rscript")
+            }
+        },
+        PathBuf::from,
+    )
+}
+
+/// Runs `code` after the templates are defined, in `folder`; `None` with
+/// a message when R or a package is missing.
+pub fn run_r(folder: &Path, code: &str, packages: &[&str], test: &str) -> Option<String> {
+    std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
+    let needed = packages
+        .iter()
+        .map(|p| format!("\"{p}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let script = format!(
+        "missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), c({needed}))\n\
+         if (length(missing)) {{ cat('MISSING', missing, '\\n'); quit(status = 0) }}\n\
+         source('quick.R')\n{code}\ncat('DONE\\n')\n"
+    );
+    std::fs::write(folder.join("test.R"), script).unwrap();
+    let out = match Command::new(rscript())
+        .arg("--vanilla")
+        .arg("test.R")
+        .current_dir(folder)
+        .env("R_PROFILE_USER", "/dev/null")
+        .env("R_ENVIRON_USER", "/dev/null")
+        .output()
+    {
+        Ok(out) => out,
+        Err(err) => {
+            eprintln!("skipping {test}: R is needed ({err})");
+            return None;
+        }
+    };
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if let Some(line) = stdout.lines().find(|l| l.starts_with("MISSING")) {
+        eprintln!("skipping {test}: R lacks{}", &line["MISSING".len()..]);
+        return None;
+    }
+    assert!(
+        out.status.success() && stdout.contains("DONE"),
+        "{test} failed:\n{stdout}\n{stderr}"
+    );
+    Some(stdout)
+}
+
+/// A made-up human DESeq2 table: 600 genes, symbols in `gene_symbol`,
+/// 30 higher and 30 lower (the most significant first), TMPRSS2 unchanged.
+pub const TABLE: &str = r#"
+set.seed(7)
+named <- c("KLK3", "FKBP5", "NKX3-1", "KLK2", "STEAP4", "ZBTB16", "TMPRSS2", "AR", "MYC", "CXCR7",
+           "UGT2B17", "DDC", "SGK1", "ELL2", "ACSL3", "PMEPA1", "ABCC4", "HPGD", "NDRG1", "SLC45A3")
+symbols <- c(named, sprintf("LNC%03d", seq_len(580L)))
+n <- length(symbols)
+fc <- c(seq(4, 2.6, length.out = 6), 0.1, seq(2.5, 1.5, length.out = 23), stats::rnorm(n - 30L, 0, 0.3))
+fc[31:60] <- -seq(3.5, 1.4, length.out = 30)
+padj <- c(10^-seq(40, 12, length.out = 6), 0.8, 10^-seq(11, 4, length.out = 23), stats::runif(n - 30L, 0.2, 1))
+padj[31:60] <- 10^-seq(30, 3, length.out = 30)
+res <- data.frame(gene_id = sprintf("ENSG%011d", seq_len(n)), gene_symbol = symbols,
+                  baseMean = round(exp(stats::runif(n, log(20), log(9000)))), log2FoldChange = fc,
+                  padj = padj)
+utils::write.csv(res, "res.csv", row.names = FALSE)
+invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "res.csv"), name = "res")))
+# The ggplot each volcano drew, to look inside.
+drawn <- new.env()
+trace(PubOmixR::vizVolcano, exit = quote(assign("plot", returnValue(), envir = drawn)),
+      print = FALSE, where = asNamespace("PubOmixR"))
+settings <- list(gene = "gene_id", label = "gene_symbol", fc = "log2FoldChange", padj = "padj",
+                 mean = "baseMean", comparison = list(higher = "R1881", lower = "Vehicle"),
+                 cutoffs = list(padj = 0.05, lfc = 1))
+dir.create("preview", showWarnings = FALSE)
+volcano <- function(figure = NULL, colours = NULL, name = "volcano") {
+  s <- settings
+  s$figure <- figure
+  s$colours <- colours
+  set.seed(1)
+  sandhill_quick(list(action = "plot", plot = "volcano", table = "res", settings = s,
+                      figure_directory = file.path(getwd(), "preview"), figure_prefix = "t",
+                      figure_name = name, figure_label = "Volcano",
+                      figure_relative = ".sandhill/figure-preview", figure_quiet = TRUE))
+}
+labels_of <- function(p) {
+  layer <- Filter(function(l) inherits(l$geom, "GeomTextRepel") || inherits(l$geom, "GeomText"),
+                  p$layers)
+  layer <- Filter(function(l) is.data.frame(l$data) && "symbol" %in% names(l$data), layer)
+  if (!length(layer)) return(character())
+  sort(unique(as.character(layer[[1L]]$data$symbol)))
+}
+"#;
+
+#[test]
+fn the_volcano_takes_each_option() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{}",
+        r##"
+# No options: Sandhill's 10 on each side, by average expression.
+plain <- volcano()
+stopifnot(identical(plain$figures[[1]]$file, ".sandhill/figure-preview/t-volcano.png"))
+p <- drawn$plot
+up <- res$gene_symbol[order(res$padj)][res$log2FoldChange[order(res$padj)] > 1 & sort(res$padj) < 0.05]
+down <- res$gene_symbol[order(res$padj)][res$log2FoldChange[order(res$padj)] < -1 & sort(res$padj) < 0.05]
+stopifnot(identical(labels_of(p), sort(c(head(up, 10), head(down, 10)))))
+# Each option.
+kept <- volcano(list(labelled = 5, label_genes = list("tmprss2", "KLK33", "ENSG00000000002"),
+                     text_size = 16, dots = "large", fold_change_limit = 3, significance_limit = 20,
+                     group_titles = list("R1881 10 nM", "Vehicle"), title = "Prostate cells"),
+                list(scheme = "colour_blind", higher = "#D55E00", higher_light = "#E8A673",
+                     lower = "#0072B2", lower_light = "#73B1D5", unchanged = "grey70"))
+p <- drawn$plot
+# Five on each side, and the typed ones found by symbol or ID, ignoring case.
+stopifnot(identical(labels_of(p), sort(unique(c(head(up, 5), head(down, 5), "TMPRSS2", "FKBP5")))))
+stopifnot(identical(as.character(kept$facts$not_found), "KLK33"))
+point_at <- which(vapply(p$layers, function(l) inherits(l$geom, "GeomPoint"), logical(1)))[1L]
+used <- unique(ggplot2::ggplot_build(p)$data[[point_at]]$colour)
+stopifnot(all(c("#D55E00", "#0072B2") %in% used), !any(c("#E41A1C", "#1F78B4") %in% used))
+stopifnot(identical(p$coordinates$limits$x, c(-3, 3)), identical(p$coordinates$limits$y, c(0, 20)))
+stopifnot(identical(p$labels$title, "Prostate cells"))
+texts <- unlist(lapply(p$layers, function(l) l$aes_params$label))
+stopifnot("R1881 10 nM" %in% texts)
+# Large dots, not sized by average expression.
+points <- Filter(function(l) inherits(l$geom, "GeomPoint"), p$layers)[[1L]]
+stopifnot(identical(points$aes_params$size, 2), is.null(points$mapping$size))
+# Labels sized with the text: 4 at 13 points.
+repel <- Filter(function(l) inherits(l$geom, "GeomTextRepel"), p$layers)[[1L]]
+stopifnot(isTRUE(all.equal(repel$aes_params$size, 4 * 16 / 13)))
+if ("base_size" %in% names(formals(PubOmixR::vizVolcano))) {
+  stopifnot(identical(p$theme$axis.text$size, 16))
+  cat("BASE_SIZE\n")
+}
+size <- dim(png::readPNG(file.path("preview", "t-volcano.png")))
+stopifnot(identical(size[1:2], c(1200L, 1600L)))
+# Sandhill's options, written out, draw the same picture as none.
+volcano(name = "none")
+volcano(list(labelled = 10, text_size = 13, dots = "by_average",
+             group_titles = list("R1881", "Vehicle")),
+        list(scheme = "sandhill", higher = "#E41A1C", higher_light = "#FB9A99", lower = "#1F78B4",
+             lower_light = "#A6CEE3", unchanged = "grey70"), name = "sandhill")
+stopifnot(identical(unname(tools::md5sum(file.path("preview", "t-none.png"))),
+                    unname(tools::md5sum(file.path("preview", "t-sandhill.png")))))
+# Nothing is drawn but the files: no plot reached a device.
+stopifnot(is.null(grDevices::dev.list()))
+"##
+    );
+    let Some(out) = run_r(
+        dir.path(),
+        &code,
+        &["jsonlite", "ggplot2", "ggrepel", "PubOmixR", "png"],
+        "the volcano's options",
+    ) else {
+        return;
+    };
+    if !out.contains("BASE_SIZE") {
+        eprintln!("PubOmixR before 0.3.0: the volcano's text size reaches its labels only");
+    }
+}
+
+#[test]
+fn a_regions_volcano_labels_typed_genes_only_at_changed_regions() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{}",
+        r##"
+# Regions: each gene's nearest regions; KLK3 has two changed regions,
+# TMPRSS2 only unchanged ones.
+regions <- data.frame(region = sprintf("chr21:%d-%d", 1:200 * 1000, 1:200 * 1000 + 500),
+                      nearest_gene_id = sprintf("ENSG%011d", c(1, 1, 7, 7, 3:198)),
+                      nearest_gene = c("KLK3", "KLK3", "TMPRSS2", "TMPRSS2", sprintf("REG%03d", 3:198)),
+                      log2FoldChange = c(2.5, 3, 0.2, -0.1, seq(4, -4, length.out = 196)),
+                      padj = c(1e-5, 1e-9, 0.6, 0.9, 10^-seq(12, 0.1, length.out = 196)))
+utils::write.csv(regions, "regions.csv", row.names = FALSE)
+invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "regions.csv"), name = "regions")))
+s <- list(gene = "nearest_gene_id", label = "nearest_gene", fc = "log2FoldChange", padj = "padj",
+          regions = TRUE, comparison = list(higher = "R1881", lower = "Vehicle"),
+          cutoffs = list(padj = 0.05, lfc = 1),
+          figure = list(labelled = 0, label_genes = list("KLK3", "TMPRSS2", "KLK33")))
+set.seed(1)
+out <- sandhill_quick(list(action = "plot", plot = "volcano", table = "regions", settings = s,
+                           figure_directory = file.path(getwd(), "preview"), figure_prefix = "t",
+                           figure_name = "regions", figure_label = "Volcano",
+                           figure_relative = ".sandhill/figure-preview", figure_quiet = TRUE))
+stopifnot(identical(as.character(out$facts$labels), "KLK3"))
+stopifnot(identical(as.character(out$facts$no_changed_region), "TMPRSS2"))
+stopifnot(identical(as.character(out$facts$not_found), "KLK33"))
+# KLK3 at its most significant changed region only.
+p <- drawn$plot
+layer <- Filter(function(l) inherits(l$geom, "GeomTextRepel"), p$layers)[[1L]]
+stopifnot(nrow(layer$data) == 1L, isTRUE(all.equal(layer$data$log2FoldChange, 3)))
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &["jsonlite", "ggplot2", "ggrepel", "PubOmixR", "png"],
+        "the regions volcano's typed genes",
+    );
+}
+
+#[test]
+fn the_ma_plot_and_heatmap_take_the_change_colours() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{}",
+        r##"
+s <- settings
+s$colours <- list(scheme = "colour_blind", higher = "#D55E00", higher_light = "#E8A673",
+                  lower = "#0072B2", lower_light = "#73B1D5", unchanged = "grey70")
+# The templates' own drawing code, with a render that keeps the plot.
+q <- environment(sandhill_quick)
+captured <- NULL
+q$de_plots("ma", get("res", envir = globalenv()), s, NULL, function(plot, ...) captured <<- plot)
+built <- ggplot2::ggplot_build(captured)
+point_at <- which(vapply(captured$layers, function(l) inherits(l$geom, "GeomPoint"), logical(1)))[1L]
+used <- unique(built$data[[point_at]]$colour)
+stopifnot(all(c("#D55E00", "#0072B2", "grey70") %in% used), !any(c("#E41A1C", "#1F78B4") %in% used))
+set.seed(1)
+out <- sandhill_quick(list(action = "plot", plot = "ma", table = "res", settings = s,
+                           figure_directory = file.path(getwd(), "preview"), figure_prefix = "t",
+                           figure_name = "ma", figure_label = "MA plot",
+                           figure_relative = ".sandhill/figure-preview", figure_quiet = TRUE))
+stopifnot(file.exists(file.path("preview", "t-ma.png")))
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &["jsonlite", "ggplot2", "ggrepel", "PubOmixR", "png"],
+        "the MA plot's colours",
+    );
+}
