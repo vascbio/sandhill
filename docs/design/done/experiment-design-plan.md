@@ -9,10 +9,12 @@ facility for, each suggestion with its reason and its source. Written on
 approved the plan (question 845), with phase 1, Bulk RNA-seq, to be built
 first. Its settled decisions (section 9) were written into
 `docs/decisions/` that day. Phase 1 was built the same day; Juanjose's
-answers on it (Q859–Q861) are below.
+answers on it (Q859–Q861) are below. Juanjose tried phase 1 in the app
+(Q878) and chose to build phases 2 and 3 in one go (Q882); both were
+built on 2026-12-07, and the plan moved to `docs/design/done/`.
 
 Drawings, light and dark:
-[`ui/experiment-design/experiment-design-page.html`](ui/experiment-design/experiment-design-page.html).
+[`ui/experiment-design/experiment-design-page.html`](../ui/experiment-design/experiment-design-page.html).
 The page still shows every choice as it was asked; where it differs from
 this plan, this plan wins.
 
@@ -81,6 +83,14 @@ Phase 1 was built on 2026-12-07. On its result page Juanjose answered:
      paired). `design.md` repeats it under Work It Out.
 - **Q861:** planning Bulk ATAC-seq waits until Juanjose has tried Bulk
   RNA-seq's himself.
+
+## Juanjose's answers after trying phase 1 (2026-12-07)
+
+- **Q878:** Juanjose tried phase 1 in the app: it works well.
+- **Q882:** build the rest of the plan, in its order, in one thread:
+  phase 2 (the answers carry forward), then phase 3 (Bulk ATAC-seq),
+  then one report. This answers Q861: planning Bulk ATAC-seq no longer
+  waits, and "What will you sequence?" offers it.
 
 ## In short
 
@@ -559,7 +569,7 @@ as it stood, then as it reads now. Only `window.md` changed.
    planning, data from my own experiment, a table someone gave me, a
    project folder, a study in GEO; …). An experiment I'm planning, its
    first choice (Juanjose, 2026-12-07, question 845, with question 840;
-   `docs/design/experiment-design-plan.md`), asks what will be sequenced
+   `docs/design/done/experiment-design-plan.md`), asks what will be sequenced
    (Bulk RNA-seq or Bulk ATAC-seq), then its name and place with "Keep it
    on:", and makes an analysis with no data yet, which opens on
    Experiment design.
@@ -634,7 +644,7 @@ as it stood, then as it reads now. Only `window.md` changed.
 **The new decision in window.md,** after the Report's:
 
 > Experiment design (Juanjose, 2026-12-07, question 845, with questions
-> 840–844; `docs/design/experiment-design-plan.md`, drawings in
+> 840–844; `docs/design/done/experiment-design-plan.md`, drawings in
 > `docs/design/ui/experiment-design/`): the first step of the Bulk
 > RNA-seq and ATAC-seq Guides, used before sequencing. Its questions are
 > answered with pills on one page, the suggestions under them changing
@@ -716,7 +726,7 @@ the answers, making the sheet) as each phase is built.
   `guide design-…` commands and the step is looked at in light and dark,
   with a human plan only.
 
-### Phase 2: the answers carry forward (about 1,500 lines with tests)
+### Phase 2: the answers carry forward (about 1,500 lines with tests; built 2026-12-07, Q882)
 
 - Your reads in the Guide for planned analyses: Count on:, the reads
   folder, the sheet from the plan, Use a Count Table Instead…, and Continue
@@ -727,7 +737,7 @@ the answers, making the sheet) as each phase is built.
   it differs from (single-end against a paired plan), using the human test
   reads the quick count's tests already use; screen checks of Your reads.
 
-### Phase 3: Bulk ATAC-seq (about 800 lines with tests)
+### Phase 3: Bulk ATAC-seq (about 800 lines with tests; built 2026-12-07, Q882)
 
 - The ATAC-seq questions and rules, the groups and replicates carried into
   Your reads, Keep it on: preferring a server, and the footprint and

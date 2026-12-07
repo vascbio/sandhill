@@ -64,13 +64,14 @@ like PR and CI.
   opening in the plot window; approved by Juanjose on 2026-12-07
   (question 847, with Q821–Q826) and built the same day. Drawings in
   `docs/design/ui/remove-plots-pane/`.
-- `docs/design/experiment-design-plan.md`: Experiment design, a first
+- `docs/design/done/experiment-design-plan.md`: Experiment design, a first
   step of the Bulk RNA-seq and ATAC-seq Guides, used before sequencing:
   it suggests how to prepare the samples and what to ask the sequencing
   facility for, each suggestion with its source, and writes the
   facility's sheet; approved by Juanjose on 2026-12-07 (Q840–Q845);
-  built in phases, Bulk RNA-seq first. Drawings in
-  `docs/design/ui/experiment-design/`.
+  built in three phases the same day, Bulk RNA-seq first, then the
+  answers carried into the later steps and Bulk ATAC-seq (Q878, Q882).
+  Drawings in `docs/design/ui/experiment-design/`.
 - `docs/design/figure-options-plan.md`: options for the figures of the
   Bulk RNA-seq and ATAC-seq Guides (colours for the whole project, with a
   colour-blind safe choice, and each figure's labels, text size, axes and

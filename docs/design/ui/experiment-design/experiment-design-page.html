@@ -214,7 +214,7 @@
     <h1>Experiment design: a first step before sequencing</h1>
     <p class="gx-lede">A new first step in both Guides: a few questions about the samples and what you want to find, then what to prepare and what to ask the sequencing facility for, each suggestion with its reason and its source. A project can start from it before any data exists.</p>
     <div class="gx-chips"><span class="gx-chip"><b>6</b> questions</span><span class="gx-chip">RNA-seq first, then ATAC-seq</span><span class="gx-chip">Advice only: the facility's comes first</span></div>
-    <p class="how">You asked on 2026-12-06: "分析向导里面能否从实验设计开始？" The plan is <code>docs/design/experiment-design-plan.md</code> in Sandhill's folder: the questions, every suggestion with its source, what carries into the later steps, the decisions it touches and the phases. The drawings follow the app's code at the window's first size; the light and dark switch beside the title flips them. The examples are made up: a human tumour and normal tissue study, and LNCaP cells for ATAC-seq.</p>
+    <p class="how">You asked on 2026-12-06: "分析向导里面能否从实验设计开始？" The plan is <code>docs/design/done/experiment-design-plan.md</code> in Sandhill's folder: the questions, every suggestion with its source, what carries into the later steps, the decisions it touches and the phases. The drawings follow the app's code at the window's first size; the light and dark switch beside the title flips them. The examples are made up: a human tumour and normal tissue study, and LNCaP cells for ATAC-seq.</p>
   </header>
 
   <h2>1. Where a plan starts</h2>
@@ -463,7 +463,7 @@
   <p class="how"><b>Where the rules will live:</b> one file, <code>crates/daemon/assets/quick/design-rules.json</code>, each rule with when it applies, what it suggests and why in the words shown, its sources, whether it is a rule of thumb, and the day it was checked. The daemon works them out; no R, no Python, no AI helper. <b>Checks:</b> unit tests of every rule on human cases, a property test that every combination of answers gets one suggestion per setting with a source and a date, and the step looked at in light and dark. Zebrafish, rat and own files keep their rules, written but never tested.</p>
   <p class="how"><b>Settled decisions it would change</b> (quoted with their new words in the plan, section 9): Start an Analysis's list of choices; the steps that come before Your samples; Bulk ATAC-seq's start and its first phase's "all ten step names"; the Report's methods slides. Unchanged and followed: everything working without an AI account, human and mouse first, and the removal of the built-in guides for the AI helpers (this step is one of the Guide's own, read by people).</p>
   <gx-question tag="Q845" title="Approve the experiment design plan?">
-    <p>With your answers above. The full plan, with every suggestion's source, is <code>docs/design/experiment-design-plan.md</code>.</p>
+    <p>With your answers above. The full plan, with every suggestion's source, is <code>docs/design/done/experiment-design-plan.md</code>.</p>
     <gx-choice value="approve" recommended>Approve: build phase 1, Bulk RNA-seq, first<small>Building starts with the RNA-seq step and the sheet; your notes on the questions above shape it.</small></gx-choice>
     <gx-choice value="approve with changes">Approve with the changes in my notes<small>The plan is changed as your notes say before building starts.</small></gx-choice>
     <gx-choice value="not yet">Not yet<small>Nothing is built; the plan stays as a draft.</small></gx-choice>

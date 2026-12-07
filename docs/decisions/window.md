@@ -456,11 +456,12 @@ differs, this wins.
   RNA-seq from a count table, and single-cell RNA-seq with Seurat from
   Cell Ranger output (Juanjose, 2026-11-21). An experiment I'm planning,
   its first choice (Juanjose, 2026-12-07, question 845, with question
-  840; `docs/design/experiment-design-plan.md`), asks what will be
-  sequenced (Bulk RNA-seq, with a line saying Bulk ATAC-seq comes later:
+  840; `docs/design/done/experiment-design-plan.md`), asks what will be
+  sequenced (Bulk RNA-seq or Bulk ATAC-seq: question 882; until then
+  Bulk RNA-seq only, with a line saying Bulk ATAC-seq came later:
   question 859, question 861), then its name and place
-  with "Keep it on:", and makes an analysis with no data yet, which
-  opens on Experiment design.
+  with "Keep it on:" (a connected server first for Bulk ATAC-seq), and
+  makes an analysis with no data yet, which opens on Experiment design.
   Bulk RNA-seq also starts from FASTQ on the device that holds the reads
   (Juanjose, 2026-11-27, [Bulk RNA-seq from FASTQ files](../design/fastq-bulk-plan.md)).
   In the Guide, Experiment design, Your reads, Count the reads and Read
@@ -612,9 +613,9 @@ differs, this wins.
   Bulk ATAC-seq starts from FASTQ on the connected server holding the
   reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)),
   or from a plan made before sequencing, which continues on a server
-  when the reads come (Juanjose, 2026-12-07, question 845); not offered
-  yet, until Juanjose has tried Bulk RNA-seq's (question 859, question
-  861).
+  when the reads come (Juanjose, 2026-12-07, question 845); offered
+  since Juanjose tried Bulk RNA-seq's planning (question 882; it waited
+  for that: question 859, question 861).
   Your reads confirms the groups and replicates before Find the peaks.
   The first phase then opens Read quality with MultiQC and ataqv for the
   Viewer. The run resumes with Continue Finding Peaks. After a reference
@@ -677,7 +678,7 @@ differs, this wins.
   Guide's own files, not tables to explore (Juanjose, 2026-12-07,
   question 876).
   Experiment design (Juanjose, 2026-12-07, question 845, with questions
-  840–844; `docs/design/experiment-design-plan.md`, drawings in
+  840–844; `docs/design/done/experiment-design-plan.md`, drawings in
   `docs/design/ui/experiment-design/`): the first step of the Bulk
   RNA-seq and ATAC-seq Guides, used before sequencing. Its questions are
   answered with pills on one page, the suggestions under them changing
@@ -706,14 +707,19 @@ differs, this wins.
   summary, in `design/` (question 843). The answers fill Your reads and
   are compared with the reads: where they differ, the reads win, one
   plain line in the step that sees it says so, never a warning of its
-  own, and the report says both. Kinds Sandhill can't analyse yet (small
+  own, and the report says both. Your reads in a plan has "Count on:"
+  ("Find the peaks on:" for Bulk ATAC-seq, servers only); reads on
+  another device than the plan's continue the analysis there, with the
+  plan copied into it, and the plan says where it went, with Open It
+  (question 882). Kinds Sandhill can't analyse yet (small
   RNA; splicing, isoforms and new transcripts; ATAC-seq footprints and
   nucleosome positions) still get the advice and the sheet, with one
   line saying so; for small RNA the steps after Your reads stay faint.
   It is advice only: it never blocks, names no kit, price or sequencer,
   and says the facility's own advice comes first. Built in phases: Bulk
   RNA-seq first (question 845), then the answers carried into the later
-  steps, then Bulk ATAC-seq.
+  steps, then Bulk ATAC-seq; the last two built together on 2026-12-07
+  (question 882).
   Both counts (built 2026-11-28, phase 4b of the plan): Read quality ends
   with "Both counts, side by side": two cards with Use These Counts, per
   sample, per gene with the figure and the genes that differ most, the
