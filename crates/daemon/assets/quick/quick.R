@@ -1058,6 +1058,49 @@ sandhill_quick <- local({
       )
   }
 
+  # A volcano's dot sizes are log10(mean + 1), DESeq2's mean of normalized
+  # counts; PubOmixR 0.3.0 titles their legend log10(MeanExpression) and
+  # keys it in logs. Its title says what the mean is, of reads for an
+  # ATAC-seq study's regions, and its keys are real counts (10, 100,
+  # 1,000), the sizes still on the log scale (Juanjose, 2026-12-07, Q911).
+  # A volcano without dots sized by average has no size legend.
+  volcano_size_legend <- function(plot, regions) {
+    scale <- plot$scales$get_scales("size")
+    if (is.null(scale)) return(plot)
+    scale$name <- if (regions) "Mean normalized reads" else "Mean normalized count"
+    scale$breaks <- count_breaks
+    scale$labels <- count_labels
+    plot
+  }
+
+  # Keys for sizes on log10(count + 1) between `limits` (in logs): the
+  # counts p_value_breaks would pick; a mean of 0 starts them at 1, or at
+  # a tenth of the largest when that is under 1.
+  count_breaks <- function(limits) {
+    counts <- 10^limits[is.finite(limits)] - 1
+    if (!length(counts) || max(counts) <= 0) return(numeric())
+    high <- max(counts)
+    low <- if (min(counts) > 0) min(counts) else min(1, high / 10)
+    log10(p_value_breaks(c(low, high)) + 1)
+  }
+
+  # Their labels: the counts with thousands marked, as many digits as keep
+  # every label apart.
+  count_labels <- function(x) {
+    counts <- 10^x - 1
+    out <- character(length(counts))
+    ok <- is.finite(counts)
+    if (any(ok)) {
+      for (digits in seq_len(15L)) {
+        label <- format(signif(counts[ok], digits), big.mark = ",", scientific = FALSE, trim = TRUE,
+                        drop0trailing = TRUE)
+        if (!anyDuplicated(label)) break
+      }
+      out[ok] <- label
+    }
+    out
+  }
+
   # The ticks of a p-value colour bar on a log scale, between `limits`:
   # powers of ten when two or more fall inside, else steps of 1, 2 and 5
   # or finer; never two the same.
@@ -1379,10 +1422,7 @@ sandhill_quick <- local({
       p <- volcano_side_titles(p, args$title_down, args$title_up,
                                if (is.null(args$base_size)) 13 else args$base_size)
       p <- volcano_title_colours(p, change_palette(s))
-      if (regions && !is.null(v$baseMean)) {
-        size_scale <- p$scales$get_scales("size")
-        if (!is.null(size_scale)) size_scale$name <- expression(log[10]("Mean normalized count"))
-      }
+      p <- volcano_size_legend(p, regions)
       render(p)
       return(list(facts = facts))
     }
@@ -3422,6 +3462,29 @@ sandhill_quick <- local({
     list(table = do.call(rbind, tables), plots = figures)
   }
 
+  # The single-cell Guide's volcano (scop's) names its two groups over its
+  # two halves, between the title and the panel, as the bulk volcanoes do
+  # (Juanjose, 2026-12-07, Q910): `colours` are the ends of scop's
+  # palcolor, the colours of its strongest down and up dots. A half off
+  # the plot gets no name.
+  sc_volcano_names <- function(plot, lower, higher, colours, size = 12) {
+    x <- tryCatch(ggplot2::ggplot_build(plot)$layout$panel_params[[1L]]$x.range, error = function(e) NULL)
+    if (length(x) != 2L || !all(is.finite(x))) return(plot)
+    from <- c(x[1L], max(0, x[1L]))
+    to <- c(min(0, x[2L]), x[2L])
+    keep <- from < to & !is.na(c(lower, higher)) & nzchar(c(lower, higher))
+    if (!any(keep)) return(plot)
+    gap <- 1.9 * size
+    suppressMessages(
+      plot +
+        ggplot2::annotate("text", x = ((from + to) / 2)[keep], y = Inf, label = c(lower, higher)[keep],
+                          colour = unname(colours[keep]), vjust = -0.7, size = size / ggplot2::.pt) +
+        ggplot2::coord_cartesian(clip = "off") +
+        ggplot2::theme(plot.title = ggplot2::element_text(margin = ggplot2::margin(b = gap)),
+                       plot.margin = ggplot2::margin(t = if (is.null(plot$labels$title)) gap else 6, r = 6, b = 6, l = 6))
+    )
+  }
+
   sc_compare <- function(request, render) {
     packages <- sc_packages("Matrix")
     sc <- sc_open(request$input)
@@ -3650,6 +3713,7 @@ sandhill_quick <- local({
                                           xlab = paste0("Log2 fold change (", comparison_labels[j], ")"),
                                           ylab = "-log10 adjusted p-value", palcolor = c(colours[1L], "grey90", colours[2L]),
                                           verbose = FALSE) + ggplot2::labs(title = title)
+              figure <- sc_volcano_names(figure, lower, higher[j], colours[1:2])
             } else {
               figure <- sc_no_results_plot("No genes had a fold change and an adjusted p-value.", title)
             }

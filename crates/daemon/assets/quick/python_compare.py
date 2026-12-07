@@ -6,6 +6,10 @@ COMPARE_COLUMNS = ("gene", "log2FoldChange", "pvalue", "padj", "baseMean", "pct_
 SUMMARY_COLUMNS = ("cell_type", "comparison", "samples", "cells", "tested", "higher", "lower", "reason")
 SHARES_LABEL = "Each sample’s share of each cell type"
 SHARES_NOTE = "The figure shows each sample’s share of each cell type, without a test."
+# OmicVerse 2.4.3's volcano colours, passed to it so each group's name
+# above the plot matches its dots (Juanjose, 2026-12-07, Q910).
+VOLCANO_UP = "#e25d5d"
+VOLCANO_DOWN = "#7388c1"
 ONE_CONDITION = ("Your samples are all in one condition, so there is nothing to compare. "
                  "Give each sample its condition in Your samples to compare them.")
 
@@ -128,7 +132,7 @@ def compare_table(ov, counts, higher, lower, cutoffs, np, pd):
     return table.rename_axis("gene").reset_index().sort_values(["padj", "pvalue", "gene"])
 
 
-def compare_volcano(ov, title, tested, cutoffs, np):
+def compare_volcano(ov, title, tested, cutoffs, np, higher=None, lower=None):
     figure = guide_figure(6.5, 4.6)
     ax = figure.subplots()
     if tested.empty:
@@ -140,9 +144,32 @@ def compare_volcano(ov, title, tested, cutoffs, np):
     tested = tested.set_index("gene").copy()
     tested["padj"] = tested["padj"].clip(lower=np.finfo(float).tiny)
     ov.pl.volcano(tested, pval_name="padj", fc_name="log2FoldChange", title=title,
-                  pval_threshold=cutoffs["padj"], fc_max=cutoffs["lfc"], fc_min=-cutoffs["lfc"], ax=ax)
+                  pval_threshold=cutoffs["padj"], fc_max=cutoffs["lfc"], fc_min=-cutoffs["lfc"],
+                  up_color=VOLCANO_UP, down_color=VOLCANO_DOWN, up_fontcolor=VOLCANO_UP,
+                  down_fontcolor=VOLCANO_DOWN, ax=ax)
     ax.set(xlabel="Log2 fold change", ylabel="−log10 adjusted p-value")
+    volcano_group_names(ax, title, lower, higher)
     return figure
+
+
+def volcano_group_names(ax, title, lower, higher):
+    """Each group's name over its half of the volcano, coloured as its dots,
+    between the title and the plot, as the R Guides' volcanoes do
+    (Juanjose, 2026-12-07, Q910). A half off the plot gets no name."""
+    from matplotlib.transforms import blended_transform_factory
+
+    left, right = ax.get_xlim()
+    place = blended_transform_factory(ax.transData, ax.transAxes)
+    drawn = False
+    for name, start, end, colour in ((lower, left, min(0.0, right), VOLCANO_DOWN),
+                                     (higher, max(0.0, left), right, VOLCANO_UP)):
+        if name and start < end:
+            ax.text((start + end) / 2, 1.02, name, transform=place, ha="center", va="bottom",
+                    color=colour, fontsize=12, clip_on=False)
+            drawn = True
+    if drawn and title:
+        # OmicVerse's own title font, raised above the names.
+        ax.set_title(title, fontdict={"weight": "normal", "size": 14}, pad=24)
 
 
 def compare_shares_figure(ov, metadata, sample_names, cell_types, ad, pd):
@@ -237,7 +264,8 @@ def compare_results(directory, bulk, rows, samples, assigned, conditions, cutoff
             tables.append(dict(describe_guide_csv(name, table, ("gene",)), file=relative))
             if figure_names is not None:
                 title = f"{label}: {higher} vs {reference}"
-                designs.append((next(figure_names), f"Volcano: {title}", compare_volcano(ov, title, tested, cutoffs, np)))
+                designs.append((next(figure_names), f"Volcano: {title}",
+                                compare_volcano(ov, title, tested, cutoffs, np, higher, reference)))
     return paths, tables, designs
 
 

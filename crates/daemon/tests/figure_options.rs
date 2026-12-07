@@ -1220,3 +1220,110 @@ stopifnot(identical(t$colour[order(t$x)], c("#0072B2", "#D55E00")))
         "a volcano's group names",
     );
 }
+
+/// A volcano's dot-size legend (Q911): "Mean normalized count" for genes,
+/// "Mean normalized reads" for an ATAC-seq study's regions, its keys real
+/// counts never repeated while the sizes stay on the log scale; Dots other
+/// than By average draw no size legend and no error.
+#[test]
+fn a_volcanos_size_legend_reads_in_real_counts() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{}",
+        r##"
+q <- environment(sandhill_quick)
+set.seed(911)
+# The keys' rule over many ranges of log10(mean + 1).
+for (i in seq_len(4000L)) {
+  low <- stats::runif(1L, 0, 6)
+  limits <- c(low, low + stats::runif(1L, 0, 4))
+  b <- q$count_breaks(limits)
+  labels <- q$count_labels(b)
+  stopifnot(length(b) >= 1L, all(b >= limits[1L] - 1e-9), all(b <= limits[2L] + 1e-9), !anyDuplicated(labels))
+  stopifnot(diff(limits) < 1e-6 || length(b) >= 2L)
+}
+stopifnot(identical(q$count_labels(q$count_breaks(log10(c(2, 2001)))), c("1", "10", "100", "1,000")))
+drawn_plot <- function(table, s) {
+  kept <- NULL
+  set.seed(1)
+  q$de_plots("volcano", q$get_table(table), s, NULL, function(p, ...) kept <<- p)
+  kept
+}
+legend_of <- function(p) {
+  scale <- ggplot2::ggplot_build(p)$plot$scales$get_scales("size")
+  if (is.null(scale)) return(NULL)
+  list(name = scale$name, labels = scale$get_labels(), breaks = scale$get_breaks())
+}
+# Genes: Mean normalized count, keyed 100 and 1,000 (means of 20 to 9,000).
+genes <- legend_of(drawn_plot("res", settings))
+stopifnot(identical(genes$name, "Mean normalized count"), all(c("100", "1,000") %in% genes$labels),
+          !anyDuplicated(genes$labels), isTRUE(all.equal(genes$breaks[genes$labels == "1,000"], log10(1001))))
+# Regions: Mean normalized reads.
+regions <- legend_of(drawn_plot("res", c(settings, list(regions = TRUE))))
+stopifnot(identical(regions$name, "Mean normalized reads"))
+# Dots other than By average: no size legend, no error.
+for (dots in c("small", "medium", "large")) {
+  s <- settings
+  s$figure <- list(dots = dots)
+  stopifnot(is.null(legend_of(drawn_plot("res", s))))
+}
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &["jsonlite", "ggplot2", "ggrepel", "PubOmixR"],
+        "a volcano's size legend",
+    );
+}
+
+/// The single-cell Guide's volcano (scop's) names its two groups over its
+/// two halves (Q910), in the colours of its strongest down and up dots,
+/// with room above the panel; a half off the plot gets no name.
+#[test]
+fn the_single_cell_volcano_names_both_groups() {
+    let dir = common::tempdir().unwrap();
+    let code = r##"
+q <- environment(sandhill_quick)
+set.seed(910)
+n <- 400
+r <- data.frame(gene = sprintf("G%d", seq_len(n)), avg_log2FC = stats::rnorm(n, 0, 1.5), p_val = stats::runif(n)^4)
+r$p_val_adj <- stats::p.adjust(r$p_val, "BH")
+colours <- c("#1F77B4", "#FF7F0E")
+volcano <- function(r) {
+  suppressMessages(scop::VolcanoPlot(res = r, DE_threshold = "abs(avg_log2FC) > 1 & p_val_adj < 0.05",
+                                     x_metric = "avg_log2FC", y_metric = "p_val_adj", xlab = "Log2 fold change",
+                                     ylab = "-log10 adjusted p-value", palcolor = c(colours[1L], "grey90", colours[2L]),
+                                     verbose = FALSE)) + ggplot2::labs(title = "T cells: Treated vs Control")
+}
+names_of <- function(p) {
+  layers <- Filter(function(l) inherits(l$geom, "GeomText") && is.data.frame(l$data) && length(l$data$y) &&
+                     all(l$data$y == Inf), p$layers)
+  if (!length(layers)) return(data.frame(label = character(), x = numeric(), colour = character()))
+  data.frame(label = layers[[1L]]$aes_params$label, x = layers[[1L]]$data$x,
+             colour = unname(layers[[1L]]$aes_params$colour))
+}
+p <- q$sc_volcano_names(volcano(r), "Control", "Treated", colours)
+t <- names_of(p)
+stopifnot(identical(t$label[order(t$x)], c("Control", "Treated")), identical(t$colour[order(t$x)], colours))
+stopifnot(identical(p$coordinates$clip, "off"))
+# scop's strongest dots take those two colours: down on the left, up on the right.
+b <- ggplot2::ggplot_build(p)
+dots <- do.call(rbind, lapply(b$data, function(d) if (all(c("x", "colour") %in% names(d))) d[c("x", "colour")]))
+stopifnot(colours[1L] %in% dots$colour[dots$x < 0], colours[2L] %in% dots$colour[dots$x > 0])
+# Drawn without error, the names inside the picture.
+grDevices::png("sc-volcano.png", width = 1400, height = 1100, res = 200)
+print(p)
+grDevices::dev.off()
+# An axis without its left half (scop's own is symmetric): no name there.
+right <- ggplot2::ggplot(data.frame(x = c(0.5, 3), y = c(1, 4)), ggplot2::aes(x, y)) + ggplot2::geom_point()
+t <- names_of(q$sc_volcano_names(right, "Control", "Treated", colours))
+stopifnot(identical(t$label, "Treated"), identical(t$colour, colours[2L]))
+"##;
+    run_r(
+        dir.path(),
+        code,
+        &["jsonlite", "ggplot2", "scop"],
+        "the single-cell volcano's group names",
+    );
+}
