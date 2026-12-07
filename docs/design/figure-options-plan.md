@@ -2,16 +2,21 @@
 
 Plan for letting people change how the figures of the Bulk RNA-seq and
 Bulk ATAC-seq Guides (both in R) look: the colours, how many genes are
-labelled and which, the text size, the axes and the titles. Drawn on
-2026-12-06 for Juanjose; not approved yet. Drawings:
+labelled and which, the text size, the axes and the titles. Written on
+2026-12-06; Juanjose answered Q831–Q835 on 2026-12-07, each with the
+recommended choice (below), and approved the plan the same day (question
+864), to be built now, in phases (section 8). Its settled decisions
+(section 7) were written into `docs/decisions/` that day.
+
+Drawings, light and dark:
 [`ui/figure-options/figure-options-page.html`](ui/figure-options/figure-options-page.html).
 Their figures are drawn in R from made-up human data: today's pictures by
 Sandhill's own `quick.R`, the ones with options by PubOmixR 0.2.0's
 `vizVolcano()` and by copies of `quick.R`'s MA plot and heatmap code with
 the new colours (the 16-point text imitates the missing `base_size` by
-enlarging PubOmixR's own text). Questions Q831–Q835 are asked under the
-drawings they are about; where Juanjose's answers differ from this plan,
-the answers win.
+enlarging PubOmixR's own text). The page still shows every choice as it
+was asked, and calls the plot window by its old name, the zoom window;
+where it differs from this plan, this plan wins.
 
 ## What Juanjose asked (2026-12-06)
 
@@ -21,6 +26,23 @@ Can the figures in the guided analyses be changed: for example which
 colours the volcano plot uses, how many genes are labelled, and so on?
 He chose to have this plan written once the Report step's slides were
 built (question 817); they are built (`report-slides-plan.md`).
+
+## Juanjose's answers (2026-12-07)
+
+- **Q831:** a figure's options open in the step, in place of the step's
+  figures and its "What to look at" column.
+- **Q832:** one set of colours for the whole project; everything else is
+  each figure's own.
+- **Q833:** Sandhill's red and blue and D3's group colours stay the
+  default; Colour-blind safe is offered, with a warning when two colours
+  a figure uses look alike to colour-blind readers.
+- **Q834:** PubOmixR 0.3.0 adds a text size for the whole figure
+  (`base_size`) to the volcano and the pathway plots, and colours to the
+  pathway plots.
+- **Q835:** for a paper, the plot window's Save draws a Guide figure again
+  at any size and format; the options have no size of their own.
+- **Question 864:** the plan is approved: "批准，现在开始做" (approved, start
+  now).
 
 ## Today, before this plan
 
@@ -60,9 +82,11 @@ built (question 817); they are built (`report-slides-plan.md`).
   pheatmap): the MA plot, the heatmap of changed genes, PCA, library
   sizes, count distribution and sample correlation. Any option there is
   Sandhill's to add.
-- **A click on a figure opens it in the plot's zoom window, saved as
-  drawn.** No R session is behind it, so its Save can't draw it again at
-  another size.
+- **A click on a figure opens it in the plot window** (the zoom window
+  until the Plots pane went, 2026-12-07), **shown and saved as drawn.**
+  No R session is behind it there, so its Save can't draw it again at
+  another size (`open_guide_figure` in `app/src/guide/figures.rs` opens it
+  with `open_saved_png`).
 - **Changing the cutoffs already redraws figures without analysing
   again.** Find changed genes' Change… edits the recorded plot requests,
   draws the volcano, MA plot and heatmap again, and marks Pathways and the
@@ -82,7 +106,7 @@ own plot code (the figures recorded with a `plot`).
 | Colours | the project's (section 5) | red and blue | `col_up_high` … `col_ns` |
 | Genes labelled | None, 5, 10, 15, 20 or 30 on each side | 10 | `top_n_labels` |
 | Also label | gene names typed, commas between | none | `label_genes` |
-| Text size | 10 to 24 points | 13 | `base_size` (Q834) and `label_size` = 4 × size ÷ 13 |
+| Text size | 10 to 24 points | 13 | `base_size` (PubOmixR 0.3.0, Q834) and `label_size` = 4 × size ÷ 13 |
 | Dots | By average expression; Small, Medium or Large | by average expression when the table has one, else Medium | the average left in or out; `point_size` 0.8, 1.2 or 2 |
 | Fold change axis | Automatic, or up to ± a number | Automatic, the same both sides | `xlim = c(-x, x)` |
 | Significance axis | Automatic, or up to a number | Automatic | `ylim = c(0, y)` |
@@ -94,10 +118,12 @@ own plot code (the figures recorded with a `plot`).
   in the table is listed under the box ("Not in this table: KLK33"), never
   dropped without a word. A named gene that didn't change is labelled
   too, in dark grey.
-- **In ATAC-seq** the labels are the nearest genes, one label per gene and
-  only on changed regions (as the work on those labels, under way now,
-  leaves them). The row reads "Regions labelled", and a typed gene labels
-  its most significant changed region.
+- **In ATAC-seq** the labels are the nearest genes: each gene labelled
+  once, at its most significant changed region, and never an unchanged
+  region (Juanjose, 2026-12-06, question 829; built). The row reads
+  "Regions labelled". A typed gene labels its most significant changed
+  region; one with no changed region is listed under the box ("No changed
+  region: KLK33") instead of labelling an unchanged one.
 - **Axis limits** draw the dots beyond them at the edge (`vizVolcano()`'s
   rule), and the panel says so under the box.
 - **Several comparisons:** each comparison's volcano has its own options.
@@ -120,7 +146,8 @@ own plot code (the figures recorded with a `plot`).
 
 ### Pathways, third
 
-These need PubOmixR to take colours and a text size (Q834).
+These need PubOmixR 0.3.0, which takes their colours and a text size
+(Q834, phase 0).
 
 | Figure | Options |
 |---|---|
@@ -155,7 +182,9 @@ These need PubOmixR to take colours and a text size (Q834).
   Table's Make Plots.** Make Plots shares the templates, so it can offer
   the same options later with its own plan; these Guides' figures are
   drawn by other code.
-- **A size for the paper inside the options**: see Q835.
+- **A size for the paper inside the options.** The plot window's Save
+  draws a Guide figure again at the size, resolution and format a journal
+  asks for (Q835, phase 4), so the options stay about the look.
 
 ## 2. Where the options are on screen
 
@@ -166,7 +195,7 @@ Drawn from `app/src/quick/guided/view.rs` (`changed_results`,
   thumbnail holds its name, as today, and a small Options… button
   (Sandhill's Button). In Chinese, 图的选项. Figures without options
   (Read quality, Nearby genes, Motifs) have no button. A click on the
-  picture still opens the zoom window.
+  picture still opens the plot window.
 - **Options… opens the figure's options in the step** (Q831), in place of
   the step's figures and its "What to look at" column:
   - A title line: "Volcano options · R1881 vs Vehicle", with "Redrawing…"
@@ -176,7 +205,8 @@ Drawn from `app/src/quick/guided/view.rs` (`changed_results`,
   - The options on the right in a 280-point column, in groups: Colours,
     Labels, Text and dots, Axes, Titles. Menus are Sandhill's dropdowns;
     a colour is a swatch with its menu of named colours, as the channel
-    colours of immunofluorescence are (`images/view/channels.rs`).
+    colours of immunofluorescence are
+    (`app/src/quick/guided/images/view/channels.rs`).
   - At the bottom: Reset to Sandhill's on the left; Cancel and Keep on the
     right, Keep the primary button.
 - **A change redraws the figure by itself.** Half a second after the last
@@ -184,6 +214,10 @@ Drawn from `app/src/quick/guided/view.rs` (`changed_results`,
   again with the new options into `.sandhill/figure-preview/`. Only the
   newest options are drawn; a draw still running is replaced. The step's
   own picture doesn't change yet.
+  - The preview is drawn only into its file, never live as well (as
+    `run_request` in `quick.R` draws a step's volcano today), so trying
+    options adds no plots to the Console or to the session's plots that
+    the plot window steps through.
   - While a step runs, R is busy: the panel says "Waiting for R…" and
     draws when R is free.
   - If the options leave nothing to draw, or the draw fails, the last
@@ -332,8 +366,9 @@ volcano_plot(
   - The D3 group colours fail from the third group on: orange and green
     become one colour for protan readers. Most bulk designs have two
     groups (blue and orange, 52 apart), so the gain is real but narrow.
-  - The D3 group colours are a settled decision (section 7), so the
-    default changes only if Juanjose says so (Q833).
+  - **So the defaults stay** (Q833): Sandhill's red and blue and the D3
+    group colours. Colour-blind safe is one choice away, and the warning
+    below points to it when a figure needs it.
 - **A warning when it matters.** When two colours one figure uses come
   closer than 10 for protan or deutan readers, a line under Colours says
   "Orange and green look alike to some colour-blind readers" with Use
@@ -356,90 +391,137 @@ volcano_plot(
   project afterwards draws with Sandhill's choices until someone keeps
   options again.
 
-## 7. Settled decisions this touches
+## 7. The settled decisions this changes
 
-Each is quoted as it stands; the proposed words change it only once
-Juanjose approves.
+Written into `docs/decisions/` on 2026-12-07, when Juanjose approved the
+plan (question 864), with his answers to Q831–Q835. Each line is quoted
+as it stood, then as it reads now. `window.md` and `editor-and-kernels.md`
+changed.
 
-1. `window.md`, the Guide: "a finished step shows number tiles,
-   thumbnails of its plots saved in `results/figures/` (a click opens the
-   plot's zoom window, Juanjose, 2026-11-23), and its tables."
-   - **Add:** "Each figure Sandhill draws from a saved table has Options…
-     under its thumbnail: its colours, labels, text size, axes and titles,
-     in a panel that replaces the step's figures, with the figure drawn
-     again as they change; Keep saves them with the figure, Cancel
-     forgets them, Reset to Sandhill's brings back Sandhill's (Juanjose,
-     the day he approves; `docs/design/figure-options-plan.md`)." If Q831
-     is B, the panel is the zoom window's column instead.
-2. `window.md`, the shared look: "Explore and guided analyses get their
-   shared theme and colours from the pinned PubOmixR package. Each figure
-   keeps its own labels, limits and layout. (Juanjose, 2026-11-26)"
-   - **Add:** "These are Sandhill's choices; in a Guide, each figure's
-     options can change its labels, limits, titles and text size, and
-     the project's colours its colours."
-3. `window.md`, Explore's plot style: "Explore's plot style (Juanjose,
-   2026-11-19): Sandhill's own plots take the look of PubOmixR, Juanjose's
-   package (public on GitHub since 2026-11-21): `theme_classic` at 13 pt,
-   a thin black frame, black axis text, no grid; up red `#E41A1C`, down
-   blue `#1F78B4`, their light shades, grey for the rest; dashed grey
-   cutoff lines with bold counts; enrichment dots outlined in black, red
-   to white, on banded rows. Groups and other categories take ggsci's D3
-   colours (Juanjose, 2026-11-21): category10, category20 past ten."
-   - **Add:** "These are the defaults. In a guided project each figure's
-     options can change its text size from 13 points, and the project can
-     choose Colour-blind safe colours (Okabe and Ito's) or its own for
-     every figure." If Q833 is B or C, **replace** the default colours with
-     the colour-blind safe ones (all of them, or the groups' only) for new
-     projects.
-4. `window.md`, the volcano: "The volcano's log2 fold-change limits are
-   symmetric by default, and each group name is centred above its shaded
-   high-change region (Juanjose, 2026-11-23), alone, without "Higher in",
-   and wrapped onto more lines when it is too long for its region
-   (Juanjose, 2026-11-23)."
-   - **Add:** "The volcano's options can set its limits and the names
-     shown above it, and how many genes are labelled (10 on each side by
-     default) and which."
-5. `window.md`, the heatmap: "Find changed genes also draws, per
-   comparison, a heatmap of the 50 most significant genes up and the 50
-   down (row z-scores of the normalized expression, samples grouped by
-   condition, PubOmixR's blue to red), saved beside the volcano and MA
-   plots and in the report (Juanjose, 2026-11-23)."
-   - **Add:** "Its options show 10, 25 or 50 on each side, with or
-     without the gene names, and its colours are the project's."
-6. `window.md`, the Your samples paragraph: "Quality check also shows
-   each sample's count distribution; the sample correlation heatmap uses
-   PubOmixR's blue-to-red map; Add Gene Symbols puts gene_symbol first
-   (Juanjose, 2026-11-23)."
-   - **Replace** "uses PubOmixR's blue-to-red map" with "uses the
-     project's colours, PubOmixR's blue-to-red map unless the project
-     chose others".
-7. `window.md`, the Report: "The Report of the Bulk RNA-seq and ATAC-seq
-   Guides in R (Juanjose, 2026-12-06, Q807–Q812,
-   `docs/design/report-slides-plan.md`): one button, Write the Report,
-   makes report.qmd, its HTML page and the slides with their scripts; Make
-   the HTML goes from these two Guides. The report places the figures and
-   tables the steps saved and shows each step's code folded but not run,
-   and says so near its top. No Run It All Again button:
-   scripts/00-whole-analysis.R runs every step again into results-again/.
-   The slides place the step's saved pictures as they are and need no R;
-   results come first, then the quality figures under "Quality", one
-   methods slide per step and the references. Each figure's script is a
-   named call to a drawing function in scripts/sandhill-figures.R."
-   - **Add** at its end: "… with the figure's options as named arguments,
-     written even when they are Sandhill's; a figure kept with new options
-     puts the Report out of date."
-8. `window.md`, skipped figures: "When the data can't support one of a
-   step's figures (a heatmap, volcano or MA plot, PCA, correlation or
-   pathway plot), the step keeps its result and says in one line which
-   figure was skipped and why, never an error (Juanjose, 2026-11-27,
-   approving the wording)."
-   - **Add:** "Options that leave nothing to draw do the same in the
-     options panel, and the figure keeps its picture."
-9. `editor-and-kernels.md`, Plots (only if Q835 is A): "The zoom card and
-   Save/Export still draw the plot again at the size picked there."
-   - **Add:** "A Guide figure's Save draws it again with its step's code
-     and options, at the size, resolution and format picked (PNG, SVG or
-     PDF)."
+1. **window.md, a finished step's figures.**
+   > … a finished step shows number tiles, thumbnails of its plots saved
+   > in `results/figures/` (a click opens the plot's zoom window, Juanjose,
+   > 2026-11-23), and its tables.
+
+   Now followed by: In the Bulk RNA-seq and ATAC-seq Guides, each figure
+   Sandhill draws from a saved table has Options… under its thumbnail:
+   its colours, labels, text size, axes and titles, in a panel that takes
+   the place of the step's figures, the figure drawn again as they change;
+   Keep saves them with the figure, Cancel forgets them, and Reset to
+   Sandhill's brings back Sandhill's. They are kept with the project, also
+   when the step runs again (Juanjose, 2026-12-07, question 864, with
+   question 831; `docs/design/figure-options-plan.md`).
+
+2. **window.md, the shared look.**
+   > Explore and guided analyses get their shared theme and colours from the pinned
+   > PubOmixR package. Each figure keeps its own labels, limits and layout.
+   > (Juanjose, 2026-11-26)
+
+   Now followed by: These are Sandhill's choices; in the Bulk RNA-seq and
+   ATAC-seq Guides each figure's options can change its labels, limits,
+   titles and text size, and the project's colours its colours (Juanjose,
+   2026-12-07, question 864, with question 832).
+
+3. **window.md, the plot style.**
+   > Explore's plot style (Juanjose, 2026-11-19): Sandhill's own plots take the
+   > look of PubOmixR, Juanjose's package (public on GitHub since 2026-11-21):
+   > `theme_classic` at 13 pt, a thin black frame, black axis text, no grid;
+   > up red `#E41A1C`, down blue `#1F78B4`, their light shades, grey for the
+   > rest; dashed grey cutoff lines with bold counts; enrichment dots outlined
+   > in black, red to white, on banded rows. Groups and other categories take
+   > ggsci's D3 colours (Juanjose, 2026-11-21): category10, category20 past ten.
+
+   Now followed by: These are the defaults (Juanjose, 2026-12-07, question
+   864, with question 833). In the Bulk RNA-seq and ATAC-seq Guides each
+   figure's options can change its text size from 13 points, and the
+   project can choose Colour-blind safe colours (Okabe and Ito's) or its
+   own for every figure; when two colours a figure uses look alike to
+   colour-blind readers, its options say so and offer the safe ones.
+   Explore's Make Plots keeps the defaults.
+
+4. **window.md, the volcano.**
+   > The volcano's log2 fold-change limits are symmetric by default, and each
+   > group name is centred above its shaded high-change region (Juanjose, 2026-11-23),
+   > alone, without "Higher in", and wrapped onto more lines when it is too
+   > long for its region (Juanjose, 2026-11-23).
+
+   Now followed by: In a Guide, the volcano's options can set its limits
+   and the names shown above it, and how many genes are labelled (10 on
+   each side by default) and which (Juanjose, 2026-12-07, question 864).
+
+5. **window.md, the heatmap of changed genes.**
+   > Find changed genes also draws, per comparison, a heatmap of the 50 most
+   > significant genes up and the 50 down (row z-scores of the normalized
+   > expression, samples grouped by condition, PubOmixR's blue to red), saved
+   > beside the volcano and MA plots and in the report (Juanjose, 2026-11-23).
+
+   Now followed by: Its options show 10, 25 or 50 on each side, with or
+   without the gene names, and its colours are the project's (Juanjose,
+   2026-12-07, question 864).
+
+6. **window.md, the sample correlation heatmap's colours** (two places).
+   > Quality check also shows
+   > each sample's count distribution; the sample correlation heatmap uses
+   > PubOmixR's blue-to-red map; Add Gene Symbols puts gene_symbol first
+   > (Juanjose, 2026-11-23).
+
+   Now: … the sample correlation heatmap uses the project's colours,
+   PubOmixR's blue-to-red map unless the project chose others (Juanjose,
+   2026-12-07, question 864); Add Gene Symbols puts gene_symbol first
+   (Juanjose, 2026-11-23).
+
+   > The sample correlation heatmap's scale runs from the lowest correlation
+   > (down to the next 0.05) to 1 when all are above 0, in PubOmixR's blue to
+   > red (Juanjose, 2026-11-23; it was white to red); a
+   > negative one brings back the -1 to 1 scale.
+
+   Now: … in PubOmixR's blue to red (Juanjose, 2026-11-23; it was white to
+   red), or in the project's colours when it chose others (Juanjose,
+   2026-12-07, question 864); a negative one brings back the -1 to 1
+   scale. This second place was found when the decisions were written;
+   section 1 already gives the correlation's scale the project's colours.
+
+7. **window.md, the Report.**
+   > Each figure's
+   > script is a named call to a drawing function in
+   > scripts/sandhill-figures.R; every figure in the deck has one, RNA-seq's
+   > Read quality and the two countings included (question 829).
+
+   Now followed by: A Guide figure's options go into its script as named
+   arguments, written even when they are Sandhill's, and keeping a figure
+   with new options puts the Report out of date (Juanjose, 2026-12-07,
+   question 864).
+
+8. **window.md, skipped figures.**
+   > When the data can't support one of a step's figures (a heatmap, volcano
+   > or MA plot, PCA, correlation or pathway plot), the step keeps its result
+   > and says in one line which figure was skipped and why, never an error
+   > (Juanjose, 2026-11-27, approving the wording).
+
+   Now followed by: Options that leave nothing to draw do the same in the
+   options panel, and the figure keeps its picture (Juanjose, 2026-12-07,
+   question 864).
+
+9. **editor-and-kernels.md, Plots: saving a Guide figure.**
+   > a picture with no session behind it is shown and saved as drawn.
+
+   Now: a picture with no session behind it is shown and saved as drawn,
+   except a Guide figure's Save (below).
+
+   > - The plot window shows a plot as its session drew it unless Redraw
+   >   preview is ticked; Save draws it again at the size picked there
+   >   (Juanjose, 2026-12-04: the Plots pane's As drawn, which went with the
+   >   pane on 2026-12-07, question 847).
+
+   Now followed by: A figure from a Bulk RNA-seq or ATAC-seq Guide step
+   shows as the step saved it, and its Save draws it again with the step's
+   code and the figure's options in the project's R session, at the size,
+   resolution and format picked (PNG, SVG or PDF) (Juanjose, 2026-12-07,
+   question 864, with question 835; `docs/design/figure-options-plan.md`).
+
+Unchanged: `look.md`, `agents.md` and `files.md`, and the ATAC-seq
+volcano's labels (each gene once, never at an unchanged region, question
+829), which typed genes follow too.
 
 ## 8. What to build, in phases
 
@@ -450,8 +532,7 @@ it is done and checked with `cargo fmt`, `cargo clippy --workspace
 with a message when R or PubOmixR is missing. No Mac app is built unless
 Juanjose asks.
 
-**Phase 0, PubOmixR 0.3.0 (Juanjose's package; only if Q834 is A).**
-About 150 lines.
+**Phase 0, PubOmixR 0.3.0 (Juanjose's package, Q834).** About 150 lines.
 - `vizVolcano()` and `vizEnrichment()` take `base_size` (13), which sizes
   every text of the figure together: axis numbers and names, the group
   names (× 1.2), the counts and, unless given, the labels.
@@ -518,10 +599,13 @@ colours and text size.
 - **Checked by:** a real-R test with a made-up gene set file, as the
   pathway tests already do (no internet).
 
-**Phase 4, a size for the paper (only if Q835 is A).** About 500 lines.
-- The zoom window's Save draws a Guide figure again with its step's code
-  and options, at the size, resolution and format picked (PNG, SVG or
-  PDF), instead of saving the picture as drawn.
+**Phase 4, a size for the paper (Q835).** About 500 lines.
+- The plot window's Save draws a Guide figure again with its step's code
+  and options in the project's R session, at the size, resolution and
+  format picked (PNG, SVG or PDF), instead of saving the picture as
+  drawn. The figure opens from its step knowing which step and figure it
+  is, where today `open_guide_figure` hands the plot window only the
+  picture ("this figure is a saved PNG").
 - **Checked by:** a real-R test writing each format at a set size; an app
   test that Save on a Guide figure asks for a new drawing.
 
@@ -538,8 +622,8 @@ colours and text size.
 - **Axis limits hide where the dots really are.** Dots beyond are drawn at
   the edge; the panel says so.
 - **Text size is in points.** On a figure later shrunk into a paper's
-  column, 13 points ends up small; that is why it is an option, and why a
-  true-size copy (Q835) helps.
+  column, 13 points ends up small; that is why it is an option, and why
+  saving from the plot window at the journal's size (Q835) helps.
 - **A new colour scheme draws many figures again** (about 10 in a
   two-group study with pathways, a few seconds each).
 - **Every Keep puts the Report out of date,** on purpose: the report and
@@ -553,26 +637,7 @@ colours and text size.
 
 **Not offered** (section 1 gives the reasons): fonts, cutoffs, dot
 shapes, transparency, line widths, legends, axis wording, other house
-styles, per-figure colours (unless Q832 is B), options for Read quality,
-the countings compared, Nearby genes and Motifs, the other Guides and
-Explore's Make Plots, editing figures on the slides, and an AI setting
-the options for you.
-
-## Questions for Juanjose (Q831–Q835)
-
-Asked on the drawings' page, under the drawing each is about.
-
-- **Q831, where a figure's options open.** Recommended: A, in the step,
-  in place of the step's figures. B is the zoom window's settings column.
-- **Q832, colours for the whole project or per figure.** Recommended: A,
-  one set for the project.
-- **Q833, colour-blind safe colours by default.** Recommended: A, keep
-  Sandhill's red and blue and D3's groups, offer Colour-blind safe and
-  warn when two colours look alike. B makes every new project
-  colour-blind safe; C only the groups.
-- **Q834, text size and pathway colours in PubOmixR.** Recommended: A,
-  add `base_size` and the pathway colours to PubOmixR 0.3.0. B has
-  Sandhill add them on top; C leaves them out.
-- **Q835, a figure's size for a paper.** Recommended: A, the zoom window's
-  Save draws a Guide figure again at any size and format. B puts the size
-  in the figure's options.
+styles, per-figure colours (Q832), a size inside the options (Q835),
+options for Read quality, the countings compared, Nearby genes and
+Motifs, the other Guides and Explore's Make Plots, editing figures on the
+slides, and an AI setting the options for you.

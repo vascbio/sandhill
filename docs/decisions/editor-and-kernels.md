@@ -314,7 +314,8 @@ by sentence); where an older plan differs, this wins.
   pointer is on them, as a cell's own toolbar (Juanjose, 2026-12-07,
   question 847, with question 826). Previous and Next in the plot window
   go through every plot of the plot's session, oldest to newest (question
-  823); a picture with no session behind it is shown and saved as drawn.
+  823); a picture with no session behind it is shown and saved as drawn,
+  except a Guide figure's Save (below).
   A plot made by a press on a Guide or Explore button opens in the plot
   window once drawn; plots Sandhill or an agent draws on their own stay
   in the Console (question 825). The plot zoom and
@@ -333,7 +334,12 @@ by sentence); where an older plan differs, this wins.
 - The plot window shows a plot as its session drew it unless Redraw
   preview is ticked; Save draws it again at the size picked there
   (Juanjose, 2026-12-04: the Plots pane's As drawn, which went with the
-  pane on 2026-12-07, question 847).
+  pane on 2026-12-07, question 847). A figure from a Bulk RNA-seq or
+  ATAC-seq Guide step shows as the step saved it, and its Save draws it
+  again with the step's code and the figure's options in the project's R
+  session, at the size, resolution and format picked (PNG, SVG or PDF)
+  (Juanjose, 2026-12-07, question 864, with question 835;
+  `docs/design/figure-options-plan.md`).
 - A cell map is not a plot; a figure saved from one is drawn by R or
   Python, shows in the Console like any run, and opens in the plot
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell

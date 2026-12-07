@@ -71,6 +71,12 @@ like PR and CI.
   facility's sheet; approved by Juanjose on 2026-12-07 (Q840–Q845);
   built in phases, Bulk RNA-seq first. Drawings in
   `docs/design/ui/experiment-design/`.
+- `docs/design/figure-options-plan.md`: options for the figures of the
+  Bulk RNA-seq and ATAC-seq Guides (colours for the whole project, with a
+  colour-blind safe choice, and each figure's labels, text size, axes and
+  titles), set in the step and carried into the report, slides and
+  scripts; approved by Juanjose on 2026-12-07 (Q831–Q835, question 864);
+  built in phases. Drawings in `docs/design/ui/figure-options/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

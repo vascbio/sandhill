@@ -410,7 +410,15 @@ differs, this wins.
   cards for the sample sheet (by its file name), gene symbols and Open as
   Table; a finished step shows number tiles, thumbnails of its plots saved
   in `results/figures/` (a click opens the plot's zoom window, Juanjose,
-  2026-11-23), and its tables. "+ Factor" offers the sample sheet's
+  2026-11-23), and its tables. In the Bulk RNA-seq and ATAC-seq Guides,
+  each figure Sandhill draws from a saved table has Options… under its
+  thumbnail: its colours, labels, text size, axes and titles, in a panel
+  that takes the place of the step's figures, the figure drawn again as
+  they change; Keep saves them with the figure, Cancel forgets them, and
+  Reset to Sandhill's brings back Sandhill's. They are kept with the
+  project, also when the step runs again (Juanjose, 2026-12-07, question
+  864, with question 831; `docs/design/figure-options-plan.md`).
+  "+ Factor" offers the sample sheet's
   columns, then Combine Factors…, then New Factor… (Juanjose, 2026-11-23).
   Your samples (Juanjose, 2026-11-23, `docs/design/your-samples-plan.md`):
   Levels… is a panel below the table where a round button picks the
@@ -421,8 +429,9 @@ differs, this wins.
   into one ("genotype / treatment", groups "Wildtype / No treatment"...,
   the parts' references first), keeping the originals. Quality check also shows
   each sample's count distribution; the sample correlation heatmap uses
-  PubOmixR's blue-to-red map; Add Gene Symbols puts gene_symbol first
-  (Juanjose, 2026-11-23). Controls keep their natural width;
+  the project's colours, PubOmixR's blue-to-red map unless the project
+  chose others (Juanjose, 2026-12-07, question 864); Add Gene Symbols puts
+  gene_symbol first (Juanjose, 2026-11-23). Controls keep their natural width;
   a narrow editor folds the steps into a row of chips. Explored tables'
   Guide uses the same frame.
   The View menu switches a project between
@@ -655,7 +664,10 @@ differs, this wins.
   (Juanjose, 2026-12-07, question 845). Each figure's
   script is a named call to a drawing function in
   scripts/sandhill-figures.R; every figure in the deck has one, RNA-seq's
-  Read quality and the two countings included (question 829).
+  Read quality and the two countings included (question 829). A Guide
+  figure's options go into its script as named arguments, written even
+  when they are Sandhill's, and keeping a figure with new options puts the
+  Report out of date (Juanjose, 2026-12-07, question 864).
   Experiment design (Juanjose, 2026-12-07, question 845, with questions
   840–844; `docs/design/experiment-design-plan.md`, drawings in
   `docs/design/ui/experiment-design/`): the first step of the Bulk
@@ -1102,7 +1114,10 @@ differs, this wins.
   window's guided layout.
   Explore and guided analyses get their shared theme and colours from the pinned
   PubOmixR package. Each figure keeps its own labels, limits and layout.
-  (Juanjose, 2026-11-26)
+  (Juanjose, 2026-11-26) These are Sandhill's choices; in the Bulk RNA-seq
+  and ATAC-seq Guides each figure's options can change its labels,
+  limits, titles and text size, and the project's colours its colours
+  (Juanjose, 2026-12-07, question 864, with question 832).
   Explore's plot style (Juanjose, 2026-11-19): Sandhill's own plots take the
   look of PubOmixR, Juanjose's package (public on GitHub since 2026-11-21):
   `theme_classic` at 13 pt, a thin black frame, black axis text, no grid;
@@ -1110,9 +1125,17 @@ differs, this wins.
   rest; dashed grey cutoff lines with bold counts; enrichment dots outlined
   in black, red to white, on banded rows. Groups and other categories take
   ggsci's D3 colours (Juanjose, 2026-11-21): category10, category20 past ten.
+  These are the defaults (Juanjose, 2026-12-07, question 864, with
+  question 833). In the Bulk RNA-seq and ATAC-seq Guides each figure's
+  options can change its text size from 13 points, and the project can
+  choose Colour-blind safe colours (Okabe and Ito's) or its own for every
+  figure; when two colours a figure uses look alike to colour-blind
+  readers, its options say so and offer the safe ones. Explore's Make
+  Plots keeps the defaults.
   The sample correlation heatmap's scale runs from the lowest correlation
   (down to the next 0.05) to 1 when all are above 0, in PubOmixR's blue to
-  red (Juanjose, 2026-11-23; it was white to red); a
+  red (Juanjose, 2026-11-23; it was white to red), or in the project's
+  colours when it chose others (Juanjose, 2026-12-07, question 864); a
   negative one brings back the -1 to 1 scale. In a guided analysis, Your
   samples offers Add Gene Symbols for Ensembl or Entrez IDs, and each step
   adds them again after reading the counts. PubOmixR itself (Juanjose,
@@ -1133,7 +1156,9 @@ differs, this wins.
   When the data can't support one of a step's figures (a heatmap, volcano
   or MA plot, PCA, correlation or pathway plot), the step keeps its result
   and says in one line which figure was skipped and why, never an error
-  (Juanjose, 2026-11-27, approving the wording).
+  (Juanjose, 2026-11-27, approving the wording). Options that leave
+  nothing to draw do the same in the options panel, and the figure keeps
+  its picture (Juanjose, 2026-12-07, question 864).
   Enrichment tables from other programs keep Sandhill's copy of
   the look. A gene counts as changed when its adjusted p is below the
   cutoff and its |log2 fold change| is greater than the threshold (Juanjose,
@@ -1141,11 +1166,17 @@ differs, this wins.
   The volcano's log2 fold-change limits are symmetric by default, and each
   group name is centred above its shaded high-change region (Juanjose, 2026-11-23),
   alone, without "Higher in", and wrapped onto more lines when it is too
-  long for its region (Juanjose, 2026-11-23).
+  long for its region (Juanjose, 2026-11-23). In a Guide, the volcano's
+  options can set its limits and the names shown above it, and how many
+  genes are labelled (10 on each side by default) and which (Juanjose,
+  2026-12-07, question 864).
   Find changed genes also draws, per comparison, a heatmap of the 50 most
   significant genes up and the 50 down (row z-scores of the normalized
   expression, samples grouped by condition, PubOmixR's blue to red), saved
   beside the volcano and MA plots and in the report (Juanjose, 2026-11-23).
+  Its options show 10, 25 or 50 on each side, with or without the gene
+  names, and its colours are the project's (Juanjose, 2026-12-07,
+  question 864).
   Find Enriched Pathways' choices (Juanjose, 2026-11-21), in Explore and in a
   guided analysis: over-representation with clusterProfiler (default) or
   g:Profiler (which sends the gene lists to its website, and says so), or
