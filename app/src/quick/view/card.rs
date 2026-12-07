@@ -5,7 +5,8 @@
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Known, QuickCardTable, QuickColumnKind, QuickCutoffs, QuickFrom, QuickTableKind, QuickValues,
+    GuidedAnalysis, Known, QuickCardTable, QuickColumnKind, QuickCutoffs, QuickFrom,
+    QuickTableKind, QuickValues,
 };
 
 use super::{FACT_LABEL, GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
@@ -105,11 +106,12 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
                         factor_summary(q, samples),
                     ));
             }
+            let higher_in = comparison_words(q.analysis.as_ref()).1.to_lowercase();
             let positive = comparison(&q.card, table)
                 .filter(|c| c.usable().is_some())
                 .map(|c| {
                     (
-                        format!("higher in {} than in {}", c.value.higher, c.value.lower),
+                        format!("{higher_in} {} than in {}", c.value.higher, c.value.lower),
                         c.from,
                     )
                 });
@@ -458,10 +460,8 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 })
                 .take(12)
                 .collect();
-            let mut body = view().gap(px(look::GAP_4)).child(line(
-                "Which group is a positive fold change higher in?",
-                p.muted,
-            ));
+            let (question, higher_in) = comparison_words(q.analysis.as_ref());
+            let mut body = view().gap(px(look::GAP_4)).child(line(question, p.muted));
             if !ways.is_empty() {
                 body = body.child(pills(ways));
             }
@@ -471,7 +471,7 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                         .flex_row()
                         .items_center()
                         .gap(px(look::GAP_4))
-                        .child(line("Higher in", p.text))
+                        .child(line(higher_in, p.text))
                         .child(field(inputs.higher, placeholder::HIGHER).flex_1())
                         .child(line("than in", p.text))
                         .child(field(inputs.lower, placeholder::LOWER).flex_1()),
@@ -502,6 +502,23 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
 /// The two cutoffs to type, and Save, which hands them to `save`
 /// (Explore's card and the guided Changed genes step). An omnibus test has
 /// only the adjusted p. A number that doesn't fit keeps the one now.
+/// The comparison's question and its first word: a Bulk ATAC-seq
+/// analysis compares how open regions are, as its plots say ("More open
+/// in R1881"), so its question says so too.
+fn comparison_words(analysis: Option<&GuidedAnalysis>) -> (&'static str, &'static str) {
+    if analysis.is_some_and(crate::quick::guided::atac_steps::is_atac) {
+        (
+            "Which group is a positive fold change more open in?",
+            "More open in",
+        )
+    } else {
+        (
+            "Which group is a positive fold change higher in?",
+            "Higher in",
+        )
+    }
+}
+
 pub fn cutoffs_editor(
     wb: &Workbench,
     q: &Quick,
@@ -614,6 +631,27 @@ pub(crate) fn suggestions(wb: &Workbench, q: &Quick) -> Option<View> {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn the_comparison_asks_which_group_is_more_open_in_atac_seq() {
+        let kind = |kind: &str| -> GuidedAnalysis {
+            serde_json::from_value(serde_json::json!({
+                "version": 1, "kind": kind, "language": "r", "name": "Study",
+                "inputs": [], "steps": []
+            }))
+            .unwrap()
+        };
+        assert_eq!(
+            comparison_words(Some(&kind("bulk-atacseq"))),
+            (
+                "Which group is a positive fold change more open in?",
+                "More open in"
+            )
+        );
+        for other in [Some(kind("bulk-rnaseq")), None] {
+            assert_eq!(comparison_words(other.as_ref()).1, "Higher in");
+        }
+    }
 
     /// What a person can type in a number field: numbers in many forms,
     /// and the words Rust reads as numbers that JSON can't hold.
