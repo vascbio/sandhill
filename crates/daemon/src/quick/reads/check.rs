@@ -84,6 +84,18 @@ impl Record {
     }
 }
 
+/// The first read's length in a FASTQ file (gzipped or not), for
+/// Experiment design's comparison of the reads with the plan; none when
+/// it can't be read.
+pub(super) fn first_read_length(path: &Path) -> Option<u32> {
+    let mut reader = input(path).ok()?;
+    let mut record = Record::default();
+    if !record.read(&mut reader).ok()? {
+        return None;
+    }
+    u32::try_from(record.bases().len()).ok()
+}
+
 pub(super) fn input(path: &Path) -> io::Result<BufReader<Box<dyn Read>>> {
     let file = File::open(path)?;
     let reader: Box<dyn Read> = if path.extension().is_some_and(|ext| ext == "gz") {

@@ -51,7 +51,7 @@ impl Daemon {
         .await
     }
 
-    /// The reads came for a plan (`docs/design/experiment-design-plan.md`).
+    /// The reads came for a plan (`docs/design/done/experiment-design-plan.md`).
     pub(super) async fn guided_plan_reads(
         &self,
         project: String,
@@ -61,6 +61,53 @@ impl Daemon {
         self.trusted(vec![root.clone()], "use the reads for the plan")
             .await?;
         let analysis = blocking(move || reads::attach_plan(&root, selection)).await?;
+        Ok(serde_json::to_value(analysis)?)
+    }
+
+    /// Continue on…: the reads are on this device, the plan on another. The
+    /// analysis is made here as a copy of the plan, trusted, then given the
+    /// reads; if they can't be used, the new folder goes again.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn guided_continue_plan(
+        &self,
+        kind: sandhill_proto::GuidedKind,
+        parent: String,
+        name: String,
+        design: sandhill_proto::GuidedDesign,
+        step: Option<sandhill_proto::GuidedStep>,
+        files: Vec<sandhill_proto::DesignFile>,
+        selection: ReadsSelection,
+    ) -> Result<Value> {
+        let journal = self.journal.clone();
+        let made = blocking(move || {
+            let made = crate::quick::guided::create_plan_with(
+                kind,
+                &parent,
+                &name,
+                Some((design, step)),
+                &files,
+            )?;
+            projects::trust::trust(&journal, &made.to_string_lossy())?;
+            Ok(made)
+        })
+        .await?;
+        let root = made.clone();
+        if let Err(error) = blocking(move || reads::attach_plan(&root, selection)).await {
+            let _ = std::fs::remove_dir_all(&made);
+            return Err(error);
+        }
+        Ok(Value::String(made.to_string_lossy().into_owned()))
+    }
+
+    /// The plan's own project says where the analysis continued.
+    pub(super) async fn guided_design_continued(
+        &self,
+        project: String,
+        continued: sandhill_proto::DesignContinued,
+    ) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        let analysis =
+            blocking(move || crate::quick::guided::plan_continued(&root, continued)).await?;
         Ok(serde_json::to_value(analysis)?)
     }
 
@@ -416,7 +463,18 @@ impl Daemon {
         let project = self
             .reads_project(&project, "read the quality measurements")
             .await?;
-        blocking(move || Ok(serde_json::to_value(run::read_quality(&project)?)?)).await
+        blocking(move || {
+            let quality = run::read_quality(&project)?;
+            // A plan's design.md gets Read quality's rows beside the plan's;
+            // the reads' measurements stand whether or not it can be written.
+            if quality.is_some()
+                && let Err(error) = crate::quick::design::note_quality(&project)
+            {
+                eprintln!("design.md's As sequenced wasn't updated: {error:#}");
+            }
+            Ok(serde_json::to_value(quality)?)
+        })
+        .await
     }
 
     pub(super) async fn reads_notices(&self, after_ms: i64) -> Result<Value> {

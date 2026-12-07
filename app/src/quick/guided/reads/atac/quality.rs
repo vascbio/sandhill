@@ -214,7 +214,17 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> V
     } else {
         body.child(results).child(notes)
     };
-    if let Some(detail) = single_end_note(&report.samples) {
+    // A plan that asked for paired-end reads adds so to the line
+    // (`docs/design/done/experiment-design-plan.md`, section 6).
+    let planned_paired = wb.guided_analysis().is_some_and(|analysis| {
+        analysis.design.is_some_and(|design| {
+            design
+                .suggestions
+                .iter()
+                .any(|s| s.setting == "layout" && s.paired == Some(true))
+        })
+    });
+    if let Some(detail) = single_end_note(&report.samples, planned_paired) {
         body = body.child(line(detail, p.muted).test_id("atac-single-end-note"));
     }
     body = body.child(table(&report.samples)).child(muted(TSS_METHOD));
@@ -280,13 +290,13 @@ pub(crate) fn footer(page: &Page, next: View) -> View {
     footer_bar(mark, message.into(), vec![])
 }
 
-fn single_end_note(samples: &[AtacQualitySample]) -> Option<String> {
+fn single_end_note(samples: &[AtacQualitySample], planned_paired: bool) -> Option<String> {
     let single: Vec<_> = samples.iter().filter(|s| !s.paired).collect();
     if single.is_empty() {
         return None;
     }
     let all = single.len() == samples.len();
-    let lead = if all {
+    let mut lead = if all {
         "Every sample is single-end".into()
     } else {
         let names = single.iter().map(|s| s.sample.clone()).collect::<Vec<_>>();
@@ -296,6 +306,9 @@ fn single_end_note(samples: &[AtacQualitySample]) -> Option<String> {
             if names.len() == 1 { "is" } else { "are" }
         )
     };
+    if planned_paired {
+        lead.push_str(", though the plan asked for paired-end");
+    }
     let mut missing = Vec::new();
     if single.iter().any(|s| s.mitochondrial.is_none()) {
         missing.push("mitochondrial share".into());

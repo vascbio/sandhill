@@ -29,6 +29,11 @@ use sandhill_proto::{
 
 use super::{folder, guided};
 
+/// The first read's length in a FASTQ file, for Experiment design.
+pub(crate) fn first_read_length(path: &Path) -> Option<u32> {
+    check::first_read_length(path)
+}
+
 pub(crate) struct FileLock(File);
 
 impl Drop for FileLock {
@@ -120,7 +125,9 @@ fn create_with_groups(
 
 /// The reads came for a plan: linked as Start an Analysis links them, the
 /// Your reads step done, the plan's differences recorded, the plan kept
-/// (`docs/design/experiment-design-plan.md`, section 6).
+/// (`docs/design/done/experiment-design-plan.md`, section 6). An ATAC-seq
+/// plan's groups and replicates come from its samples list; Your reads
+/// asks to confirm them only when a sample isn't named as planned.
 pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Result<GuidedAnalysis> {
     let _record = guided::record_lock(project)?;
     let mut analysis = guided::read(project)?;
@@ -137,6 +144,7 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
         answers.rna != Some(sandhill_proto::DesignRna::Small),
         "Sandhill can’t analyse small RNA yet: the plan and its sheet are kept, and the reads aren’t counted here."
     );
+    let atac = analysis.kind == GuidedKind::BulkAtacseq;
     let organism = reference::selection_name(&selection, false)?;
     find::validate(&mut selection, false)?;
     let data = project.join("data");
@@ -144,8 +152,28 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
         fs::symlink_metadata(&data)?.is_dir(),
         "The analysis data folder has moved."
     );
-    let compared = super::design::compare_reads(&answers, &selection.samples);
-    analysis.inputs = link(&data, &selection, false, None)?;
+    let groups = if atac {
+        Some(plan_groups(&answers, &selection)?)
+    } else {
+        None
+    };
+    let rows = groups
+        .as_ref()
+        .map(|(groups, confirm)| atac_samples::assign(&selection.samples, groups, !confirm))
+        .transpose()?;
+    let suggestions = analysis
+        .design
+        .as_ref()
+        .map(|design| design.suggestions.clone())
+        .unwrap_or_default();
+    let sequenced = super::design::sequenced(
+        &answers,
+        &selection.samples,
+        super::design::measure_length(&selection.samples),
+    );
+    let compared = super::design::compare_reads(&answers, &suggestions, &sequenced);
+    analysis.inputs = link(&data, &selection, false, rows.as_deref())?;
+    let confirm = groups.as_ref().is_some_and(|(_, confirm)| *confirm);
     analysis.reads = Some(GuidedReads {
         selection,
         reference: None,
@@ -153,32 +181,36 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
         counts: None,
         pipeline: None,
         compare_in_report: false,
-        atac: None,
+        atac: rows.map(|rows| record_groups(rows, confirm)),
     });
     if let Some(step) = analysis
         .steps
         .iter_mut()
         .find(|step| step.id == sandhill_proto::GuidedStepId::Reads)
     {
-        step.status = sandhill_proto::GuidedStatus::Done;
+        if !confirm {
+            step.status = sandhill_proto::GuidedStatus::Done;
+        }
         step.outputs = vec![sandhill_proto::READS_SHEET.into()];
     }
     if let Some(design) = analysis.design.as_mut() {
-        design.compared = compared.clone();
+        design.compared = compared;
+        design.sequenced = Some(sequenced);
     }
-    if let Some(step) = analysis
-        .steps
-        .iter_mut()
-        .find(|step| step.id == sandhill_proto::GuidedStepId::Design)
-        && let Some(methods) = step.methods.as_mut()
-        && let Some(sentence) = super::design::as_sequenced(&compared)
+    let design = analysis.design.as_deref().cloned();
+    if let Some(design) = &design
+        && let Some(step) = analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == sandhill_proto::GuidedStepId::Design)
+        && step.methods.is_some()
     {
-        methods.push(' ');
-        methods.push_str(&sentence);
+        let advice = super::design::advise(&answers);
+        step.methods = Some(super::design::methods_with_reads(&answers, &advice, design));
     }
     guided::save_record(project, &analysis)?;
-    if let Some(reads) = &analysis.reads {
-        super::design::write_as_sequenced(project, &reads.selection.samples, &compared)?;
+    if let Some(design) = &design {
+        super::design::write_as_sequenced(project, &answers, design, None)?;
     }
     let mut card = folder::card(project)?;
     card.organism = Some(sandhill_proto::Known::found(organism));
@@ -189,6 +221,49 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
         .collect();
     folder::save_card(project, &card)?;
     Ok(analysis)
+}
+
+/// An ATAC-seq plan's groups and replicates for the reads that came: each
+/// sample named as planned gets its planned group and replicate; the
+/// others are guessed from their names, and Your reads then asks to
+/// confirm them all (true).
+fn plan_groups(
+    answers: &sandhill_proto::DesignAnswers,
+    selection: &ReadsSelection,
+) -> Result<(Vec<AtacAssignment>, bool)> {
+    let names = sandhill_proto::design_sample_names(&answers.groups, false);
+    let planned: Vec<(String, String, u32)> = answers
+        .groups
+        .iter()
+        .zip(names)
+        .flat_map(|(group, names)| {
+            names
+                .into_iter()
+                .enumerate()
+                .map(move |(ix, name)| (name, group.name.trim().to_owned(), ix as u32 + 1))
+        })
+        .collect();
+    let included: Vec<&sandhill_proto::ReadsSample> =
+        selection.samples.iter().filter(|s| s.included).collect();
+    let from_plan = |name: &str| {
+        planned
+            .iter()
+            .find(|(planned, _, _)| planned.eq_ignore_ascii_case(name))
+    };
+    if included.iter().all(|s| from_plan(&s.name).is_some()) {
+        let rows = included
+            .iter()
+            .filter_map(|s| {
+                from_plan(&s.name).map(|(_, group, replicate)| AtacAssignment {
+                    sample: s.name.clone(),
+                    group: group.clone(),
+                    replicate: *replicate,
+                })
+            })
+            .collect();
+        return Ok((rows, false));
+    }
+    Ok((atac_samples::suggest(&selection.samples, None)?, true))
 }
 
 pub(crate) fn save_selection(project: &Path, selection: ReadsSelection) -> Result<GuidedAnalysis> {

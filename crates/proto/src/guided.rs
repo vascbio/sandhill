@@ -45,7 +45,7 @@ pub struct GuidedAnalysis {
     pub report_file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report_sha256: Option<String>,
-    /// Experiment design (`docs/design/experiment-design-plan.md`): set
+    /// Experiment design (`docs/design/done/experiment-design-plan.md`): set
     /// when the analysis is made, so it says whether the analysis has the
     /// step. Analyses made before it have none and never get the step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -70,6 +70,22 @@ const BULK_READS_DESIGN: [GuidedStepId; 9] = [
     GuidedStepId::Report,
 ];
 
+/// Bulk ATAC-seq, Experiment design first (Juanjose, 2026-12-07, question
+/// 845); without the step, the order from `[1..]`.
+const ATAC_DESIGN: [GuidedStepId; 11] = [
+    GuidedStepId::Design,
+    GuidedStepId::Reads,
+    GuidedStepId::FindPeaks,
+    GuidedStepId::ReadQuality,
+    GuidedStepId::Samples,
+    GuidedStepId::Quality,
+    GuidedStepId::NearbyGenes,
+    GuidedStepId::Changed,
+    GuidedStepId::Motifs,
+    GuidedStepId::Pathways,
+    GuidedStepId::Report,
+];
+
 /// Bulk RNA-seq from a count table, Experiment design first.
 const BULK_COUNTS_DESIGN: [GuidedStepId; 6] = [
     GuidedStepId::Design,
@@ -83,7 +99,8 @@ const BULK_COUNTS_DESIGN: [GuidedStepId; 6] = [
 impl GuidedAnalysis {
     /// Whether the analysis has the Experiment design step.
     pub fn has_design(&self) -> bool {
-        self.kind == GuidedKind::BulkRnaseq && self.design.is_some()
+        matches!(self.kind, GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq)
+            && self.design.is_some()
     }
 
     /// Made from a plan and still waiting for the reads: no reads chosen
@@ -107,6 +124,7 @@ impl GuidedAnalysis {
         match (self.kind, self.language, self.from_reads()) {
             (GuidedKind::BulkRnaseq, _, true) => &BULK_READS_DESIGN[design..],
             (GuidedKind::BulkRnaseq, _, false) => &BULK_COUNTS_DESIGN[design..],
+            (GuidedKind::BulkAtacseq, _, _) => &ATAC_DESIGN[design..],
             (GuidedKind::SingleCell, GuidedLanguage::R, true) => &[
                 Reads,
                 CountReads,
@@ -176,10 +194,11 @@ impl GuidedAnalysis {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GuidedKind {
     /// Bulk RNA-seq from counts or FASTQ files.
+    #[default]
     BulkRnaseq,
     /// Bulk ATAC-seq from FASTQ on a connected server.
     BulkAtacseq,
@@ -510,7 +529,7 @@ impl GuidedMissingInput {
 #[serde(rename_all = "kebab-case")]
 pub enum GuidedStepId {
     /// Bulk RNA-seq: the samples, library and reads, planned before
-    /// sequencing (`docs/design/experiment-design-plan.md`).
+    /// sequencing (`docs/design/done/experiment-design-plan.md`).
     Design,
     Reads,
     CountReads,

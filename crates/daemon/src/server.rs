@@ -761,6 +761,21 @@ impl Daemon {
             Call::GuidedPlanCounts { project, counts } => {
                 self.guided_plan_counts(project, counts).await?
             }
+            Call::GuidedContinuePlan {
+                kind,
+                parent,
+                name,
+                design,
+                step,
+                files,
+                selection,
+            } => {
+                self.guided_continue_plan(kind, parent, name, *design, step, files, selection)
+                    .await?
+            }
+            Call::GuidedDesignContinued { project, continued } => {
+                self.guided_design_continued(project, continued).await?
+            }
             Call::GeoLookup { query } => self.geo_lookup(query).await?,
             Call::GeoPreviewAuthors {
                 accession,

@@ -1300,9 +1300,9 @@ open HTML with `serve_page`, or PDFs with the existing file-preview calls.
 
 ### Experiment design
 
-The Bulk RNA-seq Guide's first step, used before sequencing
-(`docs/design/experiment-design-plan.md`). Connect to the daemon on the
-device the plan is kept on; text paths are on that device. In Rust the
+The Bulk RNA-seq and Bulk ATAC-seq Guides' first step, used before
+sequencing (`docs/design/done/experiment-design-plan.md`). Connect to the
+daemon on the device the plan is kept on; text paths are on that device. In Rust the
 requests are in `Call` and the types in `crates/proto/src/design.rs`.
 No kernel, R, Python or AI helper runs: the daemon works the
 suggestions out from its own rules (`assets/quick/design-rules.json`).
@@ -1315,33 +1315,45 @@ suggestions out from its own rules (`assets/quick/design-rules.json`).
 | `guided_design_sheet` | `project` | `DesignSheet` |
 | `guided_plan_reads` | `project`, `selection` | `GuidedAnalysis` |
 | `guided_plan_counts` | `project`, `counts` (an absolute path) | `GuidedAnalysis` |
+| `guided_continue_plan` | `kind`, `parent`, `name`, `design`, optional `step`, `files`, `selection` | Absolute project path |
+| `guided_design_continued` | `project`, `continued` (`{host, path}`) | `GuidedAnalysis` |
 
 **A plan.** `guided_create_plan` makes `parent/name` with `design/`,
 `data/` and `results/` empty, the Explore card and the record, and
-trusts the new folder. Only `kind: "bulk-rnaseq"` is accepted ("Only
-Bulk RNA-seq can be planned in Sandhill for now."). The name is refused
+trusts the new folder. `kind` is `"bulk-rnaseq"` or `"bulk-atacseq"`;
+any other is refused ("Only Bulk RNA-seq and Bulk ATAC-seq can be
+planned in Sandhill."). The name is refused
 as `guided_create` refuses it ("A folder named “…” is already there.
 Choose another name.", a name with `/` or `:` or a leading dot, a
 parent that isn't a folder or can't be written). The record's `design`
 is `{start: "planned", answers}` with the first answers: nothing picked,
-groups `Control` 3 and `Treated` 3. Its steps are the FASTQ order with
-`design` first (`design`, `reads`, `count-reads`, `read-quality`,
-`samples`, `quality`, `changed`, `pathways`, `report`), all `not-run`,
-until the reads or a count table come.
+groups `Control` 3 and `Treated` 3, and `kind` the plan's. Its steps
+are the FASTQ order with `design` first (`design`, `reads`,
+`count-reads`, `read-quality`, `samples`, `quality`, `changed`,
+`pathways`, `report`), all `not-run`, until the reads or a count table
+come; for Bulk ATAC-seq `design`, `reads`, `find-peaks`,
+`read-quality`, `samples`, `quality`, `nearby-genes`, `changed`,
+`motifs`, `pathways`, `report`.
 
 **The record.** `GuidedAnalysis.design` is set when an analysis is made
-and says whether it has the step. Every new Bulk RNA-seq analysis has
-it: `start: "planned"` from `guided_create_plan`, `start: "from-data"`
-from `guided_create`, `create_reads` and `guided_create_geo`. Records
+and says whether it has the step. Every new Bulk RNA-seq and Bulk
+ATAC-seq analysis has it: `start: "planned"` from `guided_create_plan`,
+`start: "from-data"` from `guided_create`, `create_reads`,
+`create_atac_reads` and `guided_create_geo`. Records
 made before the step have none and never get it. A `from-data` design
 with no `answers` is the skipped step; `guided_design_save` fills it in.
 Its other fields are `suggestions` (as last shown), `rules_version`,
-`rules_checked`, `sheet` (what Make the Sheet last wrote) and
-`compared` (one line per way the reads differ from the plan, once they
-came). The daemon owns the field and the `design` step: `guided_save`
+`rules_checked`, `sheet` (what Make the Sheet last wrote), `compared`
+(one line per way the reads differ from the plan, once they came),
+`sequenced` (what the reads are: `samples`, `paired`, `length`, the
+shortest first read of any lane, `planned`, and the planned names
+`missing` and the ones not planned, `extra`) and `continued` (`{host,
+path}`: the analysis continued on another device). The daemon owns the field and the `design` step: `guided_save`
 keeps both as stored.
 
-**Answers.** Every field may be left out. `samples` (`cells`,
+**Answers.** Every field may be left out. `kind` (`bulk-rnaseq`, left
+out, or `bulk-atacseq`; the daemon keeps it as the analysis's own and
+drops the other kind's answers). `samples` (`cells`,
 `tissue`, `whole-blood`); `kept` (`fresh`, `frozen`, `ffpe`; tissue
 only for `ffpe`); `rich_in_blood` (tissue); `collected_in` (whole blood:
 `rna-tubes`, `ordinary`, `not-yet`); `organism` (`human`, `mouse`,
@@ -1355,8 +1367,13 @@ either way); `groups` (`[{name, samples}]`); `paired`; `collected`
 batches; no suggestion depends on it, and more than the people when
 paired, or the samples otherwise, counts as that many); and Work It
 Out's `work_it_out` (`{fold, variation}`, `variation` `inbred`,
-`people` or `not-sure`). Answers that don't apply (how whole blood is
-kept, say) are ignored.
+`people` or `not-sure`). Bulk ATAC-seq answers `samples` (`cells`,
+`tissue`), `kept` (`fresh`, `frozen`), `mito_rich` (tissue: heart,
+muscle), `cells` (`50000-or-more`, `5000-to-50000`, `under-5000`,
+`not-counted`), `organism`, `find` (`open-regions`, `footprints`,
+`nucleosomes`), `groups` (each sample a replicate), `collected`,
+`batches` and `work_it_out`; it has no pairs. Answers that don't apply
+(how whole blood is kept, say) are ignored.
 
 **Advice.** `guided_design_advice` saves nothing and never fails.
 `DesignAdvice` has `complete` (every question needed is answered),
@@ -1368,7 +1385,9 @@ empty. Each suggestion has `rule`, `setting`, `label`, `group`
 (`suggest`, `prepare` for Before sequencing, or `note`), `suggest`,
 `why`, `sources` (`{id, short, url}`), `rule_of_thumb`, `checked` and,
 for reads, `min_reads` (the lower bound Read quality compares with the
-median).
+median), and for the read length `paired` (true: paired-end asked
+for, false: single-end; left out: either) and `length_from` (the
+shortest read suggested), which Your reads compares with the reads.
 
 `guided_design_save` stores the answers and the suggestions they get,
 and returns the same `DesignAdvice`. When the answers change (Work It
@@ -1384,8 +1403,9 @@ It refuses a record with no `design` (as above), one not filled in
 ("Answer every question first: the sheet needs them all.") and a
 `design` that is a link ("design/ isn't a folder in the analysis.").
 It writes `design/sequencing-request.txt`, `design/samples.csv`
-(`sample,group`, then `person` when paired and `batch` when collected in
-batches: each sample's batch from 1 when `batches` is set, else empty)
+(`sample,group`, then `replicate` for Bulk ATAC-seq, `person` when
+paired and `batch` when collected in batches: each sample's batch from
+1 when `batches` is set, else empty)
 and `design/design.md`, then the PDF from a
 Markdown-only `.qmd` with Quarto's Typst output, found as previews find
 Quarto; the `.qmd` is removed afterwards. `DesignSheet` has `files` (the
@@ -1398,9 +1418,17 @@ files as `outputs`. The paragraph starts "The experiment was planned in
 Sandhill before sequencing" for a plan and "The experiment's design was
 recorded in Sandhill after sequencing" otherwise; the report puts it
 first among the methods, and the slides a "Methods: Experiment design"
-slide first. When the analysis has reads, `compared` is worked out
-again, the paragraph ends "As sequenced: …" and `design.md` gets an
-"As sequenced" section.
+slide first. When the analysis has reads, `compared` and `sequenced`
+are worked out again, the paragraph gets one more sentence where the
+reads differ ("The reads arrived as paired-end 2×75 (paired-end,
+2×100 or longer was planned), and 11 of the 12 planned samples were
+sequenced (P4_T was not).") and `design.md` an "As sequenced" section:
+a table with the plan beside what came (Samples and Reads; Strand and
+Reads per sample once Read quality measured them, which `read_quality`
+fills in), then the lines. The report adds what Read quality found
+against the plan ("Salmon found the reads unstranded, though stranded
+libraries were planned.", "The median was 12 million reads per sample,
+against at least 20 million planned.").
 
 **When the reads come.** `guided_plan_reads` takes a `selection` as
 `create_reads` does, normally the plan's `design/samples.csv` as
@@ -1412,13 +1440,20 @@ not filled in ("Fill in Experiment design first."), a small RNA plan
 and the reads aren’t counted here.") and a selection `create_reads`
 would refuse. It links the reads into `data/` as `create_reads` does,
 marks `reads` done with `data/reads.csv` as its output, sets the card's
-organism and sources, and records `compared`: the planned samples
-missing or new ("Planned 12 samples; 11 arrived. P4_T is missing.", "None
-of the samples is named as planned: Your reads matches the sample sheet
-to them.") and single-end reads where the plan needs pairs (splicing,
-isoforms, new transcripts). The reads win: these are notes, never
-warnings. The `design` step's paragraph gets the "As sequenced"
-sentence and `design.md` its section. The steps after it are today's
+organism and sources, and records `sequenced` and `compared`: the
+planned samples missing or new ("Planned 12 samples; 11 arrived. P4_T
+is missing.", "None of the samples is named as planned: Your reads
+matches the sample sheet to them.") and the layout and read length
+against the plan's, measured from each lane's first read ("Planned
+paired-end, 2×100 or longer; these reads are single-end 75. They are
+counted as they are."; for ATAC-seq "Sandhill finds the peaks in them
+as they are."). The reads win: these are notes, never warnings. The
+`design` step's paragraph gets the sentence and `design.md` its
+section. A Bulk ATAC-seq plan's reads take each sample's group and
+replicate from the plan when every included sample is named as planned
+(`atac.needs_confirmation` false, `reads` done); otherwise they are
+guessed from the names and Your reads asks to confirm them, as for an
+analysis made from reads. The steps after it are today's
 FASTQ steps; Read quality's notes from the plan (stranded, and the
 reads' median against `min_reads`) are `design_quality_notes` in
 `crates/proto/src/design.rs`, worked out from the record.
@@ -1430,7 +1465,20 @@ that isn't absolute, a file, or a table Sandhill reads, and a link it
 can't make ("cannot link … into the analysis"). It links the table as
 the `counts` input, `data/<file name>`, and the steps become
 `design`, `samples`, `quality`, `changed`, `pathways` and `report`,
-keeping the plan.
+keeping the plan. Bulk RNA-seq only.
+
+**Continue on another device.** `guided_continue_plan` goes to the
+daemon on the device holding the reads. It makes `parent/name` there
+as a plan of `kind` with the other project's `design` record (`start:
+"planned"`, its answers kept to `kind`, nothing compared yet), its
+`design` step when given, and `files` (`[{path, base64}]`, each
+`design/` and one level only: "Only the plan's design/ files are
+copied: …"), trusts it, then uses `selection` as `guided_plan_reads`
+does, with the copied `design/samples.csv` as the sample sheet when the
+selection names none. If the reads can't be used, the new folder is
+removed and the refusal returned. `guided_design_continued`, on the
+plan's own device, records `continued` and returns the record; a plan
+that already has its reads or a count table is refused.
 
 ### RNA-seq from FASTQ
 

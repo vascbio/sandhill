@@ -1,7 +1,11 @@
 {
-  "about": "Experiment design's rules for Bulk RNA-seq (docs/design/experiment-design-plan.md, sections 3 and 4). For each setting, in order, the first rule whose answers match is the suggestion; a rule with show false shows nothing. A rule's when is a list of alternatives: any one matches when each of its answers is one of those listed. A reads rule's reads_from is its lower bound, which Read quality compares with the median reads. Every number that is Sandhill's reading of the sources rather than a number a source states is marked rule_of_thumb. Updating a rule changes this file, its checked date and a test; nothing else.",
+  "about": "Experiment design's rules for Bulk RNA-seq and Bulk ATAC-seq (docs/design/done/experiment-design-plan.md, sections 3 and 4). Each setting and rule belongs to one kind, bulk-rnaseq or bulk-atacseq; kinds gives the order of each kind's summary line and rail line (settings in one list are joined with a comma). For each setting of the plan's kind, in order, the first rule whose answers match is the suggestion; a rule with show false shows nothing. A rule's when is a list of alternatives: any one matches when each of its answers is one of those listed. A reads rule's reads_from is its lower bound, which Read quality compares with the median reads. A layout rule's paired (true: paired-end asked for, false: single-end) and length_from (the shortest read suggested) are what Your reads compares with the reads that came. Every number that is Sandhill's reading of the sources rather than a number a source states is marked rule_of_thumb. Updating a rule changes this file, its checked date and a test; nothing else.",
   "version": 1,
   "checked": "2026-12-06",
+  "kinds": [
+    {"kind": "bulk-rnaseq", "summary": [["library"], ["reads"], ["layout"], ["samples", "pairs"]], "rail": [["library"], ["layout"], ["reads"], ["samples"]]},
+    {"kind": "bulk-atacseq", "summary": [["cells", "nuclei"], ["reads"], ["layout"], ["replicates"]], "rail": [["cells", "nuclei"], ["reads"], ["layout"], ["replicates"]]}
+  ],
   "sources": [
     {
       "id": "S1",
@@ -25,6 +29,14 @@
       "citation": "ENCODE, microRNA-seq Data Standards (updated May 2017).",
       "url": "https://www.encodeproject.org/microrna/microrna-seq/",
       "quote": "Each replicate should have a minimum of 2 million aligned reads. Sequencing should be single-ended. Library insert size range must be <30.",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S4",
+      "short": "ENCODE’s ATAC-seq standards",
+      "citation": "ENCODE, ATAC-seq Data Standards (updated July 2020).",
+      "url": "https://www.encodeproject.org/atac-seq/",
+      "quote": "Experiments should have two or more biological replicates. Each replicate should have 25 million non-duplicate, non-mitochondrial aligned reads for single-end sequencing and 50 million for paired-ended sequencing (i.e. 25 million fragments, regardless of sequencing run type). Sequencing may be paired- or single-ended… The read length prior to any trimming should be a minimum of 45 base pairs.",
       "checked": "2026-12-06"
     },
     {
@@ -108,6 +120,38 @@
       "checked": "2026-12-06"
     },
     {
+      "id": "S15",
+      "short": "Buenrostro et al. 2013",
+      "citation": "Buenrostro JD et al. Transposition of native chromatin for fast and sensitive epigenomic profiling of open chromatin, DNA-binding proteins and nucleosome position. Nat Methods. 2013;10(12):1213–1218.",
+      "url": "https://doi.org/10.1038/nmeth.2688",
+      "quote": "ATAC-seq captures open chromatin sites using a simple two-step protocol with 500-50,000 cells…",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S16",
+      "short": "Buenrostro et al. 2015",
+      "citation": "Buenrostro JD, Wu B, Chang HY, Greenleaf WJ. ATAC-seq: a method for assaying chromatin accessibility genome-wide. Curr Protoc Mol Biol. 2015;109:21.29.1–21.29.9.",
+      "url": "https://doi.org/10.1002/0471142727.mb2129s109",
+      "quote": "Spin down 50,000 cells… The number of cells at this step is crucial as the transposase to cell ratio sets the distribution of DNA fragments generated. ATAC-seq is often robust to relatively minor variations of cell number (roughly 25k to 75k for example).",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S17",
+      "short": "Corces et al. 2017",
+      "citation": "Corces MR et al. An improved ATAC-seq protocol reduces background and enables interrogation of frozen tissues. Nat Methods. 2017;14(10):959–962.",
+      "url": "https://doi.org/10.1038/nmeth.4396",
+      "quote": "The Omni-ATAC protocol generates chromatin accessibility profiles from archival frozen tissue samples… …generating 13-fold fewer sequencing reads that map to mitochondrial DNA… 50,000 counted nuclei were then transferred…",
+      "checked": "2026-12-06"
+    },
+    {
+      "id": "S18",
+      "short": "Yan et al. 2020",
+      "citation": "Yan F, Powell DR, Curtis DJ, Wong NC. From reads to insight: a hitchhiker's guide to ATAC-seq data analysis. Genome Biol. 2020;21:22.",
+      "url": "https://doi.org/10.1186/s13059-020-1929-3",
+      "quote": "For mammalian species, the suggested minimum number of mapped reads is 50 million for open chromatin detection and differential analysis, and 200 million for TF footprinting…",
+      "checked": "2026-12-06"
+    },
+    {
       "id": "S19",
       "short": "Auer and Doerge 2010",
       "citation": "Auer PL, Doerge RW. Statistical design and analysis of RNA sequencing data. Genetics. 2010;185(2):405–416.",
@@ -178,36 +222,54 @@
       "url": "https://doi.org/10.1038/nrg3642",
       "quote": "In human cells, 80% of transcripts that are expressed at >10 fragments per kilobase of exon per million reads mapped (FPKM) can be accurately quantified with ~36 million 100-bp paired-end sequenced reads.",
       "checked": "2026-12-06"
+    },
+    {
+      "id": "S28",
+      "short": "nf-core/atacseq’s documentation",
+      "citation": "nf-core/atacseq's documentation on mitochondrial reads, as read for Sandhill's ATAC-seq plan (docs/design/atacseq-plan.md).",
+      "url": "https://nf-co.re/atacseq/",
+      "quote": "Some cell types and tissues give typically 20–80% mitochondrial reads.",
+      "checked": "2026-12-06"
     }
   ],
   "settings": [
-    {"id": "library", "label": "Library", "group": "suggest", "always": true},
-    {"id": "globin", "label": "Globin", "group": "suggest"},
-    {"id": "tubes", "label": "Blood tubes", "group": "suggest"},
-    {"id": "extraction", "label": "Extraction", "group": "suggest"},
-    {"id": "input", "label": "RNA amount", "group": "suggest"},
-    {"id": "quality", "label": "RNA quality", "group": "suggest"},
-    {"id": "strand", "label": "Strand", "group": "suggest", "always": true},
-    {"id": "reads", "label": "Reads", "group": "suggest", "always": true},
-    {"id": "reads-degraded", "label": "More reads", "group": "suggest", "adds_to": "reads"},
-    {"id": "reads-blood", "label": "More reads", "group": "suggest", "adds_to": "reads"},
-    {"id": "layout", "label": "Read length", "group": "suggest", "always": true},
-    {"id": "samples", "label": "Samples", "group": "suggest", "always": true},
-    {"id": "pairs", "label": "Pairs", "group": "suggest"},
-    {"id": "batches", "label": "Batches", "group": "suggest"},
-    {"id": "umis", "label": "UMIs", "group": "suggest", "always": true},
-    {"id": "spike-ins", "label": "Spike-ins", "group": "suggest", "always": true},
-    {"id": "species", "label": "Species", "group": "suggest"},
-    {"id": "prep-tissue", "label": "Tissue", "group": "prepare"},
-    {"id": "prep-cells", "label": "Cells", "group": "prepare"},
-    {"id": "prep-blood", "label": "Whole blood", "group": "prepare"},
-    {"id": "prep-quality", "label": "RNA quality", "group": "prepare", "always": true},
-    {"id": "prep-together", "label": "Together", "group": "prepare", "always": true},
-    {"id": "note-kind", "label": "Not in Sandhill yet", "group": "note"}
+    {"id": "library", "kind": "bulk-rnaseq", "label": "Library", "group": "suggest", "always": true},
+    {"id": "globin", "kind": "bulk-rnaseq", "label": "Globin", "group": "suggest"},
+    {"id": "tubes", "kind": "bulk-rnaseq", "label": "Blood tubes", "group": "suggest"},
+    {"id": "extraction", "kind": "bulk-rnaseq", "label": "Extraction", "group": "suggest"},
+    {"id": "input", "kind": "bulk-rnaseq", "label": "RNA amount", "group": "suggest"},
+    {"id": "quality", "kind": "bulk-rnaseq", "label": "RNA quality", "group": "suggest"},
+    {"id": "strand", "kind": "bulk-rnaseq", "label": "Strand", "group": "suggest", "always": true},
+    {"id": "reads", "kind": "bulk-rnaseq", "label": "Reads", "group": "suggest", "always": true},
+    {"id": "reads-degraded", "kind": "bulk-rnaseq", "label": "More reads", "group": "suggest", "adds_to": "reads"},
+    {"id": "reads-blood", "kind": "bulk-rnaseq", "label": "More reads", "group": "suggest", "adds_to": "reads"},
+    {"id": "layout", "kind": "bulk-rnaseq", "label": "Read length", "group": "suggest", "always": true},
+    {"id": "samples", "kind": "bulk-rnaseq", "label": "Samples", "group": "suggest", "always": true},
+    {"id": "pairs", "kind": "bulk-rnaseq", "label": "Pairs", "group": "suggest"},
+    {"id": "batches", "kind": "bulk-rnaseq", "label": "Batches", "group": "suggest"},
+    {"id": "umis", "kind": "bulk-rnaseq", "label": "UMIs", "group": "suggest", "always": true},
+    {"id": "spike-ins", "kind": "bulk-rnaseq", "label": "Spike-ins", "group": "suggest", "always": true},
+    {"id": "species", "kind": "bulk-rnaseq", "label": "Species", "group": "suggest"},
+    {"id": "prep-tissue", "kind": "bulk-rnaseq", "label": "Tissue", "group": "prepare"},
+    {"id": "prep-cells", "kind": "bulk-rnaseq", "label": "Cells", "group": "prepare"},
+    {"id": "prep-blood", "kind": "bulk-rnaseq", "label": "Whole blood", "group": "prepare"},
+    {"id": "prep-quality", "kind": "bulk-rnaseq", "label": "RNA quality", "group": "prepare", "always": true},
+    {"id": "prep-together", "kind": "bulk-rnaseq", "label": "Together", "group": "prepare", "always": true},
+    {"id": "note-kind", "kind": "bulk-rnaseq", "label": "Not in Sandhill yet", "group": "note"},
+    {"id": "cells", "kind": "bulk-atacseq", "label": "Cells", "group": "suggest"},
+    {"id": "nuclei", "kind": "bulk-atacseq", "label": "Nuclei", "group": "suggest"},
+    {"id": "few-cells", "kind": "bulk-atacseq", "label": "Few cells", "group": "suggest"},
+    {"id": "reads", "kind": "bulk-atacseq", "label": "Reads", "group": "suggest", "always": true},
+    {"id": "layout", "kind": "bulk-atacseq", "label": "Read length", "group": "suggest", "always": true},
+    {"id": "replicates", "kind": "bulk-atacseq", "label": "Replicates", "group": "suggest", "always": true},
+    {"id": "batches", "kind": "bulk-atacseq", "label": "Batches", "group": "suggest", "always": true},
+    {"id": "mitochondria", "kind": "bulk-atacseq", "label": "Mitochondria", "group": "suggest"},
+    {"id": "prep-count", "kind": "bulk-atacseq", "label": "Counting", "group": "prepare", "always": true},
+    {"id": "note-kind", "kind": "bulk-atacseq", "label": "Not in Sandhill yet", "group": "note"}
   ],
   "rules": [
     {
-      "id": "library-small-rna", "setting": "library",
+      "id": "library-small-rna", "kind": "bulk-rnaseq", "setting": "library",
       "when": [{"rna": ["small"]}],
       "suggest": "A small RNA library, size-selected",
       "why": "ENCODE’s microRNA libraries hold inserts under 30 bases, and in animals most microRNAs are 22 or 23 bases long.",
@@ -215,7 +277,7 @@
       "sources": ["S3", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "library-degraded", "setting": "library",
+      "id": "library-degraded", "kind": "bulk-rnaseq", "setting": "library",
       "when": [
         {"kept": ["ffpe"]},
         {"quality": ["rin-5-to-7", "rin-under-5", "dv200-over-55", "dv200-30-to-55", "dv200-under-30"]}
@@ -226,7 +288,7 @@
       "sources": ["S5", "S14", "S13", "S23"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "library-all-rna", "setting": "library",
+      "id": "library-all-rna", "kind": "bulk-rnaseq", "setting": "library",
       "when": [{"rna": ["all"]}],
       "suggest": "rRNA depletion, stranded",
       "why": "Poly(A) selection keeps only RNAs with a tail; rRNA depletion measures coding and non-coding RNA.",
@@ -234,7 +296,7 @@
       "sources": ["S23", "S11"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "library-blood", "setting": "library",
+      "id": "library-blood", "kind": "bulk-rnaseq", "setting": "library",
       "when": [{"samples": ["whole-blood"]}],
       "suggest": "Remove the globin messages: globin depletion with poly(A) selection, or rRNA depletion (which leaves less globin, and its counts can be dropped in the analysis); stranded",
       "why": "In poly(A) libraries of whole blood about 81% of reads are globin’s, 17% after depletion; rRNA-depleted libraries had 6 to 19%.",
@@ -242,7 +304,7 @@
       "sources": ["S10", "S11"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "library-poly-a", "setting": "library",
+      "id": "library-poly-a", "kind": "bulk-rnaseq", "setting": "library",
       "when": [{"rna": ["mrna"], "quality": ["rin-over-7"]}],
       "suggest": "Poly(A) selection, stranded",
       "why": "It keeps the protein-coding messages and leaves ribosomal RNA out. It pulls each message by its tail, so it needs intact RNA: a RIN over 7.",
@@ -250,7 +312,7 @@
       "sources": ["S5", "S24"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "library-poly-a-unmeasured", "setting": "library",
+      "id": "library-poly-a-unmeasured", "kind": "bulk-rnaseq", "setting": "library",
       "when": [{"rna": ["mrna"], "quality": ["not-measured"]}],
       "suggest": "Poly(A) selection, stranded, if the RIN is over 7; rRNA depletion if it is lower",
       "why": "Poly(A) selection pulls each message by its tail, so it needs intact RNA: measure the RIN first.",
@@ -258,7 +320,7 @@
       "sources": ["S5", "S24"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "globin-blood-rrna", "setting": "globin",
+      "id": "globin-blood-rrna", "kind": "bulk-rnaseq", "setting": "globin",
       "when": [
         {"samples": ["whole-blood"], "rna": ["all"]},
         {"samples": ["whole-blood"], "rna": ["mrna"], "quality": ["rin-5-to-7", "rin-under-5"]}
@@ -268,82 +330,82 @@
       "sources": ["S11"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "globin-rich-tissue", "setting": "globin",
+      "id": "globin-rich-tissue", "kind": "bulk-rnaseq", "setting": "globin",
       "when": [{"samples": ["tissue"], "rich-in-blood": ["yes"], "rna": ["mrna", "all"]}],
       "suggest": "Ask the facility whether removing globin helps",
       "why": "Globin messages crowd out other genes in blood; in tissue rich in blood they do too, less than in blood.",
       "sources": ["S10"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
-    {"id": "globin-none", "setting": "globin", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "globin-none", "kind": "bulk-rnaseq", "setting": "globin", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "tubes-not-yet", "setting": "tubes",
+      "id": "tubes-not-yet", "kind": "bulk-rnaseq", "setting": "tubes",
       "when": [{"samples": ["whole-blood"], "collected-in": ["not-yet"]}],
       "suggest": "Draw the blood into RNA tubes (PAXgene or Tempus)",
       "why": "RNA in ordinary EDTA tubes changes after drawing; these tubes stop that.",
       "sources": ["S12", "S11"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
-    {"id": "tubes-none", "setting": "tubes", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "tubes-none", "kind": "bulk-rnaseq", "setting": "tubes", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "extraction-small-rna", "setting": "extraction",
+      "id": "extraction-small-rna", "kind": "bulk-rnaseq", "setting": "extraction",
       "when": [{"rna": ["small"]}],
       "suggest": "A method that keeps RNA shorter than 200 bases",
       "why": "Some extraction columns keep only RNA longer than 200 bases, and wash microRNAs away.",
       "sources": ["S26"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
-    {"id": "extraction-none", "setting": "extraction", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "extraction-none", "kind": "bulk-rnaseq", "setting": "extraction", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "input-low", "setting": "input",
+      "id": "input-low", "kind": "bulk-rnaseq", "setting": "input",
       "when": [{"amount": ["under-10"]}],
       "suggest": "A low-input kit, and ask about UMIs",
       "why": "Standard kits go down to about 10 ng; with less RNA, more of the reads are PCR copies.",
       "sources": ["S24", "S23", "S21"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "input-unmeasured", "setting": "input",
+      "id": "input-unmeasured", "kind": "bulk-rnaseq", "setting": "input",
       "when": [{"amount": ["not-measured"]}],
       "suggest": "Measure how much RNA each sample has before choosing the kit",
       "why": "Standard kits go down to about 10 ng; with less, a low-input kit is needed.",
       "sources": ["S24", "S23"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
-    {"id": "input-none", "setting": "input", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "input-none", "kind": "bulk-rnaseq", "setting": "input", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "quality-dv200-low", "setting": "quality",
+      "id": "quality-dv200-low", "kind": "bulk-rnaseq", "setting": "quality",
       "when": [{"quality": ["dv200-under-30"]}],
       "suggest": "Ask the facility before sending: a DV200 under 30% is below what Illumina recommends for its capture kits",
       "why": "Illumina doesn’t recommend RNA with a DV200 under 30% for its capture kits; its other kits accept from about 20% to over 55%.",
       "sources": ["S13"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "quality-ffpe-unmeasured", "setting": "quality",
+      "id": "quality-ffpe-unmeasured", "kind": "bulk-rnaseq", "setting": "quality",
       "when": [{"kept": ["ffpe"], "quality": ["not-measured"]}],
       "suggest": "Measure DV200, the share of RNA pieces longer than 200 bases; the facility decides whether it is enough",
       "why": "RIN isn’t a sensitive measure for FFPE RNA; kits accept from about 20% to over 55% DV200.",
       "sources": ["S13"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "quality-ffpe", "setting": "quality",
+      "id": "quality-ffpe", "kind": "bulk-rnaseq", "setting": "quality",
       "when": [{"kept": ["ffpe"]}],
       "suggest": "Send the DV200 with the samples; the facility decides whether it is enough for its kit",
       "why": "RIN isn’t a sensitive measure for FFPE RNA; kits accept from about 20% to over 55% DV200.",
       "sources": ["S13"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "quality-rin-unmeasured", "setting": "quality",
+      "id": "quality-rin-unmeasured", "kind": "bulk-rnaseq", "setting": "quality",
       "when": [{"quality": ["not-measured"]}],
       "suggest": "Measure the RIN on a Bioanalyzer or TapeStation before choosing the library",
       "why": "Poly(A) selection needs a RIN over 7; with less intact RNA, rRNA depletion.",
       "sources": ["S24", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
-    {"id": "quality-none", "setting": "quality", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "quality-none", "kind": "bulk-rnaseq", "setting": "quality", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "strand-stranded", "setting": "strand",
+      "id": "strand-stranded", "kind": "bulk-rnaseq", "setting": "strand",
       "when": [{}],
       "suggest": "Stranded",
       "why": "About one gene in five overlaps another on the opposite strand; stranded reads count them apart and give more accurate numbers.",
       "sources": ["S5", "S22"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "reads-small-rna", "setting": "reads", "reads_from": 10000000,
+      "id": "reads-small-rna", "kind": "bulk-rnaseq", "setting": "reads", "reads_from": 10000000,
       "when": [{"rna": ["small"]}],
       "suggest": "10 million reads per sample",
       "why": "Small RNA libraries are usually read to 2 to 10 million; ENCODE’s microRNA floor is 2 million aligned reads (its standard for all small RNAs under 200 bases asks 30 million).",
@@ -351,7 +413,7 @@
       "sources": ["S5", "S3", "S2"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "reads-new-transcripts", "setting": "reads", "reads_from": 100000000,
+      "id": "reads-new-transcripts", "kind": "bulk-rnaseq", "setting": "reads", "reads_from": 100000000,
       "when": [{"find": ["new-transcripts"]}],
       "suggest": "100 million read pairs or more per sample",
       "why": "Finding transcripts needs paired, longer reads, and depth for the rare ones.",
@@ -359,7 +421,7 @@
       "sources": ["S5"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "reads-splicing", "setting": "reads", "reads_from": 50000000,
+      "id": "reads-splicing", "kind": "bulk-rnaseq", "setting": "reads", "reads_from": 50000000,
       "when": [{"find": ["splicing"]}],
       "suggest": "50 to 100 million read pairs per sample",
       "why": "About 36 million 100-base pairs measure 80% of well-expressed transcripts; rarer forms need more.",
@@ -367,7 +429,7 @@
       "sources": ["S27", "S5"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "reads-low-expressed", "setting": "reads", "reads_from": 50000000,
+      "id": "reads-low-expressed", "kind": "bulk-rnaseq", "setting": "reads", "reads_from": 50000000,
       "when": [{"find": ["low-expressed"]}],
       "suggest": "50 to 100 million reads per sample (read pairs, if paired-end)",
       "why": "Some sequence up to 100 million reads to measure lowly expressed genes precisely.",
@@ -375,7 +437,7 @@
       "sources": ["S5"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "reads-changed", "setting": "reads", "reads_from": 20000000,
+      "id": "reads-changed", "kind": "bulk-rnaseq", "setting": "reads", "reads_from": 20000000,
       "when": [{"find": ["changed"]}],
       "suggest": "20 to 30 million reads per sample (read pairs, if paired-end)",
       "why": "ENCODE asks for 30 million aligned reads per replicate (20 million in older projects); past about 10 million, adding samples helps more than adding reads.",
@@ -383,7 +445,7 @@
       "sources": ["S1", "S7"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "reads-degraded", "setting": "reads-degraded",
+      "id": "reads-degraded", "kind": "bulk-rnaseq", "setting": "reads-degraded",
       "when": [
         {"kept": ["ffpe"], "rna": ["mrna", "all"]},
         {"quality": ["rin-5-to-7", "rin-under-5"], "rna": ["mrna", "all"]}
@@ -392,17 +454,17 @@
       "why": "rRNA-depleted libraries of degraded RNA need deeper sequencing to make up for leftover ribosomal RNA.",
       "sources": ["S14"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
-    {"id": "reads-degraded-none", "setting": "reads-degraded", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "reads-degraded-none", "kind": "bulk-rnaseq", "setting": "reads-degraded", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "reads-blood", "setting": "reads-blood",
+      "id": "reads-blood", "kind": "bulk-rnaseq", "setting": "reads-blood",
       "when": [{"samples": ["whole-blood"], "rna": ["mrna", "all"]}],
       "suggest": "About a fifth more reads",
       "why": "6 to 19% of reads stay globin’s after rRNA depletion.",
       "sources": ["S11"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
-    {"id": "reads-blood-none", "setting": "reads-blood", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "reads-blood-none", "kind": "bulk-rnaseq", "setting": "reads-blood", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "layout-small-rna", "setting": "layout",
+      "id": "layout-small-rna", "kind": "bulk-rnaseq", "setting": "layout", "paired": false, "length_from": 50,
       "when": [{"rna": ["small"]}],
       "suggest": "Single-end 50",
       "why": "ENCODE asks for single-end reads of at least 50 bases; one read covers the whole small RNA.",
@@ -410,7 +472,7 @@
       "sources": ["S2", "S25"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "layout-isoforms", "setting": "layout",
+      "id": "layout-isoforms", "kind": "bulk-rnaseq", "setting": "layout", "paired": true, "length_from": 100,
       "when": [{"find": ["splicing", "new-transcripts"]}],
       "suggest": "Paired-end, 2×100 or longer",
       "why": "Paired reads are better for isoforms and finding transcripts, and longer reads place reads better.",
@@ -418,7 +480,7 @@
       "sources": ["S5"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "layout-genes", "setting": "layout",
+      "id": "layout-genes", "kind": "bulk-rnaseq", "setting": "layout", "length_from": 50,
       "when": [{}],
       "suggest": "Single-end 50 to 75 is enough; paired-end 2×100 or 2×150 is fine when the facility charges the same",
       "why": "Short single-end reads are normally enough for gene levels in well-annotated organisms; ENCODE asks for at least 50 bases.",
@@ -426,7 +488,7 @@
       "sources": ["S5", "S1"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "samples-under-3", "setting": "samples",
+      "id": "samples-under-3", "kind": "bulk-rnaseq", "setting": "samples",
       "when": [{"group-size": ["under-3"]}],
       "suggest": "At least 3 per group; 6 recommended, and 12 when small changes matter",
       "why": "Three is the minimum for any test; at least six biological replicates per condition are recommended for every experiment, rising to twelve to find most changed genes.",
@@ -434,7 +496,7 @@
       "sources": ["S5", "S6"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "samples-3-to-5", "setting": "samples",
+      "id": "samples-3-to-5", "kind": "bulk-rnaseq", "setting": "samples",
       "when": [{"group-size": ["3-to-5"]}],
       "suggest": "6 per group recommended; at least 3, and 12 when small changes matter",
       "why": "Three is the minimum for any test; at least six biological replicates per condition are recommended for every experiment, rising to twelve to find most changed genes.",
@@ -442,7 +504,7 @@
       "sources": ["S6", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "samples-6-to-11", "setting": "samples",
+      "id": "samples-6-to-11", "kind": "bulk-rnaseq", "setting": "samples",
       "when": [{"group-size": ["6-to-11"]}],
       "suggest": "{planned} per group, as planned; 12 when small changes matter",
       "why": "At least six biological replicates per condition are recommended for every experiment, rising to twelve to find most changed genes.",
@@ -450,7 +512,7 @@
       "sources": ["S6"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "samples-12-or-more", "setting": "samples",
+      "id": "samples-12-or-more", "kind": "bulk-rnaseq", "setting": "samples",
       "when": [{"group-size": ["12-or-more"]}],
       "suggest": "{planned} per group, as planned: enough to find most changed genes",
       "why": "At least twelve biological replicates per condition find most changed genes, whatever their fold change.",
@@ -458,59 +520,59 @@
       "sources": ["S6"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "pairs-paired", "setting": "pairs",
+      "id": "pairs-paired", "kind": "bulk-rnaseq", "setting": "pairs",
       "when": [{"paired": ["yes"]}],
       "suggest": "Keep the pairs; Find changed genes compares within each person",
       "why": "A block design takes known differences, here between people, out of the comparison.",
       "short": "in pairs",
       "sources": ["S19"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
-    {"id": "pairs-none", "setting": "pairs", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "pairs-none", "kind": "bulk-rnaseq", "setting": "pairs", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "batches-paired", "setting": "batches",
+      "id": "batches-paired", "kind": "bulk-rnaseq", "setting": "batches",
       "when": [{"collected": ["in-batches"], "paired": ["yes"]}],
       "suggest": "Keep each person’s samples in the same batch, and put every group in each batch; the batch goes in the sample sheet",
       "why": "Otherwise a batch’s effect can’t be told from the groups’; block designs protect against it.",
       "sources": ["S19", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "batches-spread", "setting": "batches",
+      "id": "batches-spread", "kind": "bulk-rnaseq", "setting": "batches",
       "when": [{"collected": ["in-batches"]}],
       "suggest": "Put every group in each batch, and write the batch in the sample sheet",
       "why": "Otherwise a batch’s effect can’t be told from the groups’; block designs protect against it.",
       "sources": ["S19", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
-    {"id": "batches-none", "setting": "batches", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "batches-none", "kind": "bulk-rnaseq", "setting": "batches", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "umis-yes", "setting": "umis",
+      "id": "umis-yes", "kind": "bulk-rnaseq", "setting": "umis",
       "when": [{"amount": ["under-10"]}, {"rna": ["small"]}],
       "suggest": "UMIs",
       "why": "Small amounts and short RNAs are the most affected by PCR copies. Sandhill doesn’t use UMIs yet: the facility’s report covers them, and the Guide counts the genes as usual.",
       "sources": ["S21"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "umis-unmeasured", "setting": "umis",
+      "id": "umis-unmeasured", "kind": "bulk-rnaseq", "setting": "umis",
       "when": [{"amount": ["not-measured"]}],
       "suggest": "UMIs if a sample has less than 10 ng of RNA",
       "why": "Copies depend on the starting amount and the depth; small amounts are the most affected.",
       "sources": ["S21"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "umis-no", "setting": "umis",
+      "id": "umis-no", "kind": "bulk-rnaseq", "setting": "umis",
       "when": [{}],
       "suggest": "No UMIs",
       "why": "Copies depend on the starting amount and the depth; with 10 ng or more they matter less.",
       "sources": ["S21"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "spike-ins-choice", "setting": "spike-ins",
+      "id": "spike-ins-choice", "kind": "bulk-rnaseq", "setting": "spike-ins",
       "when": [{}],
       "suggest": "Spike-ins are your choice; add ERCC spike-ins if the treatment may change how much RNA each cell makes",
       "why": "Comparing samples assumes every cell makes about the same amount of RNA; cells with high c-Myc made 2 to 3 times more. Lovén et al. argue for spike-ins in every study, and ENCODE adds them to all its RNA-seq. Sandhill doesn’t count spike-ins yet: the facility’s report covers them.",
       "sources": ["S20", "S1"], "rule_of_thumb": true, "checked": "2026-12-06"
     },
     {
-      "id": "species-depletion", "setting": "species",
+      "id": "species-depletion", "kind": "bulk-rnaseq", "setting": "species",
       "when": [
         {"organism": ["zebrafish", "own"], "rna": ["all"]},
         {"organism": ["zebrafish", "own"], "kept": ["ffpe"]},
@@ -522,64 +584,187 @@
       "sources": ["S23"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "species-globin", "setting": "species",
+      "id": "species-globin", "kind": "bulk-rnaseq", "setting": "species",
       "when": [{"organism": ["mouse", "rat"], "samples": ["whole-blood"]}],
       "suggest": "Ask the facility whether its globin depletion works for this species",
       "why": "Depletion is made for particular species: among the globins, Illumina’s Ribo-Zero Plus lists human beta globin.",
       "sources": ["S23"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
-    {"id": "species-none", "setting": "species", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "species-none", "kind": "bulk-rnaseq", "setting": "species", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "prep-tissue", "setting": "prep-tissue",
+      "id": "prep-tissue", "kind": "bulk-rnaseq", "setting": "prep-tissue",
       "when": [{"samples": ["tissue"], "kept": ["fresh", "frozen"]}],
       "suggest": "Freeze each piece within minutes, the same way for every sample",
       "sources": [], "rule_of_thumb": true, "checked": "2026-12-06"
     },
-    {"id": "prep-tissue-none", "setting": "prep-tissue", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "prep-tissue-none", "kind": "bulk-rnaseq", "setting": "prep-tissue", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "prep-cells", "setting": "prep-cells",
+      "id": "prep-cells", "kind": "bulk-rnaseq", "setting": "prep-cells",
       "when": [{"samples": ["cells"]}],
       "suggest": "The same number of cells in each sample, lysed in the kit’s RNA-protecting buffer, then frozen",
       "sources": [], "rule_of_thumb": true, "checked": "2026-12-06"
     },
-    {"id": "prep-cells-none", "setting": "prep-cells", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "prep-cells-none", "kind": "bulk-rnaseq", "setting": "prep-cells", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "prep-blood", "setting": "prep-blood",
+      "id": "prep-blood", "kind": "bulk-rnaseq", "setting": "prep-blood",
       "when": [{"samples": ["whole-blood"]}],
       "suggest": "RNA tubes (PAXgene or Tempus), every sample kept the same way",
       "sources": ["S12"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
-    {"id": "prep-blood-none", "setting": "prep-blood", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {"id": "prep-blood-none", "kind": "bulk-rnaseq", "setting": "prep-blood", "when": [{}], "show": false, "checked": "2026-12-06"},
     {
-      "id": "prep-quality-dv200", "setting": "prep-quality",
+      "id": "prep-quality-dv200", "kind": "bulk-rnaseq", "setting": "prep-quality",
       "when": [{"kept": ["ffpe"]}],
       "suggest": "Measure DV200 before sending, and send the numbers with the samples",
       "sources": ["S13"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "prep-quality-rin", "setting": "prep-quality",
+      "id": "prep-quality-rin", "kind": "bulk-rnaseq", "setting": "prep-quality",
       "when": [{}],
       "suggest": "Measure RIN on a Bioanalyzer or TapeStation before sending, and send the numbers with the samples",
       "sources": ["S24"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "prep-together", "setting": "prep-together",
+      "id": "prep-together", "kind": "bulk-rnaseq", "setting": "prep-together",
       "when": [{}],
       "suggest": "Make the libraries of a batch together, and put every sample in each sequencing lane",
       "sources": ["S5", "S19"], "rule_of_thumb": false, "checked": "2026-12-06"
     },
     {
-      "id": "note-small-rna", "setting": "note-kind",
+      "id": "note-small-rna", "kind": "bulk-rnaseq", "setting": "note-kind",
       "when": [{"rna": ["small"]}],
       "suggest": "Sandhill can’t analyse small RNA yet: the advice and the sheet are here, and the steps after Your reads stay faint.",
       "checked": "2026-12-06"
     },
     {
-      "id": "note-isoforms", "setting": "note-kind",
+      "id": "note-isoforms", "kind": "bulk-rnaseq", "setting": "note-kind",
       "when": [{"find": ["splicing", "new-transcripts"]}],
       "suggest": "Sandhill’s Guide counts genes. Splicing, isoforms and new transcripts aren’t analysed in Sandhill yet; the full pipeline keeps the alignments other tools need.",
       "checked": "2026-12-06"
     },
-    {"id": "note-none", "setting": "note-kind", "when": [{}], "show": false, "checked": "2026-12-06"}
+    {"id": "note-none", "kind": "bulk-rnaseq", "setting": "note-kind", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "atac-cells-live", "kind": "bulk-atacseq", "setting": "cells",
+      "when": [{"samples": ["cells"], "kept": ["fresh"]}],
+      "suggest": "50,000 live cells per sample, counted just before",
+      "why": "The number matters: the ratio of enzyme to cells sets how the DNA is cut; roughly 25,000 to 75,000 still works.",
+      "short": "50,000 live cells", "rail": "50,000 cells",
+      "sources": ["S16", "S15"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {"id": "atac-cells-none", "kind": "bulk-atacseq", "setting": "cells", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "atac-nuclei", "kind": "bulk-atacseq", "setting": "nuclei",
+      "when": [{"samples": ["tissue"]}, {"kept": ["frozen"]}],
+      "suggest": "Isolate nuclei: the Omni-ATAC protocol, 50,000 nuclei per sample",
+      "why": "It works on frozen tissue and gives 13 times fewer mitochondrial reads.",
+      "short": "Omni-ATAC on 50,000 nuclei", "rail": "50,000 nuclei",
+      "sources": ["S17"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {"id": "atac-nuclei-none", "kind": "bulk-atacseq", "setting": "nuclei", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "atac-few-cells", "kind": "bulk-atacseq", "setting": "few-cells",
+      "when": [{"cells": ["under-5000"]}],
+      "suggest": "Possible, since the method was shown from 500 cells; ask the facility",
+      "why": "Fewer cells give fewer distinct fragments.",
+      "sources": ["S15"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {"id": "atac-few-cells-none", "kind": "bulk-atacseq", "setting": "few-cells", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "atac-reads-footprints", "kind": "bulk-atacseq", "setting": "reads", "reads_from": 200000000,
+      "when": [{"find": ["footprints"]}],
+      "suggest": "200 million reads or more per sample",
+      "why": "A footprint is a few bases inside a peak; Yan et al. suggest 200 million mapped reads for footprinting.",
+      "short": "200 million reads or more per sample", "rail": "200M+ reads",
+      "sources": ["S18"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-reads-nucleosomes", "kind": "bulk-atacseq", "setting": "reads", "reads_from": 200000000,
+      "when": [{"find": ["nucleosomes"]}],
+      "suggest": "200 million reads or more per sample",
+      "why": "Nucleosome positions, like footprints, are read from the fragments inside the open regions, so they need the deeper reads; Yan et al.’s number is for footprints.",
+      "short": "200 million reads or more per sample", "rail": "200M+ reads",
+      "sources": ["S18"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-reads-open", "kind": "bulk-atacseq", "setting": "reads", "reads_from": 50000000,
+      "when": [{}],
+      "suggest": "At least 25 million usable fragments per sample: ask for about 50 million read pairs",
+      "why": "ENCODE counts the fragments left once duplicates and mitochondrial reads are removed, and those take a share; Yan et al. suggest 50 million mapped reads.",
+      "short": "at least 25 million usable fragments: about 50 million read pairs", "rail": "50M pairs",
+      "sources": ["S4", "S18"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-layout", "kind": "bulk-atacseq", "setting": "layout", "paired": true, "length_from": 50,
+      "when": [{}],
+      "suggest": "Paired-end, 2×50 or longer",
+      "why": "Read quality measures fragment sizes, which ENCODE checks, and only paired reads give them. ENCODE itself allows single-end reads of 45 bases or more.",
+      "short": "paired-end 2×50 or longer", "rail": "2×50 or longer",
+      "sources": ["S4"], "rule_of_thumb": true, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-replicates-one", "kind": "bulk-atacseq", "setting": "replicates",
+      "when": [{"replicates": ["one"]}],
+      "suggest": "At least 2 per group, and 3 or more to find changed regions",
+      "why": "ENCODE asks for at least two; three is the least for a test of changed regions.",
+      "short": "at least 3 per group", "rail": "3+ per group",
+      "sources": ["S4", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-replicates-two", "kind": "bulk-atacseq", "setting": "replicates",
+      "when": [{"replicates": ["two"]}],
+      "suggest": "3 or more per group to find changed regions; 2 is ENCODE’s least",
+      "why": "ENCODE asks for at least two; three is the least for a test of changed regions.",
+      "short": "3 or more per group", "rail": "3+ per group",
+      "sources": ["S4", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-replicates-planned", "kind": "bulk-atacseq", "setting": "replicates",
+      "when": [{}],
+      "suggest": "{planned} per group, as planned",
+      "why": "ENCODE asks for at least two; three is the least for a test of changed regions.",
+      "short": "{planned} per group", "rail": "{planned} per group",
+      "sources": ["S4", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-batches-spread", "kind": "bulk-atacseq", "setting": "batches",
+      "when": [{"collected": ["in-batches"]}],
+      "suggest": "Put every group in each batch, transpose and amplify a batch’s samples together, and write the batch in the sample sheet",
+      "why": "Otherwise a batch’s effect can’t be told from the groups’; block designs protect against it.",
+      "sources": ["S19", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-batches-together", "kind": "bulk-atacseq", "setting": "batches",
+      "when": [{}],
+      "suggest": "Transpose, amplify and sequence all {total} together, every sample in each sequencing lane",
+      "why": "Otherwise a batch’s effect can’t be told from the groups’.",
+      "sources": ["S19", "S5"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-mitochondria", "kind": "bulk-atacseq", "setting": "mitochondria",
+      "when": [{"mito-rich": ["yes"]}],
+      "suggest": "Omni-ATAC, and expect more reads lost to mitochondria",
+      "why": "Some cell types and tissues give 20 to 80% mitochondrial reads; Omni-ATAC gives 13 times fewer.",
+      "sources": ["S17", "S28"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {"id": "atac-mitochondria-none", "kind": "bulk-atacseq", "setting": "mitochondria", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "atac-prep-nuclei", "kind": "bulk-atacseq", "setting": "prep-count",
+      "when": [{"samples": ["tissue"]}, {"kept": ["frozen"]}],
+      "suggest": "Isolate the nuclei and count them just before, the same way for every sample",
+      "sources": ["S17", "S16"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-prep-cells", "kind": "bulk-atacseq", "setting": "prep-count",
+      "when": [{}],
+      "suggest": "Count the live cells just before, the same number for every sample",
+      "sources": ["S16"], "rule_of_thumb": false, "checked": "2026-12-06"
+    },
+    {
+      "id": "atac-note-kind", "kind": "bulk-atacseq", "setting": "note-kind",
+      "when": [{"find": ["footprints", "nucleosomes"]}],
+      "suggest": "Sandhill finds open regions and how they change; footprints and nucleosome positions aren’t in Sandhill yet.",
+      "checked": "2026-12-06"
+    },
+    {"id": "atac-note-none", "kind": "bulk-atacseq", "setting": "note-kind", "when": [{}], "show": false, "checked": "2026-12-06"}
   ]
 }

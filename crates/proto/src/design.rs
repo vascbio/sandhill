@@ -1,11 +1,14 @@
-//! Experiment design, the first step of the Bulk RNA-seq Guide (Juanjose,
-//! 2026-12-07, `docs/design/experiment-design-plan.md`): a few questions
-//! about the samples and what the person wants to find, and Sandhill's
-//! suggestions for preparing and sequencing them, each with its reason and
-//! source. The rules live in the daemon (`assets/quick/design-rules.json`);
-//! the app only draws what the daemon returns.
+//! Experiment design, the first step of the Bulk RNA-seq and Bulk
+//! ATAC-seq Guides (Juanjose, 2026-12-07,
+//! `docs/design/done/experiment-design-plan.md`): a few questions about the
+//! samples and what the person wants to find, and Sandhill's suggestions
+//! for preparing and sequencing them, each with its reason and source. The
+//! rules live in the daemon (`assets/quick/design-rules.json`); the app
+//! only draws what the daemon returns.
 
 use serde::{Deserialize, Serialize};
+
+use crate::GuidedKind;
 
 /// `design/` in the analysis: Make the Sheet's files.
 pub const DESIGN_FOLDER: &str = "design";
@@ -39,6 +42,14 @@ pub struct GuidedDesign {
     /// the plan. The reads win; these are notes, never warnings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub compared: Vec<String>,
+    /// Once the reads came: what they are, for design.md's As sequenced
+    /// column and the report's sentence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequenced: Option<DesignSequenced>,
+    /// The analysis continued on another device, where the reads are
+    /// (Continue on…): this plan's project says where, with Open It.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continued: Option<DesignContinued>,
 }
 
 impl GuidedDesign {
@@ -54,6 +65,16 @@ impl GuidedDesign {
             rules_checked: String::new(),
             sheet: None,
             compared: Vec::new(),
+            sequenced: None,
+            continued: None,
+        }
+    }
+
+    /// A plan for `kind`: its first answers, nothing picked yet.
+    pub fn planned(kind: GuidedKind) -> Self {
+        Self {
+            answers: Some(DesignAnswers::first_for(kind)),
+            ..Self::new(DesignStart::Planned)
         }
     }
 
@@ -79,6 +100,10 @@ pub enum DesignStart {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DesignAnswers {
+    /// The Guide the plan is for: Bulk RNA-seq unless it says Bulk
+    /// ATAC-seq. The daemon keeps it as the analysis's own kind.
+    #[serde(skip_serializing_if = "is_bulk_rnaseq")]
+    pub kind: GuidedKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub samples: Option<DesignSamples>,
     /// Cells and tissue: how they are kept.
@@ -115,18 +140,71 @@ pub struct DesignAnswers {
     /// Work It Out's choices, when its panel was used.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work_it_out: Option<WorkItOutChoice>,
+    /// ATAC-seq: how many cells or nuclei each sample has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cells: Option<DesignCells>,
+    /// ATAC-seq tissue: heart, muscle and other tissue rich in
+    /// mitochondria.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mito_rich: bool,
+}
+
+fn is_bulk_rnaseq(kind: &GuidedKind) -> bool {
+    *kind == GuidedKind::BulkRnaseq
 }
 
 impl DesignAnswers {
-    /// A new plan's answers: nothing picked, Control 3 and Treated 3.
+    /// A new Bulk RNA-seq plan's answers: nothing picked, Control 3 and
+    /// Treated 3.
     pub fn first() -> Self {
+        Self::first_for(GuidedKind::BulkRnaseq)
+    }
+
+    /// A new plan's answers for `kind`.
+    pub fn first_for(kind: GuidedKind) -> Self {
         Self {
+            kind,
             groups: vec![
                 DesignGroup::new("Control", 3),
                 DesignGroup::new("Treated", 3),
             ],
             ..Self::default()
         }
+    }
+
+    /// A Bulk ATAC-seq plan.
+    pub fn atac(&self) -> bool {
+        self.kind == GuidedKind::BulkAtacseq
+    }
+
+    /// The answers kept for the analysis's `kind`: an ATAC-seq plan has no
+    /// pairs, no RNA and no whole blood; an RNA-seq plan no cell count.
+    pub fn for_kind(mut self, kind: GuidedKind) -> Self {
+        self.kind = kind;
+        if self.atac() {
+            self.paired = false;
+            self.rich_in_blood = false;
+            self.collected_in = None;
+            self.rna = None;
+            self.amount = None;
+            self.quality = None;
+            if self.samples == Some(DesignSamples::WholeBlood) {
+                self.samples = None;
+            }
+            if self.kept == Some(DesignKept::Ffpe) {
+                self.kept = None;
+            }
+            if self.find.is_some_and(|f| !f.is_atac()) {
+                self.find = None;
+            }
+        } else {
+            self.cells = None;
+            self.mito_rich = false;
+            if self.find.is_some_and(DesignFind::is_atac) {
+                self.find = None;
+            }
+        }
+        self
     }
 
     /// Whether `quality` is asked as DV200 (FFPE tissue) rather than RIN.
@@ -136,6 +214,19 @@ impl DesignAnswers {
 
     /// Every question the suggestions need is answered.
     pub fn complete(&self) -> bool {
+        let groups = !self.groups.is_empty() && self.groups.iter().all(|g| g.samples > 0);
+        if self.atac() {
+            // Native chromatin only: no FFPE, no whole blood (section 2).
+            return matches!(
+                self.samples,
+                Some(DesignSamples::Cells | DesignSamples::Tissue)
+            ) && self.kept.is_some_and(|k| k != DesignKept::Ffpe)
+                && self.cells.is_some()
+                && self.organism.is_some()
+                && self.find.is_some_and(DesignFind::is_atac)
+                && self.collected.is_some()
+                && groups;
+        }
         let kept = match self.samples {
             Some(DesignSamples::WholeBlood) => self.collected_in.is_some(),
             Some(DesignSamples::Cells) => self.kept.is_some_and(|k| k != DesignKept::Ffpe),
@@ -147,12 +238,11 @@ impl DesignAnswers {
             .is_some_and(|q| q == DesignQuality::NotMeasured || q.is_dv200() == self.asks_dv200());
         kept && quality
             && self.organism.is_some()
-            && self.find.is_some()
+            && self.find.is_some_and(|f| !f.is_atac())
             && self.rna.is_some()
             && self.amount.is_some()
             && self.collected.is_some()
-            && !self.groups.is_empty()
-            && self.groups.iter().all(|g| g.samples > 0)
+            && groups
     }
 
     /// The smallest planned group.
@@ -331,6 +421,103 @@ pub enum DesignFind {
     LowExpressed,
     Splicing,
     NewTranscripts,
+    /// ATAC-seq: open regions and how they change, the Guide's own.
+    OpenRegions,
+    /// ATAC-seq: advice only, not analysed in Sandhill yet.
+    Footprints,
+    Nucleosomes,
+}
+
+/// ATAC-seq: how many cells or nuclei each sample has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DesignCells {
+    #[serde(rename = "50000-or-more")]
+    From50000,
+    #[serde(rename = "5000-to-50000")]
+    From5000To50000,
+    #[serde(rename = "under-5000")]
+    Under5000,
+    #[serde(rename = "not-counted")]
+    NotCounted,
+}
+
+impl DesignCells {
+    pub const ALL: [Self; 4] = [
+        Self::From50000,
+        Self::From5000To50000,
+        Self::Under5000,
+        Self::NotCounted,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::From50000 => "50,000 or more",
+            Self::From5000To50000 => "5,000 to 50,000",
+            Self::Under5000 => "Under 5,000",
+            Self::NotCounted => "Not counted yet",
+        }
+    }
+}
+
+/// The reads as they came, measured from the files (`ReadsLayout` and each
+/// lane's first read): design.md's As sequenced and the report's sentence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesignSequenced {
+    /// The samples that arrived, included.
+    pub samples: u32,
+    /// How many of them are paired in every lane.
+    pub paired: u32,
+    /// The shortest first read of any lane, when one could be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<u32>,
+    /// How many samples the plan has, the planned ones that didn't come
+    /// and the ones that weren't planned (none when no name is the plan's).
+    pub planned: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra: Vec<String>,
+}
+
+impl DesignSequenced {
+    /// Some sample is named as the plan names it; otherwise Your reads
+    /// matched the samples by the sheet, and none is missing or new.
+    pub fn named(&self) -> bool {
+        self.samples as usize > self.extra.len()
+    }
+
+    /// "paired-end 2×100", "single-end 75", "single-end and paired-end".
+    pub fn layout(&self) -> String {
+        let length = |paired: bool| match self.length {
+            Some(n) if paired => format!(" 2×{n}"),
+            Some(n) => format!(" {n}"),
+            None => String::new(),
+        };
+        if self.samples > 0 && self.paired == self.samples {
+            format!("paired-end{}", length(true))
+        } else if self.paired == 0 {
+            format!("single-end{}", length(false))
+        } else {
+            "single-end and paired-end".into()
+        }
+    }
+}
+
+/// Where the analysis continued, on another device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesignContinued {
+    /// The device, as the app names it (`local` or a server's name).
+    pub host: String,
+    /// The analysis's folder there.
+    pub path: String,
+}
+
+/// A file of the plan's `design/` folder, copied to the analysis made on
+/// another device: its path in the project and its bytes in base64.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesignFile {
+    pub path: String,
+    pub base64: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -450,48 +637,34 @@ pub struct DesignSuggestion {
     /// compares with the median.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_reads: Option<u64>,
+    /// Read length: paired reads asked for (true), single-end (false) or
+    /// either (none), and the shortest read suggested, which Your reads
+    /// compares with the reads that came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paired: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_from: Option<u32>,
 }
 
 /// Read quality's notes on how the counted reads differ from the plan
-/// (`docs/design/experiment-design-plan.md`, section 6): stranded as every
+/// (`docs/design/done/experiment-design-plan.md`, section 6): stranded as every
 /// rule suggests, and the reads' median against the suggestion's lower
 /// bound. Notes only: today's checks decide warnings.
 pub fn design_quality_notes(design: &GuidedDesign, quality: &crate::ReadsQuality) -> Vec<String> {
+    let found = quality_against_plan(design, quality);
     let mut notes = Vec::new();
-    let suggested = |setting: &str| design.suggestions.iter().find(|s| s.setting == setting);
-    if suggested("strand").is_some() {
-        let typed: Vec<&str> = quality
-            .samples
-            .iter()
-            .filter_map(|s| s.library_type.as_deref())
-            .collect();
-        // Salmon's library types end in U when the reads are unstranded.
-        let unstranded = typed.iter().filter(|t| t.ends_with('U')).count();
-        if unstranded > 0 && unstranded == typed.len() {
-            notes.push(
-                "Planned stranded; Salmon found these reads unstranded. Ask the facility which kit it used."
-                    .into(),
-            );
-        } else if unstranded > 0 {
-            notes.push(format!(
-                "Planned stranded; Salmon found {unstranded} of {} samples unstranded. Ask the facility which kit it used.",
-                typed.len()
-            ));
-        }
+    if found.unstranded > 0 && found.unstranded == found.typed {
+        notes.push(
+            "Planned stranded; Salmon found these reads unstranded. Ask the facility which kit it used."
+                .into(),
+        );
+    } else if found.unstranded > 0 {
+        notes.push(format!(
+            "Planned stranded; Salmon found {} of {} samples unstranded. Ask the facility which kit it used.",
+            found.unstranded, found.typed
+        ));
     }
-    if let (Some(least), Some(median)) = (
-        suggested("reads").and_then(|s| s.min_reads),
-        quality.median_reads,
-    ) && median < least as f64
-    {
-        let millions = |n: f64| {
-            let m = n / 1e6;
-            if m >= 10.0 {
-                format!("{m:.0}")
-            } else {
-                format!("{m:.1}")
-            }
-        };
+    if let Some((least, median)) = found.short {
         notes.push(format!(
             "Planned at least {} million reads per sample; the median is {} million.",
             millions(least as f64),
@@ -499,6 +672,83 @@ pub fn design_quality_notes(design: &GuidedDesign, quality: &crate::ReadsQuality
         ));
     }
     notes
+}
+
+/// Read quality against the plan: how many samples Salmon typed and found
+/// unstranded, and the reads' median against the plan's lower bound.
+struct QualityAgainstPlan {
+    typed: usize,
+    unstranded: usize,
+    short: Option<(u64, f64)>,
+}
+
+fn quality_against_plan(
+    design: &GuidedDesign,
+    quality: &crate::ReadsQuality,
+) -> QualityAgainstPlan {
+    let suggested = |setting: &str| design.suggestions.iter().find(|s| s.setting == setting);
+    let (typed, unstranded) = if suggested("strand").is_some() {
+        let typed: Vec<&str> = quality
+            .samples
+            .iter()
+            .filter_map(|s| s.library_type.as_deref())
+            .collect();
+        // Salmon's library types end in U when the reads are unstranded.
+        (
+            typed.len(),
+            typed.iter().filter(|t| t.ends_with('U')).count(),
+        )
+    } else {
+        (0, 0)
+    };
+    let short = match (
+        suggested("reads").and_then(|s| s.min_reads),
+        quality.median_reads,
+    ) {
+        (Some(least), Some(median)) if median < least as f64 => Some((least, median)),
+        _ => None,
+    };
+    QualityAgainstPlan {
+        typed,
+        unstranded,
+        short,
+    }
+}
+
+/// "12", "2.5": millions of reads as the lines say them.
+fn millions(n: f64) -> String {
+    let m = n / 1e6;
+    if m >= 10.0 {
+        format!("{m:.0}")
+    } else {
+        format!("{m:.1}")
+    }
+}
+
+/// The report's sentences on what Read quality found against the plan,
+/// after the plan's paragraph: the same facts as [`design_quality_notes`],
+/// said as methods.
+pub fn design_quality_report(design: &GuidedDesign, quality: &crate::ReadsQuality) -> Vec<String> {
+    let found = quality_against_plan(design, quality);
+    let mut out = Vec::new();
+    if found.unstranded > 0 && found.unstranded == found.typed {
+        out.push(
+            "Salmon found the reads unstranded, though stranded libraries were planned.".into(),
+        );
+    } else if found.unstranded > 0 {
+        out.push(format!(
+            "Salmon found {} of {} samples unstranded, though stranded libraries were planned.",
+            found.unstranded, found.typed
+        ));
+    }
+    if let Some((least, median)) = found.short {
+        out.push(format!(
+            "The median was {} million reads per sample, against at least {} million planned.",
+            millions(median),
+            millions(least as f64)
+        ));
+    }
+    out
 }
 
 /// A source as the page names it, with its address.
@@ -654,12 +904,19 @@ impl DesignTubes {
 }
 
 impl DesignFind {
+    /// Bulk RNA-seq's choices.
     pub const ALL: [Self; 4] = [
         Self::Changed,
         Self::LowExpressed,
         Self::Splicing,
         Self::NewTranscripts,
     ];
+    /// Bulk ATAC-seq's choices.
+    pub const ATAC: [Self; 3] = [Self::OpenRegions, Self::Footprints, Self::Nucleosomes];
+
+    pub fn is_atac(self) -> bool {
+        Self::ATAC.contains(&self)
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -667,6 +924,9 @@ impl DesignFind {
             Self::LowExpressed => "Low-expressed genes too",
             Self::Splicing => "Splicing and isoforms",
             Self::NewTranscripts => "New transcripts",
+            Self::OpenRegions => "Open regions and how they change",
+            Self::Footprints => "Transcription factor footprints",
+            Self::Nucleosomes => "Nucleosome positions",
         }
     }
 }
@@ -794,6 +1054,8 @@ mod tests {
             rule_of_thumb: false,
             checked: "2026-12-06".into(),
             min_reads,
+            paired: None,
+            length_from: None,
         };
         let mut design = GuidedDesign::new(DesignStart::Planned);
         design.suggestions = vec![

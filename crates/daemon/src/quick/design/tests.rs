@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use proptest::prelude::*;
 use sandhill_proto::{
-    DesignAmount, DesignCollected, DesignFind, DesignGroup, DesignKept, DesignOrganism,
-    DesignQuality, DesignRna, DesignTubes, WorkItOutChoice,
+    DesignAmount, DesignCells, DesignCollected, DesignFind, DesignGroup, DesignKept,
+    DesignOrganism, DesignQuality, DesignRna, DesignTubes, WorkItOutChoice,
 };
 
 use super::*;
@@ -75,13 +75,21 @@ fn work_it_out_gives_the_plans_table() {
 #[test]
 fn every_rule_names_a_setting_and_sources_that_exist_and_every_source_is_used() {
     let rules = rules();
-    let settings: HashSet<&str> = rules.settings.iter().map(|s| s.id.as_str()).collect();
+    let settings: Vec<(GuidedKind, &str)> = rules
+        .settings
+        .iter()
+        .map(|s| (s.kind, s.id.as_str()))
+        .collect();
     let sources: HashSet<&str> = rules.sources.iter().map(|s| s.id.as_str()).collect();
     let mut used: HashSet<&str> = ["S8", "S9"].into_iter().collect();
     let mut ids = HashSet::new();
     for rule in &rules.rules {
         assert!(ids.insert(rule.id.as_str()), "{} twice", rule.id);
-        assert!(settings.contains(rule.setting.as_str()), "{}", rule.id);
+        assert!(
+            settings.contains(&(rule.kind, rule.setting.as_str())),
+            "{}",
+            rule.id
+        );
         assert_eq!(rule.checked.len(), 10, "{}", rule.id);
         for id in &rule.sources {
             assert!(sources.contains(id.as_str()), "{} cites {id}", rule.id);
@@ -90,10 +98,17 @@ fn every_rule_names_a_setting_and_sources_that_exist_and_every_source_is_used() 
         if rule.show {
             assert!(!rule.suggest.is_empty(), "{}", rule.id);
         }
-        // Read quality compares the median with each reads rule's bound.
+        // Read quality compares the median with each reads rule's bound,
+        // and Your reads the reads with each layout rule's.
         assert_eq!(
             rule.setting == "reads",
             rule.reads_from.is_some(),
+            "{}",
+            rule.id
+        );
+        assert_eq!(
+            rule.setting == "layout",
+            rule.length_from.is_some(),
             "{}",
             rule.id
         );
@@ -111,7 +126,7 @@ fn every_rule_names_a_setting_and_sources_that_exist_and_every_source_is_used() 
         let last = rules
             .rules
             .iter()
-            .rfind(|rule| rule.setting == setting.id)
+            .rfind(|rule| rule.kind == setting.kind && rule.setting == setting.id)
             .unwrap_or_else(|| panic!("{} has no rule", setting.id));
         let catch_all = last.when.iter().any(|alternative| alternative.is_empty());
         let covered_by_kind = matches!(setting.id.as_str(), "library" | "reads" | "samples");
@@ -621,6 +636,20 @@ fn arrived(names: &[(&str, bool)]) -> Vec<sandhill_proto::ReadsSample> {
         .collect()
 }
 
+/// The lines Your reads shows for `samples` read `length` long.
+fn compare(
+    answers: &DesignAnswers,
+    samples: &[sandhill_proto::ReadsSample],
+    length: u32,
+) -> Vec<String> {
+    let advice = advise(answers);
+    compare_reads(
+        answers,
+        &advice.suggestions,
+        &sequenced(answers, samples, Some(length)),
+    )
+}
+
 #[test]
 fn the_reads_that_came_are_compared_with_the_planned_samples() {
     let answers = DesignAnswers {
@@ -634,7 +663,7 @@ fn the_reads_that_came_are_compared_with_the_planned_samples() {
         ("P1_T", true),
         ("P2_T", true),
     ]);
-    assert!(compare_reads(&answers, &all).is_empty());
+    assert!(compare(&answers, &all, 150).is_empty());
     // One short, one new.
     let short = arrived(&[
         ("P1_N", true),
@@ -643,7 +672,7 @@ fn the_reads_that_came_are_compared_with_the_planned_samples() {
         ("P3_T", true),
     ]);
     assert_eq!(
-        compare_reads(&answers, &short),
+        compare(&answers, &short, 150),
         [
             "Planned 4 samples; 4 arrived. P2_T is missing.",
             "P3_T wasn’t in the plan."
@@ -652,28 +681,388 @@ fn the_reads_that_came_are_compared_with_the_planned_samples() {
     // Names the plan doesn't know: the sample sheet matches them.
     let renamed = arrived(&[("control1", true), ("treated1", false)]);
     assert_eq!(
-        compare_reads(&answers, &renamed),
+        compare(&answers, &renamed, 75),
         [
             "Planned 4 samples; 2 arrived.",
             "None of the samples is named as planned: Your reads matches the sample sheet to them."
         ]
     );
-    // Single-end reads where the plan needs pairs.
+}
+
+#[test]
+fn single_end_or_short_reads_against_the_plan_get_one_line() {
+    let answers = DesignAnswers {
+        groups: vec![DesignGroup::new("Normal", 2), DesignGroup::new("Tumour", 2)],
+        ..tumour_and_normal()
+    };
+    let single = arrived(&[
+        ("P1_N", false),
+        ("P2_N", false),
+        ("P1_T", false),
+        ("P2_T", false),
+    ]);
+    // Changed genes: single-end 75 is what the plan suggests.
+    assert!(compare(&answers, &single, 75).is_empty());
+    // Shorter than ENCODE's 50 bases.
+    assert_eq!(
+        compare(&answers, &single, 36),
+        [
+            "Planned reads of 50 bases or longer; these reads are single-end 36. They are counted as they are."
+        ]
+    );
+    // Splicing asks for pairs of 100 or longer.
     let isoforms = DesignAnswers {
         find: Some(DesignFind::Splicing),
         ..answers
     };
-    let single = arrived(&[
+    assert_eq!(
+        compare(&isoforms, &single, 75),
+        [
+            "Planned paired-end, 2×100 or longer; these reads are single-end 75. They are counted as they are."
+        ]
+    );
+    let pairs = arrived(&[
+        ("P1_N", true),
+        ("P2_N", true),
+        ("P1_T", true),
+        ("P2_T", true),
+    ]);
+    assert_eq!(
+        compare(&isoforms, &pairs, 75),
+        [
+            "Planned paired-end, 2×100 or longer; these reads are 2×75. They are counted as they are."
+        ]
+    );
+    assert!(compare(&isoforms, &pairs, 150).is_empty());
+    let mixed = arrived(&[
         ("P1_N", true),
         ("P2_N", false),
         ("P1_T", true),
         ("P2_T", true),
     ]);
     assert_eq!(
-        compare_reads(&isoforms, &single),
+        compare(&isoforms, &mixed, 150),
         [
-            "Planned paired-end reads for splicing and isoforms; some of these reads are single-end. They are counted as they are."
+            "Planned paired-end, 2×100 or longer; some of these reads are single-end. They are counted as they are."
         ]
     );
-    assert_eq!(as_sequenced(&[]), None);
+}
+
+#[test]
+fn the_report_says_how_the_reads_differ_in_one_sentence() {
+    let answers = DesignAnswers {
+        find: Some(DesignFind::Splicing),
+        ..tumour_and_normal()
+    };
+    let advice = advise(&answers);
+    let names: Vec<(String, bool)> = design_sample_names(&answers.groups, true)
+        .into_iter()
+        .flatten()
+        .filter(|name| name != "P4_T")
+        .map(|name| (name, true))
+        .collect();
+    let names: Vec<(&str, bool)> = names.iter().map(|(n, p)| (n.as_str(), *p)).collect();
+    let came = sequenced(&answers, &arrived(&names), Some(75));
+    assert_eq!(
+        as_sequenced(&answers, &advice.suggestions, &came).as_deref(),
+        Some(
+            "The reads arrived as paired-end 2×75 (paired-end, 2×100 or longer was planned), and 11 of the 12 planned samples were sequenced (P4_T was not)."
+        )
+    );
+    let all: Vec<(String, bool)> = design_sample_names(&answers.groups, true)
+        .into_iter()
+        .flatten()
+        .map(|name| (name, true))
+        .collect();
+    let all: Vec<(&str, bool)> = all.iter().map(|(n, p)| (n.as_str(), *p)).collect();
+    let came = sequenced(&answers, &arrived(&all), Some(150));
+    assert_eq!(as_sequenced(&answers, &advice.suggestions, &came), None);
+}
+
+// ---- Bulk ATAC-seq -----------------------------------------------------------
+
+/// A human ATAC-seq plan: fresh LNCaP cells, vehicle against R1881, 3 each,
+/// 50,000 cells or more (the drawings' made-up study).
+fn lncap() -> DesignAnswers {
+    DesignAnswers {
+        kind: GuidedKind::BulkAtacseq,
+        samples: Some(DesignSamples::Cells),
+        kept: Some(DesignKept::Fresh),
+        cells: Some(DesignCells::From50000),
+        organism: Some(DesignOrganism::Human),
+        find: Some(DesignFind::OpenRegions),
+        groups: vec![DesignGroup::new("Vehicle", 3), DesignGroup::new("R1881", 3)],
+        collected: Some(DesignCollected::AtOnce),
+        ..DesignAnswers::default()
+    }
+}
+
+#[test]
+fn fresh_human_cells_for_atac_seq_get_fifty_thousand_cells_and_paired_reads() {
+    let answers = lncap();
+    assert!(answers.complete());
+    let advice = advise(&answers);
+    assert_eq!(
+        rules_of(&answers),
+        [
+            "atac-cells-live",
+            "atac-reads-open",
+            "atac-layout",
+            "atac-replicates-planned",
+            "atac-batches-together",
+            "atac-prep-cells"
+        ]
+    );
+    assert_eq!(
+        advice.summary,
+        "50,000 live cells · at least 25 million usable fragments: about 50 million read pairs · paired-end 2×50 or longer · 3 per group"
+    );
+    assert_eq!(
+        advice.rail,
+        "50,000 cells · 50M pairs · 2×50 or longer · 3 per group"
+    );
+    let batches = advice
+        .suggestions
+        .iter()
+        .find(|s| s.setting == "batches")
+        .unwrap();
+    assert_eq!(
+        batches.suggest,
+        "Transpose, amplify and sequence all 6 together, every sample in each sequencing lane"
+    );
+    let layout = advice
+        .suggestions
+        .iter()
+        .find(|s| s.setting == "layout")
+        .unwrap();
+    assert_eq!((layout.paired, layout.length_from), (Some(true), Some(50)));
+    // No RNA-seq rule answers an ATAC-seq plan.
+    assert!(
+        advice
+            .suggestions
+            .iter()
+            .all(|s| s.rule.starts_with("atac-"))
+    );
+}
+
+#[test]
+fn frozen_human_heart_for_atac_seq_gets_nuclei_and_the_mitochondria_line() {
+    let answers = DesignAnswers {
+        samples: Some(DesignSamples::Tissue),
+        kept: Some(DesignKept::Frozen),
+        mito_rich: true,
+        cells: Some(DesignCells::Under5000),
+        groups: vec![
+            DesignGroup::new("Healthy", 2),
+            DesignGroup::new("Failing", 2),
+        ],
+        collected: Some(DesignCollected::InBatches),
+        ..lncap()
+    };
+    assert_eq!(
+        rules_of(&answers),
+        [
+            "atac-nuclei",
+            "atac-few-cells",
+            "atac-reads-open",
+            "atac-layout",
+            "atac-replicates-two",
+            "atac-batches-spread",
+            "atac-mitochondria",
+            "atac-prep-nuclei"
+        ]
+    );
+    assert!(
+        advise(&answers)
+            .summary
+            .starts_with("Omni-ATAC on 50,000 nuclei · ")
+    );
+}
+
+#[test]
+fn human_footprints_and_nucleosomes_get_deeper_reads_and_say_they_arent_analysed_yet() {
+    for find in [DesignFind::Footprints, DesignFind::Nucleosomes] {
+        let answers = DesignAnswers {
+            find: Some(find),
+            ..lncap()
+        };
+        let advice = advise(&answers);
+        let reads = advice
+            .suggestions
+            .iter()
+            .find(|s| s.setting == "reads")
+            .unwrap();
+        assert_eq!(reads.suggest, "200 million reads or more per sample");
+        assert_eq!(reads.rule_of_thumb, find == DesignFind::Nucleosomes);
+        let note = advice
+            .suggestions
+            .iter()
+            .find(|s| s.group == "note")
+            .unwrap();
+        assert!(
+            note.suggest.contains("aren’t in Sandhill yet"),
+            "{}",
+            note.suggest
+        );
+    }
+}
+
+#[test]
+fn an_atac_seq_plan_keeps_only_its_own_answers() {
+    let answers = DesignAnswers {
+        paired: true,
+        rna: Some(DesignRna::Mrna),
+        kept: Some(DesignKept::Ffpe),
+        find: Some(DesignFind::Changed),
+        ..lncap()
+    }
+    .for_kind(GuidedKind::BulkAtacseq);
+    assert!(!answers.paired);
+    assert_eq!(
+        (answers.rna, answers.kept, answers.find),
+        (None, None, None)
+    );
+    assert!(!answers.complete());
+    // And the RNA-seq plan forgets ATAC-seq's.
+    let rna = DesignAnswers {
+        cells: Some(DesignCells::Under5000),
+        ..tumour_and_normal()
+    }
+    .for_kind(GuidedKind::BulkRnaseq);
+    assert_eq!(rna.cells, None);
+    assert!(rna.complete());
+}
+
+#[test]
+fn the_atac_seq_sheet_has_replicates_and_cells_to_count() {
+    let answers = DesignAnswers {
+        collected: Some(DesignCollected::InBatches),
+        batches: Some(3),
+        ..lncap()
+    };
+    let advice = advise(&answers);
+    let sheet = Sheet::new("LNCaP androgen", &answers, &advice, "2026-12-07");
+    assert_eq!(
+        sheet.samples_csv(),
+        "sample,group,replicate,batch\nVehicle_1,Vehicle,1,1\nVehicle_2,Vehicle,2,2\nVehicle_3,Vehicle,3,3\nR1881_1,R1881,1,1\nR1881_2,R1881,2,2\nR1881_3,R1881,3,3\n"
+    );
+    let text = sheet.text();
+    assert!(
+        text.contains("Kind: Fresh cells; 50,000 or more cells or nuclei each\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Library: ATAC-seq; 50,000 live cells per sample, counted just before\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Sample     Group    Replicate  Batch  Cells counted"),
+        "{text}"
+    );
+    let summary = sheet.summary_md();
+    assert!(
+        summary.contains("- **Cells or nuclei per sample:** 50,000 or more"),
+        "{summary}"
+    );
+    assert!(!summary.contains("**Paired:**"), "{summary}");
+    let methods = methods_paragraph(&answers, &advice, sandhill_proto::DesignStart::Planned);
+    assert!(
+        methods.contains("the suggested library was ATAC-seq, 50,000 live cells per sample, counted just before; paired-end, 2×50 or longer; at least 25 million usable fragments"),
+        "{methods}"
+    );
+}
+
+#[test]
+fn single_end_atac_seq_reads_against_the_plan_say_the_peaks_are_found_as_they_are() {
+    let answers = lncap();
+    let names: Vec<(String, bool)> = design_sample_names(&answers.groups, false)
+        .into_iter()
+        .flatten()
+        .map(|name| (name, false))
+        .collect();
+    let names: Vec<(&str, bool)> = names.iter().map(|(n, p)| (n.as_str(), *p)).collect();
+    assert_eq!(
+        compare(&answers, &arrived(&names), 50),
+        [
+            "Planned paired-end, 2×50 or longer; these reads are single-end 50. Sandhill finds the peaks in them as they are."
+        ]
+    );
+}
+
+/// Every complete human ATAC-seq plan: the kinds of samples, how many
+/// cells, what to find, one to four replicates, at once or in batches.
+fn atac_combinations() -> Vec<DesignAnswers> {
+    let mut out = Vec::new();
+    for (samples, kept, mito) in [
+        (DesignSamples::Cells, DesignKept::Fresh, false),
+        (DesignSamples::Cells, DesignKept::Frozen, false),
+        (DesignSamples::Tissue, DesignKept::Fresh, false),
+        (DesignSamples::Tissue, DesignKept::Frozen, false),
+        (DesignSamples::Tissue, DesignKept::Fresh, true),
+        (DesignSamples::Tissue, DesignKept::Frozen, true),
+    ] {
+        for cells in DesignCells::ALL {
+            for find in DesignFind::ATAC {
+                for size in 1..=4 {
+                    for collected in DesignCollected::ALL {
+                        out.push(DesignAnswers {
+                            samples: Some(samples),
+                            kept: Some(kept),
+                            mito_rich: mito,
+                            cells: Some(cells),
+                            find: Some(find),
+                            groups: vec![
+                                DesignGroup::new("Vehicle", size),
+                                DesignGroup::new("R1881", size + 1),
+                            ],
+                            collected: Some(collected),
+                            ..lncap()
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn every_atac_seq_combination_gets_one_suggestion_per_setting() {
+    let all = atac_combinations();
+    assert_eq!(all.len(), 6 * 4 * 3 * 4 * 2);
+    for answers in &all {
+        check(answers).unwrap();
+        let advice = advise(answers);
+        // Cells or nuclei, never both and never neither.
+        let on = advice
+            .suggestions
+            .iter()
+            .filter(|s| matches!(s.setting.as_str(), "cells" | "nuclei"))
+            .count();
+        assert_eq!(on, 1, "{answers:?}");
+        assert!(
+            advice
+                .suggestions
+                .iter()
+                .all(|s| s.rule.starts_with("atac-"))
+        );
+    }
+}
+
+proptest! {
+    #[test]
+    fn any_atac_seq_plan_gets_one_sourced_suggestion_per_setting(
+        pick in 0..(6usize * 4 * 3 * 4 * 2),
+        sizes in proptest::collection::vec(1u32..40, 1..6),
+    ) {
+        let answers = DesignAnswers {
+            groups: sizes
+                .iter()
+                .enumerate()
+                .map(|(ix, &n)| DesignGroup::new(&format!("Group {ix}"), n))
+                .collect(),
+            ..atac_combinations().swap_remove(pick)
+        };
+        prop_assert_eq!(check(&answers), Ok(()));
+    }
 }

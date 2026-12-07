@@ -1,8 +1,9 @@
 //! Start an Analysis from a plan, before sequencing (Juanjose, 2026-12-07,
-//! Q840; `docs/design/experiment-design-plan.md`, section 1; drawn in
+//! Q840; `docs/design/done/experiment-design-plan.md`, section 1; drawn in
 //! `docs/design/ui/experiment-design/experiment-design-page.html`,
 //! section 1A): "An experiment I'm planning" on the first page, then
-//! "What will you sequence?", then Name and place with "Keep it on:". Create
+//! "What will you sequence?" (Bulk RNA-seq or Bulk ATAC-seq), then Name and
+//! place with "Keep it on:", a connected server first for ATAC-seq. Create
 //! makes an analysis with no data yet, opening on Experiment design.
 
 use nsh_core::prelude::*;
@@ -17,13 +18,16 @@ use crate::look;
 pub const PLAN_TITLE: &str = "An experiment I’m planning";
 pub const PLAN_LINE: &str = "Before sequencing: Sandhill suggests how to prepare the samples and what to ask the sequencing facility for.";
 const BULK_PLAN_LINE: &str = "Genes across samples: mRNA, all RNA or small RNA.";
-/// ATAC-seq's planning is the plan's phase 3; single-cell and images aren't
-/// planned (section 7).
-const LATER_LINE: &str =
-    "Planning for Bulk ATAC-seq, single-cell RNA-seq and microscope images comes later.";
+const ATAC_PLAN_LINE: &str = "Open chromatin across samples. Its peaks are found on a server, so the analysis continues there.";
+/// Single-cell and images aren't planned (section 7).
+const LATER_LINE: &str = "Planning for single-cell RNA-seq and microscope images comes later.";
 const PLACE_LINE: &str = "Sandhill makes a folder for the analysis, with your plan in design/, links to the reads in data/ once they come, the results in results/ and the report.";
-const SAME_DEVICE: &str =
-    "The reads must come to the device the plan is kept on: Your reads looks for them there.";
+/// Where the reads may come (phase 2: Continue on… makes the analysis
+/// where they are).
+const READS_LATER: &str =
+    "The reads can come to this Mac or a server later: Your reads asks where they are.";
+const ATAC_ON_SERVER: &str = "Its peaks are found on a server: when the reads come, Your reads asks which server holds them.";
+const ATAC_ON_MAC: &str = "The plan is kept on This Mac, and the analysis continues on a server when the reads come: its peaks are found only on a server.";
 
 /// The first page's choice: on to "What will you sequence?".
 pub fn start() {
@@ -36,12 +40,32 @@ pub fn start() {
     });
 }
 
-/// "What will you sequence?": Bulk RNA-seq, on to Name and place.
+/// The first connected server, This Mac aside.
+fn first_server() -> Option<String> {
+    let devices = crate::devices::devices();
+    devices
+        .hosts()
+        .into_iter()
+        .find(|h| h != LOCAL && devices.daemon(h).is_some())
+}
+
+/// "What will you sequence?": Bulk RNA-seq or Bulk ATAC-seq, on to Name
+/// and place. ATAC-seq keeps its plan on a connected server first, since
+/// its peaks are found only on a server; with none, on This Mac.
 pub fn choose(kind: GuidedKind) {
     let s = setup();
+    let server = (kind == GuidedKind::BulkAtacseq)
+        .then(first_server)
+        .flatten();
     batch(|| {
         s.kind.set(kind);
         s.language.set(sandhill_proto::GuidedLanguage::R);
+        if let Some(server) = server
+            && s.plan_host.get_untracked() == LOCAL
+        {
+            s.plan_host.set(server);
+            s.parent.set(None);
+        }
         if s.parent.get_untracked().is_none() && s.plan_host.get_untracked() == LOCAL {
             s.parent.set(documents());
         }
@@ -82,6 +106,12 @@ pub fn plan_page(page: View) -> View {
             GuidedKind::BulkRnaseq.label(),
             BULK_PLAN_LINE,
             || choose(GuidedKind::BulkRnaseq),
+        ))
+        .child(choice(
+            "analysis-plan-atac",
+            GuidedKind::BulkAtacseq.label(),
+            ATAC_PLAN_LINE,
+            || choose(GuidedKind::BulkAtacseq),
         ))
         .child(widgets::small(LATER_LINE, p.muted))
         .child(row().child(back(Stage::Question)))
@@ -135,7 +165,13 @@ pub fn place_page(w: &Welcome, page: View) -> View {
                     move || super::choose_parent_on(&change_w, setup().plan_host.get_untracked()),
                 )),
         )
-        .child(muted(SAME_DEVICE))
+        .child(muted(
+            match (s.kind.get() == GuidedKind::BulkAtacseq, host == LOCAL) {
+                (false, _) => READS_LATER,
+                (true, false) => ATAC_ON_SERVER,
+                (true, true) => ATAC_ON_MAC,
+            },
+        ))
         .child(row().child(back(Stage::Plan)).child(button(
             if creating { "Creating…" } else { "Create" },
             "analysis-create",

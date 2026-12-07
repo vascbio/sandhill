@@ -1,5 +1,6 @@
 //! Experiment design in the Guide: where it opens, its skipped line, the
-//! faint steps of a small RNA plan, and Batches. Human studies only.
+//! faint steps of a small RNA plan, Batches, and Bulk ATAC-seq's plan.
+//! Human studies only.
 
 use sandhill_proto::{
     DesignAnswers, DesignCollected, DesignGroup, DesignRna, DesignStart, GuidedAnalysis,
@@ -160,4 +161,33 @@ fn the_batches_line_says_what_each_batch_holds() {
     );
     a.collected = Some(DesignCollected::AtOnce);
     assert_eq!(batches_line(&a), None);
+}
+
+#[test]
+fn an_atac_seq_plan_opens_on_experiment_design_before_its_ten_steps() {
+    let mut plan = analysis(DesignStart::Planned, false);
+    plan.kind = GuidedKind::BulkAtacseq;
+    plan.design = Some(Box::new(GuidedDesign::planned(GuidedKind::BulkAtacseq)));
+    plan.steps.clear();
+    plan.add_missing_steps();
+    let ids: Vec<GuidedStepId> = plan.steps.iter().map(|s| s.id).collect();
+    assert_eq!(ids.len(), 11);
+    assert_eq!(
+        &ids[..4],
+        [
+            GuidedStepId::Design,
+            GuidedStepId::Reads,
+            GuidedStepId::FindPeaks,
+            GuidedStepId::ReadQuality
+        ]
+    );
+    assert!(plan.waits_for_reads());
+    assert_eq!(open_step(&plan, None), Some(GuidedStepId::Design));
+    let answers = plan.design.as_ref().unwrap().answers.as_ref().unwrap();
+    assert!(answers.atac() && !answers.complete());
+    // An ATAC-seq analysis made from data skips it, and opens past it.
+    let mut reads = plan.clone();
+    reads.design = Some(Box::new(GuidedDesign::new(DesignStart::FromData)));
+    assert!(skipped(&reads, GuidedStepId::Design).is_some());
+    assert!(passed_over(&reads, GuidedStepId::Design));
 }

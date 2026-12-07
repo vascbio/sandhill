@@ -2203,10 +2203,10 @@ pub enum Call {
         sheet: Option<String>,
     },
     /// Makes an analysis from a plan, before sequencing
-    /// (`docs/design/experiment-design-plan.md`): the folder `parent/name`
-    /// with `design/`, `data/` and `results/` (empty) and the record, whose
-    /// Guide opens on Experiment design and waits for the reads. Bulk
-    /// RNA-seq only. Returns the new folder's path.
+    /// (`docs/design/done/experiment-design-plan.md`): the folder
+    /// `parent/name` with `design/`, `data/` and `results/` (empty) and the
+    /// record, whose Guide opens on Experiment design and waits for the
+    /// reads. Bulk RNA-seq or Bulk ATAC-seq. Returns the new folder's path.
     GuidedCreatePlan {
         kind: GuidedKind,
         parent: String,
@@ -2231,7 +2231,7 @@ pub enum Call {
     GuidedDesignSheet {
         project: String,
     },
-    /// The reads came for a plan (`docs/design/experiment-design-plan.md`,
+    /// The reads came for a plan (`docs/design/done/experiment-design-plan.md`,
     /// section 6): links them as Start an Analysis's Your reads does, with
     /// the plan's `design/samples.csv` as the sample sheet when it is
     /// there, and records how they differ from the plan. Refused for a
@@ -2246,6 +2246,28 @@ pub enum Call {
     GuidedPlanCounts {
         project: String,
         counts: String,
+    },
+    /// Continue on…: the reads are on this device, the plan on another.
+    /// Makes the analysis `parent/name` here as a plan with the other
+    /// project's `design` record, its Experiment design step and its
+    /// `design/` files, then uses the reads as [`Call::GuidedPlanReads`]
+    /// does. Returns the new folder's path.
+    GuidedContinuePlan {
+        kind: GuidedKind,
+        parent: String,
+        name: String,
+        design: Box<GuidedDesign>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<GuidedStep>,
+        #[serde(default)]
+        files: Vec<DesignFile>,
+        selection: ReadsSelection,
+    },
+    /// The plan's own project records where the analysis continued.
+    /// Returns [`GuidedAnalysis`].
+    GuidedDesignContinued {
+        project: String,
+        continued: DesignContinued,
     },
     /// Finds a GEO series by accession or GEO page URL. Returns [`GeoStudy`].
     GeoLookup {

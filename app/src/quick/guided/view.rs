@@ -813,13 +813,20 @@ fn frame(s: &Shown) -> View {
         // A plan before its reads: Your reads waits for them; a small RNA
         // plan's later steps stay faint (section 7).
         if waits && step.id == GuidedStepId::Reads {
+            // Continued where the reads are: this plan says where.
+            let summary = super::design::design(&s.analysis)
+                .and_then(|d| d.continued.as_ref())
+                .map_or_else(
+                    || super::design::WAITING.into(),
+                    |c| format!("continued on {}", crate::welcome::host_label(&c.host)),
+                );
             rows.push(step_row(
                 s,
                 ix,
                 step,
                 open == Some(step.id),
                 narrow,
-                super::design::WAITING.into(),
+                summary,
             ));
             continue;
         }
@@ -980,7 +987,14 @@ fn frame(s: &Shown) -> View {
         ));
     }
     if atac_one {
-        rows.extend(atac_later_rows(&p, true));
+        // Numbered on from Read quality: 5 once Experiment design is first.
+        let first = s
+            .analysis
+            .steps
+            .iter()
+            .position(|step| step.id == GuidedStepId::ReadQuality)
+            .map_or(4, |ix| ix + 2);
+        rows.extend(atac_later_rows(&p, true, first));
     }
     let nav = if narrow {
         let mut chips = view().flex_row().gap(px(look::GAP_4)).p(px(look::GAP_6));
@@ -1050,14 +1064,15 @@ fn frame(s: &Shown) -> View {
         .child(body)
 }
 
-pub(super) fn atac_later_rows(p: &Palette, one: bool) -> impl Iterator<Item = View> {
+/// ATAC-seq's later steps as faint names, numbered from `first`.
+pub(super) fn atac_later_rows(p: &Palette, one: bool, first: usize) -> impl Iterator<Item = View> {
     let faint = p.faint;
     let muted = p.muted;
     atac::LATER_STEPS
         .into_iter()
         .enumerate()
         .map(move |(ix, name)| {
-            let n = ix + 4;
+            let n = ix + first;
             let r = view()
                 .flex_row()
                 .items_center()
@@ -2403,7 +2418,7 @@ fn planned_waiting(s: &Shown, id: GuidedStepId) -> View {
     if id == GuidedStepId::Reads {
         page = page.child(
             line(
-                "Your plan’s samples, groups and organism are ready for them in design/samples.csv. The reads must come to the device this plan is kept on.",
+                "Your plan’s samples, groups and organism are ready for them in design/samples.csv. The reads can come to this device or another: Your reads asks where they are.",
                 p.muted,
             )
             .max_w(px(GUIDE_PROSE)),

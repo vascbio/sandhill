@@ -152,20 +152,96 @@ pub(super) fn create_prepared(
 }
 
 /// Makes an analysis from a plan, before sequencing: no inputs yet, the
-/// Guide opening on Experiment design (`docs/design/experiment-design-plan.md`).
+/// Guide opening on Experiment design
+/// (`docs/design/done/experiment-design-plan.md`).
 pub fn create_plan(kind: GuidedKind, parent: &str, name: &str) -> Result<PathBuf> {
+    create_plan_with(kind, parent, name, None, &[])
+}
+
+/// A plan made on this device from another device's plan (Continue on…):
+/// its `design` record and Experiment design step, and its `design/`
+/// files, copied as they are.
+pub fn create_plan_with(
+    kind: GuidedKind,
+    parent: &str,
+    name: &str,
+    copied: Option<(GuidedDesign, Option<GuidedStep>)>,
+    files: &[sandhill_proto::DesignFile],
+) -> Result<PathBuf> {
     anyhow::ensure!(
-        kind == GuidedKind::BulkRnaseq,
-        "Only Bulk RNA-seq can be planned in Sandhill for now."
+        matches!(kind, GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq),
+        "Only Bulk RNA-seq and Bulk ATAC-seq can be planned in Sandhill."
     );
-    create_project(kind, GuidedLanguage::R, parent, name, None, true, |data| {
+    let made = create_project(kind, GuidedLanguage::R, parent, name, None, true, |data| {
         let design = data
             .parent()
             .context("Missing analysis folder.")?
             .join(sandhill_proto::DESIGN_FOLDER);
         fs::create_dir(&design)?;
+        for file in files {
+            let at = Path::new(&file.path);
+            anyhow::ensure!(
+                at.parent() == Some(Path::new(sandhill_proto::DESIGN_FOLDER))
+                    && at
+                        .file_name()
+                        .is_some_and(|n| !n.to_string_lossy().starts_with('.')),
+                "Only the plan's design/ files are copied: {}.",
+                file.path
+            );
+            use base64::Engine as _;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&file.base64)
+                .with_context(|| format!("{} didn't arrive whole.", file.path))?;
+            fs::write(design.join(at.file_name().context("No file name.")?), bytes)?;
+        }
         Ok((Vec::new(), QuickCard::default(), None))
-    })
+    })?;
+    if let Some((design, step)) = copied {
+        let _record = record_lock(&made)?;
+        let mut analysis = read(&made)?;
+        let answers = design.answers.clone().map(|a| a.for_kind(kind));
+        analysis.design = Some(Box::new(GuidedDesign {
+            start: DesignStart::Planned,
+            answers,
+            compared: Vec::new(),
+            sequenced: None,
+            continued: None,
+            ..design
+        }));
+        if let Some(step) = step.filter(|step| step.id == GuidedStepId::Design)
+            && let Some(at) = analysis
+                .steps
+                .iter_mut()
+                .find(|s| s.id == GuidedStepId::Design)
+        {
+            *at = step;
+        }
+        if let Err(error) = save_record(&made, &analysis) {
+            let _ = fs::remove_dir_all(&made);
+            return Err(error);
+        }
+    }
+    Ok(made)
+}
+
+/// The plan's own project records where the analysis continued.
+pub fn plan_continued(
+    project: &Path,
+    continued: sandhill_proto::DesignContinued,
+) -> Result<GuidedAnalysis> {
+    let _record = record_lock(project)?;
+    let mut analysis = read(project)?;
+    anyhow::ensure!(
+        analysis.waits_for_reads(),
+        "This analysis already has its reads or a count table."
+    );
+    analysis
+        .design
+        .as_mut()
+        .context("This analysis has no Experiment design step.")?
+        .continued = Some(continued);
+    save_record(project, &analysis)?;
+    Ok(analysis)
 }
 
 pub(super) fn create_imaging(
@@ -227,14 +303,15 @@ fn create_project(
             steps: Vec::new(),
             report_file: None,
             report_sha256: None,
-            // Every new Bulk RNA-seq analysis has Experiment design first:
-            // answered in a plan, skipped in one made from data (Q844).
-            design: (kind == GuidedKind::BulkRnaseq).then(|| {
-                Box::new(GuidedDesign::new(if planned {
-                    DesignStart::Planned
+            // Every new Bulk RNA-seq and ATAC-seq analysis has Experiment
+            // design first: answered in a plan, skipped in one made from
+            // data (Q844).
+            design: matches!(kind, GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq).then(|| {
+                Box::new(if planned {
+                    GuidedDesign::planned(kind)
                 } else {
-                    DesignStart::FromData
-                }))
+                    GuidedDesign::new(DesignStart::FromData)
+                })
             }),
         };
         analysis.add_missing_steps();
@@ -1650,7 +1727,8 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
         .filter_map(|step| step.methods.as_deref())
         .map(str::trim)
         .filter(|text| !text.is_empty())
-        .map(str::to_owned);
+        // With what Read quality found against the plan, when it ran.
+        .map(|text| super::design::report_paragraph(analysis, text));
     let mut methods: Vec<_> = design.chain(geo_method).chain(geo_symbols).collect();
     methods.extend(super::reads::summary::methods(analysis, done));
     if analysis.language == GuidedLanguage::Python {

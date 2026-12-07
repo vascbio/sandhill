@@ -544,7 +544,15 @@ fn suggested_atac_groups_survive_reopen_and_block_the_review_until_confirmed() {
     let folder = tempdir().unwrap();
     let project = project(folder.path(), false, true);
     let record = guided::read(&project).unwrap();
-    assert_eq!(record.steps[0].status, sandhill_proto::GuidedStatus::NotRun);
+    let reads_step = |record: &sandhill_proto::GuidedAnalysis| {
+        record
+            .steps
+            .iter()
+            .find(|step| step.id == sandhill_proto::GuidedStepId::Reads)
+            .unwrap()
+            .status
+    };
+    assert_eq!(reads_step(&record), sandhill_proto::GuidedStatus::NotRun);
     assert!(
         sheet_samples(&project, &record, &Default::default())
             .unwrap_err()
@@ -555,10 +563,7 @@ fn suggested_atac_groups_survive_reopen_and_block_the_review_until_confirmed() {
     let confirmed =
         reads::save_atac_selection(&project, reads.selection, reads.atac.unwrap().assignments)
             .unwrap();
-    assert_eq!(
-        confirmed.steps[0].status,
-        sandhill_proto::GuidedStatus::Done
-    );
+    assert_eq!(reads_step(&confirmed), sandhill_proto::GuidedStatus::Done);
     assert_eq!(
         sheet_samples(&project, &confirmed, &Default::default())
             .unwrap()
@@ -663,10 +668,15 @@ fn atac_stand_in_hands_over_counts_and_read_quality_and_deletes_the_work_folder(
             .iter()
             .any(|check| check.text.contains("Both fragment-size features"))
     );
-    // Phase 2's seven steps follow Read quality (Juanjose, 2026-12-06).
+    // Phase 2's seven steps follow Read quality (Juanjose, 2026-12-06),
+    // after Experiment design, skipped (2026-12-07, question 845).
     assert_eq!(
         guided::read(project).unwrap().step_order(),
-        sandhill_proto::GuidedKind::BulkAtacseq.steps()
+        [
+            &[sandhill_proto::GuidedStepId::Design][..],
+            sandhill_proto::GuidedKind::BulkAtacseq.steps()
+        ]
+        .concat()
     );
     let delete =
         outputs::delete_plan(project, &fixture.work, PipelineDeleteKind::WorkFolder, true).unwrap();
@@ -783,7 +793,12 @@ fn a_single_end_sample_finishes_with_its_peaks_and_the_available_ataqv_numbers()
     assert!(state.counts.is_none());
     assert_eq!(state.atac.unwrap().outputs.unwrap().peaks.len(), 1);
     let analysis = guided::read(&fixture.project).unwrap();
-    assert_eq!(analysis.steps[1].status, sandhill_proto::GuidedStatus::Done);
+    let find_peaks = analysis
+        .steps
+        .iter()
+        .find(|step| step.id == sandhill_proto::GuidedStepId::FindPeaks)
+        .unwrap();
+    assert_eq!(find_peaks.status, sandhill_proto::GuidedStatus::Done);
     let report = atac_quality::saved(&fixture.project).unwrap();
     let sample = &report.samples[0];
     assert_eq!(sample.duplicate_autosomal, Some(0.06));

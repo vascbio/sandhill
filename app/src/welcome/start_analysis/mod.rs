@@ -576,7 +576,7 @@ impl Welcome {
 /// chosen in a file window:
 /// - `analysis-stage question|kind|language|files|place`;
 /// - `analysis-own-data`, `analysis-kind bulk|single-cell`: the choices;
-/// - `analysis-plan`, `analysis-plan-kind bulk`, `analysis-keep-on HOST`:
+/// - `analysis-plan`, `analysis-plan-kind bulk|atac`, `analysis-keep-on HOST`:
 ///   an experiment being planned, what it sequences and where it is kept;
 /// - `analysis-language r|python`: "Work in R or Python?"'s choices;
 ///   `analysis-compare`: its "How the two differ", opened or closed;
@@ -604,7 +604,8 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         "analysis-plan" => plan::start(),
         "analysis-plan-kind" => plan::choose(match arg {
             "bulk" => GuidedKind::BulkRnaseq,
-            _ => return Err(format!("analysis-plan-kind bulk, not {arg:?}")),
+            "atac" => GuidedKind::BulkAtacseq,
+            _ => return Err(format!("analysis-plan-kind bulk|atac, not {arg:?}")),
         }),
         "analysis-keep-on" => plan::choose_host(arg.to_string()),
         "analysis-kind" => w.analysis_choose_kind(match arg {

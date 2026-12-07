@@ -445,18 +445,20 @@ fn read_quality_table_fits_at_the_default_width_and_scrolls_when_narrow() {
 
 #[component]
 fn Rail() -> impl IntoElement {
+    // Numbered from 5: Experiment design comes first (question 845).
     view().children(crate::quick::guided::view::atac_later_rows(
         &crate::quick::view::gp(),
         true,
+        5,
     ))
 }
 
 #[test]
 fn the_seven_later_steps_are_drawn_without_actions() {
     let mut app = app::<Rail>(500.);
-    app.wait_for_within("id:guided-step-10", LIMIT).unwrap();
+    app.wait_for_within("id:guided-step-11", LIMIT).unwrap();
     for (i, name) in LATER_STEPS.into_iter().enumerate() {
-        let id = format!("guided-step-{}", i + 4);
+        let id = format!("guided-step-{}", i + 5);
         has(&app, &id, name);
         assert!(app.press(&format!("id:{id}")).is_err(), "{name}");
     }

@@ -62,6 +62,8 @@ pub struct Guide {
     pub design: Signal<crate::quick::guided::design::DesignGuide>,
     /// A group's name as typed in Experiment design.
     pub design_text: Signal<String>,
+    /// Continue on…'s name for the analysis on the reads' device.
+    pub design_name: Signal<String>,
     /// The open step's page, scrolled by the check aid's `guide scroll Y`.
     pub page: ElementRef,
 }
@@ -92,6 +94,7 @@ impl Guide {
             images: signal(Default::default()),
             design: signal(Default::default()),
             design_text: signal(String::new()),
+            design_name: signal(String::new()),
             page: element_ref(),
         }
     }

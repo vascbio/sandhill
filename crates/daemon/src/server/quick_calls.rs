@@ -1227,7 +1227,7 @@ impl Daemon {
         Ok(Value::String(made.to_string_lossy().into_owned()))
     }
 
-    /// An analysis from a plan, before sequencing (`docs/design/experiment-design-plan.md`).
+    /// An analysis from a plan, before sequencing (`docs/design/done/experiment-design-plan.md`).
     pub(super) async fn guided_create_plan(
         &self,
         kind: GuidedKind,

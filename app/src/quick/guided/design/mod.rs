@@ -1,5 +1,5 @@
 //! Experiment design, the Bulk RNA-seq Guide's first step (Juanjose,
-//! 2026-12-07, `docs/design/experiment-design-plan.md`; drawn in
+//! 2026-12-07, `docs/design/done/experiment-design-plan.md`; drawn in
 //! `docs/design/ui/experiment-design/experiment-design-page.html`): the
 //! questions on one page with the suggestions below (Q841), Work It Out
 //! (Q842), Make the Sheet (Q843), and the skipped step of an analysis made
@@ -20,6 +20,8 @@ use crate::workbench::Workbench;
 pub const PURPOSE: &str = "before sequencing: samples, library and reads";
 /// What the page says first.
 pub const EXPLANATION: &str = "Answer a few questions about your samples and what you want to find. Sandhill suggests how to prepare them and what to ask the sequencing facility for, with the reason and the source of each suggestion. Your facility’s advice comes first.";
+/// Bulk ATAC-seq's first line, as drawn.
+pub const EXPLANATION_ATAC: &str = "Answer a few questions about your cells and what you want to find. Sandhill suggests how to prepare them and what to ask the sequencing facility for, with the reason and the source of each suggestion. Your facility’s advice comes first.";
 /// Your reads' line in a plan with no reads yet.
 pub const WAITING: &str = "waiting for the reads from the facility";
 /// The faint steps' tooltip in a small RNA plan.
@@ -48,13 +50,47 @@ pub struct DesignGuide {
     pub renaming: Option<usize>,
     pub removing: Option<usize>,
     pub error: Option<String>,
-    /// A plan's Your reads: the folder chosen, what was found there, and
+    /// A plan's Your reads: the device chosen in Count on: (none: the
+    /// first offered), the folder chosen there, what was found there, and
     /// whether they are being used.
+    pub reads_host: Option<String>,
     pub reads_folder: Option<String>,
     pub looking: bool,
     pub found: Option<Result<sandhill_proto::ReadsFound, String>>,
     pub attaching: bool,
     pub reads_error: Option<String>,
+    /// Continue on…: its Name and place is open, the folder it goes in on
+    /// the reads' device.
+    pub continuing: bool,
+    pub continue_parent: Option<String>,
+}
+
+/// The devices Count on: offers for a plan's reads: This Mac first, then
+/// the connected servers; for ATAC-seq the servers only, since its peaks
+/// are found only on a server ("Find the peaks on:").
+pub fn reads_hosts(analysis: &GuidedAnalysis, own: &str) -> Vec<String> {
+    let devices = crate::devices::devices();
+    devices
+        .hosts()
+        .into_iter()
+        .filter(|h| h == own || devices.daemon(h).is_some())
+        .filter(|h| !(is_atac(analysis) && h == sandhill_link::LOCAL))
+        .collect()
+}
+
+/// The device the reads are looked for on: the one chosen, else the
+/// plan's own, else (an ATAC-seq plan kept on This Mac) the first server.
+pub fn reads_host(d: &DesignGuide, analysis: &GuidedAnalysis, own: &str) -> Option<String> {
+    let hosts = reads_hosts(analysis, own);
+    d.reads_host
+        .clone()
+        .filter(|h| hosts.contains(h))
+        .or_else(|| hosts.iter().find(|h| *h == own).cloned())
+        .or_else(|| hosts.first().cloned())
+}
+
+fn is_atac(analysis: &GuidedAnalysis) -> bool {
+    analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq
 }
 
 pub fn design(analysis: &GuidedAnalysis) -> Option<&GuidedDesign> {
@@ -152,8 +188,13 @@ impl Workbench {
     /// for again.
     pub fn design_change(&self, change: impl FnOnce(&mut DesignAnswers)) {
         let mut started = false;
+        let kind = self
+            .guided_analysis()
+            .map_or(sandhill_proto::GuidedKind::BulkRnaseq, |a| a.kind);
         self.guide.design.update(|d| {
-            let answers = d.answers.get_or_insert_with(DesignAnswers::first);
+            let answers = d
+                .answers
+                .get_or_insert_with(|| DesignAnswers::first_for(kind));
             change(answers);
             if d.saving {
                 d.dirty = true;
@@ -380,17 +421,95 @@ pub fn batches_line(a: &DesignAnswers) -> Option<String> {
 }
 
 impl Workbench {
-    /// A plan's Your reads: Choose the Folder…, then what is there.
-    pub fn design_reads_folder(&self) {
-        let wb = self.clone();
-        self.pick_device_folder("Choose", "Choose the Reads Folder", move |path| {
-            wb.design_find_reads(path)
+    /// Count on: (Find the peaks on: for ATAC-seq): another device; the
+    /// folder is chosen again there.
+    pub fn design_choose_reads_host(&self, host: String) {
+        self.guide.design.update(|d| {
+            if d.reads_host.as_deref() != Some(host.as_str()) {
+                d.reads_host = Some(host);
+                d.reads_folder = None;
+                d.found = None;
+                d.looking = false;
+                d.reads_error = None;
+                d.continuing = false;
+                d.continue_parent = None;
+            }
         });
     }
 
-    /// Looks in `folder` for FASTQ files, on the plan's device.
+    /// The device the plan's reads are looked for on, and its daemon.
+    fn design_reads_daemon(&self) -> Option<(String, std::rc::Rc<crate::daemon::Daemon>)> {
+        let analysis = self.guided_analysis()?;
+        let host = self
+            .guide
+            .design
+            .with_untracked(|d| reads_host(d, &analysis, &self.host))?;
+        let daemon = if host == self.host {
+            self.daemon()?
+        } else {
+            crate::devices::devices().daemon(&host)?
+        };
+        Some((host, daemon))
+    }
+
+    /// A folder on `host`: this Mac's open panel, or on a server
+    /// Sandhill's own chooser.
+    fn design_pick_folder_on(
+        &self,
+        host: &str,
+        daemon: std::rc::Rc<crate::daemon::Daemon>,
+        mac: &str,
+        title: &str,
+        chosen: impl Fn(String) + 'static,
+    ) {
+        if host == sandhill_link::LOCAL {
+            let picked = crate::checks::pick_paths(
+                nsh_core::file_dialog::OpenDialog::folders().button_label(mac),
+            );
+            self.task(async move {
+                if let Ok(Some(paths)) = picked.await
+                    && let Some(path) = paths.into_iter().next()
+                {
+                    chosen(path.to_string_lossy().into_owned());
+                }
+            });
+            return;
+        }
+        let chooser = self.guide.chooser;
+        let dialog = crate::welcome::folder_dialog::FolderDialog::new(
+            daemon,
+            format!("{title} on {}", crate::welcome::host_label(host)),
+            "Choose".into(),
+            None,
+            Vec::new(),
+            std::rc::Rc::new(move |picked: Option<String>| {
+                chooser.set(None);
+                if let Some(path) = picked {
+                    chosen(path);
+                }
+            }),
+        );
+        chooser.set(Some(dialog));
+    }
+
+    /// A plan's Your reads: Choose the Folder…, on the device chosen.
+    pub fn design_reads_folder(&self) {
+        let Some((host, daemon)) = self.design_reads_daemon() else {
+            return;
+        };
+        let wb = self.clone();
+        self.design_pick_folder_on(
+            &host,
+            daemon,
+            "Choose",
+            "Choose the Reads Folder",
+            move |path| wb.design_find_reads(path),
+        );
+    }
+
+    /// Looks in `folder` for FASTQ files, on the device chosen.
     pub fn design_find_reads(&self, folder: String) {
-        let Some(daemon) = self.daemon() else {
+        let Some((_, daemon)) = self.design_reads_daemon() else {
             return;
         };
         self.guide.design.update(|d| {
@@ -416,18 +535,14 @@ impl Workbench {
         });
     }
 
-    /// Use These Reads: linked to the plan, with its samples list as the
-    /// sample sheet and its organism; then today's Your reads.
-    pub fn design_use_reads(&self) {
-        let (Some(daemon), Some(project), Some(analysis)) =
-            (self.daemon(), self.project_path(), self.guided_analysis())
-        else {
-            return;
-        };
-        let Some(Ok(found)) = self.guide.design.with_untracked(|d| d.found.clone()) else {
-            return;
-        };
-        let organism = design(&analysis)
+    /// The reads found, as the plan's selection: its organism, and its
+    /// samples list as the sample sheet when `sheet` is given.
+    fn design_selection(
+        analysis: &GuidedAnalysis,
+        found: sandhill_proto::ReadsFound,
+        sheet: Option<String>,
+    ) -> sandhill_proto::ReadsSelection {
+        let organism = design(analysis)
             .and_then(|d| d.answers.as_ref())
             .and_then(|a| a.organism)
             .unwrap_or(sandhill_proto::DesignOrganism::Human);
@@ -445,15 +560,38 @@ impl Workbench {
             }
             None => (picked, None),
         };
-        let sheet = design(&analysis)
-            .and_then(|d| d.sheet.as_ref())
-            .map(|_| format!("{project}/{}", sandhill_proto::DESIGN_SAMPLES));
-        let selection = sandhill_proto::ReadsSelection {
+        sandhill_proto::ReadsSelection {
             organism: picked,
             samples: found.samples,
             sample_sheet: sheet,
             reference,
+        }
+    }
+
+    /// Use These Reads: on the plan's own device, linked to the plan with
+    /// its samples list as the sample sheet and its organism, then today's
+    /// Your reads. On another device, Continue on… asks its name and place.
+    pub fn design_use_reads(&self) {
+        let (Some(daemon), Some(project), Some(analysis)) =
+            (self.daemon(), self.project_path(), self.guided_analysis())
+        else {
+            return;
         };
+        let Some(Ok(found)) = self.guide.design.with_untracked(|d| d.found.clone()) else {
+            return;
+        };
+        let host = self
+            .guide
+            .design
+            .with_untracked(|d| reads_host(d, &analysis, &self.host));
+        if host.as_deref() != Some(self.host.as_str()) {
+            self.design_continue_ask(&analysis);
+            return;
+        }
+        let sheet = design(&analysis)
+            .and_then(|d| d.sheet.as_ref())
+            .map(|_| format!("{project}/{}", sandhill_proto::DESIGN_SAMPLES));
+        let selection = Self::design_selection(&analysis, found, sheet);
         self.guide.design.update(|d| {
             d.attaching = true;
             d.reads_error = None;
@@ -480,6 +618,150 @@ impl Workbench {
                     .update(|d| d.reads_error = Some(format!("{err:#}"))),
             }
         });
+    }
+
+    /// Continue on…: its Name and place, the plan's name first; on this
+    /// Mac the folder starts as ~/Documents, on a server it is chosen.
+    fn design_continue_ask(&self, analysis: &GuidedAnalysis) {
+        let host = self
+            .guide
+            .design
+            .with_untracked(|d| reads_host(d, analysis, &self.host));
+        let parent = (host.as_deref() == Some(sandhill_link::LOCAL))
+            .then(|| crate::settings::home().map(|home| home.join("Documents")))
+            .flatten()
+            .filter(|folder| folder.is_dir())
+            .map(|folder| folder.to_string_lossy().into_owned());
+        self.guide.design_name.set(analysis.name.clone());
+        self.guide.design.update(|d| {
+            d.continuing = true;
+            d.continue_parent = parent;
+            d.reads_error = None;
+        });
+    }
+
+    /// Continue on…'s Change…: the folder the analysis goes in, there.
+    pub fn design_continue_parent(&self) {
+        let Some((host, daemon)) = self.design_reads_daemon() else {
+            return;
+        };
+        let wb = self.clone();
+        self.design_pick_folder_on(
+            &host,
+            daemon,
+            "Choose",
+            "Choose Where It Goes",
+            move |path| wb.guide.design.update(|d| d.continue_parent = Some(path)),
+        );
+    }
+
+    /// Continue on…'s Create: the plan's design/ files read here, the
+    /// analysis made there with the plan and the reads, the plan told
+    /// where it went, and the new analysis opened.
+    pub fn design_continue(&self) {
+        let (Some(daemon), Some(project), Some(analysis)) =
+            (self.daemon(), self.project_path(), self.guided_analysis())
+        else {
+            return;
+        };
+        let Some((host, there)) = self.design_reads_daemon() else {
+            return;
+        };
+        let (found, parent, busy) = self
+            .guide
+            .design
+            .with_untracked(|d| (d.found.clone(), d.continue_parent.clone(), d.attaching));
+        let (Some(Ok(found)), Some(parent)) = (found, parent) else {
+            return;
+        };
+        let name = self.guide.design_name.get_untracked().trim().to_string();
+        if busy {
+            return;
+        }
+        if name.is_empty() {
+            self.guide.design.update(|d| {
+                d.reads_error = Some("Give the analysis a name: it is the folder’s too.".into())
+            });
+            return;
+        }
+        let Some(plan) = analysis.design.clone() else {
+            return;
+        };
+        let step = analysis
+            .steps
+            .iter()
+            .find(|step| step.id == GuidedStepId::Design)
+            .cloned();
+        let files: Vec<String> = plan
+            .sheet
+            .iter()
+            .flat_map(|sheet| sheet.files.iter().chain(&sheet.pdf).cloned())
+            .collect();
+        let kind = analysis.kind;
+        let selection = Self::design_selection(&analysis, found, None);
+        self.guide.design.update(|d| {
+            d.attaching = true;
+            d.reads_error = None;
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let made = async {
+                let mut copied = Vec::new();
+                for file in files {
+                    copied.push(sandhill_proto::DesignFile {
+                        base64: read_base64(&daemon, &format!("{project}/{file}")).await?,
+                        path: file,
+                    });
+                }
+                let path = there
+                    .call::<String>(Call::GuidedContinuePlan {
+                        kind,
+                        parent,
+                        name,
+                        design: plan,
+                        step,
+                        files: copied,
+                        selection,
+                    })
+                    .await?;
+                let noted = daemon
+                    .call::<GuidedAnalysis>(Call::GuidedDesignContinued {
+                        project: project.clone(),
+                        continued: sandhill_proto::DesignContinued {
+                            host: host.clone(),
+                            path: path.clone(),
+                        },
+                    })
+                    .await?;
+                anyhow::Ok((path, noted))
+            }
+            .await;
+            wb.guide.design.update(|d| d.attaching = false);
+            match made {
+                Ok((path, mut noted)) => {
+                    wb.guide.design.update(|d| d.continuing = false);
+                    if wb.project_path().as_deref() == Some(project.as_str()) {
+                        noted.add_missing_steps();
+                        wb.update_quick(|q| q.analysis = Some(noted));
+                    }
+                    crate::shell::open_project(&host, &path);
+                }
+                Err(err) => wb
+                    .guide
+                    .design
+                    .update(|d| d.reads_error = Some(format!("{err:#}"))),
+            }
+        });
+    }
+
+    /// Open It: the analysis the plan continued as, on its device.
+    pub fn design_open_continued(&self) {
+        if let Some(continued) = self
+            .guided_analysis()
+            .and_then(|a| a.design.and_then(|d| d.continued))
+        {
+            crate::shell::open_project(&continued.host, &continued.path);
+        }
     }
 
     /// Use a Count Table Instead…: this Mac's file window, then the
@@ -530,6 +812,28 @@ impl Workbench {
     }
 }
 
+/// A file of the plan, whole, in base64, read in pieces as downloads are.
+async fn read_base64(daemon: &crate::daemon::Daemon, path: &str) -> anyhow::Result<String> {
+    use base64::Engine as _;
+    let mut bytes = Vec::new();
+    loop {
+        let piece = daemon
+            .call::<sandhill_proto::FileBytes>(Call::ReadBytes {
+                path: path.to_owned(),
+                offset: bytes.len() as u64,
+                limit: None,
+            })
+            .await?;
+        let data = base64::engine::general_purpose::STANDARD.decode(&piece.data)?;
+        let done = data.is_empty() || bytes.len() + data.len() >= piece.size as usize;
+        bytes.extend(data);
+        if done {
+            break;
+        }
+    }
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
 /// The check aid's commands (`guide design-…`), each doing what its click
 /// does: `design-samples cells|tissue|whole-blood`, `design-kept
 /// fresh|frozen|ffpe`, `design-rich on|off`, `design-tubes
@@ -545,7 +849,10 @@ impl Workbench {
 /// inbred|people|not-sure`, `design-fill-in`, `design-sheet` (Make the
 /// Sheet), `design-open-sheet`, `design-reads-folder PATH` (a plan's
 /// Your reads, the folder as if chosen), `design-use-reads`,
-/// `design-use-counts PATH`, `design-state`.
+/// `design-use-counts PATH`, `design-state`; for ATAC-seq `design-cells
+/// 50000-or-more|5000-to-50000|under-5000|not-counted` and `design-mito
+/// on|off`, and `design-find open-regions|footprints|nucleosomes`; for a
+/// plan's Your reads `design-reads-host HOST` (Count on:'s device).
 pub fn check(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
     fn wire<T: serde::de::DeserializeOwned>(arg: &str) -> Result<T, String> {
         serde_json::from_value(serde_json::Value::String(arg.to_string()))
@@ -657,6 +964,15 @@ pub fn check(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, Str
                 a.work_it_out = Some(sandhill_proto::WorkItOutChoice { fold, variation });
             });
         }
+        "design-cells" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.cells = Some(v));
+        }
+        "design-mito" => {
+            let v = on()?;
+            wb.design_change(|a| a.mito_rich = v);
+        }
+        "design-reads-host" => wb.design_choose_reads_host(arg.to_string()),
         "design-fill-in" => wb.design_fill_in(),
         "design-reads-folder" => wb.design_find_reads(arg.to_string()),
         "design-use-reads" => wb.design_use_reads(),

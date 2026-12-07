@@ -1,8 +1,9 @@
 //! Experiment design (Juanjose, 2026-12-07,
-//! `docs/design/experiment-design-plan.md`): the suggestions worked out
-//! from the answers by the rules in `assets/quick/design-rules.json`,
-//! Work It Out's sample-size arithmetic, and Make the Sheet's files in
-//! `design/`. No R, Python, server or AI helper runs.
+//! `docs/design/done/experiment-design-plan.md`): the suggestions worked
+//! out from the answers by the rules in `assets/quick/design-rules.json`,
+//! for Bulk RNA-seq and Bulk ATAC-seq, Work It Out's sample-size
+//! arithmetic, Make the Sheet's files in `design/`, and how the reads
+//! that came differ from the plan. No R, Python, server or AI helper runs.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -12,9 +13,9 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
     DESIGN_FOLDER, DESIGN_SAMPLES, DESIGN_SHEET_TEXT, DESIGN_SUMMARY, DesignAdvice, DesignAnswers,
-    DesignCollected, DesignSamples, DesignSheet, DesignSource, DesignSuggestion, DesignVariation,
-    GuidedStatus, GuidedStepId, WorkItOutRow, design_batches, design_sample_names,
-    design_work_it_out_line,
+    DesignCollected, DesignSamples, DesignSequenced, DesignSheet, DesignSource, DesignSuggestion,
+    DesignVariation, GuidedKind, GuidedStatus, GuidedStepId, WorkItOutRow, design_batches,
+    design_sample_names, design_work_it_out_line,
 };
 use serde::Deserialize;
 
@@ -37,9 +38,19 @@ const SHEET_QMD: &str = "design/sequencing-request.qmd";
 pub(crate) struct Rules {
     pub version: u32,
     pub checked: String,
+    /// Each kind's summary and rail lines: the settings in order, those in
+    /// one list joined with a comma.
+    pub kinds: Vec<KindLines>,
     pub sources: Vec<Source>,
     pub settings: Vec<Setting>,
     pub rules: Vec<Rule>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct KindLines {
+    pub kind: GuidedKind,
+    pub summary: Vec<Vec<String>>,
+    pub rail: Vec<Vec<String>>,
 }
 
 /// A source with the sentence it was checked against: the citation, the
@@ -60,6 +71,7 @@ pub(crate) struct Source {
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct Setting {
     pub id: String,
+    pub kind: GuidedKind,
     pub label: String,
     /// `suggest`, `prepare` or `note`.
     pub group: String,
@@ -71,6 +83,7 @@ pub(crate) struct Setting {
 #[derive(Debug, Deserialize)]
 pub(crate) struct Rule {
     pub id: String,
+    pub kind: GuidedKind,
     pub setting: String,
     /// Alternatives: one matches when each of its answers is listed.
     pub when: Vec<BTreeMap<String, Vec<String>>>,
@@ -93,6 +106,12 @@ pub(crate) struct Rule {
     /// A reads rule's lower bound, for Read quality's note.
     #[serde(default)]
     pub reads_from: Option<u64>,
+    /// A layout rule's paired reads (true), single-end (false) or either,
+    /// and its shortest read, for Your reads' comparison.
+    #[serde(default)]
+    pub paired: Option<bool>,
+    #[serde(default)]
+    pub length_from: Option<u32>,
 }
 
 fn yes() -> bool {
@@ -164,6 +183,24 @@ pub(crate) fn facts(answers: &DesignAnswers) -> BTreeMap<&'static str, String> {
     if let Some(collected) = answers.collected {
         put("collected", wire(collected));
     }
+    if let Some(cells) = answers.cells {
+        put("cells", wire(cells));
+    }
+    if answers.atac() && answers.samples == Some(DesignSamples::Tissue) {
+        put(
+            "mito-rich",
+            if answers.mito_rich { "yes" } else { "no" }.into(),
+        );
+    }
+    put(
+        "replicates",
+        match answers.smallest_group() {
+            0 | 1 => "one",
+            2 => "two",
+            _ => "three-or-more",
+        }
+        .into(),
+    );
     put(
         "group-size",
         match answers.smallest_group() {
@@ -177,17 +214,18 @@ pub(crate) fn facts(answers: &DesignAnswers) -> BTreeMap<&'static str, String> {
     facts
 }
 
-/// For every setting, the first rule that matches, in the settings' order.
+/// For every setting of the plan's kind, the first rule of that kind that
+/// matches, in the settings' order.
 pub(crate) fn picked(answers: &DesignAnswers) -> Vec<(&'static Setting, Option<&'static Rule>)> {
     let facts = facts(answers);
     rules()
         .settings
         .iter()
+        .filter(|setting| setting.kind == answers.kind)
         .map(|setting| {
-            let rule = rules()
-                .rules
-                .iter()
-                .find(|rule| rule.setting == setting.id && rule.matches(&facts));
+            let rule = rules().rules.iter().find(|rule| {
+                rule.kind == setting.kind && rule.setting == setting.id && rule.matches(&facts)
+            });
             (setting, rule)
         })
         .collect()
@@ -241,31 +279,26 @@ pub fn advise(answers: &DesignAnswers) -> DesignAdvice {
             .map(|rule| fill(field(rule), answers))
             .filter(|text| !text.is_empty())
     };
-    let mut samples = short("samples", |r| &r.short).unwrap_or_default();
-    if let Some(pairs) = short("pairs", |r| &r.short) {
-        samples = format!("{samples}, {pairs}");
+    // The kind's order: each list's settings that show, joined with a
+    // comma, the lists with a dot.
+    let line = |order: &[Vec<String>], field: fn(&Rule) -> &str| {
+        order
+            .iter()
+            .map(|settings| {
+                settings
+                    .iter()
+                    .filter_map(|setting| short(setting, field))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    if let Some(lines) = rules.kinds.iter().find(|k| k.kind == answers.kind) {
+        advice.summary = line(&lines.summary, |r| &r.short);
+        advice.rail = line(&lines.rail, |r| &r.rail);
     }
-    advice.summary = [
-        short("library", |r| &r.short),
-        short("reads", |r| &r.short),
-        short("layout", |r| &r.short),
-        Some(samples),
-    ]
-    .into_iter()
-    .flatten()
-    .filter(|part| !part.is_empty())
-    .collect::<Vec<_>>()
-    .join(" · ");
-    advice.rail = [
-        short("library", |r| &r.rail),
-        short("layout", |r| &r.rail),
-        short("reads", |r| &r.rail),
-        short("samples", |r| &r.rail),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join(" · ");
     advice.suggestions = picked
         .into_iter()
         .filter_map(|(setting, rule)| {
@@ -281,6 +314,8 @@ pub fn advise(answers: &DesignAnswers) -> DesignAdvice {
                 rule_of_thumb: rule.rule_of_thumb,
                 checked: rule.checked.clone(),
                 min_reads: rule.reads_from,
+                paired: rule.paired,
+                length_from: rule.length_from,
             })
         })
         .collect();
@@ -338,6 +373,7 @@ fn work_it_out_table() -> Vec<WorkItOutRow> {
 pub fn save(project: &Path, answers: DesignAnswers) -> Result<DesignAdvice> {
     let _lock = record_lock(project)?;
     let mut analysis = read(project)?;
+    let answers = answers.for_kind(analysis.kind);
     let advice = advise(&answers);
     let design = analysis
         .design
@@ -431,7 +467,6 @@ pub fn finish_sheet(project: &Path, sheet: &DesignSheet) -> Result<()> {
     design.rules_version = advice.rules_version;
     design.rules_checked = advice.rules_checked.clone();
     design.sheet = Some(sheet.clone());
-    let mut methods = methods_paragraph(&answers, &advice, design.start);
     // The reads are there (a plan whose reads came, or an analysis made
     // from them and filled in later): how they differ, again.
     let samples = analysis
@@ -439,13 +474,13 @@ pub fn finish_sheet(project: &Path, sheet: &DesignSheet) -> Result<()> {
         .as_ref()
         .map(|reads| reads.selection.samples.clone());
     if let Some(samples) = &samples {
-        design.compared = compare_reads(&answers, samples);
-        if let Some(sentence) = as_sequenced(&design.compared) {
-            methods.push(' ');
-            methods.push_str(&sentence);
-        }
+        let length = measure_length(samples);
+        let sequenced = sequenced(&answers, samples, length);
+        design.compared = compare_reads(&answers, &advice.suggestions, &sequenced);
+        design.sequenced = Some(sequenced);
     }
-    let compared = design.compared.clone();
+    let methods = methods_with_reads(&answers, &advice, design);
+    let kept = design.clone();
     if let Some(step) = analysis
         .steps
         .iter_mut()
@@ -460,10 +495,8 @@ pub fn finish_sheet(project: &Path, sheet: &DesignSheet) -> Result<()> {
         step.outputs.extend(sheet.pdf.clone());
     }
     save_record(project, &analysis)?;
-    match samples {
-        Some(samples) => write_as_sequenced(project, &samples, &compared),
-        None => Ok(()),
-    }
+    let quality = read_quality_facts(&analysis);
+    write_as_sequenced(project, &answers, &kept, quality.as_ref())
 }
 
 /// Quarto's version from `quarto --version`: "1.6.40" → (1, 6).
@@ -493,13 +526,20 @@ pub fn methods_paragraph(
     start: sandhill_proto::DesignStart,
 ) -> String {
     let date = super::report_bulk::long_date(&advice.rules_checked);
-    let pick = |setting: &str| {
+    let find = |setting: &str| {
         advice
             .suggestions
             .iter()
             .find(|s| s.setting == setting)
             .map(|s| lower_first(&s.suggest))
-            .unwrap_or_default()
+    };
+    let pick = |setting: &str| find(setting).unwrap_or_default();
+    let library = if answers.atac() {
+        // "ATAC-seq on 50,000 live cells …" or "… isolate nuclei: …".
+        let on = find("nuclei").or_else(|| find("cells")).unwrap_or_default();
+        format!("ATAC-seq, {on}")
+    } else {
+        pick("library")
     };
     let when = match start {
         sandhill_proto::DesignStart::Planned => {
@@ -512,10 +552,28 @@ pub fn methods_paragraph(
     format!(
         "{when}, with suggestions checked against published sources on {date}: {}; the suggested library was {}; {}; {}.",
         samples_words(answers),
-        pick("library"),
+        library,
         pick("layout"),
         pick("reads"),
     )
+}
+
+/// The step's paragraph: the plan's, then how the reads that came differ.
+pub(crate) fn methods_with_reads(
+    answers: &DesignAnswers,
+    advice: &DesignAdvice,
+    design: &sandhill_proto::GuidedDesign,
+) -> String {
+    let mut methods = methods_paragraph(answers, advice, design.start);
+    if let Some(sentence) = design
+        .sequenced
+        .as_ref()
+        .and_then(|sequenced| as_sequenced(answers, &advice.suggestions, sequenced))
+    {
+        methods.push(' ');
+        methods.push_str(&sentence);
+    }
+    methods
 }
 
 fn lower_first(text: &str) -> String {
@@ -581,6 +639,8 @@ fn samples_words(answers: &DesignAnswers) -> String {
 struct Row {
     sample: String,
     group: String,
+    /// The sample's number in its group: ATAC-seq's replicate.
+    replicate: usize,
     person: Option<String>,
     /// From 1, when the number of batches is set (question 860).
     batch: Option<u32>,
@@ -618,6 +678,7 @@ impl<'a> Sheet<'a> {
                     .map(move |(ix, sample)| Row {
                         sample,
                         group: group.name.trim().to_owned(),
+                        replicate: ix + 1,
                         person: answers.paired.then(|| format!("P{}", ix + 1)),
                         batch: batches.and_then(|b| b.get(ix).copied()),
                     })
@@ -645,6 +706,9 @@ impl<'a> Sheet<'a> {
 
     /// (label, value) lines of the sheet, in order.
     fn lines(&self) -> Vec<(&'static str, String)> {
+        if self.answers.atac() {
+            return self.atac_lines();
+        }
         let a = self.answers;
         let mut number = format!("{} (", a.total_samples());
         let groups: Vec<String> = a
@@ -771,9 +835,80 @@ impl<'a> Sheet<'a> {
         ]
     }
 
+    /// The samples line: how many, by group, and the batches.
+    fn number(&self) -> String {
+        let a = self.answers;
+        let groups: Vec<String> = a
+            .groups
+            .iter()
+            .map(|g| format!("{} {}", g.name.trim(), g.samples))
+            .collect();
+        let mut number = format!("{} ({})", a.total_samples(), groups.join(", "));
+        if let Some(n) = a.batch_count() {
+            write!(number, "; collected in {n} batches, as in the table below")
+                .expect("writing to a string cannot fail");
+        }
+        number
+    }
+
+    /// Bulk ATAC-seq's lines: cells or nuclei instead of RNA.
+    fn atac_lines(&self) -> Vec<(&'static str, String)> {
+        let a = self.answers;
+        let what = match (a.kept, a.samples) {
+            (Some(kept), Some(samples)) => {
+                format!("{} {}", kept.label(), samples.label().to_lowercase())
+            }
+            (None, Some(samples)) => samples.label().to_owned(),
+            _ => String::new(),
+        };
+        let cells = match a.cells {
+            Some(sandhill_proto::DesignCells::NotCounted) => {
+                "cells or nuclei not counted yet".to_owned()
+            }
+            Some(cells) => format!("{} cells or nuclei each", cells.label().to_lowercase()),
+            None => String::new(),
+        };
+        let pick = |setting: &str| self.suggestion(setting).map(|s| s.suggest.clone());
+        let mut library = format!(
+            "ATAC-seq; {}",
+            pick("nuclei")
+                .or_else(|| pick("cells"))
+                .map(|s| lower_first(&s))
+                .unwrap_or_default()
+        );
+        if let Some(mito) = pick("mitochondria") {
+            write!(library, ". Mitochondria: {}", lower_first(&mito))
+                .expect("writing to a string cannot fail");
+        }
+        vec![
+            ("Samples", self.number()),
+            (
+                "Organism",
+                a.organism.map(|o| o.sheet_name().to_owned()).unwrap_or_default(),
+            ),
+            ("Kind", format!("{what}; {cells}")),
+            ("Library", library),
+            ("Reads", pick("layout").unwrap_or_default()),
+            ("Depth", pick("reads").unwrap_or_default()),
+            (
+                "Send back",
+                "gzipped FASTQ files with each sample’s name in its file names, the files’ md5 checksums, and your run’s quality report".into(),
+            ),
+        ]
+    }
+
     /// The table's columns: Sample, Group, then Person when paired, Batch
-    /// when in batches, and the RNA numbers to fill in.
+    /// when in batches, and the RNA numbers to fill in; for ATAC-seq the
+    /// replicate, then the batch and the cells counted.
     fn header(&self) -> Vec<&'static str> {
+        if self.answers.atac() {
+            let mut header = vec!["Sample", "Group", "Replicate"];
+            if self.batches() {
+                header.push("Batch");
+            }
+            header.push("Cells counted");
+            return header;
+        }
         let mut header = vec!["Sample", "Group"];
         if self.answers.paired {
             header.push("Person");
@@ -792,6 +927,14 @@ impl<'a> Sheet<'a> {
 
     fn row(&self, row: &Row) -> Vec<String> {
         let mut cells = vec![row.sample.clone(), row.group.clone()];
+        if self.answers.atac() {
+            cells.push(row.replicate.to_string());
+            if self.batches() {
+                cells.push(row.batch.map(|n| n.to_string()).unwrap_or_default());
+            }
+            cells.push(String::new());
+            return cells;
+        }
         if self.answers.paired {
             cells.push(row.person.clone().unwrap_or_default());
         }
@@ -853,7 +996,11 @@ impl<'a> Sheet<'a> {
     /// when paired and batch when in batches (filled in when the number of
     /// batches is set, else left to fill in).
     fn samples_csv(&self) -> String {
+        let atac = self.answers.atac();
         let mut header = vec!["sample", "group"];
+        if atac {
+            header.push("replicate");
+        }
         if self.answers.paired {
             header.push("person");
         }
@@ -864,6 +1011,9 @@ impl<'a> Sheet<'a> {
         out.push('\n');
         for row in &self.rows {
             let mut cells = vec![csv(&row.sample), csv(&row.group)];
+            if atac {
+                cells.push(row.replicate.to_string());
+            }
             if let Some(person) = &row.person {
                 cells.push(csv(person));
             }
@@ -895,6 +1045,15 @@ impl<'a> Sheet<'a> {
         if !blood {
             answer("Kept as", a.kept.map(|k| k.label().to_owned()));
         }
+        if a.atac() {
+            if a.samples == Some(DesignSamples::Tissue) && a.mito_rich {
+                answer("Rich in mitochondria", Some("yes".into()));
+            }
+            answer(
+                "Cells or nuclei per sample",
+                a.cells.map(|c| c.label().to_owned()),
+            );
+        }
         if a.samples == Some(DesignSamples::Tissue) && a.rich_in_blood {
             answer("Rich in blood", Some("yes".into()));
         }
@@ -903,23 +1062,27 @@ impl<'a> Sheet<'a> {
         }
         answer("Organism", a.organism.map(|o| o.label().to_owned()));
         answer("To find", a.find.map(|f| f.label().to_owned()));
-        answer("RNA", a.rna.map(|r| r.label().to_owned()));
-        answer("RNA per sample", a.amount.map(|x| x.label().to_owned()));
-        answer(
-            if a.asks_dv200() {
-                "DV200"
-            } else {
-                "RNA quality"
-            },
-            a.quality.map(|q| q.label().to_owned()),
-        );
+        if !a.atac() {
+            answer("RNA", a.rna.map(|r| r.label().to_owned()));
+            answer("RNA per sample", a.amount.map(|x| x.label().to_owned()));
+            answer(
+                if a.asks_dv200() {
+                    "DV200"
+                } else {
+                    "RNA quality"
+                },
+                a.quality.map(|q| q.label().to_owned()),
+            );
+        }
         let groups: Vec<String> = a
             .groups
             .iter()
             .map(|g| format!("{} {}", g.name.trim(), g.samples))
             .collect();
         answer("Groups", Some(groups.join(", ")));
-        answer("Paired", Some(if a.paired { "yes" } else { "no" }.into()));
+        if !a.atac() {
+            answer("Paired", Some(if a.paired { "yes" } else { "no" }.into()));
+        }
         answer("Collected", a.collected.map(|c| c.label().to_owned()));
         answer("Batches", a.batch_count().map(|n| n.to_string()));
         out.push_str(&format!("\n## As planned\n\n{}\n\n", self.advice.summary));
@@ -1053,70 +1216,149 @@ fn markdown_table(header: &[&str], rows: &[Vec<String>]) -> String {
 
 // ---- When the reads come --------------------------------------------------
 
-/// How the reads that came differ from the plan, one plain line each
-/// (section 6). Only what the plan states is compared: the planned
-/// samples' names, and paired reads where the plan needs them (splicing,
-/// isoforms, new transcripts). The reads win: they are counted as they are.
-pub fn compare_reads(
+/// The shortest first read of any included sample's lanes, both reads,
+/// read from the files themselves; none when none could be read.
+pub fn measure_length(samples: &[sandhill_proto::ReadsSample]) -> Option<u32> {
+    samples
+        .iter()
+        .filter(|s| s.included)
+        .flat_map(|s| &s.lanes)
+        .flat_map(|lane| std::iter::once(&lane.read1).chain(&lane.read2))
+        .filter_map(|file| super::reads::first_read_length(Path::new(&file.path)))
+        .min()
+}
+
+/// What the reads that came are, against the plan's samples: how many,
+/// paired or not, how long, and the planned names missing or new.
+pub fn sequenced(
     answers: &DesignAnswers,
     samples: &[sandhill_proto::ReadsSample],
-) -> Vec<String> {
-    let mut lines = Vec::new();
+    length: Option<u32>,
+) -> DesignSequenced {
     let planned: Vec<String> = design_sample_names(&answers.groups, answers.paired)
         .into_iter()
         .flatten()
         .collect();
-    let arrived: Vec<&str> = samples
-        .iter()
-        .filter(|s| s.included)
-        .map(|s| s.sample_name())
-        .collect();
+    let included: Vec<&sandhill_proto::ReadsSample> =
+        samples.iter().filter(|s| s.included).collect();
+    let arrived: Vec<&str> = included.iter().map(|s| s.sample_name()).collect();
     let has = |names: &[&str], name: &str| names.iter().any(|n| n.eq_ignore_ascii_case(name));
-    let missing: Vec<&str> = planned
+    let missing: Vec<String> = planned
         .iter()
-        .map(String::as_str)
         .filter(|name| !has(&arrived, name))
+        .cloned()
         .collect();
-    let extra: Vec<&str> = arrived
+    let extra: Vec<String> = arrived
         .iter()
-        .copied()
         .filter(|name| !planned.iter().any(|p| p.eq_ignore_ascii_case(name)))
+        .map(|name| (*name).to_owned())
         .collect();
-    let listed = |names: &[&str]| -> String {
-        let shown: Vec<&str> = names.iter().copied().take(4).collect();
-        let more = names.len().saturating_sub(shown.len());
-        let mut out = shown.join(", ");
-        if more > 0 {
-            write!(out, " and {more} more").expect("writing to a string cannot fail");
-        }
-        out
+    DesignSequenced {
+        samples: included.len() as u32,
+        paired: included
+            .iter()
+            .filter(|s| !s.lanes.is_empty() && s.lanes.iter().all(|lane| lane.read2.is_some()))
+            .count() as u32,
+        length,
+        planned: planned.len() as u32,
+        missing,
+        extra,
+    }
+}
+
+/// "P1_N, P2_N, P3_N, P4_N and 2 more".
+fn listed(names: &[String]) -> String {
+    let shown: Vec<&str> = names.iter().map(String::as_str).take(4).collect();
+    let more = names.len().saturating_sub(shown.len());
+    let mut out = shown.join(", ");
+    if more > 0 {
+        write!(out, " and {more} more").expect("writing to a string cannot fail");
+    }
+    out
+}
+
+/// The layout the plan suggested, in the words the lines use: "paired-end,
+/// 2×100 or longer", "single-end 50", "reads of 50 bases or longer".
+fn planned_layout(layout: &DesignSuggestion) -> Option<String> {
+    let from = layout.length_from;
+    Some(match (layout.paired, from) {
+        (Some(true), Some(n)) => format!("paired-end, 2×{n} or longer"),
+        (Some(true), None) => "paired-end".into(),
+        (Some(false), Some(n)) => format!("single-end {n}"),
+        (Some(false), None) => "single-end".into(),
+        (None, Some(n)) => format!("reads of {n} bases or longer"),
+        (None, None) => return None,
+    })
+}
+
+/// Where the reads' layout or length differs from the plan's: the plan's
+/// words and the reads' ("these reads are single-end 75").
+fn layout_differs(
+    suggestions: &[DesignSuggestion],
+    sequenced: &DesignSequenced,
+) -> Option<(String, String)> {
+    let layout = suggestions.iter().find(|s| s.setting == "layout")?;
+    let single = sequenced.paired < sequenced.samples;
+    let unpaired = layout.paired == Some(true) && single;
+    let short = matches!(
+        (layout.length_from, sequenced.length),
+        (Some(from), Some(n)) if n < from
+    );
+    if !unpaired && !short {
+        return None;
+    }
+    let these = if sequenced.paired > 0 && single {
+        "some of these reads are single-end".to_owned()
+    } else if single {
+        format!("these reads are {}", sequenced.layout())
+    } else {
+        // Paired, too short: "2×36".
+        format!(
+            "these reads are {}",
+            sequenced.layout().trim_start_matches("paired-end ")
+        )
     };
+    Some((planned_layout(layout)?, these))
+}
+
+/// How the reads that came differ from the plan, one plain line each
+/// (section 6): the planned samples' names, and the layout and read
+/// length the plan suggested. The reads win: they are used as they are.
+pub fn compare_reads(
+    answers: &DesignAnswers,
+    suggestions: &[DesignSuggestion],
+    sequenced: &DesignSequenced,
+) -> Vec<String> {
+    let mut lines = Vec::new();
     let counted = format!(
         "Planned {} samples; {} arrived.",
-        planned.len(),
-        arrived.len()
+        sequenced.planned, sequenced.samples
     );
-    if arrived.len() > extra.len() {
+    if sequenced.named() {
         // Some names are the plan's: what is missing and what is new.
-        if arrived.len() != planned.len() || !missing.is_empty() {
+        if sequenced.samples != sequenced.planned || !sequenced.missing.is_empty() {
             let mut line = counted;
-            if !missing.is_empty() {
-                let verb = if missing.len() == 1 { "is" } else { "are" };
-                write!(line, " {} {verb} missing.", listed(&missing))
+            if !sequenced.missing.is_empty() {
+                let verb = if sequenced.missing.len() == 1 {
+                    "is"
+                } else {
+                    "are"
+                };
+                write!(line, " {} {verb} missing.", listed(&sequenced.missing))
                     .expect("writing to a string cannot fail");
             }
             lines.push(line);
         }
-        if !extra.is_empty() {
-            let verb = if extra.len() == 1 {
+        if !sequenced.extra.is_empty() {
+            let verb = if sequenced.extra.len() == 1 {
                 "wasn’t"
             } else {
                 "weren’t"
             };
-            lines.push(format!("{} {verb} in the plan.", listed(&extra)));
+            lines.push(format!("{} {verb} in the plan.", listed(&sequenced.extra)));
         }
-    } else if !arrived.is_empty() {
-        if arrived.len() != planned.len() {
+    } else if sequenced.samples > 0 {
+        if sequenced.samples != sequenced.planned {
             lines.push(counted);
         }
         lines.push(
@@ -1124,62 +1366,218 @@ pub fn compare_reads(
                 .into(),
         );
     }
-    let paired_needed = matches!(
-        answers.find,
-        Some(sandhill_proto::DesignFind::Splicing | sandhill_proto::DesignFind::NewTranscripts)
-    );
-    let single = samples
-        .iter()
-        .filter(|s| s.included)
-        .any(|s| s.lanes.iter().any(|lane| lane.read2.is_none()));
-    if paired_needed && single {
-        lines.push(
-            "Planned paired-end reads for splicing and isoforms; some of these reads are single-end. They are counted as they are."
-                .into(),
-        );
+    if let Some((planned, these)) = layout_differs(suggestions, sequenced) {
+        let used = if answers.atac() {
+            "Sandhill finds the peaks in them as they are."
+        } else {
+            "They are counted as they are."
+        };
+        lines.push(format!("Planned {planned}; {these}. {used}"));
     }
     lines
 }
 
-/// design.md's "As sequenced", beside "As planned", once the reads came.
+/// The report's sentence on how the reads differ, after the plan's: "The
+/// reads arrived as paired-end 2×75 (paired-end, 2×100 or longer was
+/// planned), and 11 of the 12 planned samples were sequenced (P4_T was
+/// not)."
+pub fn as_sequenced(
+    answers: &DesignAnswers,
+    suggestions: &[DesignSuggestion],
+    sequenced: &DesignSequenced,
+) -> Option<String> {
+    let _ = answers;
+    let mut parts = Vec::new();
+    if let Some((planned, _)) = layout_differs(suggestions, sequenced) {
+        parts.push(format!(
+            "the reads arrived as {} ({planned} was planned)",
+            sequenced.layout()
+        ));
+    }
+    let named = sequenced.named();
+    if named && !sequenced.missing.is_empty() {
+        let verb = if sequenced.missing.len() == 1 {
+            "was"
+        } else {
+            "were"
+        };
+        parts.push(format!(
+            "{} of the {} planned samples were sequenced ({} {verb} not)",
+            sequenced.samples - sequenced.extra.len() as u32,
+            sequenced.planned,
+            listed(&sequenced.missing)
+        ));
+    }
+    if named && !sequenced.extra.is_empty() {
+        let verb = if sequenced.extra.len() == 1 {
+            "was"
+        } else {
+            "were"
+        };
+        parts.push(format!(
+            "{} {verb} sequenced as well, though not planned",
+            listed(&sequenced.extra)
+        ));
+    }
+    if !named && sequenced.samples > 0 {
+        parts.push(format!(
+            "{} samples were sequenced, {} planned, none named as planned",
+            sequenced.samples, sequenced.planned
+        ));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let mut sentence = parts.join(", and ");
+    if let Some(first) = sentence.get(..1) {
+        sentence.replace_range(..1, &first.to_uppercase());
+    }
+    sentence.push('.');
+    Some(sentence)
+}
+
+/// Read quality's measurements, as its step records them.
+pub fn read_quality_facts(
+    analysis: &sandhill_proto::GuidedAnalysis,
+) -> Option<sandhill_proto::ReadsQuality> {
+    analysis
+        .steps
+        .iter()
+        .find(|step| step.id == GuidedStepId::ReadQuality)
+        .filter(|step| matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning))
+        .and_then(|step| serde_json::from_value(step.facts.clone()).ok())
+}
+
+/// The Design step's paragraph for the report: as recorded, then what Read
+/// quality found against the plan (stranded, the reads' median).
+pub fn report_paragraph(analysis: &sandhill_proto::GuidedAnalysis, recorded: &str) -> String {
+    let mut text = recorded.trim().to_owned();
+    if let (Some(design), Some(quality)) =
+        (analysis.design.as_deref(), read_quality_facts(analysis))
+    {
+        for sentence in sandhill_proto::design_quality_report(design, &quality) {
+            text.push(' ');
+            text.push_str(&sentence);
+        }
+    }
+    text
+}
+
+/// design.md's "As sequenced": a table with the plan beside what came,
+/// once the reads came; Read quality's rows once it measured them.
 pub fn write_as_sequenced(
     project: &Path,
-    samples: &[sandhill_proto::ReadsSample],
-    compared: &[String],
+    answers: &DesignAnswers,
+    design: &sandhill_proto::GuidedDesign,
+    quality: Option<&sandhill_proto::ReadsQuality>,
 ) -> Result<()> {
+    let Some(sequenced) = &design.sequenced else {
+        return Ok(());
+    };
     let path = project.join(DESIGN_SUMMARY);
     let Ok(mut text) = std::fs::read_to_string(&path) else {
         return Ok(());
     };
+    let before = text.clone();
     if let Some(at) = text.find("\n## As sequenced\n") {
         text.truncate(at + 1);
     }
-    let included: Vec<&sandhill_proto::ReadsSample> =
-        samples.iter().filter(|s| s.included).collect();
-    let paired = included
+    let shown = |setting: &str| design.suggestions.iter().find(|s| s.setting == setting);
+    let groups: Vec<String> = answers
+        .groups
         .iter()
-        .filter(|s| s.lanes.iter().all(|lane| lane.read2.is_some()))
-        .count();
-    let layout = match (paired, included.len()) {
-        (p, n) if p == n => "paired-end",
-        (0, _) => "single-end",
-        _ => "single-end and paired-end",
-    };
+        .map(|g| format!("{} {}", g.name.trim(), g.samples))
+        .collect();
+    let mut arrived = format!("{} arrived", sequenced.samples);
+    if !sequenced.named() {
+        arrived.push_str(", none named as planned");
+    } else if !sequenced.missing.is_empty() {
+        let verb = if sequenced.missing.len() == 1 {
+            "is"
+        } else {
+            "are"
+        };
+        write!(arrived, "; {} {verb} missing", listed(&sequenced.missing))
+            .expect("writing to a string cannot fail");
+    }
+    if sequenced.named() && !sequenced.extra.is_empty() {
+        write!(arrived, "; {} not planned", listed(&sequenced.extra))
+            .expect("writing to a string cannot fail");
+    }
+    let mut rows = vec![[
+        "Samples".to_owned(),
+        format!("{} ({})", sequenced.planned, groups.join(", ")),
+        arrived,
+    ]];
+    let mut layout = sequenced.layout();
+    if let Some(first) = layout.get(..1) {
+        layout.replace_range(..1, &first.to_uppercase());
+    }
+    rows.push([
+        "Reads".to_owned(),
+        shown("layout")
+            .map(|s| s.suggest.clone())
+            .unwrap_or_default(),
+        layout,
+    ]);
+    if let Some(quality) = quality {
+        if shown("strand").is_some() {
+            let typed: Vec<&str> = quality
+                .samples
+                .iter()
+                .filter_map(|s| s.library_type.as_deref())
+                .collect();
+            let unstranded = typed.iter().filter(|t| t.ends_with('U')).count();
+            if !typed.is_empty() {
+                rows.push([
+                    "Strand".to_owned(),
+                    "Stranded".to_owned(),
+                    match unstranded {
+                        0 => "Stranded (Salmon)".to_owned(),
+                        n if n == typed.len() => "Unstranded (Salmon)".to_owned(),
+                        n => format!("{n} of {} samples unstranded (Salmon)", typed.len()),
+                    },
+                ]);
+            }
+        }
+        if let (Some(reads), Some(median)) = (shown("reads"), quality.median_reads) {
+            rows.push([
+                "Reads per sample".to_owned(),
+                reads.suggest.clone(),
+                format!("Median {:.1} million", median / 1e6),
+            ]);
+        }
+    }
     write!(
         text,
-        "\n## As sequenced\n\n{} samples arrived, {layout}. The reads are counted as they are.\n\n",
-        included.len()
+        "\n## As sequenced\n\nThe reads are used as they are: where they differ from the plan, the reads win.\n\n"
     )
     .expect("writing to a string cannot fail");
-    for line in compared {
-        writeln!(text, "- {line}").expect("writing to a string cannot fail");
+    let rows: Vec<Vec<String>> = rows.into_iter().map(Vec::from).collect();
+    text.push_str(&markdown_table(&["", "As planned", "As sequenced"], &rows));
+    if !design.compared.is_empty() {
+        text.push('\n');
+        for line in &design.compared {
+            writeln!(text, "- {line}").expect("writing to a string cannot fail");
+        }
+    }
+    if text == before {
+        return Ok(());
     }
     write_atomic(&path, text.as_bytes()).context("cannot write design/design.md")
 }
 
-/// The report's sentence on how the reads differ, after the plan's.
-pub fn as_sequenced(compared: &[String]) -> Option<String> {
-    (!compared.is_empty()).then(|| format!("As sequenced: {}", compared.join(" ")))
+/// Read quality was measured: design.md's As sequenced gets its rows.
+pub fn note_quality(project: &Path) -> Result<()> {
+    let analysis = read(project)?;
+    let Some(design) = analysis.design.as_deref() else {
+        return Ok(());
+    };
+    let (Some(answers), Some(_)) = (&design.answers, &design.sequenced) else {
+        return Ok(());
+    };
+    let quality = read_quality_facts(&analysis);
+    write_as_sequenced(project, answers, design, quality.as_ref())
 }
 
 /// The day Make the Sheet ran.

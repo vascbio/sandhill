@@ -1,18 +1,19 @@
 //! Experiment design's page, footer and rail line, as drawn in
 //! `docs/design/ui/experiment-design/experiment-design-page.html`
-//! sections 2 to 4 and 8.
+//! sections 2 to 5, 7 and 8: Bulk RNA-seq's questions or Bulk ATAC-seq's,
+//! and a plan's Your reads before the reads.
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    DesignAdvice, DesignAmount, DesignAnswers, DesignCollected, DesignFind, DesignKept,
-    DesignOrganism, DesignQuality, DesignRna, DesignSamples, DesignSource, DesignSuggestion,
-    DesignTubes, DesignVariation, GuidedStatus, GuidedStep, WorkItOutChoice, design_sample_names,
-    design_work_it_out_line,
+    DesignAdvice, DesignAmount, DesignAnswers, DesignCells, DesignCollected, DesignFind,
+    DesignKept, DesignOrganism, DesignQuality, DesignRna, DesignSamples, DesignSource,
+    DesignSuggestion, DesignTubes, DesignVariation, GuidedStatus, GuidedStep, WorkItOutChoice,
+    design_sample_names, design_work_it_out_line,
 };
 
 use super::super::reads::view::{footer_bar, tick};
 use super::super::view::{GUIDE_PROSE, Shown, bold, column, prose, row, t};
-use super::{DesignGuide, EXPLANATION, sheet_file, skipped_page};
+use super::{DesignGuide, EXPLANATION, EXPLANATION_ATAC, sheet_file, skipped_page};
 use crate::icons::icon;
 use crate::look;
 use crate::quick::view::{FACT_LABEL, field, gp, heading, line, pill, small_button};
@@ -110,19 +111,143 @@ pub fn body(s: &Shown, step: &GuidedStep) -> View {
             p.muted,
         ));
     };
-    body = body.child(prose(EXPLANATION));
+    let atac = answers.atac();
+    body = body.child(prose(if atac { EXPLANATION_ATAC } else { EXPLANATION }));
     if let Some(error) = &d.error {
         body = body.child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE)));
     }
-    body.child(samples_section(s, &d, &answers))
+    let samples = if atac {
+        atac_samples_section(s, &d, &answers)
+    } else {
+        samples_section(s, &d, &answers)
+    };
+    body.child(samples)
         .child(find_section(&s.wb, &answers))
         .child(groups_section(s, &d, &answers))
         .child(suggestions(s, &d, &answers))
 }
 
-fn samples_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
+/// Bulk ATAC-seq's samples: cells or tissue, fresh or frozen (native
+/// chromatin only: no FFPE), how many cells or nuclei, and the organism.
+fn atac_samples_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
     let wb = &s.wb;
     let p = gp();
+    let mut section = column()
+        .gap(px(look::GAP_6))
+        .child(heading("Your samples"))
+        .child(question(
+            "Samples",
+            choices(
+                wb,
+                "samples",
+                &[DesignSamples::Cells, DesignSamples::Tissue],
+                a.samples,
+                DesignSamples::label,
+                |a, v| a.samples = Some(v),
+            ),
+        ));
+    if a.samples.is_some() {
+        let mut kept = choices(
+            wb,
+            "kept",
+            &[DesignKept::Fresh, DesignKept::Frozen],
+            a.kept,
+            DesignKept::label,
+            |a, v| a.kept = Some(v),
+        );
+        if a.samples == Some(DesignSamples::Tissue) {
+            kept = kept.child(
+                line(
+                    "No FFPE: ATAC-seq reads native, unfixed chromatin.",
+                    p.muted,
+                )
+                .pl(px(look::GAP_6))
+                .test_id("design-no-ffpe"),
+            );
+        }
+        section = section.child(question("Kept as", kept));
+    }
+    if a.samples == Some(DesignSamples::Tissue) {
+        let rich = a.mito_rich;
+        let wb2 = wb.clone();
+        section = section.child(question(
+            "",
+            pills()
+                .gap(px(look::GAP_6))
+                .child(
+                    tick(Some(rich), true, "Rich in mitochondria", move |on| {
+                        wb2.design_change(|a| a.mito_rich = on)
+                    })
+                    .test_id("design-mito"),
+                )
+                .child(t("Rich in mitochondria: heart, muscle")),
+        ));
+    }
+    section
+        .child(question(
+            "Cells per sample",
+            choices(
+                wb,
+                "cells",
+                &DesignCells::ALL,
+                a.cells,
+                DesignCells::label,
+                |a, v| a.cells = Some(v),
+            ),
+        ))
+        .child(question(
+            "Organism",
+            organism_question(wb, d, a, "It also picks the reference later."),
+        ))
+}
+
+/// Organism: Human, Mouse and Other… as in Your reads, with `said` below.
+fn organism_question(wb: &Workbench, d: &DesignGuide, a: &DesignAnswers, said: &str) -> View {
+    let p = gp();
+    let other = d.other_organism
+        || a.organism
+            .is_some_and(|o| !matches!(o, DesignOrganism::Human | DesignOrganism::Mouse));
+    let mut organism = choices(
+        wb,
+        "organism",
+        &[DesignOrganism::Human, DesignOrganism::Mouse],
+        a.organism,
+        DesignOrganism::label,
+        |a, v| a.organism = Some(v),
+    );
+    {
+        let wb = wb.clone();
+        organism = organism.child(
+            pill("Other…", other, move || {
+                wb.guide
+                    .design
+                    .update(|d| d.other_organism = !d.other_organism)
+            })
+            .test_id("design-organism-other"),
+        );
+    }
+    view()
+        .gap(px(look::GAP_4))
+        .child(organism)
+        .children(other.then(|| {
+            choices(
+                wb,
+                "organism",
+                &[
+                    DesignOrganism::Zebrafish,
+                    DesignOrganism::Rat,
+                    DesignOrganism::Own,
+                ],
+                a.organism,
+                DesignOrganism::label,
+                |a, v| a.organism = Some(v),
+            )
+        }))
+        .child(line(said.to_string(), p.muted))
+}
+
+fn samples_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
+    let wb = &s.wb;
     let mut section = column()
         .gap(px(look::GAP_6))
         .child(heading("Your samples"))
@@ -194,49 +319,12 @@ fn samples_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
         None => {}
     }
     // Organism: Human, Mouse and Other… as in Your reads.
-    let other = d.other_organism
-        || a.organism
-            .is_some_and(|o| !matches!(o, DesignOrganism::Human | DesignOrganism::Mouse));
-    let mut organism = choices(
+    let organism = organism_question(
         wb,
-        "organism",
-        &[DesignOrganism::Human, DesignOrganism::Mouse],
-        a.organism,
-        DesignOrganism::label,
-        |a, v| a.organism = Some(v),
+        d,
+        a,
+        "It also picks the reference later: GENCODE 50 for human, M39 for mouse.",
     );
-    {
-        let wb = wb.clone();
-        organism = organism.child(
-            pill("Other…", other, move || {
-                wb.guide
-                    .design
-                    .update(|d| d.other_organism = !d.other_organism)
-            })
-            .test_id("design-organism-other"),
-        );
-    }
-    let organism = view()
-        .gap(px(look::GAP_4))
-        .child(organism)
-        .children(other.then(|| {
-            choices(
-                wb,
-                "organism",
-                &[
-                    DesignOrganism::Zebrafish,
-                    DesignOrganism::Rat,
-                    DesignOrganism::Own,
-                ],
-                a.organism,
-                DesignOrganism::label,
-                |a, v| a.organism = Some(v),
-            )
-        }))
-        .child(line(
-            "It also picks the reference later: GENCODE 50 for human, M39 for mouse.",
-            p.muted,
-        ));
     section = section
         .child(question("Organism", organism))
         .child(question(
@@ -271,6 +359,22 @@ fn samples_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
 }
 
 fn find_section(wb: &Workbench, a: &DesignAnswers) -> View {
+    if a.atac() {
+        return column()
+            .gap(px(look::GAP_6))
+            .child(heading("What you want to find"))
+            .child(question(
+                "To find",
+                choices(
+                    wb,
+                    "find",
+                    &DesignFind::ATAC,
+                    a.find,
+                    DesignFind::label,
+                    |a, v| a.find = Some(v),
+                ),
+            ));
+    }
     column()
         .gap(px(look::GAP_6))
         .child(heading("What you want to find"))
@@ -309,7 +413,10 @@ fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
             .items_center()
             .gap(px(look::GAP_8))
             .child(cell(GROUP_NAME).child(line("Group", p.muted)))
-            .child(cell(GROUP_COUNT).child(line("Samples", p.muted)))
+            .child(cell(GROUP_COUNT).child(line(
+                if a.atac() { "Replicates" } else { "Samples" },
+                p.muted,
+            )))
             .child(line("Names for the tubes", p.muted)),
     );
     let many = a.groups.len() > 1;
@@ -446,11 +553,16 @@ fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
     } else {
         collected.child(line("Days, litters or plates.", p.muted).pl(px(look::GAP_6)))
     };
+    // ATAC-seq has no pairs: each sample is one replicate of its group.
     let mut section = column()
         .gap(px(look::GAP_6))
-        .child(heading("Groups and batches"))
+        .child(heading(if a.atac() {
+            "Groups, replicates and batches"
+        } else {
+            "Groups and batches"
+        }))
         .child(question("Groups", table.child(row().child(add))))
-        .child(question("", paired))
+        .children((!a.atac()).then(|| question("", paired)))
         .child(question("Collected", collected));
     if in_batches {
         let spread = super::batches_line(a).unwrap_or_else(|| {
@@ -635,7 +747,8 @@ fn suggestions(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
     };
     for item in advice.suggestions.iter().filter(|s| s.group == "suggest") {
         let (item, now) = shown(item);
-        let extra = if item.setting == "samples" {
+        // Work It Out under Samples, or ATAC-seq's Replicates.
+        let extra = if item.setting == "samples" || (a.atac() && item.setting == "replicates") {
             Some(
                 view()
                     .gap(px(look::GAP_4))
@@ -845,14 +958,19 @@ fn work_it_out(s: &Shown, d: &DesignGuide, a: &DesignAnswers, advice: &DesignAdv
         .child(question_w("The samples are", WORK_LABEL, kinds))
         .child(
             bold(format!(
-                "About {n} samples per group finds a {} change in a gene with about 20 reads per sample, 8 times in 10.",
-                fold_label(choice.fold)
+                "About {n} samples per group finds a {} change in a {} with about 20 reads per sample, 8 times in 10.",
+                fold_label(choice.fold),
+                if a.atac() { "region" } else { "gene" }
             ))
             .test_id("design-work-it-out-answer"),
         )
         .child(table)
         .child(line(
-            "One gene at a time, with how much samples usually vary, not your own samples, and a strict test (p below 0.01), since thousands of genes are tested. It leaves out pairs and batches, and pairs need fewer. A rough guide, not a promise.",
+            if a.atac() {
+                "One region at a time, worked out as for genes, with how much samples usually vary, not your own samples, and a strict test (p below 0.01), since thousands of regions are tested. It leaves out batches, and for ATAC-seq regions it is rougher still. A rough guide, not a promise."
+            } else {
+                "One gene at a time, with how much samples usually vary, not your own samples, and a strict test (p below 0.01), since thousands of genes are tested. It leaves out pairs and batches, and pairs need fewer. A rough guide, not a promise."
+            },
             p.muted,
         ).max_w(px(GUIDE_PROSE + 60.0)))
         .child(source_row);
@@ -1012,13 +1130,64 @@ pub fn faint_row(ix: usize, label: &str) -> View {
 
 // ---- A plan's Your reads -----------------------------------------------------
 
-/// Your reads in a plan, before the reads: where they are, what was found,
-/// and that the plan's samples list and organism are used.
+/// "Count on:" (ATAC-seq's "Find the peaks on:"): the devices the reads can
+/// be on, the one chosen in front, built as Start an Analysis's row.
+fn reads_device_row(s: &Shown, d: &DesignGuide, atac: bool) -> View {
+    let p = gp();
+    let label = if atac {
+        "Find the peaks on:"
+    } else {
+        "Count on:"
+    };
+    let hosts = super::reads_hosts(&s.analysis, &s.wb.host);
+    let chosen = super::reads_host(d, &s.analysis, &s.wb.host);
+    let mut picker = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .test_id("design-reads-host")
+        .child(t(label).w(px(FACT_LABEL)).flex_shrink_0());
+    if hosts.is_empty() {
+        let wb = s.wb.clone();
+        return picker
+            .child(line("No server is connected.", p.muted))
+            .child(
+                small_button("Connect to Server…", Kind::Plain, true, move || {
+                    wb.reads_use_server()
+                })
+                .test_id("design-connect-server"),
+            );
+    }
+    if let [only] = hosts.as_slice() {
+        return picker.child(t(crate::welcome::host_label(only)));
+    }
+    for host in hosts {
+        let picked = chosen.as_deref() == Some(host.as_str());
+        let wb = s.wb.clone();
+        let id = format!("design-reads-host-{host}");
+        picker = picker.child(
+            small_button(
+                &crate::welcome::host_label(&host),
+                if picked { Kind::Primary } else { Kind::Plain },
+                !d.attaching,
+                move || wb.design_choose_reads_host(host.clone()),
+            )
+            .test_id(&id),
+        );
+    }
+    picker
+}
+
+/// Your reads in a plan, before the reads: the device, where they are,
+/// what was found, and that the plan's samples list and organism are
+/// used. Reads on another device continue the analysis there.
 pub fn reads_body(s: &Shown) -> View {
     let p = gp();
     let d = s.wb.guide.design.get();
     let design = super::design(&s.analysis);
     let answers = design.and_then(|d| d.answers.as_ref());
+    let atac = s.analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq;
     let mut page = column()
         .test_id("design-reads-page")
         .child(title("Your reads"));
@@ -1028,9 +1197,38 @@ pub fn reads_body(s: &Shown) -> View {
                 "Sandhill can’t analyse small RNA yet: the plan and its sheet are kept in design/, and the reads aren’t counted here.",
             ));
     }
-    page = page.child(prose(
-        "When the facility’s FASTQ files come, choose their folder. Sandhill links to them without copying, uses your plan’s samples list as the sample sheet and its organism, and says plainly where the reads differ from the plan. The reads win: they are counted as they are.",
-    ));
+    // Continued on another device: where, and Open It.
+    if let Some(continued) = design.and_then(|d| d.continued.as_ref()) {
+        let wb = s.wb.clone();
+        return page
+            .child(prose(format!(
+                "This analysis continued on {}, where the reads are, with your plan copied into it.",
+                crate::welcome::host_label(&continued.host)
+            )))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_8))
+                    .test_id("design-continued")
+                    .child(t("Continued in").w(px(FACT_LABEL)).flex_shrink_0())
+                    .child(line(continued.path.clone(), p.text).flex_1().min_w(px(0.0)))
+                    .child(
+                        small_button("Open It", Kind::Primary, true, move || {
+                            wb.design_open_continued()
+                        })
+                        .test_id("design-open-continued"),
+                    ),
+            );
+    }
+    page = page.child(prose(if atac {
+        "When the facility’s FASTQ files come, choose the server that holds them and their folder. Sandhill links to them without copying, takes each sample’s group and replicate from your plan, and says plainly where the reads differ from it. The reads win: the peaks are found in them as they are."
+    } else {
+        "When the facility’s FASTQ files come, choose where they are and their folder. Sandhill links to them without copying, uses your plan’s samples list as the sample sheet and its organism, and says plainly where the reads differ from the plan. The reads win: they are counted as they are."
+    }));
+    page = page.child(reads_device_row(s, &d, atac));
+    let host = super::reads_host(&d, &s.analysis, &s.wb.host);
+    let elsewhere = host.as_deref().is_some_and(|h| h != s.wb.host);
     let wb = s.wb.clone();
     let folder = view()
         .flex_row()
@@ -1055,7 +1253,7 @@ pub fn reads_body(s: &Shown) -> View {
             small_button(
                 "Choose the Folder…",
                 Kind::Plain,
-                !d.attaching,
+                !d.attaching && host.is_some(),
                 move || wb.design_reads_folder(),
             )
             .test_id("design-reads-choose"),
@@ -1083,10 +1281,16 @@ pub fn reads_body(s: &Shown) -> View {
         Some(Err(err)) => page = page.child(line(err.clone(), p.err)),
         None => {}
     }
-    let sheet = if design.is_some_and(|d| d.sheet.is_some()) {
-        "Sample sheet: design/samples.csv, from your plan: each sample’s group (and person and batch when planned)."
-    } else {
-        "Sample sheet: make the sheet in Experiment design and its samples list becomes the sample sheet."
+    let sheet = match (design.is_some_and(|d| d.sheet.is_some()), atac) {
+        (true, true) => {
+            "Groups and replicates: design/samples.csv, from your plan, fill Your reads’ Group and Replicate columns."
+        }
+        (true, false) => {
+            "Sample sheet: design/samples.csv, from your plan: each sample’s group (and person and batch when planned)."
+        }
+        (false, _) => {
+            "Sample sheet: make the sheet in Experiment design and its samples list becomes the sample sheet."
+        }
     };
     page = page.child(line(sheet, p.muted).max_w(px(GUIDE_PROSE + 80.0)));
     if let Some(organism) = answers.and_then(|a| a.organism) {
@@ -1100,17 +1304,79 @@ pub fn reads_body(s: &Shown) -> View {
         };
         page = page.child(line(said, p.muted));
     }
-    page = page.child(line(
-        "The reads must be on the device this plan is kept on.",
-        p.muted,
-    ));
+    if elsewhere && let Some(host) = &host {
+        let there = crate::welcome::host_label(host);
+        page = page.child(
+            line(
+                format!(
+                    "The reads are on {there}: Continue on {there}… makes the analysis there, with your plan copied into it, and this plan says where it went."
+                ),
+                p.muted,
+            )
+            .max_w(px(GUIDE_PROSE + 80.0)),
+        );
+        if d.continuing {
+            page = page.child(continue_place(s, &d, &there));
+        }
+    }
     if let Some(err) = &d.reads_error {
         page = page.child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE + 80.0)));
     }
     page
 }
 
-/// Its footer: Use a Count Table Instead… and Use These Reads.
+/// Continue on…'s Name and place, on the reads' device.
+fn continue_place(s: &Shown, d: &DesignGuide, there: &str) -> View {
+    let p = gp();
+    let wb = s.wb.clone();
+    column()
+        .gap(px(look::GAP_6))
+        .test_id("design-continue-place")
+        .child(heading(&format!("Name and place on {there}")))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(t("Name").w(px(FACT_LABEL)).flex_shrink_0())
+                .child(
+                    field(s.wb.guide.design_name, "Tumour and normal")
+                        .flex_1()
+                        .label("The analysis’s name")
+                        .test_id("design-continue-name"),
+                ),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(t("Goes in").w(px(FACT_LABEL)).flex_shrink_0())
+                .child(
+                    line(
+                        d.continue_parent
+                            .clone()
+                            .unwrap_or_else(|| "None chosen".into()),
+                        if d.continue_parent.is_some() {
+                            p.text
+                        } else {
+                            p.muted
+                        },
+                    )
+                    .flex_1()
+                    .min_w(px(0.0)),
+                )
+                .child(
+                    small_button("Change…", Kind::Plain, !d.attaching, move || {
+                        wb.design_continue_parent()
+                    })
+                    .test_id("design-continue-parent"),
+                ),
+        )
+}
+
+/// Its footer: Use a Count Table Instead… (Bulk RNA-seq on This Mac), and
+/// Use These Reads, or Continue on… when the reads are on another device.
 pub fn reads_footer(s: &Shown) -> View {
     let p = gp();
     let d = s.wb.guide.design.get();
@@ -1121,10 +1387,23 @@ pub fn reads_footer(s: &Shown) -> View {
             Vec::new(),
         );
     }
+    if super::design(&s.analysis).is_some_and(|d| d.continued.is_some()) {
+        return footer_bar(
+            Some(("step.done", p.ok)),
+            "The analysis continued where the reads are.".into(),
+            Vec::new(),
+        );
+    }
+    let atac = s.analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq;
+    let host = super::reads_host(&d, &s.analysis, &s.wb.host);
+    let there = host
+        .as_deref()
+        .filter(|h| *h != s.wb.host)
+        .map(crate::welcome::host_label);
     let ready = matches!(&d.found, Some(Ok(found)) if !found.samples.is_empty());
-    let (counts, reads) = (s.wb.clone(), s.wb.clone());
+    let (counts, reads, place) = (s.wb.clone(), s.wb.clone(), s.wb.clone());
     let mut buttons = Vec::new();
-    if s.wb.host == sandhill_link::LOCAL {
+    if s.wb.host == sandhill_link::LOCAL && !atac {
         buttons.push(
             small_button(
                 "Use a Count Table Instead…",
@@ -1135,23 +1414,54 @@ pub fn reads_footer(s: &Shown) -> View {
             .test_id("design-use-counts"),
         );
     }
-    buttons.push(
-        small_button(
-            "Use These Reads",
-            Kind::Primary,
-            ready && !d.attaching,
-            move || reads.design_use_reads(),
-        )
-        .test_id("design-use-reads"),
-    );
+    match &there {
+        Some(there) if d.continuing => buttons.push(
+            small_button(
+                if d.attaching { "Creating…" } else { "Create" },
+                Kind::Primary,
+                ready && !d.attaching && d.continue_parent.is_some(),
+                move || place.design_continue(),
+            )
+            .test_id("design-continue-create"),
+        ),
+        Some(there) => buttons.push(
+            small_button(
+                &format!("Continue on {there}…"),
+                Kind::Primary,
+                ready && !d.attaching,
+                move || reads.design_use_reads(),
+            )
+            .test_id("design-continue-on"),
+        ),
+        None => buttons.push(
+            small_button(
+                "Use These Reads",
+                Kind::Primary,
+                ready && !d.attaching && host.is_some(),
+                move || reads.design_use_reads(),
+            )
+            .test_id("design-use-reads"),
+        ),
+    }
     let (mark, message) = if d.attaching {
-        (None, "Linking the reads to the plan…")
+        (
+            None,
+            if there.is_some() {
+                "Making the analysis where the reads are…"
+            } else {
+                "Linking the reads to the plan…"
+            }
+            .to_string(),
+        )
     } else if ready {
-        (Some(("step.done", p.ok)), "Ready to use these reads")
+        (Some(("step.done", p.ok)), "Ready to use these reads".into())
     } else {
-        (None, "Waiting for the reads from the sequencing facility.")
+        (
+            None,
+            "Waiting for the reads from the sequencing facility.".into(),
+        )
     };
-    footer_bar(mark, message.into(), buttons)
+    footer_bar(mark, message, buttons)
 }
 
 /// Read quality's notes from the plan: stranded, and the reads' median.
