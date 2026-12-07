@@ -27,7 +27,7 @@ const READ_QUALITY_TABLES: &str = "results/peaks/read_quality_figures";
 /// Beside the report: the scripts' folder, the methods to paste, and where
 /// the figure scripts draw.
 pub(crate) const SCRIPTS: &str = "scripts";
-pub(crate) const METHODS: &str = "methods.txt";
+pub(crate) const METHODS: &str = sandhill_proto::REPORT_METHODS;
 pub(crate) const REDRAWN: &str = "results/redrawn";
 /// Where the whole-analysis script writes, never into `results/`.
 pub(crate) const AGAIN: &str = "results-again";

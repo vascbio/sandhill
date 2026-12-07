@@ -609,9 +609,10 @@ impl Workbench {
             // GEO's source files stay in the project but aren't Explore
             // tables. The annotation is read together with the counts.
             files.retain(|file| !geo_sources.contains(file));
-            // The FASTQ analysis's own sheet of reads isn't an Explore table.
+            // The FASTQ analysis's own sheet of reads and the Report's
+            // methods aren't Explore tables (Juanjose, 2026-12-07, Q876).
             if guided {
-                files.retain(|file| file != sandhill_proto::READS_SHEET);
+                files.retain(|file| !guided_own_file(file));
             }
             for file in inputs {
                 if !files.contains(&file) {
@@ -1887,5 +1888,25 @@ fn no_r_yet(analysis: &GuidedAnalysis) -> bool {
         sandhill_proto::GuidedKind::Immunofluorescence => true,
         sandhill_proto::GuidedKind::BulkAtacseq => !super::guided::reads::counted(analysis),
         _ => false,
+    }
+}
+
+/// A file a guided analysis writes for itself where tables are looked
+/// for: its sheet of reads, and the Report's methods at the project's top.
+/// Reopening the analysis never reads them as tables.
+pub(crate) fn guided_own_file(file: &str) -> bool {
+    file == sandhill_proto::READS_SHEET || file == sandhill_proto::REPORT_METHODS
+}
+
+#[cfg(test)]
+mod own_files_tests {
+    #[test]
+    fn reopening_a_guided_analysis_never_reads_its_own_files_as_tables() {
+        // Q876: methods.txt, written by the Report, read as a table said
+        // "Could not read the table" each time the analysis reopened.
+        assert!(super::guided_own_file("methods.txt"));
+        assert!(super::guided_own_file(sandhill_proto::READS_SHEET));
+        assert!(!super::guided_own_file("counts.csv"));
+        assert!(!super::guided_own_file("results/methods.txt"));
     }
 }

@@ -13,6 +13,10 @@ use crate::{GeoMatchMethod, GuidedReads, QuickPlot, QuickRequest};
 /// `.sandhill/analysis.json`, relative to the project.
 pub const GUIDED_RECORD: &str = ".sandhill/analysis.json";
 
+/// The Bulk Guides' Report writes the software and versions here, at the
+/// project's top: a text file, but never a table to read.
+pub const REPORT_METHODS: &str = "methods.txt";
+
 /// What `.sandhill/analysis.json` holds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GuidedAnalysis {

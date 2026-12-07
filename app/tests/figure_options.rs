@@ -162,6 +162,15 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
     std::fs::write(folder.join(&results_file), results()).unwrap();
     std::fs::create_dir_all(folder.join("results/figures")).unwrap();
     std::fs::write(folder.join(FIGURE), PNG).unwrap();
+    // The Report wrote its methods at the top (Q876): never a table.
+    std::fs::write(
+        folder.join(sandhill_proto::REPORT_METHODS),
+        "Methods\n\ntreatment (ctrl: ctrl_1, ctrl_2, ctrl_3; trt: trt_1, trt_2, trt_3)\n\n\
+         DESeq2 used ~treatment with a Wald test. Genes with an adjusted p below 0.05, \
+         and |log2 fold change| above 1, were counted as changed.\n\n\
+         Software: R 4.6.2; DESeq2 1.52.0; PubOmixR 0.3.0.\n",
+    )
+    .unwrap();
     let mut card: QuickCard = recovery::call(
         &socket,
         Call::QuickCard {
@@ -291,6 +300,10 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
             .any(|r| r.code.contains("figure-preview") || r.code.contains("quiet = TRUE")),
         "a preview showed in the Console"
     );
+    // Reopened after the Report, the analysis read its tables without
+    // trying its methods as one.
+    let shown = format!("{:?}", app.screen().texts());
+    assert!(!shown.contains("Could not read the table"), "{shown}");
     // Cancel leaves the figure's file and the record as they were.
     let before = record(&folder);
     app.press("id:figure-options-cancel").unwrap();
