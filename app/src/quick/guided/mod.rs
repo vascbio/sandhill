@@ -698,6 +698,17 @@ pub fn quick_sample_checks(quick: &Quick) -> Vec<GuidedCheck> {
     )
 }
 
+/// The Guides whose Report makes slides and scripts beside report.qmd and
+/// its page, from what the steps saved: Bulk RNA-seq and ATAC-seq in R
+/// (`docs/design/report-slides-plan.md`).
+pub(crate) fn slides_report(analysis: &sandhill_proto::GuidedAnalysis) -> bool {
+    analysis.language == sandhill_proto::GuidedLanguage::R
+        && matches!(
+            analysis.kind,
+            sandhill_proto::GuidedKind::BulkRnaseq | sandhill_proto::GuidedKind::BulkAtacseq
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{Quick, differential::DeForm};

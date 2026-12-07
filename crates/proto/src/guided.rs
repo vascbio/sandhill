@@ -657,6 +657,15 @@ pub struct GuidedReportWritten {
     /// `report.html` (beside `file`) when rendered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rendered: Option<String>,
+    /// Bulk RNA-seq and ATAC-seq: `report-slides.pptx` once made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slides: Option<String>,
+    /// Bulk RNA-seq and ATAC-seq: the scripts' folder, `scripts`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scripts: Option<String>,
+    /// What wasn't made and why: no Quarto, or the slides failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// Settings of [`QuickRequest::Enrich`]: enrichment of a differential

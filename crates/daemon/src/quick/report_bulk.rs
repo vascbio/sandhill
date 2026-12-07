@@ -1,0 +1,1484 @@
+//! The Bulk RNA-seq and ATAC-seq Guides' report, slides and scripts, made
+//! from what the steps saved (Juanjose, 2026-12-06,
+//! `docs/design/report-slides-plan.md`): the slides place the pictures the
+//! steps saved, results first and quality at the end, then one methods
+//! slide per step and the references; each figure has a script that draws
+//! it again by name through `scripts/sandhill-figures.R`.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use sandhill_proto::{
+    GuidedAnalysis, GuidedFigure, GuidedKind, GuidedLanguage, GuidedStep, GuidedStepId,
+    QuickRequest,
+};
+use serde_json::Value;
+
+use super::guided;
+
+/// The drawing functions the figure scripts call.
+const FIGURES_R: &str = include_str!("../../assets/quick/sandhill-figures.R");
+/// ATAC-seq Read quality's drawing functions, copied beside the scripts.
+const READ_QUALITY_R: &str = include_str!("../../assets/quick/atac-read-quality.R");
+const READ_QUALITY: &str = "atac-read-quality.R";
+/// Where Read quality keeps the measurements its figures are drawn from.
+const READ_QUALITY_TABLES: &str = "results/peaks/read_quality_figures";
+
+/// Beside the report: the scripts' folder, the methods to paste, and where
+/// the figure scripts draw.
+pub(crate) const SCRIPTS: &str = "scripts";
+pub(crate) const METHODS: &str = "methods.txt";
+pub(crate) const REDRAWN: &str = "results/redrawn";
+/// Where the whole-analysis script writes, never into `results/`.
+pub(crate) const AGAIN: &str = "results-again";
+const WHOLE: &str = "00-whole-analysis.R";
+
+/// Steps whose figures are results, in the slides' first part.
+const RESULTS: [GuidedStepId; 4] = [
+    GuidedStepId::NearbyGenes,
+    GuidedStepId::Changed,
+    GuidedStepId::Motifs,
+    GuidedStepId::Pathways,
+];
+/// Steps whose figures go under "Quality", at the end.
+const QUALITY: [GuidedStepId; 2] = [GuidedStepId::ReadQuality, GuidedStepId::Quality];
+
+/// The Guides this report is for: Bulk RNA-seq and ATAC-seq, in R.
+pub(crate) fn applies(analysis: &GuidedAnalysis) -> bool {
+    analysis.language == GuidedLanguage::R
+        && matches!(
+            analysis.kind,
+            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq
+        )
+}
+
+/// The slides' file beside the report: `report-slides.qmd` for
+/// `report.qmd`.
+pub(crate) fn slides_file(report: &str) -> String {
+    let stem = report.strip_suffix(".qmd").unwrap_or(report);
+    format!("{stem}-slides.qmd")
+}
+
+/// One figure on its slide.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DeckFigure {
+    pub number: usize,
+    pub step: GuidedStepId,
+    pub file: String,
+    pub label: String,
+    pub comparison: Option<String>,
+    /// The take-home, the slide's title.
+    pub title: String,
+    pub caption: String,
+    /// `scripts/NN-….R`, when the figure has one.
+    pub script: Option<String>,
+    pub notes: &'static str,
+    pub quality: bool,
+}
+
+/// Everything the slides show, numbered as they come.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Deck {
+    pub title: String,
+    pub subtitle: String,
+    pub figures: Vec<DeckFigure>,
+    /// The "Quality" section slide's number, when there are quality figures.
+    pub quality_slide: Option<usize>,
+    /// `(title, paragraph)`, one slide each.
+    pub methods: Vec<(String, String)>,
+    pub references: Vec<String>,
+}
+
+impl Deck {
+    #[cfg(test)]
+    /// Every slide's title in order, the title slide first: what the
+    /// slides hold, for tests and the report.
+    pub(crate) fn slide_titles(&self) -> Vec<String> {
+        let mut titles = vec![self.title.clone()];
+        for figure in &self.figures {
+            if Some(figure.number - 1) == self.quality_slide {
+                titles.push("Quality".into());
+            }
+            titles.push(figure.title.clone());
+        }
+        titles.extend(self.methods.iter().map(|(title, _)| title.clone()));
+        for (at, _) in self.references.chunks(REFERENCES_PER_SLIDE).enumerate() {
+            titles.push(if at == 0 {
+                "References".into()
+            } else {
+                "References (continued)".into()
+            });
+        }
+        titles
+    }
+}
+
+const REFERENCES_PER_SLIDE: usize = 5;
+
+/// What the deck is made from besides the record.
+pub(crate) struct Extras<'a> {
+    /// The two countings compared, when the report has their paragraph.
+    pub compared: Option<&'a str>,
+    pub compared_figure: Option<&'a GuidedFigure>,
+    /// Whether a project file is there.
+    pub exists: &'a dyn Fn(&str) -> bool,
+}
+
+/// The deck: results first, then the quality figures, the methods and the
+/// references. A figure whose picture is gone is left out.
+pub(crate) fn deck(analysis: &GuidedAnalysis, extras: &Extras<'_>) -> Deck {
+    let done = guided::completed_steps(analysis);
+    let comparisons = guided::comparison_of_tables(analysis);
+    let order = analysis.step_order();
+    let in_order = |ids: &[GuidedStepId]| -> Vec<&GuidedStep> {
+        order
+            .iter()
+            .filter(|id| ids.contains(id))
+            .filter_map(|id| done.iter().find(|step| step.id == *id).copied())
+            .collect()
+    };
+    let mut figures = Vec::new();
+    let mut number = 2;
+    let mut add = |step: &GuidedStep, figure: &GuidedFigure, quality: bool, number: &mut usize| {
+        if !safe_picture(&figure.file) || !(extras.exists)(&figure.file) {
+            return;
+        }
+        let comparison = figure_comparison(step, figure, &comparisons);
+        let script = has_script(step, figure).then(|| {
+            format!(
+                "{SCRIPTS}/{:02}-{}.R",
+                *number,
+                slug(&match &comparison {
+                    Some(c) => format!("{} {c}", figure.label),
+                    None => figure.label.clone(),
+                })
+            )
+        });
+        let title = take_home(analysis, step, figure, comparison.as_deref());
+        let mut caption = figure.label.clone();
+        if let Some(c) = &comparison {
+            caption.push_str(&format!(" · {c}"));
+        }
+        if let Some(cutoffs) = cutoffs_words(analysis, step) {
+            caption.push_str(&format!(" · {cutoffs}"));
+        }
+        if let Some(script) = &script {
+            caption.push_str(&format!(" · {script}"));
+        }
+        figures.push(DeckFigure {
+            number: *number,
+            step: step.id,
+            file: figure.file.clone(),
+            label: figure.label.clone(),
+            comparison,
+            title,
+            caption,
+            script,
+            notes: guided::explanation(analysis.kind, analysis.language, step.id),
+            quality,
+        });
+        *number += 1;
+    };
+    for step in in_order(&RESULTS) {
+        for figure in &step.figures {
+            add(step, figure, false, &mut number);
+        }
+    }
+    let quality_slide = number;
+    let before = number;
+    number += 1;
+    for step in in_order(&QUALITY) {
+        for figure in &step.figures {
+            add(step, figure, true, &mut number);
+        }
+        if step.id == GuidedStepId::ReadQuality
+            && let Some(figure) = extras.compared_figure
+        {
+            add(step, figure, true, &mut number);
+        }
+    }
+    let quality_slide = (number > before + 1).then_some(quality_slide);
+    let methods = guided::titled_methods(analysis, &done, extras.compared);
+    let paragraphs: Vec<String> = methods.iter().map(|(_, text)| text.clone()).collect();
+    Deck {
+        title: analysis.name.clone(),
+        subtitle: subtitle(analysis),
+        figures,
+        quality_slide,
+        methods,
+        references: guided::references(analysis, &paragraphs),
+    }
+}
+
+/// A picture the report and the slides may place: a PNG under `results/`
+/// whose path is plain.
+pub(crate) fn safe_picture(file: &str) -> bool {
+    plain_results_file(file, "png")
+}
+
+/// A table the report may read: a CSV under `results/` whose path is plain.
+pub(crate) fn safe_table(file: &str) -> bool {
+    plain_results_file(file, "csv")
+}
+
+fn plain_results_file(file: &str, extension: &str) -> bool {
+    let path = Path::new(file);
+    path.starts_with("results")
+        && path.extension().is_some_and(|ext| ext == extension)
+        && path.components().all(|part| match part {
+            std::path::Component::Normal(name) => name.to_str().is_some_and(|name| {
+                !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            }),
+            _ => false,
+        })
+}
+
+/// The comparison a figure shows: its table's, or for Motifs, the one its
+/// file is named after.
+pub(crate) fn figure_comparison(
+    step: &GuidedStep,
+    figure: &GuidedFigure,
+    comparisons: &HashMap<String, String>,
+) -> Option<String> {
+    if let Some(table) = &figure.table {
+        return comparisons.get(table).cloned();
+    }
+    if step.id == GuidedStepId::Motifs {
+        let named: Vec<&Value> = step.facts["comparisons"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect();
+        if named.len() == 1 {
+            return named[0]["comparison"].as_str().map(str::to_owned);
+        }
+        return comparisons
+            .iter()
+            .filter(|(table, _)| figure.file.contains(&format!("motifs_{table}")))
+            .max_by_key(|(table, _)| table.len())
+            .map(|(_, comparison)| comparison.clone());
+    }
+    None
+}
+
+/// Whether the figure has a request a script can make again: a plot, or
+/// for Nearby genes and Motifs, the step itself.
+fn has_script(step: &GuidedStep, figure: &GuidedFigure) -> bool {
+    figure_request(step, figure).is_some() || read_quality_figure(step, figure).is_some()
+}
+
+/// ATAC-seq Read quality's figures, drawn from the measurements it saved
+/// by the functions in `atac-read-quality.R`: the function and the table
+/// it draws from, for the figure `figure`.
+fn read_quality_figure(
+    step: &GuidedStep,
+    figure: &GuidedFigure,
+) -> Option<(&'static str, Option<&'static str>)> {
+    if step.id != GuidedStepId::ReadQuality {
+        return None;
+    }
+    let stem = figure
+        .file
+        .strip_prefix("results/figures/read-quality-")?
+        .strip_suffix(".png")?;
+    Some(match stem {
+        "fragment-sizes" => ("fragment_sizes_plot", Some("fragment_sizes.tsv")),
+        "gene-starts" => ("gene_starts_plot", Some("gene_starts.tsv")),
+        "usable-fragments" => ("usable_fragments_plot", None),
+        "fragments-in-regions" => ("fragments_in_regions_plot", None),
+        _ => return None,
+    })
+}
+
+fn figure_request<'a>(step: &'a GuidedStep, figure: &GuidedFigure) -> Option<&'a QuickRequest> {
+    step.requests.iter().find(|request| match request {
+        QuickRequest::Plot { plot, table, .. } => {
+            Some(*plot) == figure.plot && Some(table) == figure.table.as_ref()
+        }
+        QuickRequest::AtacNearby { .. } => step.id == GuidedStepId::NearbyGenes,
+        QuickRequest::AtacMotifs { settings, .. } => {
+            step.id == GuidedStepId::Motifs
+                && Path::new(&figure.file)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.ends_with(&format!("-{}.png", settings.output)))
+        }
+        _ => false,
+    })
+}
+
+/// "R1881 vs Vehicle" → its higher and lower groups.
+fn groups_of(comparison: &str) -> Option<(&str, &str)> {
+    comparison.split_once(" vs ")
+}
+
+fn regions_or_genes(analysis: &GuidedAnalysis) -> &'static str {
+    if analysis.kind == GuidedKind::BulkAtacseq {
+        "regions"
+    } else {
+        "genes"
+    }
+}
+
+/// The step's recorded entry for `comparison`, from `facts.comparisons`.
+fn comparison_facts<'a>(
+    step: &'a GuidedStep,
+    comparison: Option<&str>,
+    comparisons: &HashMap<String, String>,
+) -> Option<&'a Value> {
+    let entries = step.facts["comparisons"].as_array()?;
+    if entries.len() == 1 {
+        return entries.first();
+    }
+    let comparison = comparison?;
+    entries.iter().find(|entry| {
+        entry["comparison"].as_str() == Some(comparison)
+            || entry["table"]
+                .as_str()
+                .and_then(|table| comparisons.get(table))
+                .is_some_and(|c| c == comparison)
+    })
+}
+
+/// The figure's one-line take-home in plain words, from the numbers its
+/// step recorded; the figure's own name when there are none.
+pub(crate) fn take_home(
+    analysis: &GuidedAnalysis,
+    step: &GuidedStep,
+    figure: &GuidedFigure,
+    comparison: Option<&str>,
+) -> String {
+    let comparisons = guided::comparison_of_tables(analysis);
+    let atac = analysis.kind == GuidedKind::BulkAtacseq;
+    let things = regions_or_genes(analysis);
+    let count = |value: &Value, key: &str| value[key].as_u64();
+    let label = figure.label.clone();
+    let plot = figure.plot.map(|plot| {
+        serde_json::to_value(plot)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    });
+    match step.id {
+        GuidedStepId::Changed => {
+            let Some(entry) = comparison_facts(step, comparison, &comparisons) else {
+                return label;
+            };
+            let counts = &entry["counts"];
+            let (Some(up), Some(down)) = (count(counts, "up"), count(counts, "down")) else {
+                return label;
+            };
+            let (higher, lower) = comparison.and_then(groups_of).unwrap_or(("", ""));
+            match plot.as_deref() {
+                Some("ma") => match count(counts, "tested") {
+                    Some(tested) => format!(
+                        "{} of {tested} {things} did not change",
+                        tested.saturating_sub(up + down)
+                    ),
+                    None => label,
+                },
+                Some("results_heatmap") => {
+                    format!("The most changed {things}, sample by sample")
+                }
+                _ if atac && !higher.is_empty() => {
+                    format!("{higher} opened {up} regions and closed {down}")
+                }
+                _ if !higher.is_empty() => {
+                    format!("{up} genes higher in {higher} and {down} lower than in {lower}")
+                }
+                _ => format!("{up} {things} up and {down} down"),
+            }
+        }
+        GuidedStepId::Pathways => {
+            let Some(entry) = comparison_facts(step, comparison, &comparisons) else {
+                return label;
+            };
+            let counts = &entry["counts"];
+            let (Some(up), Some(down)) = (count(counts, "up"), count(counts, "down")) else {
+                return label;
+            };
+            if up == 0 && down == 0 {
+                return "No terms passed the cutoff".into();
+            }
+            let terms = |n: u64| {
+                if n == 1 {
+                    "1 term".to_owned()
+                } else {
+                    format!("{n} terms")
+                }
+            };
+            let (up_side, down_side) = if atac {
+                (
+                    "genes near opened regions".to_owned(),
+                    "genes near closed regions".to_owned(),
+                )
+            } else {
+                let (higher, lower) = comparison.and_then(groups_of).unwrap_or(("", ""));
+                (
+                    format!("genes higher in {higher}"),
+                    format!("genes higher in {lower}"),
+                )
+            };
+            match (up, down) {
+                (0, down) => format!("{} for {down_side}", terms(down)),
+                (up, 0) => format!("{} for {up_side}", terms(up)),
+                (up, down) => format!(
+                    "{} for {up_side}, {} for {down_side}",
+                    terms(up),
+                    terms(down)
+                ),
+            }
+        }
+        GuidedStepId::NearbyGenes => {
+            let facts = &step.facts;
+            if figure.file.ends_with("places.png") {
+                match facts["promoters"].as_f64() {
+                    Some(share) => format!("{}% of the regions sit at promoters", share.round()),
+                    None => label,
+                }
+            } else {
+                match (count(facts, "regions"), count(facts, "genes")) {
+                    (Some(regions), Some(genes)) => {
+                        format!("{regions} regions near {genes} genes")
+                    }
+                    _ => label,
+                }
+            }
+        }
+        GuidedStepId::Motifs => {
+            let Some(entry) = comparison_facts(step, comparison, &comparisons) else {
+                return label;
+            };
+            if figure.file.contains("-bins-") {
+                let bins = entry["bins"].as_array().map_or(0, |bins| {
+                    bins.iter()
+                        .filter(|bin| bin["label"].as_str() != Some("unchanged"))
+                        .count()
+                });
+                return match count(entry, "changed") {
+                    Some(changed) => format!("{changed} changed regions in {bins} bins"),
+                    None => label,
+                };
+            }
+            let names = |key: &str| -> Vec<String> {
+                entry[key]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            };
+            let opened = names("opened");
+            let closed = names("closed");
+            let listed = |names: &[String]| match names {
+                [one] => one.clone(),
+                [first, second, ..] => format!("{first} and {second}"),
+                [] => String::new(),
+            };
+            if !opened.is_empty() {
+                format!("Most opened regions: {} motifs", listed(&opened))
+            } else if !closed.is_empty() {
+                format!("Most closed regions: {} motifs", listed(&closed))
+            } else {
+                "No motif stands out in the most changed bins".into()
+            }
+        }
+        _ => label,
+    }
+}
+
+/// The changed step's cutoffs in words, for its figures' captions.
+fn cutoffs_words(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<String> {
+    if step.id != GuidedStepId::Changed {
+        return None;
+    }
+    let cutoffs = analysis
+        .steps
+        .iter()
+        .flat_map(|step| &step.requests)
+        .find_map(|request| match request {
+            QuickRequest::Differential { settings, .. } => Some(settings.cutoffs),
+            _ => None,
+        })?;
+    let fold = 2f64.powf(cutoffs.lfc);
+    Some(if cutoffs.lfc > 0.0 {
+        format!(
+            "adjusted p below {} and more than {}-fold",
+            number(cutoffs.padj),
+            number((fold * 100.0).round() / 100.0)
+        )
+    } else {
+        format!("adjusted p below {}", number(cutoffs.padj))
+    })
+}
+
+fn number(value: f64) -> String {
+    let text = format!("{value}");
+    text.strip_suffix(".0").map(str::to_owned).unwrap_or(text)
+}
+
+/// "Bulk ATAC-seq · Vehicle (3) and R1881 (3) · R1881 compared with
+/// Vehicle".
+fn subtitle(analysis: &GuidedAnalysis) -> String {
+    let mut parts = vec![analysis.kind.label().to_owned()];
+    let differential = analysis
+        .steps
+        .iter()
+        .flat_map(|step| &step.requests)
+        .find_map(|request| match request {
+            QuickRequest::Differential { settings, .. } => Some(settings),
+            _ => None,
+        });
+    if let Some(settings) = differential {
+        let design = serde_json::to_value(&settings.design).unwrap_or_default();
+        if let Some(factor) = design["factors"].as_array().and_then(|f| f.first()) {
+            let assignments: Vec<&str> = factor["assignments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|pair| pair.get(1).and_then(Value::as_str))
+                .collect();
+            let groups: Vec<String> = factor["levels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(|level| {
+                    let n = assignments.iter().filter(|g| **g == level).count();
+                    format!("{level} ({n})")
+                })
+                .collect();
+            if !groups.is_empty() {
+                parts.push(join_and(&groups));
+            }
+        }
+        let compared: Vec<String> = settings
+            .outputs
+            .iter()
+            .map(|o| {
+                format!(
+                    "{} compared with {}",
+                    o.comparison.higher, o.comparison.lower
+                )
+            })
+            .collect();
+        if !compared.is_empty() {
+            parts.push(compared.join("; "));
+        }
+    }
+    parts.join(" · ")
+}
+
+fn join_and(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// "2026-12-06" → "6 December 2026".
+fn long_date(date: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let mut parts = date.splitn(3, '-');
+    match (
+        parts.next().and_then(|y| y.parse::<u32>().ok()),
+        parts.next().and_then(|m| m.parse::<usize>().ok()),
+        parts.next().and_then(|d| d.parse::<u32>().ok()),
+    ) {
+        (Some(year), Some(month @ 1..=12), Some(day)) => {
+            format!("{day} {} {year}", MONTHS[month - 1])
+        }
+        _ => date.to_owned(),
+    }
+}
+
+/// A YAML string: JSON's quoting is also YAML's.
+fn yaml(text: &str) -> String {
+    serde_json::to_string(text).expect("a string always serializes")
+}
+
+/// `report-slides.qmd`: Quarto's PowerPoint output from Markdown alone, so
+/// Quarto never starts R for it.
+pub(crate) fn slides_text(deck: &Deck, date: &str) -> String {
+    let mut out = format!(
+        "---\ntitle: {}\nsubtitle: {}\nauthor: \"Made with Sandhill\"\ndate: {}\nformat:\n  pptx:\n    slide-level: 2\n---\n\n",
+        yaml(&deck.title),
+        yaml(&deck.subtitle),
+        yaml(&long_date(date)),
+    );
+    for figure in &deck.figures {
+        if Some(figure.number - 1) == deck.quality_slide {
+            out.push_str("# Quality\n\n");
+        }
+        out.push_str(&format!(
+            "## {}\n\n![{}]({})\n\n::: notes\n{}\n:::\n\n",
+            guided::heading(&figure.title),
+            guided::heading(&figure.caption),
+            figure.file,
+            figure.notes
+        ));
+    }
+    for (title, paragraph) in &deck.methods {
+        out.push_str(&format!(
+            "## {}\n\n{}\n\n",
+            guided::heading(title),
+            paragraph.trim()
+        ));
+    }
+    for (at, references) in deck.references.chunks(REFERENCES_PER_SLIDE).enumerate() {
+        out.push_str(if at == 0 {
+            "## References\n\n"
+        } else {
+            "## References (continued)\n\n"
+        });
+        for reference in references {
+            out.push_str(&format!("- {reference}\n"));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// `methods.txt`: the methods paragraphs and the references, to paste.
+pub(crate) fn methods_text(deck: &Deck) -> String {
+    let mut out = String::from("Methods\n\n");
+    for (_, paragraph) in &deck.methods {
+        out.push_str(paragraph.trim());
+        out.push_str("\n\n");
+    }
+    if !deck.references.is_empty() {
+        out.push_str("References\n\n");
+        for reference in &deck.references {
+            out.push_str(&plain(reference));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// A reference's Markdown as plain text: no emphasis or link brackets.
+fn plain(text: &str) -> String {
+    text.replace('*', "")
+        .replace("<https://", "https://")
+        .replace(">.", ".")
+        .replace('>', "")
+}
+
+/// Writes the slides' source, `methods.txt` and the scripts beside the
+/// report `report`, and returns them for the Report step's outputs. Scripts
+/// an earlier report wrote (`before`) and this one doesn't are removed.
+pub(crate) fn write_beside(
+    project: &Path,
+    analysis: &GuidedAnalysis,
+    report: &str,
+    date: &str,
+    compared: Option<&str>,
+    compared_figure: Option<&GuidedFigure>,
+    before: &[String],
+) -> anyhow::Result<Vec<String>> {
+    use anyhow::Context;
+    let exists = |file: &str| project.join(file).is_file();
+    let deck = deck(
+        analysis,
+        &Extras {
+            compared,
+            compared_figure,
+            exists: &exists,
+        },
+    );
+    let slides = slides_file(report);
+    let mut written = Vec::new();
+    let mut write = |file: &str, text: &str| -> anyhow::Result<()> {
+        let path = project.join(file);
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)
+                .with_context(|| format!("cannot make {}", folder.display()))?;
+        }
+        crate::files::write_atomic(&path, text.as_bytes())
+            .with_context(|| format!("cannot write {file}"))?;
+        written.push(file.to_owned());
+        Ok(())
+    };
+    write(&slides, &slides_text(&deck, date))?;
+    write(METHODS, &methods_text(&deck))?;
+    for (file, text) in scripts(analysis, &deck) {
+        write(&file, &text)?;
+    }
+    for old in before {
+        let ours = old.starts_with(&format!("{SCRIPTS}/"))
+            && (old.ends_with(".R") || old.ends_with(".txt"));
+        if ours && !written.contains(old) {
+            let path = project.join(old);
+            if path.is_file() {
+                std::fs::remove_file(&path)
+                    .with_context(|| format!("cannot remove the old {old}"))?;
+            }
+        }
+    }
+    Ok(written)
+}
+
+/// Lowercase letters and digits joined by dashes, for file names.
+pub(crate) fn slug(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let mut out = out.trim_end_matches('-').to_owned();
+    if out.len() > 60 {
+        out.truncate(60);
+        out = out.trim_end_matches('-').to_owned();
+    }
+    if out.is_empty() { "figure".into() } else { out }
+}
+
+/// The scripts' files, relative to the project: the drawing functions,
+/// one script per figure, the whole analysis and a README.
+pub(crate) fn scripts(analysis: &GuidedAnalysis, deck: &Deck) -> Vec<(String, String)> {
+    let files = table_files(analysis);
+    let outputs = step_outputs(analysis);
+    let mut written = vec![(
+        format!("{SCRIPTS}/sandhill-figures.R"),
+        FIGURES_R.to_owned(),
+    )];
+    let mut listed = Vec::new();
+    for figure in &deck.figures {
+        let Some(script) = &figure.script else {
+            continue;
+        };
+        let Some(step) = analysis.steps.iter().find(|s| s.id == figure.step) else {
+            continue;
+        };
+        if let Some((function, table)) = step
+            .figures
+            .iter()
+            .find(|f| f.file == figure.file)
+            .and_then(|f| read_quality_figure(step, f))
+        {
+            if !written
+                .iter()
+                .any(|(file, _)| file == &format!("{SCRIPTS}/{READ_QUALITY}"))
+            {
+                written.push((
+                    format!("{SCRIPTS}/{READ_QUALITY}"),
+                    READ_QUALITY_R.to_owned(),
+                ));
+            }
+            listed.push(format!(
+                "{}  slide {}: {}",
+                script.trim_start_matches(&format!("{SCRIPTS}/")),
+                figure.number,
+                figure.label
+            ));
+            written.push((
+                script.clone(),
+                read_quality_script(figure, script, function, table),
+            ));
+            continue;
+        }
+        let Some(spec) = step
+            .figures
+            .iter()
+            .find(|f| f.file == figure.file)
+            .and_then(|f| figure_request(step, f))
+        else {
+            continue;
+        };
+        let Some(text) = figure_script(analysis.kind, figure, step, spec, &files, &outputs) else {
+            continue;
+        };
+        listed.push(format!(
+            "{}  slide {}: {}",
+            script.trim_start_matches(&format!("{SCRIPTS}/")),
+            figure.number,
+            figure
+                .caption
+                .split(" · scripts/")
+                .next()
+                .unwrap_or(&figure.caption)
+        ));
+        written.push((script.clone(), text));
+    }
+    written.push((
+        format!("{SCRIPTS}/{WHOLE}"),
+        whole_analysis(analysis, &outputs),
+    ));
+    written.push((format!("{SCRIPTS}/README.txt"), readme(&listed)));
+    written
+}
+
+fn readme(listed: &[String]) -> String {
+    let mut out = String::from(
+        "The scripts behind the report's figures, written by Sandhill with the report.\n\n\
+         Run them in R from the project folder, for example:\n  source(\"scripts/00-whole-analysis.R\")\n\n\
+         - sandhill-figures.R holds the drawing functions the figure scripts call. Each hands\n  \
+         its named arguments to Sandhill's own drawing code in .sandhill/quick.R, the code\n  \
+         the app ran, so a script draws what its step drew.\n\
+         - Each figure's script is numbered as its slide in report-slides.pptx. It draws the\n  \
+         figure again from the results its step saved, into results/redrawn/, and leaves\n  \
+         the step's own picture as it is. Nearby genes' and Motifs' figures come out of\n  \
+         their step's analysis, so their scripts run that step again.\n\
+         - 00-whole-analysis.R runs every step again from the counts, as the Guide ran it,\n  \
+         into results-again/. It never writes into results/. Compare what it makes with\n  \
+         results/ to check the analysis.\n\n\
+         The scripts need R and the packages the steps used; methods.txt names them with\n\
+         their versions. Sandhill writes these files again each time you write the report,\n\
+         so copy a script elsewhere before changing it.\n\n\
+         The figures' scripts:\n",
+    );
+    for line in listed {
+        out.push_str(&format!("  {line}\n"));
+    }
+    out
+}
+
+/// Each table's file: the files loaded, and the results Find changed genes
+/// saved.
+fn table_files(analysis: &GuidedAnalysis) -> HashMap<String, String> {
+    let mut files = HashMap::new();
+    for request in analysis.steps.iter().flat_map(|step| &step.requests) {
+        match request {
+            QuickRequest::Load { file, name, .. }
+            | QuickRequest::LoadGeoCounts { file, name, .. } => {
+                files.entry(name.clone()).or_insert_with(|| file.clone());
+            }
+            QuickRequest::Differential { settings, .. } => {
+                let directory = settings.directory.trim_end_matches('/');
+                for output in &settings.outputs {
+                    files
+                        .entry(output.name.clone())
+                        .or_insert_with(|| format!("{directory}/{}.csv", output.name));
+                }
+                files
+                    .entry(settings.normalized.clone())
+                    .or_insert_with(|| format!("{directory}/{}.csv", settings.normalized));
+            }
+            _ => {}
+        }
+    }
+    files
+}
+
+/// Every file the steps that ran requests made: what a run again must
+/// write elsewhere.
+fn step_outputs(analysis: &GuidedAnalysis) -> HashSet<String> {
+    analysis
+        .steps
+        .iter()
+        .filter(|step| !step.requests.is_empty())
+        .flat_map(|step| step.outputs.iter().cloned())
+        .collect()
+}
+
+/// `path` sent into `into` when a step made it (or the folder it is in),
+/// else as it is: the analysis's inputs and the pipeline's files stay.
+fn moved(path: &str, outputs: &HashSet<String>, into: &str) -> String {
+    let made = |p: &str| {
+        outputs.contains(p)
+            || outputs
+                .iter()
+                .any(|output| output.starts_with(&format!("{}/", p.trim_end_matches('/'))))
+    };
+    if path == "results" {
+        return into.to_owned();
+    }
+    if let Some(rest) = path.strip_prefix("results/")
+        && made(path)
+    {
+        return format!("{into}/{rest}");
+    }
+    path.to_owned()
+}
+
+fn moved_value(value: &mut Value, outputs: &HashSet<String>, into: &str) {
+    match value {
+        Value::String(text) => *text = moved(text, outputs, into),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| moved_value(item, outputs, into)),
+        Value::Object(map) => map
+            .values_mut()
+            .for_each(|item| moved_value(item, outputs, into)),
+        _ => {}
+    }
+}
+
+/// The whole analysis again: the done steps' recorded requests in order,
+/// writing into `results-again/`.
+fn whole_analysis(analysis: &GuidedAnalysis, outputs: &HashSet<String>) -> String {
+    let mut out = String::from(
+        "# The whole analysis again, every step from the counts as the Guide ran it.\n\
+         # It writes into results-again/ and never into results/; compare the two\n\
+         # to check the analysis. Run it in R from the project folder:\n\
+         #   source(\"scripts/00-whole-analysis.R\")\n\
+         # It takes as long as the steps took.\n\n\
+         source(\".sandhill/quick.R\")\n\
+         dir.create(\"results-again\", showWarnings = FALSE)\n",
+    );
+    for step in guided::completed_steps(analysis) {
+        if step.requests.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("\n# {}\n", step.id.label_in(analysis.kind)));
+        for request in &step.requests {
+            let Ok(mut value) = serde_json::to_value(request) else {
+                continue;
+            };
+            moved_value(&mut value, outputs, AGAIN);
+            let Ok(json) = serde_json::to_string(&value) else {
+                continue;
+            };
+            out.push_str(&format!(
+                "sandhill_quick(jsonlite::fromJSON({}, simplifyVector = FALSE))\n",
+                r_single(&json)
+            ));
+        }
+    }
+    out
+}
+
+/// An R string in single quotes.
+fn r_single(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+/// An R string in double quotes.
+fn r_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A JSON value as R: lists for arrays and objects, as Sandhill reads its
+/// requests.
+fn r_value(value: &Value) -> String {
+    match value {
+        Value::Null => "NULL".into(),
+        Value::Bool(true) => "TRUE".into(),
+        Value::Bool(false) => "FALSE".into(),
+        Value::Number(n) => n.to_string(),
+        Value::String(text) => r_string(text),
+        Value::Array(items) => format!(
+            "list({})",
+            items.iter().map(r_value).collect::<Vec<_>>().join(", ")
+        ),
+        Value::Object(map) => format!(
+            "list({})",
+            map.iter()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(k, v)| format!("{} = {}", r_name(k), r_value(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+/// A name R takes as it is, else quoted in backticks.
+fn r_name(name: &str) -> String {
+    let plain = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    if plain {
+        name.to_owned()
+    } else {
+        format!("`{}`", name.replace('`', "\\`"))
+    }
+}
+
+/// The scripts' names for the recorded settings' (`sandhill_names` in
+/// `sandhill-figures.R` turns them back).
+fn script_name(key: &str) -> &str {
+    match key {
+        "gene" => "ids",
+        "fc" => "fold_change",
+        "padj" => "adjusted_p",
+        "mean" => "average",
+        "mean_log" => "average_is_log",
+        "group_levels" => "group_order",
+        "label" => "labels",
+        "plot_batch" => "batch",
+        "expression_table" => "expression",
+        other => other,
+    }
+}
+
+/// The settings a figure script names first, in this order; the rest
+/// follow by name.
+const ARGUMENT_ORDER: &[&str] = &[
+    "gene",
+    "fc",
+    "padj",
+    "mean",
+    "mean_log",
+    "label",
+    "comparison",
+    "cutoffs",
+    "expression_table",
+    "samples",
+    "groups",
+    "group_levels",
+    "group_name",
+    "values",
+];
+
+/// The drawing function for each kind of plot, in `sandhill-figures.R`.
+fn plot_function(plot: &str) -> Option<(&'static str, bool)> {
+    Some(match plot {
+        "library_sizes" => ("library_sizes_plot", true),
+        "count_distribution" => ("count_distribution_plot", true),
+        "pca" => ("pca_plot", true),
+        "correlation" => ("sample_correlation_plot", true),
+        "variable_heatmap" => ("variable_heatmap", true),
+        "gene_by_group" => ("gene_by_group_plot", true),
+        "volcano" => ("volcano_plot", true),
+        "ma" => ("ma_plot", true),
+        "results_heatmap" => ("changed_heatmap", true),
+        "up_down" => ("up_down_plot", true),
+        "enrichment_dot" => ("pathway_dot_plot", false),
+        "enrichment_bar" => ("pathway_bar_plot", false),
+        "gsea_volcano" => ("gsea_volcano_plot", false),
+        "gsea_ridge" => ("gsea_ridge_plot", false),
+        "gsea_bar" => ("gsea_bar_plot", false),
+        "enrich_dot" => ("terms_dot_plot", true),
+        "enrich_bar" => ("terms_bar_plot", true),
+        _ => return None,
+    })
+}
+
+/// One figure's script: a named call to its drawing function.
+fn figure_script(
+    kind: GuidedKind,
+    figure: &DeckFigure,
+    step: &GuidedStep,
+    request: &QuickRequest,
+    files: &HashMap<String, String>,
+    outputs: &HashSet<String>,
+) -> Option<String> {
+    let script = figure.script.as_deref()?;
+    let stem = Path::new(script).file_stem()?.to_str()?;
+    let target = format!("{REDRAWN}/{stem}.png");
+    let mut args: Vec<(String, String)> = Vec::new();
+    let (function, note) = match request {
+        QuickRequest::Plot {
+            plot,
+            table,
+            settings,
+            ..
+        } => {
+            let plot = serde_json::to_value(plot).ok()?.as_str()?.to_owned();
+            let (function, load) = plot_function(&plot)?;
+            if load {
+                args.push(("table".into(), r_string(files.get(table)?)));
+            } else {
+                args.push(("result".into(), r_string(table)));
+            }
+            let settings = serde_json::to_value(settings).ok()?;
+            let mut keys: Vec<(&String, &Value)> = settings.as_object()?.iter().collect();
+            // The columns and the comparison first, as a reader looks for them.
+            let rank = |key: &str| {
+                ARGUMENT_ORDER
+                    .iter()
+                    .position(|first| *first == key)
+                    .unwrap_or(ARGUMENT_ORDER.len())
+            };
+            keys.sort_by_key(|(key, _)| rank(key));
+            for (key, value) in keys {
+                let skip = value.is_null()
+                    || value == &Value::Bool(false)
+                    || value.as_array().is_some_and(Vec::is_empty);
+                if skip {
+                    continue;
+                }
+                let text = match key.as_str() {
+                    "groups" => groups(value)?,
+                    "expression_table" => r_string(files.get(value.as_str()?)?),
+                    _ => r_value(value),
+                };
+                args.push((script_name(key).to_owned(), text));
+            }
+            (
+                function,
+                "Draws the figure again from the results its step saved; nothing is analysed again.",
+            )
+        }
+        QuickRequest::AtacNearby { table, settings } => {
+            let mut value = serde_json::to_value(settings).ok()?;
+            moved_value(&mut value, outputs, REDRAWN);
+            args.push(("table".into(), r_string(files.get(table)?)));
+            args.push(("settings".into(), r_value(&value)));
+            (
+                "nearby_genes",
+                "Its figures come out of Nearby genes' analysis, so this runs the step again,\n# writing into results/redrawn/ (seconds).",
+            )
+        }
+        QuickRequest::AtacMotifs { table, settings } => {
+            let mut value = serde_json::to_value(settings).ok()?;
+            moved_value(&mut value, outputs, REDRAWN);
+            args.push(("table".into(), r_string(files.get(table)?)));
+            args.push(("settings".into(), r_value(&value)));
+            (
+                "motifs",
+                "Its figures come out of Motifs' analysis, so this runs the step again,\n# writing into results/redrawn/ (minutes).",
+            )
+        }
+        _ => return None,
+    };
+    args.push(("file".into(), r_string(&target)));
+    let what = match &figure.comparison {
+        Some(c) => format!("{} · {c}", figure.label),
+        None => figure.label.clone(),
+    };
+    let mut out = format!(
+        "# Slide {}: {what} ({})\n# {note}\n# Run it in R from the project folder:\n#   source({})\n\nsource(\"scripts/sandhill-figures.R\")\n\n{function}(\n",
+        figure.number,
+        step.id.label_in(kind),
+        r_string(script),
+    );
+    let last = args.len() - 1;
+    for (at, (name, value)) in args.iter().enumerate() {
+        out.push_str(&format!(
+            "  {name} = {value}{}\n",
+            if at == last { "" } else { "," }
+        ));
+    }
+    out.push_str(")\n");
+    Some(out)
+}
+
+/// An ATAC-seq Read quality figure's script: its function called with the
+/// measurement tables Read quality saved.
+fn read_quality_script(
+    figure: &DeckFigure,
+    script: &str,
+    function: &str,
+    table: Option<&str>,
+) -> String {
+    let stem = Path::new(script)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("figure");
+    let read = |file: &str, columns: &str| {
+        format!(
+            "read.delim(file.path(tables, {}), quote = \"\", check.names = FALSE,\n             na.strings = character(), colClasses = {columns})",
+            r_string(file)
+        )
+    };
+    let mut out = format!(
+        "# Slide {}: {} (Read quality)\n# Draws the figure again from the measurements Read quality saved; nothing is\n# analysed again. Run it in R from the project folder:\n#   source({})\n\nsource(\"scripts/{READ_QUALITY}\")\n\ntables <- {}\nsamples <- {}\ndir.create({}, recursive = TRUE, showWarnings = FALSE)\n\n{function}(\n",
+        figure.number,
+        figure.label,
+        r_string(script),
+        r_string(READ_QUALITY_TABLES),
+        read(
+            "samples.tsv",
+            "c(sample = \"character\", group = \"character\")"
+        ),
+        r_string(REDRAWN),
+    );
+    if let Some(table) = table {
+        let name = if table == "fragment_sizes.tsv" {
+            "sizes"
+        } else {
+            "profile"
+        };
+        out.push_str(&format!(
+            "  {name} = {},\n",
+            read(table, "c(sample = \"character\")")
+        ));
+    }
+    out.push_str(&format!(
+        "  samples = samples,\n  file = {}\n)\n",
+        r_string(&format!("{REDRAWN}/{stem}.png"))
+    ));
+    out
+}
+
+/// Sample and group pairs as a named vector: `c("A_1" = "A")`.
+fn groups(value: &Value) -> Option<String> {
+    let pairs: Option<Vec<String>> = value
+        .as_array()?
+        .iter()
+        .map(|pair| {
+            let pair = pair.as_array()?;
+            Some(format!(
+                "{} = {}",
+                r_string(pair.first()?.as_str()?),
+                r_string(pair.get(1)?.as_str()?)
+            ))
+        })
+        .collect();
+    Some(format!("c({})", pairs?.join(", ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slugs_are_plain_and_short() {
+        assert_eq!(slug("Volcano R1881 vs Vehicle"), "volcano-r1881-vs-vehicle");
+        assert_eq!(
+            slug("Each gene’s mean count, both ways"),
+            "each-gene-s-mean-count-both-ways"
+        );
+        assert_eq!(slug("…"), "figure");
+        assert!(slug(&"long ".repeat(40)).len() <= 60);
+    }
+
+    #[test]
+    fn a_run_again_writes_what_steps_made_elsewhere() {
+        let outputs: HashSet<String> = [
+            "results/de.csv".to_owned(),
+            "results/nearby/regions_nearby.csv".to_owned(),
+        ]
+        .into();
+        assert_eq!(moved("results", &outputs, AGAIN), "results-again");
+        assert_eq!(
+            moved("results/de.csv", &outputs, AGAIN),
+            "results-again/de.csv"
+        );
+        assert_eq!(
+            moved("results/nearby", &outputs, AGAIN),
+            "results-again/nearby"
+        );
+        assert_eq!(
+            moved("results/peaks/region_counts.tsv", &outputs, AGAIN),
+            "results/peaks/region_counts.tsv",
+            "the pipeline's counts are read where they are"
+        );
+        assert_eq!(moved("data/counts.csv", &outputs, AGAIN), "data/counts.csv");
+    }
+
+    #[test]
+    fn values_read_back_as_sandhill_records_them() {
+        let value = serde_json::json!({"samples": ["A", "B"], "cutoffs": {"padj": 0.05, "lfc": 1.0},
+                                       "note": "say \"hi\"\n", "missing": null, "on": true});
+        assert_eq!(
+            r_value(&value),
+            r#"list(cutoffs = list(lfc = 1.0, padj = 0.05), note = "say \"hi\"\n", on = TRUE, samples = list("A", "B"))"#
+        );
+        assert_eq!(
+            groups(&serde_json::json!([["A_1", "A"], ["B 1", "B"]])).unwrap(),
+            r#"c("A_1" = "A", "B 1" = "B")"#
+        );
+    }
+
+    #[test]
+    fn dates_read_in_words() {
+        assert_eq!(long_date("2026-12-06"), "6 December 2026");
+        assert_eq!(long_date("someday"), "someday");
+    }
+
+    /// The made-up LNCaP-style ATAC-seq study's record, as the Guide saved
+    /// it: every step done, one comparison.
+    fn atac() -> GuidedAnalysis {
+        serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/report-atac-record.json"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_report_places_what_the_steps_saved_and_runs_nothing_heavy() {
+        let analysis = atac();
+        let gone = "results/figures/nearby-genes-distance.png";
+        let report =
+            guided::report_text_in(&analysis, "2026-12-06", None, None, &|file| file != gone);
+        assert!(
+            report.contains("code-summary: \"Code (not run here)\""),
+            "{report}"
+        );
+        assert!(report.contains("The figures and tables are the ones each step saved"));
+        assert!(
+            !report.contains("source(\".sandhill/quick.R\")"),
+            "no setup runs"
+        );
+        assert!(report.contains(
+            "![Volcano · R1881 vs Vehicle](results/figures/find-changed-genes-volcano-r1881-vs-vehicle-f5f6a7cab0bf.png)"
+        ));
+        assert!(report.contains(
+            "![Motifs by bin · R1881 vs Vehicle](results/figures/motifs-heatmap-motifs_region_counts_deseq2_R1881_vs_Vehicle.png)"
+        ));
+        assert!(
+            report.contains("*Missing: Distance to the nearest gene start"),
+            "{report}"
+        );
+        for chunk in report.split("```{r}").skip(1) {
+            let chunk = chunk.split("```").next().unwrap();
+            assert!(
+                chunk.contains("#| eval: false") || chunk.contains("knitr::kable("),
+                "{chunk}"
+            );
+        }
+        assert!(
+            report
+                .contains("utils::read.csv(\"results/region_counts_deseq2_R1881_vs_Vehicle.csv\"")
+        );
+    }
+
+    #[test]
+    fn the_slides_put_results_first_then_quality_methods_and_references() {
+        let analysis = atac();
+        let deck = deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: None,
+                exists: &|_| true,
+            },
+        );
+        let titles = deck.slide_titles();
+        assert_eq!(titles[0], "Made-up LNCaP-style study");
+        assert_eq!(
+            titles[1..11],
+            [
+                "100% of the regions sit at promoters",
+                "300 regions near 40 genes",
+                "220 of 300 regions did not change",
+                "R1881 opened 60 regions and closed 20",
+                "The most changed regions, sample by sample",
+                "Most opened regions: HSF2 and ZBTB12 motifs",
+                "80 changed regions in 5 bins",
+                "3 terms for genes near closed regions",
+                "3 terms for genes near closed regions",
+                "Quality",
+            ]
+        );
+        let methods = titles
+            .iter()
+            .position(|t| t.starts_with("Methods"))
+            .unwrap();
+        assert!(
+            titles[11..methods]
+                .iter()
+                .all(|t| !t.starts_with("Methods"))
+        );
+        assert_eq!(titles.last().unwrap(), "References");
+        assert_eq!(
+            deck.figures.iter().map(|f| f.number).collect::<Vec<_>>(),
+            [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15],
+            "the Quality slide is 11"
+        );
+        assert!(
+            deck.figures[3]
+                .caption
+                .ends_with("scripts/05-volcano-r1881-vs-vehicle.R")
+        );
+        assert!(
+            deck.subtitle.contains("Vehicle (3) and R1881 (3)"),
+            "{}",
+            deck.subtitle
+        );
+        let slides = slides_text(&deck, "2026-12-06");
+        assert!(slides.contains("date: \"6 December 2026\""));
+        assert!(slides.contains("# Quality\n\n## Library sizes"));
+        assert!(!slides.contains("```{"), "the slides run nothing");
+    }
+
+    #[test]
+    fn scripts_call_drawing_functions_by_name_and_run_again_elsewhere() {
+        let analysis = atac();
+        let deck = deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: None,
+                exists: &|_| true,
+            },
+        );
+        let files: HashMap<String, String> = scripts(&analysis, &deck).into_iter().collect();
+        let volcano = &files["scripts/05-volcano-r1881-vs-vehicle.R"];
+        assert!(
+            volcano.contains("source(\"scripts/sandhill-figures.R\")"),
+            "{volcano}"
+        );
+        assert!(volcano.contains(
+            "volcano_plot(\n  table = \"results/region_counts_deseq2_R1881_vs_Vehicle.csv\","
+        ));
+        assert!(volcano.contains("  ids = \"region_id\",\n  fold_change = \"log2FoldChange\","));
+        assert!(volcano.contains("file = \"results/redrawn/05-volcano-r1881-vs-vehicle.png\""));
+        assert!(volcano.contains("(Find changed regions)"), "{volcano}");
+        let nearby = &files["scripts/02-where-the-regions-fall.R"];
+        assert!(nearby.contains("nearby_genes("), "{nearby}");
+        let whole = &files["scripts/00-whole-analysis.R"];
+        assert!(whole.contains("\"directory\":\"results-again\""), "{whole}");
+        assert!(
+            whole.contains("\"file\":\"results/peaks/region_counts.tsv\""),
+            "inputs stay"
+        );
+        assert!(
+            !whole.contains("\"file\":\"results/region_counts_deseq2"),
+            "{whole}"
+        );
+        assert!(files["scripts/README.txt"].contains("05-volcano-r1881-vs-vehicle.R  slide 5"));
+        assert!(files.contains_key("scripts/sandhill-figures.R"));
+    }
+
+    proptest::proptest! {
+        /// A file name from any figure name or comparison: lowercase
+        /// letters and digits joined by single dashes, at most 60 long.
+        #[test]
+        fn slugs_are_plain_file_names(text in ".{0,200}") {
+            let made = slug(&text);
+            proptest::prop_assert!(!made.is_empty() && made.len() <= 60);
+            proptest::prop_assert!(made.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'));
+            proptest::prop_assert!(!made.starts_with('-') && !made.ends_with('-') && !made.contains("--"));
+        }
+
+        /// Any text as an R string stays one string on one line.
+        #[test]
+        fn r_strings_hold_any_text(text in ".{0,200}") {
+            let quoted = r_string(&text);
+            let inner = &quoted[1..quoted.len() - 1];
+            proptest::prop_assert!(quoted.starts_with('"') && quoted.ends_with('"'));
+            proptest::prop_assert!(!inner.contains('\n') && !inner.contains('\r'));
+            let mut escaped = false;
+            for c in inner.chars() {
+                proptest::prop_assert!(escaped || c != '"', "an unescaped quote in {}", quoted);
+                escaped = !escaped && c == '\\';
+            }
+        }
+    }
+
+    #[test]
+    fn only_plain_pictures_under_results_are_placed() {
+        assert!(safe_picture("results/figures/quality-check-pca.png"));
+        assert!(safe_picture("results/compare/counts-both-ways.png"));
+        assert!(!safe_picture("results/../secret.png"));
+        assert!(!safe_picture("/etc/passwd.png"));
+        assert!(!safe_picture("results/figures/a b.png"));
+        assert!(!safe_picture("results/figures/x.svg"));
+    }
+}

@@ -829,7 +829,8 @@ sandhill_quick <- local({
                  if (isTRUE(fitted$libraries)) "Counts were normalised by each sample's usable fragments, the whole library (DiffBind's default).",
                  if (identical(s$normalise, "regions")) "Counts were normalised by the counts in the consensus regions (Reads in regions).",
                  if (isTRUE(s$quality_weights) && s$method == "limma") "Voom estimated sample quality weights.",
-                 if (omnibus) "P-values test the full design against the reduced design; fold changes show the selected comparison.")
+                 if (omnibus) "P-values test the full design against the reduced design; fold changes show the selected comparison.",
+                 counted_as_changed(s))
     versions <- paste(vapply(packages, function(pkg) paste(pkg, utils::packageVersion(pkg)), character(1)), collapse = ", ")
     methods <- paste(c(paste0(method, " used ", formula, reduced, " with ", test, ". Batch handling: ", batch_text, "."),
                        details, paste0("R ", getRversion(), "; ", versions, ".")), collapse = " ")
@@ -900,6 +901,17 @@ sandhill_quick <- local({
 
   # Use a temporary file on the same filesystem so an existing destination
   # symlink is replaced, not followed.
+  # The cutoffs a gene or region passed to count as changed, for the methods.
+  counted_as_changed <- function(s) {
+    cut <- s$cutoffs
+    if (is.null(cut$padj)) return(NULL)
+    things <- if (!is.null(s$library_sizes) || identical(s$normalise, "regions")) "Regions" else "Genes"
+    fold <- if (!is.null(cut$lfc) && is.finite(cut$lfc) && cut$lfc > 0) {
+      paste0(" and |log2 fold change| above ", format(cut$lfc))
+    } else ""
+    paste0(things, " with an adjusted p below ", format(cut$padj), fold, " were counted as changed.")
+  }
+
   write_figure <- function(directory, file, plot, draw, width, height) {
     sc_result_paths(directory)
     part <- tempfile(".sandhill-figure-", tmpdir = directory, fileext = ".png")

@@ -1,0 +1,1349 @@
+{
+ "version": 1,
+ "kind": "bulk-atacseq",
+ "language": "r",
+ "name": "Made-up LNCaP-style study",
+ "inputs": [
+  {
+   "role": "counts",
+   "file": "results/peaks/region_counts.tsv",
+   "sha256": "fadaa41a3204b5103df80e14d9cc080a43d180ef50d7f468979049f010c6d739",
+   "source": "results/peaks/region_counts.tsv",
+   "bytes": 12214
+  }
+ ],
+ "reads": {
+  "selection": {
+   "organism": "human",
+   "samples": [
+    {
+     "name": "Vehicle_1",
+     "included": true,
+     "lanes": [
+      {
+       "lane": "L001",
+       "read1": {
+        "path": "/data/lncap-atac/Vehicle_1_L001_R1_001.fastq.gz",
+        "bytes": 1347500000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/Vehicle_1_L001_R2_001.fastq.gz",
+        "bytes": 1347500000
+       }
+      },
+      {
+       "lane": "L002",
+       "read1": {
+        "path": "/data/lncap-atac/Vehicle_1_L002_R1_001.fastq.gz",
+        "bytes": 1347500000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/Vehicle_1_L002_R2_001.fastq.gz",
+        "bytes": 1347500000
+       }
+      }
+     ]
+    },
+    {
+     "name": "Vehicle_2",
+     "included": true,
+     "lanes": [
+      {
+       "lane": "L001",
+       "read1": {
+        "path": "/data/lncap-atac/Vehicle_2_L001_R1_001.fastq.gz",
+        "bytes": 1387500000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/Vehicle_2_L001_R2_001.fastq.gz",
+        "bytes": 1387500000
+       }
+      },
+      {
+       "lane": "L002",
+       "read1": {
+        "path": "/data/lncap-atac/Vehicle_2_L002_R1_001.fastq.gz",
+        "bytes": 1387500000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/Vehicle_2_L002_R2_001.fastq.gz",
+        "bytes": 1387500000
+       }
+      }
+     ]
+    },
+    {
+     "name": "Vehicle_3",
+     "included": true,
+     "lanes": [
+      {
+       "lane": "L001",
+       "read1": {
+        "path": "/data/lncap-atac/Vehicle_3_L001_R1_001.fastq.gz",
+        "bytes": 1727500000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/Vehicle_3_L001_R2_001.fastq.gz",
+        "bytes": 1727500000
+       }
+      },
+      {
+       "lane": "L002",
+       "read1": {
+        "path": "/data/lncap-atac/Vehicle_3_L002_R1_001.fastq.gz",
+        "bytes": 1727500000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/Vehicle_3_L002_R2_001.fastq.gz",
+        "bytes": 1727500000
+       }
+      }
+     ]
+    },
+    {
+     "name": "R1881_1",
+     "included": true,
+     "lanes": [
+      {
+       "lane": "L001",
+       "read1": {
+        "path": "/data/lncap-atac/R1881_1_L001_R1_001.fastq.gz",
+        "bytes": 1895000000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/R1881_1_L001_R2_001.fastq.gz",
+        "bytes": 1895000000
+       }
+      },
+      {
+       "lane": "L002",
+       "read1": {
+        "path": "/data/lncap-atac/R1881_1_L002_R1_001.fastq.gz",
+        "bytes": 1895000000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/R1881_1_L002_R2_001.fastq.gz",
+        "bytes": 1895000000
+       }
+      }
+     ]
+    },
+    {
+     "name": "R1881_2",
+     "included": true,
+     "lanes": [
+      {
+       "lane": "L001",
+       "read1": {
+        "path": "/data/lncap-atac/R1881_2_L001_R1_001.fastq.gz",
+        "bytes": 1670000000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/R1881_2_L001_R2_001.fastq.gz",
+        "bytes": 1670000000
+       }
+      },
+      {
+       "lane": "L002",
+       "read1": {
+        "path": "/data/lncap-atac/R1881_2_L002_R1_001.fastq.gz",
+        "bytes": 1670000000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/R1881_2_L002_R2_001.fastq.gz",
+        "bytes": 1670000000
+       }
+      }
+     ]
+    },
+    {
+     "name": "R1881_3",
+     "included": true,
+     "lanes": [
+      {
+       "lane": "L001",
+       "read1": {
+        "path": "/data/lncap-atac/R1881_3_L001_R1_001.fastq.gz",
+        "bytes": 1602500000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/R1881_3_L001_R2_001.fastq.gz",
+        "bytes": 1602500000
+       }
+      },
+      {
+       "lane": "L002",
+       "read1": {
+        "path": "/data/lncap-atac/R1881_3_L002_R1_001.fastq.gz",
+        "bytes": 1602500000
+       },
+       "read2": {
+        "path": "/data/lncap-atac/R1881_3_L002_R2_001.fastq.gz",
+        "bytes": 1602500000
+       }
+      }
+     ]
+    }
+   ],
+   "sample_sheet": null
+  },
+  "reference": null,
+  "tools": [],
+  "counts": "results/peaks/region_counts.tsv",
+  "pipeline": {
+   "name": "nf-core/atacseq",
+   "release": "2.2.0dev",
+   "commit": "73155d2b59d37f521e3f00228d559031d2e7847f",
+   "nextflow_version": "26.10.7",
+   "java_version": "21.0.13.1",
+   "container": null,
+   "reference": {
+    "organism": "human",
+    "release": "50",
+    "genome": "GRCh38.p14",
+    "index": "full",
+    "folder": "/references/human-50/full-salmon-2.12.0",
+    "salmon_version": "2.12.0"
+   },
+   "gencode": false,
+   "star_index": null,
+   "star_built_here": false,
+   "counts": "results/peaks/region_counts.tsv",
+   "samples": [
+    "Vehicle_1",
+    "Vehicle_2",
+    "Vehicle_3",
+    "R1881_1",
+    "R1881_2",
+    "R1881_3"
+   ],
+   "atac": {
+    "bwa_index": null,
+    "bwa_version": "0.7.19",
+    "bwa_built_here": false,
+    "reference_files": [
+     {
+      "label": "Filtered annotation",
+      "path": "/references/human-50/atacseq/genes.on_assembly.gtf",
+      "source": "made-up.gtf",
+      "sha256": null,
+      "bytes": null,
+      "ready": true
+     }
+    ],
+    "macs_gsize": 100000,
+    "mito_name": null,
+    "samples": [],
+    "group_tracks_skipped": false,
+    "outputs": {
+     "regions": "results/peaks/regions.bed",
+     "library_sizes": "results/peaks/library_sizes.tsv",
+     "region_count": 300,
+     "peaks": [],
+     "tracks": [],
+     "ataqv_report": null,
+     "genome": {
+      "path": "results/pipeline/genome/genome.fa",
+      "label": "Genome",
+      "sample": null,
+      "group": null,
+      "bytes": 100000
+     }
+    }
+   }
+  },
+  "atac": {
+   "assignments": [
+    {
+     "sample": "Vehicle_1",
+     "group": "Vehicle",
+     "replicate": 1
+    },
+    {
+     "sample": "Vehicle_2",
+     "group": "Vehicle",
+     "replicate": 2
+    },
+    {
+     "sample": "Vehicle_3",
+     "group": "Vehicle",
+     "replicate": 3
+    },
+    {
+     "sample": "R1881_1",
+     "group": "R1881",
+     "replicate": 1
+    },
+    {
+     "sample": "R1881_2",
+     "group": "R1881",
+     "replicate": 2
+    },
+    {
+     "sample": "R1881_3",
+     "group": "R1881",
+     "replicate": 3
+    }
+   ],
+   "needs_confirmation": false
+  }
+ },
+ "steps": [
+  {
+   "id": "reads",
+   "status": "done"
+  },
+  {
+   "id": "find-peaks",
+   "status": "done",
+   "sentence": "300 consensus regions counted across 6 samples."
+  },
+  {
+   "id": "read-quality",
+   "status": "done"
+  },
+  {
+   "id": "samples",
+   "status": "done",
+   "checks": [
+    {
+     "outcome": "pass",
+     "text": "2 groups: Vehicle (3), R1881 (3). Vehicle is the reference, the group the others are compared with; move another group to the top to change it."
+    }
+   ],
+   "sentence": "2 groups: Vehicle (3), R1881 (3). Vehicle is the reference, the group the others are compared with; move another group to the top to change it.",
+   "methods": "Group (Vehicle: Vehicle_1, Vehicle_2, Vehicle_3; R1881: R1881_1, R1881_2, R1881_3)"
+  },
+  {
+   "id": "quality",
+   "status": "done",
+   "requests": [
+    {
+     "action": "load",
+     "file": "results/peaks/region_counts.tsv",
+     "name": "region_counts"
+    },
+    {
+     "action": "plot",
+     "plot": "library_sizes",
+     "table": "region_counts",
+     "settings": {
+      "gene": "region_id",
+      "mean_log": false,
+      "samples": [
+       "Vehicle_1",
+       "Vehicle_2",
+       "Vehicle_3",
+       "R1881_1",
+       "R1881_2",
+       "R1881_3"
+      ],
+      "values": "counts",
+      "groups": [
+       [
+        "Vehicle_1",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_2",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_3",
+        "Vehicle"
+       ],
+       [
+        "R1881_1",
+        "R1881"
+       ],
+       [
+        "R1881_2",
+        "R1881"
+       ],
+       [
+        "R1881_3",
+        "R1881"
+       ]
+      ],
+      "group_levels": [
+       "Vehicle",
+       "R1881"
+      ],
+      "group_name": "Group",
+      "omnibus": false,
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "library_sizes": "results/peaks/library_sizes.tsv",
+      "regions": true
+     }
+    },
+    {
+     "action": "plot",
+     "plot": "count_distribution",
+     "table": "region_counts",
+     "settings": {
+      "gene": "region_id",
+      "mean_log": false,
+      "samples": [
+       "Vehicle_1",
+       "Vehicle_2",
+       "Vehicle_3",
+       "R1881_1",
+       "R1881_2",
+       "R1881_3"
+      ],
+      "values": "counts",
+      "groups": [
+       [
+        "Vehicle_1",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_2",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_3",
+        "Vehicle"
+       ],
+       [
+        "R1881_1",
+        "R1881"
+       ],
+       [
+        "R1881_2",
+        "R1881"
+       ],
+       [
+        "R1881_3",
+        "R1881"
+       ]
+      ],
+      "group_levels": [
+       "Vehicle",
+       "R1881"
+      ],
+      "group_name": "Group",
+      "omnibus": false,
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "library_sizes": "results/peaks/library_sizes.tsv",
+      "regions": true
+     }
+    },
+    {
+     "action": "plot",
+     "plot": "pca",
+     "table": "region_counts",
+     "settings": {
+      "gene": "region_id",
+      "mean_log": false,
+      "samples": [
+       "Vehicle_1",
+       "Vehicle_2",
+       "Vehicle_3",
+       "R1881_1",
+       "R1881_2",
+       "R1881_3"
+      ],
+      "values": "counts",
+      "groups": [
+       [
+        "Vehicle_1",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_2",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_3",
+        "Vehicle"
+       ],
+       [
+        "R1881_1",
+        "R1881"
+       ],
+       [
+        "R1881_2",
+        "R1881"
+       ],
+       [
+        "R1881_3",
+        "R1881"
+       ]
+      ],
+      "group_levels": [
+       "Vehicle",
+       "R1881"
+      ],
+      "group_name": "Group",
+      "omnibus": false,
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "library_sizes": "results/peaks/library_sizes.tsv",
+      "regions": true
+     }
+    },
+    {
+     "action": "plot",
+     "plot": "correlation",
+     "table": "region_counts",
+     "settings": {
+      "gene": "region_id",
+      "mean_log": false,
+      "samples": [
+       "Vehicle_1",
+       "Vehicle_2",
+       "Vehicle_3",
+       "R1881_1",
+       "R1881_2",
+       "R1881_3"
+      ],
+      "values": "counts",
+      "groups": [
+       [
+        "Vehicle_1",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_2",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_3",
+        "Vehicle"
+       ],
+       [
+        "R1881_1",
+        "R1881"
+       ],
+       [
+        "R1881_2",
+        "R1881"
+       ],
+       [
+        "R1881_3",
+        "R1881"
+       ]
+      ],
+      "group_levels": [
+       "Vehicle",
+       "R1881"
+      ],
+      "group_name": "Group",
+      "omnibus": false,
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "library_sizes": "results/peaks/library_sizes.tsv",
+      "regions": true
+     }
+    },
+    {
+     "action": "quality",
+     "table": "region_counts",
+     "settings": {
+      "gene": "region_id",
+      "mean_log": false,
+      "samples": [
+       "Vehicle_1",
+       "Vehicle_2",
+       "Vehicle_3",
+       "R1881_1",
+       "R1881_2",
+       "R1881_3"
+      ],
+      "values": "counts",
+      "groups": [
+       [
+        "Vehicle_1",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_2",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_3",
+        "Vehicle"
+       ],
+       [
+        "R1881_1",
+        "R1881"
+       ],
+       [
+        "R1881_2",
+        "R1881"
+       ],
+       [
+        "R1881_3",
+        "R1881"
+       ]
+      ],
+      "group_levels": [
+       "Vehicle",
+       "R1881"
+      ],
+      "group_name": "Group",
+      "omnibus": false,
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "library_sizes": "results/peaks/library_sizes.tsv",
+      "regions": true
+     }
+    }
+   ],
+   "outputs": [
+    "results/figures/quality-check-library-sizes.png",
+    "results/figures/quality-check-count-distribution.png",
+    "results/figures/quality-check-pca.png",
+    "results/figures/quality-check-sample-correlation.png"
+   ],
+   "figures": [
+    {
+     "file": "results/figures/quality-check-library-sizes.png",
+     "label": "Library sizes",
+     "plot": "library_sizes",
+     "table": "region_counts"
+    },
+    {
+     "file": "results/figures/quality-check-count-distribution.png",
+     "label": "Count distribution",
+     "plot": "count_distribution",
+     "table": "region_counts"
+    },
+    {
+     "file": "results/figures/quality-check-pca.png",
+     "label": "PCA",
+     "plot": "pca",
+     "table": "region_counts"
+    },
+    {
+     "file": "results/figures/quality-check-sample-correlation.png",
+     "label": "Sample correlation",
+     "plot": "correlation",
+     "table": "region_counts"
+    }
+   ],
+   "checks": [
+    {
+     "outcome": "pass",
+     "text": "Library sizes are similar: 1.7 to 2.4 million usable fragments."
+    },
+    {
+     "outcome": "pass",
+     "text": "Each sample is most like its own group."
+    }
+   ],
+   "sentence": "No warnings.",
+   "methods": "Library sizes are each sample's usable fragments after nf-core's filters; the part counted in the consensus regions is drawn inside each bar. The count distribution shows log2(raw count + 1) across regions for each sample. Samples were compared by the Pearson correlation of log2 counts per million (+1) over the 300 most variable regions.",
+   "facts": {
+    "checks": [
+     {
+      "outcome": "pass",
+      "text": "Library sizes are similar: 1.7 to 2.4 million usable fragments."
+     },
+     {
+      "outcome": "pass",
+      "text": "Each sample is most like its own group."
+     }
+    ],
+    "libraries": [
+     {
+      "millions": 2,
+      "sample": "Vehicle_1"
+     },
+     {
+      "millions": 2.3,
+      "sample": "Vehicle_2"
+     },
+     {
+      "millions": 1.8,
+      "sample": "Vehicle_3"
+     },
+     {
+      "millions": 2.4,
+      "sample": "R1881_1"
+     },
+     {
+      "millions": 2,
+      "sample": "R1881_2"
+     },
+     {
+      "millions": 1.7,
+      "sample": "R1881_3"
+     }
+    ],
+    "methods": "Library sizes are each sample's usable fragments after nf-core's filters; the part counted in the consensus regions is drawn inside each bar. The count distribution shows log2(raw count + 1) across regions for each sample. Samples were compared by the Pearson correlation of log2 counts per million (+1) over the 300 most variable regions."
+   }
+  },
+  {
+   "id": "nearby-genes",
+   "status": "done",
+   "requests": [
+    {
+     "action": "load",
+     "file": "results/peaks/region_counts.tsv",
+     "name": "region_counts"
+    },
+    {
+     "action": "atac_nearby",
+     "table": "region_counts",
+     "settings": {
+      "gene": "region_id",
+      "promoter": 3000,
+      "output": "regions_nearby",
+      "regions": "results/peaks/regions.bed",
+      "gtf": "/references/human-50/atacseq/genes.on_assembly.gtf",
+      "gene_table": "/references/human-50/chipseeker-genes",
+      "directory": "results/nearby"
+     }
+    }
+   ],
+   "outputs": [
+    "results/nearby/regions_nearby.csv",
+    "results/figures/nearby-genes-places.png",
+    "results/figures/nearby-genes-distance.png"
+   ],
+   "figures": [
+    {
+     "file": "results/figures/nearby-genes-places.png",
+     "label": "Where the regions fall"
+    },
+    {
+     "file": "results/figures/nearby-genes-distance.png",
+     "label": "Distance to the nearest gene start"
+    }
+   ],
+   "sentence": "300 regions near 40 genes; 100% at promoters.",
+   "methods": "Each consensus region's nearest gene, its distance from that gene's start and where it falls came from ChIPseeker's annotatePeak, with promoters within 3,000 bases of a gene start, on a gene table made from the analysis's GENCODE annotation by txdbmaker. R 4.6.2; ChIPseeker 1.48.1, txdbmaker 1.8.0.",
+   "facts": {
+    "gene_table_built": true,
+    "genes": 40,
+    "methods": "Each consensus region's nearest gene, its distance from that gene's start and where it falls came from ChIPseeker's annotatePeak, with promoters within 3,000 bases of a gene start, on a gene table made from the analysis's GENCODE annotation by txdbmaker. R 4.6.2; ChIPseeker 1.48.1, txdbmaker 1.8.0.",
+    "places": [
+     {
+      "place": "Promoter (≤ 1 kb)",
+      "share": 71.3333333333333
+     },
+     {
+      "place": "Promoter (1–2 kb)",
+      "share": 28.6666666666667
+     }
+    ],
+    "promoters": 100,
+    "regions": 300
+   }
+  },
+  {
+   "id": "changed",
+   "status": "done",
+   "requests": [
+    {
+     "action": "load",
+     "file": "results/peaks/region_counts.tsv",
+     "name": "region_counts"
+    },
+    {
+     "action": "differential",
+     "table": "region_counts",
+     "settings": {
+      "method": "deseq2",
+      "design": {
+       "formula": "~ Group",
+       "factors": [
+        {
+         "name": "Group",
+         "levels": [
+          "Vehicle",
+          "R1881"
+         ],
+         "assignments": [
+          [
+           "Vehicle_1",
+           "Vehicle"
+          ],
+          [
+           "Vehicle_2",
+           "Vehicle"
+          ],
+          [
+           "Vehicle_3",
+           "Vehicle"
+          ],
+          [
+           "R1881_1",
+           "R1881"
+          ],
+          [
+           "R1881_2",
+           "R1881"
+          ],
+          [
+           "R1881_3",
+           "R1881"
+          ]
+         ]
+        }
+       ]
+      },
+      "batch": {
+       "mode": "none"
+      },
+      "shrink": false,
+      "quality_weights": false,
+      "gene": "region_id",
+      "label": "nearest_gene",
+      "samples": [
+       "Vehicle_1",
+       "Vehicle_2",
+       "Vehicle_3",
+       "R1881_1",
+       "R1881_2",
+       "R1881_3"
+      ],
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "outputs": [
+       {
+        "name": "region_counts_deseq2_R1881_vs_Vehicle",
+        "comparison": {
+         "higher": "R1881",
+         "lower": "Vehicle"
+        },
+        "contrast": {
+         "kind": "levels",
+         "factor": "Group",
+         "higher": "R1881",
+         "lower": "Vehicle"
+        }
+       }
+      ],
+      "normalized": "region_counts_deseq2_normalized",
+      "directory": "results",
+      "library_sizes": "results/peaks/library_sizes.tsv",
+      "normalise": "library",
+      "annotation_file": "results/nearby/regions_nearby.csv"
+     }
+    },
+    {
+     "action": "plot",
+     "plot": "ma",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle",
+     "settings": {
+      "gene": "region_id",
+      "fc": "log2FoldChange",
+      "padj": "padj",
+      "mean": "baseMean",
+      "mean_log": false,
+      "samples": [
+       "Vehicle_1",
+       "Vehicle_2",
+       "Vehicle_3",
+       "R1881_1",
+       "R1881_2",
+       "R1881_3"
+      ],
+      "values": "logged",
+      "groups": [
+       [
+        "Vehicle_1",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_2",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_3",
+        "Vehicle"
+       ],
+       [
+        "R1881_1",
+        "R1881"
+       ],
+       [
+        "R1881_2",
+        "R1881"
+       ],
+       [
+        "R1881_3",
+        "R1881"
+       ]
+      ],
+      "group_levels": [
+       "Vehicle",
+       "R1881"
+      ],
+      "group_name": "Group",
+      "expression_table": "region_counts_deseq2_normalized",
+      "omnibus": false,
+      "comparison": {
+       "higher": "R1881",
+       "lower": "Vehicle"
+      },
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "label": "nearest_gene",
+      "regions": true
+     }
+    },
+    {
+     "action": "plot",
+     "plot": "volcano",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle",
+     "settings": {
+      "gene": "region_id",
+      "fc": "log2FoldChange",
+      "padj": "padj",
+      "mean": "baseMean",
+      "mean_log": false,
+      "samples": [
+       "Vehicle_1",
+       "Vehicle_2",
+       "Vehicle_3",
+       "R1881_1",
+       "R1881_2",
+       "R1881_3"
+      ],
+      "values": "logged",
+      "groups": [
+       [
+        "Vehicle_1",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_2",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_3",
+        "Vehicle"
+       ],
+       [
+        "R1881_1",
+        "R1881"
+       ],
+       [
+        "R1881_2",
+        "R1881"
+       ],
+       [
+        "R1881_3",
+        "R1881"
+       ]
+      ],
+      "group_levels": [
+       "Vehicle",
+       "R1881"
+      ],
+      "group_name": "Group",
+      "expression_table": "region_counts_deseq2_normalized",
+      "omnibus": false,
+      "comparison": {
+       "higher": "R1881",
+       "lower": "Vehicle"
+      },
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "label": "nearest_gene",
+      "regions": true
+     }
+    },
+    {
+     "action": "plot",
+     "plot": "results_heatmap",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle",
+     "settings": {
+      "gene": "region_id",
+      "fc": "log2FoldChange",
+      "padj": "padj",
+      "mean": "baseMean",
+      "mean_log": false,
+      "samples": [
+       "Vehicle_1",
+       "Vehicle_2",
+       "Vehicle_3",
+       "R1881_1",
+       "R1881_2",
+       "R1881_3"
+      ],
+      "values": "logged",
+      "groups": [
+       [
+        "Vehicle_1",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_2",
+        "Vehicle"
+       ],
+       [
+        "Vehicle_3",
+        "Vehicle"
+       ],
+       [
+        "R1881_1",
+        "R1881"
+       ],
+       [
+        "R1881_2",
+        "R1881"
+       ],
+       [
+        "R1881_3",
+        "R1881"
+       ]
+      ],
+      "group_levels": [
+       "Vehicle",
+       "R1881"
+      ],
+      "group_name": "Group",
+      "expression_table": "region_counts_deseq2_normalized",
+      "omnibus": false,
+      "comparison": {
+       "higher": "R1881",
+       "lower": "Vehicle"
+      },
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "label": "nearest_gene",
+      "regions": true
+     }
+    }
+   ],
+   "outputs": [
+    "results/region_counts_deseq2_R1881_vs_Vehicle.csv",
+    "results/region_counts_deseq2_normalized.csv",
+    "results/figures/find-changed-genes-ma-r1881-vs-vehicle-f5f6a7cab0bf.png",
+    "results/figures/find-changed-genes-volcano-r1881-vs-vehicle-f5f6a7cab0bf.png",
+    "results/figures/find-changed-genes-heatmap-r1881-vs-vehicle-f5f6a7cab0bf.png"
+   ],
+   "figures": [
+    {
+     "file": "results/figures/find-changed-genes-ma-r1881-vs-vehicle-f5f6a7cab0bf.png",
+     "label": "MA plot",
+     "plot": "ma",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle"
+    },
+    {
+     "file": "results/figures/find-changed-genes-volcano-r1881-vs-vehicle-f5f6a7cab0bf.png",
+     "label": "Volcano",
+     "plot": "volcano",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle"
+    },
+    {
+     "file": "results/figures/find-changed-genes-heatmap-r1881-vs-vehicle-f5f6a7cab0bf.png",
+     "label": "Heatmap",
+     "plot": "results_heatmap",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle"
+    }
+   ],
+   "checks": [
+    {
+     "outcome": "pass",
+     "text": "2 groups: Vehicle (3), R1881 (3). Vehicle is the reference, the group the others are compared with; move another group to the top to change it."
+    }
+   ],
+   "sentence": "DESeq2 used ~Group with a Wald test. R1881 vs Vehicle: 80 changed.",
+   "methods": "DESeq2 used ~Group with a Wald test. Batch handling: none. Counts were normalised by each sample's usable fragments, the whole library (DiffBind's default). R 4.6.2; DESeq2 1.52.0.",
+   "facts": {
+    "comparisons": [
+     {
+      "counts": {
+       "down": 20,
+       "missing": 0,
+       "tested": 300,
+       "top_down": [
+        "TBP",
+        "PKM",
+        "HPRT1",
+        "UBC",
+        "TPI1"
+       ],
+       "top_up": [
+        "NKX3-1",
+        "PMEPA1",
+        "FKBP5",
+        "TMPRSS2",
+        "NKX3-1"
+       ],
+       "up": 60
+      },
+      "table": "region_counts_deseq2_R1881_vs_Vehicle"
+     }
+    ],
+    "formula": "~Group",
+    "methods": "DESeq2 used ~Group with a Wald test. Batch handling: none. Counts were normalised by each sample's usable fragments, the whole library (DiffBind's default). R 4.6.2; DESeq2 1.52.0.",
+    "test": "a Wald test"
+   }
+  },
+  {
+   "id": "motifs",
+   "status": "done",
+   "requests": [
+    {
+     "action": "load",
+     "file": "results/region_counts_deseq2_R1881_vs_Vehicle.csv",
+     "name": "region_counts_deseq2_R1881_vs_Vehicle"
+    },
+    {
+     "action": "atac_motifs",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle",
+     "settings": {
+      "gene": "region_id",
+      "fc": "log2FoldChange",
+      "padj": "padj",
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "per_bin": 2000,
+      "seed": 1,
+      "width": 200,
+      "cores": 4,
+      "output": "motifs_region_counts_deseq2_R1881_vs_Vehicle",
+      "comparison": {
+       "higher": "R1881",
+       "lower": "Vehicle"
+      },
+      "regions": "results/peaks/regions.bed",
+      "genome": "results/pipeline/genome/genome.fa",
+      "jaspar": "results/motifs/JASPAR2024.sqlite",
+      "jaspar_url": "https://jaspar2022.genereg.net/download/database/JASPAR2024.sqlite",
+      "jaspar_bytes": 11755520,
+      "jaspar_md5": "0c3f2b6767c326447d65d48a724f2048",
+      "directory": "results/motifs/motifs_region_counts_deseq2_R1881_vs_Vehicle"
+     }
+    }
+   ],
+   "outputs": [
+    "results/motifs/motifs_region_counts_deseq2_R1881_vs_Vehicle/enriched_motifs.csv",
+    "results/figures/motifs-heatmap-motifs_region_counts_deseq2_R1881_vs_Vehicle.png",
+    "results/figures/motifs-bins-motifs_region_counts_deseq2_R1881_vs_Vehicle.png"
+   ],
+   "figures": [
+    {
+     "file": "results/figures/motifs-heatmap-motifs_region_counts_deseq2_R1881_vs_Vehicle.png",
+     "label": "Motifs by bin"
+    },
+    {
+     "file": "results/figures/motifs-bins-motifs_region_counts_deseq2_R1881_vs_Vehicle.png",
+     "label": "The bins"
+    }
+   ],
+   "sentence": "Most opened: HSF2 and ZBTB12 motifs\nNo motif stands out in the most closed bin",
+   "methods": "Motifs were tested with monaLisa's calcBinnedMotifEnrR, which follows HOMER's findMotifsGenome.pl, on JASPAR 2024's core vertebrate motifs, each bin against the others with GC correction. The 80 changed regions were split by log2 fold change into five bins, the closed and opened regions apart, with the unchanged regions as a reference bin between them, and at most 2,000 regions were picked from each bin (seed 1); each was read as the 200 bases around its summit. R 4.6.2; monaLisa 1.18.0, TFBSTools 1.50.0, Biostrings 2.80.2.",
+   "facts": {
+    "comparisons": [
+     {
+      "bins": [
+       {
+        "label": "-3.2 to -2.6",
+        "regions": 10,
+        "used": 10
+       },
+       {
+        "label": "-2.6 to -2.1",
+        "regions": 10,
+        "used": 10
+       },
+       {
+        "label": "unchanged",
+        "regions": 220,
+        "used": 220
+       },
+       {
+        "label": "2.1 to 2.5",
+        "regions": 20,
+        "used": 20
+       },
+       {
+        "label": "2.5 to 2.7",
+        "regions": 20,
+        "used": 20
+       },
+       {
+        "label": "2.7 to 3.1",
+        "regions": 20,
+        "used": 20
+       }
+      ],
+      "changed": 80,
+      "closed": [],
+      "comparison": "R1881 vs Vehicle",
+      "enriched": 3,
+      "file": "results/motifs/motifs_region_counts_deseq2_R1881_vs_Vehicle/enriched_motifs.csv",
+      "methods": "Motifs were tested with monaLisa's calcBinnedMotifEnrR, which follows HOMER's findMotifsGenome.pl, on JASPAR 2024's core vertebrate motifs, each bin against the others with GC correction. The 80 changed regions were split by log2 fold change into five bins, the closed and opened regions apart, with the unchanged regions as a reference bin between them, and at most 2,000 regions were picked from each bin (seed 1); each was read as the 200 bases around its summit. R 4.6.2; monaLisa 1.18.0, TFBSTools 1.50.0, Biostrings 2.80.2.",
+      "most_closed": 0,
+      "most_opened": 2,
+      "motifs": 879,
+      "opened": [
+       "HSF2",
+       "ZBTB12"
+      ],
+      "table": "motifs_region_counts_deseq2_R1881_vs_Vehicle",
+      "unchanged": 220,
+      "unchanged_used": 220,
+      "used": 80
+     }
+    ]
+   }
+  },
+  {
+   "id": "pathways",
+   "status": "done",
+   "requests": [
+    {
+     "action": "load",
+     "file": "results/region_counts_deseq2_R1881_vs_Vehicle.csv",
+     "name": "region_counts_deseq2_R1881_vs_Vehicle"
+    },
+    {
+     "action": "enrich",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle",
+     "settings": {
+      "gene": "nearest_gene_id",
+      "ids": "ensembl",
+      "organism": "human",
+      "fc": "log2FoldChange",
+      "padj": "padj",
+      "pvalue": "pvalue",
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      },
+      "choices": {
+       "method": "cluster_profiler",
+       "sets": "go_bp",
+       "term_padj": 0.05,
+       "min_size": 10,
+       "max_size": 500,
+       "simplify": false
+      },
+      "comparison": {
+       "higher": "R1881",
+       "lower": "Vehicle"
+      },
+      "object": "region_counts_deseq2_R1881_vs_Vehicle_go_bp_2",
+      "tables": [
+       "region_counts_deseq2_R1881_vs_Vehicle_go_bp_2_up",
+       "region_counts_deseq2_R1881_vs_Vehicle_go_bp_2_down"
+      ],
+      "directory": "results",
+      "regions": {
+       "place": "place",
+       "promoters_only": false
+      }
+     }
+    },
+    {
+     "action": "plot",
+     "plot": "enrichment_dot",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle_go_bp_2",
+     "settings": {
+      "mean_log": false,
+      "samples": [],
+      "groups": [],
+      "omnibus": false,
+      "comparison": {
+       "higher": "R1881",
+       "lower": "Vehicle"
+      },
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      }
+     }
+    },
+    {
+     "action": "plot",
+     "plot": "enrichment_bar",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle_go_bp_2",
+     "settings": {
+      "mean_log": false,
+      "samples": [],
+      "groups": [],
+      "omnibus": false,
+      "comparison": {
+       "higher": "R1881",
+       "lower": "Vehicle"
+      },
+      "cutoffs": {
+       "padj": 0.05,
+       "lfc": 1.0
+      }
+     }
+    }
+   ],
+   "outputs": [
+    "results/region_counts_deseq2_R1881_vs_Vehicle_go_bp_2_up.csv",
+    "results/region_counts_deseq2_R1881_vs_Vehicle_go_bp_2_down.csv",
+    "results/region_counts_deseq2_R1881_vs_Vehicle_go_bp_2.rds",
+    "results/figures/pathways-dot-r1881-vs-vehicle-f5f6a7cab0bf.png",
+    "results/figures/pathways-bar-r1881-vs-vehicle-f5f6a7cab0bf.png"
+   ],
+   "figures": [
+    {
+     "file": "results/figures/pathways-dot-r1881-vs-vehicle-f5f6a7cab0bf.png",
+     "label": "Dot plot",
+     "plot": "enrichment_dot",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle_go_bp_2"
+    },
+    {
+     "file": "results/figures/pathways-bar-r1881-vs-vehicle-f5f6a7cab0bf.png",
+     "label": "Bar plot",
+     "plot": "enrichment_bar",
+     "table": "region_counts_deseq2_R1881_vs_Vehicle_go_bp_2"
+    }
+   ],
+   "sentence": "R1881 vs Vehicle: 0 terms for the genes higher and 3 for those lower, from 40 genes tested.",
+   "methods": "Over-representation analysis with clusterProfiler, run through PubOmixR's runEnrichment: the 8 genes nearest to opened regions and the 16 genes nearest to closed regions (adjusted p below 0.05 and |log2 fold change| above 1) were tested apart against the 40 genes nearest to a tested region (the background), for Gene Ontology biological process terms from org.Hs.eg.db 3.23.1. Terms with a Benjamini-Hochberg adjusted p below 0.05 were kept, from gene sets of 10 to 500 genes. R 4.6.2; PubOmixR 0.2.0 (commit 47cae53), clusterProfiler 4.20.3, org.Hs.eg.db 3.23.1.",
+   "facts": {
+    "comparisons": [
+     {
+      "counts": {
+       "down": 3,
+       "down_genes": 16,
+       "methods": "Over-representation analysis with clusterProfiler, run through PubOmixR's runEnrichment: the 8 genes nearest to opened regions and the 16 genes nearest to closed regions (adjusted p below 0.05 and |log2 fold change| above 1) were tested apart against the 40 genes nearest to a tested region (the background), for Gene Ontology biological process terms from org.Hs.eg.db 3.23.1. Terms with a Benjamini-Hochberg adjusted p below 0.05 were kept, from gene sets of 10 to 500 genes. R 4.6.2; PubOmixR 0.2.0 (commit 47cae53), clusterProfiler 4.20.3, org.Hs.eg.db 3.23.1.",
+       "no_symbol": 0,
+       "tested": 40,
+       "up": 0,
+       "up_genes": 8
+      },
+      "table": "region_counts_deseq2_R1881_vs_Vehicle_go_bp_2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "report",
+   "status": "done",
+   "outputs": [
+    "report.qmd"
+   ],
+   "methods": "The peaks were found with nf-core/atacseq 2.2.0dev at commit 73155d2 on Nextflow 26.10.7, with nf-core's default settings and narrow peaks: reads were trimmed with Trim Galore, aligned with BWA 0.7.19 to GENCODE 50 (GRCh38.p14), duplicates were marked with Picard, no problem-region list was used, and MACS3 found each sample's peaks with an effective genome size of 100,000. Every sample's peaks were merged into 300 consensus regions, counted with featureCounts. Read quality was judged by ENCODE's ATAC-seq standards.\n\nGroup (Vehicle: Vehicle_1, Vehicle_2, Vehicle_3; R1881: R1881_1, R1881_2, R1881_3)\n\nLibrary sizes are each sample's usable fragments after nf-core's filters; the part counted in the consensus regions is drawn inside each bar. The count distribution shows log2(raw count + 1) across regions for each sample. Samples were compared by the Pearson correlation of log2 counts per million (+1) over the 300 most variable regions.\n\nEach consensus region's nearest gene, its distance from that gene's start and where it falls came from ChIPseeker's annotatePeak, with promoters within 3,000 bases of a gene start, on a gene table made from the analysis's GENCODE annotation by txdbmaker. R 4.6.2; ChIPseeker 1.48.1, txdbmaker 1.8.0.\n\nDESeq2 used ~Group with a Wald test. Batch handling: none. Counts were normalised by each sample's usable fragments, the whole library (DiffBind's default). R 4.6.2; DESeq2 1.52.0.\n\nMotifs were tested with monaLisa's calcBinnedMotifEnrR, which follows HOMER's findMotifsGenome.pl, on JASPAR 2024's core vertebrate motifs, each bin against the others with GC correction. The 80 changed regions were split by log2 fold change into five bins, the closed and opened regions apart, with the unchanged regions as a reference bin between them, and at most 2,000 regions were picked from each bin (seed 1); each was read as the 200 bases around its summit. R 4.6.2; monaLisa 1.18.0, TFBSTools 1.50.0, Biostrings 2.80.2.\n\nOver-representation analysis with clusterProfiler, run through PubOmixR's runEnrichment: the 8 genes nearest to opened regions and the 16 genes nearest to closed regions (adjusted p below 0.05 and |log2 fold change| above 1) were tested apart against the 40 genes nearest to a tested region (the background), for Gene Ontology biological process terms from org.Hs.eg.db 3.23.1. Terms with a Benjamini-Hochberg adjusted p below 0.05 were kept, from gene sets of 10 to 500 genes. R 4.6.2; PubOmixR 0.2.0 (commit 47cae53), clusterProfiler 4.20.3, org.Hs.eg.db 3.23.1."
+  }
+ ],
+ "report_file": "report.qmd",
+ "report_sha256": "f108bb8a36ed4f0f32459f30544d88aa50558d646d4045edcaef4562a219739e"
+}

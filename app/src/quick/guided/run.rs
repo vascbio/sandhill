@@ -1033,9 +1033,18 @@ impl Workbench {
         if busy || self.guide.links.with_untracked(|l| l.locating.is_some()) {
             return;
         }
+        // The Bulk Guides' one button writes the report and makes its page
+        // and slides from what the steps saved; nothing runs again, so the
+        // inputs needn't be there (question 807).
+        let slides = self
+            .with_quick_untracked(|q| q.analysis.as_ref().is_some_and(super::slides_report))
+            .unwrap_or(false);
+        let render = render || slides;
         self.update_quick(|q| {
             q.busy = Some(
-                if render {
+                if slides {
+                    "Writing the report, its page and the slides…"
+                } else if render {
                     "Making the report with Quarto…"
                 } else {
                     "Writing the report…"
@@ -1044,7 +1053,7 @@ impl Workbench {
             );
             q.error = None;
         });
-        let check_inputs = render && has_analysis;
+        let check_inputs = render && has_analysis && !slides;
         let wb = self.clone();
         self.task(async move {
             // Writing the source does not read the inputs; making HTML runs

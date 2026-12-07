@@ -2,7 +2,8 @@
 
 Plan for the Report step of the Bulk RNA-seq and Bulk ATAC-seq Guides
 (both in R). Drawn on 2026-12-06 and approved by Juanjose the same day
-with his answers to Q807–Q812 (below). Drawings:
+with his answers to Q807–Q812 (below); built the same day (section 8
+says how it differs). Drawings:
 [`ui/report-slides/report-slides-page.html`](ui/report-slides/report-slides-page.html);
 where they differ from the answers, the answers win.
 
@@ -75,8 +76,9 @@ report can't use the figures the steps already made.
 of running the steps again:
 
 - **Figures** go in as `![caption](results/figures/….png)`.
-  - Each caption names the figure and, when the step made more than one
-    comparison, the comparison: "Volcano · R1881 vs Vehicle".
+  - Each caption names the figure and its comparison: "Volcano · R1881
+    vs Vehicle". A step with two or more comparisons gives each its own
+    heading, with its figures and then its code.
   - Only files the step recorded are placed, never the whole folder.
   - A recorded file that is gone shows as "Missing: … Run Find changed
     regions again."
@@ -263,3 +265,23 @@ Built with this plan:
   - Checks that every figure slide's picture exists.
   - Checks that the scripts are written beside `report.qmd`.
 - The HTML's time is measured on the same project before and after.
+
+## 8. As built (2026-12-06)
+
+- **Time.** On the made-up LNCaP-style ATAC-seq study (300 regions, 6
+  samples), `quarto render report.qmd` took 29.7 s before (DESeq2 and the
+  pathways ran again) and 3.4 s after (R only reads the tables' first
+  rows). `report-slides.pptx` takes about 1 s and starts no R.
+- **The slides** are pandoc's own 16:9 (10 × 5.625 in), so Sandhill ships
+  no slide file of its own. Pandoc places each saved picture at about
+  4 × 3 in under the title, with its caption below.
+- **Read quality.** ATAC-seq's four figures are now drawn by the daemon
+  with base R (`assets/quick/atac-read-quality.R`, one function per
+  figure) into `results/figures/read-quality-*.png` and recorded on the
+  step; their scripts call those functions on the measurements in
+  `results/peaks/read_quality_figures/`. RNA-seq's Read quality figures
+  and the two countings' figure are placed in the report and on the
+  slides, but have no script yet: their drawing files take command-line
+  arguments rather than named functions.
+- **While it works,** the footer says "Writing the report, its page and
+  the slides…" as one line, not which file it is on.

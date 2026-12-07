@@ -1049,6 +1049,14 @@ fn agree(r: f64) -> String {
 /// The comparison's paragraph for the report's methods, when ticked: the
 /// other way named, how closely each sample's two counts agree, and the
 /// changed genes both ways once compared.
+/// The two countings' picture, for the report that has their paragraph.
+pub(crate) fn report_figure(project: &Path, analysis: &GuidedAnalysis) -> Option<GuidedFigure> {
+    if !analysis.reads.as_ref()?.compare_in_report {
+        return None;
+    }
+    comparison(project, None).ok().flatten()?.figure
+}
+
 pub(crate) fn report_paragraph(project: &Path, analysis: &GuidedAnalysis) -> Option<String> {
     let reads = analysis.reads.as_ref()?;
     if !reads.compare_in_report {

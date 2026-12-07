@@ -15,7 +15,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
     GUIDED_RECORD, GeneIds, GeoMatchMethod, GuidedAnalysis, GuidedAuthorCounts, GuidedDownload,
-    GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind, GuidedLanguage,
+    GuidedFigure, GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind, GuidedLanguage,
     GuidedMissingInput, GuidedOutcome, GuidedReads, GuidedReportWritten, GuidedStatus, GuidedStep,
     GuidedStepId, QuickCard, QuickRequest, hex,
 };
@@ -745,10 +745,13 @@ pub(crate) fn record_geo_symbol_package(
 pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     // Counted projects from before Read quality already have the measurements.
     let mut compared = None;
+    let mut compared_figure = None;
     if read(project)?.reads.is_some() {
         super::reads::run::read_quality(project)?;
-        // Both counts: the comparison's paragraph, when ticked.
-        compared = super::reads::compare::report_paragraph(project, &read(project)?);
+        // Both counts: the comparison's paragraph and picture, when ticked.
+        let analysis = read(project)?;
+        compared = super::reads::compare::report_paragraph(project, &analysis);
+        compared_figure = super::reads::compare::report_figure(project, &analysis);
     }
     let _lock = record_lock(project)?;
     let mut analysis = read(project)?;
@@ -756,10 +759,40 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
         GuidedLanguage::R => run::write_templates(project)?,
         GuidedLanguage::Python => super::python_run::write_templates(project)?,
     }
-    let text = report_text_with(&analysis, &super::record::today(), compared.as_deref());
+    let today = super::record::today();
+    let exists = |file: &str| project.join(file).is_file();
+    let text = report_text_in(
+        &analysis,
+        &today,
+        compared.as_deref(),
+        compared_figure.as_ref(),
+        &exists,
+    );
     let file = report_target(project, &analysis)?;
     write_atomic(&project.join(&file), text.as_bytes())
         .with_context(|| format!("cannot write {file}"))?;
+    // Bulk RNA-seq and ATAC-seq: the slides' source, the methods to paste
+    // and the scripts, beside the report.
+    let mut beside = Vec::new();
+    let mut scripts = None;
+    if super::report_bulk::applies(&analysis) {
+        let before: Vec<String> = analysis
+            .steps
+            .iter()
+            .find(|step| step.id == GuidedStepId::Report)
+            .map(|step| step.outputs.clone())
+            .unwrap_or_default();
+        beside = super::report_bulk::write_beside(
+            project,
+            &analysis,
+            &file,
+            &today,
+            compared.as_deref(),
+            compared_figure.as_ref(),
+            &before,
+        )?;
+        scripts = Some(super::report_bulk::SCRIPTS.to_owned());
+    }
     let earlier = analysis.report_file.clone();
     analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));
     analysis.report_file = Some(file.clone());
@@ -780,6 +813,7 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
             step.outputs.push(file.clone());
         } else {
             step.outputs = vec![file.clone()];
+            step.outputs.extend(beside);
             step.methods = methods;
         }
     }
@@ -787,6 +821,9 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     Ok(GuidedReportWritten {
         file,
         rendered: None,
+        slides: None,
+        scripts,
+        note: None,
     })
 }
 
@@ -803,6 +840,12 @@ pub fn mark_rendered(project: &Path, html: &str) -> Result<()> {
         step.outputs.push(html.to_string());
     }
     save_record(project, &analysis)
+}
+
+/// What to say when the Bulk Guides' report was written but there is no
+/// Quarto for its page and slides.
+pub fn no_quarto_slides() -> String {
+    "Quarto isn't installed, so the HTML page and the slides weren't made; report.qmd, methods.txt and the scripts were written. Install Quarto from https://quarto.org/docs/get-started/, then write the report again.".into()
 }
 
 /// What to say when there is no Quarto to render `file` with.
@@ -840,6 +883,18 @@ pub async fn render(
     quarto: &Path,
     env: Vec<(String, String)>,
 ) -> Result<String> {
+    render_to(project, file, "html", quarto, env).await
+}
+
+/// Runs `quarto render` of `file`, whose header names its format, and
+/// returns what it made, `file` with the extension `made`.
+pub async fn render_to(
+    project: &Path,
+    file: &str,
+    made: &str,
+    quarto: &Path,
+    env: Vec<(String, String)>,
+) -> Result<String> {
     let mut command = tokio::process::Command::new(quarto);
     command
         .arg("render")
@@ -870,7 +925,7 @@ pub async fn render(
         );
     }
     let html = Path::new(file)
-        .with_extension("html")
+        .with_extension(made)
         .to_string_lossy()
         .into_owned();
     if !project.join(&html).is_file() {
@@ -1021,6 +1076,21 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
 /// The report, with the comparison's paragraph after the counting's methods
 /// when an analysis with both counts has it ticked.
 pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<&str>) -> String {
+    report_text_in(analysis, date, compared, None, &|_| true)
+}
+
+/// The report as `write_report` writes it: `exists` says whether a project
+/// file is there, and `compared_figure` is the two countings' picture.
+/// The Bulk RNA-seq and ATAC-seq Guides in R place what their steps saved,
+/// with the code shown but not run (`docs/design/report-slides-plan.md`).
+pub(crate) fn report_text_in(
+    analysis: &GuidedAnalysis,
+    date: &str,
+    compared: Option<&str>,
+    compared_figure: Option<&GuidedFigure>,
+    exists: &dyn Fn(&str) -> bool,
+) -> String {
+    let placed = super::report_bulk::applies(analysis);
     let python = analysis.language == GuidedLanguage::Python;
     let engine = if python {
         super::python_report::HEADER
@@ -1028,8 +1098,13 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
         ""
     };
     let daemon = if python { "  daemon: false\n" } else { "" };
+    let summary = if placed {
+        "    code-summary: \"Code (not run here)\"\n"
+    } else {
+        ""
+    };
     let mut out = format!(
-        "---\ntitle: {}\n{engine}format:\n  html:\n    code-fold: true\n    embed-resources: true\nexecute:\n{daemon}  warning: false\n  message: false\n---\n\n",
+        "---\ntitle: {}\n{engine}format:\n  html:\n    code-fold: true\n{summary}    embed-resources: true\nexecute:\n{daemon}  warning: false\n  message: false\n---\n\n",
         // JSON's quoting is also YAML's.
         serde_json::to_string(&analysis.name).expect("a string always serializes")
     );
@@ -1057,7 +1132,9 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
         analysis.kind.label(),
         run::listed(&inputs)
     ));
-    if python {
+    if placed {
+        out.push_str(PLACED_NOTE);
+    } else if python {
         out.push_str(super::python_report::SETUP);
     } else {
         out.push_str("```{r}\n#| label: setup\nsource(\".sandhill/quick.R\")\n```\n\n");
@@ -1110,6 +1187,11 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
             super::python_report::step(&mut out, step);
             continue;
         }
+        if placed {
+            let extra = compared_figure.filter(|_| step.id == GuidedStepId::ReadQuality);
+            placed_step(&mut out, analysis, step, extra, &comparisons, exists);
+            continue;
+        }
         if step.id == GuidedStepId::ReadQuality {
             for figure in &step.figures {
                 if run::figure_file(&figure.file) {
@@ -1143,24 +1225,6 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
         }
         if step.id == GuidedStepId::Compare {
             compare_report(&mut out, step);
-            continue;
-        }
-        if analysis.kind == GuidedKind::BulkAtacseq
-            && matches!(step.id, GuidedStepId::NearbyGenes | GuidedStepId::Motifs)
-        {
-            // Nearby genes and Motifs take minutes to tens of minutes: the
-            // report shows the figures and tables they saved.
-            for figure in &step.figures {
-                if run::figure_file(&figure.file) {
-                    out.push_str(&format!("![{}]({})\n\n", figure.label, figure.file));
-                }
-            }
-            for file in step.outputs.iter().filter(|file| file.ends_with(".csv")) {
-                let file = serde_json::to_string(file).expect("a string always serializes");
-                out.push_str(&format!(
-                    "```{{r}}\n#| echo: false\nknitr::kable(utils::head(utils::read.csv({file})))\n```\n\n"
-                ));
-            }
             continue;
         }
         if analysis.kind == GuidedKind::SingleCell && step.id == GuidedStepId::Pathways {
@@ -1215,7 +1279,111 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
             out.push_str(&format!("[Methods and display settings]({file})\n\n"));
         }
     }
-    let mut methods = report_methods(analysis, &done);
+    let methods = methods_with(analysis, &done, compared);
+    if !methods.is_empty() {
+        out.push_str(&format!("## Methods\n\n{}\n\n", methods.join("\n\n")));
+    }
+    let cited = references(analysis, &methods);
+    if !cited.is_empty() {
+        out.push_str("## References\n\n");
+        for reference in cited {
+            out.push_str(&format!("- {reference}\n"));
+        }
+    }
+    out
+}
+
+/// The note under the first line of a report that places what the steps
+/// saved: what the reader can and can't take from it.
+const PLACED_NOTE: &str = "::: {.callout-note}\nThe figures and tables are the ones each step saved when it ran. The code under each figure is how it was drawn; it is shown here, not run again, so changing it here doesn't change the figures. To draw a figure again, run its script in `scripts/`; to run the whole analysis again, run `scripts/00-whole-analysis.R`, which writes into `results-again/`.\n:::\n\n";
+
+/// A step of a report that places what the steps saved: its pictures with
+/// their comparison, then its code folded and not run, then the first rows
+/// of its tables.
+fn placed_step(
+    out: &mut String,
+    analysis: &GuidedAnalysis,
+    step: &GuidedStep,
+    extra: Option<&GuidedFigure>,
+    comparisons: &HashMap<String, String>,
+    exists: &dyn Fn(&str) -> bool,
+) {
+    let name = step.id.label_in(analysis.kind);
+    let figures: Vec<(&GuidedFigure, Option<String>)> = step
+        .figures
+        .iter()
+        .chain(extra)
+        .filter(|figure| super::report_bulk::safe_picture(&figure.file))
+        .map(|figure| {
+            let comparison = super::report_bulk::figure_comparison(step, figure, comparisons);
+            (figure, comparison)
+        })
+        .collect();
+    let place = |out: &mut String, figure: &GuidedFigure, comparison: Option<&String>| {
+        let mut caption = figure.label.clone();
+        if let Some(comparison) = comparison {
+            caption.push_str(&format!(" · {comparison}"));
+        }
+        if exists(&figure.file) {
+            out.push_str(&format!("![{}]({})\n\n", heading(&caption), figure.file));
+        } else {
+            out.push_str(&format!(
+                "*Missing: {} ({}). Run {name} again.*\n\n",
+                heading(&caption),
+                heading(&figure.file)
+            ));
+        }
+    };
+    let code = |out: &mut String, lines: &[ReportLine]| {
+        out.push_str("```{r}\n#| eval: false\n");
+        for line in lines {
+            out.push_str(&line.code);
+            out.push('\n');
+        }
+        out.push_str("```\n\n");
+    };
+    // A step that made two or more comparisons gives each its own heading,
+    // with its figures and then its code.
+    let chunks = step_chunks(&step.requests, comparisons);
+    let headed = chunks.iter().any(|(comparison, _)| comparison.is_some());
+    for (figure, comparison) in &figures {
+        if !headed || comparison.is_none() {
+            place(out, figure, comparison.as_ref());
+        }
+    }
+    for (comparison, lines) in &chunks {
+        if let Some(comparison) = comparison {
+            out.push_str(&format!("### {comparison}\n\n"));
+            for (figure, of) in &figures {
+                if of.as_ref() == Some(comparison) {
+                    place(out, figure, of.as_ref());
+                }
+            }
+        }
+        code(out, lines);
+    }
+    let tables = step.outputs.iter().filter(|file| {
+        file.ends_with(".csv")
+            && !file.ends_with("_normalized.csv")
+            && super::report_bulk::safe_table(file)
+            && exists(file)
+    });
+    for file in tables {
+        let quoted = serde_json::to_string(file).expect("a string always serializes");
+        out.push_str(&format!(
+            "```{{r}}\n#| echo: false\nknitr::kable(utils::head(utils::read.csv({quoted}, check.names = FALSE)))\n```\n\nThe first rows; the whole table is `{file}`.\n\n"
+        ));
+    }
+}
+
+/// The report's methods paragraphs, with the two countings' paragraph after
+/// the counting's own when the report has it.
+fn methods_with(
+    analysis: &GuidedAnalysis,
+    done: &[&GuidedStep],
+    compared: Option<&str>,
+) -> Vec<String> {
+    let mut methods = report_methods(analysis, done);
     if let Some(paragraph) = compared {
         // After the counting's own paragraph, before the later steps'.
         let at = methods
@@ -1226,9 +1394,46 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
             .map_or(0, |at| at + 1);
         methods.insert(at.min(methods.len()), paragraph.to_owned());
     }
-    if !methods.is_empty() {
-        out.push_str(&format!("## Methods\n\n{}\n\n", methods.join("\n\n")));
-    }
+    methods
+}
+
+/// Each methods paragraph with the slide title it goes under: the step it
+/// came from, else what it is about.
+pub(super) fn titled_methods(
+    analysis: &GuidedAnalysis,
+    done: &[&GuidedStep],
+    compared: Option<&str>,
+) -> Vec<(String, String)> {
+    methods_with(analysis, done, compared)
+        .into_iter()
+        .map(|paragraph| {
+            let from_step = done.iter().find(|step| {
+                step.methods
+                    .as_deref()
+                    .is_some_and(|methods| methods.trim() == paragraph)
+            });
+            let title = match from_step {
+                Some(step) => format!("Methods: {}", step.id.label_in(analysis.kind)),
+                None if compared == Some(paragraph.as_str()) => {
+                    "Methods: the two countings".to_owned()
+                }
+                None if paragraph.starts_with("The peaks were found") => {
+                    "Methods: Find the peaks".to_owned()
+                }
+                None if paragraph.starts_with("Reads were")
+                    || paragraph.starts_with("Counting the reads.") =>
+                {
+                    "Methods: Count the reads".to_owned()
+                }
+                None => "Methods".to_owned(),
+            };
+            (title, paragraph)
+        })
+        .collect()
+}
+
+/// The references the methods ask for.
+pub(super) fn references(analysis: &GuidedAnalysis, methods: &[String]) -> Vec<String> {
     let mut cited: Vec<&str> = REFERENCES
         .iter()
         .filter(|(package, _)| {
@@ -1263,16 +1468,10 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
             Files { .. } => None,
         });
     }
-    if !cited.is_empty() {
-        out.push_str("## References\n\n");
-        for reference in cited {
-            out.push_str(&format!("- {reference}\n"));
-        }
-    }
-    out
+    cited.into_iter().map(str::to_owned).collect()
 }
 
-fn completed_steps(analysis: &GuidedAnalysis) -> Vec<&GuidedStep> {
+pub(super) fn completed_steps(analysis: &GuidedAnalysis) -> Vec<&GuidedStep> {
     analysis
         .steps
         .iter()
@@ -1502,7 +1701,7 @@ fn names_package(methods: &str, package: &str) -> bool {
 /// Which comparison each table belongs to, "GBM vs control": the results
 /// tables of Find Changed Genes, then the pathway tables and results made
 /// from them.
-fn comparison_of_tables(analysis: &GuidedAnalysis) -> HashMap<String, String> {
+pub(super) fn comparison_of_tables(analysis: &GuidedAnalysis) -> HashMap<String, String> {
     let requests = || analysis.steps.iter().flat_map(|step| &step.requests);
     let mut of = HashMap::new();
     for request in requests() {
@@ -1591,7 +1790,11 @@ fn step_chunks(
 }
 
 /// What each step is for and how to read its figures, in the report.
-fn explanation(kind: GuidedKind, language: GuidedLanguage, id: GuidedStepId) -> &'static str {
+pub(super) fn explanation(
+    kind: GuidedKind,
+    language: GuidedLanguage,
+    id: GuidedStepId,
+) -> &'static str {
     let atac = kind == GuidedKind::BulkAtacseq;
     match id {
         GuidedStepId::Samples if atac => {
@@ -2648,7 +2851,10 @@ mod tests {
         assert!(text.contains(
             "A Bulk RNA-seq analysis made with Sandhill, reported on 2026-11-21, from the count table `data/counts.csv` (SHA-256 `0123456789ab`)."
         ));
-        assert!(text.contains("source(\".sandhill/quick.R\")"));
+        // Bulk RNA-seq places what its steps saved: no setup runs, and the
+        // note says the code is shown, not run.
+        assert!(!text.contains("source(\".sandhill/quick.R\")"));
+        assert!(text.contains("it is shown here, not run again"));
         for label in [
             "## Your samples",
             "## Quality check",
@@ -2671,7 +2877,7 @@ mod tests {
         assert!(text.contains("4 samples in 2 groups."));
         let line = run::recorded_line(&analysis.steps[1].requests[0]).unwrap();
         assert!(
-            text.contains(&format!("```{{r}}\n#| results: hide\n{line}\n```")),
+            text.contains(&format!("```{{r}}\n#| eval: false\n{line}\n```")),
             "{text}"
         );
         assert!(text.contains(
@@ -2806,7 +3012,13 @@ mod tests {
             .find(|s| s.id == GuidedStepId::Report)
             .unwrap();
         assert_eq!(report.status, GuidedStatus::Done);
-        assert_eq!(report.outputs, ["report.qmd"]);
+        assert_eq!(report.outputs[0], "report.qmd");
+        assert!(
+            report
+                .outputs
+                .iter()
+                .any(|file| file == "report-slides.qmd")
+        );
 
         // Unchanged: written again in place.
         assert_eq!(write_report(&project).unwrap().file, "report.qmd");
@@ -2831,7 +3043,12 @@ mod tests {
         );
         mark_rendered(&project, "report-3.html").unwrap();
         let outputs = read(&project).unwrap().steps[4].outputs.clone();
-        assert_eq!(outputs, ["report-3.qmd", "report-3.html"]);
+        assert_eq!(outputs.first().map(String::as_str), Some("report-3.qmd"));
+        assert_eq!(outputs.last().map(String::as_str), Some("report-3.html"));
+        assert!(
+            outputs.iter().any(|file| file == "report-3-slides.qmd"),
+            "{outputs:?}"
+        );
     }
 
     #[test]

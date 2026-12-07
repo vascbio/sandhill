@@ -279,6 +279,122 @@ async fn quarto_found(r: &TestR) -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
+/// The Bulk Guides' report from what the steps saved
+/// (`docs/design/report-slides-plan.md`): report.qmd runs nothing heavy,
+/// the slides' source and the scripts sit beside it, and once rendered the
+/// deck holds one slide per heading of its source, in order, with every
+/// figure's picture.
+fn assert_report_files(project: &Path, written: &GuidedReportWritten, rendered: bool) {
+    use std::io::Read as _;
+
+    let report = fs::read_to_string(project.join(&written.file)).unwrap();
+    assert!(report.contains("Code (not run here)"), "{report}");
+    for chunk in report.split("```{r}").skip(1) {
+        let chunk = chunk.split("```").next().unwrap();
+        assert!(
+            chunk.contains("#| eval: false") || chunk.contains("knitr::kable("),
+            "only the tables' first rows run:\n{chunk}"
+        );
+    }
+    let slides_source = written.file.replace(".qmd", "-slides.qmd");
+    let slides = fs::read_to_string(project.join(&slides_source)).unwrap();
+    assert!(slides.contains("format:\n  pptx:"), "{slides}");
+    assert!(!slides.contains("```{"), "the slides run no code");
+    for file in [
+        "methods.txt",
+        "scripts/sandhill-figures.R",
+        "scripts/00-whole-analysis.R",
+        "scripts/README.txt",
+    ] {
+        assert!(project.join(file).is_file(), "{file} beside the report");
+    }
+    let whole = fs::read_to_string(project.join("scripts/00-whole-analysis.R")).unwrap();
+    assert!(whole.contains("results-again"), "{whole}");
+    let mut pictures = Vec::new();
+    let mut titles = Vec::new();
+    for line in slides.lines() {
+        if let Some(title) = line.strip_prefix("## ").or_else(|| line.strip_prefix("# ")) {
+            titles.push(title.replace('\\', ""));
+        }
+        if let Some(rest) = line.strip_prefix("![") {
+            let (caption, file) = rest.split_once("](").unwrap();
+            let file = file.trim_end_matches(')');
+            assert_png(project, file);
+            pictures.push(file.to_owned());
+            if let Some(script) = caption
+                .split(" · ")
+                .find(|part| part.starts_with("scripts/"))
+            {
+                let script = script.replace('\\', "");
+                let text = fs::read_to_string(project.join(&script))
+                    .unwrap_or_else(|err| panic!("{script}: {err}"));
+                assert!(text.contains("source(\"scripts/"), "{text}");
+            }
+        }
+    }
+    assert!(!pictures.is_empty(), "{slides}");
+    assert!(
+        titles.iter().any(|t| t.starts_with("Methods")),
+        "{titles:?}"
+    );
+    assert!(titles.iter().any(|t| t == "References"), "{titles:?}");
+    if let Some(quality) = titles.iter().position(|t| t == "Quality") {
+        assert!(quality > 0, "results come before quality: {titles:?}");
+    }
+    if !rendered {
+        eprintln!("skipping the page and the slides: they need Quarto, knitr and rmarkdown");
+        return;
+    }
+    assert_eq!(written.rendered.as_deref(), Some("report.html"));
+    assert_eq!(written.slides.as_deref(), Some("report-slides.pptx"));
+    assert_eq!(written.note, None);
+    let file = fs::File::open(project.join("report-slides.pptx")).unwrap();
+    let mut deck = zip::ZipArchive::new(file).unwrap();
+    fn read(deck: &mut zip::ZipArchive<fs::File>, name: &str) -> String {
+        let mut text = String::new();
+        deck.by_name(name)
+            .unwrap_or_else(|err| panic!("{name}: {err}"))
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    }
+    assert!(
+        read(&mut deck, "ppt/presentation.xml").contains("type=\"screen16x9\""),
+        "16:9 slides"
+    );
+    let count = (1..)
+        .take_while(|n| deck.by_name(&format!("ppt/slides/slide{n}.xml")).is_ok())
+        .count();
+    assert_eq!(
+        count,
+        1 + titles.len(),
+        "the title slide, then one per heading"
+    );
+    let first_text = |xml: &str| {
+        xml.split("<a:t>")
+            .nth(1)
+            .and_then(|rest| rest.split("</a:t>").next())
+            .unwrap_or_default()
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+    };
+    for (at, title) in titles.iter().enumerate() {
+        let slide = read(&mut deck, &format!("ppt/slides/slide{}.xml", at + 2));
+        assert_eq!(&first_text(&slide), title, "slide {}", at + 2);
+    }
+    let media = deck
+        .file_names()
+        .filter(|name| {
+            name.as_ref()
+                .is_ok_and(|name| name.starts_with("ppt/media/"))
+        })
+        .count();
+    assert_eq!(media, pictures.len(), "every figure slide has its picture");
+}
+
 fn assert_png(project: &Path, file: &str) {
     use std::io::Read as _;
 
@@ -1157,7 +1273,18 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     }
     let report_step = &saved.steps[step(GuidedStepId::Report)];
     assert_eq!(report_step.status, GuidedStatus::Done);
-    assert_eq!(report_step.outputs, ["report.qmd"]);
+    assert_eq!(report_step.outputs[0], "report.qmd");
+    for beside in [
+        "report-slides.qmd",
+        "methods.txt",
+        "scripts/00-whole-analysis.R",
+    ] {
+        assert!(
+            report_step.outputs.iter().any(|file| file == beside),
+            "{:?}",
+            report_step.outputs
+        );
+    }
     assert_eq!(saved.report_file.as_deref(), Some("report.qmd"));
 
     if !plots || !can_render(&r, "the bulk report").await {
@@ -1172,6 +1299,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         .unwrap();
     assert_eq!(rendered.file, "report.qmd");
     assert_eq!(rendered.rendered.as_deref(), Some("report.html"));
+    assert_report_files(project, &rendered, true);
     let html = std::fs::read_to_string(project.join("report.html")).unwrap();
     assert!(html.contains("Quality check"));
     assert!(
@@ -1184,10 +1312,10 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         })
         .await
         .unwrap();
-    assert_eq!(
-        saved.steps[step(GuidedStepId::Report)].outputs,
-        ["report.qmd", "report.html"]
-    );
+    let outputs = &saved.steps[step(GuidedStepId::Report)].outputs;
+    for made in ["report.qmd", "report.html", "report-slides.pptx"] {
+        assert!(outputs.iter().any(|file| file == made), "{outputs:?}");
+    }
 }
 
 const SC_PACKAGES: &[&str] = &[
@@ -4030,13 +4158,24 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         })
         .await
         .unwrap();
-    let run_for = |guided_step, request: QuickRequest| {
-        client.call::<QuickResult>(Call::QuickRun {
+    // Each run, recorded as the app records a step, for the report.
+    let ran = std::cell::RefCell::new(Vec::<(GuidedStepId, QuickRequest, QuickResult)>::new());
+    let run_for = |guided_step: Option<GuidedStepId>, request: QuickRequest| {
+        let call = client.call::<QuickResult>(Call::QuickRun {
             session: session.id.clone(),
             project: folder.clone(),
-            request,
+            request: request.clone(),
             guided_step,
-        })
+        });
+        let ran = &ran;
+        async move {
+            let result = call.await;
+            if let Ok(done) = &result {
+                let step = guided_step.unwrap_or(GuidedStepId::Quality);
+                ran.borrow_mut().push((step, request, done.clone()));
+            }
+            result
+        }
     };
 
     // The region counts load as counts, named by their region IDs.
@@ -4387,4 +4526,51 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
     } else if nearby_ran {
         eprintln!("skipping Pathways: R lacks {}", pathways_missing.join(", "));
     }
+
+    // The report, its page, the slides and the scripts, from what the steps
+    // saved (docs/design/report-slides-plan.md).
+    let mut analysis: GuidedAnalysis = client
+        .call(Call::GuidedRead {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    for (id, request, result) in ran.take() {
+        let step = analysis.steps.iter_mut().find(|s| s.id == id).unwrap();
+        step.status = GuidedStatus::Done;
+        if !step.requests.contains(&request) {
+            step.requests.push(request);
+        }
+        for figure in result.figures {
+            if !step.figures.iter().any(|f| f.file == figure.file) {
+                step.outputs.push(figure.file.clone());
+                step.figures.push(figure);
+            }
+        }
+        if let Some(methods) = result.facts["methods"].as_str() {
+            step.methods = Some(methods.to_owned());
+        }
+    }
+    let changed = analysis
+        .steps
+        .iter_mut()
+        .find(|s| s.id == GuidedStepId::Changed)
+        .unwrap();
+    changed.outputs.push("results/changed_r1881.csv".into());
+    client
+        .call::<Value>(Call::GuidedSave {
+            project: folder.clone(),
+            analysis: Box::new(analysis),
+        })
+        .await
+        .unwrap();
+    let render = can_render(&r, "the ATAC-seq report").await;
+    let written: GuidedReportWritten = client
+        .call(Call::GuidedReport {
+            project: folder.clone(),
+            render,
+        })
+        .await
+        .unwrap();
+    assert_report_files(&project, &written, render);
 }

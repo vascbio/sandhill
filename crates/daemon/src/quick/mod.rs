@@ -36,6 +36,7 @@ pub(crate) mod python_run;
 pub mod reads;
 pub mod recognise;
 pub mod record;
+pub(crate) mod report_bulk;
 pub mod run;
 mod runtime_plan;
 pub(crate) mod scsa;

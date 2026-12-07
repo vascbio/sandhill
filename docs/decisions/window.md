@@ -621,6 +621,18 @@ differs, this wins.
   of every changed region by default, with only regions at promoters as a
   choice, and offers no GSEA for regions. The report has an ATAC-seq
   methods card.
+  The Report of the Bulk RNA-seq and ATAC-seq Guides in R (Juanjose,
+  2026-12-06, Q807–Q812, `docs/design/report-slides-plan.md`): one
+  button, Write the Report, makes report.qmd, its HTML page and the slides
+  with their scripts; Make the HTML goes from these two Guides. The report
+  places the figures and tables the steps saved and shows each step's code
+  folded but not run, and says so near its top. No Run It All Again
+  button: scripts/00-whole-analysis.R runs every step again into
+  results-again/. The slides place the step's saved pictures as they are
+  and need no R; results come first, then the quality figures under
+  "Quality", one methods slide per step and the references. Each figure's
+  script is a named call to a drawing function in
+  scripts/sandhill-figures.R.
   Both counts (built 2026-11-28, phase 4b of the plan): Read quality ends
   with "Both counts, side by side": two cards with Use These Counts, per
   sample, per gene with the figure and the genes that differ most, the

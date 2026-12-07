@@ -162,6 +162,14 @@ pub(crate) fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
     }
 }
 
+/// The Bulk Guides' Report: three files from what the steps saved
+/// (question 807).
+fn slides_report_sentence(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&'static str> {
+    (id == GuidedStepId::Report && super::slides_report(analysis)).then_some(
+        "Every step's figures, explanations and methods, as the steps saved them: a document to edit, its page to share, and slides with the script behind each figure. Nothing is run again.",
+    )
+}
+
 /// What to look at in the step's figures, once it has run.
 fn look_at(step: &GuidedStep, single_cell: bool) -> Option<&'static str> {
     match step.id {
@@ -1103,7 +1111,10 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             let explained = atac
                 .then(|| super::atac_steps::explanation(id))
                 .flatten()
-                .unwrap_or_else(|| explanation(id, single_cell));
+                .unwrap_or_else(|| {
+                    slides_report_sentence(&s.analysis, id)
+                        .unwrap_or_else(|| explanation(id, single_cell))
+                });
             return column()
                 .child(
                     text(name)
@@ -1147,7 +1158,10 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         let explained = atac
             .then(|| super::atac_steps::explanation(id))
             .flatten()
-            .unwrap_or_else(|| explanation(id, single_cell));
+            .unwrap_or_else(|| {
+                slides_report_sentence(&s.analysis, id)
+                    .unwrap_or_else(|| explanation(id, single_cell))
+            });
         body = body.child(prose(explained));
     }
     if id == GuidedStepId::Samples && s.links.status.linked {
@@ -1706,6 +1720,9 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
 
 /// The report's files once written: Open it, and Show the HTML in Finder.
 pub(crate) fn report_files(s: &Shown, step: &GuidedStep) -> Option<View> {
+    if super::slides_report(&s.analysis) {
+        return slides_report_files(s, step);
+    }
     let recorded = |suffix: &str| {
         step.outputs
             .iter()
@@ -1741,6 +1758,78 @@ pub(crate) fn report_files(s: &Shown, step: &GuidedStep) -> Option<View> {
         ));
     }
     Some(r)
+}
+
+/// The Bulk Guides' report once written: the three files, each with its
+/// button, and what wasn't made and why.
+fn slides_report_files(s: &Shown, step: &GuidedStep) -> Option<View> {
+    let p = gp();
+    let recorded = |suffix: &str| {
+        step.outputs
+            .iter()
+            .find(|file| file.ends_with(suffix))
+            .cloned()
+    };
+    let report = s.q.report.as_ref();
+    let file = report
+        .map(|report| report.file.clone())
+        .or_else(|| recorded(".qmd"))?;
+    let html = report
+        .and_then(|report| report.rendered.clone())
+        .or_else(|| recorded(".html"));
+    let slides = report
+        .and_then(|report| report.slides.clone())
+        .or_else(|| recorded(".pptx"));
+    let scripts = step.outputs.iter().any(|file| file.starts_with("scripts/"));
+    let project = s.wb.project_path()?;
+    let mut made = vec![file.clone()];
+    made.extend(html.clone());
+    made.extend(slides.clone());
+    let mut buttons = row();
+    let open_wb = s.wb.clone();
+    let open_file = file.clone();
+    buttons = buttons.child(small_button(
+        &format!("Open {file}"),
+        Kind::Plain,
+        true,
+        move || open_wb.open_file(open_file.clone()),
+    ));
+    for (label, made) in [("Open the HTML", html), ("Open the Slides", slides)] {
+        if let Some(made) = made {
+            let wb = s.wb.clone();
+            let path = format!("{project}/{made}");
+            buttons = buttons.child(small_button(label, Kind::Plain, true, move || {
+                crate::panes::files::open_external(&wb, path.clone())
+            }));
+        }
+    }
+    if scripts {
+        let wb = s.wb.clone();
+        let path = format!("{project}/scripts");
+        buttons = buttons.child(small_button(
+            "Show the Scripts in Finder",
+            Kind::Plain,
+            true,
+            move || crate::panes::files::reveal(&wb, path.clone()),
+        ));
+    }
+    let mut v = view()
+        .gap(px(look::GAP_6))
+        .child(t(format!("Wrote {}.", and_list(&made))))
+        .child(buttons);
+    if let Some(note) = report.and_then(|report| report.note.clone()) {
+        v = v.child(prose(&note).text_color(p.muted));
+    }
+    Some(v)
+}
+
+/// "a, b and c".
+fn and_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<View> {
@@ -2037,6 +2126,23 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
                 ),
             ],
             TERM_TABLES,
+        ),
+        Step::Report if super::slides_report(&s.analysis) => (
+            &[],
+            &[
+                (
+                    "Quarto report",
+                    "Keep the analysis, figures and methods in one editable document.",
+                ),
+                (
+                    "HTML report",
+                    "Render a version you can open in a browser or share.",
+                ),
+                (
+                    "Slides and scripts",
+                    "PowerPoint slides of the figures with their methods, and the R script that draws each figure, for papers and grants.",
+                ),
+            ],
         ),
         Step::Report => (
             &[],
@@ -2361,7 +2467,8 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     if ready_before && let Some(change) = change_button(s, step, busy) {
         bar = bar.child(change);
     }
-    if id == GuidedStepId::Report {
+    // The Bulk Guides' one button makes all three (question 807).
+    if id == GuidedStepId::Report && !super::slides_report(&s.analysis) {
         let wb = s.wb.clone();
         bar = bar.child(
             small_button("Make the HTML", Kind::Plain, !busy, move || {

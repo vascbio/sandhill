@@ -1333,9 +1333,13 @@ impl Daemon {
             self.trusted(vec![root.clone()], "render the report")
                 .await?;
         }
-        let (mut written, language) = blocking({
+        let (mut written, language, slides) = blocking({
             let root = root.clone();
-            move || Ok((guided::write_report(&root)?, guided::read(&root)?.language))
+            move || {
+                let analysis = guided::read(&root)?;
+                let slides = crate::quick::report_bulk::applies(&analysis);
+                Ok((guided::write_report(&root)?, analysis.language, slides))
+            }
         })
         .await?;
         if !render {
@@ -1355,15 +1359,21 @@ impl Daemon {
             .map(|s| s.kernel);
         let own = self.own_folder();
         let record = self.install_record();
-        let (quarto, env, python_temp) = blocking({
+        let found = blocking({
             let root = root.clone();
             let file = written.file.clone();
             move || {
                 let search = crate::kernelspecs::Search::from_env()
                     .in_project(Some(&root))
                     .in_own(own.clone());
-                let quarto = crate::preview::find_quarto(&search)
-                    .with_context(|| guided::no_quarto(&file))?;
+                let Some(quarto) = crate::preview::find_quarto(&search) else {
+                    // The Bulk Guides' report, methods and scripts are
+                    // written; only the page and the slides need Quarto.
+                    if slides {
+                        return Ok(None);
+                    }
+                    anyhow::bail!(guided::no_quarto(&file));
+                };
                 let setup = projects::setup_scoped(&root, own);
                 if language == GuidedLanguage::Python {
                     let python = python_report::render_python(
@@ -1372,25 +1382,51 @@ impl Daemon {
                         setup.python.or(session_kernel),
                         &record,
                     )?;
-                    return Ok((quarto, python.env, Some(python.temp)));
+                    return Ok(Some((quarto, python.env, Some(python.temp))));
                 }
                 let r = setup
                     .r
                     .or(session_kernel)
                     .and_then(|name| crate::kernelspecs::find(&search, &name))
                     .and_then(|spec| crate::irkernel::spec_r(&spec.kernelspec, &search));
-                Ok((quarto, guided::render_env(&root, r.as_deref()), None))
+                Ok(Some((
+                    quarto,
+                    guided::render_env(&root, r.as_deref()),
+                    None,
+                )))
             }
         })
         .await?;
-        let html = guided::render(&root, &written.file, &quarto, env).await?;
+        let Some((quarto, env, python_temp)) = found else {
+            written.note = Some(guided::no_quarto_slides());
+            return Ok(serde_json::to_value(written)?);
+        };
+        let html = guided::render(&root, &written.file, &quarto, env.clone()).await?;
         drop(python_temp);
         blocking({
+            let root = root.clone();
             let html = html.clone();
             move || guided::mark_rendered(&root, &html)
         })
         .await?;
         written.rendered = Some(html);
+        if slides {
+            // Markdown alone: Quarto's PowerPoint output starts no R.
+            let source = crate::quick::report_bulk::slides_file(&written.file);
+            match guided::render_to(&root, &source, "pptx", &quarto, env).await {
+                Ok(pptx) => {
+                    blocking({
+                        let pptx = pptx.clone();
+                        move || guided::mark_rendered(&root, &pptx)
+                    })
+                    .await?;
+                    written.slides = Some(pptx);
+                }
+                Err(error) => {
+                    written.note = Some(format!("The slides weren't made: {error:#}"));
+                }
+            }
+        }
         Ok(serde_json::to_value(written)?)
     }
 }
