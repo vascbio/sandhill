@@ -36,12 +36,27 @@ picture <- function(name, width, body) {
     if (!file.rename(temporary, target)) stop("The figure couldn't be saved.")
 }
 
+# The sample names under the bars: their size and slant, and the bottom
+# margin (in lines) that holds the longest of them as drawn. It is never less
+# than a quarter of the picture's height, so the step's own 6-inch picture
+# keeps its 7.5 lines, and never more than half of it (Juanjose, 2026-12-07,
+# Q877: short paper sizes give the bars most of the height).
+name_cex <- .72
+name_angle <- 310
+bottom_margin <- function(sample) {
+    slant <- (360 - name_angle) * pi / 180
+    room <- max(strwidth(sample, "inches", cex = name_cex)) * sin(slant) +
+        strheight("M", "inches", cex = name_cex) * cos(slant)
+    height <- par("din")[2L]
+    min(height / 2, max(height / 4, room + par("csi"))) / par("csi")
+}
+
 bars <- function(name, values, sample, group, units, cutoff, cutoff_name,
                  fills = NULL, labels = NULL) {
     if (!length(sample)) return(invisible())
     stacked <- is.matrix(values)
     picture(name, min(4200, max(1200, length(sample) * 48)), function() {
-        par(mar = c(7.5, 5, 2.5, 1), mgp = c(2.7, 0.7, 0))
+        par(mar = c(bottom_margin(sample), 5, 2.5, 1), mgp = c(2.7, 0.7, 0))
         top <- if (stacked) max(colSums(values), cutoff, 1, na.rm = TRUE) else max(c(1, values, cutoff), na.rm = TRUE)
         x <- seq_along(sample)
         plot(NA, xlim = c(.4, length(sample) + .6), ylim = c(0, top * 1.16),
@@ -58,7 +73,8 @@ bars <- function(name, values, sample, group, units, cutoff, cutoff_name,
         } else {
             rect(x - .36, 0, x + .36, values, col = colors[group], border = NA)
         }
-        text(x, -par("usr")[4] * .018, sample, srt = 310, adj = c(0, 1), xpd = TRUE, cex = .72)
+        text(x, -par("usr")[4] * .018, sample, srt = name_angle, adj = c(0, 1), xpd = TRUE,
+             cex = name_cex)
         if (is.finite(cutoff)) {
             abline(h = cutoff, lty = 2, col = "grey45")
             mtext(cutoff_name, side = 4, at = cutoff, line = -1.2, las = 1, adj = 1, cex = .72, col = "grey25")

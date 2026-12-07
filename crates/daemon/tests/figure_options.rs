@@ -638,6 +638,87 @@ fn a_base_r_figure_is_drawn_at_a_papers_size_when_asked() {
     );
 }
 
+#[test]
+fn read_qualitys_bottom_margin_fits_the_names_and_the_page() {
+    // Juanjose, 2026-12-07, Q877: the bottom margin holds the longest
+    // sample name, never less than a quarter of the page (the step's
+    // 6-inch picture keeps its 7.5 lines) nor more than half of it.
+    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT")
+        .map(PathBuf::from)
+        .or_else(|| Some(rscript()))
+        .filter(|r| r.is_file() || r.as_os_str() == "Rscript")
+    else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    for (name, source) in [
+        (
+            "read-quality.R",
+            include_str!("../assets/quick/read-quality.R"),
+        ),
+        (
+            "pipeline-read-quality.R",
+            include_str!("../assets/quick/pipeline-read-quality.R"),
+        ),
+    ] {
+        // The file's own helper, as it draws.
+        let start = source.find("name_cex <- ").expect(name);
+        let end = start + source[start..].find("\n}\n").expect(name) + 3;
+        let helper = dir.path().join(format!("helper-{name}"));
+        std::fs::write(&helper, &source[start..end]).unwrap();
+        let code = r#"source(commandArgs(TRUE)[1])
+ordinary <- paste0(rep(c("Vehicle", "R1881", "DHT"), each = 3), "_", 1:3)
+long <- paste0("LNCaP_vehicle_ethanol_24h_replicate_", 1:3)
+endless <- strrep("LNCaP_R1881_", 12)
+at <- function(width, height, sample) {
+    pdf(NULL, width = width, height = height)
+    on.exit(dev.off())
+    bottom_margin(sample) * par("csi")
+}
+cat(at(8, 6, ordinary), at(7, 3, ordinary), at(8, 6, long), at(7, 3, endless))"#;
+        let out = match Command::new(&rscript)
+            .args(["--vanilla", "-e", code])
+            .arg(&helper)
+            .env("R_PROFILE_USER", "/dev/null")
+            .env("R_ENVIRON_USER", "/dev/null")
+            .output()
+        {
+            Ok(out) => out,
+            Err(_) => {
+                eprintln!("skipping Read quality's margin: R is needed");
+                return;
+            }
+        };
+        assert!(
+            out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let inches: Vec<f64> = String::from_utf8_lossy(&out.stdout)
+            .split_whitespace()
+            .map(|n| n.parse().unwrap())
+            .collect();
+        let [step, paper, long, endless] = inches[..] else {
+            panic!("{name}: {inches:?}");
+        };
+        assert!(
+            (step - 1.5).abs() < 1e-9,
+            "{name}: the step's picture as before: {step}"
+        );
+        // The frame, under 2.5 lines (0.5 in) at the top, takes over half
+        // of a 7 by 3 inch page; it took a third.
+        assert!((3.0 - paper - 0.5) / 3.0 > 0.55, "{name}: {paper}");
+        assert!(
+            long > 1.9,
+            "{name}: long names get the room they need: {long}"
+        );
+        assert!(
+            (endless - 1.5).abs() < 1e-9,
+            "{name}: at most half the page: {endless}"
+        );
+    }
+}
+
 /// Q874 in the daemon with a real IRkernel: the plot window's Save on Read
 /// quality's figure draws it again with the project's R, from what the
 /// counting measured, at the size and format asked; the step's own
