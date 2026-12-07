@@ -22,6 +22,8 @@ use crate::workbench::Workbench;
 /// The first column of Sandhill's ATAC-seq region tables
 /// (`results/peaks/region_counts.tsv` and the results made from it).
 const REGION_ID: &str = "region_id";
+/// Where each region falls, a column Nearby genes adds to them.
+const PLACE: &str = "place";
 
 /// The table names genes by Ensembl or Entrez IDs, which symbols can
 /// replace on plots.
@@ -508,12 +510,15 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
 /// The comparison's question and its first word: a Bulk ATAC-seq
 /// analysis compares how open regions are, as its plots say ("More open
 /// in R1881"), so its question says so too; so does a table of Sandhill's
-/// ATAC-seq regions explored on its own, which has a `region_id` column.
+/// ATAC-seq regions explored on its own: one with both a `region_id` and a
+/// `place` column, which only Nearby genes writes. Another table that names
+/// regions by `region_id` (ChIP-seq or methylation results) says "higher".
 fn comparison_words(
     analysis: Option<&GuidedAnalysis>,
     columns: &[QuickColumn],
 ) -> (&'static str, &'static str) {
-    let regions = columns.iter().any(|column| column.name == REGION_ID);
+    let has = |name: &str| columns.iter().any(|column| column.name == name);
+    let regions = has(REGION_ID) && has(PLACE);
     if regions || analysis.is_some_and(crate::quick::guided::atac_steps::is_atac) {
         (
             "Which group is a positive fold change more open in?",
@@ -668,7 +673,12 @@ mod tests {
         };
         // Find changed regions' results: the regions first, then their
         // nearest genes, which Sandhill reads as the table's genes.
-        let regions = [column("region_id"), column("nearest_gene_id")];
+        let regions = [
+            column("region_id"),
+            column("nearest_gene_id"),
+            column("place"),
+        ];
+        let other_regions = [column("region_id"), column("log2FoldChange")];
         let genes = [column("gene_id")];
         assert_eq!(
             comparison_words(Some(&kind("bulk-atacseq")), &genes),
@@ -685,6 +695,11 @@ mod tests {
         for other in [Some(kind("bulk-rnaseq")), None] {
             assert_eq!(comparison_words(other.as_ref(), &genes).1, "Higher in");
         }
+        assert_eq!(
+            comparison_words(None, &other_regions).1,
+            "Higher in",
+            "a table with region_id but no place isn't Sandhill's ATAC-seq regions"
+        );
     }
 
     /// What a person can type in a number field: numbers in many forms,
