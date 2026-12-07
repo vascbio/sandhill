@@ -620,7 +620,9 @@ differs, this wins.
   and reads at most 2,000 regions from each. Pathways uses the nearest gene
   of every changed region by default, with only regions at promoters as a
   choice, and offers no GSEA for regions. The report has an ATAC-seq
-  methods card.
+  methods card. Find changed regions' volcano labels each gene once, at
+  its most significant changed region, and never an unchanged region
+  (Juanjose, 2026-12-06, question 829).
   The Report of the Bulk RNA-seq and ATAC-seq Guides in R (Juanjose,
   2026-12-06, Q807–Q812, `docs/design/report-slides-plan.md`): one
   button, Write the Report, makes report.qmd, its HTML page and the slides
@@ -632,7 +634,8 @@ differs, this wins.
   and need no R; results come first, then the quality figures under
   "Quality", one methods slide per step and the references. Each figure's
   script is a named call to a drawing function in
-  scripts/sandhill-figures.R.
+  scripts/sandhill-figures.R; every figure in the deck has one, RNA-seq's
+  Read quality and the two countings included (question 829).
   Both counts (built 2026-11-28, phase 4b of the plan): Read quality ends
   with "Both counts, side by side": two cards with Use These Counts, per
   sample, per gene with the figure and the genes that differ most, the

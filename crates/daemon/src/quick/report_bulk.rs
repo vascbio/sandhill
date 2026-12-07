@@ -264,24 +264,108 @@ pub(crate) fn figure_comparison(
     None
 }
 
-/// Whether the figure has a request a script can make again: a plot, or
-/// for Nearby genes and Motifs, the step itself.
+/// Whether the figure has a script: a plot, or for Nearby genes and Motifs
+/// the step itself, or Read quality's and the two countings' drawing files.
 fn has_script(step: &GuidedStep, figure: &GuidedFigure) -> bool {
-    figure_request(step, figure).is_some() || read_quality_figure(step, figure).is_some()
+    figure_request(step, figure).is_some()
+        || read_quality_figure(step.id, &figure.file).is_some()
+        || (step.id == GuidedStepId::ReadQuality && file_figure(&figure.file).is_some())
+}
+
+/// A figure drawn by one of Sandhill's base-R files rather than by
+/// `quick.R`: RNA-seq's Read quality (the counting's or the full
+/// pipeline's) and the two countings compared.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FileFigure {
+    /// Its named function in `sandhill-figures.R`.
+    pub function: &'static str,
+    /// The tables the file draws from, as the function names them.
+    pub tables: &'static [(&'static str, &'static str)],
+    /// The drawing file, copied beside the scripts.
+    pub file: &'static str,
+    pub source: &'static str,
+}
+
+const QUICK_TABLE: &[(&str, &str)] = &[("table", "results/reads/read_quality.tsv")];
+const PIPELINE_TABLES: &[(&str, &str)] = &[
+    ("table", "results/pipeline/read_quality.tsv"),
+    ("coverage", "results/pipeline/coverage_along_genes.tsv"),
+];
+const COMPARE_TABLES: &[(&str, &str)] = &[("genes", "results/compare/genes.tsv")];
+const QUICK_R: &str = include_str!("../../assets/quick/read-quality.R");
+const PIPELINE_R: &str = include_str!("../../assets/quick/pipeline-read-quality.R");
+const COMPARE_R: &str = include_str!("../../assets/quick/compare-counts.R");
+
+/// The base-R figure saved as `file`, if it is one.
+pub(crate) fn file_figure(file: &str) -> Option<FileFigure> {
+    let quick = |function| FileFigure {
+        function,
+        tables: QUICK_TABLE,
+        file: "read-quality.R",
+        source: QUICK_R,
+    };
+    let pipeline = |function| FileFigure {
+        function,
+        tables: PIPELINE_TABLES,
+        file: "pipeline-read-quality.R",
+        source: PIPELINE_R,
+    };
+    Some(match file {
+        "results/figures/read-pairs-per-sample.png" => quick("read_pairs_plot"),
+        "results/figures/ribosomal-rna.png" => quick("ribosomal_rna_plot"),
+        "results/figures/pipeline-read-pairs-per-sample.png" => {
+            pipeline("pipeline_read_pairs_plot")
+        }
+        "results/figures/pipeline-ribosomal-rna.png" => pipeline("pipeline_ribosomal_rna_plot"),
+        "results/figures/pipeline-where-reads-fall.png" => pipeline("where_reads_fall_plot"),
+        "results/figures/pipeline-coverage-along-genes.png" => {
+            pipeline("coverage_along_genes_plot")
+        }
+        "results/compare/counts-both-ways.png" => FileFigure {
+            function: "counts_both_ways_plot",
+            tables: COMPARE_TABLES,
+            file: "compare-counts.R",
+            source: COMPARE_R,
+        },
+        _ => return None,
+    })
+}
+
+/// A base-R figure's script: its named function called with the tables
+/// its step saved.
+fn file_figure_script(figure: &DeckFigure, script: &str, drawn: &FileFigure) -> String {
+    let stem = Path::new(script)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("figure");
+    let mut out = format!(
+        "# Slide {}: {} (Read quality)\n# Draws the figure again from the measurements its step saved; nothing is\n# analysed again. Run it in R from the project folder:\n#   source({})\n\nsource(\"scripts/sandhill-figures.R\")\n\n{}(\n",
+        figure.number,
+        figure.label,
+        r_string(script),
+        drawn.function,
+    );
+    for (name, table) in drawn.tables {
+        out.push_str(&format!("  {name} = {},\n", r_string(table)));
+    }
+    out.push_str(&format!(
+        "  file = {}\n)\n",
+        r_string(&format!("{REDRAWN}/{stem}.png"))
+    ));
+    out
 }
 
 /// ATAC-seq Read quality's figures, drawn from the measurements it saved
 /// by the functions in `atac-read-quality.R`: the function and the table
 /// it draws from, for the figure `figure`.
 fn read_quality_figure(
-    step: &GuidedStep,
-    figure: &GuidedFigure,
+    step: GuidedStepId,
+    file: &str,
 ) -> Option<(&'static str, Option<&'static str>)> {
-    if step.id != GuidedStepId::ReadQuality {
+    if step != GuidedStepId::ReadQuality {
         return None;
     }
-    let stem = figure
-        .file
+    let stem = file
         .strip_prefix("results/figures/read-quality-")?
         .strip_suffix(".png")?;
     Some(match stem {
@@ -770,12 +854,23 @@ pub(crate) fn scripts(analysis: &GuidedAnalysis, deck: &Deck) -> Vec<(String, St
         let Some(step) = analysis.steps.iter().find(|s| s.id == figure.step) else {
             continue;
         };
-        if let Some((function, table)) = step
-            .figures
-            .iter()
-            .find(|f| f.file == figure.file)
-            .and_then(|f| read_quality_figure(step, f))
+        if step.id == GuidedStepId::ReadQuality
+            && let Some(drawn) = file_figure(&figure.file)
         {
+            let copy = format!("{SCRIPTS}/{}", drawn.file);
+            if !written.iter().any(|(file, _)| file == &copy) {
+                written.push((copy, drawn.source.to_owned()));
+            }
+            listed.push(format!(
+                "{}  slide {}: {}",
+                script.trim_start_matches(&format!("{SCRIPTS}/")),
+                figure.number,
+                figure.label
+            ));
+            written.push((script.clone(), file_figure_script(figure, script, &drawn)));
+            continue;
+        }
+        if let Some((function, table)) = read_quality_figure(step.id, &figure.file) {
             if !written
                 .iter()
                 .any(|(file, _)| file == &format!("{SCRIPTS}/{READ_QUALITY}"))
@@ -1444,6 +1539,115 @@ mod tests {
         );
         assert!(files["scripts/README.txt"].contains("05-volcano-r1881-vs-vehicle.R  slide 5"));
         assert!(files.contains_key("scripts/sandhill-figures.R"));
+    }
+
+    /// The made-up study as Bulk RNA-seq from reads, with the counting's
+    /// and the full pipeline's Read quality figures and the two countings
+    /// compared.
+    fn rna_with_read_quality() -> GuidedAnalysis {
+        let mut analysis = atac();
+        analysis.kind = GuidedKind::BulkRnaseq;
+        let quality = analysis
+            .steps
+            .iter_mut()
+            .find(|s| s.id == GuidedStepId::ReadQuality)
+            .unwrap();
+        for (file, label) in [
+            (
+                "results/figures/read-pairs-per-sample.png",
+                "Read pairs per sample",
+            ),
+            (
+                "results/figures/ribosomal-rna.png",
+                "Reads on ribosomal RNA genes",
+            ),
+            (
+                "results/figures/pipeline-where-reads-fall.png",
+                "Where the reads fall",
+            ),
+            (
+                "results/figures/pipeline-coverage-along-genes.png",
+                "Coverage along genes",
+            ),
+        ] {
+            quality.figures.push(GuidedFigure {
+                file: file.into(),
+                label: label.into(),
+                plot: None,
+                table: None,
+            });
+        }
+        analysis
+    }
+
+    #[test]
+    fn every_read_quality_figure_and_the_countings_have_a_script() {
+        let analysis = rna_with_read_quality();
+        let compared = GuidedFigure {
+            file: "results/compare/counts-both-ways.png".into(),
+            label: "Each gene’s mean count, both ways".into(),
+            plot: None,
+            table: None,
+        };
+        let deck = deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: Some(&compared),
+                exists: &|_| true,
+            },
+        );
+        let quality: Vec<&DeckFigure> = deck.figures.iter().filter(|f| f.quality).collect();
+        assert_eq!(
+            quality.len(),
+            9,
+            "four Read quality, the countings, four Quality check"
+        );
+        for figure in &quality {
+            assert!(figure.script.is_some(), "{} has a script", figure.label);
+        }
+        let files: HashMap<String, String> = scripts(&analysis, &deck).into_iter().collect();
+        for copied in [
+            "read-quality.R",
+            "pipeline-read-quality.R",
+            "compare-counts.R",
+        ] {
+            assert!(files.contains_key(&format!("scripts/{copied}")), "{copied}");
+        }
+        let pairs = quality[0].script.as_deref().unwrap();
+        assert_eq!(pairs, "scripts/08-read-pairs-per-sample.R");
+        assert!(files[pairs].contains(
+            "read_pairs_plot(\n  table = \"results/reads/read_quality.tsv\",\n  file = \"results/redrawn/08-read-pairs-per-sample.png\"\n)"
+        ));
+        let coverage = &files["scripts/11-coverage-along-genes.R"];
+        assert!(
+            coverage.contains("coverage_along_genes_plot("),
+            "{coverage}"
+        );
+        assert!(coverage.contains(&format!(
+            "  coverage = \"{}\",",
+            crate::quick::reads::pipeline::quality::COVERAGE
+        )));
+        assert!(coverage.contains(&format!(
+            "  table = \"{}\",",
+            crate::quick::reads::pipeline::quality::TABLE
+        )));
+        let countings = &files["scripts/12-each-gene-s-mean-count-both-ways.R"];
+        assert!(
+            countings.contains("counts_both_ways_plot(\n  genes = \"results/compare/genes.tsv\","),
+            "{countings}"
+        );
+        let functions = &files["scripts/sandhill-figures.R"];
+        for figure in &quality {
+            let drawn = file_figure(&figure.file);
+            if let Some(drawn) = drawn {
+                assert!(
+                    functions.contains(&format!("{} <- function(", drawn.function)),
+                    "{}",
+                    drawn.function
+                );
+            }
+        }
     }
 
     proptest::proptest! {

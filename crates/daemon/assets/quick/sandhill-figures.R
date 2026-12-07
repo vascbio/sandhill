@@ -88,6 +88,48 @@ gsea_bar_plot <- function(result, ..., file) sandhill_draw("gsea_bar", result, l
 terms_dot_plot <- function(table, ..., file) sandhill_draw("enrich_dot", table, list(...), file)
 terms_bar_plot <- function(table, ..., file) sandhill_draw("enrich_bar", table, list(...), file)
 
+# RNA-seq's Read quality and the two countings compared: drawn by
+# Sandhill's base-R files, copied beside this one, run as Sandhill runs
+# them. `picture` is the one of the file's pictures that becomes `file`;
+# without it the file writes `file` itself.
+sandhill_base_r <- function(script, tables, picture, file) {
+  dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
+  folder <- tempfile("sandhill-figure-")
+  dir.create(folder)
+  on.exit(unlink(folder, recursive = TRUE), add = TRUE)
+  out <- if (is.null(picture)) file else folder
+  status <- system2(file.path(R.home("bin"), "Rscript"),
+                    c("--vanilla", shQuote(file.path("scripts", script)), shQuote(c(tables, out))))
+  if (!is.null(picture)) {
+    drawn <- file.path(folder, paste0(picture, ".png"))
+    if (!file.exists(drawn)) stop(picture, " wasn't drawn: its measurements may be missing.")
+    file.copy(drawn, file, overwrite = TRUE)
+  }
+  if (!identical(status, 0L) || !file.exists(file)) stop("R stopped while drawing ", file, ".")
+  invisible(file)
+}
+
+# Read quality, from the counting's measurements
+read_pairs_plot <- function(table, file) sandhill_base_r("read-quality.R", table, "read-pairs-per-sample", file)
+ribosomal_rna_plot <- function(table, file) sandhill_base_r("read-quality.R", table, "ribosomal-rna", file)
+
+# Read quality, from the full pipeline's measurements
+pipeline_read_pairs_plot <- function(table, coverage, file) {
+  sandhill_base_r("pipeline-read-quality.R", c(table, coverage), "read-pairs-per-sample", file)
+}
+pipeline_ribosomal_rna_plot <- function(table, coverage, file) {
+  sandhill_base_r("pipeline-read-quality.R", c(table, coverage), "ribosomal-rna", file)
+}
+where_reads_fall_plot <- function(table, coverage, file) {
+  sandhill_base_r("pipeline-read-quality.R", c(table, coverage), "where-reads-fall", file)
+}
+coverage_along_genes_plot <- function(table, coverage, file) {
+  sandhill_base_r("pipeline-read-quality.R", c(table, coverage), "coverage-along-genes", file)
+}
+
+# The two countings compared, gene by gene
+counts_both_ways_plot <- function(genes, file) sandhill_base_r("compare-counts.R", genes, NULL, file)
+
 # ATAC-seq's Nearby genes and Motifs: their figures come out of the step's
 # analysis, so these run the step again, writing into the folders `settings`
 # names (the scripts point them into results/redrawn/).

@@ -280,8 +280,14 @@ Built with this plan:
   figure) into `results/figures/read-quality-*.png` and recorded on the
   step; their scripts call those functions on the measurements in
   `results/peaks/read_quality_figures/`. RNA-seq's Read quality figures
-  and the two countings' figure are placed in the report and on the
-  slides, but have no script yet: their drawing files take command-line
-  arguments rather than named functions.
+  (the counting's two, the full pipeline's four) and the two countings'
+  figure have named functions too (Juanjose, 2026-12-06, question 829):
+  `sandhill-figures.R` runs their base-R drawing files, copied into
+  `scripts/`, as Sandhill runs them, and keeps the picture the slide
+  shows. Every figure in the deck has its script.
+- **ATAC-seq's volcano** labels each gene once, at its most significant
+  changed region, and never an unchanged region (question 829): Sandhill
+  picks the rows and hands vizVolcano their names. RNA-seq's volcano is
+  drawn as before.
 - **While it works,** the footer says "Writing the report, its page and
   the slides…" as one line, not which file it is on.
