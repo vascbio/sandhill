@@ -8,7 +8,8 @@ facility for, each suggestion with its reason and its source. Written on
 2026-12-06; Juanjose answered Q840–Q845 on 2026-12-07 (below) and
 approved the plan (question 845), with phase 1, Bulk RNA-seq, to be built
 first. Its settled decisions (section 9) were written into
-`docs/decisions/` that day. Nothing here is built yet.
+`docs/decisions/` that day. Phase 1 was built the same day; Juanjose's
+answers on it (Q859–Q861) are below.
 
 Drawings, light and dark:
 [`ui/experiment-design/experiment-design-page.html`](ui/experiment-design/experiment-design-page.html).
@@ -41,6 +42,45 @@ Offered a plan, he chose to have it written now (question 837).
 - **Q844:** analyses made from FASTQ files or a count table get
   Experiment design as a skipped first step that can be filled in later.
 - **Q845:** the plan is approved; phase 1, Bulk RNA-seq, is built first.
+
+## Juanjose's answers on phase 1 as built (2026-12-07)
+
+Phase 1 was built on 2026-12-07. On its result page Juanjose answered:
+
+- **Q859:** the nine choices made while building stay as built:
+  1. The DV200 bands (over 55%, 30 to 55%, under 30%) are Illumina's
+     [S13].
+  2. An analysis made from a GEO study's count table gets the skipped
+     step too, like one from the person's own count table.
+  3. "What will you sequence?" offers Bulk RNA-seq only, with a line
+     saying Bulk ATAC-seq comes later.
+  4. The pills start unanswered, and the suggestions appear once every
+     question is answered.
+  5. An analysis made from data, filled in later, is done only once its
+     sheet is made, as a plan is.
+  6. A group's name is renamed in place and its samples set with − and
+     +; the names for the tubes are Sandhill's, not edited.
+  7. A plan for another organism ("Your own files") brings its reads in
+     as Human, with a line saying the own files are chosen in Your reads.
+  8. Use a Count Table Instead… is on This Mac only.
+  9. "From your plan" sits above Your reads' title.
+- **Q860:** two additions:
+  1. **Batches:** beside In batches, "Batches − N +", not set at first.
+     Once set, Sandhill fills in the Batch column of `samples.csv`, the
+     sheet and `design.md`, spreading every group over the batches as
+     evenly as it can: samples are dealt to the batches in turn, carrying
+     on from one group to the next; when paired, the people are dealt, so
+     a person's samples share a batch. A line under it says what each
+     batch holds ("Batch 1: Control 2, Treated 1 · Batch 2: Control 1,
+     Treated 2"). No suggestion depends on it.
+  2. **Work It Out's number above the plan:** once Work It Out is used
+     and its number is above the planned group size, the Samples
+     suggestion says so in one plain line: "Your plan has 3 per group;
+     Work It Out gives about 11 for a 2-fold change." (the smallest group
+     by name when the groups differ, and ", though pairs need fewer" when
+     paired). `design.md` repeats it under Work It Out.
+- **Q861:** planning Bulk ATAC-seq waits until Juanjose has tried Bulk
+  RNA-seq's himself.
 
 ## In short
 

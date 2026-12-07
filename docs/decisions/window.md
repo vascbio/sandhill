@@ -457,7 +457,8 @@ differs, this wins.
   Cell Ranger output (Juanjose, 2026-11-21). An experiment I'm planning,
   its first choice (Juanjose, 2026-12-07, question 845, with question
   840; `docs/design/experiment-design-plan.md`), asks what will be
-  sequenced (Bulk RNA-seq or Bulk ATAC-seq), then its name and place
+  sequenced (Bulk RNA-seq, with a line saying Bulk ATAC-seq comes later:
+  question 859, question 861), then its name and place
   with "Keep it on:", and makes an analysis with no data yet, which
   opens on Experiment design.
   Bulk RNA-seq also starts from FASTQ on the device that holds the reads
@@ -467,7 +468,8 @@ differs, this wins.
   every new Bulk RNA-seq and ATAC-seq analysis: answered in a planned
   one; skipped in one made from FASTQ files or a count table, where it
   can be filled in later (Juanjose, 2026-12-07, question 845, with
-  question 844). Analyses made before it keep their steps. People may
+  question 844); a GEO study's count table too, and filled in later it
+  is done once its sheet is made, as a plan's is (question 859). Analyses made before it keep their steps. People may
   name sample groups while counting runs.
   Its screens (Juanjose, 2026-11-27: the drawings in
   `docs/design/ui/fastq-bulk/screens-page.html`, built as drawn; phase 1
@@ -610,7 +612,9 @@ differs, this wins.
   Bulk ATAC-seq starts from FASTQ on the connected server holding the
   reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)),
   or from a plan made before sequencing, which continues on a server
-  when the reads come (Juanjose, 2026-12-07, question 845).
+  when the reads come (Juanjose, 2026-12-07, question 845); not offered
+  yet, until Juanjose has tried Bulk RNA-seq's (question 859, question
+  861).
   Your reads confirms the groups and replicates before Find the peaks.
   The first phase then opens Read quality with MultiQC and ataqv for the
   Viewer. The run resumes with Continue Finding Peaks. After a reference
@@ -673,7 +677,9 @@ differs, this wins.
   `docs/design/ui/experiment-design/`): the first step of the Bulk
   RNA-seq and ATAC-seq Guides, used before sequencing. Its questions are
   answered with pills on one page, the suggestions under them changing
-  as the answers change (question 841): the library, reads per sample,
+  as the answers change (question 841); the pills start unanswered and
+  the suggestions appear once every question is answered (question
+  859): the library, reads per sample,
   read length and single or paired reads, strandedness, samples per
   group, batches, and spike-ins or UMIs when they matter, each with a
   one-line reason, its source and the date it was checked, and "rule of
@@ -683,7 +689,12 @@ differs, this wins.
   (at least 3, 6 recommended, 12 when small changes matter) and offers
   Work It Out, Hart et al.'s published formula worked out by Sandhill
   itself, never below 3, with its limits said under the answer
-  (question 842). Make the Sheet writes the request for the sequencing
+  (question 842). Once Work It Out is used, a number above the planned
+  group size gets one plain line under the Samples suggestion saying so
+  (question 860). Beside In batches, Batches sets how many; the sheet's
+  Batch column is then filled in, every group spread over the batches
+  as evenly as it can be and a person's samples kept in one batch
+  (question 860). Make the Sheet writes the request for the sequencing
   facility as a PDF when Quarto 1.4 or later is on the device, and
   always as plain text, with the planned samples' sheet and a design
   summary, in `design/` (question 843). The answers fill Your reads and
