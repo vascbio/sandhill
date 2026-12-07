@@ -9,6 +9,12 @@ use sandhill_proto::{
     QuickFactor,
 };
 
+#[test]
+fn the_comparisons_figure_fits_in_rscript_e() {
+    // It runs as `Rscript -e`, which drops a script too long for it.
+    assert!(crate::quick::reads::summary::fits_rscript_e(PLOT));
+}
+
 fn count_mean() -> impl Strategy<Value = f64> {
     prop_oneof![
         Just(f64::NAN),

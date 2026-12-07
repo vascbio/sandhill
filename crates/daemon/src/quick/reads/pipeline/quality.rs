@@ -478,8 +478,13 @@ fn figures(
     let out = project.join(FIGURES_FOLDER);
     fs::create_dir_all(&out)?;
     let temp = tempfile::tempdir_in(&out)?;
+    // Longer than Rscript's -e takes, so it runs from a file.
+    let program = temp.path().join("pipeline-read-quality.R");
+    fs::write(&program, PLOTS)?;
     let status = std::process::Command::new(rscript)
-        .args(["--vanilla", "-e", PLOTS, TABLE, COVERAGE])
+        .arg("--vanilla")
+        .arg(&program)
+        .args([TABLE, COVERAGE])
         .arg(temp.path())
         .env_remove("R_HOME")
         .env_remove("R_LIBS")

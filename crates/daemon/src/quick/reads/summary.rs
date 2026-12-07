@@ -27,6 +27,14 @@ const FIGURES: &[(&str, &str)] = &[
 ];
 const PLOTS: &str = include_str!("../../../assets/quick/read-quality.R");
 
+/// Whether `code` fits in Rscript's `-e`: R drops a longer one, with only a
+/// warning, and draws nothing. R counts it as its front end writes it, each
+/// space as `~+~` and each new line as `~n~`, and stops at 10,000 bytes.
+#[cfg(test)]
+pub(crate) fn fits_rscript_e(code: &str) -> bool {
+    code.replace(' ', "~+~").replace('\n', "~n~").len() + 2 <= 10_000
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct Salmon {
@@ -918,6 +926,14 @@ pub(in crate::quick) fn quick_methods(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_read_quality_figures_fit_in_rscript_e() {
+        // They run as `Rscript -e`; the full pipeline's outgrew it once and
+        // drew nothing (2026-12-07).
+        assert!(fits_rscript_e(PLOTS));
+        assert!(!fits_rscript_e(&"x <- 1\n".repeat(2000)));
+    }
 
     #[test]
     fn the_read_quality_cutoffs_are_strict_and_duplication_is_informational() {
