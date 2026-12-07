@@ -80,6 +80,11 @@ are in `look.md`.
   Their credits, sources, checksums and the conversion are in
   `crates/daemon/assets/quick/atac/NOTICE`, carried with the reference
   files and in the app's licence folder.
+  The Guide after the peaks (Juanjose, 2026-12-06) installs into the
+  analysis's R on request, as DESeq2 is: ChIPseeker and txdbmaker
+  (Artistic-2.0), monaLisa (GPL (>= 3)), TFBSTools (GPL-2) and JASPAR2024
+  (GPL-2), whose JASPAR data (CC BY 4.0) are downloaded once into the
+  analysis and credited in the report. Sandhill ships none of them.
 
 - Immunofluorescence readers (Juanjose, 2026-12-01, questions 472 and 486):
   sandhill-imaging installs tifffile, czifile, liffile, nd2, oirfile and

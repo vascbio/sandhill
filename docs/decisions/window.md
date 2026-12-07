@@ -605,6 +605,22 @@ differs, this wins.
   the Leave Out a Sample… menu offers samples with failed checks.
   TSS enrichment uses ENCODE's v1.8.0 method on filtered, deduplicated
   alignments (question 779, 2026-12-06). The ataqv report remains available.
+  The Guide after the peaks (Juanjose, 2026-12-06, questions 788–792,
+  `docs/design/ui/atacseq/phase2-screens-page.html`), in R: Your samples,
+  Quality check, Nearby genes, Find changed regions, Motifs, Pathways and
+  Report, the RNA-seq steps made to work on regions where they have a twin.
+  Read quality's footer says Ready to continue. Your samples takes the
+  groups from Your reads and leaves only Levels…; a Regions card replaces
+  Gene symbols. The Quality check's library sizes are usable fragments, the
+  part in regions drawn inside each bar. Find changed regions normalises by
+  usable fragments (Reads in regions under Change…), shows the MA plot
+  first, says opened and closed, labels regions by their nearest gene, and
+  counts a region changed with an adjusted p below 0.05 and more than
+  2-fold. Motifs bins closed and opened regions apart (two and three bins)
+  and reads at most 2,000 regions from each. Pathways uses the nearest gene
+  of every changed region by default, with only regions at promoters as a
+  choice, and offers no GSEA for regions. The report has an ATAC-seq
+  methods card.
   Both counts (built 2026-11-28, phase 4b of the plan): Read quality ends
   with "Both counts, side by side": two cards with Use These Counts, per
   sample, per gene with the figure and the genes that differ most, the

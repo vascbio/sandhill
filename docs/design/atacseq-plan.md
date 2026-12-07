@@ -204,8 +204,9 @@ nf-core's steps still ask for up to 12 cores and 72 GB, one kind for 200 GB
 the server's size. One known exception: 2.1.2 sorts each group's merged
 coverage in memory (`bedtools sort`), which one user measured at "80-120Gb
 in total" for GRCh38 (**read**, nf-core/atacseq issue 344). The
-development version fixes it; until then, on a server under 64 GB that
-step can fail for deep groups, and section 5 says what Sandhill offers.
+development version fixes it, and the pinned 2.2.0dev commit has the fix
+(phase 1 startup check); section 5's Continue Without Group Tracks stays
+for a group that still runs out of memory.
 The [phase 1 run](#phase-1-on-the-lab-server-2026-12-06) measured one server
 with 16 physical cores, 32 logical CPUs and 132.61 GB of usable RAM. The
 8-core, 32-GB review line is still provisional.
@@ -216,9 +217,12 @@ and tools' images used another 9.91 GB.
 
 **A typical study** of 6 samples (2 groups of 3) with 50 million read
 pairs each, about 30 GB of compressed reads. The first estimate was 200 GB
-free and 12 to 24 hours on a 16-core server. Phase 1 exceeded that disk
-estimate with four smaller samples. The six-sample requirement and runtime
-still need a measurement.
+free and 12 to 24 hours on a 16-core server; phase 1 exceeded that disk
+estimate with four smaller samples. Scaled from phase 1's measurements as
+LNCaP's is in section 11 (**estimate**, 2026-12-06): about 400 GB free for
+work and results, and about 6 to 7 hours on a server like the lab's (2×100
+reads, so the alignments grow with the read pairs, about 1.9 times
+phase 1's). A measured six-sample run will replace it.
 
 **What a server doesn't need:** an administrator, R or Python of the
 person's own (the analysis's R is set up as for every Guide), a scheduler.
@@ -660,7 +664,9 @@ fragments as library sizes, distributions, PCA and the correlation heatmap,
 plus each sample's share of reads in regions.
 
 **Nearby genes.** ChIPseeker's `annotatePeak` with a gene table Sandhill
-builds from the same GENCODE annotation (`txdbmaker::makeTxDbFromGFF`;
+builds once per server from the same GENCODE annotation and keeps in the
+reference release folder beside BWA's index, with its lock and receipt
+(question 788) (`txdbmaker::makeTxDbFromGFF`;
 `makeTxDb*` moved out of GenomicFeatures, **read**). For each region: the
 nearest gene (its ID, and its symbol from the annotation), the distance to
 its start, and where the region falls: promoter, 5′ or 3′ UTR, exon,
@@ -694,13 +700,16 @@ question 8.
 - **What changes from the gene version:** region IDs instead of gene IDs;
   no Add Gene Symbols and no organism package; labels from the nearest gene;
   "up" and "down" said as "opened" and "closed"; the heatmap of the most
-  changed regions; the same cut-offs as genes today (adjusted p, and a log2
-  fold change above 1), as proposals for regions.
+  changed regions; the same cut-offs as genes (adjusted p below 0.05, and a
+  log2 fold change above 1), settled by question 789.
 - Why DESeq2 and not DiffBind or csaw: question 6.
 
 **Motifs.** monaLisa, on the changed regions:
-- the regions are put in about five bins by their log2 fold change, from
-  most closed to most opened (monaLisa's `bin`, **read**);
+- the regions are put in five bins by their log2 fold change, the closed
+  regions in two and the opened in three, so no bin mixes them, as
+  monaLisa's `bin` does around zero (**read**; the phase 2 drawings,
+  question 792); at most 2,000 regions are picked from each bin, the same
+  way every time (question 790);
 - each region's sequence is the 200 bases around its strongest summit,
   read from nf-core's genome copy with Biostrings; equal widths are what
   monaLisa recommends (**read**);
@@ -722,12 +731,14 @@ until one exists. Why monaLisa: question 7.
 
 **Pathways.** The existing step. Its gene lists are the genes nearest to
 opened regions and the genes nearest to closed regions, each run apart;
-the background is every gene nearest to a tested region. A choice keeps
-only regions within the promoter distance of Nearby genes. Question 9 has
-the alternative (GREAT's method).
+the background is every gene nearest to a tested region. By default every
+changed region gives its nearest gene; a choice keeps only regions within
+the promoter distance of Nearby genes (question 791). GSEA isn't offered
+for regions, since a region gives no ranking of genes (question 792).
+Question 9 has the alternative (GREAT's method).
 
-**Report.** The methods paragraph from the record: nf-core/atacseq 2.1.2,
-its commit and settings (narrow peaks), BWA's version, the GENCODE release
+**Report.** The methods paragraph from the record: nf-core/atacseq
+2.2.0dev at its pinned commit and settings (narrow peaks), BWA's version, the GENCODE release
 and genome, the problem-region list, the effective genome size, the gene
 starts, the samples left out and why, Read quality's numbers, then each
 Guide step's packages and versions with their citations.
@@ -754,8 +765,11 @@ JASPAR2024 are any-system packages there (**read**).
 
 **On the device** (**estimates**): DESeq2 on 100,000 regions and 12
 samples, under 2 GB and a few minutes; the gene table from GENCODE's
-annotation, a few minutes and 2 to 4 GB; monaLisa on 10,000 changed regions
-and about 800 motifs, 10 to 30 minutes on 4 cores and about 4 GB.
+annotation, a few minutes and 2 to 4 GB, once per server and release
+(question 788); monaLisa on 10,000 changed regions and about 800 motifs,
+10 to 30 minutes on 4 cores and about 4 GB. Since at most 2,000 regions
+are read from each of five bins (question 790), 10,000 is the most it
+reads, whatever the study.
 
 ## 8. Seeing the signal
 
@@ -809,7 +823,7 @@ they differ:
 
 | | ATAC-seq (this plan) | ChIP-seq | CUT&RUN, CUT&Tag |
 |---|---|---|---|
-| nf-core pipeline, newest release | atacseq 2.1.2 (2023-08-07) | chipseq 2.1.0 (2024-10-07; **read**) | cutandrun 3.2.2 (2024-02-01; **read**) |
+| nf-core pipeline, newest release | atacseq 2.1.2 (2023-08-07); Sandhill pins 2.2.0dev at `73155d2b` | chipseq 2.1.0 (2024-10-07; **read**) | cutandrun 3.2.2 (2024-02-01; **read**) |
 | The runner | shared | shared | shared |
 | Your reads | groups, replicates | plus antibody and control (input DNA) columns in its sheet (**read**) | plus an IgG control, optional (**read**) |
 | Reference | GENCODE, problem regions, genome size, BWA's index | the same | the same, plus a spike-in genome, E. coli by default (**read**): another species, which needs Juanjose's word under the human-and-mouse rule |
@@ -829,9 +843,12 @@ table, Read quality's readers and marks, and the normalising choices.
 
 ## 10. The screens
 
-For a designer to draw later, following the FASTQ drawings
-(`docs/design/ui/fastq-bulk/` and `fastq-nfcore/`) wherever a screen has a
-twin. Nothing is drawn here.
+Following the FASTQ drawings (`docs/design/ui/fastq-bulk/` and
+`fastq-nfcore/`) wherever a screen has a twin. Items 1 to 5 are drawn on
+[the phase 1 screens](ui/atacseq/screens-page.html) (questions 382 to
+387) and item 6 on [the phase 2 screens](ui/atacseq/phase2-screens-page.html)
+(questions 788 to 792). Item 7 and the region figure of item 6 are phase
+3's (section 11).
 
 **New**
 1. **Start an Analysis:** "Bulk ATAC-seq" in What did you sequence?, with
@@ -995,7 +1012,8 @@ If it fails, building stops and the numbers go to Juanjose.
 
 **Phase 2, on LNCaP** (proposals):
 - more regions open than close with R1881, and at least 10,000 open (the
-  paper found 73,415 and 29,993 with another method);
+  paper found 73,415 and 29,993 with another method), judged with
+  question 789's cutoffs: adjusted p below 0.05 and more than 2-fold;
 - in the most-opened bin, an androgen-receptor motif (JASPAR's AR, or the
   near-identical GR and PR motifs) and FOXA1 are among the top 10;
 - regions near known androgen-driven genes (KLK3, TMPRSS2, FKBP5) are among
@@ -1074,13 +1092,14 @@ Written into the decision files, with the date, once approved.
 ## 13. Risks and what is left out
 
 **Risks**
-- **2.1.2 on Nextflow 26.10.7** (the syntax switch, an archived plugin):
-  the stub check comes first, and question 2 holds the fallbacks. The older
-  syntax checker "will be removed" in a later Nextflow (**read**), so
-  Sandhill can't move Nextflow past that point while 2.1.2 is pinned.
-- **2.1.2's known faults:** FRiP (avoided: Sandhill counts fragments in the
-  consensus regions), the consensus regions' one base (negligible), the
-  merged groups' memory (section 5).
+- **A development pin** (2.2.0dev at `73155d2b`, question 2): not a
+  release, so fixes may still land; the pin moves to 2.2.0 once it is
+  released and checked. It runs on Nextflow 26.10.7's newer syntax checker
+  (phase 1 startup check), so 2.1.2's older-checker limit no longer holds
+  Nextflow back.
+- **Known faults at the pin:** FRiP (avoided: Sandhill counts fragments in
+  the consensus regions) and the consensus regions' one base (negligible);
+  the merged groups' memory is fixed at the pin (section 1).
 - **Moving to 2.2.0 renames files** (consensus counts become
   `*.featureCounts.tsv`, MACS2 becomes MACS3; **read**): the readers follow
   the pin, and the checks guard the move.
@@ -1440,12 +1459,18 @@ fragments), featureCounts' sample-consensus summary (`Assigned` divided by
 all statuses), and MACS3's peak totals. Sandhill uses the nonduplicate
 share as its NRF stand-in. PBC1 and PBC2 are ENCODE-only values.
 
-| Sample | Mitochondrial % before filtering | Nonduplicate / NRF | ENCODE PBC1 / PBC2 | Usable fragments | FRiP % (consensus / IDR) | ENCODE FRiP % (pseudoreplicated) | TSS enrichment | Sandhill MACS3 peaks |
+| Sample | Mitochondrial % before filtering | Nonduplicate / NRF | ENCODE PBC1 / PBC2 | Usable fragments | FRiP % (consensus / IDR) | ENCODE FRiP % (pseudoreplicated) | TSS enrichment (ataqv, the first method) | Sandhill MACS3 peaks |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | GM12878 1 | 13.55 / 13.93 | 0.795037 / 0.797448 | 0.805035 / 5.211989 | 22,552,218 / 23,478,485 | 66.86 / 55.24 | 61.47 | 5.5 / 29.60 | 72,199 |
 | GM12878 2 | 9.70 / 10.31 | 0.885045 / 0.885662 | 0.892109 / 9.578795 | 23,862,929 / 24,897,361 | 58.13 / 46.63 | 52.59 | 4.7 / 23.12 | 78,070 |
 | K562 1 | 11.41 / 12.08 | 0.817700 / 0.817303 | 0.826487 / 5.993679 | 24,927,853 / 25,799,449 | 44.25 / 34.05 | 38.82 | 4.7 / 21.90 | 69,281 |
 | K562 2 | 12.58 / 13.14 | 0.825114 / 0.823590 | 0.832691 / 6.206465 | 23,019,122 / 23,893,400 | 41.59 / 30.53 | 35.42 | 4.5 / 18.51 | 62,117 |
+
+The TSS column records the first method, ataqv's, as measured on
+2026-12-06. Read quality now computes TSS enrichment the ENCODE way
+(question 779, commit 00980fc3): 30.30, 23.61, 22.11 and 18.71 in table
+order against ENCODE's 29.60, 23.12, 21.90 and 18.51, each ideal and
+within 2.4% (section 6).
 
 The GRCh38 alignment files in the experiment JSON give ENCODE's
 `frac_mito_reads` on unfiltered alignments and `read1`, NRF, PBC1, PBC2 and
@@ -1495,15 +1520,16 @@ line. All FRiP values are above the 30% benchmark, with different peak
 sets behind the numbers. Sandhill's usable counts are below 25 million
 and above 10 million in all four libraries. ENCODE reaches 25 million in
 K562 replicate 1. Using the GRCh38 bands on the screen (below 5 concerning,
-5–7 acceptable, above 7 ideal), Sandhill's first GM12878 replicate is
-acceptable and the other three are concerning. All four ENCODE scores
-are in the ideal band. ENCODE labels those bands for GRCh38 RefSeq TSS
+5–7 acceptable, above 7 ideal), ataqv's first-method scores put Sandhill's
+first GM12878 replicate in acceptable and the other three in concerning.
+The ENCODE-way scores Read quality now uses are all ideal (30.30 to 18.71,
+above), as are all four of ENCODE's own. ENCODE labels those bands for GRCh38 RefSeq TSS
 annotation. Sandhill used ENCODE's GENCODE v29 gene starts
 (`ENCFF766FGL`) with the GENCODE 50 alignment reference.
 [ENCODE's bands](https://www.encodeproject.org/atac-seq/#standards)
 · [Gene-start BED](https://www.encodeproject.org/files/ENCFF766FGL/)
 
-The TSS methods help explain the gap. ataqv 1.3.1 counts coverage over
+The TSS methods explain the gap in the first method's scores, which led to question 779. ataqv 1.3.1 counts coverage over
 whole high-quality autosomal fragments within 1 kb on either side,
 normalizes against the outer 100 bases at each end, and reports the
 center base. ENCODE v1.8.0 uses shifted reads from the filtered,
@@ -1640,7 +1666,13 @@ are decimal.
 | Group consensus, HOMER_ANNOTATEPEAKS | 542.8 / 17,653 / 30.5 |
 | Reports, MULTIQC | 18.3 / 234.3 / 15.6 |
 
-### The two Read quality screen findings
+### The Read quality screen findings
+
+**Fixed** (2026-12-06). Commit b83e67aa counts only failed checks as
+warnings and shows acceptable values as plain notes (question 778), which
+settles the first two findings below; commit fd65fc4b finds the
+title-prefixed MultiQC report, also when a saved analysis is opened,
+which settles the third. The findings are kept as found.
 
 - **Usable fragments warning.** The daemon's `Measure::Usable` sets
   `Warning` at 10 million through just under 25 million and `Fail` below
@@ -1678,3 +1710,12 @@ are decimal.
   [Default path](../../crates/proto/src/atac.rs)
   · [Daemon report lookup](../../crates/daemon/src/quick/reads/pipeline/atac_quality.rs)
   · [App button](../../app/src/quick/guided/reads/atac/quality.rs)
+
+## Juanjose's answers on the phase 2 screens (2026-12-06)
+
+Questions 788 to 792, on [the phase 2 screens](ui/atacseq/phase2-screens-page.html); every recommended answer:
+- **Nearby genes' gene table is kept with the reference** on each server, beside BWA's index, made once for the release with the same lock and receipt (Q788).
+- **A changed region needs an adjusted p below 0.05 and more than 2-fold**, as a changed gene does (Q789). Phase 2's gate is judged on these cutoffs.
+- **Motifs reads at most 2,000 regions from each of the five bins**, picked the same way every time (Q790).
+- **Pathways' default genes are the nearest gene of every changed region**; only regions at promoters stays a choice under Change… (Q791).
+- **Build the screens as drawn** (Q792), with the choices that rode on it: the groups come from Your reads and only Levels… is left in Your samples; no GSEA for regions; closed and opened regions in separate motif bins (two and three); the MA plot before the volcano; the Quality check's library-size bars with the part in regions inside; Read quality's footer says “Ready to continue”.

@@ -121,7 +121,12 @@ where an older plan differs, this wins.
   keeps its BWA index in the reference release folder, alongside the
   filtered annotation and the problem-region and gene-start files for
   the assembly. Images share the existing cache. Delete the Work Folder
-  keeps the results and the reference.
+  keeps the results and the reference. Nearby genes' gene table, made from
+  the release's annotation, is kept there too, beside BWA's index, made
+  once with the same lock and receipt (Juanjose, 2026-12-06, question 788).
+  JASPAR 2024's motif database is downloaded once into the analysis's
+  `results/motifs`, after its line and the button that names the download,
+  then used offline.
 - What Sandhill has put here, and uninstalling (Juanjose, 2026-11-20;
   `docs/design/clean-footprint-plan.md`, section 7): Sandhill's Files,
   the last row of Settings → Resources and Storage, opens What Sandhill
