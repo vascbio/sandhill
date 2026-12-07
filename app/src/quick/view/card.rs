@@ -19,6 +19,10 @@ use crate::quick::{
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
 
+/// The first column of Sandhill's ATAC-seq region tables
+/// (`results/peaks/region_counts.tsv` and the results made from it).
+const REGION_ID: &str = "region_id";
+
 /// The table names genes by Ensembl or Entrez IDs, which symbols can
 /// replace on plots.
 pub(crate) fn ids_to_name(table: &QuickCardTable) -> bool {
@@ -106,7 +110,9 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
                         factor_summary(q, samples),
                     ));
             }
-            let higher_in = comparison_words(q.analysis.as_ref()).1.to_lowercase();
+            let higher_in = comparison_words(q.analysis.as_ref(), table)
+                .1
+                .to_lowercase();
             let positive = comparison(&q.card, table)
                 .filter(|c| c.usable().is_some())
                 .map(|c| {
@@ -460,7 +466,7 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 })
                 .take(12)
                 .collect();
-            let (question, higher_in) = comparison_words(q.analysis.as_ref());
+            let (question, higher_in) = comparison_words(q.analysis.as_ref(), &table);
             let mut body = view().gap(px(look::GAP_4)).child(line(question, p.muted));
             if !ways.is_empty() {
                 body = body.child(pills(ways));
@@ -504,9 +510,18 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
 /// only the adjusted p. A number that doesn't fit keeps the one now.
 /// The comparison's question and its first word: a Bulk ATAC-seq
 /// analysis compares how open regions are, as its plots say ("More open
-/// in R1881"), so its question says so too.
-fn comparison_words(analysis: Option<&GuidedAnalysis>) -> (&'static str, &'static str) {
-    if analysis.is_some_and(crate::quick::guided::atac_steps::is_atac) {
+/// in R1881"), so its question says so too; so does a table of Sandhill's
+/// ATAC-seq regions explored on its own, named by `region_id`.
+fn comparison_words(
+    analysis: Option<&GuidedAnalysis>,
+    table: &QuickCardTable,
+) -> (&'static str, &'static str) {
+    let regions = table
+        .gene
+        .as_ref()
+        .and_then(Known::usable)
+        .is_some_and(|gene| gene == REGION_ID);
+    if regions || analysis.is_some_and(crate::quick::guided::atac_steps::is_atac) {
         (
             "Which group is a positive fold change more open in?",
             "More open in",
@@ -641,15 +656,28 @@ mod tests {
             }))
             .unwrap()
         };
+        let genes: QuickCardTable = serde_json::from_value(serde_json::json!({
+            "name": "de", "file": "results/de.csv",
+            "kind": {"value": "results", "from": "found"},
+            "gene": {"value": "gene_id", "from": "found"}
+        }))
+        .unwrap();
+        let mut regions = genes.clone();
+        regions.gene = Some(Known::told(REGION_ID.into()));
         assert_eq!(
-            comparison_words(Some(&kind("bulk-atacseq"))),
+            comparison_words(Some(&kind("bulk-atacseq")), &genes),
             (
                 "Which group is a positive fold change more open in?",
                 "More open in"
             )
         );
+        assert_eq!(
+            comparison_words(None, &regions).1,
+            "More open in",
+            "Sandhill's region table explored on its own"
+        );
         for other in [Some(kind("bulk-rnaseq")), None] {
-            assert_eq!(comparison_words(other.as_ref()).1, "Higher in");
+            assert_eq!(comparison_words(other.as_ref(), &genes).1, "Higher in");
         }
     }
 
