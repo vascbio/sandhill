@@ -450,7 +450,8 @@ impl Workbench {
             if panel.has(FigureOption::GroupTitles) {
                 figure.group_titles = Some((up, down));
             } else if panel.has(FigureOption::PanelTitles) {
-                figure.panel_titles = Some((up, down));
+                // Both empty: Sandhill's titles.
+                figure.panel_titles = (!up.is_empty() || !down.is_empty()).then_some((up, down));
             }
             if panel.has(FigureOption::Title) {
                 figure.title = title;

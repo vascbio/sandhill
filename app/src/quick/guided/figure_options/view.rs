@@ -811,11 +811,21 @@ fn titles(s: &Shown, panel: &Panel) -> View {
         g = g
             .child(option_row(
                 "Higher panel",
-                typed_field(wb, inputs.figure_up, "None", "figure-options-up"),
+                typed_field(
+                    wb,
+                    inputs.figure_up,
+                    "Sandhill's title",
+                    "figure-options-up",
+                ),
             ))
             .child(option_row(
                 "Lower panel",
-                typed_field(wb, inputs.figure_down, "None", "figure-options-down"),
+                typed_field(
+                    wb,
+                    inputs.figure_down,
+                    "Sandhill's title",
+                    "figure-options-down",
+                ),
             ));
     }
     if panel.has(FigureOption::GroupTitles) {

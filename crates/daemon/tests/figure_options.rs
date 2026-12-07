@@ -375,3 +375,103 @@ stopifnot(identical(captured$theme$axis.text$size, 18))
         "the MA plot's options",
     );
 }
+
+/// Made-up human pathway results, offline: Find enriched pathways' kinds
+/// of results from a made-up gene set file, as the pathway tests make
+/// them (no internet).
+const PATHWAYS: &str = r##"
+set.seed(5)
+known <- c("KLK3", "TMPRSS2", "FKBP5", "NKX3-1", "KLK2", "AR", "PMEPA1", "STEAP2", "HOXB13", "FOLH1")
+genes <- c(known, sprintf("LNC%04d", seq_len(990L)))
+n <- length(genes)
+de <- data.frame(symbol = genes, baseMean = 10^stats::runif(n, 1, 4),
+                 log2FoldChange = c(seq(4, 2, length.out = 10), stats::rnorm(n - 10L, 0, 1.2)))
+de$pvalue <- 2 * stats::pnorm(-abs(de$log2FoldChange) * 2.5)
+de$padj <- stats::p.adjust(de$pvalue, "BH")
+ranked <- de[order(-de$log2FoldChange), ]
+sets <- c(lapply(1:8, function(i) c(utils::head(ranked$symbol, 60)[sample(60, 30)], sample(genes, 10))),
+          lapply(1:8, function(i) c(utils::tail(ranked$symbol, 60)[sample(60, 30)], sample(genes, 10))),
+          lapply(1:6, function(i) sample(genes, 40)))
+names(sets) <- c(sprintf("ANDROGEN_RESPONSE_%d", 1:8), sprintf("CELL_CYCLE_%d", 1:8), sprintf("BACKGROUND_%d", 1:6))
+gmt <- file.path(getwd(), "sets.gmt")
+writeLines(vapply(names(sets), function(s) paste(c(s, "made up", unique(sets[[s]])), collapse = "\t"), ""), gmt)
+ora <- suppressMessages(suppressWarnings(PubOmixR::runEnrichment(de, method = "clusterProfiler", gmt_file = gmt,
+  minGSSize = 10, maxGSSize = 500, enrichment_p_cutoff = 0.05)))
+gsea <- suppressMessages(suppressWarnings(PubOmixR::runEnrichment(de, method = "fgsea", gmt_file = gmt,
+  minGSSize = 10, maxGSSize = 500, enrichment_p_cutoff = 0.05)))
+assign("pw_ora", ora, envir = globalenv())
+assign("pw_gsea", gsea, envir = globalenv())
+q <- environment(sandhill_quick)
+capture <- function(plot, name, s) { kept <- NULL; out <- q$enrichment_plots(plot, name, s, function(p, ...) kept <<- p); list(plot = kept, facts = out$facts) }
+new_pubomixr <- "base_size" %in% names(formals(PubOmixR::vizEnrichment))
+cb <- list(scheme = "colour_blind", higher = "#D55E00", higher_light = "#E8A673",
+           lower = "#0072B2", lower_light = "#73B1D5", unchanged = "grey70")
+compared <- list(comparison = list(higher = "R1881", lower = "Vehicle"))
+"##;
+
+#[test]
+fn the_pathway_plots_take_their_options() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{PATHWAYS}{}",
+        r##"
+# The dot plot: 5 terms a side, names wrapped at 30, its panels' titles,
+# and with PubOmixR 0.3.0 the project's colours and 16-point text.
+s <- c(compared, list(figure = list(terms = 5, wrap = 30, panel_titles = list("Up in R1881", "Down in R1881"),
+                                     text_size = 16), colours = cb))
+dot <- capture("enrichment_dot", "pw_ora", s)$plot
+up <- dot[[1L]]
+stopifnot(nrow(up$data) <= 5L, identical(up$labels$title, "Up in R1881"))
+stopifnot(all(nchar(unlist(strsplit(as.character(up$data$term_name), "\n"))) <= 30L))
+if (new_pubomixr) {
+  stopifnot(identical(up$theme$axis.text$size, 16))
+  fills <- ggplot2::ggplot_build(up)$plot$scales$get_scales("fill")
+  stopifnot(identical(toupper(fills$palette.cache[1L] %||% fills$palette(0)[1L]), "#D55E00") ||
+            "#D55E00" %in% toupper(environment(fills$palette)$colours))
+  cat("NEW_PUBOMIXR\n")
+}
+# The bar plot: 5 terms a side.
+bar <- capture("enrichment_bar", "pw_ora", c(compared, list(figure = list(terms = 5))))$plot
+stopifnot(nrow(bar$data) <= 10L)
+# The GSEA volcano: 3 sets labelled a side, one set by name, one unknown.
+v <- capture("gsea_volcano", "pw_gsea", c(compared, list(figure = list(labelled = 3,
+  label_genes = list("androgen_response_1", "CELL_CYCLE_2", "NO_SUCH_SET")), colours = cb)))
+stopifnot(identical(as.character(v$facts$not_found), "NO_SUCH_SET"))
+# The labelled sets: 3 on each side at most, and the two typed.
+shown <- v$plot$data$term_name[!is.na(v$plot$data$label)]
+stopifnot(all(c("Androgen_response_1", "Cell_cycle_2") %in% shown), length(shown) <= 8L)
+if (new_pubomixr) {
+  used <- unique(ggplot2::ggplot_build(v$plot)$data[[3L]]$fill)
+  stopifnot(any(c("#D55E00", "#0072B2") %in% toupper(used)))
+}
+# The GSEA ridge and bar plots: 5 sets a side.
+for (plot in c("gsea_ridge", "gsea_bar")) {
+  p <- capture(plot, "pw_gsea", c(compared, list(figure = list(terms = 5))))$plot
+  stopifnot(length(unique(p$data$y_pos %||% p$data$term_name)) <= 10L)
+}
+# None: as before.
+plain <- capture("enrichment_dot", "pw_ora", compared)$plot
+stopifnot(identical(plain[[1L]]$labels$title, "Higher in R1881"))
+"##
+    );
+    let Some(out) = run_r(
+        dir.path(),
+        &code,
+        &[
+            "jsonlite",
+            "ggplot2",
+            "ggrepel",
+            "patchwork",
+            "ggridges",
+            "clusterProfiler",
+            "fgsea",
+            "PubOmixR",
+        ],
+        "the pathway plots' options",
+    ) else {
+        return;
+    };
+    if !out.contains("NEW_PUBOMIXR") {
+        eprintln!("PubOmixR before 0.3.0: the pathway plots' colours and text size wait for it");
+    }
+}

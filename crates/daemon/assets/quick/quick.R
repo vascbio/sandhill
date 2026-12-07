@@ -2095,15 +2095,16 @@ sandhill_quick <- local({
       if (plot == "gsea_volcano") {
         labelled <- figure_number(s, "labelled")
         if (!is.null(labelled)) looks$top_n_labels <- max(0L, as.integer(labelled))
-        # Sets typed by name, as written, then ignoring case.
+        # Sets typed by name as shown, or as their file names them (the
+        # pathway column), as written, then ignoring case.
         typed <- figure_text(s, "label_genes")
         typed <- unique(typed[nzchar(trimws(typed))])
         names <- as.character(result$term_name)
+        ids <- if (!is.null(result$pathway)) as.character(result$pathway) else names
         found <- character()
         missing <- character()
         for (name in typed) {
-          at <- match(name, names)
-          if (is.na(at)) at <- match(tolower(name), tolower(names))
+          at <- find_gene(name, names, ids)
           if (is.na(at)) missing <- c(missing, name) else found <- c(found, names[at])
         }
         if (length(found)) looks$label_terms <- unique(found)

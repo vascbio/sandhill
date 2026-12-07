@@ -138,6 +138,11 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
         QuickPlot::LibrarySizes | QuickPlot::CountDistribution | QuickPlot::Correlation => {
             &[O::Colours, O::TextSize]
         }
+        QuickPlot::EnrichmentDot => &[O::Colours, O::Terms, O::Wrap, O::PanelTitles, O::TextSize],
+        QuickPlot::EnrichmentBar | QuickPlot::GseaRidge | QuickPlot::GseaBar => {
+            &[O::Colours, O::Terms, O::TextSize]
+        }
+        QuickPlot::GseaVolcano => &[O::Colours, O::Labelled, O::LabelGenes, O::TextSize],
         _ => return None,
     })
 }
@@ -192,16 +197,10 @@ impl QuickFigure {
                 figure.dots = Some(QuickDots::Medium);
             }
             QuickPlot::EnrichmentDot => {
+                // The panels' titles stay R's ("Higher in", or "More open
+                // in" for regions) unless typed.
                 figure.terms = Some(10);
                 figure.wrap = Some(40);
-                figure.panel_titles = comparison.map(|(higher, lower)| {
-                    let more = if settings.regions {
-                        "More open in"
-                    } else {
-                        "Higher in"
-                    };
-                    (format!("{more} {higher}"), format!("{more} {lower}"))
-                });
             }
             QuickPlot::EnrichmentBar | QuickPlot::GseaRidge | QuickPlot::GseaBar => {
                 figure.terms = Some(10);

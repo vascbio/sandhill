@@ -1409,7 +1409,11 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                 r_number(drawn.wrap.map(f64::from)),
                 "letters before a term name wraps",
             ),
-            FigureOption::PanelTitles => ("panel_titles", pair(&drawn.panel_titles), ""),
+            FigureOption::PanelTitles => (
+                "panel_titles",
+                pair(&drawn.panel_titles),
+                "NULL: Sandhill's, \"Higher in\" each group",
+            ),
         };
         out.push((name.to_string(), value, note));
         if *option == FigureOption::Colours && sandhill_proto::shows_groups(plot) {
@@ -1774,6 +1778,15 @@ mod tests {
             "{pca}"
         );
         assert!(pca.contains("  sample_names = TRUE,\n"), "{pca}");
+        // A pathway dot plot's: terms, where names wrap, its panels' titles.
+        let dot = files
+            .iter()
+            .find(|(name, text)| name.ends_with(".R") && text.contains("pathway_dot_plot("))
+            .unwrap()
+            .1;
+        assert!(dot.contains("  terms = 10,"), "{dot}");
+        assert!(dot.contains("  wrap = 40,"), "{dot}");
+        assert!(dot.contains("  panel_titles = NULL,"), "{dot}");
         // Figures without options have no such lines.
         let nearby = &files["scripts/02-where-the-regions-fall.R"];
         assert!(!nearby.contains("How it looks"), "{nearby}");
