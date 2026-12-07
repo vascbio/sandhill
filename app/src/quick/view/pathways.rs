@@ -154,13 +154,13 @@ pub fn pathway_choices(wb: &Workbench, q: &Quick) -> View {
                     .gap(px(look::GAP_4))
                     .child(choice(
                         "Every changed region",
-                        !q.atac_promoters_only,
-                        move || every.update_quick(|q| q.atac_promoters_only = false),
+                        !chosen.promoters_only,
+                        move || every.quick_set_enrichment(|c| c.promoters_only = false),
                     ))
                     .child(choice(
                         "Only regions at promoters",
-                        q.atac_promoters_only,
-                        move || promoters.update_quick(|q| q.atac_promoters_only = true),
+                        chosen.promoters_only,
+                        move || promoters.quick_set_enrichment(|c| c.promoters_only = true),
                     )),
             )
             .child(line(

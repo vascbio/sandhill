@@ -490,7 +490,7 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
             }
         }
         GuidedStepId::Pathways => {
-            body = body.child(prose(if s.q.atac_promoters_only {
+            body = body.child(prose(if s.q.card.enrichment.promoters_only {
                 "The genes nearest to opened regions at promoters, and to closed ones, apart; against every gene with a tested region at its promoter."
             } else {
                 "The genes nearest to opened regions, and to closed regions, apart; against every gene nearest to a tested region."

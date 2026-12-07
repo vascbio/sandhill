@@ -904,11 +904,13 @@ impl Workbench {
             if choices.method.is_gsea() {
                 choices.method = sandhill_proto::QuickEnrichMethod::ClusterProfiler;
             }
+            // The card keeps the choice; the request carries it in `regions`.
+            let promoters_only = std::mem::take(&mut choices.promoters_only);
             let mut request = enrich_request(&card, &regions, loaded, &choices, taken)?;
             if let QuickRequest::Enrich { settings, .. } = &mut request {
                 settings.regions = Some(sandhill_proto::QuickEnrichRegions {
                     place: super::atac_steps::PLACE.into(),
-                    promoters_only: q.atac_promoters_only,
+                    promoters_only,
                 });
             }
             Ok(request)

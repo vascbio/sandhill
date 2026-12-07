@@ -733,6 +733,11 @@ pub struct QuickEnrichChoices {
     /// over-representation with clusterProfiler on GO.
     #[serde(default)]
     pub simplify: bool,
+    /// ATAC-seq: only regions at promoters give their genes (question
+    /// 791: every changed region by default). Kept here so the choice
+    /// stays with the project; a request carries it in its `regions`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub promoters_only: bool,
 }
 
 fn default_term_padj() -> f64 {
@@ -757,6 +762,7 @@ impl Default for QuickEnrichChoices {
             min_size: default_min_size(),
             max_size: default_max_size(),
             simplify: false,
+            promoters_only: false,
         }
     }
 }

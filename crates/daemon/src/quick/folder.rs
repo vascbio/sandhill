@@ -411,6 +411,26 @@ mod tests {
         path.to_string_lossy().into_owned()
     }
 
+    /// ATAC-seq Pathways' Regions choice is kept with the project's card,
+    /// so it survives a restart; a card that never chose it is saved as
+    /// before.
+    #[test]
+    fn the_regions_choice_is_kept_with_the_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut kept = QuickCard::default();
+        save_card(dir.path(), &kept).unwrap();
+        let text = fs::read_to_string(dir.path().join(CARD)).unwrap();
+        assert!(
+            !text.contains("promoters_only"),
+            "a card that never chose it is unchanged"
+        );
+        assert!(!card(dir.path()).unwrap().enrichment.promoters_only);
+
+        kept.enrichment.promoters_only = true;
+        save_card(dir.path(), &kept).unwrap();
+        assert!(card(dir.path()).unwrap().enrichment.promoters_only);
+    }
+
     #[test]
     fn opening_a_table_makes_nothing_beside_it() {
         let dir = tempfile::tempdir().unwrap();
