@@ -311,9 +311,7 @@ impl Shell {
         true
     }
 
-    /// The window closes and Welcome comes back, as it was left. Once: the
-    /// last project closing after its question, while the window closes,
-    /// asks for it again ([`Shell::close_all`] finding no project left).
+    /// Brings Welcome back as it was left and closes the main window once.
     fn close_window(&self) {
         let Some(window) = self.window.borrow_mut().take() else {
             return;
@@ -391,7 +389,9 @@ impl Shell {
                 if closed && let Some(after) = after {
                     after();
                 }
-                if closed && all {
+                // Closing the last project takes the window and disposes
+                // its project list before this callback resumes.
+                if closed && all && shell.window.borrow().is_some() {
                     shell.close_all();
                 }
             };

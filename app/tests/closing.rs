@@ -21,6 +21,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -134,6 +135,15 @@ fn closing_brings_welcome_back_as_before() {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
+    // This is the only test in its process. A caught panic on the engine
+    // thread can leave Welcome usable and still needs to fail the test.
+    let panicked = Arc::new(AtomicBool::new(false));
+    let seen = panicked.clone();
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        seen.store(true, Ordering::Relaxed);
+        report(info);
+    }));
     let dir = common::tempdir().unwrap();
     // As the daemon names it (/var is /private/var).
     let root = dir.path().canonicalize().unwrap();
@@ -362,7 +372,11 @@ fn closing_brings_welcome_back_as_before() {
     assert!(shows(&mut app, "welcome"));
     assert!(!app.quit());
 
-    drop(app);
+    drop(app); // Joins the engine thread before checking for panics.
     let _ = serve.kill();
     let _ = serve.wait();
+    assert!(
+        !panicked.load(Ordering::Relaxed),
+        "a thread panicked during the closing test"
+    );
 }
