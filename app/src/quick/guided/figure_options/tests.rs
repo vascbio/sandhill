@@ -362,3 +362,68 @@ fn typed_limits_and_titles_read_as_automatic_when_empty() {
     assert_eq!(typed("  "), None);
     assert_eq!(typed(" Prostate "), Some("Prostate".into()));
 }
+
+#[test]
+fn new_colours_draw_every_figure_with_options_in_the_project_again() {
+    let mut analysis = analysis();
+    // Quality check ran: its PCA and library sizes show the groups.
+    let mut quality = GuidedStep::new(GuidedStepId::Quality);
+    quality.status = GuidedStatus::Done;
+    let mut groups = QuickSettings {
+        groups: vec![
+            ("Vehicle_1".into(), "Vehicle".into()),
+            ("R1881_1".into(), "R1881".into()),
+        ],
+        group_levels: vec!["Vehicle".into(), "R1881".into()],
+        ..Default::default()
+    };
+    groups.samples = vec!["Vehicle_1".into(), "R1881_1".into()];
+    let mut figures = Vec::new();
+    for (kind, name) in [
+        (QuickPlot::Pca, "pca"),
+        (QuickPlot::LibrarySizes, "library-sizes"),
+    ] {
+        quality.requests.push(QuickRequest::Plot {
+            plot: kind,
+            table: "counts".into(),
+            settings: Box::new(groups.clone()),
+            output: None,
+        });
+        figures.push(GuidedFigure {
+            file: format!("results/figures/quality-check-{name}.png"),
+            label: name.into(),
+            plot: Some(kind),
+            table: Some("counts".into()),
+        });
+    }
+    quality.set_figures(figures);
+    analysis.steps.insert(0, quality);
+    let mut p = panel(&analysis, QuickPlot::Volcano, "t_r1881");
+    p.colours = QuickColours::colour_blind();
+    let again = redraws(&analysis, &p);
+    // The other five in Find changed genes and both in Quality check.
+    assert_eq!(again.len(), 7);
+    assert_eq!(
+        again
+            .iter()
+            .filter(|(id, _)| *id == GuidedStepId::Quality)
+            .count(),
+        2
+    );
+    // The PCA's own options: the dots, names and title it offers.
+    assert_eq!(
+        sandhill_proto::group_names(&groups),
+        vec!["Vehicle".to_string(), "R1881".to_string()]
+    );
+    let pca = QuickFigure::sandhill(QuickPlot::Pca, &groups);
+    assert_eq!(pca.sample_names, Some(true));
+    assert_eq!(pca.dots, Some(sandhill_proto::QuickDots::Medium));
+    assert!(
+        figure_has_options(
+            &analysis,
+            GuidedStepId::Quality,
+            "results/figures/quality-check-pca.png"
+        )
+        .is_some()
+    );
+}

@@ -248,3 +248,130 @@ stopifnot(file.exists(file.path("preview", "t-ma.png")))
         "the MA plot's colours",
     );
 }
+
+/// Made-up human counts: six samples in two groups (Vehicle, R1881), with
+/// the results of comparing them.
+const COUNTS: &str = r#"
+set.seed(11)
+n <- 400L
+genes <- sprintf("ENSG%011d", seq_len(n))
+samples <- c("Vehicle_1", "Vehicle_2", "Vehicle_3", "R1881_1", "R1881_2", "R1881_3")
+base <- round(exp(stats::runif(n, log(50), log(5000))))
+counts <- sapply(seq_along(samples), function(j) stats::rpois(n, base * if (j > 3L) c(rep(4, 30), rep(0.25, 30), rep(1, n - 60L)) else 1))
+colnames(counts) <- samples
+utils::write.csv(data.frame(gene_id = genes, gene_symbol = c("KLK3", "TMPRSS2", sprintf("LNC%03d", 3:n)), counts,
+                            check.names = FALSE), "counts.csv", row.names = FALSE)
+invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "counts.csv"), name = "counts")))
+groups <- lapply(samples, function(x) list(x, sub("_[0-9]$", "", x)))
+quality <- list(gene = "gene_id", label = "gene_symbol", samples = as.list(samples), values = "counts",
+                groups = groups, group_levels = list("Vehicle", "R1881"), group_name = "Group")
+q <- environment(sandhill_quick)
+capture <- function(f) { kept <- NULL; f(function(plot, ...) kept <<- plot); kept }
+colour_of <- function(p, aesthetic) {
+  built <- ggplot2::ggplot_build(p)
+  layer <- Filter(function(d) aesthetic %in% names(d) && "group" %in% names(d), built$data)[[1L]]
+  # ggsci writes D3's colours with their alpha (1F77B4FF).
+  unique(toupper(substr(layer[[aesthetic]], 1L, 7L)))
+}
+"#;
+
+#[test]
+fn a_group_keeps_its_colour_across_the_quality_figures_and_the_heatmap() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{COUNTS}{}",
+        r##"
+s <- quality
+s$colours <- list(scheme = "colour_blind", higher = "#D55E00", higher_light = "#E8A673",
+                  lower = "#0072B2", lower_light = "#73B1D5", unchanged = "grey70")
+tab <- get("counts", envir = globalenv())
+pca <- capture(function(render) q$expression_plots("pca", tab, s, render))
+sizes <- capture(function(render) q$expression_plots("library_sizes", tab, s, render))
+# Okabe and Ito's: Vehicle blue, R1881 vermillion, in the PCA and the bars.
+stopifnot(identical(sort(colour_of(pca, "colour")), sort(c("#0072B2", "#D55E00"))))
+stopifnot(identical(sort(colour_of(sizes, "fill")), sort(c("#0072B2", "#D55E00"))))
+# The heatmap's band.
+bands <- NULL
+trace(pheatmap::pheatmap, tracer = quote(assign("bands", annotation_colors, envir = globalenv())),
+      print = FALSE, where = asNamespace("pheatmap"))
+q$expression_plots("correlation", tab, s, function(...) NULL)
+stopifnot(identical(unname(bands$Group[c("Vehicle", "R1881")]), c("#0072B2", "#D55E00")))
+# Your own colour for one group; the other keeps the scheme's.
+s$colours$scheme <- "own"
+s$colours$groups <- list(list("R1881", "#7B3294"))
+pca <- capture(function(render) q$expression_plots("pca", tab, s, render))
+stopifnot(identical(sort(colour_of(pca, "colour")), sort(c("#1F77B4", "#7B3294"))))
+# A script's named colours read the same.
+s$colours$groups <- list(R1881 = "#7B3294", Vehicle = "#009E73")
+sizes <- capture(function(render) q$expression_plots("library_sizes", tab, s, render))
+stopifnot(identical(sort(colour_of(sizes, "fill")), sort(c("#009E73", "#7B3294"))))
+# None: Sandhill's D3 colours, as before.
+pca <- capture(function(render) q$expression_plots("pca", tab, quality, render))
+stopifnot(identical(sort(colour_of(pca, "colour")), sort(c("#1F77B4", "#FF7F0E"))))
+# The heatmap of changed genes: 10 on each side, no gene names, the
+# project's colours for its scale and its band.
+utils::write.csv(data.frame(gene_id = genes, gene_symbol = c("KLK3", "TMPRSS2", sprintf("LNC%03d", 3:n)),
+                            log2FoldChange = c(rep(2, 30), rep(-2, 30), rep(0, n - 60L)),
+                            padj = c(10^-(30:1), 10^-(30:1), rep(0.9, n - 60L))), "res.csv", row.names = FALSE)
+invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "res.csv"), name = "res")))
+h <- c(quality, list(fc = "log2FoldChange", padj = "padj", expression_table = "counts",
+                     comparison = list(higher = "R1881", lower = "Vehicle"), cutoffs = list(padj = 0.05, lfc = 1)))
+h$colours <- list(scheme = "colour_blind", higher = "#D55E00", higher_light = "#E8A673",
+                  lower = "#0072B2", lower_light = "#73B1D5", unchanged = "grey70")
+h$figure <- list(genes_shown = 10, gene_names = FALSE, title = "Androgen response")
+drawn_args <- NULL
+trace(pheatmap::pheatmap, tracer = quote(assign("drawn_args", list(n = nrow(mat), names = show_rownames,
+      main = main, colours = color, bands = annotation_colors), envir = globalenv())),
+      print = FALSE, where = asNamespace("pheatmap"))
+q$de_plots("results_heatmap", get("res", envir = globalenv()), h, NULL, function(...) NULL)
+stopifnot(identical(drawn_args$n, 20L), isFALSE(drawn_args$names), identical(drawn_args$main, "Androgen response"))
+stopifnot(identical(toupper(drawn_args$colours[1L]), "#0072B2"), identical(toupper(drawn_args$colours[100L]), "#D55E00"))
+stopifnot(identical(unname(drawn_args$bands$Group[c("Vehicle", "R1881")]), c("#0072B2", "#D55E00")))
+# The PCA's own options: large dots, no names, a title, 16-point text.
+s <- quality
+s$figure <- list(dots = "large", sample_names = FALSE, title = "Prostate cells", text_size = 16)
+pca <- capture(function(render) q$expression_plots("pca", tab, s, render))
+points <- Filter(function(l) inherits(l$geom, "GeomPoint"), pca$layers)[[1L]]
+stopifnot(identical(points$aes_params$size, 4))
+stopifnot(!any(vapply(pca$layers, function(l) inherits(l$geom, "GeomTextRepel"), logical(1))))
+stopifnot(identical(pca$labels$title, "Prostate cells"))
+themed <- pca + q$plot_theme(s = s)
+stopifnot(identical(themed$theme$axis.text$size, 16))
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &[
+            "jsonlite", "ggplot2", "ggrepel", "ggsci", "pheatmap", "PubOmixR",
+        ],
+        "the groups' colours",
+    );
+}
+
+#[test]
+fn the_ma_plot_and_the_heatmap_take_their_own_options() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{}",
+        r##"
+q <- environment(sandhill_quick)
+s <- settings
+s$figure <- list(dots = "small", fold_change_limit = 2, text_size = 18)
+captured <- NULL
+q$de_plots("ma", get("res", envir = globalenv()), s, NULL, function(plot, ...) captured <<- plot)
+points <- Filter(function(l) inherits(l$geom, "GeomPoint"), captured$layers)[[1L]]
+stopifnot(identical(points$aes_params$size, 0.8))
+stopifnot(identical(captured$coordinates$limits$y, c(-2, 2)))
+built <- ggplot2::ggplot_build(captured)
+stopifnot(max(abs(built$data[[2L]]$y)) <= 2)
+stopifnot(identical(captured$theme$axis.text$size, 18))
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &["jsonlite", "ggplot2", "ggrepel", "PubOmixR"],
+        "the MA plot's options",
+    );
+}

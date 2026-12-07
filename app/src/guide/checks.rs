@@ -84,6 +84,16 @@
 //!   (Download and Send or Send Files), `pipeline-send-stop` and
 //!   `pipeline-state` (the run's stage, samples done, the work folder and the
 //!   alignments);
+//! - figure options (`quick::guided::figure_options`): `options N`, the
+//!   open step's figure N's Options…; `option KEY VALUE`, one option
+//!   changed as its control does (`scheme sandhill|colour-blind|own`,
+//!   `colour higher|lower|unchanged|group-N CODE`, `labelled N`, `text N`,
+//!   `dots by_average|small|medium|large`, `genes TEXT`, `fold N`,
+//!   `significance N`, `up TEXT`, `down TEXT`, `title TEXT`, `terms N`,
+//!   `wrap N`, `genes-shown N`, `gene-names shown|hidden`, `sample-names
+//!   shown|hidden`, `same on|off`, `other higher|lower|unchanged|group-N`);
+//!   `options-keep`, `options-cancel`, `options-reset`; `options-state`
+//!   logs the panel;
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
 //!   and their status, the open step and the footer's problem; in a Python
 //!   analysis also the Python it uses (kernel, OmicVerse's version and
@@ -107,6 +117,43 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
         return crate::quick::guided::design::check(wb, cmd, arg);
     }
     match cmd {
+        "options" => {
+            let n: usize = arg.parse().map_err(|_| format!("no figure {arg:?}"))?;
+            let id = open()?;
+            let file = wb
+                .guided_analysis()
+                .and_then(|a| a.steps.iter().find(|s| s.id == id).cloned())
+                .and_then(|s| s.figures.get(n.saturating_sub(1)).map(|f| f.file.clone()))
+                .ok_or(format!("no figure {n} in the open step"))?;
+            wb.figure_options_open(id, &file);
+            return Ok(Some(format!("options: {file}")));
+        }
+        "option" => {
+            let (key, value) = arg.split_once(' ').unwrap_or((arg, ""));
+            wb.figure_options_check(key, value.trim())?;
+        }
+        "options-keep" => wb.figure_options_keep(),
+        "options-cancel" => wb.figure_options_cancel(),
+        "options-reset" => wb.figure_options_reset(),
+        "options-state" => {
+            let state = wb
+                .with_quick_untracked(|q| {
+                    q.figure_options.as_ref().map(|p| {
+                        format!(
+                            "options: {} drawn {:?} of {} note {:?} not found {:?} busy {}",
+                            p.title(),
+                            p.drawn,
+                            p.generation,
+                            p.note,
+                            p.not_found,
+                            p.busy()
+                        )
+                    })
+                })
+                .flatten()
+                .unwrap_or_else(|| "options: closed".into());
+            return Ok(Some(state));
+        }
         "figure" => {
             let n: usize = arg.parse().map_err(|_| format!("no figure {arg:?}"))?;
             let id = open()?;

@@ -608,6 +608,128 @@ impl Workbench {
         });
     }
 
+    /// The check aid's `option KEY VALUE` (`guide::checks`): one option
+    /// changed as its control changes it.
+    pub fn figure_options_check(&self, key: &str, value: &str) -> Result<(), String> {
+        let number = || {
+            value
+                .parse::<u32>()
+                .map_err(|_| format!("not a number: {value:?}"))
+        };
+        let shown = || match value {
+            "shown" => Ok(true),
+            "hidden" => Ok(false),
+            _ => Err(format!("shown or hidden, not {value:?}")),
+        };
+        let swatch = |name: &str| match name {
+            "higher" => Ok(Swatch::Higher),
+            "lower" => Ok(Swatch::Lower),
+            "unchanged" => Ok(Swatch::Unchanged),
+            group => group
+                .strip_prefix("group-")
+                .and_then(|n| n.parse().ok())
+                .map(Swatch::Group)
+                .ok_or(format!("no swatch {group:?}")),
+        };
+        let typed = |pick: fn(&crate::quick::Inputs) -> Signal<String>| {
+            self.with_quick_untracked(|q| q.inputs.map(|i| pick(&i).set(value.to_string())));
+            self.figure_options_read_typed(true);
+        };
+        match key {
+            "scheme" => {
+                let scheme = match value {
+                    "sandhill" => sandhill_proto::QuickColourScheme::Sandhill,
+                    "colour-blind" => sandhill_proto::QuickColourScheme::ColourBlind,
+                    "own" => sandhill_proto::QuickColourScheme::Own,
+                    _ => return Err(format!("no scheme {value:?}")),
+                };
+                self.figure_options_change(move |p| match scheme {
+                    sandhill_proto::QuickColourScheme::Own => p.colours.scheme = scheme,
+                    _ => p.colours = QuickColours::of(scheme),
+                });
+            }
+            "colour" => {
+                let (which, code) = value.split_once(' ').ok_or("colour WHICH CODE")?;
+                let swatch = swatch(which)?;
+                let code = sandhill_proto::parse_colour(code)
+                    .map(|c| c.hex())
+                    .or_else(|| {
+                        sandhill_proto::NAMED_COLOURS
+                            .iter()
+                            .find(|(_, name, _)| name.eq_ignore_ascii_case(code))
+                            .map(|(_, _, c)| (*c).to_string())
+                    })
+                    .ok_or(format!("no colour {code:?}"))?;
+                self.figure_options_change(move |p| {
+                    let groups = sandhill_proto::group_names(&p.settings);
+                    view::set_colour(&mut p.colours, swatch, &code, &groups);
+                });
+            }
+            "other" => {
+                let swatch = swatch(value)?;
+                self.update_quick(|q| {
+                    if let Some(p) = q.figure_options.as_mut() {
+                        p.other_colour = Some(swatch);
+                    }
+                });
+            }
+            "labelled" => {
+                let n = number()?;
+                self.figure_options_change(move |p| p.figure.labelled = Some(n));
+            }
+            "text" => {
+                let n = f64::from(number()?);
+                self.figure_options_change(move |p| p.figure.text_size = Some(n));
+            }
+            "dots" => {
+                let dots = match value {
+                    "by_average" => sandhill_proto::QuickDots::ByAverage,
+                    "small" => sandhill_proto::QuickDots::Small,
+                    "medium" => sandhill_proto::QuickDots::Medium,
+                    "large" => sandhill_proto::QuickDots::Large,
+                    _ => return Err(format!("no dots {value:?}")),
+                };
+                self.figure_options_change(move |p| p.figure.dots = Some(dots));
+            }
+            "terms" => {
+                let n = number()?;
+                self.figure_options_change(move |p| p.figure.terms = Some(n));
+            }
+            "wrap" => {
+                let n = number()?;
+                self.figure_options_change(move |p| p.figure.wrap = Some(n));
+            }
+            "genes-shown" => {
+                let n = number()?;
+                self.figure_options_change(move |p| p.figure.genes_shown = Some(n));
+            }
+            "gene-names" => {
+                let on = shown()?;
+                self.figure_options_change(move |p| p.figure.gene_names = Some(on));
+            }
+            "sample-names" => {
+                let on = shown()?;
+                self.figure_options_change(move |p| p.figure.sample_names = Some(on));
+            }
+            "same" => {
+                let on = value == "on";
+                self.update_quick(|q| {
+                    if let Some(p) = q.figure_options.as_mut() {
+                        p.same_for_all = on;
+                    }
+                });
+            }
+            "genes" => typed(|i| i.figure_genes),
+            "fold" => typed(|i| i.figure_fold),
+            "significance" => typed(|i| i.figure_significance),
+            "up" => typed(|i| i.figure_up),
+            "down" => typed(|i| i.figure_down),
+            "title" => typed(|i| i.figure_title),
+            _ => return Err(format!("no option {key:?}")),
+        }
+        Ok(())
+    }
+
     /// Reset to Sandhill's: every option of this figure as Sandhill draws
     /// it; the project's colours stay (they have their own reset).
     pub fn figure_options_reset(&self) {

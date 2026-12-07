@@ -126,8 +126,18 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
             O::GroupTitles,
             O::Title,
         ],
-        // Their own options come in phase 2; the project's colours now.
-        QuickPlot::Ma | QuickPlot::ResultsHeatmap => &[O::Colours],
+        QuickPlot::Ma => &[O::Colours, O::TextSize, O::Dots, O::FoldChangeLimit],
+        QuickPlot::ResultsHeatmap => &[
+            O::Colours,
+            O::GenesShown,
+            O::GeneNames,
+            O::TextSize,
+            O::Title,
+        ],
+        QuickPlot::Pca => &[O::Colours, O::SampleNames, O::Dots, O::TextSize, O::Title],
+        QuickPlot::LibrarySizes | QuickPlot::CountDistribution | QuickPlot::Correlation => {
+            &[O::Colours, O::TextSize]
+        }
         _ => return None,
     })
 }

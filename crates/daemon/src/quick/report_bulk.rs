@@ -1763,13 +1763,20 @@ mod tests {
             .map(|(_, text)| text)
             .unwrap();
         assert!(ma.contains("  colours = c(higher = \"#E41A1C\""), "{ma}");
-        // Figures without options have no such lines.
+        // The PCA's groups each with their colour, by name, as drawn.
         let pca = files
             .iter()
             .find(|(name, _)| name.contains("pca"))
             .unwrap()
             .1;
-        assert!(!pca.contains("How it looks"), "{pca}");
+        assert!(
+            pca.contains("  group_colours = c(Vehicle = \"#1F77B4\", R1881 = \"#FF7F0E\"),\n"),
+            "{pca}"
+        );
+        assert!(pca.contains("  sample_names = TRUE,\n"), "{pca}");
+        // Figures without options have no such lines.
+        let nearby = &files["scripts/02-where-the-regions-fall.R"];
+        assert!(!nearby.contains("How it looks"), "{nearby}");
     }
 
     /// The R for figure tests: `SANDHILL_TEST_RSCRIPT`, else Homebrew's.
