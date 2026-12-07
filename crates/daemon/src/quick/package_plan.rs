@@ -1440,9 +1440,9 @@ mod tests {
             planned.command
         );
         assert!(
-            planned.command.contains(
-                "github <- c(\"vascbio/PubOmixR@1e7a62d436b5a05e06d41926a9e14e6f94997f47\")"
-            ),
+            planned
+                .command
+                .contains(&format!("github <- c(\"{}\")", setup::PUBOMIXR)),
             "{}",
             planned.command
         );

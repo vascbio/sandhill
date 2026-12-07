@@ -3009,8 +3009,11 @@ mod pubomixr_tests {
             .unwrap();
         app.wait_for_within("id:older >> text:PubOmixR 0.1.0 installed", limit)
             .unwrap();
-        app.wait_for_within("id:older >> text:Update to 0.2.0", limit)
-            .unwrap();
+        let update = format!(
+            "id:older >> text:Update to {}",
+            sandhill_daemon::quick::setup::PUBOMIXR_VERSION
+        );
+        app.wait_for_within(&update, limit).unwrap();
         app.wait_for_within("id:ready >> text:PubOmixR 0.2.0 installed", limit)
             .unwrap();
         // Ready offers nothing to press.

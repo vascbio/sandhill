@@ -353,7 +353,8 @@ mod tests {
         let package = lib.path().join("PubOmixR");
         fs::create_dir(&package).unwrap();
         let manifest = package.join("DESCRIPTION");
-        let base = "Package: PubOmixR\nVersion: 0.2.0\nBuilt: R 4.6.2; ; ; unix\n";
+        let pinned = setup::PUBOMIXR_VERSION;
+        let base = format!("Package: PubOmixR\nVersion: {pinned}\nBuilt: R 4.6.2; ; ; unix\n");
         let mut library = RLibrary {
             path: lib.path().to_string_lossy().into_owned(),
             writable: true,
@@ -372,12 +373,12 @@ mod tests {
         assert_eq!(updates.len(), 1);
         assert_eq!(updates[0].name, "PubOmixR");
         assert_eq!(updates[0].source, "GitHub");
-        assert_eq!(updates[0].available, "0.2.0");
+        assert_eq!(updates[0].available, pinned);
         assert_eq!(updates[0].library, library.path);
 
-        fs::write(&manifest, base.replace("0.2.0", "0.3.0")).unwrap();
+        fs::write(&manifest, base.replace(pinned, "9.0.0")).unwrap();
         assert!(pubomixr_updates(std::slice::from_ref(&library)).is_empty());
-        fs::write(&manifest, base.replace("0.2.0", "0.1.0")).unwrap();
+        fs::write(&manifest, base.replace(pinned, "0.1.0")).unwrap();
         assert_eq!(pubomixr_updates(std::slice::from_ref(&library)).len(), 1);
         library.writable = false;
         assert!(pubomixr_updates(&[library]).is_empty());

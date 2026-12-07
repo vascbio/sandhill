@@ -38,9 +38,9 @@ impl Source {
 /// Juanjose's PubOmixR, pinned to one commit (Juanjose, 2026-11-21;
 /// `docs/design/pubomixr-plan.md`): its updates reach Sandhill when this
 /// pin moves.
-pub const PUBOMIXR: &str = "vascbio/PubOmixR@1e7a62d436b5a05e06d41926a9e14e6f94997f47";
+pub const PUBOMIXR: &str = "vascbio/PubOmixR@44f1a001d617df233f059cff9b498b7e0af682b2";
 
-pub const PUBOMIXR_VERSION: &str = "0.2.0";
+pub const PUBOMIXR_VERSION: &str = "0.3.0";
 
 /// R package versions are whole numbers separated by dots or hyphens.
 /// Missing trailing components are zero (0.2 and 0.2.0 compare equal).
@@ -564,9 +564,9 @@ mod tests {
         let status = || parse_installed(&output, |_| true).pubomixr().unwrap();
         assert_eq!(status(), PubOmixRStatus::Missing);
         for (lib, version, ready) in [
-            (&second, "0.2.0", true),
-            (&first, "0.1.0", false),
-            (&first, "0.2", true),
+            (&second, "0.3.0", true),
+            (&first, "0.2.0", false),
+            (&first, "0.3", true),
             (&first, "0.10.0", true),
         ] {
             std::fs::write(
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(
             pubomixr.source,
             QuickPackageSource::Github {
-                repo: "vascbio/PubOmixR@1e7a62d436b5a05e06d41926a9e14e6f94997f47".into()
+                repo: PUBOMIXR.into()
             }
         );
         for (name, source, tool) in [

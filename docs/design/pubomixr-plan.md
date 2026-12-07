@@ -145,7 +145,9 @@ only for what was used: clusterProfiler, fgsea, g:Profiler, and PubOmixR
    ("GBM", "control"; first "Higher in GBM", without "Higher in" since
    Juanjose, 2026-11-23), wrapped when too long for its region, and keeps the
    axis label "log2 fold change" (Juanjose, 2026-11-23). Sandhill now pins PubOmixR
-   0.2.0 at `1e7a62d436b5a05e06d41926a9e14e6f94997f47` (2026-11-26).
+   0.2.0 at `1e7a62d436b5a05e06d41926a9e14e6f94997f47` (2026-11-26), and 0.3.0 at
+   `44f1a001d617df233f059cff9b498b7e0af682b2` since 2026-12-07 (`base_size` and the
+   pathway plots' colours, `docs/design/figure-options-plan.md`).
    On the R and Python page, choose the R environment, open Updates, and
    select Update for PubOmixR. Restart the R session before drawing again.
 
