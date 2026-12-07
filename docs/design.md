@@ -433,8 +433,12 @@ show an error rather than opening externally or starting a kernel.
 In notebooks, a cell shows its number (#3) in the gutter. Between the cell
 and its output a line shows the run's number, as Jupyter does (`[3]`), and
 how long it took (2026-11-03, Juanjose: this replaces "no run count" and the
-time under the number). Cells take the notebook's whole width. Output text can be selected and copied, and a plot
-under a cell can be saved (the same dialog as the Plots pane's) or copied.
+time under the number). Cells take the notebook's whole width. Output text can be selected and copied.
+Since the move to nsh (2026-11-26) a plot under a cell has had no Zoom or
+Copy of its own; removing the Plots pane gives it both, over its top right
+corner while the pointer is on it, and Zoom opens the plot window, where it
+is saved (Juanjose, 2026-12-07, question 847;
+[design/remove-plots-pane-plan.md](design/remove-plots-pane-plan.md)).
 Each code cell shows line numbers starting at 1; Markdown does not.
 R and Python function calls italicize only named argument identifiers in
 `name = value`, not the equals sign, value expressions, formal parameters,

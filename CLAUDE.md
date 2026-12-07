@@ -59,6 +59,10 @@ like PR and CI.
   running them again, for the Bulk RNA-seq and ATAC-seq Guides; approved
   by Juanjose on 2026-12-06 (Q807–Q812). Drawings in
   `docs/design/ui/report-slides/`.
+- `docs/design/remove-plots-pane-plan.md`: taking the Plots pane out of
+  the right column, each plot staying where it was drawn and opening in
+  the plot window; approved by Juanjose on 2026-12-07 (question 847,
+  with Q821–Q826). Drawings in `docs/design/ui/remove-plots-pane/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
@@ -75,8 +79,8 @@ its date.
 - `docs/decisions/window.md`: the three columns, pane sizes, the title
   bar, windows, Welcome, the Settings group, choosing folders.
 - `docs/decisions/editor-and-kernels.md`: the editor, notebook cells and
-  outputs, kernels and the Console, Plots, completion, documentation and
-  Help, the data explorer.
+  outputs, kernels and the Console, plots and the plot window,
+  completion, documentation and Help, the data explorer.
 - `docs/decisions/files.md`: notebook formats, opening every kind of file,
   previews, compress and extract, rendered Markdown.
 - `docs/decisions/agents.md`: conversations, the model and effort

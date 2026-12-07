@@ -32,8 +32,9 @@ differs, this wins.
   xcode's style of tabs in left and right columns"; how, in look.md's
   Tabs and capsules). Middle: the editor, with the Console panel under it, whose header
   holds Console, Terminal and Jobs as tabs (question 323). Right: the AI,
-  Plots, the Viewer and Help as icon tabs (question 324). A pane with
-  tools (Files, Git, Packages, Plots) keeps them in a row under the icon
+  the Viewer and Help as icon tabs (question 324; Plots was the second
+  until Juanjose removed it, 2026-12-07, question 847). A pane with
+  tools (Files, Git, Packages) keeps them in a row under the icon
   tabs that names the pane (question 354). There is no status bar
   (Juanjose, 2026-11-23; `docs/design/no-status-bar-plan.md`): the panes reach
   the bottom of the window. A small popup stack over the bottom right
@@ -347,7 +348,8 @@ differs, this wins.
   to 2026-12-06) starts with
   General, this Mac's choices for every project: the theme (System, Light,
   Dark), Glass and how see-through it is (look.md's Glass, colours and
-  tabs, 2026-12-01), notebooks' runs in the Console and plots in Plots, suggesting the
+  tabs, 2026-12-01), notebooks' runs in the Console (and their plots in
+  Plots until 2026-12-07, question 847), suggesting the
   next cell, following the AI's edits, wrapping long lines per kind of
   file, the pipe ⇧⌘M types in R (2026-12-04), the Files sort order, and whether plot windows' settings column and
   the Data Explorer's column panel show at first. ⌘, and Sandhill →
@@ -386,14 +388,13 @@ differs, this wins.
   sidebar button shows it), with the editor taking its room, and the
   Console panel starts minimized, as in every project window (Juanjose,
   2026-11-29). The right column opens on
-  the AI when an agent is signed in, and anyway, on Plots, when none is,
-  the AI tab saying how to sign in (Juanjose, 2026-11-29, question 390,
-  replacing the 2026-11-23 rule that kept the AI hidden without one; its
-  words in `agents.md`, question 392). A sign-in not yet checked counts as
-  signed out (question 395). The first time the project opens, the column
-  switches from Plots to the AI by itself when an agent signs in, until
-  the user picks another tab or hides the column (question 394). The
-  columns are the usual 2 : 5 : 3 (Juanjose's design for the window,
+  the AI, which says how to sign in while no agent is (Juanjose,
+  2026-11-29, question 390, replacing the 2026-11-23 rule that kept the AI
+  hidden without one; on the AI since 2026-12-07, question 847, with
+  question 821, when Plots went; its words in `agents.md`, question 392).
+  A sign-in not yet checked counts as signed out (question 395). The
+  switch from Plots to the AI when an agent signed in (question 394) went
+  with Plots. The columns are the usual 2 : 5 : 3 (Juanjose's design for the window,
   2026-11-28). The Guide's tab leads the project's file tabs in the title
   bar, and its header row takes the editor bar's place. Explored tables' Guide (What
   we know) is a tab there too. "Your samples" starts with a summary line,
@@ -435,8 +436,10 @@ differs, this wins.
   project; panes saved before Juanjose's design for the window are read
   once into its places, the widths starting again at 2 : 5 : 3
   (2026-11-28). Guided analyses saved under the old rule, with the right
-  column hidden, open once on Plots; after that the user's own choice is
-  kept (Juanjose, 2026-11-29, question 396). Ordinary projects have no
+  column hidden, open once on the AI (on Plots until 2026-12-07); after
+  that the user's own choice is kept (Juanjose, 2026-11-29, question 396).
+  A project saved on Plots opens on the AI, with the rest as saved
+  (Juanjose, 2026-12-07, question 847). Ordinary projects have no
   Guide tab. Start an Analysis asks "What do you have?" (data from my
   own experiment, a table someone gave me, a project folder, a study in
   GEO; from 2026-12-01 to 2026-12-06 a project folder was Open Folder…,
@@ -1044,8 +1047,9 @@ differs, this wins.
   reinstall from their sources. The page works for servers too.
   The AI pane (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`)
   showed, until the user hid or showed it, only with a signed-in Claude
-  Code or Codex; since 2026-11-29 the right column shows anyway, on Plots
-  while none is signed in (questions 390 and 392 to 396, in the guided
+  Code or Codex; since 2026-11-29 the right column shows anyway, on the
+  AI saying how to sign in while none is signed in (on Plots until
+  2026-12-07, question 847; questions 390 and 392 to 396, in the guided
   layout above and `agents.md`). The Guide points to Getting Ready when neither helper is ready.
   Explore's own window, its 2:1:1 layout with movable panels and its AI
   switch shared by Explore windows retired on 2026-11-21 for the main

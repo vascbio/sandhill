@@ -1,6 +1,7 @@
 # Editor and kernels
 
-Settled decisions about the editor, notebooks, kernels, the Console, Plots,
+Settled decisions about the editor, notebooks, kernels, the Console,
+plots and the plot window (no Plots pane since 2026-12-07, question 847),
 completion, Help and the data explorer. Moved here unchanged from
 `CLAUDE.md` on 2026-11-15 (one long bullet was divided by subject, sentence
 by sentence); where an older plan differs, this wins.
@@ -129,7 +130,8 @@ by sentence); where an older plan differs, this wins.
 - The Console panel under the editor (Juanjose's design for the window,
   2026-11-28, question 323): its header holds Console, Terminal and Jobs
   as tabs, the Console's kernel picker and tools (restart, shut down,
-  interrupt, ⋯) and a fold button ("Fold the Console", "Unfold the
+  interrupt; the ⋯ that held Plots' two items went with Plots, Juanjose,
+  2026-12-07, question 847) and a fold button ("Fold the Console", "Unfold the
   Console"; question 362). The fold button minimizes the panel (Juanjose,
   2026-11-29, replacing the fold to the header: "when minized it, only the
   tab bar and the single line input area are shown."): the tab bar with
@@ -140,7 +142,9 @@ by sentence); where an older plan differs, this wins.
   in the minimized bar opens the panel, as any tab picked there does.
   Code run from the minimized prompt opens the panel, so its output and
   errors show; so do the kernel and history lists, which need its room.
-  Runs from scripts and notebooks leave it as it is. Every project window
+  Runs from notebooks leave it as it is, and so do runs from scripts
+  unless they draw a plot: then it opens, so the plot shows (Juanjose,
+  2026-12-07, question 847, with question 824). Every project window
   opens with the Console minimized (Juanjose, 2026-11-29: "Default to
   minimize the console pane when starting sandhill."), whatever the
   project's saved panes say; within the session a window keeps what the
@@ -299,17 +303,21 @@ by sentence); where an older plan differs, this wins.
   log one click away.
 
 ## Plots
-- Plots is the right column's second tab (Juanjose's design for the
-  window, 2026-11-28, question 324), one list that scrolls, newest at the
-  bottom (Juanjose after stage 1, question 356, his note: "do not show
-  thumbnails. put new plot below the existing plots. you can scroll to
-  view them."): each plot in a card, its buttons over it and Export under
-  it; a new plot goes below the others and comes into view; no
-  thumbnails. A finished plot switches the right column to Plots, with a
-  dot on the AI tab while an agent works or waits (question 356). The row
-  naming Plots under the icon tabs keeps its tools (question 354).
-- Console plots stay inline unless sent to
-  Plots (per plot or all; auto-send is an opt-in switch). The plot zoom and
+- There is no Plots pane (Juanjose, 2026-12-06, question 818, and
+  2026-12-07, question 847; `docs/design/remove-plots-pane-plan.md`). A
+  plot stays where it was drawn: under its Console run, its notebook cell
+  or Quarto chunk, in the card of the AI turn that made it, or in its
+  Guide step, and each place opens it in the plot window. This replaces
+  the pane of 2026-11-28 (questions 324, 354 and 356).
+- Console plots stay inline, with Zoom and Copy under each. Notebook and
+  Quarto plots have Zoom and Copy over their top right corner while the
+  pointer is on them, as a cell's own toolbar (Juanjose, 2026-12-07,
+  question 847, with question 826). Previous and Next in the plot window
+  go through every plot of the plot's session, oldest to newest (question
+  823); a picture with no session behind it is shown and saved as drawn.
+  A plot made by a press on a Guide or Explore button opens in the plot
+  window once drawn; plots Sandhill or an agent draws on their own stay
+  in the Console (question 825). The plot zoom and
   save window (Juanjose, 2026-11-14; `docs/design/done/plot-save-window-plan.md`)
   keeps the preview full height with a 260px settings column on the right
   (under it when narrow), hidden or shown by a title-row button remembered
@@ -322,19 +330,13 @@ by sentence); where an older plan differs, this wins.
   and resizes by any edge or corner, with resize cursors only at the
   border and no corner grip. The popup stays inside the window (Juanjose,
   2026-11-23).
-- The Plots pane shows each plot as it was drawn by default, without
-  drawing it again (Juanjose, 2026-12-04). The size menu's first choice,
-  As drawn, is the default for anyone who hasn't picked a size: the
-  picture its R or Python session drew, never larger than drawn and never
-  out of shape, made smaller only when it doesn't fit, as plots that
-  can't be drawn again always showed. Fit to pane and the fixed sizes
-  stay as choices and still have the newest plot drawn again 0.4 s after
-  the pane settles. A size already picked for a project stays picked. The
-  zoom card and Save/Export still draw the plot again at the size picked
-  there.
-- Plots holds the pictures R and Python draw. A cell map is not a plot
-  and is never kept in Plots; a figure saved from one is drawn by R or
-  Python and lands here like any plot (Juanjose, 2026-12-04; see Cell
+- The plot window shows a plot as its session drew it unless Redraw
+  preview is ticked; Save draws it again at the size picked there
+  (Juanjose, 2026-12-04: the Plots pane's As drawn, which went with the
+  pane on 2026-12-07, question 847).
+- A cell map is not a plot; a figure saved from one is drawn by R or
+  Python, shows in the Console like any run, and opens in the plot
+  window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell
   map).
 
 ## Completion, documentation and Help
@@ -548,7 +550,8 @@ by sentence); where an older plan differs, this wins.
   - **Picking.** A lasso. Copy Names, and Send to Python or R, which
     shows its code and runs it as an ordinary run.
   - **Figures.** Save as Figure asks R or Python to draw the same view;
-    it lands in Plots. The map itself is not saved as a picture (Q620 A).
+    it shows in the Console like any run and opens in the plot window
+    (Juanjose, 2026-12-07, question 847). The map itself is not saved as a picture (Q620 A).
   - **The look.** The data explorer's row, panel and footer; the
     floating surface for the tooltip; the accent only for what is
     picked.

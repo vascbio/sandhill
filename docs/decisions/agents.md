@@ -7,13 +7,15 @@ differs, this wins.
 ## Conversations
 - The AI is the right column's first tab (Juanjose's design for the
   window, 2026-11-28, question 324, `docs/design/xcode-layout-plan.md`;
-  it was the right column itself), beside Plots, the Viewer and Help, so
+  it was the right column itself), beside the Viewer and Help (and Plots
+  until 2026-12-07, question 847), so
   the conversation hides while another tab shows: a working or waiting
   dot on the AI tab says when an agent works or waits for you behind
   another tab (question 356). Its conversation row shows the
   conversation's name, then its buttons, as drawn. In a guided analysis
-  with no agent signed in, the right column opens on Plots and the AI tab
-  says how to sign in (Juanjose, 2026-11-29, question 390; `window.md`):
+  with no agent signed in, the right column opens on the AI tab, which
+  says how to sign in (Juanjose, 2026-11-29, question 390; on the AI tab
+  since 2026-12-07, question 847, with question 821; `window.md`):
   "Sign in to Claude Code or Codex to start a conversation: Settings, then
   Agents in Welcome.", above Open Agents (question 392; "…Agents." from
   2026-12-01 to 2026-12-06, while Welcome was the Settings window). While the message
@@ -73,10 +75,12 @@ differs, this wins.
   when the user clicks it in the Guide.
   Before the first message, the composer names Anthropic (Claude Code)
   or OpenAI (Codex) and says that the provider receives messages and any
-  parts of the tables the agent reads. Continue Without AI puts Plots in
-  front and keeps the right column (Juanjose, 2026-11-29, question 393,
-  `docs/design/xcode-layout-plan.md`, replacing the 2026-11-19 rule,
-  `docs/design/explore-next-plan.md`, that hid that session's AI pane).
+  parts of the tables the agent reads. Continue Without AI hides the
+  right column; the title bar's button or ⌘I shows it again (Juanjose,
+  2026-12-07, question 847, with question 822). From 2026-11-29 to
+  2026-12-07 it put Plots in front and kept the column (question 393,
+  `docs/design/xcode-layout-plan.md`), replacing the 2026-11-19 rule
+  (`docs/design/explore-next-plan.md`) that hid that session's AI pane.
 - History (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`): a
   search field (names and messages), then Waiting for you, Today and
   Earlier; each row the name and when, then the agent's mark, the file
@@ -258,7 +262,9 @@ differs, this wins.
   can't word keeps its tool's name, and a click on any step still shows its
   code, diff and output with Copy and ⋯. Review opens the changes in the
   editor's comparison view (Git's), one file after another; a click on a
-  plot opens it, a click on a file shows its changes.
+  plot opens it in the plot window (as drawn when no session has it;
+  Juanjose, 2026-12-07, question 847), a click on a file shows its
+  changes.
   What an edit replaced (2026-11-26) comes from the agent's own account
   when it gives one: Claude Code's hunks, numbered from the file (so
   Review's line numbers are the file's, and an edit of every match counts
@@ -344,8 +350,9 @@ differs, this wins.
   user told it. A suggestion takes a click before `quick_make` can use it.
   The agent describes a result using the template's numbers and never
   names a comparison direction the card does not know.
-  A plot made with the agent's own code is marked as such in Plots and
-  in the default export name.
+  A plot made with the agent's own code is marked as such in the plot
+  window's title and in the default export name (in Plots until
+  2026-12-07, question 847).
 
 ## Accounts and quota
 - Agent accounts (Juanjose, 2026-11-13; `docs/design/done/agent-accounts-plan.md`):
