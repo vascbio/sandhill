@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Report: slides and scripts as a third kind</title>
+<style>
+  /* ---- Page bits (the kit paints the page itself) ---- */
+  .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .how b { color: var(--gx-fg); font-weight: 600; }
+  .lst { margin: 0 0 12px; padding-left: 18px; } .lst li { margin: 4px 0; }
+  .gx-frame > .m { width: max-content; }
+  .opt .gx-frame { margin: 4px 0 10px; }
+  .tblwrap { overflow-x: auto; }
+  .tblwrap td, .tblwrap th { vertical-align: top; }
+  .tblwrap td code { overflow-wrap: anywhere; }
+
+  /* ---- Sandhill as built (app/src/look.rs, quick/guided/view.rs), at the default Interface size, in the
+     Guide's own colours (the approved drawings in docs/design/ui/atacseq) ---- */
+  .sh { --bg: #0c0c0c; --text: #fafafa; --mu: #a3a3a3; --mu2: #a3a3a3; --fa: rgba(82,82,82,.9); --line: #262626; --ac: #8dacd5; --onac: #142844;
+    --ok: #4ade80; --busy: #22d3ee; --chunk: #262626; --raised: rgba(250,250,250,.12); --chrome: #171717; --gedge: rgba(38,38,38,.55); --gfa: rgba(250,250,250,.8);
+    --ink4: rgba(250,250,250,.04); --ink6: rgba(250,250,250,.06); --ink8: rgba(250,250,250,.08); --capbg: rgba(250,250,250,.075);
+    --winsh: 0 0 0 .5px rgba(0,0,0,.9), 0 24px 60px rgba(0,0,0,.42);
+    color: var(--text); font: 13px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: none; text-size-adjust: none; }
+  [data-gx-theme=light] .sh { --bg: #ffffff; --text: #0a0a0a; --mu: #737373; --mu2: #737373; --fa: rgba(163,163,163,.9); --line: #e5e5e5; --ac: #142844; --onac: #ffffff;
+    --ok: #22c55e; --busy: #06b6d4; --chunk: #f5f5f5; --raised: #ffffff; --chrome: #f8f8f8; --gedge: rgba(10,10,10,.09); --gfa: #737373;
+    --ink4: rgba(10,10,10,.04); --ink6: rgba(10,10,10,.06); --ink8: rgba(10,10,10,.08); --capbg: rgba(10,10,10,.055);
+    --winsh: 0 0 0 .5px rgba(0,0,0,.28), 0 24px 60px rgba(0,0,0,.16); }
+  .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
+  .sh p, .sh h1, .sh h2, .sh h3, .sh ul, .sh li { margin: 0; padding: 0; font-size: inherit; line-height: inherit; color: inherit; font-weight: inherit; }
+  .sh .mu { color: var(--mu); } .sh .ok { color: var(--ok); }
+  .sh .b { font-weight: 600; }
+  .sh .ic { display: inline-block; flex: none; vertical-align: middle; }
+  .sh .ici { display: inline-flex; flex: none; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 21px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--chunk); color: var(--text); font-size: 13px; white-space: nowrap; flex: none; }
+  .btn.pri { background: var(--ac); border-color: var(--ac); color: var(--onac); }
+
+  /* The Guide in the middle column at the window's first size (1470 wide): its header row, the 232-point
+     rail, the step's page and its footer */
+  .gcol { width: 1029px; height: 720px; border-radius: 12px; background: var(--bg); box-shadow: var(--winsh); display: flex; flex-direction: column; overflow: hidden; }
+  .gh { height: 34px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .gh .sp { flex: 1; }
+  .gchip { display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 7px; border-radius: 6px; background: var(--ink8); flex: none; }
+  .gbody { flex: 1; min-height: 0; display: flex; }
+  .grail { width: 232px; flex: none; background: var(--chrome); border-right: 1px solid var(--gedge); padding: 8px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+  .gstep { display: flex; gap: 8px; padding: 5px 6px; border-radius: 6px; }
+  .gstep.on { background: var(--raised); box-shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.10); }
+  .gstep .mk { width: 14px; flex: none; display: flex; justify-content: center; padding-top: 2px; }
+  .gstep .tx { display: flex; flex-direction: column; min-width: 0; }
+  .gstep .nm { font-weight: 600; }
+  .gstep .su { color: var(--mu); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ring { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--gfa); margin: 1px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .ring.on { border-color: var(--ac); }
+  .ring.on::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ac); }
+  .gmain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .gscroll { flex: 1; min-height: 0; overflow: hidden; }
+  .gin { padding: 10px 14px; display: flex; flex-direction: column; gap: 9px; }
+  .sh .gtitle { font-size: 18px; line-height: 1.3; font-weight: 600; }
+  .sh .prose { color: var(--mu); max-width: 520px; }
+  .makes { display: flex; flex-direction: column; gap: 6px; }
+  .sh .makes .h { font-size: 14px; font-weight: 600; }
+  .sh .makes .g { font-weight: 600; }
+  .makes .it { display: flex; flex-direction: column; padding-left: 18px; }
+  .makes .it .mu { max-width: 520px; }
+  .new { font-size: 11px; font-weight: 600; padding: 0 5px; border-radius: 4px; background: var(--ink8); color: var(--mu); margin-left: 6px; vertical-align: 1px; }
+  .wrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .flist { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; max-width: 600px; }
+  .flist .fn { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; }
+  .mbox { max-width: 620px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .sh .mbox p { color: var(--text); }
+  .gfoot { height: 37px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--chrome); border-top: 1px solid var(--gedge); }
+  .gfoot .msg { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+  .gfoot .msg .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dotb { width: 7px; height: 7px; border-radius: 50%; background: var(--busy); display: inline-block; flex: none; margin: 0 2.5px; }
+  .foot-only { width: 600px; border-radius: 10px; overflow: hidden; box-shadow: var(--winsh); }
+  .foot-only .gfoot { border-top: 0; }
+
+  /* ---- Quarto's HTML page (its default theme), as report.html opens in a browser ---- */
+  .qpage { width: 660px; box-sizing: border-box; background: #fff; color: #212529; border-radius: 10px; box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 16px 40px rgba(0,0,0,.18); padding: 26px 34px 22px; font: 15px/1.5 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .qpage h1 { margin: 0 0 6px; font-size: 30px; font-weight: 500; line-height: 1.2; color: #212529; }
+  .qpage h2 { margin: 18px 0 8px; font-size: 22px; font-weight: 500; padding-bottom: 4px; border-bottom: 1px solid #dee2e6; color: #212529; }
+  .qpage h3 { margin: 12px 0 6px; font-size: 18px; font-weight: 500; color: #212529; }
+  .qpage p { margin: 0 0 10px; color: #212529; }
+  .qpage .note { border-left: 4px solid #0d6efd; background: #f1f6fe; padding: 8px 12px; border-radius: 4px; font-size: 14px; margin: 8px 0 12px; }
+  .qpage .qfig { margin: 6px 0 4px; text-align: center; }
+  .qpage .qfig img { width: 420px; height: 315px; max-width: none; display: block; margin: 0 auto; }
+  .qpage .qcap { font-size: 13px; color: #6c757d; margin-top: 4px; }
+  .qpage details { margin: 4px 0 10px; }
+  .qpage summary { font-size: 14px; color: #6c757d; cursor: default; list-style: none; }
+  .qpage .qcode { margin-top: 6px; background: #f8f9fa; border-radius: 4px; padding: 8px 10px; font: 12px/1.45 "SF Mono", Menlo, monospace; color: #003b4f; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .qpage table { border-collapse: collapse; font-size: 13px; margin: 4px 0 4px; width: auto; min-width: 0; background: none; border: 0; }
+  .qpage th, .qpage td { padding: 3px 9px; border-bottom: 1px solid #dee2e6; text-align: left; background: none; color: #212529; text-transform: none; letter-spacing: 0; font-size: 13px; }
+  .qpage th { font-weight: 600; }
+  .qpage td.r { text-align: right; font-variant-numeric: tabular-nums; }
+  .qpage a { color: #0d6efd; text-decoration: none; }
+  .qpage code { background: #f8f9fa; color: #7d12ba; padding: 0 3px; border-radius: 3px; font: 13px "SF Mono", Menlo, monospace; border: 0; }
+
+  /* ---- The slides, as Keynote or PowerPoint opens report-slides.pptx: pandoc's default Office look on a
+     16:9 slide (13.33 × 7.5 in) ---- */
+  .kwin { width: 1000px; border-radius: 12px; overflow: hidden; background: #1e1e1e; box-shadow: 0 0 0 .5px rgba(0,0,0,.9), 0 24px 60px rgba(0,0,0,.42); color: #e8e8e8; font: 13px/1.3 -apple-system, system-ui, sans-serif; }
+  [data-gx-theme=light] .kwin { background: #ececec; color: #1d1d1f; box-shadow: 0 0 0 .5px rgba(0,0,0,.28), 0 24px 60px rgba(0,0,0,.16); }
+  .ktb { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  [data-gx-theme=light] .ktb { border-bottom-color: rgba(0,0,0,.1); }
+  .ktb .lights { display: flex; gap: 8px; }
+  .ktb .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; display: block; }
+  .ktb .lights i:nth-child(2) { background: #febc2e; } .ktb .lights i:nth-child(3) { background: #28c840; }
+  .ktb .kn { flex: 1; text-align: center; font-weight: 600; margin-right: 52px; }
+  .kbody { display: flex; height: 470px; }
+  .krail { width: 150px; flex: none; padding: 10px 10px 10px 8px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; border-right: 1px solid rgba(255,255,255,.08); }
+  [data-gx-theme=light] .krail { border-right-color: rgba(0,0,0,.1); }
+  .kth { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; color: #9a9a9a; }
+  .kth .n { width: 14px; text-align: right; flex: none; padding-top: 2px; }
+  .kth .s { width: 112px; height: 63px; flex: none; border-radius: 2px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.14); }
+  [data-gx-theme=light] .kth .s { box-shadow: 0 0 0 1px rgba(0,0,0,.14); }
+  .kth.on .s { box-shadow: 0 0 0 3px #f5c400; }
+  .kmain { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
+  /* A slide: width W, everything in units of the slide (--u = W / 13.333 in) */
+  .slide { position: relative; background: #fff; color: #000; overflow: hidden; font-family: "Aptos", "Calibri", -apple-system, "Helvetica Neue", Arial, sans-serif; box-shadow: 0 1px 6px rgba(0,0,0,.35); }
+  .slide.w720 { width: 720px; height: 405px; --u: 54px; }
+  .slide.w640 { width: 640px; height: 360px; --u: 48px; }
+  .slide.w112 { width: 112px; height: 63px; --u: 8.4px; box-shadow: none; }
+  .slide.w200 { width: 200px; height: 112.5px; --u: 15px; box-shadow: 0 0 0 1px rgba(0,0,0,.18); }
+  .slide .st { position: absolute; left: calc(var(--u) * .6); right: calc(var(--u) * .6); top: calc(var(--u) * .35); font-size: calc(var(--u) * .44); line-height: 1.15; font-weight: 400; color: #000; }
+  .slide .pic { position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--u) * 1.15); width: calc(var(--u) * 10); height: calc(var(--u) * 5.6); }
+  .slide .pic img { width: 100%; height: 100%; display: block; }
+  .slide .pic.fourthree { width: calc(var(--u) * 7.47); }
+  .slide .cap { position: absolute; left: calc(var(--u) * .6); right: calc(var(--u) * .6); bottom: calc(var(--u) * .14); font-size: calc(var(--u) * .19); color: #404040; text-align: center; }
+  .slide .tbox { position: absolute; inset: 0 calc(var(--u) * 1); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: calc(var(--u) * .45); text-align: center; }
+  .slide .tt { font-size: calc(var(--u) * .62); line-height: 1.1; color: #000; }
+  .slide .ts { font-size: calc(var(--u) * .28); line-height: 1.4; color: #404040; }
+  .slide .body { position: absolute; left: calc(var(--u) * .6); right: calc(var(--u) * .6); top: calc(var(--u) * 1.25); font-size: calc(var(--u) * .28); line-height: 1.35; color: #000; }
+  .slide .body p { margin: 0 0 calc(var(--u) * .14); }
+  .slide .refs { position: absolute; left: calc(var(--u) * .6); right: calc(var(--u) * .6); bottom: calc(var(--u) * .3); font-size: calc(var(--u) * .19); line-height: 1.35; color: #404040; border-top: 1px solid #bfbfbf; padding-top: calc(var(--u) * .1); }
+  .slide .tiny p { font-size: calc(var(--u) * .13); margin: 0 0 calc(var(--u) * .05); }
+  .slide .bar { position: absolute; left: calc(var(--u) * .6); height: calc(var(--u) * .12); background: #d9d9d9; border-radius: 2px; }
+  .slides2 { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
+  .slides2 figure { margin: 0; min-width: 0; }
+  .seq { display: flex; gap: 6px; align-items: flex-start; flex-wrap: nowrap; }
+  .seq .lab { font-size: 11px; color: var(--gx-muted); text-align: center; margin-top: 3px; white-space: nowrap; }
+
+  /* ---- A script, as it opens in Sandhill's editor ---- */
+  .code { width: 600px; border-radius: 10px; overflow: hidden; background: var(--bg); box-shadow: var(--winsh); }
+  .code .ch { height: 30px; display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--mu); white-space: nowrap; }
+  .code pre { margin: 0; padding: 10px 12px; background: none; border: 0; font: 12px/1.5 "SF Mono", ui-monospace, Menlo, monospace; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .code .c { color: var(--mu); } .code .s { color: #7fb77e; } .code .k { color: var(--ac); }
+  [data-gx-theme=light] .code .s { color: #2e7d32; }
+  .tree { width: max-content; min-width: 600px; border-radius: 10px; background: var(--bg); box-shadow: var(--winsh); padding: 10px 14px; font: 12px/1.6 "SF Mono", ui-monospace, Menlo, monospace; color: var(--text); white-space: pre; }
+  .tree .c { color: var(--mu); }
+</style>
+</head>
+<body>
+<gx-questions submit="Send to the agent">
+  <header>
+    <span class="gx-eyebrow">Report step · both Guides</span>
+    <h1>Report: slides and scripts as a third kind</h1>
+    <p class="gx-lede">Besides report.qmd and its HTML page, the Report step makes PowerPoint slides of the figures with their methods, and the R script behind each figure. The report also stops running the analysis again, so it is made in seconds.</p>
+    <div class="gx-chips"><span class="gx-chip"><b>6</b> questions</span><span class="gx-chip">Bulk RNA-seq and ATAC-seq</span><span class="gx-chip">Made-up LNCaP study</span></div>
+    <p class="how">The plan is <code>docs/design/report-slides-plan.md</code>. Everything drawn here uses the made-up LNCaP ATAC-seq study’s real pictures and numbers.</p>
+  </header>
+
+  <h2>1. The Report step</h2>
+  <p class="how">“What this step makes” gets a third line. Because the report now places the figures the steps saved, one Write the Report can make all three files in seconds, plus the slides’ pictures. Drawn from <code>quick/guided/view.rs</code> at the window’s first size.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Before writing">
+        <figure class="gx-figure"><div class="gx-frame"><div class="sh m"><div class="gcol"><div class="gh"><span>Bulk ATAC-seq · human, GENCODE 50 · 6 samples</span><span class="sp"></span><span class="gchip"><span class="mu ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></g></svg></span>lncap-atac · 12 FASTQ files</span></div><div class="gbody"><div class="grail"><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">1 Your reads</span><span class="su">6 samples in 2 groups, paired-end, 38.5 GB</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">2 Find the peaks</span><span class="su">where each sample’s DNA is open</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">3 Read quality</span><span class="su">how good each sample’s library is</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">4 Your samples</span><span class="su">6 samples · 2 conditions</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">5 Quality check</span><span class="su">No warnings</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">6 Nearby genes</span><span class="su">300 regions near 40 genes</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">7 Find changed regions</span><span class="su">80 changed regions</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">8 Motifs</span><span class="su">Most opened: HSF2 and ZBTB12 motifs</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">9 Pathways</span><span class="su">3 terms found</span></span></div><div class="gstep on"><span class="mk"><span class="ring on"></span></span><span class="tx"><span class="nm">10 Report</span><span class="su">figures, tables and methods in one document</span></span></div></div><div class="gmain"><div class="gscroll"><div class="gin"><p class="gtitle">Report</p><p class="prose">Every step’s figures, explanations and methods, as the steps saved them: a document to edit, its page to share, and slides with the script behind each figure. Nothing is run again.</p><div class="makes"><p class="h">What this step makes</p><p class="g">Files</p><div class="it"><span class="b">Quarto report</span><span class="mu">Keep the analysis, figures and methods in one editable document.</span></div><div class="it"><span class="b">HTML report</span><span class="mu">Render a version you can open in a browser or share.</span></div><div class="it"><span class="b">Slides and scripts<span class="new">New</span></span><span class="mu">PowerPoint slides of the figures with their methods, and the R script that draws each figure, for papers and grants.</span></div></div></div></div><div class="gfoot"><span class="msg"><span class="ring"></span><span class="ell">Write the report to finish.</span></span><span class="btn pri">Write the Report</span></div></div></div></div></div></div><figcaption>The Report step before it runs: three files, one button.</figcaption></figure>
+      </section>
+      <section data-tab="Writing">
+        <figure class="gx-figure"><div class="gx-frame"><div class="sh m"><div class="gcol"><div class="gh"><span>Bulk ATAC-seq · human, GENCODE 50 · 6 samples</span><span class="sp"></span><span class="gchip"><span class="mu ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></g></svg></span>lncap-atac · 12 FASTQ files</span></div><div class="gbody"><div class="grail"><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">1 Your reads</span><span class="su">6 samples in 2 groups, paired-end, 38.5 GB</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">2 Find the peaks</span><span class="su">where each sample’s DNA is open</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">3 Read quality</span><span class="su">how good each sample’s library is</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">4 Your samples</span><span class="su">6 samples · 2 conditions</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">5 Quality check</span><span class="su">No warnings</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">6 Nearby genes</span><span class="su">300 regions near 40 genes</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">7 Find changed regions</span><span class="su">80 changed regions</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">8 Motifs</span><span class="su">Most opened: HSF2 and ZBTB12 motifs</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">9 Pathways</span><span class="su">3 terms found</span></span></div><div class="gstep on"><span class="mk"><span class="ring on"></span></span><span class="tx"><span class="nm">10 Report</span><span class="su">figures, tables and methods in one document</span></span></div></div><div class="gmain"><div class="gscroll"><div class="gin"><p class="gtitle">Report</p><p class="prose">Every step’s figures, explanations and methods, as the steps saved them: a document to edit, its page to share, and slides with the script behind each figure. Nothing is run again.</p><div class="makes"><p class="h">What this step makes</p><p class="g">Files</p><div class="it"><span class="b">Quarto report</span><span class="mu">Keep the analysis, figures and methods in one editable document.</span></div><div class="it"><span class="b">HTML report</span><span class="mu">Render a version you can open in a browser or share.</span></div><div class="it"><span class="b">Slides and scripts<span class="new">New</span></span><span class="mu">PowerPoint slides of the figures with their methods, and the R script that draws each figure, for papers and grants.</span></div></div><div class="makes"><p class="h">Writing</p><div class="wrow"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span><span>report.qmd written</span></div><div class="wrow"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span><span>report.html made</span></div><div class="wrow"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span><span>methods.txt and 18 scripts written</span></div><div class="wrow"><span class="dotb"></span><span>Drawing the slides’ pictures: 9 of 17</span></div><div class="wrow"><span class="ring"></span><span class="mu">report-slides.pptx</span></div></div></div></div><div class="gfoot"><span class="msg"><span class="dotb"></span>Drawing the slides’ pictures: 9 of 17…</span></div></div></div></div></div></div><figcaption>While it works, the footer says which file it is on. No step runs again; only the slides’ pictures are drawn.</figcaption></figure>
+      </section>
+      <section data-tab="Written">
+        <figure class="gx-figure"><div class="gx-frame"><div class="sh m"><div class="gcol"><div class="gh"><span>Bulk ATAC-seq · human, GENCODE 50 · 6 samples</span><span class="sp"></span><span class="gchip"><span class="mu ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></g></svg></span>lncap-atac · 12 FASTQ files</span></div><div class="gbody"><div class="grail"><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">1 Your reads</span><span class="su">6 samples in 2 groups, paired-end, 38.5 GB</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">2 Find the peaks</span><span class="su">where each sample’s DNA is open</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">3 Read quality</span><span class="su">how good each sample’s library is</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">4 Your samples</span><span class="su">6 samples · 2 conditions</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">5 Quality check</span><span class="su">No warnings</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">6 Nearby genes</span><span class="su">300 regions near 40 genes</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">7 Find changed regions</span><span class="su">80 changed regions</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">8 Motifs</span><span class="su">Most opened: HSF2 and ZBTB12 motifs</span></span></div><div class="gstep"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">9 Pathways</span><span class="su">3 terms found</span></span></div><div class="gstep on"><span class="mk"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span></span><span class="tx"><span class="nm">10 Report</span><span class="su">Report written</span></span></div></div><div class="gmain"><div class="gscroll"><div class="gin"><p class="gtitle">Report</p><p class="prose">Every step’s figures, explanations and methods, as the steps saved them: a document to edit, its page to share, and slides with the script behind each figure. Nothing is run again.</p><div class="wrow"><span>Wrote report.qmd, report.html and report-slides.pptx.</span></div><div class="wrow"><span class="btn">Open report.qmd</span><span class="btn">Open the HTML</span><span class="btn">Open the Slides</span><span class="btn">Show the Scripts in Finder</span></div><div class="flist"><span class="fn">report-slides.pptx</span><span class="mu">24 slides</span><span class="fn">scripts/</span><span class="mu">17 figure scripts and the whole analysis</span><span class="fn">methods.txt</span><span class="mu">the methods and references, to paste</span><span class="fn">results/slides/</span><span class="mu">17 pictures at 300 dpi</span></div><div class="mbox"><p class="b">Methods, as the report writes them</p><p>Each consensus region’s nearest gene, its distance from that gene’s start and where it falls came from ChIPseeker’s annotatePeak, with promoters within 3,000 bases of a gene start, on a gene table made from the analysis’s GENCODE annotation by txdbmaker. R 4.6.2; ChIPseeker 1.48.1, txdbmaker 1.8.0.</p><p>DESeq2 used ~Group with a Wald test. Batch handling: none. Counts were normalised by each sample’s usable fragments, the whole library (DiffBind’s default). Regions with an adjusted p below 0.05 and |log2 fold change| above 1 were counted as changed. R 4.6.2; DESeq2 1.52.0.</p></div></div></div><div class="gfoot"><span class="msg"><span class="ok ici"><svg class="ic" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.000" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></svg></span><span>Report written</span></span><span class="btn">Write Again</span></div></div></div></div></div></div><figcaption>Done: open each file, or show the scripts in Finder. The methods box is today’s, with the cutoffs added to Find changed regions’ paragraph.</figcaption></figure>
+      </section>
+    </gx-tabs>
+  </gx-wide>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:630px">
+    <section class="opt" data-question="Q807" data-choice="one button">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. One button makes all three</h3>
+      <p class="how">Write the Report writes report.qmd, then the HTML page and the slides with their scripts. Make the HTML goes from these two Guides: with nothing run again, the page takes seconds.</p>
+      <div class="gx-frame"><div class="sh m"><div class="foot-only"><div class="gfoot"><span class="msg"><span class="ring"></span><span class="ell">Write the report to finish.</span></span><span class="btn pri">Write the Report</span></div></div></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>Presses</small><b>1</b></div><div class="gx-stat"><small>Each time</small><b>Under a minute</b></div></div>
+    </section>
+    <section class="opt" data-question="Q807" data-choice="third button">
+      <h3>B. A third button, Make the Slides</h3>
+      <p class="how">As today: Write the Report writes report.qmd, and each other kind has its own button. Quicker when only the text changed, but there are three buttons to know.</p>
+      <div class="gx-frame"><div class="sh m"><div class="foot-only"><div class="gfoot"><span class="msg"><span class="ring"></span><span class="ell">Write the report to finish.</span></span><span class="btn">Make the Slides</span><span class="btn">Make the HTML</span><span class="btn pri">Write the Report</span></div></div></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>Presses</small><b>Up to 3</b></div><div class="gx-stat"><small>Each time</small><b>Seconds each</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q807" title="Where does the third kind go in the Report step?">
+    <p>The times are guesses for the made-up study’s 24 slides, to be measured when building. Without Quarto, either way still writes report.qmd, methods.txt and the scripts, and says the HTML and slides need Quarto. With A, single-cell and immunofluorescence keep Make the HTML until their reports place saved figures too, so for a while the Report step differs between Guides.</p>
+    <gx-choice value="one button" recommended>A. One button makes all three</gx-choice>
+    <gx-choice value="third button">B. A third button, Make the Slides</gx-choice>
+  </gx-question>
+
+  <h2>2. The report places what the steps saved</h2>
+  <p class="how">Every figure the report shows is already saved by its step as a picture, so the report places those pictures and the tables’ first rows. Each step’s code stays under its figures, folded, but it isn’t run. Quarto then needs seconds instead of running DESeq2 and the pathways again, which today also rewrites the saved results.</p>
+  <figure class="gx-figure"><div class="gx-frame">
+    <div class="qpage">
+      <h1>LNCaP made-up study</h1>
+      <p>A Bulk ATAC-seq analysis made with Sandhill, reported on 2026-12-06, from 12 FASTQ files.</p>
+      <div class="note">The figures and tables are the ones each step saved when it ran. The code under each figure is how it was drawn; it is shown here, not run again. To draw a figure again, run its script in <code>scripts/</code>; to run the whole analysis again, run <code>scripts/00-whole-analysis.R</code>.</div>
+      <h2>Find changed regions</h2>
+      <p>60 regions opened and 20 closed in R1881 compared with Vehicle (adjusted p below 0.05, more than 2-fold).</p>
+      <div class="qfig"><img src="img/changed-volcano.png" alt="Volcano plot of the made-up study"><div class="qcap">Volcano · R1881 vs Vehicle · saved by Find changed regions on 2026-12-06</div></div>
+      <details><summary>▸ Code (not run here)</summary></details>
+      <table><thead><tr><th>region_id</th><th>nearest_gene</th><th>log2FoldChange</th><th>padj</th></tr></thead>
+        <tbody><tr><td>chr1:201-500</td><td>KLK3</td><td class="r">2.36</td><td class="r">3.6e-18</td></tr><tr><td>chr1:531-830</td><td>KLK3</td><td class="r">2.84</td><td class="r">5.1e-40</td></tr><tr><td>chr1:861-1160</td><td>KLK3</td><td class="r">2.81</td><td class="r">2.3e-30</td></tr></tbody></table>
+      <p style="font-size:13px">The first rows of 300. <a>The whole table: results/region_counts_deseq2_R1881_vs_Vehicle.csv</a></p>
+    </div>
+  </div><figcaption>report.html as a browser opens it, in Quarto’s own look. A figure missing from disk shows as “Missing: … Run Find changed regions again.”</figcaption></figure>
+  <div class="gx-callout" data-tone="warn"><b>What a reader loses.</b> The page no longer proves that its code makes its figures in that render, and editing the code in report.qmd no longer changes the figures. The note above says so on every report, each caption says when its step saved the figure, and the code’s fold says “not run here”.</div>
+
+  <gx-wide><div class="gx-options">
+    <section class="opt" data-question="Q808" data-choice="no button">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. No button: the whole-analysis script is the check</h3>
+      <p class="how"><code>scripts/00-whole-analysis.R</code> runs every step again from the input data into <code>results-again/</code>, in Sandhill or anywhere else, and never touches <code>results/</code>.</p>
+      <div class="gx-stats"><div class="gx-stat"><small>To build</small><b>Nothing more</b></div><div class="gx-stat"><small>Overwrites results</small><b>Never</b></div></div>
+    </section>
+    <section class="opt" data-question="Q808" data-choice="check button">
+      <h3>B. A Run It All Again button</h3>
+      <p class="how">Renders the old way into <code>results-again/</code>, then compares its numbers (changed genes or regions, terms, motifs) with the saved ones and says whether they match.</p>
+      <div class="gx-stats"><div class="gx-stat"><small>Each run</small><b>Minutes</b></div><div class="gx-stat"><small>To build</small><b>The comparison</b></div></div>
+    </section>
+    <section class="opt" data-question="Q808" data-choice="keep today">
+      <h3>C. Keep today’s render as an option</h3>
+      <p class="how">The report that runs everything again stays as a choice. It rewrites <code>results/*.csv</code> and the pathway files, and g:Profiler’s terms can change between runs.</p>
+      <div class="gx-stats"><div class="gx-stat"><small>Each run</small><b>Up to 30 min</b></div><div class="gx-stat"><small>Overwrites results</small><b>Yes</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q808" title="Keep a separate “Run it all again to check”?">
+    <p>Today’s slow render is that check, but it overwrites what the steps saved. A real check has to write elsewhere and compare.</p>
+    <gx-choice value="no button" recommended>A. No button: the whole-analysis script is the check</gx-choice>
+    <gx-choice value="check button">B. A Run It All Again button</gx-choice>
+    <gx-choice value="keep today">C. Keep today’s render as an option</gx-choice>
+  </gx-question>
+
+  <h2>3. The slides</h2>
+  <p class="how">A second document, <code>report-slides.qmd</code>, made from the same record and turned into <code>report-slides.pptx</code> by Quarto’s own PowerPoint output: no R package, nothing installed. 16:9 slides: a title slide, one slide per figure with its take-home as the title, the methods and the references. Sandhill writes the take-homes from the numbers the steps recorded, never with AI.</p>
+  <gx-wide>
+    <figure class="gx-figure"><div class="gx-frame"><div class="kwin m"><div class="ktb"><span class="lights"><i></i><i></i><i></i></span><span class="kn">report-slides.pptx</span></div><div class="kbody"><div class="krail"><div class="kth"><span class="n">1</span><div class="s"><div class="slide w112"><div class="tbox"><div class="tt">LNCaP made-up study:<br>R1881 compared with Vehicle</div><div class="ts">Bulk ATAC-seq · human, GENCODE 50<br>Vehicle (3) and R1881 (3)<br>6 December 2026 · Made with Sandhill</div></div></div></div></div><div class="kth"><span class="n">2</span><div class="s"><div class="slide w112"><div class="st">Most regions sit at promoters</div><div class="pic fourthree"><img src="img/nearby-genes-places.png" alt=""></div></div></div></div><div class="kth"><span class="n">3</span><div class="s"><div class="slide w112"><div class="st">Regions sit close to gene starts</div><div class="pic fourthree"><img src="img/nearby-genes-distance.png" alt=""></div></div></div></div><div class="kth"><span class="n">4</span><div class="s"><div class="slide w112"><div class="st">Most regions sit on the zero line</div><div class="pic fourthree"><img src="img/changed-ma.png" alt=""></div></div></div></div><div class="kth on"><span class="n">5</span><div class="s"><div class="slide w112"><div class="st">R1881 opened 60 regions and closed 20</div><div class="pic"><img src="img/volcano-slide.png" alt="Volcano redrawn at 16:9"></div><div class="cap">Volcano · R1881 vs Vehicle · adjusted p below 0.05 and more than 2-fold · scripts/05-volcano-r1881-vs-vehicle.R</div></div></div></div><div class="kth"><span class="n">6</span><div class="s"><div class="slide w112"><div class="st">The 50 most changed regions each way</div><div class="pic fourthree"><img src="img/changed-heatmap.png" alt=""></div></div></div></div></div><div class="kmain"><div class="slide w720"><div class="st">R1881 opened 60 regions and closed 20</div><div class="pic"><img src="img/volcano-slide.png" alt="Volcano redrawn at 16:9"></div><div class="cap">Volcano · R1881 vs Vehicle · adjusted p below 0.05 and more than 2-fold · scripts/05-volcano-r1881-vs-vehicle.R</div></div></div></div></div></div><figcaption>report-slides.pptx as Keynote opens it (PowerPoint shows the same slides). The volcano was redrawn at the slide’s 16:9 from the saved results.</figcaption></figure>
+    <div class="slides2">
+      <figure class="gx-figure"><div class="gx-frame"><div class="m"><div class="slide w640"><div class="tbox"><div class="tt">LNCaP made-up study:<br>R1881 compared with Vehicle</div><div class="ts">Bulk ATAC-seq · human, GENCODE 50<br>Vehicle (3) and R1881 (3)<br>6 December 2026 · Made with Sandhill</div></div></div></div></div><figcaption>Slide 1: the title slide.</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div class="m"><div class="slide w640"><div class="st">Methods: finding changed regions</div><div class="body"><p>DESeq2 used ~Group with a Wald test. Batch handling: none. Counts were normalised by each sample’s usable fragments, the whole library (DiffBind’s default). Regions with an adjusted p below 0.05 and |log2 fold change| above 1 were counted as changed. R 4.6.2; DESeq2 1.52.0.</p></div><div class="refs">Love MI, Huber W and Anders S (2014). Moderated estimation of fold change and dispersion for RNA-seq data with DESeq2. Genome Biology 15:550.</div></div></div></div><figcaption>A methods slide: one step’s paragraph, as recommended in Q811, with its citation.</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:340px">
+    <section class="opt" data-question="Q809" data-choice="redraw">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. Redraw each figure at the slide’s size</h3>
+      <p class="how">Each figure’s script draws it from the saved results at 16:9, 10 × 5.6 in (the figure’s part of the slide) at 300 dpi, into <code>results/slides/</code>. Only the plotting runs. The pictures are ready for a paper too. On a slide the heatmap keeps 25 rows each way, so its names can be read.</p>
+      <div class="gx-frame"><div class="m"><div class="slide w200"><div class="st">R1881 opened 60 regions and closed 20</div><div class="pic"><img src="img/volcano-slide.png" alt="Volcano redrawn at 16:9"></div><div class="cap">Volcano · R1881 vs Vehicle · adjusted p below 0.05 and more than 2-fold · scripts/05-volcano-r1881-vs-vehicle.R</div></div></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>Picture</small><b>300 dpi, 16:9</b></div><div class="gx-stat"><small>Needs</small><b>R, seconds</b></div></div>
+    </section>
+    <section class="opt" data-question="Q809" data-choice="place saved">
+      <h3>B. Place the picture the step saved</h3>
+      <p class="how">The step’s own 4:3 picture, as it is. Instant and needs no R, but it is 200 dpi and leaves the slide’s sides empty.</p>
+      <div class="gx-frame"><div class="m"><div class="slide w200"><div class="st">R1881 opened 60 regions and closed 20</div><div class="pic fourthree"><img src="img/changed-volcano.png" alt="The saved 4:3 volcano"></div><div class="cap">Volcano · R1881 vs Vehicle · adjusted p below 0.05 and more than 2-fold · scripts/05-volcano-r1881-vs-vehicle.R</div></div></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>Picture</small><b>200 dpi, 4:3</b></div><div class="gx-stat"><small>Needs</small><b>Nothing</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q809" title="Redraw each slide’s figure at slide size, or place the step’s saved picture?">
+    <p>No editable PowerPoint charts either way: they would need R packages Sandhill doesn’t have, and they can’t draw volcanoes, heatmaps or dot plots.</p>
+    <gx-choice value="redraw" recommended>A. Redraw at the slide’s size</gx-choice>
+    <gx-choice value="place saved">B. Place the saved picture</gx-choice>
+  </gx-question>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:340px">
+    <section class="opt" data-question="Q810" data-choice="results first">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. Results first, quality at the end</h3>
+      <p class="how">The findings open the deck. Library sizes, count distribution and the like follow under “Quality”, for the reader who wants them.</p>
+      <div class="gx-frame"><div class="m" style="width:300px"><div style="display:flex;border-radius:4px;overflow:hidden;width:max-content"><span style="display:inline-block;width:12px;height:18px;background:var(--chart-1);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:24px;height:18px;background:var(--chart-2);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:36px;height:18px;background:var(--chart-3);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:24px;height:18px;background:var(--chart-4);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:24px;height:18px;background:var(--chart-5);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:96px;height:18px;background:var(--chart-6);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:72px;height:18px;background:var(--gx-line-strong);border-right:1px solid var(--gx-bg)"></span></div><div style="display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:6px;font-size:12px;color:var(--gx-muted)"><span style="white-space:nowrap"><b>1</b> Title</span><span style="white-space:nowrap"><b>2–3</b> Nearby genes</span><span style="white-space:nowrap"><b>4–6</b> Changed regions</span><span style="white-space:nowrap"><b>7–8</b> Motifs</span><span style="white-space:nowrap"><b>9–10</b> Pathways</span><span style="white-space:nowrap"><b>11–18</b> Quality</span><span style="white-space:nowrap"><b>19–24</b> Methods, references</span></div><div style="font-size:12px;margin-top:4px;color:var(--gx-muted)">24 slides</div></div></div>
+    </section>
+    <section class="opt" data-question="Q810" data-choice="step order">
+      <h3>B. Every figure in step order</h3>
+      <p class="how">The report’s order: quality figures first, then changed regions, motifs and pathways.</p>
+      <div class="gx-frame"><div class="m" style="width:300px"><div style="display:flex;border-radius:4px;overflow:hidden;width:max-content"><span style="display:inline-block;width:12px;height:18px;background:var(--chart-1);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:96px;height:18px;background:var(--chart-6);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:24px;height:18px;background:var(--chart-2);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:36px;height:18px;background:var(--chart-3);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:24px;height:18px;background:var(--chart-4);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:24px;height:18px;background:var(--chart-5);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:72px;height:18px;background:var(--gx-line-strong);border-right:1px solid var(--gx-bg)"></span></div><div style="display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:6px;font-size:12px;color:var(--gx-muted)"><span style="white-space:nowrap"><b>1</b> Title</span><span style="white-space:nowrap"><b>2–9</b> Quality</span><span style="white-space:nowrap"><b>10–11</b> Nearby genes</span><span style="white-space:nowrap"><b>12–14</b> Changed regions</span><span style="white-space:nowrap"><b>15–16</b> Motifs</span><span style="white-space:nowrap"><b>17–18</b> Pathways</span><span style="white-space:nowrap"><b>19–24</b> Methods, references</span></div><div style="font-size:12px;margin-top:4px;color:var(--gx-muted)">24 slides</div></div></div>
+    </section>
+    <section class="opt" data-question="Q810" data-choice="results only">
+      <h3>C. Results only</h3>
+      <p class="how">The shortest deck. The quality figures stay in the HTML report.</p>
+      <div class="gx-frame"><div class="m" style="width:300px"><div style="display:flex;border-radius:4px;overflow:hidden;width:max-content"><span style="display:inline-block;width:12px;height:18px;background:var(--chart-1);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:24px;height:18px;background:var(--chart-2);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:36px;height:18px;background:var(--chart-3);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:24px;height:18px;background:var(--chart-4);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:24px;height:18px;background:var(--chart-5);border-right:1px solid var(--gx-bg)"></span><span style="display:inline-block;width:72px;height:18px;background:var(--gx-line-strong);border-right:1px solid var(--gx-bg)"></span></div><div style="display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:6px;font-size:12px;color:var(--gx-muted)"><span style="white-space:nowrap"><b>1</b> Title</span><span style="white-space:nowrap"><b>2–3</b> Nearby genes</span><span style="white-space:nowrap"><b>4–6</b> Changed regions</span><span style="white-space:nowrap"><b>7–8</b> Motifs</span><span style="white-space:nowrap"><b>9–10</b> Pathways</span><span style="white-space:nowrap"><b>11–16</b> Methods, references</span></div><div style="font-size:12px;margin-top:4px;color:var(--gx-muted)">16 slides</div></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q810" title="Which figures go on the slides, and in what order?">
+    <p>For the made-up study: 9 results figures and 8 quality figures (Read quality’s 4, once they are saved, and Quality check’s 4). Every slide names the script that draws it.</p>
+    <gx-choice value="results first" recommended>A. Results first, quality at the end</gx-choice>
+    <gx-choice value="step order">B. Every figure in step order</gx-choice>
+    <gx-choice value="results only">C. Results only</gx-choice>
+  </gx-question>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:340px">
+    <section class="opt" data-question="Q811" data-choice="one per step">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. One methods slide per step, then References</h3>
+      <p class="how">Each step’s paragraph at a readable size (5 slides here), then the references. <code>methods.txt</code> holds it all for pasting whole.</p>
+      <div class="gx-frame"><div class="m"><div class="slide w200"><div class="st">Methods: finding changed regions</div><div class="body"><p>DESeq2 used ~Group with a Wald test. Batch handling: none. Counts were normalised by each sample’s usable fragments, the whole library (DiffBind’s default). Regions with an adjusted p below 0.05 and |log2 fold change| above 1 were counted as changed. R 4.6.2; DESeq2 1.52.0.</p></div><div class="refs">Love MI, Huber W and Anders S (2014). Moderated estimation of fold change and dispersion for RNA-seq data with DESeq2. Genome Biology 15:550.</div></div></div></div>
+    </section>
+    <section class="opt" data-question="Q811" data-choice="one slide">
+      <h3>B. All the methods on one slide</h3>
+      <p class="how">About 400 words: only readable when zoomed in, but it is one slide to copy.</p>
+      <div class="gx-frame"><div class="m"><div class="slide w200"><div class="st">Methods</div><div class="body tiny"><p>The peaks were found with nf-core/atacseq 2.2.0dev at commit 73155d2 on Nextflow 26.10.7, with nf-core’s default settings and narrow peaks: reads were trimmed with Trim Galore, aligned with BWA 0.7.19 to GENCODE 50 (GRCh38.p14), duplicates were marked with Picard, no problem-region list was used, and MACS3 found each sample’s peaks with an effective genome size of 100,000. Every sample’s peaks were merged into 300 consensus regions, counted with featureCounts.</p><p>Each consensus region’s nearest gene, its distance from that gene’s start and where it falls came from ChIPseeker’s annotatePeak, with promoters within 3,000 bases of a gene start, on a gene table made from the analysis’s GENCODE annotation by txdbmaker. R 4.6.2; ChIPseeker 1.48.1, txdbmaker 1.8.0.</p><p>DESeq2 used ~Group with a Wald test. Batch handling: none. Counts were normalised by each sample’s usable fragments, the whole library (DiffBind’s default). Regions with an adjusted p below 0.05 and |log2 fold change| above 1 were counted as changed. R 4.6.2; DESeq2 1.52.0.</p><p>Motifs were tested with monaLisa’s calcBinnedMotifEnrR, which follows HOMER’s findMotifsGenome.pl, on JASPAR 2024’s core vertebrate motifs, each bin against the others with GC correction. The 80 changed regions were split by log2 fold change into five bins, the closed and opened regions apart, with the unchanged regions as a reference bin between them. R 4.6.2; monaLisa 1.18.0, TFBSTools 1.50.0, Biostrings 2.80.2.</p><p>Over-representation analysis with clusterProfiler, run through PubOmixR’s runEnrichment: the 8 genes nearest to opened regions and the 16 genes nearest to closed regions were tested apart against the 40 genes nearest to a tested region, for Gene Ontology biological process terms from org.Hs.eg.db 3.23.1. R 4.6.2; PubOmixR 0.2.0, clusterProfiler 4.20.3.</p></div></div></div></div>
+    </section>
+    <section class="opt" data-question="Q811" data-choice="summary and notes">
+      <h3>C. A short summary, the full text in the notes</h3>
+      <p class="how">One slide of tools and cutoffs; the full paragraphs sit in its speaker notes and in <code>methods.txt</code>.</p>
+      <div class="gx-frame"><div class="m"><div class="slide w200"><div class="st">Methods in short</div><div class="body"><p>Peaks: nf-core/atacseq, BWA 0.7.19, MACS3; GENCODE 50</p><p>Nearby genes: ChIPseeker 1.48.1, promoters within 3 kb</p><p>Changed regions: DESeq2 1.52.0, adjusted p below 0.05, more than 2-fold</p><p>Motifs: monaLisa 1.18.0, JASPAR 2024</p><p>Pathways: clusterProfiler 4.20.3, GO biological process</p></div><div class="refs">The full text is in this slide’s notes and in methods.txt.</div></div></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q811" title="How do the methods go on the slides?">
+    <p>The made-up study’s methods are about 400 words, too many for one readable slide. Whatever you pick, <code>methods.txt</code> beside the report holds the whole text and the references.</p>
+    <gx-choice value="one per step" recommended>A. One methods slide per step, then References</gx-choice>
+    <gx-choice value="one slide">B. All the methods on one slide</gx-choice>
+    <gx-choice value="summary and notes">C. A short summary, the full text in the notes</gx-choice>
+  </gx-question>
+
+  <h2>4. The scripts</h2>
+  <p class="how">One R script per figure, numbered and named as its slide, that draws that figure from the saved results; and <code>00-whole-analysis.R</code>, every step again from the input data. A README lists the R packages and versions each used.</p>
+  <figure class="gx-figure"><div class="gx-frame">
+    <div class="sh m"><div class="tree">report.qmd                     <span class="c">the editable report</span>
+report.html                    <span class="c">its page</span>
+report-slides.qmd              <span class="c">the slides’ source</span>
+report-slides.pptx             <span class="c">the slides</span>
+methods.txt                    <span class="c">methods and references, to paste</span>
+scripts/
+  README.txt                   <span class="c">what each script draws, packages, how to run</span>
+  sandhill-figures.R           <span class="c">Sandhill’s drawing functions (choice b)</span>
+  00-whole-analysis.R          <span class="c">every step again, into results-again/</span>
+  04-ma-r1881-vs-vehicle.R     <span class="c">one per figure, numbered as its slide</span>
+  05-volcano-r1881-vs-vehicle.R
+  …
+results/slides/                <span class="c">the 300-dpi pictures the scripts drew</span></div></div>
+  </div><figcaption>Beside report.qmd in the project folder.</figcaption></figure>
+
+  <gx-wide><div class="gx-options" style="--gx-option-min:620px">
+    <section class="opt" data-question="Q812" data-choice="sandhill as is">
+      <h3>a. Sandhill’s functions as they are</h3>
+      <p class="how">The recorded call, with a copy of the 4,154-line <code>quick.R</code>. The cheapest, and it runs exactly as the step did, but a paper’s reader learns nothing from it.</p>
+      <div class="gx-frame"><div class="sh m"><div class="code"><div class="ch">scripts/05-volcano-r1881-vs-vehicle.R</div><pre><span class="c"># 05 · Volcano · R1881 vs Vehicle</span>
+source(<span class="s">"scripts/quick.R"</span>)   <span class="c"># Sandhill's own functions, copied</span>
+sandhill_quick(jsonlite::fromJSON(<span class="s">'{"action":"load","file":"results/region_counts_deseq2_R1881_vs_Vehicle.csv","name":"region_counts_deseq2_R1881_vs_Vehicle"}'</span>, simplifyVector = FALSE))
+sandhill_quick(jsonlite::fromJSON(<span class="s">'{"action":"plot","table":"region_counts_deseq2_R1881_vs_Vehicle","settings":{"plot":"volcano","fc":"log2FoldChange","padj":"padj","gene":"nearest_gene","cutoffs":{"padj":0.05,"lfc":1},"comparison":{"higher":"R1881","lower":"Vehicle"}}}'</span>, simplifyVector = FALSE))</pre></div></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>Readable</small><b>No</b></div><div class="gx-stat"><small>To build</small><b>Days</b></div></div>
+    </section>
+    <section class="opt" data-question="Q812" data-choice="named functions">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>b. Named calls to a file of drawing functions</h3>
+      <p class="how"><code>quick.R</code>’s drawing code moves into plain functions with named arguments in <code>scripts/sandhill-figures.R</code> (several hundred lines). The app calls the same functions, so a script can’t drift from what the app draws.</p>
+      <div class="gx-frame"><div class="sh m"><div class="code"><div class="ch">scripts/05-volcano-r1881-vs-vehicle.R</div><pre><span class="c"># 05 · Volcano · R1881 vs Vehicle</span>
+<span class="c"># Draws slide 5's figure from the saved results; runs no analysis.</span>
+source(<span class="s">"scripts/sandhill-figures.R"</span>)
+
+results &lt;- read.csv(<span class="s">"results/region_counts_deseq2_R1881_vs_Vehicle.csv"</span>)
+volcano_plot(
+  results,
+  fold_change = <span class="s">"log2FoldChange"</span>, adjusted_p = <span class="s">"padj"</span>,
+  cutoffs = c(adjusted_p = 0.05, log2_fold_change = 1),
+  labels = <span class="s">"nearest_gene"</span>, higher = <span class="s">"R1881"</span>, lower = <span class="s">"Vehicle"</span>,
+  file = <span class="s">"results/slides/05-volcano-r1881-vs-vehicle.png"</span>,
+  width = 10, height = 5.6, dpi = 300
+)</pre></div></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>Readable</small><b>Yes</b></div><div class="gx-stat"><small>To build</small><b>About 2 weeks</b></div></div>
+    </section>
+    <section class="opt" data-question="Q812" data-choice="written out">
+      <h3>c. Plain R written out for each figure</h3>
+      <p class="how">Every package call and step of data preparation spelled out in the script. The most open, but each of about 17 kinds of figure needs its own writer, kept in step with the app’s drawing by a test that compares the two.</p>
+      <div class="gx-frame"><div class="sh m"><div class="code"><div class="ch">scripts/05-volcano-r1881-vs-vehicle.R</div><pre><span class="c"># 05 · Volcano · R1881 vs Vehicle</span>
+<span class="c"># Draws slide 5's figure from the saved results; runs no analysis.</span>
+<span class="k">library</span>(ggplot2)
+results &lt;- read.csv(<span class="s">"results/region_counts_deseq2_R1881_vs_Vehicle.csv"</span>)
+tested &lt;- is.finite(results$log2FoldChange) &amp; is.finite(results$padj)
+v &lt;- data.frame(log2FoldChange = results$log2FoldChange[tested],
+                padj = results$padj[tested],
+                symbol = results$nearest_gene[tested],
+                baseMean = results$baseMean[tested])
+p &lt;- PubOmixR::vizVolcano(v, lfc_threshold = 1, padj_cutoff = 0.05,
+                          top_n_labels = 10, xlab = <span class="s">"log2 fold change"</span>,
+                          title = NULL, title_up = <span class="s">"R1881"</span>, title_down = <span class="s">"Vehicle"</span>)
+ggsave(<span class="s">"results/slides/05-volcano-r1881-vs-vehicle.png"</span>, p,
+       width = 10, height = 5.6, dpi = 300, bg = <span class="s">"white"</span>)</pre></div></div></div>
+      <div class="gx-stats"><div class="gx-stat"><small>Readable</small><b>Most</b></div><div class="gx-stat"><small>To build</small><b>3–4 weeks</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q812" title="What should the scripts be?">
+    <p>The scripts are what a paper’s “code availability” points to, so the choice is how readable they are against how much there is to build and keep in step. The build times are rough guesses.</p>
+    <gx-choice value="sandhill as is">a. Sandhill’s functions as they are</gx-choice>
+    <gx-choice value="named functions" recommended>b. Named calls to a file of drawing functions</gx-choice>
+    <gx-choice value="written out">c. Plain R written out for each figure</gx-choice>
+  </gx-question>
+
+  <h2>Checked: what each step saves today</h2>
+  <p class="how">Every figure the report shows today is already saved by its step as a picture in <code>results/figures/</code>, in both Guides. These are the exceptions; the plan’s section 5 has the full table.</p>
+  <ul class="lst">
+    <li><b>Not saved:</b> ATAC-seq Read quality’s four figures (fragment sizes, signal around gene starts, usable fragments, fragments in consensus regions). The app draws them from the run’s measurements, so the report has none today. The daemon will save them at Read quality, as RNA-seq’s pipeline does.</li>
+    <li><b>Saved, not shown:</b> RNA-seq’s “Each gene’s mean count, both ways”, the changed genes or regions tables and the pathway terms tables. They only need placing.</li>
+    <li><b>Shown without a name:</b> figures drawn in chunks have no caption, and the Motifs labels don’t say their comparison. The new captions name both.</li>
+  </ul>
+</gx-questions>
+</body>
+</html>
