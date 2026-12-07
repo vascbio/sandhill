@@ -1063,11 +1063,14 @@ sandhill_quick <- local({
   # keys it in logs. Its title says what the mean is, of reads for an
   # ATAC-seq study's regions, and its keys are real counts (10, 100,
   # 1,000), the sizes still on the log scale (Juanjose, 2026-12-07, Q911).
-  # A volcano without dots sized by average has no size legend.
-  volcano_size_legend <- function(plot, regions) {
+  # A volcano without dots sized by average has no size legend. A mean
+  # that isn't DESeq2's (Explore's table with a column named mean) is
+  # called what PubOmixR 0.3.1 calls it, "Mean expression".
+  volcano_size_legend <- function(plot, regions, column = NULL) {
     scale <- plot$scales$get_scales("size")
     if (is.null(scale)) return(plot)
-    scale$name <- if (regions) "Mean normalized reads" else "Mean normalized count"
+    deseq2 <- identical(tolower(gsub("[^A-Za-z0-9]", "", as.character(column))), "basemean")
+    scale$name <- if (regions) "Mean normalized reads" else if (deseq2) "Mean normalized count" else "Mean expression"
     scale$breaks <- count_breaks
     scale$labels <- count_labels
     plot
@@ -1422,7 +1425,7 @@ sandhill_quick <- local({
       p <- volcano_side_titles(p, args$title_down, args$title_up,
                                if (is.null(args$base_size)) 13 else args$base_size)
       p <- volcano_title_colours(p, change_palette(s))
-      p <- volcano_size_legend(p, regions)
+      p <- volcano_size_legend(p, regions, s[["mean"]])
       render(p)
       return(list(facts = facts))
     }

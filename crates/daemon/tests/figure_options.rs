@@ -1261,6 +1261,14 @@ stopifnot(identical(genes$name, "Mean normalized count"), all(c("100", "1,000") 
 # Regions: Mean normalized reads.
 regions <- legend_of(drawn_plot("res", c(settings, list(regions = TRUE))))
 stopifnot(identical(regions$name, "Mean normalized reads"))
+# A mean that isn't DESeq2's (Explore's column named mean): Mean expression.
+plain <- res
+names(plain)[names(plain) == "baseMean"] <- "mean"
+utils::write.csv(plain, "plain.csv", row.names = FALSE)
+invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "plain.csv"), name = "plain")))
+s <- settings
+s$mean <- "mean"
+stopifnot(identical(legend_of(drawn_plot("plain", s))$name, "Mean expression"))
 # Dots other than By average: no size legend, no error.
 for (dots in c("small", "medium", "large")) {
   s <- settings
