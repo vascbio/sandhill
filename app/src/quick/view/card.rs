@@ -5,7 +5,7 @@
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    GuidedAnalysis, Known, QuickCardTable, QuickColumnKind, QuickCutoffs, QuickFrom,
+    GuidedAnalysis, Known, QuickCardTable, QuickColumn, QuickColumnKind, QuickCutoffs, QuickFrom,
     QuickTableKind, QuickValues,
 };
 
@@ -110,7 +110,7 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
                         factor_summary(q, samples),
                     ));
             }
-            let higher_in = comparison_words(q.analysis.as_ref(), table)
+            let higher_in = comparison_words(q.analysis.as_ref(), columns(q, table))
                 .1
                 .to_lowercase();
             let positive = comparison(&q.card, table)
@@ -466,7 +466,7 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 })
                 .take(12)
                 .collect();
-            let (question, higher_in) = comparison_words(q.analysis.as_ref(), &table);
+            let (question, higher_in) = comparison_words(q.analysis.as_ref(), columns(q, &table));
             let mut body = view().gap(px(look::GAP_4)).child(line(question, p.muted));
             if !ways.is_empty() {
                 body = body.child(pills(ways));
@@ -505,22 +505,15 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
         .child(body)
 }
 
-/// The two cutoffs to type, and Save, which hands them to `save`
-/// (Explore's card and the guided Changed genes step). An omnibus test has
-/// only the adjusted p. A number that doesn't fit keeps the one now.
 /// The comparison's question and its first word: a Bulk ATAC-seq
 /// analysis compares how open regions are, as its plots say ("More open
 /// in R1881"), so its question says so too; so does a table of Sandhill's
-/// ATAC-seq regions explored on its own, named by `region_id`.
+/// ATAC-seq regions explored on its own, which has a `region_id` column.
 fn comparison_words(
     analysis: Option<&GuidedAnalysis>,
-    table: &QuickCardTable,
+    columns: &[QuickColumn],
 ) -> (&'static str, &'static str) {
-    let regions = table
-        .gene
-        .as_ref()
-        .and_then(Known::usable)
-        .is_some_and(|gene| gene == REGION_ID);
+    let regions = columns.iter().any(|column| column.name == REGION_ID);
     if regions || analysis.is_some_and(crate::quick::guided::atac_steps::is_atac) {
         (
             "Which group is a positive fold change more open in?",
@@ -534,6 +527,17 @@ fn comparison_words(
     }
 }
 
+/// The columns of the loaded table `table` describes, when it is loaded.
+fn columns<'a>(q: &'a Quick, table: &QuickCardTable) -> &'a [QuickColumn] {
+    q.tables
+        .iter()
+        .find(|loaded| loaded.name == table.name)
+        .map_or(&[], |loaded| loaded.columns.as_slice())
+}
+
+/// The two cutoffs to type, and Save, which hands them to `save`
+/// (Explore's card and the guided Changed genes step). An omnibus test has
+/// only the adjusted p. A number that doesn't fit keeps the one now.
 pub fn cutoffs_editor(
     wb: &Workbench,
     q: &Quick,
@@ -656,14 +660,16 @@ mod tests {
             }))
             .unwrap()
         };
-        let genes: QuickCardTable = serde_json::from_value(serde_json::json!({
-            "name": "de", "file": "results/de.csv",
-            "kind": {"value": "results", "from": "found"},
-            "gene": {"value": "gene_id", "from": "found"}
-        }))
-        .unwrap();
-        let mut regions = genes.clone();
-        regions.gene = Some(Known::told(REGION_ID.into()));
+        let column = |name: &str| -> QuickColumn {
+            serde_json::from_value(serde_json::json!({
+                "name": name, "kind": "text", "missing": 0, "distinct": 1
+            }))
+            .unwrap()
+        };
+        // Find changed regions' results: the regions first, then their
+        // nearest genes, which Sandhill reads as the table's genes.
+        let regions = [column("region_id"), column("nearest_gene_id")];
+        let genes = [column("gene_id")];
         assert_eq!(
             comparison_words(Some(&kind("bulk-atacseq")), &genes),
             (
