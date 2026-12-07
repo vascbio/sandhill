@@ -7,6 +7,7 @@ use sandhill_proto::{
     DesignAdvice, DesignAmount, DesignAnswers, DesignCollected, DesignFind, DesignKept,
     DesignOrganism, DesignQuality, DesignRna, DesignSamples, DesignSource, DesignSuggestion,
     DesignTubes, DesignVariation, GuidedStatus, GuidedStep, WorkItOutChoice, design_sample_names,
+    design_work_it_out_line,
 };
 
 use super::super::reads::view::{footer_bar, tick};
@@ -431,23 +432,73 @@ fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
             )
             .child(t("Paired: the same person or animal in each group"))
     };
-    column()
+    let collected = choices(
+        wb,
+        "collected",
+        &DesignCollected::ALL,
+        a.collected,
+        DesignCollected::label,
+        |a, v| a.collected = Some(v),
+    );
+    let in_batches = a.collected == Some(DesignCollected::InBatches);
+    let collected = if in_batches {
+        collected.child(batches(wb, a))
+    } else {
+        collected.child(line("Days, litters or plates.", p.muted).pl(px(look::GAP_6)))
+    };
+    let mut section = column()
         .gap(px(look::GAP_6))
         .child(heading("Groups and batches"))
         .child(question("Groups", table.child(row().child(add))))
         .child(question("", paired))
-        .child(question(
-            "Collected",
-            choices(
-                wb,
-                "collected",
-                &DesignCollected::ALL,
-                a.collected,
-                DesignCollected::label,
-                |a, v| a.collected = Some(v),
+        .child(question("Collected", collected));
+    if in_batches {
+        let spread = super::batches_line(a).unwrap_or_else(|| {
+            "Days, litters or plates. Set how many, and Sandhill fills in each sample’s batch in the sheet.".into()
+        });
+        section = section.child(question(
+            "",
+            view()
+                .test_id("design-batches-line")
+                .child(line(spread, p.muted).max_w(px(GUIDE_PROSE + 120.0))),
+        ));
+    }
+    section
+}
+
+/// "Batches: − 2 +" beside In batches (question 860); not set at first.
+fn batches(wb: &Workbench, a: &DesignAnswers) -> View {
+    let p = gp();
+    let (fewer, more) = (wb.clone(), wb.clone());
+    let count = a.batch_count();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_4))
+        .pl(px(look::GAP_8))
+        .test_id("design-batches")
+        .child(t("Batches"))
+        .child(
+            small_button("−", Kind::Plain, count.is_some(), move || {
+                fewer.design_batches_by(-1)
+            })
+            .label("One batch fewer")
+            .test_id("design-batches-fewer"),
+        )
+        .child(view().test_id("design-batches-count").child(match count {
+            Some(n) => t(n.to_string()),
+            None => line("–", p.muted),
+        }))
+        .child(
+            small_button(
+                "+",
+                Kind::Plain,
+                super::next_batches(a, 1) != count,
+                move || more.design_batches_by(1),
             )
-            .child(line("Days, litters or plates.", p.muted).pl(px(look::GAP_6))),
-        ))
+            .label("One batch more")
+            .test_id("design-batches-more"),
+        )
 }
 
 /// A source: its short name, which opens it in the browser.
@@ -589,6 +640,7 @@ fn suggestions(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
                 view()
                     .gap(px(look::GAP_4))
                     .children(now)
+                    .children(more_than_planned(d, a, advice))
                     .child(work_it_out(s, d, a, advice)),
             )
         } else {
@@ -663,6 +715,35 @@ fn fold_label(fold: f64) -> String {
     }
 }
 
+/// Work It Out's choice: the one saved, else 2-fold in people, as its
+/// panel opens.
+fn work_it_out_choice(a: &DesignAnswers) -> WorkItOutChoice {
+    a.work_it_out.unwrap_or(WorkItOutChoice {
+        fold: 2.0,
+        variation: DesignVariation::People,
+    })
+}
+
+/// One plain line when Work It Out, used, gives more samples per group
+/// than the plan has (question 860).
+fn more_than_planned(d: &DesignGuide, a: &DesignAnswers, advice: &DesignAdvice) -> Option<View> {
+    if !d.work_it_out && a.work_it_out.is_none() {
+        return None;
+    }
+    let choice = work_it_out_choice(a);
+    let n = advice
+        .work_it_out
+        .iter()
+        .find(|row| (row.fold - choice.fold).abs() < 1e-9)?
+        .samples(choice.variation);
+    let said = design_work_it_out_line(a, n, choice.fold)?;
+    Some(
+        view()
+            .test_id("design-work-it-out-more")
+            .child(line(said, gp().text).max_w(px(GUIDE_PROSE + 120.0))),
+    )
+}
+
 /// Work It Out under the Samples suggestion: the change to find and how
 /// much the samples vary, the answer in words and the three-line table.
 fn work_it_out(s: &Shown, d: &DesignGuide, a: &DesignAnswers, advice: &DesignAdvice) -> View {
@@ -684,10 +765,7 @@ fn work_it_out(s: &Shown, d: &DesignGuide, a: &DesignAnswers, advice: &DesignAdv
     if !d.work_it_out {
         return view().child(toggle);
     }
-    let choice = a.work_it_out.unwrap_or(WorkItOutChoice {
-        fold: 2.0,
-        variation: DesignVariation::People,
-    });
+    let choice = work_it_out_choice(a);
     let mut folds = pills();
     for row in &advice.work_it_out {
         let wb = s.wb.clone();

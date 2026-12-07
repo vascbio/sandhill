@@ -5,7 +5,9 @@
 //! set-up row from 2026-12-01). The bulk RNA-seq analysis links to the count
 //! table and opens in the guided layout with the Guide as its first tab.
 //! The ☰ menu switches the layout and remembers it in the shared settings.
-//! Close Guide and Show Guide hide and bring back the tab.
+//! Close Guide and Show Guide hide and bring back the tab. Experiment
+//! design, skipped, is filled in: Batches beside In batches and Work It
+//! Out's line when its number is above the plan (question 860).
 //! Everything runs against a test-owned sandhilld and a temporary home.
 //!
 //! Skips when sandhilld or the test Python kernel is missing. A file of
@@ -37,6 +39,37 @@ fn wait_settings(home: &std::path::Path, ok: impl Fn(&serde_json::Value) -> bool
         std::thread::sleep(Duration::from_millis(50));
     }
     panic!("settings never became as expected: {}", settings(home));
+}
+
+/// Presses `selector` until the analysis record's design answers pass
+/// `saved`. Each answer is saved and the page drawn again when the daemon
+/// replies; a press the driver aims at the page from before that reply
+/// goes to views that are gone, so it is pressed again.
+fn press_until_saved(
+    app: &mut Headless,
+    selector: &str,
+    record: &std::path::Path,
+    saved: impl Fn(&serde_json::Value) -> bool,
+) {
+    let answers = || {
+        std::fs::read_to_string(record)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .map(|v| v["design"]["answers"].clone())
+            .unwrap_or_default()
+    };
+    for _ in 0..10 {
+        app.press(selector).unwrap();
+        for _ in 0..100 {
+            if saved(&answers()) {
+                // The record read back after the save redraws the page.
+                std::thread::sleep(Duration::from_millis(300));
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    panic!("{selector} was never saved: {}", answers());
 }
 
 #[test]
@@ -262,6 +295,80 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     app.press("text:Show Guide").unwrap();
     app.wait_for_within("id:guide-tab", long).unwrap();
     app.wait_for_within("id:guided-footer", long).unwrap();
+
+    // Experiment design, filled in for the report: a human study, every
+    // question answered, so the suggestions show.
+    let record = made.join(".sandhill/analysis.json");
+    app.press("id:guided-step-1").unwrap();
+    app.wait_for_within("id:design-fill-in", long).unwrap();
+    press_until_saved(&mut app, "id:design-fill-in", &record, |a| {
+        a["groups"].is_array()
+    });
+    for (pill, key, value) in [
+        ("samples-tissue", "samples", "tissue"),
+        ("kept-frozen", "kept", "frozen"),
+        ("organism-human", "organism", "human"),
+        ("find-changed", "find", "changed"),
+        ("rna-mrna", "rna", "mrna"),
+        ("amount-over-100", "amount", "over-100"),
+        ("quality-rin-over-7", "quality", "rin-over-7"),
+        ("collected-in-batches", "collected", "in-batches"),
+    ] {
+        let id = format!("id:design-{pill}");
+        app.wait_for_within(&id, long).unwrap();
+        press_until_saved(&mut app, &id, &record, |a| a[key] == value);
+    }
+    app.wait_for_within("id:design-summary", long).unwrap();
+    // Batches beside In batches, not set at first; set, it says what each
+    // batch holds (question 860).
+    app.wait_for_within(
+        "id:design-batches-line >> text:Days, litters or plates. Set how many, and Sandhill fills in each sample’s batch in the sheet.",
+        long,
+    )
+    .unwrap();
+    app.wait_for_within("id:design-batches-count >> text:–", long)
+        .unwrap();
+    press_until_saved(&mut app, "id:design-batches-more", &record, |a| {
+        a["batches"] == 2
+    });
+    app.wait_for_within("id:design-batches-count >> text:2", long)
+        .unwrap();
+    app.wait_for_within(
+        "id:design-batches-line >> text:Batch 1: Control 2, Treated 1 · Batch 2: Control 1, Treated 2. Each sample’s batch goes in the sheet.",
+        long,
+    )
+    .unwrap();
+    // Work It Out, used, says when its number is above the plan's 3 per
+    // group, and only then (question 860).
+    assert!(!app.screen().matches("id:design-work-it-out-more").unwrap());
+    app.wait_for_within("id:design-work-it-out", long).unwrap();
+    for _ in 0..10 {
+        app.press("id:design-work-it-out").unwrap();
+        if app
+            .wait_for_within("id:design-work-it-out-panel", Duration::from_secs(5))
+            .is_ok()
+        {
+            break;
+        }
+    }
+    app.wait_for_within(
+        "id:design-work-it-out-more >> text:Your plan has 3 per group; Work It Out gives about 11 for a 2-fold change.",
+        long,
+    )
+    .unwrap();
+    press_until_saved(&mut app, "id:design-fold-3", &record, |a| {
+        a["work_it_out"]["fold"] == 3.0
+    });
+    app.wait_for_within(
+        "id:design-work-it-out-more >> text:Your plan has 3 per group; Work It Out gives about 5 for a 3-fold change.",
+        long,
+    )
+    .unwrap();
+    press_until_saved(&mut app, "id:design-variation-inbred", &record, |a| {
+        a["work_it_out"]["variation"] == "inbred"
+    });
+    app.wait_for_gone("id:design-work-it-out-more", long)
+        .unwrap();
 
     drop(app);
     let _ = serve.kill();

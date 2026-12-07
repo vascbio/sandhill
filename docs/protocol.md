@@ -1351,9 +1351,12 @@ only for `ffpe`); `rich_in_blood` (tissue); `collected_in` (whole blood:
 `quality` (`rin-over-7`, `rin-5-to-7`, `rin-under-5`, or for FFPE
 `dv200-over-55`, `dv200-30-to-55`, `dv200-under-30`; `not-measured`
 either way); `groups` (`[{name, samples}]`); `paired`; `collected`
-(`at-once`, `in-batches`); and Work It Out's `work_it_out` (`{fold,
-variation}`, `variation` `inbred`, `people` or `not-sure`). Answers that
-don't apply (how whole blood is kept, say) are ignored.
+(`at-once`, `in-batches`); `batches` (how many, when collected in
+batches; no suggestion depends on it, and more than the people when
+paired, or the samples otherwise, counts as that many); and Work It
+Out's `work_it_out` (`{fold, variation}`, `variation` `inbred`,
+`people` or `not-sure`). Answers that don't apply (how whole blood is
+kept, say) are ignored.
 
 **Advice.** `guided_design_advice` saves nothing and never fails.
 `DesignAdvice` has `complete` (every question needed is answered),
@@ -1381,8 +1384,9 @@ It refuses a record with no `design` (as above), one not filled in
 ("Answer every question first: the sheet needs them all.") and a
 `design` that is a link ("design/ isn't a folder in the analysis.").
 It writes `design/sequencing-request.txt`, `design/samples.csv`
-(`sample,group`, then `person` when paired and an empty `batch` when
-collected in batches) and `design/design.md`, then the PDF from a
+(`sample,group`, then `person` when paired and `batch` when collected in
+batches: each sample's batch from 1 when `batches` is set, else empty)
+and `design/design.md`, then the PDF from a
 Markdown-only `.qmd` with Quarto's Typst output, found as previews find
 Quarto; the `.qmd` is removed afterwards. `DesignSheet` has `files` (the
 three), `pdf` (`design/sequencing-request.pdf`, when made), `note` (why

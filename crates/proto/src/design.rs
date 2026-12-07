@@ -108,6 +108,10 @@ pub struct DesignAnswers {
     pub paired: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub collected: Option<DesignCollected>,
+    /// In batches: how many, when set; the sheet's Batch column is then
+    /// filled in (question 860). Not asked for the suggestions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batches: Option<u32>,
     /// Work It Out's choices, when its panel was used.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work_it_out: Option<WorkItOutChoice>,
@@ -159,6 +163,85 @@ impl DesignAnswers {
     pub fn total_samples(&self) -> u32 {
         self.groups.iter().map(|g| g.samples).sum()
     }
+
+    /// What goes into a batch whole: the people when paired (a person's
+    /// samples stay together), else the samples.
+    pub fn batch_units(&self) -> u32 {
+        if self.paired {
+            self.groups.iter().map(|g| g.samples).max().unwrap_or(0)
+        } else {
+            self.total_samples()
+        }
+    }
+
+    /// How many batches the samples are spread over: set, and collected
+    /// in batches; never more than there are people or samples to spread.
+    pub fn batch_count(&self) -> Option<u32> {
+        if self.collected != Some(DesignCollected::InBatches) {
+            return None;
+        }
+        self.batches.map(|n| n.clamp(1, self.batch_units().max(1)))
+    }
+}
+
+/// Each planned sample's batch, from 1, in the shape of
+/// [`design_sample_names`] (question 860). Samples are dealt to the
+/// batches in turn, carrying on from one group to the next, so every
+/// group is spread over the batches as evenly as it can be and the
+/// batches hold as many samples as each other, give or take one. When
+/// paired, the people are dealt instead: a person's samples share a batch.
+pub fn design_batches(groups: &[DesignGroup], paired: bool, batches: u32) -> Vec<Vec<u32>> {
+    let batches = batches.max(1);
+    let mut next = 0u32;
+    groups
+        .iter()
+        .map(|group| {
+            (0..group.samples)
+                .map(|ix| {
+                    let unit = if paired {
+                        ix
+                    } else {
+                        let unit = next;
+                        next += 1;
+                        unit
+                    };
+                    unit % batches + 1
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// One plain line under the Samples suggestion when Work It Out's number
+/// is above the planned group size (question 860): `n` per group for a
+/// `fold` change.
+pub fn design_work_it_out_line(answers: &DesignAnswers, n: u32, fold: f64) -> Option<String> {
+    let smallest = answers.groups.iter().min_by_key(|g| g.samples)?;
+    if n <= smallest.samples {
+        return None;
+    }
+    let fold = if fold.fract() == 0.0 {
+        format!("{fold:.0}-fold")
+    } else {
+        format!("{fold}-fold")
+    };
+    let same = answers.groups.iter().all(|g| g.samples == smallest.samples);
+    let name = smallest.name.trim();
+    let plan = if same {
+        format!("Your plan has {} per group", smallest.samples)
+    } else if name.is_empty() {
+        format!("Your smallest group has {}", smallest.samples)
+    } else {
+        format!("Your smallest group, {name}, has {}", smallest.samples)
+    };
+    let pairs = if answers.paired {
+        ", though pairs need fewer"
+    } else {
+        ""
+    };
+    Some(format!(
+        "{plan}; Work It Out gives about {n} for a {fold} change{pairs}."
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -756,5 +839,142 @@ mod tests {
         let first = DesignAnswers::first();
         assert_eq!(first.total_samples(), 6);
         assert!(!first.complete());
+    }
+
+    #[test]
+    fn batches_carry_on_from_one_group_to_the_next() {
+        let groups = [
+            DesignGroup::new("Control", 3),
+            DesignGroup::new("Treated", 3),
+        ];
+        assert_eq!(design_batches(&groups, false, 2), [[1, 2, 1], [2, 1, 2]]);
+        assert_eq!(design_batches(&groups, false, 3), [[1, 2, 3], [1, 2, 3]]);
+        // A person's samples share a batch.
+        let groups = [DesignGroup::new("Normal", 4), DesignGroup::new("Tumour", 4)];
+        assert_eq!(
+            design_batches(&groups, true, 2),
+            [[1, 2, 1, 2], [1, 2, 1, 2]]
+        );
+    }
+
+    #[test]
+    fn the_batch_count_needs_in_batches_and_stays_within_what_can_be_spread() {
+        let mut answers = DesignAnswers::first();
+        answers.batches = Some(2);
+        assert_eq!(answers.batch_count(), None);
+        answers.collected = Some(DesignCollected::InBatches);
+        assert_eq!(answers.batch_count(), Some(2));
+        answers.batches = Some(9);
+        assert_eq!(answers.batch_count(), Some(6));
+        answers.paired = true;
+        assert_eq!(answers.batch_count(), Some(3));
+        answers.batches = None;
+        assert_eq!(answers.batch_count(), None);
+        // Read back from a record saved before the question.
+        let old: DesignAnswers =
+            serde_json::from_str(r#"{"groups":[],"collected":"in-batches"}"#).unwrap();
+        assert_eq!(old.batches, None);
+    }
+
+    #[test]
+    fn work_it_out_says_so_only_when_its_number_is_above_the_plan() {
+        let mut answers = DesignAnswers::first();
+        assert_eq!(
+            design_work_it_out_line(&answers, 11, 2.0).as_deref(),
+            Some("Your plan has 3 per group; Work It Out gives about 11 for a 2-fold change.")
+        );
+        assert_eq!(design_work_it_out_line(&answers, 3, 2.0), None);
+        answers.groups[1].samples = 12;
+        answers.paired = true;
+        assert_eq!(
+            design_work_it_out_line(&answers, 30, 1.5).as_deref(),
+            Some(
+                "Your smallest group, Control, has 3; Work It Out gives about 30 for a 1.5-fold change, though pairs need fewer."
+            )
+        );
+        answers.groups[0].samples = 12;
+        assert_eq!(design_work_it_out_line(&answers, 11, 2.0), None);
+        answers.groups.clear();
+        assert_eq!(design_work_it_out_line(&answers, 11, 2.0), None);
+    }
+
+    use proptest::prelude::*;
+
+    fn plan() -> impl Strategy<Value = (Vec<DesignGroup>, bool, u32)> {
+        (
+            prop::collection::vec(0u32..30, 1..9),
+            any::<bool>(),
+            1u32..14,
+        )
+            .prop_map(|(sizes, paired, batches)| {
+                let groups = sizes
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, n)| DesignGroup::new(&format!("Group {ix}"), *n))
+                    .collect();
+                (groups, paired, batches)
+            })
+    }
+
+    /// How many of `numbers` fall in each of the batches 1..=`batches`.
+    fn per_batch<'a>(numbers: impl IntoIterator<Item = &'a u32>, batches: u32) -> Vec<u32> {
+        let mut counts = vec![0; batches as usize];
+        for &number in numbers {
+            counts[number as usize - 1] += 1;
+        }
+        counts
+    }
+
+    fn spread(counts: &[u32]) -> u32 {
+        counts.iter().max().unwrap() - counts.iter().min().unwrap()
+    }
+
+    proptest! {
+        /// Every sample gets a batch from 1 to the number of batches, and
+        /// each group's samples are spread over them as evenly as they can
+        /// be: no batch holds two more of a group than another does, so
+        /// every batch has every group whenever the group is big enough.
+        #[test]
+        fn every_group_is_spread_over_the_batches_as_evenly_as_it_can_be(
+            (groups, paired, batches) in plan(),
+        ) {
+            let numbers = design_batches(&groups, paired, batches);
+            let names = design_sample_names(&groups, paired);
+            prop_assert_eq!(numbers.len(), groups.len());
+            for ((group, numbers), names) in groups.iter().zip(&numbers).zip(&names) {
+                prop_assert_eq!(numbers.len(), names.len());
+                prop_assert!(numbers.iter().all(|&n| (1..=batches).contains(&n)));
+                let counts = per_batch(numbers, batches);
+                prop_assert!(spread(&counts) <= 1, "{} over {}: {:?}", group.name, batches, counts);
+                if group.samples >= batches {
+                    prop_assert!(counts.iter().all(|&c| c > 0));
+                }
+            }
+        }
+
+        /// The batches hold as many as each other, give or take one: the
+        /// samples, or when paired the people, each person's samples in
+        /// one batch.
+        #[test]
+        fn the_batches_hold_as_many_as_each_other_give_or_take_one(
+            (groups, paired, batches) in plan(),
+        ) {
+            let numbers = design_batches(&groups, paired, batches);
+            if paired {
+                let people = groups.iter().map(|g| g.samples).max().unwrap_or(0) as usize;
+                let mut person_batch: Vec<Option<u32>> = vec![None; people];
+                for numbers in &numbers {
+                    for (person, &n) in numbers.iter().enumerate() {
+                        let first = *person_batch[person].get_or_insert(n);
+                        prop_assert_eq!(first, n, "person {} split over batches", person + 1);
+                    }
+                }
+                let counts = per_batch(person_batch.iter().flatten(), batches);
+                prop_assert!(spread(&counts) <= 1, "people over {}: {:?}", batches, counts);
+            } else {
+                let counts = per_batch(numbers.iter().flatten(), batches);
+                prop_assert!(spread(&counts) <= 1, "samples over {}: {:?}", batches, counts);
+            }
+        }
     }
 }

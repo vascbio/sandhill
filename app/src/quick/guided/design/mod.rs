@@ -335,6 +335,48 @@ impl Workbench {
             }
         });
     }
+
+    /// Batches' − and + (question 860).
+    pub fn design_batches_by(&self, by: i32) {
+        self.design_change(|a| a.batches = next_batches(a, by));
+    }
+}
+
+/// Batches after − or +: + starts at 2, − below 2 leaves it not set, and
+/// never more than the people (paired) or samples there are to spread.
+pub fn next_batches(a: &DesignAnswers, by: i32) -> Option<u32> {
+    let most = a.batch_units();
+    match a.batches.map(|n| n.min(most)) {
+        None if by > 0 && most >= 2 => Some(2),
+        None => None,
+        Some(n) if by < 0 && n <= 2 => None,
+        Some(n) => Some(n.saturating_add_signed(by).clamp(2, most.max(2))),
+    }
+}
+
+/// Under Batches, once set: how many of each group each batch holds,
+/// "Batch 1: Control 2, Treated 1 · Batch 2: Control 1, Treated 2".
+pub fn batches_line(a: &DesignAnswers) -> Option<String> {
+    let n = a.batch_count()?;
+    let numbers = sandhill_proto::design_batches(&a.groups, a.paired, n);
+    let batches: Vec<String> = (1..=n)
+        .map(|batch| {
+            let groups: Vec<String> = a
+                .groups
+                .iter()
+                .zip(&numbers)
+                .filter_map(|(group, numbers)| {
+                    let count = numbers.iter().filter(|&&b| b == batch).count();
+                    (count > 0).then(|| format!("{} {count}", group.name.trim()))
+                })
+                .collect();
+            format!("Batch {batch}: {}", groups.join(", "))
+        })
+        .collect();
+    Some(format!(
+        "{}. Each sample’s batch goes in the sheet.",
+        batches.join(" · ")
+    ))
 }
 
 impl Workbench {
@@ -497,7 +539,8 @@ impl Workbench {
 /// mrna|all|small`, `design-amount over-100|10-to-100|under-10|not-measured`,
 /// `design-quality rin-over-7|…|not-measured`, `design-group N NAME COUNT`
 /// (from 1), `design-add-group`, `design-remove-group N`, `design-paired
-/// on|off`, `design-collected at-once|in-batches`, `design-work-it-out`
+/// on|off`, `design-collected at-once|in-batches`, `design-batches N|none`
+/// (set as Batches' − and + would), `design-work-it-out`
 /// (its panel opened or closed), `design-fold 1.5|2|3`, `design-variation
 /// inbred|people|not-sure`, `design-fill-in`, `design-sheet` (Make the
 /// Sheet), `design-open-sheet`, `design-reads-folder PATH` (a plan's
@@ -589,6 +632,13 @@ pub fn check(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, Str
         "design-collected" => {
             let v = wire(arg)?;
             wb.design_change(|a| a.collected = Some(v));
+        }
+        "design-batches" => {
+            let n = match arg {
+                "none" => None,
+                n => Some(n.parse::<u32>().map_err(|e| format!("{arg:?}: {e}"))?),
+            };
+            wb.design_change(|a| a.batches = n.map(|n| n.clamp(2, a.batch_units().max(2))));
         }
         "design-work-it-out" => wb.guide.design.update(|d| d.work_it_out = !d.work_it_out),
         "design-fold" => {

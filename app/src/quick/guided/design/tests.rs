@@ -1,13 +1,14 @@
-//! Experiment design in the Guide: where it opens, its skipped line, and
-//! the faint steps of a small RNA plan. Human studies only.
+//! Experiment design in the Guide: where it opens, its skipped line, the
+//! faint steps of a small RNA plan, and Batches. Human studies only.
 
 use sandhill_proto::{
-    DesignAnswers, DesignRna, DesignStart, GuidedAnalysis, GuidedDesign, GuidedInput,
-    GuidedInputRole, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep, GuidedStepId,
+    DesignAnswers, DesignCollected, DesignGroup, DesignRna, DesignStart, GuidedAnalysis,
+    GuidedDesign, GuidedInput, GuidedInputRole, GuidedKind, GuidedLanguage, GuidedStatus,
+    GuidedStep, GuidedStepId,
 };
 
 use super::super::{open_step, step};
-use super::{passed_over, skipped, small_rna_plan};
+use super::{batches_line, next_batches, passed_over, skipped, small_rna_plan};
 
 fn analysis(start: DesignStart, counts: bool) -> GuidedAnalysis {
     let mut analysis = GuidedAnalysis {
@@ -109,4 +110,53 @@ fn only_a_small_rna_plan_draws_its_later_steps_faint() {
     let mut counted = analysis(DesignStart::FromData, true);
     counted.design.as_mut().unwrap().answers = plan.design.as_ref().unwrap().answers.clone();
     assert!(!small_rna_plan(&counted));
+}
+
+#[test]
+fn batches_start_unset_and_step_within_what_can_be_spread() {
+    let mut a = DesignAnswers::first();
+    a.collected = Some(DesignCollected::InBatches);
+    assert_eq!(next_batches(&a, -1), None);
+    assert_eq!(next_batches(&a, 1), Some(2));
+    a.batches = Some(2);
+    assert_eq!(next_batches(&a, -1), None, "− below 2 leaves it unset");
+    assert_eq!(next_batches(&a, 1), Some(3));
+    a.batches = Some(6);
+    assert_eq!(
+        next_batches(&a, 1),
+        Some(6),
+        "six samples, six batches at most"
+    );
+    // Paired: three people, so three batches at most.
+    a.paired = true;
+    assert_eq!(next_batches(&a, 1), Some(3));
+    assert_eq!(next_batches(&a, -1), Some(2));
+}
+
+#[test]
+fn the_batches_line_says_what_each_batch_holds() {
+    let mut a = DesignAnswers::first();
+    a.collected = Some(DesignCollected::InBatches);
+    assert_eq!(batches_line(&a), None);
+    a.batches = Some(2);
+    assert_eq!(
+        batches_line(&a).as_deref(),
+        Some(
+            "Batch 1: Control 2, Treated 1 · Batch 2: Control 1, Treated 2. Each sample’s batch goes in the sheet."
+        )
+    );
+    // A batch can only hold the groups there are enough samples for.
+    a.groups = vec![
+        DesignGroup::new("Healthy", 4),
+        DesignGroup::new("Sepsis", 1),
+    ];
+    a.batches = Some(3);
+    assert_eq!(
+        batches_line(&a).as_deref(),
+        Some(
+            "Batch 1: Healthy 2 · Batch 2: Healthy 1, Sepsis 1 · Batch 3: Healthy 1. Each sample’s batch goes in the sheet."
+        )
+    );
+    a.collected = Some(DesignCollected::AtOnce);
+    assert_eq!(batches_line(&a), None);
 }

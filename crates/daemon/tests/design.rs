@@ -259,6 +259,39 @@ async fn a_planned_human_study_gets_its_suggestions_and_its_sheet() {
     // The later steps still wait for the reads.
     assert_eq!(status(&analysis, GuidedStepId::Reads), GuidedStatus::NotRun);
 
+    // Batches set: a changed answer, and the sheet made again fills in
+    // the batch column, each person's samples in one batch (question 860).
+    let _: DesignAdvice = client
+        .call(Call::GuidedDesignSave {
+            project: folder.clone(),
+            answers: DesignAnswers {
+                batches: Some(2),
+                ..tumour_and_normal()
+            },
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        status(&read(&client, &folder).await, GuidedStepId::Design),
+        GuidedStatus::NotRun
+    );
+    let _: DesignSheet = client
+        .call(Call::GuidedDesignSheet {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let samples = fs::read_to_string(project.join("design/samples.csv")).unwrap();
+    let rows: Vec<&str> = samples.lines().collect();
+    assert_eq!(rows[1..3], ["P1_N,Normal,P1,1", "P2_N,Normal,P2,2"]);
+    assert_eq!(rows[7], "P1_T,Tumour,P1,1");
+    let text = fs::read_to_string(project.join("design/sequencing-request.txt")).unwrap();
+    assert!(text.contains("collected in 2 batches"), "{text}");
+    assert_eq!(
+        status(&read(&client, &folder).await, GuidedStepId::Design),
+        GuidedStatus::Done
+    );
+
     // A changed answer leaves the sheet to be made again, nothing else.
     let _: DesignAdvice = client
         .call(Call::GuidedDesignSave {

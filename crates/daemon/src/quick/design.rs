@@ -13,7 +13,8 @@ use anyhow::{Context, Result, bail};
 use sandhill_proto::{
     DESIGN_FOLDER, DESIGN_SAMPLES, DESIGN_SHEET_TEXT, DESIGN_SUMMARY, DesignAdvice, DesignAnswers,
     DesignCollected, DesignSamples, DesignSheet, DesignSource, DesignSuggestion, DesignVariation,
-    GuidedStatus, GuidedStepId, WorkItOutRow, design_sample_names,
+    GuidedStatus, GuidedStepId, WorkItOutRow, design_batches, design_sample_names,
+    design_work_it_out_line,
 };
 use serde::Deserialize;
 
@@ -562,8 +563,14 @@ fn samples_words(answers: &DesignAnswers) -> String {
     if answers.paired {
         out.push_str(", paired");
     }
-    if answers.collected == Some(DesignCollected::InBatches) {
-        out.push_str(", collected in batches");
+    match answers.batch_count() {
+        Some(n) => {
+            write!(out, ", collected in {n} batches").expect("writing to a string cannot fail")
+        }
+        None if answers.collected == Some(DesignCollected::InBatches) => {
+            out.push_str(", collected in batches");
+        }
+        None => {}
     }
     out
 }
@@ -575,6 +582,8 @@ struct Row {
     sample: String,
     group: String,
     person: Option<String>,
+    /// From 1, when the number of batches is set (question 860).
+    batch: Option<u32>,
 }
 
 struct Sheet<'a> {
@@ -593,16 +602,25 @@ impl<'a> Sheet<'a> {
         date: &str,
     ) -> Self {
         let names = design_sample_names(&answers.groups, answers.paired);
+        let batches = answers
+            .batch_count()
+            .map(|n| design_batches(&answers.groups, answers.paired, n));
         let rows = answers
             .groups
             .iter()
             .zip(names)
-            .flat_map(|(group, samples)| {
-                samples.into_iter().enumerate().map(|(ix, sample)| Row {
-                    sample,
-                    group: group.name.trim().to_owned(),
-                    person: answers.paired.then(|| format!("P{}", ix + 1)),
-                })
+            .enumerate()
+            .flat_map(|(group_ix, (group, samples))| {
+                let batches = batches.as_ref().map(|b| &b[group_ix]);
+                samples
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(ix, sample)| Row {
+                        sample,
+                        group: group.name.trim().to_owned(),
+                        person: answers.paired.then(|| format!("P{}", ix + 1)),
+                        batch: batches.and_then(|b| b.get(ix).copied()),
+                    })
             })
             .collect();
         Self {
@@ -648,6 +666,10 @@ impl<'a> Sheet<'a> {
                 "; paired: one of each group from each of {people} {who}"
             )
             .expect("writing to a string cannot fail");
+        }
+        if let Some(n) = a.batch_count() {
+            write!(number, "; collected in {n} batches, as in the table below")
+                .expect("writing to a string cannot fail");
         }
         let kind = {
             let what = match a.samples {
@@ -774,7 +796,7 @@ impl<'a> Sheet<'a> {
             cells.push(row.person.clone().unwrap_or_default());
         }
         if self.batches() {
-            cells.push(String::new());
+            cells.push(row.batch.map(|n| n.to_string()).unwrap_or_default());
         }
         cells.push(String::new());
         cells.push(String::new());
@@ -828,7 +850,8 @@ impl<'a> Sheet<'a> {
     }
 
     /// Sandhill's own sample-sheet kind: sample, then group, then person
-    /// when paired and batch when in batches (to fill in).
+    /// when paired and batch when in batches (filled in when the number of
+    /// batches is set, else left to fill in).
     fn samples_csv(&self) -> String {
         let mut header = vec!["sample", "group"];
         if self.answers.paired {
@@ -845,7 +868,7 @@ impl<'a> Sheet<'a> {
                 cells.push(csv(person));
             }
             if self.batches() {
-                cells.push(String::new());
+                cells.push(row.batch.map(|n| n.to_string()).unwrap_or_default());
             }
             out.push_str(&cells.join(","));
             out.push('\n');
@@ -898,6 +921,7 @@ impl<'a> Sheet<'a> {
         answer("Groups", Some(groups.join(", ")));
         answer("Paired", Some(if a.paired { "yes" } else { "no" }.into()));
         answer("Collected", a.collected.map(|c| c.label().to_owned()));
+        answer("Batches", a.batch_count().map(|n| n.to_string()));
         out.push_str(&format!("\n## As planned\n\n{}\n\n", self.advice.summary));
         for (group, title) in [
             ("note", None),
@@ -948,6 +972,10 @@ impl<'a> Sheet<'a> {
                 fold_words(choice.fold),
                 choice.variation.label().to_lowercase()
             ));
+            if let Some(line) = design_work_it_out_line(a, n, choice.fold) {
+                out.push_str(&line);
+                out.push_str("\n\n");
+            }
         }
         out.push_str("## The samples\n\n");
         out.push_str(&markdown_table(

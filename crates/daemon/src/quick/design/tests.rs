@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use proptest::prelude::*;
 use sandhill_proto::{
     DesignAmount, DesignCollected, DesignFind, DesignGroup, DesignKept, DesignOrganism,
-    DesignQuality, DesignRna, DesignTubes,
+    DesignQuality, DesignRna, DesignTubes, WorkItOutChoice,
 };
 
 use super::*;
@@ -329,6 +329,80 @@ fn the_sheet_lists_the_plan_and_every_planned_sample() {
         later.starts_with("The experiment's design was recorded in Sandhill after sequencing"),
         "{later}"
     );
+}
+
+#[test]
+fn a_set_number_of_batches_fills_in_the_batch_column() {
+    // Paired: a person's two samples share a batch.
+    let mut answers = tumour_and_normal();
+    answers.batches = Some(2);
+    let advice = advise(&answers);
+    let sheet = Sheet::new("Tumour and normal", &answers, &advice, "2026-12-07");
+    let text = sheet.text();
+    assert!(
+        text.contains("Samples: 12 (Normal 6, Tumour 6); paired: one of each group from each of 6 people; collected in 2 batches, as in the table below\n"),
+        "{text}"
+    );
+    assert!(text.contains("P1_N    Normal  P1      1\n"), "{text}");
+    assert!(text.contains("P2_T    Tumour  P2      2\n"), "{text}");
+    let csv = sheet.samples_csv();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines[0], "sample,group,person,batch");
+    assert_eq!(
+        &lines[1..4],
+        ["P1_N,Normal,P1,1", "P2_N,Normal,P2,2", "P3_N,Normal,P3,1"]
+    );
+    assert_eq!(lines[7], "P1_T,Tumour,P1,1");
+    let md = sheet.summary_md();
+    assert!(md.contains("- **Batches:** 2\n"), "{md}");
+    assert!(md.contains(r"| P2\_N | Normal | P2 | 2 |"), "{md}");
+    let qmd = sheet.qmd();
+    assert!(qmd.contains(r"| P2\_N | Normal | P2 | 2 |"), "{qmd}");
+    let paragraph = methods_paragraph(&answers, &advice, sandhill_proto::DesignStart::Planned);
+    assert!(
+        paragraph.contains("paired, collected in 2 batches;"),
+        "{paragraph}"
+    );
+
+    // Not paired: the dealing carries on from one group to the next.
+    let mut answers = whole_blood();
+    answers.collected = Some(DesignCollected::InBatches);
+    answers.batches = Some(3);
+    let advice = advise(&answers);
+    let sheet = Sheet::new("Sepsis", &answers, &advice, "2026-12-07");
+    let batches: Vec<String> = sheet
+        .samples_csv()
+        .lines()
+        .skip(1)
+        .map(|line| line.rsplit(',').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(batches, ["1", "2", "3", "1", "2", "3", "1", "2"]);
+
+    // Back to All at once: no Batch column, whatever was set.
+    answers.collected = Some(DesignCollected::AtOnce);
+    let sheet = Sheet::new("Sepsis", &answers, &advice, "2026-12-07");
+    assert_eq!(sheet.samples_csv().lines().next(), Some("sample,group"));
+}
+
+#[test]
+fn the_summary_says_when_work_it_out_asks_for_more_than_the_plan() {
+    let mut answers = tumour_and_normal();
+    answers.work_it_out = Some(WorkItOutChoice {
+        fold: 2.0,
+        variation: DesignVariation::People,
+    });
+    let advice = advise(&answers);
+    let md = Sheet::new("Tumour and normal", &answers, &advice, "2026-12-07").summary_md();
+    assert!(
+        md.contains("Your plan has 6 per group; Work It Out gives about 11 for a 2-fold change, though pairs need fewer.\n"),
+        "{md}"
+    );
+    answers.work_it_out = Some(WorkItOutChoice {
+        fold: 3.0,
+        variation: DesignVariation::People,
+    });
+    let md = Sheet::new("Tumour and normal", &answers, &advice, "2026-12-07").summary_md();
+    assert!(!md.contains("Your plan has"), "{md}");
 }
 
 #[test]
