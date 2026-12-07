@@ -58,8 +58,9 @@ Offered a plan, he chose to have it written now (question 837).
   Sandhill yet.
 - **Advice, never orders:** the sheet and the step say the facility's own
   advice comes first. Every rule lives in one file with its source and the
-  date it was checked, so it can be reviewed and updated. All 28 sources
-  below were read on 2026-12-06.
+  date it was checked, so it can be reviewed and updated. 27 of the 28
+  sources below were read on 2026-12-06; the last is quoted from the
+  ATAC-seq plan.
 - **Phases:** RNA-seq first (questions, suggestions, the sheet), then the
   answers carrying into the later steps, then ATAC-seq.
 
@@ -696,8 +697,8 @@ tests).
 
 ## Sources
 
-All read on 2026-12-06, from the page or PDF itself; each quote is copied
-from it. "Author manuscript" means the PMC copy is the authors' accepted
+Read on 2026-12-06, from the page or PDF itself, except [S28], which is
+quoted from the ATAC-seq plan; each quote is copied from its source. "Author manuscript" means the PMC copy is the authors' accepted
 text, checked against the published abstract where the quote is in it.
 
 - **[S1] ENCODE, Bulk RNA-seq Data Standards** (updated June 2017).
