@@ -226,10 +226,10 @@
     {
       "id": "S28",
       "short": "nf-core/atacseq’s documentation",
-      "citation": "nf-core/atacseq's documentation on mitochondrial reads, as read for Sandhill's ATAC-seq plan (docs/design/atacseq-plan.md): some cell types and tissues give a large share of mitochondrial reads.",
-      "url": "https://nf-co.re/atacseq/",
-      "quote": "typically 20–80%",
-      "checked": "2026-12-06"
+      "citation": "nf-core/atacseq 2.1.2 documentation, Output: Alignment merging, duplicate marking, filtering and QC (it cites Montefiori et al. 2017).",
+      "url": "https://nf-co.re/atacseq/2.1.2/docs/output/",
+      "quote": "Certain cell types and tissues yield an enormous fraction (typically 20–80%) of unusable sequences of mitochondrial origin.",
+      "checked": "2026-12-07"
     }
   ],
   "settings": [
@@ -744,7 +744,7 @@
       "when": [{"mito-rich": ["yes"]}],
       "suggest": "Omni-ATAC, and expect more reads lost to mitochondria",
       "why": "Some cell types and tissues give 20 to 80% mitochondrial reads; Omni-ATAC gives 13 times fewer.",
-      "sources": ["S17", "S28"], "rule_of_thumb": false, "checked": "2026-12-06"
+      "sources": ["S17", "S28"], "rule_of_thumb": false, "checked": "2026-12-07"
     },
     {"id": "atac-mitochondria-none", "kind": "bulk-atacseq", "setting": "mitochondria", "when": [{}], "show": false, "checked": "2026-12-06"},
     {

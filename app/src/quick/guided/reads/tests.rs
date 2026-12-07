@@ -17,7 +17,7 @@ use sandhill_proto::{
 use super::view::{self, CountActions, CountPage, ReadsActions, ReadsPage};
 use super::words::tests::plan;
 use super::words::{self, Device};
-use super::{Choices, ReadsGuide, match_sheet};
+use super::{Choices, ReadsGuide, match_sheet, unexplained};
 
 const GIB: u64 = 1 << 30;
 const LIMIT: Duration = Duration::from_secs(10);
@@ -142,6 +142,7 @@ fn reads_page<'a>(
         fixed: guide.started(),
         rename,
         reference_name: signal(String::new()),
+        planned_missing: Vec::new(),
     }
 }
 
@@ -328,6 +329,63 @@ fn the_sheet_is_matched_by_exact_names_first_then_guesses() {
         ]
     );
     assert_eq!(m.unmatched, ["Nobody"]);
+}
+
+/// A plan's sheet (question 902): WT_3 was planned and didn't come, which
+/// the plan's own line says, so only Nobody, in no plan, is warned about.
+#[component]
+fn PlannedMissing() -> impl IntoElement {
+    let mut selection = run42();
+    selection
+        .samples
+        .retain(|s| s.name == "WT_1" || s.name == "WT_2");
+    let guide = |names: &[&str]| ReadsGuide {
+        sheet: Some(Ok(conditions(names))),
+        ..Default::default()
+    };
+    let only_planned = guide(&["WT_1", "WT_2", "WT_3"]);
+    let with_stranger = guide(&["WT_1", "WT_2", "WT_3", "Nobody"]);
+    let drawing = |id: &str, guide: &ReadsGuide| {
+        let mut page = reads_page(&selection, guide, true, signal(String::new()));
+        page.planned_missing = vec!["wt_3".into()];
+        drawn(
+            id,
+            view::reads_body(&page, &reads_actions()),
+            view::reads_footer(&page, &reads_actions()),
+        )
+    };
+    view()
+        .child(drawing("planned", &only_planned))
+        .child(drawing("stranger", &with_stranger))
+}
+
+#[test]
+fn a_planned_sample_that_didnt_come_is_no_sheet_warning() {
+    assert_eq!(
+        unexplained(&["WT_3".into(), "Nobody".into()], &["wt_3".into()]),
+        ["Nobody"]
+    );
+    assert!(unexplained(&["WT_3".into()], &["WT_3".into()]).is_empty());
+    let mut app = headless::<PlannedMissing>(3000.0);
+    app.wait_for_within("id:planned >> text:Your reads", LIMIT)
+        .unwrap();
+    assert!(has(
+        &app,
+        "id:planned >> text:The sample sheet names all 2 samples."
+    ));
+    assert!(!has(
+        &app,
+        "id:planned >> text:No sample matches WT_3 in the sheet."
+    ));
+    // A sheet name no plan explains still warns, and only that one.
+    assert!(has(
+        &app,
+        "id:stranger >> text:No sample matches Nobody in the sheet."
+    ));
+    assert!(!has(
+        &app,
+        "id:stranger >> text:No sample matches WT_3 and Nobody in the sheet."
+    ));
 }
 
 // ---- Count the reads ------------------------------------------------------

@@ -3406,6 +3406,14 @@ fn atac_quality(s: &Shown, footer: bool) -> View {
     atac::quality::body(&page, &pipeline_actions(&s.wb), &s.wb)
 }
 
+/// A plan's samples that didn't come, which its own line already names.
+fn planned_missing(s: &Shown) -> Vec<String> {
+    super::design::design(&s.analysis)
+        .and_then(|design| design.sequenced.as_ref())
+        .map(|sequenced| sequenced.missing.clone())
+        .unwrap_or_default()
+}
+
 fn reads_page_body(s: &Shown) -> View {
     let Some((guide, selection, fixed)) = reads_page_parts(s) else {
         return view();
@@ -3423,6 +3431,7 @@ fn reads_page_body(s: &Shown) -> View {
         fixed,
         rename: s.wb.guide.reads_text,
         reference_name: s.wb.guide.reads_reference_name,
+        planned_missing: planned_missing(s),
     };
     // The plan's lines on how the reads differ come first (section 6).
     match super::design::view::from_plan(s) {
@@ -3451,6 +3460,7 @@ fn reads_page_footer(s: &Shown) -> View {
         fixed,
         rename: s.wb.guide.reads_text,
         reference_name: s.wb.guide.reads_reference_name,
+        planned_missing: planned_missing(s),
     };
     reads::view::reads_footer(&page, &reads_actions(&s.wb))
 }

@@ -92,6 +92,51 @@ Phase 1 was built on 2026-12-07. On its result page Juanjose answered:
   then one report. This answers Q861: planning Bulk ATAC-seq no longer
   waits, and "What will you sequence?" offers it.
 
+## Juanjose's answers on phases 2 and 3 as built (2026-12-07)
+
+Phases 2 and 3 were built on 2026-12-07. On their report Juanjose
+answered:
+
+- **Q900:** the fourteen choices made while building stay as built
+  ("14 处都同意"):
+  1. Bulk ATAC-seq tissue has a tick, "Rich in mitochondria: heart,
+     muscle", which brings the mitochondria suggestion.
+  2. Nucleosome positions get 200 million reads per sample, marked as a
+     rule of thumb ([S18]'s number is for footprints).
+  3. Nothing extra is suggested for 5,000 to 50,000 cells; under 5,000
+     has its own line.
+  4. Bulk ATAC-seq has Work It Out under Replicates, with a line saying
+     it is rougher still for regions.
+  5. Bulk ATAC-seq has no Paired tick; Batches − N + is kept.
+  6. Bulk ATAC-seq always shows a Batches suggestion ("Transpose, amplify
+     and sequence all 6 together…") and one Before sequencing line on
+     counting the cells or nuclei.
+  7. The names for the tubes are Bulk RNA-seq's (`Vehicle_1`), not the
+     drawing's `VEH_1`.
+  8. The Bulk ATAC-seq sheet's columns are Sample, Group, Replicate,
+     Batch and Cells counted.
+  9. No Use a Count Table Instead… for Bulk ATAC-seq.
+  10. The lines on the reads name the plan's range ("paired-end, 2×100
+      or longer"), since a plan holds no single read length.
+  11. The report's sentence reads "The reads arrived as paired-end 2×75
+      (paired-end, 2×100 or longer was planned), and 11 of the 12 planned
+      samples were sequenced (P4_T was not)."
+  12. `design.md`'s As sequenced table has Samples, Reads, Strand and
+      Reads per sample, the last two once Read quality has measured them.
+  13. Continue on…'s name and place are asked on Your reads itself: the
+      plan's name first; ~/Documents on This Mac, chosen on a server.
+  14. Start an Analysis's line for a plan: "The reads can come to this
+      Mac or a server later: Your reads asks where they are."
+- **Q901:** [S28] is checked against its own page: nf-core/atacseq 2.1.2's
+  Output documentation says "Certain cell types and tissues yield an
+  enormous fraction (typically 20–80%) of unusable sequences of
+  mitochondrial origin." Its quote and address in the rules file are
+  that page's (read on 2026-12-07).
+- **Q902:** a sample that is in the plan but didn't come no longer gets
+  Your reads' "No sample matches … in the sheet." warning: the plan's
+  plain line already says it is missing. A sheet name the plan doesn't
+  explain still warns.
+
 ## In short
 
 - **A new first step, Experiment design,** in both Guides. A project can
@@ -128,8 +173,8 @@ Phase 1 was built on 2026-12-07. On its result page Juanjose answered:
 - **Advice, never orders:** the sheet and the step say the facility's own
   advice comes first. Every rule lives in one file with its source and the
   date it was checked, so it can be reviewed and updated. 28 of the 29
-  sources below were read on 2026-12-06; [S28] is quoted from the
-  ATAC-seq plan.
+  sources below were read on 2026-12-06; [S28], first quoted from the
+  ATAC-seq plan, was read on its own page on 2026-12-07 (Q901).
 - **Phases:** RNA-seq first (questions, suggestions, the sheet; question
   Q845), then the answers carrying into the later steps, then ATAC-seq.
 
@@ -778,8 +823,9 @@ Work It Out (Q842) is part of phase 1 (about 150 lines with its tests).
 
 ## Sources
 
-Read on 2026-12-06, from the page or PDF itself, except [S28], which is
-quoted from the ATAC-seq plan; each quote is copied from its source. "Author manuscript" means the PMC copy is the authors' accepted
+Read on 2026-12-06, from the page or PDF itself, and [S28] on
+2026-12-07 (Q901; until then quoted from the ATAC-seq plan); each quote
+is copied from its source. "Author manuscript" means the PMC copy is the authors' accepted
 text, checked against the published abstract where the quote is in it.
 
 - **[S1] ENCODE, Bulk RNA-seq Data Standards** (updated June 2017).
@@ -988,9 +1034,13 @@ text, checked against the published abstract where the quote is in it.
   fragments per kilobase of exon per million reads mapped (FPKM) can be
   accurately quantified with ~36 million 100-bp paired-end sequenced
   reads."
-- **[S28] nf-core/atacseq's documentation on mitochondrial reads**, as
-  read for `docs/design/atacseq-plan.md`: some cell types and tissues give
-  "typically 20–80%".
+- **[S28] nf-core/atacseq 2.1.2 documentation, Output**, "Alignment
+  merging, duplicate marking, filtering and QC"
+  (<https://nf-co.re/atacseq/2.1.2/docs/output/>; the same words in the
+  release's `docs/output.md`). "Certain cell types and tissues yield an
+  enormous fraction (typically 20–80%) of unusable sequences of
+  mitochondrial origin." It cites Montefiori et al. 2017 for this. Read
+  on 2026-12-07 (Q901).
 - **[S29] Quarto, Typst Basics**
   (<https://quarto.org/docs/output-formats/typst.html>) and the Quarto 1.4
   release post (<https://opensource.posit.co/blog/2024-01-24_1.4-release/>).

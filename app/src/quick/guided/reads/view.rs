@@ -224,6 +224,9 @@ pub struct ReadsPage<'a> {
     pub rename: Signal<String>,
     /// The name typed for your own reference.
     pub reference_name: Signal<String>,
+    /// A plan's samples that didn't come: the plan's line says so, so the
+    /// sheet doesn't warn about them too (question 902).
+    pub planned_missing: Vec<String>,
 }
 
 /// What Your reads' buttons do.
@@ -259,6 +262,7 @@ fn reads_checks(page: &ReadsPage, matching: Option<&Matching>) -> View {
             list = list.child(mark_line(GuidedOutcome::Fail, err.clone(), true));
         }
         (Some(Ok(_)), Some(m)) => {
+            let unmatched = super::unexplained(&m.unmatched, &page.planned_missing);
             let open = page.reads.open_guesses(samples);
             if open > 0 {
                 list = list.child(mark_line(
@@ -266,17 +270,17 @@ fn reads_checks(page: &ReadsPage, matching: Option<&Matching>) -> View {
                     words::sheet_guesses(page.sheet_name.as_deref().unwrap_or("The sheet"), open),
                     true,
                 ));
-            } else if m.unmatched.is_empty() {
+            } else if unmatched.is_empty() {
                 list = list.child(ok_line(words::sheet_names_all(
                     m.exact.len() + m.guesses.len(),
                 )));
             }
-            if !m.unmatched.is_empty() {
+            if !unmatched.is_empty() {
                 list = list.child(mark_line(
                     GuidedOutcome::Warning,
                     format!(
                         "No sample matches {} in the sheet.",
-                        crate::quick::guided::listed(&m.unmatched)
+                        crate::quick::guided::listed(&unmatched)
                     ),
                     true,
                 ));

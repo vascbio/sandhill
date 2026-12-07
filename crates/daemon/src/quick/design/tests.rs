@@ -119,7 +119,9 @@ fn every_rule_names_a_setting_and_sources_that_exist_and_every_source_is_used() 
         assert!(
             !source.quote.is_empty() && !source.short.is_empty() && !source.citation.is_empty()
         );
-        assert_eq!(source.checked, rules.checked);
+        // Checked with the rules, or since (S28 again on 2026-12-07, Q901).
+        assert_eq!(source.checked.len(), 10, "{}", source.id);
+        assert!(source.checked >= rules.checked, "{}", source.id);
     }
     // Each setting's last rule matches anything, so every setting gets one.
     for setting in &rules.settings {

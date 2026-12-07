@@ -711,7 +711,11 @@ differs, this wins.
   ("Find the peaks on:" for Bulk ATAC-seq, servers only); reads on
   another device than the plan's continue the analysis there, with the
   plan copied into it, and the plan says where it went, with Open It
-  (question 882). Kinds Sandhill can't analyse yet (small
+  (question 882). A planned sample that didn't come gets no sample sheet
+  warning: the plan's plain line already says it is missing; a sheet
+  name the plan doesn't explain still warns (question 902). The choices
+  made building phases 2 and 3 stay as built (question 900; listed in
+  the plan). Kinds Sandhill can't analyse yet (small
   RNA; splicing, isoforms and new transcripts; ATAC-seq footprints and
   nucleosome positions) still get the advice and the sheet, with one
   line saying so; for small RNA the steps after Your reads stay faint.

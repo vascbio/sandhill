@@ -207,6 +207,17 @@ pub fn match_sheet(sheet: &[String], samples: &[ReadsSample]) -> Matching {
     matched
 }
 
+/// The sheet's unmatched names that call for a warning: not those of
+/// planned samples that didn't come, which the plan's own line already
+/// says are missing (Juanjose, 2026-12-07, question 902).
+pub fn unexplained(unmatched: &[String], planned_missing: &[String]) -> Vec<String> {
+    unmatched
+        .iter()
+        .filter(|name| !planned_missing.iter().any(|m| m.eq_ignore_ascii_case(name)))
+        .cloned()
+        .collect()
+}
+
 /// One window's FASTQ steps (`Guide::reads`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReadsGuide {
