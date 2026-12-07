@@ -23,19 +23,28 @@ levels <- unique(d$group)
 colors <- setNames(rep_len(palette, length(levels)), levels)
 grey <- "#C8C8C8"
 
-# The sample names under the bars: their size and slant, and the bottom
-# margin (in lines) that holds the longest of them as drawn. It is never less
-# than a quarter of the picture's height, so the step's own 6-inch picture
-# keeps its 7.5 lines, and never more than half of it (Juanjose, 2026-12-07,
-# Q877: short paper sizes give the bars most of the height).
+# The sample names under the bars: their size and slant, and the margins (in
+# lines) that keep them inside the picture (Juanjose, 2026-12-07, Q877 and
+# Q879). The bottom holds the longest name as drawn, never less than a quarter
+# of the picture's height (the step's own 6-inch picture keeps its 7.5 lines)
+# nor more than half of it. On the right, the last names lean past the frame,
+# which spans .4 to n + .6: the margin leaves them room, never less than
+# `least` lines nor more than half the width.
 name_cex <- .72
 name_angle <- 310
+name_slant <- (360 - name_angle) * pi / 180
 bottom_margin <- function(sample) {
-    slant <- (360 - name_angle) * pi / 180
-    room <- max(strwidth(sample, "inches", cex = name_cex)) * sin(slant) +
-        strheight("M", "inches", cex = name_cex) * cos(slant)
+    room <- max(strwidth(sample, "inches", cex = name_cex)) * sin(name_slant) +
+        strheight("M", "inches", cex = name_cex) * cos(name_slant)
     height <- par("din")[2L]
     min(height / 2, max(height / 4, room + par("csi"))) / par("csi")
+}
+right_margin <- function(sample, left, least) {
+    line <- par("csi")
+    lean <- strwidth(sample, "inches", cex = name_cex) * cos(name_slant) + line / 4
+    inside <- par("din")[1L] - left * line
+    share <- (seq_along(sample) - .4) / (length(sample) + .2)
+    min(inside / 2, max(least * line, (lean - (1 - share) * inside) / share)) / line
 }
 
 draw <- function(name, values, sample, group, units, cutoff, cutoff_name, stack = FALSE) {
@@ -45,7 +54,8 @@ draw <- function(name, values, sample, group, units, cutoff, cutoff_name, stack 
     on.exit(unlink(temporary))
     sandhill_device(temporary, width = min(4200, max(1200, length(sample) * 48)), height = 900, res = 150, type = "cairo")
     tryCatch({
-        par(mar = c(bottom_margin(sample), 5, 2.5, 1), mgp = c(2.7, 0.7, 0))
+        par(mar = c(bottom_margin(sample), 5, 2.5, right_margin(sample, 5, 1)),
+            mgp = c(2.7, 0.7, 0))
         top <- max(c(1, values, cutoff), na.rm = TRUE)
         if (stack) top <- max(top, colSums(values))
         legend_labels <- unique(group)

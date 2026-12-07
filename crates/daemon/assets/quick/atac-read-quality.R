@@ -1,7 +1,7 @@
 # Bulk ATAC-seq's Read quality figures, in base R so any R draws them
 # without adding to the person's R libraries. The app draws the same four
-# on screen. Each figure is one function that stands on its own, so a
-# script can call it with its own tables:
+# on screen. Each figure is one function, so a script that sources this
+# file can call it with its own tables:
 #   samples: one row per sample with sample, group, paired_end,
 #            usable_fragments and frip (a share from 0 to 1);
 #   sizes:   sample, length (bases) and count, for paired-end samples;
@@ -21,6 +21,30 @@ sandhill_device <- function(file, ...) {
         pdf = grDevices::pdf(file, width = size[1L], height = size[2L]),
         grDevices::png(file, width = round(size[1L] * size[3L]), height = round(size[2L] * size[3L]),
                        res = size[3L], type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
+}
+
+# The sample names under the bars: their size and slant, and the margins (in
+# lines) that keep them inside the picture, as RNA-seq's Read quality has them
+# (Juanjose, 2026-12-07, Q879). The bottom holds the longest name as drawn,
+# never less than a quarter of the picture's height nor more than half of it.
+# On the right, the last names lean past the frame, which spans .4 to n + .6:
+# the margin leaves them room, never less than `least` lines nor more than half
+# the width.
+name_cex <- .72
+name_angle <- 310
+name_slant <- (360 - name_angle) * pi / 180
+bottom_margin <- function(sample) {
+    room <- max(strwidth(sample, "inches", cex = name_cex)) * sin(name_slant) +
+        strheight("M", "inches", cex = name_cex) * cos(name_slant)
+    height <- par("din")[2L]
+    min(height / 2, max(height / 4, room + par("csi"))) / par("csi")
+}
+right_margin <- function(sample, left, least) {
+    line <- par("csi")
+    lean <- strwidth(sample, "inches", cex = name_cex) * cos(name_slant) + line / 4
+    inside <- par("din")[1L] - left * line
+    share <- (seq_along(sample) - .4) / (length(sample) + .2)
+    min(inside / 2, max(least * line, (lean - (1 - share) * inside) / share)) / line
 }
 
 # Fragment sizes: each sample's fragment lengths, scaled to its own highest count.
@@ -132,14 +156,15 @@ usable_fragments_plot <- function(samples, file, width = NULL, height = 1200, re
     sandhill_device(temporary, width = width, height = height, res = res,
         type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
     tryCatch({
-        bottom <- min(12, 2.5 + max(nchar(samples$sample)) * .32)
-        par(mar = c(bottom, 5, 1.6 + ceiling(length(shown) / 5) * 1.2, 1.5), mgp = c(2.8, 0.7, 0), las = 1)
+        par(mar = c(bottom_margin(samples$sample), 5, 1.6 + ceiling(length(shown) / 5) * 1.2,
+                    right_margin(samples$sample, 5, 1.5)), mgp = c(2.8, 0.7, 0), las = 1)
         x <- seq_len(n)
         plot(NA, xlim = c(.4, n + .6), ylim = c(0, top), xaxs = "i", yaxs = "i", axes = FALSE,
              xlab = "", ylab = label)
         axis(2)
         rect(x[has] - .3, 0, x[has] + .3, values[has], col = colors[group[has]], border = NA)
-        text(x, -top * .018, samples$sample, srt = 310, adj = c(0, 1), xpd = TRUE, cex = .72)
+        text(x, -top * .018, samples$sample, srt = name_angle, adj = c(0, 1), xpd = TRUE,
+             cex = name_cex)
         abline(h = cutoffs, lty = 2, col = "grey45")
         text(n + .45, cutoffs, cutoff_labels, adj = c(1, -.5), cex = .75, col = "grey25", font = 2)
         box()
@@ -170,14 +195,15 @@ fragments_in_regions_plot <- function(samples, file, width = NULL, height = 1200
     sandhill_device(temporary, width = width, height = height, res = res,
         type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
     tryCatch({
-        bottom <- min(12, 2.5 + max(nchar(samples$sample)) * .32)
-        par(mar = c(bottom, 5, 1.6 + ceiling(length(shown) / 5) * 1.2, 1.5), mgp = c(2.8, 0.7, 0), las = 1)
+        par(mar = c(bottom_margin(samples$sample), 5, 1.6 + ceiling(length(shown) / 5) * 1.2,
+                    right_margin(samples$sample, 5, 1.5)), mgp = c(2.8, 0.7, 0), las = 1)
         x <- seq_len(n)
         plot(NA, xlim = c(.4, n + .6), ylim = c(0, top), xaxs = "i", yaxs = "i", axes = FALSE,
              xlab = "", ylab = "Fragments in consensus regions (%)")
         axis(2)
         rect(x[has] - .3, 0, x[has] + .3, values[has], col = colors[group[has]], border = NA)
-        text(x, -top * .018, samples$sample, srt = 310, adj = c(0, 1), xpd = TRUE, cex = .72)
+        text(x, -top * .018, samples$sample, srt = name_angle, adj = c(0, 1), xpd = TRUE,
+             cex = name_cex)
         abline(h = cutoffs, lty = 2, col = "grey45")
         text(n + .45, cutoffs, cutoff_labels, adj = c(1, -.5), cex = .75, col = "grey25", font = 2)
         box()

@@ -639,10 +639,11 @@ fn a_base_r_figure_is_drawn_at_a_papers_size_when_asked() {
 }
 
 #[test]
-fn read_qualitys_bottom_margin_fits_the_names_and_the_page() {
-    // Juanjose, 2026-12-07, Q877: the bottom margin holds the longest
-    // sample name, never less than a quarter of the page (the step's
-    // 6-inch picture keeps its 7.5 lines) nor more than half of it.
+fn read_qualitys_margins_keep_the_names_inside_the_picture() {
+    // Juanjose, 2026-12-07, Q877 and Q879: under the bars, room for the
+    // longest sample name, never less than a quarter of the page (RNA-seq's
+    // 6-inch picture keeps its 7.5 lines) nor more than half of it; on the
+    // right, room for the last names, which lean past the frame.
     let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT")
         .map(PathBuf::from)
         .or_else(|| Some(rscript()))
@@ -651,45 +652,76 @@ fn read_qualitys_bottom_margin_fits_the_names_and_the_page() {
         return;
     };
     let dir = common::tempdir().unwrap();
-    for (name, source) in [
+    for (name, source, uses, least) in [
         (
             "read-quality.R",
             include_str!("../assets/quick/read-quality.R"),
+            "par(mar = c(bottom_margin(sample), 5, 2.5, right_margin(sample, 5, 1)),",
+            1.0,
         ),
         (
             "pipeline-read-quality.R",
             include_str!("../assets/quick/pipeline-read-quality.R"),
+            "par(mar = c(bottom_margin(sample), 5, 2.5, right_margin(sample, 5, 1)),",
+            1.0,
+        ),
+        (
+            "atac-read-quality.R",
+            include_str!("../assets/quick/atac-read-quality.R"),
+            "right_margin(samples$sample, 5, 1.5)), mgp",
+            1.5,
         ),
     ] {
-        // The bars use it, and the file's own helper is checked as it draws.
-        assert!(
-            source.contains("par(mar = c(bottom_margin(sample), 5, 2.5, 1)"),
-            "{name}"
-        );
+        // The bars use them, and the file's own helpers are checked as it
+        // draws, its names placed as `text()` places them.
+        assert!(source.contains(uses), "{name}");
+        if name == "atac-read-quality.R" {
+            assert_eq!(
+                source
+                    .matches("par(mar = c(bottom_margin(samples$sample), 5,")
+                    .count(),
+                2,
+                "both of ATAC's bar figures"
+            );
+        }
         let start = source.find("name_cex <- ").expect(name);
-        let end = start + source[start..].find("\n}\n").expect(name) + 3;
+        let from = start
+            + source[start..]
+                .find("right_margin <- function")
+                .expect(name);
+        let end = from + source[from..].find("\n}\n").expect(name) + 3;
         let helper = dir.path().join(format!("helper-{name}"));
         std::fs::write(&helper, &source[start..end]).unwrap();
         let code = r#"source(commandArgs(TRUE)[1])
+least <- as.numeric(commandArgs(TRUE)[2])
 ordinary <- paste0(rep(c("Vehicle", "R1881", "DHT"), each = 3), "_", 1:3)
-long <- paste0("LNCaP_vehicle_ethanol_24h_replicate_", 1:3)
+long <- paste0(rep(c("LNCaP_vehicle_ethanol_24h_replicate_", "LNCaP_R1881_1nM_24h_replicate_",
+                     "LNCaP_DHT_10nM_24h_replicate_"), each = 3), 1:3)
 endless <- strrep("LNCaP_R1881_", 12)
 at <- function(width, height, sample) {
     pdf(NULL, width = width, height = height)
     on.exit(dev.off())
-    bottom_margin(sample) * par("csi")
+    bottom <- bottom_margin(sample)
+    right <- right_margin(sample, 5, least)
+    par(mar = c(bottom, 5, 2.5, right))
+    plot.new()
+    plot.window(xlim = c(.4, length(sample) + .6), ylim = c(0, 1), xaxs = "i", yaxs = "i")
+    ends <- grconvertX(seq_along(sample), "user", "inches") +
+        strwidth(sample, "inches", cex = name_cex) * cos(name_slant)
+    c(bottom * par("csi"), right, max(ends) - par("din")[1L])
 }
 cat(at(8, 6, ordinary), at(7, 3, ordinary), at(8, 6, long), at(7, 3, endless))"#;
         let out = match Command::new(&rscript)
             .args(["--vanilla", "-e", code])
             .arg(&helper)
+            .arg(least.to_string())
             .env("R_PROFILE_USER", "/dev/null")
             .env("R_ENVIRON_USER", "/dev/null")
             .output()
         {
             Ok(out) => out,
             Err(_) => {
-                eprintln!("skipping Read quality's margin: R is needed");
+                eprintln!("skipping Read quality's margins: R is needed");
                 return;
             }
         };
@@ -698,23 +730,51 @@ cat(at(8, 6, ordinary), at(7, 3, ordinary), at(8, 6, long), at(7, 3, endless))"#
             "{name}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        let inches: Vec<f64> = String::from_utf8_lossy(&out.stdout)
+        let got: Vec<f64> = String::from_utf8_lossy(&out.stdout)
             .split_whitespace()
             .map(|n| n.parse().unwrap())
             .collect();
-        let [step, paper, long, endless] = inches[..] else {
-            panic!("{name}: {inches:?}");
+        // Each case: the bottom in inches, the right in lines, and how far
+        // the last name ends past the picture's right edge, in inches.
+        let [
+            step,
+            step_right,
+            step_past,
+            paper,
+            _,
+            paper_past,
+            long,
+            long_right,
+            long_past,
+            endless,
+            ..,
+        ] = got[..]
+        else {
+            panic!("{name}: {got:?}");
         };
         assert!(
             (step - 1.5).abs() < 1e-9,
-            "{name}: the step's picture as before: {step}"
+            "{name}: a quarter of 6 in: {step}"
         );
-        // The frame, under 2.5 lines (0.5 in) at the top, takes over half
-        // of a 7 by 3 inch page; it took a third.
-        assert!((3.0 - paper - 0.5) / 3.0 > 0.55, "{name}: {paper}");
+        assert!(
+            (step_right - least).abs() < 1e-9,
+            "{name}: ordinary names keep the right margin"
+        );
+        assert!(
+            step_past <= 0.0 && paper_past <= 0.0,
+            "{name}: {step_past} {paper_past}"
+        );
+        // On 7 by 3 in the bottom takes a quarter, where it took 1.5 in or
+        // more (Q877: a third of the height for the frame, now 58%).
+        assert!((paper - 0.75).abs() < 0.01, "{name}: {paper}");
         assert!(
             long > 1.9,
             "{name}: long names get the room they need: {long}"
+        );
+        assert!(long_right > least, "{name}: {long_right}");
+        assert!(
+            long_past <= 0.0,
+            "{name}: the last long name ends {long_past} in past the edge"
         );
         assert!(
             (endless - 1.5).abs() < 1e-9,
