@@ -9,6 +9,20 @@
 # Colours follow the groups in the order of `samples`, the same in every
 # figure. Each function writes `file` as a PNG and returns it.
 
+# The picture's device: the step's PNG, or with SANDHILL_FIGURE_DEVICE
+# ("pdf 3.5 2.6 300": the format, the width and height in inches and the
+# dpi) a copy for a paper at that size, as the plot window's Save asks.
+sandhill_device <- function(file, ...) {
+    asked <- strsplit(Sys.getenv("SANDHILL_FIGURE_DEVICE"), " ", fixed = TRUE)[[1L]]
+    if (length(asked) != 4L) return(grDevices::png(file, ...))
+    size <- as.numeric(asked[2:4])
+    switch(asked[1L],
+        svg = grDevices::svg(file, width = size[1L], height = size[2L]),
+        pdf = grDevices::pdf(file, width = size[1L], height = size[2L]),
+        grDevices::png(file, width = round(size[1L] * size[3L]), height = round(size[2L] * size[3L]),
+                       res = size[3L], type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
+}
+
 # Fragment sizes: each sample's fragment lengths, scaled to its own highest count.
 fragment_sizes_plot <- function(sizes, samples, file, width = 1600, height = 1200, res = 200) {
     palette <- c("#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
@@ -31,7 +45,7 @@ fragment_sizes_plot <- function(sizes, samples, file, width = 1600, height = 120
     shown <- unique(vapply(names(drawn), group_of, ""))
     temporary <- tempfile(tmpdir = dirname(file), fileext = ".png")
     on.exit(unlink(temporary), add = TRUE)
-    png(temporary, width = width, height = height, res = res,
+    sandhill_device(temporary, width = width, height = height, res = res,
         type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
     tryCatch({
         par(mar = c(4.5, 5, 1.6 + ceiling(length(shown) / 5) * 1.2, 1.5), mgp = c(2.8, 0.7, 0), las = 1)
@@ -69,7 +83,7 @@ gene_starts_plot <- function(profile, samples, file, width = 1600, height = 1200
     top <- max(1, profile$signal) * 1.1
     temporary <- tempfile(tmpdir = dirname(file), fileext = ".png")
     on.exit(unlink(temporary), add = TRUE)
-    png(temporary, width = width, height = height, res = res,
+    sandhill_device(temporary, width = width, height = height, res = res,
         type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
     tryCatch({
         par(mar = c(4.5, 5, 1.6 + ceiling(length(shown) / 5) * 1.2, 1.5), mgp = c(2.8, 0.7, 0), las = 1)
@@ -115,7 +129,7 @@ usable_fragments_plot <- function(samples, file, width = NULL, height = 1200, re
     shown <- unique(group)
     temporary <- tempfile(tmpdir = dirname(file), fileext = ".png")
     on.exit(unlink(temporary), add = TRUE)
-    png(temporary, width = width, height = height, res = res,
+    sandhill_device(temporary, width = width, height = height, res = res,
         type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
     tryCatch({
         bottom <- min(12, 2.5 + max(nchar(samples$sample)) * .32)
@@ -153,7 +167,7 @@ fragments_in_regions_plot <- function(samples, file, width = NULL, height = 1200
     shown <- unique(group)
     temporary <- tempfile(tmpdir = dirname(file), fileext = ".png")
     on.exit(unlink(temporary), add = TRUE)
-    png(temporary, width = width, height = height, res = res,
+    sandhill_device(temporary, width = width, height = height, res = res,
         type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
     tryCatch({
         bottom <- min(12, 2.5 + max(nchar(samples$sample)) * .32)

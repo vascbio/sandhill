@@ -562,3 +562,207 @@ for (plot in c("pca", "library_sizes")) {
         "Sandhill's colours written out",
     );
 }
+
+#[test]
+fn a_base_r_figure_is_drawn_at_a_papers_size_when_asked() {
+    // Read quality's and the countings' files draw their own PNG as
+    // before, and with SANDHILL_FIGURE_DEVICE a copy for a paper.
+    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT")
+        .map(PathBuf::from)
+        .or_else(|| Some(rscript()))
+        .filter(|r| r.is_file() || r.as_os_str() == "Rscript")
+    else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let at = dir.path();
+    let script = at.join("compare-counts.R");
+    std::fs::write(&script, include_str!("../assets/quick/compare-counts.R")).unwrap();
+    let mut genes = String::from(
+        "gene_id\tgene_name\tin_quick\tin_pipeline\tmean_quick\tmean_pipeline\tdiffers_most\n",
+    );
+    for (i, name) in ["KLK3", "TMPRSS2", "FKBP5", "NKX3-1", "MYC", "AR"]
+        .iter()
+        .enumerate()
+    {
+        genes.push_str(&format!(
+            "ENSG{:011}\t{name}\ttrue\ttrue\t{}\t{}\t{}\n",
+            i + 1,
+            100 * (i + 1),
+            90 * (i + 1),
+            if i == 0 { "true" } else { "false" }
+        ));
+    }
+    std::fs::write(at.join("genes.tsv"), genes).unwrap();
+    let draw = |out: &str, device: Option<&str>| {
+        let mut command = Command::new(rscript.clone());
+        command
+            .args(["--vanilla"])
+            .arg(&script)
+            .arg(at.join("genes.tsv"))
+            .arg(at.join(out))
+            .env("R_PROFILE_USER", "/dev/null")
+            .env("R_ENVIRON_USER", "/dev/null")
+            .env_remove("SANDHILL_FIGURE_DEVICE");
+        if let Some(device) = device {
+            command.env("SANDHILL_FIGURE_DEVICE", device);
+        }
+        command.output()
+    };
+    let Ok(out) = draw("plain.png", None) else {
+        eprintln!("skipping a base-R figure at a paper's size: R is needed");
+        return;
+    };
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let png = std::fs::read(at.join("plain.png")).unwrap();
+    assert_eq!(
+        &png[16..24],
+        &[0, 0, 4, 176, 0, 0, 4, 26],
+        "1200 by 1050, as before"
+    );
+    let out = draw("paper.svg", Some("svg 3.5 3 300")).unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let svg = std::fs::read_to_string(at.join("paper.svg")).unwrap();
+    assert!(
+        svg.contains("width=\"252pt\"") && svg.contains("height=\"216pt\""),
+        "{}",
+        &svg[..svg.len().min(300)]
+    );
+}
+
+/// Q874 in the daemon with a real IRkernel: the plot window's Save on Read
+/// quality's figure draws it again with the project's R, from what the
+/// counting measured, at the size and format asked; the step's own
+/// picture stays.
+#[tokio::test]
+async fn read_qualitys_figure_is_drawn_again_for_a_paper() {
+    use sandhill_daemon::{Daemon, StateDir};
+    use sandhill_proto::client::Client;
+    use sandhill_proto::{
+        Call, FigureExport, GuidedAnalysis, GuidedFigure, GuidedKind, GuidedStatus, GuidedStepId,
+        QuickResult, SessionInfo,
+    };
+    if common::find_kernel("ir", None).await.is_err() {
+        eprintln!("skipping Read quality for a paper: Jupyter kernel \"ir\" is not installed");
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let lab = dir.path().join("lab");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::create_dir_all(&lab).unwrap();
+    let daemon = Daemon::open(StateDir::new(&state)).await.unwrap();
+    let socket = state.join("test.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    tokio::spawn({
+        let daemon = daemon.clone();
+        async move {
+            let _ = daemon.serve(listener).await;
+        }
+    });
+    let client = Client::connect_unix(&socket).await.unwrap();
+    let project: String = client
+        .call(Call::GuidedCreatePlan {
+            kind: GuidedKind::BulkRnaseq,
+            parent: lab.to_string_lossy().into_owned(),
+            name: "LNCaP".into(),
+        })
+        .await
+        .unwrap();
+    let folder = PathBuf::from(&project);
+    // What a counting measured, made up for six human samples.
+    std::fs::create_dir_all(folder.join("results/reads")).unwrap();
+    std::fs::create_dir_all(folder.join("results/figures")).unwrap();
+    let mut measured = String::from("sample\tgroup\tpaired\treads\tcounted\tpercent_ribosomal\n");
+    for (i, sample) in [
+        "Vehicle_1",
+        "Vehicle_2",
+        "Vehicle_3",
+        "R1881_1",
+        "R1881_2",
+        "R1881_3",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let group = if i < 3 { "Vehicle" } else { "R1881" };
+        measured.push_str(&format!(
+            "{sample}\t{group}\ttrue\t{}\t{}\t{}\n",
+            20_000_000 + i * 1_000_000,
+            16_000_000 + i * 900_000,
+            1.5 + i as f64 / 4.0
+        ));
+    }
+    std::fs::write(folder.join("results/reads/read_quality.tsv"), measured).unwrap();
+    let figure = "results/figures/read-pairs-per-sample.png";
+    std::fs::write(folder.join(figure), b"the step's picture").unwrap();
+    let mut analysis: GuidedAnalysis = serde_json::from_str(
+        &std::fs::read_to_string(folder.join(".sandhill/analysis.json")).unwrap(),
+    )
+    .unwrap();
+    let quality = analysis
+        .steps
+        .iter_mut()
+        .find(|s| s.id == GuidedStepId::ReadQuality)
+        .unwrap();
+    quality.status = GuidedStatus::Done;
+    quality.set_figures(vec![GuidedFigure {
+        file: figure.into(),
+        label: "Read pairs per sample".into(),
+        plot: None,
+        table: None,
+    }]);
+    let _: serde_json::Value = client
+        .call(Call::GuidedSave {
+            project: project.clone(),
+            analysis: Box::new(analysis),
+        })
+        .await
+        .unwrap();
+    let session: SessionInfo = client
+        .call(Call::StartSession {
+            kernel: "ir".into(),
+            cwd: Some(project.clone()),
+            project: Some(project.clone()),
+        })
+        .await
+        .unwrap();
+    let paper = dir.path().join("read-pairs.pdf");
+    let drawn: QuickResult = client
+        .call(Call::GuidedFigureExport {
+            session: session.id.clone(),
+            project: project.clone(),
+            step: GuidedStepId::ReadQuality,
+            figure: figure.into(),
+            export: FigureExport {
+                file: paper.to_string_lossy().into_owned(),
+                format: "pdf".into(),
+                width: 7.0,
+                height: 3.0,
+                dpi: 300,
+            },
+        })
+        .await
+        .unwrap();
+    assert_eq!(drawn.figures.len(), 1, "{drawn:?}");
+    let pdf = std::fs::read(&paper).unwrap();
+    assert!(pdf.starts_with(b"%PDF"), "drawn again in R as a PDF");
+    assert!(
+        String::from_utf8_lossy(&pdf).contains("/MediaBox [0 0 504 216]"),
+        "a 7 by 3 inch page"
+    );
+    assert_eq!(
+        std::fs::read(folder.join(figure)).unwrap(),
+        b"the step's picture",
+        "the step's own picture stays"
+    );
+    // The folder's kernels stop with it (`common::tempdir`).
+}

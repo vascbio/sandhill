@@ -1,6 +1,20 @@
 # The full pipeline's Read quality figures, in base R so any R draws them
 # without adding to the person's R libraries. Arguments: the quality table,
 # the coverage along genes, and the folder for the pictures.
+# The picture's device: the step's PNG, or with SANDHILL_FIGURE_DEVICE
+# ("pdf 3.5 2.6 300": the format, the width and height in inches and the
+# dpi) a copy for a paper at that size, as the plot window's Save asks.
+sandhill_device <- function(file, ...) {
+    asked <- strsplit(Sys.getenv("SANDHILL_FIGURE_DEVICE"), " ", fixed = TRUE)[[1L]]
+    if (length(asked) != 4L) return(grDevices::png(file, ...))
+    size <- as.numeric(asked[2:4])
+    switch(asked[1L],
+        svg = grDevices::svg(file, width = size[1L], height = size[2L]),
+        pdf = grDevices::pdf(file, width = size[1L], height = size[2L]),
+        grDevices::png(file, width = round(size[1L] * size[3L]), height = round(size[2L] * size[3L]),
+                       res = size[3L], type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
+}
+
 args <- commandArgs(TRUE)
 d <- read.delim(args[1], quote = "", check.names = FALSE,
                 colClasses = c(sample = "character", group = "character", library_type = "character"))
@@ -17,7 +31,7 @@ picture <- function(name, width, body) {
     target <- file.path(out, paste0(name, ".png"))
     temporary <- tempfile(tmpdir = out, fileext = ".png")
     on.exit(unlink(temporary))
-    png(temporary, width = width, height = 900, res = 150, type = "cairo")
+    sandhill_device(temporary, width = width, height = 900, res = 150, type = "cairo")
     tryCatch(body(), finally = dev.off())
     if (!file.rename(temporary, target)) stop("The figure couldn't be saved.")
 }

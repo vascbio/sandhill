@@ -2,7 +2,7 @@ use std::{path::Path, time::Duration};
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, FigureExport, FileStat, GuidedStepId, Packages, PlotRedraw, QuickRequest, QuickResult,
+    Call, FigureExport, FileStat, GuidedStepId, Packages, PlotRedraw, QuickResult,
 };
 use serde_json::{Value, json};
 
@@ -147,10 +147,12 @@ fn dimension(value: f64, unit: Unit) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct GuideFigure {
     pub step: GuidedStepId,
-    pub request: QuickRequest,
-    /// "Find changed genes", for the note.
-    pub step_name: String,
-    /// The step's picture, in inches at its 200 dpi.
+    /// The figure's file in its step, as the record has it.
+    pub file: String,
+    /// How it is drawn again: "Drawn again by Find changed genes with
+    /// this figure's options."
+    pub note: String,
+    /// The step's picture, in inches at the resolution it was drawn at.
     pub size: (f64, f64),
 }
 
@@ -530,18 +532,18 @@ impl Save {
                     anyhow::ensure!(!session.is_empty(), "R isn't ready yet.");
                     // Drawn again by its step, with its options.
                     let result = daemon
-                        .call::<QuickResult>(Call::GuidedFigureDraw {
+                        .call::<QuickResult>(Call::GuidedFigureExport {
                             session: session.clone(),
                             project: project.clone(),
                             step: guide.step,
-                            request: guide.request.clone(),
-                            export: Some(FigureExport {
+                            figure: guide.file.clone(),
+                            export: FigureExport {
                                 file: path.clone(),
                                 format: format.clone(),
                                 width,
                                 height,
                                 dpi,
-                            }),
+                            },
                         })
                         .await?;
                     if result.figures.is_empty() {

@@ -19,10 +19,10 @@ use super::guided;
 /// The drawing functions the figure scripts call.
 const FIGURES_R: &str = include_str!("../../assets/quick/sandhill-figures.R");
 /// ATAC-seq Read quality's drawing functions, copied beside the scripts.
-const READ_QUALITY_R: &str = include_str!("../../assets/quick/atac-read-quality.R");
+pub(crate) const READ_QUALITY_R: &str = include_str!("../../assets/quick/atac-read-quality.R");
 const READ_QUALITY: &str = "atac-read-quality.R";
 /// Where Read quality keeps the measurements its figures are drawn from.
-const READ_QUALITY_TABLES: &str = "results/peaks/read_quality_figures";
+pub(crate) const READ_QUALITY_TABLES: &str = "results/peaks/read_quality_figures";
 
 /// Beside the report: the scripts' folder, the methods to paste, and where
 /// the figure scripts draw.
@@ -358,7 +358,7 @@ fn file_figure_script(figure: &DeckFigure, script: &str, drawn: &FileFigure) -> 
 /// ATAC-seq Read quality's figures, drawn from the measurements it saved
 /// by the functions in `atac-read-quality.R`: the function and the table
 /// it draws from, for the figure `figure`.
-fn read_quality_figure(
+pub(crate) fn read_quality_figure(
     step: GuidedStepId,
     file: &str,
 ) -> Option<(&'static str, Option<&'static str>)> {

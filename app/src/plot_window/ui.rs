@@ -501,13 +501,8 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
         .child(dynamic(move || {
             guide
                 .with(|g| {
-                    g.as_ref().map(|g| {
-                        note(
-                            format!("Drawn again by {} with this figure's options.", g.step_name),
-                            p.muted,
-                        )
-                        .test_id("plot-guide-note")
-                    })
+                    g.as_ref()
+                        .map(|g| note(g.note.clone(), p.muted).test_id("plot-guide-note"))
                 })
                 .map_or_else(view, |n| view().child(n))
         }))

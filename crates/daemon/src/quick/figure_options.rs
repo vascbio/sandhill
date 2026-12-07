@@ -111,27 +111,180 @@ pub(crate) fn target(
     Ok(target)
 }
 
-/// The copy at a paper's size R drew for `request`, copied to the
-/// export's file.
-pub(crate) fn copy_export(
+/// How a copy of a Guide figure at a paper's size is drawn
+/// (`docs/design/figure-options-plan.md`, phase 4; Juanjose, 2026-12-07,
+/// Q874: every figure of the Bulk Guides, Read quality, Nearby genes and
+/// Motifs included).
+pub(crate) enum Export {
+    /// By `quick.R` in the project's R: a figure's recorded request with
+    /// its options, or Nearby genes' and Motifs' analysis run again with
+    /// its own files written aside.
+    Template {
+        request: Box<QuickRequest>,
+        target: FigureTarget,
+        drawn: PathBuf,
+    },
+    /// By one of Sandhill's base-R files, run with the project's R on the
+    /// measurements its step saved.
+    File {
+        source: &'static str,
+        name: &'static str,
+        args: Vec<String>,
+        drawn: PathBuf,
+    },
+}
+
+/// The copies' own folder, emptied of an earlier copy's files.
+fn fresh_run(root: &Path) -> Result<PathBuf> {
+    let run = folder_in(root, &format!("{EXPORT}/run"))?;
+    for entry in fs::read_dir(&run)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(run)
+}
+
+/// How to draw the copy of the figure saved as `figure` in `step`.
+pub(crate) fn export(
     folder: &Path,
     step: GuidedStepId,
-    request: &QuickRequest,
+    figure: &str,
     export: &FigureExport,
-) -> Result<()> {
+) -> Result<Export> {
+    use super::report_bulk::{
+        READ_QUALITY_R, READ_QUALITY_TABLES, file_figure, read_quality_figure,
+    };
     let root = folder.canonicalize()?;
-    let target = own_target(&root, step, request)?;
-    let drawn = root.join(EXPORT).join(file_name(&target, &export.format));
+    let analysis = super::guided::read(&root)?;
     ensure!(
-        fs::symlink_metadata(&drawn).is_ok_and(|info| info.is_file()),
+        matches!(
+            analysis.kind,
+            sandhill_proto::GuidedKind::BulkRnaseq | sandhill_proto::GuidedKind::BulkAtacseq
+        ) && analysis.language == sandhill_proto::GuidedLanguage::R,
+        "Only the Bulk Guides' figures are drawn again here."
+    );
+    let recorded = analysis
+        .steps
+        .iter()
+        .find(|s| s.id == step)
+        .context("The analysis has no such step.")?;
+    let shown = recorded
+        .figures
+        .iter()
+        .find(|f| f.file == figure)
+        .context("The step has no such figure.")?;
+    let stem = Path::new(&shown.file)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .context("The figure has no name.")?
+        .to_string();
+    // A figure drawn from a table, with its options.
+    if let (Some(plot), Some(table)) = (shown.plot, shown.table.as_deref())
+        && let Some(request) = recorded.requests.iter().find(|r| {
+            matches!(r, QuickRequest::Plot { plot: p, table: t, .. } if *p == plot && t == table)
+        })
+    {
+        let target = target(&root, step, request, Some(export))?;
+        let drawn = root.join(EXPORT).join(file_name(&target, &export.format));
+        let request = Box::new(super::run::resolve(&root, request)?);
+        return Ok(Export::Template {
+            request,
+            target,
+            drawn,
+        });
+    }
+    // Nearby genes and Motifs: their analysis again, its files aside.
+    let analysed = recorded.requests.iter().find(|r| match r {
+        QuickRequest::AtacNearby { .. } => step == GuidedStepId::NearbyGenes,
+        QuickRequest::AtacMotifs { settings, .. } => {
+            step == GuidedStepId::Motifs && stem.ends_with(&format!("-{}", settings.output))
+        }
+        _ => false,
+    });
+    if let Some(request) = analysed {
+        let run = fresh_run(&root)?;
+        let aside = run.to_string_lossy().into_owned();
+        let mut request = super::run::resolve(&root, request)?;
+        match &mut request {
+            QuickRequest::AtacNearby { settings, .. } => settings.directory = aside,
+            QuickRequest::AtacMotifs { settings, .. } => settings.directory = aside,
+            _ => {}
+        }
+        let mut target =
+            figure_target(&root, Some(step), &request)?.context("The step draws no figure.")?;
+        let directory = folder_in(&root, EXPORT)?;
+        target.directory = directory.to_string_lossy().into_owned();
+        target.relative = Some(EXPORT.to_string());
+        target.export = Some((
+            export.format.clone(),
+            export.width,
+            export.height,
+            export.dpi,
+        ));
+        let drawn = directory.join(format!("{stem}.{}", export.format));
+        return Ok(Export::Template {
+            request: Box::new(request),
+            target,
+            drawn,
+        });
+    }
+    // ATAC-seq's Read quality, from the measurements it saved.
+    if read_quality_figure(step, &shown.file).is_some() {
+        let run = fresh_run(&root)?;
+        let picture = stem.trim_start_matches("read-quality-");
+        return Ok(Export::File {
+            source: READ_QUALITY_R,
+            name: "atac-read-quality.R",
+            args: vec![
+                root.join(READ_QUALITY_TABLES)
+                    .to_string_lossy()
+                    .into_owned(),
+                run.to_string_lossy().into_owned(),
+            ],
+            drawn: run.join(format!("{picture}.png")),
+        });
+    }
+    // RNA-seq's Read quality and the two countings compared.
+    if let Some(drawing) = file_figure(&shown.file) {
+        let run = fresh_run(&root)?;
+        let mut args: Vec<String> = drawing
+            .tables
+            .iter()
+            .map(|(_, table)| root.join(table).to_string_lossy().into_owned())
+            .collect();
+        let drawn = if drawing.file == "compare-counts.R" {
+            // It writes the picture it is given.
+            let drawn = run.join(format!("{stem}.png"));
+            args.push(drawn.to_string_lossy().into_owned());
+            drawn
+        } else {
+            args.push(run.to_string_lossy().into_owned());
+            run.join(format!("{}.png", stem.trim_start_matches("pipeline-")))
+        };
+        return Ok(Export::File {
+            source: drawing.source,
+            name: drawing.file,
+            args,
+            drawn,
+        });
+    }
+    bail!("Sandhill can't draw this figure again; it's saved as the step drew it.")
+}
+
+/// The copy drawn, copied to the export's file.
+pub(crate) fn copy_drawn(drawn: &Path, export: &FigureExport) -> Result<()> {
+    ensure!(
+        fs::symlink_metadata(drawn).is_ok_and(|info| info.is_file()),
         "R didn't draw the figure."
     );
     let to = Path::new(&export.file);
     ensure!(to.is_absolute(), "Choose a folder to save the figure in.");
-    let result = fs::copy(&drawn, to)
+    let result = fs::copy(drawn, to)
         .map(|_| ())
         .with_context(|| format!("Could not save {}.", to.display()));
-    let _ = fs::remove_file(&drawn);
+    let _ = fs::remove_file(drawn);
     result
 }
 
@@ -229,5 +382,72 @@ mod tests {
         let at = target(&folder, GuidedStepId::Changed, &volcano(), Some(&export)).unwrap();
         assert_eq!(at.export, Some(("pdf".into(), 3.5, 2.6, 300)));
         assert_eq!(at.relative.as_deref(), Some(EXPORT));
+    }
+
+    #[test]
+    fn every_bulk_figure_has_a_way_to_be_drawn_again() {
+        let (_dir, folder) = project();
+        let mut analysis = crate::quick::guided::read(&folder).unwrap();
+        let quality = analysis
+            .steps
+            .iter_mut()
+            .find(|s| s.id == GuidedStepId::ReadQuality)
+            .unwrap();
+        quality.set_figures(
+            [
+                "results/figures/read-pairs-per-sample.png",
+                "results/figures/pipeline-where-reads-fall.png",
+            ]
+            .map(|file| sandhill_proto::GuidedFigure {
+                file: file.into(),
+                label: "Read quality".into(),
+                plot: None,
+                table: None,
+            })
+            .to_vec(),
+        );
+        crate::quick::guided::save(&folder, analysis).unwrap();
+        let paper = FigureExport {
+            file: "/elsewhere/figure.pdf".into(),
+            format: "pdf".into(),
+            width: 7.0,
+            height: 3.0,
+            dpi: 300,
+        };
+        let root = folder.canonicalize().unwrap();
+        let run = root.join(EXPORT).join("run");
+        let file = |figure: &str| match export(&folder, GuidedStepId::ReadQuality, figure, &paper)
+            .unwrap()
+        {
+            Export::File {
+                name, args, drawn, ..
+            } => (name, args, drawn),
+            Export::Template { .. } => panic!("{figure} is a base-R figure"),
+        };
+        let (name, args, drawn) = file("results/figures/read-pairs-per-sample.png");
+        assert_eq!(name, "read-quality.R");
+        assert_eq!(
+            args,
+            [
+                root.join("results/reads/read_quality.tsv")
+                    .to_string_lossy()
+                    .into_owned(),
+                run.to_string_lossy().into_owned()
+            ]
+        );
+        assert_eq!(drawn, run.join("read-pairs-per-sample.png"));
+        let (name, _, drawn) = file("results/figures/pipeline-where-reads-fall.png");
+        assert_eq!(name, "pipeline-read-quality.R");
+        assert_eq!(drawn, run.join("where-reads-fall.png"));
+        // A figure the step didn't save: refused.
+        assert!(
+            export(
+                &folder,
+                GuidedStepId::ReadQuality,
+                "results/figures/other.png",
+                &paper
+            )
+            .is_err()
+        );
     }
 }

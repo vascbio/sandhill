@@ -7,57 +7,42 @@ use std::time::Duration;
 use anyhow::ensure;
 use sandhill_proto::{
     EVENT_RUN_FINISHED, FigureExport, GuidedFigure, GuidedLanguage, GuidedStepId, QuickRequest,
+    QuickResult,
 };
 use tokio::sync::broadcast::error::RecvError;
 
 use super::*;
+use crate::quick::figure_options::Export;
 use crate::quick::{figure_options, guided, run};
 
-/// A figure takes seconds; a large heatmap or many labels longer.
-const DRAW_TIMEOUT: Duration = Duration::from_secs(600);
+/// A figure takes seconds; a large heatmap, many labels or Motifs' analysis
+/// run again longer.
+const DRAW_TIMEOUT: Duration = Duration::from_secs(1800);
+
+/// A string as R writes one.
+fn r_string(text: &str) -> String {
+    serde_json::to_string(text).expect("a string always serializes")
+}
 
 impl Daemon {
-    pub(super) async fn guided_figure_draw(
-        &self,
-        session: String,
-        project: String,
-        step: GuidedStepId,
-        request: QuickRequest,
-        export: Option<FigureExport>,
-    ) -> Result<Value> {
-        let root = PathBuf::from(projects::normalize(&project)?);
+    /// The project's R session, checked to be the analysis's.
+    async fn figure_session(&self, session: &str, project: &str) -> Result<PathBuf> {
+        let root = PathBuf::from(projects::normalize(project)?);
         self.trusted(vec![root.clone()], "explore tables").await?;
-        let info = self.session_info(&session)?;
+        let info = self.session_info(session)?;
         ensure!(
             crate::cells::normalize_language(&info.language)
                 .eq_ignore_ascii_case(GuidedLanguage::R.label()),
             "Figure options need the analysis's R session."
         );
-        let (resolved, target) = {
-            let (root, request, export) = (root.clone(), request.clone(), export.clone());
-            blocking(move || {
-                ensure!(
-                    guided::read(&root)?.language == GuidedLanguage::R,
-                    "Figure options are for the Guides in R."
-                );
-                let resolved = run::resolve(&root, &request)?;
-                let target = figure_options::target(&root, step, &request, export.as_ref())?;
-                Ok((resolved, target))
-            })
-            .await?
-        };
-        self.quietly_for(
-            &session,
-            "set up exploring tables",
-            Duration::from_secs(60),
-            |_| Some(run::define_code()),
-        )
-        .await?;
-        let token = uuid::Uuid::new_v4().simple().to_string();
-        let code = run::visible_code(&resolved, &token, &root, Some(&target))?;
-        let handle = self.live(&session)?;
+        Ok(root)
+    }
+
+    /// Runs `code` quietly in `session`, out of the Console's history, and
+    /// returns what it printed.
+    async fn run_quietly(&self, session: &str, code: String) -> Result<String> {
+        let handle = self.live(session)?;
         let mut events = handle.subscribe();
-        // Quiet: out of the Console's history, as a tool's look around is.
         let started = handle
             .execute(code, None, true, Some("Sandhill".into()), None)
             .await?;
@@ -91,36 +76,177 @@ impl Daemon {
                 _ => {}
             }
         }
+        Ok(stdout)
+    }
+
+    /// A template request run quietly with `target`: its result, the
+    /// figure checked to be the one the daemon chose.
+    async fn draw_quietly(
+        &self,
+        session: &str,
+        root: &Path,
+        request: &QuickRequest,
+        resolved: &QuickRequest,
+        target: &run::FigureTarget,
+        expected: Option<String>,
+    ) -> Result<QuickResult> {
+        self.quietly_for(
+            session,
+            "set up exploring tables",
+            Duration::from_secs(60),
+            |_| Some(run::define_code()),
+        )
+        .await?;
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let code = run::visible_code(resolved, &token, root, Some(target))?;
+        let stdout = self.run_quietly(session, code).await?;
         // The figure is checked here: the preview's place isn't a saved
         // figure's.
         let mut reply = run::reply(&stdout, &token)?;
         let drawn = reply.as_object_mut().and_then(|o| o.remove("figures"));
-        let mut result = run::result(&request, reply)?;
+        let mut result = run::result(request, reply)?;
         if let Some(drawn) = drawn {
-            let expected = figure_options::drawn_file(&target);
-            let QuickRequest::Plot { plot, table, .. } = &request else {
-                bail!("Only a Guide figure has options.");
-            };
             for figure in serde_json::from_value::<Vec<GuidedFigure>>(drawn)? {
-                ensure!(
-                    figure.file == expected,
-                    "The template returned an unexpected figure file."
-                );
+                if let Some(expected) = &expected {
+                    ensure!(
+                        &figure.file == expected,
+                        "The template returned an unexpected figure file."
+                    );
+                }
+                let (plot, table) = match request {
+                    QuickRequest::Plot { plot, table, .. } => (Some(*plot), Some(table.clone())),
+                    _ => (None, None),
+                };
                 result.figures.push(GuidedFigure {
-                    plot: Some(*plot),
-                    table: Some(table.clone()),
+                    plot,
+                    table,
                     ..figure
                 });
             }
         }
-        if let Some(export) = export.filter(|_| result.problem.is_none()) {
-            if result.figures.is_empty() {
-                // Skipped: the result says why.
-                return Ok(serde_json::to_value(result)?);
-            }
-            blocking(move || figure_options::copy_export(&root, step, &request, &export)).await?;
-        }
+        Ok(result)
+    }
+
+    /// A figure's preview with `request`'s options, into
+    /// `.sandhill/figure-preview/`.
+    pub(super) async fn guided_figure_draw(
+        &self,
+        session: String,
+        project: String,
+        step: GuidedStepId,
+        request: QuickRequest,
+    ) -> Result<Value> {
+        let root = self.figure_session(&session, &project).await?;
+        let (resolved, target) = {
+            let (root, request) = (root.clone(), request.clone());
+            blocking(move || {
+                ensure!(
+                    guided::read(&root)?.language == GuidedLanguage::R,
+                    "Figure options are for the Guides in R."
+                );
+                let resolved = run::resolve(&root, &request)?;
+                let target = figure_options::target(&root, step, &request, None)?;
+                Ok((resolved, target))
+            })
+            .await?
+        };
+        let expected = figure_options::drawn_file(&target);
+        let result = self
+            .draw_quietly(
+                &session,
+                &root,
+                &request,
+                &resolved,
+                &target,
+                Some(expected),
+            )
+            .await?;
         Ok(serde_json::to_value(result)?)
+    }
+
+    /// The plot window's Save on a Guide figure: drawn again in R at the
+    /// export's size and format, from what its step saved, and written to
+    /// the export's file.
+    pub(super) async fn guided_figure_export(
+        &self,
+        session: String,
+        project: String,
+        step: GuidedStepId,
+        figure: String,
+        export: FigureExport,
+    ) -> Result<Value> {
+        let root = self.figure_session(&session, &project).await?;
+        let plan = {
+            let (root, export) = (root.clone(), export.clone());
+            blocking(move || figure_options::export(&root, step, &figure, &export)).await?
+        };
+        let drawn = match plan {
+            Export::Template {
+                request,
+                target,
+                drawn,
+            } => {
+                let result = self
+                    .draw_quietly(&session, &root, &request, &request, &target, None)
+                    .await?;
+                if !drawn.is_file() {
+                    // Skipped: the result says why.
+                    return Ok(serde_json::to_value(QuickResult {
+                        figures: Vec::new(),
+                        ..result
+                    })?);
+                }
+                drawn
+            }
+            Export::File {
+                source,
+                name,
+                args,
+                drawn,
+            } => {
+                let script = drawn
+                    .parent()
+                    .context("no folder for the drawing")?
+                    .join(name);
+                {
+                    let script = script.clone();
+                    blocking(move || Ok(std::fs::write(script, source)?)).await?;
+                }
+                let device = format!(
+                    "{} {} {} {}",
+                    export.format, export.width, export.height, export.dpi
+                );
+                let args: Vec<String> = std::iter::once(script.to_string_lossy().into_owned())
+                    .chain(args)
+                    .map(|arg| r_string(&arg))
+                    .collect();
+                // The project's own R draws it, as its step did.
+                let code = format!(
+                    "local({{\n  Sys.setenv(SANDHILL_FIGURE_DEVICE = {})\n  on.exit(Sys.unsetenv(\"SANDHILL_FIGURE_DEVICE\"))\n  invisible(system2(file.path(R.home(\"bin\"), \"Rscript\"), c(\"--vanilla\", shQuote(c({}))), stdout = FALSE, stderr = FALSE))\n}})",
+                    r_string(&device),
+                    args.join(", ")
+                );
+                self.run_quietly(&session, code).await?;
+                drawn
+            }
+        };
+        let figure = {
+            let export = export.clone();
+            blocking(move || {
+                figure_options::copy_drawn(&drawn, &export)?;
+                Ok(export.file)
+            })
+            .await?
+        };
+        Ok(serde_json::to_value(QuickResult {
+            figures: vec![GuidedFigure {
+                file: figure,
+                label: String::new(),
+                plot: None,
+                table: None,
+            }],
+            ..QuickResult::default()
+        })?)
     }
 
     pub(super) async fn guided_figure_keep(

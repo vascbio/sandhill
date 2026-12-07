@@ -266,20 +266,48 @@ impl Workbench {
         file: &str,
         base64: &str,
     ) -> Option<crate::plot_window::GuideFigure> {
+        // Every figure of the Bulk Guides (Juanjose, 2026-12-07, Q874).
         self.with_quick_untracked(|q| {
             let analysis = q.analysis.as_ref()?;
-            crate::quick::guided::figure_options::figure_has_options(analysis, id, file)?;
-            let (_, request) =
-                crate::quick::guided::figure_options::figure_request(analysis, id, file)?;
+            if !crate::quick::guided::slides_report(analysis) {
+                return None;
+            }
+            let step = crate::quick::guided::step(analysis, id)?;
+            step.figures.iter().find(|f| f.file == file)?;
+            let name = id.label_in(analysis.kind);
+            let options =
+                crate::quick::guided::figure_options::figure_has_options(analysis, id, file)
+                    .is_some();
+            let reran = matches!(id, GuidedStepId::NearbyGenes | GuidedStepId::Motifs);
+            let note = if options {
+                format!("Drawn again by {name} with this figure's options.")
+            } else if reran {
+                let wait = if id == GuidedStepId::Motifs {
+                    "minutes"
+                } else {
+                    "seconds"
+                };
+                format!("Drawn again by {name}, which runs its analysis again ({wait}).")
+            } else {
+                format!("Drawn again by {name} from what it measured.")
+            };
+            // RNA-seq's Read quality and the countings compared are drawn
+            // at 150 dpi; the rest at 200.
+            let atac = analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq;
+            let dpi = if options || reran || atac {
+                200.0
+            } else {
+                150.0
+            };
             let head = base64::engine::general_purpose::STANDARD
                 .decode(base64.get(..64)?)
                 .ok()?;
             let (w, h) = png_size(&head)?;
             Some(crate::plot_window::GuideFigure {
                 step: id,
-                request: request.clone(),
-                step_name: id.label_in(analysis.kind).to_string(),
-                size: (f64::from(w) / 200.0, f64::from(h) / 200.0),
+                file: file.to_string(),
+                note,
+                size: (f64::from(w) / dpi, f64::from(h) / dpi),
             })
         })
         .flatten()

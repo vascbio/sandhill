@@ -559,7 +559,6 @@ impl Workbench {
             project: project.clone(),
             step: panel.step,
             request: panel.request(),
-            export: None,
         });
         let wb = self.clone();
         self.task(async move {

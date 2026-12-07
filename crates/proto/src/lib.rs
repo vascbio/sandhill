@@ -1340,16 +1340,27 @@ pub enum Call {
     /// Draws a Guide figure again with `request`'s options in `session`,
     /// quietly, drawn only into its file and never recorded
     /// (`docs/design/figure-options-plan.md`): a preview into
-    /// `.sandhill/figure-preview/`, or with `export` a copy at that size
-    /// and format written to its `file`. Returns [`QuickResult`], its
-    /// figure the preview's file relative to the project.
+    /// `.sandhill/figure-preview/`. Returns [`QuickResult`], its figure the
+    /// preview's file relative to the project.
     GuidedFigureDraw {
         session: String,
         project: String,
         step: GuidedStepId,
         request: QuickRequest,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        export: Option<FigureExport>,
+    },
+    /// The plot window's Save on the Bulk Guides' figure `figure` of
+    /// `step`: drawn again in `session`'s R, quietly, from what its step
+    /// saved (a figure's options, Read quality's measurements, Nearby
+    /// genes' and Motifs' analysis run again with its files aside), at
+    /// `export`'s size and format, and written to its `file`. Returns
+    /// [`QuickResult`]: its figure the file, or none and the sentence when
+    /// the data can't support it.
+    GuidedFigureExport {
+        session: String,
+        project: String,
+        step: GuidedStepId,
+        figure: String,
+        export: FigureExport,
     },
     /// Keep: moves `request`'s preview into `results/figures/`, under the
     /// figure's own name. Returns that file, relative to the project.

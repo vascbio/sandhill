@@ -440,9 +440,18 @@ impl Daemon {
                 project,
                 step,
                 request,
+            } => {
+                self.guided_figure_draw(session, project, step, request)
+                    .await?
+            }
+            Call::GuidedFigureExport {
+                session,
+                project,
+                step,
+                figure,
                 export,
             } => {
-                self.guided_figure_draw(session, project, step, request, export)
+                self.guided_figure_export(session, project, step, figure, export)
                     .await?
             }
             Call::GuidedFigureKeep {
