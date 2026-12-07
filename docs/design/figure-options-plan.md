@@ -728,3 +728,13 @@ slides, and an AI setting the options for you.
 - Volcano and pathway dot plot group titles follow the chosen change
   colours, including the colour-blind scheme. PCA uses equal x and y
   limits and a square coordinate scale.
+- **Q897.** Three figure faults from the LNCaP pictures. Motifs by bin's
+  rows stay 1.3 times their names' size apart (the figure grows to a
+  square, then the names shrink; at a paper's size only the rows that fit
+  at 5 points are drawn), and its colour bar's numbers keep apart. A
+  p-value colour bar on a log scale labels its ticks 10^e, or m × 10^e
+  with as many digits as keep them apart: PubOmixR 0.3.0 labels every
+  tick 10^floor(log10(x)), so 3 × 10⁻⁴ and 10⁻⁴ read alike; Sandhill
+  relabels the pathway dot plot, the GSEA plots and Explore's terms dot
+  plot. The volcano names a group over its half when PubOmixR leaves the
+  name out because no gene passes the fold change cutoff on that side.

@@ -1008,6 +1008,118 @@ sandhill_quick <- local({
     plot
   }
 
+  # PubOmixR names each group over its high-change region, beyond the fold
+  # change cutoff, and leaves the name out when that region is off the x
+  # axis: when no gene passes the cutoff on that side, or the axis stops
+  # short of it. Such a name goes over its half of the plot instead, so
+  # every volcano says which side is which group (Juanjose, 2026-12-07,
+  # Q897). Drawn as PubOmixR draws its own: the same size, wrapping and
+  # height above the panel, coloured afterwards by volcano_title_colours.
+  volcano_side_titles <- function(plot, title_down, title_up, base_size = 13) {
+    wanted <- c(down = !is.null(title_down), up = !is.null(title_up))
+    drawn <- c(down = FALSE, up = FALSE)
+    labels <- character()
+    for (layer in plot$layers) {
+      if (inherits(layer$geom, "GeomText") && is.data.frame(layer$data) &&
+          length(layer$data$y) && all(layer$data$y == Inf) && length(layer$aes_params$label)) {
+        drawn[ifelse(layer$data$x < 0, "down", "up")] <- TRUE
+        labels <- c(labels, as.character(layer$aes_params$label))
+      }
+    }
+    missing <- names(wanted)[wanted & !drawn]
+    x <- plot$coordinates$limits$x
+    if (!length(missing) || length(x) != 2L || !all(is.finite(x))) return(plot)
+    padding <- 0.05 * if (x[1L] == x[2L]) 1 else x[2L] - x[1L]
+    left <- x[1L] - padding
+    right <- x[2L] + padding
+    from <- c(down = left, up = max(0, left))
+    to <- c(down = min(0, right), up = right)
+    missing <- missing[from[missing] < to[missing]]
+    if (!length(missing)) return(plot)
+    scale <- base_size / 13
+    wrap <- get0(".wrap_title", envir = asNamespace("PubOmixR"), inherits = FALSE)
+    if (!is.function(wrap)) wrap <- function(label, width) paste(strwrap(label, width), collapse = "\n")
+    share <- (to[missing] - from[missing]) / (right - left)
+    added <- mapply(wrap, c(down = title_down, up = title_up)[missing],
+                    pmax(12L, floor(50 / scale * share)), USE.NAMES = FALSE)
+    # PubOmixR's measures: a plot title's size, grid's line gap, and a
+    # line of Helvetica rising about 0.72 of its size.
+    size <- base_size * 1.2
+    gap <- size * 1.2
+    lines <- lengths(strsplit(added, "\n", fixed = TRUE))
+    heights <- 0.72 * size + (lines - 1L) * gap
+    extra <- (max(lines, lengths(strsplit(labels, "\n", fixed = TRUE))) - 1L) * gap
+    plot + ggplot2::annotate("text", x = (from[missing] + to[missing]) / 2, y = Inf, label = added,
+                             vjust = -0.8 * 0.72 * size / heights, lineheight = 1, size = size / ggplot2::.pt) +
+      ggplot2::theme(
+        plot.title = ggplot2::element_text(hjust = 0.5, margin = ggplot2::margin(b = 26 * scale + extra)),
+        plot.margin = ggplot2::margin(t = if (is.null(plot$labels$title)) 30 * scale + extra else 6,
+                                      r = 6, b = 6, l = 6)
+      )
+  }
+
+  # The ticks of a p-value colour bar on a log scale, between `limits`:
+  # powers of ten when two or more fall inside, else steps of 1, 2 and 5
+  # or finer; never two the same.
+  p_value_breaks <- function(limits) {
+    limits <- limits[is.finite(limits) & limits > 0]
+    if (!length(limits)) return(numeric())
+    lo <- min(limits)
+    hi <- max(limits)
+    if (lo == hi) return(lo)
+    inside <- function(x) unique(x[x >= lo * (1 - 1e-9) & x <= hi * (1 + 1e-9)])
+    first <- ceiling(log10(lo) - 1e-9)
+    last <- floor(log10(hi) + 1e-9)
+    if (last - first >= 1) {
+      exponents <- seq(last, first, by = -ceiling((last - first + 1) / 6))
+      return(sort(10^exponents))
+    }
+    breaks <- inside(scales::breaks_log(n = 5, base = 10)(c(lo, hi)))
+    if (length(breaks) < 2L) breaks <- inside(pretty(c(lo, hi), n = 3))
+    if (length(breaks) < 2L) breaks <- c(lo, hi)
+    sort(breaks)
+  }
+
+  # Their labels: 10^e, or m × 10^e with as many digits as keep every
+  # label apart. PubOmixR labels every tick 10^floor(log10(x)), so 2e-4
+  # and 5e-4 both read 10^-4 (Juanjose, 2026-12-07, Q897).
+  p_value_labels <- function(x) {
+    ok <- is.finite(x) & x > 0
+    text <- rep("NA", length(x))
+    if (any(ok)) {
+      for (digits in seq_len(15L)) {
+        value <- signif(x[ok], digits)
+        e <- floor(log10(value) + 1e-9)
+        m <- signif(value / 10^e, digits)
+        over <- m >= 10
+        m[over] <- m[over] / 10
+        e[over] <- e[over] + 1
+        label <- ifelse(m == 1, paste0("10^{", e, "}"), paste0(m, " %*% 10^{", e, "}"))
+        if (!anyDuplicated(label)) break
+      }
+      text[ok] <- label
+    }
+    parse(text = text)
+  }
+
+  # Every p-value colour bar on a log scale in `plot` (a ggplot, or each
+  # panel of patchwork's) with those ticks and labels.
+  p_value_bars_apart <- function(plot) {
+    if (inherits(plot, "patchwork")) {
+      for (i in seq_along(plot)) plot[[i]] <- p_value_bars_apart(plot[[i]])
+      return(plot)
+    }
+    if (!inherits(plot, "ggplot")) return(plot)
+    for (scale in plot$scales$scales) {
+      transform <- tryCatch(scale$get_transformation()$name, error = function(e) NULL)
+      if (identical(transform, "log-10") && any(c("fill", "colour") %in% scale$aesthetics)) {
+        scale$breaks <- p_value_breaks
+        scale$labels <- p_value_labels
+      }
+    }
+    plot
+  }
+
   # The cutoffs a gene or region passed to count as changed, for the methods.
   counted_as_changed <- function(s) {
     cut <- s$cutoffs
@@ -1264,6 +1376,8 @@ sandhill_quick <- local({
       grDevices::pdf(NULL)
       p <- tryCatch(suppressMessages(do.call(PubOmixR::vizVolcano, args)),
                     finally = grDevices::dev.off())
+      p <- volcano_side_titles(p, args$title_down, args$title_up,
+                               if (is.null(args$base_size)) 13 else args$base_size)
       p <- volcano_title_colours(p, change_palette(s))
       if (regions && !is.null(v$baseMean)) {
         size_scale <- p$scales$get_scales("size")
@@ -1599,8 +1713,7 @@ sandhill_quick <- local({
       }
       p <- p + ggplot2::scale_fill_gradientn(name = "Adjusted p-value", colours = c(change_palette()[["up"]], "#FFFFFF"),
                                              trans = "log10", guide = ggplot2::guide_colourbar(reverse = TRUE),
-                                             labels = function(x) parse(text = ifelse(is.na(x) | x <= 0, "NA",
-                                                                                      paste0("10^{", floor(log10(x)), "}")))) +
+                                             breaks = p_value_breaks, labels = p_value_labels) +
         ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.12, 0.15))) +
         ggplot2::labs(x = axis_label)
     }
@@ -2165,6 +2278,7 @@ sandhill_quick <- local({
         do.call(PubOmixR::vizEnrichment, c(list(res, type = "bar", title = title), looks))
       }
     }
+    p <- p_value_bars_apart(p)
     if (plot == "enrichment_dot" && facts$up && facts$down) {
       # Two panels side by side with long term names: at the kernel's 7 by
       # 7 inches the dots get no room, so this one is drawn 14 by 7.
@@ -4177,6 +4291,110 @@ sandhill_quick <- local({
     TFBSTools::toPWM(pfms)
   }
 
+  # The height in inches of everything in `plot` but its panel, drawn
+  # `width` inches wide: titles, axes, legend and margins. Measured on a
+  # device of its own, so whatever device is current stays as it was.
+  plot_fixed_height <- function(plot, width) {
+    current <- grDevices::dev.cur()
+    grDevices::pdf(NULL, width = width, height = 10)
+    on.exit({
+      grDevices::dev.off()
+      if (current > 1L) grDevices::dev.set(current)
+    })
+    g <- ggplot2::ggplotGrob(plot)
+    panels <- g$layout[grepl("^panel", g$layout$name), , drop = FALSE]
+    rows <- setdiff(seq_along(g$heights), unlist(Map(seq, panels$t, panels$b)))
+    sum(grid::convertHeight(g$heights[rows], "in", valueOnly = TRUE))
+  }
+
+  # How the motif heatmap's `n` rows fit (Juanjose, 2026-12-07, Q897):
+  # rows 1.3 times their names' size apart, so names never touch. The
+  # figure grows to fit names of the figure's `text` size, up to a square;
+  # past that, or at a paper's fixed `height`, the names get smaller, and
+  # when even 5-point names don't fit, only the rows that do are drawn,
+  # the most significant first. `fixed` is everything but the panel, in
+  # inches. Gives the figure's height, the names' size and the rows drawn.
+  motif_rows <- function(n, text, fixed, width = 8, height = NULL) {
+    apart <- 1.3
+    if (is.null(height)) {
+      height <- min(max(6, fixed + n * apart * text / 72), max(width, width * text / 13))
+    }
+    room <- (height - fixed) * 72
+    rows <- n
+    size <- min(text, room / (n * apart))
+    if (size < 5) {
+      rows <- max(1L, min(n, floor(room / (5 * apart))))
+      size <- if (room > 0) min(text, room / (rows * apart)) else 5
+    }
+    list(height = height, text = size, rows = as.integer(rows))
+  }
+
+  # A colour bar's numbers from 0 to `top`, as drawn.
+  bar_labels <- function(x) format(x, trim = TRUE, scientific = FALSE, drop0trailing = TRUE)
+
+  # Ticks for a colour bar from 0 to `top`, `length` points long, whose
+  # numbers (`text` points, a digit taken as 0.6 of that wide) keep at
+  # least 0.6 of a letter apart: the most of pretty()'s that fit.
+  colour_bar_breaks <- function(top, length, text) {
+    if (!is.finite(top) || top <= 0) return(0)
+    for (n in 6:2) {
+      b <- pretty(c(0, top), n = n)
+      b <- b[b >= 0 & b <= top * (1 + 1e-9)]
+      if (length(b) < 2L) next
+      widest <- 0.6 * text * max(nchar(bar_labels(b)))
+      if (length * (b[2L] - b[1L]) / top >= widest + 0.6 * text) return(b)
+    }
+    # 0 and the leading digit of `top` (at least half of it): far apart.
+    unit <- 10^floor(log10(top))
+    c(0, unit * floor(top / unit * (1 + 1e-9)))
+  }
+
+  # Motifs by bin: `values` the −log10 adjusted p of the motifs shown
+  # (rows, the most significant first) in each bin (columns).
+  motif_heatmap <- function(values, names, bin_labels, render, s, stem) {
+    paper <- attr(render, "inches")
+    width <- if (is.null(paper)) 8 else paper[[1L]]
+    theme <- plot_theme(angled_x = TRUE, s = s)
+    text <- ggplot2::calc_element("axis.text.y", theme)$size
+    legend_text <- ggplot2::calc_element("legend.text", theme)$size
+    top <- max(values[is.finite(values)], 0)
+    # The colour bar: 12 letters long, or less on a narrow paper's copy.
+    bar <- min(12 * legend_text, 0.4 * width * 72)
+    draw <- function(rows, size, note = NULL) {
+      h <- data.frame(motif = rep(names[rows], times = ncol(values)), bin = rep(bin_labels, each = length(rows)),
+                      value = as.vector(values[rows, , drop = FALSE]))
+      h$motif <- factor(h$motif, levels = rev(unique(names[rows])))
+      h$bin <- factor(h$bin, levels = bin_labels)
+      ggplot2::ggplot(h, ggplot2::aes(x = bin, y = motif, fill = value)) + ggplot2::geom_tile(colour = "white") +
+        ggplot2::scale_x_discrete(expand = ggplot2::expansion(add = 0.5)) +
+        ggplot2::scale_y_discrete(expand = ggplot2::expansion(add = 0.5)) +
+        ggplot2::scale_fill_gradient(
+          low = "#f7f7f7", high = "#2166ac", name = "−log10 adj. p", limits = c(0, top),
+          breaks = colour_bar_breaks(top, bar, legend_text), labels = bar_labels,
+          guide = if (utils::packageVersion("ggplot2") >= "3.5.0") {
+            ggplot2::guide_colourbar(theme = ggplot2::theme(legend.key.width = grid::unit(bar, "pt")))
+          } else ggplot2::guide_colourbar(barwidth = grid::unit(bar, "pt"))
+        ) +
+        ggplot2::labs(x = "Bins by log2 fold change", y = NULL, title = "Motifs by bin", caption = note) +
+        theme + ggplot2::theme(axis.text.y = ggplot2::element_text(size = size))
+    }
+    n <- length(unique(names))
+    said <- function(rows) paste0("Top ", rows, " of ", n, " motifs (all in the table)")
+    note <- NULL
+    fit <- motif_rows(n, text, plot_fixed_height(draw(seq_along(names), text), width), width, paper[2L])
+    if (fit$rows < n) {
+      # A line under the figure says so, and takes room of its own.
+      fit <- motif_rows(n, text, plot_fixed_height(draw(seq_along(names), text, said(fit$rows)), width),
+                        width, paper[2L])
+      note <- said(fit$rows)
+    }
+    p <- draw(which(names %in% utils::head(unique(names), fit$rows)), fit$text, note)
+    render(p, stem = stem, label = "Motifs by bin", draw_live = FALSE,
+           width = round(width * 200), height = round(fit$height * 200))
+    if (!isTRUE(attr(render, "quiet"))) draw_wide(p, width, fit$height)
+    invisible(list(plot = p, fit = fit))
+  }
+
   # JASPAR 2024's database, downloaded once into the analysis after the step's
   # line and its Download button, then used offline; its size and MD5 are pinned.
   atac_download_jaspar <- function(s) {
@@ -4291,15 +4509,8 @@ sandhill_quick <- local({
     ranked <- order(-apply(padj_log, 1L, max))
     shown <- utils::head(ranked[apply(enriched, 1L, any)[ranked]], 30L)
     if (length(shown)) {
-      h <- data.frame(motif = rep(motif_names[shown], times = last), bin = rep(bin_labels, each = length(shown)),
-                      value = as.vector(padj_log[shown, , drop = FALSE]))
-      h$motif <- factor(h$motif, levels = rev(unique(motif_names[shown])))
-      h$bin <- factor(h$bin, levels = bin_labels)
-      hm <- ggplot2::ggplot(h, ggplot2::aes(x = bin, y = motif, fill = value)) + ggplot2::geom_tile(colour = "white") +
-        ggplot2::scale_fill_gradient(low = "#f7f7f7", high = "#2166ac", name = "−log10 adj. p") +
-        ggplot2::labs(x = "Bins by log2 fold change", y = NULL, title = "Motifs by bin")
-      render(hm + plot_theme(angled_x = TRUE), stem = paste0("heatmap-", s$output), label = "Motifs by bin",
-             height = max(1200L, 400L + 30L * length(shown)))
+      motif_heatmap(padj_log[shown, , drop = FALSE], motif_names[shown], bin_labels, render, s,
+                    stem = paste0("heatmap-", s$output))
     }
     d <- data.frame(fc = chosen$fc, bin = factor(binned$labels[as.integer(chosen$bin)], levels = binned$labels))
     bp_plot <- ggplot2::ggplot(d, ggplot2::aes(x = fc, fill = bin)) + ggplot2::geom_histogram(bins = 60L) +
@@ -4433,6 +4644,9 @@ sandhill_quick <- local({
       invisible(NULL)
     }
     attr(render, "quiet") <- quiet
+    # A paper's size in inches, which the figure keeps whatever it asks.
+    paper <- as.numeric(unlist(c(request$figure_width, request$figure_height)))
+    attr(render, "inches") <- if (length(paper) == 2L) paper
     if (quiet) {
       # PubOmixR's volcano and pheatmap draw as they are made: into nothing.
       grDevices::pdf(NULL)

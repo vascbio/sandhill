@@ -373,6 +373,16 @@ by sentence); where an older plan differs, this wins.
 - Group titles above the volcano and the pathway dot plot use the
   corresponding change colours, including the project's chosen scheme.
   PCA gives its two axes the same limits and scale (Juanjose, 2026-12-07).
+- Every volcano names its two groups above its two sides, in the down
+  and up colours: over the regions past the fold change cutoff, or over
+  its halves when no gene passes the cutoff on a side or the axis stops
+  short of it. A p-value colour bar never labels two ticks the same.
+  Motifs by bin keeps its factor names apart: the figure grows to a
+  square as rows are added, then the names get smaller; at a paper's
+  size they only get smaller, and when even 5-point names don't fit only
+  the most significant rows that do are drawn, with a line saying so.
+  Its colour bar's numbers keep apart (Juanjose, 2026-12-07,
+  question 897).
 - A cell map is not a plot; a figure saved from one is drawn by R or
   Python, shows in the Console like any run, and opens in the plot
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell

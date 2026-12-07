@@ -993,3 +993,230 @@ async fn read_qualitys_figure_is_drawn_again_for_a_paper() {
     );
     // The folder's kernels stop with it (`common::tempdir`).
 }
+
+/// Motifs by bin (Q897): its rows stay 1.3 times their names' size apart
+/// whatever the rows, text size and picture size, the figure growing to a
+/// square and then the names shrinking, and at a paper's size only the
+/// rows that fit at 5 points are drawn; its colour bar's numbers keep
+/// apart. Checked over many made-up layouts, then on drawn heatmaps
+/// measured from ggplot's own layout. No monaLisa or genome is needed.
+#[test]
+fn the_motif_heatmaps_names_and_colour_bar_numbers_keep_apart() {
+    let dir = common::tempdir().unwrap();
+    let code = r##"
+q <- environment(sandhill_quick)
+set.seed(897)
+# The layout's rule, over many rows, text sizes, margins and sizes.
+for (i in seq_len(4000L)) {
+  n <- sample(30L, 1L)
+  text <- stats::runif(1L, 6, 30)
+  fixed <- stats::runif(1L, 0.5, 6)
+  paper <- stats::runif(1L) < 0.5
+  width <- if (paper) stats::runif(1L, 2, 12) else 8
+  height <- if (paper) stats::runif(1L, 1, 12)
+  fit <- q$motif_rows(n, text, fixed, width, height)
+  room <- (fit$height - fixed) * 72
+  stopifnot(fit$rows >= 1L, fit$rows <= n, fit$text <= text + 1e-9)
+  stopifnot(fit$rows == 1L || fit$rows * 1.3 * fit$text <= room * (1 + 1e-9))
+  stopifnot(fit$rows == n || fit$rows == 1L || fit$text >= 5 - 1e-9)
+  if (paper) stopifnot(fit$height == height) else
+    stopifnot(fit$height >= 6, fit$height <= max(8, 8 * text / 13) + 1e-9)
+}
+# The colour bar's numbers: inside the bar, never the same, and their
+# gaps wider than the widest number (a digit 0.6 of the text wide).
+for (i in seq_len(4000L)) {
+  top <- 10^stats::runif(1L, -1, 6)
+  text <- stats::runif(1L, 6, 30)
+  length <- text * stats::runif(1L, 6, 14)
+  b <- q$colour_bar_breaks(top, length, text)
+  labels <- q$bar_labels(b)
+  stopifnot(length(b) >= 2L, all(b >= 0), all(b <= top * (1 + 1e-9)), !anyDuplicated(labels))
+  stopifnot(min(diff(b)) * length / top >= 0.6 * text * max(nchar(labels)))
+}
+# Drawn: 30 names of LNCaP's kind in six bins, as the step draws them.
+names <- c("AR", "CTCF", "NR3C1", "NR3C2", "PGR", "Arx", "HOXA10", "HOXD9", "HOXB13", "Alx4", "PRRX2",
+           "LHX9", "KLF12", "ZNF135", "KLF14", "SP3", "EMX1", "HOXB2", "HOXB5", "PDX1", "HOXA1", "EMX2",
+           "EVX2", "KLF15", "POU6F1", "Lhx4", "Lhx8", "mix-a", "LHX5", "NKX6-1")
+bins <- c("-5.0 to -1.5", "-1.5 to -1.0", "unchanged", "1.0 to 1.5", "1.5 to 2.1", "2.1 to 7.0")
+values <- matrix(abs(stats::rnorm(180L, 3, 3)), 30L, 6L)
+values[1L, 6L] <- 128
+for (case in list(list(n = 1L), list(n = 5L), list(n = 12L), list(n = 30L), list(n = 30L, text = 18),
+                  list(n = 30L, text = 24), list(n = 30L, paper = c(3.5, 2.6)), list(n = 30L, paper = c(7, 4)),
+                  list(n = 30L, paper = c(7.2, 9.7)), list(n = 12L, paper = c(3.5, 4), text = 10))) {
+  kept <- NULL
+  render <- function(plot, stem, label, draw_live = TRUE, width = 1600L, height = 1200L, ...) {
+    kept <<- list(width = width / 200, height = height / 200)
+  }
+  attr(render, "quiet") <- TRUE
+  attr(render, "inches") <- case$paper
+  s <- if (!is.null(case$text)) list(figure = list(text_size = case$text))
+  out <- q$motif_heatmap(values[seq_len(case$n), , drop = FALSE], names[seq_len(case$n)], bins, render, s, "t")
+  size <- if (is.null(case$paper)) c(kept$width, kept$height) else case$paper
+  # Measured from ggplot's layout at the picture's size.
+  grDevices::pdf(NULL, width = size[1L], height = size[2L])
+  g <- ggplot2::ggplotGrob(out$plot)
+  panel <- g$layout[g$layout$name == "panel", ]
+  others <- setdiff(seq_along(g$heights), panel$t:panel$b)
+  room <- size[2L] * 72 - sum(grid::convertHeight(g$heights[others], "pt", valueOnly = TRUE))
+  grDevices::dev.off()
+  rows <- nlevels(out$plot$data$motif)
+  shown <- ggplot2::calc_element("axis.text.y", out$plot$theme)$size
+  asked <- if (is.null(case$text)) 13 else case$text
+  stopifnot(rows == out$fit$rows, shown <= asked + 1e-9, abs(shown - out$fit$text) < 1e-9)
+  stopifnot(rows == 1L || room / rows >= 1.3 * shown - 0.5)
+  # The most significant rows are the ones kept.
+  stopifnot(identical(rev(levels(out$plot$data$motif)), names[seq_len(rows)]))
+  if (rows < case$n) stopifnot(grepl(paste("of", case$n, "motifs"), out$plot$labels$caption))
+  fill <- ggplot2::ggplot_build(out$plot)$plot$scales$get_scales("fill")
+  stopifnot(!anyDuplicated(fill$get_labels()), length(fill$get_breaks()) >= 2L)
+  # A free figure grows with its rows up to a square: LNCaP's 30 names
+  # need more than the 6 inches a few rows take.
+  if (is.null(case$paper)) {
+    stopifnot(kept$width == 8, kept$height >= 6, kept$height <= max(8, 8 * asked / 13) + 0.01)
+    if (case$n == 30L) stopifnot(kept$height > 6.5)
+  }
+}
+stopifnot(is.null(grDevices::dev.list()))
+"##;
+    run_r(
+        dir.path(),
+        code,
+        &["jsonlite", "ggplot2"],
+        "the motif heatmap's names and colour bar",
+    );
+}
+
+/// A p-value colour bar on a log scale never labels two ticks the same
+/// (Q897): PubOmixR labels every tick 10^floor(log10(x)), so LNCaP's dot
+/// plot read 10⁻⁴, 10⁻³, 10⁻³. Checked over many ranges, then on the
+/// pathway dot plot, the GSEA plots and Explore's terms dot plot with
+/// adjusted p-values less than two powers of ten apart.
+#[test]
+fn a_p_value_colour_bar_never_repeats_a_label() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{PATHWAYS}{}",
+        r##"
+said <- function(labels) vapply(labels, function(e) gsub("[[:space:]]+", "", paste(deparse(e), collapse = "")), "")
+set.seed(897)
+for (i in seq_len(5000L)) {
+  lo <- 10^stats::runif(1L, -300, 0)
+  hi <- min(1, lo * 10^stats::runif(1L, 0, 14))
+  b <- q$p_value_breaks(c(lo, hi))
+  labels <- said(q$p_value_labels(b))
+  stopifnot(length(b) >= 1L, all(b >= lo * (1 - 1e-9)), all(b <= hi * (1 + 1e-9)), !anyDuplicated(labels))
+  stopifnot(hi == lo || length(b) >= 2L)
+}
+# LNCaP's dot plot: its two powers of ten, each once; within one power
+# of ten, steps written out.
+stopifnot(identical(unname(said(q$p_value_labels(q$p_value_breaks(c(5e-5, 8e-3))))), c("10^{-4}", "10^{-3}")))
+stopifnot(identical(unname(said(q$p_value_labels(q$p_value_breaks(c(2e-3, 8e-3))))),
+                    c("2%*%10^{-3}", "3%*%10^{-3}", "5%*%10^{-3}", "7%*%10^{-3}")))
+# The plots, with every adjusted p between 1e-4 and 8e-3.
+narrow <- function(x) {
+  df <- if (is.data.frame(x)) x else x$result
+  if (is.null(df) || !nrow(df)) return(x)
+  df$padj <- 10^-seq(4, 2.1, length.out = nrow(df))
+  if (is.data.frame(x)) df else { x$result <- df; x }
+}
+ora_narrow <- pw_ora
+ora_narrow$up <- narrow(pw_ora$up)
+ora_narrow$down <- narrow(pw_ora$down)
+assign("pw_ora_narrow", ora_narrow, envir = globalenv())
+gsea_narrow <- pw_gsea
+gsea_narrow$result$padj <- 10^-seq(4, 2.1, length.out = nrow(gsea_narrow$result))
+assign("pw_gsea_narrow", gsea_narrow, envir = globalenv())
+bars <- function(p) {
+  plots <- if (inherits(p, "patchwork")) lapply(seq_along(p), function(i) p[[i]]) else list(p)
+  unlist(lapply(plots, function(panel) {
+    if (!length(panel$scales$scales)) return(list())
+    built <- ggplot2::ggplot_build(panel)$plot$scales
+    lapply(Filter(function(s) identical(s$get_transformation()$name, "log-10"), built$scales),
+           function(s) said(s$get_labels()))
+  }), recursive = FALSE)
+}
+checked <- 0L
+for (plot in c("enrichment_dot", "gsea_volcano", "gsea_ridge", "gsea_bar")) {
+  name <- if (startsWith(plot, "gsea")) "pw_gsea_narrow" else "pw_ora_narrow"
+  for (labels in bars(capture(plot, name, compared)$plot)) {
+    stopifnot(length(labels) >= 2L, !anyDuplicated(labels))
+    checked <- checked + 1L
+  }
+}
+stopifnot(checked >= 2L)
+# Explore's terms dot plot draws its own bar the same way.
+terms <- data.frame(term = sprintf("Term %d", 1:8), p.adjust = 10^-seq(4, 2.1, length.out = 8), Count = 8:1)
+utils::write.csv(terms, "terms.csv", row.names = FALSE)
+invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "terms.csv"), name = "terms")))
+kept <- NULL
+q$enrich_plots("enrich_dot", q$get_table("terms"), list(term = "term", padj = "p.adjust", count = "Count"),
+               function(p, ...) kept <<- p)
+labels <- bars(kept)[[1L]]
+stopifnot(length(labels) >= 2L, !anyDuplicated(labels))
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &[
+            "jsonlite",
+            "ggplot2",
+            "ggrepel",
+            "patchwork",
+            "ggridges",
+            "clusterProfiler",
+            "fgsea",
+            "PubOmixR",
+        ],
+        "a p-value colour bar's labels",
+    );
+}
+
+/// Every volcano names its two groups over its two sides (Q897), coloured
+/// as the down and up dots, even when no gene passes the fold change
+/// cutoff and PubOmixR, which names only the regions past it, leaves the
+/// names out; with the cutoff's regions shown it names each once.
+#[test]
+fn a_volcano_names_both_groups_when_no_gene_passes_the_fold_change() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{}",
+        r##"
+q <- environment(sandhill_quick)
+cb <- list(scheme = "colour_blind", higher = "#D55E00", higher_light = "#E8A673",
+           lower = "#0072B2", lower_light = "#73B1D5", unchanged = "grey70")
+small <- res
+small$log2FoldChange <- small$log2FoldChange / 5
+utils::write.csv(small, "small.csv", row.names = FALSE)
+invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "small.csv"), name = "small")))
+stopifnot(max(abs(small$log2FoldChange)) < 1)
+titles_of <- function(table, colours = NULL) {
+  kept <- NULL
+  s <- settings
+  s$colours <- colours
+  set.seed(1)
+  q$de_plots("volcano", q$get_table(table), s, NULL, function(p, ...) kept <<- p)
+  layers <- Filter(function(l) inherits(l$geom, "GeomText") && length(l$data$y) && all(l$data$y == Inf),
+                   kept$layers)
+  data.frame(label = unlist(lapply(layers, function(l) l$aes_params$label)),
+             x = unlist(lapply(layers, function(l) l$data$x)),
+             colour = unlist(lapply(layers, function(l) unname(l$aes_params$colour))))
+}
+palette <- q$change_palette()
+for (table in c("small", "res")) {
+  t <- titles_of(table)
+  stopifnot(nrow(t) == 2L, identical(t$label[order(t$x)], c("Vehicle", "R1881")))
+  stopifnot(identical(t$colour[order(t$x)], unname(palette[c("down", "up")])))
+}
+# The project's colours.
+t <- titles_of("small", cb)
+stopifnot(identical(t$colour[order(t$x)], c("#0072B2", "#D55E00")))
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &["jsonlite", "ggplot2", "ggrepel", "PubOmixR"],
+        "a volcano's group names",
+    );
+}
