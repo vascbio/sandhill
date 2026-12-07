@@ -339,7 +339,13 @@ by sentence); where an older plan differs, this wins.
   again with the step's code and the figure's options in the project's R
   session, at the size, resolution and format picked (PNG, SVG or PDF)
   (Juanjose, 2026-12-07, question 864, with question 835;
-  `docs/design/figure-options-plan.md`).
+  `docs/design/figure-options-plan.md`). Every figure of these two
+  Guides is drawn again this way, not only those with options: Read
+  quality and the two countings compared from what their steps measured,
+  Nearby genes and Motifs by running their analysis again with its files
+  written aside; the step's own pictures and files stay as they are, and
+  a note under the settings says how the figure is drawn again
+  (Juanjose, 2026-12-07, question 874).
 - A cell map is not a plot; a figure saved from one is drawn by R or
   Python, shows in the Console like any run, and opens in the plot
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell

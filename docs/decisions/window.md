@@ -672,6 +672,10 @@ differs, this wins.
   figure's options go into its script as named arguments, written even
   when they are Sandhill's, and keeping a figure with new options puts the
   Report out of date (Juanjose, 2026-12-07, question 864).
+  Reopening the analysis never reads the Report's methods.txt, at the
+  project's top, as a table, nor the sheet of reads: they are the
+  Guide's own files, not tables to explore (Juanjose, 2026-12-07,
+  question 876).
   Experiment design (Juanjose, 2026-12-07, question 845, with questions
   840–844; `docs/design/experiment-design-plan.md`, drawings in
   `docs/design/ui/experiment-design/`): the first step of the Bulk
@@ -694,7 +698,9 @@ differs, this wins.
   (question 860). Beside In batches, Batches sets how many; the sheet's
   Batch column is then filled in, every group spread over the batches
   as evenly as it can be and a person's samples kept in one batch
-  (question 860). Make the Sheet writes the request for the sequencing
+  (question 860). The samples are dealt to the batches in turn (1, 2,
+  3, 1, 2…, carrying on from one group to the next), not at random
+  (Juanjose, 2026-12-07, question 871). Make the Sheet writes the request for the sequencing
   facility as a PDF when Quarto 1.4 or later is on the device, and
   always as plain text, with the planned samples' sheet and a design
   summary, in `design/` (question 843). The answers fill Your reads and
@@ -1149,8 +1155,11 @@ differs, this wins.
   options can change its text size from 13 points, and the project can
   choose Colour-blind safe colours (Okabe and Ito's) or its own for every
   figure; when two colours a figure uses look alike to colour-blind
-  readers, its options say so and offer the safe ones. Explore's Make
-  Plots keeps the defaults.
+  readers, its options say so and offer the safe ones. Only colours
+  picked by hand under Your own warn: Sandhill's and the colour-blind
+  safe ones never do, and a pair warns only when one of its colours was
+  picked (Juanjose, 2026-12-07, question 873). Explore's Make Plots keeps
+  the defaults.
   The sample correlation heatmap's scale runs from the lowest correlation
   (down to the next 0.05) to 1 when all are above 0, in PubOmixR's blue to
   red (Juanjose, 2026-11-23; it was white to red), or in the project's
@@ -1162,7 +1171,8 @@ differs, this wins.
   without it") draws the volcano plot (`vizVolcano()`) and the plots of
   Find Enriched Pathways (`vizEnrichment()`), and runs the enrichment
   (`runEnrichment()`); Getting Ready installs it from GitHub, pinned to one
-  commit. The selected R's card shows it (Juanjose, 2026-11-26;
+  commit: 0.3.0's, which adds the text size and the pathway plots'
+  colours, since 2026-12-07 (question 875). The selected R's card shows it (Juanjose, 2026-11-26;
   `docs/design/plot-style-plan.md`): Install PubOmixR while missing, the
   installed version with Update to the pinned one while older, the version
   once ready, nothing when the check isn't available; the change goes

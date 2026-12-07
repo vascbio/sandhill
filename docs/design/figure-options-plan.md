@@ -6,7 +6,8 @@ labelled and which, the text size, the axes and the titles. Written on
 2026-12-06; Juanjose answered Q831–Q835 on 2026-12-07, each with the
 recommended choice (below), and approved the plan the same day (question
 864), to be built now, in phases (section 8). Its settled decisions
-(section 7) were written into `docs/decisions/` that day.
+(section 7) were written into `docs/decisions/` that day. Once the first
+build was shown, Juanjose answered Q873–Q876 the same day (below).
 
 Drawings, light and dark:
 [`ui/figure-options/figure-options-page.html`](ui/figure-options/figure-options-page.html).
@@ -43,6 +44,28 @@ built (question 817); they are built (`report-slides-plan.md`).
   at any size and format; the options have no size of their own.
 - **Question 864:** the plan is approved: "批准，现在开始做" (approved, start
   now).
+
+## Juanjose's answers after the first build (2026-12-07)
+
+- **Q873:** Sandhill's own colours never show the colour-blind warning.
+  It shows only when colours picked by hand under Your own look alike;
+  Colour-blind safe stays. As built, a pair of colours warns only when
+  at least one of them is neither Sandhill's nor the colour-blind safe
+  colour for its place, so Sandhill's light red against grey and the D3
+  group colours stay quiet (section 5).
+- **Q874:** the plot window's Save draws every figure of the two Guides
+  again in R at the size picked, not only those with options: Read
+  quality, the two countings compared, Nearby genes and Motifs included
+  (section 8, phase 4).
+- **Q875:** PubOmixR 0.3.0 is on its `main` on GitHub (commit
+  `44f1a001d617df233f059cff9b498b7e0af682b2`), and Sandhill's pin moved
+  to it (`PUBOMIXR` and `PUBOMIXR_VERSION` in
+  `crates/daemon/src/quick/setup.rs`).
+- **Q876:** a bug found while building: reopening a project after Write
+  the Report read the Report's `methods.txt`, at the project's top, as a
+  table and said "methods.txt: Could not read the table". A guided
+  analysis now leaves its own files there (its sheet of reads and
+  `methods.txt`) out of the tables it reads.
 
 ## Today, before this plan
 
@@ -173,11 +196,13 @@ These need PubOmixR 0.3.0, which takes their colours and a text size
 - **Read quality's figures** (RNA-seq's and ATAC-seq's) **and the two
   countings compared.** They are quality checks drawn by their own base-R
   files and rarely go in a paper. Their scripts stay for anyone who wants
-  to change them.
+  to change them. The plot window's Save still draws them again at a
+  paper's size from what their steps measured (Q874).
 - **Nearby genes and Motifs.** Their figures come out of the step's
   analysis, so drawing them again means running it again (seconds for
   Nearby genes, minutes for Motifs), and the motif heatmap is monaLisa's
-  own drawing.
+  own drawing. The plot window's Save does run it again, with its files
+  written aside, to draw them at a paper's size (Q874).
 - **The single-cell, immunofluorescence and Python Guides, and Explore a
   Table's Make Plots.** Make Plots shares the templates, so it can offer
   the same options later with its own plan; these Guides' figures are
@@ -373,7 +398,9 @@ volcano_plot(
   closer than 10 for protan or deutan readers, a line under Colours says
   "Orange and green look alike to some colour-blind readers" with Use
   Colour-Blind Safe. Sandhill works this out itself from the colours; no
-  R is needed.
+  R is needed. Only colours picked under Your own warn (Q873): Sandhill's
+  red and blue and the colour-blind safe ones never do, and a pair warns
+  only when one of its colours was picked by hand.
 
 ## 6. Old projects, and figures saved before options
 
@@ -396,7 +423,10 @@ volcano_plot(
 Written into `docs/decisions/` on 2026-12-07, when Juanjose approved the
 plan (question 864), with his answers to Q831–Q835. Each line is quoted
 as it stood, then as it reads now. `window.md` and `editor-and-kernels.md`
-changed.
+changed. After the first build, Q873 changed the colour-blind warning in
+`window.md`, Q874 the Guide figure's Save in `editor-and-kernels.md`, and
+Q875 and Q876 were added to `window.md`; each of those lines names its
+question.
 
 1. **window.md, a finished step's figures.**
    > … a finished step shows number tiles, thumbnails of its plots saved
@@ -540,7 +570,7 @@ Juanjose asks.
 - **Checked by:** the package's tests; the pictures at the defaults
   identical to 0.2.0's on the same device; `R CMD check`. Juanjose pushes
   PubOmixR, then Sandhill moves its pin (`PUBOMIXR` in
-  `crates/daemon/src/quick/setup.rs`).
+  `crates/daemon/src/quick/setup.rs`): done on 2026-12-07 (Q875).
 
 **Phase 1, the volcano and the change colours.** About 1,700 lines.
 - `crates/proto`: the options (`QuickFigure`) in `QuickSettings.figure`,
@@ -606,8 +636,17 @@ colours and text size.
   drawn. The figure opens from its step knowing which step and figure it
   is, where today `open_guide_figure` hands the plot window only the
   picture ("this figure is a saved PNG").
+- **Every figure of the two Guides** (Q874): one with options from its
+  recorded request; Nearby genes and Motifs by running their analysis
+  again with its files written aside in `.sandhill/figure-preview/`;
+  Read quality and the countings compared by their own base-R files,
+  which take the format and size asked for, from the tables their steps
+  saved. The step's own pictures and files stay as they are. The note
+  under the settings says how the figure is drawn again.
 - **Checked by:** a real-R test writing each format at a set size; an app
-  test that Save on a Guide figure asks for a new drawing.
+  test that Save on a Guide figure asks for a new drawing; a real-R test
+  that Read quality is drawn again as a PDF of the size picked; a test
+  that every figure of the two Guides has a way to be drawn again.
 
 ## 9. Risks, and what is deliberately not offered
 
