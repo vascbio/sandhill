@@ -63,6 +63,13 @@ like PR and CI.
   the right column, each plot staying where it was drawn and opening in
   the plot window; approved by Juanjose on 2026-12-07 (question 847,
   with Q821–Q826). Drawings in `docs/design/ui/remove-plots-pane/`.
+- `docs/design/experiment-design-plan.md`: Experiment design, a first
+  step of the Bulk RNA-seq and ATAC-seq Guides, used before sequencing:
+  it suggests how to prepare the samples and what to ask the sequencing
+  facility for, each suggestion with its source, and writes the
+  facility's sheet; approved by Juanjose on 2026-12-07 (Q840–Q845);
+  built in phases, Bulk RNA-seq first. Drawings in
+  `docs/design/ui/experiment-design/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

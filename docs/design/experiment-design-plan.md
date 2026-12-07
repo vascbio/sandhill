@@ -5,13 +5,15 @@ Bulk ATAC-seq Guides (both in R). It is used before any data exists: it
 asks a few questions about the samples and what the person wants to find,
 then suggests how to prepare the samples and what to ask the sequencing
 facility for, each suggestion with its reason and its source. Written on
-2026-12-06; **not approved yet**. Plan and drawings only: no app, daemon or
-R code changes until Juanjose approves.
+2026-12-06; Juanjose answered Q840–Q845 on 2026-12-07 (below) and
+approved the plan (question 845), with phase 1, Bulk RNA-seq, to be built
+first. Its settled decisions (section 9) were written into
+`docs/decisions/` that day. Nothing here is built yet.
 
-Drawings (light and dark, with the questions):
+Drawings, light and dark:
 [`ui/experiment-design/experiment-design-page.html`](ui/experiment-design/experiment-design-page.html).
-Where the drawings and this plan differ, this plan wins; where Juanjose's
-answers differ from both, his answers win.
+The page still shows every choice as it was asked; where it differs from
+this plan, this plan wins.
 
 ## What Juanjose asked (2026-12-06)
 
@@ -27,24 +29,41 @@ samples before sequencing and the basic sequencing settings.
 
 Offered a plan, he chose to have it written now (question 837).
 
+## Juanjose's answers (2026-12-07)
+
+- **Q840:** a plan starts from a new first choice, **An experiment I'm
+  planning**, on Start an Analysis's first page, "What do you have?".
+- **Q841:** all the questions on one page, with the suggestions below
+  them.
+- **Q842:** samples per group: the rule, and Work It Out.
+- **Q843:** the facility sheet as a PDF, made with Quarto 1.4 or later,
+  and as plain text.
+- **Q844:** analyses made from FASTQ files or a count table get
+  Experiment design as a skipped first step that can be filled in later.
+- **Q845:** the plan is approved; phase 1, Bulk RNA-seq, is built first.
+
 ## In short
 
 - **A new first step, Experiment design,** in both Guides. A project can
-  start from it: Start an Analysis gets **An experiment I'm planning**,
-  which makes an analysis with no data yet. Its Guide opens on Experiment
-  design; the steps after it wait for the reads.
+  start from it: Start an Analysis gets **An experiment I'm planning**
+  (question Q840), which makes an analysis with no data yet. Its Guide
+  opens on Experiment design; the steps after it wait for the reads.
+  Analyses made from data get the step too, skipped, and it can be filled
+  in later (question Q844).
 - **Short questions with plain choices** (pills, as Organism is in Your
-  reads): seven for RNA-seq, six for ATAC-seq, on one page.
+  reads): seven for RNA-seq, six for ATAC-seq, on one page (question
+  Q841).
 - **Suggestions appear under the answers:** the library, reads per sample,
   read length and single or paired reads, strandedness, samples per group,
   how to spread the work over batches, and spike-ins or UMIs when they
   matter. Each has a one-line reason, its source, and a **rule of thumb**
   mark when the number isn't one a source states.
 - **How many samples per group:** a short rule from published work, and
-  (if Juanjose wants it, question Q842) **Work It Out**, a published
-  formula worked out by Sandhill itself: no R package, nothing installed.
+  **Work It Out** (question Q842), a published formula worked out by
+  Sandhill itself: no R package, nothing installed.
 - **Make the Sheet** writes a one-page request for the sequencing facility
-  (a PDF when Quarto is there, and always plain text), the list of samples
+  (a PDF when Quarto 1.4 or later is there, and always plain text;
+  question Q843), the list of samples
   that later becomes the analysis's sample sheet, and a design summary kept
   in the project.
 - **The answers carry forward:** the organism, the groups and the sample
@@ -61,8 +80,8 @@ Offered a plan, he chose to have it written now (question 837).
   date it was checked, so it can be reviewed and updated. 28 of the 29
   sources below were read on 2026-12-06; [S28] is quoted from the
   ATAC-seq plan.
-- **Phases:** RNA-seq first (questions, suggestions, the sheet), then the
-  answers carrying into the later steps, then ATAC-seq.
+- **Phases:** RNA-seq first (questions, suggestions, the sheet; question
+  Q845), then the answers carrying into the later steps, then ATAC-seq.
 
 Words used below, once:
 - **Library:** the sample's RNA (or DNA) made ready for the sequencer.
@@ -101,8 +120,7 @@ Words used below, once:
 ### A project can start from it
 
 Start an Analysis gets a new first choice under "What do you have?"
-(question Q840 compares this with a third choice under "What do you start
-from?"):
+(question Q840):
 
 - **An experiment I'm planning:** "Before sequencing: Sandhill suggests how
   to prepare the samples and what to ask the sequencing facility for."
@@ -147,19 +165,17 @@ from?"):
 Someone who already has FASTQ files or a count table is never held up
 (question Q844):
 
-- **Recommended:** analyses made from data get Experiment design as their
-  step 1, drawn as a **skipped** step: a faint ring, "Skipped: started from
+- **Analyses made from data** get Experiment design as their step 1,
+  drawn as a **skipped** step: a faint ring, "Skipped: started from
   the reads" (or "from a count table"), as the immunofluorescence Guide
   already draws its skipped steps ("Skipped: vessels only",
   `images::skipped_row`). The Guide opens where it opens today. A press on
   the step opens it with one line, "You started from the reads, so this
   step was skipped. Fill it in to have Sandhill check the reads against
   your plan and add the plan to the report.", and **Fill In**.
-- **The other choice:** only analyses made from a plan have the step;
-  analyses made from data look exactly as today.
-- **Analyses made before this change** keep their steps and numbers either
-  way: a flag saved when an analysis is made says whether it has the step,
-  so `add_missing_steps` never adds it to an old analysis.
+- **Analyses made before this change** keep their steps and numbers: a
+  flag saved when an analysis is made says whether it has the step, so
+  `add_missing_steps` never adds it to an old analysis.
 
 ## 2. The questions
 
@@ -199,13 +215,11 @@ chromatin [S15]; one line says so when Tissue is picked.
 
 ### One page, the suggestions below (question Q841)
 
-**Recommended:** all the questions on one page, the suggestions under them,
-changing as the answers change, with a one-line summary at the top of the
-suggestions ("Poly(A), stranded · 20 to 30 million read pairs per sample ·
-paired-end 2×150, or single-end 75 · 6 per group, in pairs"). It reads like
-the other Guide steps and an answer is changed in place. **The other
-choice:** one question at a time with Back and Next, as Start an Analysis
-asks, the suggestions at the end.
+All the questions on one page, the suggestions under them, changing as
+the answers change, with a one-line summary at the top of the suggestions
+("Poly(A), stranded · 20 to 30 million read pairs per sample · paired-end
+2×150, or single-end 75 · 6 per group, in pairs"). It reads like the other
+Guide steps, and an answer is changed in place.
 
 ## 3. The suggestions, their reasons and sources
 
@@ -268,7 +282,7 @@ The rules below are written for review; section 10 says where they live.
 | Recommended | 6 | At least six biological replicates per condition, for every experiment | [S6] |
 | Small changes matter | 12 | At least 12 when finding most changed genes matters | [S6] |
 | Paired (the same person in each group) | Keep the pairs; Find changed genes compares within each person | A block design takes known differences, here between people, out of the comparison | [S19] |
-| How much the samples vary | Work It Out (section 4), if chosen | People vary more than cell lines or inbred animals | [S8], [S9] |
+| How much the samples vary | Work It Out (section 4) | People vary more than cell lines or inbred animals | [S8], [S9] |
 
 **Batches**
 
@@ -340,7 +354,7 @@ which is ENCODE's floor for repeating a description, not for finding
 changes. [S7] and RNASeqPower's manual [S8] add that more samples help more
 than more reads.
 
-**Work It Out (question Q842 asks whether to offer it).** A small panel
+**Work It Out (question Q842).** A small panel
 under the Samples suggestion, in plain words:
 
 - **The smallest change to find:** 1.5-fold · 2-fold · 3-fold.
@@ -384,8 +398,6 @@ samples (RNASeqPower says human values are often 0.4 to 1); it doesn't know
 the gene's real number of reads; it ignores batches, outliers and the
 paired comparison (which needs fewer samples); and for ATAC-seq regions it
 is rougher still. "A rough guide, not a promise."
-
-**The other choice:** the rule alone, no arithmetic.
 
 ## 5. What it produces
 
@@ -492,84 +504,84 @@ Sandhill yet:
   whether its depletion works for this species"; and later the organism
   picks the reference, as it does today.
 
-## 9. The settled decisions this touches
+## 9. The settled decisions this changes
 
-Each is changed only once Juanjose approves. Quoted as they stand, with the
-words that would replace or add to them.
+Written into `docs/decisions/` on 2026-12-07, when Juanjose approved the
+plan (question 845), with his answers to Q840–Q844. Each line is quoted
+as it stood, then as it reads now. Only `window.md` changed.
 
 1. **window.md, Start an Analysis's choices.**
    > Start an Analysis asks "What do you have?" (data from my
    > own experiment, a table someone gave me, a project folder, a study in
    > GEO; …)
 
-   Would read (if Q840 is A): Start an Analysis asks "What do you have?"
-   (an experiment I'm planning, data from my own experiment, a table
-   someone gave me, a project folder, a study in GEO; …). An experiment
-   I'm planning asks what will be sequenced (Bulk RNA-seq or Bulk
-   ATAC-seq), then its name and place with "Keep it on:", and makes an
-   analysis with no data yet, opening on Experiment design (Juanjose,
-   date, `docs/design/experiment-design-plan.md`).
-   (If Q840 is B, the next line changes instead.)
+   Now: Start an Analysis asks "What do you have?" (an experiment I'm
+   planning, data from my own experiment, a table someone gave me, a
+   project folder, a study in GEO; …). An experiment I'm planning, its
+   first choice (Juanjose, 2026-12-07, question 845, with question 840;
+   `docs/design/experiment-design-plan.md`), asks what will be sequenced
+   (Bulk RNA-seq or Bulk ATAC-seq), then its name and place with "Keep it
+   on:", and makes an analysis with no data yet, which opens on
+   Experiment design.
 
-2. **window.md, What do you start from?** (changes only if Q840 is B).
-   > Bulk RNA-seq's line names both starts, and "What
-   > do you start from?" is a step of its own: "A count table" or "FASTQ
-   > files (reads from the sequencer)".
+   "What do you start from?" (A count table, or FASTQ files) is
+   unchanged: a plan starts from Start an Analysis's first page.
 
-   Would add: or "Nothing yet: I'm planning the experiment"; Bulk
-   ATAC-seq gets the same step with FASTQ files and Nothing yet.
-
-3. **window.md, the steps before Your samples.**
+2. **window.md, the steps before Your samples.**
    > In the Guide, Your reads, Count the reads and Read quality come before
    > Your samples.
 
-   Would read: In the Guide, Experiment design, Your reads, Count the reads
-   and Read quality come before Your samples. Experiment design comes
-   first in every new Bulk RNA-seq and ATAC-seq analysis: answered in a
-   planned analysis, skipped (and fillable) in one made from data (Q844);
-   analyses made before it keep their steps.
+   Now: In the Guide, Experiment design, Your reads, Count the reads and
+   Read quality come before Your samples. Experiment design comes first
+   in every new Bulk RNA-seq and ATAC-seq analysis: answered in a planned
+   one; skipped in one made from FASTQ files or a count table, where it
+   can be filled in later (Juanjose, 2026-12-07, question 845, with
+   question 844). Analyses made before it keep their steps.
 
-4. **window.md, Bulk ATAC-seq's start and its first phase's rail.**
+3. **window.md, Bulk ATAC-seq's start and its first phase's rail.**
    > Bulk ATAC-seq starts from FASTQ on the connected server holding the
-   > reads
+   > reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)).
 
-   Would add: or from a plan made before sequencing, which continues on a
-   server when the reads come.
+   Now: … holding the reads (Juanjose, 2026-11-29, ATAC-seq plan), or from
+   a plan made before sequencing, which continues on a server when the
+   reads come (Juanjose, 2026-12-07, question 845).
 
    > The phase 1
    > screens (Juanjose, 2026-11-29, questions 382–387) show all ten step
    > names with the seven later ones faint.
 
-   Would read: … show all eleven step names, Experiment design first, with
-   the seven later ones faint. (The code's `atac_later_rows` numbers the
-   later steps from 5 instead of 4.)
+   Now: … show all eleven step names, Experiment design first, with the
+   seven later ones faint (ten until Experiment design came first,
+   2026-12-07, question 845). For the code: `atac_later_rows` numbers the
+   later steps from 5 instead of 4.
 
-5. **window.md, the Report.**
+4. **window.md, the Report.**
    > The slides place the step's saved pictures as they are
    > and need no R; results come first, then the quality figures under
    > "Quality", one methods slide per step and the references.
 
-   Would add: When Experiment design was answered, its methods paragraph
-   comes first in the report and its methods slide first among them.
+   Now followed by: When Experiment design was answered, its methods
+   paragraph comes first in the report and its methods slide first among
+   the methods slides (Juanjose, 2026-12-07, question 845).
 
-6. **window.md, everything without an AI account.**
+5. **window.md, everything without an AI account.**
    > They run Sandhill's own R templates (R only);
    > everything works without an AI account.
 
-   Unchanged; the new decision says the same of Experiment design, which
-   needs no R either.
+   Unchanged; the new decision below says the same of Experiment design,
+   which needs no R either.
 
-7. **window.md, human and mouse.**
+6. **window.md, human and mouse.**
    > **Focus on human and mouse; other species and own files stay as
    > options, never tested**
 
    Unchanged; section 8 follows it.
 
-8. **look.md.** Nothing changes: the step uses the existing pills (Kit's
+7. **look.md.** Nothing changes: the step uses the existing pills (Kit's
    small tabs), Sandhill's Button, the Guide's cards and the skipped-row
    look the immunofluorescence Guide already has.
 
-9. **agents.md, the built-in guides removed on 2026-11-27.**
+8. **agents.md, the built-in guides removed on 2026-11-27.**
    > Built-in bioinformatics guides (Juanjose, 2026-11-27): "remove all those
    > built-in guides. There're many good guides. User can install whatever they
    > likes." … Start an
@@ -579,14 +591,41 @@ words that would replace or add to them.
    own rules and sources; it is not a guide given to the AI helpers, and
    the helpers don't read it.
 
-**New decision to add to window.md** (after approval, with Juanjose's
-answers): Experiment design (Juanjose, date,
-`docs/design/experiment-design-plan.md`): the first step of the Bulk
-RNA-seq and ATAC-seq Guides; its questions, the suggestions with their
-reasons, sources and rule-of-thumb marks; the sample-size rule (and Work It
-Out); Make the Sheet's files; the answers carried into Your reads and
-compared with the reads, the reads winning; the faint steps for kinds
-Sandhill can't analyse; advice only, the facility's first.
+**The new decision in window.md,** after the Report's:
+
+> Experiment design (Juanjose, 2026-12-07, question 845, with questions
+> 840–844; `docs/design/experiment-design-plan.md`, drawings in
+> `docs/design/ui/experiment-design/`): the first step of the Bulk
+> RNA-seq and ATAC-seq Guides, used before sequencing. Its questions are
+> answered with pills on one page, the suggestions under them changing
+> as the answers change (question 841): the library, reads per sample,
+> read length and single or paired reads, strandedness, samples per
+> group, batches, and spike-ins or UMIs when they matter, each with a
+> one-line reason, its source and the date it was checked, and "rule of
+> thumb" when its number isn't one a source states. The rules are one
+> file of Sandhill's own, worked out by the daemon: the step needs no R,
+> Python, server or AI account. Samples per group always gives the rule
+> (at least 3, 6 recommended, 12 when small changes matter) and offers
+> Work It Out, Hart et al.'s published formula worked out by Sandhill
+> itself, never below 3, with its limits said under the answer
+> (question 842). Make the Sheet writes the request for the sequencing
+> facility as a PDF when Quarto 1.4 or later is on the device, and
+> always as plain text, with the planned samples' sheet and a design
+> summary, in `design/` (question 843). The answers fill Your reads and
+> are compared with the reads: where they differ, the reads win, one
+> plain line in the step that sees it says so, never a warning of its
+> own, and the report says both. Kinds Sandhill can't analyse yet (small
+> RNA; splicing, isoforms and new transcripts; ATAC-seq footprints and
+> nucleosome positions) still get the advice and the sheet, with one
+> line saying so; for small RNA the steps after Your reads stay faint.
+> It is advice only: it never blocks, names no kit, price or sequencer,
+> and says the facility's own advice comes first. Built in phases: Bulk
+> RNA-seq first (question 845), then the answers carried into the later
+> steps, then Bulk ATAC-seq.
+
+The plan also joined `CLAUDE.md`'s list of design docs on 2026-12-07.
+`docs/protocol.md` gets the new calls (making a planned analysis, saving
+the answers, making the sheet) as each phase is built.
 
 ## 10. The code to build
 
@@ -655,8 +694,7 @@ Sandhill can't analyse; advice only, the facility's first.
   nucleosome lines.
 - **Checked by:** the same; human data only.
 
-Work It Out, if chosen (Q842), is part of phase 1 (about 150 lines with its
-tests).
+Work It Out (Q842) is part of phase 1 (about 150 lines with its tests).
 
 ## 11. Risks
 
@@ -680,30 +718,13 @@ tests).
   suggestion keeps the suggestion and its reason in view and goes on.
 - **Built-in advice after removing built-in guides (2026-11-27).** Those
   were guides for the AI helpers; this is a Guide step with sources, read
-  by people. If Juanjose prefers no built-in advice at all, the step can
-  keep only the questions, the carry-over and the sheet.
+  by people.
 - **Untested species.** Zebrafish, rat and own files get the same rules,
   written but never tested, as the decision of 2026-11-28 says.
 - **An older Sandhill opening a new analysis** would not know the new step
   or the design record. The app and the daemon update together, as today.
 - **Scope.** Single-cell and microscope planning are left out on purpose;
   each would need its own questions (cells per sample, chemistry, fields).
-
-## Questions on the drawings page
-
-- **Q840:** Where a plan starts in Start an Analysis: a first choice "An
-  experiment I'm planning" (recommended), or a third choice under "What do
-  you start from?".
-- **Q841:** The questions on one page with the suggestions below
-  (recommended), or one question at a time.
-- **Q842:** How many samples: the rule and Work It Out (recommended), or
-  the rule alone.
-- **Q843:** The facility sheet: PDF and plain text (recommended; the PDF
-  needs Quarto 1.4 or later), plain text only, or plain text and an HTML
-  page to print.
-- **Q844:** Analyses made from data: Experiment design as a skipped first
-  step that can be filled in (recommended), or no step.
-- **Q845:** Approve this plan, with RNA-seq first.
 
 ## Sources
 

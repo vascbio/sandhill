@@ -440,16 +440,26 @@ differs, this wins.
   that the user's own choice is kept (Juanjose, 2026-11-29, question 396).
   A project saved on Plots opens on the AI, with the rest as saved
   (Juanjose, 2026-12-07, question 847). Ordinary projects have no
-  Guide tab. Start an Analysis asks "What do you have?" (data from my
-  own experiment, a table someone gave me, a project folder, a study in
-  GEO; from 2026-12-01 to 2026-12-06 a project folder was Open Folder…,
-  beside them on the Start page); bulk RNA-seq from a count table, and
-  single-cell RNA-seq with Seurat from Cell Ranger output (Juanjose,
-  2026-11-21).
+  Guide tab. Start an Analysis asks "What do you have?" (an experiment
+  I'm planning, data from my own experiment, a table someone gave me, a
+  project folder, a study in GEO; from 2026-12-01 to 2026-12-06 a
+  project folder was Open Folder…, beside them on the Start page); bulk
+  RNA-seq from a count table, and single-cell RNA-seq with Seurat from
+  Cell Ranger output (Juanjose, 2026-11-21). An experiment I'm planning,
+  its first choice (Juanjose, 2026-12-07, question 845, with question
+  840; `docs/design/experiment-design-plan.md`), asks what will be
+  sequenced (Bulk RNA-seq or Bulk ATAC-seq), then its name and place
+  with "Keep it on:", and makes an analysis with no data yet, which
+  opens on Experiment design.
   Bulk RNA-seq also starts from FASTQ on the device that holds the reads
   (Juanjose, 2026-11-27, [Bulk RNA-seq from FASTQ files](../design/fastq-bulk-plan.md)).
-  In the Guide, Your reads, Count the reads and Read quality come before
-  Your samples. People may name sample groups while counting runs.
+  In the Guide, Experiment design, Your reads, Count the reads and Read
+  quality come before Your samples. Experiment design comes first in
+  every new Bulk RNA-seq and ATAC-seq analysis: answered in a planned
+  one; skipped in one made from FASTQ files or a count table, where it
+  can be filled in later (Juanjose, 2026-12-07, question 845, with
+  question 844). Analyses made before it keep their steps. People may
+  name sample groups while counting runs.
   Its screens (Juanjose, 2026-11-27: the drawings in
   `docs/design/ui/fastq-bulk/screens-page.html`, built as drawn; phase 1
   built the same day). Bulk RNA-seq's line names both starts, and "What
@@ -589,15 +599,19 @@ differs, this wins.
   4 of 12 samples", "Counts ready" or "Stopped: no space left"; the
   macOS notification names the analysis and the server.
   Bulk ATAC-seq starts from FASTQ on the connected server holding the
-  reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)).
+  reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)),
+  or from a plan made before sequencing, which continues on a server
+  when the reads come (Juanjose, 2026-12-07, question 845).
   Your reads confirms the groups and replicates before Find the peaks.
   The first phase then opens Read quality with MultiQC and ataqv for the
   Viewer. The run resumes with Continue Finding Peaks. After a reference
   download fails, Find the peaks offers the same Download on This Mac
   and Send; Continue Finding Peaks then uses the checked files
   (Juanjose, 2026-12-06). The phase 1
-  screens (Juanjose, 2026-11-29, questions 382–387) show all ten step
-  names with the seven later ones faint. The provisional 8-core, 32-GB
+  screens (Juanjose, 2026-11-29, questions 382–387) show all eleven step
+  names, Experiment design first, with the seven later ones faint (ten
+  until Experiment design came first, 2026-12-07, question 845). The
+  provisional 8-core, 32-GB
   estimate warns and lets the run start. When only one sample has
   peaks, Find the peaks finishes and Read quality opens. Measurements
   a single-end sample lacks show a dash with one explanatory line.
@@ -635,10 +649,42 @@ differs, this wins.
   button: scripts/00-whole-analysis.R runs every step again into
   results-again/. The slides place the step's saved pictures as they are
   and need no R; results come first, then the quality figures under
-  "Quality", one methods slide per step and the references. Each figure's
+  "Quality", one methods slide per step and the references. When
+  Experiment design was answered, its methods paragraph comes first in
+  the report and its methods slide first among the methods slides
+  (Juanjose, 2026-12-07, question 845). Each figure's
   script is a named call to a drawing function in
   scripts/sandhill-figures.R; every figure in the deck has one, RNA-seq's
   Read quality and the two countings included (question 829).
+  Experiment design (Juanjose, 2026-12-07, question 845, with questions
+  840–844; `docs/design/experiment-design-plan.md`, drawings in
+  `docs/design/ui/experiment-design/`): the first step of the Bulk
+  RNA-seq and ATAC-seq Guides, used before sequencing. Its questions are
+  answered with pills on one page, the suggestions under them changing
+  as the answers change (question 841): the library, reads per sample,
+  read length and single or paired reads, strandedness, samples per
+  group, batches, and spike-ins or UMIs when they matter, each with a
+  one-line reason, its source and the date it was checked, and "rule of
+  thumb" when its number isn't one a source states. The rules are one
+  file of Sandhill's own, worked out by the daemon: the step needs no R,
+  Python, server or AI account. Samples per group always gives the rule
+  (at least 3, 6 recommended, 12 when small changes matter) and offers
+  Work It Out, Hart et al.'s published formula worked out by Sandhill
+  itself, never below 3, with its limits said under the answer
+  (question 842). Make the Sheet writes the request for the sequencing
+  facility as a PDF when Quarto 1.4 or later is on the device, and
+  always as plain text, with the planned samples' sheet and a design
+  summary, in `design/` (question 843). The answers fill Your reads and
+  are compared with the reads: where they differ, the reads win, one
+  plain line in the step that sees it says so, never a warning of its
+  own, and the report says both. Kinds Sandhill can't analyse yet (small
+  RNA; splicing, isoforms and new transcripts; ATAC-seq footprints and
+  nucleosome positions) still get the advice and the sheet, with one
+  line saying so; for small RNA the steps after Your reads stay faint.
+  It is advice only: it never blocks, names no kit, price or sequencer,
+  and says the facility's own advice comes first. Built in phases: Bulk
+  RNA-seq first (question 845), then the answers carried into the later
+  steps, then Bulk ATAC-seq.
   Both counts (built 2026-11-28, phase 4b of the plan): Read quality ends
   with "Both counts, side by side": two cards with Use These Counts, per
   sample, per gene with the figure and the genes that differ most, the
