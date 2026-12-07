@@ -1298,6 +1298,136 @@ open HTML with `serve_page`, or PDFs with the existing file-preview calls.
 {"type": "terminal", "terminal": {"terminal": "job-id", "exit": {"code": 0, "ended_ms": 42}, "output_paths": ["/data/project/report.html"]}}
 ```
 
+### Experiment design
+
+The Bulk RNA-seq Guide's first step, used before sequencing
+(`docs/design/experiment-design-plan.md`). Connect to the daemon on the
+device the plan is kept on; text paths are on that device. In Rust the
+requests are in `Call` and the types in `crates/proto/src/design.rs`.
+No kernel, R, Python or AI helper runs: the daemon works the
+suggestions out from its own rules (`assets/quick/design-rules.json`).
+
+| Method | Parameters | Result |
+|---|---|---|
+| `guided_create_plan` | `kind`, `parent`, `name` | Absolute project path |
+| `guided_design_advice` | `answers` | `DesignAdvice` |
+| `guided_design_save` | `project`, `answers` | `DesignAdvice` |
+| `guided_design_sheet` | `project` | `DesignSheet` |
+| `guided_plan_reads` | `project`, `selection` | `GuidedAnalysis` |
+| `guided_plan_counts` | `project`, `counts` (an absolute path) | `GuidedAnalysis` |
+
+**A plan.** `guided_create_plan` makes `parent/name` with `design/`,
+`data/` and `results/` empty, the Explore card and the record, and
+trusts the new folder. Only `kind: "bulk-rnaseq"` is accepted ("Only
+Bulk RNA-seq can be planned in Sandhill for now."). The name is refused
+as `guided_create` refuses it ("A folder named “…” is already there.
+Choose another name.", a name with `/` or `:` or a leading dot, a
+parent that isn't a folder or can't be written). The record's `design`
+is `{start: "planned", answers}` with the first answers: nothing picked,
+groups `Control` 3 and `Treated` 3. Its steps are the FASTQ order with
+`design` first (`design`, `reads`, `count-reads`, `read-quality`,
+`samples`, `quality`, `changed`, `pathways`, `report`), all `not-run`,
+until the reads or a count table come.
+
+**The record.** `GuidedAnalysis.design` is set when an analysis is made
+and says whether it has the step. Every new Bulk RNA-seq analysis has
+it: `start: "planned"` from `guided_create_plan`, `start: "from-data"`
+from `guided_create`, `create_reads` and `guided_create_geo`. Records
+made before the step have none and never get it. A `from-data` design
+with no `answers` is the skipped step; `guided_design_save` fills it in.
+Its other fields are `suggestions` (as last shown), `rules_version`,
+`rules_checked`, `sheet` (what Make the Sheet last wrote) and
+`compared` (one line per way the reads differ from the plan, once they
+came). The daemon owns the field and the `design` step: `guided_save`
+keeps both as stored.
+
+**Answers.** Every field may be left out. `samples` (`cells`,
+`tissue`, `whole-blood`); `kept` (`fresh`, `frozen`, `ffpe`; tissue
+only for `ffpe`); `rich_in_blood` (tissue); `collected_in` (whole blood:
+`rna-tubes`, `ordinary`, `not-yet`); `organism` (`human`, `mouse`,
+`zebrafish`, `rat`, `own`); `find` (`changed`, `low-expressed`,
+`splicing`, `new-transcripts`); `rna` (`mrna`, `all`, `small`);
+`amount` (`over-100`, `10-to-100`, `under-10`, `not-measured`);
+`quality` (`rin-over-7`, `rin-5-to-7`, `rin-under-5`, or for FFPE
+`dv200-over-55`, `dv200-30-to-55`, `dv200-under-30`; `not-measured`
+either way); `groups` (`[{name, samples}]`); `paired`; `collected`
+(`at-once`, `in-batches`); and Work It Out's `work_it_out` (`{fold,
+variation}`, `variation` `inbred`, `people` or `not-sure`). Answers that
+don't apply (how whole blood is kept, say) are ignored.
+
+**Advice.** `guided_design_advice` saves nothing and never fails.
+`DesignAdvice` has `complete` (every question needed is answered),
+`summary` and `rail` (the page's and the rail's short lines),
+`suggestions`, `work_it_out` (`[{fold, people, inbred}]` for 1.5, 2 and
+3-fold changes, each at least 3), `work_it_out_sources`,
+`rules_version` and `rules_checked`. Until `complete`, `suggestions` is
+empty. Each suggestion has `rule`, `setting`, `label`, `group`
+(`suggest`, `prepare` for Before sequencing, or `note`), `suggest`,
+`why`, `sources` (`{id, short, url}`), `rule_of_thumb`, `checked` and,
+for reads, `min_reads` (the lower bound Read quality compares with the
+median).
+
+`guided_design_save` stores the answers and the suggestions they get,
+and returns the same `DesignAdvice`. When the answers change (Work It
+Out's choices aside) after the sheet was made, the `design` step goes
+back to `not-run`; nothing else changes, and no later step is put out of
+date. A record with no `design` is refused ("This analysis has no
+Experiment design step.").
+
+**Make the Sheet.** `guided_design_sheet` needs the folder trusted
+("Restricted Mode: trust the folder … to make the sequencing sheet").
+It refuses a record with no `design` (as above), one not filled in
+("Fill in Experiment design first."), answers that aren't complete
+("Answer every question first: the sheet needs them all.") and a
+`design` that is a link ("design/ isn't a folder in the analysis.").
+It writes `design/sequencing-request.txt`, `design/samples.csv`
+(`sample,group`, then `person` when paired and an empty `batch` when
+collected in batches) and `design/design.md`, then the PDF from a
+Markdown-only `.qmd` with Quarto's Typst output, found as previews find
+Quarto; the `.qmd` is removed afterwards. `DesignSheet` has `files` (the
+three), `pdf` (`design/sequencing-request.pdf`, when made), `note` (why
+there is none: no Quarto, a Quarto older than 1.4, or "The PDF wasn't
+made; the plain text has everything." with Quarto's last lines) and
+`date`. The step becomes `done`, with `sentence` the summary,
+`facts.rail` the rail's line, `methods` the report's paragraph and the
+files as `outputs`. The paragraph starts "The experiment was planned in
+Sandhill before sequencing" for a plan and "The experiment's design was
+recorded in Sandhill after sequencing" otherwise; the report puts it
+first among the methods, and the slides a "Methods: Experiment design"
+slide first. When the analysis has reads, `compared` is worked out
+again, the paragraph ends "As sequenced: …" and `design.md` gets an
+"As sequenced" section.
+
+**When the reads come.** `guided_plan_reads` takes a `selection` as
+`create_reads` does, normally the plan's `design/samples.csv` as
+`sample_sheet`, and needs the folder trusted ("… to use the reads for
+the plan"). It refuses an analysis that already has reads or a count
+table ("This analysis already has its reads or a count table."), one
+not filled in ("Fill in Experiment design first."), a small RNA plan
+("Sandhill can’t analyse small RNA yet: the plan and its sheet are kept,
+and the reads aren’t counted here.") and a selection `create_reads`
+would refuse. It links the reads into `data/` as `create_reads` does,
+marks `reads` done with `data/reads.csv` as its output, sets the card's
+organism and sources, and records `compared`: the planned samples
+missing or new ("Planned 12 samples; 11 arrived. P4_T is missing.", "None
+of the samples is named as planned: Your reads matches the sample sheet
+to them.") and single-end reads where the plan needs pairs (splicing,
+isoforms, new transcripts). The reads win: these are notes, never
+warnings. The `design` step's paragraph gets the "As sequenced"
+sentence and `design.md` its section. The steps after it are today's
+FASTQ steps; Read quality's notes from the plan (stranded, and the
+reads' median against `min_reads`) are `design_quality_notes` in
+`crates/proto/src/design.rs`, worked out from the record.
+
+`guided_plan_counts` (Use a Count Table Instead…) needs the folder
+trusted ("… to use the count table for the plan") and refuses an
+analysis that already has reads or a count table (as above), a path
+that isn't absolute, a file, or a table Sandhill reads, and a link it
+can't make ("cannot link … into the analysis"). It links the table as
+the `counts` input, `data/<file name>`, and the steps become
+`design`, `samples`, `quality`, `changed`, `pathways` and `report`,
+keeping the plan.
+
 ### RNA-seq from FASTQ
 
 Connect to the daemon on the device holding the FASTQ files. Text paths
