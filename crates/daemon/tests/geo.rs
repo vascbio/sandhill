@@ -3403,6 +3403,9 @@ async fn check_r_steps(client: &Client, folder: &str, r: &RKernel) {
             }],
             normalized: "normalized".into(),
             directory: "results".into(),
+            library_sizes: None,
+            normalise: None,
+            annotation_file: None,
         }),
     })
     .await
@@ -3618,6 +3621,9 @@ async fn check_author_r_steps(client: &Client, folder: &str, r: &RKernel) {
             }],
             normalized: "normalized".into(),
             directory: "results".into(),
+            library_sizes: None,
+            normalise: None,
+            annotation_file: None,
         }),
     })
     .await

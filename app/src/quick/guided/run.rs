@@ -148,7 +148,16 @@ impl Workbench {
                 }
                 _ => {}
             }
-            return;
+            // The steps after the peaks are the bulk Guide's, on regions.
+            if matches!(
+                id,
+                GuidedStepId::Reads | GuidedStepId::FindPeaks | GuidedStepId::ReadQuality
+            ) {
+                return;
+            }
+            if id == GuidedStepId::Samples {
+                self.atac_group_factor();
+            }
         }
         if id == GuidedStepId::Samples {
             self.sc_maybe_read();
@@ -452,7 +461,7 @@ impl Workbench {
 
     /// Loads the count table again from `data/`, so a step never works on
     /// what the Console changed, and restores the labels saved on the card.
-    fn guided_load_counts(&self) -> Option<(Vec<QuickRequest>, QuickCardTable)> {
+    pub(crate) fn guided_load_counts(&self) -> Option<(Vec<QuickRequest>, QuickCardTable)> {
         self.with_quick_untracked(|q| {
             let table = counts_table(q)?.clone();
             let analysis = q.analysis.as_ref()?;
@@ -695,12 +704,26 @@ impl Workbench {
     fn guided_changed_plots(&self, tables: Vec<(String, String)>) -> Vec<(QuickRequest, String)> {
         self.with_quick_untracked(|q| {
             let mut plots = Vec::new();
+            let atac = q
+                .analysis
+                .as_ref()
+                .filter(|a| super::atac_steps::is_atac(a));
             for (table, label) in tables {
                 let Some(card_table) = q.card.tables.iter().find(|t| t.name == table) else {
                     continue;
                 };
-                let settings = settings(&q.card, card_table, "");
-                for plot in [QuickPlot::Volcano, QuickPlot::Ma, QuickPlot::ResultsHeatmap] {
+                let mut settings = settings(&q.card, card_table, "");
+                // Regions: the MA plot first, said as opened and closed.
+                let order = if let Some(analysis) = atac {
+                    super::atac_steps::plot_settings(
+                        &mut settings,
+                        super::atac_steps::nearby_ran(analysis),
+                    );
+                    [QuickPlot::Ma, QuickPlot::Volcano, QuickPlot::ResultsHeatmap]
+                } else {
+                    [QuickPlot::Volcano, QuickPlot::Ma, QuickPlot::ResultsHeatmap]
+                };
+                for plot in order {
                     if plot == QuickPlot::Ma && settings.mean.is_none() {
                         continue;
                     }
@@ -854,9 +877,41 @@ impl Workbench {
             self.quick_input(|i| i.max_size),
         );
         self.with_quick_untracked(|q| {
-            let choices = typed_choices(&q.card.enrichment, &term_padj, &min_size, &max_size)?;
+            let mut choices = typed_choices(&q.card.enrichment, &term_padj, &min_size, &max_size)?;
             let loaded = q.tables.iter().find(|t| t.name == table.name);
-            enrich_request(&q.card, table, loaded, &choices, taken)
+            let Some(analysis) = q
+                .analysis
+                .as_ref()
+                .filter(|a| super::atac_steps::is_atac(a))
+            else {
+                return enrich_request(&q.card, table, loaded, &choices, taken);
+            };
+            // Regions: the genes nearest to opened and to closed regions,
+            // by their Ensembl IDs, for the organism the reads came from;
+            // GSEA isn't offered, since regions give no ranking of genes.
+            let mut card = q.card.clone();
+            if card.organism.as_ref().and_then(Known::usable).is_none() {
+                let organism = analysis.reads.as_ref().map(|r| r.selection.organism);
+                card.organism = match organism {
+                    Some(sandhill_proto::ReadsOrganism::Human) => Some(Known::told("human".into())),
+                    Some(sandhill_proto::ReadsOrganism::Mouse) => Some(Known::told("mouse".into())),
+                    _ => None,
+                };
+            }
+            let mut regions = table.clone();
+            regions.gene = Some(Known::told(super::atac_steps::NEAREST_GENE_ID.into()));
+            regions.gene_ids = Some(Known::told(sandhill_proto::GeneIds::Ensembl));
+            if choices.method.is_gsea() {
+                choices.method = sandhill_proto::QuickEnrichMethod::ClusterProfiler;
+            }
+            let mut request = enrich_request(&card, &regions, loaded, &choices, taken)?;
+            if let QuickRequest::Enrich { settings, .. } = &mut request {
+                settings.regions = Some(sandhill_proto::QuickEnrichRegions {
+                    place: super::atac_steps::PLACE.into(),
+                    promoters_only: q.atac_promoters_only,
+                });
+            }
+            Ok(request)
         })
         .unwrap_or(Err("R isn't ready yet."))
     }

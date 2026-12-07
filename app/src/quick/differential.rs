@@ -124,6 +124,9 @@ pub struct DeForm {
     /// A guided analysis with three or more groups starts with each group
     /// against the reference, so no group is left out (Juanjose, 2026-11-21).
     pub each_by_default: bool,
+    /// ATAC-seq: usable fragments (DiffBind's default) or the counts in the
+    /// regions.
+    pub normalise: sandhill_proto::QuickNormalise,
 }
 
 #[derive(Clone, PartialEq)]
@@ -780,6 +783,9 @@ impl DeForm {
                 outputs,
                 normalized,
                 directory: "results".into(),
+                library_sizes: None,
+                normalise: None,
+                annotation_file: None,
             }),
         })
     }

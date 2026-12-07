@@ -51,7 +51,7 @@ pub fn counted(analysis: &GuidedAnalysis) -> bool {
     analysis
         .steps
         .iter()
-        .find(|s| s.id == GuidedStepId::CountReads)
+        .find(|s| s.id == count_step(analysis))
         .is_some_and(|s| matches!(s.status, GuidedStatus::Done | GuidedStatus::Warning))
         && if is_cell_reads(analysis) {
             analysis
@@ -71,14 +71,27 @@ pub fn state_has_counts(state: &ReadsRunState) -> bool {
     state.counts.is_some() || state.completed_samples > 0 && !state.assignments_wait_for_counts
 }
 
-/// Steps after Count the reads wait for the counts.
+/// The step that makes the counts: Count the reads, or for ATAC-seq Find
+/// the peaks, whose hand-over makes the region counts the `counts` input.
+pub fn count_step(analysis: &GuidedAnalysis) -> GuidedStepId {
+    if analysis.kind == GuidedKind::BulkAtacseq {
+        GuidedStepId::FindPeaks
+    } else {
+        GuidedStepId::CountReads
+    }
+}
+
+/// Steps after the counting step wait for the counts.
 pub fn waits_for_counts(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
     if !is_reads(analysis) || counted(analysis) {
         return false;
     }
     let order = analysis.step_order();
     let at = |id| order.iter().position(|s| *s == id);
-    matches!((at(id), at(GuidedStepId::CountReads)), (Some(a), Some(c)) if a > c)
+    let counting = count_step(analysis);
+    // ATAC-seq's Read quality reads the run's own measurements.
+    !(counting == GuidedStepId::FindPeaks && id == GuidedStepId::ReadQuality)
+        && matches!((at(id), at(counting)), (Some(a), Some(c)) if a > c)
 }
 
 /// The Guide header's chips for a FASTQ analysis: one for the reads

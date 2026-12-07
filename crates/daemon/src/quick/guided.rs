@@ -763,7 +763,8 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     let earlier = analysis.report_file.clone();
     analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));
     analysis.report_file = Some(file.clone());
-    let methods = (analysis.language == GuidedLanguage::Python)
+    let methods = (analysis.language == GuidedLanguage::Python
+        || analysis.kind == GuidedKind::BulkAtacseq)
         .then(|| report_methods(&analysis, &completed_steps(&analysis)).join("\n\n"))
         .filter(|text| !text.is_empty())
         .or_else(|| super::reads::summary::quick_methods(&analysis, &completed_steps(&analysis)));
@@ -1144,6 +1145,24 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
             compare_report(&mut out, step);
             continue;
         }
+        if analysis.kind == GuidedKind::BulkAtacseq
+            && matches!(step.id, GuidedStepId::NearbyGenes | GuidedStepId::Motifs)
+        {
+            // Nearby genes and Motifs take minutes to tens of minutes: the
+            // report shows the figures and tables they saved.
+            for figure in &step.figures {
+                if run::figure_file(&figure.file) {
+                    out.push_str(&format!("![{}]({})\n\n", figure.label, figure.file));
+                }
+            }
+            for file in step.outputs.iter().filter(|file| file.ends_with(".csv")) {
+                let file = serde_json::to_string(file).expect("a string always serializes");
+                out.push_str(&format!(
+                    "```{{r}}\n#| echo: false\nknitr::kable(utils::head(utils::read.csv({file})))\n```\n\n"
+                ));
+            }
+            continue;
+        }
         if analysis.kind == GuidedKind::SingleCell && step.id == GuidedStepId::Pathways {
             pathways_report(&mut out, step);
             continue;
@@ -1311,6 +1330,12 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
     } else {
         methods.extend(
             done.iter()
+                // ATAC-seq's paragraph on the peaks says what Find the
+                // peaks recorded, and more.
+                .filter(|step| {
+                    !(analysis.kind == GuidedKind::BulkAtacseq
+                        && step.id == GuidedStepId::FindPeaks)
+                })
                 .filter_map(|step| step.methods.as_deref())
                 .map(str::trim)
                 .filter(|text| !text.is_empty())
@@ -1567,7 +1592,26 @@ fn step_chunks(
 
 /// What each step is for and how to read its figures, in the report.
 fn explanation(kind: GuidedKind, language: GuidedLanguage, id: GuidedStepId) -> &'static str {
+    let atac = kind == GuidedKind::BulkAtacseq;
     match id {
+        GuidedStepId::Samples if atac => {
+            "This step reads the consensus region counts, one row per region where the samples' DNA was open, and says which group each sample belongs to. The groups were set with the reads, before the peaks were found; the first group is the reference, and fold changes say how much more or less open a region is in another group."
+        }
+        GuidedStepId::Quality if atac => {
+            "Before looking for changed regions, this step checks that the samples can be compared. The library sizes plot shows each sample's usable fragments, the part counted in the consensus regions darker; a sample with far fewer fragments than the others gives less reliable counts. The count distribution shows one box per sample for log2(raw count + 1) across its regions. In the PCA plot samples with similar accessibility lie close together, and the correlation heatmap shows how alike each pair of samples is: samples of the same group should sit together, apart from the other groups."
+        }
+        GuidedStepId::NearbyGenes => {
+            "Each consensus region is given the gene whose start is nearest, its distance from that start, and where it falls: at a promoter (within 3 kb of a gene start), in a UTR, exon or intron, just downstream of a gene, or between genes. Most of a cell's open DNA sits away from gene starts, in introns and between genes, where enhancers are. A region's nearest gene is a guess at the gene it acts on, not proof."
+        }
+        GuidedStepId::Changed if atac => {
+            "This step tests every consensus region for a difference in accessibility between the groups compared, and adjusts the p-values for testing many regions at once. Counts are normalised by each sample's usable fragments, DiffBind's default. The MA plot comes first: most regions should sit on the zero line, and a cloud lifted above or below it means the normalising doesn't suit the study. In the volcano plot each dot is a region: further right it opened, further left it closed, higher up means stronger evidence; labels are the regions' nearest genes."
+        }
+        GuidedStepId::Motifs => {
+            "Motifs are the short DNA words transcription factors bind. The changed regions are split into bins by fold change, the closed regions in two and the opened in three, and the 200 bases around each region's summit are searched for JASPAR 2024's core vertebrate motifs. monaLisa's test, which follows HOMER's, asks which motifs are more common in a bin than in the other bins, correcting for GC content. In the heatmap a darker cell means a smaller adjusted p-value. Factors of one family bind nearly the same word, so a motif points to a family more than to one factor."
+        }
+        GuidedStepId::Pathways if atac => {
+            "This step asks which groups of genes, such as Gene Ontology terms or pathways, stand out among the genes nearest to changed regions. The genes nearest to opened regions and those nearest to closed regions are tested apart, against every gene nearest to a tested region. In its dot plots each row is a term: further right means a larger share of the genes is in it, a bigger dot means more genes, and a stronger colour a smaller adjusted p-value. Genes with long stretches of DNA around them collect more regions, which the background only partly corrects."
+        }
         GuidedStepId::Samples if kind == GuidedKind::SingleCell => {
             "Each filtered Cell Ranger matrix is one sample. It records how many molecules of each gene were counted in each cell. The gene names can sometimes indicate the organism, and the sample sheet can name the condition each sample came from."
         }
@@ -1609,6 +1653,9 @@ fn explanation(kind: GuidedKind, language: GuidedLanguage, id: GuidedStepId) -> 
         }
         GuidedStepId::Names => {
             "The names are the user's interpretations of the clusters from their marker genes, not verified cell identities. A cluster can remain Unknown when the evidence is weak."
+        }
+        GuidedStepId::ReadQuality if atac => {
+            "These measurements describe each sample's library by ENCODE's ATAC-seq standards: the usable fragments left after nf-core's filters, the share of reads on the mitochondrial chromosome, the share that are not duplicates, the fragment sizes (open DNA under 100 bases, one nucleosome around 200), TSS enrichment (the signal at gene starts against their surroundings) and FRiP (the share of fragments in the consensus regions)."
         }
         GuidedStepId::ReadQuality => {
             "These measurements describe how each sample's reads were trimmed and counted. The share counted uses the trimmed reads. The ribosomal and mitochondrial shares use the unrounded counts Salmon assigned to transcripts. Duplication is estimated within each lane and averaged by read depth. High duplication alone is common in highly expressed RNA."
@@ -2837,6 +2884,7 @@ mod tests {
                 object: format!("{table}_pathways"),
                 tables: vec![format!("{table}_go_up"), format!("{table}_go_down")],
                 directory: "results".into(),
+                regions: None,
             }),
         };
         let differential = QuickRequest::Differential {
@@ -2860,6 +2908,9 @@ mod tests {
                 outputs: vec![output("metastasis"), output("GBM")],
                 normalized: "counts_normalized".into(),
                 directory: "results".into(),
+                library_sizes: None,
+                normalise: None,
+                annotation_file: None,
             }),
         };
         let (m, g) = ("counts_metastasis_vs_control", "counts_GBM_vs_control");
@@ -2989,6 +3040,7 @@ mod tests {
                 object: "gsea".into(),
                 tables: vec!["gsea_sets".into()],
                 directory: "results".into(),
+                regions: None,
             }),
         }];
         save(&project, analysis).unwrap();

@@ -90,12 +90,26 @@ fn number(wb: &Workbench, value: Signal<String>, placeholder: &str, on: bool) ->
 pub fn pathway_choices(wb: &Workbench, q: &Quick) -> View {
     let p = gp();
     let chosen = &q.card.enrichment;
+    // ATAC-seq: regions give no ranking of genes, so no GSEA; its runs use
+    // clusterProfiler when GSEA was chosen elsewhere.
+    let regions = q
+        .analysis
+        .as_ref()
+        .is_some_and(crate::quick::guided::atac_steps::is_atac);
+    let shown_method = if regions && chosen.method.is_gsea() {
+        sandhill_proto::QuickEnrichMethod::ClusterProfiler
+    } else {
+        chosen.method
+    };
     let mut methods = view().flex_row().flex_wrap().gap(px(look::GAP_4));
-    for method in METHODS {
+    for method in METHODS
+        .into_iter()
+        .filter(|method| !(regions && method.is_gsea()))
+    {
         let wb = wb.clone();
         methods = methods.child(choice(
             choices::method_label(method),
-            chosen.method == method,
+            shown_method == method,
             move || wb.quick_set_enrichment(|c| c.method = method),
         ));
     }
@@ -117,12 +131,44 @@ pub fn pathway_choices(wb: &Workbench, q: &Quick) -> View {
     let mut body = view()
         .gap(px(look::GAP_6))
         .items_start()
-        .child(line(choices::method_explanation(chosen.method), p.muted))
+        .child(line(
+            if regions {
+                "Gene sets shared by more of the genes near changed regions than chance would give, for opened and closed apart, with every gene near a tested region as the background."
+            } else {
+                choices::method_explanation(chosen.method)
+            },
+            p.muted,
+        ))
         .child(heading("Method"))
         .child(methods)
-        .child(choices::method_note(chosen.method).map(|t| line(t, p.muted)))
-        .child(heading("Gene sets"))
-        .child(sets);
+        .child(choices::method_note(shown_method).map(|t| line(t, p.muted)));
+    if regions {
+        // Question 791: every changed region by default.
+        let (every, promoters) = (wb.clone(), wb.clone());
+        body = body
+            .child(heading("Regions"))
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(look::GAP_4))
+                    .child(choice(
+                        "Every changed region",
+                        !q.atac_promoters_only,
+                        move || every.update_quick(|q| q.atac_promoters_only = false),
+                    ))
+                    .child(choice(
+                        "Only regions at promoters",
+                        q.atac_promoters_only,
+                        move || promoters.update_quick(|q| q.atac_promoters_only = true),
+                    )),
+            )
+            .child(line(
+                "Promoters: within 3 kb of a gene start, as Nearby genes found them.",
+                p.muted,
+            ));
+    }
+    body = body.child(heading("Gene sets")).child(sets);
     for note in choices::sets_notes(chosen) {
         body = body.child(line(note, p.muted));
     }

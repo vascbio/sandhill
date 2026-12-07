@@ -9,6 +9,8 @@ use super::{Draft, GroupField};
 use crate::quick::guided::reads::{banners, words};
 use crate::workbench::Workbench;
 
+use super::ATAC_GROUP;
+
 impl Workbench {
     pub(crate) fn is_atac(&self) -> bool {
         self.with_quick_untracked(|q| {
@@ -17,6 +19,37 @@ impl Workbench {
                 .is_some_and(|a| a.kind == GuidedKind::BulkAtacseq)
         })
         .unwrap_or(false)
+    }
+
+    /// Your samples' Group factor, from the groups confirmed in Your reads,
+    /// in their order: nf-core used them for one track per group, so they
+    /// are set there, and Levels… still sets their order (Juanjose,
+    /// 2026-12-06, question 792). A card whose factors someone set is kept.
+    pub(crate) fn atac_group_factor(&self) {
+        let Some(pairs) = self
+            .with_quick_untracked(|q| {
+                let groups = q.analysis.as_ref()?.reads.as_ref()?.atac.as_ref()?;
+                let told = q
+                    .card
+                    .factors
+                    .as_ref()
+                    .is_some_and(|f| f.from == sandhill_proto::QuickFrom::Told);
+                (!told).then(|| {
+                    groups
+                        .assignments
+                        .iter()
+                        .map(|row| (row.sample.clone(), row.group.clone()))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .flatten()
+            .filter(|pairs| !pairs.is_empty())
+        else {
+            return;
+        };
+        let factor = sandhill_proto::QuickFactor::from_pairs(ATAC_GROUP.into(), pairs);
+        self.update_quick(|q| q.card.factors = Some(sandhill_proto::Known::told(vec![factor])));
+        self.quick_save_card();
     }
 
     pub(crate) fn atac_groups_ready(&self) -> bool {

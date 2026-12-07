@@ -674,6 +674,9 @@ pub(super) fn check_guide(project: &Path) {
                     }],
                     normalized: "normalized".into(),
                     directory: "results".into(),
+                    library_sizes: None,
+                    normalise: None,
+                    annotation_file: None,
                 }),
             },
         )

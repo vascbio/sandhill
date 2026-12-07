@@ -122,6 +122,39 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
         }
         QuickDeMethod::Edger => {}
     }
+    if q.analysis
+        .as_ref()
+        .is_some_and(crate::quick::guided::atac_steps::is_atac)
+    {
+        // ATAC-seq: the whole libraries by default, as DiffBind does; the
+        // counts in the regions for a study expected to change little.
+        use sandhill_proto::QuickNormalise;
+        body = body
+            .child(heading("Normalise by"))
+            .child(update(
+                wb,
+                [
+                    (
+                        "Usable fragments".to_string(),
+                        form.normalise == QuickNormalise::Library,
+                        QuickNormalise::Library,
+                    ),
+                    (
+                        "Reads in regions".to_string(),
+                        form.normalise == QuickNormalise::Regions,
+                        QuickNormalise::Regions,
+                    ),
+                ],
+                |q, normalise| q.de.normalise = normalise,
+            ))
+            .child(
+                line(
+                    "Usable fragments: each sample’s whole library, DiffBind’s default. Reads in regions: DESeq2’s own way, for a study where only a few regions should change. If the MA plot’s cloud sits off zero, try the other.",
+                    gp().muted,
+                )
+                .max_w(px(crate::quick::guided::view::GUIDE_PROSE)),
+            );
+    }
     body = body
         .child(heading("What do you want to find?"))
         .child(update(

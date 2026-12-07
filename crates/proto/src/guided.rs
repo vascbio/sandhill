@@ -294,6 +294,13 @@ impl GuidedKind {
                 GuidedStepId::Reads,
                 GuidedStepId::FindPeaks,
                 GuidedStepId::ReadQuality,
+                GuidedStepId::Samples,
+                GuidedStepId::Quality,
+                GuidedStepId::NearbyGenes,
+                GuidedStepId::Changed,
+                GuidedStepId::Motifs,
+                GuidedStepId::Pathways,
+                GuidedStepId::Report,
             ],
             Self::SingleCell => &[
                 GuidedStepId::Samples,
@@ -469,7 +476,8 @@ pub enum GuidedStepId {
     /// Bulk: library sizes, count distribution, PCA and sample correlation;
     /// single-cell: genes, counts and % mitochondrial per cell, and the cells kept.
     Quality,
-    /// Find changed genes (Explore's Find Changed Genes).
+    /// Find changed genes (Explore's Find Changed Genes); for ATAC-seq,
+    /// Find changed regions on the consensus region counts.
     Changed,
     Normalise,
     /// Enriched gene sets of the changed genes (Explore's Find Enriched
@@ -486,6 +494,12 @@ pub enum GuidedStepId {
     /// sample's cells of a cell type added up (pseudobulk; Juanjose,
     /// 2026-11-22; `docs/design/pseudobulk-plan.md`).
     Compare,
+    /// ATAC-seq: each consensus region's nearest gene and where it falls,
+    /// with ChIPseeker (Juanjose, 2026-12-06, `docs/design/atacseq-plan.md`).
+    NearbyGenes,
+    /// ATAC-seq: motifs enriched in bins of changed regions, with monaLisa
+    /// and JASPAR 2024.
+    Motifs,
     /// `report.qmd`, and `report.html` when rendered.
     Report,
 }
@@ -514,7 +528,18 @@ impl GuidedStepId {
             Self::Markers => "Marker genes",
             Self::Names => "Name the clusters",
             Self::Compare => "Compare conditions",
+            Self::NearbyGenes => "Nearby genes",
+            Self::Motifs => "Motifs",
             Self::Report => "Report",
+        }
+    }
+
+    /// The step's name in an analysis of `kind`: Find changed genes is Find
+    /// changed regions for ATAC-seq.
+    pub fn label_in(self, kind: GuidedKind) -> &'static str {
+        match (self, kind) {
+            (Self::Changed, GuidedKind::BulkAtacseq) => "Find changed regions",
+            _ => self.label(),
         }
     }
 }
@@ -669,6 +694,19 @@ pub struct QuickEnrichSettings {
     pub tables: Vec<String>,
     /// Relative to the project until resolved by the daemon: `results`.
     pub directory: String,
+    /// ATAC-seq: the rows are regions; the gene lists are the genes nearest
+    /// to opened and to closed regions, run apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regions: Option<QuickEnrichRegions>,
+}
+
+/// Pathways on regions: the column of each region's place, and whether
+/// only regions at promoters give their genes (question 791).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickEnrichRegions {
+    pub place: String,
+    #[serde(default)]
+    pub promoters_only: bool,
 }
 
 /// How enrichment runs; Find Enriched Pathways' choices, kept on the card.

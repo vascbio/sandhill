@@ -489,13 +489,10 @@ fn atac_stand_in_hands_over_counts_and_read_quality_and_deletes_the_work_folder(
             .iter()
             .any(|check| check.text.contains("Both fragment-size features"))
     );
+    // Phase 2's seven steps follow Read quality (Juanjose, 2026-12-06).
     assert_eq!(
         guided::read(project).unwrap().step_order(),
-        [
-            GuidedStepId::Reads,
-            GuidedStepId::FindPeaks,
-            GuidedStepId::ReadQuality
-        ]
+        sandhill_proto::GuidedKind::BulkAtacseq.steps()
     );
     let delete =
         outputs::delete_plan(project, &fixture.work, PipelineDeleteKind::WorkFolder, true).unwrap();
@@ -798,4 +795,173 @@ fn atac_real_nextflow_uses_the_reviewed_limits_and_reuses_its_steps() {
         reused.iter().filter(|row| row.status == "CACHED").count(),
         2
     );
+}
+
+/// The Guide after the peaks finds its files from the record: the
+/// consensus regions and Nearby genes' folder in the analysis, the
+/// release's GTF and gene table outside it (kept once with a receipt, and
+/// made again when the annotation changes), nf-core's genome copy and
+/// JASPAR's pinned download for Motifs; recorded requests keep the
+/// analysis's own files relative. The methods paragraph says what found
+/// the peaks.
+#[test]
+fn the_guide_after_the_peaks_finds_its_files_and_keeps_one_gene_table() {
+    use sandhill_proto::{
+        ATAC_GENE_TABLE_DIR, ATAC_MOTIFS_DIR, ATAC_NEARBY_DIR, ATAC_PROMOTER, AtacMotifSettings,
+        AtacNearbySettings, JASPAR_BYTES, JASPAR_FILE, JASPAR_MD5, QuickRequest,
+    };
+    let mut fixture = fixture(None, |script| script);
+    scenario(&fixture, &format!("{RESULTS}{TRACK}"), FIRST);
+    attempt(&mut fixture, false, &AtomicBool::new(false)).unwrap();
+    let project = fixture.project.clone();
+    let paths = atac_guide::paths(&project).unwrap();
+    assert_eq!(
+        paths.gtf,
+        fixture
+            .sources
+            .release
+            .join("atacseq/genes.on_assembly.gtf.gz")
+    );
+    assert_eq!(paths.annotation, fixture.sources.annotation.name);
+    assert_eq!(
+        paths.gene_table,
+        fixture.sources.release.join(ATAC_GENE_TABLE_DIR)
+    );
+
+    let nearby = QuickRequest::AtacNearby {
+        table: "region_counts".into(),
+        settings: Box::new(AtacNearbySettings {
+            gene: "region_id".into(),
+            promoter: 0,
+            output: "regions_nearby".into(),
+            regions: String::new(),
+            gtf: String::new(),
+            gene_table: String::new(),
+            directory: String::new(),
+        }),
+    };
+    let QuickRequest::AtacNearby { settings, .. } =
+        crate::quick::run::resolve(&project, &nearby).unwrap()
+    else {
+        panic!("Nearby genes resolves to itself");
+    };
+    assert_eq!(settings.promoter, ATAC_PROMOTER);
+    assert_eq!(Path::new(&settings.regions), project.join(ATAC_REGIONS));
+    assert_eq!(
+        Path::new(&settings.directory),
+        project.join(ATAC_NEARBY_DIR)
+    );
+    assert_eq!(Path::new(&settings.gtf), paths.gtf);
+    assert_eq!(Path::new(&settings.gene_table), paths.gene_table);
+    let QuickRequest::AtacNearby { settings, .. } =
+        crate::quick::run::recorded(&project, &nearby).unwrap()
+    else {
+        panic!("Nearby genes records itself");
+    };
+    assert_eq!(settings.regions, ATAC_REGIONS);
+    assert_eq!(settings.directory, ATAC_NEARBY_DIR);
+    assert_eq!(
+        Path::new(&settings.gtf),
+        paths.gtf,
+        "the reference stays put"
+    );
+
+    // Kept once, with a receipt; one made from another annotation goes.
+    assert!(!atac_guide::gene_table_kept(&paths));
+    fs::create_dir_all(&paths.gene_table).unwrap();
+    for name in atac_guide::GENE_TABLE_FILES {
+        fs::write(paths.gene_table.join(name), "made").unwrap();
+    }
+    {
+        let _lock = atac_guide::gene_table_lock(&paths.gene_table).unwrap();
+        atac_guide::clear_stale(&paths).unwrap();
+        assert!(
+            !paths.gene_table.join("genes.sqlite").exists(),
+            "files without a receipt are made again"
+        );
+        for name in atac_guide::GENE_TABLE_FILES {
+            fs::write(paths.gene_table.join(name), "made").unwrap();
+        }
+        atac_guide::keep_gene_table(&paths, &project).unwrap();
+    }
+    assert!(atac_guide::gene_table_kept(&paths));
+    assert_eq!(atac_guide::receipt(&paths.gene_table).unwrap().bytes, 8);
+    atac_guide::clear_stale(&paths).unwrap();
+    assert!(paths.gene_table.join("genes.sqlite").is_file());
+    let mut other = paths.clone();
+    other.annotation = "gencode.v51.annotation.gtf.gz".into();
+    assert!(!atac_guide::gene_table_kept(&other));
+    atac_guide::clear_stale(&other).unwrap();
+    assert!(!paths.gene_table.join("genes.sqlite").exists());
+
+    let motifs = QuickRequest::AtacMotifs {
+        table: "changed_r1881".into(),
+        settings: Box::new(AtacMotifSettings {
+            gene: "region_id".into(),
+            fc: "log2FoldChange".into(),
+            padj: "padj".into(),
+            cutoffs: Default::default(),
+            per_bin: 0,
+            seed: 1,
+            width: 200,
+            cores: 0,
+            output: "motifs_r1881".into(),
+            comparison: None,
+            regions: String::new(),
+            genome: String::new(),
+            jaspar: String::new(),
+            jaspar_url: String::new(),
+            jaspar_bytes: 0,
+            jaspar_md5: String::new(),
+            directory: String::new(),
+            pwms: None,
+        }),
+    };
+    match &paths.genome {
+        Some(genome) => {
+            let QuickRequest::AtacMotifs { settings, .. } =
+                crate::quick::run::resolve(&project, &motifs).unwrap()
+            else {
+                panic!("Motifs resolves to itself");
+            };
+            assert_eq!(Path::new(&settings.genome), project.join(genome));
+            assert_eq!(Path::new(&settings.jaspar), project.join(JASPAR_FILE));
+            assert_eq!(
+                (settings.jaspar_bytes, settings.jaspar_md5.as_str()),
+                (JASPAR_BYTES, JASPAR_MD5)
+            );
+            assert_eq!(settings.per_bin, sandhill_proto::ATAC_MOTIFS_PER_BIN);
+            let QuickRequest::AtacMotifs { settings, .. } =
+                crate::quick::run::recorded(&project, &motifs).unwrap()
+            else {
+                panic!("Motifs records itself");
+            };
+            assert_eq!(settings.jaspar, JASPAR_FILE);
+            assert_eq!(
+                settings.directory,
+                format!("{ATAC_MOTIFS_DIR}/motifs_r1881")
+            );
+        }
+        None => {
+            let error = crate::quick::run::resolve(&project, &motifs).unwrap_err();
+            assert!(error.to_string().contains("copy of the genome"), "{error}");
+        }
+    }
+
+    let analysis = guided::read(&project).unwrap();
+    let done: Vec<_> = analysis
+        .steps
+        .iter()
+        .filter(|step| step.id == GuidedStepId::FindPeaks)
+        .collect();
+    let methods = atac_guide::methods(&analysis, &done).unwrap();
+    for words in [
+        "nf-core's default settings and narrow peaks",
+        "problem regions (ENCFF356LFX)",
+        "gene starts ENCFF766FGL",
+        "2 consensus regions",
+        "treated1 was left out",
+    ] {
+        assert!(methods.contains(words), "{words}: {methods}");
+    }
 }

@@ -6,6 +6,7 @@
 //! the user does in the Console never changes what a step works on. The
 //! Guide draws it (`view`). Ported from `app/src/quick/guided.rs`.
 
+pub mod atac_steps;
 pub mod images;
 pub mod links;
 pub mod reads;
@@ -609,6 +610,9 @@ fn set_samples_kept(
 
 fn quality_requests(quick: &Quick, table: &QuickCardTable) -> [QuickRequest; 5] {
     let mut settings = settings(&quick.card, table, "");
+    if quick.analysis.as_ref().is_some_and(atac_steps::is_atac) {
+        atac_steps::quality_settings(&mut settings);
+    }
     let left_out = samples_left_out(quick);
     let kept = |sample: &str| !left_out.iter().any(|left| left.sample == sample);
     settings.samples.retain(|sample| kept(sample));
@@ -644,6 +648,13 @@ fn changed_request(
         .request(&quick.card, table, formula, reduced, taken)?;
     if let QuickRequest::Differential { settings, .. } = &mut request {
         settings.samples.retain(|sample| !left_out.contains(sample));
+        if let Some(analysis) = quick.analysis.as_ref().filter(|a| atac_steps::is_atac(a)) {
+            atac_steps::changed_settings(
+                settings,
+                quick.de.normalise,
+                atac_steps::nearby_ran(analysis),
+            );
+        }
     }
     Some(request)
 }
@@ -1077,6 +1088,7 @@ mod tests {
                 object: "de_go_bp".into(),
                 tables: vec!["de_go_bp_gsea".into()],
                 directory: "results".into(),
+                regions: None,
             }),
         };
         let mut analysis = GuidedAnalysis {

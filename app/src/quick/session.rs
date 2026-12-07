@@ -332,15 +332,11 @@ impl Workbench {
         }
         // A guided analysis's record says whether it runs in R or Python:
         // read for the first time, its kernel starts once it is.
-        // ATAC-seq and immunofluorescence images start no R in phase 1:
-        // their steps run on the daemon.
-        let atac = self.guided_analysis().is_some_and(|analysis| {
-            matches!(
-                analysis.kind,
-                sandhill_proto::GuidedKind::BulkAtacseq
-                    | sandhill_proto::GuidedKind::Immunofluorescence
-            )
-        });
+        // Immunofluorescence images start no R: their steps run on the
+        // daemon. ATAC-seq's R starts once the peaks are counted.
+        let atac = self
+            .guided_analysis()
+            .is_some_and(|analysis| no_r_yet(&analysis));
         let python = self
             .with_quick_untracked(|q| {
                 q.analysis
@@ -381,13 +377,7 @@ impl Workbench {
             });
             // A guided analysis's record, and where its linked inputs are.
             if let Some(analysis) = analysis {
-                let atac = analysis.as_ref().is_ok_and(|record| {
-                    matches!(
-                        record.kind,
-                        sandhill_proto::GuidedKind::BulkAtacseq
-                            | sandhill_proto::GuidedKind::Immunofluorescence
-                    )
-                });
+                let atac = analysis.as_ref().is_ok_and(no_r_yet);
                 let python = analysis
                     .as_ref()
                     .is_ok_and(super::single_cell::python::is_python);
@@ -1847,4 +1837,15 @@ fn select_source(quick: &mut Quick, name: &str) {
     quick.viewing = Some(name.to_string());
     quick.open = None;
     quick.sentence = None;
+}
+
+/// Immunofluorescence images run on the daemon; ATAC-seq's steps before
+/// its region counts do too, and its R starts once Find the peaks has
+/// handed them over.
+fn no_r_yet(analysis: &GuidedAnalysis) -> bool {
+    match analysis.kind {
+        sandhill_proto::GuidedKind::Immunofluorescence => true,
+        sandhill_proto::GuidedKind::BulkAtacseq => !super::guided::reads::counted(analysis),
+        _ => false,
+    }
 }

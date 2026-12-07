@@ -5,6 +5,7 @@
 //! count and the full pipeline never share files in one analysis.
 
 mod atac;
+pub(crate) mod atac_guide;
 mod atac_outputs;
 pub(crate) mod atac_quality;
 pub(crate) mod containers;

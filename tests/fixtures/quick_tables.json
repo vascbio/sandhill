@@ -300,5 +300,16 @@
       {"name":"leadingEdge","kind":"text","missing":0,"distinct":2,"examples":["IFNK/TTLL12/SP100/EIF4E2","CAMSAP3/PNKP/RAD18/JADE2"],"patterns":{"gene_lists":2}}
     ],
     "expect": {"kind":"enrichment","tool":"fgsea","term":"term_name","padj":"padj","count":"size","ratio":null,"gene":null}
+  },
+  {
+    "name": "Sandhill's ATAC-seq region counts, named by place",
+    "columns": [
+      {"name":"region_id","kind":"text","missing":0,"distinct":3,"examples":["chr1:10001-10500","chr1:180701-181300","chr2:5001-5600"]},
+      {"name":"Vehicle_1","kind":"number","missing":0,"distinct":3,"whole":true,"min":3,"max":412},
+      {"name":"Vehicle_2","kind":"number","missing":0,"distinct":3,"whole":true,"min":0,"max":398},
+      {"name":"R1881_1","kind":"number","missing":0,"distinct":3,"whole":true,"min":5,"max":951},
+      {"name":"R1881_2","kind":"number","missing":0,"distinct":3,"whole":true,"min":2,"max":1004}
+    ],
+    "expect": {"kind":"counts","gene":"region_id","gene_ids":null,"values":"counts","samples":["Vehicle_1","Vehicle_2","R1881_1","R1881_2"]}
   }
 ]

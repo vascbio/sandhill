@@ -97,6 +97,7 @@ fn enrich(method: QuickEnrichMethod) -> QuickRequest {
             object: "de_go_bp".into(),
             tables: vec!["de_go_bp_terms".into()],
             directory: "results".into(),
+            regions: None,
         }),
     }
 }

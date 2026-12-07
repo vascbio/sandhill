@@ -1,0 +1,752 @@
+//! Bulk ATAC-seq's Guide after the peaks (Juanjose, 2026-12-06,
+//! `docs/design/ui/atacseq/phase2-screens-page.html`): the bulk steps made
+//! to work on regions, and Nearby genes and Motifs. The words are the
+//! drawings'; the requests run in the analysis's R as the bulk steps do.
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    ATAC_LIBRARY_SIZES, AtacMotifSettings, AtacNearbySettings, GuidedAnalysis, GuidedKind,
+    GuidedStatus, GuidedStep, GuidedStepId, QuickNormalise, QuickRequest, QuickResult,
+};
+
+use super::view::{
+    Shown, bold, column, plot_grid, prose, result_table, row, t, text_tile, thumbnail,
+};
+use super::{DirectionalCounts, comparison_label, count, finished, outdate_after, step, step_mut};
+use crate::look;
+use crate::quick::view::{gp, line, small_button};
+use crate::welcome::widgets::Kind;
+use crate::workbench::Workbench;
+
+/// Nearby genes' table, as the R step saves and assigns it.
+pub(crate) const NEARBY_TABLE: &str = "regions_nearby";
+pub(crate) const NEARBY_FILE: &str = "results/nearby/regions_nearby.csv";
+/// The columns Nearby genes adds to the results: the nearest gene's symbol
+/// labels regions, its Ensembl ID gives Pathways its genes.
+pub(crate) const NEAREST_GENE: &str = "nearest_gene";
+pub(crate) const NEAREST_GENE_ID: &str = "nearest_gene_id";
+pub(crate) const PLACE: &str = "place";
+
+type Outputs = &'static [(&'static str, &'static str)];
+
+pub(crate) fn is_atac(analysis: &GuidedAnalysis) -> bool {
+    analysis.kind == GuidedKind::BulkAtacseq
+}
+
+fn ran(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+    step(analysis, id).is_some_and(|s| finished(s.status))
+}
+
+pub(crate) fn nearby_ran(analysis: &GuidedAnalysis) -> bool {
+    ran(analysis, GuidedStepId::NearbyGenes)
+}
+
+// ---- Words -------------------------------------------------------------------
+
+/// What a step is for, in the rail before it runs.
+pub(crate) fn purpose(id: GuidedStepId) -> Option<&'static str> {
+    Some(match id {
+        GuidedStepId::NearbyGenes => "the gene nearest each region",
+        GuidedStepId::Changed => "the regions that differ between groups",
+        GuidedStepId::Motifs => "the DNA words in the changed regions",
+        GuidedStepId::Pathways => "what the genes near changed regions do together",
+        _ => return None,
+    })
+}
+
+/// What the open step explains first.
+pub(crate) fn explanation(id: GuidedStepId) -> Option<&'static str> {
+    Some(match id {
+        GuidedStepId::NearbyGenes => {
+            "Give each region the gene whose start is nearest, and say where the region falls: at a promoter, in a gene or between genes. Find changed regions labels its figures with these genes."
+        }
+        GuidedStepId::Changed => {
+            "Compare the groups and get a fold change and an adjusted p-value for each region."
+        }
+        GuidedStepId::Motifs => {
+            "Find the short DNA words, motifs, that are more common in regions that opened or closed than in the others, and the transcription factors that bind them."
+        }
+        GuidedStepId::Pathways => {
+            "Pathways and other gene sets that stand out among the genes near changed regions. The usual choices are picked; change them if you like."
+        }
+        _ => return None,
+    })
+}
+
+/// What to look at once a step has run.
+pub(crate) fn look_at(id: GuidedStepId) -> Option<&'static str> {
+    Some(match id {
+        GuidedStepId::NearbyGenes => {
+            "most of a cell’s open DNA sits away from gene starts, in introns and between genes, where enhancers are. A study with nearly every region at a promoter may have found little else."
+        }
+        GuidedStepId::Changed => {
+            "the MA plot first: most regions should sit on the zero line. A cloud lifted above or below it means the normalising doesn’t suit this study; try the other under Change…. Then, on the volcano, the farther a dot is from zero, the more that region opened (right) or closed (left); higher dots have smaller adjusted p-values. Each label is the region’s nearest gene."
+        }
+        GuidedStepId::Motifs => {
+            "read the heatmap from left to right: the most opened bin is on the right, and a motif dark there is common in regions that opened. Factors of one family bind almost the same word, so a motif points to a family more than to one factor."
+        }
+        GuidedStepId::Pathways => {
+            "in the dot plots, each dot is a term: further right, a larger share of the genes near changed regions are in it; bigger dots hold more genes, and the colour shows how sure."
+        }
+        _ => return None,
+    })
+}
+
+/// What a step makes, listed before it runs.
+pub(crate) fn outputs(id: GuidedStepId) -> Option<(Outputs, Outputs)> {
+    Some(match id {
+        GuidedStepId::Quality => (
+            &[
+                (
+                    "Library sizes",
+                    "Compare usable fragments in each sample, and the part in regions.",
+                ),
+                (
+                    "Count distribution",
+                    "Compare how counts are spread in each sample.",
+                ),
+                ("PCA", "See which samples look alike overall."),
+                (
+                    "Sample correlation",
+                    "Check how closely each pair of samples agrees.",
+                ),
+            ],
+            &[],
+        ),
+        GuidedStepId::NearbyGenes => (
+            &[
+                (
+                    "Where the regions fall",
+                    "See the share of regions at promoters, in genes and between genes.",
+                ),
+                (
+                    "Distance to the nearest gene start",
+                    "See how far regions sit from gene starts, upstream and downstream.",
+                ),
+            ],
+            &[(
+                "Regions and nearest genes",
+                "Read each region’s nearest gene, its distance and where it falls.",
+            )],
+        ),
+        GuidedStepId::Changed => (
+            &[
+                (
+                    "MA plot",
+                    "See whether most regions sit on zero, and how fold change varies with the counts.",
+                ),
+                (
+                    "Volcano",
+                    "See the size of each change and the evidence for it.",
+                ),
+                (
+                    "Heatmap",
+                    "The 50 most changed regions each way across the samples.",
+                ),
+            ],
+            &[
+                (
+                    "All results",
+                    "Read the fold changes and adjusted p-values for every region.",
+                ),
+                (
+                    "Changed regions",
+                    "See only the regions that pass the cutoffs.",
+                ),
+            ],
+        ),
+        GuidedStepId::Motifs => (
+            &[
+                (
+                    "Motifs by bin",
+                    "See which motifs stand out in each bin, from most closed to most opened.",
+                ),
+                (
+                    "The bins",
+                    "See how the changed regions were split by fold change.",
+                ),
+            ],
+            &[(
+                "Enriched motifs",
+                "Read each motif’s transcription factor and adjusted p in each bin.",
+            )],
+        ),
+        GuidedStepId::Pathways => (
+            &[
+                (
+                    "Dot plot",
+                    "Compare the share of genes near changed regions in each term.",
+                ),
+                (
+                    "Bar plot",
+                    "See terms associated with opened and closed regions.",
+                ),
+            ],
+            &[
+                (
+                    "Opened terms",
+                    "Read the terms found among genes near opened regions.",
+                ),
+                (
+                    "Closed terms",
+                    "Read the terms found among genes near closed regions.",
+                ),
+            ],
+        ),
+        _ => return None,
+    })
+}
+
+/// The rail's line once a step has run, where ATAC-seq says it otherwise.
+pub(crate) fn summary(step: &GuidedStep, bulk: String) -> String {
+    match step.id {
+        GuidedStepId::Changed => bulk
+            .replace("changed genes", "changed regions")
+            .replace("changed gene", "changed region"),
+        // "182,406 regions near 19,288 genes; 21% at promoters."
+        GuidedStepId::NearbyGenes if finished(step.status) => bulk
+            .split(';')
+            .next()
+            .unwrap_or(&bulk)
+            .trim_end_matches('.')
+            .to_owned(),
+        _ => bulk,
+    }
+}
+
+/// The footer's reason a step can't run yet.
+pub(crate) fn problem(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&'static str> {
+    match id {
+        GuidedStepId::Changed if !nearby_ran(analysis) => Some(
+            "Run Nearby genes first: Find changed regions labels regions by their nearest gene.",
+        ),
+        GuidedStepId::Motifs | GuidedStepId::Pathways if !ran(analysis, GuidedStepId::Changed) => {
+            Some("Find changed regions first.")
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn run_label(id: GuidedStepId, ran_before: bool) -> Option<&'static str> {
+    Some(match id {
+        GuidedStepId::NearbyGenes => "Find Nearby Genes",
+        GuidedStepId::Changed => "Find Changed Regions",
+        // JASPAR is downloaded once, the first time Motifs runs.
+        GuidedStepId::Motifs if !ran_before => "Download and Find Motifs",
+        GuidedStepId::Motifs => "Find Motifs",
+        _ => return None,
+    })
+}
+
+// ---- Requests -----------------------------------------------------------------
+
+/// ATAC-seq's Quality check: usable fragments as library sizes.
+pub(crate) fn quality_settings(settings: &mut sandhill_proto::QuickSettings) {
+    settings.library_sizes = Some(ATAC_LIBRARY_SIZES.into());
+    settings.regions = true;
+}
+
+/// ATAC-seq's Find changed regions: usable fragments (or the counts in the
+/// regions), and Nearby genes' columns carried into the results.
+pub(crate) fn changed_settings(
+    settings: &mut sandhill_proto::QuickDeSettings,
+    normalise: QuickNormalise,
+    nearby: bool,
+) {
+    settings.library_sizes = Some(ATAC_LIBRARY_SIZES.into());
+    settings.normalise = Some(normalise);
+    if nearby {
+        settings.annotation_file = Some(NEARBY_FILE.into());
+        settings.label = Some(NEAREST_GENE.into());
+    }
+}
+
+/// The result plots' settings for regions: opened and closed, labelled by
+/// the nearest gene.
+pub(crate) fn plot_settings(settings: &mut sandhill_proto::QuickSettings, nearby: bool) {
+    settings.regions = true;
+    if nearby {
+        settings.label = Some(NEAREST_GENE.into());
+    }
+}
+
+fn motif_output(table: &str) -> String {
+    let base: String = table.chars().take(50).collect();
+    format!("motifs_{base}")
+}
+
+impl Workbench {
+    /// Nearby genes: each consensus region's nearest gene, with ChIPseeker
+    /// and the release's gene table, made once.
+    pub fn guided_run_nearby(&self) {
+        let Some((mut requests, table)) = self.guided_load_counts() else {
+            return self.quick_fail("The region counts haven't loaded yet.");
+        };
+        let Some(gene) = table.gene.as_ref().and_then(|g| g.usable().cloned()) else {
+            return self.quick_fail("The region counts have no region ID column.");
+        };
+        requests.push(QuickRequest::AtacNearby {
+            table: table.name.clone(),
+            settings: Box::new(AtacNearbySettings {
+                gene,
+                promoter: sandhill_proto::ATAC_PROMOTER,
+                output: NEARBY_TABLE.into(),
+                regions: String::new(),
+                gtf: String::new(),
+                gene_table: String::new(),
+                directory: String::new(),
+            }),
+        });
+        self.guided_run(
+            Some(GuidedStepId::NearbyGenes),
+            "Finding each region’s nearest gene…",
+            requests,
+            async |wb, requests, mut results| {
+                let found: QuickResult = results.pop().unwrap_or_default();
+                wb.guided_commit(|analysis| {
+                    if let Some(step) = step_mut(analysis, GuidedStepId::NearbyGenes) {
+                        step.status = GuidedStatus::Done;
+                        step.requests = requests;
+                        step.outputs = vec![NEARBY_FILE.into()];
+                        step.set_figures(found.figures);
+                        step.sentence = found.sentence;
+                        step.methods = found.facts["methods"].as_str().map(str::to_owned);
+                        step.facts = found.facts;
+                    }
+                    outdate_after(analysis, GuidedStepId::NearbyGenes);
+                })
+                .await;
+            },
+        );
+    }
+
+    /// Motifs: monaLisa on each comparison's changed regions.
+    pub fn guided_run_motifs(&self) {
+        let results = self.guided_results();
+        if results.is_empty() {
+            return self.quick_fail("Find changed regions first.");
+        }
+        let Some(cutoffs) = self.with_quick_untracked(|q| q.card.cutoffs) else {
+            return;
+        };
+        let mut requests = Vec::new();
+        for (table, comparison) in &results {
+            let (Some(gene), Some(fc), Some(padj)) = (
+                table.gene.as_ref().and_then(|g| g.usable().cloned()),
+                table.fc.as_ref().and_then(|g| g.usable().cloned()),
+                table.padj.as_ref().and_then(|g| g.usable().cloned()),
+            ) else {
+                return self.quick_fail("Find changed regions again: its table can't be read.");
+            };
+            requests.push(QuickRequest::Load {
+                file: table.file.clone(),
+                sheet: None,
+                name: table.name.clone(),
+            });
+            requests.push(QuickRequest::AtacMotifs {
+                table: table.name.clone(),
+                settings: Box::new(AtacMotifSettings {
+                    gene,
+                    fc,
+                    padj,
+                    cutoffs,
+                    per_bin: sandhill_proto::ATAC_MOTIFS_PER_BIN,
+                    seed: 1,
+                    width: 200,
+                    cores: 0,
+                    output: motif_output(&table.name),
+                    comparison: Some(comparison.clone()),
+                    regions: String::new(),
+                    genome: String::new(),
+                    jaspar: String::new(),
+                    jaspar_url: String::new(),
+                    jaspar_bytes: 0,
+                    jaspar_md5: String::new(),
+                    directory: String::new(),
+                    pwms: None,
+                }),
+            });
+        }
+        self.guided_run(
+            Some(GuidedStepId::Motifs),
+            "Finding motifs…",
+            requests,
+            async |wb, requests, results| {
+                let mut facts = Vec::new();
+                let mut figures = Vec::new();
+                let mut outputs = Vec::new();
+                let mut sentence = None;
+                let mut methods = None;
+                for (request, result) in requests.iter().zip(results) {
+                    let QuickRequest::AtacMotifs { settings, .. } = request else {
+                        continue;
+                    };
+                    if let Some(table) = &result.table {
+                        outputs.push(table.file.clone());
+                    }
+                    figures.extend(result.figures);
+                    sentence = sentence.or(result.sentence);
+                    if methods.is_none() {
+                        methods = result.facts["methods"].as_str().map(str::to_owned);
+                    }
+                    let mut entry = result.facts;
+                    entry["table"] = serde_json::Value::String(settings.output.clone());
+                    if let Some(c) = &settings.comparison {
+                        entry["comparison"] = serde_json::Value::String(comparison_label(c));
+                    }
+                    if let Some(file) = outputs.last() {
+                        entry["file"] = serde_json::Value::String(file.clone());
+                    }
+                    facts.push(entry);
+                }
+                wb.guided_commit(|analysis| {
+                    if let Some(step) = step_mut(analysis, GuidedStepId::Motifs) {
+                        step.status = GuidedStatus::Done;
+                        step.requests = requests;
+                        step.outputs = outputs;
+                        step.set_figures(figures);
+                        step.sentence = sentence;
+                        step.methods = methods;
+                        step.facts = serde_json::json!({ "comparisons": facts });
+                    }
+                    outdate_after(analysis, GuidedStepId::Motifs);
+                })
+                .await;
+            },
+        );
+    }
+}
+
+// ---- Views ------------------------------------------------------------------
+
+/// The step's own lines under its explanation, before it runs.
+pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
+    let p = gp();
+    let mut body = column();
+    match id {
+        GuidedStepId::NearbyGenes => {
+            let release = s
+                .analysis
+                .reads
+                .as_ref()
+                .and_then(|reads| reads.pipeline.as_deref())
+                .map(|pipeline| format!("GENCODE {}", pipeline.reference.release))
+                .unwrap_or_else(|| "the reference".into());
+            body = body
+                .child(t(format!(
+                    "Promoters: within {} kb either side of a gene start, ChIPseeker’s default.",
+                    sandhill_proto::ATAC_PROMOTER / 1000
+                )))
+                .child(line(
+                    format!(
+                        "The gene table is made once from {release}’s annotation on {} and kept with the reference: a few minutes, the first time.",
+                        crate::welcome::host_label(&s.wb.host)
+                    ),
+                    p.muted,
+                ));
+        }
+        GuidedStepId::Changed => {
+            body = body.child(t(match s.q.de.normalise {
+                QuickNormalise::Library => {
+                    "Normalised by each sample’s usable fragments, DiffBind’s default."
+                }
+                QuickNormalise::Regions => {
+                    "Normalised by the counts in the regions (Reads in regions)."
+                }
+            }));
+        }
+        GuidedStepId::Motifs => {
+            body = body
+                .child(t(format!(
+                    "The changed regions in five bins by fold change, the closed in two and the opened in three, with the unchanged regions as the reference between them; up to {} regions are picked from each bin, the same way every time.",
+                    count(u64::from(sandhill_proto::ATAC_MOTIFS_PER_BIN))
+                )))
+                .child(t(
+                    "Each region is read as the 200 bases around its summit, and searched for JASPAR 2024’s core vertebrate motifs with monaLisa, whose test follows HOMER’s.",
+                ));
+            if !ran(&s.analysis, GuidedStepId::Motifs) {
+                body = body.child(
+                    view()
+                        .flex_row()
+                        .items_start()
+                        .gap(px(look::GAP_4))
+                        .max_w(px(super::view::GUIDE_PROSE + 80.0))
+                        .child(
+                            view().mt(px(look::GAP_2)).child(crate::icons::icon(
+                                "doc.download",
+                                look::icon_small,
+                                p.muted,
+                            )),
+                        )
+                        .child(line(
+                            format!(
+                                "JASPAR 2024’s motifs ({:.1} MB): downloaded once into {}, then offline. Free to use with credit (CC BY 4.0).",
+                                sandhill_proto::JASPAR_BYTES as f64 / 1e6,
+                                sandhill_proto::ATAC_MOTIFS_DIR
+                            ),
+                            p.muted,
+                        )),
+                );
+            }
+        }
+        GuidedStepId::Pathways => {
+            body = body.child(prose(if s.q.atac_promoters_only {
+                "The genes nearest to opened regions at promoters, and to closed ones, apart; against every gene with a tested region at its promoter."
+            } else {
+                "The genes nearest to opened regions, and to closed regions, apart; against every gene nearest to a tested region."
+            }));
+        }
+        _ => return None,
+    }
+    Some(body)
+}
+
+/// The numbers opened, closed and in all, in PubOmixR's volcano colours.
+pub(crate) fn region_tiles(counts: DirectionalCounts, total: &'static str) -> View {
+    let p = gp();
+    let hex = |c: u32| rgb(c).to_hsla();
+    let opened = AdaptiveColor::new(hex(0xe41a1c), hex(0xfb9a99));
+    let closed = AdaptiveColor::new(hex(0x1f78b4), hex(0xa6cee3));
+    row()
+        .gap(px(look::GAP_6))
+        .child(text_tile("Opened", count(counts.up), opened))
+        .child(text_tile("Closed", count(counts.down), closed))
+        .child(text_tile(total, count(counts.total), p.text))
+}
+
+/// Nearby genes, once it has run: tiles, figures and the table.
+pub(crate) fn nearby_results(s: &Shown, step: &GuidedStep) -> View {
+    let p = gp();
+    let number = |key: &str| step.facts[key].as_u64().unwrap_or(0);
+    let promoters = step.facts["promoters"].as_f64().unwrap_or(0.0);
+    let wb = s.wb.clone();
+    column()
+        .child(
+            row()
+                .gap(px(look::GAP_6))
+                .child(text_tile("Regions", count(number("regions")), p.text))
+                .child(text_tile("Genes", count(number("genes")), p.text))
+                .child(text_tile(
+                    "At promoters",
+                    format!("{}%", promoters.round()),
+                    p.text,
+                )),
+        )
+        .child(plot_grid(
+            step.figures
+                .iter()
+                .map(|f| thumbnail(&s.wb, step.id, f))
+                .collect(),
+        ))
+        .child(result_table(
+            "Regions and nearest genes",
+            small_button("Open Table", Kind::Plain, !s.busy(), move || {
+                wb.sc_open_result_table(NEARBY_TABLE.into(), NEARBY_FILE.into())
+            }),
+        ))
+}
+
+/// Motifs, once it has run: for each comparison, its line, tiles,
+/// figures and table.
+pub(crate) fn motifs_results(s: &Shown, step: &GuidedStep) -> View {
+    let p = gp();
+    let hex = |c: u32| rgb(c).to_hsla();
+    let opened = AdaptiveColor::new(hex(0xe41a1c), hex(0xfb9a99));
+    let closed = AdaptiveColor::new(hex(0x1f78b4), hex(0xa6cee3));
+    let mut body = view().gap(px(look::GAP_8));
+    let comparisons = step.facts["comparisons"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let several = comparisons.len() > 1;
+    for entry in comparisons {
+        let number = |key: &str| entry[key].as_u64().unwrap_or(0);
+        let table = entry["table"].as_str().unwrap_or_default().to_owned();
+        let file = entry["file"].as_str().unwrap_or_default().to_owned();
+        let mut group = column();
+        if several && let Some(label) = entry["comparison"].as_str() {
+            group = group.child(bold(label.to_owned()));
+        }
+        group = group
+            .child(line(
+                format!(
+                    "monaLisa · JASPAR 2024 · {} of {} changed regions in 5 bins",
+                    count(number("used")),
+                    count(number("changed"))
+                ),
+                p.muted,
+            ))
+            .child(
+                row()
+                    .gap(px(look::GAP_6))
+                    .child(text_tile(
+                        "Motifs, most opened",
+                        count(number("most_opened")),
+                        opened,
+                    ))
+                    .child(text_tile(
+                        "Motifs, most closed",
+                        count(number("most_closed")),
+                        closed,
+                    ))
+                    .child(text_tile("In any bin", count(number("enriched")), p.text)),
+            )
+            .child(plot_grid(
+                step.figures
+                    .iter()
+                    .filter(|f| f.file.contains(&format!("-{table}.")))
+                    .map(|f| thumbnail(&s.wb, step.id, f))
+                    .collect(),
+            ));
+        let wb = s.wb.clone();
+        group = group.child(result_table(
+            "Enriched motifs",
+            small_button(
+                "Open Table",
+                Kind::Plain,
+                !s.busy() && !file.is_empty(),
+                move || wb.sc_open_result_table(table.clone(), file.clone()),
+            ),
+        ));
+        body = body.child(group);
+    }
+    body
+}
+
+#[cfg(test)]
+mod tests {
+    use sandhill_proto::{
+        GuidedAnalysis, GuidedStatus, GuidedStepId, QuickDeSettings, QuickNormalise, QuickSettings,
+    };
+
+    use super::*;
+    use crate::quick::guided::reads;
+
+    /// A Bulk ATAC-seq analysis whose peaks are found or not, with the
+    /// region counts as its counts input or not.
+    fn analysis(peaks: GuidedStatus, counts: bool) -> GuidedAnalysis {
+        let inputs = if counts {
+            serde_json::json!([{"role": "counts", "file": "results/peaks/region_counts.tsv",
+                                "sha256": "", "source": "results/peaks/region_counts.tsv", "bytes": 0}])
+        } else {
+            serde_json::json!([])
+        };
+        let mut analysis: GuidedAnalysis = serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": "bulk-atacseq", "language": "r", "name": "ATAC",
+            "inputs": inputs,
+            "reads": {"selection": {"organism": "human", "samples": [], "sample_sheet": null},
+                      "reference": null, "tools": [],
+                      "counts": counts.then_some("results/peaks/region_counts.tsv")},
+            "steps": [{"id": "reads", "status": "done"}]
+        }))
+        .unwrap();
+        analysis.add_missing_steps();
+        step_mut(&mut analysis, GuidedStepId::FindPeaks)
+            .unwrap()
+            .status = peaks;
+        analysis
+    }
+
+    #[test]
+    fn the_steps_after_the_peaks_wait_for_the_region_counts() {
+        let waiting = analysis(GuidedStatus::NotRun, false);
+        assert!(!reads::counted(&waiting));
+        assert!(reads::waits_for_counts(&waiting, GuidedStepId::Samples));
+        assert!(reads::waits_for_counts(&waiting, GuidedStepId::Motifs));
+        assert!(
+            !reads::waits_for_counts(&waiting, GuidedStepId::ReadQuality),
+            "Read quality reads the run's own measurements"
+        );
+        let one_sample = analysis(GuidedStatus::Done, false);
+        assert!(!reads::counted(&one_sample), "no consensus counts");
+        for peaks in [GuidedStatus::Done, GuidedStatus::Warning] {
+            let counted = analysis(peaks, true);
+            assert!(reads::counted(&counted));
+            assert!(!reads::waits_for_counts(&counted, GuidedStepId::Samples));
+        }
+    }
+
+    #[test]
+    fn regions_are_said_as_regions_and_need_the_step_before() {
+        let mut analysis = analysis(GuidedStatus::Done, true);
+        assert_eq!(
+            GuidedStepId::Changed.label_in(analysis.kind),
+            "Find changed regions"
+        );
+        assert_eq!(
+            problem(&analysis, GuidedStepId::Changed),
+            Some(
+                "Run Nearby genes first: Find changed regions labels regions by their nearest gene."
+            )
+        );
+        assert_eq!(
+            problem(&analysis, GuidedStepId::Motifs),
+            Some("Find changed regions first.")
+        );
+        step_mut(&mut analysis, GuidedStepId::NearbyGenes)
+            .unwrap()
+            .status = GuidedStatus::Done;
+        step_mut(&mut analysis, GuidedStepId::Changed)
+            .unwrap()
+            .status = GuidedStatus::Done;
+        assert_eq!(problem(&analysis, GuidedStepId::Changed), None);
+        assert_eq!(problem(&analysis, GuidedStepId::Motifs), None);
+
+        let changed = step(&analysis, GuidedStepId::Changed).unwrap();
+        assert_eq!(
+            summary(changed, "24,316 changed genes".into()),
+            "24,316 changed regions"
+        );
+        assert_eq!(
+            summary(changed, "1 changed gene".into()),
+            "1 changed region"
+        );
+        let nearby = step(&analysis, GuidedStepId::NearbyGenes).unwrap();
+        assert_eq!(
+            summary(
+                nearby,
+                "182,406 regions near 19,288 genes; 21% at promoters.".into()
+            ),
+            "182,406 regions near 19,288 genes"
+        );
+        assert_eq!(
+            run_label(GuidedStepId::Motifs, false),
+            Some("Download and Find Motifs")
+        );
+        assert_eq!(
+            run_label(GuidedStepId::Changed, false),
+            Some("Find Changed Regions")
+        );
+    }
+
+    #[test]
+    fn region_requests_read_the_usable_fragments_and_nearby_genes() {
+        let mut quality = QuickSettings::default();
+        quality_settings(&mut quality);
+        assert_eq!(
+            quality.library_sizes.as_deref(),
+            Some(sandhill_proto::ATAC_LIBRARY_SIZES)
+        );
+        assert!(quality.regions);
+
+        let mut changed: QuickDeSettings = serde_json::from_value(serde_json::json!({
+            "method": "deseq2",
+            "design": {"formula": "~ Group", "factors": []},
+            "gene": "region_id", "samples": [], "outputs": [],
+            "normalized": "normalized", "directory": "results"
+        }))
+        .unwrap();
+        changed_settings(&mut changed, QuickNormalise::Regions, false);
+        assert_eq!(changed.normalise, Some(QuickNormalise::Regions));
+        assert_eq!(changed.annotation_file, None, "no nearest genes yet");
+        assert_eq!(changed.label, None);
+        changed_settings(&mut changed, QuickNormalise::Library, true);
+        assert_eq!(changed.annotation_file.as_deref(), Some(NEARBY_FILE));
+        assert_eq!(changed.label.as_deref(), Some(NEAREST_GENE));
+
+        let mut plot = QuickSettings::default();
+        plot_settings(&mut plot, true);
+        assert!(plot.regions);
+        assert_eq!(plot.label.as_deref(), Some(NEAREST_GENE));
+    }
+}

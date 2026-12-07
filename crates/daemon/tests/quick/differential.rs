@@ -178,6 +178,9 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
         outputs: vec![output(name)],
         normalized: format!("{name}_normalized"),
         directory: "results".into(),
+        library_sizes: None,
+        normalise: None,
+        annotation_file: None,
         shrink: false,
         quality_weights: false,
     };

@@ -258,7 +258,15 @@ fn quality_page(
             &crate::quick::guided::reads::pipeline::tests::actions(),
             wb,
         ))
-        .child(quality::footer(&page))
+        .child(quality::footer(
+            &page,
+            crate::quick::view::small_button(
+                "Continue",
+                crate::welcome::widgets::Kind::Primary,
+                true,
+                || {},
+            ),
+        ))
 }
 
 #[component]
@@ -337,7 +345,8 @@ fn read_quality_draws_figures_dashes_report_buttons_and_the_finished_leave_out()
         "Nonduplicate",
         "TSS enrichment",
         "41%",
-        quality::LAST,
+        quality::READY,
+        "Continue",
     ] {
         has(&app, "quality-top", label);
     }

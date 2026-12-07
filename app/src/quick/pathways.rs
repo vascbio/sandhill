@@ -241,6 +241,7 @@ pub fn enrich_request(
             object,
             tables,
             directory: "results".into(),
+            regions: None,
         }),
     })
 }

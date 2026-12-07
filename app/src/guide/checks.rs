@@ -153,6 +153,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             GuidedStepId::Changed => {
                 return Err("a Python analysis has no Changed genes step".into());
             }
+            GuidedStepId::NearbyGenes | GuidedStepId::Motifs => {
+                return Err("a Python analysis has no ATAC-seq steps".into());
+            }
         },
         "run" => {
             let single_cell = wb
@@ -194,6 +197,8 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 (GuidedStepId::Markers, _) => wb.sc_run_markers(),
                 (GuidedStepId::Names, _) => wb.sc_run_names(),
                 (GuidedStepId::Compare, _) => wb.sc_run_compare(),
+                (GuidedStepId::NearbyGenes, _) => wb.guided_run_nearby(),
+                (GuidedStepId::Motifs, _) => wb.guided_run_motifs(),
                 (GuidedStepId::Report, _) => wb.guided_report(false),
             }
         }

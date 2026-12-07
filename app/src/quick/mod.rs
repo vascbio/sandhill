@@ -278,6 +278,9 @@ pub struct Quick {
     /// Explore's Find Enriched Pathways runs in this session, for their
     /// plots.
     pub enriched: Vec<QuickRequest>,
+    /// ATAC-seq's Pathways: only regions at promoters give their genes
+    /// (question 791: every changed region by default).
+    pub atac_promoters_only: bool,
     /// The panel open below Your samples' table (`samples`).
     pub sample_edit: Option<samples::SampleEdit>,
 }

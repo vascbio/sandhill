@@ -136,6 +136,12 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             }
             let mut settings = settings.clone();
             settings.directory = full(&settings.directory)?;
+            if let Some(file) = &settings.library_sizes {
+                settings.library_sizes = Some(full(file)?);
+            }
+            if let Some(file) = &settings.annotation_file {
+                settings.annotation_file = Some(full(file)?);
+            }
             for name in names {
                 inside(folder, &format!("results/{name}.csv"))?;
             }
@@ -221,10 +227,14 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             if !r_name(table) || output.as_deref().is_some_and(|o| !r_name(o)) {
                 bail!("not an R variable's name");
             }
+            let mut settings = settings.clone();
+            if let Some(file) = &settings.library_sizes {
+                settings.library_sizes = Some(full(file)?);
+            }
             QuickRequest::Plot {
                 plot: *plot,
                 table: table.clone(),
-                settings: settings.clone(),
+                settings,
                 output: output.clone(),
             }
         }
@@ -273,11 +283,69 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 output: output.clone(),
             }
         }
-        QuickRequest::Quality { table, .. } => {
+        QuickRequest::Quality { table, settings } => {
             if !r_name(table) {
                 bail!("Choose a counts table.");
             }
-            request.clone()
+            let mut settings = settings.clone();
+            if let Some(file) = &settings.library_sizes {
+                settings.library_sizes = Some(full(file)?);
+            }
+            QuickRequest::Quality {
+                table: table.clone(),
+                settings,
+            }
+        }
+        QuickRequest::AtacNearby { table, settings } => {
+            if !r_name(table) || !r_name(&settings.output) || settings.output == *table {
+                bail!("Choose the region counts and a name for the nearest genes.");
+            }
+            let paths = crate::quick::reads::pipeline::atac_guide::paths(folder)?;
+            let mut settings = settings.clone();
+            settings.regions = full(sandhill_proto::ATAC_REGIONS)?;
+            settings.directory = full(sandhill_proto::ATAC_NEARBY_DIR)?;
+            settings.gtf = paths.gtf.to_string_lossy().into_owned();
+            settings.gene_table = paths.gene_table.to_string_lossy().into_owned();
+            if settings.promoter == 0 {
+                settings.promoter = sandhill_proto::ATAC_PROMOTER;
+            }
+            QuickRequest::AtacNearby {
+                table: table.clone(),
+                settings,
+            }
+        }
+        QuickRequest::AtacMotifs { table, settings } => {
+            if !r_name(table) || !r_name(&settings.output) || settings.output == *table {
+                bail!("Choose the changed regions and a name for the motifs.");
+            }
+            let paths = crate::quick::reads::pipeline::atac_guide::paths(folder)?;
+            let genome = paths
+                .genome
+                .as_deref()
+                .context("nf-core's copy of the genome isn't in the results. Find the peaks again to make it.")?;
+            let mut settings = settings.clone();
+            settings.regions = full(sandhill_proto::ATAC_REGIONS)?;
+            settings.genome = full(genome)?;
+            settings.jaspar = full(sandhill_proto::JASPAR_FILE)?;
+            settings.jaspar_url = sandhill_proto::JASPAR_URL.into();
+            settings.jaspar_bytes = sandhill_proto::JASPAR_BYTES;
+            settings.jaspar_md5 = sandhill_proto::JASPAR_MD5.into();
+            settings.directory = full(&format!(
+                "{}/{}",
+                sandhill_proto::ATAC_MOTIFS_DIR,
+                settings.output
+            ))?;
+            if settings.per_bin == 0 {
+                settings.per_bin = sandhill_proto::ATAC_MOTIFS_PER_BIN;
+            }
+            if settings.cores == 0 {
+                settings.cores =
+                    std::thread::available_parallelism().map_or(1, |n| n.get().min(4) as u32);
+            }
+            QuickRequest::AtacMotifs {
+                table: table.clone(),
+                settings,
+            }
         }
         QuickRequest::Enrich { table, settings } => {
             if !r_name(table) {
@@ -871,6 +939,49 @@ fn sc_object_pair(
 /// become relative, and a GMT file from outside is used by its copy in `data/`.
 pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
     let mut request = request.clone();
+    if matches!(
+        request,
+        QuickRequest::AtacNearby { .. } | QuickRequest::AtacMotifs { .. }
+    ) {
+        // As resolved, with the analysis's own files relative to it; the
+        // reference's annotation and gene table stay where they are kept.
+        let resolved = resolve(folder, &request)?;
+        let root = folder.canonicalize()?;
+        let relative = |path: &mut String| {
+            if let Ok(rest) = Path::new(path.as_str())
+                .strip_prefix(&root)
+                .or_else(|_| Path::new(path.as_str()).strip_prefix(folder))
+            {
+                *path = rest.to_string_lossy().into_owned();
+            }
+        };
+        request = match resolved {
+            QuickRequest::AtacNearby {
+                table,
+                mut settings,
+            } => {
+                relative(&mut settings.regions);
+                relative(&mut settings.directory);
+                QuickRequest::AtacNearby { table, settings }
+            }
+            QuickRequest::AtacMotifs {
+                table,
+                mut settings,
+            } => {
+                for path in [
+                    &mut settings.regions,
+                    &mut settings.genome,
+                    &mut settings.jaspar,
+                    &mut settings.directory,
+                ] {
+                    relative(path);
+                }
+                QuickRequest::AtacMotifs { table, settings }
+            }
+            other => other,
+        };
+        return Ok(request);
+    }
     if let QuickRequest::Enrich { settings, .. } = &mut request
         && settings.choices.sets == QuickGeneSets::Gmt
         && let Some(gmt) = settings.choices.gmt.as_deref()
@@ -1106,6 +1217,8 @@ pub(crate) fn figure_target(
         (Step::Quality, QuickRequest::ScQuality { .. } | QuickRequest::ScQualityPython { .. }) => {
             ("quality-check", None)
         }
+        (Step::NearbyGenes, QuickRequest::AtacNearby { .. }) => ("nearby-genes", None),
+        (Step::Motifs, QuickRequest::AtacMotifs { .. }) => ("motifs", None),
         (Step::Normalise, QuickRequest::ScNormalisePython { .. }) => ("normalise", None),
         (Step::Clusters, QuickRequest::ScCluster { .. } | QuickRequest::ScClusterPython { .. }) => {
             ("clusters", None)
@@ -1507,6 +1620,38 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             } else {
                 enrich_sentence(&result.facts)
             };
+        }
+        QuickRequest::AtacNearby { settings, .. } => {
+            let raw: RawTable = serde_json::from_value(reply["table"].take())
+                .context("the nearest genes can't be read")?;
+            if raw.name != settings.output {
+                bail!("The template returned an unexpected table.");
+            }
+            let mut table = raw.recognized(
+                format!("{}/regions_nearby.csv", sandhill_proto::ATAC_NEARBY_DIR),
+                None,
+            );
+            table.recognition.kind = QuickTableKind::Unknown;
+            result.table = Some(table);
+            result.sentence = reply["sentence"].as_str().map(str::to_owned);
+        }
+        QuickRequest::AtacMotifs { settings, .. } => {
+            let raw: RawTable = serde_json::from_value(reply["table"].take())
+                .context("the motifs table can't be read")?;
+            if raw.name != settings.output {
+                bail!("The template returned an unexpected table.");
+            }
+            let mut table = raw.recognized(
+                format!(
+                    "{}/{}/enriched_motifs.csv",
+                    sandhill_proto::ATAC_MOTIFS_DIR,
+                    settings.output
+                ),
+                None,
+            );
+            table.recognition.kind = QuickTableKind::Unknown;
+            result.table = Some(table);
+            result.sentence = reply["sentence"].as_str().map(str::to_owned);
         }
         QuickRequest::ScMarkers { table, .. } => {
             let raw: RawTable = serde_json::from_value(reply["table"].take())
@@ -2365,6 +2510,7 @@ mod tests {
                 object: "pathways".into(),
                 tables: tables.iter().map(|name| name.to_string()).collect(),
                 directory: directory.into(),
+                regions: None,
             }),
         }
     }

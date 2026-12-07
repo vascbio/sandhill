@@ -275,6 +275,9 @@ fn settings(reduced: Option<&str>) -> QuickDeSettings {
         }],
         normalized: "normalized".into(),
         directory: "results".into(),
+        library_sizes: None,
+        normalise: None,
+        annotation_file: None,
     }
 }
 

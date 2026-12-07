@@ -947,6 +947,24 @@ pub struct QuickSettings {
     /// a gene with no label keeps its ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// ATAC-seq: the hand-over's library sizes (`sample`,
+    /// `usable_fragments`), relative to the project until resolved; the
+    /// Quality check's library sizes and Find changed regions' normalising.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_sizes: Option<String>,
+    /// ATAC-seq: the rows are regions, said as opened and closed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub regions: bool,
+}
+
+/// How Find changed regions normalises: by each sample's usable fragments
+/// (DiffBind's default) or by the counts in the regions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuickNormalise {
+    #[default]
+    Library,
+    Regions,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1059,6 +1077,18 @@ pub struct QuickDeSettings {
     pub normalized: String,
     /// Relative to the session until resolved by the daemon.
     pub directory: String,
+    /// ATAC-seq: the hand-over's library sizes, as in [`QuickSettings`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_sizes: Option<String>,
+    /// ATAC-seq: how the regions are normalised; usable fragments when
+    /// library sizes are given and nothing is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normalise: Option<QuickNormalise>,
+    /// ATAC-seq: Nearby genes' table (`results/nearby/regions_nearby.csv`,
+    /// relative until resolved); its other columns join the results by
+    /// the region ID, when it exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotation_file: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1252,6 +1282,27 @@ pub enum QuickRequest {
     Enrich {
         table: String,
         settings: Box<crate::QuickEnrichSettings>,
+    },
+    /// ATAC-seq, Nearby genes: each consensus region's nearest gene (its
+    /// symbol and ID), the distance from its start and its place, with
+    /// ChIPseeker and the release's gene table, made first when it isn't
+    /// kept yet. Adds `nearest_gene`, `nearest_gene_id`,
+    /// `distance_to_start` and `place` to the region counts `table`,
+    /// assigns `settings.output` and saves it in `results/nearby`. Returns
+    /// the sentence, `facts.regions`, `facts.genes`, `facts.promoters` (%),
+    /// `facts.places`, `facts.gene_table_built` and `facts.methods`.
+    AtacNearby {
+        table: String,
+        settings: Box<crate::AtacNearbySettings>,
+    },
+    /// ATAC-seq, Motifs: monaLisa on a changed regions results `table`.
+    /// Assigns and saves the enriched motifs as `settings.output`; returns
+    /// the sentence (most opened, then most closed), `facts.bins`,
+    /// `facts.changed`, `facts.used`, `facts.enriched`, `facts.opened`,
+    /// `facts.closed` and `facts.methods`.
+    AtacMotifs {
+        table: String,
+        settings: Box<crate::AtacMotifSettings>,
     },
     /// Single-cell, "Your samples": reads each sample's matrix. Returns
     /// `facts.samples`: `[{sample, cells, genes, raw, mito_genes}]` (`raw`:

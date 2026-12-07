@@ -17,6 +17,8 @@ pub(crate) const LATER_STEPS: [&str; 7] = [
     "Pathways",
     "Report",
 ];
+/// Your samples' factor made from Your reads' groups.
+pub(crate) const ATAC_GROUP: &str = "Group";
 pub(crate) const READS_PURPOSE: &str = "the FASTQ files of each sample";
 pub(crate) const PEAKS_PURPOSE: &str = "where each sample’s DNA is open";
 pub(crate) const QUALITY_PURPOSE: &str = "how good each sample’s library is";

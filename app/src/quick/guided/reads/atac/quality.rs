@@ -27,8 +27,9 @@ use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
 
-pub(crate) const LAST: &str =
-    "Read quality is the last step for now: the steps after it aren’t built yet.";
+/// The footer once the peaks are found and counted (Juanjose, 2026-12-06:
+/// phase 2's steps follow Read quality).
+pub(crate) const READY: &str = "Ready to continue";
 const WAITING: &str = "Read quality opens once the peaks are found.";
 const EXPLANATION: &str = "How good each sample’s library is, from the measurements nf-core’s tools made, against ENCODE’s marks for ATAC-seq.";
 const TSS_METHOD: &str = "TSS enrichment follows ENCODE’s ATAC-seq pipeline v1.8.0 and uses filtered, deduplicated alignments.";
@@ -258,7 +259,7 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> V
     body
 }
 
-pub(crate) fn footer(page: &Page) -> View {
+pub(crate) fn footer(page: &Page, next: View) -> View {
     let p = gp();
     let state = page.pipeline.state.as_ref();
     let (mark, message) = if state.is_some_and(later_needs_samples) {
@@ -267,7 +268,7 @@ pub(crate) fn footer(page: &Page) -> View {
             "The steps after Read quality need two or more samples with peaks.",
         )
     } else if state.is_some_and(|s| s.stage == PipelineStage::Done) {
-        (Some(("step.done", p.ok)), LAST)
+        return footer_bar(Some(("step.done", p.ok)), READY.into(), vec![next]);
     } else if page.report.is_some() {
         (
             Some(("warning", p.warn)),

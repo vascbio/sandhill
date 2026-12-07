@@ -1003,6 +1003,25 @@ impl Daemon {
             }
         }
         let figures = run::figure_target(&root, figure_step, &request)?;
+        // Nearby genes makes the release's gene table when it isn't kept
+        // yet (question 788): the run holds the table's build lock, so a
+        // second analysis waits rather than making it twice.
+        let gene_table = if matches!(request, QuickRequest::AtacNearby { .. }) {
+            use crate::quick::reads::pipeline::atac_guide;
+            let project = root.clone();
+            Some(
+                blocking(move || {
+                    let paths = atac_guide::paths(&project)?;
+                    let lock = atac_guide::gene_table_lock(&paths.gene_table)
+                        .context("Could not lock the gene table in the reference folder.")?;
+                    atac_guide::clear_stale(&paths)?;
+                    Ok((paths, lock))
+                })
+                .await?,
+            )
+        } else {
+            None
+        };
         self.quietly_for(
             &session,
             if python {
@@ -1097,6 +1116,17 @@ impl Daemon {
         }
         if !result.figures.is_empty() {
             result.plot_run = Some(started.run);
+        }
+        if let Some((paths, lock)) = gene_table
+            && result.facts["gene_table_built"].as_bool() == Some(true)
+        {
+            let project = root.clone();
+            blocking(move || {
+                crate::quick::reads::pipeline::atac_guide::keep_gene_table(&paths, &project)?;
+                drop(lock);
+                Ok(())
+            })
+            .await?;
         }
         if python {
             // The Guide saves the Python request and facts with its step.

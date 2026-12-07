@@ -7,6 +7,95 @@ use crate::{GuidedCheck, GuidedOutcome, PipelineStepState, ReadsSheet};
 pub const ATAC_COUNTS: &str = "results/peaks/region_counts.tsv";
 pub const ATAC_REGIONS: &str = "results/peaks/regions.bed";
 pub const ATAC_LIBRARY_SIZES: &str = "results/peaks/library_sizes.tsv";
+/// Nearby genes' table of each region's nearest gene.
+pub const ATAC_NEARBY_DIR: &str = "results/nearby";
+/// Motifs' tables, one folder per comparison, and JASPAR's database.
+pub const ATAC_MOTIFS_DIR: &str = "results/motifs";
+/// Nearby genes' gene table, in the reference release folder beside BWA's
+/// index, made once (Juanjose, 2026-12-06, question 788).
+pub const ATAC_GENE_TABLE_DIR: &str = "chipseeker-genes";
+pub const ATAC_GENE_TABLE_RECEIPT: &str = "genes.json";
+/// JASPAR 2024's database, as the JASPAR2024 Bioconductor package (0.99.7)
+/// fetches it; downloaded once into the analysis (`results/motifs`).
+pub const JASPAR_FILE: &str = "results/motifs/JASPAR2024.sqlite";
+pub const JASPAR_URL: &str = "https://jaspar2022.genereg.net/download/database/JASPAR2024.sqlite";
+pub const JASPAR_BYTES: u64 = 11_755_520;
+pub const JASPAR_MD5: &str = "0c3f2b6767c326447d65d48a724f2048";
+pub const JASPAR_SHA256: &str = "63980aa1a71602cc33e38d47405639ee8972ae391c4a52716dd2fbf4b3e31b7e";
+/// Promoters for Nearby genes: ChIPseeker's default, 3 kb either side of a
+/// gene start.
+pub const ATAC_PROMOTER: u32 = 3000;
+/// Motifs reads at most this many regions from each bin (question 790).
+pub const ATAC_MOTIFS_PER_BIN: u32 = 2000;
+
+/// Nearby genes: ChIPseeker's `annotatePeak` on the consensus regions with
+/// the release's gene table. The daemon fills in the paths.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AtacNearbySettings {
+    /// The region counts' region ID column.
+    pub gene: String,
+    /// Promoters reach this many bases either side of a gene start.
+    pub promoter: u32,
+    /// The R variable for each region's nearest gene, also saved as
+    /// `results/nearby/regions_nearby.csv`.
+    pub output: String,
+    #[serde(default)]
+    pub regions: String,
+    #[serde(default)]
+    pub gtf: String,
+    #[serde(default)]
+    pub gene_table: String,
+    #[serde(default)]
+    pub directory: String,
+}
+
+/// A motif given with the request: its counts, rows A, C, G and T.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AtacMotif {
+    pub id: String,
+    pub name: String,
+    pub matrix: Vec<Vec<f64>>,
+}
+
+/// Motifs: monaLisa on the changed regions of one comparison, binned by
+/// fold change, closed and opened apart. The daemon fills in the paths and
+/// JASPAR's pin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AtacMotifSettings {
+    pub gene: String,
+    pub fc: String,
+    pub padj: String,
+    #[serde(default)]
+    pub cutoffs: crate::QuickCutoffs,
+    pub per_bin: u32,
+    pub seed: u32,
+    /// Bases read around each summit.
+    pub width: u32,
+    #[serde(default)]
+    pub cores: u32,
+    /// The R variable of enriched motifs, also saved in `directory`.
+    pub output: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison: Option<crate::QuickComparison>,
+    #[serde(default)]
+    pub regions: String,
+    #[serde(default)]
+    pub genome: String,
+    #[serde(default)]
+    pub jaspar: String,
+    #[serde(default)]
+    pub jaspar_url: String,
+    #[serde(default)]
+    pub jaspar_bytes: u64,
+    #[serde(default)]
+    pub jaspar_md5: String,
+    /// Relative to the project until resolved: `results/motifs/<output>`.
+    #[serde(default)]
+    pub directory: String,
+    /// Motifs given instead of JASPAR's (the checks' own small list).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pwms: Option<Vec<AtacMotif>>,
+}
 pub const ATAC_MULTIQC: &str = "results/pipeline/multiqc/narrow_peak/multiqc_report.html";
 pub const ATAC_ATAQV: &str =
     "results/pipeline/bwa/merged_library/ataqv/narrow_peak/html/index.html";

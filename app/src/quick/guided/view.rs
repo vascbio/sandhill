@@ -86,6 +86,8 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
         | GuidedStepId::PositiveCells
         | GuidedStepId::PositiveAreas
         | GuidedStepId::CompareGroups => "",
+        GuidedStepId::NearbyGenes => "the gene nearest each region",
+        GuidedStepId::Motifs => "the DNA words in the changed regions",
         GuidedStepId::ReadQuality if single_cell => "how the cells were found",
         GuidedStepId::ReadQuality => reads::quality::PURPOSE,
         GuidedStepId::Samples if single_cell => "cells, genes and conditions",
@@ -118,7 +120,9 @@ pub(crate) fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
         | GuidedStepId::CheckCells
         | GuidedStepId::PositiveCells
         | GuidedStepId::PositiveAreas
-        | GuidedStepId::CompareGroups => "",
+        | GuidedStepId::CompareGroups
+        | GuidedStepId::NearbyGenes
+        | GuidedStepId::Motifs => "",
         GuidedStepId::Samples if single_cell => {
             "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions."
         }
@@ -652,6 +656,15 @@ fn frame(s: &Shown) -> View {
         })
         .flatten();
     let imaging = images::is_images(&s.analysis);
+    // ATAC-seq with peaks in one sample only: the steps after Read quality
+    // stay faint names, as in phase 1.
+    let atac_one = atac_reads.as_ref().is_some_and(|guide| {
+        guide
+            .pipeline
+            .state
+            .as_ref()
+            .is_some_and(atac::quality::later_needs_samples)
+    });
     for (ix, step) in s.analysis.steps.iter().enumerate() {
         if imaging {
             if let Some(summary) = images::skipped(&s.analysis, step.id) {
@@ -677,7 +690,20 @@ fn frame(s: &Shown) -> View {
                 continue;
             }
         }
-        if let Some(guide) = &atac_reads {
+        if atac_one
+            && !matches!(
+                step.id,
+                GuidedStepId::Reads | GuidedStepId::FindPeaks | GuidedStepId::ReadQuality
+            )
+        {
+            continue;
+        }
+        if let Some(guide) = &atac_reads
+            && matches!(
+                step.id,
+                GuidedStepId::Reads | GuidedStepId::FindPeaks | GuidedStepId::ReadQuality
+            )
+        {
             let mut drawn = step.clone();
             let summary = match step.id {
                 GuidedStepId::Reads => {
@@ -765,10 +791,20 @@ fn frame(s: &Shown) -> View {
                 purpose(step.id, single_cell).into()
             }
         });
+        let atac_words = atac_reads.is_some();
+        let purpose_text = atac_words
+            .then(|| super::atac_steps::purpose(step.id))
+            .flatten()
+            .unwrap_or_else(|| purpose(step.id, single_cell));
         let summary = if python {
-            sc::python::step_summary(step, samples, purpose(step.id, single_cell))
+            sc::python::step_summary(step, samples, purpose_text)
         } else {
-            step_summary(step, samples, purpose(step.id, single_cell))
+            step_summary(step, samples, purpose_text)
+        };
+        let summary = if atac_words {
+            super::atac_steps::summary(step, summary)
+        } else {
+            summary
         };
         rows.push(step_row(
             s,
@@ -779,13 +815,8 @@ fn frame(s: &Shown) -> View {
             summary,
         ));
     }
-    if let Some(guide) = atac_reads {
-        let one = guide
-            .pipeline
-            .state
-            .as_ref()
-            .is_some_and(atac::quality::later_needs_samples);
-        rows.extend(atac_later_rows(&p, one));
+    if atac_one {
+        rows.extend(atac_later_rows(&p, true));
     }
     let nav = if narrow {
         let mut chips = view().flex_row().gap(px(look::GAP_4)).p(px(look::GAP_6));
@@ -919,9 +950,10 @@ fn step_row(
     };
     let id = step.id;
     let wb = s.wb.clone();
+    let name = id.label_in(s.analysis.kind);
     let mut text_col = view()
         .min_w(px(0.0))
-        .child(bold(format!("{} {}", ix + 1, id.label())).number_of_lines(1));
+        .child(bold(format!("{} {}", ix + 1, name)).number_of_lines(1));
     if !narrow {
         text_col = text_col.flex_1().child(
             line(summary, p.muted)
@@ -940,7 +972,7 @@ fn step_row(
         .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
         .test_id(&format!("guided-step-{}", ix + 1))
         .role(AccessibilityRole::Button)
-        .label(id.label().to_string())
+        .label(name.to_string())
         .on_press(move || wb.guided_open(id))
         .child(view().flex_none().w(move || px(look::icon())).child(mark))
         .child(text_col);
@@ -1066,16 +1098,26 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             return bulk_samples_while_counting(s);
         }
         id if reads::waits_for_counts(&s.analysis, id) => {
+            let atac = super::atac_steps::is_atac(&s.analysis);
+            let name = id.label_in(s.analysis.kind);
+            let explained = atac
+                .then(|| super::atac_steps::explanation(id))
+                .flatten()
+                .unwrap_or_else(|| explanation(id, single_cell));
             return column()
                 .child(
-                    text(id.label())
+                    text(name)
                         .text_size(move || px(look::title()))
                         .line_height(look::title_line())
                         .font_weight(FontWeight::SEMIBOLD),
                 )
-                .child(prose(explanation(id, single_cell)))
+                .child(prose(explained))
                 .child(line(
-                    format!("{} opens once the reads are counted.", id.label()),
+                    if atac {
+                        format!("{name} opens once the peaks are found.")
+                    } else {
+                        format!("{name} opens once the reads are counted.")
+                    },
                     p.muted,
                 ));
         }
@@ -1086,8 +1128,9 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         s.wb.sync_guide_figures(step);
     }
     let id = step.id;
+    let atac = super::atac_steps::is_atac(&s.analysis);
     let mut body = column().child(
-        text(id.label())
+        text(id.label_in(s.analysis.kind))
             .text_size(move || px(look::title()))
             .line_height(look::title_line())
             .font_weight(FontWeight::SEMIBOLD),
@@ -1095,16 +1138,32 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     if !ran
         || !matches!(
             id,
-            GuidedStepId::Changed | GuidedStepId::Compare | GuidedStepId::Pathways
+            GuidedStepId::Changed
+                | GuidedStepId::Compare
+                | GuidedStepId::Pathways
+                | GuidedStepId::Motifs
         )
     {
-        body = body.child(prose(explanation(id, single_cell)));
+        let explained = atac
+            .then(|| super::atac_steps::explanation(id))
+            .flatten()
+            .unwrap_or_else(|| explanation(id, single_cell));
+        body = body.child(prose(explained));
     }
     if id == GuidedStepId::Samples && s.links.status.linked {
         body = body.child(line(
             "Your files stay where they are: data/ links to them. Moving or deleting them stops this analysis.",
             p.muted,
         ));
+    }
+    if id == GuidedStepId::Samples && atac {
+        body = body.child(
+            line(
+                "The groups were set in Your reads, where nf-core used them for one track per group. Levels… still sets their order.",
+                p.muted,
+            )
+            .max_w(px(GUIDE_PROSE + 80.0)),
+        );
     }
     if id == GuidedStepId::Quality && reads::is_cell_reads(&s.analysis) {
         body = body.child(line("This step checks each cell. Read quality checks how the reads were counted and the cells found.", p.muted));
@@ -1131,9 +1190,23 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         GuidedStepId::Samples => body.child(bulk_samples(s)),
         GuidedStepId::Quality => quality_body(s, step, body, busy),
         GuidedStepId::Changed => changed_body(s, step, body, busy),
+        GuidedStepId::NearbyGenes | GuidedStepId::Motifs if atac => {
+            if ran {
+                body.child(if id == GuidedStepId::NearbyGenes {
+                    super::atac_steps::nearby_results(s, step)
+                } else {
+                    super::atac_steps::motifs_results(s, step)
+                })
+            } else {
+                body.children(super::atac_steps::lines(s, id))
+            }
+        }
         GuidedStepId::Pathways => {
             if !ran || q.guide_choices == Some(id) {
                 body = body.children(pathways_text(&results_of(q)).map(prose));
+                if atac {
+                    body = body.children(super::atac_steps::lines(s, id));
+                }
             }
             if q.guide_choices == Some(id) {
                 body = body.child(crate::quick::view::pathways::pathway_choices(&s.wb, q));
@@ -1150,7 +1223,10 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         _ => body,
     };
     if let Some(header) = header {
-        let notes = look_at(step, single_cell);
+        let notes = atac
+            .then(|| super::atac_steps::look_at(id))
+            .flatten()
+            .or_else(|| look_at(step, single_cell));
         body = if notes.is_some() || !step.checks.is_empty() {
             let notes_col = view()
                 .min_w(px(0.0))
@@ -1429,6 +1505,9 @@ fn changed_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> Vie
         body = body
             .children(request.as_ref().and_then(comparisons_text).map(t))
             .child(t(cutoffs_text(q.card.cutoffs, omnibus)));
+        if super::atac_steps::is_atac(&s.analysis) {
+            body = body.children(super::atac_steps::lines(s, GuidedStepId::Changed));
+        }
     }
     if editing {
         let wb = s.wb.clone();
@@ -1503,6 +1582,11 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             &table_name,
             button(QuickPlot::ResultsHeatmap, "Heatmap", !busy),
         ));
+        let atac = super::atac_steps::is_atac(&s.analysis);
+        if atac && cells.len() == 3 {
+            // Regions: the MA plot first, to see whether most sit on zero.
+            cells.swap(0, 1);
+        }
         let open = {
             let (wb, name) = (s.wb.clone(), table_name.clone());
             small_button("Open Table", Kind::Plain, !busy, move || {
@@ -1511,13 +1595,21 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         };
         let mut visuals = column();
         if let Some(counts) = counts {
-            visuals = visuals.child(result_tiles(counts, "In all"));
+            visuals = visuals.child(if atac {
+                super::atac_steps::region_tiles(counts, "In all")
+            } else {
+                result_tiles(counts, "In all")
+            });
         }
         visuals = visuals
             .child(plot_grid(cells))
             .child(result_table("All results", open))
             .child(result_table(
-                "Changed genes",
+                if atac {
+                    "Changed regions"
+                } else {
+                    "Changed genes"
+                },
                 button(
                     QuickPlot::TopGenes,
                     "Open Table",
@@ -1553,9 +1645,14 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             .as_ref()
             .map_or_else(|| from.clone(), comparison_label);
         let counts = bulk_counts(step, &settings.object);
+        let atac = settings.regions.is_some();
         let mut group = column().items_start().child(bold(label));
         if let Some(counts) = counts {
-            group = group.child(result_tiles(counts, "Term hits"));
+            group = group.child(if atac {
+                super::atac_steps::region_tiles(counts, "Term hits")
+            } else {
+                result_tiles(counts, "Term hits")
+            });
         }
         if counts.is_none_or(|n| n.total > 0) {
             let cells = crate::quick::pathways::result_plots(settings.choices.method)
@@ -1588,7 +1685,9 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             let label = if settings.choices.method.is_gsea() {
                 "Gene sets"
             } else if side == 0 {
-                "Higher terms"
+                if atac { "Opened terms" } else { "Higher terms" }
+            } else if atac {
+                "Closed terms"
             } else {
                 "Lower terms"
             };
@@ -1645,13 +1744,47 @@ pub(crate) fn report_files(s: &Shown, step: &GuidedStep) -> Option<View> {
 }
 
 fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<View> {
-    if analysis.kind != GuidedKind::BulkRnaseq
-        || analysis.reads_counts() != Some(sandhill_proto::READS_COUNTS)
+    let atac = analysis.kind == GuidedKind::BulkAtacseq;
+    if !atac
+        && (analysis.kind != GuidedKind::BulkRnaseq
+            || analysis.reads_counts() != Some(sandhill_proto::READS_COUNTS))
     {
         return None;
     }
     let methods = step.methods.as_ref()?;
-    let mut citations = vec!["fastp".into(), "Salmon".into(), "tximport".into()];
+    // ATAC-seq: the methods as the report writes them, the peaks first
+    // and then each Guide step's packages (the drawings' Report card).
+    let mut citations: Vec<String> = if atac {
+        [
+            "nf-core/atacseq",
+            "Nextflow",
+            "BWA",
+            "MACS3",
+            "featureCounts",
+            "ENCODE",
+            "GENCODE",
+            "ChIPseeker",
+            "DESeq2",
+            "monaLisa",
+            "JASPAR",
+            "clusterProfiler",
+        ]
+        .into_iter()
+        .filter(|name| {
+            !matches!(
+                *name,
+                "ChIPseeker" | "monaLisa" | "JASPAR" | "clusterProfiler" | "DESeq2"
+            ) || methods.contains(name.trim_end_matches("/atacseq"))
+                || (*name == "JASPAR" && methods.contains("JASPAR"))
+        })
+        .map(str::to_owned)
+        .collect()
+    } else {
+        vec!["fastp".into(), "Salmon".into(), "tximport".into()]
+    };
+    if atac {
+        return Some(methods_card(methods, &citations));
+    }
     if methods.contains("MultiQC") {
         citations.push("MultiQC".into());
     }
@@ -1667,24 +1800,27 @@ fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<V
             Files { .. } => None,
         });
     }
+    Some(methods_card(methods, &citations))
+}
+
+/// The report's methods in a card, with the citations they ask for.
+fn methods_card(methods: &str, citations: &[String]) -> View {
     let p = gp();
-    Some(
-        view()
-            .max_w(px(GUIDE_PROSE + 80.0))
-            .gap(px(look::GAP_4))
-            .px(px(look::GAP_12))
-            .py(px(look::GAP_8))
-            .rounded(px(look::RADIUS))
-            .border_1()
-            .border_color(p.line)
-            .test_id("reads-report-methods")
-            .child(bold("Methods, as the report writes them"))
-            .child(line(methods.clone(), p.muted))
-            .child(line(
-                format!("With the citations {} ask for.", listed(&citations)),
-                p.muted,
-            )),
-    )
+    view()
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .gap(px(look::GAP_4))
+        .px(px(look::GAP_12))
+        .py(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .test_id("reads-report-methods")
+        .child(bold("Methods, as the report writes them"))
+        .child(line(methods.to_owned(), p.muted))
+        .child(line(
+            format!("With the citations {} ask for.", listed(citations)),
+            p.muted,
+        ))
 }
 
 // ---- What a step makes -----------------------------------------------------------
@@ -1928,12 +2064,18 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
         | Step::CheckCells
         | Step::PositiveCells
         | Step::PositiveAreas
-        | Step::CompareGroups => (&[], &[]),
+        | Step::CompareGroups
+        | Step::NearbyGenes
+        | Step::Motifs => (&[], &[]),
     }
 }
 
 pub(crate) fn preview(s: &Shown, id: GuidedStepId) -> View {
-    let (plots, tables) = outputs(s, id);
+    let (plots, tables) = if super::atac_steps::is_atac(&s.analysis) {
+        super::atac_steps::outputs(id).unwrap_or_else(|| outputs(s, id))
+    } else {
+        outputs(s, id)
+    };
     if plots.is_empty() && tables.is_empty() {
         return view();
     }
@@ -2041,6 +2183,11 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
                 }) =>
             {
                 Some("Choose at least one comparison and a method under Change...")
+            }
+            id if super::atac_steps::is_atac(analysis)
+                && super::atac_steps::problem(analysis, id).is_some() =>
+            {
+                super::atac_steps::problem(analysis, id)
             }
             GuidedStepId::Pathways => bulk_pathways_problem(s),
             _ => None,
@@ -2386,6 +2533,8 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
         | Step::PositiveCells
         | Step::PositiveAreas
         | Step::CompareGroups => return None,
+        Step::NearbyGenes => ("Find Nearby Genes", Workbench::guided_run_nearby, false),
+        Step::Motifs => ("Find Motifs", Workbench::guided_run_motifs, false),
         // Python's runs: Run is off while Change… is open or a choice
         // doesn't read.
         Step::Quality if python => (
@@ -2473,6 +2622,12 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
     // Python's Pathways downloads the chosen library first, said on Run.
     let download =
         python && step.id == Step::Pathways && sc::python::pathways::needs_download(&s.sc);
+    let ever_ran = ran || step.status == GuidedStatus::OutOfDate;
+    let label = super::atac_steps::is_atac(&s.analysis)
+        .then(|| super::atac_steps::run_label(step.id, ever_ran))
+        .flatten()
+        .filter(|_| !ever_ran || step.id == Step::Motifs && !ran)
+        .unwrap_or(label);
     let label = if download {
         "Download and Find Pathways"
     } else if ran || step.status == GuidedStatus::OutOfDate {
@@ -2861,7 +3016,16 @@ fn atac_quality(s: &Shown, footer: bool) -> View {
         error: guide.atac.quality_error.as_deref(),
     };
     if footer {
-        return atac::quality::footer(&page);
+        // Phase 2's steps follow once the region counts are handed over.
+        let wb = s.wb.clone();
+        let next = small_button(
+            "Continue",
+            Kind::Primary,
+            !s.busy() && reads::counted(&s.analysis),
+            move || wb.guided_open(GuidedStepId::Samples),
+        )
+        .test_id("guided-continue");
+        return atac::quality::footer(&page, next);
     }
     atac::quality::body(&page, &pipeline_actions(&s.wb), &s.wb)
 }

@@ -297,6 +297,8 @@ impl<'a> Scan<'a> {
                         | "entrez"
                         | "entrezid"
                         | "entrezgeneid"
+                        // Sandhill's ATAC-seq region counts (`chr1:10001-10500`).
+                        | "regionid"
                 );
                 let sample_label = matches!(
                     key,

@@ -613,7 +613,15 @@ sandhill_quick <- local({
     both[, sort(q$pivot[seq_len(q$rank)]), drop = FALSE]
   }
 
-  de_dge <- function(x, m) {
+  de_dge <- function(x, m, libraries = NULL) {
+    if (!is.null(libraries)) {
+      # The whole libraries, not the counts in the table (ATAC-seq's usable
+      # fragments, DiffBind's DBA_NORM_LIB with DBA_LIBSIZE_FULL).
+      y <- edgeR::DGEList(x, lib.size = unname(libraries))
+      keep <- edgeR::filterByExpr(y, design = m)
+      if (!any(keep)) fail("No regions have enough counts to test.")
+      return(y[keep, , keep.lib.sizes = TRUE])
+    }
     y <- edgeR::DGEList(x)
     keep <- edgeR::filterByExpr(y, design = m)
     if (!any(keep)) fail("No genes have enough counts to test.")
@@ -664,6 +672,9 @@ sandhill_quick <- local({
     m <- model$m
     reduced <- model$r
     omnibus <- !is.null(reduced)
+    # Given library sizes normalise by default; Reads in regions uses the
+    # table's own counts as for genes.
+    libraries <- if (identical(s$normalise, "regions")) NULL else given_libraries(s, colnames(x))
     if (s$method == "deseq2") {
       if (any(x > .Machine$integer.max)) fail("A count is too large for DESeq2. Choose edgeR or limma-voom instead.")
       colnames(m) <- paste0("coefficient_", seq_len(ncol(m)))
@@ -671,8 +682,16 @@ sandhill_quick <- local({
       dds <- DESeq2::DESeqDataSetFromMatrix(x, model$data, design = m)
       # Median-ratio size factors need a gene with positive counts in every sample.
       sf <- if (any(rowSums(x == 0) == 0L)) "ratio" else "poscounts"
+      if (!is.null(libraries)) {
+        # Size factors from the whole libraries (ATAC-seq's usable fragments),
+        # scaled to a geometric mean of 1; DESeq() keeps them.
+        DESeq2::sizeFactors(dds) <- unname(libraries / exp(mean(log(libraries))))
+      }
+      # DESeq() keeps size factors already set and ignores sfType then.
       fit <- if (omnibus) DESeq2::DESeq(dds, test = "LRT", reduced = reduced, sfType = sf, quiet = TRUE) else
         DESeq2::DESeq(dds, test = "Wald", sfType = sf, quiet = TRUE)
+      if (!is.null(libraries)) sf <- "library"
+
       results <- lapply(contrasts, function(contrast) {
         res <- as.data.frame(DESeq2::results(fit, contrast = contrast, alpha = s$cutoffs$padj))
         if (isTRUE(s$shrink)) {
@@ -683,10 +702,11 @@ sandhill_quick <- local({
         res
       })
       vst <- DESeq2::varianceStabilizingTransformation(fit, blind = FALSE)
-      return(list(results = results, norm = SummarizedExperiment::assay(vst), size_factors = sf))
+      return(list(results = results, norm = SummarizedExperiment::assay(vst), size_factors = sf,
+                  libraries = !is.null(libraries)))
     }
 
-    y <- de_dge(x, m)
+    y <- de_dge(x, m, libraries)
     if (omnibus) {
       # Same full model in a basis whose last terms are the part absent from
       # the reduced model. Transform the displayed contrast to that basis.
@@ -731,7 +751,7 @@ sandhill_quick <- local({
       })
       norm <- log2(sweep(x + 0.5, 2L, effective + 1, "/") * 1e6)
     }
-    list(results = results, norm = norm)
+    list(results = results, norm = norm, libraries = !is.null(libraries))
   }
 
   de_packages <- function(s) {
@@ -745,7 +765,17 @@ sandhill_quick <- local({
     s <- request$settings
     tab <- get_table(request$table)
     samples <- strings(s$samples)
-    gene_cols <- unique(c(s$gene, s$label))
+    # Regions also carry Nearby genes' columns: the nearest gene, its ID,
+    # the distance from its start and the place.
+    annotation <- character()
+    if (!is.null(s$annotation_file) && file.exists(s$annotation_file)) {
+      near <- utils::read.csv(s$annotation_file, stringsAsFactors = FALSE, check.names = FALSE)
+      ids <- as.character(column(tab, s$gene, "region IDs"))
+      annotation <- setdiff(names(near), c(names(near)[1L], names(tab)))
+      at <- match(ids, as.character(near[[1L]]))
+      for (col in annotation) tab[[col]] <- near[[col]][at]
+    }
+    gene_cols <- unique(c(s$gene, s$label, annotation))
     if (any(gene_cols %in% samples)) fail("The gene columns cannot be sample columns.")
     for (name in gene_cols) column(tab, name, "gene identifiers")
     x <- de_counts(tab, samples)
@@ -796,6 +826,8 @@ sandhill_quick <- local({
                  if (!is.null(model$combined)) paste0(model$combined$name, " combined ", model$combined$first, " and ", model$combined$second, "."),
                  if (isTRUE(s$shrink) && s$method == "deseq2") "Displayed log2 fold changes were shrunk with apeglm.",
                  if (identical(fitted$size_factors, "poscounts")) "DESeq2 estimated size factors from positive counts.",
+                 if (isTRUE(fitted$libraries)) "Counts were normalised by each sample's usable fragments, the whole library (DiffBind's default).",
+                 if (identical(s$normalise, "regions")) "Counts were normalised by the counts in the consensus regions (Reads in regions).",
                  if (isTRUE(s$quality_weights) && s$method == "limma") "Voom estimated sample quality weights.",
                  if (omnibus) "P-values test the full design against the reduced design; fold changes show the selected comparison.")
     versions <- paste(vapply(packages, function(pkg) paste(pkg, utils::packageVersion(pkg)), character(1)), collapse = ", ")
@@ -946,7 +978,7 @@ sandhill_quick <- local({
       top_up <- best(up, 50L)
       top_down <- best(down, 50L)
       changed <- c(top_up, top_down)
-      title <- "Most significant changed genes"
+      title <- if (isTRUE(s$regions)) "Most significant changed regions" else "Most significant changed genes"
       if (!is.null(s$comparison)) {
         title <- paste(title, paste(s$comparison$higher, "vs", s$comparison$lower), sep = "\n")
       }
@@ -983,12 +1015,15 @@ sandhill_quick <- local({
     }
 
     comparison <- s$comparison
+    regions <- isTRUE(s$regions)
     if (is.null(comparison)) {
       fc_label <- "log2 fold change"
-      change_labels <- c("Positive fold change", "Negative fold change", "Not changed")
+      change_labels <- if (regions) c("Opened", "Closed", "Not changed") else
+        c("Positive fold change", "Negative fold change", "Not changed")
     } else {
       fc_label <- paste0("log2 fold change (", comparison$higher, " vs ", comparison$lower, ")")
-      change_labels <- c(paste("Higher in", comparison$higher), paste("Higher in", comparison$lower), "Not changed")
+      more <- if (regions) "More open in" else "Higher in"
+      change_labels <- c(paste(more, comparison$higher), paste(more, comparison$lower), "Not changed")
     }
     keys <- c("up", "down", "unchanged")
     top_up <- best(up, 10L)
@@ -1036,7 +1071,8 @@ sandhill_quick <- local({
     d <- data.frame(average = average[rows], fc = fc[rows], change = factor(status[rows], keys))
     p <- ggplot2::ggplot(d, ggplot2::aes(x = average, y = fc, colour = change)) +
       ggplot2::geom_hline(yintercept = c(-lfc, lfc), linetype = "dashed", colour = "grey40", linewidth = 0.5) +
-      ggplot2::geom_point(size = 1.2, alpha = 0.7) + ggplot2::labs(x = "Average expression", y = fc_label)
+      ggplot2::geom_point(size = 1.2, alpha = 0.7) +
+      ggplot2::labs(x = if (regions) "Average normalised count" else "Average expression", y = fc_label)
     if (!isTRUE(s$mean_log)) p <- p + ggplot2::scale_x_log10()
     finish_plot(p + plot_scale("colour", name = NULL, limits = keys, labels = change_labels), facts, render)
   }
@@ -1153,6 +1189,24 @@ sandhill_quick <- local({
                       count_distribution = "The count distribution needs raw counts.", NULL)
     expr <- sample_values(tab, s, raw_plot)
     group <- expr$group
+    if (plot == "library_sizes" && !is.null(given_libraries(s, colnames(expr$x)))) {
+      full <- given_libraries(s, colnames(expr$x)) / 1e6
+      counted <- colSums(expr$x) / 1e6
+      d <- data.frame(sample = factor(names(full), levels = names(full)), millions = unname(full),
+                      counted = unname(counted[names(full)]))
+      if (is.null(group)) d$group <- "all" else d$group <- group
+      p <- ggplot2::ggplot(d, ggplot2::aes(x = sample)) +
+        ggplot2::geom_col(ggplot2::aes(y = millions, fill = group), alpha = 0.35) +
+        ggplot2::geom_col(ggplot2::aes(y = counted, fill = group)) +
+        ggplot2::labs(x = NULL, y = "Usable fragments (millions)",
+                      caption = "Darker: the fragments counted in the consensus regions")
+      p <- if (is.null(group)) p + ggplot2::scale_fill_manual(values = c(all = change_palette()[["down"]]), guide = "none") else
+        p + plot_scale("fill", groups = group, name = plot_group_name(s$group_name))
+      size <- function(i) list(sample = names(full)[i], millions = unname(full[i]),
+                               in_regions = unname(counted[names(full)][i] / full[i]))
+      return(finish_plot(p, list(smallest = size(which.min(full)), largest = size(which.max(full))),
+                         render, angled_x = TRUE))
+    }
     if (plot == "library_sizes") {
       millions <- colSums(expr$x) / 1e6
       d <- data.frame(sample = factor(names(millions), levels = names(millions)), millions = unname(millions))
@@ -1342,6 +1396,21 @@ sandhill_quick <- local({
     warnings
   }
 
+  # Each sample's library size given with the request (ATAC-seq's usable
+  # fragments, from the hand-over), else NULL.
+  given_libraries <- function(s, samples) {
+    if (is.null(s$library_sizes)) return(NULL)
+    if (!file.exists(s$library_sizes)) fail("The library sizes are missing. Find the peaks again.")
+    given <- utils::read.table(s$library_sizes, sep = "\t", header = TRUE, quote = "", comment.char = "",
+                               stringsAsFactors = FALSE)
+    sizes <- stats::setNames(as.numeric(given$usable_fragments), as.character(given$sample))
+    missing <- setdiff(samples, names(sizes))
+    if (length(missing)) fail(paste0("The library size of ", missing[1L], " is missing. Find the peaks again."))
+    sizes <- sizes[samples]
+    if (any(!is.finite(sizes) | sizes <= 0)) fail("Every library size must be above zero.")
+    sizes
+  }
+
   quality_checks <- function(request) {
     s <- request$settings
     samples <- strings(s$samples)
@@ -1355,7 +1424,9 @@ sandhill_quick <- local({
     }
     totals <- colSums(x)
     if (any(totals == 0)) fail("Each sample needs at least one count above zero.")
-    millions <- unname(totals) / 1e6
+    libraries_given <- given_libraries(s, samples)
+    unit <- if (is.null(libraries_given)) "reads" else "usable fragments"
+    millions <- unname(if (is.null(libraries_given)) totals else libraries_given) / 1e6
     reads <- function(m) if (m >= 0.1) sprintf("%.1f", m) else format(signif(m, 2L), scientific = FALSE)
     middle <- stats::median(millions)
     checks <- list()
@@ -1363,11 +1434,11 @@ sandhill_quick <- local({
     small <- which(millions < middle / 3)
     for (i in small) {
       add("warning", paste0(samples[i], "'s library is small: ", reads(millions[i]),
-                            " million reads, against a median of ", reads(middle), " million."))
+                            " million ", unit, ", against a median of ", reads(middle), " million."))
     }
     if (!length(small)) {
       add("pass", paste0("Library sizes are similar: ", reads(min(millions)), " to ",
-                         reads(max(millions)), " million reads."))
+                         reads(max(millions)), " million ", unit, "."))
     }
 
     # The same 500 genes as the PCA plot: the most variable log2 counts per
@@ -1382,10 +1453,12 @@ sandhill_quick <- local({
     for (text in warnings) add("warning", text)
     if (!is.null(warnings) && !length(warnings)) add("pass", "Each sample is most like its own group.")
     libraries <- Map(function(sample, m) list(sample = sample, millions = m), samples, millions, USE.NAMES = FALSE)
-    methods <- paste0("Library sizes are the sums of each sample's raw counts. The count distribution shows ",
-                      "log2(raw count + 1) across genes for each sample. Samples were compared by the ",
+    feature <- if (is.null(libraries_given)) "genes" else "regions"
+    methods <- paste0(if (is.null(libraries_given)) "Library sizes are the sums of each sample's raw counts. " else
+                        "Library sizes are each sample's usable fragments after nf-core's filters; the part counted in the consensus regions is drawn inside each bar. ",
+                      "The count distribution shows log2(raw count + 1) across ", feature, " for each sample. Samples were compared by the ",
                       "Pearson correlation of log2 counts per million (+1) over the ", length(top),
-                      " most variable genes.")
+                      " most variable ", feature, ".")
     list(facts = list(checks = I(checks), libraries = I(libraries), methods = methods))
   }
 
@@ -1531,6 +1604,8 @@ sandhill_quick <- local({
     method <- switch(choices$method, cluster_profiler = "clusterProfiler", g_profiler = "gost", fgsea = "fgsea",
                      fail("Choose clusterProfiler, g:Profiler or fgsea."))
     gsea <- method == "fgsea"
+    regions <- !is.null(s$regions)
+    if (regions && gsea) fail("GSEA needs a ranking of genes, which regions don't give. Choose over-representation.")
     org <- switch(s$organism, human = "org.Hs.eg.db", mouse = "org.Mm.eg.db",
                   fail("Pathways are available for human and mouse genes only."))
     info <- gene_sets(choices$sets)
@@ -1578,6 +1653,23 @@ sandhill_quick <- local({
     if (gsea && any(pvalue[tested] < 0 | pvalue[tested] > 1)) fail("P-values must be between 0 and 1.")
     named <- !is.na(symbol) & nzchar(symbol)
     no_symbol <- sum(tested & !named)
+    region_lists <- NULL
+    if (regions) {
+      # The genes nearest to opened regions and to closed regions, each run
+      # apart, against every gene nearest to a tested region; a gene near
+      # both is in both lists. Only regions at promoters, when asked.
+      place <- as.character(column(tab, s$regions$place, "the regions' places"))
+      used <- tested & named & (!isTRUE(s$regions$promoters_only) | (!is.na(place) & place == "Promoter"))
+      universe_regions <- unique(symbol[used])
+      if (!length(universe_regions)) fail("No tested region has a nearest gene with a symbol. Run Nearby genes again.")
+      changed_list <- function(sign) unique(symbol[used & padj < p_cutoff & sign * fc > lfc])
+      as_input <- function(genes, sign) data.frame(symbol = universe_regions,
+                                                  log2FoldChange = ifelse(universe_regions %in% genes, sign * (lfc + 1), 0),
+                                                  padj = ifelse(universe_regions %in% genes, 0, 1), stringsAsFactors = FALSE)
+      region_lists <- list(up = changed_list(1), down = changed_list(-1))
+      region_inputs <- list(up = as_input(region_lists$up, 1), down = as_input(region_lists$down, -1))
+      no_symbol <- sum(tested & !named)
+    }
     input <- data.frame(symbol = symbol, log2FoldChange = fc, padj = padj, stringsAsFactors = FALSE)
     if (!is.null(pvalue)) input$pvalue <- pvalue
     if (is.numeric(tab[["baseMean"]])) input$baseMean <- tab[["baseMean"]]
@@ -1590,6 +1682,11 @@ sandhill_quick <- local({
     universe <- input$symbol
     up_genes <- sum(input$padj < p_cutoff & input$log2FoldChange > lfc)
     down_genes <- sum(input$padj < p_cutoff & input$log2FoldChange < -lfc)
+    if (regions) {
+      universe <- universe_regions
+      up_genes <- length(region_lists$up)
+      down_genes <- length(region_lists$down)
+    }
 
     label <- if (own_gmt) basename(gmt) else info$label
     saved <- NULL
@@ -1615,10 +1712,23 @@ sandhill_quick <- local({
     if (method == "clusterProfiler") args$universe <- universe
     if (method == "gost") args$custom_bg <- universe
     if (gsea) set.seed(1)
-    res <- if (method == "gost") {
-      tryCatch(suppressMessages(do.call(PubOmixR::runEnrichment, args)),
-               error = function(e) fail(paste0("g:Profiler couldn't be reached (it needs internet): ", conditionMessage(e))))
-    } else suppressMessages(do.call(PubOmixR::runEnrichment, args))
+    enrichment <- function(args) {
+      if (method == "gost") {
+        tryCatch(suppressMessages(do.call(PubOmixR::runEnrichment, args)),
+                 error = function(e) fail(paste0("g:Profiler couldn't be reached (it needs internet): ", conditionMessage(e))))
+      } else suppressMessages(do.call(PubOmixR::runEnrichment, args))
+    }
+    res <- if (regions) {
+      # Each list on its own, so a gene near both an opened and a closed
+      # region counts in both.
+      one <- function(side) {
+        side_args <- args
+        side_args[[1L]] <- region_inputs[[side]]
+        if (!length(region_lists[[side]])) return(NULL)
+        enrichment(side_args)[[side]]
+      }
+      list(up = one("up"), down = one("down"))
+    } else enrichment(args)
     if (gsea && is.null(res)) fail(paste0("No gene sets were found in ", label, "."))
     if (is.null(res)) res <- list(up = NULL, down = NULL)
 
@@ -1708,6 +1818,12 @@ sandhill_quick <- local({
     tool <- if (method == "gost") "g:Profiler (gprofiler2's gost)" else "clusterProfiler"
     adjusted <- if (method == "gost") "a g:SCS adjusted p" else "a Benjamini-Hochberg adjusted p"
     methods <- paste(c(
+      if (regions) paste0("Over-representation analysis with ", tool, ", run through PubOmixR's runEnrichment: the ",
+             genes(up_genes), " nearest to opened regions and the ", genes(down_genes), " nearest to closed regions ",
+             "(adjusted p below ", p_cutoff, " and |log2 fold change| above ", lfc,
+             if (isTRUE(s$regions$promoters_only)) ", regions at promoters only" else "",
+             ") were tested apart against the ", genes(length(universe)), " nearest to a tested region (the background), for ",
+             what, where, ".") else
       paste0("Over-representation analysis with ", tool, ", run through PubOmixR's runEnrichment: the ",
              genes(up_genes), " higher and the ", genes(down_genes), " lower (adjusted p below ", p_cutoff,
              " and |log2 fold change| above ", lfc, ") were tested apart against the ", genes(length(universe)),
@@ -3580,6 +3696,338 @@ sandhill_quick <- local({
     nms
   }
 
+  # ---- Bulk ATAC-seq: the Guide after the peaks (Juanjose, 2026-12-06;
+  # docs/design/atacseq-plan.md, section 7). Regions are the consensus regions
+  # in results/peaks/regions.bed: chromosome, start, end, the region's name and
+  # its strongest summit (columns 7 and 8). ----
+
+  atac_number <- function(x) format(x, big.mark = ",", scientific = FALSE, trim = TRUE)
+
+  atac_regions <- function(file) {
+    if (!file.exists(file)) fail("The consensus regions are missing. Find the peaks again.")
+    bed <- tryCatch(utils::read.table(file, sep = "\t", quote = "", comment.char = "", header = FALSE,
+                                      stringsAsFactors = FALSE,
+                                      colClasses = c("character", "numeric", "numeric", "character", "NULL", "NULL",
+                                                     "numeric", "numeric")),
+                    error = function(e) fail("The consensus regions can't be read."))
+    names(bed) <- c("chr", "start", "end", "id", "summit", "summit_end")
+    if (!nrow(bed) || anyDuplicated(bed$id)) fail("The consensus regions are empty or name a region twice.")
+    bed
+  }
+
+  # The gene table Nearby genes uses: made once per reference release from its
+  # annotation, kept beside BWA's index (question 788). The daemon holds the
+  # folder's build lock while this runs.
+  atac_gene_table <- function(gtf, folder) {
+    db <- file.path(folder, "genes.sqlite")
+    names_file <- file.path(folder, "gene-names.tsv")
+    if (file.exists(db) && file.exists(names_file)) return(list(db = db, names = names_file, built = FALSE))
+    if (!file.exists(gtf)) fail("The reference annotation is missing. Check the reference in Sandhill's Files.")
+    dir.create(folder, recursive = TRUE, showWarnings = FALSE)
+    txdb <- tryCatch(suppressMessages(suppressWarnings(txdbmaker::makeTxDbFromGFF(gtf, format = "gtf"))),
+                     error = function(e) fail(paste0("Could not make the gene table from the annotation: ", conditionMessage(e))))
+    partial <- tempfile("genes-", tmpdir = folder, fileext = ".sqlite")
+    AnnotationDbi::saveDb(txdb, partial)
+    genes <- suppressWarnings(rtracklayer::import(gtf, format = "gtf", feature.type = "gene"))
+    meta <- S4Vectors::mcols(genes)
+    gene_names <- if (is.null(meta$gene_name)) as.character(meta$gene_id) else as.character(meta$gene_name)
+    named <- tempfile("names-", tmpdir = folder, fileext = ".tsv")
+    utils::write.table(data.frame(gene_id = as.character(meta$gene_id), gene_name = gene_names),
+                       named, sep = "\t", quote = FALSE, row.names = FALSE)
+    if (!file.rename(partial, db) || !file.rename(named, names_file)) fail("Could not keep the gene table in the reference folder.")
+    list(db = db, names = names_file, built = TRUE)
+  }
+
+  # ChIPseeker's genomic annotation as Sandhill names it, in ChIPseeker's order.
+  atac_places <- c(`Promoter (<=1kb)` = "Promoter (≤ 1 kb)", `Promoter (1-2kb)` = "Promoter (1–2 kb)",
+                   `Promoter (2-3kb)` = "Promoter (2–3 kb)", `5' UTR` = "5′ UTR", `3' UTR` = "3′ UTR",
+                   `1st Exon` = "First exon", `Other Exon` = "Other exon", `1st Intron` = "First intron",
+                   `Other Intron` = "Other intron", `Downstream (<=300)` = "Downstream (≤ 300 b)",
+                   `Distal Intergenic` = "Between genes")
+
+  # Each region's place, from ChIPseeker's annotation text: a promoter by its
+  # distance band, else the feature it falls in.
+  atac_place <- function(annotation) {
+    a <- as.character(annotation)
+    out <- rep("Between genes", length(a))
+    out[startsWith(a, "Downstream")] <- "Downstream"
+    out[grepl("^Intron", a)] <- ifelse(grepl("intron 1 of", a[grepl("^Intron", a)]), "First intron", "Other intron")
+    out[grepl("^Exon", a)] <- ifelse(grepl("exon 1 of", a[grepl("^Exon", a)]), "First exon", "Other exon")
+    out[startsWith(a, "3' UTR")] <- "3′ UTR"
+    out[startsWith(a, "5' UTR")] <- "5′ UTR"
+    out[startsWith(a, "Promoter")] <- "Promoter"
+    out
+  }
+
+  atac_nearby <- function(request, render) {
+    s <- request$settings
+    saved <- file.path(s$directory, "regions_nearby.csv")
+    if (isTRUE(request$report) && file.exists(saved)) {
+      out <- utils::read.csv(saved, stringsAsFactors = FALSE, check.names = FALSE)
+      assign(s$output, out, envir = .GlobalEnv)
+      return(list(table = describe_table(s$output, out), facts = list(regions = nrow(out))))
+    }
+    need_packages(c("ChIPseeker", "txdbmaker", "rtracklayer", "AnnotationDbi", "GenomicRanges", "ggplot2"))
+    bed <- atac_regions(s$regions)
+    promoter <- if (is.null(s$promoter)) 3000 else as.numeric(s$promoter)
+    if (!is.finite(promoter) || promoter <= 0) fail("Choose a promoter distance above zero.")
+    gene_table <- atac_gene_table(s$gtf, s$gene_table)
+    txdb <- AnnotationDbi::loadDb(gene_table$db)
+    gr <- GenomicRanges::GRanges(bed$chr, IRanges::IRanges(bed$start + 1, bed$end), name = bed$id)
+    known <- as.character(GenomicRanges::seqnames(gr)) %in% GenomeInfoDb::seqlevels(txdb)
+    if (!any(known)) fail("None of the regions are on chromosomes the gene table knows.")
+    anno <- suppressMessages(suppressWarnings(
+      ChIPseeker::annotatePeak(gr[known], TxDb = txdb, tssRegion = c(-promoter, promoter), verbose = FALSE)))
+    df <- as.data.frame(anno)
+    names_tab <- utils::read.table(gene_table$names, sep = "\t", header = TRUE, quote = "", comment.char = "",
+                                   stringsAsFactors = FALSE)
+    symbol <- names_tab$gene_name[match(df$geneId, names_tab$gene_id)]
+    symbol[is.na(symbol) | !nzchar(symbol)] <- df$geneId[is.na(symbol) | !nzchar(symbol)]
+    found <- data.frame(region_id = df$name, nearest_gene = symbol, nearest_gene_id = df$geneId,
+                        distance_to_start = as.integer(df$distanceToTSS), place = atac_place(df$annotation),
+                        stringsAsFactors = FALSE)
+    out <- data.frame(region_id = bed$id, stringsAsFactors = FALSE)
+    out <- merge(out, found, by = "region_id", all.x = TRUE, sort = FALSE)
+    out <- out[match(bed$id, out$region_id), , drop = FALSE]
+    if (!dir.exists(s$directory)) dir.create(s$directory, recursive = TRUE)
+    file <- file.path(s$directory, "regions_nearby.csv")
+    tryCatch(utils::write.csv(out, file, row.names = FALSE, na = ""),
+             error = function(e) fail("Could not write the regions' nearest genes."))
+    assign(s$output, out, envir = .GlobalEnv)
+
+    stat <- ChIPseeker::getAnnoStat(anno)
+    feature <- as.character(stat$Feature)
+    places <- data.frame(place = unname(ifelse(feature %in% names(atac_places), atac_places[feature], feature)),
+                         share = stat$Frequency, stringsAsFactors = FALSE)
+    places$place <- factor(places$place, levels = rev(unique(c(unname(atac_places), places$place))))
+    p <- ggplot2::ggplot(places, ggplot2::aes(x = share, y = place)) +
+      ggplot2::geom_col(fill = change_palette()[["down"]], width = 0.7) +
+      ggplot2::labs(x = "Share of regions (%)", y = NULL, title = "Where the regions fall")
+    render(p + plot_theme(), stem = "places", label = "Where the regions fall")
+    distance <- out$distance_to_start[!is.na(out$distance_to_start)]
+    breaks <- c(0, 1000, 3000, 10000, 100000, Inf)
+    labels <- c("0–1 kb", "1–3 kb", "3–10 kb", "10–100 kb", "> 100 kb")
+    band <- cut(abs(distance), breaks, labels = labels, right = FALSE, include.lowest = TRUE)
+    side <- ifelse(distance < 0, "upstream", "downstream")
+    d <- as.data.frame(table(band = band, side = side), stringsAsFactors = FALSE)
+    d$share <- 100 * d$Freq / max(1, length(distance))
+    d$share[d$side == "upstream"] <- -d$share[d$side == "upstream"]
+    d$band <- factor(d$band, levels = rev(labels))
+    q <- ggplot2::ggplot(d, ggplot2::aes(x = share, y = band, fill = side)) + ggplot2::geom_col(width = 0.7) +
+      ggplot2::geom_vline(xintercept = 0) +
+      ggplot2::scale_x_continuous(labels = function(v) abs(v)) +
+      ggplot2::scale_fill_manual(values = c(upstream = "grey40", downstream = "grey70"), name = NULL) +
+      ggplot2::labs(x = "Share of regions (%), by distance from the gene start", y = NULL,
+                    title = "Distance to the nearest gene start")
+    render(q + plot_theme(), stem = "distance", label = "Distance to the nearest gene start")
+
+    genes <- length(unique(stats::na.omit(out$nearest_gene_id)))
+    at_promoters <- mean(out$place == "Promoter", na.rm = TRUE)
+    versions <- c(paste("ChIPseeker", utils::packageVersion("ChIPseeker")), paste("txdbmaker", utils::packageVersion("txdbmaker")))
+    methods <- paste0("Each consensus region's nearest gene, its distance from that gene's start and where it falls came from ",
+                      "ChIPseeker's annotatePeak, with promoters within ", atac_number(promoter), " bases of a gene start, ",
+                      "on a gene table made from the analysis's GENCODE annotation by txdbmaker. R ", getRversion(), "; ",
+                      paste(versions, collapse = ", "), ".")
+    sentence <- paste0(atac_number(nrow(out)), " regions near ", atac_number(genes), " genes; ",
+                       round(100 * at_promoters), "% at promoters.")
+    list(sentence = sentence,
+         table = describe_table(s$output, out),
+         facts = list(regions = nrow(out), genes = genes, promoters = round(100 * at_promoters, 1),
+                      places = I(Map(function(place, share) list(place = place, share = share),
+                                     as.character(places$place), places$share, USE.NAMES = FALSE)),
+                      gene_table_built = gene_table$built, methods = methods))
+  }
+
+  # The changed regions in five bins by fold change, closed and opened apart
+  # (two and three bins of equal size), as monaLisa's bin() does around zero
+  # (question 792); at most `per_bin` regions from each, picked with a fixed
+  # seed (question 790).
+  atac_bins <- function(fc, closed_bins = 2L, opened_bins = 3L) {
+    split_side <- function(x, n) {
+      if (!length(x)) return(numeric())
+      n <- min(n, length(unique(x)))
+      if (n <= 1L) return(numeric())
+      unname(stats::quantile(x, probs = seq_len(n - 1L) / n, type = 7))
+    }
+    breaks <- sort(unique(c(min(fc) - 1e-9, split_side(fc[fc < 0], closed_bins), 0,
+                            split_side(fc[fc > 0], opened_bins), max(fc) + 1e-9)))
+    bins <- cut(fc, breaks, include.lowest = TRUE)
+    bins <- droplevels(bins)
+    ranges <- vapply(levels(bins), function(b) {
+      x <- fc[bins == b]
+      paste(formatC(min(x), format = "f", digits = 1), "to", formatC(max(x), format = "f", digits = 1))
+    }, character(1))
+    list(bins = bins, labels = unname(ranges))
+  }
+
+  atac_motif_matrices <- function(s) {
+    if (!is.null(s$pwms)) {
+      # Motifs given in the request (the tests' own small list).
+      pfms <- lapply(s$pwms, function(m) {
+        mat <- do.call(rbind, lapply(m$matrix, function(row) as.numeric(unlist(row))))
+        rownames(mat) <- c("A", "C", "G", "T")
+        TFBSTools::PFMatrix(ID = m$id, name = m$name, profileMatrix = mat)
+      })
+      return(TFBSTools::toPWM(do.call(TFBSTools::PFMatrixList, pfms)))
+    }
+    if (!file.exists(s$jaspar)) atac_download_jaspar(s)
+    pfms <- TFBSTools::getMatrixSet(s$jaspar, list(collection = "CORE", tax_group = "vertebrates",
+                                                  matrixtype = "PFM", all_versions = FALSE))
+    TFBSTools::toPWM(pfms)
+  }
+
+  # JASPAR 2024's database, downloaded once into the analysis after the step's
+  # line and its Download button, then used offline; its size and MD5 are pinned.
+  atac_download_jaspar <- function(s) {
+    dir.create(dirname(s$jaspar), recursive = TRUE, showWarnings = FALSE)
+    partial <- paste0(s$jaspar, ".part")
+    got <- tryCatch(utils::download.file(s$jaspar_url, partial, mode = "wb", quiet = TRUE),
+                    error = function(e) 1L, warning = function(w) 1L)
+    if (!identical(as.integer(got), 0L) || !file.exists(partial)) {
+      unlink(partial)
+      fail("JASPAR 2024's motifs couldn't be downloaded. Check this device's internet connection, then run Motifs again.")
+    }
+    if (file.size(partial) != s$jaspar_bytes || unname(tools::md5sum(partial)) != s$jaspar_md5) {
+      unlink(partial)
+      fail("JASPAR 2024's download doesn't match the file Sandhill expects. Run Motifs again later.")
+    }
+    if (!file.rename(partial, s$jaspar)) fail("Could not keep JASPAR 2024's motifs in the analysis.")
+  }
+
+  atac_motifs <- function(request, render) {
+    s <- request$settings
+    need_packages(c("monaLisa", "TFBSTools", "Biostrings", "Rsamtools", "GenomicRanges", "SummarizedExperiment",
+                    "ggplot2", if (is.null(s$pwms)) "RSQLite"))
+    tab <- get_table(request$table)
+    ids <- as.character(column(tab, s$gene, "region IDs"))
+    fc <- column(tab, s$fc, "fold change", numeric = TRUE)
+    padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
+    p_cutoff <- if (is.null(s$cutoffs$padj)) 0.05 else s$cutoffs$padj
+    lfc <- if (is.null(s$cutoffs$lfc)) 1 else s$cutoffs$lfc
+    changed <- is.finite(fc) & is.finite(padj) & padj < p_cutoff & abs(fc) > lfc
+    if (sum(changed) < 10L) fail("Motifs needs at least 10 changed regions. Loosen the cutoffs in Find changed regions, or there is little to test.")
+    bed <- atac_regions(s$regions)
+    at <- match(ids[changed], bed$id)
+    if (anyNA(at)) fail("Some changed regions aren't in the consensus regions. Run Find changed regions again.")
+    chosen <- data.frame(id = ids[changed], fc = fc[changed], chr = bed$chr[at], summit = bed$summit[at],
+                         stringsAsFactors = FALSE)
+    binned <- atac_bins(chosen$fc)
+    chosen$bin <- binned$bins
+    # The unchanged regions are the reference bin in the middle, as
+    # monaLisa's own binning keeps a bin around zero: against changed
+    # regions alone, a motif shared by every opened bin wouldn't stand out.
+    side_mean <- tapply(chosen$fc, binned$bins, mean)
+    closed_levels <- levels(binned$bins)[side_mean < 0]
+    opened_levels <- levels(binned$bins)[side_mean > 0]
+    labels_of <- stats::setNames(binned$labels, levels(binned$bins))
+    tested <- is.finite(fc) & is.finite(padj) & !changed & ids %in% bed$id
+    at_unchanged <- match(ids[tested], bed$id)
+    unchanged <- data.frame(id = ids[tested], fc = fc[tested], chr = bed$chr[at_unchanged],
+                            summit = bed$summit[at_unchanged], stringsAsFactors = FALSE)
+    every <- rbind(chosen[c("id", "fc", "chr", "summit")], unchanged)
+    every$bin <- factor(c(as.character(chosen$bin), rep("unchanged", nrow(unchanged))),
+                        levels = c(closed_levels, if (nrow(unchanged)) "unchanged", opened_levels))
+    all_labels <- c(unname(labels_of[closed_levels]), if (nrow(unchanged)) "unchanged", unname(labels_of[opened_levels]))
+    per_bin <- if (is.null(s$per_bin)) 2000L else as.integer(s$per_bin)
+    set.seed(if (is.null(s$seed)) 1L else as.integer(s$seed))
+    kept <- unlist(lapply(split(seq_len(nrow(every)), every$bin), function(rows) {
+      if (length(rows) > per_bin) sort(sample(rows, per_bin)) else rows
+    }), use.names = FALSE)
+    picked <- every[sort(kept), , drop = FALSE]
+    if (!file.exists(s$genome)) fail("nf-core's copy of the genome is missing. Find the peaks again to make it.")
+    if (!file.exists(paste0(s$genome, ".fai"))) Rsamtools::indexFa(s$genome)
+    fasta <- Rsamtools::FaFile(s$genome)
+    lengths <- tryCatch(GenomeInfoDb::seqlengths(Rsamtools::seqinfo(fasta)),
+                        error = function(e) fail("The genome copy can't be read. Find the peaks again, or check results/pipeline/genome."))
+    half <- if (is.null(s$width)) 100L else as.integer(s$width) %/% 2L
+    start <- picked$summit + 1 - half
+    end <- picked$summit + half
+    inside <- picked$chr %in% names(lengths) & start >= 1 & end <= lengths[picked$chr]
+    picked <- picked[inside, , drop = FALSE]
+    gr <- GenomicRanges::GRanges(picked$chr, IRanges::IRanges(picked$summit + 1 - half, picked$summit + half))
+    seqs <- Rsamtools::scanFa(fasta, gr)
+    names(seqs) <- picked$id
+    pwms <- atac_motif_matrices(s)
+    workers <- if (is.null(s$cores)) 1L else max(1L, as.integer(s$cores))
+    bp <- if (workers > 1L) BiocParallel::MulticoreParam(workers) else BiocParallel::SerialParam()
+    bins <- droplevels(picked$bin)
+    se <- suppressMessages(suppressWarnings(monaLisa::calcBinnedMotifEnrR(seqs = seqs, bins = bins, pwmL = pwms,
+                                                                          BPPARAM = bp)))
+    padj_log <- SummarizedExperiment::assay(se, "negLog10Padj")
+    enr <- SummarizedExperiment::assay(se, "log2enr")
+    motif_names <- as.character(SummarizedExperiment::rowData(se)$motif.name)
+    motif_ids <- as.character(SummarizedExperiment::rowData(se)$motif.id)
+    bin_labels <- all_labels[match(levels(bins), levels(every$bin))]
+    padj_log[!is.finite(padj_log)] <- 0
+    threshold <- -log10(0.05)
+    enriched <- padj_log > threshold & enr > 0
+    out <- data.frame(motif_id = motif_ids, transcription_factor = motif_names, stringsAsFactors = FALSE)
+    for (j in seq_along(bin_labels)) {
+      out[[paste0("log2_enrichment_", j)]] <- round(enr[, j], 4)
+      out[[paste0("adjusted_p_", j)]] <- signif(10^(-padj_log[, j]), 4)
+    }
+    out <- out[order(-apply(padj_log, 1L, max)), , drop = FALSE]
+    if (!dir.exists(s$directory)) dir.create(s$directory, recursive = TRUE)
+    tryCatch(utils::write.csv(out, file.path(s$directory, "enriched_motifs.csv"), row.names = FALSE, na = ""),
+             error = function(e) fail("Could not write the motifs table."))
+    assign(s$output, out, envir = .GlobalEnv)
+
+    top <- function(j, n = 3L) {
+      if (is.na(j)) return(character())
+      rows <- which(enriched[, j])
+      utils::head(unique(motif_names[rows[order(-padj_log[rows, j])]]), n)
+    }
+    listed_names <- function(x) if (length(x) <= 1L) paste(x, collapse = "") else paste(paste(utils::head(x, -1L), collapse = ", "), "and", utils::tail(x, 1L))
+    last <- length(bin_labels)
+    opened <- top(if (levels(bins)[last] %in% opened_levels) last else NA)
+    closed <- top(if (levels(bins)[1L] %in% closed_levels) 1L else NA)
+    any_bin <- sum(apply(enriched, 1L, any))
+    lines <- c(if (length(opened)) paste0("Most opened: ", listed_names(opened), " motifs") else "No motif stands out in the most opened bin",
+               if (length(closed)) paste0("Most closed: ", listed_names(closed), " motifs") else "No motif stands out in the most closed bin")
+    sentence <- paste(lines, collapse = "\n")
+
+    # The heatmap: motifs enriched in any bin, the most significant first.
+    ranked <- order(-apply(padj_log, 1L, max))
+    shown <- utils::head(ranked[apply(enriched, 1L, any)[ranked]], 30L)
+    if (length(shown)) {
+      h <- data.frame(motif = rep(motif_names[shown], times = last), bin = rep(bin_labels, each = length(shown)),
+                      value = as.vector(padj_log[shown, , drop = FALSE]))
+      h$motif <- factor(h$motif, levels = rev(unique(motif_names[shown])))
+      h$bin <- factor(h$bin, levels = bin_labels)
+      hm <- ggplot2::ggplot(h, ggplot2::aes(x = bin, y = motif, fill = value)) + ggplot2::geom_tile(colour = "white") +
+        ggplot2::scale_fill_gradient(low = "#f7f7f7", high = "#2166ac", name = "−log10 adj. p") +
+        ggplot2::labs(x = "Bins by log2 fold change", y = NULL, title = "Motifs by bin")
+      render(hm + plot_theme(angled_x = TRUE), stem = paste0("heatmap-", s$output), label = "Motifs by bin",
+             height = max(1200L, 400L + 30L * length(shown)))
+    }
+    d <- data.frame(fc = chosen$fc, bin = factor(binned$labels[as.integer(chosen$bin)], levels = binned$labels))
+    bp_plot <- ggplot2::ggplot(d, ggplot2::aes(x = fc, fill = bin)) + ggplot2::geom_histogram(bins = 60L) +
+      ggplot2::scale_fill_manual(values = grDevices::colorRampPalette(c("#2166ac", "#92c5de", "#f4a582", "#b2182b"))(length(binned$labels)),
+                                 name = "Bin") +
+      ggplot2::labs(x = "log2 fold change", y = "Changed regions", title = "The bins")
+    render(bp_plot + plot_theme(), stem = paste0("bins-", s$output), label = "The bins")
+
+    bins_facts <- Map(function(label, total, used) list(label = label, regions = total, used = used),
+                      all_labels, as.integer(table(every$bin)), as.integer(table(factor(picked$bin, levels(every$bin)))),
+                      USE.NAMES = FALSE)
+    used_changed <- sum(picked$bin != "unchanged")
+    source <- if (is.null(s$pwms)) "JASPAR 2024's core vertebrate motifs" else "the motifs given"
+    versions <- vapply(c("monaLisa", "TFBSTools", "Biostrings"), function(p) paste(p, utils::packageVersion(p)), character(1))
+    methods <- paste0("Motifs were tested with monaLisa's calcBinnedMotifEnrR, which follows HOMER's findMotifsGenome.pl, on ",
+                      source, ", each bin against the others with GC correction. The ", atac_number(nrow(chosen)),
+                      " changed regions were split by log2 fold change into five bins, the closed and opened regions apart, ",
+                      "with the unchanged regions as a reference bin between them, ",
+                      "and at most ", atac_number(per_bin), " regions were picked from each bin (seed ",
+                      if (is.null(s$seed)) 1L else as.integer(s$seed), "); each was read as the ", 2L * half,
+                      " bases around its summit. R ", getRversion(), "; ", paste(versions, collapse = ", "), ".")
+    list(sentence = sentence, table = describe_table(s$output, out),
+         facts = list(changed = nrow(chosen), used = used_changed, unchanged = nrow(unchanged),
+                      unchanged_used = nrow(picked) - used_changed, bins = I(bins_facts), enriched = any_bin,
+                      opened = I(opened), closed = I(closed),
+                      most_opened = sum(enriched[, last]), most_closed = sum(enriched[, 1L]),
+                      motifs = nrow(out), methods = methods))
+  }
+
   enrichment_plot_names <- c("enrichment_dot", "enrichment_bar", "gsea_volcano", "gsea_ridge", "gsea_bar")
 
   run <- function(request, render) {
@@ -3608,6 +4056,8 @@ sandhill_quick <- local({
     if (request$action == "sc_compare") return(sc_compare(request, render))
     if (request$action == "sc_pathways") return(sc_pathways(request, render))
     if (request$action == "enrich") return(enrich(request))
+    if (request$action == "atac_nearby") return(atac_nearby(request, render))
+    if (request$action == "atac_motifs") return(atac_motifs(request, render))
     if (request$action == "pairs") {
       tab <- get_table(request$table)
       key <- as.character(column(tab, request$key, "the samples"))

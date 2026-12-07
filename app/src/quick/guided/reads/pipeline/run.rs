@@ -502,7 +502,13 @@ impl Workbench {
             }
             wb.sc_load_record(read);
             if wb.is_atac() {
-                return;
+                // The region counts are the analysis's counts: its R starts
+                // now, and loads them as its tables, as at a project's start.
+                wb.atac_group_factor();
+                if wb.with_quick_untracked(|q| q.loaded_in.is_none()) == Some(true) {
+                    wb.quick_start_r();
+                    return;
+                }
             }
             let session = wb.with_quick_untracked(|q| q.loaded_in.clone()).flatten();
             if let Some(session) = session {

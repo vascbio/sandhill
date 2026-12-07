@@ -256,14 +256,14 @@ pub fn your_samples_with(
         .self_start()
         .gap(px(look::GAP_8))
         .child(sample_sheet_card(wb, q, busy))
-        .child(
+        .child(regions_card(q).or_else(|| {
             counts
                 .map(|table| {
                     sample_card("Gene symbols")
                         .child(crate::quick::view::symbols_line(wb, q, table, false))
                 })
-                .or_else(|| symbols.map(|s| sample_card("Gene symbols").child(note(s)))),
-        )
+                .or_else(|| symbols.map(|s| sample_card("Gene symbols").child(note(s))))
+        }))
         .child(
             sample_card("View assignments")
                 .child(note("Open the sample data frame in the Data Explorer."))
@@ -333,6 +333,16 @@ fn condition(q: &Quick) -> Option<&QuickFactor> {
 
 /// The samples and their factors. `guided` shows Keep (bulk) and fills the
 /// step's height; an explored table's list scrolls after twelve rows.
+/// ATAC-seq's groups were set in Your reads, where nf-core used them for
+/// one track per group: Your samples keeps them, and only Levels… is left
+/// (Juanjose, 2026-12-06, question 792).
+fn fixed_factor(q: &Quick, factor: &QuickFactor) -> bool {
+    q.analysis
+        .as_ref()
+        .is_some_and(crate::quick::guided::atac_steps::is_atac)
+        && factor.name == crate::quick::guided::reads::atac::ATAC_GROUP
+}
+
 fn sample_table(
     wb: &Workbench,
     q: &Quick,
@@ -423,7 +433,8 @@ fn sample_table(
     }
     header = header.child(cell(sample_w).child(bold("Sample")));
     for (factor, &w) in factor_list.iter().zip(&columns) {
-        header = header.child(cell(w).child(factor_menu(wb, factor, w, busy)));
+        header =
+            header.child(cell(w).child(factor_menu(wb, factor, w, busy, fixed_factor(q, factor))));
     }
     if single_cell {
         header = header
@@ -467,7 +478,7 @@ fn sample_table(
             );
             r = r.child(cell(w).child(caret_button(
                 current.as_deref().unwrap_or("Unassigned"),
-                !busy && is_kept,
+                !busy && is_kept && !fixed_factor(q, factor),
                 w - look::GAP_6,
                 &format!("quick-factor-{column}-{sample}"),
                 move || {
@@ -592,7 +603,7 @@ fn add_factor_menu(wb: &Workbench, q: &Quick, disabled: bool) -> View {
 }
 
 /// A factor's column header: Rename…, Levels…, Remove Factor.
-fn factor_menu(wb: &Workbench, factor: &QuickFactor, width: f32, busy: bool) -> View {
+fn factor_menu(wb: &Workbench, factor: &QuickFactor, width: f32, busy: bool, fixed: bool) -> View {
     let name = factor.name.clone();
     let wb = wb.clone();
     caret_button(
@@ -605,11 +616,13 @@ fn factor_menu(wb: &Workbench, factor: &QuickFactor, width: f32, busy: bool) -> 
             let (n1, n2, n3) = (name.clone(), name.clone(), name.clone());
             drop(popup_menu(vec![
                 MenuItem::new("Rename…")
+                    .disabled(fixed)
                     .on_select(move || show_edit(&rename, SampleEdit::RenameFactor(n1.clone()))),
                 MenuItem::new("Levels…")
                     .on_select(move || show_edit(&levels, SampleEdit::Levels(n2.clone()))),
                 MenuItem::separator(),
                 MenuItem::new("Remove Factor")
+                    .disabled(fixed)
                     .on_select(move || remove.quick_edit(Edit::RemoveFactor(n3.clone()))),
             ]));
         },
@@ -902,11 +915,42 @@ fn name_field(wb: &Workbench, q: &Quick, edit: &SampleEdit, busy: bool) -> Optio
 
 /// The sample sheet's card: each sheet by its file name with Take Factors
 /// From It, and Import a Sample Sheet….
+/// ATAC-seq's regions, in place of gene symbols: they are named by place,
+/// and Nearby genes gives each its nearest gene.
+fn regions_card(q: &Quick) -> Option<View> {
+    let analysis = q
+        .analysis
+        .as_ref()
+        .filter(|a| crate::quick::guided::atac_steps::is_atac(a))?;
+    let regions = analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.pipeline.as_deref())
+        .and_then(|pipeline| pipeline.atac.as_ref())
+        .map_or(0, |atac| atac.outputs.region_count);
+    Some(
+        sample_card("Regions")
+            .test_id("quick-regions-card")
+            .child(note(format!(
+                "{} consensus regions, named by place. Nearby genes gives each its nearest gene.",
+                crate::quick::guided::count(regions as u64)
+            ))),
+    )
+}
+
 fn sample_sheet_card(wb: &Workbench, q: &Quick, busy: bool) -> View {
     let p = gp();
     let sheets = sheet_columns(q);
     let mut card = sample_card("Sample sheet").test_id("quick-sample-sheet");
-    if sheets.is_empty() {
+    let atac = q
+        .analysis
+        .as_ref()
+        .is_some_and(crate::quick::guided::atac_steps::is_atac);
+    if sheets.is_empty() && atac {
+        card = card.child(note(
+            "Groups came from Your reads. Import a sheet to add a batch or a donor.",
+        ));
+    } else if sheets.is_empty() {
         card = card.child(note(
             "No sample sheet loaded. Import one to say which condition each sample is in.",
         ));

@@ -717,6 +717,9 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                 }],
                 normalized: "normalized".into(),
                 directory: "results".into(),
+                library_sizes: None,
+                normalise: None,
+                annotation_file: None,
             }),
         };
         let found = run(differential.clone()).await.unwrap();
@@ -819,6 +822,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                         object: object.into(),
                         tables: tables.iter().map(|t| t.to_string()).collect(),
                         directory: "results".into(),
+                        regions: None,
                     }),
                 };
             let plot_of = |plot: QuickPlot, table: &str| QuickRequest::Plot {
@@ -3776,4 +3780,611 @@ ggplot2::ggplot(iris, ggplot2::aes(Petal.Length, Petal.Width, colour = Species))
     );
     client.shutdown(&session).await.unwrap();
     daemon.kill().await.unwrap();
+}
+
+/// Bulk ATAC-seq after the peaks, made up: chr1 (60,000 bases) and chr2
+/// (40,000) with 40 genes, 300 consensus regions of 300 bases in 3 against
+/// 3, the first 60 (all on chr1) six times as open with R1881 and every
+/// 15th of chr2's twenty times less open, and the motif TGTTCTAGAACA
+/// planted three times around each opened region's summit. Library sizes
+/// are the usable fragments, which the counts follow.
+const ATAC_FIXTURE: &str = r#"
+set.seed(7)
+dir.create("results/peaks", recursive = TRUE, showWarnings = FALSE)
+dir.create("results/pipeline/genome", recursive = TRUE, showWarnings = FALSE)
+reference <- commandArgs(trailingOnly = TRUE)[1]
+dir.create(file.path(reference, "atacseq"), recursive = TRUE, showWarnings = FALSE)
+lengths <- c(chr1 = 60000L, chr2 = 40000L)
+genome <- lapply(lengths, function(n) sample(c("A", "C", "G", "T"), n, replace = TRUE, prob = c(.3, .2, .2, .3)))
+regions <- data.frame(chr = c(rep("chr1", 180L), rep("chr2", 120L)),
+                      start = c(seq(200L, by = 330L, length.out = 180L), seq(200L, by = 330L, length.out = 120L)),
+                      stringsAsFactors = FALSE)
+regions$end <- regions$start + 300L
+regions$id <- sprintf("%s:%d-%d", regions$chr, regions$start + 1L, regions$end)
+regions$summit <- regions$start + 150L
+opened <- 1:60
+closed <- 180L + seq(3L, 120L, by = 6L)
+motif <- strsplit("TGTTCTAGAACA", "")[[1]]
+for (i in opened) for (offset in c(-60L, 0L, 50L)) {
+  at <- regions$summit[i] + offset
+  genome[[regions$chr[i]]][(at + 1L):(at + length(motif))] <- motif
+}
+con <- file("results/pipeline/genome/genome.fa", "w")
+for (chr in names(genome)) {
+  s <- paste(genome[[chr]], collapse = "")
+  starts <- seq(1L, nchar(s), 60L)
+  writeLines(c(paste0(">", chr), substring(s, starts, pmin(starts + 59L, nchar(s)))), con)
+}
+close(con)
+write.table(data.frame(regions$chr, regions$start, regions$end, regions$id, 0L, ".", regions$summit, regions$summit + 1L),
+            "results/peaks/regions.bed", sep = "\t", quote = FALSE, row.names = FALSE, col.names = FALSE)
+samples <- c("Vehicle_1", "Vehicle_2", "Vehicle_3", "R1881_1", "R1881_2", "R1881_3")
+library <- c(1, 1.15, 0.9, 1.2, 1, 0.85) * 2e6
+mu <- stats::rgamma(nrow(regions), shape = 4, rate = 4 / 300)
+counts <- sapply(seq_along(samples), function(j) {
+  fold <- rep(1, nrow(regions))
+  if (j > 3L) { fold[opened] <- 6; fold[closed] <- 1 / 6 }
+  stats::rnbinom(nrow(regions), size = 30, mu = mu * fold * library[j] / mean(library))
+})
+colnames(counts) <- samples
+write.table(cbind(data.frame(region_id = regions$id), counts), "results/peaks/region_counts.tsv",
+            sep = "\t", quote = FALSE, row.names = FALSE)
+write.table(data.frame(sample = samples, usable_fragments = library), "results/peaks/library_sizes.tsv",
+            sep = "\t", quote = FALSE, row.names = FALSE)
+genes <- data.frame(chr = c(rep("chr1", 24L), rep("chr2", 16L)),
+                    start = c(seq(500L, by = 2500L, length.out = 24L), seq(500L, by = 2500L, length.out = 16L)))
+genes$end <- genes$start + 1200L
+genes$strand <- rep(c("+", "-"), 20L)
+genes$id <- sprintf("ENSG%011d.1", seq_len(40L))
+genes$name <- sprintf("GENE%02d", seq_len(40L))
+lines <- unlist(lapply(seq_len(nrow(genes)), function(i) {
+  g <- genes[i, ]
+  attr <- sprintf('gene_id "%s"; gene_name "%s";', g$id, g$name)
+  tx <- sprintf('%s transcript_id "%s"; transcript_name "%s-201";', attr, sub("ENSG", "ENST", g$id), g$name)
+  c(paste(g$chr, "test", "gene", g$start, g$end, ".", g$strand, ".", attr, sep = "\t"),
+    paste(g$chr, "test", "transcript", g$start, g$end, ".", g$strand, ".", tx, sep = "\t"),
+    paste(g$chr, "test", "exon", g$start, g$start + 300L, ".", g$strand, ".", paste(tx, 'exon_number "1";'), sep = "\t"),
+    paste(g$chr, "test", "exon", g$end - 300L, g$end, ".", g$strand, ".", paste(tx, 'exon_number "2";'), sep = "\t"))
+}))
+writeLines(lines, file.path(reference, "atacseq", "genes.on_assembly.gtf"))
+# Gene sets of symbols: the genes beside the opened regions, and others.
+writeLines(c(paste(c("OPENED_SET", "test", sprintf("GENE%02d", 1:9)), collapse = "\t"),
+             paste(c("OTHER_SET", "test", sprintf("GENE%02d", 25:34)), collapse = "\t")),
+           "data/sets.gmt")
+"#;
+
+/// The ATAC-seq analysis record a finished Find the peaks leaves, for the
+/// made-up study: the region counts as its counts input, the run's GTF and
+/// nf-core's genome copy.
+fn atac_record(reference: &Path) -> Value {
+    let samples = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "Vehicle_3",
+        "R1881_1",
+        "R1881_2",
+        "R1881_3",
+    ];
+    let group = |s: &str| s.split('_').next().unwrap().to_owned();
+    let outputs = serde_json::json!({
+        "regions": "results/peaks/regions.bed",
+        "library_sizes": "results/peaks/library_sizes.tsv",
+        "region_count": 300, "peaks": [], "tracks": [], "ataqv_report": null,
+        "genome": {"path": "results/pipeline/genome/genome.fa", "label": "Genome",
+                   "sample": null, "group": null, "bytes": 100000}
+    });
+    let gtf = serde_json::json!({
+        "label": "Filtered annotation", "path": reference.join("atacseq/genes.on_assembly.gtf"),
+        "source": "made-up.gtf", "sha256": null, "bytes": null, "ready": true
+    });
+    let atac = serde_json::json!({
+        "bwa_index": null, "bwa_version": "0.7.19", "bwa_built_here": false,
+        "reference_files": [gtf], "macs_gsize": 100000, "mito_name": null, "samples": [],
+        "group_tracks_skipped": false, "outputs": outputs
+    });
+    let used = serde_json::json!({
+        "organism": "human", "release": "50", "genome": "GRCh38.p14", "index": "full",
+        "folder": reference.join("full-salmon-2.12.0"), "salmon_version": "2.12.0"
+    });
+    let pipeline = serde_json::json!({
+        "name": "nf-core/atacseq", "release": "2.2.0dev",
+        "commit": "73155d2b59d37f521e3f00228d559031d2e7847f",
+        "nextflow_version": "26.10.7", "java_version": "21.0.13.1", "container": null,
+        "reference": used, "gencode": false, "star_index": null, "star_built_here": false,
+        "counts": "results/peaks/region_counts.tsv", "samples": samples, "atac": atac
+    });
+    let selection: Vec<Value> = samples
+        .iter()
+        .map(|s| serde_json::json!({"name": s, "included": true, "lanes": []}))
+        .collect();
+    let assignments: Vec<Value> = samples
+        .iter()
+        .map(|s| {
+            let replicate: u32 = s.rsplit('_').next().unwrap().parse().unwrap();
+            serde_json::json!({"sample": s, "group": group(s), "replicate": replicate})
+        })
+        .collect();
+    let reads = serde_json::json!({
+        "selection": {"organism": "human", "sample_sheet": null, "samples": selection},
+        "reference": null, "tools": [], "counts": "results/peaks/region_counts.tsv",
+        "atac": {"assignments": assignments, "needs_confirmation": false},
+        "pipeline": pipeline
+    });
+    serde_json::json!({
+        "version": 1, "kind": "bulk-atacseq", "language": "r", "name": "Made-up ATAC",
+        "inputs": [{"role": "counts", "file": "results/peaks/region_counts.tsv", "sha256": "",
+                    "source": "results/peaks/region_counts.tsv", "bytes": 0}],
+        "reads": reads,
+        "steps": [{"id": "reads", "status": "done"}, {"id": "find-peaks", "status": "done"},
+                  {"id": "read-quality", "status": "done"}]
+    })
+}
+
+/// The rows of a CSV the R steps wrote, by column name.
+fn csv_rows(file: &Path) -> Vec<std::collections::HashMap<String, String>> {
+    let text = fs::read_to_string(file).unwrap_or_else(|err| panic!("{}: {err}", file.display()));
+    let mut lines = text.lines();
+    let split = |line: &str| -> Vec<String> {
+        line.split(',')
+            .map(|cell| cell.trim_matches('"').to_owned())
+            .collect()
+    };
+    let header = split(lines.next().unwrap());
+    lines
+        .map(|line| header.iter().cloned().zip(split(line)).collect())
+        .collect()
+}
+
+/// Bulk ATAC-seq's Guide after the peaks against a real R kernel
+/// (Juanjose, 2026-12-06; `docs/design/atacseq-plan.md`, Checks), on the
+/// made-up study above. The Quality check takes the usable fragments as
+/// library sizes; Nearby genes makes the release's gene table once and
+/// names each region's nearest gene (needs ChIPseeker); Find changed
+/// regions, with DESeq2 normalised by usable fragments, finds the planted
+/// regions and labels them by their nearest gene; Motifs finds the planted
+/// motif in the most opened bin from a small list made for the test (the
+/// real JASPAR database is never fetched here); Pathways tests the genes
+/// near opened and closed regions apart. Steps whose packages are missing
+/// are skipped with a message.
+#[tokio::test]
+async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
+    let dir = common::tempdir().unwrap();
+    let test = "the ATAC-seq Guide after the peaks";
+    let Some(r) = TestR::find(dir.path(), test).await else {
+        return;
+    };
+    let base = r
+        .missing(&[
+            "IRkernel",
+            "jsonlite",
+            "DESeq2",
+            "ggplot2",
+            "monaLisa",
+            "TFBSTools",
+            "Biostrings",
+            "Rsamtools",
+            "GenomicRanges",
+            "SummarizedExperiment",
+            "BiocParallel",
+        ])
+        .await;
+    if !base.is_empty() {
+        eprintln!("skipping {test}: R lacks {}", base.join(", "));
+        return;
+    }
+    let nearby_missing = r
+        .missing(&["ChIPseeker", "txdbmaker", "rtracklayer", "AnnotationDbi"])
+        .await;
+    let pathways_missing = r
+        .missing(&["PubOmixR", "clusterProfiler", "tibble", "fgsea"])
+        .await;
+
+    let project = dir.path().join("Made-up ATAC");
+    let reference = dir.path().join("refs/human-50");
+    fs::create_dir_all(project.join("data")).unwrap();
+    let fixture = dir.path().join("atac-fixture.R");
+    fs::write(&fixture, ATAC_FIXTURE).unwrap();
+    let made = r
+        .script()
+        .arg(&fixture)
+        .arg(&reference)
+        .current_dir(&project)
+        .status()
+        .await
+        .unwrap();
+    assert!(made.success(), "the ATAC fixture script failed");
+    fs::create_dir_all(project.join(GUIDED_RECORD).parent().unwrap()).unwrap();
+    fs::write(
+        project.join(GUIDED_RECORD),
+        serde_json::to_vec_pretty(&atac_record(&reference)).unwrap(),
+    )
+    .unwrap();
+
+    let (_daemon, client) = r.start(dir.path()).await;
+    let folder = project.to_string_lossy().into_owned();
+    let _: Value = client
+        .call(Call::TrustFolder {
+            path: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let analysis: GuidedAnalysis = client
+        .call(Call::GuidedRead {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        analysis
+            .steps
+            .iter()
+            .map(|step| step.id)
+            .eq(GuidedKind::BulkAtacseq.steps().iter().copied()),
+        "phase 2's steps join the record"
+    );
+    let session: SessionInfo = client
+        .call(Call::StartSession {
+            kernel: "ir".into(),
+            cwd: Some(folder.clone()),
+            project: Some(folder.clone()),
+        })
+        .await
+        .unwrap();
+    let run_for = |guided_step, request: QuickRequest| {
+        client.call::<QuickResult>(Call::QuickRun {
+            session: session.id.clone(),
+            project: folder.clone(),
+            request,
+            guided_step,
+        })
+    };
+
+    // The region counts load as counts, named by their region IDs.
+    let loaded = run_for(
+        None,
+        QuickRequest::Load {
+            file: sandhill_proto::ATAC_COUNTS.into(),
+            sheet: None,
+            name: "region_counts".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let table = loaded.table.expect("the region counts");
+    assert_eq!(table.recognition.kind, QuickTableKind::Counts);
+    assert_eq!(table.recognition.gene.as_deref(), Some("region_id"));
+    let samples: Vec<String> = [
+        "Vehicle_1",
+        "Vehicle_2",
+        "Vehicle_3",
+        "R1881_1",
+        "R1881_2",
+        "R1881_3",
+    ]
+    .map(String::from)
+    .to_vec();
+    let groups: Vec<(String, String)> = samples
+        .iter()
+        .map(|s| (s.clone(), s.split('_').next().unwrap().to_owned()))
+        .collect();
+    let library_sizes = Some(sandhill_proto::ATAC_LIBRARY_SIZES.to_owned());
+
+    // Quality check: usable fragments as library sizes, the part in
+    // regions inside each bar.
+    let quality = QuickSettings {
+        samples: samples.clone(),
+        values: Some(QuickValues::Counts),
+        groups: groups.clone(),
+        group_levels: vec!["Vehicle".into(), "R1881".into()],
+        group_name: Some("Group".into()),
+        library_sizes: library_sizes.clone(),
+        regions: true,
+        ..QuickSettings::default()
+    };
+    let checked = run_for(
+        Some(GuidedStepId::Quality),
+        QuickRequest::Quality {
+            table: "region_counts".into(),
+            settings: Box::new(quality.clone()),
+        },
+    )
+    .await
+    .unwrap();
+    let checks: Vec<GuidedCheck> = serde_json::from_value(checked.facts["checks"].clone()).unwrap();
+    assert!(
+        checks
+            .iter()
+            .any(|check| check.outcome == GuidedOutcome::Pass
+                && check.text == "Library sizes are similar: 1.7 to 2.4 million usable fragments."),
+        "{checks:?}"
+    );
+    let drawn = run_for(
+        Some(GuidedStepId::Quality),
+        QuickRequest::Plot {
+            plot: QuickPlot::LibrarySizes,
+            table: "region_counts".into(),
+            settings: Box::new(quality),
+            output: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(drawn.figures.len(), 1, "{drawn:?}");
+    assert_png(&project, &drawn.figures[0].file);
+
+    // Nearby genes: the gene table is made once, beside BWA's index.
+    let nearby_ran = nearby_missing.is_empty();
+    if nearby_ran {
+        let nearby = QuickRequest::AtacNearby {
+            table: "region_counts".into(),
+            settings: Box::new(sandhill_proto::AtacNearbySettings {
+                gene: "region_id".into(),
+                promoter: 0,
+                output: "regions_nearby".into(),
+                regions: String::new(),
+                gtf: String::new(),
+                gene_table: String::new(),
+                directory: String::new(),
+            }),
+        };
+        let found = run_for(Some(GuidedStepId::NearbyGenes), nearby.clone())
+            .await
+            .unwrap();
+        assert_eq!(found.facts["regions"], 300, "{:?}", found.facts);
+        assert!(found.facts["genes"].as_u64().unwrap() <= 40);
+        assert_eq!(found.facts["gene_table_built"], true);
+        assert!(
+            found
+                .sentence
+                .as_deref()
+                .unwrap()
+                .starts_with("300 regions near ")
+        );
+        assert_eq!(found.figures.len(), 2, "{:?}", found.figures);
+        for figure in &found.figures {
+            assert_png(&project, &figure.file);
+        }
+        let receipt = reference.join("chipseeker-genes/genes.json");
+        assert!(receipt.is_file(), "the gene table is kept with a receipt");
+        let rows = csv_rows(&project.join("results/nearby/regions_nearby.csv"));
+        assert_eq!(rows.len(), 300);
+        assert_eq!(rows[0]["nearest_gene"], "GENE01", "{:?}", rows[0]);
+        let again = run_for(Some(GuidedStepId::NearbyGenes), nearby)
+            .await
+            .unwrap();
+        assert_eq!(again.facts["gene_table_built"], false, "made once");
+    } else {
+        eprintln!(
+            "skipping Nearby genes and Pathways: R lacks {}",
+            nearby_missing.join(", ")
+        );
+    }
+
+    // Find changed regions: DESeq2 normalised by the usable fragments.
+    let factor = QuickFactor::from_pairs("Group".into(), groups.clone());
+    let comparison = QuickComparison {
+        higher: "R1881".into(),
+        lower: "Vehicle".into(),
+    };
+    let differential = QuickRequest::Differential {
+        table: "region_counts".into(),
+        settings: Box::new(QuickDeSettings {
+            method: QuickDeMethod::Deseq2,
+            design: QuickDeDesign {
+                formula: "~ Group".into(),
+                factors: vec![factor.clone()],
+                numeric: None,
+                combined: None,
+            },
+            reduced: None,
+            batch: QuickDeBatch::None,
+            shrink: false,
+            quality_weights: false,
+            gene: "region_id".into(),
+            label: nearby_ran.then(|| "nearest_gene".into()),
+            samples: samples.clone(),
+            cutoffs: QuickCutoffs::default(),
+            outputs: vec![QuickDeOutput {
+                name: "changed_r1881".into(),
+                comparison: comparison.clone(),
+                contrast: QuickDeContrast::Levels {
+                    factor: "Group".into(),
+                    higher: "R1881".into(),
+                    lower: "Vehicle".into(),
+                    at: vec![],
+                },
+            }],
+            normalized: "normalized_regions".into(),
+            directory: "results".into(),
+            library_sizes: library_sizes.clone(),
+            normalise: None,
+            annotation_file: Some("results/nearby/regions_nearby.csv".into()),
+        }),
+    };
+    let found = run_for(Some(GuidedStepId::Changed), differential)
+        .await
+        .unwrap();
+    let methods = found.differential[0]
+        .info
+        .methods
+        .clone()
+        .unwrap_or_default();
+    assert!(
+        methods.contains("normalised by each sample's usable fragments"),
+        "{methods}"
+    );
+    let rows = csv_rows(&project.join("results/changed_r1881.csv"));
+    let called = |row: &std::collections::HashMap<String, String>, sign: f64| {
+        let fc: f64 = row["log2FoldChange"].parse().unwrap_or(0.0);
+        let padj: f64 = row["padj"].parse().unwrap_or(1.0);
+        padj < 0.05 && sign * fc > 1.0
+    };
+    let opened = rows[..60].iter().filter(|row| called(row, 1.0)).count();
+    // R's 180 + seq(3, 120, by = 6), counted from zero.
+    let closed = (182..300)
+        .step_by(6)
+        .filter(|&i| called(&rows[i], -1.0))
+        .count();
+    let wrong = rows
+        .iter()
+        .enumerate()
+        .filter(|(i, row)| {
+            *i >= 60
+                && !(*i >= 182 && (*i - 182) % 6 == 0)
+                && (called(row, 1.0) || called(row, -1.0))
+        })
+        .count();
+    assert!(opened >= 50, "{opened} of 60 planted opened regions found");
+    assert!(closed >= 15, "{closed} of 20 planted closed regions found");
+    assert!(wrong <= 5, "{wrong} unchanged regions called changed");
+    if nearby_ran {
+        assert_eq!(rows[0]["nearest_gene"], "GENE01");
+        assert!(rows[0].contains_key("place") && rows[0].contains_key("distance_to_start"));
+    }
+    for (plot, name) in [(QuickPlot::Ma, "ma"), (QuickPlot::Volcano, "volcano")] {
+        let drawn = run_for(
+            Some(GuidedStepId::Changed),
+            QuickRequest::Plot {
+                plot,
+                table: "changed_r1881".into(),
+                settings: Box::new(QuickSettings {
+                    gene: Some("region_id".into()),
+                    label: nearby_ran.then(|| "nearest_gene".into()),
+                    fc: Some("log2FoldChange".into()),
+                    padj: Some("padj".into()),
+                    mean: Some("baseMean".into()),
+                    comparison: Some(comparison.clone()),
+                    regions: true,
+                    ..QuickSettings::default()
+                }),
+                output: None,
+            },
+        )
+        .await
+        .unwrap();
+        let [figure] = drawn.figures.as_slice() else {
+            panic!("expected one {name} figure: {:?}", drawn.figures);
+        };
+        assert_png(&project, &figure.file);
+    }
+
+    // Motifs: the planted motif stands out in the most opened bin.
+    let matrix = |word: &str| -> Vec<Vec<f64>> {
+        "ACGT"
+            .chars()
+            .map(|base| {
+                word.chars()
+                    .map(|c| if c == base { 97.0 } else { 1.0 })
+                    .collect()
+            })
+            .collect()
+    };
+    let motif = |id: &str, name: &str, word: &str| sandhill_proto::AtacMotif {
+        id: id.into(),
+        name: name.into(),
+        matrix: matrix(word),
+    };
+    let motifs = run_for(
+        Some(GuidedStepId::Motifs),
+        QuickRequest::AtacMotifs {
+            table: "changed_r1881".into(),
+            settings: Box::new(sandhill_proto::AtacMotifSettings {
+                gene: "region_id".into(),
+                fc: "log2FoldChange".into(),
+                padj: "padj".into(),
+                cutoffs: QuickCutoffs::default(),
+                per_bin: 2000,
+                seed: 1,
+                width: 200,
+                cores: 1,
+                output: "motifs_r1881".into(),
+                comparison: Some(comparison.clone()),
+                regions: String::new(),
+                genome: String::new(),
+                jaspar: String::new(),
+                jaspar_url: String::new(),
+                jaspar_bytes: 0,
+                jaspar_md5: String::new(),
+                directory: String::new(),
+                pwms: Some(vec![
+                    motif("T1", "PLANTED", "TGTTCTAGAACA"),
+                    motif("T2", "DECOY_GC", "GGGCGGGGC"),
+                    motif("T3", "DECOY_EBOX", "CCACGTGG"),
+                    motif("T4", "DECOY_AT", "TTAATTAAT"),
+                ]),
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    let sentence = motifs.sentence.clone().unwrap_or_default();
+    assert!(
+        sentence.starts_with("Most opened: PLANTED motifs"),
+        "{sentence}"
+    );
+    // Five bins of changed regions and the unchanged ones between them.
+    let bins = motifs.facts["bins"].as_array().unwrap();
+    assert_eq!(bins.len(), 6, "{:?}", motifs.facts);
+    assert_eq!(bins[2]["label"], "unchanged");
+    assert!(
+        project
+            .join("results/motifs/motifs_r1881/enriched_motifs.csv")
+            .is_file()
+    );
+    assert!(
+        !project.join(sandhill_proto::JASPAR_FILE).exists(),
+        "nothing downloaded"
+    );
+    assert_eq!(motifs.figures.len(), 2, "{:?}", motifs.figures);
+    for figure in &motifs.figures {
+        assert_png(&project, &figure.file);
+    }
+
+    // Pathways: the genes near opened regions, apart from those near
+    // closed ones, against every gene near a tested region.
+    if nearby_ran && pathways_missing.is_empty() {
+        let enriched = run_for(
+            Some(GuidedStepId::Pathways),
+            QuickRequest::Enrich {
+                table: "changed_r1881".into(),
+                settings: Box::new(QuickEnrichSettings {
+                    gene: "nearest_gene".into(),
+                    ids: GeneIds::Symbol,
+                    organism: "human".into(),
+                    fc: "log2FoldChange".into(),
+                    padj: "padj".into(),
+                    pvalue: Some("pvalue".into()),
+                    cutoffs: QuickCutoffs::default(),
+                    choices: QuickEnrichChoices {
+                        method: QuickEnrichMethod::ClusterProfiler,
+                        sets: QuickGeneSets::Gmt,
+                        gmt: Some("data/sets.gmt".into()),
+                        min_size: 2,
+                        ..QuickEnrichChoices::default()
+                    },
+                    comparison: Some(comparison.clone()),
+                    object: "pathways_r1881".into(),
+                    tables: vec!["opened_terms".into(), "closed_terms".into()],
+                    directory: "results".into(),
+                    regions: Some(sandhill_proto::QuickEnrichRegions {
+                        place: "place".into(),
+                        promoters_only: false,
+                    }),
+                }),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(
+            enriched.facts["up_genes"].as_u64().unwrap() >= 5,
+            "{:?}",
+            enriched.facts
+        );
+        let opened_terms = fs::read_to_string(project.join("results/opened_terms.csv")).unwrap();
+        assert!(opened_terms.contains("OPENED_SET"), "{opened_terms}");
+        let methods = enriched.facts["methods"].as_str().unwrap();
+        assert!(methods.contains("nearest to opened regions"), "{methods}");
+    } else if nearby_ran {
+        eprintln!("skipping Pathways: R lacks {}", pathways_missing.join(", "));
+    }
 }
