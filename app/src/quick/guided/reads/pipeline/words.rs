@@ -1527,10 +1527,13 @@ pub fn failure(
                         .to_string(),
                 ),
             };
+            let detail = f.message.split_once(". ").map(|(_, detail)| detail);
             Failed {
                 top: None,
-                footer: first_sentence(&message),
-                message: Some(message),
+                footer: detail.map_or_else(|| first_sentence(&message), curly),
+                message: Some(detail.map_or(message.clone(), |detail| {
+                    format!("{message} {}", curly(detail))
+                })),
                 advice: Some(advice),
                 buttons,
                 resume: true,
@@ -1547,15 +1550,22 @@ pub fn failure(
         K::Containers => {
             let kind = container.map_or("The container system", PipelineContainerKind::name);
             let message = format!("{kind} couldn’t start the pipeline’s tools for this account.");
+            let detail = f.message.split_once(". ").map(|(_, detail)| curly(detail));
+            let footer = detail
+                .clone()
+                .unwrap_or_else(|| format!("{kind} couldn’t start the pipeline’s tools."));
+            let message = detail.map_or(message.clone(), |detail| format!("{message} {detail}"));
+            buttons.push(Button::UseQuickCount);
+            buttons.extend(step_log);
             Failed {
                 top: None,
-                footer: format!("{kind} couldn’t start the pipeline’s tools."),
+                footer,
                 message: Some(message),
                 advice: Some(format!(
                     "Ask {}’s administrator whether {kind} may run containers for your account; Show Log has {kind}’s own words to send them. The quick count needs no containers.",
                     device.label
                 )),
-                buttons: vec![Button::UseQuickCount],
+                buttons,
                 resume: false,
             }
         }

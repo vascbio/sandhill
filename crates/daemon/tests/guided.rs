@@ -35,6 +35,32 @@ struct TestR {
     quarto: Option<PathBuf>,
 }
 
+#[tokio::test]
+async fn a_named_guide_figure_reports_missing_packages_as_a_problem() {
+    let dir = common::tempdir().unwrap();
+    let Some(r) = TestR::find(dir.path(), "a missing Guide figure package").await else {
+        return;
+    };
+    let path = dir.path().join("check-figure.R");
+    let mut code = sandhill_daemon::quick::run::SCRIPT.to_owned();
+    code.push_str(r#"
+environment(sandhill_quick)$requireNamespace <- function(package, ...)
+  !package %in% c("ggsci", "PubOmixR")
+result <- sandhill_quick(list(action = "plot", plot = "library_sizes",
+                             figure_label = "Library sizes", settings = list(groups = c("A", "B"))))
+stopifnot(identical(result$problem$missing_packages, I("ggsci")),
+          identical(result$problem$message, "Library sizes was not drawn. Missing R packages: ggsci."),
+          is.null(result$figures))
+"#);
+    fs::write(&path, code).unwrap();
+    let output = r.script().arg(path).output().await.unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 impl TestR {
     async fn find(root: &Path, test: &str) -> Option<Self> {
         let home = root.join("home");
@@ -4090,6 +4116,13 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
             "jsonlite",
             "DESeq2",
             "ggplot2",
+            "ggrepel",
+            "ggsci",
+            "pheatmap",
+            "ChIPseeker",
+            "txdbmaker",
+            "rtracklayer",
+            "AnnotationDbi",
             "monaLisa",
             "TFBSTools",
             "Biostrings",
@@ -4097,6 +4130,12 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
             "GenomicRanges",
             "SummarizedExperiment",
             "BiocParallel",
+            "RSQLite",
+            "PubOmixR",
+            "clusterProfiler",
+            "org.Hs.eg.db",
+            "tibble",
+            "patchwork",
         ])
         .await;
     if !base.is_empty() {

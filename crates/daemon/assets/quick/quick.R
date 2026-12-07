@@ -4392,6 +4392,9 @@ sandhill_quick <- local({
       on.exit(if (nothing %in% grDevices::dev.list()) grDevices::dev.off(nothing), add = TRUE)
     }
     result <- run(request, render)
+    if (!drew && template_plot && !is.null(request$figure_label) && !isTRUE(request$report)) {
+      fail("The plot returned no figure.")
+    }
     if (length(figures)) result$figures <- I(figures)
     if (drew && !is.null(style_problem)) {
       result$plot_style_note <- paste0("Drawn with basic styling. ", style_problem, " for the full plot style.")
@@ -4411,13 +4414,14 @@ sandhill_quick <- local({
     template_plot <- identical(request$action, "plot") && !identical(request$plot, "top_genes")
     if (!template_plot) return(run_request(request, FALSE))
     tryCatch(run_request(request, TRUE), error = function(e) {
-      text <- conditionMessage(e)
-      if (!inherits(e, "sandhill_skip_figure")) {
-        # A named Guide figure is optional. Explore requests still report
-        # setup errors when there is no figure in the Guide to skip.
-        if (is.null(request$figure_label)) stop(e)
-        text <- paste0(request$figure_label, " skipped. ", trimws(gsub("[[:space:]]+", " ", text)))
+      text <- trimws(gsub("[[:space:]]+", " ", conditionMessage(e)))
+      if (!is.null(request$figure_label) && !isTRUE(request$report)) {
+        return(list(problem = list(
+          message = paste0(request$figure_label, " was not drawn. ", text),
+          missing_packages = I(if (is.null(e$packages)) character() else e$packages)
+        )))
       }
+      if (!inherits(e, "sandhill_skip_figure")) stop(e)
       cat(text, "\n", sep = "")
       list(sentence = text)
     })

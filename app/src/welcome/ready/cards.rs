@@ -2831,6 +2831,7 @@ mod tests {
             [
                 (EXPLORE_TABLE, "Explore a Table", true),
                 ("bulk", "Bulk RNA-seq", true),
+                ("atac", "Bulk ATAC-seq", false),
                 ("singlecell-r", "Single-cell in R", false),
                 ("plots", "Plots and reports", false),
                 ("pathways", "Pathways and gene sets", false),
@@ -2843,6 +2844,10 @@ mod tests {
                 .count(),
             1
         );
+        let atac = ready_packages(&r, &found, "atac");
+        for name in ["ChIPseeker", "txdbmaker"] {
+            assert!(atac.iter().any(|pkg| pkg.name == name), "{name}");
+        }
         let pathways = ready_packages(&r, &found, "pathways");
         assert!(
             pathways

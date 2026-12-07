@@ -693,15 +693,56 @@ const MEMORY_WORDS: &[&str] = &[
 ];
 
 const CONTAINER_WORDS: &[&str] = &[
-    "FATAL:   container creation failed",
-    "FATAL:   While making image",
-    "FATAL:   could not open image",
+    "container creation failed",
+    "failed to create container process",
+    "failed to set mount propagation",
+    "while making image",
+    "could not open image",
+    "could not write info to setgroups",
     "user namespace",
-    "permission denied while trying to connect to the Docker daemon",
-    "Cannot connect to the Docker daemon",
+    "permission denied while trying to connect to the docker daemon",
+    "cannot connect to the docker daemon",
     "squashfuse",
     "no such file or directory: unknown",
 ];
+
+fn error_words(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    [
+        "error",
+        "fatal",
+        "failed",
+        "denied",
+        "not found",
+        "cannot",
+        "no such file",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+}
+
+fn container_detail(text: &str) -> Option<String> {
+    diagnostic(text, |line| {
+        let lower = line.to_ascii_lowercase();
+        CONTAINER_WORDS.iter().any(|word| lower.contains(word))
+    })
+}
+
+fn diagnostic(text: &str, matches: impl Fn(&str) -> bool) -> Option<String> {
+    crate::mcp::text::strip_ansi(text)
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && matches(line))
+        .map(|line| {
+            let line = ["ERROR", "FATAL"]
+                .iter()
+                .find_map(|prefix| line.strip_prefix(prefix)?.trim_start().strip_prefix(':'))
+                .unwrap_or(line)
+                .trim();
+            line.chars().take(300).collect()
+        })
+}
 
 const NETWORK_WORDS: &[&str] = &[
     "Failed to pull singularity image",
@@ -744,18 +785,26 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             .and_then(|tag| work.sample_for_tag(tag, &active, &all));
         let log_path = step_log(task);
         // The step's whole output, and its errors on their own.
-        let mut text = text_of(log_path.as_deref());
-        if let Some(dir) = task.workdir.as_deref() {
-            let err = Path::new(dir).join(".command.err");
-            if log_path.as_deref() != err.to_str() {
-                text.push('\n');
-                text.push_str(&text_of(err.to_str()));
-            }
-        }
+        let error_file = task
+            .workdir
+            .as_deref()
+            .map(|dir| Path::new(dir).join(".command.err"));
+        let error_file = error_file.as_deref().and_then(Path::to_str);
+        let stderr = text_of(error_file);
+        let output = text_of(log_path.as_deref());
+        let text = format!("{stderr}\n{output}");
         let exit = task.exit.unwrap_or_default();
-        let mut issue = if matches!(exit, 137 | 140)
-            || MEMORY_WORDS.iter().any(|w| text.contains(w))
-        {
+        let container_error = container_detail(&stderr)
+            .zip(error_file)
+            .or_else(|| container_detail(&output).zip(log_path.as_deref()));
+        let mut issue = if let Some((detail, path)) = container_error {
+            let mut issue = containers(work.container.kind.name());
+            issue.message.push_str(&format!(" {detail}"));
+            issue.step = Some(last(&task.process).into());
+            issue.step_log = Some(path.to_owned());
+            issue.actions.push(ShowStepLog);
+            issue
+        } else if matches!(exit, 137 | 140) || MEMORY_WORDS.iter().any(|w| text.contains(w)) {
             if is_atac && atac::group_track(&task.process) {
                 let group = active
                     .iter()
@@ -795,8 +844,6 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
                 .filter(|pull| pull.step.as_deref() == Some(last(&task.process)))
         }) {
             pull
-        } else if CONTAINER_WORDS.iter().any(|w| text.contains(w)) {
-            containers(work.container.kind.name())
         } else if is_atac
             && sample.is_some()
             && ((text.to_ascii_lowercase().contains("no peaks")
@@ -849,7 +896,14 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             let reason = read.map(|(_, reason)| reason);
             damaged(&task.process, sample, log_path, file.as_deref(), reason)
         } else {
-            step_failed(&task.process, sample, log_path)
+            let mut issue = step_failed(&task.process, sample, log_path);
+            if let Some(detail) = diagnostic(&stderr, error_words)
+                .or_else(|| diagnostic(&stderr, |_| true))
+                .or_else(|| diagnostic(&text, error_words))
+            {
+                issue.message.push_str(&format!(" {detail}"));
+            }
+            issue
         };
         if is_atac {
             atac_words(&mut issue);
@@ -863,8 +917,10 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
     }
     let mut issue = if let Some(pull) = pulled {
         pull
-    } else if CONTAINER_WORDS.iter().any(|w| log.contains(w)) {
-        containers(work.container.kind.name())
+    } else if let Some(detail) = container_detail(log) {
+        let mut issue = containers(work.container.kind.name());
+        issue.message.push_str(&format!(" {detail}"));
+        issue
     } else if is_atac
         && (log.contains("Script compilation error")
             || log.contains("Unexpected input")
@@ -924,6 +980,48 @@ mod tests {
     use super::*;
     use crate::quick::reads::reference::{ConnectionProblem, DownloadFailed, pipeline};
     use std::fs;
+
+    #[test]
+    fn task_stderr_names_apptainer_instead_of_gunzip() {
+        use crate::quick::reads::pipeline::tests::{approve, project};
+
+        let dir = crate::quick::test_common::tempdir().unwrap();
+        let root = dir.path();
+        let project = project(root);
+        let work = approve(root, &project, &root.join("tools"), |script| script);
+        let error = root.join(".command.err");
+        fs::write(root.join(".command.log"), "").unwrap();
+        fs::write(
+            &error,
+            "\x1b[91mERROR  : Failed to create container process: Operation not permitted\n\x1b[0m",
+        )
+        .unwrap();
+        let task = Task {
+            process: "NFCORE_ATACSEQ:PREPARE_GENOME:GUNZIP_FASTA".into(),
+            tag: None,
+            state: TaskState::Failed,
+            exit: Some(1),
+            attempt: 1,
+            workdir: Some(root.to_string_lossy().into_owned()),
+            retried: false,
+            submitted_at: 0,
+            ended_at: None,
+            realtime_ms: None,
+        };
+        let progress = Progress {
+            tasks: [("task".into(), task)].into(),
+            ..Progress::default()
+        };
+        let failures = classify(&work, &progress, "");
+        assert_eq!(failures[0].kind, Kind::Containers);
+        assert_eq!(failures[0].step.as_deref(), Some("GUNZIP_FASTA"));
+        assert_eq!(
+            failures[0].message,
+            "Apptainer wouldn't start the pipeline's tools for this account. Failed to create container process: Operation not permitted"
+        );
+        assert!(failures[0].actions.contains(&ShowStepLog));
+        assert_eq!(failures[0].step_log.as_deref(), error.to_str());
+    }
 
     #[test]
     fn reference_failure_explains_the_connection_or_folder_and_uses_the_assays_verb() {

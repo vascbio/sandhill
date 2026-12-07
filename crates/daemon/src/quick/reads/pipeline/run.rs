@@ -1,6 +1,5 @@
 //! Approve the review, launch the job, and the worker that runs Nextflow.
-//! The job runs in the user's login shell, so the container system their
-//! start-up files load is found as in their Terminal. The job host signals
+//! The job uses the reviewed container system. The job host signals
 //! all the job's processes at once on Stop, Nextflow and its running steps
 //! together; the worker records the stop and keeps what finished.
 
@@ -102,43 +101,67 @@ pub(super) fn approve_with(project: &Path, plan: PipelinePlan, environment: Path
     save_work(project, &work)
 }
 
-/// The job: Sandhill's worker in the user's login shell.
+/// The job and whether it needs the host's Apptainer namespace.
 pub(crate) fn launch(
     executable: &Path,
     project: &Path,
     record: &Path,
     resume: bool,
-) -> Result<Launch> {
+) -> Result<(Launch, bool)> {
     drop(try_lock(project)?);
     let work = work(project)?;
-    let mut line = format!(
-        "exec {} pipeline-worker --project {} --record {}",
-        shell_quote(&executable.to_string_lossy()),
-        shell_quote(&project.to_string_lossy()),
-        shell_quote(&record.to_string_lossy()),
-    );
+    let host_apptainer = apptainer_own(&work, record).is_some();
+    let mut args = vec![
+        "pipeline-worker".into(),
+        "--project".into(),
+        project.to_string_lossy().into_owned(),
+        "--record".into(),
+        record.to_string_lossy().into_owned(),
+    ];
     if resume {
-        line.push_str(" --resume");
+        args.push("--resume".into());
     }
-    Ok(Launch {
-        kind: TERMINAL_JOB.into(),
-        title: match work.assay() {
-            Assay::Rna => TITLE,
-            Assay::Atac => ATAC_TITLE,
-        }
-        .into(),
-        program: crate::jobs::login_shell(),
-        // Interactive too, as jobs are: most shells load modules only then.
-        args: vec!["-l".into(), "-i".into(), "-c".into(), line],
-        env: Vec::new(),
-        cwd: project.to_path_buf(),
-        project: Some(project.to_string_lossy().into_owned()),
-        options: AgentOptions::default(),
-        size: None,
-        // Continue Counting uses the approved review; a generic Run Again
-        // wouldn't know about it.
-        job: None,
-    })
+    let (program, args) = if host_apptainer {
+        (executable.to_path_buf(), args)
+    } else {
+        let line = std::iter::once(executable.to_string_lossy().as_ref())
+            .chain(args.iter().map(String::as_str))
+            .map(shell_quote)
+            .collect::<Vec<_>>()
+            .join(" ");
+        // An interactive zsh can ask to set up a fresh home before -c runs.
+        (
+            crate::jobs::login_shell(),
+            vec!["-l".into(), "-c".into(), format!("exec {line}")],
+        )
+    };
+    Ok((
+        Launch {
+            kind: TERMINAL_JOB.into(),
+            title: match work.assay() {
+                Assay::Rna => TITLE,
+                Assay::Atac => ATAC_TITLE,
+            }
+            .into(),
+            program,
+            args,
+            env: Vec::new(),
+            cwd: project.to_path_buf(),
+            project: Some(project.to_string_lossy().into_owned()),
+            options: AgentOptions::default(),
+            size: None,
+            // Continue Counting uses the approved review; a generic Run Again
+            // wouldn't know about it.
+            job: None,
+        },
+        host_apptainer,
+    ))
+}
+
+fn apptainer_own(work: &Work, record: &Path) -> Option<PathBuf> {
+    (cfg!(target_os = "linux") && work.container.kind == PipelineContainerKind::Apptainer)
+        .then(|| crate::own_env::chosen(record))
+        .flatten()
 }
 
 /// Leaves a sample out of the next attempt, or out of finished ATAC counts.
@@ -560,6 +583,7 @@ fn prepare_and_run(
             building,
         }),
         &Watch::default(),
+        Some(record),
     )
 }
 
@@ -749,6 +773,7 @@ pub(super) fn run(
             building: None,
         }),
         watch,
+        None,
     )
 }
 
@@ -765,6 +790,7 @@ fn run_with_reference(
     stop: &AtomicBool,
     mut reference: Option<ReferenceRun<'_>>,
     watch: &Watch,
+    record: Option<&Path>,
 ) -> Result<()> {
     for file in &work.plan.files {
         let text = fs::read_to_string(project.join(&file.path)).unwrap_or_default();
@@ -792,6 +818,31 @@ fn run_with_reference(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    let own = record.and_then(|record| apptainer_own(work, record));
+    let _isolated = if let Some(record) = record.filter(|_| own.is_some()) {
+        let sources = reference
+            .as_ref()
+            .context("No reviewed reference.")?
+            .sources;
+        let sandbox = super::apptainer::prepare(project, work, record, sources)?;
+        sandbox.apply(&mut command)?;
+        Some(sandbox)
+    } else {
+        if let Some(bin) = Path::new(&work.container.path)
+            .parent()
+            .filter(|p| p.is_absolute())
+        {
+            let path = std::env::join_paths(
+                std::iter::once(bin.to_path_buf()).chain(
+                    std::env::var_os("PATH")
+                        .iter()
+                        .flat_map(std::env::split_paths),
+                ),
+            )?;
+            command.env("PATH", path);
+        }
+        None
+    };
     if resume {
         command.arg("-resume");
     }
@@ -967,7 +1018,13 @@ fn run_with_reference(
         stage(project, PipelineStage::Failed, &message)?;
         return Ok(());
     }
-    let r = rscript(project, &watch.rscript);
+    let r = match own {
+        Some(own) => {
+            let r = crate::own_env::prefix(&own, "r").join("bin/Rscript");
+            (crate::own_env::executable(&r) && crate::own_env::inside(&own, &r)).then_some(r)
+        }
+        None => rscript(project, &watch.rscript),
+    };
     if work.assay() == Assay::Atac {
         stage(project, PipelineStage::HandingOver, "")?;
         super::atac_outputs::hand_over(project, work, star, r.as_deref())

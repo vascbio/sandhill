@@ -345,7 +345,7 @@ pub const CORE_KIT: Kit = Kit {
     download_mb: 384,
 };
 
-/// The five kits, in the order shown (Juanjose, 2026-11-20).
+/// The kits, in the order shown.
 pub const KITS: &[Kit] = &[
     Kit {
         id: "bulk",
@@ -366,6 +366,36 @@ pub const KITS: &[Kit] = &[
         python: &[],
         conda_only: &[],
         download_mb: 155,
+    },
+    Kit {
+        id: "atac",
+        label: "Bulk ATAC-seq",
+        about: "Check samples, annotate peaks, find changed regions and test motifs and pathways.",
+        r: &[
+            ("ChIPseeker", true),
+            ("txdbmaker", true),
+            ("rtracklayer", true),
+            ("AnnotationDbi", true),
+            ("GenomicRanges", true),
+            ("IRanges", true),
+            ("GenomeInfoDb", true),
+            ("DESeq2", true),
+            ("monaLisa", true),
+            ("TFBSTools", true),
+            ("Biostrings", true),
+            ("Rsamtools", true),
+            ("SummarizedExperiment", true),
+            ("BiocParallel", true),
+            ("RSQLite", false),
+            ("clusterProfiler", true),
+            ("org.Hs.eg.db", true),
+            ("org.Mm.eg.db", true),
+            ("tibble", false),
+            ("patchwork", false),
+        ],
+        python: &[],
+        conda_only: &[],
+        download_mb: 350,
     },
     Kit {
         id: "singlecell-r",

@@ -8,9 +8,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedCheck, GuidedLeftOut, GuidedOutcome, GuidedReportWritten,
-    GuidedStatus, GuidedStepId, Known, QuickCardTable, QuickComparison, QuickCutoffs, QuickPlot,
-    QuickRequest, QuickResult,
+    Call, GuidedAnalysis, GuidedCheck, GuidedKind, GuidedLeftOut, GuidedOutcome,
+    GuidedReportWritten, GuidedStatus, GuidedStepId, Known, QuickCardTable, QuickComparison,
+    QuickCutoffs, QuickPlot, QuickRequest, QuickResult,
 };
 
 use super::links;
@@ -77,6 +77,21 @@ fn finish_draft(
     q.guide_draft = None;
     q.busy = None;
     outcome
+}
+
+fn incomplete_bulk_step(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
+    if !matches!(
+        analysis.kind,
+        GuidedKind::BulkAtacseq | GuidedKind::BulkRnaseq
+    ) {
+        return;
+    }
+    if let Some(step) = step_mut(analysis, id)
+        && finished(step.status)
+    {
+        step.status = GuidedStatus::OutOfDate;
+    }
+    outdate_after(analysis, id);
 }
 
 impl Workbench {
@@ -368,8 +383,10 @@ impl Workbench {
             let mut failed = None;
             let mut missing = Vec::new();
             let mut stopped = None;
+            let mut figure_errors = Vec::new();
             if !blocked {
                 for request in &requests {
+                    let figure = step_id.is_some() && matches!(request, QuickRequest::Plot { .. });
                     let run = daemon.call::<QuickResult>(Call::QuickRun {
                         session: session.clone(),
                         project: project.clone(),
@@ -379,19 +396,35 @@ impl Workbench {
                     match run.await {
                         Ok(result) => {
                             if let Some(problem) = result.problem {
+                                if figure && !problem.message.starts_with("Missing R packages:") {
+                                    missing.extend(problem.missing_packages);
+                                    figure_errors.push(problem.message);
+                                    continue;
+                                }
                                 failed = Some(problem.message.clone());
-                                missing = problem.missing_packages.clone();
+                                missing.extend(problem.missing_packages.iter().cloned());
                                 stopped = Some(problem);
                                 break;
                             }
                             results.push(result);
                         }
                         Err(err) => {
+                            if figure {
+                                figure_errors.push(format!("{err:#}"));
+                                continue;
+                            }
                             failed = Some(format!("{err:#}"));
                             break;
                         }
                     }
                 }
+            }
+            let figures_failed = !figure_errors.is_empty();
+            if figures_failed {
+                figure_errors.extend(failed.take());
+                failed = Some(figure_errors.join(" "));
+                missing.sort();
+                missing.dedup();
             }
             let ours = |wb: &Workbench| {
                 wb.project_path().as_deref() == Some(&project)
@@ -429,6 +462,9 @@ impl Workbench {
             wb.update_quick(|q| q.made = true);
             if let Some(id) = step_id {
                 wb.guide.figures.invalidate(id);
+                if figures_failed || !missing.is_empty() {
+                    wb.guided_update(|analysis| incomplete_bulk_step(analysis, id));
+                }
             }
             match failed {
                 Some(err) => wb.update_quick(|q| {
@@ -687,7 +723,8 @@ impl Workbench {
                 if !wb
                     .guided_commit(|analysis| {
                         if let Some(step) = step_mut(analysis, GuidedStepId::Changed) {
-                            step.status = GuidedStatus::Done;
+                            // The tables are ready. The step finishes when its figures are ready.
+                            step.status = GuidedStatus::NotRun;
                             step.requests = requests;
                             step.outputs = outputs;
                             step.set_figures(Vec::new());
@@ -710,7 +747,11 @@ impl Workbench {
                 wb.quick_save_card();
                 let mut plots = wb.guided_changed_plots(compared);
                 carry_plot_options(&earlier, &mut plots, colours.as_ref());
-                wb.guided_plots_into(GuidedStepId::Changed, plots, false);
+                if plots.is_empty() {
+                    wb.quick_fail("No figures could be prepared for the comparison.");
+                    return;
+                }
+                wb.guided_plots_into(GuidedStepId::Changed, plots, false, true);
             },
         );
     }
@@ -786,6 +827,7 @@ impl Workbench {
         id: GuidedStepId,
         plots: Vec<(QuickRequest, String)>,
         step_sentence: bool,
+        finish_step: bool,
     ) {
         let (requests, labels): (Vec<QuickRequest>, Vec<String>) = plots.into_iter().unzip();
         if requests.is_empty() {
@@ -818,6 +860,9 @@ impl Workbench {
                 if wb
                     .guided_commit(|analysis| {
                         if let Some(step) = step_mut(analysis, id) {
+                            if finish_step {
+                                step.status = GuidedStatus::Done;
+                            }
                             put_plots(step, requests);
                             step.set_figures(figures);
                             if id == GuidedStepId::Changed {
@@ -867,7 +912,7 @@ impl Workbench {
                 (request, label)
             })
             .collect();
-        self.guided_plots_into(GuidedStepId::Changed, plots, true);
+        self.guided_plots_into(GuidedStepId::Changed, plots, true, false);
     }
 
     /// The results tables step 3 wrote, one per comparison in its order, as
@@ -1029,7 +1074,11 @@ impl Workbench {
                 if !wb
                     .guided_commit(|analysis| {
                         if let Some(step) = step_mut(analysis, GuidedStepId::Pathways) {
-                            step.status = GuidedStatus::Done;
+                            step.status = if plots.is_empty() {
+                                GuidedStatus::Done
+                            } else {
+                                GuidedStatus::NotRun
+                            };
                             step.requests = requests;
                             step.outputs = outputs;
                             step.set_figures(Vec::new());
@@ -1048,7 +1097,7 @@ impl Workbench {
                 }
                 wb.quick_add_tables(tables);
                 carry_plot_options(&earlier, &mut plots, colours.as_ref());
-                wb.guided_plots_into(GuidedStepId::Pathways, plots, false);
+                wb.guided_plots_into(GuidedStepId::Pathways, plots, false, true);
             },
         );
     }
@@ -1193,6 +1242,38 @@ mod save_tests;
 mod tests {
     use super::*;
     use sandhill_proto::{GuidedKind, GuidedLanguage};
+
+    #[test]
+    fn a_bulk_step_with_a_failed_figure_is_unfinished() {
+        let mut analysis = GuidedAnalysis {
+            figure_colours: None,
+            version: 1,
+            kind: GuidedKind::BulkAtacseq,
+            language: GuidedLanguage::R,
+            name: "Human ATAC-seq".into(),
+            inputs: Vec::new(),
+            reads: None,
+            imaging: None,
+            geo_symbol_package: None,
+            steps: vec![
+                GuidedStep::new(GuidedStepId::Samples),
+                GuidedStep::new(GuidedStepId::Quality),
+                GuidedStep::new(GuidedStepId::NearbyGenes),
+            ],
+            report_file: None,
+            report_sha256: None,
+            design: None,
+        };
+        incomplete_bulk_step(&mut analysis, GuidedStepId::Quality);
+        assert_eq!(analysis.steps[1].status, GuidedStatus::NotRun);
+        for step in &mut analysis.steps {
+            step.status = GuidedStatus::Done;
+        }
+        incomplete_bulk_step(&mut analysis, GuidedStepId::Quality);
+        assert_eq!(analysis.steps[0].status, GuidedStatus::Done);
+        assert_eq!(analysis.steps[1].status, GuidedStatus::OutOfDate);
+        assert_eq!(analysis.steps[2].status, GuidedStatus::OutOfDate);
+    }
 
     #[test]
     fn an_edit_during_a_failed_step_save_is_kept() {

@@ -289,13 +289,19 @@ impl Terminals {
 
     /// Starts `launch` in a new terminal.
     pub async fn start(&self, launch: Launch) -> Result<TerminalInfo> {
-        self.start_with(launch, self.own_folder()).await
+        self.start_with(launch, self.own_folder(), true).await
     }
 
     /// An explicit install may target a different environment, and AI
     /// agent installers shouldn't change anyone's computing environment.
     pub(crate) async fn start_unmanaged(&self, launch: Launch) -> Result<TerminalInfo> {
-        self.start_with(launch, None).await
+        self.start_with(launch, None, false).await
+    }
+
+    /// Nextflow's Apptainer tasks need the host namespace and get their
+    /// own isolation. Sandhill's environment still applies to its worker.
+    pub(crate) async fn start_apptainer(&self, launch: Launch) -> Result<TerminalInfo> {
+        self.start_with(launch, self.own_folder(), false).await
     }
 
     fn own_folder(&self) -> Option<PathBuf> {
@@ -312,7 +318,12 @@ impl Terminals {
         }
     }
 
-    async fn start_with(&self, launch: Launch, own: Option<PathBuf>) -> Result<TerminalInfo> {
+    async fn start_with(
+        &self,
+        launch: Launch,
+        own: Option<PathBuf>,
+        use_lock: bool,
+    ) -> Result<TerminalInfo> {
         let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
         let paths = Paths::new(self.root.join(&id));
         std::fs::create_dir_all(paths.dir())?;
@@ -338,7 +349,10 @@ impl Terminals {
         };
         std::fs::write(paths.meta(), serde_json::to_vec_pretty(&meta)?)?;
         write_report(&paths, serde_json::Map::new(), &launch.options)?;
-        if let Err(err) = self.spawn_host(&paths, &launch, own.as_deref()).await {
+        if let Err(err) = self
+            .spawn_host(&paths, &launch, own.as_deref(), use_lock)
+            .await
+        {
             // A host that failed leaves nothing behind; one still starting
             // keeps its folder.
             if !host_alive(&paths) {
@@ -406,7 +420,7 @@ impl Terminals {
                 "kind": "account", "account": account.id, "name": account.name, "at_ms": now_ms()
             }))?;
         }
-        self.spawn_host(&paths, &launch, self.own_folder().as_deref())
+        self.spawn_host(&paths, &launch, self.own_folder().as_deref(), true)
             .await?;
         self.info(id)
     }
@@ -494,13 +508,19 @@ impl Terminals {
 
     /// Starts the terminal host for `launch` in its folder and waits until
     /// it serves.
-    async fn spawn_host(&self, paths: &Paths, launch: &Launch, own: Option<&Path>) -> Result<()> {
+    async fn spawn_host(
+        &self,
+        paths: &Paths,
+        launch: &Launch,
+        own: Option<&Path>,
+        use_lock: bool,
+    ) -> Result<()> {
         let (cols, rows) = launch.size.unwrap_or(DEFAULT_SIZE);
         let log = std::fs::File::create(paths.host_log())?;
         // Under the lock while Sandhill's own R and Python are chosen: the
         // shell, a job or an agent and everything they start.
-        let lock = match (own, self.root.parent()) {
-            (Some(_), Some(state)) => {
+        let lock = match (use_lock, own, self.root.parent()) {
+            (true, Some(_), Some(state)) => {
                 crate::quick::own_lock::current_async(state.join(crate::quick::record::FILE)).await
             }
             _ => None,

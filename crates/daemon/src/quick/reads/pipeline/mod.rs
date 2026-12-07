@@ -4,6 +4,7 @@
 //! daemon restarts. Its record has its own folder and lock, so the quick
 //! count and the full pipeline never share files in one analysis.
 
+mod apptainer;
 mod atac;
 pub(crate) mod atac_guide;
 mod atac_outputs;

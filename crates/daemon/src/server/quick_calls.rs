@@ -888,11 +888,10 @@ impl Daemon {
             && (guided_step.is_some()
                 || single_cell
                 || sheet_request && session_language == "python");
-        let language = if guide {
-            guided::read(&root)?.language
-        } else {
-            GuidedLanguage::R
-        };
+        let analysis = guide.then(|| guided::read(&root)).transpose()?;
+        let language = analysis
+            .as_ref()
+            .map_or(GuidedLanguage::R, |analysis| analysis.language);
         if !session_language.eq_ignore_ascii_case(language.label()) {
             if guide {
                 bail!(
@@ -969,6 +968,42 @@ impl Daemon {
             ensure!(python_step.is_none(), "This step needs a Python analysis.");
             guided_step
         };
+        let preflight = analysis
+            .as_ref()
+            .zip(figure_step)
+            .filter(|(analysis, _)| analysis.kind == GuidedKind::BulkAtacseq)
+            .map(|(analysis, step)| {
+                let enrichment = folder::card(&root)
+                    .map(|card| card.enrichment)
+                    .unwrap_or_default();
+                (
+                    step,
+                    crate::quick::guide_r_packages::remaining(
+                        analysis,
+                        step,
+                        &request,
+                        &enrichment,
+                    ),
+                )
+            });
+        if let Some((step, packages)) = preflight.filter(|(_, packages)| !packages.is_empty()) {
+            let printed = self
+                .quietly_for(
+                    &session,
+                    "check the Guide's R packages",
+                    Duration::from_secs(120),
+                    |_| Some(crate::quick::guide_r_packages::check_code(&packages)),
+                )
+                .await?;
+            if let Some(problem) =
+                crate::quick::guide_r_packages::problem(&printed.stdout, &packages, step)
+            {
+                return Ok(serde_json::to_value(QuickResult {
+                    problem: Some(problem),
+                    ..QuickResult::default()
+                })?);
+            }
+        }
         let mut resolved = match run::resolve(&root, &request) {
             Err(error) if python && !python_sheet => return quick_problem(format!("{error:#}")),
             result => result?,

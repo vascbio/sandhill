@@ -148,12 +148,16 @@ impl Daemon {
     async fn launch_pipeline(&self, project: PathBuf, resume: bool) -> Result<Value> {
         let executable = self.options.executable.clone();
         let record = self.install_record();
-        let launch = blocking({
+        let (launch, host_apptainer) = blocking({
             let project = project.clone();
             move || run::launch(&executable, &project, &record, resume)
         })
         .await?;
-        let started = self.terminals.start(launch).await?;
+        let started = if host_apptainer {
+            self.terminals.start_apptainer(launch).await?
+        } else {
+            self.terminals.start(launch).await?
+        };
         self.keep_awake(&started.id);
         let deleting = false;
         Ok(serde_json::to_value(

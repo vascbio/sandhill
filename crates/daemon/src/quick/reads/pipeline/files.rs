@@ -236,7 +236,7 @@ impl Inputs<'_> {
     }
 }
 
-fn groovy(value: &str) -> String {
+pub(super) fn groovy(value: &str) -> String {
     format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 

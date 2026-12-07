@@ -421,6 +421,10 @@ pub(super) fn failure(
         }
         (K::NoPeaks, Some(sample)) => format!("No open places were found in {sample}."),
         (K::Tools, _) => "Nextflow couldn’t load the pinned pipeline.".into(),
+        (K::StepFailed, _) => f
+            .message
+            .split_once(". ")
+            .map_or_else(|| first_sentence(&f.message), |(_, detail)| curly(detail)),
         _ => first_sentence(&f.message),
     };
     let mut out = Failed {
@@ -467,7 +471,7 @@ pub(super) fn failure(
                 "Show Log has its words. The server’s administrator can tell what to change."
                     .into(),
             );
-            out.buttons.clear();
+            out.buttons = step_log.into_iter().collect();
         }
         K::Disk | K::Network | K::Restarted | K::Reference => {
             out = words::failure(f, state, &page.device, page.container);
