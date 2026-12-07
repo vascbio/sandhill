@@ -901,6 +901,22 @@ sandhill_quick <- local({
 
   # Use a temporary file on the same filesystem so an existing destination
   # symlink is replaced, not followed.
+  # A region table's volcano labels: each gene once, at its most significant
+  # changed region (past both cutoffs), then the `n` most significant genes
+  # each way; every other row gets "". Unchanged regions are never labelled.
+  volcano_region_labels <- function(names, fc, padj, p_cutoff, lfc, n) {
+    names <- as.character(names)
+    changed <- !is.na(names) & nzchar(names) & is.finite(fc) & is.finite(padj) &
+      padj < p_cutoff & abs(fc) > lfc
+    rows <- which(changed)
+    rows <- rows[order(padj[rows], -abs(fc[rows]))]
+    rows <- rows[!duplicated(names[rows])]
+    keep <- c(utils::head(rows[fc[rows] > 0], n), utils::head(rows[fc[rows] < 0], n))
+    out <- rep("", length(names))
+    out[keep] <- names[keep]
+    out
+  }
+
   # The cutoffs a gene or region passed to count as changed, for the methods.
   counted_as_changed <- function(s) {
     cut <- s$cutoffs
@@ -1063,10 +1079,21 @@ sandhill_quick <- local({
       if (!is.null(s[["mean"]]) && !isTRUE(s$mean_log)) {
         v$baseMean <- column(tab, s[["mean"]], "average expression", numeric = TRUE)[rows]
       }
+      top <- if (is.null(s$gene)) 0L else 10L
+      label_genes <- NULL
+      if (isTRUE(s$regions) && !is.null(v$symbol)) {
+        # Many regions share a nearest gene, and vizVolcano labels every
+        # row named like its top genes: Sandhill picks the rows itself.
+        v$symbol <- volcano_region_labels(v$symbol, v$log2FoldChange, v$padj, p_cutoff, lfc, top)
+        label_genes <- unique(v$symbol[nzchar(v$symbol)])
+        if (!length(label_genes)) label_genes <- NULL
+        facts$labels <- I(as.character(label_genes))
+        top <- 0L
+      }
       # vizVolcano prints and returns the same ggplot invisibly.
       p <- suppressMessages(PubOmixR::vizVolcano(
         v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
-        top_n_labels = if (is.null(s$gene)) 0L else 10L,
+        top_n_labels = top, label_genes = label_genes,
         xlab = "log2 fold change", title = NULL,
         title_up = comparison$higher,
         title_down = comparison$lower

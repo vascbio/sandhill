@@ -4405,6 +4405,28 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
             panic!("expected one {name} figure: {:?}", drawn.figures);
         };
         assert_png(&project, &figure.file);
+        if plot == QuickPlot::Volcano && nearby_ran {
+            // Many regions share a nearest gene: each gene is labelled
+            // once, and only at a changed region.
+            let labels: Vec<&str> = drawn.facts["labels"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{:?}", drawn.facts))
+                .iter()
+                .map(|label| label.as_str().unwrap())
+                .collect();
+            assert!(!labels.is_empty() && labels.len() <= 20, "{labels:?}");
+            let mut unique = labels.clone();
+            unique.sort_unstable();
+            unique.dedup();
+            assert_eq!(unique.len(), labels.len(), "one label per gene: {labels:?}");
+            for label in &labels {
+                assert!(
+                    rows.iter().any(|row| row["nearest_gene"] == *label
+                        && (called(row, 1.0) || called(row, -1.0))),
+                    "{label} labels a changed region"
+                );
+            }
+        }
     }
 
     // Motifs: the planted motif stands out in the most opened bin.
