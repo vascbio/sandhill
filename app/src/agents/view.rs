@@ -1106,7 +1106,7 @@ fn made_card(
                     .on_press(move || {
                         if let Some(run) = &run {
                             w.layout.reveal_middle();
-                            w.side.plots.open_run(&w, run);
+                            w.plot_window.open_run(&w, run);
                         }
                     })
                     .child(crate::plot_image::render(

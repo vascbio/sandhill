@@ -32,7 +32,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(title_bar(wb))
         .child(columns(wb))
         .child(fill_keys(wb.layout))
-        .child(panes::side::plots::zoom(wb))
+        .child(crate::plot_window::window(wb))
         .child(main_menu(wb))
         .child(crate::editor::popups::hover_box(wb))
         .child(crate::editor::language::signature::hint_box(wb))

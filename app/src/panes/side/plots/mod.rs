@@ -1,129 +1,22 @@
-//! Plot history, Console forwarding, and the zoom and save card.
+//! Plot history and Console forwarding: the Plots pane's list. Its plots
+//! open in the plot window (`crate::plot_window`).
 
 mod fit;
-mod save;
 mod ui;
 
 use nsh_core::prelude::*;
-use sandhill_daemon::outputs::ImageDisplaySize;
-use sandhill_proto::{Blob, Call, Plot, SessionPlots};
+use sandhill_proto::{Call, SessionPlots};
 use serde_json::{Value, json};
 
-use crate::{layout::RightTab, notebook, settings, workbench::Workbench};
+use crate::{
+    layout::RightTab,
+    notebook,
+    plot_window::{Item, LIMIT, fetch, items},
+    settings,
+    workbench::Workbench,
+};
 
-const LIMIT: u32 = 100;
-const MIMES: [&str; 4] = ["image/png", "image/svg+xml", "image/jpeg", "image/gif"];
-
-pub(super) fn contains_image(data: &Value) -> bool {
-    MIMES.iter().any(|mime| data.get(mime).is_some())
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Item {
-    session: String,
-    plot: Plot,
-    mime: String,
-    image: Value,
-    index: u32,
-}
-
-impl Item {
-    fn display_size(&self) -> ImageDisplaySize {
-        ImageDisplaySize::from_metadata(&self.plot.metadata, &self.mime)
-    }
-
-    fn key(&self) -> String {
-        format!("{}:{}", self.plot.run, notebook::image_key(&self.image))
-    }
-
-    fn preference_key(&self) -> String {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let key = if let Some(hash) = self.image[sandhill_proto::BLOB_KEY].as_str() {
-            hash.to_string()
-        } else {
-            let mut hash = DefaultHasher::new();
-            self.image.to_string().hash(&mut hash);
-            format!("inline-{:x}", hash.finish())
-        };
-        format!("{}:{key}", self.plot.run)
-    }
-
-    fn filename(&self) -> String {
-        // A saved figure is named after its file (its `run` holds the path).
-        let saved = self.session.is_empty().then(|| {
-            std::path::Path::new(&self.plot.run)
-                .file_stem()
-                .and_then(|s| s.to_str())
-        });
-        let file = saved
-            .flatten()
-            .or_else(|| {
-                self.plot
-                    .cell
-                    .as_ref()
-                    .and_then(|c| std::path::Path::new(&c.file).file_stem())
-                    .and_then(|s| s.to_str())
-            })
-            .unwrap_or("plot");
-        let name = if self.index == 0 {
-            file.to_string()
-        } else {
-            format!("{file}-{}", self.index + 1)
-        };
-        let mut name: String = name
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
-                    c
-                } else {
-                    '-'
-                }
-            })
-            .collect();
-        // A plot made with the agent's own code says so in its default
-        // export name too (docs/decisions/agents.md, Juanjose, 2026-11-19).
-        if self.plot.by.as_deref() == Some(sandhill_proto::QUICK_AI_CODE) {
-            name.push_str("-made-by-AI-code");
-        }
-        name
-    }
-
-    fn origin(&self) -> String {
-        if self.session.is_empty() {
-            return self
-                .plot
-                .run
-                .rsplit('/')
-                .next()
-                .unwrap_or("Figure")
-                .to_string();
-        }
-        self.plot
-            .cell
-            .as_ref()
-            .map(|c| c.file.rsplit('/').next().unwrap_or(&c.file).to_string())
-            .or_else(|| self.plot.by.clone())
-            .unwrap_or_else(|| "Console".into())
-    }
-
-    fn notebook(&self) -> bool {
-        self.plot.cell.as_ref().is_some_and(|c| {
-            let file = c.file.to_lowercase();
-            [".ipynb", ".qmd", ".rmd"]
-                .iter()
-                .any(|ext| file.ends_with(ext))
-        })
-    }
-
-    fn original_format(&self) -> &'static str {
-        match self.mime.as_str() {
-            "image/svg+xml" => "svg",
-            "image/jpeg" => "jpg",
-            "image/gif" => "gif",
-            _ => "png",
-        }
-    }
-}
+pub(super) use crate::plot_window::contains_image;
 
 #[derive(Clone)]
 pub struct Plots {
@@ -132,9 +25,7 @@ pub struct Plots {
     cleared: Signal<Option<i64>>,
     auto: Signal<bool>,
     epoch: Signal<u64>,
-    zoomed: Signal<Option<String>>,
     confirm_clear: Signal<bool>,
-    zoom_save: save::Save,
     fit: fit::Fit,
 }
 
@@ -146,9 +37,7 @@ impl Default for Plots {
             cleared: signal(Default::default()),
             auto: signal(Default::default()),
             epoch: signal(Default::default()),
-            zoomed: signal(Default::default()),
             confirm_clear: signal(Default::default()),
-            zoom_save: Default::default(),
             fit: Default::default(),
         }
     }
@@ -161,13 +50,6 @@ enum Read {
     Send {
         run: Option<String>,
         key: Option<String>,
-    },
-    Zoom {
-        run: String,
-        /// The run's image, else its last.
-        key: Option<String>,
-        /// The other sessions to look in when this one hasn't it.
-        rest: Vec<String>,
     },
 }
 
@@ -192,8 +74,6 @@ impl Plots {
         self.items.set(Vec::new());
         self.selected.set(None);
         self.cleared.set(None);
-        self.zoomed.set(None);
-        self.zoom_save.close();
         self.fit.reset();
         self.confirm_clear.set(false);
     }
@@ -208,72 +88,24 @@ impl Plots {
         self.read(wb, session, Read::Send { run, key });
     }
 
-    pub fn zoom_output(&self, wb: &Workbench, session: &str, run: String, key: String) {
-        if let Some(item) = self.items.with_untracked(|items| {
-            items
-                .iter()
-                .find(|item| item.plot.run == run && notebook::image_key(&item.image) == key)
-                .cloned()
-        }) {
-            self.open(wb, &item);
-        } else {
-            self.read(
-                wb,
-                session,
-                Read::Zoom {
-                    run,
-                    key: Some(key),
-                    rest: Vec::new(),
-                },
-            );
-        }
+    /// The first plot of the list that `pick` takes.
+    pub(crate) fn find(&self, pick: impl Fn(&Item) -> bool) -> Option<Item> {
+        self.items
+            .with_untracked(|items| items.iter().find(|item| pick(item)).cloned())
     }
 
-    /// Opens a plot an agent's run made, by its run, in the zoom card:
-    /// from Plots if it is there, else from the Console's kernel.
-    pub fn open_run(&self, wb: &Workbench, run: &str) {
-        if let Some(item) = self.items.with_untracked(|items| {
-            items
-                .iter()
-                .rev()
-                .find(|item| item.plot.run == run)
-                .cloned()
-        }) {
-            self.open(wb, &item);
-            return;
-        }
-        // The Console's session first, then the project's others the
-        // daemon runs: the agent's run may have gone to any of them.
-        let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
-            return;
-        };
-        let listed = daemon.call::<Vec<sandhill_proto::SessionInfo>>(Call::ListSessions);
-        let (state, wb, run) = (self.clone(), wb.clone(), run.to_string());
-        wb.clone().task(async move {
-            let mut sessions: Vec<String> = wb.bottom.console.shown_session().into_iter().collect();
-            for info in listed.await.unwrap_or_default() {
-                if info.status == sandhill_proto::SessionStatus::Running
-                    && info.project.as_deref() == Some(project.as_str())
-                    && !sessions.contains(&info.id)
-                {
-                    sessions.push(info.id);
-                }
-            }
-            match sessions.split_first() {
-                Some((first, rest)) => state.read(
-                    &wb,
-                    first,
-                    Read::Zoom {
-                        run,
-                        key: None,
-                        rest: rest.to_vec(),
-                    },
-                ),
-                None => wb
-                    .notice
-                    .problem("The plot is no longer in the kernel's history."),
-            }
-        });
+    /// The newest plot of the list that `pick` takes.
+    pub(crate) fn find_newest(&self, pick: impl Fn(&Item) -> bool) -> Option<Item> {
+        self.items
+            .with_untracked(|items| items.iter().rev().find(|item| pick(item)).cloned())
+    }
+
+    /// The plot `change` places from the one keyed `key` in the list.
+    pub(crate) fn neighbour(&self, key: &str, change: isize) -> Option<Item> {
+        self.items.with_untracked(|items| {
+            let i = items.iter().position(|i| i.key() == key)?;
+            items.get(i.checked_add_signed(change)?).cloned()
+        })
     }
 
     fn read(&self, wb: &Workbench, session: &str, purpose: Read) {
@@ -293,7 +125,7 @@ impl Plots {
             let response = match answer {
                 Ok(response) => response,
                 Err(e) => {
-                    if matches!(purpose, Read::Send { .. } | Read::Zoom { .. }) {
+                    if matches!(purpose, Read::Send { .. }) {
                         wb.notice
                             .problem(format!("Could not read the plots: {e:#}"));
                     }
@@ -305,22 +137,8 @@ impl Plots {
                 .as_bool()
                 .unwrap_or(false);
             let old = settings::side_preference("sentConsolePlots");
-            let mut counts = std::collections::HashMap::<String, u32>::new();
             let mut found = Vec::new();
-            for plot in response.plots {
-                let Some(mime) = MIMES.into_iter().find(|mime| plot.data.get(mime).is_some())
-                else {
-                    continue;
-                };
-                let n = counts.entry(plot.run.clone()).or_default();
-                let item = Item {
-                    session: response.session.clone(),
-                    mime: mime.into(),
-                    image: plot.data[mime].clone(),
-                    index: *n,
-                    plot,
-                };
-                *n += 1;
+            for item in items(response) {
                 let was_sent = old.as_array().is_some_and(|all| {
                     all.iter().any(|known| {
                         known[0] == wb.host
@@ -343,36 +161,10 @@ impl Plots {
                                 .as_ref()
                                 .is_none_or(|key| key == &notebook::image_key(&item.image))
                     }
-                    Read::Zoom { run, key, .. } => {
-                        &item.plot.run == run
-                            && key
-                                .as_ref()
-                                .is_none_or(|key| key == &notebook::image_key(&item.image))
-                    }
                 };
                 if keep {
                     found.push(item);
                 }
-            }
-            if let Read::Zoom { run, key, rest } = &purpose {
-                if let Some(item) = found.last() {
-                    state.fetch(&wb, &found);
-                    state.open(&wb, item);
-                } else if let Some((next, rest)) = rest.split_first() {
-                    state.read(
-                        &wb,
-                        next,
-                        Read::Zoom {
-                            run: run.clone(),
-                            key: key.clone(),
-                            rest: rest.to_vec(),
-                        },
-                    );
-                } else {
-                    wb.notice
-                        .problem("The plot is no longer in the kernel's history.");
-                }
-                return;
             }
             let manual = matches!(purpose, Read::Send { .. });
             if let Some(cleared) = state.cleared.get_untracked().filter(|_| !manual) {
@@ -384,7 +176,7 @@ impl Plots {
             if manual || auto {
                 state.remember(&wb.host, &found);
             }
-            state.fetch(&wb, &found);
+            fetch(&wb, &found);
             let selected = found.last().map(Item::key);
             state.items.update(|items| {
                 for item in found {
@@ -403,17 +195,6 @@ impl Plots {
                 wb.layout.pick(RightTab::Plots);
             }
         });
-    }
-
-    fn fetch(&self, wb: &Workbench, found: &[Item]) {
-        let outputs = found
-            .iter()
-            .map(|it| {
-                json!({"output_type": "display_data", "data": {(&it.mime): it.image},
-                       "metadata": it.plot.metadata})
-            })
-            .collect::<Vec<_>>();
-        wb.fetch_pictures(&outputs);
     }
 
     fn remember(&self, host: &str, plots: &[Item]) {
@@ -447,25 +228,18 @@ impl Plots {
 
     pub(crate) fn check_open(&self, wb: &Workbench) -> Option<()> {
         let item = self.current(false)?;
-        self.open(wb, &item);
+        wb.plot_window.open(wb, &item);
         Some(())
     }
 
-    pub(crate) fn check_save(&self, wb: &Workbench) {
-        self.zoom_save.save(wb);
-    }
-
-    pub(crate) fn check_step(&self, wb: &Workbench, next: bool) {
-        self.step(
-            if next { 1 } else { -1 },
-            self.zoomed.with_untracked(Option::is_some),
-            wb,
-        );
-    }
-
-    pub(crate) fn check_close(&self) {
-        self.zoom_save.close();
-        self.zoomed.set(None);
+    /// Picks the plot before or after the one picked in the list.
+    pub(crate) fn check_step(&self, next: bool) {
+        let Some(current) = self.current(false) else {
+            return;
+        };
+        if let Some(next) = self.neighbour(&current.key(), if next { 1 } else { -1 }) {
+            self.selected.set(Some(next.key()));
+        }
     }
 
     /// The size menu's As drawn or Fit to pane, as picking it does.
@@ -512,48 +286,6 @@ impl Plots {
         )
     }
 
-    /// A saved figure (a guided step's PNG) in the zoom window, as today's
-    /// `open_saved_plot_png`: no session behind it, so it is saved as drawn.
-    pub fn open_saved_png(
-        &self,
-        wb: &Workbench,
-        file: &str,
-        base64: String,
-        mtime_ms: Option<i64>,
-    ) {
-        let Ok(plot) = serde_json::from_value::<Plot>(json!({
-            "run": file, "seq": 0, "ts_ms": mtime_ms.unwrap_or(0), "code": "",
-            "data": {}, "metadata": {},
-        })) else {
-            return;
-        };
-        let image = Value::String(base64);
-        let key = notebook::image_key(&image);
-        if !wb.pictures.with_untracked(|p| p.contains_key(&key)) {
-            let data = notebook::multiline(&image);
-            let picture = crate::workbench::Picture::Ready(
-                crate::workbench::data_url("image/png", &data),
-                crate::plot_image::intrinsic_size("image/png", &data),
-            );
-            wb.pictures.update(|p| {
-                p.insert(key, picture);
-            });
-        }
-        let item = Item {
-            session: String::new(),
-            plot,
-            mime: "image/png".into(),
-            image,
-            index: 0,
-        };
-        self.open(wb, &item);
-    }
-
-    fn open(&self, wb: &Workbench, item: &Item) {
-        self.zoom_save.start(wb, item);
-        self.zoomed.set(Some(item.key()));
-    }
-
     fn current(&self, tracked: bool) -> Option<Item> {
         let picked = if tracked {
             self.selected.get()
@@ -573,83 +305,6 @@ impl Plots {
             self.items.with_untracked(|items| row(items))
         }
     }
-
-    fn step(&self, change: isize, zoom: bool, wb: &Workbench) {
-        let current = if zoom {
-            self.zoomed.get_untracked()
-        } else {
-            self.current(false).map(|i| i.key())
-        };
-        let Some(next) = self.items.with_untracked(|items| {
-            let i = items.iter().position(|i| Some(i.key()) == current)?;
-            items.get(i.checked_add_signed(change)?).cloned()
-        }) else {
-            return;
-        };
-        if zoom {
-            self.open(wb, &next);
-        } else {
-            self.selected.set(Some(next.key()));
-        }
-    }
 }
 
-async fn original(daemon: &crate::daemon::Daemon, item: &Item) -> anyhow::Result<String> {
-    if let Some(hash) = item.image[sandhill_proto::BLOB_KEY].as_str() {
-        let near = item.plot.cell.as_ref().map(|c| c.file.clone());
-        return Ok(daemon
-            .call::<Blob>(Call::GetBlob {
-                hash: hash.into(),
-                near,
-            })
-            .await?
-            .data);
-    }
-    let data = notebook::multiline(&item.image);
-    anyhow::ensure!(!data.is_empty(), "the plot has no image");
-    Ok(data)
-}
-
-pub use ui::{pane, tools, zoom};
-
-#[cfg(test)]
-mod name_tests {
-    #[test]
-    fn a_plot_made_by_ai_code_says_so_in_its_export_name() {
-        let plot: sandhill_proto::Plot = serde_json::from_value(serde_json::json!({
-            "run": "r1", "seq": 1, "ts_ms": 0, "code": "plot(1)",
-            "data": {}, "metadata": {}, "by": sandhill_proto::QUICK_AI_CODE,
-        }))
-        .unwrap();
-        let mut item = super::Item {
-            session: "s".into(),
-            plot,
-            mime: "image/png".into(),
-            image: serde_json::Value::Null,
-            index: 0,
-        };
-        assert_eq!(item.filename(), "plot-made-by-AI-code");
-        item.plot.by = None;
-        assert_eq!(item.filename(), "plot");
-    }
-
-    /// A saved figure (a guided step's PNG, no session) is named after its
-    /// file and says where it is, not "plot" (e0d0f79e).
-    #[test]
-    fn a_saved_figure_is_named_after_its_file() {
-        let plot: sandhill_proto::Plot = serde_json::from_value(serde_json::json!({
-            "run": "results/figures/TP53_volcano.png", "seq": 1, "ts_ms": 0, "code": "",
-            "data": {}, "metadata": {},
-        }))
-        .unwrap();
-        let item = super::Item {
-            session: String::new(),
-            plot,
-            mime: "image/png".into(),
-            image: serde_json::Value::Null,
-            index: 0,
-        };
-        assert_eq!(item.filename(), "TP53_volcano");
-        assert_eq!(item.origin(), "TP53_volcano.png");
-    }
-}
+pub use ui::{pane, tools};

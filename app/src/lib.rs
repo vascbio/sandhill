@@ -36,6 +36,7 @@ pub mod notebook;
 pub mod notices;
 pub mod panes;
 mod plot_image;
+pub mod plot_window;
 pub mod quarto_page;
 pub mod quick;
 pub mod quit;

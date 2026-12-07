@@ -228,6 +228,8 @@ pub struct Workbench {
     pub bottom: crate::panes::bottom::Bottom,
     pub agents: crate::agents::Agents,
     pub side: crate::panes::side::Side,
+    /// The plot window, over the window while a plot is open in it.
+    pub plot_window: crate::plot_window::PlotWindow,
     /// The code editor or chat box that has the keyboard, for the Edit
     /// menu's Cut, Copy and Select All (`editor/edit_menu.rs`).
     pub code_editors: crate::editor::edit_menu::CodeEditors,
@@ -437,6 +439,7 @@ impl Workbench {
             bottom: crate::panes::bottom::Bottom::new(layout.console_tab),
             agents: crate::agents::Agents::default(),
             side: crate::panes::side::Side::default(),
+            plot_window: Default::default(),
             code_editors: Default::default(),
             files: crate::panes::files::Files::new(),
             viewer: crate::panes::viewer::Viewer::new(),
@@ -804,6 +807,7 @@ impl Workbench {
         batch(|| {
             self.bottom.reset(self);
             self.side.reset();
+            self.plot_window.reset();
             self.files.reset();
             self.setup.set(None);
             self.viewer.reset();
@@ -881,6 +885,7 @@ impl Workbench {
                 wb.trust_error.set(None);
                 wb.bottom.reset(&wb);
                 wb.side.reset();
+                wb.plot_window.reset();
                 wb.files.reset();
                 wb.setup.set(None);
                 wb.viewer.reset();

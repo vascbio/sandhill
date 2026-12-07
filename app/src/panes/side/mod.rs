@@ -131,13 +131,13 @@ impl Side {
     }
 }
 
-fn note(message: impl Into<String>, color: AdaptiveColor) -> Text {
+pub(crate) fn note(message: impl Into<String>, color: AdaptiveColor) -> Text {
     text(message.into())
         .text_color(color)
         .text_size(move || px(look::small()))
 }
 
-fn field() -> Input {
+pub(crate) fn field() -> Input {
     let p = look::palette();
     input()
         .text_size(move || px(look::small()))
@@ -148,7 +148,7 @@ fn field() -> Input {
         .rounded(px(look::CONTROL_RADIUS))
 }
 
-fn action(label: impl Into<String>) -> ButtonElement {
+pub(crate) fn action(label: impl Into<String>) -> ButtonElement {
     // nsh's button lays nothing out itself: without these its label sits
     // at the top, a few points above the row's other words.
     button()
@@ -162,13 +162,13 @@ fn action(label: impl Into<String>) -> ButtonElement {
         .child(text(label.into()))
 }
 
-fn icon_action(icon: &str, label: &str) -> View {
+pub(crate) fn icon_action(icon: &str, label: &str) -> View {
     look::icon_button(icon, false, || false)
         .label(label.to_string())
         .tooltip(look::tip(label))
 }
 
-fn tool_row() -> View {
+pub(crate) fn tool_row() -> View {
     view()
         .flex_row()
         .items_center()

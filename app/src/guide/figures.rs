@@ -216,7 +216,7 @@ impl Workbench {
                 .strip_prefix("data:image/png;base64,")
                 .unwrap_or(&url)
                 .to_string();
-            self.side.plots.open_saved_png(self, file, base64, mtime);
+            self.plot_window.open_saved_png(self, file, base64, mtime);
             return;
         }
         if self

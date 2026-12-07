@@ -5,7 +5,8 @@ use sandhill_proto::PlotRedraw;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Item, save::redraw};
+use super::Item;
+use crate::plot_window::redraw;
 use crate::{
     settings,
     workbench::{Workbench, data_url},

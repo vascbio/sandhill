@@ -15,9 +15,14 @@ pub(crate) fn run(
                 side.plots.send(wb, &session, None, None);
             }
             "plot-card" => side.plots.check_open(wb).ok_or("No plot to open.")?,
-            "plot-write" => side.plots.check_save(wb),
-            "plot-step" => side.plots.check_step(wb, value == "next"),
-            "plot-close" => side.plots.check_close(),
+            "plot-write" => wb.plot_window.check_save(wb),
+            // The plot window's Previous or Next while it is open, else
+            // the plot picked in the list.
+            "plot-step" if wb.plot_window.is_open() => {
+                wb.plot_window.check_step(wb, value == "next")
+            }
+            "plot-step" => side.plots.check_step(value == "next"),
+            "plot-close" => wb.plot_window.close(),
             // The size menu: `plot-sizing drawn|fit` picks in it,
             // `plot-size-menu [X Y]` opens it at the pointer or at X Y in the
             // window, and `plot-state` logs the size and whether the newest

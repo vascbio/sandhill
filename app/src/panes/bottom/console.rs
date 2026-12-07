@@ -2292,7 +2292,7 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                                     .flex_row()
                                     .gap(px(look::GAP_4))
                                     .child(icon_button("zoom", "Zoom plot").on_press(move || {
-                                        zoom.0.side.plots.zoom_output(
+                                        zoom.0.plot_window.zoom_output(
                                             &zoom.0,
                                             &zoom.1,
                                             zoom.2.clone(),
