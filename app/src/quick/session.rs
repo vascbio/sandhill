@@ -1216,12 +1216,17 @@ impl Workbench {
         });
     }
 
-    /// Makes a plot (or the top genes table) from the table shown.
+    /// Makes a plot (or the top genes table) from the table shown: Make
+    /// Plots' buttons, whose plot opens in the plot window once drawn
+    /// (Juanjose, 2026-12-07, question 825). An agent's request goes to
+    /// [`Self::quick_run_plot`] and stays in the Console.
     pub fn quick_make(&self, plot: QuickPlot) {
         let show_gene = self.quick_input(|i| i.gene);
-        if let Err(err) = self.quick_run_plot(plot, None, &show_gene, None) {
-            self.quick_fail(&format!("{err:#}"));
-        }
+        self.plot_window.after_press(self, || {
+            if let Err(err) = self.quick_run_plot(plot, None, &show_gene, None) {
+                self.quick_fail(&format!("{err:#}"));
+            }
+        });
     }
 
     /// Makes `plot` from `table` (else the table shown); `answer` replies to

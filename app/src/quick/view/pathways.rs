@@ -272,8 +272,8 @@ pub fn pathway_plot_buttons(wb: &Workbench, settings: &QuickEnrichSettings, busy
             Kind::Plain,
             !busy,
             move || {
-                wb.quick_draw_enrichment(plot, &settings);
-                wb.guide_show_plots();
+                wb.plot_window
+                    .after_press(&wb, || wb.quick_draw_enrichment(plot, &settings));
             },
         ));
     }

@@ -9,6 +9,7 @@ use super::{
     Item, PlotWindow, original,
     save::{Options, Save, Unit},
 };
+use crate::look::Off as _;
 use crate::{
     look, notebook,
     panes::side::{action, field, icon_action, note, tool_row},
@@ -106,6 +107,13 @@ fn zoom_card(wb: &Workbench, window: &PlotWindow) -> View {
     let close = window.clone();
     let back = wb.clone();
     let next = wb.clone();
+    let copy_wb = wb.clone();
+    // Where the plot is among its session's plots: "3 of 12" (question
+    // 823), and whether Previous and Next lead anywhere.
+    let place = {
+        let window = window.clone();
+        computed(move || window.place())
+    };
     let pictures = wb.pictures;
     let preview = s.preview;
     let room = s.room;
@@ -134,19 +142,55 @@ fn zoom_card(wb: &Workbench, window: &PlotWindow) -> View {
         })
         .child(
             icon_action("previous", "Previous plot")
+                .test_id("plot-previous")
+                .off_when(move || place.get().is_none_or(|(at, _)| at <= 1))
                 .on_press(move || back.plot_window.step(&back, -1)),
         )
-        .child(icon_action("next", "Next plot").on_press(move || next.plot_window.step(&next, 1)))
         .child(
-            text(move || {
-                item.with(|i| {
-                    i.as_ref()
-                        .map_or("Plot".into(), |i| format!("Plot · {}", i.origin()))
-                })
-            })
-            .text_size(move || px(look::body()))
-            .flex_1()
-            .number_of_lines(1),
+            icon_action("next", "Next plot")
+                .test_id("plot-next")
+                .off_when(move || place.get().is_none_or(|(at, of)| at >= of))
+                .on_press(move || next.plot_window.step(&next, 1)),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(
+                    text(move || {
+                        item.with(|i| {
+                            i.as_ref()
+                                .map_or("Plot".into(), |i| format!("Plot · {}", i.origin()))
+                        })
+                    })
+                    .text_size(move || px(look::body()))
+                    .flex_shrink(1.0)
+                    .number_of_lines(1),
+                )
+                .child(
+                    text(move || {
+                        place
+                            .get()
+                            .map_or_else(String::new, |(at, of)| format!("{at} of {of}"))
+                    })
+                    .text_size(move || px(look::small()))
+                    .text_color(p.faint)
+                    .flex_shrink(0.0)
+                    .test_id("plot-place"),
+                ),
+        )
+        // Copy beside the settings button (the plan's section 2).
+        .child(
+            icon_action("edit.copy", "Copy plot")
+                .test_id("plot-window-copy")
+                .on_press(move || {
+                    if let Some(item) = item.get_untracked() {
+                        copy(&copy_wb, item);
+                    }
+                }),
         )
         .child(
             icon_action("settings", "Show or hide save settings")

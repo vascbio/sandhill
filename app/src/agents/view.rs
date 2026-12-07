@@ -1089,6 +1089,19 @@ fn made_card(
         for plot in plots {
             let w = wb.clone();
             let run = plot.run.clone();
+            // One with no run behind it opens as drawn (Juanjose,
+            // 2026-12-07, question 847).
+            let drawn = {
+                let mut item = crate::plot_window::Item::picture(
+                    "",
+                    "plot",
+                    &plot.mime,
+                    serde_json::Value::String(plot.data.clone()),
+                    None,
+                );
+                item.plot.by = Some(agent.clone());
+                item
+            };
             let height = 71.0;
             thumbs = thumbs.child(
                 view()
@@ -1104,9 +1117,14 @@ fn made_card(
                     .border_color(p.line)
                     .cursor_pointer()
                     .on_press(move || {
-                        if let Some(run) = &run {
-                            w.layout.reveal_middle();
-                            w.plot_window.open_run(&w, run);
+                        w.layout.reveal_middle();
+                        match &run {
+                            Some(run) => w.plot_window.open_run(&w, run),
+                            None => w.plot_window.open_drawn(
+                                &w,
+                                drawn.clone(),
+                                "no session has it to draw it again",
+                            ),
                         }
                     })
                     .child(crate::plot_image::render(

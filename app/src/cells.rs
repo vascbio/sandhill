@@ -723,6 +723,15 @@ fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
     });
     let workbench = wb.clone();
     let cell_id = cell.id.clone();
+    // The session that ran the cell, when its run's outputs show.
+    let ran_id = cell.id.clone();
+    let ran_in = move || {
+        runs.with_untracked(|r| r.get(&ran_id).map(|r| r.session.clone()))
+            .unwrap_or_default()
+    };
+    let file = wb
+        .notebook
+        .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
     // Past 480 points the outputs scroll on their own, as today's.
     scroll()
         .bounces(false)
@@ -746,6 +755,7 @@ fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
                         let shown = computed(move || notebook::show(&item.get().1));
                         let wb = workbench.clone();
                         let cell = cell_id.clone();
+                        let (ran_in, file) = (ran_in.clone(), file.clone());
                         dynamic(move || {
                             let output = shown.get();
                             if matches!(output, Shown::Table(_))
@@ -772,7 +782,7 @@ fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
                                     )
                                     .into_element();
                             }
-                            render_output(output, pictures, pages)
+                            plot_with_tools(&wb, output, ran_in.clone(), file.clone())
                         })
                     },
                 )),
@@ -807,23 +817,7 @@ pub(crate) fn render_output(
             value,
             display_size,
             ..
-        } => {
-            let key = notebook::image_key(&value);
-            dynamic(move || match pictures.with(|p| p.get(&key).cloned()) {
-                Some(Picture::Ready(url, size)) => {
-                    crate::plot_image::render(url, display_size, size, None).into_element()
-                }
-                Some(Picture::Failed(e)) => text(format!("The plot could not be shown: {e}"))
-                    .text_size(move || px(look::small()))
-                    .text_color(p.err)
-                    .into_element(),
-                _ => text("Loading the plot…")
-                    .text_size(move || px(look::small()))
-                    .text_color(p.faint)
-                    .into_element(),
-            })
-            .into_element()
-        }
+        } => plot(&value, display_size, pictures, None),
         Shown::Table(table) => output_table(table),
         Shown::Page(page) => {
             let by_address = matches!(page, notebook::Page::File(_) | notebook::Page::Url(_));
@@ -879,6 +873,109 @@ pub(crate) fn render_output(
             }
         }
     }
+}
+
+/// A plot's picture, with `tools` over its top right corner when given.
+fn plot(
+    value: &serde_json::Value,
+    display_size: sandhill_daemon::outputs::ImageDisplaySize,
+    pictures: Signal<std::collections::HashMap<String, Picture>>,
+    tools: Option<std::rc::Rc<dyn Fn() -> View>>,
+) -> AnyElement {
+    let p = palette();
+    let key = notebook::image_key(value);
+    dynamic(move || match pictures.with(|p| p.get(&key).cloned()) {
+        Some(Picture::Ready(url, size)) => {
+            let shown = crate::plot_image::render(url, display_size, size, None);
+            match &tools {
+                Some(tools) => shown
+                    .relative()
+                    .group_named("plot")
+                    .child(tools())
+                    .into_element(),
+                None => shown.into_element(),
+            }
+        }
+        Some(Picture::Failed(e)) => text(format!("The plot could not be shown: {e}"))
+            .text_size(move || px(look::small()))
+            .text_color(p.err)
+            .into_element(),
+        _ => text("Loading the plot…")
+            .text_size(move || px(look::small()))
+            .text_color(p.faint)
+            .into_element(),
+    })
+    .into_element()
+}
+
+/// A plot under a notebook cell or a Quarto chunk, with Zoom and Copy over
+/// its top right corner while the pointer is on it, as the cell's own
+/// toolbar shows over the cell's (Juanjose, 2026-12-07, question 826).
+/// `session` ran it (empty for one kept in the file); `file` is the
+/// document. Any other output is drawn as [`render_output`] draws it.
+pub(crate) fn plot_with_tools(
+    wb: &Workbench,
+    shown: Shown,
+    session: impl Fn() -> String + 'static,
+    file: Option<String>,
+) -> AnyElement {
+    let Shown::Plot {
+        mime,
+        value,
+        display_size,
+    } = shown
+    else {
+        return render_output(shown, wb.pictures, wb.pages);
+    };
+    let drawn = crate::plot_window::Item::picture(
+        "",
+        file.as_deref().unwrap_or("plot"),
+        &mime,
+        value.clone(),
+        file.as_deref(),
+    );
+    let wb_tools = wb.clone();
+    let session = std::rc::Rc::new(session);
+    let tools = std::rc::Rc::new(move || {
+        let p = palette();
+        let (zoom, copy) = (wb_tools.clone(), wb_tools.clone());
+        let (zoom_item, copy_item) = (drawn.clone(), drawn.clone());
+        let zoom_session = session.clone();
+        view()
+            .absolute()
+            .top(px(6.0))
+            .right(px(6.0))
+            .flex_row()
+            .items_center()
+            .h(px(24.0))
+            .px(px(2.0))
+            .gap(px(2.0))
+            .rounded(px(look::CONTROL_RADIUS))
+            .border(px(0.5))
+            .border_color(p.line)
+            .bg(p.content)
+            .opacity(0.0)
+            .group_hover_named("plot", |s| s.opacity(1.0))
+            .test_id("output-plot-tools")
+            .child(
+                look::icon_button("zoom", false, || false)
+                    .test_id("output-plot-zoom")
+                    .label("Zoom plot")
+                    .tooltip(look::tip("Zoom plot"))
+                    .on_press(move || {
+                        zoom.plot_window
+                            .zoom_picture(&zoom, &zoom_session(), zoom_item.clone());
+                    }),
+            )
+            .child(
+                look::icon_button("edit.copy", false, || false)
+                    .test_id("output-plot-copy")
+                    .label("Copy plot")
+                    .tooltip(look::tip("Copy plot"))
+                    .on_press(move || crate::plot_window::copy(&copy, copy_item.clone())),
+            )
+    }) as std::rc::Rc<dyn Fn() -> View>;
+    plot(&value, display_size, wb.pictures, Some(tools))
 }
 
 /// The widest and narrowest a table's column is, in characters

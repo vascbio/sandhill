@@ -23,6 +23,8 @@ pub(crate) fn run(
             }
             "plot-step" => side.plots.check_step(value == "next"),
             "plot-close" => wb.plot_window.close(),
+            // Where the plot window's plot is among its session's: "3 of 12".
+            "plot-place" => return Ok(Some(wb.plot_window.check_place())),
             // The size menu: `plot-sizing drawn|fit` picks in it,
             // `plot-size-menu [X Y]` opens it at the pointer or at X Y in the
             // window, and `plot-state` logs the size and whether the newest

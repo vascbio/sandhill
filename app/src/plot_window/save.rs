@@ -248,12 +248,13 @@ impl Save {
             self.replace.set(None);
         });
         let mine = self.operation.get_untracked();
-        // A saved figure (a guided step's PNG) has no session to redraw it:
-        // saved as drawn, as today's says.
+        // A picture with no session (a saved figure, a plot kept in its
+        // document) can't be drawn again: saved as drawn
+        // (`PlotWindow::open_drawn` says why).
         if item.session.is_empty() {
             self.can.set(Some(PlotRedraw {
                 can: false,
-                reason: Some("this figure is a saved PNG".into()),
+                reason: Some("it has no session to draw it again".into()),
                 png: None,
             }));
             return;

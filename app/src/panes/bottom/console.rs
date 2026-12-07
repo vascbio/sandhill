@@ -90,6 +90,19 @@ struct RunEvents {
 }
 
 impl Transcript {
+    /// Whether `run` came from a script (`.R` or `.py`), a line or all of
+    /// it.
+    fn ran_a_script(&self, run: &str) -> bool {
+        self.runs.with_untracked(|runs| {
+            runs.iter().any(|r| {
+                r.id == run
+                    && r.cell
+                        .as_ref()
+                        .is_some_and(|c| crate::panes::viewer::is_script(&c.file))
+            })
+        })
+    }
+
     fn new() -> Self {
         Self {
             runs: signal(Vec::new()),
@@ -261,6 +274,9 @@ pub struct Console {
     walk: Rc<RefCell<Option<(usize, String)>>>,
     /// Counts Enter presses: only the last one acts on its answer.
     enters: Rc<Cell<u64>>,
+    /// The script run whose plot last unfolded the Console: once per run,
+    /// so folding it again while the run goes on keeps it folded.
+    unfolded_by: Rc<RefCell<Option<String>>>,
 }
 
 impl Console {
@@ -283,6 +299,7 @@ impl Console {
             focuses: signal(0),
             walk: Rc::default(),
             enters: Rc::default(),
+            unfolded_by: Rc::default(),
         }
     }
 
@@ -582,6 +599,20 @@ impl Console {
         transcript.event(wb, event);
         if active && (is_output(&event.msg_type) || event.msg_type == EVENT_RUN_STARTED) {
             self.scroll_to_end();
+        }
+        // A script's plot unfolds a folded Console, so the plot shows
+        // (Juanjose, 2026-12-07, question 824); notebooks' runs leave it.
+        if active
+            && matches!(event.msg_type.as_str(), "display_data" | "execute_result")
+            && crate::plot_window::contains_image(&event.content["data"])
+            && let Some(run) = &event.run
+            && transcript.ran_a_script(run)
+            && self.unfolded_by.borrow().as_ref() != Some(run)
+        {
+            *self.unfolded_by.borrow_mut() = Some(run.clone());
+            if untracked(|| wb.layout.console_folded()) {
+                wb.layout.reveal(crate::layout::Panel::Console);
+            }
         }
         // The answer is typed after the kernel's prompt, in the prompt's
         // line, hidden for a password.
@@ -2279,11 +2310,21 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                         }
                         shown => shown,
                     };
-                    if let notebook::Shown::Plot { value, .. } = &shown
+                    if let notebook::Shown::Plot { mime, value, .. } = &shown
                         && let Some((session, _)) = wb.bottom.console.kernel()
                     {
                         let key = notebook::image_key(value);
                         let send = (wb.clone(), session.clone(), run.clone(), key.clone());
+                        let copy = (
+                            wb.clone(),
+                            crate::plot_window::Item::picture(
+                                &session,
+                                &run,
+                                mime,
+                                value.clone(),
+                                None,
+                            ),
+                        );
                         let zoom = (wb.clone(), session, run.clone(), key);
                         return view()
                             .child(crate::cells::render_output(shown, pictures, pages))
@@ -2291,14 +2332,27 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                                 view()
                                     .flex_row()
                                     .gap(px(look::GAP_4))
-                                    .child(icon_button("zoom", "Zoom plot").on_press(move || {
-                                        zoom.0.plot_window.zoom_output(
-                                            &zoom.0,
-                                            &zoom.1,
-                                            zoom.2.clone(),
-                                            zoom.3.clone(),
-                                        );
-                                    }))
+                                    .child(
+                                        icon_button("zoom", "Zoom plot")
+                                            .test_id("console-zoom-plot")
+                                            .on_press(move || {
+                                                zoom.0.plot_window.zoom_output(
+                                                    &zoom.0,
+                                                    &zoom.1,
+                                                    zoom.2.clone(),
+                                                    zoom.3.clone(),
+                                                );
+                                            }),
+                                    )
+                                    // Copy beside Zoom (Juanjose, 2026-12-07,
+                                    // question 847).
+                                    .child(
+                                        icon_button("edit.copy", "Copy plot")
+                                            .test_id("console-copy-plot")
+                                            .on_press(move || {
+                                                crate::plot_window::copy(&copy.0, copy.1.clone())
+                                            }),
+                                    )
                                     .child(
                                         icon_button("share", "Send plot to Plots")
                                             .test_id("console-send-plot")

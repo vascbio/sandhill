@@ -76,6 +76,15 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let mut plot = resvg::tiny_skia::Pixmap::new(200, 100).unwrap();
     plot.fill(resvg::tiny_skia::Color::BLACK);
     let png = base64::engine::general_purpose::STANDARD.encode(plot.encode_png().unwrap());
+    // A script whose one line draws the same picture.
+    std::fs::write(
+        project.join("draw.py"),
+        format!(
+            "from IPython.display import Image, display; import base64; \
+             display(Image(data=base64.b64decode('{png}'), retina=True))\n"
+        ),
+    )
+    .unwrap();
     std::fs::write(
         project.join("second.ipynb"),
         serde_json::json!({
@@ -228,6 +237,24 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         at_display_size("id:output-content-saved-plot >> id:plot", s)
     })
     .unwrap();
+    // A plot kept in the notebook, with no session behind it: Copy and Zoom
+    // over its corner (question 826) copy it and open it as drawn.
+    app.set_clipboard(Some("before".into()));
+    app.press("id:output-content-saved-plot >> id:output-plot-copy")
+        .unwrap();
+    app.wait_until("the kept plot copied", long, |s| s.clipboard().is_none())
+        .unwrap();
+    app.press("id:output-content-saved-plot >> id:output-plot-zoom")
+        .unwrap();
+    app.wait_until("the kept plot opened as drawn", long, |s| {
+        s.matches("id:plot-zoom-card >> id:plot").unwrap_or(false)
+            && s.texts()
+                .iter()
+                .any(|t| t.starts_with("Saved as drawn. it was kept in the file"))
+    })
+    .unwrap();
+    app.press("id:plot-zoom-close").unwrap();
+    app.wait_for_gone("id:plot-zoom-card", long).unwrap();
     let tabs = app
         .screen()
         .texts()
@@ -772,6 +799,11 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         at_display_size("id:console-transcript >> id:plot", s)
     })
     .unwrap();
+    // Copy beside the Console plot's Zoom.
+    app.set_clipboard(Some("before".into()));
+    app.press("id:console-copy-plot").unwrap();
+    app.wait_until("the Console plot copied", long, |s| s.clipboard().is_none())
+        .unwrap();
     app.wait_for_within("id:console-send-plot", long).unwrap();
     app.press("id:console-send-plot").unwrap();
     app.wait_until("the Plots pane plot at display size", long, |s| {
@@ -810,7 +842,24 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     )
     .unwrap();
     app.press_key("enter").unwrap();
-    app.wait(Duration::from_millis(1500)).unwrap();
+    // Previous and Next go through every plot of the plot's session,
+    // oldest to newest, with where it is in the title (question 823).
+    app.wait_for_within("id:console-zoom-plot >> nth=1", long)
+        .unwrap();
+    app.press("id:console-zoom-plot >> nth=1").unwrap();
+    app.wait_for_within("text:2 of 2", long).unwrap();
+    app.press("id:plot-previous").unwrap();
+    app.wait_for_within("text:1 of 2", long).unwrap();
+    app.press("id:plot-next").unwrap();
+    app.wait_for_within("text:2 of 2", long).unwrap();
+    app.set_clipboard(Some("before".into()));
+    app.press("id:plot-window-copy").unwrap();
+    app.wait_until("the plot copied from its window", long, |s| {
+        s.clipboard().is_none()
+    })
+    .unwrap();
+    app.press("id:plot-zoom-close").unwrap();
+    app.wait_for_gone("id:plot-zoom-card", long).unwrap();
     app.press("id:console-plot-options").unwrap();
     app.choose_menu_item("Send all plots to Plots").unwrap();
     app.wait_for_within("id:plot-card-1", long).unwrap();
@@ -829,6 +878,25 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         matches!((list, card), (Some(l), Some(c))
             if c.origin.y.0 >= l.origin.y.0 - 1.0
                 && c.origin.y.0 + c.size.height.0 <= l.origin.y.0 + l.size.height.0 + 1.0)
+    })
+    .unwrap();
+
+    // A script's plot unfolds a folded Console, so it shows (question 824).
+    app.press("id:console-fold").unwrap();
+    app.wait_until("the Console folded", long, |s| {
+        !s.matches("id:console-runs").unwrap_or(true)
+    })
+    .unwrap();
+    app.press("id:tab-files").unwrap();
+    app.wait_for_within("id:file-draw.py", long).unwrap();
+    app.press("id:file-draw.py").unwrap();
+    app.wait_for_within("id:jump-bar >> id:run-line", long)
+        .unwrap();
+    app.press("id:jump-bar >> id:run-line").unwrap();
+    app.wait_until("the Console unfolded with the script's plot", long, |s| {
+        s.matches("id:console-runs").unwrap_or(false)
+            && s.matches("id:console-runs >> text:draw.py")
+                .unwrap_or(false)
     })
     .unwrap();
 

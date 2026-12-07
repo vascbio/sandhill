@@ -97,15 +97,42 @@ impl Item {
         name
     }
 
+    /// A picture as an output holds it: `run` names it when `session` is
+    /// empty (a saved figure's or a document's path), and `near` is the
+    /// document its blob is kept beside.
+    pub fn picture(session: &str, run: &str, mime: &str, image: Value, near: Option<&str>) -> Self {
+        Self {
+            session: session.into(),
+            plot: Plot {
+                run: run.into(),
+                seq: 0,
+                ts_ms: 0,
+                cell: near.map(|file| sandhill_proto::CellRef {
+                    file: file.into(),
+                    cell_id: String::new(),
+                }),
+                by: None,
+                code: String::new(),
+                data: json!({}),
+                metadata: json!({}),
+            },
+            mime: mime.into(),
+            image,
+            index: 0,
+        }
+    }
+
     pub fn origin(&self) -> String {
         if self.session.is_empty() {
-            return self
-                .plot
-                .run
-                .rsplit('/')
-                .next()
-                .unwrap_or("Figure")
-                .to_string();
+            // An agent's picture says whose; a file's, its name.
+            return self.plot.by.clone().unwrap_or_else(|| {
+                self.plot
+                    .run
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or("Figure")
+                    .to_string()
+            });
         }
         self.plot
             .cell
@@ -168,10 +195,30 @@ pub(crate) fn fetch(wb: &Workbench, found: &[Item]) {
     wb.fetch_pictures(&outputs);
 }
 
+/// Who the daemon says ran the Guide's and Explore's own code
+/// (`crates/daemon/src/server/quick_calls.rs`).
+const SANDHILL: &str = "Sandhill";
+
+/// A press on a Guide or Explore button that draws (question 825): the
+/// session it draws in and the newest plot that session had, so the plot
+/// it makes opens once its work is done.
+#[derive(Clone, Debug, PartialEq)]
+struct Press {
+    session: String,
+    /// The `seq` of the session's newest plot at the press, once read.
+    before: Option<i64>,
+}
+
 #[derive(Clone)]
 pub struct PlotWindow {
     /// The plot shown, by its key; none while the window is closed.
     zoomed: Signal<Option<String>>,
+    /// Every plot of the shown plot's session, oldest first, that Previous
+    /// and Next go through (Juanjose, 2026-12-07, question 823); empty for
+    /// a picture with no session behind it.
+    list: Signal<Vec<Item>>,
+    /// A press whose plot opens once its work is done.
+    press: Signal<Option<Press>>,
     save: save::Save,
     /// Bumped when the workbench empties, so a read still on its way
     /// opens nothing.
@@ -182,6 +229,8 @@ impl Default for PlotWindow {
     fn default() -> Self {
         Self {
             zoomed: signal(None),
+            list: signal(Vec::new()),
+            press: signal(None),
             save: Default::default(),
             epoch: signal(0),
         }
@@ -191,17 +240,159 @@ impl Default for PlotWindow {
 impl PlotWindow {
     pub fn reset(&self) {
         self.epoch.update(|n| *n += 1);
+        self.press.set(None);
         self.close();
     }
 
     pub fn close(&self) {
         self.save.close();
         self.zoomed.set(None);
+        self.list.set(Vec::new());
     }
 
-    pub(crate) fn open(&self, wb: &Workbench, item: &Item) {
+    /// Follows the Guide's and Explore's work, so the plot a press drew
+    /// opens when that work is done. Called once, when the window is made.
+    pub fn bind(&self, wb: &Workbench) {
+        let busy_wb = wb.clone();
+        let busy = computed(move || {
+            busy_wb
+                .quick
+                .with(|q| q.as_ref().is_some_and(|q| q.busy.is_some()))
+        });
+        let (window, wb) = (self.clone(), wb.clone());
+        effect(move || {
+            if busy.get() {
+                return;
+            }
+            if let Some(press) = window.press.get_untracked() {
+                window.press.set(None);
+                window.open_pressed(&wb, press);
+            }
+        });
+    }
+
+    /// A press on a Guide or Explore button that draws a plot: `draw` does
+    /// what the button does, and the plot it makes opens here once drawn
+    /// (Juanjose, 2026-12-07, question 825). Plots Sandhill or an agent
+    /// draws on their own never come here, so nothing opens over the Guide
+    /// by itself.
+    pub fn after_press(&self, wb: &Workbench, draw: impl FnOnce()) {
+        // Busy with other work, the press does nothing; not ready, nothing
+        // is drawn.
+        let session = wb
+            .with_quick_untracked(|q| q.loaded_in.clone().filter(|_| q.busy.is_none()))
+            .flatten();
+        let Some(session) = session else {
+            return draw();
+        };
+        // The session's newest plot before the press, asked first, so the
+        // plot the press makes is the first one after it.
+        let daemon = wb.daemon();
+        let before = daemon.as_ref().map(|daemon| {
+            daemon.call::<SessionPlots>(Call::SessionPlots {
+                session: session.clone(),
+                limit: Some(1),
+            })
+        });
+        self.press.set(None);
+        draw();
+        // Nothing started (the press found something missing): nothing to
+        // wait for.
+        let started = wb
+            .with_quick_untracked(|q| q.busy.is_some())
+            .unwrap_or(false);
+        let Some(before) = before.filter(|_| started) else {
+            return;
+        };
+        self.press.set(Some(Press {
+            session: session.clone(),
+            before: None,
+        }));
+        let window = self.clone();
+        wb.task(async move {
+            let newest = before
+                .await
+                .ok()
+                .map(|plots| plots.plots.iter().map(|p| p.seq).max().unwrap_or(0));
+            window.press.update(|press| {
+                if let Some(press) = press.as_mut().filter(|p| p.session == session) {
+                    press.before = newest;
+                }
+            });
+        });
+    }
+
+    /// The newest plot Sandhill drew after `press`, in the plot window.
+    fn open_pressed(&self, wb: &Workbench, press: Press) {
+        let (Some(before), Some(daemon)) = (press.before, wb.daemon()) else {
+            return;
+        };
+        let reply = daemon.call::<SessionPlots>(Call::SessionPlots {
+            session: press.session,
+            limit: Some(LIMIT),
+        });
+        let (window, wb) = (self.clone(), wb.clone());
+        let epoch = self.epoch.get_untracked();
+        wb.clone().task(async move {
+            let Ok(response) = reply.await else { return };
+            if window.epoch.get_untracked() != epoch {
+                return;
+            }
+            let all = items(response);
+            let Some(made) = all
+                .iter()
+                .rev()
+                .find(|item| item.plot.seq > before && item.plot.by.as_deref() == Some(SANDHILL))
+                .cloned()
+            else {
+                return;
+            };
+            fetch(&wb, std::slice::from_ref(&made));
+            window.list.set(all);
+            window.show(&wb, &made);
+        });
+    }
+
+    /// Shows `item`, leaving the list Previous and Next go through.
+    fn show(&self, wb: &Workbench, item: &Item) {
         self.save.start(wb, item);
         self.zoomed.set(Some(item.key()));
+    }
+
+    /// Opens `item`, with every plot of its session for Previous and Next.
+    pub(crate) fn open(&self, wb: &Workbench, item: &Item) {
+        self.show(wb, item);
+        self.list.set(Vec::new());
+        if item.session.is_empty() {
+            return;
+        }
+        let Some(daemon) = wb.daemon() else { return };
+        let reply = daemon.call::<SessionPlots>(Call::SessionPlots {
+            session: item.session.clone(),
+            limit: Some(LIMIT),
+        });
+        let window = self.clone();
+        let (epoch, key) = (self.epoch.get_untracked(), item.key());
+        wb.task(async move {
+            let Ok(response) = reply.await else { return };
+            if window.epoch.get_untracked() == epoch
+                && window.zoomed.get_untracked().as_deref() == Some(key.as_str())
+            {
+                window.list.set(items(response));
+            }
+        });
+    }
+
+    /// A picture with no session behind it, shown and saved as drawn:
+    /// `reason` says why.
+    pub(crate) fn open_drawn(&self, wb: &Workbench, item: Item, reason: &str) {
+        fetch(wb, std::slice::from_ref(&item));
+        self.open(wb, &item);
+        self.save.can.set(Some(sandhill_proto::PlotRedraw {
+            can: false,
+            reason: Some(reason.into()),
+            png: None,
+        }));
     }
 
     /// A Console plot's Zoom: the run's picture `key`, from Plots if it is
@@ -216,6 +407,46 @@ impl PlotWindow {
         } else {
             self.find(wb, session, run, Some(key), Vec::new());
         }
+    }
+
+    /// Zoom on a plot under a notebook cell or a Quarto chunk (Juanjose,
+    /// 2026-12-07, question 826). Sandhill keeps which session ran a cell
+    /// but not which run, so the plot is found in that session's plots by
+    /// its picture, and can be drawn again at any size. One kept in the
+    /// file, with no live session behind it (`session` empty, or the
+    /// session no longer has it), is shown and saved as drawn.
+    pub(crate) fn zoom_picture(&self, wb: &Workbench, session: &str, drawn: Item) {
+        const KEPT: &str = "it was kept in the file, with no session to draw it again";
+        let Some(daemon) = wb.daemon().filter(|_| !session.is_empty()) else {
+            return self.open_drawn(wb, drawn, KEPT);
+        };
+        let reply = daemon.call::<SessionPlots>(Call::SessionPlots {
+            session: session.into(),
+            limit: Some(LIMIT),
+        });
+        let (window, wb) = (self.clone(), wb.clone());
+        let epoch = self.epoch.get_untracked();
+        wb.clone().task(async move {
+            let answer = reply.await;
+            if window.epoch.get_untracked() != epoch {
+                return;
+            }
+            let key = notebook::image_key(&drawn.image);
+            let all = answer.map(items).unwrap_or_default();
+            match all
+                .iter()
+                .rev()
+                .find(|item| notebook::image_key(&item.image) == key)
+                .cloned()
+            {
+                Some(item) => {
+                    fetch(&wb, std::slice::from_ref(&item));
+                    window.list.set(all);
+                    window.show(&wb, &item);
+                }
+                None => window.open_drawn(&wb, drawn, KEPT),
+            }
+        });
     }
 
     /// Opens a plot an agent's run made, by its run: from Plots if it is
@@ -281,18 +512,21 @@ impl PlotWindow {
                     return;
                 }
             };
-            let found: Vec<Item> = items(response)
-                .into_iter()
-                .filter(|item| {
+            let all = items(response);
+            let found = all
+                .iter()
+                .rev()
+                .find(|item| {
                     item.plot.run == run
                         && key
                             .as_ref()
                             .is_none_or(|key| key == &notebook::image_key(&item.image))
                 })
-                .collect();
-            if let Some(item) = found.last() {
-                fetch(&wb, &found);
-                window.open(&wb, item);
+                .cloned();
+            if let Some(item) = found {
+                fetch(&wb, std::slice::from_ref(&item));
+                window.list.set(all);
+                window.show(&wb, &item);
             } else if let Some((next, rest)) = rest.split_first() {
                 window.find(&wb, next, run, key, rest.to_vec());
             } else {
@@ -311,39 +545,34 @@ impl PlotWindow {
         base64: String,
         mtime_ms: Option<i64>,
     ) {
-        let Ok(plot) = serde_json::from_value::<Plot>(json!({
-            "run": file, "seq": 0, "ts_ms": mtime_ms.unwrap_or(0), "code": "",
-            "data": {}, "metadata": {},
-        })) else {
-            return;
-        };
-        let image = Value::String(base64);
-        let key = notebook::image_key(&image);
-        if !wb.pictures.with_untracked(|p| p.contains_key(&key)) {
-            let data = notebook::multiline(&image);
-            let picture = crate::workbench::Picture::Ready(
-                crate::workbench::data_url("image/png", &data),
-                crate::plot_image::intrinsic_size("image/png", &data),
-            );
-            wb.pictures.update(|p| {
-                p.insert(key, picture);
-            });
-        }
-        let item = Item {
-            session: String::new(),
-            plot,
-            mime: "image/png".into(),
-            image,
-            index: 0,
-        };
-        self.open(wb, &item);
+        let mut item = Item::picture("", file, "image/png", Value::String(base64), None);
+        item.plot.ts_ms = mtime_ms.unwrap_or(0);
+        self.open_drawn(wb, item, "this figure is a saved PNG");
     }
 
-    /// The plot before or after the one shown, in Plots' list.
+    /// Where the plot shown is among its session's plots, from 1, and how
+    /// many there are: "3 of 12" (tracked).
+    fn place(&self) -> Option<(usize, usize)> {
+        let key = self.zoomed.get()?;
+        self.list.with(|list| {
+            list.iter()
+                .position(|item| item.key() == key)
+                .map(|at| (at + 1, list.len()))
+        })
+    }
+
+    /// The plot before or after the one shown, among its session's plots.
     fn step(&self, wb: &Workbench, change: isize) {
-        let current = self.zoomed.get_untracked();
-        if let Some(next) = current.and_then(|key| wb.side.plots.neighbour(&key, change)) {
-            self.open(wb, &next);
+        let Some(key) = self.zoomed.get_untracked() else {
+            return;
+        };
+        let next = self.list.with_untracked(|list| {
+            let at = list.iter().position(|item| item.key() == key)?;
+            list.get(at.checked_add_signed(change)?).cloned()
+        });
+        if let Some(next) = next {
+            fetch(wb, std::slice::from_ref(&next));
+            self.show(wb, &next);
         }
     }
 
@@ -357,6 +586,11 @@ impl PlotWindow {
 
     pub(crate) fn check_step(&self, wb: &Workbench, next: bool) {
         self.step(wb, if next { 1 } else { -1 });
+    }
+
+    /// "3 of 12", for the check aid.
+    pub(crate) fn check_place(&self) -> String {
+        untracked(|| self.place()).map_or_else(String::new, |(at, of)| format!("{at} of {of}"))
     }
 }
 

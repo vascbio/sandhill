@@ -374,6 +374,7 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
 /// edge); plots are their own height.
 fn output(wb: &Workbench, page: &Page, key: u64, n: usize) -> AnyElement {
     let run = run_of(wb, page, key);
+    let ran = run.clone();
     let item = computed(move || run().and_then(|r| r.outputs.get(n).cloned()));
     let (pictures, pages) = (wb.pictures, wb.pages);
     let workbench = wb.clone();
@@ -408,7 +409,18 @@ fn output(wb: &Workbench, page: &Page, key: u64, n: usize) -> AnyElement {
                     .child(open)
                     .into_element()
             }
-            plot @ Shown::Plot { .. } => crate::cells::render_output(plot, pictures, pages),
+            plot @ Shown::Plot { .. } => {
+                let run = ran.clone();
+                let file = wb
+                    .notebook
+                    .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
+                crate::cells::plot_with_tools(
+                    &wb,
+                    plot,
+                    move || run().map(|r| r.session).unwrap_or_default(),
+                    file,
+                )
+            }
             other => capped(crate::cells::render_output(other, pictures, pages)),
         }
     });

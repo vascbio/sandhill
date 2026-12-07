@@ -448,7 +448,9 @@ pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> V
         )
 }
 
-/// A step's saved figures, or Open Plots when they can't be shown.
+/// A step's saved figures, or Show in Console when they can't be shown:
+/// the step's runs show their plots there (Juanjose, 2026-12-07,
+/// question 847).
 pub fn step_figures(s: &Shown, step: &GuidedStep, had_plots: bool) -> Option<View> {
     if step.figures.is_empty() && !had_plots {
         return None;
@@ -463,11 +465,12 @@ pub fn step_figures(s: &Shown, step: &GuidedStep, had_plots: bool) -> Option<Vie
         ));
     } else {
         let wb = s.wb.clone();
-        body = body.child(
-            row().child(small_button("Open Plots", Kind::Plain, true, move || {
-                wb.guide_show_plots()
-            })),
-        );
+        body = body.child(row().child(small_button(
+            "Show in Console",
+            Kind::Plain,
+            true,
+            move || wb.guide_show_console(),
+        )));
     }
     Some(body)
 }
@@ -491,9 +494,16 @@ impl Workbench {
         self.layout.open(RightTab::Viewer);
     }
 
-    /// Shows the Plots pane: the right column, its Plots tab picked.
-    pub fn guide_show_plots(&self) {
-        self.layout.open(RightTab::Plots);
+    /// Shows the Console, unfolded, on its Console tab: Show in Console.
+    pub fn guide_show_console(&self) {
+        let l = self.layout;
+        batch(|| {
+            l.unfill();
+            l.show_middle.set(true);
+            l.show_console.set(true);
+            l.reveal(crate::layout::Panel::Console);
+        });
+        self.bottom.choose(self, crate::layout::ConsoleTab::Console);
     }
 
     /// A table a step made, shown in the data explorer.
@@ -1402,8 +1412,8 @@ fn quality_plots(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                 Kind::Plain,
                 !busy,
                 move || {
-                    wb.guided_draw_quality_plot(plot);
-                    wb.guide_show_plots();
+                    wb.plot_window
+                        .after_press(&wb, || wb.guided_draw_quality_plot(plot));
                 },
             );
             Some(plot_cell(s, step, plot, table, draw))
@@ -1636,11 +1646,19 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
 }
 
 impl Workbench {
+    /// A result's button: its plot opens in the plot window once drawn
+    /// (Juanjose, 2026-12-07, question 825); the top genes table opens in
+    /// the data explorer.
     fn guided_draw_result(&self, plot: QuickPlot, table: &str) {
-        match self.quick_run_plot(plot, Some(table), "", None) {
-            Ok(()) if plot != QuickPlot::TopGenes => self.guide_show_plots(),
-            Err(error) => self.quick_fail(&error.to_string()),
-            Ok(()) => {}
+        let draw = || {
+            if let Err(error) = self.quick_run_plot(plot, Some(table), "", None) {
+                self.quick_fail(&error.to_string());
+            }
+        };
+        if plot == QuickPlot::TopGenes {
+            draw();
+        } else {
+            self.plot_window.after_press(self, draw);
         }
     }
 }
@@ -1678,8 +1696,8 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                         Kind::Plain,
                         !busy,
                         move || {
-                            wb.quick_draw_enrichment(plot, &run);
-                            wb.guide_show_plots();
+                            wb.plot_window
+                                .after_press(&wb, || wb.quick_draw_enrichment(plot, &run));
                         },
                     );
                     plot_cell(s, step, plot, &settings.object, draw)
