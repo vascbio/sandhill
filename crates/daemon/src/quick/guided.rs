@@ -862,6 +862,21 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     }
     let _lock = record_lock(project)?;
     let mut analysis = read(project)?;
+    if analysis.kind == GuidedKind::BulkAtacseq
+        && let Some(reads) = &analysis.reads
+        && let Some(step) = analysis.steps.iter_mut().find(|step| {
+            step.id == GuidedStepId::ReadQuality
+                && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+                && step
+                    .figures
+                    .iter()
+                    .all(|figure| !project.join(&figure.file).is_file())
+        })
+    {
+        step.set_figures(super::reads::pipeline::atac_quality::figures_for_report(
+            project, reads,
+        ));
+    }
     match analysis.language {
         GuidedLanguage::R => run::write_templates(project)?,
         GuidedLanguage::Python => super::python_run::write_templates(project)?,
@@ -1250,9 +1265,9 @@ pub(crate) fn report_text_in(
     let done = completed_steps(analysis);
     let comparisons = comparison_of_tables(analysis);
     for step in &done {
+        let label = step.id.label_in(analysis.kind);
         out.push_str(&format!(
-            "## {}\n\n{}\n\n",
-            step.id.label(),
+            "## {label}\n\n{}\n\n",
             explanation(analysis.kind, analysis.language, step.id)
         ));
         if let Some(sentence) = step.sentence.as_deref().filter(|s| !s.trim().is_empty()) {
@@ -1515,9 +1530,7 @@ pub(super) fn titled_methods(
         .into_iter()
         .map(|paragraph| {
             let from_step = done.iter().find(|step| {
-                step.methods
-                    .as_deref()
-                    .is_some_and(|methods| methods.trim() == paragraph)
+                step_method(analysis.kind, step).is_some_and(|methods| methods == paragraph)
             });
             let title = match from_step {
                 Some(step) => format!("Methods: {}", step.id.label_in(analysis.kind)),
@@ -1652,13 +1665,31 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
                         && step.id == GuidedStepId::FindPeaks)
                         && step.id != GuidedStepId::Design
                 })
-                .filter_map(|step| step.methods.as_deref())
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-                .map(str::to_owned),
+                .filter_map(|step| step_method(analysis.kind, step)),
         );
     }
     methods
+}
+
+fn step_method(kind: GuidedKind, step: &GuidedStep) -> Option<String> {
+    let text = step.methods.as_deref()?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some(
+        if kind == GuidedKind::BulkAtacseq && step.id == GuidedStepId::Pathways {
+            text.replace(
+                " genes without a gene symbol were left out.",
+                " regions without a gene symbol were left out.",
+            )
+            .replace(
+                " gene without a gene symbol were left out.",
+                " region without a gene symbol was left out.",
+            )
+        } else {
+            text.to_owned()
+        },
+    )
 }
 
 fn cell_types(step: &GuidedStep) -> impl Iterator<Item = (&str, &[serde_json::Value])> {

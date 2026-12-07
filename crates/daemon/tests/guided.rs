@@ -4495,6 +4495,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
                 gene: "region_id".into(),
                 fc: "log2FoldChange".into(),
                 padj: "padj".into(),
+                human: false,
                 cutoffs: QuickCutoffs::default(),
                 per_bin: 2000,
                 seed: 1,

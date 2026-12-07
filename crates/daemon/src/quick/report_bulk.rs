@@ -1589,6 +1589,8 @@ mod tests {
             "{report}"
         );
         assert!(report.contains("The figures and tables are the ones each step saved"));
+        assert!(report.contains("## Find changed regions\n"));
+        assert!(!report.contains("## Find changed genes\n"));
         assert!(
             !report.contains("source(\".sandhill/quick.R\")"),
             "no setup runs"

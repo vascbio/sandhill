@@ -987,12 +987,25 @@ sandhill_quick <- local({
     changed <- !is.na(names) & nzchar(names) & is.finite(fc) & is.finite(padj) &
       padj < p_cutoff & abs(fc) > lfc
     rows <- which(changed)
-    rows <- rows[order(padj[rows], -abs(fc[rows]))]
+    id_only <- grepl("^ENS[A-Z]*G[0-9]+(\\.[0-9]+)?(_PAR_Y)?$|^[^:]+:[0-9]+-[0-9]+$", names[rows])
+    rows <- rows[order(id_only, padj[rows], -abs(fc[rows]))]
     rows <- rows[!duplicated(names[rows])]
     keep <- c(utils::head(rows[fc[rows] > 0], n), utils::head(rows[fc[rows] < 0], n))
     out <- rep("", length(names))
     out[keep] <- names[keep]
     out
+  }
+
+  # PubOmixR 0.3.0 adds these titles with an annotation at the top of
+  # each high-change zone. Its other text layers label counts or genes.
+  volcano_title_colours <- function(plot, colours) {
+    for (layer in plot$layers) {
+      if (inherits(layer$geom, "GeomText") && is.data.frame(layer$data) &&
+          length(layer$data$y) && all(layer$data$y == Inf) && length(layer$aes_params$label)) {
+        layer$aes_params$colour <- unname(colours[ifelse(layer$data$x < 0, "down", "up")])
+      }
+    }
+    plot
   }
 
   # The cutoffs a gene or region passed to count as changed, for the methods.
@@ -1246,9 +1259,17 @@ sandhill_quick <- local({
       if (!is.null(x_limit) && x_limit > 0) args$xlim <- c(-x_limit, x_limit)
       y_limit <- figure_number(s, "significance_limit")
       if (!is.null(y_limit) && y_limit > 0) args$ylim <- c(0, y_limit)
-      # vizVolcano prints and returns the same ggplot invisibly.
-      p <- suppressMessages(do.call(PubOmixR::vizVolcano, args))
-      render(p, draw_live = FALSE)
+      # vizVolcano draws as it builds the plot. Show only the finished
+      # drawing, including the changes to its titles and legend below.
+      grDevices::pdf(NULL)
+      p <- tryCatch(suppressMessages(do.call(PubOmixR::vizVolcano, args)),
+                    finally = grDevices::dev.off())
+      p <- volcano_title_colours(p, change_palette(s))
+      if (regions && !is.null(v$baseMean)) {
+        size_scale <- p$scales$get_scales("size")
+        if (!is.null(size_scale)) size_scale$name <- expression(log[10]("Mean normalized count"))
+      }
+      render(p)
       return(list(facts = facts))
     }
     status <- rep("unchanged", length(fc))
@@ -1506,7 +1527,9 @@ sandhill_quick <- local({
     pc <- stats::prcomp(t(x[selected, , drop = FALSE]), rank. = 2L)
     percent <- round(100 * pc$sdev[1:2]^2 / sum(pc$sdev^2), 1L)
     d <- data.frame(sample = colnames(x), pc1 = pc$x[, 1L], pc2 = pc$x[, 2L])
+    limits <- range(c(d$pc1, d$pc2))
     p <- ggplot2::ggplot(d, ggplot2::aes(x = pc1, y = pc2)) +
+      ggplot2::coord_fixed(xlim = limits, ylim = limits) +
       ggplot2::labs(x = sprintf("PC1 (%.1f%%)", percent[1L]), y = sprintf("PC2 (%.1f%%)", percent[2L]), subtitle = corrected$note)
     # The figure's options: dots, sample names, a title, the text size.
     dots <- figure_text(s, "dots")
@@ -1842,6 +1865,9 @@ sandhill_quick <- local({
     simplify <- isTRUE(choices$simplify) && org_go
     gmt <- if (own_gmt) choices$gmt
     if (own_gmt && (is.null(gmt) || !file.exists(gmt))) fail("Choose a GMT file of gene symbols.")
+    tab <- get_table(request$table)
+    pvalue <- column(tab, s$pvalue, "p-values", optional = TRUE, numeric = TRUE)
+    if (gsea && is.null(pvalue)) fail("The results table has no raw p-value column. GSEA needs raw p-values to rank genes.")
     # The organism package for GO with clusterProfiler and for gene symbols;
     # saved_gene_sets asks for its own when it downloads.
     need_packages(unique(c("PubOmixR", "tibble", if (org_go || s$ids != "symbol") org,
@@ -1850,12 +1876,9 @@ sandhill_quick <- local({
                            # PubOmixR reads GMT files with fgsea.
                            if (method != "gost" && (own_gmt || download)) "fgsea")))
 
-    tab <- get_table(request$table)
     ids <- trimws(as.character(column(tab, s$gene, "gene IDs")))
     fc <- column(tab, s$fc, "fold change", numeric = TRUE)
     padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
-    pvalue <- column(tab, s$pvalue, "p-values", optional = TRUE, numeric = TRUE)
-    if (gsea && is.null(pvalue)) fail("GSEA ranks genes by their p-values; say which column has them.")
     symbol <- if (s$ids == "symbol") ids else {
       keytype <- switch(s$ids, ensembl = "ENSEMBL", entrez = "ENTREZID",
                         fail("Choose whether the gene IDs are Ensembl, Entrez or gene symbols."))
@@ -1863,7 +1886,8 @@ sandhill_quick <- local({
       first_symbols(id_symbols(org, keytype, ids), ids)
     }
     # Tested: a fold change and an adjusted p-value, and for GSEA a p-value.
-    tested <- is.finite(fc) & is.finite(padj) & (!gsea | is.finite(pvalue))
+    tested <- is.finite(fc) & is.finite(padj)
+    if (gsea) tested <- tested & is.finite(pvalue)
     if (any(padj[tested] < 0 | padj[tested] > 1)) fail("Adjusted p-values must be between 0 and 1.")
     if (gsea && any(pvalue[tested] < 0 | pvalue[tested] > 1)) fail("P-values must be between 0 and 1.")
     named <- !is.na(symbol) & nzchar(symbol)
@@ -2017,7 +2041,13 @@ sandhill_quick <- local({
                   if (org_go || s$ids != "symbol" || isTRUE(saved$downloaded) && info$geneset != "GO" &&
                       info$geneset != "TRANSFAC") version(org),
                   if (isTRUE(saved$downloaded)) version(if (info$geneset == "TRANSFAC") "msigdbr" else "geneset"))
-    left_out <- if (no_symbol) paste(genes(no_symbol), "without a gene symbol were left out.")
+    left_out <- if (no_symbol) {
+      if (regions) {
+        if (no_symbol == 1L) "One region without a gene symbol was left out." else
+          paste(count(no_symbol), "regions without a gene symbol were left out.")
+      } else if (no_symbol == 1L) "One gene without a gene symbol was left out." else
+        paste(genes(no_symbol), "without a gene symbol were left out.")
+    }
     software <- paste0("R ", getRversion(), "; ", paste(unique(packages), collapse = ", "), ".")
 
     if (gsea) {
@@ -2125,7 +2155,12 @@ sandhill_quick <- local({
           paste(if (isTRUE(attr(res, "regions"))) "More open in" else "Higher in", c(comparison$higher, comparison$lower))
         own <- figure_text(s, "panel_titles")
         if (length(own) >= 2L) titles <- own[1:2]
-        do.call(PubOmixR::vizEnrichment, c(list(res, type = "dot", title_up = titles[1L], title_down = titles[2L]), looks))
+        panels <- do.call(PubOmixR::vizEnrichment,
+                          c(list(res, type = "dot", title_up = titles[1L], title_down = titles[2L]), looks))
+        colours <- if ("col_up" %in% takes) change_palette(s) else change_palette()
+        panels[[1L]] <- panels[[1L]] + ggplot2::theme(plot.title = ggplot2::element_text(colour = colours[["up"]]))
+        panels[[2L]] <- panels[[2L]] + ggplot2::theme(plot.title = ggplot2::element_text(colour = colours[["down"]]))
+        panels
       } else {
         do.call(PubOmixR::vizEnrichment, c(list(res, type = "bar", title = title), looks))
       }
@@ -3558,12 +3593,14 @@ sandhill_quick <- local({
       unavailable <- data.frame(folder = factor(missing_pca, levels = folders),
                                 pc1 = rep(0, length(missing_pca)), pc2 = rep(0, length(missing_pca)),
                                 text = rep("Not enough variation for PCA", length(missing_pca)))
+      limits <- range(c(0, coordinates$pc1, coordinates$pc2))
       p <- ggplot2::ggplot(coordinates, ggplot2::aes(pc1, pc2)) +
         ggplot2::geom_point(ggplot2::aes(colour = condition), size = 2.6) +
         ggrepel::geom_text_repel(ggplot2::aes(label = sample), max.overlaps = Inf, seed = 42L, size = 3) +
         ggplot2::geom_text(data = unavailable, ggplot2::aes(label = text)) +
         plot_scale("colour", groups = group, limits = levels(group), drop = FALSE) +
-        ggplot2::facet_wrap(ggplot2::vars(folder), scales = "free", labeller = ggplot2::as_labeller(type_labels)) +
+        ggplot2::facet_wrap(ggplot2::vars(folder), labeller = ggplot2::as_labeller(type_labels)) +
+        ggplot2::coord_fixed(xlim = limits, ylim = limits) +
         ggplot2::labs(title = "Sample PCA by cell type", x = "PC1", y = "PC2", colour = "Condition")
       render(p + plot_theme(), "sample-pca-by-cell-type", "Sample PCA by cell type")
     }
@@ -4124,8 +4161,19 @@ sandhill_quick <- local({
       return(TFBSTools::toPWM(do.call(TFBSTools::PFMatrixList, pfms)))
     }
     if (!file.exists(s$jaspar)) atac_download_jaspar(s)
-    pfms <- TFBSTools::getMatrixSet(s$jaspar, list(collection = "CORE", tax_group = "vertebrates",
-                                                  matrixtype = "PFM", all_versions = FALSE))
+    opts <- list(collection = "CORE", tax_group = "vertebrates", matrixtype = "PFM", all_versions = FALSE)
+    pfms <- TFBSTools::getMatrixSet(s$jaspar, opts)
+    if (isTRUE(s$human)) {
+      # The newest vertebrate model for a factor can come from another
+      # species even when JASPAR has an older human model for that factor.
+      opts$species <- 9606
+      opts$all_versions <- TRUE
+      human <- as.list(TFBSTools::getMatrixSet(s$jaspar, opts))
+      versions <- as.integer(sub(".*\\.", "", vapply(human, TFBSTools::ID, character(1))))
+      chosen <- c(human[order(versions, decreasing = TRUE)], as.list(pfms))
+      factors <- vapply(chosen, function(pfm) toupper(trimws(TFBSTools::name(pfm))), character(1))
+      pfms <- do.call(TFBSTools::PFMatrixList, unname(chosen[!duplicated(factors)]))
+    }
     TFBSTools::toPWM(pfms)
   }
 

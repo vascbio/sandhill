@@ -472,6 +472,37 @@ fn atac_read_quality_draws_four_figures_with_r_and_records_them_on_the_step() {
     for (file, label) in expected {
         assert!(report.contains(&format!("![{label}]({file})")), "{report}");
     }
+
+    // A completed analysis from before that step saved figures.
+    let mut legacy = analysis;
+    let step = legacy
+        .steps
+        .iter_mut()
+        .find(|step| step.id == GuidedStepId::ReadQuality)
+        .unwrap();
+    step.set_figures(Vec::new());
+    {
+        let _lock = guided::record_lock(project).unwrap();
+        guided::save_record(project, &legacy).unwrap();
+    }
+    let mut quality = quality;
+    quality.figures.clear();
+    fs::write(
+        project.join(".sandhill/pipeline/atac-quality.json"),
+        serde_json::to_vec(&quality).unwrap(),
+    )
+    .unwrap();
+    fs::rename(
+        project.join("results/figures"),
+        project.join("results/original-figures"),
+    )
+    .unwrap();
+    let written = guided::write_report(project).unwrap();
+    let report = fs::read_to_string(project.join(written.file)).unwrap();
+    for (file, label) in expected {
+        assert!(report.contains(&format!("![{label}]({file})")), "{report}");
+        assert!(project.join(file).is_file(), "{file}");
+    }
 }
 
 #[test]
@@ -1043,6 +1074,7 @@ fn the_guide_after_the_peaks_finds_its_files_and_keeps_one_gene_table() {
             gene: "region_id".into(),
             fc: "log2FoldChange".into(),
             padj: "padj".into(),
+            human: false,
             cutoffs: Default::default(),
             per_bin: 0,
             seed: 1,

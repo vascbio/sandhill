@@ -349,6 +349,7 @@ impl Workbench {
                     gene,
                     fc,
                     padj,
+                    human: false,
                     cutoffs,
                     per_bin: sandhill_proto::ATAC_MOTIFS_PER_BIN,
                     seed: 1,

@@ -65,6 +65,7 @@ sandhill_run <- function(request, file) {
   request$figure_prefix <- stem
   request$figure_name <- "figure"
   request$figure_label <- stem
+  request$figure_quiet <- TRUE
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
   result <- sandhill_quick(request)

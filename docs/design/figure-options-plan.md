@@ -710,3 +710,21 @@ styles, per-figure colours (Q832), a size inside the options (Q835),
 options for Read quality, the countings compared, Nearby genes and
 Motifs, the other Guides and Explore's Make Plots, editing figures on the
 slides, and an AI setting the options for you.
+
+## LNCaP follow-up (Juanjose, 2026-12-07)
+
+- **Q888.** ATAC-seq's report, filenames and figure wording say regions.
+  Volcano labels take named genes first, then bare Ensembl IDs if room
+  remains. The report restores missing Read quality figures from saved
+  measurements. Human motif results use one JASPAR model per factor,
+  preferring a human model. Pathways names a missing raw p-value column
+  when a ranking method needs it.
+- **Q889.** Check FOXA1 in all consensus regions and in unchanged regions
+  against a GC-matched genomic background. The most-opened bin ranks
+  motifs specific to the strongest change in accessibility, a different
+  comparison from enrichment across the accessible regions.
+- **Q890.** Delete the LNCaP run's Nextflow work after checking that the
+  published results are independent. Keep the results and reports.
+- Volcano and pathway dot plot group titles follow the chosen change
+  colours, including the colour-blind scheme. PCA uses equal x and y
+  limits and a square coordinate scale.

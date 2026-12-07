@@ -138,6 +138,9 @@ stopifnot(identical(p$coordinates$limits$x, c(-3, 3)), identical(p$coordinates$l
 stopifnot(identical(p$labels$title, "Prostate cells"))
 texts <- unlist(lapply(p$layers, function(l) l$aes_params$label))
 stopifnot("R1881 10 nM" %in% texts)
+titles <- Filter(function(l) inherits(l$geom, "GeomText") && length(l$data$y) &&
+                 all(l$data$y == Inf), p$layers)[[1L]]
+stopifnot(identical(unname(titles$aes_params$colour), c("#0072B2", "#D55E00")))
 # Large dots, not sized by average expression.
 points <- Filter(function(l) inherits(l$geom, "GeomPoint"), p$layers)[[1L]]
 stopifnot(identical(points$aes_params$size, 2), is.null(points$mapping$size))
@@ -206,6 +209,10 @@ stopifnot(identical(as.character(out$facts$not_found), "KLK33"))
 p <- drawn$plot
 layer <- Filter(function(l) inherits(l$geom, "GeomTextRepel"), p$layers)[[1L]]
 stopifnot(nrow(layer$data) == 1L, isTRUE(all.equal(layer$data$log2FoldChange, 3)))
+select <- environment(sandhill_quick)$volcano_region_labels
+stopifnot(identical(select(c("ENSG00000000001", "KLK3", "chr21:1-2", "FKBP5"),
+                          c(4, 2, -4, -2), c(1e-9, 1e-3, 1e-9, 1e-3), .05, 1, 1),
+                    c("", "KLK3", "", "FKBP5")))
 "##
     );
     run_r(
@@ -335,6 +342,8 @@ points <- Filter(function(l) inherits(l$geom, "GeomPoint"), pca$layers)[[1L]]
 stopifnot(identical(points$aes_params$size, 4))
 stopifnot(!any(vapply(pca$layers, function(l) inherits(l$geom, "GeomTextRepel"), logical(1))))
 stopifnot(identical(pca$labels$title, "Prostate cells"))
+stopifnot(identical(pca$coordinates$limits$x, pca$coordinates$limits$y))
+stopifnot(identical(pca$coordinates$ratio, 1))
 themed <- pca + q$plot_theme(s = s)
 stopifnot(identical(themed$theme$axis.text$size, 16))
 "##
@@ -424,6 +433,8 @@ up <- dot[[1L]]
 stopifnot(nrow(up$data) <= 5L, identical(up$labels$title, "Up in R1881"))
 stopifnot(all(nchar(unlist(strsplit(as.character(up$data$term_name), "\n"))) <= 30L))
 if (new_pubomixr) {
+  stopifnot(identical(up$theme$plot.title$colour, "#D55E00"))
+  stopifnot(identical(dot[[2L]]$theme$plot.title$colour, "#0072B2"))
   stopifnot(identical(up$theme$axis.text$size, 16))
   fills <- ggplot2::ggplot_build(up)$plot$scales$get_scales("fill")
   stopifnot(identical(toupper(fills$palette.cache[1L] %||% fills$palette(0)[1L]), "#D55E00") ||

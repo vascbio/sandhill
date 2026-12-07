@@ -33,6 +33,7 @@ pub(crate) struct GuidePaths {
     pub annotation: String,
     /// nf-core's genome copy, relative to the project, when the run kept it.
     pub genome: Option<String>,
+    pub human: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,6 +78,7 @@ pub(crate) fn paths(project: &Path) -> Result<GuidePaths> {
         folder
     };
     Ok(GuidePaths {
+        human: pipeline.reference.organism == sandhill_proto::ReadsOrganism::Human,
         gene_table: release.join(ATAC_GENE_TABLE_DIR),
         annotation: gtf_file.source.clone(),
         gtf,

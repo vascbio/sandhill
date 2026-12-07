@@ -493,6 +493,41 @@ pub(crate) fn saved(project: &Path) -> Option<AtacQuality> {
     serde_json::from_slice(&fs::read(project.join(QUALITY)).ok()?).ok()
 }
 
+/// Supply a legacy Read quality record with the report figures, using only
+/// the measurements already saved with the finished analysis.
+pub(crate) fn figures_for_report(
+    project: &Path,
+    reads: &sandhill_proto::GuidedReads,
+) -> Vec<sandhill_proto::GuidedFigure> {
+    let Some(mut quality) = saved(project) else {
+        return Vec::new();
+    };
+    if !quality.figures.is_empty()
+        && quality
+            .figures
+            .iter()
+            .all(|figure| project.join(&figure.file).is_file())
+    {
+        return quality.figures;
+    }
+    let groups = reads
+        .atac
+        .iter()
+        .flat_map(|atac| &atac.assignments)
+        .map(|row| (row.sample.clone(), row.group.clone()))
+        .collect();
+    let consensus = quality.samples.iter().any(|sample| sample.frip.is_some());
+    let rscript = super::run::rscript(project, &super::run::Rscript::Find);
+    figures::draw(
+        project,
+        &mut quality,
+        &groups,
+        consensus,
+        rscript.as_deref(),
+    );
+    quality.figures
+}
+
 /// Apply the current bands to the saved measurements.
 pub(crate) fn for_view(project: &Path) -> Option<AtacQuality> {
     let mut report = saved(project)?;

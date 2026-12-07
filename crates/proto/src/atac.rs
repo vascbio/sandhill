@@ -65,6 +65,9 @@ pub struct AtacMotifSettings {
     pub gene: String,
     pub fc: String,
     pub padj: String,
+    /// The daemon sets this from the saved reference organism.
+    #[serde(default)]
+    pub human: bool,
     #[serde(default)]
     pub cutoffs: crate::QuickCutoffs,
     pub per_bin: u32,

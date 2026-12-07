@@ -332,6 +332,7 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             let mut settings = settings.clone();
             settings.regions = full(sandhill_proto::ATAC_REGIONS)?;
             settings.genome = full(genome)?;
+            settings.human = paths.human;
             settings.jaspar = full(sandhill_proto::JASPAR_FILE)?;
             settings.jaspar_url = sandhill_proto::JASPAR_URL.into();
             settings.jaspar_bytes = sandhill_proto::JASPAR_BYTES;
@@ -1206,14 +1207,19 @@ pub(crate) fn figure_target(
             };
             ("quality-check", Some(info))
         }
-        (Step::Changed, QuickRequest::Plot { plot, .. }) => {
+        (Step::Changed, QuickRequest::Plot { plot, settings, .. }) => {
             let info = match plot {
                 Plot::Volcano => ("volcano", "Volcano"),
                 Plot::Ma => ("ma", "MA plot"),
                 Plot::ResultsHeatmap => ("heatmap", "Heatmap"),
                 _ => return Ok(None),
             };
-            ("find-changed-genes", Some(info))
+            let prefix = if settings.regions {
+                "find-changed-regions"
+            } else {
+                "find-changed-genes"
+            };
+            (prefix, Some(info))
         }
         (Step::Pathways, QuickRequest::Plot { plot, .. }) => {
             let info = match plot {

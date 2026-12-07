@@ -360,6 +360,19 @@ by sentence); where an older plan differs, this wins.
   margin leaves room for the last slanted names, so long names stay
   inside on the right; and the full pipeline's read pairs keep their
   bars when every aligned share is a whole number (question 879).
+- The Bulk ATAC-seq Report and its figures call regions regions, and
+  volcano labels prefer gene symbols over bare Ensembl IDs. The Report
+  draws missing Read quality figures from a legacy project's saved
+  measurements. The human Motifs step keeps one model per factor and
+  prefers the human model. Pathways says when raw p-values are missing
+  and the chosen method needs them (Juanjose, 2026-12-07, question 888).
+- Check FOXA1 in the consensus and unchanged regions against a GC-matched
+  genomic background when interpreting the most-opened bin (question 889).
+  After checking the saved results, remove the LNCaP run's Nextflow work
+  folder and keep the results (question 890; Juanjose, 2026-12-07).
+- Group titles above the volcano and the pathway dot plot use the
+  corresponding change colours, including the project's chosen scheme.
+  PCA gives its two axes the same limits and scale (Juanjose, 2026-12-07).
 - A cell map is not a plot; a figure saved from one is drawn by R or
   Python, shows in the Console like any run, and opens in the plot
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell
