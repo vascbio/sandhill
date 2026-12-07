@@ -1,13 +1,12 @@
-//! Variables, Help, Plots and the live Data Explorer for one project window.
+//! Variables, Help and the live Data Explorer for one project window.
 
 pub mod cellmap;
 pub(crate) mod checks;
 pub mod data;
 pub mod help;
-pub mod plots;
 pub mod variables;
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
 use nsh_base::{ButtonElement, button};
 use nsh_core::element::input;
@@ -23,9 +22,10 @@ pub struct Side {
     pub variables: variables::VariablesPane,
     pub data: data::Explorer,
     pub help: help::Help,
-    pub plots: plots::Plots,
     pub editor_link: Signal<Option<(String, u32, u32)>>,
-    runs: Rc<RefCell<HashMap<(String, String), bool>>>,
+    /// The runs going on that aren't quiet, by session: when one ends,
+    /// Variables and the Data Explorer read again.
+    runs: Rc<RefCell<HashSet<(String, String)>>>,
 }
 
 impl Default for Side {
@@ -34,7 +34,6 @@ impl Default for Side {
             data: data::Explorer::new(),
             variables: Default::default(),
             help: Default::default(),
-            plots: Default::default(),
             editor_link: signal(None),
             runs: Rc::default(),
         }
@@ -43,21 +42,8 @@ impl Default for Side {
 
 impl Side {
     pub fn bind(&self, wb: &Workbench) {
-        let w = wb.clone();
-        effect(move || {
-            w.project.get();
-            w.side.plots.read_sizing(&w);
-        });
         let workbench = wb.clone();
         let kernel = computed(move || workbench.bottom.console.kernel());
-        let plots = wb.clone();
-        effect(move || {
-            let kernel = kernel.get();
-            plots
-                .side
-                .plots
-                .bind(&plots, kernel.as_ref().map(|(id, _)| id.as_str()));
-        });
         let wb = wb.clone();
         effect(move || {
             let kernel = kernel.get();
@@ -73,7 +59,6 @@ impl Side {
         self.data.close_all();
         self.editor_link.set(None);
         self.runs.borrow_mut().clear();
-        self.plots.reset();
     }
 
     pub fn event(&self, wb: &Workbench, event: &Event) {
@@ -86,29 +71,16 @@ impl Side {
         match event.msg_type.as_str() {
             EVENT_RUN_STARTED if event.content["quiet"].as_bool() != Some(true) => {
                 if let Some(key) = key() {
-                    self.runs.borrow_mut().entry(key).or_insert(false);
-                }
-            }
-            "display_data" | "execute_result" | "update_display_data" => {
-                if plots::contains_image(&event.content["data"])
-                    && let Some(key) = key()
-                    && let Some(has_plot) = self.runs.borrow_mut().get_mut(&key)
-                {
-                    *has_plot = true;
+                    self.runs.borrow_mut().insert(key);
                 }
             }
             EVENT_RUN_FINISHED => {
                 // Only the start event carries `quiet`. Reading Variables
                 // or Help emits its own run and must not trigger another read.
                 let Some(key) = key() else { return };
-                let had_plot = self.runs.borrow_mut().remove(&key);
-                if let Some(had_plot) = had_plot {
+                if self.runs.borrow_mut().remove(&key) {
                     self.variables.finished(wb, &event.session);
                     self.data.finished(wb, &event.session);
-                    if had_plot {
-                        self.plots
-                            .finished(wb, &event.session, event.run.as_deref());
-                    }
                 }
             }
             EVENT_VIEW => {
@@ -123,7 +95,7 @@ impl Side {
             EVENT_SESSION_ENDED => {
                 self.runs
                     .borrow_mut()
-                    .retain(|(id, _), _| *id != event.session);
+                    .retain(|(id, _)| *id != event.session);
                 self.data.ended(&event.session);
             }
             _ => {}

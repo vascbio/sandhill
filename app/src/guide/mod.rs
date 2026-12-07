@@ -39,14 +39,6 @@ pub struct Guide {
     pub guided: Signal<bool>,
     /// The panes as last saved for this project, once opened.
     pub panes_saved: Signal<Option<layout::Panes>>,
-    /// A guided project opened for the first time keeps the right column
-    /// on Plots until an AI helper is ready, then on the AI, unless another
-    /// tab is picked or the column hidden first (Juanjose, 2026-11-29,
-    /// questions 390 and 394).
-    pub agents_follow_ready: Signal<bool>,
-    /// Whether the AI tab was last put in front while following (else
-    /// Plots), so a change by hand can be told apart.
-    pub agents_expected: Signal<Option<bool>>,
     pub figures: figures::Figures,
     /// Where a guided analysis's linked inputs are, and Locate.
     pub links: Signal<crate::quick::guided::links::Links>,
@@ -83,8 +75,6 @@ impl Guide {
             hidden_by_user: signal(false),
             guided: signal(false),
             panes_saved: signal(None),
-            agents_follow_ready: signal(false),
-            agents_expected: signal(None),
             figures: figures::Figures::new(),
             links: signal(Default::default()),
             chooser: signal(None),
@@ -197,31 +187,6 @@ impl Workbench {
             if has_quick.get() && set_wb.with_quick_untracked(|q| q.ai_ready != ready) == Some(true)
             {
                 set_wb.update_quick(|q| q.ai_ready = ready);
-            }
-        });
-        // The right column's tab follows the helper while it should: the
-        // AI once one is signed in, else Plots.
-        let l = self.layout;
-        let follow_wb = self.clone();
-        let follows = computed(move || follow_wb.quick.with(|q| q.as_ref().map(|q| q.ai_ready)));
-        effect(move || {
-            if let Some(ready) = follows.get()
-                && g.agents_follow_ready.get_untracked()
-                && l.right_tab.get_untracked() != layout::guided_tab(ready)
-            {
-                g.agents_expected.set(Some(ready));
-                l.right_tab.set(layout::guided_tab(ready));
-            }
-        });
-        // Another tab picked, or the column hidden: it stops following.
-        effect(move || {
-            let tab = l.right_tab.get();
-            let shown = l.show_right.get();
-            if g.agents_follow_ready.get_untracked()
-                && (!shown
-                    || g.agents_expected.get_untracked().map(layout::guided_tab) != Some(tab))
-            {
-                g.agents_follow_ready.set(false);
             }
         });
     }

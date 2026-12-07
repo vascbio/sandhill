@@ -13,9 +13,8 @@ use serde_json::{Value, json};
 
 use crate::{notebook, workbench::Workbench};
 
-pub(crate) use save::redraw;
+pub(crate) use ui::copy;
 pub use ui::window;
-pub(crate) use ui::{copy, image_of};
 
 /// How many of a session's plots are read: the daemon keeps its latest 100.
 pub(crate) const LIMIT: u32 = 100;
@@ -43,18 +42,6 @@ impl Item {
 
     pub fn key(&self) -> String {
         format!("{}:{}", self.plot.run, notebook::image_key(&self.image))
-    }
-
-    pub fn preference_key(&self) -> String {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let key = if let Some(hash) = self.image[sandhill_proto::BLOB_KEY].as_str() {
-            hash.to_string()
-        } else {
-            let mut hash = DefaultHasher::new();
-            self.image.to_string().hash(&mut hash);
-            format!("inline-{:x}", hash.finish())
-        };
-        format!("{}:{key}", self.plot.run)
     }
 
     pub fn filename(&self) -> String {
@@ -140,15 +127,6 @@ impl Item {
             .map(|c| c.file.rsplit('/').next().unwrap_or(&c.file).to_string())
             .or_else(|| self.plot.by.clone())
             .unwrap_or_else(|| "Console".into())
-    }
-
-    pub fn notebook(&self) -> bool {
-        self.plot.cell.as_ref().is_some_and(|c| {
-            let file = c.file.to_lowercase();
-            [".ipynb", ".qmd", ".rmd"]
-                .iter()
-                .any(|ext| file.ends_with(ext))
-        })
     }
 
     fn original_format(&self) -> &'static str {
@@ -395,18 +373,15 @@ impl PlotWindow {
         }));
     }
 
-    /// A Console plot's Zoom: the run's picture `key`, from Plots if it is
-    /// there, else from the session's plots.
+    /// A Console plot's Zoom: the run's picture `key`, from the session's
+    /// plots.
     pub fn zoom_output(&self, wb: &Workbench, session: &str, run: String, key: String) {
-        if let Some(item) = wb
-            .side
-            .plots
-            .find(|item| item.plot.run == run && notebook::image_key(&item.image) == key)
-        {
-            self.open(wb, &item);
-        } else {
-            self.find(wb, session, run, Some(key), Vec::new());
-        }
+        self.find(wb, session, Some(run), Some(key), Vec::new());
+    }
+
+    /// The newest plot of `session` (the check aid's `plot-open`).
+    pub(crate) fn open_newest(&self, wb: &Workbench, session: &str) {
+        self.find(wb, session, None, None, Vec::new());
     }
 
     /// Zoom on a plot under a notebook cell or a Quarto chunk (Juanjose,
@@ -449,13 +424,9 @@ impl PlotWindow {
         });
     }
 
-    /// Opens a plot an agent's run made, by its run: from Plots if it is
-    /// there, else from the Console's kernel or the project's others.
+    /// Opens a plot an agent's run made, by its run: from the Console's
+    /// kernel or the project's others.
     pub fn open_run(&self, wb: &Workbench, run: &str) {
-        if let Some(item) = wb.side.plots.find_newest(|item| item.plot.run == run) {
-            self.open(wb, &item);
-            return;
-        }
         // The Console's session first, then the project's others the
         // daemon runs: the agent's run may have gone to any of them.
         let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
@@ -474,7 +445,7 @@ impl PlotWindow {
                 }
             }
             match sessions.split_first() {
-                Some((first, rest)) => window.find(&wb, first, run, None, rest.to_vec()),
+                Some((first, rest)) => window.find(&wb, first, Some(run), None, rest.to_vec()),
                 None => wb
                     .notice
                     .problem("The plot is no longer in the kernel's history."),
@@ -483,12 +454,13 @@ impl PlotWindow {
     }
 
     /// Reads `session`'s plots and opens `run`'s picture `key` (else its
-    /// last), looking in the sessions of `rest` when this one hasn't it.
+    /// last; any run's with no `run`), looking in the sessions of `rest`
+    /// when this one hasn't it.
     fn find(
         &self,
         wb: &Workbench,
         session: &str,
-        run: String,
+        run: Option<String>,
         key: Option<String>,
         rest: Vec<String>,
     ) {
@@ -517,7 +489,7 @@ impl PlotWindow {
                 .iter()
                 .rev()
                 .find(|item| {
-                    item.plot.run == run
+                    run.as_ref().is_none_or(|run| &item.plot.run == run)
                         && key
                             .as_ref()
                             .is_none_or(|key| key == &notebook::image_key(&item.image))
@@ -574,10 +546,6 @@ impl PlotWindow {
             fetch(wb, std::slice::from_ref(&next));
             self.show(wb, &next);
         }
-    }
-
-    pub(crate) fn is_open(&self) -> bool {
-        self.zoomed.with_untracked(Option::is_some)
     }
 
     pub(crate) fn check_save(&self, wb: &Workbench) {

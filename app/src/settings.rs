@@ -117,12 +117,26 @@ fn bump() {
     CHANGED.set(CHANGED.get() + 1);
 }
 
+/// Settings no longer read, taken out of the file the first time Sandhill
+/// saves it: the Plots pane's auto-send, its list of plots sent by hand and
+/// General's notebook plots switch, which went with the pane (Juanjose,
+/// 2026-12-07, question 847). `plotSizing` stays: Export reads its sizes.
+const GONE: [&str; 3] = ["consolePlots", "sentConsolePlots", "notebookPlots"];
+
+/// Puts `value` under `key` in the settings, without those [`GONE`].
+fn with_setting(all: &mut serde_json::Map<String, Value>, key: &str, value: Value) {
+    for gone in GONE {
+        all.remove(gone);
+    }
+    all.insert(key.to_string(), value);
+}
+
 fn write_setting(key: &str, value: Value) -> Result<(), String> {
     let mut all = read();
     let map = all
         .as_object_mut()
         .ok_or("Cannot read Sandhill's settings")?;
-    map.insert(key.to_string(), value);
+    with_setting(map, key, value);
     write_file("gpui.json", all.to_string().as_bytes())
         .map_err(|err| format!("Cannot save Sandhill's settings: {err}"))?;
     bump();
@@ -414,7 +428,6 @@ pub fn save_see_through(level: u8) {
 pub struct General {
     pub appearance: Option<String>,
     pub notebook_console: bool,
-    pub notebook_plots: bool,
     pub ghost_cells: bool,
     pub follow_agent: bool,
     pub use_pubomixr_for_ai_plots: bool,
@@ -430,7 +443,6 @@ pub fn general() -> General {
     General {
         appearance: all["appearance"].as_str().map(str::to_string),
         notebook_console: all["notebookConsole"].as_bool().unwrap_or(false),
-        notebook_plots: all["notebookPlots"].as_bool().unwrap_or(false),
         ghost_cells: all["ghostCells"].as_bool().unwrap_or(false),
         use_pubomixr_for_ai_plots: all[USE_PUBOMIXR_FOR_AI_PLOTS].as_bool().unwrap_or(true),
         follow_agent: all["followAgent"].as_bool().unwrap_or(true),
@@ -922,6 +934,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_plots_panes_settings_go_the_first_time_the_file_is_saved() {
+        let mut all = json!({
+            "consolePlots": {"local": true},
+            "sentConsolePlots": [["local", "s1", "r1:ab"]],
+            "notebookPlots": true,
+            "plotSizing": {"local": {"/p": {"mode": "fixed", "widthIn": 7.0}}},
+            "plotFolder": {"local": {"/p": "/p/figures"}},
+            "plotRecipe": true,
+        });
+        with_setting(all.as_object_mut().unwrap(), "glassSeeThrough", json!(3));
+        assert_eq!(
+            all,
+            json!({
+                "plotSizing": {"local": {"/p": {"mode": "fixed", "widthIn": 7.0}}},
+                "plotFolder": {"local": {"/p": "/p/figures"}},
+                "plotRecipe": true,
+                "glassSeeThrough": 3,
+            })
+        );
+    }
+
+    #[test]
     fn agent_settings_keep_supported_choices_from_older_files() {
         assert_eq!(
             saved_agents_off(&json!(["retired-agent", "codex", null])),
@@ -1102,7 +1136,7 @@ mod tests {
             save_flag(USE_PUBOMIXR_FOR_AI_PLOTS, false);
             assert!(!general().use_pubomixr_for_ai_plots);
             assert!(g.follow_agent && g.plot_settings && g.column_panel);
-            assert!(!g.ghost_cells && !g.notebook_console && !g.notebook_plots);
+            assert!(!g.ghost_cells && !g.notebook_console);
             assert_eq!(g.tree_sort, "name");
             assert!(editor_soft_wrap("markdown"));
             assert!(!editor_soft_wrap("python"));

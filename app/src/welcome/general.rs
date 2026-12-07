@@ -244,12 +244,6 @@ pub fn page(w: &Welcome) -> AnyElement {
                     flag("notebookConsole"),
                 ),
                 widgets::switch_row(
-                    "Show their plots in Plots",
-                    "Plots go to the Plots pane as well as under their cells.",
-                    now.notebook_plots,
-                    flag("notebookPlots"),
-                ),
-                widgets::switch_row(
                     "Suggest the next cell after each run",
                     "With Claude Code or Codex, as the notebook's Suggest button does.",
                     now.ghost_cells,

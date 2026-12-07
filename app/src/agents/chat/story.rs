@@ -403,7 +403,7 @@ pub fn plots(step: &Step) -> Vec<MadePlot> {
 /// A plot a turn made, as its step's result carries it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MadePlot {
-    /// The run that made it, which Plots knows it by.
+    /// The run that made it, which the plot window finds it by.
     pub run: Option<String>,
     /// The image, base64.
     pub data: String,

@@ -1359,7 +1359,6 @@ pub(super) fn tools(wb: &Workbench) -> View {
             },
         ))
         .child(dynamic(move || {
-            let active = selection.current.get();
             if !buttons_shown.get() {
                 return view();
             }
@@ -1369,10 +1368,6 @@ pub(super) fn tools(wb: &Workbench) -> View {
             let history = selection.history_menu;
             let clear = selection.clone();
             let clear_wb = wb.clone();
-            let plots = wb.clone();
-            let all_plots = plots.clone();
-            let auto = plots.clone();
-            let session = active.unwrap_or_default();
             view()
                 .flex_row()
                 .items_center()
@@ -1393,24 +1388,6 @@ pub(super) fn tools(wb: &Workbench) -> View {
                             daemon.fire(Call::Interrupt { session });
                         }
                     }),
-                )
-                .child(
-                    icon_button("more", "Console plot options")
-                        .test_id("console-plot-options")
-                        .on_press(move || {
-                            use nsh_core::element::desktop::{MenuItem, popup_menu};
-                            let send = all_plots.clone();
-                            let toggle = auto.clone();
-                            let session = session.clone();
-                            drop(popup_menu(vec![
-                                MenuItem::new("Send all plots to Plots").on_select(move || {
-                                    send.side.plots.send(&send, &session, None, None)
-                                }),
-                                MenuItem::new("Automatically send Console plots")
-                                    .checked(plots.side.plots.auto())
-                                    .on_select(move || toggle.side.plots.toggle_auto(&toggle)),
-                            ]));
-                        }),
                 )
                 .child(
                     icon_button("history", "Console history")
@@ -2314,7 +2291,6 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                         && let Some((session, _)) = wb.bottom.console.kernel()
                     {
                         let key = notebook::image_key(value);
-                        let send = (wb.clone(), session.clone(), run.clone(), key.clone());
                         let copy = (
                             wb.clone(),
                             crate::plot_window::Item::picture(
@@ -2344,25 +2320,14 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                                                 );
                                             }),
                                     )
-                                    // Copy beside Zoom (Juanjose, 2026-12-07,
+                                    // Copy beside Zoom, where Send plot to
+                                    // Plots was (Juanjose, 2026-12-07,
                                     // question 847).
                                     .child(
                                         icon_button("edit.copy", "Copy plot")
                                             .test_id("console-copy-plot")
                                             .on_press(move || {
                                                 crate::plot_window::copy(&copy.0, copy.1.clone())
-                                            }),
-                                    )
-                                    .child(
-                                        icon_button("share", "Send plot to Plots")
-                                            .test_id("console-send-plot")
-                                            .on_press(move || {
-                                                send.0.side.plots.send(
-                                                    &send.0,
-                                                    &send.1,
-                                                    Some(send.2.clone()),
-                                                    Some(send.3.clone()),
-                                                )
                                             }),
                                     ),
                             )

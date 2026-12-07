@@ -201,14 +201,14 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     app.wait_for_within("text:2 Quality check", long).unwrap();
     app.wait_for_within("id:guided-footer", long).unwrap();
     // Claude Code is installed but not signed in: the right column opens
-    // anyway, on Plots, and the AI tab says how to sign in (Juanjose,
-    // 2026-11-29, question 390), with one Open Agents: the message box's
-    // when it says the chosen agent isn't installed, else the line's own.
+    // anyway, on the AI, which says how to sign in (Juanjose, 2026-11-29,
+    // question 390; on the AI since 2026-12-07, question 821), with one
+    // Open Agents: the message box's when it says the chosen agent isn't
+    // installed, else the line's own. There is no Plots tab.
     app.wait_for_within("id:right-tabs", long).unwrap();
-    app.wait_for_within("id:plots-pane", long).unwrap();
-    app.wait_for_gone("id:agents-pane", long).unwrap();
-    app.press("id:tab-ai").unwrap();
+    app.wait_for_within("id:agents-pane", long).unwrap();
     app.wait_for_within("id:agent-sign-in", long).unwrap();
+    assert!(!app.screen().matches("id:tab-plots").unwrap());
     let screen = app.screen();
     let in_box = screen.count("id:agent-missing").unwrap();
     let in_line = screen
@@ -217,8 +217,6 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     assert_eq!(in_box + in_line, 1, "one Open Agents");
     // Who receives the messages waits until an agent is signed in.
     app.wait_for_gone("id:explore-without-ai", long).unwrap();
-    app.press("id:tab-plots").unwrap();
-    app.wait_for_within("id:plots-pane", long).unwrap();
     // The step shown is raised and neutral, like the picked tab (white in
     // light, as the headless driver draws), not the accent's soft fill.
     app.press("id:guided-step-1").unwrap();

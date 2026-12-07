@@ -157,8 +157,9 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::new("Left Panel")
                     .shortcut("mod+b")
                     .on_select(move || l.toggle_column(Panel::Left)),
-                // The right column holds the AI, Plots, the Viewer and Help
-                // since Juanjose's design for the window (2026-11-28).
+                // The right column holds the AI, the Viewer and Help since
+                // Juanjose's design for the window (2026-11-28; Plots went
+                // on 2026-12-07).
                 MenuItem::new("Right Panel")
                     .shortcut("mod+i")
                     .on_select(move || l.toggle_column(Panel::Right)),

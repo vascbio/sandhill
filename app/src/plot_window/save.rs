@@ -581,7 +581,7 @@ enum Outcome {
     RecipeFailed(String),
 }
 
-pub(crate) fn redraw(
+fn redraw(
     item: &Item,
     file: Option<String>,
     format: &str,

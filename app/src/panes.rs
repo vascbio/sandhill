@@ -38,12 +38,12 @@ pub fn floats(_tab: Tab) -> bool {
 }
 
 /// Whether a side pane has tools, shown in a row under the icon tabs that
-/// names the pane (today's strip tools: Files', Git's, Packages' and
-/// Plots').
+/// names the pane (today's strip tools: Files', Git's and Packages'; no
+/// right tab has any since Plots went, 2026-12-07).
 pub fn has_head(tab: Tab) -> bool {
     matches!(
         tab,
-        Tab::Left(LeftTab::Files | LeftTab::Git | LeftTab::Packages) | Tab::Right(RightTab::Plots)
+        Tab::Left(LeftTab::Files | LeftTab::Git | LeftTab::Packages)
     )
 }
 
@@ -70,7 +70,6 @@ pub fn name(tab: Tab) -> &'static str {
         Tab::Left(LeftTab::Git) => "Git",
         Tab::Left(LeftTab::Packages) => "Packages",
         Tab::Right(RightTab::Ai) => "AI",
-        Tab::Right(RightTab::Plots) => "Plots",
         Tab::Right(RightTab::Viewer) => "Viewer",
         Tab::Right(RightTab::Help) => "Help",
         Tab::Console(ConsoleTab::Console) => "Console",
@@ -104,7 +103,6 @@ pub fn left_body(wb: &Workbench, tab: LeftTab) -> AnyElement {
 pub fn right_body(wb: &Workbench, tab: RightTab) -> AnyElement {
     match tab {
         RightTab::Ai => crate::agents::pane(wb),
-        RightTab::Plots => side::plots::pane(wb).into_element(),
         RightTab::Viewer => viewer::pane(wb),
         RightTab::Help => {
             let body = wb.clone();
@@ -151,7 +149,6 @@ pub fn tools(wb: &Workbench, tab: Tab) -> View {
         Tab::Left(LeftTab::Files) => files::tools(wb),
         Tab::Left(LeftTab::Git) => git::tools(wb),
         Tab::Left(LeftTab::Packages) => packages::tools(wb),
-        Tab::Right(RightTab::Plots) => side::plots::tools(wb),
         _ => view().flex_1(),
     }
 }

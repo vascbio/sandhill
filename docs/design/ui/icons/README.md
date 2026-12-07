@@ -16,9 +16,10 @@ toggles are retired, and `stop` is the filled square
 (`../../look-refresh-plan.md`, step 27). This replaces Atom Material.
 The title bar uses Simple Icons' Tux for Linux and Lucide's monitor on a
 stand for macOS, without using Apple's logo.
-The project window's Plots tab is Lucide's chart (a line on two axes),
+The project window's Plots tab was Lucide's chart (a line on two axes),
 added with Juanjose's design for the window (2026-11-28,
-`../../xcode-layout-plan.md`). His picture's chip, box and eye stay on the
+`../../xcode-layout-plan.md`); it went with the Plots pane (2026-12-07,
+`../../remove-plots-pane-plan.md`). His picture's chip, box and eye stay on the
 Kernels, Packages and Viewer tabs (`cpu`, `package`, `viewer`, which was
 `context.show`), so what else they meant got drawings of its own from
 Lucide (his answer after stage 1): Manage resources and storage is a

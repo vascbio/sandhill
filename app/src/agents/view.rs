@@ -864,10 +864,11 @@ fn last_active(c: &Conversation) -> i64 {
 }
 
 /// In Explore a Table and guided analyses, before the first message: who
-/// receives what, and Continue Without AI, which puts Plots in front and
-/// keeps the right column (Juanjose, 2026-11-29, question 393, replacing
-/// 2026-11-19's hidden AI pane; docs/decisions/agents.md). Not while the
-/// tab says how to sign in.
+/// receives what, and Continue Without AI, which hides the right column;
+/// the title bar's button or ⌘I shows it again (Juanjose, 2026-12-07,
+/// question 847, with question 822; from 2026-11-29 it put Plots in
+/// front, question 393; docs/decisions/agents.md). Not while the tab says
+/// how to sign in.
 fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
     wb.with_quick_untracked(|_| ())?;
     if wb.agents.needs_sign_in(&wb.host) {
@@ -879,7 +880,6 @@ fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
         _ => return None,
     };
     let layout = wb.layout;
-    let guide = wb.guide;
     Some(
         view()
             .gap(px(look::GAP_4))
@@ -891,8 +891,11 @@ fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
                 widgets::button("Continue Without AI", None, Kind::Plain, Size::Row)
                     .test_id("explore-without-ai")
                     .on_press(move || {
-                        guide.agents_follow_ready.set(false);
-                        layout.right_tab.set(crate::layout::RightTab::Plots);
+                        // As the title bar's button and ⌘I hide it.
+                        let right = crate::layout::Panel::Right;
+                        if untracked(|| layout.visible(right)) {
+                            layout.toggle_column(right);
+                        }
                     }),
             ),
     )

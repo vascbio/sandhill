@@ -17,7 +17,7 @@ use crate::{
     workbench::{Picture, Workbench},
 };
 
-pub(crate) fn image_of(
+fn image_of(
     picture: Option<Picture>,
     alternate: Option<String>,
     display_size: ImageDisplaySize,

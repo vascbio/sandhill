@@ -27,8 +27,8 @@
 //!   below the title bar (`none`: the others come back), as a double-click
 //!   on its top row does;
 //! - `tab NAME`: a pane's tab (files, variables, git, packages on the
-//!   left; ai, plots, viewer, help on the right; console, terminal,
-//!   jobs under the editor);
+//!   left; ai, viewer, help on the right; console, terminal, jobs under
+//!   the editor);
 //! - `menu`: the title bar's menu, opened or closed; `plus`: the title
 //!   bar's `+` (Welcome on the device's page);
 //! - `device-menu`: the device capsule's menu, opened or closed;
@@ -537,7 +537,6 @@ async fn run(dir: &std::path::Path, line: &str) {
                 "git" => l.pick(LeftTab::Git),
                 "packages" => l.pick(LeftTab::Packages),
                 "ai" => l.pick(RightTab::Ai),
-                "plots" => l.pick(RightTab::Plots),
                 "viewer" => l.pick(RightTab::Viewer),
                 "help" => l.pick(RightTab::Help),
                 "console" => l.console_tab.set(ConsoleTab::Console),

@@ -788,8 +788,9 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         eprintln!("skipping the live data table: the test's Python cannot import pandas");
     }
 
-    // Inline PNGs are sent by the Console control, and the zoom card can save
-    // the original to the project even when it cannot redraw it.
+    // An inline PNG in the Console has Zoom and Copy under it, and the plot
+    // window saves the original to the project even when it cannot redraw
+    // it (no Plots pane since 2026-12-07, question 847).
     app.type_text(
         "id:console-input",
         &format!("from IPython.display import Image, display; import base64; display(Image(data=base64.b64decode('{png}'), retina=True))"),
@@ -804,16 +805,13 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press("id:console-copy-plot").unwrap();
     app.wait_until("the Console plot copied", long, |s| s.clipboard().is_none())
         .unwrap();
-    app.wait_for_within("id:console-send-plot", long).unwrap();
-    app.press("id:console-send-plot").unwrap();
-    app.wait_until("the Plots pane plot at display size", long, |s| {
-        at_display_size("id:plot-stage >> id:plot", s)
-    })
-    .unwrap();
-    app.press("id:plot-size").unwrap();
-    app.choose_menu_item("7 × 5 in").unwrap();
-    app.wait_for_within("text:7×5", long).unwrap();
-    app.press("id:plot-zoom").unwrap();
+    {
+        let s = app.screen();
+        assert!(!s.matches("id:console-send-plot").unwrap(), "no Send");
+        assert!(!s.matches("id:console-plot-options").unwrap(), "no ⋯");
+        assert!(!s.matches("id:tab-plots").unwrap(), "no Plots tab");
+    }
+    app.press("id:console-zoom-plot").unwrap();
     app.wait_until("the zoom card plot at display size", long, |s| {
         at_display_size("id:plot-zoom-card >> id:plot", s)
     })
@@ -831,8 +829,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     })
     .unwrap();
     app.press("id:plot-zoom-close").unwrap();
-    // Plots is one list that scrolls: a new plot goes below the others, on
-    // a card of its own, with no thumbnails (Juanjose, 2026-11-28).
+    // A second plot, white.
     let mut second = resvg::tiny_skia::Pixmap::new(120, 80).unwrap();
     second.fill(resvg::tiny_skia::Color::WHITE);
     let second = base64::engine::general_purpose::STANDARD.encode(second.encode_png().unwrap());
@@ -860,26 +857,6 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     .unwrap();
     app.press("id:plot-zoom-close").unwrap();
     app.wait_for_gone("id:plot-zoom-card", long).unwrap();
-    app.press("id:console-plot-options").unwrap();
-    app.choose_menu_item("Send all plots to Plots").unwrap();
-    app.wait_for_within("id:plot-card-1", long).unwrap();
-    {
-        let s = app.screen();
-        let first = s.layout("id:plot-card-0").unwrap().unwrap().bounds;
-        let newest = s.layout("id:plot-card-1").unwrap().unwrap().bounds;
-        assert!(newest.origin.y.0 > first.origin.y.0, "{first:?} {newest:?}");
-        assert!(!s.matches("id:plot-history").unwrap(), "no thumbnails");
-        assert!(s.matches("id:plot-card-1 >> id:plot-export").unwrap());
-    }
-    // The list scrolls to the newest plot: all of its card shows.
-    app.wait_until("the newest plot in view", long, |s| {
-        let list = s.layout("id:plot-list").ok().flatten().map(|n| n.bounds);
-        let card = s.layout("id:plot-card-1").ok().flatten().map(|n| n.bounds);
-        matches!((list, card), (Some(l), Some(c))
-            if c.origin.y.0 >= l.origin.y.0 - 1.0
-                && c.origin.y.0 + c.size.height.0 <= l.origin.y.0 + l.size.height.0 + 1.0)
-    })
-    .unwrap();
 
     // A script's plot unfolds a folded Console, so it shows (question 824).
     app.press("id:console-fold").unwrap();

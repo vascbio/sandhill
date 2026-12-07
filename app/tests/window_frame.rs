@@ -334,7 +334,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         (
             right,
             "right-track",
-            &["tab-ai", "tab-plots", "tab-viewer", "tab-help"][..],
+            &["tab-ai", "tab-viewer", "tab-help"][..],
         ),
     ] {
         let track = bounds(&app, &format!("id:{track_name}"));
@@ -633,10 +633,10 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     mac_against_the_line(&app);
     // An icon tab pressed twice is picked and fills the window; Escape
     // brings the others back.
-    app.press("id:tab-plots").unwrap();
-    app.press("id:tab-plots").unwrap();
+    app.press("id:tab-viewer").unwrap();
+    app.press("id:tab-viewer").unwrap();
     app.wait_until(
-        "Plots fills the window",
+        "the Viewer fills the window",
         long,
         width_is("right-column", 1470.0),
     )

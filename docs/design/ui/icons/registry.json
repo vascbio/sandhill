@@ -1159,17 +1159,6 @@
     "path": "icons/arrow-right.svg"
    }
   },
-  "chart": {
-   "file": "system/chart.svg",
-   "kind": "system",
-   "group": "plots",
-   "label": "Plots",
-   "paint": "stroke",
-   "source": {
-    "library": "lucide",
-    "path": "icons/chart-line.svg"
-   }
-  },
   "cellmap": {
    "file": "system/cellmap.svg",
    "kind": "system",

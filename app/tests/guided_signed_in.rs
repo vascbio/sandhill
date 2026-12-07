@@ -1,7 +1,8 @@
 //! A guided analysis opens its right column on the AI when an agent is
 //! signed in, and View → Guided Layout puts the AI back in front; with
-//! none signed in it opens on Plots, which `guided.rs` checks (Juanjose,
-//! 2026-11-29, question 390). On nsh's headless driver, against a
+//! none signed in it opens on the AI too, saying how to sign in, which
+//! `guided.rs` checks (Juanjose, 2026-11-29, question 390; 2026-12-07,
+//! question 821). On nsh's headless driver, against a
 //! test-owned sandhilld and a temporary home.
 //!
 //! Skips when sandhilld is missing. A file of its own, so its `HOME` is its
@@ -94,22 +95,23 @@ fn a_guided_analysis_opens_on_the_ai_when_an_agent_is_signed_in() {
     app.wait_for_gone("id:left-tabs", long).unwrap();
     app.wait_for_within("id:right-tabs", long).unwrap();
     app.wait_for_within("id:agents-pane", long).unwrap();
-    app.wait_for_gone("id:plots-pane", long).unwrap();
     assert_eq!(app.screen().count("id:agent-sign-in").unwrap(), 0);
+    assert!(!app.screen().matches("id:tab-plots").unwrap());
 
-    // Plots picked by hand stays; Full Layout keeps it, and Guided Layout
-    // puts the AI back in front.
-    app.press("id:tab-plots").unwrap();
-    app.wait_for_within("id:plots-pane", long).unwrap();
+    // Another tab picked by hand stays; Full Layout keeps it, and Guided
+    // Layout puts the AI back in front.
+    let viewer = "text:/^Web pages shown from the Console/";
+    app.press("id:tab-viewer").unwrap();
+    app.wait_for_within(viewer, long).unwrap();
     app.press("id:main-menu").unwrap();
     app.press("id:mm-guided-layout").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
-    app.wait_for_within("id:plots-pane", long).unwrap();
+    app.wait_for_within(viewer, long).unwrap();
     app.press("id:main-menu").unwrap();
     app.press("id:mm-guided-layout").unwrap();
     app.wait_for_gone("id:left-tabs", long).unwrap();
     app.wait_for_within("id:agents-pane", long).unwrap();
-    app.wait_for_gone("id:plots-pane", long).unwrap();
+    app.wait_for_gone(viewer, long).unwrap();
 
     drop(app);
     let _ = serve.kill();

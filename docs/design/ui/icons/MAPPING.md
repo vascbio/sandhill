@@ -91,7 +91,6 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `disk` | i-disk | `lucide/icons/hard-drive.svg` |  |
 | `previous` | i-left | `lucide/icons/arrow-left.svg` |  |
 | `next` | i-rt | `lucide/icons/arrow-right.svg` |  |
-| `chart` |  | `lucide/icons/chart-line.svg` |  |
 | `cellmap` |  | `lucide/icons/chart-scatter.svg` | A scatter chart: the cell map's button in Variables (Juanjose, 2026-12-04; docs/design/cell-map-plan.md). |
 | `fit` |  | `lucide/icons/scan.svg` | Four corners: the cell map's Fit, every cell in view again. |
 | `zoom` | i-zoom | `lucide/icons/zoom-in.svg` |  |

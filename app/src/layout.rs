@@ -5,9 +5,10 @@
 //! The left column shows one of Files, Variables, Git and Packages, picked
 //! by its icon tabs (the kernels moved to the device menu, Juanjose,
 //! 2026-11-29); the middle has the editor with the Console,
-//! Terminal and Jobs under it; the right column shows one of the AI, Plots,
-//! the Viewer and Help. The columns share the window's width 2 : 5 : 3, and
-//! the Console opens at 0.35 of the middle's height. Its fold button
+//! Terminal and Jobs under it; the right column shows one of the AI, the
+//! Viewer and Help (Plots went on 2026-12-07, question 847). The columns
+//! share the window's width 2 : 5 : 3, and the Console opens at 0.35 of the
+//! middle's height. Its fold button
 //! minimizes it to its tab bar and one input line, as every project window
 //! starts (Juanjose, 2026-11-29).
 //!
@@ -130,14 +131,16 @@ pub enum LeftTab {
 }
 
 /// The right column's icon tabs, in their order; the AI comes first.
+/// Plots was the second until Juanjose removed it (2026-12-07, question
+/// 847): a project saved on it opens on the AI, the rest as saved.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "lowercase")]
 pub enum RightTab {
     #[default]
+    #[serde(alias = "plots")]
     Ai,
-    Plots,
     Viewer,
     Help,
 }
@@ -498,9 +501,8 @@ impl Layout {
         }
     }
 
-    /// Picks a side column's tab and shows its column (the Guide's Show
-    /// Plots and its pages, Ask AI): another pane filling the window gives
-    /// it room again.
+    /// Picks a side column's tab and shows its column (the Guide's pages,
+    /// Ask AI): another pane filling the window gives it room again.
     pub fn open(&self, tab: impl Into<SideTab>) {
         let tab = tab.into();
         let column = match tab {

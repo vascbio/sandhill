@@ -704,12 +704,6 @@
         "i-rt"
       ]
     },
-    "chart": {
-      "file": "system/chart.svg",
-      "kind": "system",
-      "group": "plots",
-      "label": "Plots"
-    },
     "cellmap": {
       "file": "system/cellmap.svg",
       "kind": "system",

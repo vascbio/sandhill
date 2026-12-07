@@ -2,7 +2,7 @@
 //! and edge to edge (Juanjose's design, 2026-11-28,
 //! `docs/design/xcode-layout-plan.md`): Files, Variables, Git and Packages
 //! by icon tabs on the left, the editor and the Console in the
-//! middle, the AI, Plots, the Viewer and Help by icon tabs on the right.
+//! middle, the AI, the Viewer and Help by icon tabs on the right.
 //!
 //! The frames, bars, sizes and pane buttons are here; what each pane shows
 //! is `panes.rs`'s, and the editor's `cells.rs`'s.
@@ -1295,7 +1295,9 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
 
 /// The right column as Finder's sidebar, like the left, no line at its
 /// edge (Juanjose, 2026-11-29: "remove the grey vertical grey lines
-/// between column panes"; the backgrounds set the columns apart): the AI, Plots, the Viewer and Help by icon tabs (question 324;
+/// between column panes"; the backgrounds set the columns apart): the AI,
+/// the Viewer and Help by icon tabs (question 324; Plots went on
+/// 2026-12-07, question 847;
 /// Juanjose, 2026-11-29, replacing his note after stage 2 that gave it
 /// Welcome's page).
 fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
@@ -1319,7 +1321,6 @@ fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
             wb,
             vec![
                 ("chat", "tab-ai", Tab::Right(RightTab::Ai)),
-                ("chart", "tab-plots", Tab::Right(RightTab::Plots)),
                 ("viewer", "tab-viewer", Tab::Right(RightTab::Viewer)),
                 ("help", "tab-help", Tab::Right(RightTab::Help)),
             ],
@@ -1741,7 +1742,7 @@ pub fn strip_row() -> View {
 }
 
 /// The row under a side column's icon tabs that names its pane and holds
-/// its tools (Files, Git, Packages, Plots), and the AI's conversation row
+/// its tools (Files, Git, Packages), and the AI's conversation row
 /// (Juanjose's design for the window, 2026-11-28): 30 high at the default
 /// size, a line under it.
 pub fn pane_head_row() -> View {
