@@ -654,7 +654,7 @@ fn use_kept_index(project: &Path, work: &mut Work, folder: &Path) -> Result<()> 
 }
 
 /// How the worker watches the work folder's disk, and which R draws the
-/// Read quality figures.
+/// Read quality figures (RNA-seq's and ATAC-seq's).
 pub(crate) struct Watch {
     pub every: Duration,
     /// Tests raise the reserve; the run uses the settled one.
@@ -967,11 +967,11 @@ fn run_with_reference(
         stage(project, PipelineStage::Failed, &message)?;
         return Ok(());
     }
+    let r = rscript(project, &watch.rscript);
     if work.assay() == Assay::Atac {
         stage(project, PipelineStage::HandingOver, "")?;
-        super::atac_outputs::hand_over(project, work, star)
+        super::atac_outputs::hand_over(project, work, star, r.as_deref())
     } else {
-        let r = rscript(project, &watch.rscript);
         hand_over(project, work, found, star, r.as_deref())
     }
 }

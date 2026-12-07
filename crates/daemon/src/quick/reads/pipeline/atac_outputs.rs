@@ -454,7 +454,14 @@ pub(super) fn leave_out(project: &Path, sample: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn hand_over(project: &Path, work: &Work, bwa_index: Option<String>) -> Result<()> {
+/// Hands the finished run over: region counts, Read quality (its figures
+/// drawn with `rscript`) and both steps' records.
+pub(super) fn hand_over(
+    project: &Path,
+    work: &Work,
+    bwa_index: Option<String>,
+    rscript: Option<&Path>,
+) -> Result<()> {
     super::plain_dir(&project.join("results/peaks"))?;
     let active = work.active_samples();
     let mut outputs = files(project, &active, work.skip_group_tracks);
@@ -466,7 +473,7 @@ pub(super) fn hand_over(project: &Path, work: &Work, bwa_index: Option<String>) 
     } else {
         BTreeMap::new()
     };
-    let quality = atac_quality::measure(project, work, &active, &sizes)?;
+    let quality = atac_quality::measure(project, work, &active, &sizes, rscript)?;
     let version = |tool: &str| {
         work.plan
             .tools
@@ -668,10 +675,12 @@ pub(super) fn hand_over(project: &Path, work: &Work, bwa_index: Option<String>) 
                 GuidedStatus::Done
             };
             step.sentence = Some(quality.sentence.clone());
+            step.figures.clear();
             step.outputs = std::iter::once(quality.table.clone())
                 .chain(quality.multiqc_report.clone())
                 .chain(quality.ataqv_report.clone())
                 .collect();
+            step.set_figures(quality.figures.clone());
         }
         Ok(())
     })?;
@@ -681,8 +690,16 @@ pub(super) fn hand_over(project: &Path, work: &Work, bwa_index: Option<String>) 
     events::stage(project, PipelineStage::Done, &message)
 }
 
+/// Read quality after a run that stopped. Its figures aren't drawn: the
+/// step isn't recorded, and the failure shouldn't wait for R.
 pub(super) fn partial_quality(project: &Path, work: &Work) -> Result<()> {
     super::plain_dir(&project.join("results/peaks"))?;
-    atac_quality::measure(project, work, &work.active_samples(), &BTreeMap::new())?;
+    atac_quality::measure(
+        project,
+        work,
+        &work.active_samples(),
+        &BTreeMap::new(),
+        None,
+    )?;
     Ok(())
 }

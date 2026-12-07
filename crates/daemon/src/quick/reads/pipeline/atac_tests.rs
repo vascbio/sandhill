@@ -291,6 +291,15 @@ fn attempt(
     resume: bool,
     stop: &AtomicBool,
 ) -> std::result::Result<(), anyhow::Error> {
+    attempt_with(fixture, resume, stop, &quiet())
+}
+
+fn attempt_with(
+    fixture: &mut Fixture,
+    resume: bool,
+    stop: &AtomicBool,
+    watch: &run::Watch,
+) -> std::result::Result<(), anyhow::Error> {
     events::event(
         &fixture.project,
         "begin",
@@ -304,7 +313,7 @@ fn attempt(
         resume,
         stop,
         Some(&fixture.sources),
-        &quiet(),
+        watch,
     );
     run::finish(&fixture.project, &fixture.work, result.as_ref().err(), stop);
     result
@@ -350,6 +359,119 @@ fn a_reference_failure_before_nextflow_can_continue_once_the_worker_exits() {
     assert_eq!(stopped.failures[0].kind, PipelineFailureKind::Reference);
     assert!(!stopped.terminal_running);
     assert!(stopped.can_continue);
+}
+
+/// The R for figure tests: `SANDHILL_TEST_RSCRIPT`, else Homebrew's.
+fn test_rscript() -> Option<PathBuf> {
+    std::env::var_os("SANDHILL_TEST_RSCRIPT")
+        .map_or_else(|| PathBuf::from("/opt/homebrew/bin/Rscript"), PathBuf::from)
+        .canonicalize()
+        .ok()
+        .filter(|path| path.is_file())
+}
+
+#[test]
+fn atac_read_quality_draws_four_figures_with_r_and_records_them_on_the_step() {
+    let Some(rscript) = test_rscript() else {
+        eprintln!(
+            "skipping ATAC-seq Read quality's figures: R is needed (SANDHILL_TEST_RSCRIPT or /opt/homebrew/bin/Rscript)"
+        );
+        return;
+    };
+    let mut fixture = fixture(None, |script| script);
+    scenario(&fixture, &format!("{RESULTS}{TRACK}"), FIRST);
+    let watch = run::Watch {
+        rscript: run::Rscript::Use(rscript),
+        ..quiet()
+    };
+    attempt_with(&mut fixture, false, &AtomicBool::new(false), &watch).unwrap();
+    let project = &fixture.project;
+
+    // The made-up human measurements R read, beside Read quality's table.
+    let tables = project.join("results/peaks/read_quality_figures");
+    assert_eq!(
+        fs::read_to_string(tables.join("samples.tsv")).unwrap(),
+        "sample\tgroup\tpaired_end\tusable_fragments\tfrip\n\
+         control1\tControl arm\ttrue\t30000000\t0.6\n\
+         control2\tControl arm\ttrue\t30000000\t0.3\n\
+         treated1\tTest arm\ttrue\t\t\n"
+    );
+    assert!(
+        fs::read_to_string(tables.join("fragment_sizes.tsv"))
+            .unwrap()
+            .starts_with("sample\tlength\tcount\ncontrol1\t50\t100\ncontrol1\t180\t50\n")
+    );
+    assert!(
+        fs::read_to_string(tables.join("gene_starts.tsv"))
+            .unwrap()
+            .starts_with("sample\toffset\tsignal\ncontrol1\t-2500\t1\n")
+    );
+
+    let quality = atac_quality::saved(project).unwrap();
+    let expected = [
+        (
+            "results/figures/read-quality-fragment-sizes.png",
+            "Fragment sizes",
+        ),
+        (
+            "results/figures/read-quality-gene-starts.png",
+            "Signal around gene starts",
+        ),
+        (
+            "results/figures/read-quality-usable-fragments.png",
+            "Usable fragments per sample",
+        ),
+        (
+            "results/figures/read-quality-fragments-in-regions.png",
+            "Fragments in consensus regions",
+        ),
+    ];
+    let drawn: Vec<_> = quality
+        .figures
+        .iter()
+        .map(|figure| (figure.file.as_str(), figure.label.as_str()))
+        .collect();
+    assert_eq!(drawn, expected, "{:?}", quality.figure_notes);
+    assert!(
+        quality.figure_notes.is_empty(),
+        "{:?}",
+        quality.figure_notes
+    );
+    for (file, _) in expected {
+        let png = fs::read(project.join(file)).unwrap();
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "{file}");
+        let size = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+        assert_eq!((size(16), size(20)), (1600, 1200), "{file}");
+    }
+    // Nothing of R's is left beside the figures.
+    let left: Vec<_> = fs::read_dir(project.join("results/figures"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.starts_with("read-quality-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+
+    // Read quality's step records them, the Guide accepts them when it
+    // saves, and the report places them.
+    let analysis = guided::read(project).unwrap();
+    let step = analysis
+        .steps
+        .iter()
+        .find(|step| step.id == GuidedStepId::ReadQuality)
+        .unwrap();
+    assert_eq!(step.figures, quality.figures);
+    assert!(
+        step.figures
+            .iter()
+            .all(|figure| step.outputs.contains(&figure.file)),
+        "{:?}",
+        step.outputs
+    );
+    guided::save(project, analysis.clone()).unwrap();
+    let report = guided::report_text(&analysis, "2026-12-06");
+    for (file, label) in expected {
+        assert!(report.contains(&format!("![{label}]({file})")), "{report}");
+    }
 }
 
 #[test]
@@ -473,6 +595,27 @@ fn atac_stand_in_hands_over_counts_and_read_quality_and_deletes_the_work_folder(
         "sample\tusable_fragments\ncontrol1\t30000000\ncontrol2\t30000000\n"
     );
     let quality = atac_quality::saved(project).unwrap();
+    // Without R the figures are left out, each with its reason; the
+    // tables R would read are still written.
+    assert!(quality.figures.is_empty());
+    assert_eq!(quality.figure_notes.len(), 4, "{:?}", quality.figure_notes);
+    assert_eq!(
+        quality.figure_notes[3],
+        "Fragments in consensus regions skipped. Drawing them needs R: the analysis's, Sandhill's counting R, or one on this server."
+    );
+    assert!(
+        project
+            .join("results/peaks/read_quality_figures/samples.tsv")
+            .is_file()
+    );
+    // Reports saved before the figures still read.
+    let mut before = serde_json::to_value(&quality).unwrap();
+    before
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| !key.starts_with("figure"));
+    let before: sandhill_proto::AtacQuality = serde_json::from_value(before).unwrap();
+    assert!(before.figures.is_empty() && before.figure_notes.is_empty());
     assert_eq!(quality.samples[0].reads, Some(80_000_000));
     assert_eq!(quality.samples[0].trimmed, Some(31_012_000));
     assert_eq!(quality.samples[0].frip, Some(0.6));

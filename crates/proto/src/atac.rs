@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GuidedCheck, GuidedOutcome, PipelineStepState, ReadsSheet};
+use crate::{GuidedCheck, GuidedFigure, GuidedOutcome, PipelineStepState, ReadsSheet};
 
 pub const ATAC_COUNTS: &str = "results/peaks/region_counts.tsv";
 pub const ATAC_REGIONS: &str = "results/peaks/regions.bed";
@@ -278,6 +278,13 @@ pub struct AtacQuality {
     pub table: String,
     pub multiqc_report: Option<String>,
     pub ataqv_report: Option<String>,
+    /// The four figures base R drew into `results/figures` for the report;
+    /// the app draws its own on screen.
+    #[serde(default)]
+    pub figures: Vec<GuidedFigure>,
+    /// Why a figure wasn't drawn, one line each.
+    #[serde(default)]
+    pub figure_notes: Vec<String>,
 }
 
 impl AtacQuality {

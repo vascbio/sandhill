@@ -213,6 +213,8 @@ fn report(single_end: bool, one: bool) -> AtacQuality {
         table: "results/peaks/read_quality.tsv".into(),
         multiqc_report: Some(ATAC_MULTIQC.into()),
         ataqv_report: Some(ATAC_ATAQV.into()),
+        figures: Vec::new(),
+        figure_notes: Vec::new(),
     }
 }
 

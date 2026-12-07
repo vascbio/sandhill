@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use super::{Assay, SheetSample, Work, atac_outputs, quality};
 
+mod figures;
 mod tss;
 mod words;
 
@@ -390,11 +391,14 @@ fn multiqc_report(project: &Path) -> Option<String> {
     path.to_str().map(str::to_owned)
 }
 
+/// Measures every sample, draws Read quality's figures with `rscript` and
+/// saves the report.
 pub(super) fn measure(
     project: &Path,
     work: &Work,
     active: &[SheetSample],
     assignments: &BTreeMap<String, InPeaks>,
+    rscript: Option<&Path>,
 ) -> Result<AtacQuality> {
     let reference = &work.plan.reference.reference;
     let organism = if reference.origin.is_gencode() {
@@ -411,7 +415,7 @@ pub(super) fn measure(
     apply_tss(&mut samples, &source_samples, scores.as_ref());
     let (checks, advisories) = words::assess(&mut samples, organism);
     let has = |path: &str| project.join(path).is_file().then(|| path.into());
-    let quality = AtacQuality {
+    let mut quality = AtacQuality {
         sentence: words::sentence(&samples),
         samples,
         encode_tss: scores.is_some(),
@@ -421,7 +425,23 @@ pub(super) fn measure(
         table: TABLE.into(),
         multiqc_report: multiqc_report(project),
         ataqv_report: has(ATAC_ATAQV),
+        figures: Vec::new(),
+        figure_notes: Vec::new(),
     };
+    let groups = active
+        .iter()
+        .filter_map(|sample| {
+            let row = sample.atac.as_ref()?;
+            Some((sample.name.clone(), row.assignment.group.clone()))
+        })
+        .collect();
+    figures::draw(
+        project,
+        &mut quality,
+        &groups,
+        !assignments.is_empty(),
+        rscript,
+    );
     save(project, &quality)?;
     Ok(quality)
 }
@@ -573,6 +593,8 @@ mod tests {
             table: TABLE.into(),
             multiqc_report: None,
             ataqv_report: None,
+            figures: Vec::new(),
+            figure_notes: Vec::new(),
         };
         fs::write(
             project.join(QUALITY),
