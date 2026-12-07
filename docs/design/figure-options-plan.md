@@ -7,7 +7,7 @@ labelled and which, the text size, the axes and the titles. Written on
 recommended choice (below), and approved the plan the same day (question
 864), to be built now, in phases (section 8). Its settled decisions
 (section 7) were written into `docs/decisions/` that day. Once the first
-build was shown, Juanjose answered Q873–Q876 the same day (below).
+build was shown, Juanjose answered Q873–Q877 the same day (below).
 
 Drawings, light and dark:
 [`ui/figure-options/figure-options-page.html`](ui/figure-options/figure-options-page.html).
@@ -66,6 +66,13 @@ built (question 817); they are built (`report-slides-plan.md`).
   table and said "methods.txt: Could not read the table". A guided
   analysis now leaves its own files there (its sheet of reads and
   `methods.txt`) out of the tables it reads.
+- **Q877:** Read quality's bars size their bottom margin to the longest
+  sample name instead of a fixed 7.5 lines, never less than a quarter of
+  the picture's height (so the step's own 8 by 6 inch picture is
+  unchanged for ordinary names) nor more than half of it. On a 7 by 3
+  inch page the frame grows from a third of the height to 58%. It
+  applies to the quick count's and the full pipeline's Read quality, in
+  the step and in Save for a paper.
 
 ## Today, before this plan
 

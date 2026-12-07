@@ -345,7 +345,12 @@ by sentence); where an older plan differs, this wins.
   Nearby genes and Motifs by running their analysis again with its files
   written aside; the step's own pictures and files stay as they are, and
   a note under the settings says how the figure is drawn again
-  (Juanjose, 2026-12-07, question 874).
+  (Juanjose, 2026-12-07, question 874). Bulk RNA-seq's Read quality
+  bars, the quick count's and the full pipeline's, keep room under them
+  for the longest sample name, never less than a quarter of the
+  picture's height nor more than half of it: a short page for a paper
+  gives the bars most of its height, and the step's own picture stays
+  as it was for ordinary names (Juanjose, 2026-12-07, question 877).
 - A cell map is not a plot; a figure saved from one is drawn by R or
   Python, shows in the Console like any run, and opens in the plot
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell
