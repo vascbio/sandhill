@@ -22,6 +22,8 @@
 //!   `py-use-scsa CLUSTER` and `py-use-ai CLUSTER` (each suggestion's Use),
 //!   `py-database-cancel` and `py-database-download` (the review's Cancel
 //!   and Download);
+//! - ATAC-seq Pathways' Change…: `atac-regions every|promoters` (its
+//!   Regions pills);
 //! - Compare conditions' Change… (`change` opens and closes it), its
 //!   `compare-padj N`, `compare-lfc N`, `compare-min-cells N` (typed) and
 //!   `compare-apply` (Apply);
@@ -308,6 +310,14 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             field.set(arg.to_string());
         }
         "compare-apply" => wb.sc_close_compare_choices(true),
+        "atac-regions" => {
+            let promoters_only = match arg {
+                "every" => false,
+                "promoters" => true,
+                _ => return Err("atac-regions every|promoters".into()),
+            };
+            wb.quick_set_enrichment(|c| c.promoters_only = promoters_only);
+        }
         "py-method" => {
             let method = match arg {
                 "ora" => sandhill_proto::ScEnrichMethod::Ora,
