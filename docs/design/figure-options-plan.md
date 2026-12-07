@@ -7,8 +7,8 @@ labelled and which, the text size, the axes and the titles. Written on
 recommended choice (below), and approved the plan the same day (question
 864), to be built now, in phases (section 8). Its settled decisions
 (section 7) were written into `docs/decisions/` that day. Once the first
-build was shown, Juanjose answered Q873–Q877 and Q879 the same day
-(below).
+build was shown, Juanjose answered Q873–Q877, Q879, Q886 and Q887 the
+same day (below).
 
 Drawings, light and dark:
 [`ui/figure-options/figure-options-page.html`](ui/figure-options/figure-options-page.html).
@@ -88,6 +88,14 @@ built (question 817); they are built (`report-slides-plan.md`).
   margin leaves room for the last slanted names. The full pipeline's
   read pairs no longer lose their bars when every aligned share is a
   whole number (R read them as integers and the product overflowed).
+- **Q886:** ATAC-seq's two line charts (fragment sizes, signal around
+  gene starts) stay as they are, with no quarter floor.
+- **Q887:** ATAC-seq's two bar charts drop the quarter floor: the room
+  under them holds the longest sample name alone, still at most half the
+  page; RNA-seq keeps its rule. For ordinary names (Vehicle_1 to DHT_3)
+  the bottom is 0.67 in on any page: on the step's 8 by 6 inch picture
+  the bars get 79% of the height (66% with Q879's floor, 73% before
+  Q879), and on 7 by 3 inches 59% (56% with the floor, 45% before).
 
 ## Today, before this plan
 
