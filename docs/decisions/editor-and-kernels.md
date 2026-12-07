@@ -383,6 +383,18 @@ by sentence); where an older plan differs, this wins.
   the most significant rows that do are drawn, with a line saying so.
   Its colour bar's numbers keep apart (Juanjose, 2026-12-07,
   question 897).
+- PubOmixR itself gets the fixes Sandhill works around: a p-value colour
+  bar never repeating a label, the volcano's group names when no gene
+  passes the cutoff, and the size legend below, in a new version 0.3.1;
+  Juanjose approves its push separately, and Sandhill keeps its own
+  fixes until 0.3.1 is pinned (Juanjose, 2026-12-07, Q909). The
+  single-cell R Guide's and the Python Guide's volcanoes also name their
+  two groups over their two sides, in the colours of their down and up
+  dots (Q910).
+- A volcano's dot-size legend is titled "Mean normalized count" (Bulk
+  RNA-seq) or "Mean normalized reads" (Bulk ATAC-seq, whose dots are
+  regions), and its keys are real counts (10, 100, 1,000) while the dot
+  sizes stay on the log scale (Juanjose, 2026-12-07, Q911).
 - A cell map is not a plot; a figure saved from one is drawn by R or
   Python, shows in the Console like any run, and opens in the plot
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell

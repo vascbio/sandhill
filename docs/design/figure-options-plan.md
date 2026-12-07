@@ -738,3 +738,8 @@ slides, and an AI setting the options for you.
   relabels the pathway dot plot, the GSEA plots and Explore's terms dot
   plot. The volcano names a group over its half when PubOmixR leaves the
   name out because no gene passes the fold change cutoff on that side.
+- **Q909–Q911.** PubOmixR 0.3.1 takes those two fixes and the size
+  legend's title as a parameter; Sandhill keeps its own until 0.3.1 is
+  pinned. The volcano's dot-size legend says "Mean normalized count"
+  (RNA-seq) or "Mean normalized reads" (ATAC-seq), with real counts as
+  its keys; Dots "By average" keeps it, the other Dots have none.

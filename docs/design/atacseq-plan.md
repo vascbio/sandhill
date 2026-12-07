@@ -722,6 +722,37 @@ question 8.
 - the result is a heatmap of motifs enriched in each bin, and a table with
   each motif's transcription factor and adjusted p.
 
+**Motifs against the genome** (Juanjose, 2026-12-07, Q903–Q908;
+`docs/design/motifs-against-the-genome-plan.md`). Motifs by bin compares
+the bins with each other, so a factor whose motif sits in every open
+region (FOXA1 in LNCaP) never stands out there. The step also asks which
+motifs are more common in the open regions than in the rest of the
+genome, always, with no setting (Q907):
+- 20,000 of the consensus regions on the chromosomes (sequences of at
+  least 1 Mb), picked at random with the step's seed, the same ones every
+  time (Q903); each read as the 200 bases around its summit;
+- against monaLisa's genome background, which follows HOMER's: for each
+  region two random stretches of the same length from the chromosomes
+  outside the open regions (Q904), one of each two kept so that their GC
+  content matches the regions', then weighed by GC; the same JASPAR 2024
+  motifs (one per factor for human, Q888) and monaLisa's Fisher test,
+  p-values adjusted for the motifs tested;
+- the opened, unchanged and closed regions, up to 5,000 of each, tested
+  the same way, in the table only (Q905);
+- a second figure, "Motifs in all open regions, against the genome": for
+  the 15 strongest rows, the share of regions with the motif against the
+  share of genome stretches, and how many times more common; motifs that
+  are nearly the same DNA word (monaLisa's motif similarity, 0.75 or more)
+  share one row, named by their family or their factors (Q906);
+- a second table, `motifs_vs_genome.csv`, every motif with its row; a
+  line of the step's sentence, a slide and a script drawing the figure
+  from that table; Motifs by bin gains the subtitle "Each bin against the
+  other bins".
+
+On LNCaP's 205,757 regions the check took 1.5 minutes and 8.4 GB on 4
+cores (the whole genome is read into memory, about 3 GB); all regions
+would take 12 minutes and 33 GB.
+
 JASPAR2024's package downloads JASPAR's database, 11,755,520 bytes, on first
 use (**read**); Sandhill fetches it once into the analysis, after a line
 saying so and its review, like Pathways' gene set libraries, so results
@@ -978,7 +1009,9 @@ folder, CUT&Tag, CUT&RUN and ChIP-seq, clusters, and public FASTQ.
   sample by ×1.5, from the 3 h 34 min left without building the index.
   Picard's 27.9 to 29.0 GB peak was the same for every sample, so the most
   memory one step needs should stay about the same. The Guide's R steps:
-  minutes each, Motifs 10 to 30 minutes on 10,000 regions (section 7).
+  minutes each, Motifs 10 to 30 minutes on 10,000 regions (section 7;
+  measured on LNCaP: 41 seconds, and 1.5 minutes more against the
+  genome).
 
 ### The gates
 
@@ -1015,7 +1048,10 @@ If it fails, building stops and the numbers go to Juanjose.
   paper found 73,415 and 29,993 with another method), judged with
   question 789's cutoffs: adjusted p below 0.05 and more than 2-fold;
 - in the most-opened bin, an androgen-receptor motif (JASPAR's AR, or the
-  near-identical GR and PR motifs) and FOXA1 are among the top 10;
+  near-identical GR and PR motifs) is among the top 10; FOXA1's row is
+  among the top 5 of Motifs against the genome (Juanjose, 2026-12-07,
+  Q908, which replaced FOXA1 in the most-opened bin: it opens with R1881
+  no more than elsewhere, Q889);
 - regions near known androgen-driven genes (KLK3, TMPRSS2, FKBP5) are among
   the opened ones; Juanjose judges the biology, as for single-cell's cell
   types.

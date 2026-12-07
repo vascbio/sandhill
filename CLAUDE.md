@@ -78,6 +78,12 @@ like PR and CI.
   titles), set in the step and carried into the report, slides and
   scripts; approved by Juanjose on 2026-12-07 (Q831–Q835, question 864);
   built in phases. Drawings in `docs/design/ui/figure-options/`.
+- `docs/design/motifs-against-the-genome-plan.md`: the Bulk ATAC-seq
+  Guide's Motifs step also tests every motif in 20,000 open regions
+  against the rest of the genome, with its own figure and table, so a
+  factor open everywhere (FOXA1 in LNCaP) shows; approved by Juanjose on
+  2026-12-07 (Q903–Q908). Drawing in
+  `docs/design/ui/motifs-against-the-genome/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

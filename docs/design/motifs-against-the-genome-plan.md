@@ -1,9 +1,9 @@
-# Motifs against the genome (proposal)
+# Motifs against the genome
 
-A proposal for the Bulk ATAC-seq Guide's Motifs step, asked for by
-Juanjose on 2026-12-07 (Q897, after Q889). **Not built.** Once approved
-it becomes a section of `docs/design/atacseq-plan.md` (section 7,
-Motifs). Numbers were measured on the saved LNCaP results (GSE247591,
+A plan for the Bulk ATAC-seq Guide's Motifs step, asked for by Juanjose on
+2026-12-07 (Q897, after Q889) and **approved by him the same day
+(Q903–Q908)**; the approved design is also section 7 of
+`docs/design/atacseq-plan.md` (Motifs). Numbers were measured on the saved LNCaP results (GSE247591,
 human) on the lab server, read-only. The mock picture is
 `docs/design/ui/motifs-against-the-genome/mock-lncap.png`.
 
@@ -22,8 +22,9 @@ than in the rest of the genome?**
   regions, the same ones every time (choice 1).
 - **Window:** the 200 bases around each region's summit, as Motifs by bin.
 - **Background:** for each region, two random stretches of the genome of
-  the same length, outside the open regions, weighed so their GC content
-  (the share of G and C letters) matches the open regions'. This is
+  the same length, outside the open regions; one of each two is kept so
+  that their GC content (the share of G and C letters) matches the open
+  regions', and the rest of the difference is weighed out. This is
   monaLisa's genome background, which follows HOMER's.
 - **Motifs and test:** the same as Motifs by bin: JASPAR 2024's motifs,
   one per factor (human first, Q888), and monaLisa's test (Fisher's
@@ -42,9 +43,9 @@ than in the rest of the genome?**
 | All 205,002 | 12 minutes | 33 GB |
 | Three groups of 5,000 (choice 3) | 1.1 minutes | 6.9 GB |
 
-About 3 GB of the memory is the genome read in whole; the build can
-read the random stretches straight from the genome file instead. The
-app waits at most 10 minutes for an answer from R.
+About 3 GB of the memory is the genome, which monaLisa's genome
+background reads in whole; the step frees it as soon as the check ends.
+The app waits at most 10 minutes for an answer from R.
 
 ## What LNCaP shows
 
@@ -98,3 +99,19 @@ were higher (FOXA1 about 4 times), but FOXA1 stands out in both.
 6. **The LNCaP gate (Q889).** *Recommended:* FOXA1's row among the top
    5 against the genome, and AR, GR or PR among the top 10 of the
    most-opened bin. Both pass on LNCaP.
+
+## Juanjose's answers (2026-12-07)
+
+Every recommended answer:
+- **Q903.** 20,000 open regions picked at random, the same ones every
+  time (a fixed seed).
+- **Q904.** The background is the genome outside the open regions only.
+- **Q905.** Opened, unchanged and closed regions against the genome go in
+  the table only, with no figure.
+- **Q906.** Near-identical motifs share one row of the figure.
+- **Q907.** It always runs with Motifs, with no setting.
+- **Q908.** The LNCaP gate: FOXA1's row among the top 5 against the
+  genome, and one of AR, GR or PR among the top 10 of the most-opened
+  bin.
+- **Q910**, with it: Motifs loads PubOmixR's style itself, so its figures
+  look the same whatever ran before.

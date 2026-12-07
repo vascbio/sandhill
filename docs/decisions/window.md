@@ -650,7 +650,13 @@ differs, this wins.
   2-fold. Motifs bins closed and opened regions apart (two and three bins)
   and reads at most 2,000 regions from each. Pathways uses the nearest gene
   of every changed region by default, with only regions at promoters as a
-  choice, and offers no GSEA for regions. The report has an ATAC-seq
+  choice, and offers no GSEA for regions. Motifs also tests every motif in
+  20,000 open regions picked the same way every time against the genome
+  outside the open regions (monaLisa's genome background), always, with
+  no setting; the opened, unchanged and closed regions against the genome
+  go in its table only; near-identical motifs share one row of its
+  figure; and it loads PubOmixR's style itself (Juanjose, 2026-12-07,
+  Q903–Q907, Q910, `docs/design/motifs-against-the-genome-plan.md`). The report has an ATAC-seq
   methods card. Find changed regions' volcano labels each gene once, at
   its most significant changed region, and never an unchanged region
   (Juanjose, 2026-12-06, question 829).
