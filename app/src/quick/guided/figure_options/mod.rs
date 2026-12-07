@@ -138,6 +138,27 @@ fn same_figure(request: &QuickRequest, plot: QuickPlot, table: &str) -> bool {
     matches!(request, QuickRequest::Plot { plot: p, table: t, .. } if *p == plot && t == table)
 }
 
+/// Whether the figure the panel opened on is still recorded as it was:
+/// the same request, its settings unchanged but for the options. A step
+/// run again, or new cutoffs, make Keep refuse.
+pub fn still_current(analysis: &GuidedAnalysis, panel: &Panel) -> bool {
+    figure_request(analysis, panel.step, &panel.file).is_some_and(|(_, request)| {
+        let QuickRequest::Plot {
+            plot,
+            table,
+            settings,
+            ..
+        } = request
+        else {
+            return false;
+        };
+        let mut plain = (**settings).clone();
+        plain.figure = None;
+        plain.colours = None;
+        *plot == panel.plot && *table == panel.table && plain == panel.settings
+    })
+}
+
 /// Whether a saved figure has options, and they are the user's own.
 pub fn figure_has_options(analysis: &GuidedAnalysis, id: GuidedStepId, file: &str) -> Option<bool> {
     if !super::slides_report(analysis) {
@@ -783,6 +804,24 @@ impl Workbench {
             return;
         }
         if !panel.can_keep() {
+            return;
+        }
+        let current = self
+            .with_quick_untracked(|q| {
+                q.analysis
+                    .as_ref()
+                    .is_some_and(|a| still_current(a, &panel))
+            })
+            .unwrap_or(false);
+        if !current {
+            self.update_quick(|q| {
+                if let Some(p) = q.figure_options.as_mut() {
+                    p.note = Some(
+                        "The step ran again since these options opened. Cancel, then open Options… again."
+                            .into(),
+                    );
+                }
+            });
             return;
         }
         self.update_quick(|q| {

@@ -340,6 +340,14 @@ impl Workbench {
         self.update_quick(|q| {
             q.busy = Some(busy);
             q.running = Some((session.clone(), step_id.or(q.step_open)));
+            // A step that runs again makes its figures anew: its figure's
+            // options panel closes rather than keep a preview of the old.
+            if q.figure_options
+                .as_ref()
+                .is_some_and(|p| Some(p.step) == step_id.or(q.step_open))
+            {
+                q.figure_options = None;
+            }
             q.stopped = None;
             q.progress = None;
             q.error = None;

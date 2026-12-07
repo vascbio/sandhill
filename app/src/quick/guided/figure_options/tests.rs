@@ -427,3 +427,27 @@ fn new_colours_draw_every_figure_with_options_in_the_project_again() {
         .is_some()
     );
 }
+
+#[test]
+fn keep_refuses_once_the_figure_was_made_anew() {
+    let mut analysis = analysis();
+    let p = panel(&analysis, QuickPlot::Volcano, "t_r1881");
+    assert!(still_current(&analysis, &p));
+    // Options kept since don't count: only the request's own settings.
+    let mut kept = analysis.clone();
+    apply_keep(&mut kept, &p, &p.file.clone());
+    assert!(still_current(&kept, &p));
+    // New cutoffs.
+    let changed = step_mut(&mut analysis, GuidedStepId::Changed).unwrap();
+    for request in &mut changed.requests {
+        if let QuickRequest::Plot { settings, .. } = request {
+            settings.cutoffs.lfc = 2.0;
+        }
+    }
+    assert!(!still_current(&analysis, &p));
+    // The step ran again with another method: another table.
+    let mut rerun = kept.clone();
+    let changed = step_mut(&mut rerun, GuidedStepId::Changed).unwrap();
+    changed.requests.clear();
+    assert!(!still_current(&rerun, &p));
+}

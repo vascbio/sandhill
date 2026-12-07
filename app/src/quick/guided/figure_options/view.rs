@@ -87,7 +87,7 @@ pub fn panel(s: &Shown, panel: &Panel) -> View {
         .p(px(look::GAP_8))
         .border_1()
         .border_color(p.line)
-        .rounded(px(12.0))
+        .rounded(px(look::RADIUS))
         .test_id("figure-options")
         .child(head)
         .child(body);

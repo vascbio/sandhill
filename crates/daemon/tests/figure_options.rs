@@ -519,3 +519,46 @@ stopifnot(is.null(grDevices::dev.list()))
         "a copy for a paper",
     );
 }
+
+#[test]
+fn sandhills_colours_written_out_draw_the_same_pictures_as_none() {
+    // A script names every colour, Sandhill's included (group_colours
+    // too); its MA plot and PCA must match the step's, drawn with none.
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{COUNTS}{}",
+        r##"
+dir.create("same", showWarnings = FALSE)
+draw <- function(plot, table, s, name) {
+  set.seed(1)
+  sandhill_quick(list(action = "plot", plot = plot, table = table, settings = s,
+                      figure_directory = file.path(getwd(), "same"), figure_prefix = "t",
+                      figure_name = name, figure_label = name,
+                      figure_relative = ".sandhill/figure-preview", figure_quiet = TRUE))
+}
+written <- c(higher = "#E41A1C", higher_light = "#FB9A99", lower = "#1F78B4",
+             lower_light = "#A6CEE3", unchanged = "grey70")
+same <- function(a, b) identical(unname(tools::md5sum(file.path("same", paste0("t-", a, ".png")))),
+                                 unname(tools::md5sum(file.path("same", paste0("t-", b, ".png")))))
+draw("ma", "res", settings, "ma-none")
+s <- settings
+s$colours <- as.list(written)
+draw("ma", "res", s, "ma-written")
+stopifnot(same("ma-none", "ma-written"))
+for (plot in c("pca", "library_sizes")) {
+  draw(plot, "counts", quality, paste0(plot, "-none"))
+  s <- quality
+  s$colours <- as.list(written)
+  s$colours$groups <- list(Vehicle = "#1F77B4", R1881 = "#FF7F0E")
+  draw(plot, "counts", s, paste0(plot, "-written"))
+  stopifnot(same(paste0(plot, "-none"), paste0(plot, "-written")))
+}
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &["jsonlite", "ggplot2", "ggrepel", "ggsci", "PubOmixR", "png"],
+        "Sandhill's colours written out",
+    );
+}

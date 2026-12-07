@@ -19,7 +19,8 @@ use std::time::Duration;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedFigure, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStepId,
     Known, QuickCard, QuickCardTable, QuickComparison, QuickCutoffs, QuickDifferentialInfo,
-    QuickPlot, QuickRequest, QuickSettings, QuickTableKind,
+    QuickPlot, QuickRequest, QuickSettings, QuickTableKind, SessionInfo, SessionPlots, SessionRuns,
+    SessionStatus,
 };
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -260,6 +261,35 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
         folder
             .join(".sandhill/figure-preview/find-changed-genes-volcano-trt-vs-ctrl.png")
             .is_file()
+    );
+    // Drawn only into its file, in the real kernel: no plot reached the
+    // session's plots, and no run the Console shows names the preview.
+    let sessions: Vec<SessionInfo> = recovery::call(&socket, Call::ListSessions);
+    let session = sessions
+        .iter()
+        .find(|s| s.status == SessionStatus::Running)
+        .expect("the project's R");
+    let plots: SessionPlots = recovery::call(
+        &socket,
+        Call::SessionPlots {
+            session: session.id.clone(),
+            limit: None,
+        },
+    );
+    assert!(plots.plots.is_empty(), "{} plots", plots.plots.len());
+    let runs: SessionRuns = recovery::call(
+        &socket,
+        Call::SessionRuns {
+            session: session.id.clone(),
+            limit: Some(100),
+        },
+    );
+    assert!(
+        !runs
+            .runs
+            .iter()
+            .any(|r| r.code.contains("figure-preview") || r.code.contains("quiet = TRUE")),
+        "a preview showed in the Console"
     );
     // Cancel leaves the figure's file and the record as they were.
     let before = record(&folder);
