@@ -563,3 +563,189 @@ async fn an_atac_analysis_describes_its_tracks_genes_and_open_regions() {
     assert_eq!(far.total, 3);
     assert_eq!(far.regions.len(), 2, "the two 100 bases apart are one");
 }
+
+/// Find changed regions' step on record in `project`, its results table
+/// written with `rows` (`region_id`, nearest gene, place, log2 fold
+/// change, adjusted p), made-up numbers on human chromosomes.
+fn changed_step(project: &std::path::Path, rows: &[(&str, &str, &str, f64, &str)]) {
+    let table = "region_counts_deseq2_R1881_vs_Vehicle";
+    let mut csv = String::from(
+        "\"region_id\",\"nearest_gene\",\"nearest_gene_id\",\"distance_to_start\",\"place\",\"baseMean\",\"log2FoldChange\",\"lfcSE\",\"stat\",\"pvalue\",\"padj\"\n",
+    );
+    for (id, gene, place, fold, padj) in rows {
+        csv.push_str(&format!(
+            "\"{id}\",\"{gene}\",\"ENSG0\",-100,\"{place}\",50,{fold},0.2,3,1e-5,{padj}\n"
+        ));
+    }
+    std::fs::write(project.join(format!("results/{table}.csv")), csv).unwrap();
+    let path = project.join(".sandhill/analysis.json");
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let factor = serde_json::json!({
+        "name": "Group", "levels": ["Vehicle", "R1881"],
+        "assignments": [["V1", "Vehicle"], ["R1", "R1881"]],
+    });
+    record["steps"] = serde_json::json!([{
+        "id": "changed",
+        "status": "done",
+        "outputs": [format!("results/{table}.csv")],
+        "requests": [
+            {"action": "differential", "table": "region_counts", "settings": {
+                "method": "deseq2",
+                "design": {"formula": "~ Group", "factors": [factor]},
+                "gene": "region_id", "label": "nearest_gene",
+                "samples": ["R1", "V1"],
+                "cutoffs": {"padj": 0.05, "lfc": 1.0},
+                "outputs": [{"name": table, "comparison": {"higher": "R1881", "lower": "Vehicle"},
+                             "contrast": {"kind": "levels", "factor": "Group", "higher": "R1881", "lower": "Vehicle"}}],
+                "normalized": "region_counts_deseq2_normalized",
+                "directory": "results",
+            }},
+        ],
+    }]);
+    std::fs::write(&path, serde_json::to_vec_pretty(&record).unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn an_atac_analysis_lists_its_changed_regions() {
+    use sandhill_proto::{
+        SignalChangeFilter, SignalChangeOrder, SignalChangedPage, SignalChangedRegions,
+    };
+    let dir = common::tempdir().unwrap();
+    let (project, _) = atac_analysis(dir.path());
+    let daemon = TestDaemon::start(dir.path()).await;
+    let client = daemon.client().await;
+    let path = project.to_string_lossy().into_owned();
+    let page = |filter, order, offset, find: Option<&str>| Call::SignalChanged {
+        project: path.clone(),
+        filter,
+        order,
+        offset,
+        limit: 2,
+        find: find.map(str::to_owned),
+    };
+
+    // Before Find changed regions has run, there is nothing to list.
+    let before: SignalChangedPage = client
+        .call(page(
+            SignalChangeFilter::All,
+            SignalChangeOrder::Biggest,
+            0,
+            None,
+        ))
+        .await
+        .unwrap();
+    assert!(!before.ran);
+
+    changed_step(
+        &project,
+        &[
+            (
+                "chr6:35601205-35601988",
+                "FKBP5",
+                "Other intron",
+                3.5,
+                "3e-212",
+            ),
+            (
+                "chr19:50850403-50851090",
+                "KLK3",
+                "Between genes",
+                3.27,
+                "1e-187",
+            ),
+            (
+                "chr4:68566311-68566902",
+                "UGT2B17",
+                "Promoter",
+                -2.76,
+                "8e-131",
+            ),
+            (
+                "chr21:41544301-41545030",
+                "TMPRSS2",
+                "Between genes",
+                3.0,
+                "6e-164",
+            ),
+            ("chr1:1001-1500", "A", "Promoter", 0.5, "1e-9"),
+            ("chr1:2001-2500", "B", "Promoter", 2.0, "NA"),
+        ],
+    );
+    let first: SignalChangedPage = client
+        .call(page(
+            SignalChangeFilter::All,
+            SignalChangeOrder::Biggest,
+            0,
+            Some("chr19:50850403-50851090"),
+        ))
+        .await
+        .unwrap();
+    assert!(first.ran);
+    assert_eq!(
+        (first.higher.as_str(), first.lower.as_str()),
+        ("R1881", "Vehicle")
+    );
+    assert_eq!((first.opened, first.closed, first.total), (3, 1, 4));
+    let genes: Vec<&str> = first.rows.iter().map(|r| r.gene.as_str()).collect();
+    assert_eq!(genes, ["FKBP5", "KLK3"], "biggest change first");
+    assert_eq!(first.found, Some(1));
+    assert_eq!(
+        (
+            first.rows[1].chromosome.as_str(),
+            first.rows[1].start,
+            first.rows[1].end
+        ),
+        ("chr19", 50_850_402, 50_851_090)
+    );
+    let certain: SignalChangedPage = client
+        .call(page(
+            SignalChangeFilter::Opened,
+            SignalChangeOrder::Certain,
+            1,
+            None,
+        ))
+        .await
+        .unwrap();
+    let genes: Vec<&str> = certain.rows.iter().map(|r| r.gene.as_str()).collect();
+    assert_eq!(
+        genes,
+        ["KLK3", "TMPRSS2"],
+        "most certain first, opened only"
+    );
+
+    let row: SignalChangedRegions = client
+        .call(Call::SignalChangedIn {
+            project: path.clone(),
+            chromosome: "chr4".into(),
+            start: 68_500_000,
+            end: 68_600_000,
+            columns: 1_360,
+        })
+        .await
+        .unwrap();
+    assert_eq!(row.total, 1);
+    assert!(!row.regions[0].opened);
+
+    // Run again with another result: the list follows.
+    changed_step(
+        &project,
+        &[(
+            "chr19:50850403-50851090",
+            "KLK3",
+            "Between genes",
+            1.2,
+            "0.01",
+        )],
+    );
+    let again: SignalChangedPage = client
+        .call(page(
+            SignalChangeFilter::All,
+            SignalChangeOrder::Biggest,
+            0,
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!((again.opened, again.closed, again.total), (1, 0, 1));
+}

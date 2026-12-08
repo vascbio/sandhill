@@ -24,6 +24,7 @@ use sandhill_proto::{
 use serde::{Deserialize, Serialize};
 
 use super::{counts, pipeline, run};
+use crate::csv_line::fields as csv_fields;
 use crate::quick::{guided, run as quick_run};
 
 /// The changed genes' job, which also finds it among the jobs.
@@ -899,27 +900,6 @@ pub(crate) fn run_changed(
     }
     let changed = compare_changed(project, settings, samples)?;
     Ok(changed)
-}
-
-/// One CSV line's fields, as R's `write.csv` writes them.
-fn csv_fields(line: &str) -> Vec<String> {
-    let mut fields = Vec::new();
-    let mut field = String::new();
-    let mut quoted = false;
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' if quoted && chars.peek() == Some(&'"') => {
-                field.push('"');
-                chars.next();
-            }
-            '"' => quoted = !quoted,
-            ',' if !quoted => fields.push(std::mem::take(&mut field)),
-            c => field.push(c),
-        }
-    }
-    fields.push(field);
-    fields
 }
 
 /// A gene's log2 fold change and adjusted p, as a results table has them.

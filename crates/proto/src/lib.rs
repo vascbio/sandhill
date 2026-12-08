@@ -932,6 +932,35 @@ pub enum Call {
         end: u32,
         columns: u32,
     },
+    /// The changed regions of Find changed regions in the ATAC-seq
+    /// analysis in `project` (its first comparison), as the step's cutoffs
+    /// count them: `limit` rows (at most [`SIGNAL_MAX_ROWS`]) from
+    /// `offset` in `order` among those in `filter`; and where the region
+    /// whose id is `find` is in that list. Returns [`SignalChangedPage`].
+    SignalChanged {
+        project: String,
+        #[serde(default)]
+        filter: SignalChangeFilter,
+        #[serde(default)]
+        order: SignalChangeOrder,
+        #[serde(default)]
+        offset: u32,
+        #[serde(default)]
+        limit: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        find: Option<String>,
+    },
+    /// The changed regions of `project` overlapping `start..end` of
+    /// `chromosome`, neighbours of the same direction closer than one of
+    /// `columns` joined, at most [`SIGNAL_MAX_REGIONS`]. Returns
+    /// [`SignalChangedRegions`].
+    SignalChangedIn {
+        project: String,
+        chromosome: String,
+        start: u32,
+        end: u32,
+        columns: u32,
+    },
     /// Read a bounded AnnData preview without loading the expression matrix.
     /// Returns [`H5adSummary`].
     DescribeH5ad {

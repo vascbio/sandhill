@@ -188,6 +188,124 @@ pub struct SignalRegions {
     pub total: u32,
 }
 
+/// The most rows [`crate::Call::SignalChanged`] answers at once.
+pub const SIGNAL_MAX_ROWS: u32 = 1000;
+
+/// Which changed regions the Signal's list shows (section 5).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum SignalChangeFilter {
+    #[default]
+    All,
+    /// More signal in the comparison's first group.
+    Opened,
+    /// Less.
+    Closed,
+}
+
+/// The order of the Signal's list (question GB4, Q943).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum SignalChangeOrder {
+    /// The biggest change first, by the size of the log2 fold change.
+    #[default]
+    Biggest,
+    /// The most certain first, by the adjusted p-value.
+    Certain,
+}
+
+/// One changed region of Find changed regions' table.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SignalChange {
+    /// The region's id as the table has it, `chr19:50850403-50851090`.
+    pub id: String,
+    pub chromosome: String,
+    /// 0-based, the end excluded.
+    pub start: u32,
+    pub end: u32,
+    /// The log2 fold change: above zero opened, below closed.
+    pub fold: f64,
+    /// The adjusted p-value; 0 where it is below what a number can hold.
+    pub padj: f64,
+    /// Nearby genes' nearest gene, when the table carries it.
+    #[serde(default)]
+    pub gene: String,
+    /// Where the region falls, as Nearby genes says it ("Promoter",
+    /// "First intron", "Between genes").
+    #[serde(default)]
+    pub place: String,
+    /// From the nearest gene's start, in bases (negative before it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance: Option<i64>,
+}
+
+/// The answer to [`crate::Call::SignalChanged`]: a page of the changed
+/// regions in the order and filter asked for.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SignalChangedPage {
+    /// Find changed regions has run and its table was read; when false
+    /// the rest is empty.
+    pub ran: bool,
+    /// The comparison's table, as the Guide names it, and its file.
+    #[serde(default)]
+    pub table: String,
+    #[serde(default)]
+    pub file: String,
+    /// The comparison: `higher` against `lower` ("R1881" against
+    /// "Vehicle"); opened means more signal in `higher`.
+    #[serde(default)]
+    pub higher: String,
+    #[serde(default)]
+    pub lower: String,
+    /// The cutoffs the step used: adjusted p below `padj`, and the size of
+    /// the log2 fold change above `lfc`.
+    #[serde(default)]
+    pub padj: f64,
+    #[serde(default)]
+    pub lfc: f64,
+    /// The changed regions in each direction, whatever the filter.
+    #[serde(default)]
+    pub opened: u32,
+    #[serde(default)]
+    pub closed: u32,
+    /// The rows in the filter.
+    #[serde(default)]
+    pub total: u32,
+    /// The place of `rows[0]` in the filter's order.
+    #[serde(default)]
+    pub offset: u32,
+    #[serde(default)]
+    pub rows: Vec<SignalChange>,
+    /// Where the region asked for with `find` is in this order and
+    /// filter, when it is in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<u32>,
+    /// The table's size and date: a change means the step ran again.
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub mtime_ms: i64,
+}
+
+/// A changed region drawn in the Changed regions row, neighbours of the
+/// same direction closer than a column joined.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SignalChangedBar {
+    pub start: u32,
+    pub end: u32,
+    pub opened: bool,
+}
+
+/// The answer to [`crate::Call::SignalChangedIn`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SignalChangedRegions {
+    /// Find changed regions has run.
+    pub ran: bool,
+    pub regions: Vec<SignalChangedBar>,
+    /// How many changed regions overlap the window.
+    pub total: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

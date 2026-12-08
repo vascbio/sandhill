@@ -233,14 +233,6 @@ fn the_numbers_are_kept_until_a_table_changes() {
     assert!(project.join(GENES).is_file());
 }
 
-#[test]
-fn csv_fields_read_rs_quoting() {
-    assert_eq!(
-        csv_fields(r#""gene_id","x, y","say ""hi""",1.5,"#),
-        ["gene_id", "x, y", r#"say "hi""#, "1.5", ""]
-    );
-}
-
 fn settings(reduced: Option<&str>) -> QuickDeSettings {
     let samples: Vec<String> = ["S1", "S2", "S3", "S4", "S5", "S6"]
         .map(String::from)

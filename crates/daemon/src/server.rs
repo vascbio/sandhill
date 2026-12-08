@@ -1326,6 +1326,44 @@ impl Daemon {
                 })
                 .await?,
             )?,
+            Call::SignalChanged {
+                project,
+                filter,
+                order,
+                offset,
+                limit,
+                find,
+            } => serde_json::to_value(
+                blocking(move || {
+                    crate::signal::changed::page(
+                        Path::new(&project),
+                        filter,
+                        order,
+                        offset,
+                        limit,
+                        find.as_deref(),
+                    )
+                })
+                .await?,
+            )?,
+            Call::SignalChangedIn {
+                project,
+                chromosome,
+                start,
+                end,
+                columns,
+            } => serde_json::to_value(
+                blocking(move || {
+                    crate::signal::changed::in_window(
+                        Path::new(&project),
+                        &chromosome,
+                        start,
+                        end,
+                        columns,
+                    )
+                })
+                .await?,
+            )?,
             Call::DescribeH5ad { path } => {
                 crate::h5ad::describe(&self.options.executable, path).await?
             }

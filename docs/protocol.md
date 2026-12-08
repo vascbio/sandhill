@@ -90,6 +90,8 @@ Responses can arrive out of order; match them by `id`.
 | `signal_genes` | `project`, `chromosome`, `start`, `end`, `coding_only?` | `{genes: [{name, id, kind, start, end, strand, exons, coding?}], more}`: the reference's genes in a window, one transcript each |
 | `signal_find_gene` | `project`, `text` | `[{name, id, chromosome, start, end, strand}]`: the genes the Signal's field finds |
 | `signal_regions` | `path`, `chromosome`, `start`, `end`, `columns` | `{regions: [[start, end]], total}`: a BED file's regions in a window, neighbours closer than a column joined |
+| `signal_changed` | `project`, `filter?`, `order?`, `offset?`, `limit?`, `find?` | `{ran, table, file, higher, lower, padj, lfc, opened, closed, total, offset, rows: [{id, chromosome, start, end, fold, padj, gene, place, distance?}], found?, size, mtime_ms}`: a page of Find changed regions' changed regions (see below) |
+| `signal_changed_in` | `project`, `chromosome`, `start`, `end`, `columns` | `{ran, regions: [{start, end, opened}], total}`: the changed regions in a window, neighbours of one direction closer than a column joined |
 | `list_files` | `path`, `limit?` | `[path]`: the files under the folder, relative to it, nearest first; hidden files and package folders (`node_modules`, `renv`, …) left out; at most 5000 unless `limit` |
 | `file_outputs` | `file` | `{file, cells, seq}` |
 | `clear_cell_outputs` | `file`, `cell_ids` | the number of runs cleared: the cells' finished runs leave `file_outputs` until they run again, and stay in `session_runs` |
@@ -3291,6 +3293,30 @@ the app edits files the same way locally and on a server.
   overlapping the window, regions closer than `(end - start) / columns`
   bases joined into one, at most 5000 after joining; `total` counts the
   file's regions that overlap.
+- `signal_changed` (the Signal's list, `design/genome-browser-plan.md`,
+  phase 2) reads Find changed regions' results table of the Bulk
+  ATAC-seq analysis in `project`, its first comparison, once into memory,
+  kept while the file and the step's record are unchanged. A row is
+  changed as the step counts it (`de_changes` in `quick.R`): an adjusted
+  p below the step's `padj` cutoff and a log2 fold change above `lfc` or
+  below `-lfc` (0 for an omnibus test); `opened` and `closed` count them.
+  The list is `filter` (`all`, `opened`: above zero, `closed`) in `order`
+  (`biggest`: the largest `|fold|` first, then the smallest adjusted p;
+  `certain`: the smallest adjusted p first, then the largest `|fold|`);
+  `total` is its length and `rows` its `limit` rows (at most 1000) from
+  `offset`. Each row has the table's region id, its place 0-based with
+  the end excluded (the id is 1-based), the log2 `fold`, `padj` (0 where
+  R wrote 0) and Nearby genes' `gene` (`nearest_gene`), `place` and
+  `distance` (`distance_to_start`) when the table carries them. `found` is
+  where the region whose id is `find` is in this list. `ran` is false,
+  with the rest empty, until the step has run; `size` and `mtime_ms` are
+  the table's, so a change says the step ran again. The fold change and
+  adjusted p columns are those the step's figures name, else DESeq2's,
+  edgeR's or limma's.
+- `signal_changed_in` answers the same changed regions overlapping the
+  window, sorted by start, neighbours of one direction closer than
+  `(end - start) / columns` bases joined, at most 5000 after joining;
+  `total` counts those that overlap.
 - To tie a run to a notebook cell, pass `cell: {file, cell_id}` to `execute`.
   For `.ipynb` the cell id is the notebook's own cell `id`. For `.qmd` and
   `.Rmd` it is the chunk label, or `chunk-<n>` (1-based position) for an

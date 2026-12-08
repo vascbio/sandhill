@@ -7,6 +7,7 @@
 //! was read from disk is left to the system's own cache, nothing is kept
 //! on disk, and a file that changed (a run done again) is opened afresh.
 
+pub mod changed;
 pub mod genes;
 pub mod kept;
 pub mod regions;

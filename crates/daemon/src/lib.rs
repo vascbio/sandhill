@@ -13,6 +13,8 @@ mod cellmap;
 pub mod cells;
 pub mod chats;
 pub mod connectors;
+#[doc(hidden)]
+pub mod csv_line;
 mod dates;
 pub mod fileops;
 pub mod files;
