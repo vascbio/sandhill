@@ -1,5 +1,5 @@
 //! The Signal tab's changed regions (phase 2 of
-//! `docs/design/genome-browser-plan.md`, section 5): the list under the
+//! `docs/design/done/genome-browser-plan.md`, section 5): the list under the
 //! tracks, biggest change first (Juanjose, Q943) or most certain first,
 //! all, opened or closed; the region chosen in it, which the view goes to
 //! and marks with a band; ↑ and ↓; the Changed regions row; and the

@@ -1,6 +1,6 @@
 //! The Signal tab: a genome browser drawn by Sandhill for a Bulk ATAC-seq
 //! analysis, in the title bar beside the Guide (Juanjose, 2026-12-07,
-//! Q940–Q947, `docs/design/genome-browser-plan.md`; phase 1, "See the
+//! Q940–Q947, `docs/design/done/genome-browser-plan.md`; phase 1, "See the
 //! signal").
 //!
 //! - The daemon reads the bigWig tracks beside the files (`signal_read`,

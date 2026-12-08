@@ -657,7 +657,7 @@ by sentence); where an older plan differs, this wins.
 ## Signal
 - Sandhill has a genome browser of its own for a Bulk ATAC-seq analysis,
   the Signal tab (Juanjose, 2026-12-07, Q940–Q947;
-  `docs/design/genome-browser-plan.md`, approved), drawn by Sandhill, not
+  `docs/design/done/genome-browser-plan.md`, approved), drawn by Sandhill, not
   igv.js in a web view (Q940). Built in phases; phase 1 ("See the
   signal"), phase 2 ("Step through the changed regions"), phase 3 (the
   figure) and phase 4 (Copy the Tracks, the gene file's row, Recent and

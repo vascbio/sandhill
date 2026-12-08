@@ -626,7 +626,7 @@ pub struct PipelineStorage {
     #[serde(default)]
     pub work_folders: Vec<PipelineWorkFolderEntry>,
     /// The Signal tab's gene files, one per reference release
-    /// (`docs/design/genome-browser-plan.md`, sections 4 and 7).
+    /// (`docs/design/done/genome-browser-plan.md`, sections 4 and 7).
     #[serde(default)]
     pub gene_files: Vec<PipelineGeneFileEntry>,
 }

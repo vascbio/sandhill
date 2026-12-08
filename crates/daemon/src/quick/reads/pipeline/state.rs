@@ -729,7 +729,7 @@ pub(crate) fn notice(
     let atac = state.atac.is_some();
     let (kind, title, body) = match state.stage {
         // ATAC-seq's words name the peaks (the Bulk ATAC-seq plan, section
-        // 10; `docs/design/genome-browser-plan.md`, section 7).
+        // 10; `docs/design/done/genome-browser-plan.md`, section 7).
         PipelineStage::Done if state.missing_samples.is_empty() => (
             Kind::Ready,
             if atac {

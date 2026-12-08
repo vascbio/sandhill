@@ -311,7 +311,7 @@ pub fn shows_groups(plot: QuickPlot) -> bool {
 /// Whether `request` is the one a figure of `plot` drawn from `table` and
 /// named `label` came from: a plot of the same kind and table, and for a
 /// figure saved from the Signal, of the same name too, since a step keeps
-/// several of those (`docs/design/genome-browser-plan.md`, section 6).
+/// several of those (`docs/design/done/genome-browser-plan.md`, section 6).
 pub fn draws(request: &QuickRequest, plot: QuickPlot, table: &str, label: &str) -> bool {
     let QuickRequest::Plot {
         plot: p,

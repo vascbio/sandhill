@@ -62,7 +62,7 @@ pub(crate) fn list(record: &Path, running: bool) -> Result<PipelineStorage> {
 }
 
 /// The Signal tab's gene files kept in the managed releases
-/// (`docs/design/genome-browser-plan.md`, section 7): each with its
+/// (`docs/design/done/genome-browser-plan.md`, section 7): each with its
 /// receipt, its size and whether it is being made now.
 fn gene_files(record: &Path) -> Result<Vec<PipelineGeneFileEntry>> {
     let mut entries = Vec::new();

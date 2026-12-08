@@ -549,7 +549,7 @@ pub(crate) fn region_tiles(
 }
 
 /// Find changed regions' way into the Signal (Juanjose, 2026-12-07,
-/// question GB2, `docs/design/genome-browser-plan.md`, section 5): Show
+/// question GB2, `docs/design/done/genome-browser-plan.md`, section 5): Show
 /// the Signal, and a short table of the most changed regions, biggest
 /// change first as the Signal's list starts; the mark at the end of a row
 /// opens the Signal at that region, chosen in its list.

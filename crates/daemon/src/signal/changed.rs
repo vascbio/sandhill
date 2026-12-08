@@ -1,5 +1,5 @@
 //! The Signal tab's changed regions (phase 2 of
-//! `docs/design/genome-browser-plan.md`, section 5): Find changed
+//! `docs/design/done/genome-browser-plan.md`, section 5): Find changed
 //! regions' results table, read once into memory and kept while it stays
 //! as it was, counted with the step's own cutoffs as `de_changes` in
 //! `quick.R` counts them, and answered as pages of the list (biggest

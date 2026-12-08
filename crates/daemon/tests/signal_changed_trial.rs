@@ -1,5 +1,5 @@
 //! Phase 2's check of the Signal tab's list of changed regions
-//! (`docs/design/genome-browser-plan.md`, section 10), on a real study;
+//! (`docs/design/done/genome-browser-plan.md`, section 10), on a real study;
 //! not run by default:
 //!
 //! ```text

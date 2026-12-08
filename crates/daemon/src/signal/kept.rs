@@ -2,7 +2,7 @@
 //! release from the run's own annotation, beside Nearby genes' gene table,
 //! with the same lock and the same kind of receipt (question 788's
 //! answer), and read into memory once for the windows and the gene field
-//! (`docs/design/genome-browser-plan.md`, section 4).
+//! (`docs/design/done/genome-browser-plan.md`, section 4).
 
 use std::collections::HashMap;
 use std::fs;

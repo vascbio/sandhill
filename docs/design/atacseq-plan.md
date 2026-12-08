@@ -849,7 +849,7 @@ names don't (GENCODE `KI270302.1`, UCSC `chrUn_KI270302v1`;
 version 3.8.9; **read**) could show the tracks in the Viewer, reading only
 the stretch on screen, but it needs the daemon's file server to answer
 partial reads and indexed annotation files: a plan of its own. That plan
-is [a genome browser inside Sandhill](genome-browser-plan.md), written on
+is [a genome browser inside Sandhill](done/genome-browser-plan.md), written on
 2026-12-07 after Juanjose asked for a browser of Sandhill's own in place
 of IGV; Juanjose approved it on 2026-12-07 (Q940–Q947) and it replaces
 answer 10 below.
@@ -1408,7 +1408,7 @@ Approved, with every recommended answer except the version:
 8. **Nearest genes:** ChIPseeker with a gene table from the same GENCODE annotation.
 9. **Pathways:** the existing Pathways step on the nearest genes, opened and closed regions apart.
 10. **Seeing the signal:** Sandhill's own IGV session, Open in IGV, Copy the Tracks to This Mac, the region figure; the person installs IGV.
-    *Replaced on 2026-12-07* by the [genome browser plan](genome-browser-plan.md)'s answers (Q940–Q947): the signal is seen in Sandhill's own Signal tab beside the Guide (phase 1 built on 2026-12-08); no Open in IGV; Copy the Tracks to This Mac stays as an extra with an IGV session in its folder; the region figure is drawn by R.
+    *Replaced on 2026-12-07* by the [genome browser plan](done/genome-browser-plan.md)'s answers (Q940–Q947): the signal is seen in Sandhill's own Signal tab beside the Guide (phase 1 built on 2026-12-08); no Open in IGV; Copy the Tracks to This Mac stays as an extra with an IGV session in its folder; the region figure is drawn by R.
 11. **Public studies:** both, ENCODE's GM12878 against K562 (phase 1) and LNCaP GSE247591 (phase 2).
 12. **Step names** as proposed, with "Continue Finding Peaks".
 13. **R only.**

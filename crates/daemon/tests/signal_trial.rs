@@ -1,5 +1,5 @@
 //! Phase 0's measured trial of the Signal tab's reader
-//! (`docs/design/genome-browser-plan.md`, section 10), on real tracks;
+//! (`docs/design/done/genome-browser-plan.md`, section 10), on real tracks;
 //! not run by default:
 //!
 //! ```text

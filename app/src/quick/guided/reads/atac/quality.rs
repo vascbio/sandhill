@@ -242,7 +242,7 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> V
         body = body.child(row().child(button.test_id(id)).child(line(detail, p.muted)));
     }
     // The Signal tab, in place of Open in IGV (Juanjose, 2026-12-07,
-    // `docs/design/genome-browser-plan.md`, question GB2).
+    // `docs/design/done/genome-browser-plan.md`, question GB2).
     if wb.signal_possible() {
         let show = wb.clone();
         let button = small_button("Show the Signal", Kind::Plain, true, move || {

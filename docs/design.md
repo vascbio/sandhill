@@ -1050,7 +1050,7 @@ million made-up points, decides whether the rest goes ahead. See
 
 **Signal (approved 2026-12-07; phase 0 built the same day, phases 1, 2,
 3 and 4 on 2026-12-08).** Juanjose
-approved `design/genome-browser-plan.md` on 2026-12-07 (Q940–Q947): a
+approved `design/done/genome-browser-plan.md` on 2026-12-07 (Q940–Q947): a
 genome browser of Sandhill's own, a Signal tab beside the Bulk ATAC-seq
 Guide, drawn natively, in place of Open in IGV. Built in phases; phase 0,
 a measured trial with no screen, built the daemon's reader and gene file
@@ -1107,10 +1107,12 @@ Why it is made this way:
   step keeps several saved figures of one table, told apart by their
   names (`draws_figure` in `sandhill_proto`); Change… and running the
   step again draw them again rather than drop them.
-- *Copy the Tracks moves real files only.* `signal_copy` writes the
-  opened and closed regions as BED files into the analysis
-  (`results/browser/`) before listing them, so every file the Mac copies
-  is one on the server, copied with the same `read_bytes` pieces as
+- *Copy the Tracks moves real files only.* When Copy the Tracks is
+  pressed, `signal_copy` with `write` writes the opened and closed
+  regions as BED files into the analysis (`results/browser/`) before
+  listing them; the review asks without `write` and writes nothing, so a
+  cancelled review leaves the analysis as it was. Every file the Mac
+  copies is then one on the server, copied with the same `read_bytes` pieces as
   Download to this Mac and comparable byte for byte. Two pieces are
   asked ahead: enough to keep the link busy, few enough that the tab's
   own reads, on the same connection, aren't held behind a queue of

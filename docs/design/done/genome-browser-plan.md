@@ -10,11 +10,11 @@ phase 3, built the same day** (Phase 4 built). Phase 0 changed
 no app code; the app's `Cargo.lock` gained the reader's libraries, since
 the app uses the daemon's library.
 
-Drawings, light and dark, in [`ui/genome-browser/`](ui/genome-browser/):
+Drawings, light and dark, in [`../ui/genome-browser/`](../ui/genome-browser/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), the
 pictures `gene`, `step`, `guide`, `figure` and `igvjs`, each as
 `-light.png` and `-dark.png`, and the page for Juanjose,
-[`genome-browser-page.html`](ui/genome-browser/genome-browser-page.html).
+[`genome-browser-page.html`](../ui/genome-browser/genome-browser-page.html).
 The signal in the mockups is made-up human data (LNCaP cells, Vehicle
 against R1881); the gene positions are GRCh38's to a few hundred bases.
 `igvjs-capture.png` is a real picture of igv.js drawing two public human
@@ -31,7 +31,7 @@ are **estimates** until the trial in phase 0 measures them.
 Why look in IGV? Can Sandhill have a browser of its own? IGV is too hard
 to use.
 
-Phase 3 of the [Bulk ATAC-seq plan](atacseq-plan.md) ("Seeing the signal,
+Phase 3 of the [Bulk ATAC-seq plan](../atacseq-plan.md) ("Seeing the signal,
 and the rest") isn't built. As approved on 2026-11-29 (question 10) it
 says: Sandhill writes an IGV session, Open in IGV, Copy the Tracks to This
 Mac, a region figure, and the Storage rows, the Recent entry and the
@@ -586,7 +586,7 @@ not a paper's.
 | Open in IGV | **Goes** (question GB6) |
 | Copy the Tracks to This Mac | **Stays, as an extra,** in the Signal's ⋯ menu. It is no longer needed to look at the signal |
 | The region figure | **Stays, and grows:** the step's picture and Save as Figure (section 6) |
-| Storage rows | **Stay,** plus one row for the gene file |
+| Storage rows | **One row, for the gene file** (BWA's index has no row yet; see Storage below) |
 | Recent's entry | **Stays** as approved |
 | The notification's words | **Stay** as approved |
 
@@ -602,10 +602,13 @@ not a paper's.
   Stop. The alignments stay on the server.
 - Phase 4 measures the time for the ENCODE study's 1.579 GB.
 
-**Storage.** Sandhill's Files on the server already lists BWA's index and
-the three small files under References (phase 1). It gains "Gene file,
-GENCODE 50" (10 to 20 MB, **estimate**), with Remove asked in its row and
-refused while a Signal tab uses it. Nothing new is kept on the Mac: no
+**Storage.** Sandhill's Files on the server lists neither BWA's index nor
+the three small files: it lists only kept STAR indexes (corrected on
+2026-12-08; this said the BWA index was listed since phase 1). BWA's
+index's row is Juanjose's open question Q1011, on the ChIP-seq phase 1
+page, not this plan's. It gains "Gene file, GENCODE 50" (10 to 20 MB,
+**estimate**), with Remove asked in its row and refused while a Signal
+tab uses it. Nothing new is kept on the Mac: no
 cache on disk (section 3). A folder made by Copy the Tracks is his own
 folder, not Sandhill's.
 
@@ -1458,8 +1461,11 @@ study.
 
 **Changed on the way.**
 - **The changed regions' BED files are written on the server,** into
-  `results/browser/` of the analysis, each time the copy is reviewed, so
-  every copied file is a server file the copy can be checked against; two
+  `results/browser/` of the analysis, when Copy the Tracks is pressed
+  (`signal_copy` with `write`); the review only lists them with the sizes
+  they will have, so Cancel leaves the analysis as it was (Juanjose's
+  follow-up the same day). So every copied file is a server file the copy
+  can be checked against; two
   files, opened and closed, so IGV and other programs show them in the
   project's two colours without reading BED colours. Their lines are the
   region's place (0-based) and the nearest gene, else the region's id.
@@ -1479,10 +1485,12 @@ study.
   peaks", and its hand-over, which before said nothing or said "counts
   ready".
 
-**Found on the way, not built.** Section 7 says Sandhill's Files already
-lists BWA's index; it doesn't: Sandhill's Files lists only kept STAR
-indexes, and the ATAC-seq plan left BWA's index's row and Remove as later
-work (its section 3). The gene file's row is the only ATAC-seq row today.
+**Found on the way, not built.** Section 7 said Sandhill's Files already
+listed BWA's index; it doesn't (it lists only kept STAR indexes), and the
+ATAC-seq plan left BWA's index's row and Remove as later work (its
+section 3). Section 7 is corrected; the row itself is Juanjose's open
+question Q1011, on the ChIP-seq phase 1 page. The gene file's row is the
+only ATAC-seq row today.
 
 **Not tried:** opening the session in IGV; the macOS banner on screen
 (the check aid never asks macOS for notifications; the words are held by

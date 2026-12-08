@@ -669,7 +669,7 @@ doc = f'''<!doctype html>
 <style>{CSS}</style>
 </head>
 <body>
-<!-- Drawings for docs/design/genome-browser-plan.md. Not a Live page.
+<!-- Drawings for docs/design/done/genome-browser-plan.md. Not a Live page.
      Each mockup is at its real size, Interface size 14, Glass off: dark on
      .sh, light under [data-gx-theme=light]. Open with #<id>-light or
      #<id>-dark to see one drawing alone (how the PNGs beside it are made).

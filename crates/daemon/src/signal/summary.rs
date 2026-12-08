@@ -2,7 +2,7 @@
 //! rules of UCSC's `bbiRead.c` (`bbiSummaryArrayExtended`, `bbiBestZoom`,
 //! `bbiSummaryArrayFromZoom`, `bbiSummaryArrayFromFull`), which
 //! rtracklayer's `summary()` runs, so the Signal tab and a figure drawn
-//! by R agree (`docs/design/genome-browser-plan.md`, section 3):
+//! by R agree (`docs/design/done/genome-browser-plan.md`, section 3):
 //!
 //! - column `i` of `n` covers `start + i * width / n` up to the next one,
 //!   in whole bases;

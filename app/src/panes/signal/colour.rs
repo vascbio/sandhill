@@ -2,7 +2,7 @@
 //! (`figure_colours`, Sandhill's group palette or Okabe and Ito's) as they are
 //! in Light; in Dark each drawn a step lighter so it reads on the dark
 //! surface, as the data explorer's colours are
-//! (`docs/design/genome-browser-plan.md`, section 5, "The look").
+//! (`docs/design/done/genome-browser-plan.md`, section 5, "The look").
 
 use nsh_core::prelude::*;
 

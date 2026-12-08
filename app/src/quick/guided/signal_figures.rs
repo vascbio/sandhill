@@ -1,5 +1,5 @@
 //! The Signal's figures kept with Find changed regions (phase 3 of
-//! `docs/design/genome-browser-plan.md`, section 6; Juanjose, 2026-12-07,
+//! `docs/design/done/genome-browser-plan.md`, section 6; Juanjose, 2026-12-07,
 //! Q944): the step's own picture, the signal at the most changed regions,
 //! drawn with the step's other figures; and the figures saved from the
 //! Signal tab with Save as Figure, each named after what it shows ("Signal

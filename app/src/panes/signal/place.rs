@@ -1,7 +1,7 @@
 //! The Signal tab's arithmetic, with no screen: the place in view, typing
 //! a place, zooming about a point and dragging within a chromosome, the
 //! pieces of signal kept on the Mac, the ruler's marks and the one scale
-//! (`docs/design/genome-browser-plan.md`, sections 3 to 5).
+//! (`docs/design/done/genome-browser-plan.md`, sections 3 to 5).
 //!
 //! Places are 0-based with the end excluded, as the daemon's are; they
 //! are said 1-based with the end included, as UCSC, IGV and the regions'

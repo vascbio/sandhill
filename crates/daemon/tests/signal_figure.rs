@@ -1,5 +1,5 @@
 //! The Signal's figures drawn by R (phase 3 of
-//! `docs/design/genome-browser-plan.md`, section 6) held to the tab's own
+//! `docs/design/done/genome-browser-plan.md`, section 6) held to the tab's own
 //! rules: each row's columns are the columns the tab reads (the daemon's
 //! `signal::read`, in the tab's pieces of 1,024 columns of `detail` bases
 //! from the chromosome's start), the scale's top is the tab's

@@ -1,4 +1,4 @@
-//! The Signal tab's views (`docs/design/genome-browser-plan.md`, section
+//! The Signal tab's views (`docs/design/done/genome-browser-plan.md`, section
 //! 5; drawings `gene` and `step` in `docs/design/ui/genome-browser/`):
 //! the title bar's tab; the bar with the field, the place, − and +,
 //! Groups | Every sample and ⋯; the ruler, the tracks on one scale, Open

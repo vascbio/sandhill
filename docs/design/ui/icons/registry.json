@@ -1192,7 +1192,7 @@
    "source": {
     "library": "sandhill",
     "path": "icons/signal-wave.svg",
-    "note": "The Signal tab's mark: the wave of the bigWig file icon drawn as a line (Juanjose, 2026-12-07; docs/design/genome-browser-plan.md, section 5)."
+    "note": "The Signal tab's mark: the wave of the bigWig file icon drawn as a line (Juanjose, 2026-12-07; docs/design/done/genome-browser-plan.md, section 5)."
    }
   },
   "zoom": {

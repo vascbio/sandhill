@@ -1,7 +1,7 @@
 //! The Signal tab's region rows: a BED file (the consensus open regions)
 //! read once into memory, sorted, and answered window by window, with
 //! neighbours closer than a column joined so a far view stays small
-//! (`docs/design/genome-browser-plan.md`, section 3).
+//! (`docs/design/done/genome-browser-plan.md`, section 3).
 
 use std::collections::HashMap;
 use std::fs;

@@ -1,6 +1,6 @@
 //! The Signal tab's reading of bigWig tracks, beside the files: one call
 //! answers every track's columns for a window, so a view costs one trip
-//! to the server (`docs/design/genome-browser-plan.md`, section 3).
+//! to the server (`docs/design/done/genome-browser-plan.md`, section 3).
 //!
 //! bigtools (MIT) reads the files. Open files are kept in a small pool,
 //! so a later view of the same tracks skips reading their headers; what

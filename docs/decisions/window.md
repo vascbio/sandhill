@@ -717,7 +717,7 @@ differs, this wins.
   its most significant changed region, and never an unchanged region
   (Juanjose, 2026-12-06, question 829).
   The signal is seen in the Signal tab (Juanjose, 2026-12-07, Q940–Q947,
-  `docs/design/genome-browser-plan.md`, replacing answer 10 of the
+  `docs/design/done/genome-browser-plan.md`, replacing answer 10 of the
   ATAC-seq plan): a tab beside the Guide's in the title bar, with the
   bigWig wave as its mark and an ×, belonging to the analysis as the Guide
   does; it takes the editor's place while picked, and Close Tab closes it.

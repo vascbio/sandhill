@@ -87,7 +87,7 @@ are in `look.md`.
   analysis and credited in the report. Sandhill ships none of them.
 
 - The Signal tab's reader (Juanjose, 2026-12-07, Q940,
-  `docs/design/genome-browser-plan.md`): the daemon reads bigWig tracks
+  `docs/design/done/genome-browser-plan.md`): the daemon reads bigWig tracks
   with [bigtools](https://github.com/jackh726/bigtools) 0.5.8 (MIT), pinned
   exactly, with only its `read` feature: no web client, writer or tools.
   It brings libdeflater and libdeflate-sys (Apache-2.0, building the

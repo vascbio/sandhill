@@ -1,6 +1,6 @@
 //! The Signal tab's gene file: every gene of the run's own annotation
 //! with one transcript to draw, made once in one pass over the GTF
-//! (`docs/design/genome-browser-plan.md`, section 4).
+//! (`docs/design/done/genome-browser-plan.md`, section 4).
 //!
 //! The transcript drawn is the one GENCODE tags `MANE_Select`, else
 //! `Ensembl_canonical`, else the longest (most exon bases; the first id on

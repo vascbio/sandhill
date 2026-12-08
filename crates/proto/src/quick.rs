@@ -894,7 +894,7 @@ pub enum QuickPlot {
     /// GSEA: one divergent bar plot of NES.
     GseaBar,
     // The Signal's figures, kept with Find changed regions (phase 3 of
-    // `docs/design/genome-browser-plan.md`, section 6), drawn from the
+    // `docs/design/done/genome-browser-plan.md`, section 6), drawn from the
     // run's bigWig tracks with rtracklayer.
     /// Save as Figure in the Signal tab: the stretch on screen, "Signal at
     /// KLK3". A step keeps several, told apart by their names.

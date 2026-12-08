@@ -84,14 +84,14 @@ like PR and CI.
   factor open everywhere (FOXA1 in LNCaP) shows; approved by Juanjose on
   2026-12-07 (Q903–Q908). Drawing in
   `docs/design/ui/motifs-against-the-genome/`.
-- `docs/design/genome-browser-plan.md`: a genome browser inside Sandhill
+- `docs/design/done/genome-browser-plan.md`: a genome browser inside Sandhill
   for the Bulk ATAC-seq Guide's phase 3, in place of Open in IGV: a
   Signal tab drawn by Sandhill, the daemon reading the bigWig tracks;
-  approved by Juanjose on 2026-12-07 (Q940–Q947); built in phases,
-  phase 0 a measured trial, phase 1 (the Signal tab), phase 2 (the
-  changed regions), phase 3 (the figure) and phase 4 (Copy the Tracks
-  to This Mac, the gene file's row, Recent and the notification) built
-  on 2026-12-08. Drawings in `docs/design/ui/genome-browser/`.
+  approved by Juanjose on 2026-12-07 (Q940–Q947) and built on
+  2026-12-08 in five phases: a measured trial (phase 0 on 2026-12-07),
+  the Signal tab, the changed regions, the figure, and Copy the Tracks
+  to This Mac with the gene file's row, Recent and the notification.
+  Drawings in `docs/design/ui/genome-browser/`.
 - `docs/design/done/guide-side-columns-plan.md`: more room for the
   Guide's open step: the right column (a finished step's checks and
   What to look at) narrowed from 40% to 30% of the step and starting

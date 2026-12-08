@@ -92,7 +92,7 @@ Responses can arrive out of order; match them by `id`.
 | `signal_regions` | `path`, `chromosome`, `start`, `end`, `columns` | `{regions: [[start, end]], total}`: a BED file's regions in a window, neighbours closer than a column joined |
 | `signal_changed` | `project`, `filter?`, `order?`, `offset?`, `limit?`, `find?` | `{ran, table, file, higher, lower, padj, lfc, opened, closed, total, offset, rows: [{id, chromosome, start, end, fold, padj, gene, place, distance?}], found?, size, mtime_ms}`: a page of Find changed regions' changed regions (see below) |
 | `signal_changed_in` | `project`, `chromosome`, `start`, `end`, `columns` | `{ran, regions: [{start, end, opened}], total}`: the changed regions in a window, neighbours of one direction closer than a column joined |
-| `signal_copy` | `project` | `{name, files: [{path, name, bytes, kind, group?, sample?, regions?}], higher?, lower?, genome}`: what Copy the Tracks to This Mac copies (see below) |
+| `signal_copy` | `project`, `write?` | `{name, files: [{path, name, bytes, kind, group?, sample?, regions?}], higher?, lower?, genome}`: what Copy the Tracks to This Mac copies (see below) |
 | `list_files` | `path`, `limit?` | `[path]`: the files under the folder, relative to it, nearest first; hidden files and package folders (`node_modules`, `renv`, …) left out; at most 5000 unless `limit` |
 | `file_outputs` | `file` | `{file, cells, seq}` |
 | `clear_cell_outputs` | `file`, `cell_ids` | the number of runs cleared: the cells' finished runs leave `file_outputs` until they run again, and stay in `session_runs` |
@@ -3254,7 +3254,7 @@ the app edits files the same way locally and on a server.
   before fetching content. It never falls back to an unbounded `read_file`.
   The historical protocol cannot detect a same-size edit that preserves its
   millisecond modification time.
-- `signal_read` (the Signal tab, `design/genome-browser-plan.md`,
+- `signal_read` (the Signal tab, `design/done/genome-browser-plan.md`,
   section 3) reads bigWig `tracks`, paths on the daemon's machine, at most
   64, over `start..end` of `chromosome`, 0-based with the end excluded, in
   `columns` columns, at most 8192. Column `i` covers `start + i * (end -
@@ -3286,7 +3286,7 @@ the app edits files the same way locally and on a server.
   on without group tracks. `genes` says whether the gene file is kept:
   `annotation` names it ("GENCODE 50"), `ready` is false until it has
   been made, and `error` says why there can be none.
-- The gene file (`design/genome-browser-plan.md`, section 4) is kept in
+- The gene file (`design/done/genome-browser-plan.md`, section 4) is kept in
   the reference release folder beside Nearby genes' gene table, in
   `signal-genes/genes.tsv` with a receipt `genes.json` (the annotation's
   name and size, the day and the analysis that made it). The first
@@ -3308,7 +3308,7 @@ the app edits files the same way locally and on a server.
   overlapping the window, regions closer than `(end - start) / columns`
   bases joined into one, at most 5000 after joining; `total` counts the
   file's regions that overlap.
-- `signal_changed` (the Signal's list, `design/genome-browser-plan.md`,
+- `signal_changed` (the Signal's list, `design/done/genome-browser-plan.md`,
   phase 2) reads Find changed regions' results table of the Bulk
   ATAC-seq analysis in `project`, its first comparison, once into memory,
   kept while the file and the step's record are unchanged. A row is
@@ -3332,21 +3332,24 @@ the app edits files the same way locally and on a server.
   window, sorted by start, neighbours of one direction closer than
   `(end - start) / columns` bases joined, at most 5000 after joining;
   `total` counts those that overlap.
-- `signal_copy` (Copy the Tracks to This Mac, `design/genome-browser-plan.md`,
+- `signal_copy` (Copy the Tracks to This Mac, `design/done/genome-browser-plan.md`,
   phase 4) lists what the copy takes from the Bulk ATAC-seq analysis in
   `project`, each file with its size now: every track (`kind: "track"`),
   each group's then its samples', named as the run named them (a name
   already taken gets the sample's or group's name in front); the open
   regions (`open_regions`, named `open-regions.bed`, `regions` its
   regions); and once Find changed regions has run, the opened and closed
-  regions (`opened`, `closed`), which it first writes again from the
-  step's table into `results/browser/changed-regions-opened.bed` and
-  `…-closed.bed`: chromosome, start (0-based), end and the nearest gene,
-  else the region's id, sorted by chromosome and start. `higher` and
+  regions (`opened`, `closed`), BED files made from the step's table at
+  `results/browser/changed-regions-opened.bed` and `…-closed.bed`:
+  chromosome, start (0-based), end and the nearest gene, else the
+  region's id, sorted by chromosome and start, their `bytes` those of
+  that text. Only with `write: true` (Copy the Tracks pressed) does it
+  write them into the analysis first; without it (the review) nothing is
+  written. `higher` and
   `lower` are the comparison. A track whose file is gone is an error
   ("K562's track isn't there any more"). The app copies each file with
   `read_bytes` and writes the IGV session itself.
-- The Signal's figures (`design/genome-browser-plan.md`, section 6) are
+- The Signal's figures (`design/done/genome-browser-plan.md`, section 6) are
   `quick_run` plot requests of Find changed regions (`guided_step:
   "changed"`): `plot: "signal_view"` (Save as Figure) and `plot:
   "signal_top"` (the step's own picture), `table` the comparison's results

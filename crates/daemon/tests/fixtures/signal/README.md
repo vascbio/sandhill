@@ -1,7 +1,7 @@
 # Signal test files
 
 Small human files for the Signal tab's reader and gene file
-(`docs/design/genome-browser-plan.md`, phase 0). Tests in
+(`docs/design/done/genome-browser-plan.md`, phase 0). Tests in
 `crates/daemon/tests/signal.rs`.
 
 ## `k562-chrX-48-50Mb.bigWig` and `.bedGraph.gz`

@@ -1,5 +1,5 @@
 //! The Signal tab's changed regions on screen (phase 2 of
-//! `docs/design/genome-browser-plan.md`, section 5; drawing `step` in
+//! `docs/design/done/genome-browser-plan.md`, section 5; drawing `step` in
 //! `docs/design/ui/genome-browser/`): the Changed regions row under Open
 //! regions, opened in the project's red with a small arrow up and closed
 //! in its blue with one down; the band down every track on the region

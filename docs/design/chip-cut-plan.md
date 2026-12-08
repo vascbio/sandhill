@@ -982,7 +982,7 @@ rtracklayer), installed on request as today.
 Drawings: `signal` and `signal-samples`.
 
 The Signal tab is the one built for ATAC-seq (the
-[genome browser plan](genome-browser-plan.md), whose section 9 foresaw
+[genome browser plan](done/genome-browser-plan.md), whose section 9 foresaw
 this: "the control (input DNA or IgG) as a grey track under its
 sample"). What is added:
 

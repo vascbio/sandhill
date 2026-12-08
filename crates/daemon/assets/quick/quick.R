@@ -4896,7 +4896,7 @@ sandhill_quick <- local({
                       motifs = nrow(out), genome = against$facts, methods = methods))
   }
 
-  # ---- The Signal's figures (docs/design/genome-browser-plan.md, section 6).
+  # ---- The Signal's figures (docs/design/done/genome-browser-plan.md, section 6).
   # The run's bigWig tracks read with rtracklayer in the tab's own columns
   # (`detail` bases each, from the chromosome's start), its rows (each group
   # in Your samples' order, its own track or the mean of its kept samples),
