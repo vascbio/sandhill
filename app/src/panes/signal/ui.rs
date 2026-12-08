@@ -980,26 +980,43 @@ fn drawn_span(gene: &SignalGene) -> (u32, u32) {
     }
 }
 
+/// Where a gene's line is drawn in a view `width` points wide: the part
+/// of it in view, or none when the line is outside the view. A gene can
+/// overlap the view while the transcript drawn for it doesn't (FKBP5's
+/// MANE transcript ends before its gene does), and then nothing of it
+/// shows, its name neither.
+fn line_in_view(gene: &SignalGene, w: &Window, width: f64) -> Option<(f64, f64)> {
+    let (start, end) = drawn_span(gene);
+    let x0 = (f64::from(start) - w.start) / w.width * width;
+    let x1 = (f64::from(end) - w.start) / w.width * width;
+    let (from, to) = (x0.max(0.0), x1.min(width));
+    (from < to).then_some((from, to))
+}
+
 /// Where each gene in view goes: a lane each, so names don't overlap;
 /// and how many lanes.
 /// And whether each has room for its name (a gene past the last lane
-/// is drawn without one).
+/// is drawn without one). A name starts where its line comes into view,
+/// so it only shows beside its line; a gene whose line is out of view
+/// takes no lane and has no name.
 fn gene_lanes(genes: &[SignalGene], w: &Window, width: f64) -> (Vec<usize>, usize, Vec<bool>) {
     let far = w.width > place::GENES_AS_BARS;
     let mut ends: Vec<f64> = Vec::new();
     let mut lanes = Vec::with_capacity(genes.len());
     let mut named = Vec::with_capacity(genes.len());
     for gene in genes {
-        let (start, end) = drawn_span(gene);
-        let x0 = (f64::from(start) - w.start) / w.width * width;
-        let x1 = (f64::from(end) - w.start) / w.width * width;
+        let Some((from, to)) = line_in_view(gene, w, width) else {
+            lanes.push(0);
+            named.push(false);
+            continue;
+        };
         let label = if far {
             0.0
         } else {
             gene.name.chars().count() as f64 * 7.0 + 18.0
         };
-        let right = x1.max(x0.max(0.0) + label);
-        let free = ends.iter().position(|end| *end + 8.0 < x0);
+        let right = to.max(from + label);
+        let free = ends.iter().position(|end| *end + 8.0 < from);
         let lane = free.unwrap_or_else(|| {
             if ends.len() < GENE_LANES {
                 ends.push(f64::NEG_INFINITY);
@@ -1106,7 +1123,11 @@ fn genes_row(tab: &SignalTab, h: f64) -> View {
             if !named {
                 continue;
             }
-            let x = ((f64::from(drawn_span(gene).0) - w.start) / w.width * width).max(0.0) as f32;
+            // Where its line comes into view: never beside nothing.
+            let Some((from, _)) = line_in_view(gene, &w, width) else {
+                continue;
+            };
+            let x = from as f32;
             let arrow = match gene.strand.as_str() {
                 "+" => " →",
                 "-" => " ←",
@@ -1461,6 +1482,84 @@ mod tests {
         // The fourth has no lane of its own: drawn, but not named over
         // another's name.
         assert_eq!(named, [true, true, true, false]);
+    }
+
+    /// FKBP5 at its fifth changed region (phase 2's picture): the gene
+    /// overlaps the view, but the transcript drawn for it ends before the
+    /// view starts, so no line shows and no name either.
+    #[test]
+    fn a_gene_whose_line_is_out_of_view_has_no_name() {
+        let w = Window {
+            chromosome: "chr6".into(),
+            start: 35_715_933.0,
+            width: 13_300.0,
+        };
+        let mut fkbp5 = gene("FKBP5", 35_572_944, 35_728_622);
+        fkbp5.strand = "-".into();
+        fkbp5.exons = vec![(35_573_584, 35_576_000), (35_686_000, 35_688_915)];
+        assert_eq!(line_in_view(&fkbp5, &w, 1360.0), None);
+        let (_, count, named) = gene_lanes(std::slice::from_ref(&fkbp5), &w, 1360.0);
+        assert_eq!((count, named), (1, vec![false]));
+        // Its line in view: named, where the line starts in view.
+        fkbp5.exons.push((35_700_000, 35_728_622));
+        let (from, to) = line_in_view(&fkbp5, &w, 1360.0).unwrap();
+        assert_eq!(from, 0.0);
+        assert!(to > 1000.0);
+        assert_eq!(gene_lanes(&[fkbp5], &w, 1360.0).2, vec![true]);
+    }
+
+    proptest::proptest! {
+        /// A name shows only beside its line: for any genes and view, a
+        /// named gene's name starts on the part of its drawn line in view.
+        #[test]
+        fn a_name_only_shows_where_its_line_is_drawn(
+            view_start in 0u32..1_000_000,
+            view_width in 40u32..3_000_000,
+            width in 100.0f64..3000.0,
+            genes in proptest::collection::vec(
+                (0u32..4_000_000, 1u32..400_000, proptest::collection::vec((0u32..400_000, 1u32..20_000), 0..6)),
+                0..12,
+            ),
+        ) {
+            let w = Window {
+                chromosome: "chr1".into(),
+                start: f64::from(view_start),
+                width: f64::from(view_width),
+            };
+            let genes: Vec<SignalGene> = genes
+                .into_iter()
+                .map(|(start, length, exons)| {
+                    let end = start + length;
+                    let mut exons: Vec<(u32, u32)> = exons
+                        .into_iter()
+                        .map(|(at, long)| {
+                            let s = (start + at).min(end - 1);
+                            (s, (s + long).min(end))
+                        })
+                        .collect();
+                    exons.sort_unstable();
+                    SignalGene { exons, ..gene("G", start, end) }
+                })
+                .collect();
+            let (lanes, count, named) = gene_lanes(&genes, &w, width);
+            proptest::prop_assert_eq!(lanes.len(), genes.len());
+            proptest::prop_assert!(count >= 1 && count <= GENE_LANES);
+            for (gene, named) in genes.iter().zip(named) {
+                let (start, end) = drawn_span(gene);
+                let x0 = (f64::from(start) - w.start) / w.width * width;
+                let x1 = (f64::from(end) - w.start) / w.width * width;
+                match line_in_view(gene, &w, width) {
+                    Some((from, to)) => {
+                        proptest::prop_assert!(from >= 0.0 && to <= width && from < to);
+                        proptest::prop_assert!(from >= x0 && to <= x1);
+                    }
+                    None => {
+                        proptest::prop_assert!(!named);
+                        proptest::prop_assert!(x1 <= 0.0 || x0 >= width || x1 <= x0);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
