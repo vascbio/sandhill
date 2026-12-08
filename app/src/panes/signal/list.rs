@@ -418,13 +418,22 @@ fn classes() -> DataTableClasses {
     style
 }
 
-/// The rows, on the data explorer's table: a press chooses a row (↑ and
-/// ↓ are the tab's), and the view goes to it.
+/// The rows, on the data explorer's table: a press chooses a row, and the
+/// view goes to it; ↑ and ↓ are the tab's (`ui::bind_keys`).
 fn table(wb: &Workbench, tab: &SignalTab) -> View {
     let p = palette();
     let changes = &tab.inner().changes;
-    let (listed, block, picked, grid) =
-        (changes.listed, changes.block, changes.picked, changes.grid);
+    let (listed, block, picked, grid, keys, inside) = (
+        changes.listed,
+        changes.block,
+        changes.picked,
+        changes.grid,
+        changes.table_keys,
+        changes.in_table,
+    );
+    let grid_box = element_ref();
+    grid_box.on_focus_in(move || inside.set(true));
+    grid_box.on_focus_out(move || inside.set(false));
     let (rows_wb, rows_tab) = (wb.clone(), tab.clone());
     let (pick_wb, pick_tab) = (wb.clone(), tab.clone());
     let colours_wb = wb.clone();
@@ -464,6 +473,7 @@ fn table(wb: &Workbench, tab: &SignalTab) -> View {
                 pick_tab.pick(&pick_wb, row);
             }
         })
+        .on_focus_change(move |focused: &bool| keys.set(*focused))
         .on_visible_rows_change(move |range: &DataTableRange| {
             rows_tab.want_rows(&rows_wb, range.start, range.end)
         })
@@ -499,6 +509,7 @@ fn table(wb: &Workbench, tab: &SignalTab) -> View {
         })
         .accessibility_label(Some(SharedString::from("Changed regions")));
     view()
+        .element_ref(&grid_box)
         .flex_1()
         .min_h(px(0.0))
         .w_full()

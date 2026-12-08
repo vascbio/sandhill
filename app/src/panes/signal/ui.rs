@@ -182,20 +182,36 @@ fn bind_keys(wb: &Workbench, tab: &SignalTab) {
             tab.pan_points(third * width / 3.0);
         });
     }
-    // ↑ and ↓ step through the changed regions, also while the list's
-    // table has the keyboard: these come first, so each press steps once,
-    // and the table's row follows the region chosen.
+    // ↑ and ↓ step through the changed regions, giving way to a focused
+    // view's own (the Terminal's, a tree's). While the list's table has
+    // the keyboard, and no input or other view in the window has it,
+    // they come before the table's own, so one press is one step and the
+    // table's row follows the region chosen.
     for (key, by) in [("up", -1i64), ("down", 1)] {
         let (tab, wb) = (tab.clone(), wb.clone());
-        on_key_with(
-            key,
-            KeyOptions {
-                over_focused: nsh_core::keymap::OverFocused::Always,
-                ..held
-            },
-            move |_| tab.step(&wb, by),
-        );
+        on_key_with(key, held, move |_| tab.step(&wb, by));
     }
+    let changes = &tab.inner().changes;
+    let (table_keys, in_table) = (changes.table_keys, changes.in_table);
+    let focus = use_context::<crate::panes::side::data::WindowFocus>();
+    let (step_wb, step_tab) = (wb.clone(), tab.clone());
+    effect(move || {
+        let elsewhere = focus.is_some_and(|f| f.0.get()) && !in_table.get();
+        if !table_keys.get() || elsewhere {
+            return;
+        }
+        for (key, by) in [("up", -1i64), ("down", 1)] {
+            let (tab, wb) = (step_tab.clone(), step_wb.clone());
+            on_key_with(
+                key,
+                KeyOptions {
+                    over_focused: nsh_core::keymap::OverFocused::Always,
+                    ..held
+                },
+                move |_| tab.step(&wb, by),
+            );
+        }
+    });
     let field = tab.inner().field;
     on_key_with(
         "mod+f",

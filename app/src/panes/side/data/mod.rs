@@ -57,7 +57,7 @@ pub struct EditMenu {
 /// leaves it on the window), so a press in an input afterwards tells the
 /// grid nothing; the Edit menu's items look here (`ui::follow_edit_menu`).
 #[derive(Clone, Copy)]
-pub(crate) struct WindowFocus(Signal<bool>);
+pub(crate) struct WindowFocus(pub(crate) Signal<bool>);
 
 /// Follows the keyboard focus in the window whose root view carries `root`,
 /// for the data explorer panes in it.

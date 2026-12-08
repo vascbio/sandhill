@@ -123,6 +123,11 @@ pub struct Changes {
     bars_asked: RefCell<Option<(String, f64, f64, f64)>>,
     /// The list's height, dragged at its top edge.
     pub height: Signal<f64>,
+    /// The list's table has the keyboard (a press on a row gives it), and
+    /// the focus is in the table's box: the window's focus doesn't tell the
+    /// table when an input takes the keyboard after a press on a row.
+    pub table_keys: Signal<bool>,
+    pub in_table: Signal<bool>,
     pub grid: ComponentRef<nsh_base::DataTable>,
     /// The Guide's short table, and the step's run last seen.
     pub top: Signal<Option<Top>>,
@@ -146,6 +151,8 @@ impl Default for Changes {
             bars: signal(None),
             bars_asked: RefCell::default(),
             height: signal(LIST_HEIGHT),
+            table_keys: signal(false),
+            in_table: signal(false),
             grid: component_ref(),
             top: signal(None),
             top_asked: RefCell::default(),
