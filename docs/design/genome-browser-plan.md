@@ -2,8 +2,9 @@
 
 Written on 2026-12-07 for Juanjose. Status: **approved on 2026-12-07
 (his answers are at the end); phase 0, the measured trial, built and
-passed the same day** (Phase 0 measured, after the answers). Nothing in
-the app was changed.
+passed the same day** (Phase 0 measured, after the answers). No app
+code was changed; the app's `Cargo.lock` gained the reader's libraries,
+since the app uses the daemon's library.
 
 Drawings, light and dark, in [`ui/genome-browser/`](ui/genome-browser/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), the
