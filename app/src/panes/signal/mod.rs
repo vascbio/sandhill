@@ -251,6 +251,8 @@ pub struct Inner {
     moved_at: Cell<u64>,
     /// The project the tab belongs to, as last opened.
     project: RefCell<Option<String>>,
+    /// A place asked for before the tracks were described.
+    pending: RefCell<Option<String>>,
     pub detached: Signal<bool>,
     window_handle: RefCell<Option<nsh_core::element::desktop::WindowRef>>,
     /// The check aid's count of track pictures drawn, and of tracks.
@@ -309,6 +311,7 @@ impl SignalTab {
             dragging: signal(false),
             moved_at: Cell::new(0),
             project: RefCell::default(),
+            pending: RefCell::default(),
             detached: signal(false),
             window_handle: RefCell::default(),
             drawn: Cell::new(0),
@@ -864,6 +867,11 @@ impl SignalTab {
                 }
             };
             tab.0.described.set(Described::Ready(Rc::new(answer)));
+            if let Some(place) = tab.0.pending.borrow_mut().take() {
+                tab.0.text.set(place);
+                tab.go_to_typed(&wb);
+                return;
+            }
             if tab.0.window.get_untracked().is_some() {
                 return;
             }
@@ -902,7 +910,14 @@ impl SignalTab {
         let Some(project) = self.0.project.borrow().clone() else {
             return;
         };
-        let place = self.0.window.get_untracked().map(|w| w.said());
+        // Before anything is in view, the place saved stays.
+        let saved = crate::settings::project_signal(&wb.host, &project);
+        let place = self
+            .0
+            .window
+            .get_untracked()
+            .map(|w| w.said())
+            .or_else(|| saved["place"].as_str().map(str::to_owned));
         crate::settings::save_project_signal(
             &wb.host,
             &project,
@@ -1118,9 +1133,12 @@ impl Workbench {
             tab.describe(self, project);
         }
         if let Some(place) = place {
-            tab.0.text.set(place);
+            tab.0.text.set(place.clone());
             if tab.description_untracked().is_some() {
                 tab.go_to_typed(self);
+            } else {
+                // Gone to once the tracks are described.
+                *tab.0.pending.borrow_mut() = Some(place);
             }
         }
         tab.remember(self);
@@ -1129,20 +1147,11 @@ impl Workbench {
     /// The tab's ×: it goes from the title bar; the place stays saved.
     pub fn close_signal(&self) {
         let tab = &self.signal;
-        tab.remember(self);
         batch(|| {
             tab.0.shown.set(false);
             tab.0.open.set(false);
         });
-        crate::settings::save_project_signal(
-            &self.host,
-            &tab.0.project.borrow().clone().unwrap_or_default(),
-            serde_json::json!({
-                "open": false,
-                "place": tab.0.window.get_untracked().map(|w| w.said()),
-                "every": tab.0.every.get_untracked(),
-            }),
-        );
+        tab.remember(self);
     }
 
     /// The Signal is in front in the editor (tracked).

@@ -21,8 +21,8 @@ use crate::workbench::Workbench;
 /// The names' column at the left of every row.
 const LABEL_W: f32 = 150.0;
 /// A group's track at most, and a sample's, in points.
-const GROUP_MOST: f64 = 200.0;
-const SAMPLE_MOST: f64 = 80.0;
+const GROUP_MOST: f64 = 320.0;
+const SAMPLE_MOST: f64 = 120.0;
 /// A sample's track at least, so a large study still fits.
 const SAMPLE_LEAST: f64 = 16.0;
 /// Gene lanes, at most, before names overlap.
@@ -217,6 +217,7 @@ fn bar(wb: &Workbench, tab: &SignalTab) -> View {
         .flex_1()
         .text_size(move || px(look::small()))
         .placeholder("Gene or place")
+        .select_text_on_focus(true)
         .element_ref(&field)
         .test_id("signal-field")
         .value(move || text_now.get())
@@ -436,23 +437,17 @@ fn tracks(wb: &Workbench, tab: &SignalTab) -> View {
     let start2 = start.clone();
     let body_tab = tab.clone();
     let label_tab = tab.clone();
+    let room = computed(move || area.get().1.round() as i64);
+    let lanes_tab = tab.clone();
+    let lanes = computed(move || {
+        let Some(w) = window.get() else { return 1 };
+        let width = area.get().0;
+        gene_lanes(&lanes_tab.genes_in_view(&w), &w, width).1
+    });
     let line_area = area;
-    view()
-        .flex_1()
-        .min_h(px(0.0))
+    let rows_view = view()
         .relative()
-        .overflow_hidden()
-        .test_id("signal-tracks")
-        .on_layout(move |bounds: &Bounds<Points>| {
-            let size = (
-                f64::from(bounds.size.width.0 - LABEL_W).max(0.0),
-                f64::from(bounds.size.height.0),
-            );
-            let now = area.get_untracked();
-            if (now.0 - size.0).abs() > 0.5 || (now.1 - size.1).abs() > 0.5 {
-                area.set(size);
-            }
-        })
+        .w_full()
         .on_mouse_move(move |e: &MouseEvent| {
             let x = f64::from(e.position.x.0 - LABEL_W);
             let width = hover_tab.inner().area.get_untracked().0;
@@ -502,9 +497,12 @@ fn tracks(wb: &Workbench, tab: &SignalTab) -> View {
         })
         .on_responder_release(move |_: &ResponderEvent| release_tab.inner().dragging.set(false))
         .on_responder_terminate(move |_: &ResponderEvent| end_tab.inner().dragging.set(false))
+        // Made again as the rows, the room or the genes' lanes change: a
+        // tab opened behind another is measured once it shows.
         .child(dynamic(move || {
             let list = rows.get();
-            Some(stack(&body_tab, &list, drawn))
+            let total = room.get() as f64;
+            Some(stack(&body_tab, &list, total, lanes.get(), drawn))
         }))
         // The line down every row under the pointer.
         .child(dynamic(move || {
@@ -521,7 +519,26 @@ fn tracks(wb: &Workbench, tab: &SignalTab) -> View {
                     .pointer_events(PointerEvents::None),
             )
         }))
-        .child(dynamic(move || pointer_label(&label_tab, rows, drawn)))
+        .child(dynamic(move || pointer_label(&label_tab, rows, drawn)));
+    // The room the rows share, measured; the rows take what they need of
+    // it, and the line under the pointer stops at the last.
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .relative()
+        .overflow_hidden()
+        .test_id("signal-tracks")
+        .on_layout(move |bounds: &Bounds<Points>| {
+            let size = (
+                f64::from(bounds.size.width.0 - LABEL_W).max(0.0),
+                f64::from(bounds.size.height.0),
+            );
+            let now = area.get_untracked();
+            if (now.0 - size.0).abs() > 0.5 || (now.1 - size.1).abs() > 0.5 {
+                area.set(size);
+            }
+        })
+        .child(rows_view)
 }
 
 /// Every row's columns in view and the one scale.
@@ -567,17 +584,9 @@ fn heights(total: f64, rows: &[Row], gene_lanes: usize) -> (f64, Vec<f64>, f64, 
 }
 
 /// The rows, top to bottom.
-fn stack(tab: &SignalTab, rows: &[Row], drawn: Memo<Drawn>) -> View {
+fn stack(tab: &SignalTab, rows: &[Row], total: f64, lanes: usize, drawn: Memo<Drawn>) -> View {
     let s = tab.inner();
-    let (area, window) = (s.area, s.window);
-    let total = area.get_untracked().1;
-    let lanes_tab = tab.clone();
-    let lanes = computed(move || {
-        let Some(w) = window.get() else { return 1 };
-        let width = area.get().0;
-        gene_lanes(&lanes_tab.genes_in_view(&w), &w, width).1
-    });
-    let (ruler_h, track_h, regions_h, genes_h) = heights(total, rows, lanes.get_untracked());
+    let (ruler_h, track_h, regions_h, genes_h) = heights(total, rows, lanes);
     s.rows_shown.set(rows.len());
     let mut column = view().w_full().child(ruler(tab, ruler_h));
     for (at, (row, h)) in rows.iter().zip(track_h).enumerate() {
@@ -660,16 +669,23 @@ fn ruler(tab: &SignalTab, h: f64) -> View {
             .size_full()
             .pointer_events(PointerEvents::None);
         for at in place::ruler_marks(w.start, w.end(), step) {
-            let x = ((at - w.start) / w.width * width) as f32;
+            let said = place::grouped(at as u64);
+            // Centred over the mark, at about the small size's digit width.
+            let half = said.chars().count() as f32 * look::small() * 0.3;
+            let x = ((at - w.start) / w.width * width) as f32 - half;
+            // A number that would be cut at either edge is left out.
+            if x < 0.0 || x + 2.0 * half > width as f32 {
+                continue;
+            }
             layer = layer.child(
-                text(place::grouped(at as u64))
+                text(said)
                     .text_size(move || px(look::small()))
                     .text_color(p.muted)
                     .tabular_nums()
                     .number_of_lines(1)
                     .absolute()
                     .top(px(look::GAP_4))
-                    .left(px(x + 3.0)),
+                    .left(px(x)),
             );
         }
         Some(layer)
@@ -779,11 +795,18 @@ fn track(tab: &SignalTab, row: Row, at: usize, h: f64, drawn: Memo<Drawn>) -> Vi
     let say_row = row.clone();
     let state = dynamic(move || {
         let failure = say_tab.row_failure(&say_row);
-        let empty = drawn
-            .get()
-            .columns
-            .get(at)
-            .is_none_or(|columns| columns.is_empty());
+        // Part of the view not read: nothing kept for it at any detail.
+        let d = drawn.get();
+        let empty = match (d.window.as_ref(), d.columns.get(at)) {
+            (Some(w), Some(columns)) => {
+                let read: f64 = columns
+                    .iter()
+                    .map(|c| (c.to.min(w.end()) - c.from.max(w.start)).max(0.0))
+                    .sum();
+                read < w.width * 0.99
+            }
+            _ => true,
+        };
         let said = failure.or_else(|| (empty && away.get()).then(|| "Not read yet".to_string()))?;
         Some(
             text(said)
@@ -882,37 +905,50 @@ fn regions_row(tab: &SignalTab, h: f64) -> View {
         .child(view().flex_1().relative().overflow_hidden().child(bars))
 }
 
+/// The stretch a gene is drawn over: its transcript's, first exon to
+/// last, else the gene's.
+fn drawn_span(gene: &SignalGene) -> (u32, u32) {
+    match (gene.exons.first(), gene.exons.last()) {
+        (Some(first), Some(last)) => (first.0, last.1),
+        _ => (gene.start, gene.end),
+    }
+}
+
 /// Where each gene in view goes: a lane each, so names don't overlap;
 /// and how many lanes.
-fn gene_lanes(genes: &[SignalGene], w: &Window, width: f64) -> (Vec<usize>, usize) {
+/// And whether each has room for its name (a gene past the last lane
+/// is drawn without one).
+fn gene_lanes(genes: &[SignalGene], w: &Window, width: f64) -> (Vec<usize>, usize, Vec<bool>) {
     let far = w.width > place::GENES_AS_BARS;
     let mut ends: Vec<f64> = Vec::new();
     let mut lanes = Vec::with_capacity(genes.len());
+    let mut named = Vec::with_capacity(genes.len());
     for gene in genes {
-        let x0 = (f64::from(gene.start) - w.start) / w.width * width;
-        let x1 = (f64::from(gene.end) - w.start) / w.width * width;
+        let (start, end) = drawn_span(gene);
+        let x0 = (f64::from(start) - w.start) / w.width * width;
+        let x1 = (f64::from(end) - w.start) / w.width * width;
         let label = if far {
             0.0
         } else {
             gene.name.chars().count() as f64 * 7.0 + 18.0
         };
         let right = x1.max(x0.max(0.0) + label);
-        let lane = ends
-            .iter()
-            .position(|end| *end + 8.0 < x0)
-            .unwrap_or_else(|| {
-                if ends.len() < GENE_LANES {
-                    ends.push(f64::NEG_INFINITY);
-                    ends.len() - 1
-                } else {
-                    ends.len() - 1
-                }
-            });
-        ends[lane] = ends[lane].max(right);
+        let free = ends.iter().position(|end| *end + 8.0 < x0);
+        let lane = free.unwrap_or_else(|| {
+            if ends.len() < GENE_LANES {
+                ends.push(f64::NEG_INFINITY);
+            }
+            ends.len() - 1
+        });
+        let has_room = free.is_some() || ends[lane] == f64::NEG_INFINITY;
+        if has_room {
+            ends[lane] = ends[lane].max(right);
+        }
         lanes.push(lane);
+        named.push(has_room);
     }
     let count = ends.len().max(1);
-    (lanes, count)
+    (lanes, count, named)
 }
 
 /// Genes: one transcript each, a line for its length, boxes for its
@@ -936,17 +972,15 @@ fn genes_row(tab: &SignalTab, h: f64) -> View {
         };
         let width = area.get().0;
         let genes = draw_tab.genes_in_view(&w);
-        let (lanes, _) = gene_lanes(&genes, &w, width);
+        let (lanes, _, _) = gene_lanes(&genes, &w, width);
         let ink = colour_now(p.text).alpha(0.8);
         let far = w.width > place::GENES_AS_BARS;
         let mut paint = Painter::new().fill_color(ink);
         let to_x = |b: u32| ((f64::from(b) - w.start) / w.width * width) as f32;
         for (gene, lane) in genes.iter().zip(lanes) {
             let mid = (6.0 + lane as f64 * lane_h + 8.0) as f32;
-            let (x0, x1) = (
-                to_x(gene.start).max(-2.0),
-                to_x(gene.end).min(width as f32 + 2.0),
-            );
+            let (start, end) = drawn_span(gene);
+            let (x0, x1) = (to_x(start).max(-2.0), to_x(end).min(width as f32 + 2.0));
             if far {
                 paint = paint.fill_rect(x0, mid - 2.0, (x1 - x0).max(1.0), 4.0);
                 continue;
@@ -995,15 +1029,18 @@ fn genes_row(tab: &SignalTab, h: f64) -> View {
         }
         let width = area.get().0;
         let genes = names_tab.genes_in_view(&w);
-        let (lanes, _) = gene_lanes(&genes, &w, width);
+        let (lanes, _, named) = gene_lanes(&genes, &w, width);
         let mut layer = view()
             .absolute()
             .top(px(0.0))
             .left(px(0.0))
             .size_full()
             .pointer_events(PointerEvents::None);
-        for (gene, lane) in genes.iter().zip(lanes) {
-            let x = ((f64::from(gene.start) - w.start) / w.width * width).max(0.0) as f32;
+        for ((gene, lane), named) in genes.iter().zip(lanes).zip(named) {
+            if !named {
+                continue;
+            }
+            let x = ((f64::from(drawn_span(gene).0) - w.start) / w.width * width).max(0.0) as f32;
             let arrow = match gene.strand.as_str() {
                 "+" => " →",
                 "-" => " ←",
@@ -1181,7 +1218,7 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
             }
         }
         let regions = regions_wb
-            .with_quick_untracked(|q| {
+            .with_quick(|q| {
                 q.analysis
                     .as_ref()
                     .and_then(|a| a.reads.as_ref())
@@ -1328,7 +1365,10 @@ mod tests {
             gene("KLKP1", 50_862_000, 50_867_000),
             gene("KLK2", 50_873_000, 50_880_000),
         ];
-        assert_eq!(gene_lanes(&apart, &w, 1360.0), (vec![0, 0, 0], 1));
+        assert_eq!(
+            gene_lanes(&apart, &w, 1360.0),
+            (vec![0, 0, 0], 1, vec![true, true, true])
+        );
         // Two that overlap go one under the other; never past three lanes.
         let over = [
             gene("A", 50_850_000, 50_860_000),
@@ -1336,9 +1376,12 @@ mod tests {
             gene("C", 50_852_000, 50_862_000),
             gene("D", 50_853_000, 50_863_000),
         ];
-        let (lanes, count) = gene_lanes(&over, &w, 1360.0);
+        let (lanes, count, named) = gene_lanes(&over, &w, 1360.0);
         assert_eq!(lanes[..3], [0, 1, 2]);
         assert_eq!(count, GENE_LANES);
+        // The fourth has no lane of its own: drawn, but not named over
+        // another's name.
+        assert_eq!(named, [true, true, true, false]);
     }
 
     #[test]

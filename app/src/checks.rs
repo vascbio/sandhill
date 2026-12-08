@@ -975,7 +975,7 @@ fn press(keys: &str) -> Result<(), String> {
 
 /// A mouse event `mouse-drag` posts.
 #[derive(Clone, Copy)]
-enum Mouse {
+pub(crate) enum Mouse {
     Down,
     Drag,
     Up,
@@ -983,7 +983,7 @@ enum Mouse {
 
 /// The left button's `kind` at (`x`, `y`), points from the top left of the
 /// project window's content, posted to the app as the system posts it.
-fn mouse(kind: Mouse, x: f64, y: f64) -> Result<(), String> {
+pub(crate) fn mouse(kind: Mouse, x: f64, y: f64) -> Result<(), String> {
     use nsh_platform_macos::objc2::MainThreadMarker;
     use nsh_platform_macos::objc2_app_kit::{
         NSApplication, NSEvent, NSEventModifierFlags, NSEventType,

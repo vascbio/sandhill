@@ -14,7 +14,12 @@
 //!   states shown;
 //! - `drag SECONDS`: drags the tracks back and forth for SECONDS, one move
 //!   a display frame as a held drag does, and logs the pictures a second
-//!   the tracks were drawn and the gaps between frames.
+//!   the tracks were drawn and the gaps between frames;
+//! - `hand-drag SECONDS X Y`: the mouse pressed at (X, Y), points from the
+//!   top left of the window's content, moved once a display frame back
+//!   and forth for SECONDS and let go, each move posted as the system
+//!   posts it; logs the moves the tracks followed and the pictures drawn
+//!   a second.
 
 use std::time::{Duration, Instant};
 
@@ -83,6 +88,22 @@ pub async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             Ok("closed".into())
         }
         "state" => Ok(state(wb)),
+        "hand-drag" => {
+            let v: Vec<f64> = rest
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            let [seconds, x, y] = v[..] else {
+                return Err("hand-drag SECONDS X Y".into());
+            };
+            hand_drag(
+                &tab,
+                Duration::from_secs_f64(seconds.clamp(0.5, 30.0)),
+                x,
+                y,
+            )
+            .await
+        }
         "drag" => {
             let seconds: f64 = rest.parse().unwrap_or(3.0);
             drag(&tab, Duration::from_secs_f64(seconds.clamp(0.5, 30.0))).await
@@ -205,6 +226,72 @@ async fn drag(tab: &super::SignalTab, length: Duration) -> Result<String, String
         frames.len(),
         (frames.len() - 1) as f64 / span.max(1e-9),
         pictures / span.max(1e-9),
+        at(0.5),
+        at(0.95),
+        gaps[gaps.len() - 1],
+    ))
+}
+
+/// A drag by hand: the mouse held down on the tracks and moved once a
+/// display frame, 12 points at a time back and forth over 480 points, each
+/// move a posted system event that reaches the tracks as a real drag does;
+/// then let go. Counts the frames, the moves the view followed and the
+/// track pictures drawn.
+async fn hand_drag(
+    tab: &super::SignalTab,
+    length: Duration,
+    x: f64,
+    y: f64,
+) -> Result<String, String> {
+    use crate::checks::{Mouse, mouse};
+    let s = tab.inner();
+    let post = |kind: Mouse, x: f64, y: f64| run_on_main_thread(move || mouse(kind, x, y));
+    post(Mouse::Down, x, y)
+        .await
+        .map_err(|e| format!("{e:?}"))??;
+    let drawn_before = s.drawn.get();
+    let mut last = s.window.get_untracked();
+    let (mut frames, mut followed) = (Vec::new(), 0u32);
+    let started = Instant::now();
+    let mut i = 0u64;
+    while started.elapsed() < length {
+        let at = next_frame().await;
+        frames.push(at);
+        let now = s.window.get_untracked();
+        if now != last {
+            followed += 1;
+            last = now;
+        }
+        i += 1;
+        let phase = (i as f64 * 12.0) % 960.0;
+        let offset = if phase < 480.0 { phase } else { 960.0 - phase };
+        post(Mouse::Drag, x + offset, y)
+            .await
+            .map_err(|e| format!("{e:?}"))??;
+    }
+    post(Mouse::Up, x, y)
+        .await
+        .map_err(|e| format!("{e:?}"))??;
+    let drawn = s.drawn.get() - drawn_before;
+    let rows = s.rows_drawn().max(1);
+    if frames.len() < 2 {
+        return Err(format!("only {} frames", frames.len()));
+    }
+    let span = (frames[frames.len() - 1] - frames[0])
+        .as_secs_f64()
+        .max(1e-9);
+    let mut gaps: Vec<f64> = frames
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).as_secs_f64() * 1000.0)
+        .collect();
+    gaps.sort_by(f64::total_cmp);
+    let at = |q: f64| gaps[((gaps.len() - 1) as f64 * q).round() as usize];
+    Ok(format!(
+        "{} frames in {span:.2} s, {:.1} frames a second; the view followed {followed} moves ({:.1} a second); {rows} tracks drawn {:.1} times a second each; gaps median {:.1} ms, 95% {:.1} ms, longest {:.1} ms",
+        frames.len(),
+        (frames.len() - 1) as f64 / span,
+        f64::from(followed) / span,
+        drawn as f64 / rows as f64 / span,
         at(0.5),
         at(0.95),
         gaps[gaps.len() - 1],
