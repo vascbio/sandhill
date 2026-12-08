@@ -363,3 +363,203 @@ fn the_test_files_summaries_agree_with_its_text() {
         assert!(records > 0, "level {level}");
     }
 }
+
+/// A Bulk ATAC-seq analysis on record with one group track (the K562
+/// stretch), its open regions, and a release folder holding a piece of
+/// GENCODE 50's annotation as the run's.
+fn atac_analysis(root: &std::path::Path) -> (PathBuf, PathBuf) {
+    let project = root.join("project");
+    let release = root.join("references/human-50");
+    let track = "results/pipeline/bwa/merged_replicate/bigwig/K562.mRp.clN.bigWig";
+    std::fs::create_dir_all(project.join(track).parent().unwrap()).unwrap();
+    std::fs::copy(fixture("k562-chrX-48-50Mb.bigWig"), project.join(track)).unwrap();
+    std::fs::create_dir_all(project.join("results/peaks")).unwrap();
+    std::fs::write(
+        project.join("results/peaks/regions.bed"),
+        "chrX\t48786100\t48786700\tchrX:48786101-48786700\t0\t.\t300\t301\n\
+         chrX\t48786800\t48787200\tchrX:48786801-48787200\t0\t.\t200\t201\n\
+         chrX\t49000000\t49000500\tchrX:49000001-49000500\t0\t.\t250\t251\n",
+    )
+    .unwrap();
+    let gtf = release.join("atacseq/genes.on_assembly.gtf.gz");
+    std::fs::create_dir_all(gtf.parent().unwrap()).unwrap();
+    std::fs::copy(fixture("gencode50-klk3-klk2-nkx3-1.gtf.gz"), &gtf).unwrap();
+    let outputs = serde_json::json!({
+        "regions": "results/peaks/regions.bed",
+        "library_sizes": null,
+        "region_count": 3,
+        "peaks": [],
+        "tracks": [{
+            "path": track,
+            "label": "Group track",
+            "sample": null,
+            "group": "K562",
+            "bytes": 1,
+        }],
+        "ataqv_report": null,
+        "genome": null,
+    });
+    let atac = serde_json::json!({
+        "bwa_index": null,
+        "bwa_version": "0.7.18",
+        "bwa_built_here": false,
+        "reference_files": [{
+            "label": "Filtered annotation",
+            "path": gtf.to_string_lossy(),
+            "source": "gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz",
+            "sha256": null,
+            "bytes": null,
+            "ready": true,
+        }],
+        "macs_gsize": 2_700_000_000u64,
+        "mito_name": "chrM",
+        "samples": [],
+        "group_tracks_skipped": false,
+        "outputs": outputs,
+    });
+    let reference = serde_json::json!({
+        "organism": "human",
+        "release": "50",
+        "genome": "GRCh38.p14",
+        "index": "full",
+        "folder": release.to_string_lossy(),
+        "salmon_version": "",
+    });
+    let pipeline = serde_json::json!({
+        "name": "nf-core/atacseq",
+        "release": "2.1.2",
+        "commit": "0000000",
+        "nextflow_version": "25.04.0",
+        "java_version": "21",
+        "container": null,
+        "reference": reference,
+        "gencode": true,
+        "star_index": null,
+        "star_built_here": false,
+        "counts": null,
+        "samples": [],
+        "atac": atac,
+    });
+    let record = serde_json::json!({
+        "version": 1,
+        "kind": "bulk-atacseq",
+        "name": "project",
+        "inputs": [],
+        "steps": [],
+        "reads": {
+            "selection": {"organism": "human", "samples": []},
+            "reference": null,
+            "tools": [],
+            "temporary_bytes": 0,
+            "pipeline": pipeline,
+        },
+    });
+    std::fs::create_dir_all(project.join(".sandhill")).unwrap();
+    std::fs::write(
+        project.join(".sandhill/analysis.json"),
+        serde_json::to_vec_pretty(&record).unwrap(),
+    )
+    .unwrap();
+    (project, release)
+}
+
+#[tokio::test]
+async fn an_atac_analysis_describes_its_tracks_genes_and_open_regions() {
+    use sandhill_proto::{
+        SIGNAL_GENE_DIR, SignalDescription, SignalFound, SignalGenes, SignalRegions,
+    };
+    let dir = common::tempdir().unwrap();
+    let (project, release) = atac_analysis(dir.path());
+    let daemon = TestDaemon::start(dir.path()).await;
+    let client = daemon.client().await;
+    let path = project.to_string_lossy().into_owned();
+
+    let described: SignalDescription = client
+        .call(Call::SignalDescribe {
+            project: path.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(described.tracks.len(), 1);
+    assert_eq!(described.tracks[0].group, "K562");
+    assert!(described.tracks[0].path.starts_with(&path));
+    assert!(
+        described
+            .chromosomes
+            .iter()
+            .any(|c| c.name == "chrX" && c.length == CHR_X)
+    );
+    assert_eq!(described.genome, "GRCh38");
+    assert_eq!(described.genes.annotation, "GENCODE 50");
+    assert!(!described.genes.ready, "made on first use, not before");
+    let regions = described.regions.clone().unwrap();
+
+    // Typing a gene makes the gene file once, with the reference.
+    let found: Vec<SignalFound> = client
+        .call(Call::SignalFindGene {
+            project: path.clone(),
+            text: "klk".into(),
+        })
+        .await
+        .unwrap();
+    let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["KLK2", "KLK3"]);
+    assert_eq!(
+        (found[1].chromosome.as_str(), found[1].start, found[1].end),
+        ("chr19", 50_854_914, 50_860_767)
+    );
+    let kept = release.join(SIGNAL_GENE_DIR);
+    assert!(kept.join("genes.tsv").is_file() && kept.join("genes.json").is_file());
+    let described: SignalDescription = client
+        .call(Call::SignalDescribe {
+            project: path.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(described.genes.ready);
+
+    // KLK3 with its five exons, in the plan's view.
+    let genes: SignalGenes = client
+        .call(Call::SignalGenes {
+            project: path.clone(),
+            chromosome: "chr19".into(),
+            start: 50_840_000,
+            end: 50_884_000,
+            coding_only: false,
+        })
+        .await
+        .unwrap();
+    let klk3 = genes.genes.iter().find(|g| g.name == "KLK3").unwrap();
+    assert_eq!(klk3.strand, "+");
+    assert_eq!(klk3.exons.len(), 5);
+    assert!(klk3.coding.is_some());
+    assert!(!genes.more);
+
+    // The open regions; far out, neighbours closer than a column join.
+    let close: SignalRegions = client
+        .call(Call::SignalRegions {
+            path: regions.clone(),
+            chromosome: "chrX".into(),
+            start: 48_762_000,
+            end: 48_806_000,
+            columns: 1_360,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        close.regions,
+        [(48_786_100, 48_786_700), (48_786_800, 48_787_200)]
+    );
+    let far: SignalRegions = client
+        .call(Call::SignalRegions {
+            path: regions,
+            chromosome: "chrX".into(),
+            start: 0,
+            end: CHR_X,
+            columns: 1_360,
+        })
+        .await
+        .unwrap();
+    assert_eq!(far.total, 3);
+    assert_eq!(far.regions.len(), 2, "the two 100 bases apart are one");
+}

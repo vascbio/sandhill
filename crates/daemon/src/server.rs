@@ -1284,6 +1284,48 @@ impl Daemon {
                 blocking(move || crate::signal::read(&tracks, &chromosome, start, end, columns))
                     .await?,
             )?,
+            Call::SignalDescribe { project } => serde_json::to_value(
+                blocking(move || crate::signal::describe(Path::new(&project))).await?,
+            )?,
+            Call::SignalGenes {
+                project,
+                chromosome,
+                start,
+                end,
+                coding_only,
+            } => serde_json::to_value(
+                blocking(move || {
+                    crate::signal::kept::genes_in(
+                        Path::new(&project),
+                        &chromosome,
+                        start,
+                        end,
+                        coding_only,
+                    )
+                })
+                .await?,
+            )?,
+            Call::SignalFindGene { project, text } => serde_json::to_value(
+                blocking(move || crate::signal::kept::find(Path::new(&project), &text)).await?,
+            )?,
+            Call::SignalRegions {
+                path,
+                chromosome,
+                start,
+                end,
+                columns,
+            } => serde_json::to_value(
+                blocking(move || {
+                    crate::signal::regions::window(
+                        Path::new(&path),
+                        &chromosome,
+                        start,
+                        end,
+                        columns,
+                    )
+                })
+                .await?,
+            )?,
             Call::DescribeH5ad { path } => {
                 crate::h5ad::describe(&self.options.executable, path).await?
             }

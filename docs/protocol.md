@@ -86,6 +86,10 @@ Responses can arrive out of order; match them by `id`.
 | `delete_path` | `path`, `trash?` | `{path, trashed_to?}` |
 | `read_bytes` | `path`, `offset?`, `limit?` | `{path, offset, data, size, mtime_ms}`: up to 4 MiB of the file, `data` in base64; `limit: 0` returns metadata without content |
 | `signal_read` | `tracks`, `chromosome`, `start`, `end`, `columns` | `{chromosome, start, end, columns, tracks: [{path, size, mtime_ms, level, mean, max, error?}]}`: bigWig tracks' signal over a window, one mean and one highest value a column (see below) |
+| `signal_describe` | `project` | `{tracks: [{path, group, sample?, bytes}], chromosomes: [{name, length}], regions?, genes: {annotation, ready, error?}, genome, left_out, groups_skipped}`: what the Signal tab of an ATAC-seq analysis draws (see below) |
+| `signal_genes` | `project`, `chromosome`, `start`, `end`, `coding_only?` | `{genes: [{name, id, kind, start, end, strand, exons, coding?}], more}`: the reference's genes in a window, one transcript each |
+| `signal_find_gene` | `project`, `text` | `[{name, id, chromosome, start, end, strand}]`: the genes the Signal's field finds |
+| `signal_regions` | `path`, `chromosome`, `start`, `end`, `columns` | `{regions: [[start, end]], total}`: a BED file's regions in a window, neighbours closer than a column joined |
 | `list_files` | `path`, `limit?` | `[path]`: the files under the folder, relative to it, nearest first; hidden files and package folders (`node_modules`, `renv`, …) left out; at most 5000 unless `limit` |
 | `file_outputs` | `file` | `{file, cells, seq}` |
 | `clear_cell_outputs` | `file`, `cell_ids` | the number of runs cleared: the cells' finished runs leave `file_outputs` until they run again, and stay in `session_runs` |
@@ -3254,6 +3258,39 @@ the app edits files the same way locally and on a server.
   and the others are answered; a chromosome a track has no data on is all
   NaN. An empty window or too many columns or tracks is an error. Reading
   files is allowed in Restricted Mode.
+- `signal_describe` reads the ATAC-seq analysis in `project` (a Bulk
+  ATAC-seq record whose peaks were found): `tracks` are the run's bigWigs,
+  sample and group tracks, as paths on the daemon's machine, each with its
+  `group` and, for a sample's, its `sample`; `chromosomes` come from the
+  first track whose header reads, in its order; `regions` is the
+  consensus regions' BED (`results/peaks/regions.bed`) when there;
+  `genome` is the run's genome without its patch (`GRCh38`); `left_out`
+  the samples left out in Read quality; `groups_skipped` when the run went
+  on without group tracks. `genes` says whether the gene file is kept:
+  `annotation` names it ("GENCODE 50"), `ready` is false until it has
+  been made, and `error` says why there can be none.
+- The gene file (`design/genome-browser-plan.md`, section 4) is kept in
+  the reference release folder beside Nearby genes' gene table, in
+  `signal-genes/genes.tsv` with a receipt `genes.json` (the annotation's
+  name and size, the day and the analysis that made it). The first
+  `signal_genes` or `signal_find_gene` makes it from the run's annotation
+  (about ten seconds for human), holding the folder's build lock
+  (`.signal-genes-build.lock`) so a second analysis waits and then finds
+  it made; a receipt for another annotation makes it again. It is read
+  into memory once and kept while the file is unchanged.
+- `signal_genes` answers the genes overlapping `start..end` (0-based, end
+  excluded) in order of start, at most 3000 (`more` when there were more),
+  only protein-coding ones with `coding_only`; each has the one transcript
+  the gene file draws (MANE Select, else Ensembl canonical, else the
+  longest): `exons` along the genome and its `coding` part.
+- `signal_find_gene` finds a gene id, with or without its version, or the
+  genes whose name starts with `text` in any case, the exact name first,
+  then shorter names; at most 12.
+- `signal_regions` reads a BED file (chromosome, start, end; `#`, `track`
+  and `browser` lines skipped) once into memory and answers the regions
+  overlapping the window, regions closer than `(end - start) / columns`
+  bases joined into one, at most 5000 after joining; `total` counts the
+  file's regions that overlap.
 - To tie a run to a notebook cell, pass `cell: {file, cell_id}` to `execute`.
   For `.ipynb` the cell id is the notebook's own cell `id`. For `.qmd` and
   `.Rmd` it is the chunk label, or `chunk-<n>` (1-based position) for an

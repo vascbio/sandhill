@@ -896,6 +896,42 @@ pub enum Call {
         end: u32,
         columns: u32,
     },
+    /// What the Signal tab of the ATAC-seq analysis in `project` draws:
+    /// its tracks, their chromosomes, the open regions' file and the gene
+    /// file's state. Returns [`SignalDescription`].
+    SignalDescribe {
+        project: String,
+    },
+    /// The genes of `project`'s reference overlapping `start..end` of
+    /// `chromosome`, at most [`SIGNAL_MAX_GENES`]; protein-coding ones
+    /// only with `coding_only`. Makes the gene file first when it isn't
+    /// kept yet. Returns [`SignalGenes`].
+    SignalGenes {
+        project: String,
+        chromosome: String,
+        start: u32,
+        end: u32,
+        #[serde(default)]
+        coding_only: bool,
+    },
+    /// The genes whose name starts with `text` (any case), exact names
+    /// first, or whose id is `text`, at most [`SIGNAL_MAX_FOUND`]. Makes
+    /// the gene file first when it isn't kept yet. Returns
+    /// `Vec<SignalFound>`.
+    SignalFindGene {
+        project: String,
+        text: String,
+    },
+    /// The regions of BED file `path` overlapping `start..end` of
+    /// `chromosome`, neighbours closer than one of `columns` joined, at
+    /// most [`SIGNAL_MAX_REGIONS`]. Returns [`SignalRegions`].
+    SignalRegions {
+        path: String,
+        chromosome: String,
+        start: u32,
+        end: u32,
+        columns: u32,
+    },
     /// Read a bounded AnnData preview without loading the expression matrix.
     /// Returns [`H5adSummary`].
     DescribeH5ad {
