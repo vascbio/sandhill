@@ -2,9 +2,10 @@
 
 Written on 2026-12-07 for Juanjose. Status: **approved on 2026-12-07
 (his answers are at the end); phase 0, the measured trial, built and
-passed the same day** (Phase 0 measured, after the answers). No app
-code was changed; the app's `Cargo.lock` gained the reader's libraries,
-since the app uses the daemon's library.
+passed the same day** (Phase 0 measured, after the answers); **phase 1,
+the Signal tab, built on 2026-12-08** (Phase 1 built). Phase 0 changed
+no app code; the app's `Cargo.lock` gained the reader's libraries, since
+the app uses the daemon's library.
 
 Drawings, light and dark, in [`ui/genome-browser/`](ui/genome-browser/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), the
@@ -983,6 +984,101 @@ tab and a figure R draws will show the same heights.
 - A bigWig without summary levels (section 11): nf-core's have ten; a
   time limit for such files waits for section 9's "any bigWig".
 - The ENCODE study on the lab server: phase 0 measured LNCaP, as written.
+
+## Phase 1 built (2026-12-08)
+
+Built: the Signal tab (`app/src/panes/signal/`) and the daemon's
+`signal_describe`, `signal_genes`, `signal_find_gene` and
+`signal_regions` (`crates/daemon/src/signal/`, `docs/protocol.md`).
+
+**What Juanjose sees.**
+- **Show the Signal** in Read quality, under Open MultiQC's Report and
+  Open ataqv's Report: "Each group's signal along the genome, in a tab
+  beside the Guide."
+- **The Signal tab** after the Guide's in the title bar, with the
+  bigWig wave as its mark (a new icon, `signal`) and an ×. Close Tab
+  closes it. Reopening the analysis brings it back where it was left,
+  in Groups or Every sample.
+- **The bar:** "Gene or place" (⌘F; the genes that start with what is
+  typed drop down with their places; ↵ goes to the first; "No gene named
+  KLK33" and the view stays), the place and its width, − and +, the
+  spinner after a third of a second of waiting, Groups | Every sample,
+  and ⋯ with Open in a New Window and Copy the Place.
+- **The rows:** the ruler with the chromosome's name; one track per group
+  in Your samples' order and the project's colours (a step lighter in
+  Dark), each sample's under its group with Every sample; Open regions;
+  Genes with "GENCODE 50" under the name. One scale, written at the left
+  of each track. A line and a floating label follow the pointer.
+- **Moving:** dragging, two fingers sideways, a pinch, ⌘-scroll and a
+  mouse wheel, − and +, ← and → (a third of a screen).
+- **The footer:** "6 samples in 2 groups · 205,757 open regions" and
+  "Signal per million reads · GRCh38 · on lab-server". Before Find
+  changed regions there is nothing to count, so phase 1 counts the
+  samples, groups and open regions; phase 2 adds the comparison.
+
+**How it was checked.** On the lab server, with copies of both studies
+in one temporary folder (Sandhill's own files copied, nf-core's results
+linked and only read), a test daemon installed in that folder, and the
+gene file made in a release folder there; all of it deleted afterwards.
+On this Mac, a test copy of the app with its own home and daemon, driven
+by the check aid. Pictures in light and dark.
+
+- **LNCaP at KLK3** (chr19:50,840,001–50,884,000, the drawing's view):
+  R1881 is far higher than Vehicle at the enhancer 4 kb before KLK3, at
+  its promoter and at KLK2's, and Every sample shows it in all three
+  R1881 samples. At the enhancer the label reads Vehicle 0.31, R1881 1.1.
+  Vehicle_REP3, the sample Read quality warns about (FRiP 17.6%), is
+  visibly the faintest.
+- **ENCODE at GATA1** (chrX:48,762,001–48,806,000): K562 has hills at
+  about 48,783 kb, 48,786–48,787 kb (GATA1's start) and 48,795 kb, and
+  GM12878 none there; both are open at HDAC6's promoter. This is what
+  ENCODE's own tracks show in `igvjs-capture.png`. At GATA1's start the
+  label reads GM12878 0.04, K562 0.82.
+- **The gene file** was made once, on the first gene typed, 10.5 MB from
+  GENCODE 50 (as phase 0 measured), with its receipt and lock; the
+  second study found it kept.
+- **The server away:** with the link cut, what was read before stays,
+  the footer says "Not connected to lab-server. Showing what was read
+  before.", and a place not read is empty. After Reconnect (the device
+  menu's; Sandhill doesn't reconnect a lost link by itself) the tab read
+  the rest by itself.
+
+**Measured: dragging eight tracks** (LNCaP, Every sample, 44 kb, a
+debug build, which is slower than the app as shipped). The line: smooth,
+60 pictures a second.
+
+| Drag | Frames a second | Each track drawn a second | Gaps: median, 95%, longest |
+|---|---:|---:|---|
+| Moved once a display frame, 5 s, three times | 59.4, 59.6, 60.0 | the same | 16.7 ms, 16.7 ms, 23 to 42 ms |
+| Mouse moves posted as the system posts them, once a frame, 5 s, three times | 57.7, 58.5, 58.7 | 57.5, 58.3, 58.5 | 16.7 ms, 17.2 to 19.4 ms, 37 to 52 ms |
+
+Passed: the tracks follow every frame the drag gives them. The posted
+drags are a little under 60 because posting each move costs a trip to
+the main thread; the frames between moves stay at 16.7 ms. No picture
+of each track was needed.
+
+**Changed on the way.**
+- A group without its own track (a run continued without group tracks)
+  is averaged by the app from its samples' columns, not by the daemon:
+  the same numbers, one call fewer.
+- The gene file is made by the first `signal_genes` or `signal_find_gene`
+  (about ten seconds, "Making the gene file from GENCODE 50…" in the
+  Genes row), not when `signal_describe` reports it.
+- Where the tab was left is kept in this Mac's settings with the
+  project's other window state, not in the project.
+- Gene names: where genes overlap, up to three lanes; a gene past them is
+  drawn without its name.
+
+**Not built here:** the Changed regions row, the list, ↑ and ↓, the band
+and Find changed regions' table (phase 2); Save as Figure (phase 3); Copy
+the Tracks to This Mac (phase 4).
+
+**Not tried:** a real trackpad's pinch and two fingers, ⌘-scroll, Open in
+a New Window and Copy the Place by hand; VoiceOver; Interface sizes other
+than the default; a study with more than eight tracks; a track whose file
+is gone (its words are in place and the daemon's test covers the
+answer); the spinner (the lab's network answered every read well under a
+third of a second).
 
 ## Sources
 

@@ -649,3 +649,49 @@ by sentence); where an older plan differs, this wins.
   - **The look.** The data explorer's row, panel and footer; the
     floating surface for the tooltip; the accent only for what is
     picked.
+
+## Signal
+- Sandhill has a genome browser of its own for a Bulk ATAC-seq analysis,
+  the Signal tab (Juanjose, 2026-12-07, Q940–Q947;
+  `docs/design/genome-browser-plan.md`, approved), drawn by Sandhill, not
+  igv.js in a web view (Q940). Built in phases; phase 1 ("See the
+  signal") on 2026-12-08.
+  - **What is drawn.** A ruler; one track for each group, in the order of
+    Your samples' Levels and the group's colour from the project's colours
+    (a step lighter in Dark); Every sample adds each sample's track under
+    its group, thinner and lighter, a sample left out in Read quality
+    faint with "left out" (Q942: groups first, Every sample one click
+    away). Under them the open regions (the consensus regions) as grey
+    bars and the genes of the run's own annotation, one transcript each
+    (MANE Select, else Ensembl canonical, else the longest), plain bars of
+    protein-coding genes only past 2 million bases in view.
+  - **Where the numbers come from.** The daemon reads the run's bigWigs
+    beside the files and answers a mean and a highest value for each
+    column of the screen, by UCSC's rules, so the tab, rtracklayer and a
+    figure R draws agree. The Mac keeps what it read in pieces of 1,024
+    columns, a screen ahead on each side, at most 64 MB, nothing on disk.
+    A run without group tracks shows each group as the mean of its
+    samples, said under the name.
+  - **One scale.** Every track on one scale, fitted to the highest mean
+    in view and rounded up, written at the left of each track; no setting
+    for a track's own scale. The pointer's label gives each group's height
+    there, and the column's highest when a hill is narrower than a column.
+  - **No track settings.** No track menus, colour pickers, other files,
+    alignments, bookmarks or sessions; the tab opens where it was last
+    left for the analysis (kept in this Mac's settings), and that is all
+    it remembers.
+  - **The gene file** is made once per reference release from the run's
+    annotation, beside Nearby genes' gene table with the same lock and
+    receipt, the first time a gene is drawn or typed.
+  - **A saved figure is drawn by R** (Q944), kept with Find changed
+    regions; phase 3 builds it. The tab's own picture is not saved.
+  - **States.** What was drawn stays while new pieces come, stretched when
+    zoomed; the working spinner turns beside the place after a third of a
+    second of waiting; with the server away the footer says "Not
+    connected to lab-server. Showing what was read before." and a place
+    not read shows "Not read yet"; a track whose file is gone says so in
+    its row while the others draw.
+  - **The look.** The middle column's surface; names and numbers at the
+    label and small sizes; the floating surface for the pointer's label;
+    the accent only for what is picked; the tab's mark is the bigWig wave
+    drawn as a line.

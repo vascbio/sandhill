@@ -716,6 +716,20 @@ differs, this wins.
   methods card. Find changed regions' volcano labels each gene once, at
   its most significant changed region, and never an unchanged region
   (Juanjose, 2026-12-06, question 829).
+  The signal is seen in the Signal tab (Juanjose, 2026-12-07, Q940–Q947,
+  `docs/design/genome-browser-plan.md`, replacing answer 10 of the
+  ATAC-seq plan): a tab beside the Guide's in the title bar, with the
+  bigWig wave as its mark and an ×, belonging to the analysis as the Guide
+  does; it takes the editor's place while picked, and Close Tab closes it.
+  Its two ways in are Show the Signal in Read quality (built 2026-12-08)
+  and, in phase 2, in Find changed regions with a short table of the most
+  changed regions. Its bar: the gene or place field, the place and its
+  width, − and +, Groups | Every sample, and ⋯ with Open in a New Window
+  and Copy the Place. Of the ATAC-seq plan's phase 3, Open in IGV went
+  (Q945); Copy the Tracks to This Mac stays as an extra in the ⋯ menu with
+  an IGV session in its folder; the region figure is drawn by R and kept
+  with Find changed regions (Q944); the Storage rows, Recent's words and
+  the notification's stay.
   The Report of the Bulk RNA-seq and ATAC-seq Guides in R (Juanjose,
   2026-12-06, Q807–Q812, `docs/design/report-slides-plan.md`): one
   button, Write the Report, makes report.qmd, its HTML page and the slides

@@ -88,8 +88,8 @@ like PR and CI.
   for the Bulk ATAC-seq Guide's phase 3, in place of Open in IGV: a
   Signal tab drawn by Sandhill, the daemon reading the bigWig tracks;
   approved by Juanjose on 2026-12-07 (Q940–Q947); built in phases,
-  phase 0 a measured trial. Drawings in
-  `docs/design/ui/genome-browser/`.
+  phase 0 a measured trial, phase 1 (the Signal tab) built on
+  2026-12-08. Drawings in `docs/design/ui/genome-browser/`.
 - `docs/design/done/guide-side-columns-plan.md`: more room for the
   Guide's open step: the right column (a finished step's checks and
   What to look at) narrowed from 40% to 30% of the step and starting

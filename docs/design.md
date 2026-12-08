@@ -1048,7 +1048,8 @@ million made-up points, decides whether the rest goes ahead. See
   session drew. The map is a live view of an object, as the Data Explorer
   is of a table, not a plot (Q620 A).
 
-**Signal (approved 2026-12-07; phase 0 built the same day).** Juanjose
+**Signal (approved 2026-12-07; phase 0 built the same day, phase 1 on
+2026-12-08).** Juanjose
 approved `design/genome-browser-plan.md` on 2026-12-07 (Q940–Q947): a
 genome browser of Sandhill's own, a Signal tab beside the Bulk ATAC-seq
 Guide, drawn natively, in place of Open in IGV. Built in phases; phase 0,
@@ -1073,6 +1074,18 @@ Why it is made this way:
   used makes a gene file of every gene with one transcript to draw (MANE
   Select, else Ensembl canonical, else the longest), so a gene is where
   the analysis's tables think it is.
+  It is kept once per release beside Nearby genes' gene table, with the
+  same lock and receipt, and read into memory for `signal_genes` and the
+  field's `signal_find_gene`.
+- *Drawn on nsh's canvas, not the graphics card.* A track is at most one
+  column a point, so eight tracks are about eleven thousand bars: each
+  track is one filled outline recorded again for every frame of a drag,
+  which kept 60 frames a second on LNCaP's eight tracks in a debug build.
+- *Pieces kept on the Mac.* What was read is kept in pieces of 1,024
+  columns at powers of two bases a column, a screen ahead on each side,
+  at most 64 MB and nothing on disk, so dragging back, a lost connection
+  and zooming (the picture stretched until the sharper one comes) show
+  what was read before; a file whose size or date changed is read again.
 
 ### What code can be reused
 - **Ark** (R kernel, LSP and the variables, data-explorer, plots and help comms) and **Air** (R formatter) are **MIT**. Use them freely. Ark alone gives the R side of most of the MVP panes.
