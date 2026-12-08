@@ -1274,6 +1274,16 @@ impl Daemon {
             } => serde_json::to_value(
                 blocking(move || fileops::read_bytes(&path, offset, limit)).await?,
             )?,
+            Call::SignalRead {
+                tracks,
+                chromosome,
+                start,
+                end,
+                columns,
+            } => serde_json::to_value(
+                blocking(move || crate::signal::read(&tracks, &chromosome, start, end, columns))
+                    .await?,
+            )?,
             Call::DescribeH5ad { path } => {
                 crate::h5ad::describe(&self.options.executable, path).await?
             }

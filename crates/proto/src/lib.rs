@@ -29,6 +29,7 @@ mod reads;
 #[cfg(test)]
 mod rules;
 mod sessions;
+mod signal;
 mod skills;
 mod system;
 mod tables;
@@ -54,6 +55,7 @@ pub use projects::*;
 pub use quick::*;
 pub use reads::*;
 pub use sessions::*;
+pub use signal::*;
 pub use skills::*;
 pub use system::*;
 pub use tables::*;
@@ -879,6 +881,20 @@ pub enum Call {
         offset: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<u64>,
+    },
+    /// The signal of bigWig `tracks` (paths on the daemon's machine) over
+    /// `start..end` of `chromosome`, 0-based with the end excluded, in at
+    /// most `columns` columns ([`SIGNAL_MAX_COLUMNS`]): each column's mean
+    /// over its bases with data and its highest value, read at the file's
+    /// own summary level finer than half a column, or base by base, as
+    /// UCSC's `bigWigSummaryArray` and rtracklayer's `summary()` do. At
+    /// most [`SIGNAL_MAX_TRACKS`] tracks. Returns [`SignalColumns`].
+    SignalRead {
+        tracks: Vec<String>,
+        chromosome: String,
+        start: u32,
+        end: u32,
+        columns: u32,
     },
     /// Read a bounded AnnData preview without loading the expression matrix.
     /// Returns [`H5adSummary`].

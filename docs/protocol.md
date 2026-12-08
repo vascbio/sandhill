@@ -85,6 +85,7 @@ Responses can arrive out of order; match them by `id`.
 | `copy_path` | `from`, `to` | `{path, mtime_ms}` of `to`, a folder copied with everything in it |
 | `delete_path` | `path`, `trash?` | `{path, trashed_to?}` |
 | `read_bytes` | `path`, `offset?`, `limit?` | `{path, offset, data, size, mtime_ms}`: up to 4 MiB of the file, `data` in base64; `limit: 0` returns metadata without content |
+| `signal_read` | `tracks`, `chromosome`, `start`, `end`, `columns` | `{chromosome, start, end, columns, tracks: [{path, size, mtime_ms, level, mean, max, error?}]}`: bigWig tracks' signal over a window, one mean and one highest value a column (see below) |
 | `list_files` | `path`, `limit?` | `[path]`: the files under the folder, relative to it, nearest first; hidden files and package folders (`node_modules`, `renv`, …) left out; at most 5000 unless `limit` |
 | `file_outputs` | `file` | `{file, cells, seq}` |
 | `clear_cell_outputs` | `file`, `cell_ids` | the number of runs cleared: the cells' finished runs leave `file_outputs` until they run again, and stay in `session_runs` |
@@ -3232,6 +3233,27 @@ the app edits files the same way locally and on a server.
   before fetching content. It never falls back to an unbounded `read_file`.
   The historical protocol cannot detect a same-size edit that preserves its
   millisecond modification time.
+- `signal_read` (the Signal tab, `design/genome-browser-plan.md`,
+  section 3) reads bigWig `tracks`, paths on the daemon's machine, at most
+  64, over `start..end` of `chromosome`, 0-based with the end excluded, in
+  `columns` columns, at most 8192. Column `i` covers `start + i * (end -
+  start) / columns` up to the next column's start, in whole bases, so the
+  columns cover the window with no gap or overlap; a window narrower than
+  `columns` gets one column a base, and the answer's `columns` says how
+  many. Each track's `mean` is the mean over the bases with data in each
+  column (bases without data don't lower it), and `max` the highest value,
+  both little-endian 32-bit floats in base64, NaN for a column with no
+  data. The daemon reads the file's own summary level whose records are
+  no longer than half a column (`level`, in bases a record), else the
+  base-by-base data (`level: 0`); a record split between columns counts in
+  proportion. These are the rules of UCSC's `bigWigSummaryArray`, which
+  rtracklayer's `summary()` runs, so the two give the same numbers.
+  `size` and `mtime_ms` are the file's when read: a change means kept
+  columns are out of date. A track that can't be read gets `error` ("This
+  track's file isn't there any more.", "This file isn't a bigWig track.")
+  and the others are answered; a chromosome a track has no data on is all
+  NaN. An empty window or too many columns or tracks is an error. Reading
+  files is allowed in Restricted Mode.
 - To tie a run to a notebook cell, pass `cell: {file, cell_id}` to `execute`.
   For `.ipynb` the cell id is the notebook's own cell `id`. For `.qmd` and
   `.Rmd` it is the chunk label, or `chunk-<n>` (1-based position) for an

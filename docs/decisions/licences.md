@@ -86,6 +86,19 @@ are in `look.md`.
   (GPL-2), whose JASPAR data (CC BY 4.0) are downloaded once into the
   analysis and credited in the report. Sandhill ships none of them.
 
+- The Signal tab's reader (Juanjose, 2026-12-07, Q940,
+  `docs/design/genome-browser-plan.md`): the daemon reads bigWig tracks
+  with [bigtools](https://github.com/jackh726/bigtools) 0.5.8 (MIT), pinned
+  exactly, with only its `read` feature: no web client, writer or tools.
+  It brings libdeflater and libdeflate-sys (Apache-2.0, building the
+  libdeflate C library, MIT) and index_list (MPL-2.0), under licences
+  `notices/about.toml` already accepts; cargo-about lists them in the
+  notices, and `notices/make.sh` adds libdeflate's own MIT notice
+  (`notices/libdeflate-MIT.txt`), which cargo-about doesn't find. The
+  tests keep two million bases of an ENCODE human track (free to use
+  without restrictions) and a piece of GENCODE 50's annotation (open
+  access), credited in `crates/daemon/tests/fixtures/signal/README.md`.
+
 - Immunofluorescence readers (Juanjose, 2026-12-01, questions 472 and 486):
   sandhill-imaging installs tifffile, czifile, liffile, nd2, oirfile and
   imagecodecs (BSD-3-Clause) with their pinned dependencies on request.

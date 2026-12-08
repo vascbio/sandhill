@@ -49,6 +49,9 @@ tar = { version = "0.4", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # AnnData previews, with pure Rust deflate (MIT OR Apache-2.0).
 hdf5-pure = "0.48"
+# The Signal tab's bigWig reader (MIT), reading only: no `remote` (a web
+# client), `write` or `cli` (docs/design/genome-browser-plan.md).
+bigtools = { version = "=0.5.8", default-features = false, features = ["read"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The system's own Move to Trash (each disk has its Trash). MIT/Apache-2.0.

@@ -32,6 +32,13 @@ tux="$repo/docs/design/ui/icons/vendor/simple-icons"
 printf '\n--------------------------------------------------------------------------------\n' >> "$out/sandhill-app.txt"
 cat "$tux/NOTICE.txt" "$tux/LICENSE" >> "$out/sandhill-app.txt"
 
+# libdeflate-sys builds libdeflate's C code (the Signal tab's bigWig
+# reader), whose MIT notice cargo-about doesn't find; the app links the
+# daemon's library, so both notices carry it.
+for notices in sandhilld.txt sandhill-app.txt; do
+    printf '\n--------------------------------------------------------------------------------\n' >> "$out/$notices"
+    cat "$repo/notices/libdeflate-MIT.txt" >> "$out/$notices"
+done
 # The single-cell caller includes code ported from these sources.
 for licence in STAR-MIT.txt SimpleGoodTuring-BSD.txt; do
     printf '\n--------------------------------------------------------------------------------\n' >> "$out/sandhilld.txt"
