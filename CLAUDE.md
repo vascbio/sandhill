@@ -87,7 +87,8 @@ like PR and CI.
 - `docs/design/genome-browser-plan.md`: a genome browser inside Sandhill
   for the Bulk ATAC-seq Guide's phase 3, in place of Open in IGV: a
   Signal tab drawn by Sandhill, the daemon reading the bigWig tracks;
-  written on 2026-12-07, waiting for Juanjose's answers. Drawings in
+  approved by Juanjose on 2026-12-07 (Q940–Q947); built in phases,
+  phase 0 a measured trial. Drawings in
   `docs/design/ui/genome-browser/`.
 - `docs/design/done/guide-side-columns-plan.md`: more room for the
   Guide's open step: the right column (a finished step's checks and

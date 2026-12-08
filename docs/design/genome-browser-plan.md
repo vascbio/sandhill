@@ -868,6 +868,25 @@ Either way the other order is one click away.
 **GB8. Approve the plan?** Approve, or approve phase 0's trial only and
 decide the rest on its numbers, or change it (say what).
 
+## Juanjose's answers (2026-12-07)
+
+Asked on one page as Q940–Q947 (GB1–GB8 above). He took every
+recommendation and approved the plan:
+- GB1 (Q940): A, Sandhill draws the browser itself; igv.js is not
+  embedded.
+- GB2 (Q941): A, a Signal tab beside the Guide, with Show the Signal, a
+  still picture and a short table in Find changed regions.
+- GB3 (Q942): A, one track for each group first; Every sample one click
+  away.
+- GB4 (Q943): A, the list of changed regions starts with the biggest
+  change.
+- GB5 (Q944): A, R draws a saved figure; it is kept with Find changed
+  regions and goes into the report, the slides and the scripts.
+- GB6 (Q945): A, Copy the Tracks to This Mac stays as an extra with an IGV
+  session in its folder; no Open in IGV button.
+- GB7 (Q946): A, the tab is called Signal.
+- GB8 (Q947): approved, built in the phases of section 10, phase 0 first.
+
 ## Sources
 
 Read on 2026-12-07.
