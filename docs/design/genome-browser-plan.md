@@ -1,8 +1,9 @@
 # A genome browser inside Sandhill (Bulk ATAC-seq, phase 3)
 
-Written on 2026-12-07 for Juanjose. Status: **a plan and drawings,
-waiting for Juanjose's answers.** Nothing in the app or the background
-program was changed.
+Written on 2026-12-07 for Juanjose. Status: **approved on 2026-12-07
+(his answers are at the end); phase 0, the measured trial, built and
+passed the same day** (Phase 0 measured, after the answers). Nothing in
+the app was changed.
 
 Drawings, light and dark, in [`ui/genome-browser/`](ui/genome-browser/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), the
@@ -886,6 +887,101 @@ recommendation and approved the plan:
   session in its folder; no Open in IGV button.
 - GB7 (Q946): A, the tab is called Signal.
 - GB8 (Q947): approved, built in the phases of section 10, phase 0 first.
+
+## Phase 0 measured (2026-12-07)
+
+Built in the background program, with no screen: the bigWig reader on
+bigtools 0.5.8 and the call `signal_read` (`crates/daemon/src/signal.rs`,
+`crates/proto/src/signal.rs`, `docs/protocol.md`), the gene file's maker
+(`signal/genes.rs`), their tests on a small human file, and the trial,
+a test that runs only when asked (`crates/daemon/tests/signal_trial.rs`).
+
+**Every line passed. Phase 1 can start.**
+
+### How it was measured
+
+- **Where:** the lab server, on the LNCaP study's results (GSE247591):
+  the six sample tracks and the two group tracks, 342 MB to 1.28 GB each,
+  5.6 GB in all, read only. The server has 32 processors and an NVMe
+  disk.
+- **What ran:** the trial program, built the way the server's
+  `sandhilld` is built (optimised, for Linux, with Zig), from one
+  temporary folder that was deleted afterwards. It times the daemon's own
+  answer: reading the eight tracks and making the reply line it sends.
+  The trip over ssh to the Mac isn't in the times.
+- **Cold first view:** before the trial, none of the eight files was in
+  the server's memory (`fincore`: 0 bytes of each), so the first view
+  read everything from the disk.
+- **The 1,000 windows:** a chromosome picked by its length (1 to 22, X,
+  Y), a width spread evenly on a log scale from 2,000 bases to the whole
+  chromosome, and every 25th window a whole chromosome; the same windows
+  every time. Each at 1,360 columns, as in a 1512-point window. Read
+  twice.
+- **rtracklayer:** 1.72.0 in R 4.6.2, the analysis's own R and library,
+  used read only, `summary(BigWigFile, which, size = 1360, type =
+  "mean")` and `"max"` on the same 1,000 windows. It took 11.2 seconds
+  for the eight tracks.
+- **How each line was judged, written before the run:** a mean passes
+  when it is within 1% of rtracklayer's and a column empty on one side
+  must be empty on the other; a later view passes only if the slowest of
+  the 1,000 is under 0.3 seconds; the answer is the whole reply line,
+  under 200,000 bytes.
+
+### The lines
+
+| Line, written in advance | Measured | |
+|---|---|---|
+| Every mean within 1% of rtracklayer's `summary()` | 10,880,000 columns (8 tracks, 1,000 windows, 1,360 columns): 1,382,701 empty in both, **0 empty in one only, 0 over 1%**. The largest difference is 0.000006% (6.0 × 10⁻⁸, the rounding of a 32-bit number). The highest values are identical in every column | Pass |
+| A first view of eight tracks under 2 seconds | **0.006 seconds** at KLK3 (chr19:50,840,000–50,884,000, 44 kb), nothing in memory | Pass |
+| A later view of eight tracks under 0.3 seconds | First reading of the 1,000: median **0.0016 s**, 95% under 0.0026 s, slowest **0.0127 s** (chr2:167,714,746–167,717,115, its data read from the disk). Second reading: median 0.0015 s, slowest 0.0055 s. The same view again: 0.0013 s | Pass |
+| An answer under 200 KB | **118,026 bytes** at most, the whole reply line (eight tracks, 1,360 columns, a mean and a highest value each) | Pass |
+| The gene file made in under 3 minutes | **9.4 seconds** from GENCODE 50's annotation (232 MB, compressed): 78,941 genes, 20,131 of them protein-coding, **10.5 MB** | Pass |
+| KLK3, TMPRSS2, FKBP5 and NKX3-1 at the places the annotation gives | All four at their `gene` lines' places, each drawn with the transcript the annotation tags MANE Select (table below) | Pass |
+
+| Gene | Place in the annotation (1-based) | Strand | Transcript drawn | Exons |
+|---|---|---|---|---:|
+| KLK3 | chr19:50,854,915–50,860,767 | + | ENST00000326003.7 | 5 |
+| TMPRSS2 | chr21:41,464,296–41,531,116 | − | ENST00000332149.10 | 14 |
+| FKBP5 | chr6:35,572,945–35,728,622 | − | ENST00000357266.9 | 11 |
+| NKX3-1 | chr8:23,678,697–23,682,953 | − | ENST00000380871.5 | 2 |
+
+### Why the numbers agree so closely
+
+The daemon follows the rules of UCSC's own code, which rtracklayer runs
+(`bbiRead.c` in rtracklayer 1.72.0, read on 2026-12-07): the same
+column edges, the same summary level (the coarsest whose records are no
+longer than half a column), a mean over the bases with data, and a
+record split between two columns counted in proportion. So the Signal
+tab and a figure R draws will show the same heights.
+
+### What else was seen
+
+- **Each file has ten summary levels,** the finest 176 to 592 bases a
+  record. So a view up to about 480 kb wide is read base by base; 491 of
+  the 1,000 windows were, and still answered in milliseconds. The rest
+  used 176, 704, 2,816, 11,264 or 45,056 bases a record.
+- **Against the estimates in this plan:** the answer is 118 KB, at the
+  top of the 20 to 120 KB guessed, because each column carries two
+  32-bit numbers in base64; the gene file took 9 seconds, not about a
+  minute, and is 10.5 MB, at the low end of 10 to 20.
+- **bigtools' writer has a fault Sandhill doesn't meet.** Making the test
+  file, bigtools' own `bedgraphtobigwig` gave the stretch after a gap the
+  gap's bases in its summary records. Sandhill uses bigtools' reader
+  only, and nf-core writes its tracks with UCSC's tool; the test file
+  keeps no gap, and a test checks every summary record of it against its
+  text (`crates/daemon/tests/fixtures/signal/README.md`).
+
+### Not measured or not built in phase 0
+
+- The trip over ssh to the Mac, and anything on screen: phase 1.
+- The gene file's lock and receipt in the reference folder, and its
+  Storage row: the maker writes where it is told; phase 1 keeps it with
+  the reference when `signal_describe` reports it, and phase 4 adds the
+  row. `signal_describe`, `signal_regions`, `signal_genes` and
+  `signal_find_gene` are phase 1 and 2's.
+- A bigWig without summary levels (section 11): nf-core's have ten; a
+  time limit for such files waits for section 9's "any bigWig".
+- The ENCODE study on the lab server: phase 0 measured LNCaP, as written.
 
 ## Sources
 

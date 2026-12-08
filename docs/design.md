@@ -1048,6 +1048,32 @@ million made-up points, decides whether the rest goes ahead. See
   session drew. The map is a live view of an object, as the Data Explorer
   is of a table, not a plot (Q620 A).
 
+**Signal (approved 2026-12-07; phase 0 built the same day).** Juanjose
+approved `design/genome-browser-plan.md` on 2026-12-07 (Q940–Q947): a
+genome browser of Sandhill's own, a Signal tab beside the Bulk ATAC-seq
+Guide, drawn natively, in place of Open in IGV. Built in phases; phase 0,
+a measured trial with no screen, built the daemon's reader and gene file
+and passed every line on the LNCaP study (the plan's "Phase 0 measured").
+Why it is made this way:
+- *The daemon summarises beside the files.* `signal_read` reads every
+  track of a view in one call and answers a mean and a highest value for
+  each column the screen can show, so a view is one trip to the server
+  and about 118 KB for eight tracks, however far out. The app never reads
+  the bigWig itself, and nothing needs the tunnel or part-file answers
+  that igv.js would.
+- *rtracklayer's numbers.* A column's mean is over the bases with data in
+  it, at the summary level UCSC's `bigWigSummaryArray` picks, with a
+  record split between columns counted in proportion: the rules
+  rtracklayer's `summary()` runs, so the tab and the figure R draws agree
+  (on LNCaP, to 0.000006% in every one of 9.5 million columns).
+- *bigtools reads, nothing more.* bigtools (MIT) without its web client,
+  writer or tools. Open files stay in a pool of 32; what was read is left
+  to the system's cache, and nothing is kept on disk.
+- *Genes from the run's own annotation.* One pass over the GTF the run
+  used makes a gene file of every gene with one transcript to draw (MANE
+  Select, else Ensembl canonical, else the longest), so a gene is where
+  the analysis's tables think it is.
+
 ### What code can be reused
 - **Ark** (R kernel, LSP and the variables, data-explorer, plots and help comms) and **Air** (R formatter) are **MIT**. Use them freely. Ark alone gives the R side of most of the MVP panes.
 - **Positron itself** and **Kallichore** (its Rust kernel supervisor, which resembles our daemon) are under the **Elastic License 2.0** ([licensing](https://positron.posit.co/licensing)). ELv2 allows personal and commercial use and derivative works. The main restriction is offering it to others as a hosted service. Copying ELv2 code puts that part of your project under those terms. Safer path: implement the same comm protocol (Ark's MIT code shows the message shapes) and write our side fresh. Use Kallichore as a design reference.
