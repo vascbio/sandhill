@@ -137,8 +137,8 @@ const SLIDER_THUMB: f32 = 16.0;
 /// The track's height: room for the thumb, and the mark under the rail.
 const SLIDER_H: f32 = 22.0;
 
-/// A slider beside the small switch, in its colours: a 4-point rail (the
-/// switch's off track), the accent from its start to the thumb, a raised
+/// A slider beside the small switch: a 4-point rail (#E5E5E5, or #262626
+/// at 80% in Dark), the accent from its start to the thumb, a raised
 /// 16-point thumb, and a short mark under the rail at `mark` (a default).
 /// It keeps its own value while dragged and tells `change` each step
 /// (`false`), then where the change ended (`true`: the pointer lifted, a

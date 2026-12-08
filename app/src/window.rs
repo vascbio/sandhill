@@ -616,6 +616,8 @@ fn tab_close(dirty: Signal<bool>) -> View {
         .flex_none()
         .items_center()
         .justify_center()
+        // The keyboard's ring, round around the circle (Q961).
+        .focus_visible(|s| look::focus_ring(s).rounded_full())
         .test_id("close-tab")
         .child(
             view()

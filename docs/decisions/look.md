@@ -254,9 +254,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   rows, list rows, checkboxes and switches, which answer it with their
   hover wash; the pointing hand means a link, and shows only on links
   (rendered Markdown, Help, the agents' replies, the Experiment design
-  step's sources, the import pane's Insert into Document) and on the few
-  buttons that open a web page (Juanjose, 2026-12-08, Q962; the hand was
-  on every control, a web page's habit).
+  step's sources, the import pane's Insert into Document, the diff's
+  Show all lines) and on the few buttons that open a web page
+  (quarto.org, the GEO page, Claude's usage settings, a connector's
+  terms and sign-in, the Viewer's Open in browser) (Juanjose, 2026-12-08,
+  Q962; the hand was on every control, a web page's habit).
   One switch (`welcome::widgets::switch`, Kit's small switch, 28 × 16
   with a 12-point knob, the accent when on, the knob navy on Dark's
   light blue): off, its track is the text colour at 12%, the thin bars'

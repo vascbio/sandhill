@@ -500,6 +500,8 @@ fn row(wb: &Workbench) -> View {
                     .opacity(dim(item.page.is_none()))
                     .test_id("viewer-browser")
                     .tooltip(look::tip("Open in browser"))
+                    // The pointing hand: it opens a web page (Juanjose, 2026-12-08, Q962).
+                    .cursor_pointer()
                     .on_press(move || open_in_browser(&browser_wb)),
             );
             if let Some(key) = item.extra.clone() {

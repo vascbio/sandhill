@@ -835,6 +835,7 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
                 .px(px(look::GAP_8))
                 .gap(move || px(look::icon_gap()))
                 .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                .focus_visible(look::focus_ring)
                 .test_id("device-capsule")
                 .tooltip(look::tip(&format!("{name}: {host}")))
                 .on_press(move || {
@@ -1060,6 +1061,7 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
         .pr(px(look::GAP))
         .test_id(&format!("project-capsule-{}", welcome::base_name(&path)))
         .tooltip(look::tip(&tip))
+        .focus_visible(look::focus_ring)
         .on_press(move || show.show(id));
     if picked {
         pill = pill.child(lead);
@@ -1115,6 +1117,7 @@ fn tab_close_circle() -> View {
         .rounded_full()
         .group()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .focus_visible(look::focus_ring)
         .child(look::close_cross())
 }
 

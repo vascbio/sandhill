@@ -439,9 +439,14 @@ fn connector(s: &Connectors, item: &ConnectorInfo) -> View {
             })
         }));
     if need_sign_in {
-        controls = controls.child(button("Sign In…", move || {
-            sign.sign_in_existing(sign_name.clone())
-        }));
+        controls = controls.child(
+            button("Sign In…", move || {
+                sign.sign_in_existing(sign_name.clone())
+            })
+            // The pointing hand: it opens the sign-in page in the
+            // browser (Juanjose, 2026-12-08, Q962).
+            .cursor_pointer(),
+        );
     }
     controls = controls
         .child(widgets::switch(item.enabled, true, &item.title, {
@@ -532,6 +537,7 @@ fn dialog(s: &Connectors) -> Option<AnyElement> {
             let available = item.needs.is_none();
             let s = s.clone();
             let label = if item.sign_in { "Sign In" } else { "Add" };
+            let opens_browser = item.sign_in;
             let mut details = column()
                 .child(widgets::dialog_title(item.title))
                 .child(muted(item.description))
@@ -561,7 +567,10 @@ fn dialog(s: &Connectors) -> Option<AnyElement> {
                                 },
                                 item.sign_in,
                             )
-                        }),
+                        })
+                        // The pointing hand when it opens the sign-in
+                        // page in the browser (Q962).
+                        .when(opens_browser, |b| b.cursor_pointer()),
                         available,
                     )),
             )

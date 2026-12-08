@@ -743,6 +743,8 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                 .px(px(14.0))
                 .py(px(6.0))
                 .text_color(p.accent)
+                // A link (accent text): the pointing hand (Q962).
+                .cursor_pointer()
                 .test_id("diff-all")
                 .on_press(move || {
                     all.update(|d| {
