@@ -1171,8 +1171,10 @@ On screen, with LNCaP:
 - **The Guide's short table** has five rows (the drawing four) and no
   Open the Table of its own: the Changed regions row above it opens the
   same table.
-- **↑ and ↓ are the tab's,** taken ahead of the table's own keys, so one
-  press is one step whether or not the table has the keyboard.
+- **↑ and ↓ are the tab's,** so one press is one step whether or not
+  the list's table has the keyboard. They give way to a focused view's
+  own arrows (the Terminal's, a tree's), and come before the table's own
+  only while the table has the keyboard.
 - **One comparison:** the list is the step's first comparison. A study
   of three or more groups would need a choice; not built.
 - **What is kept:** the list starts with All, biggest change first, each
