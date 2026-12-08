@@ -2001,3 +2001,53 @@ move, and passes unchanged after it. The app's 42 uses of one
 `is_atac()` helper were left alone: they are about the screen, and the
 third pipeline brings its screens in phase 1. `docs/design.md` has the
 shape and why; no message changed, so `docs/protocol.md` didn't.
+
+## Phase 1's screens (2026-12-08)
+
+Drawn before building, as section 14 asks, in
+[`ui/chip-cut/phase1-drawings.html`](ui/chip-cut/phase1-drawings.html)
+(`build_phase1.py` makes it and the `p1-*.png` pictures, light and dark),
+and asked on [`ui/chip-cut/phase1-page.html`](ui/chip-cut/phase1-page.html)
+as Q1006–Q1012. The made-up data is shaped like phase 1's checks:
+ENCODE's CTCF and H3K27me3 in K562 and GM12878, single-end 36 and 51
+bases, each cell line with its input DNA, all in one folder with a
+sample sheet. Only phase 1 is drawn: the steps after Read quality are
+faint (ATAC-seq's Q382), Motifs leaves the rail for a histone mark
+(Q981), and the Signal tab has no changed regions yet.
+
+The questions, each with the recommendation drawn:
+- **Q1006:** the method page in phase 1 shows CUT&RUN and CUT&Tag, which
+  say they come later, with Continue off; or the row reads "ChIP-seq"
+  until phase 3.
+- **Q1007:** a sample whose reads are shorter than 30 bases is unticked
+  in Your reads with the reason; or only warned about; or Continue waits.
+- **Q1008:** Continue with 200 Bases, when MACS3 can't measure a weak
+  single-end sample's fragment length, changes that sample only; or every
+  sample.
+- **Q1009:** Apptainer's working files while it converts images go on the
+  reference folder's disk, counted there; or stay in `/tmp`, which on the
+  lab server is memory (62 GB), while the limits file already lets the
+  pipeline use all of a server's memory but 8 GB (`plan.rs`).
+  Choice A changes the run script all three pipelines share, and
+  Apptainer's cache on that disk is untried; phase 1 tries it first.
+- **Q1010:** the fingerprint stays a figure with no number; or gains
+  deepTools' distance from an ideal sample.
+- **Q1011:** the kept BWA index gets its row in Sandhill's Files in phase
+  1, now that ATAC-seq and ChIP-seq share it; or in phase 3. Not drawn:
+  the page gives its words, the STAR index row's with BWA's facts.
+- **Q1012:** build the screens as drawn.
+
+Read in the pinned nf-core/chipseq (`fa365ecb`) while drawing:
+- MACS3's arguments come from `ext.args` of `MACS3_CALLPEAK` in
+  `conf/modules.config`; `fragment_size` only stretches single-end reads
+  for the tracks. So a set fragment length (`--nomodel --extsize 200`) is
+  passed through Sandhill's own `sandhill.config`, for one sample when
+  Q1008 says so, with no change to nf-core.
+- Its sheet checker refuses "Multiple replicates of a sample" that mix
+  single-end and paired-end. K562's third input DNA is paired-end and the
+  other two single-end, so Sandhill gives such a control a name of its
+  own in nf-core's sheet and keeps the map back to the person's names.
+- The review's effective genome size is picked for the shortest reads
+  (deepTools' 50-base value for 36-base reads), but its sentence today
+  names the measured length as if the table had it; phase 1 says "the
+  nearest to the shortest reads here".

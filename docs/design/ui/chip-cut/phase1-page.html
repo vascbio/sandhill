@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>ChIP-seq 第 1 阶段：找峰的界面和 7 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each drawing is a
+     picture of the mockup in phase1-drawings.html, one for each theme. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  table.cmp td:last-child { overflow-wrap: anywhere; }
+  .tw { overflow-x: auto; }
+  pre.file { font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · ChIP-seq 第 1 阶段 · 先画界面</span>
+    <h1>ChIP-seq 第 1 阶段：找峰的界面和 7 个问题</h1>
+    <p class="gx-lede">计划你已经批准了，第 0 阶段也做完了（两条 nf-core 流程都能在实验室服务器上跑通）。第 1 阶段要做的是 ChIP-seq 从 FASTQ 到 Read quality 这一段。动手写程序之前，先把这一段的界面画出来给你看：下面是和 ATAC-seq 不一样的地方，以及 7 个要你定的问题（Q1006 到 Q1012）。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>14</b> 张图，深色浅色各一套</span>
+      <span class="gx-chip">数据照 <b>ENCODE</b> 的样子</span>
+      <span class="gx-chip">第 1 阶段到 <b>Read quality</b> 为止</span>
+      <span class="gx-chip"><b>7</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>已经定了、不再问的：</b>计划的 Q973–Q987（一行再选方法、先做 ChIP-seq、每个 ChIP-seq 样本都要有 input DNA、抗体认的是什么三选一、一个分析一种抗体、peaks / gained / lost 这些词……），还有 ATAC-seq 第 1 阶段定下的规矩（Q382–Q386）：后面还没做的步骤在左边列表里显示成浅灰色，Read quality 的底栏说“目前最后一步”；服务器低于估计线只给黄色提醒；单端测序量不到的数显示一个短横，再加一句说明。</div>
+
+  <p>图里的数据是编的，但样子照着第 1 阶段你要打开的那两批公开数据：ENCODE 的 CTCF（转录因子，尖峰）和 H3K27me3（宽的组蛋白修饰，宽峰），K562 和 GM12878 两种细胞，每种都有自己的 input DNA，单端测序，36 和 51 个碱基长。ENCFF 开头的文件名是按 ENCODE 的样式编的。几个词：<b>对照 / input DNA</b>：不加抗体的同一批 DNA，用来看背景；<b>峰</b>：reads 堆起来的地方；<b>镜像</b>：nf-core 每个工具打包好的“安装包”，第一次用时下载。</p>
+
+  <h2>1. Start an Analysis：第 1 阶段只有 ChIP-seq 能用</h2>
+  <p>计划里批准的是一行“ChIP-seq, CUT&amp;RUN or CUT&amp;Tag”，点进去再选方法。可是第 1 阶段只做了 ChIP-seq，CUT&amp;RUN 和 CUT&amp;Tag 要到第 3 阶段。这段时间那一页怎么办？</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:420px">
+    <section data-question="Q1006" data-choice="shown for later">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 照批准的样子，另外两种先显示“以后才有”</h3>
+      <p class="how">一行写三个名字，下一页三个选项都在。选 CUT&amp;RUN 或 CUT&amp;Tag 时，说明里写“以后的版本才有，目前只能分析 ChIP-seq”，Continue 是灰的。第 3 阶段做完，什么都不用改。</p>
+      <figure class="gx-figure shot"><img class="dk" src="p1-method-later-dark.png" alt="方法页，选了 CUT&RUN，说以后才有，深色"><img class="lt" src="p1-method-later-light.png" alt="方法页，选了 CUT&RUN，说以后才有，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>第 3 阶段要改</small><b>不用</b></div><div class="gx-stat"><small>多点一次</small><b>是</b></div></div>
+    </section>
+    <section data-question="Q1006" data-choice="ChIP-seq row until phase 3">
+      <h3>B. 先只写 ChIP-seq，第 3 阶段再改名</h3>
+      <p class="how">那一行先叫“ChIP-seq”，点进去直接选 reads，没有选方法那一页。第 3 阶段再改成三个名字加选方法页。不会出现点了却用不了的选项。</p>
+      <figure class="gx-figure shot"><img class="dk" src="p1-method-hidden-dark.png" alt="列表里只有一行 ChIP-seq，深色"><img class="lt" src="p1-method-hidden-light.png" alt="列表里只有一行 ChIP-seq，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>第 3 阶段要改</small><b>要</b></div><div class="gx-stat"><small>多点一次</small><b>否</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1006" title="第 1 阶段，Start an Analysis 里 CUT&amp;RUN 和 CUT&amp;Tag 怎么办？">
+    <p>选一个。</p>
+    <gx-choice value="shown for later" recommended>A. 照批准的样子，另外两种显示“以后才有”，Continue 是灰的</gx-choice>
+    <gx-choice value="ChIP-seq row until phase 3">B. 先只写 ChIP-seq，第 3 阶段再改成三个名字</gx-choice>
+  </gx-question>
+
+  <h2>2. Your reads：抗体、对照，和一个文件夹里有两种抗体</h2>
+  <p>你下载的 ENCODE 文件夹里，CTCF、H3K27me3 和 input DNA 混在一起，文件名是 ENCFF 编号，看不出谁是谁。所以要配一张样本表（sample sheet），写明每个文件的样本、组、抗体和对照。有了它，上面会多一行 <b>This analysis is about</b>：一个分析只管一种抗体，选 CTCF，H3K27me3 的样本就自动不勾；另一种抗体从同一个文件夹再建一个分析。</p>
+  <gx-wide><gx-tabs>
+    <section data-tab="CTCF，有样本表">
+      <figure class="gx-figure shot"><img class="dk" src="p1-reads-ctcf-dark.png" alt="ENCODE 文件夹，选了 CTCF，深色"><img class="lt" src="p1-reads-ctcf-light.png" alt="ENCODE 文件夹，选了 CTCF，浅色"><figcaption>选了 CTCF：转录因子，尖峰，有 Motifs 这一步。K562_input_3 没有哪个 CTCF 样本用它，也自动不勾。</figcaption></figure>
+    </section>
+    <section data-tab="H3K27me3，同一个文件夹">
+      <figure class="gx-figure shot"><img class="dk" src="p1-reads-k27-dark.png" alt="同一个文件夹，选了 H3K27me3，深色"><img class="lt" src="p1-reads-k27-light.png" alt="同一个文件夹，选了 H3K27me3，浅色"><figcaption>选了 H3K27me3：宽的修饰，宽峰，没有 Motifs（左边列表里这一步也去掉了，见第 6 节的图）。K562 第 3 个 input 是双端的，给第 3 个重复用。右边先提醒一句：宽的修饰 ENCODE 要求每个样本 4,500 万条可用 reads。</figcaption></figure>
+    </section>
+    <section data-tab="文件名什么也看不出">
+      <figure class="gx-figure shot"><img class="dk" src="p1-reads-nothing-dark.png" alt="没有样本表，什么都猜不出，深色"><img class="lt" src="p1-reads-nothing-light.png" alt="没有样本表，什么都猜不出，浅色"><figcaption>忘了配样本表时：组、抗体、对照都猜不出来，黄框提示一格一格填，或者选一张样本表。每个样本都选好对照之前，Continue 是灰的。</figcaption></figure>
+    </section>
+  </gx-tabs></gx-wide>
+
+  <h3>reads 短于 30 个碱基</h3>
+  <p>第 0 阶段发现：nf-core/chipseq 用 BWA 比对，按它的默认设置，短于大约 30 个碱基的 reads 一条都比不上去。第 0 阶段第一次试用的是 25 个碱基的 reads，结果比对完一条不剩，整条流程在中途停了。所以 Your reads 要先提醒。问题是提醒到什么程度。图里画的是 A（示意数据：MCF-7 细胞的雌激素受体 ChIP-seq，其中一个样本是 25 个碱基的老数据）。</p>
+  <gx-wide><section data-question="Q1007" data-choice="untick with the reason"><h3>A. 自动取消勾选，写明原因</h3><figure class="gx-figure shot"><img class="dk" src="p1-reads-short-dark.png" alt="一个样本的 reads 只有 25 个碱基，被自动取消勾选，深色"><img class="lt" src="p1-reads-short-light.png" alt="一个样本的 reads 只有 25 个碱基，被自动取消勾选，浅色"></figure></section></gx-wide>
+  <gx-question tag="Q1007" title="reads 短于 30 个碱基的样本，Your reads 怎么处理？">
+    <p>选一个。不管选哪个，万一跑的时候还是一条不剩，第 4 节最后那种报错会说清楚原因。</p>
+    <gx-choice value="untick with the reason" recommended>A. 自动取消勾选，写明原因；你非要用，可以再勾上，提醒一直在<small>这个样本留着只会让整条流程停在中途。</small></gx-choice>
+    <gx-choice value="warning only">B. 只给黄色提醒，样本照样勾着<small>代价：不看提醒就开始，会白跑到一半。</small></gx-choice>
+    <gx-choice value="wait until left out">C. 不去掉这个样本（或换掉它的文件），Continue 就是灰的<small>最严；但老数据有时只有一部分 reads 短，不该一律拦。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. Find the peaks：开始之前的检查单</h2>
+  <p>点“Set Up and Find Peaks”之前，和 ATAC-seq 一样先展开一张检查单。和 ATAC-seq 不一样的几行：</p>
+  <ul class="pts">
+    <li><b>Samples and controls</b>（新的一段）：抗体认的是转录因子，所以找尖峰；每个样本对着哪个对照找峰，一个一个写出来。</li>
+    <li><b>BWA 索引</b>：用 Bulk ATAC-seq 已经在服务器上建好的那个（5.4 GB），ChIP-seq 不再建一遍，省大约 40 分钟（ATAC-seq 第 1 阶段实测建了 38 分钟）。</li>
+    <li><b>工具镜像</b>：nf-core/chipseq 一共 24 个，其中 6 个 ATAC-seq 已经下载过，只需再下 18 个，约 5.6 GB。</li>
+    <li><b>问题区域名单</b>（ENCODE 的 ENCFF356LFX）先裁到基因组里有的染色体（第 0 阶段发现，名单里有基因组没有的染色体时流程会报错）。</li>
+    <li><b>有效基因组大小</b>按最短的 reads 选（这里是 36 个碱基，用 deepTools 表里最接近的 50 碱基那一档），这句话也改成实话实说；现在 ATAC-seq 那句会把 36 写成“36-base reads 的值”，其实表里没有 36。</li>
+    <li><b>Apptainer 的临时文件</b>：见下面的 Q1009。</li>
+  </ul>
+  <figure class="gx-figure shot"><img class="dk" src="p1-review-dark.png" alt="ChIP-seq 的检查单，深色"><img class="lt" src="p1-review-light.png" alt="ChIP-seq 的检查单，浅色"><figcaption>整一步从上到下都画出来了；在 app 里这一步可以滚动。</figcaption></figure>
+
+  <p>点 <b>Show the Files</b> 看到的两个文件（不用 Sandhill 也能自己跑）。样本表用 nf-core/chipseq 的七列：对照自己也占一行，抗体和对照两列空着。</p>
+  <pre class="file">samplesheet.csv
+sample,fastq_1,fastq_2,replicate,antibody,control,control_replicate
+K562,/data/encode-chip/ENCFF201CTA.fastq.gz,,1,CTCF,K562_input,1
+K562,/data/encode-chip/ENCFF202CTB.fastq.gz,,2,CTCF,K562_input,2
+GM12878,/data/encode-chip/ENCFF203CTC.fastq.gz,,1,CTCF,GM12878_input,1
+GM12878,/data/encode-chip/ENCFF204CTD.fastq.gz,,2,CTCF,GM12878_input,2
+K562_input,/data/encode-chip/ENCFF221INA.fastq.gz,,1,,,
+K562_input,/data/encode-chip/ENCFF222INB.fastq.gz,,2,,,
+GM12878_input,/data/encode-chip/ENCFF225INE.fastq.gz,,1,,,
+GM12878_input,/data/encode-chip/ENCFF226INF.fastq.gz,,2,,,</pre>
+  <pre class="file">params.yaml
+# nf-core/chipseq 2.2.0dev parameters, written by Sandhill. nf-core's defaults apply to everything else.
+input: "/data/projects/encode-ctcf/pipeline/samplesheet.csv"
+outdir: "/data/projects/encode-ctcf/results/pipeline"
+fasta: "/scratch/sandhill-references/human-50/sources/GRCh38.primary_assembly.genome.fa.gz"
+gtf: "/scratch/sandhill-references/human-50/chipseq/genes.on_assembly.gtf.gz"
+blacklist: "/scratch/sandhill-references/human-50/chipseq/ENCFF356LFX.on_assembly.bed.gz"
+bwa_index: "/scratch/sandhill-references/human-50/bwa-0.7.19-atacseq-2.2.0dev/index"
+macs_gsize: 2708135512
+narrow_peak: true
+save_reference: true
+multiqc_title: "encode-ctcf"</pre>
+
+  <h3>Apptainer 的临时文件放哪里</h3>
+  <p>Apptainer 是服务器上运行 nf-core 工具的程序。第一次用一个工具时，它要把下载来的镜像转换一下，转换时的临时文件第 0 阶段量到 15 GB。现在这些临时文件放在 /tmp，而实验室服务器的 /tmp 其实是<b>内存</b>（62 GB）。检查单现在完全没算这一块。麻烦在于：限制文件允许流程用掉服务器除 8 GB 以外的全部内存，再加上 /tmp 里的十几 GB，可能把内存挤爆。所以我建议改到硬盘上，图里画的就是 A：参考文件夹那一行写着“镜像约 5.6 GB，转换时 Apptainer 另需约 10 GB”。</p>
+  <gx-question tag="Q1009" title="Apptainer 转换镜像时的临时文件放在哪里、怎么算？">
+    <p>选一个。三个都会把这块空间算进检查单。</p>
+    <gx-choice value="beside the images on disk" recommended>A. 放到参考文件夹里、镜像旁边的硬盘上，算进那块盘的空间；不再用 /tmp，也不占内存<small>转换完的东西留着，下次别的流程共用的部分转换得更快。第 1 阶段在服务器上实测一遍再定稿。</small></gx-choice>
+    <gx-choice value="in /tmp, memory limit lowered">B. 还放 /tmp，算进 /tmp 的空间；/tmp 是内存时，流程能用的内存相应减掉<small>代价：流程能用的内存少十几 GB。</small></gx-choice>
+    <gx-choice value="in /tmp, warning only">C. 还放 /tmp，算进去，不够时只给黄色提醒<small>代价：内存紧的服务器上，可能跑到一半因内存不够停下。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. 运行中，和停下来的时候</h2>
+  <p>运行中的表格每个样本一行、每个对照一行。对照也要比对和过滤，但不找自己的峰，所以 Peaks 一栏是短横。nf-core/chipseq 不做“每组一条轨道”，所以最下面“The study”少了那一行。用的是 ATAC-seq 建好的 BWA 索引，表格上面那行写明“Nothing was built”。底栏是“正在运行”的转圈，不是黄色三角（按 12 月 7 日定的运行指示）。</p>
+  <figure class="gx-figure shot"><img class="dk" src="p1-running-dark.png" alt="运行中，样本和对照各一行，深色"><img class="lt" src="p1-running-light.png" alt="运行中，样本和对照各一行，浅色"></figure>
+  <p>新的四种失败，每种都说清楚是哪个样本、为什么、可以怎么办：</p>
+  <ul class="pts">
+    <li><b>MACS3 量不出片段长度</b>：单端数据里抗体拉下来的东西太少时，MACS3（找峰的工具）没法自己估算片段有多长，nf-core 已知这个问题。<b>Continue with 200 Bases</b> 告诉 MACS3 片段按 200 个碱基算（nf-core 画轨道用的也是这个长度），再找一次峰。我在 nf-core/chipseq 钉住的版本里查过：Sandhill 自己的设置文件就能做到，不用改 nf-core。</li>
+    <li><b>对照着对照，一个峰也没找到</b>。</li>
+    <li><b>对照的文件坏了</b>：说清楚哪个样本要用它；换文件，或者回 Your reads 给那个样本换一个对照。</li>
+    <li><b>reads 太短，比对完一条不剩</b>（第 2 节那个问题漏网时）。</li>
+  </ul>
+  <section data-question="Q1008" data-choice="only that sample"><h3>A. 只改那一个样本（图里第一张卡片这样写）</h3><figure class="gx-figure shot"><img class="dk" src="p1-failures-dark.png" alt="四种新的失败，深色"><img class="lt" src="p1-failures-light.png" alt="四种新的失败，浅色"></figure></section>
+  <gx-question tag="Q1008" title="Continue with 200 Bases 只改那一个样本，还是所有样本？">
+    <p>选一个。nf-core 本来让 MACS3 给每个样本自己估算片段长度。</p>
+    <gx-choice value="only that sample" recommended>A. 只改量不出来的那个样本，其他样本的峰保留不动<small>其他样本用自己量出来的长度更准；只重新找这一个样本的峰，最快。方法里会写明哪个样本用了 200。</small></gx-choice>
+    <gx-choice value="every sample">B. 所有样本都按 200 个碱基重新找峰<small>规则统一；代价：所有样本的峰重找一遍，量得好的样本也换成估计值。</small></gx-choice>
+  </gx-question>
+
+  <h2>5. 跑完的时候</h2>
+  <p>和 ATAC-seq 一样，多了两点：每个样本的峰是“对着自己的对照”找的；对照有比对文件和轨道，但计数表里没有它的列。</p>
+  <figure class="gx-figure shot"><img class="dk" src="p1-done-dark.png" alt="跑完，深色"><img class="lt" src="p1-done-light.png" alt="跑完，浅色"></figure>
+
+  <h2>6. Read quality：按 ENCODE 的标准</h2>
+  <p>第 1 阶段的验收线里有一条：Read quality 要自己说出来这些宽修饰的样本达不到 ENCODE 的 4,500 万，还要说明 input DNA 的 RSC 低是正常的（它没有蛋白，reads 不会在某处两边堆起来）。两张图都画了：CTCF 没有警告，只有几句说明（深度偏低、36 碱基的 reads、GM12878 的对照比样本浅）；H3K27me3 有两个警告。宽修饰的 NSC 和 RSC 本来就低，只说明、不警告。Read quality 是第 1 阶段的最后一步，后面的步骤是浅灰色。</p>
+  <gx-wide><section data-question="Q1010" data-choice="figure only"><h3>A. Fingerprint 只给图（两张图都这样画）</h3><gx-tabs>
+    <section data-tab="CTCF（转录因子）">
+      <figure class="gx-figure shot"><img class="dk" src="p1-quality-ctcf-dark.png" alt="CTCF 的 Read quality，深色"><img class="lt" src="p1-quality-ctcf-light.png" alt="CTCF 的 Read quality，浅色"></figure>
+    </section>
+    <section data-tab="H3K27me3（宽的修饰）">
+      <figure class="gx-figure shot"><img class="dk" src="p1-quality-k27-dark.png" alt="H3K27me3 的 Read quality，深色"><img class="lt" src="p1-quality-k27-light.png" alt="H3K27me3 的 Read quality，浅色"></figure>
+    </section>
+  </gx-tabs></section></gx-wide>
+  <gx-question tag="Q1010" title="Fingerprint 图要不要再配一个数字？">
+    <p>选一个。Fingerprint 图看样本的 reads 有多“集中”，应该比对照更弯。计划里定的是只给图、不给及格线。第 0 阶段发现 deepTools 其实还算了几个数，比如每个样本“离理想样本有多远”（JS distance），样本和对照各一个，但没有“样本离自己的对照有多远”这个最想要的数。</p>
+    <gx-choice value="figure only" recommended>A. 照计划，只给图和一段“看什么”的说明<small>那几个数很少有人认识，又没有及格线，加了反而让人疑惑。</small></gx-choice>
+    <gx-choice value="add the distance">B. 表里加一列“离理想样本的距离”，样本和对照都有，不给及格线</gx-choice>
+  </gx-question>
+
+  <h2>7. Signal：对照是灰色轨道（第 1 阶段还没有“变化的区域”）</h2>
+  <p>批准的图里有 Changed regions，那是第 2 阶段的。第 1 阶段只有：每组的轨道、它的对照（灰色，同一个刻度）、Peaks、基因。示意位置是 HOXA 基因簇。ENCODE 每种细胞有两个 input，按组看时两个对照合成一条灰色轨道，叫“K562 input · 2 controls together”；每个样本都看时，对照一个一个列出来。名字太长时从中间省略，保住最后的重复编号。下面原来放变化区域列表的地方，第 1 阶段写一句：Find changed regions 以后的版本才有（现在 ATAC-seq 那句是“还没跑”，对 ChIP-seq 不对）。</p>
+  <gx-wide><gx-tabs>
+    <section data-tab="CTCF，按组">
+      <figure class="gx-figure shot"><img class="dk" src="p1-signal-ctcf-dark.png" alt="CTCF 的 Signal，按组，深色"><img class="lt" src="p1-signal-ctcf-light.png" alt="CTCF 的 Signal，按组，浅色"><figcaption>HOXA10 附近两个对照也有一个小山：那是背景，所以 Peaks 一行那里没有峰。</figcaption></figure>
+    </section>
+    <section data-tab="H3K27me3，每个样本">
+      <figure class="gx-figure shot"><img class="dk" src="p1-signal-k27-dark.png" alt="H3K27me3 的 Signal，每个样本，深色"><img class="lt" src="p1-signal-k27-light.png" alt="H3K27me3 的 Signal，每个样本，浅色"><figcaption>宽峰盖住整段基因簇；每个样本排在自己的细胞系下面，然后是这个细胞系的几个对照。</figcaption></figure>
+    </section>
+  </gx-tabs></gx-wide>
+
+  <h2>8. Sandhill's Files 里的 BWA 索引</h2>
+  <p>计划里说，留在服务器上的 BWA 索引要在 Sandhill's Files（设置里的 Resources and Storage）里有一行，能看到大小、能删除（在那一行里问“Remove…?”）。现在这一行一直没有。第 1 阶段起这个索引由 ATAC-seq 和 ChIP-seq 共用，删了两边都要重建。没有另外画图（页面的图片已经快到上限），样子和现在 STAR 索引那一行一样，字是这样的：</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>平时</th><td><b>Human, GENCODE 50: BWA index</b> · /scratch/sandhill-references/human-50/bwa-0.7.19-atacseq-2.2.0dev · 5.4 GB · Remove…<br>For Bulk ATAC-seq and ChIP-seq, BWA 0.7.19 · built 2026-12-06 · used by gm12878-k562 and encode-ctcf</td></tr>
+    <tr><th>点 Remove…</th><td><b>Remove the human BWA index?</b> 5.4 GB on lab-server. The next Bulk ATAC-seq or ChIP-seq run on lab-server builds it again, in about 40 minutes. · Cancel · Remove</td></tr>
+    <tr><th>正在用</th><td>encode-ctcf is finding peaks with it. Remove it once the run ends.</td></tr>
+  </table></div>
+  <gx-question tag="Q1011" title="BWA 索引那一行，第 1 阶段就加吗？">
+    <p>选一个。</p>
+    <gx-choice value="now" recommended>A. 第 1 阶段就加<small>索引从这时起是共用的，你应该能看到它占了多少地方、谁在用。</small></gx-choice>
+    <gx-choice value="phase 3">B. 等第 3 阶段和 Bowtie2 的索引一起加</gx-choice>
+  </gx-question>
+
+  <h2>9. 新的英文说法（界面上会出现的）</h2>
+  <p>和 ATAC-seq 一样，把新加的句子列出来给你过目；表里没有的，都是 ATAC-seq 已经批准过的说法。</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>在哪里</th><th>说法</th></tr>
+    <tr><td>方法页</td><td>nf-core/cutandrun will find the peaks: it comes in a later version of Sandhill. For now, ChIP-seq can be analysed here.</td></tr>
+    <tr><td>Your reads</td><td>This analysis is about · One antibody in an analysis: another analysis from this folder can be about the other.</td></tr>
+    <tr><td>Your reads</td><td>The 5 H3K27me3 samples are left out of this analysis. K562_input_3 is no CTCF sample’s control, so it is left out too.</td></tr>
+    <tr><td>Your reads</td><td>Every sample needs a control: nf-core/chipseq finds no peaks without one. Pick Input DNA in a file’s Antibody menu to make it a control.</td></tr>
+    <tr><td>Your reads</td><td>MCF7_E2_ER_2’s reads are 25 bases long. BWA can’t place reads shorter than about 30 bases, so none of them would be left: it is unticked. Tick it to keep it anyway.</td></tr>
+    <tr><td>检查单</td><td>Find peaks in 4 samples against 4 controls with nf-core/chipseq on lab-server · Samples and controls · K562_CTCF_1 against K562_input_1 · …</td></tr>
+    <tr><td>检查单</td><td>BWA index: kept (5.4 GB, built 2026-12-06 by gm12878-k562’s Bulk ATAC-seq run). ChIP-seq uses the same one.</td></tr>
+    <tr><td>检查单</td><td>Effective genome size: 2,708,135,512, deepTools’ value for 50-base reads, the nearest to the shortest reads here (36 bases).</td></tr>
+    <tr><td>运行中</td><td>2 of 4 samples and 3 of 4 controls done · Controls: Aligned and filtered like the samples; no peaks of their own.</td></tr>
+    <tr><td>失败</td><td>MACS3 couldn’t find enough clear peaks in GM12878_CTCF_2 to measure its fragment length. Its antibody may have pulled down little. · Continue with 200 Bases</td></tr>
+    <tr><td>失败</td><td>No reads of MCF7_E2_ER_2 were left after aligning: its reads are 25 bases long, and BWA can’t place reads shorter than about 30 bases.</td></tr>
+    <tr><td>跑完</td><td>… peaks each against their controls, and 61,488 merged CTCF peaks, counted in every sample. · Controls have no column.</td></tr>
+    <tr><td>Read quality</td><td>NSC and RSC are low in every sample. For a wide mark that is expected: its reads spread over whole genes instead of piling up around one place.</td></tr>
+    <tr><td>Read quality</td><td>The controls’ NSC near 1 and RSC of 0.29 to 0.41 are as input DNA should be: it has no protein for reads to pile up around.</td></tr>
+    <tr><td>Signal</td><td>K562 input · 2 controls together · Find changed regions comes to ChIP-seq in a later version of Sandhill. Then the peaks it finds gained and lost are listed here.</td></tr>
+  </table></div>
+
+  <h2>10. 批准以后怎么做、怎么验收</h2>
+  <ul class="pts">
+    <li><b>界面以外还要做的</b>（看不见，不用你定）：第 0 阶段的三条建议（短 reads 提醒、问题区域名单裁剪、Apptainer 的空间）；app 里大约 42 处“是不是 ATAC-seq”的判断，凡是决定界面说法的，都改成按流程的记录来判断，这样第三种、第四种流程加进来不用到处改。</li>
+    <li><b>验收</b>：在实验室服务器上，用 Sandhill 自己的后台程序（测试用的那一个，不碰你在用的），先跑 ENCODE 的 CTCF（K562 和 GM12878，尖峰），再跑 H3K27me3（宽峰）。Read quality 的数字和 ENCODE 自己公布的数字并排写进计划，每一步的时间、内存和硬盘也都记下来。只用人的数据。</li>
+    <li><b>不推送</b>：做完在本地提交，等你说再推。</li>
+    <li><b>Q1009 选 A 的代价</b>：运行脚本是 RNA-seq、ATAC-seq、ChIP-seq 共用的，改了以后三种分析都把这些临时文件放到硬盘上；参考文件夹如果在网络硬盘上，Apptainer 能不能正常用还没试过，第 1 阶段会先在实验室服务器上试。</li>
+  </ul>
+  <gx-question tag="Q1012" title="按这些图做 ChIP-seq 第 1 阶段吗？" preselect="false">
+    <p>选一个。上面每个问题选的答案都算数；要改哪张图，请写在备注里。</p>
+    <gx-choice value="build as drawn" recommended>A. 批准，按上面的图和回答做</gx-choice>
+    <gx-choice value="change first">B. 先改一些地方再说<small>请在备注里写改什么。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
