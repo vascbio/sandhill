@@ -4,8 +4,10 @@ Juanjose asked on 2026-12-08 whether ChIP-seq, CUT&Tag and CUT&RUN had been
 planned, then said "写一下计划" (write the plan). The
 [Bulk ATAC-seq plan](atacseq-plan.md) left them as "later plans" and
 compared them in its section 9, so that ATAC-seq's parts were built to be
-shared. This is that plan. **Status: waiting for Juanjose's answers**
-(the questions are at the end). Nothing is built; no code was changed.
+shared. This is that plan. **Status: approved by Juanjose on 2026-12-08**
+(Q973–Q987, every recommendation; his answers are at the end). Phase 0
+was built and tried on 2026-12-08: see "Phase 0" at the end.
+
 
 Drawings, light and dark, in [`ui/chip-cut/`](ui/chip-cut/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), a
@@ -1808,3 +1810,194 @@ the plan:
 13. (Q985) All six public human studies are opened.
 14. (Q986) Experiment design gets the three methods in the last phase.
 15. (Q987) Approved, built in the phases of section 14, phase 0 first.
+
+## Phase 0 (2026-12-08)
+
+Built and tried on 2026-12-08. **Neither stop line was reached:** both
+pinned commits start and finish under Apptainer on Sandhill's Nextflow
+26.10.7, and nf-core/cutandrun runs with the human genome alone. Nothing
+was worked around. The pins stay as section 3 and 4 name them:
+nf-core/chipseq `fa365ecb` (2.2.0 is still unreleased; its pull request
+553 is open) and nf-core/cutandrun `4dbdddb2`, both still the newest
+commits on their development branch that evening.
+
+### How it was tried
+
+In one fresh temporary folder on the lab server, with its own Nextflow
+home, work folders, images and Apptainer cache, deleted by its literal
+path afterwards. Sandhill's four files were written by hand in the shape
+`files.rs` writes them (sheet, `params.yaml`, the limits file at 16 cores
+and 56 GB, and the run script with Sandhill's Nextflow and Java and
+`NXF_SYNTAX_PARSER=v2`), run the way the worker runs them without Own
+mode's sandbox. Human data only:
+- **The reference:** GRCh38 chromosome 20 from nf-core/cutandrun's test
+  files, with UCSC's chrM added (64.5 million bases; 63,960,825 not N,
+  passed as `macs_gsize`), and the test files' chromosome 20 annotation.
+- **nf-core/cutandrun:** the CUT&Tag tutorial's K562 H3K4me3 (2
+  replicates) with its IgG (2), the full test libraries (2×25, 1.6 to 3.4
+  million read pairs), the suspect list the pipeline bundles,
+  `normalisation_mode: CPM`, `consensus_peak_mode: all`,
+  `peakcaller: seacr`, `mito_name: chrM`, `igenomes_ignore: true`,
+  `save_reference: true`, and `dump_scale_factors: true` to find the
+  file. No spike-in setting and no *E. coli* file. Its own test profile
+  was not used: it names the *E. coli* genome.
+- **nf-core/chipseq:** its own test profile isn't human (yeast reads and
+  genome, contrary to section 14's "both pipelines' tests can run on
+  human files"), so it wasn't used. The first try used the same K562
+  reads, single-end; every read was lost (below). The run that counts
+  used the first 6 million reads of ENCODE's K562 CTCF replicates
+  (ENCFF000BWM, 36 bases; ENCFF000BWR, 51 bases) with one input DNA
+  (ENCFF994FIB, 36 bases) as both replicates' control, `narrow_peak:
+  true`, ENCODE's problem regions (ENCFF356LFX) cut to chr20 and chrM,
+  and `save_reference: true`.
+
+### The answers
+
+- **Do both start under Apptainer? Yes.** Each pulled its images and ran
+  every step in them. nf-core/chipseq: 107 steps, none failed, in 6 min
+  43 s from its first step to its last, with a fresh work folder (so the
+  BWA index built again) but most images already pulled by the two
+  earlier tries. nf-core/cutandrun: 177 steps, 6 min 25 s, pulling most
+  of its images (its stub stopped after the first few) and building its
+  Bowtie2 index; the 3 that failed were Preseq's, which the pipeline
+  marks to be ignored. Section 3's worry is answered too: the steps that
+  choose their image by asking for "singularity" get a Docker address
+  under Apptainer, and Apptainer converts it. 37 of the 45 images came
+  that way (below).
+- **Does nf-core/cutandrun run with the human genome alone? Yes.** With
+  `normalisation_mode: CPM` and `igenomes_ignore: true` no spike-in step
+  was created (no step named for the spike-in in the trace), nothing about
+  *E. coli* appears in Nextflow's log, and the target alignment, SEACR
+  with IgG, the consensus peaks and the tracks all ran: 171 and 198 peaks
+  on chr20, 202 consensus regions.
+- **Does its mitochondrial filter hold with a genome of one's own? Yes,
+  when `mito_name` is given, as section 4 sets it.** Three continuations
+  of the same run, reusing its alignments:
+  - `mito_name: chrM` and nf-core's default: no filter; the H3K4me3
+    samples keep 9,250 and 15,146 chrM reads, the IgG 429,066 and 486,116.
+  - `mito_name: chrM` with `remove_mitochondrial_reads: true`: the filter
+    is `-e 'rname != "chrM"'` and every chrM read goes.
+  - No `mito_name`: the run stops at the filter step with "Cannot get
+    property 'mito_name' on null object". This is the fault read in its
+    code: without the name it looks the genome up in iGenomes. Sandhill
+    always writes `mito_name`.
+  - **New:** with the bundled suspect list, the chrM reads go anyway,
+    whatever the filter says. The list covers the whole mitochondrial
+    chromosome and the filter keeps only reads outside the list
+    (`samtools view -L`). So section 4's "mitochondrial reads are kept" is
+    true of the filter, not of the results; Read quality for CUT&RUN and
+    CUT&Tag should take the mitochondrial share from the alignment step's
+    numbers, before the filter.
+- **Where are its scale factors written? In the folder Nextflow was
+  started from, not in the results.** The code writes them with Java's
+  `new File('scale-factors.csv')`, so they land in the analysis's
+  `pipeline/` folder beside the sheet Sandhill wrote: one line a sample,
+  no header, `sample,group,factor`. With `CPM` they were 1 for the two
+  H3K4me3 samples and 0.5 for the two IgG.
+- **Is its FRiP missing at the defaults? Yes.** No FRiP step was created
+  at all, and MultiQC has no FRiP section. Sandhill's own count (section
+  10) gives the share, as planned. nf-core/chipseq's FRiP is there:
+  14.5% and 17.7% for the two CTCF replicates on these 6 million reads.
+
+### Also found
+
+- **The IgG track is drawn at half its size.** nf-core/cutandrun scales
+  every IgG track by `igg_scale_factor`, 0.5 by default, on top of CPM,
+  and makes it from the alignments with duplicates removed (the samples
+  keep theirs). SEACR compares each sample with that halved IgG. Section
+  11 draws the control on the samples' scale, so phase 3 has to say how:
+  pass `igg_scale_factor: 1` (which also changes what SEACR compares
+  against) or show the factor beside the grey track. Phase 3's drawings
+  ask Juanjose.
+- **BWA drops reads shorter than about 30 bases.** nf-core/chipseq runs
+  `bwa mem` with its default lowest score of 30, so 25-base reads can't
+  align: in the first ChIP-seq try no read was left after alignment and
+  filtering, and it stopped at the cross-correlation step. 36-base reads
+  align (1 mismatch keeps a score of 31, 2 do not); the CTCF run put 9.3%
+  of the 36-base and 9.9% of the 51-base reads left after trimming on
+  chr20 and chrM. Phase 1's
+
+  ENCODE libraries are 36 and 51 bases. nf-core's `bwa_min_score` would
+  lower the line; Sandhill keeps nf-core's default, and Your reads could
+  warn when reads are shorter than 30 bases.
+- **nf-core/chipseq's problem-region step needs the list's chromosomes in
+  the genome** ("Chromosome chr1 undefined"), where nf-core/cutandrun
+  first cuts the list to the genome. Sandhill always passes the whole
+  genome, so this only matters for a genome of one's own; phase 1 can
+  cut the list to the genome's sequences as the annotation already is.
+- **The single-end count works.** featureCounts counted the 36- and
+  51-base CTCF reads in the consensus regions (16,618 and 32,423
+  assigned), the fault 2.1.0 had (section 3).
+- **Cross-correlation and fingerprint, on chr20 alone:** NSC 1.45 and
+  1.60, RSC 0.78 and 0.91 for CTCF; the input DNA 1.03 and 0.07, as an
+  input should be. The fingerprint's `qcmetrics.txt` has more than
+  section 3 says: AUC, X-intercept, elbow point, their values for a
+  synthetic ideal and a distance from that ideal (JS distance), for the
+  sample and for its control, each on its own row. What it still lacks is
+  a distance between the sample and its control.
+- **A failure nf-core ignores is still a failure in the trace.** The 3
+  Preseq steps are marked to be ignored, so nf-core/cutandrun carried on
+  and ended well, but the trace calls them failed. Sandhill's rows take a
+  failed step that wasn't tried again as its sample failing, so during a
+  run a CUT&RUN sample would show Failed while the pipeline goes on (the
+  hand-over sets the rows right at the end). Phase 3's step table has to
+  leave ignored steps out of that.
+- **Stub runs end early in both.** A step without a stand-in reads the
+
+  empty chromosome sizes the stand-ins make and fails (bedtools: "no
+  valid entries"), at genome preparation. So section 14's "pinned
+  pipelines' own stub runs, only when asked" can't go further than that;
+  the checks need the tiny real pipelines and, when asked, a small real
+  run like this one.
+- **The images.** nf-core/chipseq: 24 images, 6.91 GB (13 from Seqera's
+  Docker address, 5 from quay.io, 6 Singularity images from Seqera).
+  nf-core/cutandrun: 21 images, 2.36 GB (19 from quay.io, 2 Singularity).
+  The two share none; nf-core/chipseq shares 6 with nf-core/atacseq's
+  pin and nf-core/cutandrun 3, so a server that ran ATAC-seq already has
+  those. The pins' JSON files list them in phases 1 and 3.
+- **Apptainer's own cache: 15.2 GB.** Converting a Docker image leaves
+  its layers in Apptainer's cache, which the run script puts in
+  `${TMPDIR:-/tmp}` (Own mode keeps it in its private run folder in
+  Sandhill's environment folder instead; not tried here). On the lab
+  server `/tmp` is a 62 GB disk kept in memory, and the review doesn't
+  count this room. It already applies to nf-core/atacseq's
+  Docker-address images. Phase 1 should either count it in the review or
+  keep that cache beside the images.
+
+
+### Room and time on the lab server
+
+| What | Measured |
+|---|---:|
+| The temporary folder at its peak, everything included | 31.8 GB |
+| Apptainer's layer cache within it | 15.2 GB |
+| Both pipelines' images | 9.70 GB |
+| Reads (CUT&Tag tutorial and three ENCODE extracts) | 0.98 GB |
+| nf-core/chipseq on 3 × 6 million reads, chr20, first step to last (most images already pulled) | 6 min 43 s |
+| nf-core/cutandrun on 4 libraries, chr20, first step to last (most images pulled in the run) | 6 min 25 s |
+| BWA index of chr20 and chrM | 28 s |
+| Bowtie2 index of chr20 and chrM | 12 s |
+
+These measure a chromosome, not a study; phases 1 and 3 measure whole
+genomes.
+
+### The runner, one record per pipeline
+
+Section 14's first item. `crates/daemon/src/quick/reads/pipeline/nf_core.rs`
+holds one `Pipeline` record for nf-core/rnaseq and one for
+nf-core/atacseq: the pin, the sheet writer and what nf-core's checker
+refuses, the settings in `params.yaml`, the step table and the steps that
+end a sample, the study's rows, the index (its tool, folder, version,
+receipt, build step, files, room and time, and its page lines), the
+server lines and estimate, the job's title and the words, the hand-over
+when the run ends and what a failed run still reads, and the alignments.
+The old two-way switch is gone; the runner asks the record. Two kinds of
+hand-over remain, counts and peaks, because they set the page's shape;
+nf-core/chipseq and nf-core/cutandrun will be two more records of the
+peaks kind. A golden test (`golden_tests.rs`, with
+`tests/fixtures/pipeline/golden.txt`) recorded both pipelines' four
+files, index names, titles, words, releases and step table before the
+move, and passes unchanged after it. The app's 42 uses of one
+`is_atac()` helper were left alone: they are about the screen, and the
+third pipeline brings its screens in phase 1. `docs/design.md` has the
+shape and why; no message changed, so `docs/protocol.md` didn't.

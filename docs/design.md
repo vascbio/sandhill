@@ -1108,6 +1108,43 @@ Why it is made this way:
   names (`draws_figure` in `sandhill_proto`); Change… and running the
   step again draw them again rather than drop them.
 
+
+**The nf-core runner: one record per pipeline (built 2026-12-08).** The
+ChIP-seq, CUT&RUN and CUT&Tag plan (`design/chip-cut-plan.md`, phase 0)
+gave the runner (`crates/daemon/src/quick/reads/pipeline/`) the shape the
+Bulk ATAC-seq plan promised. Each pinned nf-core pipeline is one
+`Pipeline` record in `nf_core.rs`: its pin, its sheet writer and what
+nf-core's sheet checker refuses, its settings in `params.yaml`, its step
+table and the steps that end a sample, the study's rows, its aligner
+index (tool, folder, version, receipt, build step, files, room and time,
+whether a kept one serves other commits, and its page lines), the
+server's lines and the estimate, the job's title and its words, what it
+hands over when it ends and what a failed run still reads, and where its
+alignments are. nf-core/rnaseq and nf-core/atacseq are the two records.
+Why it is made this way:
+- *Ask the record, not the pipeline's name.* The runner used to ask "is
+  this ATAC-seq?" in more than a hundred places. A third and fourth
+  pipeline would have turned each into a four-way choice; now each is a
+  field, so nf-core/chipseq and nf-core/cutandrun are two more records.
+- *Two kinds of hand-over stay.* A gene count table and peaks with their
+  regions set different pages and records (`PipelineRunState`'s STAR
+  fields against its `atac` part), so `HandOver::{Counts, Peaks}` is the
+  one difference the runner still branches on; the readers behind each
+  are the record's.
+- *Found from what is already stored.* A review names its release, so
+  `nf_core::for_plan` finds the record by the pin's name, and a step by
+  its `NFCORE_…:` start; old approvals, progress files and kept indexes
+  load as before, and the index folders keep their names
+  (`bwa-0.7.19-atacseq-2.2.0dev`). No message changed.
+- *Proved unchanged.* A golden test recorded both pipelines' sheet,
+  settings, limits and run script, index names, titles, words, releases
+  and step table before the move (`tests/fixtures/pipeline/golden.txt`)
+  and passes after it, with every earlier check.
+- *Not in the record yet.* The Guide's own questions (the analysis kind,
+  `GuidedKind::BulkAtacseq`, in the report, the Signal and the R steps)
+  and the app's `is_atac()` helper are about the Guide and its screens,
+  not the runner; they learn the new methods with phase 1's screens.
+
 ### What code can be reused
 - **Ark** (R kernel, LSP and the variables, data-explorer, plots and help comms) and **Air** (R formatter) are **MIT**. Use them freely. Ark alone gives the R side of most of the MVP panes.
 - **Positron itself** and **Kallichore** (its Rust kernel supervisor, which resembles our daemon) are under the **Elastic License 2.0** ([licensing](https://positron.posit.co/licensing)). ELv2 allows personal and commercial use and derivative works. The main restriction is offering it to others as a hosted service. Copying ELv2 code puts that part of your project under those terms. Safer path: implement the same comm protocol (Ark's MIT code shows the message shapes) and write our side fresh. Use Kallichore as a design reference.

@@ -120,8 +120,9 @@ like PR and CI.
   Guide with the method chosen up front, on nf-core/chipseq and
   nf-core/cutandrun, with controls, antibodies and the spike-in
   question; approved by Juanjose on 2026-12-08 (Q973–Q987, every
-  recommendation); built in phases, ChIP-seq first. Drawings in
-  `docs/design/ui/chip-cut/`.
+  recommendation); built in phases, ChIP-seq first; phase 0 (the
+  runner's one record per pipeline, and both pipelines tried on the lab
+  server) built on 2026-12-08. Drawings in `docs/design/ui/chip-cut/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
