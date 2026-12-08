@@ -371,7 +371,6 @@ fn bar_button(id: &str, label: &str, icon_name: &str) -> View {
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .test_id(id)
         .label(if label.is_empty() {
@@ -711,7 +710,6 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
         if can_pick {
             let w = wb.clone();
             numbers = numbers
-                .cursor_pointer()
                 .test_id(&format!("diff-n-{at}"))
                 .hover(move |s| s.bg(p.accent.opacity(0.18)))
                 .on_press(move |e: &PressEvent| pick(&w, at, e.modifiers.shift));
@@ -745,7 +743,6 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                 .px(px(14.0))
                 .py(px(6.0))
                 .text_color(p.accent)
-                .cursor_pointer()
                 .test_id("diff-all")
                 .on_press(move || {
                     all.update(|d| {
@@ -796,7 +793,6 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
                         .items_center()
                         .justify_center()
                         .rounded_full()
-                        .cursor_pointer()
                         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                         .test_id("diff-close")
                         .on_press(move || close_from(&close))
@@ -814,7 +810,6 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
                 .child((!picked).then(look::capsule_divider))
                 .child(
                     t.test_id("diff-tab")
-                        .cursor_pointer()
                         .tooltip(look::tip("Git diff"))
                         .on_press(move || {
                             show.git.diff_shown.set(true);

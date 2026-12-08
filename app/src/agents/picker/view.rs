@@ -289,7 +289,6 @@ fn tabs(wb: &Workbench, shown: Memo<Now>) -> View {
                 let go = kind.clone();
                 tab = tab
                     .element_ref(&r)
-                    .cursor_pointer()
                     .role(AccessibilityRole::Tab)
                     .label(name.clone())
                     .accessibility_state(AccessibilityState {
@@ -517,7 +516,6 @@ fn name_cell(
         let (wb, enter_id, leave_id) = (wb.clone(), id.clone(), id.clone());
         let columns = m.columns.clone();
         cell = cell
-            .cursor_pointer()
             .on_mouse_enter(move |_: &MouseEvent| {
                 let Some(row) = live(shown, &enter_id) else {
                     return;
@@ -593,7 +591,7 @@ fn track(
             );
         if m.usable {
             let wb = wb.clone();
-            own = own.cursor_pointer().on_press(move || {
+            own = own.on_press(move || {
                 if let Some(row) = live(shown, &id) {
                     wb.agents.pick(&wb, &row, None, false);
                 }
@@ -716,7 +714,6 @@ fn track(
             let drag_wb = wb.clone();
             let drag_id = id.clone();
             cell = cell
-                .cursor_pointer()
                 .on_mouse_enter(move |_: &MouseEvent| pointed.set(Some((enter_id.clone(), c))))
                 .on_mouse_leave(move |_: &MouseEvent| {
                     if pointed.with_untracked(|at| *at == Some((leave_id.clone(), c))) {
@@ -787,7 +784,6 @@ fn older_row(wb: &Workbench, count: usize, open: bool) -> View {
         .px(px(0.0))
         .gap(move || px(look::icon_gap()))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label(format!("Older models · {count}"))
         .test_id("model-picker-older")
@@ -866,7 +862,6 @@ fn account_foot(wb: &Workbench, shown: Memo<Now>) -> View {
                         .px(px(look::GAP_6))
                         .gap(move || px(look::icon_gap()))
                         .rounded(px(look::CONTROL_RADIUS))
-                        .cursor_pointer()
                         .role(AccessibilityRole::Button)
                         .label(format!("{words}: {account}"))
                         .test_id("agent-account")
@@ -982,7 +977,6 @@ fn accounts_menu(wb: &Workbench, shown: Memo<Now>) -> View {
                         .px(px(look::GAP_6))
                         .gap(move || px(look::icon_gap()))
                         .rounded(px(look::CONTROL_RADIUS))
-                        .cursor_pointer()
                         .role(AccessibilityRole::Menuitem)
                         .label("Manage Accounts…")
                         .test_id("agent-manage-accounts")
@@ -1048,7 +1042,6 @@ fn account_option(
     let wb = wb.clone();
     let kind = kind.to_owned();
     option
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
         .on_press(move || {
             let a = &wb.agents;

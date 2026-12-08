@@ -509,7 +509,6 @@ fn ghost(name: &str) -> View {
         .h(move || px(look::control_card()))
         .px(px(look::GAP_8))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label(name.to_string())
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
@@ -2072,7 +2071,6 @@ fn install_record(w: &Welcome, found: &QuickReadiness, busy: bool) -> View {
     let toggle = w.clone();
     let head = row(record_title(found.installed.len()), None)
         .test_id("quick-installed-heading")
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .on_press(move || {
             let q = &toggle.ready;

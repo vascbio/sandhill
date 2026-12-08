@@ -498,7 +498,6 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
                     .child(look::picked_icon_button("star", false, || false))
                     .child(look::close_button()),
             )
-            .cursor_pointer()
             .on_press(move || super::show_device(&host));
     } else {
         // Today's order: on Recent, ⋯ then the star; on a device's page,
@@ -518,9 +517,6 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
                     open_w.open_row(open_host.clone(), open_path.clone());
                 }
             });
-        if exists || !on_device_page {
-            row = row.cursor_pointer();
-        }
     }
     let confirm = delete_confirm(w, &e.host, &e.path);
     let rule = (!last).then(|| {
@@ -1198,7 +1194,6 @@ pub fn icon_dialog(w: &Welcome, host: String, path: String) -> AnyElement {
             .rounded(px(look::CONTROL_RADIUS))
             .border_1()
             .border_color(if on { p.accent } else { p.line })
-            .cursor_pointer()
             .tip(tip)
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
             .child(picture(&icon_path, look::icon_card))

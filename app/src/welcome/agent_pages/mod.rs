@@ -145,7 +145,6 @@ fn tabs(w: &Welcome, open: Page) -> View {
         let picked = page == open;
         track = track.child(
             look::tab(label, picked)
-                .cursor_pointer()
                 .role(AccessibilityRole::Button)
                 .label(label)
                 .accessibility_state(AccessibilityState {

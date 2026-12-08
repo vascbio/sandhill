@@ -235,7 +235,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   A field shows it while it edits; a button, a tab and an icon button
   when Tab brings the keyboard there, not after a click. The message box,
   the Console's prompt and the editor don't take it. It is the accent's
-  only use on icons. One icon, one meaning
+  only use on icons.
+  The pointer stays the Mac's arrow over controls: buttons, tabs, menu
+  rows, list rows, checkboxes and switches, which answer it with their
+  hover wash; the pointing hand means a link, and shows only on links
+  (rendered Markdown, Help, the agents' replies, the Experiment design
+  step's sources, the import pane's Insert into Document) and on the few
+  buttons that open a web page (Juanjose, 2026-12-08, Q962; the hand was
+  on every control, a web page's habit). One icon, one meaning
   (2026-11-26, step 27 of the plan): stop is a filled square; the Data
   Explorer opens a new window with `window.pop-out` and shows columns with
   `column.select`, and its statistics chevron turns down when open;

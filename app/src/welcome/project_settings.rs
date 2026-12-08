@@ -650,7 +650,6 @@ fn select(
         .pr(px(look::GAP_8))
         .rounded_full()
         .bg(p.cap_bg)
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .test_id(&format!("settings-{language}"))
         .child(picture(lead, look::icon))

@@ -217,7 +217,6 @@ pub(super) fn section(w: &Welcome, found: &QuickReadiness, busy: bool) -> View {
         .gap(px(look::GAP_6))
         .px(px(look::PANE_PAD_X))
         .pt(px(look::GAP_12))
-        .cursor_pointer()
         .test_id("quick-advanced")
         .on_press(move || toggle.quick_toggle_advanced())
         .child(disclosure_icon(open))

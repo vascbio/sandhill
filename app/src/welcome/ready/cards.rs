@@ -1640,7 +1640,6 @@ fn environment_card(
     }
     let mut head = row(title, Some(status_line.into_element()))
         .test_id(&format!("environment-{}", card.id))
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .on_press(move || toggle.0.quick_toggle_card(toggle.1.clone()));
     if let Some(fix) = fix {
@@ -1659,7 +1658,6 @@ fn environment_card(
             .items_center()
             .justify_center()
             .rounded(px(look::CONTROL_RADIUS))
-            .cursor_pointer()
             .role(AccessibilityRole::Button)
             .label(if open.is_some() {
                 "Close environment"
@@ -1794,7 +1792,6 @@ fn ready_for(
             .w_full()
             .min_h(move || px(look::row()))
             .gap(px(look::GAP_6))
-            .cursor_pointer()
             .test_id(&format!("ready-for-{id}"))
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
             .on_press(move || {
@@ -2001,7 +1998,6 @@ fn card_details(w: &Welcome, card: &EnvCard, open: &OpenCard, busy: bool) -> Vie
     let cards = w.ready.cards.clone();
     let head = row("Details", None)
         .test_id("env-details-toggle")
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .on_press(move || cards.edit_open(|o| o.details = !o.details))
         .child(disclosure_icon(open.details));
@@ -2091,7 +2087,6 @@ fn menu_word(name: &str, act: impl Fn() + 'static) -> View {
         .rounded(px(look::CONTROL_RADIUS))
         .role(AccessibilityRole::Menuitem)
         .label(name.to_string())
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .active(|s| s.opacity(0.8))
         .on_press(act)

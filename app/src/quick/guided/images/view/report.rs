@@ -448,7 +448,6 @@ fn choose(page: &Page, a: &Actions) -> View {
                     } else {
                         look::both_a(0, 0.0, 0, 0.0)
                     })
-                    .cursor_pointer()
                     .on_press(move || toggle())
                     .child(a.cells.outlined(id.clone(), 84.0, None, None)),
             );

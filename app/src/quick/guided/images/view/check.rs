@@ -795,7 +795,6 @@ fn check_sheet(page: &Page, a: &Actions, check: &CheckFacts) -> View {
             let id = patch.field.clone();
             strip = strip.child(
                 view()
-                    .cursor_pointer()
                     .on_press(move || open(id.clone()))
                     .child(a.cells.patch(
                         patch.field.clone(),

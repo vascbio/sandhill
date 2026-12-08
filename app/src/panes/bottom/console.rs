@@ -1448,7 +1448,6 @@ pub(super) fn tools(wb: &Workbench) -> View {
                     .flex_shrink(1.0)
                     .min_w(move || px(picker_least()))
                     .overflow_hidden()
-                    .cursor_pointer()
                     .test_id("console-kernel")
                     .on_press(move || popup.set(!popup.get_untracked()))
                     .child(dynamic(move || {
@@ -2184,7 +2183,6 @@ fn popup_row(label: String) -> View {
         .px(px(look::GAP_6))
         .gap(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
         .child(
             text(label)

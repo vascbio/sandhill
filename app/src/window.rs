@@ -377,7 +377,6 @@ fn restricted_chip(wb: &Workbench) -> AnyElement {
                 .rounded_full()
                 .bg(p.warn.opacity(0.16))
                 .hover(move |s| s.bg(p.warn.opacity(0.26)))
-                .cursor_pointer()
                 .test_id("restricted-chip")
                 .tooltip(look::tip(
                     "Restricted Mode: nothing starts in this folder until you trust it",
@@ -617,7 +616,6 @@ fn tab_close(dirty: Signal<bool>) -> View {
         .flex_none()
         .items_center()
         .justify_center()
-        .cursor_pointer()
         .test_id("close-tab")
         .child(
             view()
@@ -1486,7 +1484,6 @@ fn icon_frame(
                 .min_w(move || px(look::icon_tab_w()))
                 .test_id(id)
                 .element_ref(&r)
-                .cursor_pointer()
                 .role(AccessibilityRole::Tab)
                 .label(name.to_string())
                 .tooltip(look::tip(name))
@@ -2060,7 +2057,6 @@ pub fn danger_button(label: &str) -> View {
         .h(move || px(look::control_card()))
         .px(px(12.0))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .bg(look::danger_fill())
         .hover(|s| s.opacity(0.9))
         .focus_visible(look::focus_ring)
@@ -2081,7 +2077,6 @@ pub fn button_with(lead: Option<AnyElement>, label: &str, primary: bool) -> View
         .h(move || px(look::control_card()))
         .px(px(12.0))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .focus_visible(look::focus_ring)
         .child(lead);
     if primary {

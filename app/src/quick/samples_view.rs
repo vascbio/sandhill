@@ -136,7 +136,7 @@ fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'st
     };
     if usable {
         let next = on != Some(true);
-        bx.cursor_pointer().on_press(move || change(next))
+        bx.on_press(move || change(next))
     } else {
         bx.opacity(0.5)
     }
@@ -157,7 +157,7 @@ fn radio(on: bool, usable: bool, label: &str, pick: impl Fn() + 'static) -> View
         .label(label.to_string())
         .child(on.then(|| view().size(px(6.0)).rounded_full().bg(p.accent)));
     if usable {
-        r.cursor_pointer().on_press(pick)
+        r.on_press(pick)
     } else {
         r.opacity(0.5)
     }

@@ -495,7 +495,6 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
         .px(px(look::GAP_8))
         .rounded_full()
         .bg(p.cap_bg)
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .element_ref(&w.general.font_trigger)
         .test_id("general-code-font")
@@ -548,7 +547,6 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
                                 .px(px(look::GAP_6))
                                 .gap(px(look::GAP_6))
                                 .rounded(px(look::CONTROL_RADIUS))
-                                .cursor_pointer()
                                 .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
                                 .style_when(move || on, move |s| s.bg(p.ink(look::MENU_TINT)))
                                 .child(

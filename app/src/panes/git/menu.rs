@@ -89,8 +89,7 @@ fn body(wb: &Workbench, menu: GitMenu) -> View {
             .child(icon(icon_name, look::icon, p.muted))
             .child(text(label).number_of_lines(1));
         if on {
-            row.cursor_pointer()
-                .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
+            row.hover(move |s| s.bg(p.ink(look::MENU_TINT)))
                 .on_press(move || {
                     open.set(None);
                     run();

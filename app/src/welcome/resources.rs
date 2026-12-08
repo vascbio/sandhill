@@ -1050,7 +1050,6 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .rounded(px(look::CONTROL_RADIUS))
-                                .cursor_pointer()
                                 .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                                 .child(text(category_label(&category)))
                                 .child(
@@ -1149,7 +1148,6 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                 .min_h(move || px(look::row()))
                 .gap(px(look::GAP_4))
                 .rounded(px(look::CONTROL_RADIUS))
-                .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                 .child(icon(
                     if open {

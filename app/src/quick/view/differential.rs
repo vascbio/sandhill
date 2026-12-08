@@ -517,7 +517,6 @@ fn menu_row(label: &str, act: impl Fn() + 'static) -> View {
         .min_h(move || px(look::menu_row_h()))
         .px(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
         .on_press(act)
         .child(line(label.to_string(), p.text).text_size(move || px(look::label())))

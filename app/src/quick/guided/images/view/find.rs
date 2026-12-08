@@ -643,7 +643,6 @@ fn trial_view(page: &Page, a: &Actions, find: &FindFacts, trial: &CellRun) -> Vi
                 .gap(px(look::GAP_2))
                 .child(
                     view()
-                        .cursor_pointer()
                         .on_press(move || open(field_id.clone()))
                         .child(a.cells.outlined(id.to_string(), 236.0, None, Some(spec))),
                 )

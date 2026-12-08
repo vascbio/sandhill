@@ -289,7 +289,6 @@ pub(crate) fn kernel_capsule(
                 .gap(px(look::GAP_4))
                 .rounded_full()
                 .bg(p.cap_bg)
-                .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                 .test_id("kernel-picker")
                 // The full status, and why a kernel didn't start, in the

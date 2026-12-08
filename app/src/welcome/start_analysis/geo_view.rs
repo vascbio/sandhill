@@ -76,7 +76,7 @@ pub(super) fn tick(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 
         bx.border_color(p.ink(40.0))
     };
     if usable {
-        bx.cursor_pointer().on_press(move || change(!on))
+        bx.on_press(move || change(!on))
     } else {
         bx.opacity(0.5)
     }
@@ -93,7 +93,6 @@ pub(super) fn tick_with(
         .flex_row()
         .items_center()
         .gap(px(look::GAP_6))
-        .cursor_pointer()
         .role(AccessibilityRole::Checkbox)
         .label(name.to_string())
         .on_press(move || change(!on))
@@ -113,7 +112,6 @@ pub(super) fn choice_item(label: &str, checked: bool, act: impl Fn() + 'static) 
         .rounded(px(look::CONTROL_RADIUS))
         .role(AccessibilityRole::Menuitem)
         .label(label.to_string())
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .active(|s| s.opacity(0.8))
         .on_press(act)
@@ -152,9 +150,12 @@ pub(super) fn popup(w: &Welcome, at: Point<Points>, items: Vec<View>) -> AnyElem
 /// Open GEO Page, in the browser.
 pub(super) fn open_page_button(study: &GeoStudy) -> View {
     let url = study.url.clone();
-    small_button("Open GEO Page", Kind::Plain, true, "geo-open-page").on_press(move || {
-        drop(open_url(url.clone()));
-    })
+    small_button("Open GEO Page", Kind::Plain, true, "geo-open-page")
+        // The pointing hand: it opens a web page (Juanjose, 2026-12-08, Q962).
+        .cursor_pointer()
+        .on_press(move || {
+            drop(open_url(url.clone()));
+        })
 }
 
 /// Back, to an earlier stage or out of GEO.

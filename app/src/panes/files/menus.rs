@@ -107,7 +107,6 @@ fn item(
         .px(px(look::GAP_6))
         .gap(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
         .test_id(id)
         .on_press(move || {

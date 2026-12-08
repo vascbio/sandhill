@@ -348,7 +348,6 @@ fn row(
                         .w(px(20.0))
                         .h(move || px(look::dense_row()))
                         .mt(move || px((look::icon_small() - look::dense_row()) / 2.0))
-                        .cursor_pointer()
                         .role(AccessibilityRole::Button)
                         .label(if open { "Fold" } else { "Show parts" }.to_string())
                         .test_id(&format!("var-fold-{}", path.join(".")))

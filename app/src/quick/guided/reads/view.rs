@@ -201,7 +201,7 @@ pub(crate) fn tick(
     };
     if usable {
         let next = on != Some(true);
-        bx.cursor_pointer().on_press(move || change(next))
+        bx.on_press(move || change(next))
     } else {
         bx.opacity(0.5)
     }

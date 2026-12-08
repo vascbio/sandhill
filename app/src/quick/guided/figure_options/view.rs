@@ -221,7 +221,6 @@ fn dropdown(
         .border_1()
         .border_color(p.line)
         .bg(p.bg)
-        .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label(value.to_string())
         .test_id(id)

@@ -393,7 +393,6 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
         .py(px(look::GAP_6))
         .gap(px(look::GAP_2))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .test_id("agent-history-item")
         .role(AccessibilityRole::Button)
         .label(row.name.clone())
@@ -770,7 +769,6 @@ fn start(wb: &Workbench) -> AnyElement {
                     .py(px(look::GAP_4))
                     .rounded(px(look::CONTROL_RADIUS))
                     .bg(p.ink(4.0))
-                    .cursor_pointer()
                     .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
                     .test_id("agent-starter")
                     .child(text(before).text_color(p.text));
@@ -803,7 +801,6 @@ fn start(wb: &Workbench) -> AnyElement {
                             .gap(px(look::GAP_4))
                             .px(px(look::GAP_12))
                             .rounded(px(look::CONTROL_RADIUS))
-                            .cursor_pointer()
                             .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
                             .test_id("agent-continue")
                             .child(agent_mark(&c.info.kind, look::icon, p.text))
@@ -1118,7 +1115,6 @@ fn made_card(
                     .bg(look::both(0xFFFFFF, 0xFFFFFF))
                     .border_1()
                     .border_color(p.line)
-                    .cursor_pointer()
                     .on_press(move || {
                         w.layout.reveal_middle();
                         match &run {
@@ -1151,7 +1147,6 @@ fn made_card(
             .py(px(look::GAP_6 + 1.0))
             .border_t_1()
             .border_t_color(p.line)
-            .cursor_pointer()
             .test_id("agent-made-file")
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
             .on_press(move || {
@@ -1287,7 +1282,7 @@ fn work(
             )
         }));
     let header = if state.ended() {
-        header.cursor_pointer().on_press(move || {
+        header.on_press(move || {
             // The steps open and close smoothly (motion).
             look::motion::smoothly();
             open_turns.update(|o| {
@@ -1433,7 +1428,6 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
                 .flex_row()
                 .items_start()
                 .gap(px(look::GAP_8))
-                .cursor_pointer()
                 .test_id("agent-step")
                 .on_press(move || {
                     look::motion::smoothly();
@@ -1910,7 +1904,6 @@ fn allowance_line(wb: &Workbench) -> Option<View> {
             .gap(px(look::GAP_8))
             .px(px(look::GAP_12))
             .pb(px(look::GAP_8))
-            .cursor_pointer()
             .test_id("agent-allowance")
             .role(AccessibilityRole::Button)
             .label("Plan limits on Welcome → Agents → Usage")
@@ -2557,7 +2550,6 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
                 .px(px(look::GAP_6))
                 .gap(px(look::GAP_4))
                 .flex_shrink_0()
-                .cursor_pointer()
                 .role(AccessibilityRole::Button)
                 .label("Context")
                 .test_id("agent-context")
@@ -2584,7 +2576,6 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
     let model_pill = look::capsule(look::control_row())
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
-        .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label("Model and effort")
         .test_id("agent-model")
@@ -2760,7 +2751,6 @@ fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
         // Faint, not faded, while there is nothing to send: it takes no
         // presses.
         .disabled(move || !ready())
-        .style_when(ready, |s| s.cursor_pointer())
         .child(
             crate::icons::glyph_of(
                 move || if active() { "stop" } else { "arrow.up" }.to_owned(),
@@ -2993,7 +2983,6 @@ fn menu_row_base(label: &str, press: impl Fn() + 'static) -> View {
         .px(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
         .hover(|s| s.bg(palette().ink(look::MENU_TINT)))
-        .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label(label.to_owned())
         .on_press(press)
@@ -3031,7 +3020,6 @@ fn pill_of(
         .test_id(id)
         .label(move || SharedString::from(label()))
         .role(AccessibilityRole::Button)
-        .cursor_pointer()
         .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
         .on_press(press)
 }
@@ -3042,7 +3030,6 @@ fn pill(label: &str, id: &str, press: impl Fn() + 'static) -> View {
         .test_id(id)
         .label(label.to_owned())
         .role(AccessibilityRole::Button)
-        .cursor_pointer()
         .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
         .on_press(press)
 }

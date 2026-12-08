@@ -232,7 +232,6 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
                 .child((!picked).then(look::capsule_divider))
                 .child(
                     t.test_id("guide-tab")
-                        .cursor_pointer()
                         .tooltip(look::tip("Guide"))
                         .on_press(move || select.select_guide()),
                 ),

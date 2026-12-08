@@ -682,9 +682,7 @@ fn option(id: &str, picked: bool, enabled: bool, title: &str, detail: String) ->
         )
         .child(text(detail).pl(px(16.0)).text_color(p.muted));
     if enabled {
-        row = row
-            .cursor_pointer()
-            .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)));
+        row = row.hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)));
     } else {
         row = row.opacity(0.5);
     }
@@ -818,7 +816,6 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                     .px(px(look::GAP_8))
                     .gap(px(look::GAP_4))
                     .rounded(px(look::CONTROL_RADIUS))
-                    .cursor_pointer()
                     .bg(if selected {
                         p.accent_a(0.15)
                     } else {
@@ -849,20 +846,15 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                 .pl(px(20.0))
                 .pt(px(look::GAP_4))
                 .gap(px(look::GAP_8))
-                .child(
-                    link("Copy Code", import_ok)
-                        .test_id("csv-copy")
-                        .cursor_pointer()
-                        .on_press({
-                            let wb = wb.clone();
-                            move || {
-                                if let Some(code) = code.clone() {
-                                    drop(set_clipboard(code));
-                                    wb.notice.notice("Copied import code.");
-                                }
-                            }
-                        }),
-                )
+                .child(link("Copy Code", import_ok).test_id("csv-copy").on_press({
+                    let wb = wb.clone();
+                    move || {
+                        if let Some(code) = code.clone() {
+                            drop(set_clipboard(code));
+                            wb.notice.notice("Copied import code.");
+                        }
+                    }
+                }))
                 .child({
                     let insertable = import_ok && wb.insertion_editor().is_some();
                     let (wb, code) = (wb.clone(), insert_code);

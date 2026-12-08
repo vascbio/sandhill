@@ -185,7 +185,6 @@ fn table(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
                 )
                 .child(
                     view()
-                        .cursor_pointer()
                         .role(AccessibilityRole::Button)
                         .label(format!("How this factor is used: {role}"))
                         .test_id(&format!("samples-factor-menu-{ix}"))

@@ -706,7 +706,6 @@ fn check(
         .items_center()
         .gap(px(look::GAP_4))
         .h(move || px(look::control_row()))
-        .cursor_pointer()
         .on_press(toggle)
         .label(label)
         .child(text(move || if value() { "☑" } else { "☐" }).text_color(p.accent))

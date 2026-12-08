@@ -1448,7 +1448,7 @@ fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> Vie
                     if only.iter().any(|(_, v)| *v == value.value) {
                         row = look::selected(row);
                     }
-                    body = body.child(row.cursor_pointer().on_press(move || {
+                    body = body.child(row.on_press(move || {
                         apply.1.change(&apply.0, true, |v| {
                             v.filters.push(TableFilter {
                                 column: col,

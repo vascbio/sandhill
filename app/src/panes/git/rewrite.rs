@@ -336,7 +336,6 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
             squash = squash.opacity(0.35);
         } else {
             squash = squash
-                .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                 .on_press(edit(Box::new(move |r| r.toggle_squash(&flip))));
         }

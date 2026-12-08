@@ -521,7 +521,6 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .cursor_pointer()
                 .test_id("job-row")
                 .on_press(move || row_wb.bottom.jobs.pick(&row_wb, row_id.clone()))
                 .child(

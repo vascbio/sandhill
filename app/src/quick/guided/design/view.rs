@@ -470,7 +470,6 @@ fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
         } else {
             let wb = wb.clone();
             view()
-                .cursor_pointer()
                 .on_press(move || wb.design_rename(ix))
                 .tooltip(look::tip("Rename"))
                 .test_id(&format!("design-group-name-{}", ix + 1))
@@ -863,7 +862,6 @@ fn work_it_out(s: &Shown, d: &DesignGuide, a: &DesignAnswers, advice: &DesignAdv
     let p = gp();
     let wb = s.wb.clone();
     let toggle = view()
-        .cursor_pointer()
         .role(AccessibilityRole::Button)
         .test_id("design-work-it-out")
         .on_press(move || wb.guide.design.update(|d| d.work_it_out = !d.work_it_out))
@@ -1078,7 +1076,6 @@ pub fn skipped_row(
         .p(px(look::GAP_6))
         .min_h(move || px(look::row()))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
         .test_id(&format!("guided-step-{}", ix + 1))
         .role(AccessibilityRole::Button)

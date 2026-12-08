@@ -738,7 +738,6 @@ fn package_lines(
                 .child(
                     detail(if all.get() { "Show Fewer" } else { "Show All" })
                         .text_color(p.text)
-                        .cursor_pointer()
                         .on_press(move || toggle.update(|a| *a = !*a)),
                 ),
         );

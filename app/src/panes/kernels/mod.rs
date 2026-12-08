@@ -490,7 +490,6 @@ pub(crate) fn running(wb: &Workbench, close: Signal<bool>) -> View {
                 .px(px(look::GAP_8))
                 .gap(px(look::GAP_4))
                 .rounded(px(look::CONTROL_RADIUS))
-                .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                 .test_id("kernels-unused")
                 .on_press(move || k.asking.set(Some(UNUSED.into())))
@@ -627,7 +626,6 @@ fn kernel_row(
     if let Some((front, pick)) = owner(wb, s) {
         let id = s.id.clone();
         row = row
-            .cursor_pointer()
             .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
             .on_press(move || {
                 close.set(false);

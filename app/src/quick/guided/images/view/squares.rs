@@ -171,7 +171,6 @@ fn placed_table(page: &Page, a: &Actions, squares: &[SavedSquare]) -> View {
         let open = a.cells.open_square(s);
         table = table.child(
             table_row(false, i % 2 == 1)
-                .cursor(Cursor::Pointer)
                 .on_press(move || open())
                 .child(cell(Some(60.0), cell_text(format!("{}", i + 1))))
                 .child(cell(Some(180.0), cell_text(field_name(page, &s.field))))
@@ -212,7 +211,6 @@ fn counted_table(page: &Page, a: &Actions, squares: &[SavedSquare], h: &HandCoun
             .or_else(|| square.map(|s| region_name(page, s)))
             .unwrap_or_else(|| "Whole tissue".into());
         let mut tr = table_row(false, i % 2 == 1)
-            .cursor(Cursor::Pointer)
             .on_press(move || open())
             .child(cell(Some(60.0), cell_text(format!("{}", i + 1))));
         if several {

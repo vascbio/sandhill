@@ -178,7 +178,6 @@ pub fn edited_label(
                 .child(
                     view()
                         .element_ref(&anchor)
-                        .cursor_pointer()
                         .label("Edited since run".to_string())
                         .tooltip(look::tip(
                             "The code changed after this output was made. Run the cell to update it.",

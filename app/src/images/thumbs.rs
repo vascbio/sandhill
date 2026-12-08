@@ -295,7 +295,6 @@ fn thumbnail(wb: &Workbench, doc: &Doc, strip: &Strip, i: usize) -> View {
         .rounded(px(3.0))
         .overflow_hidden()
         .bg(black())
-        .cursor_pointer()
         .test_id(&format!("image-thumb-{}", field.id))
         .tooltip(look::tip(&hidden_names(wb, doc).map_or_else(
             || {

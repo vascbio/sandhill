@@ -1294,7 +1294,6 @@ fn step_row(
         .p(px(look::GAP_6))
         .min_h(move || px(look::row()))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
         .test_id(&format!("guided-step-{}", ix + 1))
         .role(AccessibilityRole::Button)

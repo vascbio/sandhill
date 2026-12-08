@@ -479,7 +479,6 @@ pub fn recent(w: &Welcome) -> Option<View> {
             );
         if found {
             row = row
-                .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                 .on_press(move || open_quick(open.clone(), None));
         }

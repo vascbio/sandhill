@@ -329,7 +329,6 @@ pub fn thumbnail(wb: &Workbench, id: GuidedStepId, file: &str, title: &str) -> V
     let open_wb = wb.clone();
     let open_file = file.to_string();
     let frame = frame()
-        .cursor_pointer()
         .tooltip(look::tip(title))
         .test_id(&format!("guide-figure-{file}"))
         .on_press(move || open_wb.open_guide_figure(id, &open_file));

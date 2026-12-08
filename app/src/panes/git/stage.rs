@@ -398,7 +398,6 @@ fn file_row(wb: &Workbench, ix: usize, file: &GitFile, staged: bool, resolving: 
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
         .overflow_hidden()
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .test_id(&format!("git-file-{tag}-{}", file.path))
         .tooltip(tip_lines(tip))

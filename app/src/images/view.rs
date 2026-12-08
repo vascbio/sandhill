@@ -990,7 +990,6 @@ fn channels(wb: &Workbench, doc: &Doc) -> View {
                     .flex_row()
                     .items_center()
                     .gap(px(look::GAP_6))
-                    .cursor_pointer()
                     .test_id("image-same")
                     .role(AccessibilityRole::Checkbox)
                     .label("Same for every field".to_string())
@@ -1029,7 +1028,6 @@ fn channel_row(
         .gap(px(look::GAP_6))
         .child(
             view()
-                .cursor_pointer()
                 .test_id(&format!("image-channel-{}", i + 1))
                 .role(AccessibilityRole::Checkbox)
                 .label(name.clone())
@@ -1222,7 +1220,6 @@ fn z_section(doc: &Doc) -> Option<View> {
             .gap(px(1.0))
             .child(dynamic(move || {
                 look::tab("Projection", !slice_on.get())
-                    .cursor_pointer()
                     .test_id("image-projection")
                     .on_press({
                         let doc = proj_doc.clone();
@@ -1231,7 +1228,6 @@ fn z_section(doc: &Doc) -> Option<View> {
             }))
             .child(dynamic(move || {
                 look::tab("Slice", slice_on.get())
-                    .cursor_pointer()
                     .test_id("image-slice")
                     .on_press({
                         let doc = pick_doc.clone();

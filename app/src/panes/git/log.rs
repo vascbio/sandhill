@@ -295,7 +295,6 @@ pub(super) fn history(wb: &Workbench, notices: View) -> View {
                                     .px(px(look::GAP_8))
                                     .h(move || px(look::row()))
                                     .rounded(px(look::CONTROL_RADIUS))
-                                    .cursor_pointer()
                                     .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                                     .test_id("git-older")
                                     .on_press(move || {
@@ -559,7 +558,6 @@ fn rows(wb: &Workbench) -> View {
                 .h(px(row_h))
                 .px(px(look::PANE_PAD_X))
                 .rounded(px(look::CONTROL_RADIUS))
-                .cursor_pointer()
                 .test_id(&format!(
                     "git-row-{}",
                     if worktree {
@@ -637,7 +635,6 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                         .h(move || px(look::row()))
                         .gap(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
-                        .cursor_pointer()
                         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                         .test_id(&format!("git-change-{}", change.path))
                         .tooltip(tip_lines(format!("{}\n{meaning}", change.path)))

@@ -810,8 +810,7 @@ fn item(id: &str, icon_name: &str, label: &str, enabled: bool) -> View {
                 .text_size(move || px(look::label())),
         );
     if enabled {
-        row.cursor_pointer()
-            .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
+        row.hover(move |s| s.bg(p.ink(look::MENU_TINT)))
     } else {
         row.opacity(0.45).disabled(true)
     }
@@ -912,7 +911,6 @@ fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
                 .px(px(look::GAP_8))
                 .gap(px(look::GAP_4))
                 .rounded(px(look::CONTROL_RADIUS))
-                .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                 .test_id(&format!("device-{}", device.host))
                 .child(icon(mark, look::icon, p.muted))
@@ -950,7 +948,6 @@ fn open_other(shell: &Shell, wb: &Workbench) -> View {
         .px(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .test_id("open-other-device")
         .child(icon("add", look::icon, p.muted))
@@ -996,7 +993,6 @@ fn usage(shell: &Shell, wb: &Workbench) -> AnyElement {
                             .px(px(look::GAP_8))
                             .py(px(look::GAP_4))
                             .rounded(px(look::CONTROL_RADIUS))
-                            .cursor_pointer()
                             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                             .test_id(&format!("usage-{key}"))
                             .tooltip(look::tip(&r.main))

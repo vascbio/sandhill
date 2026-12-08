@@ -1287,7 +1287,6 @@ pub fn menu_row(lead: Option<&str>, label_text: &str, keys: Option<&str>, picked
         .min_h(move || px(menu_row_h()))
         .px(px(GAP_6))
         .rounded(px(CONTROL_RADIUS))
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(MENU_TINT)))
         .role(AccessibilityRole::Menuitem)
         .label(label_text.to_string())
@@ -1623,7 +1622,6 @@ fn icon_button_as(
         .flex_none()
         .w(move || px(side()))
         .h(move || px(side()))
-        .cursor_pointer()
         .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
         .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
         .text_color(move || {
@@ -1669,7 +1667,6 @@ pub fn chevron_button(open: impl Fn() -> bool + 'static) -> View {
         .flex_none()
         .items_center()
         .justify_center()
-        .cursor_pointer()
         .rounded(px(CONTROL_RADIUS))
         .text_color(p.muted)
         .hover(move |s| s.text_color(p.text).bg(p.ink(BUTTON_HOVER)))
@@ -1721,7 +1718,6 @@ pub fn close_button() -> View {
         .items_center()
         .justify_center()
         .size(move || px(icon_large().max(20.0)))
-        .cursor_pointer()
         .child(
             view()
                 .size(move || px(icon_large()))

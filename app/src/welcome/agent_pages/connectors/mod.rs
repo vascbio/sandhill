@@ -542,9 +542,13 @@ fn dialog(s: &Connectors) -> Option<AnyElement> {
             }
             let terms = item.terms.clone();
             if !terms.is_empty() {
-                details = details.child(button("Terms of use", move || {
-                    drop(open_url(terms.clone()));
-                }));
+                details = details.child(
+                    button("Terms of use", move || {
+                        drop(open_url(terms.clone()));
+                    })
+                    // The pointing hand: it opens a web page (Juanjose, 2026-12-08, Q962).
+                    .cursor_pointer(),
+                );
             }
             details.child(
                 row()

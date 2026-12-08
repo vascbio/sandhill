@@ -434,7 +434,6 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
             if let Some(rel) = inside {
                 let wb = wb.clone();
                 row = row
-                    .cursor_pointer()
                     .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
                     .on_press(move || {
                         wb.agents.menu.set(None);

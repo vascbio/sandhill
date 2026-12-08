@@ -734,7 +734,6 @@ fn by_sample(page: &Page, a: &Actions) -> View {
             .child(cell(
                 Some(MORE),
                 view()
-                    .cursor_pointer()
                     .role(AccessibilityRole::Button)
                     .label("Look at the fields".to_string())
                     .test_id(&format!("images-look-{ix}"))
@@ -871,7 +870,7 @@ fn chosen_card(page: &Page, a: &Actions) -> View {
             .child(ring(choice == chosen, gp().faint))
             .child(t(words::choice_label(choice)));
         if !busy {
-            r = r.cursor_pointer().on_press(move || set(choice));
+            r = r.on_press(move || set(choice));
         }
         c = c.child(r);
     }

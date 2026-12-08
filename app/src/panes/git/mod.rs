@@ -750,8 +750,7 @@ pub fn tools(wb: &Workbench) -> View {
                     );
                 }
                 if on {
-                    t.cursor_pointer()
-                        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                    t.hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                 } else {
                     t.opacity(0.35).disabled(true)
                 }
@@ -1053,7 +1052,6 @@ fn head(wb: &Workbench) -> View {
                         .h(move || px(look::control_row()))
                         .px(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
-                        .cursor_pointer()
                         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                         .tooltip(look::tip(&tip))
                         .on_press(move || menu::toggle(&toggle, GitMenu::Branches))

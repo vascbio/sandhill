@@ -300,7 +300,6 @@ fn fact(
         .py(px(look::GAP_2))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .on_press(move || toggle.quick_toggle(item))
         .child(line(label, p.muted).w(px(FACT_LABEL)).flex_shrink_0())

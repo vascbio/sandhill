@@ -192,9 +192,7 @@ pub fn device_tabs(w: &Welcome, held: bool) -> View {
             tab = tab.opacity(0.5).disabled(true);
         } else {
             let w = w.clone();
-            tab = tab
-                .cursor_pointer()
-                .on_press(move || w.choose_device(&host));
+            tab = tab.on_press(move || w.choose_device(&host));
         }
         tabs = tabs.child(tab);
     }

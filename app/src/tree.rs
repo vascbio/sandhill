@@ -529,7 +529,6 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
         row.with(|r| row_tip(r, !r.dir || by_size, crate::workbench::now_ms()))
     };
     let line = line_box(r.depth)
-        .cursor_pointer()
         .test_id(&format!("file-{}", r.rel))
         .tooltip(dynamic(move || look::tip(&tip())))
         .on_press(move || {

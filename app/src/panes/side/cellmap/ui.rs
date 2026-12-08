@@ -445,7 +445,6 @@ fn legend(map: &Map) -> View {
                                 .h(move || px(look::dense_row()))
                                 .px(px(look::GAP_4))
                                 .rounded(px(look::CONTROL_RADIUS))
-                                .cursor_pointer()
                                 .hover(move |s| s.bg(p.ink(look::LIST_HOVER)))
                                 .test_id(&format!("cell-map-value-{i}"))
                                 .on_mouse_enter(move |_: &MouseEvent| pointed.set(Some(i as u32)))

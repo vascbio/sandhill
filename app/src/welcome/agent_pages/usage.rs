@@ -212,7 +212,6 @@ fn quota(s: &Usage) -> View {
             .gap(px(look::GAP_6))
             .role(AccessibilityRole::Button)
             .label(name.to_owned())
-            .cursor_pointer()
             .child(agent_mark(kind, look::icon, wp().text))
             .child(caption(name))
             .on_press(move || {
@@ -327,9 +326,13 @@ fn quota_account(s: &Usage, account: &AgentAccount, now: i64) -> View {
         );
     }
     if account.kind == "claude" {
-        box_ = box_.child(button("Claude Settings → Usage", || {
-            drop(open_url("https://claude.ai/settings/usage"));
-        }));
+        box_ = box_.child(
+            button("Claude Settings → Usage", || {
+                drop(open_url("https://claude.ai/settings/usage"));
+            })
+            // The pointing hand: it opens a web page (Juanjose, 2026-12-08, Q962).
+            .cursor_pointer(),
+        );
     }
     if let Some(credits) = account
         .usage

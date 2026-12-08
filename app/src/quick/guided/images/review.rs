@@ -320,7 +320,6 @@ pub fn review_view(page: &ReviewPage, a: &ReviewActions) -> View {
                     },
                     p.text,
                 )
-                .cursor_pointer()
                 .test_id("imaging-review-all")
                 .on_press(move || all()),
             ),

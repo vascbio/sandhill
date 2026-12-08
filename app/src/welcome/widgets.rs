@@ -77,7 +77,6 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
         .border_1()
         .border_color(edge)
         .bg(bg)
-        .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label(label.to_string())
         .focus_visible(look::focus_ring);
@@ -135,7 +134,7 @@ pub fn switch(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'stat
         .label(label.to_string())
         .child(view().size(px(12.0)).rounded_full().bg(thumb));
     if usable {
-        s.cursor_pointer().on_press(move || change(!on))
+        s.on_press(move || change(!on))
     } else {
         s.opacity(0.5)
     }
@@ -240,7 +239,6 @@ pub fn checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static) -> View 
         .flex_row()
         .items_center()
         .gap(px(look::GAP_6))
-        .cursor_pointer()
         .role(AccessibilityRole::Checkbox)
         .label(label.to_string())
         .accessibility_state(AccessibilityState {
@@ -265,11 +263,7 @@ pub fn choice_tabs(
     let mut track = look::capsule(look::tab_track()).gap(px(1.0));
     for (i, label) in labels.iter().enumerate() {
         let choose = choose.clone();
-        track = track.child(
-            look::tab(label, picked == Some(i))
-                .cursor_pointer()
-                .on_press(move || choose(i)),
-        );
+        track = track.child(look::tab(label, picked == Some(i)).on_press(move || choose(i)));
     }
     track
 }
@@ -551,8 +545,7 @@ pub fn menu_item(name: &str, label: &str, usable: bool, act: impl Fn() + 'static
                 .text_color(p.muted),
         );
     if usable {
-        row.cursor_pointer()
-            .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
+        row.hover(move |s| s.bg(p.ink(look::MENU_TINT)))
             .active(|s| s.opacity(0.8))
             .on_press(act)
     } else {

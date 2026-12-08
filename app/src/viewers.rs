@@ -35,7 +35,6 @@ pub fn bar_button(symbol: Option<&str>, label: &str) -> View {
         .px(px(look::TAB_PAD))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .focus_visible(look::focus_ring)
         .child(symbol.map(|s| icon(s, look::icon, p.muted)))

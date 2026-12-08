@@ -559,7 +559,6 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                         .justify_center()
                         .flex_shrink_0()
                         .rounded(px(look::CONTROL_RADIUS))
-                        .cursor_pointer()
                         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                         .child(crumb)
                         .on_press(move || go.go_to_folder(to.clone(), false, None)),
@@ -612,7 +611,6 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                 .px(px(look::GAP_8))
                 .gap(px(look::GAP_4))
                 .rounded(px(look::CONTROL_RADIUS))
-                .cursor_pointer()
                 .tip(to.clone())
                 .child(mark)
                 .child(widgets::line(label).flex_1().min_w(px(0.0)))
@@ -733,7 +731,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                     if entry.dir {
                         let go = d.clone();
                         let name = entry.name.clone();
-                        row = row.cursor_pointer().on_press(move |e: &PressEvent| {
+                        row = row.on_press(move |e: &PressEvent| {
                             // The second click of a double click lands
                             // on the folder just entered: it is chosen.
                             if e.clicks > 1 {
@@ -760,7 +758,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                         // double click chooses it.
                         let pick = d.clone();
                         let name = entry.name.clone();
-                        row = row.cursor_pointer().on_press(move |e: &PressEvent| {
+                        row = row.on_press(move |e: &PressEvent| {
                             pick.selected.set(Some(name.clone()));
                             if e.clicks > 1 {
                                 pick.choose();

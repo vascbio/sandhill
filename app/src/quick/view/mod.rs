@@ -75,7 +75,7 @@ pub(crate) fn field(value: Signal<String>, placeholder: &str) -> Input {
 /// A picked-or-not pill (`Workbench::tab`, Kit's small tab).
 pub(crate) fn pill(label: &str, picked: bool, act: impl Fn() + 'static) -> View {
     let p = gp();
-    let t = look::tab(label, picked).cursor_pointer().on_press(act);
+    let t = look::tab(label, picked).on_press(act);
     if picked {
         t
     } else {

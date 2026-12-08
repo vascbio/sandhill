@@ -1430,6 +1430,8 @@ fn existing_setup_review(
             .child(
                 btn("Open quarto.org", Kind::Plain, true)
                     .test_id("setup-quarto")
+                    // The pointing hand: it opens a web page (Juanjose, 2026-12-08, Q962).
+                    .cursor_pointer()
                     .on_press(|| drop(open_url("https://quarto.org/"))),
             )
             .into_element(),

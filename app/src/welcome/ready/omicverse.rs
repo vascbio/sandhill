@@ -1170,7 +1170,6 @@ pub(super) fn guided_row(
         .w_full()
         .min_h(move || px(look::row()))
         .gap(px(look::GAP_6))
-        .cursor_pointer()
         .test_id(&format!("ready-for-{GUIDED_ID}"))
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .on_press(toggle);

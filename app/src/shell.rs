@@ -834,7 +834,6 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
                 .overflow_hidden()
                 .px(px(look::GAP_8))
                 .gap(move || px(look::icon_gap()))
-                .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                 .test_id("device-capsule")
                 .tooltip(look::tip(&format!("{name}: {host}")))
@@ -1059,7 +1058,6 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
         .gap(px(look::GAP_2))
         .pl(px(look::EDGE))
         .pr(px(look::GAP))
-        .cursor_pointer()
         .test_id(&format!("project-capsule-{}", welcome::base_name(&path)))
         .tooltip(look::tip(&tip))
         .on_press(move || show.show(id));
@@ -1115,7 +1113,6 @@ fn tab_close_circle() -> View {
         .items_center()
         .justify_center()
         .rounded_full()
-        .cursor_pointer()
         .group()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .child(look::close_cross())
