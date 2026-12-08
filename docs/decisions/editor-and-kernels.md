@@ -173,7 +173,10 @@ by sentence); where an older plan differs, this wins.
   the busy colour; when it ends the mark comes back and the right end
   says "took 1m 56s" in grey until you type, and the run's first line
   keeps "· took 1m 56s" after its source ("failed after 12s" in red for
-  a failure). The Console tab carries the spinner and the time while the
+  a failure) [Juanjose, 2026-12-07, Q932: "took" only for a run of 3 seconds or
+  more, the same 3 seconds as "running", so a quick command says
+  nothing; "failed after" stays for every failed run, however short].
+  The Console tab carries the spinner and the time while the
   Terminal or Jobs is in front. The Guide's own runs (source "Sandhill")
   show the spinner without a time, which the Guide's footer has
   (Juanjose, 2026-12-07, Q926, `docs/design/done/running-indicator-plan.md`,

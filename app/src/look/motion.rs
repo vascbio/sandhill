@@ -174,6 +174,14 @@ pub fn shows_time(elapsed_ms: i64, moving: bool) -> bool {
     !moving || elapsed_ms >= TIME_AFTER_MS
 }
 
+/// Whether a run that ended well says how long it took ("took 1m 56s"):
+/// only one of [`TIME_AFTER_MS`] or more, the running time's 3 seconds
+/// (Juanjose, 2026-12-07, Q932). A failed run always says "failed after
+/// 12s", however short.
+pub fn shows_took(took_ms: i64) -> bool {
+    took_ms >= TIME_AFTER_MS
+}
+
 /// A running time in the settled format (`crate::units::duration`), or
 /// nothing yet ([`shows_time`]).
 pub fn running_time(elapsed_ms: i64, moving: bool) -> Option<String> {
@@ -337,6 +345,10 @@ mod tests {
             if let Some(words) = shown {
                 prop_assert_eq!(words, crate::units::duration(elapsed));
             }
+            // The same 3 seconds for "took" once a run ended well (Q932),
+            // whatever Reduce Motion says: nothing moves then.
+            prop_assert_eq!(shows_took(elapsed), elapsed >= TIME_AFTER_MS);
+            prop_assert_eq!(shows_took(elapsed), shows_time(elapsed, true));
         }
 
         /// One clock: two spinners that appear at any two moments show

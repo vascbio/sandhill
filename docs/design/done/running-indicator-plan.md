@@ -470,9 +470,11 @@ Live page draws the same mockups, with spinners that turn.
   runs turn the spinner without a time); "running 48s" shows at the
   line's end from 3 seconds; when it ends, "took 1m 56s" (grey) or
   "failed after 12s" (red) shows there until something is typed, and
-  after the run's first line, for every run as settled ("took 0.1s" too;
-  only "running" waits 3 seconds). The Console tab carries the spinner
-  and the time while the Terminal or Jobs is in front.
+  after the run's first line. "took" shows only for a run of 3 seconds
+  or more, the same 3 seconds as "running" (`look::motion::shows_took`;
+  Juanjose, 2026-12-07, Q932); "failed after" shows for every failed
+  run, however short. The Console tab carries the spinner and the time
+  while the Terminal or Jobs is in front.
 - **Counted phases**: `SANDHILL_QUICK_PROGRESS <done> <total> <name>`
   lines are read from R's and Python's output alike
   (`running::progress_phase`, with a property test); the Python clusters

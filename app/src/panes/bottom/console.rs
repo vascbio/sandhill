@@ -92,19 +92,23 @@ impl Run {
         Some(self.finished_ms? - self.started_ms?)
     }
 
-    /// Its end, in the notebook cells' words: "took 1m 56s", or "failed
-    /// after 12s" (`failed`); nothing for the Guide's runs, whose time the
-    /// Guide's footer has.
+    /// Its end, in the notebook cells' words: "took 1m 56s" for a run of 3
+    /// seconds or more (`look::motion::shows_took`; Juanjose, 2026-12-07,
+    /// Q932), or "failed after 12s" (`failed`) for any failed run, however
+    /// short; nothing for the Guide's runs, whose time the Guide's footer
+    /// has.
     fn end_words(&self) -> Option<(String, bool)> {
         if self.pending || self.guides() {
             return None;
         }
         let took = self.took_ms()?;
         let words = crate::units::duration(took);
-        Some(match self.status.as_deref() {
-            Some("ok") | None => (format!("took {words}"), false),
-            _ => (format!("failed after {words}"), true),
-        })
+        match self.status.as_deref() {
+            Some("ok") | None => {
+                look::motion::shows_took(took).then(|| (format!("took {words}"), false))
+            }
+            _ => Some((format!("failed after {words}"), true)),
+        }
     }
 }
 
@@ -2633,9 +2637,9 @@ mod tests {
         assert!(!Running::Idle.busy());
     }
 
-    /// The end, in the cells' words: "took" in grey, "failed after" in
-    /// red, for every run that ended (as settled; only "running" waits 3
-    /// seconds), nothing for the Guide's.
+    /// The end, in the cells' words: "took" in grey for a run of 3 seconds
+    /// or more, "failed after" in red for any failed run (Juanjose,
+    /// 2026-12-07, Q932), nothing for the Guide's.
     #[test]
     fn a_run_says_how_long_it_took() {
         let ok = run(None, 0, Some(116_000), Some("ok"));
@@ -2644,12 +2648,41 @@ mod tests {
         assert_eq!(failed.end_words(), Some(("failed after 12s".into(), true)));
         let stopped = run(None, 0, Some(4_000), Some("aborted"));
         assert_eq!(stopped.end_words().unwrap().0, "failed after 4.0s");
+        // A quick run that ended well says nothing; one that failed does.
         let quick = run(None, 0, Some(400), Some("ok"));
-        assert_eq!(quick.end_words(), Some(("took 0.4s".into(), false)));
+        assert_eq!(quick.end_words(), None);
+        let just_under = run(None, 0, Some(2_999), Some("ok"));
+        assert_eq!(just_under.end_words(), None);
+        let three = run(None, 0, Some(3_000), Some("ok"));
+        assert_eq!(three.end_words(), Some(("took 3.0s".into(), false)));
+        let quick_failure = run(None, 0, Some(400), Some("error"));
+        assert_eq!(
+            quick_failure.end_words(),
+            Some(("failed after 0.4s".into(), true))
+        );
         let guide = run(Some(GUIDE_SOURCE), 0, Some(116_000), Some("ok"));
         assert_eq!(guide.end_words(), None);
         let going = run(None, 0, None, None);
         assert_eq!(going.end_words(), None);
+    }
+
+    proptest::proptest! {
+        /// Q932: "took" only from 3 seconds, "failed after" always, both
+        /// in the settled time format.
+        #[test]
+        fn took_waits_three_seconds_and_failures_always_say(
+            took in proptest::prop_oneof![0..10_000_i64, 2_900..3_100_i64, 0..i64::MAX / 2],
+            status in proptest::sample::select(vec!["ok", "error", "aborted"]),
+        ) {
+            let ended = run(None, 0, Some(took), Some(status));
+            let words = crate::units::duration(took);
+            let expected = match status {
+                "ok" => (took >= look::motion::TIME_AFTER_MS)
+                    .then(|| (format!("took {words}"), false)),
+                _ => Some((format!("failed after {words}"), true)),
+            };
+            proptest::prop_assert_eq!(ended.end_words(), expected);
+        }
     }
 
     #[test]

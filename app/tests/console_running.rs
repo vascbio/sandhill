@@ -3,7 +3,8 @@
 //! against a home and a daemon of the test's own: the working spinner in
 //! the prompt mark's place, "running 4s" at the line's end only from 3
 //! seconds, then "took 5.0s" in its place and after the run's first line
-//! until something is typed (a quick command too, never "running"), and the Console
+//! until something is typed; a quick command says neither, a quick failure
+//! still says "failed after" (Juanjose, 2026-12-07, Q932), and the Console
 //! tab's spinner and time while the Terminal is in front. Python only, so
 //! no R starts.
 //!
@@ -104,15 +105,25 @@ fn the_console_shows_a_command_running_and_how_long_it_took() {
         .unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_within("text:python ready", slow).unwrap();
-    // A quick command never says "running"; it ends with "took 0.0s" at
-    // the prompt's end and after its line, as settled.
+    // A quick command says neither "running" nor "took" (Q932).
     app.wait_for_gone("id:console-input-box >> id:console-busy", wait)
         .unwrap();
-    app.wait_until("took after a quick command", wait, |s| {
-        starting(s, "took ") == 2
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert_eq!(
+        starting(app.screen(), "took "),
+        0,
+        "{:?}",
+        app.screen().texts()
+    );
+    assert_eq!(starting(app.screen(), "running "), 0);
+    // A quick failure still says "failed after", at the prompt's end and
+    // after its line.
+    app.type_text("id:console-input", "1 / 0").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_until("failed after a quick failure", wait, |s| {
+        starting(s, "failed after ") == 2
     })
     .unwrap();
-    assert_eq!(starting(app.screen(), "running "), 0);
 
     // A long one: the spinner at once, the time only from 3 seconds.
     app.type_text("id:console-input", "import time; time.sleep(5)")
@@ -149,7 +160,7 @@ fn the_console_shows_a_command_running_and_how_long_it_took() {
     app.wait_for_gone("id:console-input-box >> id:console-busy", slow)
         .unwrap();
     // At the prompt's end and after the run's first line.
-    app.wait_until("took at the prompt", wait, |s| starting(s, "took ") == 3)
+    app.wait_until("took at the prompt", wait, |s| starting(s, "took ") == 2)
         .unwrap();
     assert!(
         app.screen()
@@ -161,7 +172,7 @@ fn the_console_shows_a_command_running_and_how_long_it_took() {
     );
     // Typing takes the prompt's "took" away; the run keeps its own.
     app.type_text("id:console-input", "x").unwrap();
-    app.wait_until("took gone once typing", wait, |s| starting(s, "took ") == 2)
+    app.wait_until("took gone once typing", wait, |s| starting(s, "took ") == 1)
         .unwrap();
     assert!(
         app.screen()
