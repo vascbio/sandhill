@@ -228,8 +228,7 @@ assert not network_attempts, network_attempts
             if let Some(text) = event.content["text"].as_str() {
                 saw_real |= text.contains("Choosing a resolution: 6 of 14 tried…");
                 saw_null |= text.contains("Checking shuffled data: 14 of 14 tried…");
-                counted_real |=
-                    text.contains("SANDHILL_QUICK_PROGRESS 6 14 Choosing a resolution");
+                counted_real |= text.contains("SANDHILL_QUICK_PROGRESS 6 14 Choosing a resolution");
                 counted_null |=
                     text.contains("SANDHILL_QUICK_PROGRESS 14 14 Checking shuffled data");
             }
