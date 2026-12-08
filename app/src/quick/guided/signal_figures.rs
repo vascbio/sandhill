@@ -339,13 +339,24 @@ impl Workbench {
     fn guided_draw_one(&self, request: QuickRequest, label: String, open: bool) {
         let wb = self.clone();
         self.task(async move {
-            // R may be running a step: the figure waits its turn.
+            // R may be running a step: the figure waits its turn. Without
+            // an R session there is nothing to wait for: it says so, and the
+            // button can be pressed again.
             loop {
-                let busy = wb
+                let (busy, started) = wb
                     .with_quick_untracked(|q| {
-                        q.busy.is_some() || q.guide_draft.is_some() || q.loaded_in.is_none()
+                        (
+                            q.busy.is_some() || q.guide_draft.is_some(),
+                            q.loaded_in.is_some(),
+                        )
                     })
-                    .unwrap_or(true);
+                    .unwrap_or((false, false));
+                if !started {
+                    wb.signal.inner().saving.set(Some(Saving::Failed(format!(
+                        "{label} needs the analysis's R, which hasn't started. Open the Guide, then save again."
+                    ))));
+                    return;
+                }
                 if !busy {
                     break;
                 }

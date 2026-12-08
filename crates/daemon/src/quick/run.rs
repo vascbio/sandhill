@@ -2268,6 +2268,59 @@ mod tests {
     };
     use serde_json::json;
 
+    /// A Signal figure's tracks are the project's own files: a path
+    /// relative to the project becomes full, and one that reaches outside
+    /// it is refused before R reads anything.
+    #[test]
+    fn a_signal_figures_tracks_stay_in_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let request = |path: &str| QuickRequest::Plot {
+            plot: QuickPlot::SignalView,
+            table: "regions_deseq2_R1881_vs_Vehicle".into(),
+            settings: Box::new(QuickSettings {
+                signal: Some(Box::new(sandhill_proto::QuickSignal {
+                    name: "KLK3".into(),
+                    tracks: vec![sandhill_proto::QuickSignalTrack {
+                        group: "R1881".into(),
+                        sample: None,
+                        path: path.into(),
+                    }],
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }),
+            output: None,
+        };
+        let track = "results/pipeline/bwa/merged_replicate/bigwig/R1881.mRp.clN.bigWig";
+        let QuickRequest::Plot { settings, .. } = resolve(dir.path(), &request(track)).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            settings.signal.unwrap().tracks[0].path,
+            dir.path().join(track).to_string_lossy()
+        );
+        for outside in [
+            "../other/R1881.bigWig",
+            "/tmp/R1881.bigWig",
+            "results/../../x.bigWig",
+        ] {
+            assert!(resolve(dir.path(), &request(outside)).is_err(), "{outside}");
+        }
+    }
+
+    #[test]
+    fn signal_figures_are_named_by_a_plain_slug() {
+        assert_eq!(signal_slug("KLK3"), "klk3");
+        assert_eq!(signal_slug("NKX3-1"), "nkx3-1");
+        assert_eq!(
+            signal_slug("chr19:50,840,001-50,884,000"),
+            "chr19-50840001-50884000"
+        );
+        assert_eq!(signal_slug(""), "view");
+        assert_eq!(signal_slug(&"A".repeat(80)).len(), 40);
+    }
+
     #[test]
     fn the_visible_line_quotes_json_for_r() {
         let request = QuickRequest::Load {
