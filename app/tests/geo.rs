@@ -136,6 +136,17 @@ fn a_geo_study_becomes_a_guided_analysis() {
     let socket = state.join("sandhilld.sock");
     let documents = home.join("Documents");
     std::fs::create_dir_all(&documents).unwrap();
+    // Set-up of R and Python put off, as the other Start tests do: a first
+    // start would otherwise open Welcome on that set-up once This Mac's R
+    // and Python are read, and on a machine where none is found (the Mac
+    // app's GitHub runner) it took Welcome before Start an Analysis showed.
+    let app_dir = home.join(".sandhill/app");
+    std::fs::create_dir_all(&app_dir).unwrap();
+    std::fs::write(
+        app_dir.join("gpui.json"),
+        r#"{"environmentSetupDeferred":true}"#,
+    )
+    .unwrap();
     // R for the Guide's session: this Mac's R, when it has IRkernel, given
     // to the test home as a kernel (nothing is installed).
     let r = support::interpreter_probe(
