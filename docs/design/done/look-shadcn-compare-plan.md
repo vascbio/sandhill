@@ -32,6 +32,20 @@ Every recommended answer:
   its own step and commit, with its `look.md` lines rewritten as it is
   built.
 
+## Juanjose's answers to the follow-up questions (2026-12-08)
+
+Asked in the report after the six picks were built:
+- **Q999: lighten.** In Dark a plain button's fill becomes a step
+  lighter than the card it sits on: #3A3A3A on the floating surface's
+  #2C2C2C (`look::PLAIN_FILL`), so it reads as raised, not a slot; Kit's
+  #262626 had become a shade darker than the card once pick 1 lifted it.
+  Light is unchanged. Pointed at and pressed still step up from it, and
+  its label keeps at least 4.5:1 in every state.
+- **Q1000: keep.** The side panes' text actions (Clear Filters, Export,
+  Apply, Source) stay plain text with the hover wash.
+- **Q1001: add.** Switches and checkboxes reached by Tab show the same
+  focus ring, not after a click; a checkbox's ring sits on its box.
+
 ## What Juanjose asked
 
 Juanjose pointed at [shadcn-nsh](https://github.com/aningdev/shadcn-nsh)

@@ -76,7 +76,9 @@ pub(super) fn tick(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 
         bx.border_color(p.ink(40.0))
     };
     if usable {
-        bx.on_press(move || change(!on))
+        // The focus ring when Tab brings the keyboard (Q1001).
+        bx.focus_visible(look::focus_ring)
+            .on_press(move || change(!on))
     } else {
         bx.opacity(0.5)
     }

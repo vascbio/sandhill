@@ -1,8 +1,9 @@
 //! One focus ring (Juanjose, 2026-12-08, Q961;
 //! `docs/design/done/look-shadcn-compare-plan.md`, pick 2): 3 points just
 //! outside the edge, the accent at 50% in Light. A field shows it while it
-//! edits; a labelled button, a tab and an icon button when Tab brings the
-//! keyboard there, not after a click. On nsh's headless driver, in a home
+//! edits; a labelled button, a tab, an icon button, a switch and a
+//! checkbox (Q1001) when Tab brings the keyboard there, not after a click.
+//! A checkbox's ring sits on its box, not around its words. On nsh's headless driver, in a home
 //! of its own (the light appearance, as the headless driver draws).
 
 #![cfg(target_os = "macos")]
@@ -42,6 +43,8 @@ fn Controls() -> impl IntoElement {
                 .test_id("icon")
                 .on_press(|| {}),
         )
+        .child(sandhill::welcome::widgets::switch(false, true, "Glass", |_| {}).test_id("switch"))
+        .child(sandhill::welcome::widgets::checkbox(false, "Keep", |_| {}).test_id("checkbox"))
         .child(text(move || format!("pressed {}", pressed.get())))
 }
 
@@ -63,7 +66,7 @@ fn the_keyboard_shows_one_ring() {
     }
     let mut config = EngineConfig::new(windowed_root::<Controls>());
     config.environment.os = Os::MacOs;
-    config.viewport = nsh_core::geometry::size(px(600.0), px(100.0));
+    config.viewport = nsh_core::geometry::size(px(800.0), px(100.0));
     let mut app = Headless::start(config).unwrap();
     let rings: Rings = Arc::default();
     let record = rings.clone();
@@ -79,11 +82,13 @@ fn the_keyboard_shows_one_ring() {
     let wait = Duration::from_secs(5);
     app.wait_for_within("text:pressed 0", wait).unwrap();
     let id = |app: &Headless, selector: &str| app.screen().id(selector).unwrap();
-    let (field, button, tab, icon) = (
+    let (field, button, tab, icon, switch, checkbox) = (
         id(&app, "id:field"),
         id(&app, "id:button"),
         id(&app, "id:tab"),
         id(&app, "id:icon"),
+        id(&app, "id:switch"),
+        id(&app, "id:checkbox"),
     );
 
     // The accent (navy in Light) at 50%: 3 points wide.
@@ -100,18 +105,32 @@ fn the_keyboard_shows_one_ring() {
     app.wait_for_within("text:pressed 1", wait).unwrap();
     assert!(!is_ring(ring(&rings, button)), "after a click");
 
-    // Tab goes through the field, the button, the tab and the icon button:
-    // each rings while it has the keyboard, and the one it left doesn't.
-    let order = [field, button, tab, icon];
-    for (n, &now) in order.iter().enumerate() {
+    // Tab goes through the field, the button, the tab, the icon button and
+    // the switch: each rings while it has the keyboard, and only it.
+    let ringed = || -> Vec<NodeId> {
+        let rings = rings.lock().unwrap();
+        let mut on: Vec<NodeId> = rings
+            .iter()
+            .filter(|(_, r)| is_ring(**r))
+            .map(|(id, _)| *id)
+            .collect();
+        on.sort_by_key(|id| format!("{id:?}"));
+        on
+    };
+    for (n, now) in [field, button, tab, icon, switch].into_iter().enumerate() {
         app.press_key("tab").unwrap();
         app.wait_until(&format!("stop {n} ringed alone"), wait, |_| {
-            order
-                .iter()
-                .all(|&other| is_ring(ring(&rings, other)) == (other == now))
+            ringed() == vec![now]
         })
         .unwrap();
     }
+    // Then the checkbox: one ring, on its box rather than its whole row.
+    app.press_key("tab").unwrap();
+    app.wait_until("the checkbox's box ringed alone", wait, |_| {
+        let on = ringed();
+        on.len() == 1 && on[0] != checkbox && on[0] != switch
+    })
+    .unwrap();
 
     // A click on the button again: it takes no ring.
     app.press("id:button").unwrap();

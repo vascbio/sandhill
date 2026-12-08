@@ -124,7 +124,9 @@ pub fn switch(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'stat
         .label(label.to_string())
         .child(look::raise(view().size(px(12.0)).rounded_full().bg(thumb)));
     if usable {
-        s.on_press(move || change(!on))
+        // The focus ring when Tab brings the keyboard (Q1001).
+        s.focus_visible(look::focus_ring)
+            .on_press(move || change(!on))
     } else {
         s.opacity(0.5)
     }
@@ -215,7 +217,10 @@ pub fn checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static) -> View 
         .rounded(px(4.0))
         .border_1()
         .items_center()
-        .justify_center();
+        .justify_center()
+        // The focus ring on the box when Tab brings its row the keyboard
+        // (Juanjose, 2026-12-08, Q1001).
+        .group_focus_visible_named(look::CHECKBOX_GROUP, look::focus_ring);
     let bx = if on {
         bx.bg(p.accent).border_color(p.accent).child(icon(
             "check",
@@ -229,6 +234,7 @@ pub fn checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static) -> View 
         .flex_row()
         .items_center()
         .gap(px(look::GAP_6))
+        .group_named(look::CHECKBOX_GROUP)
         .role(AccessibilityRole::Checkbox)
         .label(label.to_string())
         .accessibility_state(AccessibilityState {

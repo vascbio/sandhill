@@ -706,6 +706,9 @@ fn check(
         .items_center()
         .gap(px(look::GAP_4))
         .h(move || px(look::control_row()))
+        .rounded(px(look::CONTROL_RADIUS))
+        // The focus ring when Tab brings the keyboard (Q1001).
+        .focus_visible(look::focus_ring)
         .on_press(toggle)
         .label(label)
         .child(text(move || if value() { "☑" } else { "☐" }).text_color(p.accent))

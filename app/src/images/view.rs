@@ -797,7 +797,9 @@ pub(crate) fn tick_box(on: bool) -> View {
         .rounded(px(4.0))
         .border_1()
         .items_center()
-        .justify_center();
+        .justify_center()
+        // The focus ring on the box when Tab brings its row (Q1001).
+        .group_focus_visible_named(look::CHECKBOX_GROUP, look::focus_ring);
     if on {
         bx.bg(p.accent).border_color(p.accent).child(icon(
             "check",
@@ -991,6 +993,7 @@ fn channels(wb: &Workbench, doc: &Doc) -> View {
                     .items_center()
                     .gap(px(look::GAP_6))
                     .test_id("image-same")
+                    .group_named(look::CHECKBOX_GROUP)
                     .role(AccessibilityRole::Checkbox)
                     .label("Same for every field".to_string())
                     .on_press(move || super::set_same(&doc, !on))
@@ -1029,6 +1032,7 @@ fn channel_row(
         .child(
             view()
                 .test_id(&format!("image-channel-{}", i + 1))
+                .group_named(look::CHECKBOX_GROUP)
                 .role(AccessibilityRole::Checkbox)
                 .label(name.clone())
                 .on_press(move || super::set_on(&tick_doc, i, !on.get_untracked()))

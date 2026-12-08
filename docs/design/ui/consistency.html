@@ -29,7 +29,7 @@ header p { margin-top: 4px; }
 .theme.dark {
   color-scheme: dark;
   --bg: #111; --card: #242424; --ink: #efefef; --muted: #b7b7b7; --line: rgba(84, 84, 84, .6);
-  --accent: #8dacd5; --on-accent: #142844; --danger: #dc2626; --plain: #262626;
+  --accent: #8dacd5; --on-accent: #142844; --danger: #dc2626; --plain: #3a3a3a; /* a step above a card's #2C2C2C (Q999) */
 }
 .theme > section { margin-top: 12px; padding-top: 12px; border-top: .5px solid var(--line); }
 .sample, .question, .card { margin-top: 8px; }
@@ -48,7 +48,7 @@ button {
   padding: 0 8px; border: .5px solid var(--line); border-radius: 6px;
   color: inherit; background: transparent;
 }
-/* One focus ring (Juanjose, 2026-12-08, Q961): 3 points outside the edge, the accent at 50% / 70%. */
+/* One focus ring (Juanjose, 2026-12-08, Q961): 3 points outside the edge, the accent at 50% / 70%; switches and checkboxes too (Q1001). */
 button:focus-visible, input:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }
 .theme.dark button:focus-visible, .theme.dark input:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 70%, transparent); }
 /* One labelled button (Juanjose, 2026-12-08, Q963): plain is filled with an edge; each kind answers a press. */

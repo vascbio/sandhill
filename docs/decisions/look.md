@@ -194,12 +194,16 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   2026-12-05; white on the error colour was 2.8:1 in Dark and 3.8:1 in
   Light; `look::danger_fill`). One labelled button (Juanjose, 2026-12-08, Q963;
   `look::button_look`): the main window's and Welcome's share Welcome's
-  filled plain look (#F5F5F5 / #262626 with its edge; the main window's
-  was outlined), and every kind answers a press: plain ones the text at
+  filled plain look (#F5F5F5 / #3A3A3A with its edge; the main window's
+  was outlined; Dark's fill was Kit's #262626 until Juanjose lifted it a
+  step above the cards' #2C2C2C the same day, Q999, so a plain button
+  reads as raised), and every kind answers a press: plain ones the text at
   8% over their fill pointed at and 14% pressed, the main button 90% and
   80%, red ones darkening by black at 8% and 16% so their white label
   keeps 5.6:1 and 6.4:1 (they faded to 90%, 4.3:1 on a white card).
-  Nothing shrinks when pressed. Popups over the editor float too: the completion list and
+  Nothing shrinks when pressed. The side panes' text actions (Clear
+  Filters, Export, Apply, Source) stay plain text with the hover wash
+  (Juanjose, 2026-12-08, Q1000). Popups over the editor float too: the completion list and
   its documentation joined in one box, the hover box, the signature hint,
   and one tooltip (6-point corners) wherever a tooltip shows.
   Clicking the same dropdown trigger again closes it; outside clicks and
@@ -246,7 +250,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   2026-12-08, Q961; it was a 2-point solid accent ring on icon buttons
   only, 2026-11-26): 3 points just outside the edge, following its
   corners, the accent at 50% in Light and 70% in Dark (`look::focus_ring`).
-  A field shows it while it edits; a button, a tab and an icon button
+  A field shows it while it edits; a button, a tab, an icon button, a
+  switch and a checkbox (Q1001, the same day; a checkbox's on its box)
   when Tab brings the keyboard there, not after a click. The message box,
   the Console's prompt and the editor don't take it. It is the accent's
   only use on icons.

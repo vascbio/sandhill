@@ -821,6 +821,37 @@ mod button_tests {
         assert!(l(rest.dark) < l(hover.dark) && l(hover.dark) < l(pressed.dark));
         assert_eq!(plain_fill_at(0.0).light, rest.light);
     }
+
+    /// In Dark a plain button is a step lighter than the card it sits on,
+    /// raised rather than a slot, and its label keeps at least 4.5:1 at
+    /// rest, pointed at and pressed, in both appearances (Juanjose,
+    /// 2026-12-08, Q999).
+    #[test]
+    fn a_plain_button_is_raised_on_a_card_and_its_label_reads() {
+        use super::Palette;
+        use super::contrast::contrast;
+        let p = Palette::new(false);
+        let rest = plain_fill();
+        assert!(
+            luminance(rest.dark) > luminance(p.float.dark),
+            "a slot in Dark"
+        );
+        let step = contrast(rest.dark, p.float.dark);
+        assert!(step >= 1.1, "not a step lighter: {step:.2}:1");
+        for (state, fill) in [
+            ("at rest", rest),
+            ("pointed at", plain_fill_at(PLAIN_HOVER)),
+            ("pressed", plain_fill_at(PLAIN_PRESSED)),
+        ] {
+            for (name, label, fill) in [
+                ("light", p.text.light, fill.light),
+                ("dark", p.text.dark, fill.dark),
+            ] {
+                let ratio = contrast(label, fill);
+                assert!(ratio >= 4.5, "{state}, {name}: {ratio:.2}:1");
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1371,6 +1402,10 @@ pub fn menu_row_h() -> f32 {
 /// main button, focus and links).
 pub const MENU_TINT: f32 = 8.0;
 
+/// The group a checkbox's row forms (`group_named`): the row takes the
+/// keyboard and its box shows the focus ring (Juanjose, 2026-12-08, Q1001).
+pub const CHECKBOX_GROUP: &str = "checkbox";
+
 /// The faint wash under a completion blank still waiting to be filled: the
 /// text colour at this percent, under the muted name (2026-12-04,
 /// `docs/design/completion-blanks-plan.md`).
@@ -1677,10 +1712,16 @@ pub fn danger_text() -> AdaptiveColor {
 // plain look everywhere, and a pressed look for every kind. Nothing
 // shrinks: the Mac's own buttons darken and keep their size.
 
-/// A plain button's fill (Kit's secondary): #F5F5F5 in Light, #262626 in
-/// Dark, with an edge in the line colour.
+/// A plain button's fill, Light and Dark: Kit's secondary #F5F5F5 in
+/// Light; in Dark #3A3A3A, a step lighter than the floating surface
+/// (#2C2C2C) a card's buttons sit on, so a plain button reads as raised,
+/// not a slot (Juanjose, 2026-12-08, Q999; Kit's #262626 had become a
+/// shade darker than the card once pick 1 lifted it).
+pub const PLAIN_FILL: (u32, u32) = (0xF5F5F5, 0x3A3A3A);
+
+/// A plain button's fill, with an edge in the line colour.
 pub fn plain_fill() -> AdaptiveColor {
-    both(0xF5F5F5, 0x262626)
+    both(PLAIN_FILL.0, PLAIN_FILL.1)
 }
 
 /// A plain button pointed at: the text colour at this percent over its

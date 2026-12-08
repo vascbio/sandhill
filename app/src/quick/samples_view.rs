@@ -136,7 +136,9 @@ fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'st
     };
     if usable {
         let next = on != Some(true);
-        bx.on_press(move || change(next))
+        // The focus ring when Tab brings the keyboard (Q1001).
+        bx.focus_visible(look::focus_ring)
+            .on_press(move || change(next))
     } else {
         bx.opacity(0.5)
     }
