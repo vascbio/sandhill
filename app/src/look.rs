@@ -698,6 +698,34 @@ mod icon_role_tests {
 }
 
 #[cfg(test)]
+mod bar_tests {
+    use super::bar_share;
+    use proptest::prelude::*;
+
+    /// A thin bar counts what is done: 4 of 12 while sample 5 is counted
+    /// is a third, nothing before the first is done, never past full.
+    #[test]
+    fn a_bar_is_the_share_done() {
+        assert_eq!(bar_share(4, 12), Some(1.0 / 3.0));
+        assert_eq!(bar_share(9, 14), Some(9.0 / 14.0));
+        assert_eq!(bar_share(12, 12), Some(1.0));
+        assert_eq!(bar_share(0, 12), None);
+        assert_eq!(bar_share(3, 0), None);
+        assert_eq!(bar_share(15, 12), Some(1.0));
+    }
+
+    proptest! {
+        #[test]
+        fn a_bar_stays_between_empty_and_full(done in any::<u64>(), total in any::<u64>()) {
+            match bar_share(done, total) {
+                Some(share) => prop_assert!(share > 0.0 && share <= 1.0, "{share}"),
+                None => prop_assert!(done == 0 || total == 0),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 mod reading_measure_tests {
     use super::reading_measure_at;
 

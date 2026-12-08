@@ -829,8 +829,16 @@ fn counting_shows_words_and_a_row_per_sample() {
             "{id}: {words}"
         );
     }
-    // No bar: words and rows only (the drawings' question A).
+    // Words, rows, and a thin bar of the samples done under the top line
+    // (Juanjose, 2026-12-07, Q927 C, replacing "no bar"); the footer's
+    // mark turns while it counts, never the warning triangle.
     assert!(has(&app, "id:running >> id:reads-rows"));
+    assert!(has(
+        &app,
+        "id:running >> id:reads-samples-bar >> id:progress-bar"
+    ));
+    assert!(!has(&app, "id:index >> id:reads-samples-bar"));
+    assert!(has(&app, "id:running >> id:guided-footer >> id:spinner"));
     assert!(has(&app, "id:ask >> id:reads-stop-confirm >> text:Stop"));
     assert!(has(&app, "id:ask >> id:reads-stop-cancel >> text:Cancel"));
     assert!(!has(&app, "id:running >> id:reads-continue"));

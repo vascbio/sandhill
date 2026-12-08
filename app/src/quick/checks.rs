@@ -4,6 +4,11 @@
 //!
 //! - `quick sample`: a session with a counts table, a results table and an
 //!   enrichment table, as if R had read them (nothing runs);
+//! - `quick guided-running`, `quick guided-counting`: a made-up human bulk
+//!   RNA-seq Guide (lung fibroblasts, control and TGF-β) while Find
+//!   changed genes runs again 1m 12s in, or while the quick count counts
+//!   sample 5 of 8, to picture the running indicators (nothing runs;
+//!   Juanjose, 2026-12-07, Q925–Q927);
 //! - `quick guide [off]`: the Guide tab picked (or the Guide closed);
 //! - `quick pick NAME`: the table the card describes;
 //! - `quick open ITEM`: a fact opened (kind, gene, fc, padj, values,
@@ -178,6 +183,17 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
     match cmd {
         "sample" => {
             let quick = wb.in_window(|| sample_session(GuideRecord::Table));
+            wb.quick.set(Some(quick));
+            Ok(String::new())
+        }
+        "guided-running" => {
+            let quick = wb.in_window(guided_running_session);
+            wb.quick.set(Some(quick));
+            Ok(String::new())
+        }
+        "guided-counting" => {
+            let (quick, reads) = wb.in_window(guided_counting_session);
+            wb.guide.reads.set(reads);
             wb.quick.set(Some(quick));
             Ok(String::new())
         }
@@ -394,4 +410,148 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }
         other => Err(format!("no quick command {other}")),
     }
+}
+
+// ---- Running, made up (Juanjose, 2026-12-07, Q925–Q927) -------------------
+
+/// The made-up human bulk RNA-seq analysis of the running drawings: lung
+/// fibroblasts, control and TGF-β, four samples each.
+const FIBROBLASTS: [&str; 8] = [
+    "ctrl_1", "ctrl_2", "ctrl_3", "ctrl_4", "tgfb_1", "tgfb_2", "tgfb_3", "tgfb_4",
+];
+
+fn fibroblast_analysis(
+    reads: Option<sandhill_proto::GuidedReads>,
+) -> sandhill_proto::GuidedAnalysis {
+    use sandhill_proto::{GuidedAnalysis, GuidedKind, GuidedLanguage};
+    let mut analysis = GuidedAnalysis {
+        figure_colours: None,
+        reads,
+        language: GuidedLanguage::R,
+        version: 1,
+        kind: GuidedKind::BulkRnaseq,
+        name: "Lung fibroblasts, TGF-β".into(),
+        inputs: Vec::new(),
+        imaging: None,
+        geo_symbol_package: None,
+        steps: Vec::new(),
+        report_file: None,
+        report_sha256: None,
+        design: None,
+    };
+    analysis.add_missing_steps();
+    analysis
+}
+
+/// `quick guided-running`: the analysis while Find changed genes runs
+/// again, 1m 12s in, its last run 1m 52s; Pathways out of date (nothing
+/// runs: the state is made up, to picture the Guide on a Mac without R).
+pub fn guided_running_session() -> Quick {
+    use sandhill_proto::{GuidedStatus, GuidedStepId};
+    let mut analysis = fibroblast_analysis(None);
+    for step in &mut analysis.steps {
+        step.status = match step.id {
+            GuidedStepId::Samples | GuidedStepId::Quality | GuidedStepId::Changed => {
+                GuidedStatus::Done
+            }
+            GuidedStepId::Pathways => GuidedStatus::OutOfDate,
+            _ => GuidedStatus::NotRun,
+        };
+        if step.id == GuidedStepId::Changed {
+            step.last_run_ms = Some(112_000);
+            step.sentence = Some("1,204 genes higher and 1,086 lower with TGF-β.".into());
+        }
+    }
+    let session = "made-up-r".to_string();
+    let words = "Finding changed genes…".to_string();
+    Quick {
+        analysis: Some(analysis),
+        loaded_in: Some(session.clone()),
+        busy: Some(words.clone()),
+        running: Some((session.clone(), Some(GuidedStepId::Changed))),
+        step_open: Some(GuidedStepId::Changed),
+        work: Some(super::guided::running::Work {
+            step: Some(GuidedStepId::Changed),
+            started_ms: crate::workbench::now_ms() - 72_000,
+            words,
+            session: Some(session),
+        }),
+        ..Quick::default()
+    }
+}
+
+/// `quick guided-counting`: the analysis from FASTQ files while the quick
+/// count counts sample 5 of 8, with its thin bar (made up as above).
+pub fn guided_counting_session() -> (Quick, crate::quick::guided::reads::ReadsGuide) {
+    use sandhill_proto::{
+        GuidedStatus, GuidedStepId, ReadsRunState, ReadsSampleProgress, ReadsSampleStage,
+        ReadsStage,
+    };
+    let reads: sandhill_proto::GuidedReads = serde_json::from_value(serde_json::json!({
+        "selection": {
+            "organism": "human",
+            "sample_sheet": "reads/samples.csv",
+            "samples": FIBROBLASTS.iter().map(|name| serde_json::json!({
+                "name": name,
+                "included": true,
+                "lanes": [{
+                    "lane": "L001",
+                    "read1": {"path": format!("reads/{name}_R1.fastq.gz"), "bytes": 2_400_000_000_u64},
+                    "read2": {"path": format!("reads/{name}_R2.fastq.gz"), "bytes": 2_400_000_000_u64},
+                }],
+            })).collect::<Vec<_>>(),
+        },
+        "reference": null,
+        "tools": [],
+    }))
+    .expect("a made-up reads record");
+    let mut analysis = fibroblast_analysis(Some(reads));
+    for step in &mut analysis.steps {
+        if step.id == GuidedStepId::Reads {
+            step.status = GuidedStatus::Done;
+        }
+    }
+    let samples = FIBROBLASTS
+        .iter()
+        .enumerate()
+        .map(|(ix, name)| {
+            let stage = match ix {
+                0..4 => ReadsSampleStage::Done,
+                4 => ReadsSampleStage::Counting,
+                _ => ReadsSampleStage::Waiting,
+            };
+            let done = stage == ReadsSampleStage::Done;
+            ReadsSampleProgress {
+                cells: None,
+                name: (*name).into(),
+                stage,
+                reads: done.then_some(31_200_000),
+                percent_counted: done.then_some(93.0),
+                library_type: done.then(|| "ISR".into()),
+                message: None,
+            }
+        })
+        .collect();
+    let state = ReadsRunState {
+        stage: ReadsStage::CountingSamples,
+        terminal: Some("made-up-count".into()),
+        started_at: Some(1),
+        elapsed_seconds: 72 * 60,
+        estimated_remaining_seconds: Some(38 * 60 + 20),
+        completed_samples: 4,
+        samples,
+        can_continue: false,
+        ..Default::default()
+    };
+    let quick = Quick {
+        analysis: Some(analysis),
+        loaded_in: Some("made-up-r".into()),
+        step_open: Some(GuidedStepId::CountReads),
+        ..Quick::default()
+    };
+    let guide = crate::quick::guided::reads::ReadsGuide {
+        state: Some(state),
+        ..Default::default()
+    };
+    (quick, guide)
 }
