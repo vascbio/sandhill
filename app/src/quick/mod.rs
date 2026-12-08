@@ -139,6 +139,8 @@ pub struct Inputs {
     pub figure_down: Signal<String>,
     pub figure_title: Signal<String>,
     pub figure_colour: Signal<String>,
+    /// A Signal figure's scale, up to a number; empty is fitted.
+    pub figure_scale: Signal<String>,
 }
 
 impl Inputs {
@@ -166,6 +168,7 @@ impl Inputs {
             figure_down: field(),
             figure_title: field(),
             figure_colour: field(),
+            figure_scale: field(),
         }
     }
 }
@@ -313,6 +316,9 @@ pub struct Quick {
     pub sample_edit: Option<samples::SampleEdit>,
     /// A Guide figure's options, open in its step (`guided::figure_options`).
     pub figure_options: Option<guided::figure_options::Panel>,
+    /// A figure saved from the Signal whose Remove is being asked in its
+    /// row (`guided::signal_figures`).
+    pub removing_figure: Option<String>,
 }
 
 #[derive(Clone)]

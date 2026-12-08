@@ -270,6 +270,8 @@ pub struct Inner {
     /// The changed regions: the list, the region chosen, the Changed
     /// regions row and the Guide's short table (phase 2).
     pub changes: changed::Changes,
+    /// Save as Figure's drawing, or why it didn't draw (phase 3).
+    pub saving: Signal<Option<crate::quick::guided::signal_figures::Saving>>,
 }
 
 impl Inner {
@@ -329,11 +331,52 @@ impl SignalTab {
             drawn: Cell::new(0),
             rows_shown: Cell::new(0),
             changes: changed::Changes::default(),
+            saving: signal(None),
         }))
     }
 
     pub fn inner(&self) -> &Inner {
         &self.0
+    }
+
+    /// What Save as Figure saves (phase 3): the stretch on screen in whole
+    /// bases, its columns' width, Groups or Every sample, and the genes
+    /// whose lines are in view (far out, the protein-coding ones the tab
+    /// draws as bars), named after the gene in view or the place.
+    pub fn saved_view(
+        &self,
+        _wb: &Workbench,
+    ) -> Option<crate::quick::guided::signal_figures::SavedView> {
+        let w = self.0.window.get_untracked()?;
+        let d = self.description_untracked()?;
+        let points = self.0.area.get_untracked().0.max(1.0);
+        let (start, end) = w.bases();
+        let far = w.width > place::GENES_AS_BARS;
+        let genes: Vec<SignalGene> = self
+            .genes_in_view(&w)
+            .into_iter()
+            .filter(|gene| {
+                let (s, e) = place::drawn_span(gene);
+                u64::from(e) > u64::from(start)
+                    && u64::from(s) < u64::from(end)
+                    && (!far || gene.kind == "protein_coding")
+            })
+            .take(500)
+            .collect();
+        let name = place::figure_name(&genes, &w, &self.0.text.get_untracked());
+        Some(crate::quick::guided::signal_figures::SavedView {
+            name,
+            place: sandhill_proto::SignalPlace {
+                chromosome: w.chromosome.clone(),
+                start,
+                end,
+                detail: place::detail(w.width / points),
+            },
+            every: self.0.every.get_untracked(),
+            genes,
+            annotation: d.genes.annotation.clone(),
+            genome: d.genome.clone(),
+        })
     }
 
     /// The description, once read.

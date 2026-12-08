@@ -1925,6 +1925,24 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             // Regions: the MA plot first, to see whether most sit on zero.
             cells.swap(0, 1);
         }
+        if atac {
+            // The signal at the most changed regions (genome-browser-plan,
+            // section 6), or, for a step run before it, the way to draw it.
+            let (wb, name) = (s.wb.clone(), table_name.clone());
+            cells.push(plot_cell(
+                s,
+                step,
+                QuickPlot::SignalTop,
+                &table_name,
+                small_button(
+                    "Signal at the Most Changed Regions",
+                    Kind::Plain,
+                    !busy,
+                    move || wb.guided_draw_signal_top(&name),
+                )
+                .test_id("atac-draw-signal-top"),
+            ));
+        }
         let open = {
             let (wb, name) = (s.wb.clone(), table_name.clone());
             small_button("Open Table", Kind::Plain, !busy, move || {
@@ -1967,9 +1985,89 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     // The way into the Signal, for its first comparison (phase 2 of
     // `docs/design/genome-browser-plan.md`).
     if super::atac_steps::is_atac(&s.analysis) {
-        body = body.child(super::atac_steps::most_changed(s));
+        body = body
+            .child(super::atac_steps::most_changed(s))
+            .child(saved_signal_figures(s, step));
     }
     body
+}
+
+/// The figures saved from the Signal with Save as Figure, kept with the
+/// step (genome-browser-plan, section 6, Q944): each with Options… and
+/// Remove, which is asked in its row and takes it out of the step and the
+/// next report, its picture staying in `results/figures/`.
+fn saved_signal_figures(s: &Shown, step: &GuidedStep) -> Option<View> {
+    let views = super::signal_figures::saved_views(&s.analysis);
+    if views.is_empty() {
+        return None;
+    }
+    let removing = s.q.removing_figure.clone();
+    let mut cells = Vec::new();
+    for figure in views {
+        let file = figure.file.clone();
+        let mut cell = view()
+            .gap(px(look::GAP_4))
+            .child(thumbnail(&s.wb, step.id, &figure));
+        if removing.as_deref() == Some(file.as_str()) {
+            let (cancel, remove, escape) = (s.wb.clone(), s.wb.clone(), s.wb.clone());
+            look::on_escape(move || escape.guided_ask_remove_view(None));
+            let gone = file.clone();
+            cell = cell.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(look::GAP_6))
+                    .min_h(move || px(look::row()))
+                    .child(
+                        t("Remove it from the step and the report?".to_string())
+                            .number_of_lines(1)
+                            .text_overflow(nsh_core::EllipsizeMode::Tail)
+                            .min_w(px(0.0)),
+                    )
+                    .child(
+                        small_button("Cancel", Kind::Plain, true, move || {
+                            cancel.guided_ask_remove_view(None)
+                        })
+                        .test_id(&format!("signal-figure-remove-cancel-{file}")),
+                    )
+                    .child(
+                        small_button("Remove", Kind::Danger, true, move || {
+                            remove.guided_remove_view(&gone)
+                        })
+                        .test_id(&format!("signal-figure-remove-{file}")),
+                    ),
+            );
+        } else {
+            let ask = s.wb.clone();
+            let asked = file.clone();
+            cell = cell.child(
+                view()
+                    .flex_row()
+                    .justify_center()
+                    .min_h(move || px(look::row()))
+                    .child(
+                        small_button("Remove", Kind::Plain, true, move || {
+                            ask.guided_ask_remove_view(Some(asked.clone()))
+                        })
+                        .test_id(&format!("signal-figure-ask-remove-{file}")),
+                    ),
+            );
+        }
+        cells.push(cell);
+    }
+    Some(
+        view()
+            .gap(px(look::GAP_6))
+            .test_id("atac-saved-signal-figures")
+            .child(bold("Saved from the Signal"))
+            .child(line(
+                "Each goes into the report, the slides and the scripts with the step's other figures."
+                    .to_string(),
+                gp().muted,
+            ))
+            .child(plot_grid(cells)),
+    )
 }
 
 impl Workbench {

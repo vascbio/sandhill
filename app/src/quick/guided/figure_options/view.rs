@@ -107,6 +107,9 @@ fn options(s: &Shown, panel: &Panel) -> View {
     if panel.has(FigureOption::Colours) {
         col = col.child(colours(s, panel));
     }
+    if panel.has(FigureOption::Tracks) || panel.has(FigureOption::ScaleLimit) {
+        col = col.child(tracks(s, panel));
+    }
     if [
         FigureOption::Labelled,
         FigureOption::LabelGenes,
@@ -134,6 +137,45 @@ fn options(s: &Shown, panel: &Panel) -> View {
         col = col.child(titles(s, panel));
     }
     col
+}
+
+/// A Signal figure's tracks: Groups or Every sample, and its scale,
+/// fitted or up to a number (genome-browser-plan, section 6).
+fn tracks(s: &Shown, panel: &Panel) -> View {
+    let wb = &s.wb;
+    let mut g = group("Tracks");
+    if panel.has(FigureOption::Tracks) {
+        let every = panel.figure.every_sample.unwrap_or(false);
+        let items = [("Groups", false), ("Every sample", true)]
+            .into_iter()
+            .map(|(word, on)| {
+                Some((
+                    word.to_string(),
+                    on == every,
+                    act(wb, move |panel| panel.figure.every_sample = Some(on)),
+                ))
+            })
+            .collect();
+        g = g.child(option_row(
+            "Shown",
+            dropdown(
+                if every { "Every sample" } else { "Groups" },
+                None,
+                CONTROL,
+                "figure-options-tracks",
+                items,
+            ),
+        ));
+    }
+    if panel.has(FigureOption::ScaleLimit)
+        && let Some(inputs) = wb.with_quick_untracked(|q| q.inputs).flatten()
+    {
+        g = g.child(option_row(
+            "Scale up to",
+            typed_field(wb, inputs.figure_scale, "Fitted", "figure-options-scale"),
+        ));
+    }
+    g
 }
 
 fn group(name: &str) -> View {
@@ -241,7 +283,12 @@ fn change_names(panel: &Panel) -> [String; 3] {
 pub fn uses_change_colours(plot: QuickPlot) -> bool {
     matches!(
         plot,
-        QuickPlot::Volcano | QuickPlot::Ma | QuickPlot::ResultsHeatmap | QuickPlot::Correlation
+        QuickPlot::Volcano
+            | QuickPlot::Ma
+            | QuickPlot::ResultsHeatmap
+            | QuickPlot::Correlation
+            | QuickPlot::SignalView
+            | QuickPlot::SignalTop
     ) || !shows_groups(plot)
 }
 
@@ -652,7 +699,8 @@ fn labels(s: &Shown, panel: &Panel) -> View {
     if panel.has(FigureOption::GeneNames) {
         g = g.child(shown_row(
             wb,
-            if regions {
+            // A Signal figure's Genes row names genes, not regions.
+            if regions && panel.plot != QuickPlot::SignalView {
                 "Region names"
             } else {
                 "Gene names"
@@ -895,8 +943,12 @@ fn titles(s: &Shown, panel: &Panel) -> View {
             ));
     }
     if panel.has(FigureOption::Title) {
-        // The heatmap has a title of Sandhill's; the volcano and PCA none.
-        let placeholder = if panel.plot == QuickPlot::ResultsHeatmap {
+        // The heatmap and a figure saved from the Signal have a title of
+        // Sandhill's; the volcano, PCA and the Signal's own picture none.
+        let placeholder = if matches!(
+            panel.plot,
+            QuickPlot::ResultsHeatmap | QuickPlot::SignalView
+        ) {
             "Sandhill's title"
         } else {
             "None"
@@ -963,13 +1015,13 @@ pub fn redraw_note(s: &Shown, panel: &Panel) -> Option<String> {
     }
     let mut others = Vec::new();
     for (id, request) in redraws(&s.analysis, panel) {
-        let QuickRequest::Plot { plot, table, .. } = request else {
+        if !matches!(request, QuickRequest::Plot { .. }) {
             continue;
-        };
+        }
         if let Some(figure) = super::step(&s.analysis, id).and_then(|step| {
             step.figures
                 .iter()
-                .find(|f| f.plot == Some(plot) && f.table.as_deref() == Some(table.as_str()))
+                .find(|f| sandhill_proto::draws_figure(&request, f))
         }) {
             others.push(figure.label.clone());
         }

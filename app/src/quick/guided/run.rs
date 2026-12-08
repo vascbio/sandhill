@@ -824,6 +824,17 @@ impl Workbench {
                 wb.quick_save_card();
                 let mut plots = wb.guided_changed_plots(compared);
                 carry_plot_options(&earlier, &mut plots, colours.as_ref());
+                // The figures saved from the Signal, drawn again with the step.
+                let views = wb
+                    .with_quick_untracked(|q| {
+                        let analysis = q.analysis.as_ref()?;
+                        Some(super::signal_figures::carried_views(
+                            analysis, &q.card, &earlier, &plots,
+                        ))
+                    })
+                    .flatten()
+                    .unwrap_or_default();
+                plots.extend(views);
                 if plots.is_empty() {
                     wb.quick_fail("No figures could be prepared for the comparison.");
                     return;
@@ -888,6 +899,14 @@ impl Workbench {
                         },
                         label.clone(),
                     ));
+                }
+                // Regions: the signal at the most changed ones, from the
+                // run's tracks (genome-browser-plan, section 6).
+                if let Some(analysis) = atac
+                    && let Some(top) =
+                        super::signal_figures::top_request(analysis, &q.card, &table, &settings)
+                {
+                    plots.push((top, label.clone()));
                 }
             }
             plots

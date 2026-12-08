@@ -131,15 +131,67 @@ pub const REGION_ROOM: f64 = 20.0;
 /// middle, twenty times its width, never less than [`LEAST_GENE_VIEW`]
 /// bases, kept inside the chromosome.
 pub fn around_region(chromosome: &str, start: u32, end: u32, length: f64) -> Window {
-    let region = f64::from(end.saturating_sub(start)).max(1.0);
-    let width = (region * REGION_ROOM).max(LEAST_GENE_VIEW);
-    let middle = f64::from(start) + region / 2.0;
+    // The step's own picture shows each region so too (phase 3).
+    let (start, width) = sandhill_proto::signal_region_view(start, end, length);
     Window {
         chromosome: chromosome.to_owned(),
-        start: middle - width / 2.0,
+        start,
         width,
     }
     .clamped(length)
+}
+
+/// A gene's drawn line: its transcript's first exon to its last, else the
+/// gene's own span.
+pub fn drawn_span(gene: &sandhill_proto::SignalGene) -> (u32, u32) {
+    match (gene.exons.first(), gene.exons.last()) {
+        (Some(first), Some(last)) => (first.0, last.1),
+        _ => (gene.start, gene.end),
+    }
+}
+
+/// What a figure saved from `w` is named after ("Signal at KLK3"): the
+/// gene typed in the field when its line is in view; else the gene whose
+/// line is nearest the view's middle, protein-coding ones first; else the
+/// place (genome-browser-plan, section 6: "the gene in view, or the
+/// place").
+pub fn figure_name(genes: &[sandhill_proto::SignalGene], w: &Window, typed: &str) -> String {
+    let (start, end) = (w.start, w.end());
+    let middle = start + w.width / 2.0;
+    let shown: Vec<&sandhill_proto::SignalGene> = genes
+        .iter()
+        .filter(|gene| {
+            let (s, e) = drawn_span(gene);
+            f64::from(e) > start && f64::from(s) < end && !gene.name.is_empty()
+        })
+        .collect();
+    let typed = typed.trim();
+    if let Some(gene) = shown
+        .iter()
+        .find(|gene| !typed.is_empty() && gene.name.eq_ignore_ascii_case(typed))
+    {
+        return gene.name.clone();
+    }
+    let distance = |gene: &sandhill_proto::SignalGene| {
+        let (s, e) = drawn_span(gene);
+        let (s, e) = (f64::from(s), f64::from(e));
+        if middle < s {
+            s - middle
+        } else if middle > e {
+            middle - e
+        } else {
+            0.0
+        }
+    };
+    shown
+        .iter()
+        .min_by(|a, b| {
+            let coding = |g: &sandhill_proto::SignalGene| g.kind != "protein_coding";
+            coding(a)
+                .cmp(&coding(b))
+                .then(distance(a).total_cmp(&distance(b)))
+        })
+        .map_or_else(|| w.said(), |gene| gene.name.clone())
 }
 
 /// A log2 fold change as the fold it is, whichever way: "11.3-fold",
@@ -296,11 +348,8 @@ pub fn width_said(bases: f64) -> String {
 /// of two bases a column no coarser than a point, so the screen never
 /// shows fewer columns than points.
 pub fn detail(bases_per_point: f64) -> u32 {
-    if !(bases_per_point.is_finite()) || bases_per_point <= 1.0 {
-        return 1;
-    }
-    let power = bases_per_point.log2().floor().clamp(0.0, 30.0) as u32;
-    1u32 << power
+    // The figures R draws read the same columns (phase 3).
+    sandhill_proto::signal_detail(bases_per_point)
 }
 
 /// One piece of a track kept on the Mac: [`PIECE_COLUMNS`] columns of
@@ -373,20 +422,8 @@ pub fn ruler_marks(start: f64, end: f64, step: f64) -> Vec<f64> {
 /// 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten; 1 when nothing is in
 /// view.
 pub fn scale_top(highest: f64) -> f64 {
-    if !(highest.is_finite()) || highest <= 0.0 {
-        return 1.0;
-    }
-    let power = 10f64.powf(highest.log10().floor());
-    for times in [1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0] {
-        // Twelve significant digits, so 4 × 0.1 is 0.4.
-        let top: f64 = format!("{:.12e}", power * times)
-            .parse()
-            .unwrap_or(power * times);
-        if top >= highest * (1.0 - 1e-9) {
-            return top;
-        }
-    }
-    power * 10.0
+    // The figures R draws round the same way (phase 3).
+    sandhill_proto::signal_scale_top(highest)
 }
 
 /// A scale's top in words: "10", "2.5", "0.4".
@@ -421,6 +458,48 @@ mod tests {
             .iter()
             .map(|s| s.to_string())
             .collect()
+    }
+
+    /// "Signal at KLK3": the gene typed while its line is in view, else the
+    /// protein-coding gene nearest the middle, else the place.
+    #[test]
+    fn a_saved_figure_is_named_after_the_gene_in_view_or_the_place() {
+        let gene = |name: &str, kind: &str, start: u32, end: u32| sandhill_proto::SignalGene {
+            name: name.into(),
+            kind: kind.into(),
+            start,
+            end,
+            exons: vec![(start, start + 100), (end - 100, end)],
+            ..Default::default()
+        };
+        // The KLK locus as the drawing shows it, 44 kb.
+        let w = Window {
+            chromosome: "chr19".into(),
+            start: 50_840_000.0,
+            width: 44_000.0,
+        };
+        let genes = [
+            gene("KLK3", "protein_coding", 50_854_914, 50_860_767),
+            gene(
+                "KLKP1",
+                "transcribed_unprocessed_pseudogene",
+                50_861_000,
+                50_866_000,
+            ),
+            gene("KLK2", "protein_coding", 50_873_000, 50_880_000),
+        ];
+        // The middle, 50,862,000, is in KLKP1, but protein-coding first.
+        assert_eq!(figure_name(&genes, &w, ""), "KLK3");
+        assert_eq!(figure_name(&genes, &w, "klk2"), "KLK2");
+        // A gene typed but out of view doesn't name it.
+        assert_eq!(figure_name(&genes, &w, "FKBP5"), "KLK3");
+        // No gene's line in view: the place.
+        let far = Window {
+            chromosome: "chr19".into(),
+            start: 1_000.0,
+            width: 10_000.0,
+        };
+        assert_eq!(figure_name(&genes, &far, ""), "chr19:1,001-11,000");
     }
 
     #[test]

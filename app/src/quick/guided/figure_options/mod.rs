@@ -131,13 +131,27 @@ pub fn figure_request<'a>(
 ) -> Option<(&'a GuidedFigure, &'a QuickRequest)> {
     let step = step(analysis, id)?;
     let figure = step.figures.iter().find(|f| f.file == file)?;
-    let (plot, table) = (figure.plot?, figure.table.as_deref()?);
-    let request = step.requests.iter().find(|r| same_figure(r, plot, table))?;
+    let request = step
+        .requests
+        .iter()
+        .find(|r| sandhill_proto::draws_figure(r, figure))?;
     Some((figure, request))
 }
 
-fn same_figure(request: &QuickRequest, plot: QuickPlot, table: &str) -> bool {
-    matches!(request, QuickRequest::Plot { plot: p, table: t, .. } if *p == plot && t == table)
+/// Whether `recorded` draws the same figure as `drawn`: the same kind and
+/// table, and for a figure saved from the Signal the same name.
+pub fn same_request(recorded: &QuickRequest, drawn: &QuickRequest) -> bool {
+    let QuickRequest::Plot {
+        plot,
+        table,
+        settings,
+        ..
+    } = drawn
+    else {
+        return false;
+    };
+    let label = sandhill_proto::figure_label(*plot, settings).unwrap_or_default();
+    sandhill_proto::draws(recorded, *plot, table, &label)
 }
 
 /// Whether the figure the panel opened on is still recorded as it was:
@@ -189,7 +203,7 @@ pub fn apply_keep(analysis: &mut GuidedAnalysis, panel: &Panel, kept: &str) {
     }
     if let Some(step) = step_mut(analysis, panel.step) {
         for request in &mut step.requests {
-            if same_figure(request, panel.plot, &panel.table)
+            if sandhill_proto::draws(request, panel.plot, &panel.table, &panel.label)
                 && let QuickRequest::Plot { settings, .. } = request
             {
                 settings.figure = Some(panel.figure.clone());
@@ -242,8 +256,9 @@ pub fn redraws(analysis: &GuidedAnalysis, panel: &Panel) -> Vec<(GuidedStepId, Q
             let shown = step
                 .figures
                 .iter()
-                .any(|f| f.plot == Some(*plot) && f.table.as_deref() == Some(table));
-            if (step.id == panel.step && *plot == panel.plot && *table == panel.table)
+                .any(|f| sandhill_proto::draws_figure(request, f));
+            if (step.id == panel.step
+                && sandhill_proto::draws(request, panel.plot, &panel.table, &panel.label))
                 || figure_options(*plot).is_none()
                 || !shown
             {
@@ -296,12 +311,19 @@ pub fn carry_options(
         if figure_options(*plot).is_none() {
             continue;
         }
+        // A figure saved from the Signal takes its own name's options.
+        let name = |s: &QuickSettings| s.signal.as_ref().map(|signal| signal.name.clone());
         let before = earlier.iter().find_map(|r| match r {
             QuickRequest::Plot {
                 plot: p,
                 settings: s,
                 ..
-            } if p == plot && s.comparison == settings.comparison => Some(s),
+            } if p == plot
+                && s.comparison == settings.comparison
+                && (*plot != QuickPlot::SignalView || name(s) == name(settings)) =>
+            {
+                Some(s)
+            }
             _ => None,
         });
         if let Some(before) = before {
@@ -401,6 +423,7 @@ impl Workbench {
             up,
             down,
             figure.title.clone().unwrap_or_default(),
+            number(figure.scale_limit),
         ];
         self.with_quick_untracked(|q| {
             if let Some(inputs) = q.inputs {
@@ -411,6 +434,7 @@ impl Workbench {
                     inputs.figure_up,
                     inputs.figure_down,
                     inputs.figure_title,
+                    inputs.figure_scale,
                 ]
                 .into_iter()
                 .zip(values)
@@ -461,6 +485,7 @@ impl Workbench {
         let up = read(|i| i.figure_up).trim().to_string();
         let down = read(|i| i.figure_down).trim().to_string();
         let title = typed(&read(|i| i.figure_title));
+        let scale = limit(&read(|i| i.figure_scale));
         let mut generation = None;
         self.update_quick(|q| {
             let Some(panel) = q.figure_options.as_mut() else {
@@ -478,6 +503,9 @@ impl Workbench {
             }
             if panel.has(FigureOption::Title) {
                 figure.title = title;
+            }
+            if panel.has(FigureOption::ScaleLimit) {
+                figure.scale_limit = scale;
             }
             if figure != panel.figure {
                 panel.figure = figure;
@@ -734,6 +762,15 @@ impl Workbench {
                 let on = shown()?;
                 self.figure_options_change(move |p| p.figure.sample_names = Some(on));
             }
+            // A Signal figure's Groups | Every sample.
+            "tracks" => {
+                let every = match value {
+                    "groups" => false,
+                    "every" => true,
+                    _ => return Err(format!("groups or every, not {value:?}")),
+                };
+                self.figure_options_change(move |p| p.figure.every_sample = Some(every));
+            }
             "same" => {
                 let on = value == "on";
                 self.update_quick(|q| {
@@ -748,6 +785,7 @@ impl Workbench {
             "up" => typed(|i| i.figure_up),
             "down" => typed(|i| i.figure_down),
             "title" => typed(|i| i.figure_title),
+            "scale" => typed(|i| i.figure_scale),
             _ => return Err(format!("no option {key:?}")),
         }
         Ok(())
@@ -911,12 +949,9 @@ impl Workbench {
             }
             wb.guided_update(|analysis| {
                 for (id, request) in &drawn {
-                    let QuickRequest::Plot { plot, table, .. } = request else {
-                        continue;
-                    };
                     if let Some(step) = step_mut(analysis, *id) {
                         for recorded in &mut step.requests {
-                            if same_figure(recorded, *plot, table) {
+                            if same_request(recorded, request) {
                                 *recorded = request.clone();
                             }
                         }

@@ -170,7 +170,7 @@ fn keep_replaces_one_figure_and_leaves_the_rest() {
     let others = |s: &GuidedStep| -> Vec<QuickRequest> {
         s.requests
             .iter()
-            .filter(|r| !same_figure(r, QuickPlot::Volcano, "t_r1881"))
+            .filter(|r| !sandhill_proto::draws(r, QuickPlot::Volcano, "t_r1881", ""))
             .cloned()
             .collect()
     };

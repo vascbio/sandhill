@@ -338,6 +338,7 @@ fn bar(wb: &Workbench, tab: &SignalTab) -> View {
                 .child(mode("Groups", false, "signal-groups"))
                 .child(mode("Every sample", true, "signal-every")),
         )
+        .child(save_button(wb, tab))
         .child(dynamic(move || {
             // Shown in its own window: no ⋯ there.
             let (wb, tab) = (menu_wb.clone(), menu_tab.clone());
@@ -354,6 +355,42 @@ fn bar(wb: &Workbench, tab: &SignalTab) -> View {
             let _ = editing.get();
             None::<View>
         }))
+}
+
+/// Save as Figure…: R draws the stretch on screen, kept with Find changed
+/// regions and opened in the plot window (phase 3). Dimmed until the step
+/// has run, and while a figure draws.
+fn save_button(wb: &Workbench, tab: &SignalTab) -> View {
+    let (wb, tab) = (wb.clone(), tab.clone());
+    view().flex_none().child(dynamic(move || {
+        let blocked = wb.signal_figure_blocked();
+        let drawing = matches!(
+            tab.inner().saving.get(),
+            Some(
+                crate::quick::guided::signal_figures::Saving::Drawing(_)
+                    | crate::quick::guided::signal_figures::Saving::Waiting(_)
+            )
+        );
+        let ready = blocked.is_none() && !drawing && tab.inner().window.get().is_some();
+        let (save_wb, save_tab) = (wb.clone(), tab.clone());
+        let button = crate::window::button("Save as Figure…", false)
+            .test_id("signal-save-figure")
+            .label("Save as Figure".to_string())
+            .on_press(move || {
+                if let Some(view) = save_tab.saved_view(&save_wb) {
+                    save_wb.signal_save_figure(view);
+                }
+            });
+        let button = if ready {
+            button
+        } else {
+            button.opacity(0.5).disabled(true)
+        };
+        Some(match blocked {
+            Some(why) => button.tooltip(look::tip(why)),
+            None => button,
+        })
+    }))
 }
 
 /// ⋯: Open in a New Window and Copy the Place.
@@ -974,10 +1011,7 @@ fn regions_row(tab: &SignalTab, h: f64) -> View {
 /// The stretch a gene is drawn over: its transcript's, first exon to
 /// last, else the gene's.
 fn drawn_span(gene: &SignalGene) -> (u32, u32) {
-    match (gene.exons.first(), gene.exons.last()) {
-        (Some(first), Some(last)) => (first.0, last.1),
-        _ => (gene.start, gene.end),
-    }
+    place::drawn_span(gene)
 }
 
 /// Where a gene's line is drawn in a view `width` points wide: the part
@@ -1276,7 +1310,36 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
     let list_head = tab.clone();
     let host = wb.host.clone();
     let regions_wb = wb.clone();
+    let saving = s.saving;
     let left = dynamic(move || {
+        // Save as Figure's drawing, or why it didn't draw.
+        if let Some(state) = saving.get() {
+            use crate::quick::guided::signal_figures::Saving;
+            let (said, failed) = match state {
+                Saving::Waiting(said) | Saving::Drawing(said) => (said, false),
+                Saving::Failed(said) => (said, true),
+            };
+            let mut row = view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .min_w(px(0.0))
+                .test_id("signal-saving");
+            row = if failed {
+                row.child(icon("warning", look::icon_small, p.warn))
+            } else {
+                row.child(look::motion::spinner(look::icon_small))
+            };
+            return Some(
+                row.child(
+                    text(said)
+                        .text_size(move || px(look::small()))
+                        .text_color(p.muted)
+                        .number_of_lines(1)
+                        .select_text(),
+                ),
+            );
+        }
         if away.get() {
             return Some(
                 view()
@@ -1543,7 +1606,7 @@ mod tests {
                 .collect();
             let (lanes, count, named) = gene_lanes(&genes, &w, width);
             proptest::prop_assert_eq!(lanes.len(), genes.len());
-            proptest::prop_assert!(count >= 1 && count <= GENE_LANES);
+            proptest::prop_assert!((1..=GENE_LANES).contains(&count));
             for (gene, named) in genes.iter().zip(named) {
                 let (start, end) = drawn_span(gene);
                 let x0 = (f64::from(start) - w.start) / w.width * width;

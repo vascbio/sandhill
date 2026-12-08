@@ -32,6 +32,13 @@
 //! - `region ID`: a row's mark in the Guide's short table, the Signal
 //!   opened at that region;
 //! - `top`: logs the Guide's short table.
+//!
+//! Phase 3's, for the figures:
+//!
+//! - `save`: Save as Figure, as the bar's button does, waiting until R
+//!   has drawn it (at most five minutes); logs what was saved and opened;
+//! - `saved`: logs the figures saved from the Signal, and the step's own
+//!   picture.
 
 use std::time::{Duration, Instant};
 
@@ -178,6 +185,34 @@ pub async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             settle(&tab).await;
             Ok(list_state(wb))
         }
+        "save" => {
+            if let Some(why) = wb.signal_figure_blocked() {
+                return Err(why.to_string());
+            }
+            let view = tab.saved_view(wb).ok_or("the tab shows nothing to save")?;
+            let name = view.name.clone();
+            let place = view.place.clone();
+            wb.signal_save_figure(view);
+            timer(Duration::from_millis(200)).await;
+            for _ in 0..3000 {
+                if s.saving.get_untracked().is_none() {
+                    break;
+                }
+                timer(Duration::from_millis(100)).await;
+            }
+            if let Some(state) = s.saving.get_untracked() {
+                return Err(format!("still {state:?}"));
+            }
+            Ok(format!(
+                "saved Signal at {name}: {}:{}-{} at {} bases a column; {}",
+                place.chromosome,
+                place.start,
+                place.end,
+                place.detail,
+                saved(wb)
+            ))
+        }
+        "saved" => Ok(saved(wb)),
         "top" => Ok(match wb.signal_top() {
             Some(top) => format!(
                 "top: {}; {}",
@@ -192,6 +227,32 @@ pub async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }),
         other => Err(format!("unknown signal command {other}")),
     }
+}
+
+/// The figures saved from the Signal and the step's own picture, as the
+/// step keeps them.
+fn saved(wb: &Workbench) -> String {
+    wb.with_quick_untracked(|q| {
+        let analysis = q.analysis.as_ref()?;
+        let step = crate::quick::guided::step(analysis, sandhill_proto::GuidedStepId::Changed)?;
+        let figures: Vec<String> = step
+            .figures
+            .iter()
+            .filter(|f| {
+                matches!(
+                    f.plot,
+                    Some(
+                        sandhill_proto::QuickPlot::SignalView
+                            | sandhill_proto::QuickPlot::SignalTop
+                    )
+                )
+            })
+            .map(|f| format!("{} ({})", f.label, f.file))
+            .collect();
+        Some(format!("signal figures: {}", figures.join(", ")))
+    })
+    .flatten()
+    .unwrap_or_else(|| "signal figures: none".into())
 }
 
 /// Waits until nothing is asked for and the genes are read, at most ten

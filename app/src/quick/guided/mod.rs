@@ -14,6 +14,7 @@ pub mod links;
 pub mod reads;
 pub mod run;
 pub mod running;
+pub mod signal_figures;
 pub mod stopped;
 pub mod view;
 
@@ -473,14 +474,22 @@ pub fn recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec<QuickR
     for request in &mut changed.requests {
         match request {
             QuickRequest::Differential { settings, .. } => settings.cutoffs = cutoffs,
+            // The Signal's figures show the changed regions too.
             QuickRequest::Plot {
-                plot: QuickPlot::Volcano | QuickPlot::Ma | QuickPlot::ResultsHeatmap,
+                plot:
+                    QuickPlot::Volcano
+                    | QuickPlot::Ma
+                    | QuickPlot::ResultsHeatmap
+                    | QuickPlot::SignalTop
+                    | QuickPlot::SignalView,
                 settings,
                 ..
             } => settings.cutoffs = cutoffs,
             _ => {}
         }
     }
+    // Every figure of the step is drawn again: they are put back together,
+    // so one left out would be lost.
     let plots = changed
         .requests
         .iter()
@@ -488,7 +497,11 @@ pub fn recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec<QuickR
             matches!(
                 r,
                 QuickRequest::Plot {
-                    plot: QuickPlot::Volcano | QuickPlot::Ma | QuickPlot::ResultsHeatmap,
+                    plot: QuickPlot::Volcano
+                        | QuickPlot::Ma
+                        | QuickPlot::ResultsHeatmap
+                        | QuickPlot::SignalTop
+                        | QuickPlot::SignalView,
                     ..
                 }
             )
