@@ -85,7 +85,7 @@ nsh-platform-macos = { version = "=0.8.1", default-features = false, features = 
 nsh-gpu = "=0.8.1"
 # The check aid's pictures of the app's own windows (src/checks.rs), the
 # glass (src/glass.rs), with the versions nsh already uses.
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow", "CGImage", "CGGeometry", "CGColor"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow", "CGImage", "CGGeometry", "CGColor", "CGColorSpace", "CGContext", "CGBitmapContext"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSImageRep", "NSWindow", "NSResponder", "NSView", "NSVisualEffectView", "NSColor", "NSFont", "NSFontManager", "NSScreen"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSData", "NSDictionary", "NSArray", "NSString", "NSIndexSet", "NSRange"] }
 # The preview cache's private files (src/media/cache.rs).

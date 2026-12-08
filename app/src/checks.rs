@@ -56,6 +56,9 @@
 //!   the order they opened);
 //! - `shot NAME`: save a picture of each of the app's windows as
 //!   `<folder>/NAME-<n>.png`, as the window server composites it;
+//!   `shot-views NAME`: each window's views drawn by the app itself (a
+//!   locked screen included), without their shadows; `shot-layers NAME`:
+//!   drawn from their layers (no shadows either);
 //! - `wait MS`: wait before the next command; `theme light|dark`: the
 //!   windows in Light or Dark at once (not saved);
 //! - `pick PATH|PATH…`: the next file or folder chooser answers with
@@ -73,7 +76,9 @@
 //!   `plus` or `minus`, alone or with `mod`, `shift`,
 //!   `alt` or `ctrl`), posted as the system posts
 //!   one, so the keymap and the menus see it (the keyboard stays with the
-//!   app that has it);
+//!   app that has it); `press-view KEYS`: the same keys given straight to
+//!   the view with the window's keyboard, as a key window would (a locked
+//!   screen gives a posted key to no window; menus don't see these);
 //! - `mouse-drag X1 Y1 X2 Y2`: the mouse pressed at (X1, Y1), moved to
 //!   (X2, Y2) in steps and let go, in points from the top left of the
 //!   project window's content, posted as the system posts them;
@@ -637,6 +642,17 @@ async fn run(dir: &std::path::Path, line: &str) {
             }
             return;
         }
+        "shot-layers" => {
+            let out = dir.to_path_buf();
+            let name = arg.clone();
+            let saved = run_on_main_thread(move || shoot_layers(&out, &name)).await;
+            match saved {
+                Ok(Ok(files)) => log(dir, &format!("shot: {}", files.join(", "))),
+                Ok(Err(err)) => log(dir, &format!("shot-layers {arg}: {err}")),
+                Err(err) => log(dir, &format!("shot-layers {arg}: {err:?}")),
+            }
+            return;
+        }
         "place-main" => {
             let mut wh = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
             let (w, h) = (wh.next().unwrap_or(1650.0), wh.next().unwrap_or(962.0));
@@ -667,9 +683,10 @@ async fn run(dir: &std::path::Path, line: &str) {
                 }
             }
         }
-        "press" => {
+        "press" | "press-view" => {
             let keys = arg.clone();
-            match run_on_main_thread(move || press(&keys)).await {
+            let direct = cmd == "press-view";
+            match run_on_main_thread(move || press(&keys, direct)).await {
                 Ok(Ok(())) => {}
                 Ok(Err(err)) => {
                     log(dir, &err);
@@ -925,7 +942,9 @@ fn full_screen() -> Result<(), String> {
 /// `keys` (`mod+z`) pressed and let go in the project window: posted to
 /// the app as the system posts a key, so the keymap's monitor and the
 /// menus' key equivalents see it, without taking the keyboard.
-fn press(keys: &str) -> Result<(), String> {
+/// `keys` pressed and let go in the front window: posted as the system
+/// posts them, or (`direct`) given to the view with its keyboard.
+fn press(keys: &str, direct: bool) -> Result<(), String> {
     use nsh_platform_macos::objc2::MainThreadMarker;
     use nsh_platform_macos::objc2_app_kit::{
         NSApplication, NSEvent, NSEventModifierFlags, NSEventType,
@@ -992,7 +1011,23 @@ fn press(keys: &str) -> Result<(), String> {
             code,
         )
         .ok_or("press: AppKit made no key event")?;
-        app.postEvent_atStart(&event, false);
+        if direct {
+            let view = window
+                .firstResponder()
+                .or_else(|| window.contentView().map(|v| v.into_super()))
+                .ok_or("press-view: the window has no view")?;
+            // SAFETY: NSResponder's own messages, on the main thread, with
+            // the events AppKit made for this window.
+            unsafe {
+                if kind == NSEventType::KeyDown {
+                    let _: () = nsh_platform_macos::objc2::msg_send![&*view, keyDown: &*event];
+                } else {
+                    let _: () = nsh_platform_macos::objc2::msg_send![&*view, keyUp: &*event];
+                }
+            }
+        } else {
+            app.postEvent_atStart(&event, false);
+        }
     }
     Ok(())
 }
@@ -1157,6 +1192,79 @@ fn shoot_views(dir: &std::path::Path, name: &str) -> Result<Vec<String>, String>
             continue;
         };
         view.cacheDisplayInRect_toBitmapImageRep(bounds, &rep);
+        // SAFETY: an empty properties dictionary.
+        let png = unsafe {
+            rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+        }
+        .ok_or("could not make a PNG")?;
+        let path = dir.join(format!("{name}-{}.png", n + 1));
+        std::fs::write(&path, png.to_vec()).map_err(|e| e.to_string())?;
+        files.push(path.display().to_string());
+    }
+    if files.is_empty() {
+        return Err("no window drew itself".into());
+    }
+    Ok(files)
+}
+
+/// Each window drawn from its layers (`renderInContext:`), as
+/// `<dir>/NAME-<n>.png`: like `shot-views` it needs no screen (a locked one
+/// included); neither draws the layers' shadows.
+fn shoot_layers(dir: &std::path::Path, name: &str) -> Result<Vec<String>, String> {
+    use nsh_platform_macos::objc2::rc::Retained;
+    use nsh_platform_macos::objc2::runtime::AnyObject;
+    use nsh_platform_macos::objc2::{AnyThread, MainThreadMarker, msg_send};
+    use nsh_platform_macos::objc2_app_kit::{
+        NSApplication, NSBitmapImageFileType, NSBitmapImageRep,
+    };
+    use nsh_platform_macos::objc2_foundation::NSDictionary;
+    use objc2_core_graphics::{
+        CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGContext,
+        CGImageAlphaInfo,
+    };
+    let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    let mut files = Vec::new();
+    for (n, window) in app.windows().iter().enumerate() {
+        if !window.isVisible() {
+            continue;
+        }
+        let Some(view) = window.contentView() else {
+            continue;
+        };
+        // SAFETY: NSView's own `layer`, on the main thread.
+        let layer: Option<Retained<AnyObject>> = unsafe { msg_send![&*view, layer] };
+        let Some(layer) = layer else {
+            continue;
+        };
+        let scale = window.backingScaleFactor();
+        let size = view.bounds().size;
+        let (w, h) = (
+            (size.width * scale).round() as usize,
+            (size.height * scale).round() as usize,
+        );
+        let space = CGColorSpace::new_device_rgb();
+        // SAFETY: a context of its own memory (null data), RGBA with the
+        // alpha premultiplied, a layout Core Graphics takes.
+        let ctx = unsafe {
+            CGBitmapContextCreate(
+                std::ptr::null_mut(),
+                w,
+                h,
+                8,
+                0,
+                space.as_deref(),
+                CGImageAlphaInfo::PremultipliedLast.0,
+            )
+        }
+        .ok_or("could not make a bitmap")?;
+        // In points, as the layers are laid out.
+        CGContext::scale_ctm(Some(&ctx), scale, scale);
+        // SAFETY: CALayer's own message, on the main thread, into a
+        // context that outlives it.
+        let _: () = unsafe { msg_send![&*layer, renderInContext: &*ctx] };
+        let image = CGBitmapContextCreateImage(Some(&ctx)).ok_or("could not make an image")?;
+        let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &image);
         // SAFETY: an empty properties dictionary.
         let png = unsafe {
             rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
