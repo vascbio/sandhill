@@ -1,0 +1,924 @@
+# A genome browser inside Sandhill (Bulk ATAC-seq, phase 3)
+
+Written on 2026-12-07 for Juanjose. Status: **a plan and drawings,
+waiting for Juanjose's answers.** Nothing in the app or the background
+program was changed.
+
+Drawings, light and dark, in [`ui/genome-browser/`](ui/genome-browser/):
+`drawings.html` (every mockup at its real size; `build.py` makes it), the
+pictures `gene`, `step`, `guide`, `figure` and `igvjs`, each as
+`-light.png` and `-dark.png`, and the page for Juanjose,
+[`genome-browser-page.html`](ui/genome-browser/genome-browser-page.html).
+The signal in the mockups is made-up human data (LNCaP cells, Vehicle
+against R1881); the gene positions are GRCh38's to a few hundred bases.
+`igvjs-capture.png` is a real picture of igv.js drawing two public human
+tracks from ENCODE.
+
+**Read** marks what was read on 2026-12-07, on the web or in Sandhill's
+code (sources at the end). Sizes and times not marked read or measured
+are **estimates** until the trial in phase 0 measures them.
+
+## What Juanjose asked (2026-12-07)
+
+> 为什么要在igv里看，能不能写一个自带的。IGV太难用了。
+
+Why look in IGV? Can Sandhill have a browser of its own? IGV is too hard
+to use.
+
+Phase 3 of the [Bulk ATAC-seq plan](atacseq-plan.md) ("Seeing the signal,
+and the rest") isn't built. As approved on 2026-11-29 (question 10) it
+says: Sandhill writes an IGV session, Open in IGV, Copy the Tracks to This
+Mac, a region figure, and the Storage rows, the Recent entry and the
+notification's words. That plan set a browser inside Sandhill aside as "a
+plan of its own". This is that plan.
+
+**This plan replaces answer 10 of the ATAC-seq plan.** The signal is
+looked at inside Sandhill. IGV stops being the way to see it and becomes,
+at most, an extra (section 8). Nothing else in the ATAC-seq plan changes.
+
+**Words used below.**
+- **Signal:** how many reads cover each place of the genome, drawn as a
+  line of hills. A hill is an open place.
+- **Track:** one row of the picture: one sample's or one group's signal,
+  or a row of regions or genes.
+- **bigWig:** the file a track's signal is kept in. nf-core/atacseq writes
+  one for each sample and one for each group. It holds the signal several
+  times over, from every base to coarse summaries, with an index, so a
+  reader can fetch only the stretch on screen at the detail the screen can
+  show (**read**, Kent and others 2010).
+- **BED:** a plain list of regions: chromosome, start, end.
+- **Gene model:** a gene drawn along the genome: a line for its length,
+  boxes for its exons, an arrow for its direction.
+- **Daemon:** Sandhill's background program (`sandhilld`). It runs where
+  the analysis is: on the server for ATAC-seq.
+- **Web view:** a small web browser inside a window, the kind the Viewer
+  uses to show HTML reports.
+- **igv.js:** the IGV team's browser written for web pages.
+
+## In short
+
+1. **Yes, Sandhill can have its own, and I recommend drawing it natively,**
+   not putting igv.js in a web view. The daemon reads the bigWig beside
+   the file and sends the window the few thousand numbers the screen can
+   show; the app draws them in Sandhill's own look (section 2).
+2. **It is a tab named Signal, beside the Guide.** Type a gene and it goes
+   there. Each group's track is already coloured and in order, on one
+   scale. Under them: the open regions, the changed regions (opened red,
+   closed blue) and the genes. Below the tracks is the list of changed
+   regions, biggest first: click a row, or press ↓, and the view goes to
+   that region (section 5).
+3. **The graphics card isn't needed.** The cell map needed it for millions
+   of dots. A track has at most one bar for every point of the window's
+   width, so eight tracks are a few thousand bars (section 2).
+4. **One message per view, not hundreds.** For the LNCaP study a view of
+   eight tracks should be 20 to 120 KB and well under a second
+   (**estimate**; phase 0 measures it before any screen is built).
+5. **Genes come from the GENCODE file the run already used,** made once per
+   server into a small gene file kept with the reference, as Nearby genes'
+   gene table is (section 4). No new download.
+6. **Figures for a paper are drawn by R,** as every Guide figure is: Save as
+   Figure draws the stretch on screen with the project's colours and opens
+   it in the plot window, where Save draws it at any size (section 6).
+   This is the "region figure" of phase 3.
+7. **Of the rest of phase 3:** the region figure, the Storage row, Recent
+   and the notification's words stay. Copy the Tracks to This Mac stays as
+   an extra and carries the IGV session. The Open in IGV button goes
+   (sections 7 and 8, question GB6).
+8. **One new library:** bigtools (MIT), a Rust reader for bigWig files, in
+   the daemon. Nothing is installed on the Mac or the server.
+9. **Five phases,** the first a measured trial with no screen that can end
+   the work cheaply, as the cell map's step 0 did (section 10).
+10. **Found on the way, worth its own check:** the Viewer's pages and the
+    PDF and picture previews look unreachable when the project is on a
+    server (section 1). Read in the code, not tried.
+
+## 1. What exists today
+
+Read in the code on 2026-12-07, not assumed.
+
+**How the app and the daemon talk.** The app starts `sandhilld attach` (on
+a server through ssh) and exchanges one line of JSON per message over that
+one connection (`crates/link`, `crates/proto/src/lib.rs`). Each request
+runs on its own, so many small ones can be in flight together. A reply
+carries at most 4 MiB of file data (`MAX_READ_BYTES`).
+
+**Reading part of a file already works, but not over HTTP.**
+- `ReadBytes{path, offset, limit}` returns up to 4 MiB from any place in a
+  file, as base64 text (`crates/daemon/src/fileops.rs`). The text previews,
+  the Guide's thumbnails and Download to this Mac use it.
+- The daemon also has a small web server of its own for the Viewer
+  (`crates/daemon/src/pages.rs`), listening on its machine's `127.0.0.1`.
+  It only ever sends a whole file: it never reads a `Range` request and
+  never answers with a part. igv.js needs exactly that ("the data web
+  server must support HTTP Range requests", **read**).
+
+**The app no longer reaches a server's ports.** The code that carries a
+server's port over the daemon's connection is still in `crates/link`,
+`crates/proto` and `crates/daemon` (`open_tunnel`, `tunnels.rs`), but
+nothing in `app/src` calls it since the move to nsh on 2026-11-26. The
+app turns the daemon's page address into `http://127.0.0.1:<port>` and
+connects to that on the Mac (`panes/viewer.rs`, `media/mod.rs`). With the
+daemon on a server, that port is on the server, not the Mac. So the
+Viewer's pages (MultiQC, ataqv), the PDF and picture previews and the
+microscope tiles seem to work only for projects on this Mac. **Not tried:**
+I only read the code. It deserves a check of its own, whatever is decided
+here, and it matters for igv.js (section 2).
+
+**Web views.** nsh's `web_view` (the system's WebKit) shows the Viewer's
+pages in the right column and pages under notebook cells. There is none
+in the middle column. nsh can hand a web view its files through a private
+address (`url_scheme`), but that hand-over gives Sandhill no request
+headers and takes no status code back (`nsh-core/src/web_resource.rs`), so
+it cannot answer "bytes 4,000 to 8,000 of this file" as a web server does.
+
+**Drawing shapes natively.** The microscope image view (`app/src/images/`)
+already paints its own shapes over a picture, zooms about the pointer,
+pans, and reads a large image from the daemon in parts. The cell map
+(`app/src/panes/side/cellmap/`) draws with the graphics card; steps 0 and 1
+of its plan are built.
+
+**The ATAC-seq analysis.** Phases 1 and 2 are built; phase 3 isn't (no
+session file, no Open in IGV, no Copy the Tracks, no region figure).
+- The daemon already lists the tracks: `AtacOutputs.tracks`, each with its
+  path, label, sample, group and size (`crates/proto/src/atac.rs`). They
+  are nf-core's bigWigs, per sample
+  (`bwa/merged_library/bigwig/<sample>.mLb.clN.bigWig`) and per group
+  (`bwa/merged_replicate/bigwig/<group>.mRp.clN.bigWig`), "scaled to 1
+  million mapped reads". The ENCODE study's six total 1.579 GB
+  (**measured**, phase 1): 188 to 395 MB each.
+- A region's id is its place, `chr:start-end`, so a row of the
+  changed-regions table already says where to go.
+- Find changed regions shows its tiles, its figures and two rows with an
+  Open Table button each (All results, Changed regions). The Guide has no
+  table whose rows can be clicked.
+- The project's colours are `figure_colours` in `.sandhill/analysis.json`:
+  red `#E41A1C` for opened, blue `#1F78B4` for closed, the D3 colours for
+  groups, or the colour-blind safe set.
+- rtracklayer is already in the analysis's R (Nearby genes uses it), so R
+  can read a stretch of a bigWig with nothing new installed.
+
+**Missing for any browser:** a reader of bigWig files, gene models to
+draw, and a place in the window for tracks.
+
+## 2. The ways to build it
+
+Four ways, weighed on the same points.
+
+| | A. igv.js in a web view | **B. Sandhill draws it (recommended)** | C. R draws a still picture per view | D. JBrowse 2 in a web view |
+|---|---|---|---|---|
+| What it is | The IGV team's web browser, its bar switched off, Sandhill's bar above | The daemon reads the files; the app draws tracks, regions and genes itself | Each look is a figure R draws; Previous and Next walk the regions | A larger web genome browser, built on React |
+| Licence, newest, kept up (**read**) | MIT; 3.8.10 (2026-10-14); last change 2026-12-06 | bigtools, the one library: MIT; 0.5.8 (2026-06-06); last change 2026-08-14; one main author | rtracklayer, already installed: Artistic-2.0, Bioconductor 3.24 | Apache-2.0; 4.3.0 (2026-05-21), 5.0 in beta; very active |
+| Looks like Sandhill | No. A white web page in Light and Dark, its own labels, gear buttons, grips, fonts and blue genes (`igvjs` drawing) | Yes: the look rules, both themes, the project's colours | The figure does; no zooming or dragging | No, and more of its own menus than igv.js |
+| Speed over the network | Several requests a track for each view, each a trip to the server and back; first needs the missing pieces below | One message for all tracks; 20 to 120 KB (**estimate**) | 2 to 5 seconds a picture (**estimate**), and R is busy meanwhile | As A |
+| Work | Medium, but in four places that aren't a browser: part-file answers, the tunnel, indexed genes, a web view in the middle | Medium in the daemon, large in the app | Small | Larger than A |
+| What can break | WebKit, the tunnel, igv.js's unlisted settings, its calls to igv.org | bigtools has one author; drawing speed with many tracks | Nothing new | As A, plus React |
+| Keeping it up | A web program to re-pin and re-test at each release (two in four days in October 2026) | Little: the bigWig format is from 2010 and doesn't change | None | More than A |
+| Paper figure | Its own SVG of the page, not in the project's colours or sizes; R would still be needed | R draws it (section 6) | The same figure | As A |
+
+### A. igv.js in a web view
+
+**For it.** It exists, it is MIT, it is kept up, and it already knows
+bigWig, BED and genes. A program can drive it: go to a place, load a
+track, set a colour, put tracks on one scale (**read**: `browser.search`,
+`loadTrack`, `color`, `autoscaleGroup`).
+
+**Against it, as Sandhill is today.**
+- **It needs four things Sandhill doesn't have** (section 1): the daemon's
+  web server answering part-file requests; the app reaching that server on
+  a remote machine again (the tunnel, or changes to Sandhill's copy of
+  nsh, since nsh's private address can't answer in parts); gene files it
+  can read in parts (compressed and indexed, or the whole file is read,
+  **read**) plus the genome's sequence file, which a genome of one's own
+  must name (**read**); and a web view in the middle column, which has
+  none.
+- **Typing a gene name needs more.** For a genome it doesn't know, igv.js
+  finds a gene only in a track marked `searchable`, which is "memory
+  intensive" and "will not work with indexed tracks" (**read**), or by
+  asking a web service. Its own service is at igv.org and knows hg19, hg38
+  and mm10 (**read**): it would send what he types to the internet, fail
+  without it, and not know GENCODE's gene names for other genomes. So
+  Sandhill would write its own gene search anyway.
+- **It calls home.** Unless told not to, it loads its list of genomes from
+  igv.org (**read**).
+- **Its look can be reduced, not replaced.** `showControls: false` hides
+  its bar, and that is how the `igvjs` drawing was made. The gear buttons,
+  the grips, the boxed labels and its ruler remain. Some are hidden by
+  settings that are in its code but not in its documentation
+  (`showGearColumn`, `showTrackDragHandles`; **read**), which can change
+  without notice. It has no dark setting among its documented options
+  (**read**).
+- **Speed.** Every track asks for its header, its index and its data
+  separately. Through an ssh connection each ask is a round trip. On a
+  slow link eight tracks are dozens of trips for a view (**estimate**).
+- **The paper figure is still R's job,** or the saved figure wouldn't
+  match the Guide's other figures or follow the figure options.
+
+### B. Sandhill draws it (recommended)
+
+**How.**
+- The daemon opens the bigWig where it lies and reads the window the app
+  asks for at the detail the app asks for (section 3). The app gets a
+  short list of numbers for each track.
+- The app draws each track as a filled outline, the regions as bars and
+  the genes as lines and boxes, with nsh's ordinary drawing, the way the
+  microscope view draws its overlays. The ruler, names, numbers and the
+  list are ordinary Sandhill views.
+- **No graphics card.** A track is as many bars as the window is points
+  wide: about 1,360 in a 1512-point window, 10,900 for eight tracks. The
+  cell map's trial stalled on 2 million dots; this is two hundred times
+  fewer.
+
+**For it.**
+- It looks and behaves like the rest of Sandhill, in both themes, at any
+  Interface size, with the project's colours.
+- One round trip per view, and the work happens beside the file.
+- Sandhill decides what is on screen, so it can stay as simple as he
+  asked: no menus of track settings.
+- The same reader serves the paper figure's checks, ChIP-seq, CUT&RUN and
+  RNA-seq coverage later (section 9).
+- No web technology to keep up, no calls to anyone's website.
+
+**Against it.**
+- The app part is new work: a ruler, tracks, dragging and zooming, the
+  number under the pointer, the gene field.
+- bigtools has one main author and its last release is six months old.
+  Section 11 says what Sandhill does about that.
+- It will do less than IGV: no alignments, no variants, no tracks from the
+  internet. That is the point, but it should be said.
+
+### C. R draws a still picture for each view
+
+The cheapest: the phase 3 region figure, with Previous and Next. Each
+step is a run of two to five seconds (**estimate**) during which the
+analysis's R can do nothing else, and there is no dragging, no zooming and
+no number under the pointer. It is not a browser. **It is what B falls
+back to if phase 0's trial fails,** and the region figure is built in any
+case (section 6).
+
+### D. Other libraries
+
+- **JBrowse 2** (**read**): Apache-2.0, very active. Larger than igv.js
+  (26.5 MB unpacked against 20.1), built on React, with more interface of
+  its own to hide. Every cost of A, more of some.
+- **Gosling.js** (MIT) and **HiGlass** (MIT) (**read**): made for designed
+  charts and for contact maps. Gosling's last release line is a year old;
+  HiGlass reads bigWig through a server of its own.
+- **pileup.js**: not kept up since 2021 (**read**).
+- **A mix: the daemon summarises and a web page draws.** It keeps the web
+  view's costs and loses igv.js's one advantage, that it is already
+  written.
+
+### Recommendation
+
+**B.** The hard parts of A aren't the browser. They are four pieces of
+plumbing that Sandhill would build only for igv.js, and what comes out
+still doesn't look like Sandhill and still needs Sandhill's own gene
+search and R's figure. B's hard part is drawing, which Sandhill already
+does in two places, and its data path is one small call. Phase 0 tests
+B's one real unknown, the reader's speed and correctness on the lab
+server's files, before any screen is built.
+
+## 3. Reading the signal from the server
+
+### The three ways compared
+
+| | The daemon summarises (**recommended**) | The app reads parts of the file itself | Part-file answers over HTTP |
+|---|---|---|---|
+| Who reads the bigWig | The daemon, beside the file | The app, through `ReadBytes` | igv.js, through the web server |
+| Trips to the server for a view of 8 tracks | 1 | Dozens: each track's index, then its data (**estimate**) | Dozens |
+| What crosses the network | 20 to 120 KB (**estimate**) | The compressed blocks, plus a third for base64 | The compressed blocks |
+| New in the daemon | Four calls and the reader | Nothing | Part-file answers; the tunnel in the app |
+| Works with an older daemon on a server | No, but the app updates the daemon with itself | Yes | No |
+
+Recommended: the daemon summarises. It is the fastest on a slow link, and
+it is the only one that never moves more than the screen can show.
+
+### The calls (names are proposals; written into `docs/protocol.md` when built)
+
+- **`signal_describe`** for an analysis: the tracks (from
+  `AtacOutputs.tracks`: path, sample, group, size), each chromosome with
+  its length (from the bigWigs' own headers), which region lists exist,
+  the gene file's state and the reference's release.
+- **`signal_read{tracks, chromosome, start, end, columns}`**: for each
+  track, `columns` numbers: the mean signal in each column and the highest.
+  The daemon picks the bigWig's own summary level that is at least as fine
+  as a column, and the base-by-base data when zoomed in close.
+- **`signal_regions{chromosome, start, end}`**: the open regions and the
+  changed regions in the window, each with its direction and fold change.
+  More than a few thousand in view come back as counts per column.
+- **`signal_genes{chromosome, start, end}`** and
+  **`signal_find_gene{text}`**: section 4.
+
+**How big.** A column's two numbers are 8 bytes. A 1512-point window has
+about 1,360 columns: 11 KB a track, 87 KB for eight, about 116 KB as
+base64. Stored as two 16-bit numbers against the view's scale it is a
+quarter of that (**estimates**). On a 1 megabit link that is under a
+second; on the lab's network it is nothing.
+
+**How fast on the server.** A bigWig's index leads straight to the blocks
+for a stretch, and its summary levels mean a whole chromosome costs about
+as much to read as a gene. I expect a few milliseconds a track once the
+file has been read before (**estimate**). Phase 0 measures the first
+read, the later reads, and the worst case.
+
+**When group tracks were skipped.** A run continued with "Continue Without
+Group Tracks" has no group bigWigs. The group's row then shows the mean
+of its samples' tracks, worked out by the daemon, and says "mean of 3
+samples" under the name. Both are per million reads, so the two agree
+closely but not exactly.
+
+### Keeping what was read
+
+- **In memory, on the Mac.** The app keeps what it has read in pieces of
+  1,024 columns at fixed steps of detail (1 base a column, 2, 4, 8…), per
+  track. Dragging sideways asks only for the piece that comes into view,
+  and one screen to each side is fetched ahead. Going back to a place
+  seen before asks for nothing. A cap (64 MB, **estimate**: thousands of
+  views) drops the oldest.
+- **Checked against the file.** Each answer carries the file's size and
+  date. If a run was done again, the pieces are dropped.
+- **Nothing on disk in the first build.** A copy on disk would need its own
+  Storage row and its own rule for when it is stale. Copy the Tracks to
+  This Mac is the way to keep the signal on the Mac (section 7).
+
+### A slow connection, or none
+
+- **Slow.** What is drawn stays and moves with the drag at once; zooming
+  stretches the picture already there and the sharper one replaces it
+  when it arrives. After a third of a second of waiting, the working
+  spinner turns beside the place in the bar (the one spinner of the
+  running-indicator plan). A fast drag asks only for where it ends.
+- **The server is down or the connection is lost.** The picture stays.
+  The footer says "Not connected to lab-server. Showing what was read
+  before." Places already read can still be looked at; a new place shows
+  its rows empty with "Not read yet". When the connection returns the tab
+  fetches what is in view by itself.
+- **A track's file is gone** (the results were deleted or moved): its row
+  says "This track's file isn't there any more", and the others draw.
+
+### Projects on this Mac
+
+The daemon on the Mac is the same program, so the same calls read the same
+files from the Mac's disk, with no network in between. ATAC-seq analyses
+run on servers only (settled), so this matters for three later things,
+none in the first build: a folder made by Copy the Tracks to This Mac, a
+bigWig opened from Files (section 9), and a Mac way if one is ever built.
+
+## 4. Genes
+
+### Where the gene models come from
+
+| | From the run's own GENCODE file (**recommended**) | A small file shipped inside Sandhill | nf-core's gene BED | NCBI's MANE file |
+|---|---|---|---|---|
+| Matches the run's reference | Always: it is the same file | Only for the release shipped | Yes | No: RefSeq's names, one release |
+| Same gene names as Nearby genes | Yes | If the release matches | Ids only | Mostly |
+| New download | None | None, but about 5 MB in the app for each species (**estimate**) | None | Yes |
+| Own reference files, other species | Works if the file is a GTF | No | Yes | No |
+
+**Recommended: the reference's own annotation.** Sandhill's reference
+folder on the server already holds GENCODE 50's annotation, the one the
+run used and the one Nearby genes' gene table was made from. So a gene is
+drawn where the analysis thinks it is, under the name the tables use.
+
+### The gene file
+
+- **Made once per server and release,** by the daemon, in one pass over
+  the annotation (about a minute, **estimate**; phase 0 measures it). It is
+  kept with the reference beside Nearby genes' gene table, with the same
+  lock and receipt (question 788's answer), and has its row in Sandhill's
+  Files.
+- **What it holds for each gene:** its name, id, kind (protein-coding,
+  long non-coding…), chromosome, start, end, direction, and **one
+  transcript to draw**: its exons and which part is coding.
+- **Which transcript.** GENCODE tags the agreed main transcript of each
+  protein-coding gene (`MANE_Select`, "one transcript at each locus",
+  **read**) and one for every other gene (`Ensembl_canonical`). The gene
+  file takes the first, else the second, else the longest. One line a
+  gene keeps the row readable; IGV's stacks of transcripts are part of why
+  it is hard to read.
+- **Finding a place in it** needs no outside index tool: the genes are
+  sorted by chromosome and start, and the daemon searches the sorted list.
+  A second list sorted by name answers typing.
+- **Size:** about 78,000 genes; 10 to 20 MB (**estimate**).
+- **Its reader is a parser,** so it gets a property test of its rules
+  (the project's rule for parsers), on made-up lines and on a small piece
+  of the real human file.
+
+### Typing a gene
+
+- The field takes a **gene name** (`KLK3`, any case), a **gene id**
+  (`ENSG00000142515`), or a **place** (`chr19:50,840,000-50,884,000`,
+  `chr19:50850700`, or a region's id from the table).
+- While typing, a dropdown lists the genes that start with what was typed,
+  each with its place; ↵ goes to the first.
+- Going to a gene shows the whole gene with a fifth of its length on each
+  side, never less than 10,000 bases.
+- A name that isn't found says "No gene named KLK33" under the field and
+  the view stays.
+
+### Zoomed far out
+
+Past about 2 million bases in view, names would pile up. The row then
+shows genes as plain bars, protein-coding ones only, and names appear
+again on zooming in. The exact line is set by eye in phase 1.
+
+## 5. What Juanjose sees and does
+
+Drawings: `gene`, `step` and `guide`.
+
+### Where it lives (question GB2)
+
+- **A. A tab of its own, and a way in from the Guide (recommended).**
+  - The tab is named **Signal** and sits beside the Guide's tab in the
+    title bar, with its own mark. It belongs to the analysis as the Guide
+    does. Its ⋯ menu has Open in a New Window, as a table's and a cell
+    map's tabs have.
+  - The Guide gets **Show the Signal** in Read quality and in Find changed
+    regions. Find changed regions also gets a still picture, "Signal at
+    the most changed regions" (section 6), and a short table of the most
+    changed regions; the mark at the end of a row opens the Signal at
+    that region.
+  - Why: tracks need the window's full width, and the Guide's open step
+    gives its figures a column a third as wide.
+- **B. Only the tab.** Cheaper by the Guide's small table. The step would
+  have no picture of the signal.
+- **C. Inside the Guide's step only.** No new tab, but the tracks would be
+  430 points wide in a 1512-point window with the AI shown, and gone when
+  another step is open.
+
+### The tab, top to bottom
+
+- **The bar.**
+  - The field, "Gene or place".
+  - The place in view and its width ("chr19:50,840,000–50,884,000 · 44
+    kb").
+  - − and +, as the picture previews have.
+  - **Groups | Every sample.**
+  - Save as Figure…
+  - ⋯ for the few things used rarely: Open in a New Window, Copy the
+    Place, Copy the Tracks to This Mac…
+- **The ruler,** with the chromosome's name at the left.
+- **One track for each group,** in the order of Your samples' Levels, in
+  the group's colour from the project's colours. Under the name: "3
+  samples together".
+- **One scale for every track,** fitted to the highest point in view and
+  rounded up, written at the left of each track (10 at the top, 0 at the
+  bottom). The tracks are per million reads, so equal heights mean equal
+  signal. There is no setting for each track's own scale: with separate
+  scales a weak sample looks like a strong one.
+- **Every sample** shows each sample's track under its group, thinner and
+  a little lighter. This is the check that matters: a region called
+  opened should be higher in every R1881 sample, not in one alone.
+- **Open regions:** the consensus regions as grey bars.
+- **Changed regions:** opened in the project's red with a small arrow up,
+  closed in its blue with a small arrow down. The arrows are there because
+  the first group's colour is also a blue; the row's name and the arrows
+  keep the two apart, and for colour-blind readers too.
+- **Genes:** section 4.
+- **Under the pointer:** a thin line down all the tracks and a small
+  floating label with the place and each group's height there.
+- **The list of changed regions,** in the rest of the tab's height:
+  - Columns: Change, Fold change, Adjusted p, Region, Width, Nearest gene,
+    Where (from Nearby genes: Promoter, Inside the gene, 4 kb before the
+    gene…).
+  - **All | Opened | Closed**, and the order (question GB4).
+  - Clicking a row, or ↑ and ↓, or the two arrow buttons, goes to that
+    region: the view shows the region in the middle with room on both
+    sides (twenty times its width, never less than 10,000 bases) and
+    marks it with a light band down every track. The count says "3 of
+    24,316".
+  - The line between the tracks and the list drags, as a pane's edge does.
+- **The footer:** the comparison and its counts at the left; what the
+  heights mean, the genome and where the files are at the right.
+
+### Moving
+
+- **Drag** the tracks sideways, or two fingers on the trackpad.
+- **Zoom** by pinch, ⌘-scroll, or − and +, about the pointer.
+- **Keys:** ← and → move a third of a screen; ↑ and ↓ step through the
+  list; ⌘F goes to the field; Escape leaves the field.
+- **Limits:** no closer than 40 bases in view, no farther than a whole
+  chromosome. There is no view of every chromosome at once.
+
+### Before and after the steps
+
+- **After Find the peaks,** before Find changed regions has run: the
+  tracks, the open regions and the genes show. In place of the list:
+  "Find changed regions hasn't run yet. When it has, its regions are
+  listed here."
+- **After Find changed regions runs again** (other cut-offs, a sample left
+  out): the list and the Changed regions row follow by themselves.
+- **A sample left out** in Read quality keeps its bigWig; its track is
+  drawn faint in Every sample, with "left out" under its name.
+
+### What it doesn't have, on purpose
+
+No track menus, no colour pickers, no loading of other files, no
+alignments, no bookmarks, no sessions. The tab opens where it was last
+left for this analysis, and that is all it remembers.
+
+### The look
+
+- The middle column's own surface. Names, numbers and the list at the
+  label and small sizes through `look::label()` and `look::small()`. The
+  list's rows at `look::dense_row()`.
+- The bar is as high as the Guide's header; Save as Figure… is Sandhill's
+  Button; − and + and ⋯ are icon buttons.
+- The accent only for what is picked: the picked row and the band.
+- The floating label is the floating surface.
+- Group colours come from the project's colours and follow Colour-blind
+  safe. In Dark, each is drawn a step lighter, as the data explorer's
+  colours are, so they read on the dark surface.
+- A new icon in the catalog for the tab: the wave of the bigWig file
+  icon, drawn as a line (`docs/design/ui/icons/catalog.json`).
+- Motion only for going to a place: about 0.2 seconds, no bounce, none
+  under Reduce Motion.
+- Spoken labels for the tracks ("Vehicle, signal track"), and the list is
+  an ordinary table to VoiceOver.
+
+## 6. Saving a figure
+
+Drawing: `figure`.
+
+**R draws it,** as the cell map's saved figure is drawn by R or Python
+(question 620) and as every figure of the two Guides is (questions 835 and
+874). A picture of the screen would be in the screen's size and colours,
+not a paper's.
+
+- **Save as Figure…** in the tab's bar. The daemon runs a new action of
+  `quick.R` in the analysis's R:
+  - rtracklayer reads the stretch in view from the same bigWigs;
+  - it draws the tracks that are showing (Groups or Every sample) on one
+    scale, the changed regions, and the genes from the gene file;
+  - in the project's colours, with PubOmixR's style like the step's other
+    figures.
+- **It opens in the plot window,** like any figure a button made. There,
+  Save draws it again at the size, resolution and format picked (PNG, SVG
+  or PDF), as for every Guide figure.
+- **It is kept with Find changed regions** as "Signal at KLK3" (the gene in
+  view, or the place), in `results/figures/`, with its script, so the
+  report, the slides and the scripts can place it (question GB5).
+- **Its options** are a figure's options like the others': title, text
+  size, which tracks, the height of the scale (fitted, or a number so two
+  figures compare), gene names on or off. They open in the step, as
+  question 831 settled.
+- **The step's own picture,** "Signal at the most changed regions": six
+  small panels, the six most changed regions with each group's signal,
+  drawn when Find changed regions finishes. This is the region figure
+  phase 3 promised, and it goes into the report like the volcano.
+- **No new R package.** rtracklayer is installed with Nearby genes. Gviz
+  and the like would each be a large install for one figure.
+- **Not offered:** copying the tab's own picture. If he wants a quick
+  picture for a message, macOS's screenshot does it. Question GB5 has it
+  as a choice.
+
+## 7. The rest of phase 3
+
+| Phase 3 as approved | In this plan |
+|---|---|
+| Sandhill's IGV session | **Stays, smaller:** written only into the folder Copy the Tracks makes (section 8) |
+| Open in IGV | **Goes** (question GB6) |
+| Copy the Tracks to This Mac | **Stays, as an extra,** in the Signal's ⋯ menu. It is no longer needed to look at the signal |
+| The region figure | **Stays, and grows:** the step's picture and Save as Figure (section 6) |
+| Storage rows | **Stay,** plus one row for the gene file |
+| Recent's entry | **Stays** as approved |
+| The notification's words | **Stay** as approved |
+
+**Copy the Tracks to This Mac (1.6 GB)…**
+- For someone who wants the tracks in another program, to send them to a
+  colleague, or to keep them when the server's results are deleted.
+- Asked first with the size: a review naming what is copied (each bigWig
+  with its size, the open regions and the changed regions as BED files,
+  the IGV session) and the folder, picked with the system's folder
+  picker.
+- Copied with the mechanism Download to this Mac already uses (4 MiB
+  pieces, a temporary name until whole), as a job with a progress bar and
+  Stop. The alignments stay on the server.
+- Phase 4 measures the time for the ENCODE study's 1.579 GB.
+
+**Storage.** Sandhill's Files on the server already lists BWA's index and
+the three small files under References (phase 1). It gains "Gene file,
+GENCODE 50" (10 to 20 MB, **estimate**), with Remove asked in its row and
+refused while a Signal tab uses it. Nothing new is kept on the Mac: no
+cache on disk (section 3). A folder made by Copy the Tracks is his own
+folder, not Sandhill's.
+
+**Recent and the notification.** Today Recent says nothing for an ATAC-seq
+analysis. As approved: Recent says "Finding peaks: 4 of 6 samples", "Peaks
+ready" or "Stopped: no space left", and the macOS notification names the
+analysis and the server.
+
+## 8. Open in IGV
+
+Question GB6.
+
+- **A. No button; the session comes with Copy the Tracks (recommended).**
+  The copied folder holds `igv_session.xml` with paths relative to itself,
+  the group tracks first in their colours and the changed regions. Someone
+  who uses IGV opens that file; Sandhill never starts IGV, checks for it
+  or links to its download page. Costs: a session writer of about a
+  hundred lines and one check in phase 4.
+- **B. As approved on 2026-11-29:** an Open in IGV button too. Costs:
+  finding IGV on the Mac, the line and link when it isn't there, and a
+  second way to do what the Signal tab does, in the Guide's main path.
+- **C. Nothing for IGV.** Costs: a colleague who wants IGV builds the
+  session by hand. nf-core's own session only works where the results
+  were made (**read**, ATAC-seq plan).
+
+GENCODE's scaffold names differ from IGV's (ATAC-seq plan, section 8).
+The check stays in phase 4 if A or B is chosen. It doesn't touch the
+Signal tab, which uses the run's own names throughout.
+
+## 9. Reuse later
+
+What the tab needs is not about ATAC-seq: **a list of signal tracks with
+their groups, lists of regions, the gene file, and a table to step
+through.** Each use below is a small plan of its own; none is in these
+phases.
+
+| | Tracks | The list to step through | New |
+|---|---|---|---|
+| ChIP-seq, CUT&RUN, CUT&Tag (ATAC-seq plan, section 9) | nf-core's bigWigs, the same kind | Changed regions, the same | The control (input DNA or IgG) as a grey track under its sample |
+| Bulk RNA-seq, the full pipeline | nf-core/rnaseq's bigWigs, which the runner already knows (`star_salmon/bigwig`) | Changed genes: a row goes to the gene | Two tracks a sample when the library is stranded; exons matter more, so the Genes row may want every transcript |
+| Any bigWig or BED in Files | The file itself | None | "Open in Sandhill" for these kinds, which today offer only the default app; genes shown when the project has a reference with the same chromosome names |
+| The DNA letters and where a motif sits | The genome's sequence file, read in parts with its index | Motifs' table | A letters row when fewer than about 200 bases are in view |
+
+The daemon's reader and the app's track view are written once. Each
+pipeline adds only its list of tracks.
+
+## 10. How it is built, and the phases
+
+### How it is built
+
+- **Daemon:** a `signal` module (`crates/daemon/src/signal/`): the bigWig
+  reader on bigtools, the region lists (read from the BED files and the
+  step's saved table, kept sorted in memory), the gene file's maker and
+  reader, and the calls of section 3. A new R action in `quick.R` for the
+  figure. bigtools without its `remote` and `cli` features, so it brings
+  no web client.
+- **Proto** (`crates/proto/src/signal.rs`, `docs/protocol.md`): the calls
+  and their answers.
+- **App:** a `signal` module beside the cell map's: the tab's state, the
+  pieces kept in memory, the track view (ruler, tracks, regions, genes,
+  the band, the pointer's label), the field with its dropdown, and the
+  list, built on the data explorer's table. The Guide's two buttons and
+  small table.
+- **Tests.**
+  - Daemon, on a real file: a small human bigWig kept with the tests (a
+    few MB: one stretch of a public ENCODE human track), read at several
+    details and checked against numbers worked out from the same file's
+    base-by-base data.
+  - Property tests (the project's rule): for any window and any number of
+    columns, the columns cover the window with no gap or overlap, and each
+    mean lies between that stretch's lowest and highest value; the gene
+    file read back equals what was written; a typed place parses to
+    itself.
+  - App: zooming about a point, dragging, the pieces asked for, the list's
+    stepping, each state's words, in nsh's test driver; the pictures in
+    light and dark.
+  - The integration test that every daemon feature gets, here with a real
+    R for the figure.
+- **Licences:** bigtools is MIT, already an accepted licence in
+  `notices/about.toml`; cargo-about lists it in the app's notices.
+- **Nothing installed** on the Mac or the server. No new R package.
+
+### Phases
+
+Each ends with something checked on real human data: the LNCaP androgen
+study (GSE247591, phase 2's study) and ENCODE's GM12878 against K562
+(phase 1's), both already on the lab server. Never mouse or another
+species.
+
+**Phase 0. The trial: is the reader right and fast? (small; no screen)**
+- Built: the bigWig reader and `signal_read` in the daemon, the gene
+  file's maker, and a timing test that isn't run by default.
+- Measured on the lab server's LNCaP results (six sample tracks and two
+  group tracks), read-only:
+  - 1,000 windows picked the same way every time, from 2,000 bases to a
+    whole chromosome, at 1,360 columns: the daemon's means against
+    rtracklayer's `summary()` on the same files, in the analysis's R;
+  - the time of a view of eight tracks: the first read after the files
+    have been left alone, later reads, and the slowest of the 1,000;
+  - the size of an answer;
+  - the gene file from GENCODE 50: time, size, and that KLK3, TMPRSS2,
+    FKBP5 and NKX3-1 come back at the places the annotation gives.
+- **The lines, written now:** every mean within 1% of rtracklayer's, or
+  the difference explained; a later view of eight tracks answered in
+  under 0.3 seconds and a first one in under 2; an answer under 200 KB;
+  the gene file made in under 3 minutes.
+- **Stop and ask if** any line fails. The numbers go into this plan. If
+  the reader can't be trusted, the choice goes back to Juanjose: way C
+  (stills) or way A.
+
+**Phase 1. See the signal (large).**
+- Built: the Signal tab with the bar, the ruler, the group tracks, Every
+  sample, Open regions, Genes, the field, dragging and zooming, the
+  pointer's label, the states of section 3, Show the Signal in Read
+  quality.
+- *Juanjose opens:* the LNCaP study, types KLK3, FKBP5 and TMPRSS2, and
+  sees R1881 higher than Vehicle at the known androgen-responsive places,
+  in every sample.
+- *Checked beside ENCODE:* the ENCODE study at GATA1
+  (chrX:48,762,000–48,806,000). Sandhill's K562 track should show the
+  hills ENCODE's own K562 track shows there and GM12878 shouldn't, as in
+  `igvjs-capture.png`.
+- *Measured:* dragging eight tracks stays smooth (60 pictures a second on
+  his Mac). **Stop and ask** if it doesn't; the fix would be drawing each
+  track once into a picture and moving that.
+
+**Phase 2. Step through the changed regions (medium).**
+- Built: the Changed regions row, the list with its order and filter, ↑
+  and ↓, the band, Show the Signal and the small table in Find changed
+  regions.
+- *Juanjose opens:* LNCaP's changed regions and walks the first twenty.
+- *Checked, with its line written now:* for the 200 most changed regions,
+  the group whose track is higher in the region is the group the table
+  says, in at least 95%. The tracks are per million mapped reads and the
+  table is normalised by usable fragments, so a few may differ; each one
+  that does is listed.
+
+**Phase 3. The figure (medium).**
+- Built: Save as Figure, its options, "Signal at the most changed
+  regions" in the step, both in the report, the slides and the scripts.
+- *Juanjose opens:* the saved figure at KLK3 from the LNCaP study in the
+  plot window, saves it as a PDF at 7 by 4.5 inches, and writes the
+  report.
+- *Checked:* at 20 places the figure's heights equal the tab's; Colour-blind
+  safe changes both.
+
+**Phase 4. The rest of phase 3 (small to medium).**
+- Built: Copy the Tracks to This Mac with its review and the IGV session;
+  the gene file's row in Sandhill's Files; Recent's words and the
+  notification's.
+- *Juanjose opens:* the ENCODE study's copied folder on his Mac.
+- *Measured:* the time to copy its 1.579 GB. *Checked:* every copied file
+  has the size and checksum of the server's; the session opens in IGV
+  2.19.9 with the tracks at GATA1 as in the Signal tab.
+
+**Later, each its own decision:** section 9's four, and looking at copied
+tracks with the server away.
+
+## 11. What can go wrong
+
+- **bigtools is one author's work.** MIT; its last release is from June
+  2026 and its last change from August (**read**).
+  - The bigWig format hasn't changed since 2010, so a pinned version keeps
+    reading the files nf-core writes.
+  - Sandhill's own tests compare it with rtracklayer on real human files,
+    so a wrong number shows.
+  - If it is ever abandoned and breaks: a second MIT reader exists
+    (`bigwig` 0.1.0, October 2026, one release, **read**), and what
+    Sandhill uses of the format (the header, the index, the summary
+    levels) is a few hundred lines it could own.
+- **A bigWig without summary levels.** nf-core's have them. One made by
+  another tool might not; far out, reading it would be slow. The daemon
+  stops after a set time and the row says "This track is too slow to draw
+  this far out. Zoom in." Only section 9's "any bigWig" can meet this.
+- **Drawing speed with many samples.** Twenty-four samples and their
+  groups are about 40,000 bars. Phase 1 measures eight tracks; if large
+  studies stutter, tracks out of sight aren't drawn, and each track is
+  drawn once into a picture.
+- **A very large list.** 100,000 changed regions: the list is the data
+  explorer's table, which already shows only the rows in sight.
+- **The numbers differ from IGV's.** IGV shows the mean of each column by
+  default, as this plan does (**read**: igv.js's `windowFunction`), so
+  they should agree. A hill narrower than a column is lower than its true
+  top in both; the daemon also sends each column's highest value, and the
+  pointer's label gives it when the two differ.
+- **nsh changes.** The tab uses only ordinary views and drawing, not the
+  graphics card's box, so it is no more exposed than the rest of the app.
+
+## 12. Settled lines this touches, and what to record once approved
+
+- **ATAC-seq plan, answer 10** ("Seeing the signal: Sandhill's own IGV
+  session, Open in IGV, Copy the Tracks to This Mac, the region figure;
+  the person installs IGV") is replaced by this plan's answers.
+- **`docs/decisions/window.md`,** the Bulk ATAC-seq paragraph: the Signal
+  tab, its two ways in, and what phase 3 became.
+- **`docs/decisions/editor-and-kernels.md`:** a section "Signal" after
+  "Cell map": what is drawn, where the numbers come from, one scale, no
+  track settings, the saved figure drawn by R.
+- **`docs/decisions/files.md`:** nothing yet. A bigWig opened from Files
+  is section 9's, later.
+- **`docs/decisions/licences.md`:** bigtools (MIT) in the daemon; the IGV
+  session written for IGV (MIT) without shipping or starting it.
+- **`docs/design.md` and `docs/protocol.md`:** the calls, when built.
+- **`CLAUDE.md`:** this plan is in its list of design docs (done with this
+  plan).
+
+## Questions for Juanjose
+
+Each with its choices, the one I recommend and why. They get their
+numbers when asked.
+
+**GB1. How should the browser be built?**
+- **A (recommended): Sandhill draws it itself.** It looks like Sandhill,
+  needs one message a view, and adds one small library. Costs: the most
+  new work in the app; it does less than IGV.
+- B: igv.js inside Sandhill. Costs: four pieces of plumbing Sandhill lacks,
+  a white web page with IGV's own buttons in both themes, and Sandhill's
+  own gene search and R figure anyway.
+- C: only still pictures drawn by R, with Previous and Next. Costs: no
+  dragging or zooming, seconds a step.
+
+**GB2. Where does it live?**
+- **A (recommended): a Signal tab beside the Guide, and Show the Signal in
+  the Guide's steps,** with a still picture and a short table in Find
+  changed regions. Tracks get the window's full width.
+- B: only the tab.
+- C: only inside the Guide's step. Costs: tracks a third as wide.
+
+**GB3. What shows first?**
+- **A (recommended): one track for each group,** with Every sample one
+  click away. Two rows read at a glance; six or twelve don't.
+- B: every sample from the start. Costs: a long page for large studies;
+  shows a bad sample sooner.
+
+**GB4. In what order does the list of changed regions start?**
+- **A (recommended): biggest change first** (by fold change). The first
+  regions are the ones the eye can confirm.
+- B: most certain first (smallest adjusted p), as the tables are sorted.
+  Costs: the top is often strong, wide regions that changed only a
+  little.
+Either way the other order is one click away.
+
+**GB5. What happens to a figure saved from the Signal?**
+- **A (recommended): R draws it; it is kept with Find changed regions and
+  goes into the report, the slides and the scripts,** where it can be
+  removed. A figure for a paper should be made by code that can be run
+  again.
+- B: R draws it and it is only a file in `results/figures/`.
+- C: A, and also Copy Picture for the tab as it looks. Costs: a second
+  kind of picture that doesn't follow the figure options.
+
+**GB6. What stays for IGV, and Copy the Tracks to This Mac?**
+- **A (recommended): Copy the Tracks to This Mac stays as an extra and
+  puts an IGV session in the folder; no Open in IGV button.** IGV users
+  lose nothing, and the Guide has one way to see the signal.
+- B: both, as approved on 2026-11-29.
+- C: neither. Costs: tracks leave the server only file by file through
+  Files.
+
+**GB7. What is the tab called?**
+- **A (recommended): Signal.** It is the ATAC-seq plan's own word
+  ("Seeing the signal") and says what is shown.
+- B: Genome browser. Costs: it promises more than this is.
+- C: Tracks.
+
+**GB8. Approve the plan?** Approve, or approve phase 0's trial only and
+decide the rest on its numbers, or change it (say what).
+
+## Sources
+
+Read on 2026-12-07.
+
+- **igv.js:** licence, releases and activity,
+  <https://registry.npmjs.org/igv> and
+  <https://github.com/igvteam/igv.js>; what a data server must do,
+  <https://igv.org/doc/igvjs/Data-Server-Requirements/>; settings,
+  <https://igv.org/doc/igvjs/Browser-Creation/> and its
+  `js/util/defaultOptions.js` and `js/browser.js`; the calls,
+  <https://igv.org/doc/igvjs/Browser-API/>; signal tracks,
+  <https://igv.org/doc/igvjs/tracks/Wig-Track/>; annotation tracks,
+  <https://igv.org/doc/igvjs/tracks/Annotation-Track/>; gene search,
+  `js/searchFeatures.js`; the genome list and a genome of one's own,
+  `js/genome/genomeUtils.js` and
+  <https://igv.org/doc/igvjs/Reference-Genome/>.
+- **JBrowse 2:** <https://github.com/GMOD/jbrowse-components>,
+  <https://jbrowse.org/jb2/docs/embedded_components/>. **Gosling.js:**
+  <https://gosling-lang.org/docs/data/>. **HiGlass:**
+  <https://docs.higlass.io/data_preparation.html>. **pileup.js:**
+  <https://github.com/hammerlab/pileup.js>.
+- **bigtools:** <https://crates.io/crates/bigtools>,
+  <https://github.com/jackh726/bigtools>,
+  <https://docs.rs/bigtools/latest/bigtools/struct.BigWigRead.html>.
+  **noodles** has no bigWig reader:
+  <https://github.com/zaeleus/noodles>. Other readers:
+  <https://crates.io/search?q=bigwig>.
+- **The bigWig format:** Kent and others, Bioinformatics 2010,
+  doi:10.1093/bioinformatics/btq351,
+  <https://pmc.ncbi.nlm.nih.gov/articles/PMC2922891/>; the summary levels
+  and what each holds, UCSC's `src/inc/bbiFile.h`;
+  <https://genome.ucsc.edu/goldenPath/help/bigWig.html>.
+- **R:** Bioconductor 3.24, <https://bioconductor.org/packages/3.24/bioc/VIEWS>;
+  rtracklayer's bigWig reading,
+  <https://rdrr.io/bioc/rtracklayer/man/BigWigFile.html>.
+- **IGV desktop:** 2.19.9, MIT,
+  <https://igv.org/doc/desktop/ReleaseNotes/2.19.x/>; sessions,
+  <https://igv.org/doc/desktop/UserGuide/sessions/>.
+- **Genes:** GENCODE 50, <https://www.gencodegenes.org/human/>, open
+  access, <https://www.gencodegenes.org/pages/data_access.html>; MANE,
+  <https://www.ncbi.nlm.nih.gov/refseq/MANE/>.
+- **nf-core/atacseq's output:**
+  <https://nf-co.re/atacseq/2.1.2/docs/output/>.
+- **The ENCODE tracks in `igvjs-capture.png`:** GM12878
+  [ENCFF180ZAY](https://www.encodeproject.org/files/ENCFF180ZAY/) and K562
+  [ENCFF600FDO](https://www.encodeproject.org/files/ENCFF600FDO/), signal
+  p-value, GRCh38; ENCODE's data are free to use without restrictions
+  (ATAC-seq plan, section 11).
+- **Sandhill's code:** `crates/proto/src/lib.rs`, `files.rs`, `atac.rs`
+  and `client.rs`; `crates/daemon/src/pages.rs`, `fileops.rs` and
+  `tunnels.rs`; `crates/link/src/forward.rs`;
+  `app/src/panes/viewer.rs`, `app/src/media/mod.rs`, `app/src/images/`,
+  `app/src/panes/side/cellmap/` and `app/src/panes/side/data/ui.rs`;
+  `app/src/quick/guided/view.rs`; nsh-core 0.8.1's `web_resource.rs`.

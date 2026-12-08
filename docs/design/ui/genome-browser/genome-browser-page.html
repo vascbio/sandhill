@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>自带的基因组浏览器：在 Sandhill 里看信号，不用 IGV</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each drawing is a
+     picture of the mockup in drawings.html, one for each theme. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  .tw { overflow-x: auto; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 待批准的计划</span>
+    <h1>自带的基因组浏览器：在 Sandhill 里看信号，不用 IGV</h1>
+    <p class="gx-lede">你问：“为什么要在 igv 里看，能不能写一个自带的。” 能。下面是它的样子、我建议的做法，和 8 个要你定的问题。还没有写任何程序。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">建议：<b>Sandhill 自己画</b></span>
+      <span class="gx-chip">新增 <b>1</b> 个小程序库</span>
+      <span class="gx-chip"><b>5</b> 个阶段，先做测量</span>
+      <span class="gx-chip"><b>8</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>建议：Sandhill 自己画，不嵌 igv.js。</b>服务器上的后台程序（sandhilld）在文件旁边读 bigWig，只把屏幕上那一段、屏幕画得下的那几千个数发给 Mac；Mac 用 Sandhill 自己的样子画出来。每看一处只要一次往返，深色浅色都是 Sandhill 的样子，颜色跟项目的颜色走。</div>
+
+  <p>几个词。<b>信号</b>：基因组每个位置盖了多少条 reads，画成一排小山，山就是开放的地方。<b>轨道</b>：图里的一行，一个样本或一个组的信号。<b>bigWig</b>：存信号的文件，nf-core 给每个样本、每个组各写一个，每个 150 到 400 MB。<b>igv.js</b>：IGV 团队写的网页版浏览器。</p>
+
+  <h2>1. 两种做法，长什么样</h2>
+  <p>左边是 Sandhill 自己画的（示意数据：LNCaP 细胞，Vehicle 对 R1881，输入 KLK3）。右边是 igv.js 的<b>真实截图</b>（ENCODE 公开的人类数据），已经把它自己的工具栏关掉、换上 Sandhill 的。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:400px">
+    <section data-question="GB1" data-choice="native">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. Sandhill 自己画</h3>
+      <p class="how">后台程序读文件、算好每一列的高度，Mac 只管画。不用显卡：一条轨道最多一千多根小柱子。</p>
+      <figure class="gx-figure shot"><img class="dk" src="gene-dark.png" alt="Signal 标签页，输入 KLK3，深色"><img class="lt" src="gene-light.png" alt="Signal 标签页，输入 KLK3，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>每看一处</small><b>1 次往返</b></div><div class="gx-stat"><small>样子</small><b>Sandhill 的</b></div><div class="gx-stat"><small>工作量</small><b>最大</b></div></div>
+    </section>
+    <section data-question="GB1" data-choice="igv.js">
+      <h3>B. 嵌 igv.js</h3>
+      <p class="how">现成的，但深色下也是一张白网页，齿轮按钮、拖动条、带框的名字、蓝色基因都是它自己的。Sandhill 还缺四样东西才能用它（见下）。</p>
+      <figure class="gx-figure shot"><img class="dk" src="igvjs-dark.png" alt="igv.js 嵌在同一个标签页里，深色"><img class="lt" src="igvjs-light.png" alt="igv.js 嵌在同一个标签页里，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>每看一处</small><b>几十次往返</b></div><div class="gx-stat"><small>样子</small><b>IGV 的</b></div><div class="gx-stat"><small>工作量</small><b>中等，分四处</b></div></div>
+    </section>
+    <section data-question="GB1" data-choice="stills">
+      <h3>C. 只出静态图</h3>
+      <p class="how">每看一处让 R 画一张图，用“上一个 / 下一个”翻。最省事，但不能拖、不能缩放，每张要等 2 到 5 秒（估计）。如果 A 的测量不过关，就退到这个。</p>
+      <div class="gx-stats"><div class="gx-stat"><small>每看一处</small><b>等几秒</b></div><div class="gx-stat"><small>样子</small><b>一张图</b></div><div class="gx-stat"><small>工作量</small><b>最小</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="GB1" title="浏览器怎么做？">
+    <p>选一个。我推荐 A。igv.js 难的不是浏览器本身，而是 Sandhill 现在没有的四样东西：后台程序的文件服务不会“只给文件的一段”；Mac 上的程序现在连不到服务器上的那个端口；基因文件要另做索引；中间一栏还没有网页视图。做完之后它仍然不像 Sandhill，按基因名搜索和论文图还得 Sandhill 自己做。A 只加一个读 bigWig 的小程序库（bigtools，MIT 许可），Mac 和服务器上都不用装东西。</p>
+    <gx-choice value="native" recommended>A. Sandhill 自己画<small>像 Sandhill，一次往返，以后 ChIP-seq、RNA-seq 也能用。</small></gx-choice>
+    <gx-choice value="igv.js">B. 嵌 igv.js<small>现成，但是白网页、IGV 的按钮，还要补四样东西。</small></gx-choice>
+    <gx-choice value="stills">C. 只出静态图<small>R 每次画一张，不能拖动缩放。</small></gx-choice>
+  </gx-question>
+
+  <h2>2. 它在哪里</h2>
+  <p>一个叫 <b>Signal</b> 的标签页，在 Guide 标签旁边。Guide 里“Find changed regions”这一步多一张小图（变化最大的六个区域的信号，R 画的）、一个 <b>Show the Signal</b> 按钮，和一张短表：点行尾的小图标，就到 Signal 里那个区域。</p>
+  <gx-wide><div class="gx-options"><section data-question="GB2" data-choice="tab and guide">
+    <h3>A. 独立标签页，Guide 里有入口</h3>
+    <figure class="gx-figure shot"><img class="dk" src="guide-dark.png" alt="Guide 的 Find changed regions 一步，深色"><img class="lt" src="guide-light.png" alt="Guide 的 Find changed regions 一步，浅色"><figcaption>Find changed regions：右下的小图是信号，下面是 Show the Signal 和短表。</figcaption></figure>
+  </section></div></gx-wide>
+  <gx-question tag="GB2" title="浏览器放在哪里？">
+    <p>选一个。我推荐 A：轨道需要整个窗口的宽度，而 Guide 里一步的图只有三分之一宽。</p>
+    <gx-choice value="tab and guide" recommended>A. 独立的 Signal 标签页，Guide 里有按钮、小图和短表</gx-choice>
+    <gx-choice value="tab only">B. 只有标签页<small>省掉 Guide 里的短表；那一步就没有信号的图。</small></gx-choice>
+    <gx-choice value="inside the step">C. 只放在 Guide 的那一步里<small>不加标签页，但轨道只有三分之一宽，换一步就看不到。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. 一个一个看变化的区域</h2>
+  <p>轨道下面就是变化区域的列表。点一行，或按 ↓，画面就跳到那个区域，并用一条浅色带标出来。这张图里选了第 3 行，并切到了 <b>Every sample</b>：每个样本排在自己的组下面，可以看出“打开”是不是每个样本都高，而不是只有一个高。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="step-dark.png" alt="选中第 3 个变化区域，显示每个样本，深色"><img class="lt" src="step-light.png" alt="选中第 3 个变化区域，显示每个样本，浅色"><figcaption>红色向上的小箭头是打开的区域，蓝色向下的是关闭的。所有轨道用同一个刻度，高度可以直接比。</figcaption></figure></gx-wide>
+  <ul class="pts">
+    <li><b>输入基因名就跳过去</b>（KLK3、FKBP5），也可以输入位置。基因来自这次分析本来就用的 GENCODE 文件，不用另外下载。</li>
+    <li><b>每组一条轨道，已经上好颜色、排好顺序</b>，用项目的颜色；选了色盲安全配色也跟着变。</li>
+    <li><b>故意不做的：</b>轨道菜单、调色、加载别的文件、比对结果。越少越好用。</li>
+    <li><b>网慢或服务器断开时：</b>已经画出来的留着，能拖能看；新的地方等连上再补，页脚会写明。</li>
+  </ul>
+  <gx-question tag="GB3" title="一打开先显示什么？">
+    <p>选一个。另一种随时可以一键切换。</p>
+    <gx-choice value="groups" recommended>A. 每组一条轨道<small>两行一眼看清；Every sample 一键打开。</small></gx-choice>
+    <gx-choice value="every sample">B. 一开始就显示每个样本<small>更早看出坏样本，但样本多时很长。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="GB4" title="变化区域的列表先按什么排？">
+    <p>选一个。另一种排法也是一键切换。</p>
+    <gx-choice value="biggest change" recommended>A. 变化最大的在前（按倍数）<small>最前面的区域眼睛一看就能确认。</small></gx-choice>
+    <gx-choice value="most certain">B. 最可靠的在前（校正 p 最小）<small>和表格的排法一样；前面常是又宽又强、但只变了一点的区域。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. 存成论文用的图</h2>
+  <p>点 <b>Save as Figure…</b>，由 R 把屏幕上这一段重新画一遍，用项目的颜色，在 plot window 里打开；在那里可以按任意尺寸存成 PNG、SVG 或 PDF，和 Guide 里别的图一样。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="figure-dark.png" alt="plot window 里 R 画的 KLK3 信号图，深色"><img class="lt" src="figure-light.png" alt="plot window 里 R 画的 KLK3 信号图，浅色"><figcaption>不用装新的 R 包：读 bigWig 的 rtracklayer 在 Nearby genes 那一步已经装好了。</figcaption></figure></gx-wide>
+  <gx-question tag="GB5" title="从 Signal 存下来的图怎么处理？">
+    <p>选一个。我推荐 A：论文图应该由能重跑的代码画出来。</p>
+    <gx-choice value="kept and in the report" recommended>A. R 画；归到 Find changed regions，进报告、幻灯片和脚本<small>不想要的可以在那一步里移除。</small></gx-choice>
+    <gx-choice value="file only">B. R 画；只是 results/figures/ 里的一个文件</gx-choice>
+    <gx-choice value="also copy picture">C. A，再加“复制屏幕上的样子”<small>多一种不跟图片选项走的图。</small></gx-choice>
+  </gx-question>
+
+  <h2>5. 第三阶段原来批准的其他内容</h2>
+  <p>你在 11 月 29 日批准过“在 IGV 里看”（ATAC-seq 计划的第 10 个回答）。这个计划<b>取代那个回答</b>：</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>原来批准的</th><th>现在</th></tr>
+    <tr><td>Sandhill 写 IGV 会话文件</td><td>保留，但只放进“Copy the Tracks”拷出来的文件夹里</td></tr>
+    <tr><td>Open in IGV 按钮</td><td>去掉（问题 GB6）</td></tr>
+    <tr><td>Copy the Tracks to This Mac</td><td>保留，作为附加功能，放在 Signal 的 ⋯ 菜单里；看信号不再需要它</td></tr>
+    <tr><td>区域信号图</td><td>保留并扩大：Guide 里的小图 + Save as Figure</td></tr>
+    <tr><td>Storage 里的行</td><td>保留，多一行“基因文件”（10 到 20 MB，估计）</td></tr>
+    <tr><td>Recent 的文字、通知的文字</td><td>照原样</td></tr>
+  </table></div>
+  <gx-question tag="GB6" title="IGV 和 Copy the Tracks to This Mac 留多少？">
+    <p>选一个。</p>
+    <gx-choice value="copy with session, no button" recommended>A. 留 Copy the Tracks，拷出的文件夹里带 IGV 会话文件；不要 Open in IGV 按钮<small>想用 IGV 的人什么都不少，Guide 里看信号只有一条路。</small></gx-choice>
+    <gx-choice value="both as approved">B. 两个都留，照 11 月 29 日批准的</gx-choice>
+    <gx-choice value="neither">C. 两个都不要<small>轨道只能在 Files 里一个一个下载。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="GB7" title="标签页叫什么？">
+    <p>选一个。界面是英文，所以是英文名字。</p>
+    <gx-choice value="Signal" recommended>A. Signal<small>ATAC-seq 计划里一直用这个词（Seeing the signal）。</small></gx-choice>
+    <gx-choice value="Genome browser">B. Genome browser<small>听起来比它实际能做的多。</small></gx-choice>
+    <gx-choice value="Tracks">C. Tracks</gx-choice>
+  </gx-question>
+
+  <h2>6. 怎么分阶段做</h2>
+  <p>每个阶段都在真实的<b>人类</b>数据上验证（LNCaP 雄激素实验，和 ENCODE 的 GM12878 / K562），不用小鼠。</p>
+  <ul class="pts">
+    <li><b>阶段 0，先测量（小，没有界面）：</b>只做读 bigWig 的部分，在实验室服务器的 LNCaP 结果上取 1,000 个窗口，和 R 的 rtracklayer 算的数对比，并计时。事先写好及格线：数值相差不到 1%，看一处（8 条轨道）不到 0.3 秒，一次回答不到 200 KB。不及格就停下来问你。</li>
+    <li><b>阶段 1，看信号（大）：</b>Signal 标签页、轨道、基因、输入基因名、拖动缩放。你打开 LNCaP，输入 KLK3、FKBP5、TMPRSS2。</li>
+    <li><b>阶段 2，逐个看变化区域（中）：</b>列表、↑↓、Guide 里的入口。</li>
+    <li><b>阶段 3，图（中）：</b>Save as Figure、Guide 里的小图、进报告。</li>
+    <li><b>阶段 4，其余（小到中）：</b>Copy the Tracks、Storage 的行、Recent 和通知的文字。</li>
+  </ul>
+  <div class="gx-callout" data-tone="warn"><b>顺带发现，值得单独查一下：</b>读代码时看到，项目在服务器上时，Viewer 的网页（MultiQC、ataqv）和 PDF、图片预览看起来连不上，因为 Mac 上的程序去连的是自己机器上的端口，而那个端口在服务器上。我只读了代码，没有实际试。这和本计划无关，但如果属实，应该另外修。</div>
+  <gx-question tag="GB8" title="批准这个计划吗？" preselect="false">
+    <p>选一个。完整的计划在 <code>docs/design/genome-browser-plan.md</code>。</p>
+    <gx-choice value="approve" recommended>A. 批准，按上面的回答做</gx-choice>
+    <gx-choice value="trial only">B. 先只做阶段 0 的测量，看了数字再定后面的</gx-choice>
+    <gx-choice value="change">C. 要改（请在下面写明）</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

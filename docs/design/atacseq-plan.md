@@ -848,7 +848,11 @@ names don't (GENCODE `KI270302.1`, UCSC `chrUn_KI270302v1`;
 **Not in this plan:** a genome browser inside Sandhill. igv.js (MIT,
 version 3.8.9; **read**) could show the tracks in the Viewer, reading only
 the stretch on screen, but it needs the daemon's file server to answer
-partial reads and indexed annotation files: a plan of its own.
+partial reads and indexed annotation files: a plan of its own. That plan
+is [a genome browser inside Sandhill](genome-browser-plan.md), written on
+2026-12-07 after Juanjose asked for a browser of Sandhill's own in place
+of IGV; it waits for his answers and, once approved, replaces answer 10
+below.
 
 ## 9. Reuse for CUT&Tag, CUT&RUN and ChIP-seq
 
