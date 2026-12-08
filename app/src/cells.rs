@@ -135,25 +135,41 @@ pub fn editor_pane(wb: &Workbench) -> View {
         )
 }
 
+/// Where the "Opening…" bar is `at` (0..1) along its loop, as (its left
+/// edge, its width) in shares of the pane: a third of the pane sliding
+/// across, or with Reduce Motion (`moving` false) a still line across the
+/// whole top (Juanjose, 2026-12-07, the motion rule of 2026-11-26).
+pub(crate) fn opening_bar(at: f32, moving: bool) -> (f32, f32) {
+    if moving {
+        (at * 1.3 - 0.3, 0.3)
+    } else {
+        (0.0, 1.0)
+    }
+}
+
 /// While a document opens: a thin bar moving along the pane's top and
-/// "Opening…"; the pointer never changes (Juanjose, 2026-11-11).
+/// "Opening…"; the pointer never changes (Juanjose, 2026-11-11). With
+/// Reduce Motion the bar stands still ([`opening_bar`]).
 fn opening(wb: &Workbench) -> View {
     let p = palette();
     let at = signal(0.0_f32);
+    let moving = look::motion::moves();
     let (nb, open, err) = (wb.notebook, wb.open_file, wb.doc_error);
-    spawn(async move {
-        // At most a minute; it stops once the document shows or fails.
-        for step in 0..1200_u32 {
-            timer(std::time::Duration::from_millis(50)).await;
-            if nb.with_untracked(Option::is_some)
-                || open.with_untracked(Option::is_none)
-                || err.with_untracked(Option::is_some)
-            {
-                break;
+    if moving {
+        spawn(async move {
+            // At most a minute; it stops once the document shows or fails.
+            for step in 0..1200_u32 {
+                timer(std::time::Duration::from_millis(50)).await;
+                if nb.with_untracked(Option::is_some)
+                    || open.with_untracked(Option::is_none)
+                    || err.with_untracked(Option::is_some)
+                {
+                    break;
+                }
+                at.set((step % 40) as f32 / 40.0);
             }
-            at.set((step % 40) as f32 / 40.0);
-        }
-    });
+        });
+    }
     view()
         .flex_1()
         .child(
@@ -170,8 +186,8 @@ fn opening(wb: &Workbench) -> View {
                         .absolute()
                         .top(px(0.0))
                         .h(px(2.0))
-                        .w(relative(0.3))
-                        .left(move || relative(at.get() * 1.3 - 0.3))
+                        .w(relative(opening_bar(0.0, moving).1))
+                        .left(move || relative(opening_bar(at.get(), moving).0))
                         .bg(p.accent),
                 ),
         )
@@ -629,6 +645,10 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
         status_text(run.as_ref())
     };
     let id3 = id.clone();
+    let id4 = id.clone();
+    // The working spinner before "running 12s" (Juanjose, 2026-12-07,
+    // `docs/design/running-indicator-plan.md`); not while it waits.
+    let spinning = computed(move || runs.with(|r| r.get(&id4).is_some_and(spins)));
     view()
         .flex_row()
         .items_center()
@@ -655,6 +675,11 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
             .text_size(move || px(look::caption()))
             .text_color(p.faint),
         )
+        .child(dynamic(move || {
+            spinning
+                .get()
+                .then(|| look::motion::spinner(look::icon_small))
+        }))
         .child(
             text(move || status().0)
                 .font_family(look::mono_family)
@@ -674,6 +699,12 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
             move || runs.with(|r| r.get(&ran_id).and_then(|r| r.code.clone())),
             move || runs.with(|r| r.get(&busy_id).is_some_and(|r| !r.finished)),
         ))
+}
+
+/// Whether a run's working spinner turns: it started and hasn't ended
+/// (waiting has none; it stops when the run ends or fails).
+pub(crate) fn spins(run: &RunView) -> bool {
+    run.started_ms.is_some() && !run.finished
 }
 
 pub(crate) enum Tone {
@@ -1177,5 +1208,52 @@ mod plot_tests {
             );
             assert_eq!(after.origin.y, plot.origin.y + plot.size.height, "{id}");
         }
+    }
+}
+
+#[cfg(test)]
+mod running_tests {
+    use super::opening_bar;
+
+    /// With Reduce Motion the "Opening…" bar is a still line across the
+    /// pane's top wherever its loop would be; otherwise a third slides
+    /// across from off the left to off the right.
+    #[test]
+    fn the_opening_bar_stands_still_with_reduce_motion() {
+        for at in [0.0, 0.25, 0.5, 0.975] {
+            assert_eq!(opening_bar(at, false), (0.0, 1.0));
+        }
+        assert_eq!(opening_bar(0.0, true), (-0.3, 0.3));
+        let (left, width) = opening_bar(1.0, true);
+        assert!((left - 1.0).abs() < 1e-6 && width == 0.3);
+        assert!(opening_bar(0.5, true).0 > opening_bar(0.25, true).0);
+    }
+
+    /// The spinner turns only while a cell runs, not while it waits, and
+    /// stops when the run ends or fails: the same rule as its words.
+    #[test]
+    fn a_cell_spins_only_while_it_runs() {
+        use super::spins;
+        use crate::workbench::RunView;
+        let waiting = RunView::default();
+        assert!(!spins(&waiting));
+        let running = RunView {
+            started_ms: Some(1_000),
+            ..RunView::default()
+        };
+        assert!(spins(&running));
+        assert_eq!(
+            super::status_text(Some(&running)).0.split(' ').next(),
+            Some("running")
+        );
+        let failed = RunView {
+            started_ms: Some(1_000),
+            finished: true,
+            finished_ms: Some(13_000),
+            status: Some("error".into()),
+            ..RunView::default()
+        };
+        assert!(!spins(&failed));
+        assert_eq!(super::status_text(Some(&failed)).0, "failed after 12s");
     }
 }

@@ -277,6 +277,12 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
         }
     };
     let tone = status.clone();
+    // The working spinner before "running 12s" (Juanjose, 2026-12-07,
+    // `docs/design/running-indicator-plan.md`); not while it waits.
+    let spinning = {
+        let run = run.clone();
+        computed(move || run().as_ref().is_some_and(crate::cells::spins))
+    };
     // The chunk's code now, for "edited since run".
     let current = signal(String::new());
     effect(move || {
@@ -335,6 +341,11 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
             }))
             .child(caption(Box::new(number)))
             .child(caption(Box::new(count)))
+            .child(dynamic(move || {
+                spinning
+                    .get()
+                    .then(|| look::motion::spinner(look::icon_small))
+            }))
             .child(
                 text(move || status().0)
                     .font_family(look::mono_family)

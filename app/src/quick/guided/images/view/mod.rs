@@ -538,7 +538,7 @@ pub fn mark(kind: Mark) -> View {
             .size(move || px(look::icon_small()))
             .items_center()
             .justify_center()
-            .child(view().size(px(7.0)).rounded_full().bg(p.busy)),
+            .child(look::motion::spinner(look::icon_small)),
         Mark::Note => ring(false, p.muted),
         Mark::Later => ring(false, p.faint),
     }

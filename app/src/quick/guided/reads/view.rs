@@ -852,6 +852,11 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
     body
 }
 
+/// The mark of a footer whose work runs: the working spinner (Juanjose,
+/// 2026-12-07, Q925; it was the warning triangle, which stays for
+/// problems).
+pub(crate) const SPINNER: &str = "spinner";
+
 /// The footer's mark and line, then buttons.
 pub(crate) fn footer_bar(
     mark: Option<(&'static str, AdaptiveColor)>,
@@ -860,6 +865,7 @@ pub(crate) fn footer_bar(
 ) -> View {
     let p = gp();
     let mark: View = match mark {
+        Some((SPINNER, _)) => look::motion::spinner(look::icon_small),
         Some((name, color)) => view().child(icon(name, look::icon_small, color)),
         None => view()
             .size(move || px(look::icon_small()))
@@ -1492,6 +1498,19 @@ pub(crate) fn top(text_: String, sub: Option<String>) -> View {
         .children(sub.map(|s| line(s, p.muted)))
 }
 
+/// The thin bar of the samples done, under a counting page's top line
+/// (Juanjose, 2026-12-07, Q927 C, replacing "no bar"): 4 of 12 while
+/// sample 5 is counted. Counting the reads (the quick count and the full
+/// pipeline), the single-cell count and Find the peaks.
+pub(crate) fn samples_bar(done: usize, total: usize) -> View {
+    view()
+        .w_full()
+        .max_w(px(GUIDE_PROSE))
+        .pt(px(look::GAP_2))
+        .test_id("reads-samples-bar")
+        .child(look::progress_bar(done as u64, total as u64))
+}
+
 /// A row per sample: its state, its reads and the share counted; while
 /// the quick check reads (`check`), Checked and Checking.
 fn sample_rows(
@@ -1539,7 +1558,7 @@ fn sample_rows(
                     .flex_row()
                     .items_center()
                     .gap(px(look::GAP_4))
-                    .child(view().size(px(7.0)).rounded_full().bg(p.busy))
+                    .child(look::motion::spinner(look::icon_small))
                     .child(cell_text("Checking"))
             }
             ReadsSampleStage::Done => view()
@@ -1560,7 +1579,7 @@ fn sample_rows(
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_4))
-                .child(view().size(px(7.0)).rounded_full().bg(p.busy))
+                .child(look::motion::spinner(look::icon_small))
                 .child(cell_text(words::row_state(s.stage))),
             ReadsSampleStage::Waiting => view().child(cell_text("Waiting").text_color(p.muted)),
         };
@@ -1718,12 +1737,14 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
                 .state
                 .as_ref()
                 .expect("a running count has state");
-            body = body
-                .child(top(
-                    words::top_line_cells(state, &page.device, page.organism),
-                    None,
-                ))
-                .child(sample_rows(&state.samples, true, true, None));
+            body = body.child(top(
+                words::top_line_cells(state, &page.device, page.organism),
+                None,
+            ));
+            if state.stage == ReadsStage::CountingSamples {
+                body = body.child(samples_bar(state.completed_samples, state.samples.len()));
+            }
+            body = body.child(sample_rows(&state.samples, true, true, None));
         }
         Phase::Running => body = running(page, a, body),
         Phase::Stopped if !single_cell => body = stopped(page, a, body),
@@ -1849,6 +1870,7 @@ fn running(page: &CountPage, a: &CountActions, mut body: View) -> View {
             let sub = page.reads.continued_from.and_then(words::continued_line);
             body = body
                 .child(top(top_line, sub))
+                .child(samples_bar(state.completed_samples, state.samples.len()))
                 .children(reference_line(page));
             if let Some((clean, said)) = super::check::quick_line(state) {
                 body = body.child(if clean { ok_line(said) } else { muted(said) });
@@ -2235,8 +2257,16 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
         }
         Phase::Running => {
             let state = state.expect("a state while running");
+            // Counting: the spinner; a sample that failed meanwhile is a
+            // problem, with the triangle.
+            let failed =
+                !page.reads.single_cell && !super::failures::failed_names(state).is_empty();
             footer_bar(
-                Some(("warning", p.warn)),
+                Some(if failed {
+                    ("warning", p.warn)
+                } else {
+                    (SPINNER, p.busy)
+                }),
                 if page.reads.single_cell {
                     words::top_line_cells(state, &page.device, page.organism)
                 } else {

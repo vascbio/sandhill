@@ -208,9 +208,9 @@ fn wide_text(s: impl Into<String>) -> View {
     view().child(t(s).max_w(px(GUIDE_PROSE + 56.0)))
 }
 
-/// The busy dot in a line's mark slot.
+/// The working spinner in a line's mark slot (Juanjose, 2026-12-07: it
+/// replaced the still busy dot).
 pub(crate) fn busy_line(s: impl Into<String>) -> View {
-    let p = gp();
     view()
         .flex_row()
         .items_start()
@@ -221,8 +221,8 @@ pub(crate) fn busy_line(s: impl Into<String>) -> View {
                 .w(move || px(look::icon_small()))
                 .flex_none()
                 .items_center()
-                .pt(px(4.0))
-                .child(view().size(px(7.0)).rounded_full().bg(p.busy)),
+                .pt(px(look::GAP_2))
+                .child(look::motion::spinner(look::icon_small)),
         )
         .child(t(s).flex_1().min_w(px(0.0)))
 }
@@ -854,6 +854,16 @@ fn running(page: &PipelinePage, mut body: View) -> View {
         words::top_line(state)
     };
     body = body.child(top(head, sub));
+    // The samples done, while they run (Juanjose, 2026-12-07, Q927 C).
+    if matches!(
+        state.stage,
+        PipelineStage::Running | PipelineStage::HandingOver
+    ) {
+        body = body.child(super::super::view::samples_bar(
+            state.completed_samples,
+            state.samples.len(),
+        ));
+    }
     if !page.is_atac()
         && matches!(
             state.stage,
@@ -917,7 +927,7 @@ pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
             .flex_row()
             .items_center()
             .gap(px(look::GAP_4))
-            .child(view().size(px(7.0)).rounded_full().bg(p.busy))
+            .child(look::motion::spinner(look::icon_small))
             .child(cell_text(words_))
     };
     let group_w = row_h * 4.;
@@ -1636,8 +1646,8 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                 view()
                     .w(move || px(look::icon()))
                     .items_center()
-                    .pt(px(3.0))
-                    .child(view().size(px(7.0)).rounded_full().bg(p.busy)),
+                    .pt(px(look::GAP_2))
+                    .child(look::motion::spinner(look::icon_small)),
                 if page.is_atac() {
                     "Work folder".into()
                 } else {
@@ -1782,7 +1792,7 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
         Phase::Running => {
             let state = state.expect("a state while running");
             footer_bar(
-                Some(("warning", p.warn)),
+                Some((super::super::view::SPINNER, p.busy)),
                 if page.is_atac() {
                     atac::footer_running(state)
                 } else {

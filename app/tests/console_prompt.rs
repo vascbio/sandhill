@@ -2,7 +2,7 @@
 //! console input style instead of a input box."), with a real Ark kernel,
 //! against a home and a daemon of the test's own: the prompt after the
 //! output, `+` lines where R isn't finished (the kernel says, through the
-//! daemon's is-complete call), and the busy dot in the prompt's place while
+//! daemon's is-complete call), and the working spinner in the prompt's place while
 //! code runs, with Enter queueing what is typed meanwhile.
 //!
 //! Skips (with a message) without sandhilld, or without `ark` and `R` on
@@ -222,7 +222,7 @@ fn the_console_prompt_continues_unfinished_r() {
     app.press_key("enter").unwrap();
     app.wait_for_gone("id:console-answer", slow).unwrap();
 
-    // While code runs, the busy dot stands in the prompt's place; what is
+    // While code runs, the working spinner stands in the prompt's place; what is
     // typed meanwhile is queued at Enter and runs after it.
     app.type_text("id:console-input", "Sys.sleep(3)").unwrap();
     app.press_key("enter").unwrap();
