@@ -102,7 +102,7 @@ pub fn positive_body(page: &Page, a: &Actions) -> View {
     let done = crate::quick::guided::finished(page.status(GuidedStepId::PositiveCells))
         && !saved.thresholds.is_empty();
     if done && !c.editing_lines {
-        return body.child(saved_view(page, a, &saved));
+        return saved_view(page, a, &saved, body);
     }
     body = body.child(prose(POS_PROSE));
     match &c.lines {
@@ -556,7 +556,7 @@ fn bars_and_line(
 }
 
 /// The saved lines: the shares, the lines by group, the double positive.
-fn saved_view(page: &Page, a: &Actions, saved: &PositiveFacts) -> View {
+fn saved_view(page: &Page, a: &Actions, saved: &PositiveFacts, head: View) -> View {
     let p = gp();
     let c = &page.g.cells;
     let lines: &[MarkerLine] = match &c.lines {
@@ -694,7 +694,7 @@ fn saved_view(page: &Page, a: &Actions, saved: &PositiveFacts) -> View {
     notes = notes.child(look_at_note(
         "Whether the line sits in the dip between dim and bright cells in both groups. A line inside one group’s bright cells moves its share a lot.",
     ));
-    column().gap(px(look::GAP_8)).child(split(results, notes))
+    split(page.wide, head, results, notes)
 }
 
 /// Each sample's shares: the record's, else those read for lines saved

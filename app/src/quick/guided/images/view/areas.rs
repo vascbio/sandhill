@@ -150,7 +150,7 @@ pub fn areas_body(page: &Page, a: &Actions) -> View {
         return body.child(counting);
     }
     if measured(page, &saved) && !g.editing {
-        return body.child(saved_view(page, a, &saved));
+        return saved_view(page, a, &saved, body);
     }
     match &g.lines {
         None if !g.loading => body.child(start(page, a, &saved)),
@@ -696,7 +696,7 @@ fn edge_row(
 // ---- Saved -----------------------------------------------------------------------
 
 /// The measured results beside their notes.
-fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
+fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts, head: View) -> View {
     let p = gp();
     let tables = match &page.g.areas.tables {
         Some((_, Ok(t))) => Some(t),
@@ -837,10 +837,7 @@ fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
         ),
     );
     results = results.children(super::squares::squares_section(page, a, saved));
-    column()
-        .gap(px(look::GAP_8))
-        .child(split(results, notes))
-        .children(super::qupath::export_card(page, a))
+    split(page.wide, head, results, notes).children(super::qupath::export_card(page, a))
 }
 
 /// "CD31: 540 and αSMA: 300, each from the no-primary control's tissue

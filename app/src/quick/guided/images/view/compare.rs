@@ -200,7 +200,7 @@ pub fn compare_body(page: &Page, a: &Actions) -> View {
     let done = facts::compare(page.analysis);
     let step = facts::step_of(page.analysis, GuidedStepId::CompareGroups);
     if !done.tests.is_empty() && !c.compare_change {
-        return body.child(results(page, a, &done, step));
+        return results(page, a, &done, step, body);
     }
     body = body.child(prose(PROSE)).child(
         t(test_sentence(page, c.test))
@@ -636,6 +636,7 @@ fn results(
     a: &Actions,
     done: &CompareFacts,
     step: Option<&sandhill_proto::GuidedStep>,
+    head: View,
 ) -> View {
     let mut res = column().gap(px(look::GAP_8));
     for test in &done.tests {
@@ -714,7 +715,7 @@ fn results(
     } else {
         "Whether one sample sits far from its group: each sample is a large dot, and a single one can move a small group’s mean."
     }));
-    split(res, notes)
+    split(page.wide, head, res, notes)
 }
 
 /// A test's sentence without the measure's name it starts with: the name

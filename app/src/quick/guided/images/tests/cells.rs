@@ -1517,6 +1517,7 @@ fn the_rail_says_cell_finding_is_being_added() {
         device: "This Mac",
         server: false,
         now_ms: 0,
+        wide: true,
         html: Default::default(),
     };
     assert_eq!(

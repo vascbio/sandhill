@@ -140,7 +140,7 @@ pub fn find_body(page: &Page, a: &Actions) -> View {
         body = body.child(trial_view(page, a, &find, trial));
     }
     if let Some(run) = find.full.as_ref() {
-        return body.child(done(page, a, run));
+        return done(page, a, run, body);
     }
     if find.trial.is_none() {
         body = body.child(
@@ -725,7 +725,7 @@ fn trial_view(page: &Page, a: &Actions, find: &FindFacts, trial: &CellRun) -> Vi
 }
 
 /// Found: the numbers, cells per field, and what to look at.
-fn done(page: &Page, a: &Actions, run: &CellRun) -> View {
+fn done(page: &Page, a: &Actions, run: &CellRun, head: View) -> View {
     let imaging = page.imaging;
     let role = |id: &str| imaging.fields.iter().find(|f| f.id == id).map(|f| f.role);
     let sample_fields: Vec<_> = run
@@ -871,7 +871,7 @@ fn done(page: &Page, a: &Actions, run: &CellRun) -> View {
             "The outlines, next, in Check the cells: patches from every sample, before anything is measured."
         },
     ));
-    split(results, notes)
+    split(page.wide, head, results, notes)
 }
 
 /// Sample fields with under a tenth of their sample's median: (field,

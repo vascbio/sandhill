@@ -16,11 +16,11 @@ use super::{
 use crate::look;
 use crate::quick::guided::finished;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, GUIDE_RAIL, GUIDE_RESULT_SPLIT, Shown, bold, column, input_problems, look_at_note,
-    number_tile, preview, prose, result_table, row, sample_checks, step_figures, t, text_tile,
+    GUIDE_PROSE, Shown, beside_notes, bold, column, input_problems, look_at_note, number_tile,
+    preview, prose, result_table, row, sample_checks, step_figures, t, text_tile,
 };
 use crate::quick::single_cell::{input_names, organism, read_samples, ready_before};
-use crate::quick::view::{GUIDE_FOLD, GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
+use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
 use crate::welcome::widgets::{self, Kind};
 use crate::workbench::Workbench;
 
@@ -231,31 +231,15 @@ fn before_run(s: &Shown, page: View, step: &GuidedStep) -> View {
 }
 
 /// What a step found, beside its checks (word for word, problems first)
-/// and what to look at; one under the other when the editor is narrow.
+/// and what to look at, which start beside the title; one under the
+/// other when the step is narrow (`beside_notes`, as in R).
 fn with_notes(s: &Shown, page: View, results: View, step: &GuidedStep) -> View {
     let notes = view()
         .min_w(px(0.0))
         .gap(px(look::GAP_8))
         .children((!step.checks.is_empty()).then(|| sample_checks(&step.checks)))
         .children(look_at(step).map(look_at_note));
-    let rail = if s.editor < GUIDE_FOLD {
-        0.0
-    } else {
-        GUIDE_RAIL
-    };
-    if s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT {
-        page.child(
-            view()
-                .flex_row()
-                .w_full()
-                .items_start()
-                .gap(px(look::GAP_12))
-                .child(results.flex_1().min_w(px(0.0)))
-                .child(notes.flex_shrink_0().w(percentage(0.4))),
-        )
-    } else {
-        page.child(results).child(notes)
-    }
+    beside_notes(s.notes_beside(), page, results, notes)
 }
 
 fn results() -> View {
@@ -304,11 +288,6 @@ fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         .iter()
         .map(|r| (r.sample.clone(), Some((r.cells, r.genes))))
         .collect();
-    let rail = if s.editor < GUIDE_FOLD {
-        0.0
-    } else {
-        GUIDE_RAIL
-    };
     body.child(crate::quick::samples::view::your_samples(
         &s.wb,
         &s.q,
@@ -316,7 +295,7 @@ fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         None,
         true,
         busy,
-        s.editor - 2.0 * look::PANE_PAD_X - rail,
+        s.step_width(),
     ))
     .child(line(organism(step, &read, &s.q.card), p.muted))
     .children(sentence(step))

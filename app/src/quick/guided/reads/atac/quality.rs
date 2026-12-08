@@ -22,7 +22,7 @@ use crate::quick::guided::reads::{
         scrolling_table, table_box, table_row, title,
     },
 };
-use crate::quick::guided::view::{column, look_at_note, prose, row, t, text_tile};
+use crate::quick::guided::view::{beside_notes, column, look_at_note, prose, row, t, text_tile};
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
 use crate::workbench::Workbench;
@@ -201,19 +201,7 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> V
     if one {
         body = body.child(mark_line(GuidedOutcome::Warning, ONE_SAMPLE, true));
     }
-    body = if page.wide {
-        body.child(
-            view()
-                .flex_row()
-                .w_full()
-                .items_start()
-                .gap(px(look::GAP_12))
-                .child(results.flex_1().min_w(px(0.0)))
-                .child(notes.flex_shrink_0().w(percentage(0.4))),
-        )
-    } else {
-        body.child(results).child(notes)
-    };
+    body = beside_notes(page.wide, body, results, notes);
     // A plan that asked for paired-end reads adds so to the line
     // (`docs/design/done/experiment-design-plan.md`, section 6).
     let planned_paired = wb.guided_analysis().is_some_and(|analysis| {

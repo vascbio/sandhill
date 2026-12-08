@@ -26,7 +26,7 @@ use crate::quick::guided::reads::view::{
 };
 use crate::quick::guided::reads::words::Device;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, bold, column, look_at_note, prose, result_table, row, t, text_tile,
+    GUIDE_PROSE, beside_notes, bold, column, look_at_note, prose, result_table, row, t, text_tile,
 };
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
@@ -1487,19 +1487,7 @@ fn done(page: &PipelinePage, a: &PipelineActions, body: View) -> View {
         notes = notes.child(ok_line(words::star_kept_line(index, &page.device, build)));
     }
     notes = notes.child(look_at_note(words::NEXT_STEP_NOTE));
-    let body = if page.wide {
-        body.child(
-            view()
-                .flex_row()
-                .w_full()
-                .items_start()
-                .gap(px(look::GAP_12))
-                .child(results.flex_1().min_w(px(0.0)))
-                .child(notes.flex_shrink_0().w(percentage(0.4))),
-        )
-    } else {
-        body.child(results).child(notes)
-    };
+    let body = beside_notes(page.wide, body, results, notes);
     body.children(kept(page, a))
 }
 

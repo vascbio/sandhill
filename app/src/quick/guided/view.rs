@@ -32,9 +32,14 @@ use crate::workbench::Workbench;
 
 /// The rail of steps beside the open one (`look::GUIDE_RAIL`).
 pub const GUIDE_RAIL: f32 = 232.0;
-/// Finished steps put their notes beside the results above this content
-/// width (`look::GUIDE_RESULT_SPLIT`).
+/// Finished steps put their notes beside the results from this step width
+/// (`look::GUIDE_RESULT_SPLIT`); a narrower step puts them under the
+/// results ([`notes_beside`]).
 pub const GUIDE_RESULT_SPLIT: f32 = 760.0;
+/// The notes column's share of the step's width beside the results
+/// (Juanjose, 2026-12-07, Q919, `docs/design/done/guide-side-columns-plan.md`;
+/// 40% before).
+pub const GUIDE_NOTES_SHARE: f32 = 0.3;
 /// A result number's tile (`look::GUIDE_TILE`).
 pub const GUIDE_TILE: f32 = 88.0;
 /// Explanations' widest (`look::GUIDE_PROSE`).
@@ -70,6 +75,68 @@ impl Shown {
     fn narrow(&self) -> bool {
         self.editor < GUIDE_FOLD
     }
+
+    /// The open step's width ([`step_width`]).
+    pub fn step_width(&self) -> f32 {
+        step_width(self.editor)
+    }
+
+    /// A finished step's notes sit beside its results ([`notes_beside`]).
+    pub fn notes_beside(&self) -> bool {
+        notes_beside(self.step_width())
+    }
+}
+
+/// The open step's width in an editor `editor` wide: the room right of
+/// the step list, which folds into a row of chips below [`GUIDE_FOLD`],
+/// inside the step's padding.
+pub fn step_width(editor: f32) -> f32 {
+    let rail = if editor < GUIDE_FOLD { 0.0 } else { GUIDE_RAIL };
+    editor - rail - 2.0 * look::PANE_PAD_X
+}
+
+/// A finished step's notes sit beside its results in a step `step` wide,
+/// and go under them in a narrower one (Juanjose, 2026-12-07, Q919).
+pub fn notes_beside(step: f32) -> bool {
+    step >= GUIDE_RESULT_SPLIT
+}
+
+/// A finished step beside its notes (Juanjose, 2026-12-07, Q919, and for
+/// the immunofluorescence Guide the same day). `head` (the step's title
+/// and its opening lines) and `results` share the middle column, which
+/// wraps them at its width and clips anything wider, so nothing is drawn
+/// over the notes. The notes (the checks, warnings first, and What to
+/// look at) take a right column of [`GUIDE_NOTES_SHARE`] of the step,
+/// from the title down. When `beside` is false (a step narrower than
+/// [`GUIDE_RESULT_SPLIT`]) the notes go under the results. What a caller
+/// adds after it goes under both columns.
+pub fn beside_notes(beside: bool, head: View, results: View, notes: View) -> View {
+    if !beside {
+        return head.child(results).child(notes);
+    }
+    column().w_full().child(
+        view()
+            .flex_row()
+            .w_full()
+            .items_start()
+            .gap(px(look::GAP_12))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .test_id("guide-step-middle")
+                    .child(head.child(results)),
+            )
+            .child(
+                view()
+                    .flex_shrink_0()
+                    .w(percentage(GUIDE_NOTES_SHARE))
+                    .min_w(px(0.0))
+                    .test_id("guide-step-notes")
+                    .child(notes),
+            ),
+    )
 }
 
 /// What a step is for, on its line before it runs.
@@ -410,7 +477,17 @@ pub fn text_tile(label: &'static str, value: String, color: AdaptiveColor) -> Vi
         .child(t(label))
 }
 
-/// Two figures to a row, no wider than two thumbnails.
+/// A figure's cell in [`plot_grid`]: its thumbnail and its name under it.
+pub(crate) fn figure_cell() -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .gap(px(look::GAP_4))
+        .p(px(look::GAP_4))
+}
+
+/// Two figures to a row, no wider than two thumbnails (each at most
+/// `FIGURE_MAX_WIDTH`, Juanjose, 2026-12-07, Q920).
 pub fn plot_grid(cells: Vec<View>) -> View {
     let mut grid = view()
         .flex_row()
@@ -470,12 +547,7 @@ pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> V
     let name = t(figure.label.clone())
         .number_of_lines(1)
         .text_overflow(nsh_core::EllipsizeMode::Tail);
-    let mut cell = view()
-        .w_full()
-        .min_w(px(0.0))
-        .gap(px(look::GAP_4))
-        .p(px(look::GAP_4))
-        .child(figures::thumbnail(wb, step, &figure.file, &figure.label));
+    let mut cell = figure_cell().child(figures::thumbnail(wb, step, &figure.file, &figure.label));
     match options {
         Some(own) => {
             let open = wb.clone();
@@ -1268,7 +1340,6 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                         .collect()
                 });
             let rows: Vec<_> = names.into_iter().map(|name| (name, None)).collect();
-            let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
             return column()
                 .child(reads::view::title("Your samples"))
                 .child(line(reads::cells::SAMPLE_WAIT, p.muted))
@@ -1279,7 +1350,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                     None,
                     true,
                     q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some(),
-                    s.editor - 2.0 * look::PANE_PAD_X - rail,
+                    s.step_width(),
                 ));
         }
         GuidedStepId::Samples if reads::is_reads(&s.analysis) && !reads::counted(&s.analysis) => {
@@ -1436,20 +1507,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 .gap(px(look::GAP_8))
                 .children(guide_checks(step, true))
                 .children(notes.map(look_at_note));
-            let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
-            if s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT {
-                header.child(
-                    view()
-                        .flex_row()
-                        .w_full()
-                        .items_start()
-                        .gap(px(look::GAP_12))
-                        .child(body.flex_1().min_w(px(0.0)))
-                        .child(notes_col.flex_shrink_0().w(percentage(0.4))),
-                )
-            } else {
-                header.child(body).child(notes_col)
-            }
+            beside_notes(s.notes_beside(), header, body, notes_col)
         } else {
             header.child(body)
         };
@@ -1507,7 +1565,6 @@ fn bulk_samples_while_counting(s: &Shown) -> View {
         .map(|name| (name, None))
         .collect();
     let busy = s.q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some();
-    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
     column()
         .child(reads::view::title("Your samples"))
         .child(prose(explanation(GuidedStepId::Samples, false)))
@@ -1524,7 +1581,7 @@ fn bulk_samples_while_counting(s: &Shown) -> View {
             Some(reads::words::symbols_wait(selection)),
             false,
             busy,
-            s.editor - 2.0 * look::PANE_PAD_X - rail,
+            s.step_width(),
         ))
 }
 
@@ -2793,7 +2850,6 @@ pub fn samples_table(s: &Shown) -> View {
     let Some(counts) = super::counts_table(&s.q) else {
         return view();
     };
-    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
     crate::quick::samples::view::your_samples(
         &s.wb,
         &s.q,
@@ -2801,7 +2857,7 @@ pub fn samples_table(s: &Shown) -> View {
         Some(counts),
         false,
         s.busy(),
-        s.editor - 2.0 * look::PANE_PAD_X - rail,
+        s.step_width(),
     )
 }
 
@@ -3382,12 +3438,11 @@ fn atac_quality(s: &Shown, footer: bool) -> View {
         .map_or(sandhill_proto::ReadsOrganism::Human, |r| {
             r.selection.organism
         });
-    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
     let page = atac::quality::Page {
         report: quality.as_ref(),
         pipeline: &guide.pipeline,
         samples: &samples,
-        wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
+        wide: s.notes_beside(),
         organism,
         error: guide.atac.quality_error.as_deref(),
     };
@@ -3520,7 +3575,6 @@ fn count_page<'a>(
             })
         })
         .flatten();
-    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
     Some(reads::view::CountPage {
         device: reads::words::Device { label, mac },
         organism: r.selection.organism,
@@ -3538,7 +3592,7 @@ fn count_page<'a>(
         cells_loaded: s.wb.guide.reads_cells_loaded,
         genes,
         reads_bytes: included.iter().map(|x| reads::words::sample_bytes(x)).sum(),
-        wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
+        wide: s.notes_beside(),
         way_line: !reads::is_cell_reads(&s.analysis) && !mac && !showing.two && !guide.started(),
         pills: showing
             .two
@@ -3705,7 +3759,6 @@ fn pipeline_page<'a>(
     } else {
         guide.pipeline.quality.clone()
     };
-    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
     Some(reads::pipeline::view::PipelinePage {
         device: reads::words::Device { label, mac: false },
         organism,
@@ -3725,7 +3778,7 @@ fn pipeline_page<'a>(
         finished: record.is_some_and(|p| p.counts.is_some() || is_atac && p.atac.is_some()),
         cores: s.wb.guide.reads_cores,
         genes,
-        wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
+        wide: s.notes_beside(),
         pills: showing
             .two
             .then(|| pills_note(&s.analysis, guide, Way::Pipeline, false)),
@@ -3906,7 +3959,6 @@ fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
     let leave_out = quality_step
         .filter(|q| !q.left_out.is_empty() || s.q.leaving_out.is_some())
         .map(|q| leave_out_row(s, q, s.busy()));
-    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
     let report = shown.as_ref().and_then(|(q, _)| q.multiqc_report.clone());
     let page = reads::quality::QualityPage {
         route: if reads::is_cell_reads(&s.analysis) {
@@ -3940,7 +3992,7 @@ fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
             .flat_map(|reads| &reads.selection.samples)
             .filter_map(|row| Some((row.name.clone(), row.sample_name.clone()?)))
             .collect(),
-        wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
+        wide: s.notes_beside(),
     };
     // The plan's notes (stranded, the reads' median) come first; today's
     // checks still decide warnings (section 6).

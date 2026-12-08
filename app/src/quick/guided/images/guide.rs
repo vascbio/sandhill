@@ -28,6 +28,7 @@ pub fn with_page<R>(s: &Shown, f: impl FnOnce(&Page) -> R) -> Option<R> {
         device: &device,
         server: s.wb.host != LOCAL,
         now_ms: now_ms(),
+        wide: s.notes_beside(),
         html: pages::HtmlRun {
             html: s
                 .q

@@ -228,11 +228,6 @@ pub fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         .iter()
         .map(|r| (r.sample.clone(), Some((r.cells, r.genes))))
         .collect();
-    let rail = if s.editor < crate::quick::view::GUIDE_FOLD {
-        0.0
-    } else {
-        crate::quick::guided::view::GUIDE_RAIL
-    };
     let list = crate::quick::samples::view::your_samples(
         &s.wb,
         &s.q,
@@ -240,7 +235,7 @@ pub fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         None,
         true,
         busy,
-        s.editor - 2.0 * look::PANE_PAD_X - rail,
+        s.step_width(),
     );
     body.child(list)
         .child(line(organism(step, &read, &s.q.card), p.muted))

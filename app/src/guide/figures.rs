@@ -15,8 +15,11 @@ use sandhill_proto::{Call, FileBytes, GuidedStep, GuidedStepId};
 use crate::look::{self, palette};
 use crate::workbench::Workbench;
 
-/// The widest a figure's thumbnail is drawn, and its box's shape.
-pub const FIGURE_MAX_WIDTH: f32 = 280.0;
+/// The widest a figure's thumbnail is drawn, and its box's shape: two to
+/// a row, each as wide as the step's middle column allows, up to the
+/// size the Options… panel draws them (Juanjose, 2026-12-07, Q920,
+/// replacing 280).
+pub const FIGURE_MAX_WIDTH: f32 = 560.0;
 pub const FIGURE_RATIO: f32 = 4.0 / 3.0;
 /// Larger files are not read for a thumbnail.
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -323,17 +326,7 @@ pub fn thumbnail(wb: &Workbench, id: GuidedStepId, file: &str, title: &str) -> V
     let shown = wb.guide.figures.get(id, file);
     let open_wb = wb.clone();
     let open_file = file.to_string();
-    let frame = view()
-        .w_full()
-        .max_w(px(FIGURE_MAX_WIDTH))
-        .aspect_ratio(FIGURE_RATIO)
-        .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
-        .border_color(p.line)
-        .bg(p.panel)
-        .overflow_hidden()
-        .items_center()
-        .justify_center()
+    let frame = frame()
         .cursor_pointer()
         .tooltip(look::tip(title))
         .test_id(&format!("guide-figure-{file}"))
@@ -354,6 +347,23 @@ pub fn thumbnail(wb: &Workbench, id: GuidedStepId, file: &str, title: &str) -> V
                 .px(px(look::GAP_8)),
         ),
     }
+}
+
+/// A thumbnail's box: as wide as its cell, at most [`FIGURE_MAX_WIDTH`],
+/// in the figures' shape, the picture centred in it.
+pub fn frame() -> View {
+    let p = palette();
+    view()
+        .w_full()
+        .max_w(px(FIGURE_MAX_WIDTH))
+        .aspect_ratio(FIGURE_RATIO)
+        .rounded(px(look::CONTROL_RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.panel)
+        .overflow_hidden()
+        .items_center()
+        .justify_center()
 }
 
 #[cfg(test)]

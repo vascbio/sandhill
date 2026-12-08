@@ -20,7 +20,7 @@ use super::pipeline::words::curly;
 use super::view::{Act, act, cell, cell_text, footer_bar, mark_line, table_box, table_row, title};
 use crate::look;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, bold, column, look_at_note, plot_grid, prose, row, t, text_tile,
+    GUIDE_PROSE, beside_notes, bold, column, look_at_note, plot_grid, prose, row, t, text_tile,
 };
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
@@ -564,19 +564,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
         } else {
             LOOK_QUICK
         }));
-    body = if wide {
-        body.child(
-            view()
-                .flex_row()
-                .w_full()
-                .items_start()
-                .gap(px(look::GAP_12))
-                .child(results.flex_1().min_w(px(0.0)))
-                .child(notes.flex_shrink_0().w(percentage(0.4))),
-        )
-    } else {
-        body.child(results).child(notes)
-    };
+    body = beside_notes(wide, body, results, notes);
     body = body.child(table(quality, route));
     if quality.multiqc_report.is_some() {
         body = body.child(

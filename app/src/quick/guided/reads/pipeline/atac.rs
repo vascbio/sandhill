@@ -15,7 +15,9 @@ use crate::quick::guided::reads::{
     view::{act, mark_line, muted, ok_line, top},
     words::{Device, reads_cell, threshold},
 };
-use crate::quick::guided::view::{column, look_at_note, result_table, row, t, text_tile};
+use crate::quick::guided::view::{
+    beside_notes, column, look_at_note, result_table, row, t, text_tile,
+};
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{gp, small_button};
 use crate::units::duration;
@@ -597,19 +599,7 @@ pub(super) fn handover(
             notes = notes.child(ok_line(REGIONS_NOTE));
         }
         notes = notes.child(look_at_note(NEXT));
-        body = if page.wide {
-            body.child(
-                view()
-                    .flex_row()
-                    .w_full()
-                    .items_start()
-                    .gap(px(crate::look::GAP_12))
-                    .child(results.flex_1().min_w(px(0.0)))
-                    .child(notes.flex_shrink_0().w(percentage(0.4))),
-            )
-        } else {
-            body.child(results).child(notes)
-        };
+        body = beside_notes(page.wide, body, results, notes);
     }
     for missing in &state.missing_samples {
         let reason = state

@@ -16,7 +16,7 @@ use super::{Matching, ReadsGuide, cells, reference_send, references};
 use crate::icons::{icon, picture};
 use crate::look;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, bold, check_line, column, prose, result_table, row, t, text_tile,
+    GUIDE_PROSE, beside_notes, bold, check_line, column, prose, result_table, row, t, text_tile,
 };
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
@@ -2151,19 +2151,7 @@ fn done(page: &CountPage, a: &CountActions, body: View) -> View {
         ));
     }
     notes = notes.child(ok_line(words::COUNTS_ROUNDED));
-    if page.wide {
-        body.child(
-            view()
-                .flex_row()
-                .w_full()
-                .items_start()
-                .gap(px(look::GAP_12))
-                .child(results.flex_1().min_w(px(0.0)))
-                .child(notes.flex_shrink_0().w(percentage(0.4))),
-        )
-    } else {
-        body.child(results).child(notes)
-    }
+    beside_notes(page.wide, body, results, notes)
 }
 
 /// Count the reads' footer: the line, then Change… and the verb, Show

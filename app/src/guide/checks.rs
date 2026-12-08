@@ -1403,6 +1403,7 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
                         device: "",
                         server: false,
                         now_ms: 0,
+                        wide: true,
                         html: Default::default(),
                     };
                     corrections::card_settings(&page, arg)

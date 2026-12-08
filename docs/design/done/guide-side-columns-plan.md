@@ -2,7 +2,8 @@
 
 A plan, with drawings, for giving the Guide's open step more room. Drawn
 on 2026-12-07 in two rounds. **Approved by Juanjose on 2026-12-07 (Q919,
-Q920); not built yet.** He turned down the first round's four layouts
+Q920), with the immunofluorescence Guide added the same day; built
+2026-12-07** (see "As built"). He turned down the first round's four layouts
 the same day. The second round keeps the steps where they are, narrows
 the Guide's right column to 30% with a fix that keeps the middle
 column's text out of it, and lets the figures grow when the middle
@@ -25,6 +26,16 @@ Both recommended answers:
   30% column they are 261 points at 1512 with the AI shown (today 222),
   417 with the AI hidden and 513 at 2560 with the AI shown (today 269 at
   both).
+
+## Juanjose's addition (2026-12-07)
+
+> 免疫荧光向导的右边栏也改成 30%
+
+The immunofluorescence Guide's right column is 30% too. Its notes are
+no longer a fixed 300-point column: they follow the same rule as the
+other Guides (30% of the step from the title down, under the results
+below a 760-point step). Its comparison figures share the figure grid
+and grow with it.
 
 ## Juanjose's answer to the first round (2026-12-07)
 
@@ -101,9 +112,10 @@ wider than it would be drawn over the notes.
 3. **Below 760 points of step width the notes go under the results**, as
    today (see "When the window is too narrow").
 
-The immunofluorescence Guide already lays out its notes another way: a
-fixed 300-point column that goes under the results when they would be
-narrower than 420 points (`images/view/mod.rs`, `split`).
+The immunofluorescence Guide laid out its notes another way: a fixed
+300-point column that went under the results when they would be
+narrower than 420 points (`images/view/mod.rs`, `split`). Juanjose's
+addition the same day moved it to the same rule as the other Guides.
 
 ## The right column's width: four choices (A chosen)
 
@@ -209,9 +221,9 @@ he saw the overflow wasn't the one drawn.
 
   It takes the step's opening lines into the middle column, gives the
   right column 30% of the step, clips the middle column, and puts the
-  notes under the results below a 760-point step. The immunofluorescence
-  Guide's own notes column (`split`, a fixed 300 points) is not part of
-  this.
+  notes under the results below a 760-point step. With Juanjose's
+  addition, the immunofluorescence Guide's `split` (a fixed 300 points
+  until then) uses it too.
 - **The reads pages' `wide` test** (today the 760-point
   `GUIDE_RESULT_SPLIT`) follows the same rule.
 - **The figures (Q920 A)** are held at 280 points in three places, all
@@ -228,6 +240,41 @@ he saw the overflow wasn't the one drawn.
 - **Docs:** the decision is already in the Guide paragraph of
   `docs/decisions/window.md`; the build changes it only where it builds
   something different.
+
+## As built (2026-12-07)
+
+- **One function, `beside_notes`** in `app/src/quick/guided/view.rs`,
+  lays out a finished step beside its notes. It puts the step's title
+  and opening lines with the results in the middle column, which clips,
+  and gives the notes 30% of the step (`GUIDE_NOTES_SHARE`) from the
+  title down; below a 760-point step (`notes_beside`) the notes go under
+  the results. What a caller adds after it (a reads page's table, the
+  pipeline's kept files, the QuPath card) stays under both columns.
+  `Shown::step_width` and `Shown::notes_beside` hold the width rule that
+  was repeated in about ten places.
+- **Where it is used:** `step_body` (the R Guides), the Python Guide's
+  `with_notes`, the five reads pages, and the immunofluorescence
+  Guide's `split` (Find the cells, Positive cells, Positive areas and
+  Compare groups), whose pages now pass their title and opening lines
+  in. The immunofluorescence notes keep their own order.
+- **Figures:** `FIGURE_MAX_WIDTH` is 560 (`app/src/guide/figures.rs`);
+  `plot_grid` and the ATAC-seq charts read it. Two to a row, each 49% of
+  a row of at most 1126 points less its cell's padding, so the widest
+  picture is about 544 points (a 2560-point window with the AI hidden).
+- **Sharpness:** a picture 544 points wide needs 1088 pixels on a
+  Retina screen. The figures R draws from saved tables are 1600 pixels
+  wide or more (200 dpi), the bulk read-quality pictures at least 1200,
+  Python's at 300 dpi at least 1890, the immunofluorescence SuperPlots
+  1500, and the ATAC-seq charts are drawn as SVG. The narrowest are the
+  single-cell barcode rank and library pictures, 1100 pixels, still
+  enough; no size was changed.
+- **Tests:** `app/src/quick/guided/notes_column_tests.rs` draws the
+  layout without a window at the steps of 1470 and 1512 points with the
+  AI shown, 1512 with it hidden, 2560 with and without the AI, and at 759
+  and 760 points, through both `beside_notes` and the immunofluorescence
+  `split`. It checks the 30% column, the notes beside the title, the
+  long single-cell line and Locate… inside the middle column, the switch
+  at 760, and each figure's width.
 
 ## Drawings
 

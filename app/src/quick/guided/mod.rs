@@ -17,6 +17,8 @@ pub mod stopped;
 pub mod view;
 
 #[cfg(test)]
+mod notes_column_tests;
+#[cfg(test)]
 mod state_tests;
 
 use sandhill_proto::{

@@ -388,6 +388,7 @@ fn Shown() -> impl IntoElement {
         device: if server { "lab-server" } else { "This Mac" },
         server,
         now_ms: 0,
+        wide: true,
         html: Default::default(),
     };
     let (body, footer) = match step {

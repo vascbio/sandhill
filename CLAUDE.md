@@ -84,14 +84,16 @@ like PR and CI.
   factor open everywhere (FOXA1 in LNCaP) shows; approved by Juanjose on
   2026-12-07 (Q903–Q908). Drawing in
   `docs/design/ui/motifs-against-the-genome/`.
-- `docs/design/guide-side-columns-plan.md`: more room for the Guide's
-  open step: the right column (a finished step's checks and What to
-  look at) narrowed from 40% to 30% of the step and starting at the
-  step's title, so the middle column's text no longer runs into it,
-  and figures that grow with the middle column, two to a row, each at
-  most 560 points; approved by Juanjose on 2026-12-07 (Q919, Q920),
-  after he turned down the first round's four layouts the same day.
-  Drawings in `docs/design/ui/guide-side-columns/`.
+- `docs/design/done/guide-side-columns-plan.md`: more room for the
+  Guide's open step: the right column (a finished step's checks and
+  What to look at) narrowed from 40% to 30% of the step and starting
+  at the step's title, so the middle column's text no longer runs into
+  it, and figures that grow with the middle column, two to a row, each
+  at most 560 points; approved by Juanjose on 2026-12-07 (Q919, Q920),
+  after he turned down the first round's four layouts the same day,
+  with the immunofluorescence Guide's notes column moved to the same
+  30% rule, and built the same day. Drawings in
+  `docs/design/ui/guide-side-columns/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

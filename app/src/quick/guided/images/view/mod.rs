@@ -55,6 +55,8 @@ pub struct Page<'a> {
     pub device: &'a str,
     pub server: bool,
     pub now_ms: i64,
+    /// A finished step's notes sit beside its results (`Shown::notes_beside`).
+    pub wide: bool,
     /// The report's HTML, made with the Guide's own report call.
     pub html: HtmlRun,
 }
@@ -708,17 +710,13 @@ pub fn makes(groups: &[(&str, &[(&str, &str)])]) -> View {
     v
 }
 
-/// Results beside their notes, wrapping under them when narrow (the
-/// drawings' `gsplit`).
-pub fn split(results: View, notes: View) -> View {
-    view()
-        .flex_row()
-        .flex_wrap()
-        .items_start()
-        .w_full()
-        .gap(px(look::GAP_12))
-        .child(results.flex_1().min_w(px(420.0)))
-        .child(notes.w(px(300.0)).flex_none())
+/// The step's title and opening lines (`head`) and its results beside
+/// their notes, as in the other Guides (`beside_notes`): the notes take
+/// 30% of the step from the title down, and go under the results in a
+/// step narrower than 760 points (Juanjose, 2026-12-07, replacing a fixed
+/// 300-point column that wrapped under results narrower than 420).
+pub fn split(wide: bool, head: View, results: View, notes: View) -> View {
+    crate::quick::guided::view::beside_notes(wide, head, results, notes)
 }
 
 /// A colour square for a channel.
