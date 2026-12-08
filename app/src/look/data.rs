@@ -2,7 +2,7 @@
 //! `docs/design/look-refresh-plan.md`, "Data Explorer colours";
 //! `docs/design/ui/look-refresh/data-colours-page.html`): a colour per type
 //! on the badge, the little chart and the folded histogram, and the plot
-//! style's D3 colours for a category's values.
+//! style's group colours for a category's values.
 
 use nsh_core::prelude::*;
 
@@ -102,20 +102,19 @@ pub const HIDDEN: f32 = 0.4;
 /// type's colour.
 pub const MOST_VALUES: usize = 20;
 
-/// The plot style's D3 colours (ggsci's category10, then category20's
-/// paler ten), each moved only as far as 3:1 on the panel needs (lighter
-/// in dark, darker in light), hue and chroma kept: light, dark.
+/// NPG for the first ten values, then D3 category20's paler ten.
+/// The colours are adjusted for contrast against the light and dark panes.
 const VALUES: [(u32, u32); MOST_VALUES] = [
-    (0x1F77B4, 0x59AAEB),
-    (0xB65802, 0xFE8321),
-    (0x03850C, 0x4ABA48),
-    (0xD62728, 0xFE7E72),
-    (0x8B5EB3, 0xBE90EA),
-    (0x8C564B, 0xD19689),
-    (0xB44C96, 0xEC7FCA),
-    (0x737373, 0xA3A3A3),
-    (0x767603, 0xBCBD22),
-    (0x027E8A, 0x17BECF),
+    (0xE64B35, 0xE64B35),
+    (0x269DB6, 0x4DBBD5),
+    (0x00A087, 0x00A087),
+    (0x3C5488, 0x4B6499),
+    (0xCD795F, 0xF39B7F),
+    (0x838FB2, 0x8491B4),
+    (0x5C9B8D, 0x91D1C2),
+    (0xDC0000, 0xDC0000),
+    (0x7E6148, 0x7E6148),
+    (0xA08D76, 0xB09C85),
     (0x7C93B2, 0xAEC7E8),
     (0xC3823F, 0xFFBB78),
     (0x5CA04E, 0x98DF8A),
@@ -233,10 +232,9 @@ mod tests {
     }
 
     /// The value colours reach 3:1 on the pane (the paler ten in light 2:1,
-    /// being paler by design); in light blue, red and brown are exactly
-    /// D3's; in dark each paler value stays lighter than its partner.
+    /// being paler by design). NPG colours that already read stay exact.
     #[test]
-    fn value_colours_are_d3_moved_only_to_read() {
+    fn value_colours_are_npg_then_d3_moved_only_to_read() {
         for (i, (light, dark)) in VALUES.iter().enumerate() {
             let floor = if i < 10 { 3.0 } else { 2.0 };
             let on_light = contrast(rgb(*light), rgb(PANE.0));
@@ -244,16 +242,15 @@ mod tests {
             assert!(on_light >= floor, "{i}: {on_light}");
             assert!(on_dark >= 3.0, "{i}: {on_dark}");
         }
-        for (i, d3) in [(0, 0x1F77B4), (3, 0xD62728), (5, 0x8C564B)] {
-            assert_eq!(VALUES[i].0, d3);
+        for (i, code) in sandhill_proto::NPG_GROUPS.iter().enumerate() {
+            let base = sandhill_proto::parse_colour(code).unwrap().as_u32();
+            for (pane, actual) in [(PANE.0, VALUES[i].0), (PANE.1, VALUES[i].1)] {
+                if contrast(rgb(base), rgb(pane)) >= 3.0 {
+                    assert_eq!(actual, base);
+                }
+            }
         }
-        for i in 0..10 {
-            let (base, paler) = (
-                luminance(rgb(VALUES[i].1)),
-                luminance(rgb(VALUES[i + 10].1)),
-            );
-            assert!(paler > base, "{i}");
-        }
+        assert_eq!(VALUES[10], (0x7C93B2, 0xAEC7E8));
     }
 
     /// A value's colour is its place in the plot order; none past twenty,
@@ -268,8 +265,8 @@ mod tests {
         assert!(value_colour(MOST_VALUES).is_none());
         let many: Vec<String> = (0..=MOST_VALUES).map(|i| i.to_string()).collect();
         assert_eq!(colour_of(&many, "0"), None);
-        assert_eq!(value_colour(0).unwrap().light, hex(0x1F77B4));
-        assert_eq!(value_colour(0).unwrap().dark, hex(0x59AAEB));
+        assert_eq!(value_colour(0).unwrap().light, hex(0xE64B35));
+        assert_eq!(value_colour(0).unwrap().dark, hex(0xE64B35));
     }
 
     /// The selection's tints are 2026-11-14's (`#14284426` and `#8dacd540`

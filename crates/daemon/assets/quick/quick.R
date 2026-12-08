@@ -969,12 +969,15 @@ sandhill_quick <- local({
       scale <- switch(aesthetic, fill = ggplot2::scale_fill_manual, colour = ggplot2::scale_colour_manual)
       return(scale(values = own, ...))
     }
+    if (!is.null(groups)) {
+      return(ggplot2::discrete_scale(aesthetic, palette = default_group_colours, na.value = "grey50", ...))
+    }
     if (pubomixr_style_loaded()) {
       scale <- switch(aesthetic, fill = PubOmixR::scale_fill_pubomixr, colour = PubOmixR::scale_colour_pubomixr)
-      return(scale(if (is.null(groups)) "change" else "groups", ...))
+      return(scale("change", ...))
     }
     scale <- switch(aesthetic, fill = ggplot2::scale_fill_manual, colour = ggplot2::scale_colour_manual)
-    scale(values = if (is.null(groups)) change_palette() else group_palette(groups), ...)
+    scale(values = change_palette(), ...)
   }
 
   # Use a temporary file on the same filesystem so an existing destination
@@ -1425,10 +1428,10 @@ sandhill_quick <- local({
   }
 
   default_group_colours <- function(n) {
-    if (pubomixr_style_loaded()) {
+    if (isNamespaceLoaded("PubOmixR") && numeric_version(getNamespaceVersion("PubOmixR")) >= "0.3.5") {
       PubOmixR::pubomixr_palette(n = n)
     } else if (n <= 10L) {
-      ggsci::pal_d3("category10")(max(n, 1L))[seq_len(n)]
+      ggsci::pal_npg("nrc")(max(n, 1L))[seq_len(n)]
     } else {
       c(ggsci::pal_d3("category20")(20L), if (n > 20L) grDevices::hcl.colors(n - 20L, "Dark 3"))[seq_len(n)]
     }
@@ -2974,7 +2977,7 @@ sandhill_quick <- local({
     reason_plot <- function(title, selected = all_cells) {
       scop::CellStatPlot(plotted, stat.by = "CellQC", group.by = "sample", cells = selected,
                         plot_type = "bar", stat_type = "count", keep_empty = TRUE,
-                        palette = "d3-category10", title = title, xlab = "Sample", ylab = "Cells",
+                        palcolor = group_palette(plotted[[]]$CellQC), title = title, xlab = "Sample", ylab = "Cells",
                         legend.position = "none", force = TRUE)
     }
     outcomes <- if (length(present)) {
@@ -4017,9 +4020,11 @@ sandhill_quick <- local({
     } else {
       tab$Groups <- paste("Higher in", if (direction == "up") higher else lower)
     }
+    colours <- if (gsea) group_palette(factor(tab$Groups, levels = unique(tab$Groups)))
     scop::EnrichmentPlot(res = list(enrichment = tab), db = db, plot_type = if (gsea) "bar" else "dot",
                          split_by = "Groups", color_by = "Groups", padjustCutoff = cutoff,
-                         palette = "d3-category10", seed = 42L, verbose = FALSE) + ggplot2::labs(title = title)
+                         palette = "d3-category10", palcolor = colours, seed = 42L, verbose = FALSE) +
+      ggplot2::labs(title = title)
   }
 
   sc_pathways <- function(request, render) {

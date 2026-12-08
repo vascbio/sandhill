@@ -277,7 +277,7 @@ capture <- function(f) { kept <- NULL; f(function(plot, ...) kept <<- plot); kep
 colour_of <- function(p, aesthetic) {
   built <- ggplot2::ggplot_build(p)
   layer <- Filter(function(d) aesthetic %in% names(d) && "group" %in% names(d), built$data)[[1L]]
-  # ggsci writes D3's colours with their alpha (1F77B4FF).
+  # ggsci can append an alpha channel to its colour codes.
   unique(toupper(substr(layer[[aesthetic]], 1L, 7L)))
 }
 "#;
@@ -307,14 +307,25 @@ stopifnot(identical(unname(bands$Group[c("Vehicle", "R1881")]), c("#0072B2", "#D
 s$colours$scheme <- "own"
 s$colours$groups <- list(list("R1881", "#7B3294"))
 pca <- capture(function(render) q$expression_plots("pca", tab, s, render))
-stopifnot(identical(sort(colour_of(pca, "colour")), sort(c("#1F77B4", "#7B3294"))))
+stopifnot(identical(sort(colour_of(pca, "colour")), sort(c("#E64B35", "#7B3294"))))
 # A script's named colours read the same.
 s$colours$groups <- list(R1881 = "#7B3294", Vehicle = "#009E73")
 sizes <- capture(function(render) q$expression_plots("library_sizes", tab, s, render))
 stopifnot(identical(sort(colour_of(sizes, "fill")), sort(c("#009E73", "#7B3294"))))
-# None: Sandhill's D3 colours, as before.
+# None: Sandhill's NPG colours, with the same cutoff for colour and fill.
 pca <- capture(function(render) q$expression_plots("pca", tab, quality, render))
-stopifnot(identical(sort(colour_of(pca, "colour")), sort(c("#1F77B4", "#FF7F0E"))))
+stopifnot(identical(sort(colour_of(pca, "colour")), sort(c("#E64B35", "#4DBBD5"))))
+npg <- ggsci::pal_npg("nrc")(10L)
+d3 <- ggsci::pal_d3("category20")(20L)
+for (expected in list(npg, d3[1:11], c(d3, grDevices::hcl.colors(2L, "Dark 3")))) {
+  groups <- factor(sprintf("Group %02d", seq_along(expected)))
+  stopifnot(identical(unname(q$group_palette(groups)), expected))
+  for (aesthetic in c("colour", "fill")) {
+    scale <- q$plot_scale(aesthetic, groups)
+    scale$train(groups)
+    stopifnot(identical(scale$map(groups), expected))
+  }
+}
 # The heatmap of changed genes: 10 on each side, no gene names, the
 # project's colours for its scale and its band.
 utils::write.csv(data.frame(gene_id = genes, gene_symbol = c("KLK3", "TMPRSS2", sprintf("LNC%03d", 3:n)),
@@ -577,7 +588,7 @@ for (plot in c("pca", "library_sizes")) {
   draw(plot, "counts", quality, paste0(plot, "-none"))
   s <- quality
   s$colours <- as.list(written)
-  s$colours$groups <- list(Vehicle = "#1F77B4", R1881 = "#FF7F0E")
+  s$colours$groups <- list(Vehicle = "#E64B35", R1881 = "#4DBBD5")
   draw(plot, "counts", s, paste0(plot, "-written"))
   stopifnot(same(paste0(plot, "-none"), paste0(plot, "-written")))
 }
@@ -904,11 +915,11 @@ fn whole_number_aligned_shares_keep_the_pipelines_read_pairs_bars() {
         String::from_utf8_lossy(&out.stderr)
     );
     let svg = std::fs::read_to_string(at.join("read-pairs-per-sample.png")).unwrap();
-    // The group's blue fills its legend key and each of the three bars.
-    let blue = svg
-        .matches("fill=\"rgb(12.156863%, 46.666667%, 70.588235%)\"")
+    // NPG's first colour fills the legend key and each of the three bars.
+    let fills = svg
+        .matches("fill=\"rgb(90.196078%, 29.411765%, 20.784314%)\"")
         .count();
-    assert_eq!(blue, 4, "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(fills, 4, "{}", String::from_utf8_lossy(&out.stderr));
 }
 
 /// Q874 in the daemon with a real IRkernel: the plot window's Save on Read

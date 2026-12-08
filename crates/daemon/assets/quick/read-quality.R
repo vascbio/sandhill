@@ -17,9 +17,12 @@ args <- commandArgs(TRUE)
 d <- read.delim(args[1], quote = "", check.names = FALSE, colClasses = c(sample = "character", group = "character"))
 d$paired <- tolower(d$paired) == "true"
 d$group[is.na(d$group) | d$group == ""] <- "Samples"
-palette <- c("#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
-             "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF")
 levels <- unique(d$group)
+npg <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F",
+                 "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
+palette <- if (length(levels) <= length(npg)) npg else
+    c("#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
+                 "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF")
 colors <- setNames(rep_len(palette, length(levels)), levels)
 grey <- "#C8C8C8"
 

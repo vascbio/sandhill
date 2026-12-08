@@ -1,5 +1,5 @@
 //! The groups' colours on the Signal tab: the project's colours
-//! (`figure_colours`, Sandhill's D3 groups or Okabe and Ito's) as they are
+//! (`figure_colours`, Sandhill's group palette or Okabe and Ito's) as they are
 //! in Light; in Dark each drawn a step lighter so it reads on the dark
 //! surface, as the data explorer's colours are
 //! (`docs/design/genome-browser-plan.md`, section 5, "The look").
@@ -13,8 +13,7 @@ const DARK_SURFACE: u32 = 0x1E1E1E;
 /// How far a group's colour stands out from the dark surface, at least.
 const DARK_CONTRAST: f64 = 4.5;
 
-/// D3's groups and the data explorer's step lighter for each in Dark
-/// (`look::data`'s values).
+/// D3's group colours and their established lighter shades in Dark.
 const D3_DARK: [(u32, u32); 10] = [
     (0x1F77B4, 0x59AAEB),
     (0xFF7F0E, 0xFE8321),
@@ -102,7 +101,7 @@ mod tests {
         assert_eq!(parse("#1F77B4"), Some(0x1F77B4));
         assert_eq!(parse("grey70"), Some(0xB3B3B3));
         assert_eq!(parse("red"), None);
-        // D3's blue takes the data explorer's step.
+        // D3's blue keeps its existing shade.
         assert_eq!(dark_step(0x1F77B4), 0x59AAEB);
         // Okabe and Ito's blue is lightened until it reads.
         let blue = dark_step(0x0072B2);

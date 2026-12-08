@@ -304,6 +304,18 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
     // trying its methods as one.
     let shown = format!("{:?}", app.screen().texts());
     assert!(!shown.contains("Could not read the table"), "{shown}");
+    // Picking two colours that look alike offers the safe palette.
+    app.press("id:figure-options-higher").unwrap();
+    app.choose_menu_item("Teal").unwrap();
+    app.press("id:figure-options-lower").unwrap();
+    app.choose_menu_item("Salmon").unwrap();
+    app.wait_for_within("id:figure-options-colour-warning", wait)
+        .unwrap();
+    app.press("text:Use Colour-Blind Safe").unwrap();
+    app.wait_for_gone("id:figure-options-colour-warning", wait)
+        .unwrap();
+    app.wait_for_within("id:figure-options-scheme >> text:Colour-blind safe", wait)
+        .unwrap();
     // Cancel leaves the figure's file and the record as they were.
     let before = record(&folder);
     app.press("id:figure-options-cancel").unwrap();

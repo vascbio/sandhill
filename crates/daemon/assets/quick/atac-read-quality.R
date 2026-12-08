@@ -46,15 +46,22 @@ right_margin <- function(sample, left, least) {
     min(inside / 2, max(least * line, (lean - (1 - share) * inside) / share)) / line
 }
 
+read_quality_colours <- function(levels) {
+    npg <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F",
+                 "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
+    palette <- if (length(levels) <= length(npg)) npg else
+        c("#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
+                 "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF")
+    setNames(rep_len(palette, length(levels)), levels)
+}
+
 # Fragment sizes: each sample's fragment lengths, scaled to its own highest count.
 fragment_sizes_plot <- function(sizes, samples, file, width = 1600, height = 1200, res = 200) {
-    palette <- c("#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
-                 "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF")
     known <- ifelse(is.na(samples$group) | samples$group == "", samples$sample, samples$group)
     names(known) <- samples$sample
     group_of <- function(name) if (name %in% names(known)) known[[name]] else name
     levels <- unique(c(known, setdiff(unique(sizes$sample), names(known))))
-    colors <- setNames(rep_len(palette, length(levels)), levels)
+    colors <- read_quality_colours(levels)
     sizes <- sizes[is.finite(sizes$length) & is.finite(sizes$count) & sizes$count >= 0, ]
     drawn <- list()
     for (name in unique(sizes$sample)) {
@@ -91,13 +98,11 @@ fragment_sizes_plot <- function(sizes, samples, file, width = 1600, height = 120
 
 # Signal around gene starts: each sample's mean signal from 2 kb before to 2 kb after the gene start.
 gene_starts_plot <- function(profile, samples, file, width = 1600, height = 1200, res = 200) {
-    palette <- c("#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
-                 "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF")
     known <- ifelse(is.na(samples$group) | samples$group == "", samples$sample, samples$group)
     names(known) <- samples$sample
     group_of <- function(name) if (name %in% names(known)) known[[name]] else name
     levels <- unique(c(known, setdiff(unique(profile$sample), names(known))))
-    colors <- setNames(rep_len(palette, length(levels)), levels)
+    colors <- read_quality_colours(levels)
     profile <- profile[is.finite(profile$offset) & is.finite(profile$signal) &
                        profile$signal >= 0 & abs(profile$offset) <= 2000, ]
     if (!nrow(profile)) stop("there is no signal around gene starts.")
@@ -129,10 +134,8 @@ gene_starts_plot <- function(profile, samples, file, width = 1600, height = 1200
 
 # Usable fragments per sample: one bar per sample in millions, against ENCODE's 25 million and the 10 million warning.
 usable_fragments_plot <- function(samples, file, width = NULL, height = 1200, res = 200) {
-    palette <- c("#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
-                 "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF")
     group <- ifelse(is.na(samples$group) | samples$group == "", samples$sample, samples$group)
-    colors <- setNames(rep_len(palette, length(unique(group))), unique(group))
+    colors <- read_quality_colours(unique(group))
     values <- samples$usable_fragments / 1e6
     has <- is.finite(values)
     if (!any(has)) stop("there are no usable fragment counts.")
@@ -176,10 +179,8 @@ usable_fragments_plot <- function(samples, file, width = NULL, height = 1200, re
 
 # Fragments in consensus regions: each sample's FRiP as a percent, against 30% and the 20% warning.
 fragments_in_regions_plot <- function(samples, file, width = NULL, height = 1200, res = 200) {
-    palette <- c("#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
-                 "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF")
     group <- ifelse(is.na(samples$group) | samples$group == "", samples$sample, samples$group)
-    colors <- setNames(rep_len(palette, length(unique(group))), unique(group))
+    colors <- read_quality_colours(unique(group))
     values <- samples$frip * 100
     has <- is.finite(values)
     if (!any(has)) stop("there is no FRiP; it needs two or more samples with peaks.")

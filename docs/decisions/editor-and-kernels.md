@@ -546,9 +546,11 @@ by sentence); where an older plan differs, this wins.
   pink (bool paler), dates amber, anything else grey, on the badge, the
   sparkline and the folded histogram. A category's values (a factor's
   levels, or text with at most 20 values sorted A to Z, or FALSE and TRUE)
-  take the plot style's D3 colours in that order (category20's paler ten
-  for 11 to 20), worked out from all rows so filters never recolour, with
-  a dot before each like a legend; columns with more than 20 values or one
+  take the plot style's NPG colours for positions 1 to 10 (Juanjose,
+  2026-12-08, “将不超过10组默认用NPG配色，其它不变”) and D3 category20's
+  paler ten for positions 11 to 20, in that order. Sandhill uses all rows
+  to set the colour order so filters never recolour the values. A dot
+  marks each value in the panel. Columns with more than 20 values or one
   value per row, missing values and table cells take no value colour. The
   accent is off the badges and charts (`look::data`; look refresh step
   31). A column pointed at gets a 7% wash, the column selected in the
@@ -637,10 +639,12 @@ by sentence); where an older plan differs, this wins.
     view. A view saved without a fingerprint fits (Juanjose, 2026-12-04,
     Q631).
   - **Colour.** By a column or a gene. Categories take the object's own
-    colours when it has them, else the plot style's D3 colours in the
-    data explorer's values; the legend is the column's values in the
-    panel. Numbers and genes run from a faint grey to the single-cell
-    teal.
+    colours when it has them. Otherwise, up to ten categories use the
+    plot style's NPG colours (Juanjose, 2026-12-08,
+    “将不超过10组默认用NPG配色，其它不变”), adjusted for readability as in
+    the data explorer. Past ten the map uses D3 category20, with Dark 3
+    colours added past twenty. The panel's legend shows the column's
+    values. Numbers and genes run from a faint grey to the single-cell teal.
   - **Picking.** A lasso. Copy Names, and Send to Python or R, which
     shows its code and runs it as an ordinary run.
   - **Figures.** Save as Figure asks R or Python to draw the same view;

@@ -3898,12 +3898,18 @@ async fn pubomixr_styles_a_grouped_plot_in_a_real_r_session() {
         .id;
     client.subscribe(&session, None).await.unwrap();
     let code = format!(
-        r#"lib <- {}
+        r##"lib <- {}
 .libPaths(c(lib, .libPaths()))
 stopifnot(normalizePath(find.package("PubOmixR")) == normalizePath(file.path(lib, "PubOmixR")),
           getNamespaceVersion("PubOmixR") == {})
-ggplot2::ggplot(iris, ggplot2::aes(Petal.Length, Petal.Width, colour = Species)) +
-  ggplot2::geom_point() + PubOmixR::theme_pubomixr() + PubOmixR::scale_colour_pubomixr()"#,
+# Example human PCA scores, with samples in two groups.
+scores <- data.frame(PC1 = c(-4, -3, 3, 4), PC2 = c(1, -1, -1, 1),
+                     group = rep(c("Control", "Treated"), each = 2L))
+p <- ggplot2::ggplot(scores, ggplot2::aes(PC1, PC2, colour = group)) +
+  ggplot2::geom_point() + PubOmixR::theme_pubomixr() + PubOmixR::scale_colour_pubomixr()
+stopifnot(identical(substr(ggplot2::ggplot_build(p)$data[[1L]]$colour, 1L, 7L),
+                    rep(c("#E64B35", "#4DBBD5"), each = 2L)))
+p"##,
         serde_json::json!(library),
         serde_json::json!(sandhill_daemon::quick::setup::PUBOMIXR_VERSION)
     );

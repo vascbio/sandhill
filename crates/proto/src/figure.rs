@@ -342,7 +342,13 @@ impl Default for QuickColours {
     }
 }
 
-/// D3's category10, Sandhill's group colours (ggsci).
+/// NPG's NRC palette, Sandhill's default for up to ten groups (ggsci).
+pub const NPG_GROUPS: [&str; 10] = [
+    "#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000",
+    "#7E6148", "#B09C85",
+];
+
+/// D3 category10, the first ten colours of D3 category20.
 pub const D3_GROUPS: [&str; 10] = [
     "#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD", "#8C564B", "#E377C2", "#7F7F7F",
     "#BCBD22", "#17BECF",
@@ -386,13 +392,14 @@ impl QuickColours {
         }
     }
 
-    /// The colour of group `name`, the `at`-th of the figure's groups.
-    pub fn group(&self, name: &str, at: usize) -> String {
+    /// The colour of group `name`, at position `at` in a figure with `count` groups.
+    pub fn group(&self, name: &str, at: usize, count: usize) -> String {
         if let Some((_, colour)) = self.groups.iter().find(|(group, _)| group == name) {
             return colour.clone();
         }
         let palette: &[&str] = match self.scheme {
             QuickColourScheme::ColourBlind => &OKABE_ITO_GROUPS,
+            _ if count <= NPG_GROUPS.len() => &NPG_GROUPS,
             _ => &D3_GROUPS,
         };
         palette[at % palette.len()].to_string()
@@ -640,22 +647,32 @@ pub fn look_alike(colours: &[(String, String)]) -> Vec<(&str, &str)> {
     pairs
 }
 
-/// The named colours of a swatch's menu: Sandhill's, D3's groups, the
+/// The named colours of a swatch's menu: Sandhill's, NPG's groups, the
 /// colour-blind safe ones, black and greys.
-pub const NAMED_COLOURS: [(&str, &str, &str); 25] = [
+pub const NAMED_COLOURS: [(&str, &str, &str); 35] = [
     ("Sandhill's", "Red", "#E41A1C"),
     ("Sandhill's", "Light red", "#FB9A99"),
     ("Sandhill's", "Blue", "#1F78B4"),
     ("Sandhill's", "Light blue", "#A6CEE3"),
-    ("Groups", "Blue", "#1F77B4"),
-    ("Groups", "Orange", "#FF7F0E"),
-    ("Groups", "Green", "#2CA02C"),
-    ("Groups", "Red", "#D62728"),
-    ("Groups", "Purple", "#9467BD"),
-    ("Groups", "Brown", "#8C564B"),
-    ("Groups", "Pink", "#E377C2"),
-    ("Groups", "Olive", "#BCBD22"),
-    ("Groups", "Cyan", "#17BECF"),
+    ("Groups", "Tomato red", NPG_GROUPS[0]),
+    ("Groups", "Cyan", NPG_GROUPS[1]),
+    ("Groups", "Teal", NPG_GROUPS[2]),
+    ("Groups", "Deep blue", NPG_GROUPS[3]),
+    ("Groups", "Salmon", NPG_GROUPS[4]),
+    ("Groups", "Slate blue", NPG_GROUPS[5]),
+    ("Groups", "Mint", NPG_GROUPS[6]),
+    ("Groups", "Crimson", NPG_GROUPS[7]),
+    ("Groups", "Brown", NPG_GROUPS[8]),
+    ("Groups", "Taupe", NPG_GROUPS[9]),
+    ("D3", "Blue", D3_GROUPS[0]),
+    ("D3", "Orange", D3_GROUPS[1]),
+    ("D3", "Green", D3_GROUPS[2]),
+    ("D3", "Red", D3_GROUPS[3]),
+    ("D3", "Purple", D3_GROUPS[4]),
+    ("D3", "Brown", D3_GROUPS[5]),
+    ("D3", "Pink", D3_GROUPS[6]),
+    ("D3", "Olive", D3_GROUPS[8]),
+    ("D3", "Cyan", D3_GROUPS[9]),
     ("Colour-blind safe", "Vermillion", "#D55E00"),
     ("Colour-blind safe", "Blue", "#0072B2"),
     ("Colour-blind safe", "Bluish green", "#009E73"),
@@ -713,7 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn colour_blind_safe_colours_hold_up_and_d3_warns() {
+    fn colour_blind_safe_colours_hold_up_and_npg_has_close_pairs() {
         let safe = QuickColours::colour_blind();
         let mut used: Vec<(String, String)> = [
             &safe.higher,
@@ -728,7 +745,12 @@ mod tests {
         .collect();
         assert!(look_alike(&used).is_empty(), "{:?}", look_alike(&used));
         used = (0..8)
-            .map(|at| (format!("group {at}"), safe.group("", at)))
+            .map(|at| {
+                (
+                    format!("group {at}"),
+                    safe.group("", at, OKABE_ITO_GROUPS.len()),
+                )
+            })
             .collect();
         assert!(look_alike(&used).is_empty(), "{:?}", look_alike(&used));
         for vision in [Vision::Protan, Vision::Deutan] {
@@ -738,12 +760,22 @@ mod tests {
                 }
             }
         }
-        let d3: Vec<(String, String)> = ["Blue", "Orange", "Green"]
+        let npg: Vec<_> = NPG_GROUPS
             .iter()
-            .zip(D3_GROUPS)
-            .map(|(name, colour)| ((*name).to_string(), colour.to_string()))
+            .map(|colour| (colour_name(colour), (*colour).to_string()))
             .collect();
-        assert_eq!(look_alike(&d3), vec![("Orange", "Green")]);
+        assert!(look_alike(&npg[..3]).is_empty());
+        assert_eq!(
+            look_alike(&npg),
+            vec![
+                ("Tomato red", "Crimson"),
+                ("Tomato red", "Brown"),
+                ("Cyan", "Slate blue"),
+                ("Teal", "Salmon"),
+                ("Teal", "Taupe"),
+                ("Salmon", "Taupe"),
+            ]
+        );
     }
 
     #[test]

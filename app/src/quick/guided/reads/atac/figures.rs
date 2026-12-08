@@ -4,17 +4,13 @@ use std::{collections::BTreeMap, fmt::Write};
 
 use base64::Engine as _;
 use nsh_core::prelude::*;
-use sandhill_proto::AtacQualitySample;
+use sandhill_proto::{AtacQualitySample, D3_GROUPS, NPG_GROUPS};
 
 use crate::guide::figures::{FIGURE_MAX_WIDTH, FIGURE_RATIO};
 use crate::look;
 use crate::quick::guided::view::{plot_grid, t};
 use crate::quick::view::{gp, line};
 
-const COLORS: [&str; 10] = [
-    "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f",
-    "#bcbd22", "#17becf",
-];
 const LEFT: f64 = 50.;
 const TOP: f64 = 32.;
 const WIDTH: f64 = 333.;
@@ -32,14 +28,25 @@ pub(super) fn grid(
     groups: &BTreeMap<&str, &str>,
     has_consensus: bool,
 ) -> View {
+    let groups = samples.iter().map(|sample| {
+        let name = sample.sample.as_str();
+        groups.get(name).copied().unwrap_or(name)
+    });
     let mut colors = BTreeMap::new();
+    for group in groups.clone() {
+        let i = colors.len();
+        colors.entry(group).or_insert(i);
+    }
+    let palette = if colors.len() <= NPG_GROUPS.len() {
+        &NPG_GROUPS
+    } else {
+        &D3_GROUPS
+    };
     let data: Vec<_> = samples
         .iter()
-        .map(|sample| {
-            let name = sample.sample.as_str();
-            let group = groups.get(name).copied().unwrap_or(name);
-            let i = colors.len();
-            let color = *colors.entry(group).or_insert(COLORS[i % COLORS.len()]);
+        .zip(groups)
+        .map(|(sample, group)| {
+            let color = palette[colors[group] % palette.len()];
             Series {
                 sample,
                 group,

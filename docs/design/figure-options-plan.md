@@ -391,14 +391,20 @@ volcano_plot(
   colour from the PCA to the heatmap's band.
 - **The Colours group** shows in every figure's options, with "For every
   figure in this project" under its heading, and a menu of three:
-  - **Sandhill's red and blue**: PubOmixR's colours, as today.
+  - **Sandhill's red and blue** uses PubOmixR's change colours and group
+    palette. Since 2026-12-08, up to ten groups use ggsci's NPG
+    (`pal_npg("nrc")`) in order: `#E64B35`, `#4DBBD5`, `#00A087`,
+    `#3C5488`, `#F39B7F`, `#8491B4`, `#91D1C2`, `#DC0000`,
+    `#7E6148`, `#B09C85`. Past ten, D3 category20 supplies the first
+    twenty colours, with Dark 3 colours added past twenty.
   - **Colour-blind safe**: Okabe and Ito's colours (2008), which journals
     point to: vermillion `#D55E00` for higher, blue `#0072B2` for lower,
     their light shades `#E8A673` and `#73B1D5`, grey for the rest; groups
     in the order blue, vermillion, bluish green, orange, reddish purple,
     sky blue, yellow, black.
   - **Your own**: each swatch opens a menu of named colours (Sandhill's and
-    the colour-blind safe ones, black and greys), with Other Colour… for a
+    the NPG and D3 group colours, the colour-blind safe ones, black and
+    greys), with Other Colour… for a
     code such as `#7B3294`. The light shades are each colour mixed with 45%
     white.
 - **How the colours hold up.** Measured with Machado, Oliveira and
@@ -421,9 +427,9 @@ volcano_plot(
   - The D3 group colours fail from the third group on: orange and green
     become one colour for protan readers. Most bulk designs have two
     groups (blue and orange, 52 apart), so the gain is real but narrow.
-  - **So the defaults stay** (Q833): Sandhill's red and blue and the D3
-    group colours. Colour-blind safe is one choice away, and the warning
-    below points to it when a figure needs it.
+  - **Q833's original defaults** were Sandhill's red and blue and the D3
+    group colours. The NPG palette for up to ten groups was approved on
+    2026-12-08. Colour-blind safe remains available in the Colours menu.
 - **A warning when it matters.** When two colours one figure uses come
   closer than 10 for protan or deutan readers, a line under Colours says
   "Orange and green look alike to some colour-blind readers" with Use

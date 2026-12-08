@@ -306,7 +306,7 @@ fn a_figure_without_options_has_no_button() {
 fn the_colour_line_warns_only_for_colours_picked_by_hand() {
     let groups: Vec<String> = ["Vehicle", "R1881", "DHT"].map(String::from).to_vec();
     // Sandhill's own colours never warn (Q873), even its light red and
-    // grey or D3's orange and green, and the colour-blind safe ones don't.
+    // grey or NPG's teal and salmon, and the colour-blind safe ones don't.
     for colours in [QuickColours::sandhill(), QuickColours::colour_blind()] {
         for plot in [QuickPlot::Volcano, QuickPlot::Ma, QuickPlot::Pca] {
             assert_eq!(look_alike_line(plot, &colours, &groups), None);
@@ -320,14 +320,21 @@ fn the_colour_line_warns_only_for_colours_picked_by_hand() {
         look_alike_line(QuickPlot::Ma, &own, &groups).as_deref(),
         Some("Green and red look alike to some colour-blind readers.")
     );
-    // Your own, but only a colour that doesn't clash picked: D3's orange
-    // and green, pinned from Sandhill's, say nothing.
+    // Pinned NPG colours are still presets when a different swatch is edited.
     let mut own = QuickColours::sandhill();
-    set_colour(&mut own, Swatch::Group(0), "#000000", &groups);
+    let groups: Vec<String> = (1..=6).map(|n| format!("Group {n}")).collect();
+    set_colour(&mut own, Swatch::Group(3), "#000000", &groups);
     assert_eq!(look_alike_line(QuickPlot::Pca, &own, &groups), None);
-    // A group picked orange next to D3's orange: they look alike.
-    set_colour(&mut own, Swatch::Group(2), "#E69F00", &groups);
-    assert!(look_alike_line(QuickPlot::Pca, &own, &groups).is_some());
+    // Moving NPG's brown next to its tomato red makes it a hand-picked colour.
+    set_colour(&mut own, Swatch::Group(1), "#7E6148", &groups);
+    assert_eq!(
+        look_alike_line(QuickPlot::Pca, &own, &groups).as_deref(),
+        Some("Tomato red and brown look alike to some colour-blind readers.")
+    );
+    assert_eq!(
+        look_alike_line(QuickPlot::Pca, &QuickColours::colour_blind(), &groups),
+        None
+    );
 }
 
 #[test]
@@ -345,12 +352,12 @@ fn your_own_colour_brings_its_light_shade() {
     set_colour(&mut colours, Swatch::Unchanged, "grey85", &groups);
     assert_eq!(colours.unchanged, "grey85");
     // The groups keep the colour-blind safe colours they showed…
-    assert_eq!(colours.group("Vehicle", 0), "#0072B2");
-    assert_eq!(colours.group("R1881", 1), "#D55E00");
+    assert_eq!(colours.group("Vehicle", 0, groups.len()), "#0072B2");
+    assert_eq!(colours.group("R1881", 1, groups.len()), "#D55E00");
     // …and one group takes its own.
     set_colour(&mut colours, Swatch::Group(1), "#7B3294", &groups);
-    assert_eq!(colours.group("R1881", 1), "#7B3294");
-    assert_eq!(colours.group("Vehicle", 0), "#0072B2");
+    assert_eq!(colours.group("R1881", 1, groups.len()), "#7B3294");
+    assert_eq!(colours.group("Vehicle", 0, groups.len()), "#0072B2");
 }
 
 #[test]

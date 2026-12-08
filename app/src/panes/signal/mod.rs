@@ -1042,7 +1042,7 @@ pub fn rows_of(
     }
     let mut rows = Vec::new();
     for (at, group) in groups.iter().enumerate() {
-        let colour = colour::group(&colours.group(group, at));
+        let colour = colour::group(&colours.group(group, at, groups.len()));
         let samples: Vec<_> = d
             .tracks
             .iter()

@@ -1250,9 +1250,12 @@ differs, this wins.
   up red `#E41A1C`, down blue `#1F78B4`, their light shades, grey for the
   rest; dashed grey cutoff lines with bold counts; enrichment dots outlined
   in black, red to white, on banded rows. Groups and other categories take
-  ggsci's D3 colours (Juanjose, 2026-11-21): category10, category20 past ten.
-  These are the defaults (Juanjose, 2026-12-07, question 864, with
-  question 833). In the Bulk RNA-seq and ATAC-seq Guides each figure's
+  ggsci's NPG colours for up to ten groups (Juanjose, 2026-12-08:
+  “将不超过10组默认用NPG配色，其它不变”). In order, `pal_npg("nrc")` gives
+  `#E64B35`, `#4DBBD5`, `#00A087`, `#3C5488`, `#F39B7F`, `#8491B4`,
+  `#91D1C2`, `#DC0000`, `#7E6148`, and `#B09C85`. Past ten the default
+  is D3 category20, with `hcl.colors(n - 20, "Dark 3")` added past twenty.
+  In the Bulk RNA-seq and ATAC-seq Guides each figure's
   options can change its text size from 13 points, and the project can
   choose Colour-blind safe colours (Okabe and Ito's) or its own for every
   figure; when two colours a figure uses look alike to colour-blind

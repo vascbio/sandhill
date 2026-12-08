@@ -1,8 +1,8 @@
 //! The cell map's colours (`docs/design/cell-map-plan.md`, 5.3): a
 //! category takes the object's own colours when it has them, moved only as
 //! far as they need to read on the map's background, else the plot style's
-//! D3 colours as the data explorer has them (`look::data`), then the plot
-//! style's further colours past twenty; a number runs from a faint grey to
+//! group colours adjusted for contrast, then the plot style's further
+//! colours past twenty. A number runs from a faint grey to
 //! the single-cell teal of the file colours.
 //!
 //! Colours here are `[r, g, b, a]`, sRGB from 0 to 1, as the renderer takes
@@ -83,11 +83,28 @@ pub fn categories(labels: usize, given: Option<&[String]>, dark: bool) -> Vec<Co
     colours
 }
 
-/// Value `i` of `n`'s colour in the plot style: category10, category20's
-/// paler ten past ten (the data explorer's, `look::data::value_colour`),
-/// then R's `hcl.colors(n - 20, "Dark 3")` as the plot style's pictures go
-/// on past twenty (`quick.R`'s `group_palette`).
+/// The first ten D3 colours adjusted for the light and dark backgrounds.
+/// Used when the map has more than ten categories.
+const D3_VALUES: [(u32, u32); 10] = [
+    (0x1F77B4, 0x59AAEB),
+    (0xB65802, 0xFE8321),
+    (0x03850C, 0x4ABA48),
+    (0xD62728, 0xFE7E72),
+    (0x8B5EB3, 0xBE90EA),
+    (0x8C564B, 0xD19689),
+    (0xB44C96, 0xEC7FCA),
+    (0x737373, 0xA3A3A3),
+    (0x767603, 0xBCBD22),
+    (0x027E8A, 0x17BECF),
+];
+
+/// NPG through ten categories, D3 category20 past ten, then Dark 3 additions.
 fn plot_style(i: usize, n: usize, dark: bool) -> Colour {
+    if n > D3_VALUES.len()
+        && let Some(&pair) = D3_VALUES.get(i)
+    {
+        return pick(pair, dark);
+    }
     if let Some(c) = data::value_colour(i) {
         let c = Rgba::from(if dark { c.dark } else { c.light });
         return [c.r, c.g, c.b, 1.0];
@@ -272,18 +289,21 @@ mod tests {
         assert_eq!(colours.len(), 26);
         assert!(
             same(colours[0], rgb(0x1F77B4)),
-            "category10's blue, as the explorer has it"
+            "category20 starts with the original D3 blue"
         );
         // Past twenty, the further colours differ and read.
         for c in &colours[20..25] {
             assert!(contrast(*c, background(false)) >= READS - 0.01);
         }
         assert_ne!(colours[20], colours[21]);
+        let few = categories(10, None, false);
+        assert!(same(few[0], rgb(0xE64B35)));
+        assert!(same(few[2], rgb(0x00A087)));
         // Colours given for too few labels, or not as hex, are not used.
         let short = vec!["#ff0000".to_string()];
-        assert!(same(categories(2, Some(&short), false)[0], rgb(0x1F77B4)));
+        assert!(same(categories(2, Some(&short), false)[0], rgb(0xE64B35)));
         let names = vec!["red".to_string(), "blue".to_string()];
-        assert!(same(categories(2, Some(&names), false)[0], rgb(0x1F77B4)));
+        assert!(same(categories(2, Some(&names), false)[0], rgb(0xE64B35)));
     }
 
     #[test]

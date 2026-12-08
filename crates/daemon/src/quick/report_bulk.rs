@@ -1465,14 +1465,15 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
         out.push((name.to_string(), value, note));
         if *option == FigureOption::Colours && sandhill_proto::shows_groups(plot) {
             // Each group's colour as drawn, by its name.
-            let groups: Vec<String> = sandhill_proto::group_names(settings)
+            let names = sandhill_proto::group_names(settings);
+            let groups: Vec<String> = names
                 .iter()
                 .enumerate()
                 .map(|(at, group)| {
                     format!(
                         "{} = {}",
                         r_name(group),
-                        r_string(&colours.group(group, at))
+                        r_string(&colours.group(group, at, names.len()))
                     )
                 })
                 .collect();
@@ -1894,7 +1895,7 @@ mod tests {
             .unwrap()
             .1;
         assert!(
-            pca.contains("  group_colours = c(Vehicle = \"#1F77B4\", R1881 = \"#FF7F0E\"),\n"),
+            pca.contains("  group_colours = c(Vehicle = \"#E64B35\", R1881 = \"#4DBBD5\"),\n"),
             "{pca}"
         );
         assert!(pca.contains("  sample_names = TRUE,\n"), "{pca}");

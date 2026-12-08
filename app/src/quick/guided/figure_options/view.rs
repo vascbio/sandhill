@@ -276,7 +276,7 @@ pub fn used_colours(
             groups
                 .iter()
                 .enumerate()
-                .map(|(at, group)| named(&colours.group(group, at))),
+                .map(|(at, group)| named(&colours.group(group, at, groups.len()))),
         );
     }
     used
@@ -317,10 +317,10 @@ pub fn look_alike_line(
     if shows_groups(plot) {
         flags.extend(groups.iter().enumerate().map(|(at, group)| {
             picked(
-                &colours.group(group, at),
+                &colours.group(group, at, groups.len()),
                 [
-                    sandhill_proto::D3_GROUPS[at % sandhill_proto::D3_GROUPS.len()],
-                    sandhill_proto::OKABE_ITO_GROUPS[at % sandhill_proto::OKABE_ITO_GROUPS.len()],
+                    &sandhill.group(group, at, groups.len()),
+                    &safe.group(group, at, groups.len()),
                 ],
             )
         }));
@@ -404,7 +404,7 @@ fn colours(s: &Shown, panel: &Panel) -> View {
         for (at, group) in groups.iter().enumerate() {
             swatches.push((
                 Swatch::Group(at),
-                panel.colours.group(group, at),
+                panel.colours.group(group, at, groups.len()),
                 format!("group-{at}"),
                 group.clone(),
             ));
@@ -498,7 +498,7 @@ pub fn set_colour(colours: &mut QuickColours, swatch: Swatch, code: &str, groups
         // Pin the groups' colours as the scheme drew them.
         for (at, group) in groups.iter().enumerate() {
             if !colours.groups.iter().any(|(g, _)| g == group) {
-                let colour = colours.group(group, at);
+                let colour = colours.group(group, at, groups.len());
                 colours.groups.push((group.clone(), colour));
             }
         }
