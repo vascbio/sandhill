@@ -973,7 +973,7 @@ pub fn both_a(light: u32, la: f32, dark: u32, da: f32) -> AdaptiveColor {
 /// the floating edge): neutral grey, see-through, the Apple theme's
 /// separator without its faint blue, so a line shows on every surface
 /// and is lighter than the surface in Dark (Juanjose, 2026-12-08, Q964;
-/// `docs/design/look-shadcn-compare-plan.md`, pick 5). It was Kit's
+/// `docs/design/done/look-shadcn-compare-plan.md`, pick 5). It was Kit's
 /// opaque #E5E5E5 / #262626, a groove in Dark.
 pub const LINE: (u32, u32) = (0x3C3C3C, 0x545454);
 /// The line colour's opacity, Light and Dark.
@@ -1035,7 +1035,7 @@ pub struct Palette {
     /// `plan-page.html`'s `--float`): #2C2C2C, a step lighter than the
     /// editor's #1E1E1E, since the columns took Finder's colours had made
     /// #1C1C1C a shade darker (Juanjose, 2026-12-08, Q960;
-    /// `docs/design/look-shadcn-compare-plan.md`, pick 1).
+    /// `docs/design/done/look-shadcn-compare-plan.md`, pick 1).
     pub float: AdaptiveColor,
     /// The floating surface's hairline edge: the line colour, half a
     /// point (Juanjose, 2026-12-08, Q964; it was black 8% / white 9%).
@@ -1673,7 +1673,7 @@ pub fn danger_text() -> AdaptiveColor {
 // ---- Labelled buttons ------------------------------------------------------
 //
 // One labelled button (Juanjose, 2026-12-08, Q963;
-// `docs/design/look-shadcn-compare-plan.md`, pick 4): Welcome's filled
+// `docs/design/done/look-shadcn-compare-plan.md`, pick 4): Welcome's filled
 // plain look everywhere, and a pressed look for every kind. Nothing
 // shrinks: the Mac's own buttons darken and keep their size.
 
@@ -1939,7 +1939,7 @@ pub fn focus_ring_color() -> AdaptiveColor {
 }
 
 /// The one ring that shows where the keyboard is (Juanjose, 2026-12-08,
-/// Q961; `docs/design/look-shadcn-compare-plan.md`, pick 2): a field
+/// Q961; `docs/design/done/look-shadcn-compare-plan.md`, pick 2): a field
 /// shows it while it edits; a button, a tab and an icon button when Tab
 /// brings the keyboard there, not after a click (`focus_visible`). The
 /// message box, the Console's prompt and the editor don't take it: they

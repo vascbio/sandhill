@@ -1,5 +1,5 @@
 //! One focus ring (Juanjose, 2026-12-08, Q961;
-//! `docs/design/look-shadcn-compare-plan.md`, pick 2): 3 points just
+//! `docs/design/done/look-shadcn-compare-plan.md`, pick 2): 3 points just
 //! outside the edge, the accent at 50% in Light. A field shows it while it
 //! edits; a labelled button, a tab and an icon button when Tab brings the
 //! keyboard there, not after a click. On nsh's headless driver, in a home

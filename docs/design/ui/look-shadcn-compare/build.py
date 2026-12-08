@@ -1,4 +1,4 @@
-"""Drawings for docs/design/look-shadcn-compare-plan.md.
+"""Drawings for docs/design/done/look-shadcn-compare-plan.md.
 
 Writes, beside this file, from one set of mockups:
 
@@ -552,7 +552,7 @@ def write_drawings():
 <head>
 <meta charset="utf-8">
 <title>Sandhill beside the Apple theme: drawings</title>
-<!-- The drawings of docs/design/look-shadcn-compare-plan.md, made by build.py
+<!-- The drawings of docs/design/done/look-shadcn-compare-plan.md, made by build.py
      from the same mockups as the Live page beside it. Each is at its real
      size, Interface size 14, Glass off: dark on .sh, light under
      [data-gx-theme=light]. Open with #<id>-light or #<id>-dark to see one
@@ -688,7 +688,7 @@ def write_page():
 <meta name="ghostex-page" content="v2">
 <title>Sandhill 外观：从 Apple 主题里挑的 6 处改动</title>
 <!-- Made by build.py beside this file, from the same mockups as
-     drawings.html. The plan: docs/design/look-shadcn-compare-plan.md. -->
+     drawings.html. The plan: docs/design/done/look-shadcn-compare-plan.md. -->
 <style>
   .why {{ margin: 6px 0; font-size: 14px; line-height: 1.6; }}
   .mock {{ margin: 0; }}
@@ -705,7 +705,7 @@ def write_page():
     <p class="gx-lede">shadcn-nsh 的控件是给 nsh 的 JavaScript 用的，Sandhill 用不了；能借的是它 Apple 主题里的数字和做法。我逐项对比了圆角、细线、标签、按钮、文字框、菜单、开关、滑块、动画和疏密，下面是看得出差别、值得改的 6 处，按好处从大到小排。每项都是“现在”和“改后”，亮色暗色用右上角的开关切换。</p>
     {chips([("改动", "6 处"), ("代码改动", "无"), ("和已定规矩冲突", "3 处")])}
   </header>
-  <div class="gx-callout"><b>不改的地方：</b>圆角（6 和 12 已经和它一样）、标签的轨道（只差几级灰）、按钮大小和指着时的灰度、动画（你定的是快、小、不弹；它的弹簧更慢还会弹一下）、进度条和转圈（昨天刚定）、字号、疏密、菜单做成毛玻璃（它自己也把菜单做到 88% 不透明，几乎看不出来）。理由都写在计划里：docs/design/look-shadcn-compare-plan.md。画的“现在”都是照 look.rs 的数值画的，不是截图：这次只做设计，没有编译测试用的 Sandhill，而且屏幕锁着。</div>
+  <div class="gx-callout"><b>不改的地方：</b>圆角（6 和 12 已经和它一样）、标签的轨道（只差几级灰）、按钮大小和指着时的灰度、动画（你定的是快、小、不弹；它的弹簧更慢还会弹一下）、进度条和转圈（昨天刚定）、字号、疏密、菜单做成毛玻璃（它自己也把菜单做到 88% 不透明，几乎看不出来）。理由都写在计划里：docs/design/done/look-shadcn-compare-plan.md。画的“现在”都是照 look.rs 的数值画的，不是截图：这次只做设计，没有编译测试用的 Sandhill，而且屏幕锁着。</div>
 {"".join(sections)}
   <h2>这一组</h2>
   <p class="why">上面选了“采用”的几项，按 1 到 6 的顺序一项一步做：每步单独提交，亮色暗色都用检查工具截图看过，同时把 look.md 里对应的那几句改掉。</p>

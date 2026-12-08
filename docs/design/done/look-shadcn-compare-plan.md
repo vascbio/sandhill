@@ -1,7 +1,8 @@
 # Sandhill's look beside shadcn-nsh's Apple theme
 
-Juanjose, 2026-12-08. Status: **approved** (Q960 to Q966, 2026-12-08):
-all six picks adopted, to be built in order 1 to 6, one step each.
+Juanjose, 2026-12-08. Status: **built** (2026-12-08): approved (Q960 to
+Q966) with all six picks adopted, and built the same day in order 1 to
+6, one commit each, then the Signal tab given the same changes.
 Drawings and the page are in `docs/design/ui/look-shadcn-compare/`; the
 page Juanjose answered on is `look-shadcn-compare-page.html` there.
 

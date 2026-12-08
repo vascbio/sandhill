@@ -1,5 +1,5 @@
 //! The arrow over controls, the pointing hand only on links (Juanjose,
-//! 2026-12-08, Q962; `docs/design/look-shadcn-compare-plan.md`, pick 3):
+//! 2026-12-08, Q962; `docs/design/done/look-shadcn-compare-plan.md`, pick 3):
 //! labelled buttons, a red one, tabs, icon buttons, close buttons, menu
 //! rows, switches and checkboxes keep the Mac's arrow; they still answer
 //! the pointer with their hover wash. On nsh's headless driver, in a home
