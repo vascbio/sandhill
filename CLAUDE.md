@@ -116,7 +116,8 @@ like PR and CI.
 - `docs/design/chip-cut-plan.md`: ChIP-seq, CUT&RUN and CUT&Tag as one
   Guide with the method chosen up front, on nf-core/chipseq and
   nf-core/cutandrun, with controls, antibodies and the spike-in
-  question; waiting for Juanjose's answers (Q973–Q987). Drawings in
+  question; approved by Juanjose on 2026-12-08 (Q973–Q987, every
+  recommendation); built in phases, ChIP-seq first. Drawings in
   `docs/design/ui/chip-cut/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.

@@ -1783,3 +1783,28 @@ text above is Q976, and so on in order.
 
 15. **(Q987) Approve the plan?** Approve; approve phase 0's checks only
     and decide the rest on what they find; or change it (say what).
+
+## Juanjose's answers (2026-12-08)
+
+Asked on one page as Q973–Q987. He took every recommendation and approved
+the plan:
+1. (Q973) One row, "ChIP-seq, CUT&RUN or CUT&Tag", then a page asking which
+   method made the libraries.
+2. (Q974) ChIP-seq is built first.
+3. (Q975) Each nf-core pipeline is pinned at one tested commit of its
+   development version.
+4. (Q976) Each library's own size by default; the *E. coli* spike-in only
+   when the person chooses it in Your reads.
+5. (Q977) Your reads asks what the antibody is against (transcription
+   factor, sharp mark, wide mark).
+6. (Q978) One antibody per analysis.
+7. (Q979) SEACR finds the peaks for CUT&RUN and CUT&Tag.
+8. (Q980) The CUT&RUN suspect list nf-core bundles.
+9. (Q981) No Motifs step for histone marks.
+10. (Q982) The words are peaks, gained and lost.
+11. (Q983) Sandhill counts the fragments in the peaks, with featureCounts
+    in nf-core's image.
+12. (Q984) A ChIP-seq study without input DNA is not offered.
+13. (Q985) All six public human studies are opened.
+14. (Q986) Experiment design gets the three methods in the last phase.
+15. (Q987) Approved, built in the phases of section 14, phase 0 first.
