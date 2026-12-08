@@ -18,11 +18,17 @@
 //!   the working spinner turns after a third of a second of waiting; with
 //!   the server away the footer says so and places read before can still
 //!   be looked at.
+//! - Phase 2, "Step through the changed regions": the Changed regions
+//!   row, the list under the tracks with its order and filter, ↑ and ↓,
+//!   the band on the region chosen, and the Guide's short table
+//!   (`changed`, `list`).
 //! - `place`: the arithmetic, with no screen; `ui`: the views; `colour`:
 //!   the groups' colours; `checks`: the check aid's `signal` commands.
 
+pub mod changed;
 pub(crate) mod checks;
 pub mod colour;
+mod list;
 pub mod place;
 mod ui;
 
@@ -41,6 +47,7 @@ use crate::layout::Panel;
 use crate::workbench::Workbench;
 use place::{Piece, Typed, Window};
 
+pub use list::change_colours;
 pub use ui::{tab, view_in_editor};
 
 /// What the Mac keeps of the tracks, at most (section 3).
@@ -260,6 +267,9 @@ pub struct Inner {
     /// The check aid's count of track pictures drawn, and of tracks.
     pub drawn: Cell<u64>,
     pub rows_shown: Cell<usize>,
+    /// The changed regions: the list, the region chosen, the Changed
+    /// regions row and the Guide's short table (phase 2).
+    pub changes: changed::Changes,
 }
 
 impl Inner {
@@ -318,6 +328,7 @@ impl SignalTab {
             window_handle: RefCell::default(),
             drawn: Cell::new(0),
             rows_shown: Cell::new(0),
+            changes: changed::Changes::default(),
         }))
     }
 
@@ -695,6 +706,8 @@ impl SignalTab {
                 }
             });
         }
+        // Changed regions.
+        self.want_bars(wb, &w, from, to);
         // Open regions.
         let Some(regions) = d.regions.clone() else {
             return;
@@ -901,6 +914,12 @@ impl SignalTab {
                 }
             };
             tab.0.described.set(Described::Ready(Rc::new(answer)));
+            // The changed regions are listed under the tracks.
+            tab.load_list(&wb);
+            // A region asked for from the Guide decides the first place.
+            if tab.0.changes.finding() {
+                return;
+            }
             if let Some(place) = tab.0.pending.borrow_mut().take() {
                 tab.0.text.set(place);
                 tab.go_to_typed(&wb);
@@ -909,34 +928,43 @@ impl SignalTab {
             if tab.0.window.get_untracked().is_some() {
                 return;
             }
-            let saved = crate::settings::project_signal(&wb.host, &project);
-            if let Some(said) = saved["place"].as_str()
-                && let Some(Typed::Stretch {
-                    chromosome,
-                    start,
-                    end,
-                }) = place::parse_place(said, &tab.chromosome_names())
-            {
-                tab.go(Window {
-                    chromosome,
-                    start: f64::from(start),
-                    width: f64::from(end - start),
-                });
-                return;
-            }
-            tab.0.text.set("GAPDH".into());
-            tab.go_to_typed(&wb);
-            tab.0.text.set(String::new());
-            if tab.0.window.get_untracked().is_none()
-                && let Some(first) = tab.chromosome_names().first().cloned()
-            {
-                tab.go(Window {
-                    chromosome: first,
-                    start: 1_000_000.0,
-                    width: 100_000.0,
-                });
-            }
+            tab.first_place(&wb);
         });
+    }
+
+    /// The place saved for this analysis, else GAPDH, else the first
+    /// chromosome's second megabase.
+    fn first_place(&self, wb: &Workbench) {
+        let Some(project) = self.0.project.borrow().clone() else {
+            return;
+        };
+        let saved = crate::settings::project_signal(&wb.host, &project);
+        if let Some(said) = saved["place"].as_str()
+            && let Some(Typed::Stretch {
+                chromosome,
+                start,
+                end,
+            }) = place::parse_place(said, &self.chromosome_names())
+        {
+            self.go(Window {
+                chromosome,
+                start: f64::from(start),
+                width: f64::from(end - start),
+            });
+            return;
+        }
+        self.0.text.set("GAPDH".into());
+        self.go_to_typed(wb);
+        self.0.text.set(String::new());
+        if self.0.window.get_untracked().is_none()
+            && let Some(first) = self.chromosome_names().first().cloned()
+        {
+            self.go(Window {
+                chromosome: first,
+                start: 1_000_000.0,
+                width: 100_000.0,
+            });
+        }
     }
 
     /// Saves where the tab is and how it shows, for this analysis.
@@ -959,8 +987,16 @@ impl SignalTab {
                 "open": self.0.open.get_untracked(),
                 "place": place,
                 "every": self.0.every.get_untracked(),
+                "list": self.0.changes.height.get_untracked(),
             }),
         );
+    }
+
+    /// The list's height as it was left for this analysis.
+    fn restore_list_height(&self, saved: &serde_json::Value) {
+        if let Some(h) = saved["list"].as_f64().filter(|h| h.is_finite()) {
+            self.0.changes.height.set(h.max(changed::LIST_LEAST));
+        }
     }
 
     /// Forgets what was read for another project.
@@ -981,6 +1017,7 @@ impl SignalTab {
         *self.0.cache.borrow_mut() = Cache::default();
         *self.0.genes_asked.borrow_mut() = None;
         *self.0.regions_asked.borrow_mut() = None;
+        self.0.changes.reset();
     }
 }
 
@@ -1150,6 +1187,7 @@ impl Workbench {
             *tab.0.project.borrow_mut() = Some(project.clone());
             let saved = crate::settings::project_signal(&self.host, &project);
             tab.0.every.set(saved["every"].as_bool().unwrap_or(false));
+            tab.restore_list_height(&saved);
         }
         batch(|| {
             l.show_middle.set(true);
@@ -1252,6 +1290,7 @@ impl Workbench {
                         .0
                         .every
                         .set(saved["every"].as_bool().unwrap_or(false));
+                    open_tab.restore_list_height(&saved);
                     open_tab.0.open.set(true);
                     open_tab.describe(&open_wb, project);
                 }
@@ -1294,12 +1333,28 @@ impl Workbench {
                 }
             });
         });
+        // Find changed regions run again: the list, the Changed regions
+        // row and the Guide's short table follow.
+        let step_wb = self.clone();
+        let step_tab = tab.clone();
+        effect(move || {
+            let key = changed::step_key(&step_wb);
+            let project = step_wb.project.with(|p| p.as_ref().map(|p| p.path.clone()));
+            let ready = link.get() == crate::workbench::Link::Ready;
+            untracked(|| {
+                if ready {
+                    step_tab.want_top(&step_wb, project, key.clone());
+                }
+                step_tab.step_ran(&step_wb, key);
+            });
+        });
         // The place is saved as it settles.
         let save_wb = self.clone();
         let save_tab = tab.clone();
         effect(move || {
             let _ = save_tab.0.window.get();
             let _ = save_tab.0.every.get();
+            let _ = save_tab.0.changes.height.get();
             if save_tab.0.dragging.get() {
                 return;
             }

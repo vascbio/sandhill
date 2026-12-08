@@ -3,7 +3,8 @@
 //! the title bar's tab; the bar with the field, the place, − and +,
 //! Groups | Every sample and ⋯; the ruler, the tracks on one scale, Open
 //! regions and Genes, drawn on nsh's canvas; the line and label under the
-//! pointer; the footer.
+//! pointer; the footer. Phase 2 adds the Changed regions row, the band on
+//! the region chosen and the list under the tracks (`list`).
 
 use std::rc::Rc;
 
@@ -19,7 +20,7 @@ use crate::look::{self, palette};
 use crate::workbench::Workbench;
 
 /// The names' column at the left of every row.
-const LABEL_W: f32 = 150.0;
+pub(super) const LABEL_W: f32 = 150.0;
 /// A group's track at most, and a sample's, in points.
 const GROUP_MOST: f64 = 320.0;
 const SAMPLE_MOST: f64 = 120.0;
@@ -125,7 +126,7 @@ fn body(wb: &Workbench, tab: &SignalTab) -> View {
     let s = tab.inner();
     let described = s.described;
     let (shown_wb, shown_tab) = (wb.clone(), tab.clone());
-    bind_keys(tab);
+    bind_keys(wb, tab);
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -141,6 +142,13 @@ fn body(wb: &Workbench, tab: &SignalTab) -> View {
                     Described::Failed(error) => quiet(&error, true),
                 })),
         )
+        .child(dynamic({
+            let (wb, tab) = (wb.clone(), tab.clone());
+            move || {
+                matches!(described.get(), Described::Ready(_))
+                    .then(|| super::list::list_area(&wb, &tab))
+            }
+        }))
         .child(footer(wb, tab))
         .child(dropdown(wb, tab))
 }
@@ -160,7 +168,7 @@ fn quiet(said: &str, failed: bool) -> View {
 
 /// ← and → move a third of a screen, ⌘F goes to the field, while the tab
 /// shows; Escape leaves the field.
-fn bind_keys(tab: &SignalTab) {
+fn bind_keys(wb: &Workbench, tab: &SignalTab) {
     use nsh_core::keymap::When;
     let held = KeyOptions {
         when: When::NotEditing,
@@ -173,6 +181,20 @@ fn bind_keys(tab: &SignalTab) {
             let width = tab.inner().area.get_untracked().0;
             tab.pan_points(third * width / 3.0);
         });
+    }
+    // ↑ and ↓ step through the changed regions, also while the list's
+    // table has the keyboard: these come first, so each press steps once,
+    // and the table's row follows the region chosen.
+    for (key, by) in [("up", -1i64), ("down", 1)] {
+        let (tab, wb) = (tab.clone(), wb.clone());
+        on_key_with(
+            key,
+            KeyOptions {
+                over_focused: nsh_core::keymap::OverFocused::Always,
+                ..held
+            },
+            move |_| tab.step(&wb, by),
+        );
     }
     let field = tab.inner().field;
     on_key_with(
@@ -438,6 +460,9 @@ fn tracks(wb: &Workbench, tab: &SignalTab) -> View {
     let body_tab = tab.clone();
     let label_tab = tab.clone();
     let room = computed(move || area.get().1.round() as i64);
+    let listed = s.changes.listed;
+    let has_changed = computed(move || matches!(listed.get(), super::changed::Listed::Ready(_)));
+    let stack_wb = wb.clone();
     let lanes_tab = tab.clone();
     let lanes = computed(move || {
         let Some(w) = window.get() else { return 1 };
@@ -502,8 +527,18 @@ fn tracks(wb: &Workbench, tab: &SignalTab) -> View {
         .child(dynamic(move || {
             let list = rows.get();
             let total = room.get() as f64;
-            Some(stack(&body_tab, &list, total, lanes.get(), drawn))
+            let changed = has_changed.get();
+            Some(stack(
+                &stack_wb,
+                &body_tab,
+                &list,
+                total,
+                (lanes.get(), changed),
+                drawn,
+            ))
         }))
+        // The band on the changed region chosen.
+        .child(super::list::band(tab))
         // The line down every row under the pointer.
         .child(dynamic(move || {
             let x = pointer.get()?;
@@ -558,12 +593,13 @@ impl PartialEq for Drawn {
 }
 
 /// The rows' heights: the ruler, the tracks sharing what is left (a
-/// group's twice a sample's), Open regions and Genes.
-fn heights(total: f64, rows: &[Row], gene_lanes: usize) -> (f64, Vec<f64>, f64, f64) {
+/// group's twice a sample's), Open regions and Genes; `changed` is the
+/// Changed regions row's, none before Find changed regions has run.
+fn heights(total: f64, rows: &[Row], gene_lanes: usize, changed: f64) -> (f64, Vec<f64>, f64, f64) {
     let ruler = f64::from(look::row());
     let regions = f64::from(look::row());
     let genes = f64::from(look::row()) * (0.9 + 0.8 * gene_lanes.max(1) as f64);
-    let left = (total - ruler - regions - genes - 4.0).max(60.0);
+    let left = (total - ruler - regions - changed - genes - 4.0).max(60.0);
     let units: f64 = rows
         .iter()
         .map(|r| if r.group_row { 2.0 } else { 1.0 })
@@ -583,10 +619,23 @@ fn heights(total: f64, rows: &[Row], gene_lanes: usize) -> (f64, Vec<f64>, f64, 
     (ruler, tracks, regions, genes)
 }
 
-/// The rows, top to bottom.
-fn stack(tab: &SignalTab, rows: &[Row], total: f64, lanes: usize, drawn: Memo<Drawn>) -> View {
+/// The rows, top to bottom; Changed regions once Find changed regions
+/// has run.
+fn stack(
+    wb: &Workbench,
+    tab: &SignalTab,
+    rows: &[Row],
+    total: f64,
+    (lanes, changed): (usize, bool),
+    drawn: Memo<Drawn>,
+) -> View {
     let s = tab.inner();
-    let (ruler_h, track_h, regions_h, genes_h) = heights(total, rows, lanes);
+    let changed_h = if changed {
+        super::list::changed_row_height()
+    } else {
+        0.0
+    };
+    let (ruler_h, track_h, regions_h, genes_h) = heights(total, rows, lanes, changed_h);
     s.rows_shown.set(rows.len());
     let mut column = view().w_full().child(ruler(tab, ruler_h));
     for (at, (row, h)) in rows.iter().zip(track_h).enumerate() {
@@ -594,11 +643,12 @@ fn stack(tab: &SignalTab, rows: &[Row], total: f64, lanes: usize, drawn: Memo<Dr
     }
     column
         .child(regions_row(tab, regions_h))
+        .child(changed.then(|| super::list::changed_row(wb, tab, changed_h)))
         .child(genes_row(tab, genes_h))
 }
 
 /// The names' column of a row.
-fn label_cell(h: f64) -> View {
+pub(super) fn label_cell(h: f64) -> View {
     view()
         .w(px(LABEL_W))
         .flex_none()
@@ -609,7 +659,7 @@ fn label_cell(h: f64) -> View {
         .relative()
 }
 
-fn row_frame(h: f64, test: &str) -> View {
+pub(super) fn row_frame(h: f64, test: &str) -> View {
     view()
         .flex_row()
         .w_full()
@@ -1186,6 +1236,7 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
     let p = palette();
     let s = tab.inner();
     let (described, away) = (s.described, s.away);
+    let list_head = tab.clone();
     let host = wb.host.clone();
     let regions_wb = wb.clone();
     let left = dynamic(move || {
@@ -1210,6 +1261,18 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
         let Described::Ready(d) = described.get() else {
             return None;
         };
+        // Once Find changed regions has run: the comparison and its counts.
+        if let Some(head) = list_head.inner().changes.head() {
+            return Some(
+                view().child(
+                    text(head.said())
+                        .text_size(move || px(look::small()))
+                        .text_color(p.muted)
+                        .number_of_lines(1)
+                        .test_id("signal-footer-comparison"),
+                ),
+            );
+        }
         let samples = d.tracks.iter().filter(|t| t.sample.is_some()).count();
         let mut groups: Vec<&str> = Vec::new();
         for t in &d.tracks {
@@ -1280,7 +1343,7 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
 }
 
 /// `colour` as the appearance draws it now (tracked by the canvas).
-fn colour_now(colour: AdaptiveColor) -> Hsla {
+pub(super) fn colour_now(colour: AdaptiveColor) -> Hsla {
     if nsh_core::element::dark() {
         colour.dark
     } else {
@@ -1397,15 +1460,15 @@ mod tests {
         };
         let rows = [row(true), row(false), row(false), row(true), row(false)];
         // Room for all: a group twice a sample.
-        let (_, h, _, _) = heights(500.0, &rows, 1);
+        let (_, h, _, _) = heights(500.0, &rows, 1, 0.0);
         assert!((h[0] - 2.0 * h[1]).abs() < 1e-9, "{h:?}");
         // Much room: each stops at its most.
-        let (_, h, _, _) = heights(3000.0, &rows, 1);
+        let (_, h, _, _) = heights(3000.0, &rows, 1, 0.0);
         assert_eq!((h[0], h[1]), (GROUP_MOST, SAMPLE_MOST));
         // Little room: never under the least.
-        let (_, h, _, _) = heights(100.0, &rows, 1);
+        let (_, h, _, _) = heights(100.0, &rows, 1, 0.0);
         assert!(h.iter().all(|x| *x >= SAMPLE_LEAST));
-        let (_, h, _, _) = heights(2000.0, &[row(true)], 1);
+        let (_, h, _, _) = heights(2000.0, &[row(true)], 1, 0.0);
         assert_eq!(h[0], GROUP_MOST);
     }
 }

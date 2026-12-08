@@ -20,6 +20,18 @@
 //!   and forth for SECONDS and let go, each move posted as the system
 //!   posts it; logs the moves the tracks followed and the pictures drawn
 //!   a second.
+//!
+//! Phase 2's, for the list of changed regions:
+//!
+//! - `list`: logs the list (its state, filter, order, count, the row
+//!   chosen, the band and the first rows kept);
+//! - `step N`: ↓ pressed N times (↑ for a negative N), as the keys do;
+//! - `pick N`: row N of the list (from 1) chosen, as a click does;
+//! - `filter all|opened|closed`, `order biggest|certain`: the list's
+//!   capsule and its order;
+//! - `region ID`: a row's mark in the Guide's short table, the Signal
+//!   opened at that region;
+//! - `top`: logs the Guide's short table.
 
 use std::time::{Duration, Instant};
 
@@ -113,6 +125,71 @@ pub async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             let seconds: f64 = rest.parse().unwrap_or(3.0);
             drag(&tab, Duration::from_secs_f64(seconds.clamp(0.5, 30.0))).await
         }
+        "list" => Ok(list_state(wb)),
+        "step" => {
+            let n: i64 = rest.parse().map_err(|_| "step N".to_string())?;
+            for _ in 0..n.unsigned_abs() {
+                tab.step(wb, n.signum());
+                timer(Duration::from_millis(60)).await;
+            }
+            settle_list(&tab).await;
+            settle(&tab).await;
+            Ok(list_state(wb))
+        }
+        "pick" => {
+            let n: u32 = rest.parse().map_err(|_| "pick N".to_string())?;
+            tab.pick(wb, n.saturating_sub(1));
+            settle_list(&tab).await;
+            settle(&tab).await;
+            Ok(list_state(wb))
+        }
+        "filter" => {
+            use sandhill_proto::SignalChangeFilter as F;
+            let filter = match rest {
+                "all" => F::All,
+                "opened" => F::Opened,
+                "closed" => F::Closed,
+                _ => return Err("filter all|opened|closed".into()),
+            };
+            tab.set_filter(wb, filter);
+            settle_list(&tab).await;
+            Ok(list_state(wb))
+        }
+        "order" => {
+            use sandhill_proto::SignalChangeOrder as O;
+            let order = match rest {
+                "biggest" => O::Biggest,
+                "certain" => O::Certain,
+                _ => return Err("order biggest|certain".into()),
+            };
+            tab.set_order(wb, order);
+            settle_list(&tab).await;
+            Ok(list_state(wb))
+        }
+        "region" => {
+            wb.show_signal_region(rest.to_string());
+            for _ in 0..200 {
+                if s.changes.picked.get_untracked().is_some() {
+                    break;
+                }
+                timer(Duration::from_millis(50)).await;
+            }
+            settle_list(&tab).await;
+            settle(&tab).await;
+            Ok(list_state(wb))
+        }
+        "top" => Ok(match wb.signal_top() {
+            Some(top) => format!(
+                "top: {}; {}",
+                top.head.said(),
+                top.rows
+                    .iter()
+                    .map(|r| format!("{} {} {}", r.id, r.gene, super::place::fold_said(r.fold)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            None => "top: none".into(),
+        }),
         other => Err(format!("unknown signal command {other}")),
     }
 }
@@ -301,4 +378,83 @@ async fn hand_drag(
         at(0.95),
         gaps[gaps.len() - 1],
     ))
+}
+
+/// Waits until the list is read and its view has gone where it goes, at
+/// most ten seconds.
+async fn settle_list(tab: &super::SignalTab) {
+    let s = tab.inner();
+    for _ in 0..200 {
+        timer(Duration::from_millis(50)).await;
+        let reading = matches!(
+            s.changes.listed.get_untracked(),
+            super::changed::Listed::Reading | super::changed::Listed::Idle
+        );
+        if !reading && !s.dragging.get_untracked() {
+            timer(Duration::from_millis(250)).await;
+            return;
+        }
+    }
+}
+
+fn list_state(wb: &Workbench) -> String {
+    let tab = &wb.signal;
+    let s = tab.inner();
+    let c = &s.changes;
+    let listed = match c.listed.get_untracked() {
+        super::changed::Listed::Idle => "idle".to_string(),
+        super::changed::Listed::Reading => "reading".to_string(),
+        super::changed::Listed::NotRun => "not run".to_string(),
+        super::changed::Listed::Failed(e) => format!("failed: {e}"),
+        super::changed::Listed::Ready(head) => {
+            format!("{} · {} in the list", head.said(), head.total)
+        }
+    };
+    let band = c
+        .band
+        .get_untracked()
+        .map(|b| super::place::place_said(&b.chromosome, b.start, b.end))
+        .unwrap_or_else(|| "none".into());
+    let place = s
+        .window
+        .get_untracked()
+        .map(|w| format!("{} ({})", w.said(), super::place::width_said(w.width)))
+        .unwrap_or_else(|| "none".into());
+    let first: Vec<String> = c
+        .block
+        .get_untracked()
+        .map(|b| {
+            b.rows
+                .iter()
+                .take(5)
+                .enumerate()
+                .map(|(i, r)| {
+                    format!(
+                        "{}. {} {} {} {}",
+                        b.offset as usize + i + 1,
+                        r.id,
+                        r.gene,
+                        super::place::fold_said(r.fold),
+                        super::place::padj_said(r.padj)
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let picked = c.picked.get_untracked().map(|at| {
+        let row = c.row(at);
+        format!(
+            "{} ({})",
+            at + 1,
+            row.map(|r| format!("{} {}", r.id, r.gene))
+                .unwrap_or_default()
+        )
+    });
+    format!(
+        "list {listed}; filter {:?}; order {:?}; picked {}; band {band}; place {place}; rows {}",
+        c.filter.get_untracked(),
+        c.order.get_untracked(),
+        picked.unwrap_or_else(|| "none".into()),
+        first.join(" | ")
+    )
 }

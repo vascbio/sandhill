@@ -1,0 +1,507 @@
+//! The Signal tab's changed regions on screen (phase 2 of
+//! `docs/design/genome-browser-plan.md`, section 5; drawing `step` in
+//! `docs/design/ui/genome-browser/`): the Changed regions row under Open
+//! regions, opened in the project's red with a small arrow up and closed
+//! in its blue with one down; the band down every track on the region
+//! chosen; and the list in the rest of the tab's height, its top edge
+//! dragged as a pane's is, with All | Opened | Closed, the order, "3 of
+//! 24,316" and ↑ ↓, on the data explorer's table, which draws only the
+//! rows in sight.
+
+use nsh_base::{
+    DataTableAlign, DataTableCell, DataTableClasses, DataTableColumn, DataTableRange,
+    DataTableRows, DataTableSelection, data_table,
+};
+use nsh_core::geometry::{Axis, Points};
+use nsh_core::prelude::*;
+use sandhill_proto::{SignalChange, SignalChangeFilter, SignalChangeOrder};
+
+use super::SignalTab;
+use super::changed::{LIST_LEAST, Listed};
+use super::place;
+use super::ui::{LABEL_W, colour_now, label_cell, row_frame};
+use crate::look::{self, data, palette};
+use crate::workbench::Workbench;
+
+/// The project's opened and closed colours, as the Guide's tiles take
+/// them: each colour in Light, its light shade in Dark (tracked).
+pub fn change_colours(wb: &Workbench) -> (AdaptiveColor, AdaptiveColor) {
+    let colours = wb
+        .with_quick(|q| {
+            q.analysis
+                .as_ref()
+                .map(crate::quick::guided::figure_options::project_colours)
+        })
+        .flatten()
+        .unwrap_or_default();
+    let hex = |code: &str, fallback: u32| {
+        rgb(sandhill_proto::parse_colour(code).map_or(fallback, |c| c.as_u32())).to_hsla()
+    };
+    (
+        AdaptiveColor::new(
+            hex(&colours.higher, 0xe41a1c),
+            hex(&colours.higher_light, 0xfb9a99),
+        ),
+        AdaptiveColor::new(
+            hex(&colours.lower, 0x1f78b4),
+            hex(&colours.lower_light, 0xa6cee3),
+        ),
+    )
+}
+
+/// The Changed regions row's height.
+pub(super) fn changed_row_height() -> f64 {
+    f64::from(look::row()) * 1.2
+}
+
+/// Changed regions: opened in the project's red with a small arrow up,
+/// closed in its blue with one down; the arrows keep them apart from the
+/// first group's blue and for colour-blind readers too (section 5).
+pub(super) fn changed_row(wb: &Workbench, tab: &SignalTab, h: f64) -> View {
+    let s = tab.inner();
+    let (window, area) = (s.window, s.area);
+    let (draw_wb, draw_tab) = (wb.clone(), tab.clone());
+    let bars = canvas(move || {
+        let Some(w) = window.get() else {
+            return Painter::new();
+        };
+        let width = area.get().0;
+        let (opened, closed) = change_colours(&draw_wb);
+        let (opened, closed) = (colour_now(opened), colour_now(closed));
+        let list = draw_tab.bars_in_view(&w);
+        // Arrows while they stand apart; far out, the bars alone.
+        let arrows = list.len() <= 400;
+        let mut paint = Painter::new();
+        let bar_y = (h * 0.62) as f32;
+        for bar in list {
+            let x0 = ((f64::from(bar.start) - w.start) / w.width * width).max(-2.0) as f32;
+            let x1 = ((f64::from(bar.end) - w.start) / w.width * width).min(width + 2.0) as f32;
+            let fill = if bar.opened { opened } else { closed };
+            paint = paint
+                .fill_color(fill)
+                .fill_rect(x0, bar_y - 3.0, (x1 - x0).max(1.5), 6.0);
+            if arrows {
+                let mid = (x0 + x1) / 2.0;
+                let (tip, base) = if bar.opened {
+                    (bar_y - 11.0, bar_y - 5.0)
+                } else {
+                    (bar_y - 5.0, bar_y - 11.0)
+                };
+                paint = paint
+                    .begin_path()
+                    .move_to(mid - 4.0, base)
+                    .line_to(mid + 4.0, base)
+                    .line_to(mid, tip)
+                    .close_path()
+                    .fill();
+            }
+        }
+        paint
+    })
+    .absolute()
+    .top(px(0.0))
+    .left(px(0.0))
+    .size_full()
+    .pointer_events(PointerEvents::None)
+    .accessible(true)
+    .label("Changed regions".to_string());
+    row_frame(h, "signal-changed-regions")
+        .child(
+            label_cell(h).justify_center().child(
+                text("Changed regions")
+                    .text_size(move || px(look::label()))
+                    .number_of_lines(1),
+            ),
+        )
+        .child(view().flex_1().relative().overflow_hidden().child(bars))
+}
+
+/// The band on the region chosen, down every row, in the accent (the
+/// accent marks only what is picked: the row and the band).
+pub(super) fn band(tab: &SignalTab) -> impl IntoElement + use<> {
+    let s = tab.inner();
+    let (window, area, band) = (s.window, s.area, s.changes.band);
+    dynamic(move || {
+        let b = band.get()?;
+        let w = window.get()?;
+        if b.chromosome != w.chromosome {
+            return None;
+        }
+        let width = area.get().0;
+        let x0 = (f64::from(b.start) - w.start) / w.width * width;
+        let x1 = (f64::from(b.end) - w.start) / w.width * width;
+        if x1 < 0.0 || x0 > width {
+            return None;
+        }
+        let (x0, x1) = (x0.max(0.0), x1.min(width));
+        let accent = palette().accent;
+        let tint = |a: f32| AdaptiveColor::new(accent.light.alpha(a), accent.dark.alpha(a));
+        Some(
+            view()
+                .absolute()
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .left(px(LABEL_W + x0 as f32 - 1.0))
+                .w(px(((x1 - x0) as f32).max(2.0) + 2.0))
+                .bg(tint(0.10))
+                .border_l(px(1.0))
+                .border_r(px(1.0))
+                .border_color(tint(0.55))
+                .pointer_events(PointerEvents::None)
+                .test_id("signal-band"),
+        )
+    })
+}
+
+/// The list in the rest of the tab's height, with its edge; before Find
+/// changed regions has run, the line saying so in its place.
+pub(super) fn list_area(wb: &Workbench, tab: &SignalTab) -> View {
+    let p = palette();
+    let listed = tab.inner().changes.listed;
+    let (wb, tab) = (wb.clone(), tab.clone());
+    view()
+        .flex_none()
+        .test_id("signal-list-area")
+        .child(dynamic(move || match listed.get() {
+            Listed::Ready(_) => Some(list(&wb, &tab)),
+            Listed::NotRun => Some(note(
+                "Find changed regions hasn’t run yet. When it has, its regions are listed here.",
+                p.muted,
+            )),
+            Listed::Failed(error) => Some(note(&error, p.err)),
+            Listed::Reading => Some(note("Reading the changed regions…", p.muted)),
+            Listed::Idle => None,
+        }))
+}
+
+fn note(said: &str, colour: AdaptiveColor) -> View {
+    view()
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::GAP_8))
+        .border_t(px(1.0))
+        .border_t_color(palette().line)
+        .test_id("signal-list-note")
+        .child(
+            text(said.to_string())
+                .text_size(move || px(look::small()))
+                .text_color(colour)
+                .select_text(),
+        )
+}
+
+/// The list's top edge: dragged up and down, as a pane's edge is.
+fn edge(tab: &SignalTab) -> View {
+    let p = palette();
+    let changes = &tab.inner().changes;
+    let (height, area) = (changes.height, tab.inner().area);
+    let from = std::rc::Rc::new(std::cell::Cell::new(0.0f64));
+    let (start, moving) = (from.clone(), from);
+    let line = view()
+        .rounded(px(1.0))
+        .bg(p.accent)
+        .opacity(0.0)
+        .group_hover(|s| s.opacity(0.8))
+        .group_active(|s| s.opacity(0.8))
+        .h(px(2.0))
+        .w(relative(0.4));
+    let handle = nsh_base::resize_handle()
+        .axis(Axis::Vertical)
+        .accessibility_label("Changed regions list's height")
+        .on_drag_start(move || start.set(height.get_untracked()))
+        .on_drag_move(move |by: &Points| {
+            // The tracks keep room for a few rows.
+            let most = (moving.get() + area.get_untracked().1 - 160.0).max(LIST_LEAST);
+            height.set((moving.get() - f64::from(by.0)).clamp(LIST_LEAST, most));
+        })
+        .on_drag_end(move |_: &Points| {})
+        .child(line);
+    view()
+        .relative()
+        .flex_none()
+        .h(px(0.0))
+        .w_full()
+        .z_index(2)
+        .test_id("signal-list-edge")
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .top(px(0.0))
+                .h(px(0.0))
+                .child(handle),
+        )
+}
+
+/// The list: its header and the table.
+fn list(wb: &Workbench, tab: &SignalTab) -> View {
+    let changes = &tab.inner().changes;
+    let height = changes.height;
+    view()
+        .flex_none()
+        .h(move || px(height.get() as f32))
+        .border_t(px(1.0))
+        .border_t_color(palette().line)
+        .child(edge(tab))
+        .child(header(wb, tab))
+        .child(table(wb, tab))
+}
+
+/// "Changed regions", All | Opened | Closed, the order, "3 of 24,316"
+/// and ↑ ↓.
+fn header(wb: &Workbench, tab: &SignalTab) -> View {
+    let p = palette();
+    let changes = &tab.inner().changes;
+    let (filter, order, picked, listed) = (
+        changes.filter,
+        changes.order,
+        changes.picked,
+        changes.listed,
+    );
+    let shown = |label: &'static str, which: SignalChangeFilter, id: &'static str| {
+        let (wb, tab) = (wb.clone(), tab.clone());
+        view()
+            .test_id(id)
+            .on_press(move || tab.set_filter(&wb, which))
+            .child(dynamic(move || look::tab(label, filter.get() == which)))
+    };
+    let (order_wb, order_tab) = (wb.clone(), tab.clone());
+    let (up_wb, up_tab, down_wb, down_tab) = (wb.clone(), tab.clone(), wb.clone(), tab.clone());
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .h(move || px(look::row()))
+        .px(px(look::PANE_PAD_X))
+        .gap(px(look::GAP_8))
+        .test_id("signal-list-header")
+        .child(
+            text("Changed regions")
+                .text_size(move || px(look::label()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .number_of_lines(1),
+        )
+        .child(
+            look::capsule(look::tab_track())
+                .flex_none()
+                .child(shown("All", SignalChangeFilter::All, "signal-list-all"))
+                .child(shown(
+                    "Opened",
+                    SignalChangeFilter::Opened,
+                    "signal-list-opened",
+                ))
+                .child(shown(
+                    "Closed",
+                    SignalChangeFilter::Closed,
+                    "signal-list-closed",
+                )),
+        )
+        // The order, one click from the other (question GB4).
+        .child(dynamic(move || {
+            let now = order.get();
+            let (said, other, tip) = match now {
+                SignalChangeOrder::Biggest => (
+                    "Biggest change first",
+                    SignalChangeOrder::Certain,
+                    "Show the most certain first",
+                ),
+                SignalChangeOrder::Certain => (
+                    "Most certain first",
+                    SignalChangeOrder::Biggest,
+                    "Show the biggest change first",
+                ),
+            };
+            let (wb, tab) = (order_wb.clone(), order_tab.clone());
+            Some(
+                crate::viewers::bar_button(None, said)
+                    .tooltip(look::tip(tip))
+                    .test_id("signal-list-order")
+                    .on_press(move || tab.set_order(&wb, other)),
+            )
+        }))
+        .child(view().flex_1())
+        .child(dynamic(move || {
+            let Listed::Ready(head) = listed.get() else {
+                return None;
+            };
+            let said = match picked.get() {
+                Some(at) => format!(
+                    "{} of {}",
+                    place::grouped(u64::from(at) + 1),
+                    place::grouped(u64::from(head.total))
+                ),
+                None => format!(
+                    "{} {}",
+                    place::grouped(u64::from(head.total)),
+                    if head.total == 1 { "region" } else { "regions" }
+                ),
+            };
+            Some(
+                text(said)
+                    .text_size(move || px(look::small()))
+                    .text_color(p.muted)
+                    .tabular_nums()
+                    .number_of_lines(1)
+                    .test_id("signal-list-count"),
+            )
+        }))
+        .child(
+            look::icon_button("arrow.up", false, || false)
+                .label("Previous region".to_string())
+                .tooltip(look::tip("Previous region (↑)"))
+                .test_id("signal-list-up")
+                .on_press(move || up_tab.step(&up_wb, -1)),
+        )
+        .child(
+            look::icon_button("arrow.down", false, || false)
+                .label("Next region".to_string())
+                .tooltip(look::tip("Next region (↓)"))
+                .test_id("signal-list-down")
+                .on_press(move || down_tab.step(&down_wb, 1)),
+        )
+}
+
+fn column(key: &str, title: &str, width: f32, align: DataTableAlign) -> DataTableColumn {
+    let mut c = DataTableColumn::default();
+    c.key = key.to_string().into();
+    c.title = Some(title.to_string().into());
+    c.width = Some(px(width));
+    c.align = align;
+    c
+}
+
+fn columns() -> Vec<DataTableColumn> {
+    let gene = column("gene", "Nearest gene", 168.0, DataTableAlign::Start);
+    let mut place = column("where", "Where", 160.0, DataTableAlign::Start);
+    place.grow = Some(1.0);
+    vec![
+        column("change", "Change", 104.0, DataTableAlign::Start),
+        column("fold", "Fold change", 104.0, DataTableAlign::End),
+        column("padj", "Adjusted p", 118.0, DataTableAlign::End),
+        column("region", "Region", 250.0, DataTableAlign::Start),
+        column("width", "Width (bases)", 104.0, DataTableAlign::End),
+        gene,
+        place,
+    ]
+}
+
+/// The rows kept, as the table's cells.
+fn cells(rows: &[SignalChange]) -> DataTableRows {
+    DataTableRows::new(rows.len())
+        .texts(
+            "change",
+            rows.iter()
+                .map(|r| if r.fold > 0.0 { "Opened" } else { "Closed" }),
+        )
+        .texts("fold", rows.iter().map(|r| place::fold_said(r.fold)))
+        .texts("padj", rows.iter().map(|r| place::padj_said(r.padj)))
+        .texts(
+            "region",
+            rows.iter()
+                .map(|r| place::place_said(&r.chromosome, r.start, r.end)),
+        )
+        .texts(
+            "width",
+            rows.iter()
+                .map(|r| place::grouped(u64::from(r.end.saturating_sub(r.start)))),
+        )
+        .texts("gene", rows.iter().map(|r| r.gene.clone()))
+        .texts("where", rows.iter().map(|r| r.place.clone()))
+}
+
+fn classes() -> DataTableClasses {
+    let mut style = DataTableClasses::default();
+    style.header_cell = Some(format!("px-[{}px]", look::GAP_6).into());
+    style.cell = Some(format!("px-[{}px] tabular-nums", look::GAP_6).into());
+    style.row_selected = Some(data::accent_fill(data::SELECTED).into());
+    style.cell_selected = Some(data::accent_fill(data::SELECTED).into());
+    style
+}
+
+/// The rows, on the data explorer's table: a press chooses a row (↑ and
+/// ↓ are the tab's), and the view goes to it.
+fn table(wb: &Workbench, tab: &SignalTab) -> View {
+    let p = palette();
+    let changes = &tab.inner().changes;
+    let (listed, block, picked, grid) =
+        (changes.listed, changes.block, changes.picked, changes.grid);
+    let (rows_wb, rows_tab) = (wb.clone(), tab.clone());
+    let (pick_wb, pick_tab) = (wb.clone(), tab.clone());
+    let colours_wb = wb.clone();
+    let grid_view = data_table()
+        .component_ref(&grid)
+        .test_id("signal-list")
+        .size_full()
+        .columns(columns)
+        .row_count(move || match listed.get() {
+            Listed::Ready(head) => Some(head.total),
+            _ => Some(0),
+        })
+        .data(move || block.with(|b| b.as_ref().map(|b| cells(&b.rows)).unwrap_or_default()))
+        .data_start(move || block.with(|b| b.as_ref().map_or(0, |b| b.offset)))
+        .row_height(move || px(look::dense_row()))
+        .font_family(|| Some(SharedString::from(look::UI_FONT)))
+        .font_size(move || px(look::label()))
+        .row_selectable(true)
+        .column_selectable(false)
+        .cell_selectable(false)
+        .loop_selection(false)
+        .row_header(Some(false))
+        .movable_columns(false)
+        .stripe(true)
+        .classes(classes())
+        .selection(move || {
+            picked.get().map(|row| {
+                let mut s = DataTableSelection::default();
+                s.row = Some(row);
+                s
+            })
+        })
+        .on_selection_change(move |now: &Option<DataTableSelection>| {
+            if let Some(row) = now.and_then(|s| s.row)
+                && pick_tab.inner().changes.picked.get_untracked() != Some(row)
+            {
+                pick_tab.pick(&pick_wb, row);
+            }
+        })
+        .on_visible_rows_change(move |range: &DataTableRange| {
+            rows_tab.want_rows(&rows_wb, range.start, range.end)
+        })
+        // Every cell drawn here: the change with its arrow in the
+        // project's colours, numbers at the end, the gene in italics.
+        .render_cell(move |cell: &DataTableCell| {
+            let said = text(cell.text.to_string())
+                .text_size(move || px(look::label()))
+                .text_color(p.text)
+                .tabular_nums()
+                .number_of_lines(1);
+            let line = view()
+                .flex_row()
+                .items_center()
+                .size_full()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_4));
+            match cell.key.as_ref() {
+                "change" => {
+                    let opened = cell.text.as_ref() == "Opened";
+                    let (up, down) = change_colours(&colours_wb);
+                    line.child(
+                        text(if opened { "▲" } else { "▼" })
+                            .text_size(move || px(look::small()))
+                            .text_color(if opened { up } else { down }),
+                    )
+                    .child(said)
+                }
+                "fold" | "padj" | "width" => line.justify_end().child(said),
+                "gene" => line.child(said.italic()),
+                _ => line.child(said),
+            }
+        })
+        .accessibility_label(Some(SharedString::from("Changed regions")));
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .w_full()
+        .relative()
+        .child(grid_view)
+}

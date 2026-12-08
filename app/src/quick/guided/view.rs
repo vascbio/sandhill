@@ -1964,6 +1964,11 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             ));
         body = body.child(line(subtitle, p.muted)).child(visuals);
     }
+    // The way into the Signal, for its first comparison (phase 2 of
+    // `docs/design/genome-browser-plan.md`).
+    if super::atac_steps::is_atac(&s.analysis) {
+        body = body.child(super::atac_steps::most_changed(s));
+    }
     body
 }
 

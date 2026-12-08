@@ -548,6 +548,123 @@ pub(crate) fn region_tiles(
         .child(text_tile(total, count(counts.total), p.text))
 }
 
+/// Find changed regions' way into the Signal (Juanjose, 2026-12-07,
+/// question GB2, `docs/design/genome-browser-plan.md`, section 5): Show
+/// the Signal, and a short table of the most changed regions, biggest
+/// change first as the Signal's list starts; the mark at the end of a row
+/// opens the Signal at that region, chosen in its list.
+pub(crate) fn most_changed(s: &Shown) -> Option<View> {
+    if !s.wb.signal_possible() {
+        return None;
+    }
+    let p = gp();
+    let show = s.wb.clone();
+    let header = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .child(bold("Most changed regions"))
+        .child(view().flex_1())
+        .child(
+            small_button("Show the Signal", Kind::Plain, true, move || {
+                show.show_signal(None)
+            })
+            .test_id("atac-changed-show-signal"),
+        );
+    let wb = s.wb.clone();
+    let table = dynamic(move || {
+        let Some(top) = wb.signal_top() else {
+            return line("Reading the most changed regions…", p.muted).into_element();
+        };
+        if top.rows.is_empty() {
+            return line("No region passed the cutoffs.", p.muted).into_element();
+        }
+        let (opened, closed) = crate::panes::signal::change_colours(&wb);
+        let cell = |w: f32| {
+            view()
+                .flex_row()
+                .items_center()
+                .w(px(w))
+                .flex_none()
+                .min_w(px(0.0))
+        };
+        let muted = |said: &str| t(said.to_string()).text_color(p.muted).number_of_lines(1);
+        let mut rows = column().gap(px(0.0)).test_id("atac-most-changed").child(
+            view()
+                .flex_row()
+                .items_center()
+                .h(move || px(look::dense_row()))
+                .px(px(look::GAP_6))
+                .border_b(px(1.0))
+                .border_b_color(p.line)
+                .child(cell(92.0).child(muted("Change")))
+                .child(cell(84.0).justify_end().child(muted("Fold change")))
+                .child(cell(12.0))
+                .child(view().flex_1().min_w(px(0.0)).child(muted("Region")))
+                .child(cell(120.0).child(muted("Nearest gene")))
+                .child(cell(24.0)),
+        );
+        for (at, change) in top.rows.iter().enumerate() {
+            let up = change.fold > 0.0;
+            let go = wb.clone();
+            let id = change.id.clone();
+            rows = rows.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .h(move || px(look::dense_row()))
+                    .px(px(look::GAP_6))
+                    .child(
+                        cell(92.0)
+                            .gap(px(look::GAP_4))
+                            .child(t(if up { "▲" } else { "▼" }).text_color(if up {
+                                opened
+                            } else {
+                                closed
+                            }))
+                            .child(t(if up { "Opened" } else { "Closed" })),
+                    )
+                    .child(cell(84.0).justify_end().child(
+                        t(crate::panes::signal::place::fold_said(change.fold)).tabular_nums(),
+                    ))
+                    .child(cell(12.0))
+                    .child(
+                        view().flex_1().min_w(px(0.0)).child(
+                            t(crate::panes::signal::place::place_said(
+                                &change.chromosome,
+                                change.start,
+                                change.end,
+                            ))
+                            .tabular_nums()
+                            .number_of_lines(1)
+                            .select_text(),
+                        ),
+                    )
+                    .child(cell(120.0).child(t(change.gene.clone()).italic().number_of_lines(1)))
+                    .child(
+                        cell(24.0).justify_center().child(
+                            look::icon_button("signal", false, || false)
+                                .label("Show in the Signal".to_string())
+                                .tooltip(look::tip("Show in the Signal"))
+                                .test_id(&format!("atac-most-changed-{at}"))
+                                .on_press(move || go.show_signal_region(id.clone())),
+                        ),
+                    ),
+            );
+        }
+        rows.into_element()
+    });
+    Some(
+        column()
+            .w_full()
+            .max_w(px(
+                2.0 * crate::guide::figures::FIGURE_MAX_WIDTH + look::GAP_6
+            ))
+            .child(header)
+            .child(table),
+    )
+}
+
 /// Nearby genes, once it has run: tiles, figures and the table.
 pub(crate) fn nearby_results(s: &Shown, step: &GuidedStep) -> View {
     let p = gp();

@@ -123,6 +123,71 @@ pub fn around_gene(chromosome: &str, start: u32, end: u32, length: f64) -> Windo
     .clamped(length)
 }
 
+/// Going to a changed region shows it in the middle with room on both
+/// sides: twenty times its width, never less than this (section 5).
+pub const REGION_ROOM: f64 = 20.0;
+
+/// A window around a changed region `start..end`: the region in the
+/// middle, twenty times its width, never less than [`LEAST_GENE_VIEW`]
+/// bases, kept inside the chromosome.
+pub fn around_region(chromosome: &str, start: u32, end: u32, length: f64) -> Window {
+    let region = f64::from(end.saturating_sub(start)).max(1.0);
+    let width = (region * REGION_ROOM).max(LEAST_GENE_VIEW);
+    let middle = f64::from(start) + region / 2.0;
+    Window {
+        chromosome: chromosome.to_owned(),
+        start: middle - width / 2.0,
+        width,
+    }
+    .clamped(length)
+}
+
+/// A log2 fold change as the fold it is, whichever way: "11.3-fold",
+/// "245-fold".
+pub fn fold_said(log2: f64) -> String {
+    let fold = 2f64.powf(log2.abs());
+    if !fold.is_finite() {
+        return "–".into();
+    }
+    if fold < 100.0 {
+        format!("{fold:.1}-fold")
+    } else {
+        format!("{}-fold", grouped(fold.round() as u64))
+    }
+}
+
+/// An adjusted p-value in words: two digits down to 0.001, then
+/// "3 × 10⁻²¹²"; "< 1 × 10⁻³⁰⁰" where it was too small to keep.
+pub fn padj_said(p: f64) -> String {
+    if !p.is_finite() || p < 0.0 {
+        return "–".into();
+    }
+    if p == 0.0 || p < 1e-300 {
+        return "< 1 × 10⁻³⁰⁰".into();
+    }
+    if p >= 0.001 {
+        let text = format!("{p:.1e}");
+        return format!("{}", text.parse::<f64>().unwrap_or(p));
+    }
+    let text = format!("{p:.0e}");
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    format!("{mantissa} × 10{}", superscript(exponent))
+}
+
+/// `-212` as "⁻²¹²".
+fn superscript(n: i32) -> String {
+    let digits = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    let mut out = String::new();
+    if n < 0 {
+        out.push('⁻');
+    }
+    for c in n.unsigned_abs().to_string().chars() {
+        out.push(digits[c.to_digit(10).unwrap_or(0) as usize]);
+    }
+    out
+}
+
 /// What a typed place says: a stretch, or one base to centre on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Typed {
@@ -459,6 +524,21 @@ mod tests {
     }
 
     #[test]
+    fn changes_are_said_as_the_drawing_says_them() {
+        assert_eq!(fold_said(3.5), "11.3-fold");
+        assert_eq!(fold_said(-2.76), "6.8-fold");
+        assert_eq!(fold_said(8.0), "256-fold");
+        assert_eq!(padj_said(3e-212), "3 × 10⁻²¹²");
+        assert_eq!(padj_said(1.2e-5), "1 × 10⁻⁵");
+        assert_eq!(padj_said(0.0123), "0.012");
+        assert_eq!(padj_said(0.04), "0.04");
+        assert_eq!(padj_said(0.0), "< 1 × 10⁻³⁰⁰");
+        let w = around_region("chr21", 41_544_300, 41_545_030, 46_709_983.0);
+        assert_eq!(w.width, 14_600.0);
+        assert_eq!(w.start + w.width / 2.0, 41_544_665.0);
+    }
+
+    #[test]
     fn ruler_marks_are_round_and_apart() {
         // 44 kb in 1,360 points: a mark every 5,000 bases, as drawn.
         assert_eq!(ruler_step(44_000.0 / 1_360.0, 110.0), 5_000.0);
@@ -483,6 +563,30 @@ mod tests {
                 parse_place(&said, &n),
                 Some(Typed::Stretch { chromosome: n[which].clone(), start, end })
             );
+        }
+
+        /// Going to a changed region shows all of it, in the middle
+        /// unless a chromosome's end is near, with at least the least
+        /// room, inside the chromosome.
+        #[test]
+        fn a_changed_region_is_shown_whole_with_room(
+            length in 20_000u32..250_000_000,
+            start_share in 0.0f64..1.0,
+            width in 1u32..20_000,
+        ) {
+            let length_f = f64::from(length);
+            let width = width.min(length - 1);
+            let start = (start_share * f64::from(length - width)) as u32;
+            let end = start + width;
+            let w = around_region("chr1", start, end, length_f);
+            prop_assert!(w.start >= 0.0 && w.end() <= length_f + 1e-6);
+            prop_assert!(w.start <= f64::from(start) + 1e-6 && w.end() >= f64::from(end) - 1e-6);
+            prop_assert!(w.width >= LEAST_GENE_VIEW.min(length_f) - 1e-6);
+            let wanted = (f64::from(width) * REGION_ROOM).max(LEAST_GENE_VIEW);
+            let middle = f64::from(start) + f64::from(width) / 2.0;
+            if middle - wanted / 2.0 >= 0.0 && middle + wanted / 2.0 <= length_f {
+                prop_assert!((w.start + w.width / 2.0 - middle).abs() < 1e-6);
+            }
         }
 
         /// Zooming about a point keeps that point where it was, as long
