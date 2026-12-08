@@ -1048,8 +1048,8 @@ million made-up points, decides whether the rest goes ahead. See
   session drew. The map is a live view of an object, as the Data Explorer
   is of a table, not a plot (Q620 A).
 
-**Signal (approved 2026-12-07; phase 0 built the same day, phases 1 and
-2 on 2026-12-08).** Juanjose
+**Signal (approved 2026-12-07; phase 0 built the same day, phases 1, 2
+and 3 on 2026-12-08).** Juanjose
 approved `design/genome-browser-plan.md` on 2026-12-07 (Q940–Q947): a
 genome browser of Sandhill's own, a Signal tab beside the Bulk ATAC-seq
 Guide, drawn natively, in place of Open in IGV. Built in phases; phase 0,
@@ -1094,6 +1094,19 @@ Why it is made this way:
   at most 64 MB and nothing on disk, so dragging back, a lost connection
   and zooming (the picture stretched until the sharper one comes) show
   what was read before; a file whose size or date changed is read again.
+- *The figures are R's, in the tab's columns.* Save as Figure and the
+  step's own picture are plot requests of Find changed regions
+  (`signal_view`, `signal_top`) drawn by `quick.R` with rtracklayer. A
+  saved figure records the tab's stretch and its columns' width (`detail`
+  bases a column from the chromosome's start), so R reads exactly the
+  columns the tab drew and rounds the scale by the same rule
+  (`signal_scale_top`, shared with the tab): on LNCaP, at 20 places and
+  920,440 columns, the heights agree to 6.3 × 10⁻⁸. It also records the
+  genes the tab drew, so it needs no gene file, and the run's tracks as
+  the project's own paths, so its script runs from the project folder. A
+  step keeps several saved figures of one table, told apart by their
+  names (`draws_figure` in `sandhill_proto`); Change… and running the
+  step again draw them again rather than drop them.
 
 ### What code can be reused
 - **Ark** (R kernel, LSP and the variables, data-explorer, plots and help comms) and **Air** (R formatter) are **MIT**. Use them freely. Ark alone gives the R side of most of the MVP panes.

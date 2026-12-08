@@ -4,7 +4,8 @@ Written on 2026-12-07 for Juanjose. Status: **approved on 2026-12-07
 (his answers are at the end); phase 0, the measured trial, built and
 passed the same day** (Phase 0 measured, after the answers); **phase 1,
 the Signal tab, built on 2026-12-08** (Phase 1 built); **phase 2, the
-changed regions, built the same day** (Phase 2 built). Phase 0 changed
+changed regions, built the same day** (Phase 2 built); **phase 3, the
+figure, built the same day** (Phase 3 built). Phase 0 changed
 no app code; the app's `Cargo.lock` gained the reader's libraries, since
 the app uses the daemon's library.
 
@@ -1191,6 +1192,146 @@ and after the step runs again (the daemon's test covers both answers);
 dragging the list's edge and a real mouse or trackpad by hand; VoiceOver;
 Interface sizes other than the default; a study of three or more groups;
 the ENCODE study.
+
+## Phase 3 built (2026-12-08)
+
+Built: Save as Figure in the Signal tab with its options, "Signal at the
+most changed regions" in Find changed regions, and both in the report, the
+slides and the scripts (`app/src/quick/guided/signal_figures.rs`;
+`signal_view_plot` and `signal_top_plot` in
+`crates/daemon/assets/quick/quick.R`; `signal_plot` and
+`most_changed_signal_plot` in `sandhill-figures.R`). Also fixed: a gene's
+name drawn where its line isn't (FKBP5 at the left edge of its fifth
+changed region in phase 2's picture). PubOmixR needed no change: the
+figures take its theme. No new R package: rtracklayer, which Nearby genes
+installs, is now also among the packages Find changed regions checks.
+
+**What Juanjose sees.**
+- **Save as Figure…** in the Signal's bar, before ⋯. R draws the stretch
+  on screen, in the tab's own columns and rows (Groups or Every sample),
+  in the project's colours, and the figure is kept with Find changed
+  regions as "Signal at KLK3". It is named after the gene typed in the
+  field while that gene's line is in view, else the protein-coding gene
+  nearest the middle, else the place ("Signal at
+  chr19:50,837,841-50,877,841"). Saving again under the same name
+  replaces it. It opens in the plot window, titled "Signal at KLK3 · Find
+  changed regions", where Save draws it again at the size, resolution
+  and format picked (PNG, SVG or PDF). The button is dimmed, with a
+  tooltip saying why, until Find changed regions has run; while R draws,
+  the tab's footer says "Drawing Signal at KLK3 in R…", or that the
+  figure waits for R to finish a step.
+- **The figure** (drawing `figure`): the title and the place with the
+  genome; one row for each group, each sample's under it with Every
+  sample (lighter, a sample left out faint with "(left out)"); one scale,
+  written at the left of every row, under "Signal (per million reads)";
+  the Changed row, each region's extent with a triangle over it, up in
+  the project's higher colour for opened, down in its lower colour for
+  closed; the Genes row, one transcript each with its exons (taller where
+  it codes), arrowheads the way it reads and its name under where its
+  line comes into view; the ruler in Mb; the legend. No text is bold.
+- **Find changed regions** draws "Signal at the most changed regions"
+  with its other figures, beside the heatmap, with Options… (drawing
+  `guide`): the list's first six regions, biggest change first, each in
+  the tab's own view of it (twenty times its width, at least 10 kb); in
+  each small panel every group's signal on the panel's one scale ("0-5"
+  at its top right) and the region under it with its triangle; the
+  nearest gene and the place above. A step run before phase 3 shows the
+  button "Signal at the Most Changed Regions" in its place.
+- **"Saved from the Signal"** under the step's short table: each saved
+  figure with Options… and Remove. Remove is asked in its row ("Remove it
+  from the step and the report?", Cancel, then the red Remove; Escape
+  cancels) and takes the figure out of the step and so out of the next
+  report; its picture stays in `results/figures/`.
+- **Their options** open in the step (Q831): Colours (the project's), the
+  tracks shown (Groups or Every sample), the scale (fitted, or up to a
+  number typed, so two figures compare), gene names, text size and title;
+  the step's own picture has colours, the scale, text size and title.
+- **Kept with the step.** Each figure is a recorded request of Find changed
+  regions with its picture in `results/figures/`
+  (`find-changed-regions-signal-klk3-<comparison>.png`,
+  `…-signal-most-changed-<comparison>.png`). Saving, keeping options or
+  removing one puts the Report out of date. Change…'s new cutoffs draw
+  them again with the cutoffs; the step run again (another method, a
+  sample left out) draws the saved ones again with their comparison's
+  fresh table, keeping their stretch and options.
+- **The report, the slides and the scripts** place them as the step's
+  other figures (Q944, `report-slides-plan.md`): a picture each in
+  `report.qmd`, a slide each ("Signal at KLK3"; "R1881 against Vehicle:
+  the signal at the most changed regions"), and a script each calling
+  `signal_plot()` or `most_changed_signal_plot()` with every option named,
+  the tracks as the project's own paths and the genes drawn written out.
+
+**How it was checked.** On the lab server, a copy of the LNCaP study
+(GSE247591) in one temporary folder: Sandhill's files copied, nf-core's
+results linked and only read, the annotation linked into a reference
+folder there, and a test daemon with its home in that folder. Its R was
+the server's R 4.6.2 with the user's library only read, behind an empty
+library of the folder's own, so nothing could be installed into it. On
+this Mac, a test copy of the app with its own home and daemon, driven by
+the check aid. All of it stopped and deleted afterwards. Pictures in light
+and dark.
+
+The plan's lines, written before the run:
+
+| Line | Measured | |
+|---|---|---|
+| At 20 places, the figure's heights equal the tab's: every row's every column within 0.001% of the tab's (empty in both or neither), and the scale's top the tab's | The list's 20 most changed regions, each in the tab's view of it at a 1360-point track area, in Groups and Every sample, with Sandhill's colours and Colour-blind safe: 80 views, 400 rows, 920,440 columns. The largest difference is 6.3 × 10⁻⁸ (the rounding of 32-bit numbers); the scale's top is the tab's in 80 of 80 | Pass |
+| Colour-blind safe changes both | In all 80 views every row is drawn in the tab's colour for its group, Sandhill's D3 colours and Okabe and Ito's. On screen, Keep with Colour-blind safe drew the step's picture and the project's other seven figures again in vermillion and blue, and the Signal tab took the same colours | Pass |
+| The step's picture shows the list's first six regions | The same six, in the same order, each in the tab's view of it | Pass |
+| The saved figure at KLK3 as a PDF at 7 by 4.5 inches | One page of 504 × 324 points (7 × 4.5 inches); its fonts Helvetica and Helvetica-Oblique only | Pass |
+| The report with both figures | `report.qmd` places both pictures, the slides give them slides 7 and 8, and their scripts (07 and 08) draw them again in R from the project folder | Pass |
+
+How it was measured: the trial `signal_figure_trial` in
+`crates/daemon/tests/signal_figure.rs`, run only when asked, built for
+Linux and run on the server's copy. It reads every column as the tab does
+(the daemon's `signal_read`, in the tab's pieces of 1,024 columns), makes
+the tab's rows and scale, and compares them with what R reports drawing.
+The same checks run on every test of the daemon on the small human K562
+track (`signal_figure_agrees_with_the_tab`).
+
+On screen, with LNCaP:
+- At KLK3 (chr19:50,837,841-50,877,841, 40 kb), R1881 is far above
+  Vehicle at the regions before and inside KLK3, nine of them opened; with
+  Every sample, in each of the three R1881 samples, Vehicle_REP3 (the
+  sample Read quality warns about) the faintest.
+- Find changed regions run again drew "Signal at the most changed regions"
+  as it finished (the regions near ENSG00000295420, ENSG00000273445,
+  MIR1343, ENSG00000304535, FKBP5 and SYT1) and drew Signal at KLK3 again
+  with it, with the step's fresh table.
+- At FKBP5's region (the list's fifth), FKBP5's transcript ends before the
+  view, and no name stands at the left edge any more.
+
+**Changed on the way.**
+- **Triangles.** Opened and closed regions carry a triangle up or down in
+  both figures, as the tab's arrows: Sandhill's closed blue is close to
+  the first group's blue, and Colour-blind safe gives both the same blue.
+- **Arrowheads, not "→".** A gene's direction is drawn as arrowheads along
+  its line: R's PDF fonts have no arrow character.
+- **The genes travel with the figure.** A saved figure's request holds the
+  genes the tab drew, so neither the figure nor its script needs the gene
+  file.
+- **The plot window's title** for every Guide figure is its name and its
+  step ("Signal at KLK3 · Find changed regions"), as the drawing has it,
+  not its file's name.
+- **The options panel's line** about what Keep draws again counts the
+  figures when there are more than three ("Keep also draws 8 other
+  figures again in these colours."): naming them all pushed Cancel and
+  Keep off the card once the Signal's figures were added.
+- **One set of rules.** The tab's scale, its columns' width and its view
+  of a region now come from `sandhill_proto` (`signal_scale_top`,
+  `signal_detail`, `signal_region_view`), which the figures' tests use;
+  `quick.R` has its own copy, held to them by those tests.
+- The step's own picture has no title unless one is typed, as the drawing.
+
+**Not built here:** phase 4 (Copy the Tracks to This Mac, the Storage
+row, Recent's words and the notification's).
+
+**Not tried:** Remove on screen (a test covers it); the scale up to a
+typed number on screen; saving a Signal figure as SVG or PNG from the plot
+window (PDF only); a figure saved more than 2 million bases wide; a study
+of three or more groups; the ENCODE study; VoiceOver and other Interface
+sizes; pictures of the whole screen (the Mac's screen was locked, so the
+check aid drew the windows itself).
 
 ## Sources
 

@@ -3317,6 +3317,22 @@ the app edits files the same way locally and on a server.
   window, sorted by start, neighbours of one direction closer than
   `(end - start) / columns` bases joined, at most 5000 after joining;
   `total` counts those that overlap.
+- The Signal's figures (`design/genome-browser-plan.md`, section 6) are
+  `quick_run` plot requests of Find changed regions (`guided_step:
+  "changed"`): `plot: "signal_view"` (Save as Figure) and `plot:
+  "signal_top"` (the step's own picture), `table` the comparison's results
+  table. `settings.signal` holds `tracks` (`[{group, sample?, path}]`,
+  relative to the project until the daemon resolves them), `left_out`,
+  and for a view `name` ("KLK3", or the place), `place: {chromosome,
+  start, end, detail}` (0-based, end excluded, columns of `detail` bases
+  from the chromosome's start), `genes` (as `signal_genes` answers them),
+  `annotation` and `genome`; for the step's picture `regions` (6). A
+  view's figure is named after `name`: `…-signal-<name>-<comparison>.png`,
+  labelled "Signal at KLK3"; the step's `…-signal-most-changed-…`. The
+  figure options `every_sample` and `scale_limit` join the others in
+  `settings.figure`. The result's `facts` give `top`, `highest` and each
+  row's name and colour (with `columns_in_facts`, its columns too), or the
+  regions drawn.
 - To tie a run to a notebook cell, pass `cell: {file, cell_id}` to `execute`.
   For `.ipynb` the cell id is the notebook's own cell `id`. For `.qmd` and
   `.Rmd` it is the chunk label, or `chunk-<n>` (1-based position) for an

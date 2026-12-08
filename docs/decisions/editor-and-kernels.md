@@ -701,7 +701,19 @@ by sentence); where an older plan differs, this wins.
     annotation, beside Nearby genes' gene table with the same lock and
     receipt, the first time a gene is drawn or typed.
   - **A saved figure is drawn by R** (Q944), kept with Find changed
-    regions; phase 3 builds it. The tab's own picture is not saved.
+    regions (built 2026-12-08). Save as Figure… draws the stretch on
+    screen with rtracklayer in the tab's own columns and rows and on its
+    scale, so the figure's heights are the tab's, in the project's colours
+    and with PubOmixR's theme, with the changed regions (a triangle up or
+    down beside each colour) and the genes the tab drew; no text is bold.
+    It opens in the plot window, whose Save draws it again at any size and
+    format. The step's own picture, "Signal at the most changed regions",
+    draws the list's first six regions each in the tab's view of it.
+    Their options open in the step; both go into the report, the slides
+    and the scripts. The tab's own picture is not saved.
+  - **A gene's name shows only where its line is drawn**: a gene whose
+    drawn transcript is out of view, though the gene overlaps it, has no
+    name in the row (2026-12-08).
   - **States.** What was drawn stays while new pieces come, stretched when
     zoomed; the working spinner turns beside the place after a third of a
     second of waiting; with the server away the footer says "Not

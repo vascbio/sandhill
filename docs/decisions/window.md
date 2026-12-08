@@ -725,12 +725,21 @@ differs, this wins.
   in Find changed regions, with a short table of its five most changed
   regions, biggest change first, the wave at the end of a row opening the
   Signal at that region (built 2026-12-08). Its bar: the gene or place field, the place and its
-  width, − and +, Groups | Every sample, and ⋯ with Open in a New Window
-  and Copy the Place. Of the ATAC-seq plan's phase 3, Open in IGV went
-  (Q945); Copy the Tracks to This Mac stays as an extra in the ⋯ menu with
-  an IGV session in its folder; the region figure is drawn by R and kept
-  with Find changed regions (Q944); the Storage rows, Recent's words and
-  the notification's stay.
+  width, − and +, Groups | Every sample, Save as Figure…, and ⋯ with Open
+  in a New Window and Copy the Place. Of the ATAC-seq plan's phase 3, Open
+  in IGV went (Q945); Copy the Tracks to This Mac stays as an extra in the
+  ⋯ menu with an IGV session in its folder; the region figure is drawn by
+  R and kept with Find changed regions (Q944); the Storage rows, Recent's
+  words and the notification's stay. The figures (built 2026-12-08): Save
+  as Figure… draws the stretch on screen in R as "Signal at KLK3" (the
+  gene in view, else the place), kept with Find changed regions and opened
+  in the plot window, dimmed until that step has run; Find changed regions
+  draws "Signal at the most changed regions", its six most changed
+  regions, beside its heatmap; the saved figures are listed under "Saved
+  from the Signal" in the step, each with Options… and Remove asked in its
+  row. Both kinds go into the report, the slides and the scripts, and
+  their options are colours, the tracks shown, the scale (fitted or up to
+  a number), gene names, text size and title.
   The Report of the Bulk RNA-seq and ATAC-seq Guides in R (Juanjose,
   2026-12-06, Q807–Q812, `docs/design/report-slides-plan.md`): one
   button, Write the Report, makes report.qmd, its HTML page and the slides
