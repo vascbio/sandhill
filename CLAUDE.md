@@ -94,6 +94,15 @@ like PR and CI.
   with the immunofluorescence Guide's notes column moved to the same
   30% rule, and built the same day. Drawings in
   `docs/design/ui/guide-side-columns/`.
+- `docs/design/running-indicator-plan.md`: showing that the Guide or
+  the Console is at work: one working spinner (still under Reduce
+  Motion); a running step turns in the step list and its footer shows
+  the time so far, "last time" and Stop, never the warning triangle;
+  the Console's prompt turns, with "running 48s" and "took 1m 56s", and
+  so does its tab while the Terminal or Jobs is in front; thin bars for
+  counted phases and on the counting pages; approved by Juanjose on
+  2026-12-07 (Q925–Q927). Drawings in
+  `docs/design/ui/running-indicator/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

@@ -405,7 +405,8 @@ differs, this wins.
   a header row with the analysis's facts and its input files, a column of
   steps on the left with each step's mark and one-line result, and the
   open step on the right with a bar at its bottom (its state, Change…,
-  Continue). Your samples is a table with a column per factor (the
+  Continue) [2026-12-07: and Stop while a step runs, Q925]. Your
+  samples is a table with a column per factor (the
   column's menu renames it, opens Levels… and removes it) beside
   cards for the sample sheet (by its file name), gene symbols and Open as
   Table; a finished step shows number tiles, thumbnails of its plots saved
@@ -442,6 +443,27 @@ differs, this wins.
   2026-12-07, Q920, replacing at most 280 points in a row of at most
   566): 261 points on a 1512-point window with the AI shown, 417 with
   it hidden, and 513 on a 2560-point window with the AI shown.
+  While a step runs (Juanjose, 2026-12-07, Q925,
+  `docs/design/running-indicator-plan.md`), it never shows the warning
+  triangle, which stays for problems; Starting R…, Waiting for R. and
+  Python's progress lines get the busy mark too. In the step list, the
+  step that runs has the working spinner for its mark and "Running ·
+  1m 12s" for its line; the reads and images steps, followed by their
+  own running state, keep their own running line ("Sample 5 of 12 ·
+  counting") with the spinner for its mark; work that belongs to no step (a plot drawn again, gene
+  symbols added) turns nothing there and has no Stop. The footer shows
+  the spinner, its line and, after 3 seconds, the time so far ("Finding
+  changed genes… · 1m 12s so far"), then "· last time 1m 52s" for a
+  step that ran before; Python's progress lines keep their place, the
+  time after them. Stop is asked in the footer's row ("Stop finding
+  changed genes? It will need to run again.", Cancel, then the red
+  Stop), then "Stopping…" until R or Python answers, then "Stopped
+  after 1m 12s. Run it again to continue.", the step out of date.
+  Where the work can be counted, a thin bar counts one named phase
+  ("Choosing a resolution", the bar, "9 of 14") and goes when that
+  phase ends, never a whole step's share (Q927). The end notice says
+  "Find changed genes finished in 1m 52s", in the settled time format
+  (it said "112 s"), and the step keeps how long its last run took.
   "+ Factor" offers the sample sheet's
   columns, then Combine Factors…, then New Factor… (Juanjose, 2026-11-23).
   Your samples (Juanjose, 2026-11-23, `docs/design/your-samples-plan.md`):
@@ -524,7 +546,11 @@ differs, this wins.
   cluster's login node the verb waits for "I'm allowed to run this here".
   While counting, the page has a top line in the settled time format
   ("Sample 5 of 12 · counting · 1h 12m so far", the time left only once a
-  sample is done), the reference's line and a row per sample, with no bar;
+  sample is done), the reference's line and a row per sample, and under
+  the top line a thin bar of the samples done, 4 points high in the
+  accent like the compress card's (4 of 12 while sample 5 is counted;
+  Juanjose, 2026-12-07, Q927, `docs/design/running-indicator-plan.md`,
+  replacing "no bar", which stood when Q221 went unanswered);
   Stop is asked in the footer's row; picking up again is "Continue
   Counting", since Continue goes to the next step. Done hands the count
   table (`results/reads/gene_counts.tsv`) to Your samples and the steps
@@ -599,7 +625,10 @@ differs, this wins.
   while they matter, a row per sample (Waiting, Checking the reads,
   Trimming, Aligning, Counting, Measuring quality, Done with its read
   pairs and share aligned, "Failed · out of memory", "Trying again with
-  more memory") and the study's three rows; no bar. Stop is asked in the
+  more memory") and the study's three rows, with a thin bar of the
+  samples done under the top line (Juanjose, 2026-12-07, Q927,
+  `docs/design/running-indicator-plan.md`, replacing "no bar"). Stop
+  is asked in the
   footer's row ("Stop the pipeline? Finished steps are kept.");
   Continue Counting says how many finished steps it reused. Each failure
   has its words and one way forward (Use the Quick Count, Free Up Space,

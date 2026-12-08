@@ -421,6 +421,16 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   is not built). Numbers don't count up, nothing
   loops but a working spinner, menus the Mac draws itself are left
   alone, and with the Mac's Reduce Motion on everything lands at once.
+  The working spinner (Juanjose, 2026-12-07, Q925–Q927,
+  `docs/design/running-indicator-plan.md`): a ring 12 points across (9
+  in the Console's prompt mark), its track the busy colour at 25% and a
+  quarter of it in the full busy colour, turning once a second at an
+  even speed; every spinner on screen turns on one clock. With Reduce
+  Motion on it stands still, and any time beside it shows from the
+  first second. It replaces the still busy dot wherever that means
+  "working now" (the Console's prompt, the reads and images pages'
+  footers) and goes before a notebook cell's or chunk's "running 12s";
+  the Kernels list keeps its still dot, read every 5 seconds.
   A failsafe (2026-11-26, asked for before Juanjose first sees motion):
   whatever opens faded, small or offset (menus, popups, cards, notices,
   the steps' content) is fully shown, at full size and in place 0.3 s

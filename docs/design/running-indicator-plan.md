@@ -1,13 +1,32 @@
 # Showing that something is running: the Guide and the Console
 
 A plan, with drawings, for showing that the Guide or the Console is at
-work and not stuck. Drawn on 2026-12-07. **Proposed, not approved.**
-Nothing is built. Its questions (Q925 to Q927) are on the Live page
-`docs/design/ui/running-indicator/running-indicator-page.html`, in
+work and not stuck. Drawn on 2026-12-07. **Approved by Juanjose on
+2026-12-07 (Q925–Q927); not built yet.** Its questions were on the Live
+page `docs/design/ui/running-indicator/running-indicator-page.html`, in
 Chinese, light and dark. The drawings are in the same folder, each as
 `-light.png` and `-dark.png`, made from `drawings.html` there. The data
 in them is made up: a human bulk RNA-seq analysis of lung fibroblasts,
-control and TGF-β, four samples each.
+control and TGF-β, four samples each. The decisions are written, dated,
+in `docs/decisions/window.md`, `editor-and-kernels.md` and `look.md`.
+
+## Juanjose's answers (2026-12-07)
+
+Every recommended answer:
+- **Q925: A + C.** The running step's spinner and "Running · 1m 12s" in
+  the step list, the reads and images steps included; the footer with
+  the spinner, the time so far, "last time" and Stop.
+- **Q926: A + B.** The spinner in the prompt's place, "running 48s" after
+  3 seconds and "took 1m 56s" at the end; the spinner and the time on
+  the Console tab while the Terminal or Jobs is in front.
+- **Q927: C.** Thin bars in the Guide's counted phases, and a bar of the
+  samples done on the counting pages, replacing their "no bar".
+
+Approving the plan also settles what it proposed without a question: the
+fix in every option (no warning triangle on a running step), the
+spinner's look and its one clock, the spinner before a notebook cell's
+or chunk's "running 12s", the Kernels list keeping its still dot, and
+the build items below.
 
 ## What Juanjose asked (2026-12-07)
 
@@ -132,9 +151,9 @@ too.
 
 Drawing: `guide-fix`.
 
-## Q925: the Guide, which places (several may be picked)
+## Q925: the Guide, which places (A + C chosen)
 
-- **A (recommended): the step list.** The running step's mark turns, and
+- **A (recommended, chosen): the step list.** The running step's mark turns, and
   its line says "Running · 1m 12s". It follows the step that runs (the
   Guide's `running` record), not "busy": a plot drawn again, gene
   symbols added or the workbook saved belong to no step and don't show
@@ -149,7 +168,7 @@ Drawing: `guide-fix`.
   results, until this run replaces them." Against it: it repeats the
   footer, and dimming makes results that are still right harder to read
   while you wait. Drawing: `guide-b-title`.
-- **C (recommended): the footer.**
+- **C (recommended, chosen): the footer.**
   - The spinner, then "Finding changed genes… · 1m 12s so far". For a
     step that ran before, "· last time 1m 52s" follows in grey.
   - The time appears after 3 seconds and counts each second, in
@@ -189,9 +208,9 @@ one clock. The Console shows no time for the Guide's own runs (source
 **The 10-minute limit stays.** With a timer, people will see it reach
 10m before the error. Raising the limit is a separate question.
 
-## Q926: the Console (several may be picked)
+## Q926: the Console (A + B chosen)
 
-- **A (recommended): at the prompt.**
+- **A (recommended, chosen): at the prompt.**
   - The spinner stands in the prompt mark's place, instead of today's
     still dot.
   - After 3 seconds, "running 48s" appears at the right end of the
@@ -206,7 +225,7 @@ one clock. The Console shows no time for the Guide's own runs (source
 
   Drawing: `console-a` (open and running; minimized and running;
   minimized and finished).
-- **B (recommended): on the Console tab.** The spinner goes before
+- **B (recommended, chosen): on the Console tab.** The spinner goes before
   "Console" and the time after it, so they show while the Terminal or
   Jobs is in front. With A, the tab shows them only then, so two
   spinners never sit together. It matters only with the panel open: the
@@ -226,7 +245,7 @@ before "running 12s", and let the Console borrow their words ("running",
 "took", "failed after"). Then everything running in Sandhill looks the
 same.
 
-## Q927: bars where the work can be counted (one pick)
+## Q927: bars where the work can be counted (C chosen)
 
 **The rule.** A bar counts one named phase ("Choosing a resolution: 9 of
 14") and goes when that phase ends. It never shows a whole step's
@@ -272,12 +291,12 @@ before:
   accent, like the compress and extract card's bar, between the phase's
   name and its count. The counting pages keep words only. Drawing:
   `bars-b`.
-- **C (recommended): B, and the counting pages too**, counted by samples
+- **C (recommended, chosen): B, and the counting pages too**, counted by samples
   done, under the top line. This replaces their settled "no bar". The
   longest waits (hours) are there, and counting by sample is honest.
   Drawing: `bars-c`.
 
-## What I recommend
+## What I recommended (all chosen)
 
 **Q925: A + C.**
 
@@ -300,27 +319,41 @@ before:
   samples), so it stays honest.
 - The counting pages hold the longest waits.
 
-## Settled decisions this would change
+## Settled decisions this changes
+
+Each is now written, dated 2026-12-07, in its file:
 
 - `docs/decisions/editor-and-kernels.md`: "While code runs, the busy dot
-  stands in the prompt's place" (2026-12-03) becomes the spinner, with
-  the time at the line's end (Q926 A).
+  stands in the prompt's place" (2026-12-03) is replaced by the spinner,
+  the time at the line's end, "took" at the end and the Console tab's
+  spinner (Q926 A + B).
 - `docs/decisions/window.md`:
   - The Guide's footer ("the open step on the right with a bar at its
-    bottom (its state, Change…, Continue)") gains the spinner, the time
-    and Stop (Q925 C).
-  - The counting page's "a row per sample, with no bar" and the full
-    pipeline's "no bar" both change (Q927 C).
+    bottom (its state, Change…, Continue)") gains Stop while a step
+    runs, and a new paragraph after the figures says what a running step
+    shows (Q925 A + C, with the phase bars of Q927).
+  - The quick count's "a row per sample, with no bar" (left by Q221's
+    unanswered question) and the full pipeline's "no bar" both become a
+    bar of the samples done (Q927 C).
 - `docs/decisions/look.md`, Motion: no rule changes, since the spinner
-  is the one loop it allows. The spinner's look would be written there.
+  is the one loop it allows. Its look, its one clock, Reduce Motion and
+  where it replaces the still dot are written after that rule.
 
-## How it would be built, once approved
+## How it will be built
 
 - **The spinner** in `app/src/look.rs`: one helper, its size by role, on
   a shared clock, and still under Reduce Motion (`look::motion`).
+- **Three fixes that come with it:**
+  1. **No warning triangle on a running step.** `footer_state` treats the
+     busy line (a step, Starting R…, Waiting for R., a Python progress
+     line) as running, not as a problem. The triangle stays for problems.
+  2. **The end notice in the settled format:** "Find changed genes
+     finished in 1m 52s" through `crate::units::duration`, not "112 s".
+  3. **The notebook's "Opening…" bar follows Reduce Motion**, the settled
+     motion rule. With Reduce Motion on, its thin line stands still across
+     the pane's top while "Opening…" shows, and nothing slides.
 - **The Guide**:
-  - `footer_state` treats a running step as running, not as a problem.
-    The footer shows the spinner, the time, "last time" and Stop, which
+  - The footer shows the spinner, the time, "last time" and Stop, which
     asks in its row and sends `Call::Interrupt` to the Guide's session.
     An interrupted run is told apart from a failed one and shown as
     "Stopped".
@@ -331,7 +364,6 @@ before:
     the still dot.
   - The step's record (`crates/proto/src/guided.rs`) keeps its last run
     time.
-  - The end notice uses `crate::units::duration`.
 - **Progress lines**: the scripts print `SANDHILL_QUICK_PROGRESS` lines,
   and the app reads them from R and Python alike. The new line reader
   gets a property test, as CLAUDE.md's rule for parsers asks.
@@ -340,7 +372,9 @@ before:
   "took", and the Console tab gets its spinner.
 - **Notebook cells and Quarto chunks**: the spinner before "running".
 - **Bars**: one helper, the compress card's bar. It is used in the
-  Guide's footer and the counting pages' top line.
+  Guide's footer for counted phases, and under the top line of every
+  counting page that counts samples: Count the reads (the quick count
+  and the full pipeline), the single-cell count and Find the peaks.
 - **Tests**: the footer's state while running, stopping and stopped;
   the time's format; the progress line reader.
 - **Checks on screen**, once built and only if Juanjose asks: with human

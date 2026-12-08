@@ -168,8 +168,17 @@ by sentence); where an older plan differs, this wins.
   through Jupyter's is-complete request; right after a run, while the
   kernel still reads the Variables list, Enter waits up to a second for
   it before asking (2026-12-03). Shift+Enter always adds a line.
-  While code runs, the busy dot stands in the prompt's place; typing
-  ahead still works, and Enter queues. Minimized, the panel shows its tab
+  While code runs, the working spinner stands in the prompt mark's place
+  and, after 3 seconds, "running 48s" shows at the line's right end in
+  the busy colour; when it ends the mark comes back and the right end
+  says "took 1m 56s" in grey until you type, and the run's first line
+  keeps "· took 1m 56s" after its source ("failed after 12s" in red for
+  a failure). The Console tab carries the spinner and the time while the
+  Terminal or Jobs is in front. The Guide's own runs (source "Sandhill")
+  show the spinner without a time, which the Guide's footer has
+  (Juanjose, 2026-12-07, Q926, `docs/design/running-indicator-plan.md`,
+  replacing the still busy dot of 2026-12-03). Typing ahead still works,
+  and Enter queues. Minimized, the panel shows its tab
   bar and the prompt line. The completion list opens as in scripts, under
   the line when it fits. Typing after scrolling up goes to the prompt and
   brings it back into view; a press under the prompt puts the caret
