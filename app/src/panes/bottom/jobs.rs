@@ -450,7 +450,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
         let name = job.name.as_ref().unwrap_or(&job.title).clone();
         let selected = jobs.selected.with(|id| id.as_ref() == Some(&job.id));
         let mark = if job.running {
-            look::dot(p.busy)
+            look::motion::spinner(look::icon_small)
         } else {
             let success = job.exit.as_ref().and_then(|e| e.code) == Some(0);
             // A result's marks (`check` is only for a picked item).

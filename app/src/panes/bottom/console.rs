@@ -93,16 +93,13 @@ impl Run {
     }
 
     /// Its end, in the notebook cells' words: "took 1m 56s", or "failed
-    /// after 12s" (`failed`); nothing for the Guide's runs, or for one
-    /// quicker than the running time shows (`look::motion::shows_time`).
-    fn end_words(&self, moving: bool) -> Option<(String, bool)> {
+    /// after 12s" (`failed`); nothing for the Guide's runs, whose time the
+    /// Guide's footer has.
+    fn end_words(&self) -> Option<(String, bool)> {
         if self.pending || self.guides() {
             return None;
         }
         let took = self.took_ms()?;
-        if !look::motion::shows_time(took, moving) {
-            return None;
-        }
         let words = crate::units::duration(took);
         Some(match self.status.as_deref() {
             Some("ok") | None => (format!("took {words}"), false),
@@ -931,11 +928,10 @@ impl Console {
     fn took(&self) -> Option<(String, bool)> {
         let t = self.active()?;
         let id = t.took.get()?;
-        let moving = look::motion::moves();
         t.runs.with(|runs| {
             runs.iter()
                 .find(|run| run.id == id)
-                .and_then(|run| run.end_words(moving))
+                .and_then(Run::end_words)
         })
     }
 
@@ -2435,8 +2431,7 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                 // "· took 1m 56s" after its source once it ended, or
                 // "failed after 12s" in red (Juanjose, 2026-12-07, Q926).
                 .child(dynamic(move || {
-                    let moving = look::motion::moves();
-                    row.with(|r| r.end_words(moving)).map(|(said, failed)| {
+                    row.with(Run::end_words).map(|(said, failed)| {
                         text(if sourced { format!("· {said}") } else { said })
                             .text_color(if failed { p.err } else { p.muted })
                             .text_size(move || px(look::small()))
@@ -2639,25 +2634,22 @@ mod tests {
     }
 
     /// The end, in the cells' words: "took" in grey, "failed after" in
-    /// red, from 3 seconds while things move, nothing for the Guide's.
+    /// red, for every run that ended (as settled; only "running" waits 3
+    /// seconds), nothing for the Guide's.
     #[test]
     fn a_run_says_how_long_it_took() {
         let ok = run(None, 0, Some(116_000), Some("ok"));
-        assert_eq!(ok.end_words(true), Some(("took 1m 56s".into(), false)));
+        assert_eq!(ok.end_words(), Some(("took 1m 56s".into(), false)));
         let failed = run(Some("analysis.R"), 0, Some(12_000), Some("error"));
-        assert_eq!(
-            failed.end_words(true),
-            Some(("failed after 12s".into(), true))
-        );
+        assert_eq!(failed.end_words(), Some(("failed after 12s".into(), true)));
         let stopped = run(None, 0, Some(4_000), Some("aborted"));
-        assert_eq!(stopped.end_words(true).unwrap().0, "failed after 4.0s");
+        assert_eq!(stopped.end_words().unwrap().0, "failed after 4.0s");
         let quick = run(None, 0, Some(400), Some("ok"));
-        assert_eq!(quick.end_words(true), None);
-        assert_eq!(quick.end_words(false), Some(("took 0.4s".into(), false)));
+        assert_eq!(quick.end_words(), Some(("took 0.4s".into(), false)));
         let guide = run(Some(GUIDE_SOURCE), 0, Some(116_000), Some("ok"));
-        assert_eq!(guide.end_words(true), None);
+        assert_eq!(guide.end_words(), None);
         let going = run(None, 0, None, None);
-        assert_eq!(going.end_words(false), None);
+        assert_eq!(going.end_words(), None);
     }
 
     #[test]

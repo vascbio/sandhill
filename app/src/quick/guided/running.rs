@@ -24,6 +24,9 @@ pub struct Work {
     /// The Guide's session its requests run in, while they can be stopped
     /// there; `None` for work Stop can't reach (the report, R starting).
     pub session: Option<String>,
+    /// Started by the step's own Run, so its time is the step's "last
+    /// time"; not for its figures drawn again after Change…
+    pub run: bool,
 }
 
 impl Work {
@@ -161,6 +164,7 @@ pub fn follow_busy(q: &mut Quick, now_ms: i64) {
                 started_ms: now_ms,
                 words: q.busy.clone().unwrap_or_default(),
                 session: None,
+                run: false,
             });
         }
         Some(work) if !working && work.step.is_none() => q.work = None,
@@ -292,6 +296,7 @@ mod tests {
             started_ms: 0,
             words: String::new(),
             session: session.map(str::to_owned),
+            run: true,
         };
         assert!(work(Some(GuidedStepId::Changed), Some("s")).stoppable());
         assert!(!work(None, Some("s")).stoppable());

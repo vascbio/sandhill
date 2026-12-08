@@ -2,8 +2,8 @@
 //! `docs/design/done/running-indicator-plan.md`), with a real Python kernel
 //! against a home and a daemon of the test's own: the working spinner in
 //! the prompt mark's place, "running 4s" at the line's end only from 3
-//! seconds, then "took 4.2s" in its place and after the run's first line
-//! until something is typed, nothing for a quick command, and the Console
+//! seconds, then "took 5.0s" in its place and after the run's first line
+//! until something is typed (a quick command too, never "running"), and the Console
 //! tab's spinner and time while the Terminal is in front. Python only, so
 //! no R starts.
 //!
@@ -104,10 +104,14 @@ fn the_console_shows_a_command_running_and_how_long_it_took() {
         .unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_within("text:python ready", slow).unwrap();
-    // A quick command says nothing at the prompt's end.
+    // A quick command never says "running"; it ends with "took 0.0s" at
+    // the prompt's end and after its line, as settled.
     app.wait_for_gone("id:console-input-box >> id:console-busy", wait)
         .unwrap();
-    assert_eq!(starting(app.screen(), "took "), 0);
+    app.wait_until("took after a quick command", wait, |s| {
+        starting(s, "took ") == 2
+    })
+    .unwrap();
     assert_eq!(starting(app.screen(), "running "), 0);
 
     // A long one: the spinner at once, the time only from 3 seconds.
@@ -145,7 +149,7 @@ fn the_console_shows_a_command_running_and_how_long_it_took() {
     app.wait_for_gone("id:console-input-box >> id:console-busy", slow)
         .unwrap();
     // At the prompt's end and after the run's first line.
-    app.wait_until("took at the prompt", wait, |s| starting(s, "took ") == 2)
+    app.wait_until("took at the prompt", wait, |s| starting(s, "took ") == 3)
         .unwrap();
     assert!(
         app.screen()
@@ -157,7 +161,7 @@ fn the_console_shows_a_command_running_and_how_long_it_took() {
     );
     // Typing takes the prompt's "took" away; the run keeps its own.
     app.type_text("id:console-input", "x").unwrap();
-    app.wait_until("took gone once typing", wait, |s| starting(s, "took ") == 1)
+    app.wait_until("took gone once typing", wait, |s| starting(s, "took ") == 2)
         .unwrap();
     assert!(
         app.screen()

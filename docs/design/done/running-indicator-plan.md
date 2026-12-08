@@ -428,9 +428,11 @@ Live page draws the same mockups, with spinners that turn.
   spinner, never the triangle, for a step, Starting R…, Waiting for R.
   and Python's progress lines. The footer shows the time so far, "last
   time" (the new `GuidedStep::last_run_ms` in `crates/proto`, saved when
-  a step finishes) and Stop; while something runs it offers nothing
+  a step's own Run finishes, not after its figures are drawn again
+  after Change…) and Stop; while something runs it offers nothing
   else, as drawn. Work of no step (a plot drawn again, gene symbols, R
-  starting) has the spinner and time, no Stop. The Report step turns in
+  starting) has the spinner and time, no Stop. With R or Python not set up,
+  "Waiting for R." keeps the warning triangle: nothing is starting. The Report step turns in
   the step list while it is written, without Stop (the daemon writes
   it, which an interrupt can't reach). `step_row` turns the running
   step's mark and says "Running · 1m 12s"; the reads, pipeline and images
@@ -468,10 +470,9 @@ Live page draws the same mockups, with spinners that turn.
   runs turn the spinner without a time); "running 48s" shows at the
   line's end from 3 seconds; when it ends, "took 1m 56s" (grey) or
   "failed after 12s" (red) shows there until something is typed, and
-  after the run's first line. A choice made when building: "took"
-  follows the same 3-second rule as "running", so the many commands that
-  finish in under a second say nothing. The Console tab carries the
-  spinner and the time while the Terminal or Jobs is in front.
+  after the run's first line, for every run as settled ("took 0.1s" too;
+  only "running" waits 3 seconds). The Console tab carries the spinner
+  and the time while the Terminal or Jobs is in front.
 - **Counted phases**: `SANDHILL_QUICK_PROGRESS <done> <total> <name>`
   lines are read from R's and Python's output alike
   (`running::progress_phase`, with a property test); the Python clusters
@@ -488,8 +489,9 @@ Live page draws the same mockups, with spinners that turn.
   the spinner in place of the still busy dot (the images' `Mark::Busy`,
   the reads' `busy_line`, the sample rows' Checking and Counting); the
   quick count's running footer had the warning triangle, which now shows
-  only when a sample failed meanwhile. The Kernels list, the tree's
-  kernel dots and the Jobs list keep their still dot.
+  only when a sample failed meanwhile. The Jobs list's running job turns
+  too; the Kernels list and the tree's kernel dots keep their still dot
+  (they say a kernel's state, read now and then).
 - **Notebook cells and Quarto chunks** show the spinner before "running
   12s" (`cells::spins`, not while waiting). The notebook's "Opening…"
   bar stands still across the pane's top with Reduce Motion

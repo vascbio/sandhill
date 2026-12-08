@@ -382,6 +382,7 @@ impl Workbench {
                         started_ms: now,
                         words: busy.clone(),
                         session: Some(session.clone()),
+                        run: true,
                     });
                     q.stop = Stop::No;
                 }
@@ -547,8 +548,11 @@ impl Workbench {
                         }
                     });
                     let took = ended
+                        .as_ref()
                         .filter(|work| work.step.is_some() && work.step == step_id)
                         .map(|work| crate::workbench::now_ms() - work.started_ms);
+                    // The step's "last time" is its own Run's, not a redraw's.
+                    let own_run = ended.is_some_and(|work| work.run);
                     if let (Some(id), Some(took)) = (step_id, took)
                         && wb
                             .with_quick_untracked(|q| {
@@ -563,11 +567,13 @@ impl Workbench {
                         // In the settled format ("1m 52s", not "112 s"), and
                         // kept for the next run's "last time".
                         wb.notice.notice(finished_notice(id.label(), took));
-                        wb.guided_update(|analysis| {
-                            if let Some(step) = step_mut(analysis, id) {
-                                step.last_run_ms = Some(took.max(0) as u64);
-                            }
-                        });
+                        if own_run {
+                            wb.guided_update(|analysis| {
+                                if let Some(step) = step_mut(analysis, id) {
+                                    step.last_run_ms = Some(took.max(0) as u64);
+                                }
+                            });
+                        }
                     }
                 }
             }
@@ -904,6 +910,12 @@ impl Workbench {
         if requests.is_empty() {
             return;
         }
+        // Figures drawn again after Change… (`finish_step` off) start no
+        // step run of their own: the step's "last time" stays its Run's.
+        let redraw = !finish_step
+            && self
+                .with_quick_untracked(|q| q.work.as_ref().is_none_or(|w| w.step != Some(id)))
+                .unwrap_or(false);
         self.guided_run(
             Some(id),
             "Drawing the plots…",
@@ -950,6 +962,13 @@ impl Workbench {
                 }
             },
         );
+        if redraw {
+            self.update_quick(|q| {
+                if let Some(work) = q.work.as_mut().filter(|w| w.step == Some(id)) {
+                    work.run = false;
+                }
+            });
+        }
     }
 
     /// New cutoffs from the Changed genes step: kept on the card for the
@@ -1214,6 +1233,7 @@ impl Workbench {
                 started_ms: now,
                 words: words.into(),
                 session: None,
+                run: false,
             });
             q.halted = None;
         });

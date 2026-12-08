@@ -62,6 +62,7 @@ fn changed_running(since_ms: i64) -> Quick {
             started_ms: now_ms() - since_ms,
             words: "Finding changed genes…".into(),
             session: Some(SESSION.into()),
+            run: true,
         }),
         ..Quick::default()
     }
@@ -205,6 +206,7 @@ fn work_of_no_step_has_no_stop() {
             started_ms: now_ms() - 12_000,
             words: "Starting R…".into(),
             session: None,
+            run: false,
         }),
         ..changed_running(72_000)
     });

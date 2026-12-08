@@ -2785,6 +2785,9 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         (None, None) if halted.is_some() => (None, None),
         (None, None) => match late {
             Some(problem) => (Some(problem), None),
+            // R or Python isn't set up: nothing is starting, so waiting
+            // is a problem, with the triangle, not a spinner.
+            None if q.not_ready => (waiting, None),
             None => (None, waiting),
         },
     };
