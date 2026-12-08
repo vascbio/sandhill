@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "sandhill",
+  "project_id": "185c3cd9-3052-4e54-a9b5-5dc94e25b045"
+}
