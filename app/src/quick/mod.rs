@@ -496,6 +496,8 @@ pub fn plot_label(plot: QuickPlot) -> &'static str {
         QuickPlot::GseaVolcano => "GSEA volcano plot",
         QuickPlot::GseaRidge => "GSEA ridge plot",
         QuickPlot::GseaBar => "GSEA bar plot",
+        QuickPlot::SignalView => "Signal",
+        QuickPlot::SignalTop => "Signal at the most changed regions",
     }
 }
 
@@ -645,6 +647,10 @@ pub fn missing(table: &QuickCardTable, plot: QuickPlot, show_gene: &str) -> Vec<
         | QuickPlot::GseaVolcano
         | QuickPlot::GseaRidge
         | QuickPlot::GseaBar => need(false, "a Find Enriched Pathways result"),
+        // Drawn from an ATAC-seq run's tracks, only in its Guide.
+        QuickPlot::SignalView | QuickPlot::SignalTop => {
+            need(false, "a Bulk ATAC-seq run's signal tracks")
+        }
     }
     needs
 }

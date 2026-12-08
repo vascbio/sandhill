@@ -379,9 +379,7 @@ pub(crate) fn read_quality_figure(
 
 fn figure_request<'a>(step: &'a GuidedStep, figure: &GuidedFigure) -> Option<&'a QuickRequest> {
     step.requests.iter().find(|request| match request {
-        QuickRequest::Plot { plot, table, .. } => {
-            Some(*plot) == figure.plot && Some(table) == figure.table.as_ref()
-        }
+        QuickRequest::Plot { .. } => sandhill_proto::draws_figure(request, figure),
         QuickRequest::AtacNearby { .. } => step.id == GuidedStepId::NearbyGenes,
         QuickRequest::AtacMotifs { settings, .. } => {
             step.id == GuidedStepId::Motifs
@@ -455,6 +453,17 @@ pub(crate) fn take_home(
             .unwrap_or_default()
     });
     match step.id {
+        // The Signal's figures say what they show (genome-browser-plan,
+        // section 6).
+        GuidedStepId::Changed if matches!(plot.as_deref(), Some("signal_view")) => label,
+        GuidedStepId::Changed if matches!(plot.as_deref(), Some("signal_top")) => {
+            match comparison.and_then(groups_of) {
+                Some((higher, lower)) => {
+                    format!("{higher} against {lower}: the signal at the most changed regions")
+                }
+                None => label,
+            }
+        }
         GuidedStepId::Changed => {
             let Some(entry) = comparison_facts(step, comparison, &comparisons) else {
                 return label;
@@ -964,8 +973,11 @@ fn readme(listed: &[String]) -> String {
          Under \"How it looks\", a figure's script names the options set with Options… in\n\
          the Guide, Sandhill's own included: colours and group_colours, text_size, and as\n\
          the figure has them labelled, label_genes, dots, the axes' limits, group_titles,\n\
-         title, genes_shown, gene_names, sample_names, terms, wrap and panel_titles.\n\
+         title, genes_shown, gene_names, sample_names, terms, wrap, panel_titles,\n\
+         every_sample and scale_limit.\n\
          Change them and run the script again; NULL keeps Sandhill's choice.\n\n\
+         The Signal's figures read the run's bigWig tracks with rtracklayer, from where the\n\
+         analysis keeps them; `signal` names the tracks, the stretch and the genes drawn.\n\n\
          The figures' scripts:\n",
     );
     for line in listed {
@@ -1194,6 +1206,8 @@ fn plot_function(plot: &str) -> Option<(&'static str, bool)> {
         "gsea_bar" => ("gsea_bar_plot", false),
         "enrich_dot" => ("terms_dot_plot", true),
         "enrich_bar" => ("terms_bar_plot", true),
+        "signal_view" => ("signal_plot", true),
+        "signal_top" => ("most_changed_signal_plot", true),
         _ => return None,
     })
 }
@@ -1461,6 +1475,16 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                 pair(&drawn.panel_titles),
                 "NULL: Sandhill's, \"Higher in\" each group",
             ),
+            FigureOption::Tracks => (
+                "every_sample",
+                r_bool(drawn.every_sample.unwrap_or(false)),
+                "TRUE: each sample under its group",
+            ),
+            FigureOption::ScaleLimit => (
+                "scale_limit",
+                r_number(drawn.scale_limit),
+                "NULL: fitted to the highest point shown",
+            ),
         };
         out.push((name.to_string(), value, note));
         if *option == FigureOption::Colours && sandhill_proto::shows_groups(plot) {
@@ -1663,6 +1687,138 @@ mod tests {
         assert!(
             report
                 .contains("utils::read.csv(\"results/region_counts_deseq2_R1881_vs_Vehicle.csv\"")
+        );
+    }
+
+    /// The Signal's figures (genome-browser-plan, section 6, Q944): two
+    /// saved from the tab and the step's own picture, all from the same
+    /// table, each placed in the report, on its own slide and with its own
+    /// script naming what it draws.
+    #[test]
+    fn the_signals_figures_are_placed_each_with_its_own_script() {
+        let mut analysis = atac();
+        let step = analysis
+            .steps
+            .iter_mut()
+            .find(|s| s.id == GuidedStepId::Changed)
+            .unwrap();
+        let (table, base) = step
+            .requests
+            .iter()
+            .find_map(|r| match r {
+                QuickRequest::Plot {
+                    plot: QuickPlot::Volcano,
+                    table,
+                    settings,
+                    ..
+                } => Some((table.clone(), (**settings).clone())),
+                _ => None,
+            })
+            .unwrap();
+        let track = |group: &str, sample: Option<&str>| sandhill_proto::QuickSignalTrack {
+            group: group.into(),
+            sample: sample.map(str::to_owned),
+            path: format!(
+                "results/pipeline/bwa/merged_replicate/bigwig/{}.mRp.clN.bigWig",
+                sample.unwrap_or(group)
+            ),
+        };
+        let tracks = vec![track("Vehicle", None), track("R1881", None)];
+        let signal = |plot: QuickPlot, name: &str, start: u32| {
+            let mut settings = base.clone();
+            settings.figure = None;
+            settings.signal = Some(Box::new(sandhill_proto::QuickSignal {
+                name: name.into(),
+                place: (plot == QuickPlot::SignalView).then(|| sandhill_proto::SignalPlace {
+                    chromosome: "chr19".into(),
+                    start,
+                    end: start + 44_000,
+                    detail: 32,
+                }),
+                tracks: tracks.clone(),
+                regions: (plot == QuickPlot::SignalTop).then_some(6),
+                ..Default::default()
+            }));
+            QuickRequest::Plot {
+                plot,
+                table: table.clone(),
+                settings: Box::new(settings),
+                output: None,
+            }
+        };
+        let figures = [
+            (QuickPlot::SignalTop, "", "signal-most-changed"),
+            (QuickPlot::SignalView, "KLK3", "signal-klk3"),
+            (QuickPlot::SignalView, "FKBP5", "signal-fkbp5"),
+        ];
+        for (at, (plot, name, stem)) in figures.iter().enumerate() {
+            step.requests
+                .push(signal(*plot, name, 50_840_000 + at as u32));
+            step.figures.push(GuidedFigure {
+                file: format!("results/figures/find-changed-regions-{stem}-r1881-vs-vehicle.png"),
+                label: if *plot == QuickPlot::SignalTop {
+                    sandhill_proto::SIGNAL_TOP_LABEL.into()
+                } else {
+                    sandhill_proto::signal_label(name)
+                },
+                plot: Some(*plot),
+                table: Some(table.clone()),
+            });
+        }
+        let extras = Extras {
+            compared: None,
+            compared_figure: None,
+            exists: &|_| true,
+        };
+        let deck = deck(&analysis, &extras);
+        let titles = deck.slide_titles();
+        for title in [
+            "Signal at KLK3",
+            "Signal at FKBP5",
+            "R1881 against Vehicle: the signal at the most changed regions",
+        ] {
+            assert!(titles.iter().any(|t| t == title), "{title}: {titles:?}");
+        }
+        let report = guided::report_text_in(&analysis, "2026-12-08", None, None, &|_| true);
+        for stem in ["signal-most-changed", "signal-klk3", "signal-fkbp5"] {
+            assert!(
+                report.contains(&format!(
+                    "results/figures/find-changed-regions-{stem}-r1881-vs-vehicle.png"
+                )),
+                "{stem}"
+            );
+        }
+        let files: HashMap<String, String> = scripts(&analysis, &deck).into_iter().collect();
+        let of = |label: &str| {
+            let figure = deck.figures.iter().find(|f| f.label == label).unwrap();
+            files[figure.script.as_ref().unwrap()].clone()
+        };
+        let klk3 = of("Signal at KLK3");
+        let fkbp5 = of("Signal at FKBP5");
+        assert!(klk3.contains("signal_plot(\n"), "{klk3}");
+        assert!(klk3.contains("name = \"KLK3\""), "{klk3}");
+        assert!(fkbp5.contains("name = \"FKBP5\""), "{fkbp5}");
+        assert!(
+            klk3.contains("start = 50840001"),
+            "each its own stretch: {klk3}"
+        );
+        assert!(fkbp5.contains("start = 50840002"), "{fkbp5}");
+        assert!(klk3.contains("every_sample = FALSE"), "{klk3}");
+        assert!(klk3.contains("scale_limit = NULL"), "{klk3}");
+        assert!(klk3.contains("group_colours = c(Vehicle = "), "{klk3}");
+        assert!(
+            klk3.contains(
+                "path = \"results/pipeline/bwa/merged_replicate/bigwig/R1881.mRp.clN.bigWig\""
+            ),
+            "{klk3}"
+        );
+        let top = of(sandhill_proto::SIGNAL_TOP_LABEL);
+        assert!(top.contains("most_changed_signal_plot(\n"), "{top}");
+        assert!(top.contains("regions = 6"), "{top}");
+        assert!(
+            files["scripts/README.txt"].contains("every_sample and scale_limit"),
+            "{}",
+            files["scripts/README.txt"]
         );
     }
 

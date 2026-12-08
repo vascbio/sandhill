@@ -28,7 +28,7 @@ sandhill_table <- function(file) {
 # gathered back into the figure's options; `colours` stays as it is.
 sandhill_looks <- c("labelled", "label_genes", "text_size", "dots", "fold_change_limit",
                     "significance_limit", "group_titles", "title", "genes_shown", "gene_names",
-                    "sample_names", "terms", "wrap", "panel_titles")
+                    "sample_names", "terms", "wrap", "panel_titles", "every_sample", "scale_limit")
 
 # The figure's settings from the named arguments: names as Sandhill records
 # them, the groups as sample and group pairs, the expression table read in,
@@ -97,6 +97,12 @@ volcano_plot <- function(table, ..., file) sandhill_draw("volcano", table, list(
 ma_plot <- function(table, ..., file) sandhill_draw("ma", table, list(...), file)
 changed_heatmap <- function(table, ..., file) sandhill_draw("results_heatmap", table, list(...), file)
 up_down_plot <- function(table, ..., file) sandhill_draw("up_down", table, list(...), file)
+
+# The Signal's figures, from the run's bigWig tracks (read with rtracklayer)
+# and Find changed regions' table: a stretch saved from the Signal tab, and
+# the step's own picture of the most changed regions.
+signal_plot <- function(table, ..., file) sandhill_draw("signal_view", table, list(...), file)
+most_changed_signal_plot <- function(table, ..., file) sandhill_draw("signal_top", table, list(...), file)
 
 # Motifs against the genome, from the table its step saved
 motifs_genome_plot <- function(table, ..., file) {

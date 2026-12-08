@@ -306,10 +306,194 @@ pub struct SignalChangedRegions {
     pub total: u32,
 }
 
+/// A Signal figure's own settings, in `QuickSettings.signal` (phase 3 of
+/// `docs/design/genome-browser-plan.md`, section 6): R reads the run's
+/// bigWig tracks with rtracklayer and draws them as the tab does, on one
+/// scale, in the same columns.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct QuickSignal {
+    /// What a figure saved from the tab is of: the gene in view, "KLK3",
+    /// or the place, "chr19:50,840,001-50,884,000". The figure is "Signal
+    /// at KLK3" ([`signal_label`]). Empty for the step's own picture.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The stretch a figure saved from the tab shows, as it showed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<SignalPlace>,
+    /// Every track of the run, the groups' and the samples', as the
+    /// analysis's record has them: relative to the project until the
+    /// daemon resolves them.
+    #[serde(default)]
+    pub tracks: Vec<QuickSignalTrack>,
+    /// Samples left out in Read quality: drawn faint with Every sample,
+    /// left out of a group's mean and of the scale.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
+    /// The genes in the stretch with the transcript drawn for each, as the
+    /// tab drew them, so the figure needs no gene file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genes: Vec<SignalGene>,
+    /// What the genes come from, "GENCODE 50".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub annotation: String,
+    /// The genome, "GRCh38".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub genome: String,
+    /// The step's own picture: how many of the most changed regions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regions: Option<u32>,
+    /// For checks only: R gives each row's columns back in its facts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub columns_in_facts: bool,
+}
+
+/// The stretch a Signal figure shows: `start..end` of `chromosome`
+/// (0-based, the end excluded), read in columns of `detail` bases from
+/// the chromosome's start, as the tab read it ([`signal_detail`]).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SignalPlace {
+    pub chromosome: String,
+    pub start: u32,
+    pub end: u32,
+    pub detail: u32,
+}
+
+/// One bigWig track of the run, for a Signal figure.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct QuickSignalTrack {
+    pub group: String,
+    /// The sample, for a sample's track; none for the group's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample: Option<String>,
+    pub path: String,
+}
+
+/// How many of the most changed regions the step's own picture shows.
+pub const SIGNAL_TOP_REGIONS: u32 = 6;
+
+/// A Signal figure saved from the tab: "Signal at KLK3".
+pub fn signal_label(name: &str) -> String {
+    format!("Signal at {name}")
+}
+
+/// The step's own picture's name.
+pub const SIGNAL_TOP_LABEL: &str = "Signal at the most changed regions";
+
+/// The one scale's top: the highest value in view rounded up to 1, 1.5,
+/// 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten; 1 when nothing is in
+/// view. The tab and the figures R draws use the same (`signal_top` in
+/// `quick.R`), so a figure's heights are the tab's.
+pub fn signal_scale_top(highest: f64) -> f64 {
+    if !(highest.is_finite()) || highest <= 0.0 {
+        return 1.0;
+    }
+    let power = 10f64.powf(highest.log10().floor());
+    for times in [1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0] {
+        // Twelve significant digits, so 4 × 0.1 is 0.4.
+        let top: f64 = format!("{:.12e}", power * times)
+            .parse()
+            .unwrap_or(power * times);
+        if top >= highest * (1.0 - 1e-9) {
+            return top;
+        }
+    }
+    power * 10.0
+}
+
+/// The columns' width for a view `bases_per_point` wide: the largest
+/// power of two bases a column no coarser than a point, so the screen
+/// never shows fewer columns than points. Columns start at multiples of
+/// it from the chromosome's start.
+pub fn signal_detail(bases_per_point: f64) -> u32 {
+    if !(bases_per_point.is_finite()) || bases_per_point <= 1.0 {
+        return 1;
+    }
+    let power = bases_per_point.log2().floor().clamp(0.0, 30.0) as u32;
+    1u32 << power
+}
+
+/// Going to a changed region shows it in the middle, twenty times its
+/// width (section 5)...
+pub const SIGNAL_REGION_ROOM: f64 = 20.0;
+/// ...never less than this many bases, as going to a gene.
+pub const SIGNAL_LEAST_VIEW: f64 = 10_000.0;
+
+/// The view around a changed region `start..end` of a chromosome of
+/// `length` bases, as `(start, width)`: the region in the middle, twenty
+/// times its width, never less than [`SIGNAL_LEAST_VIEW`], kept inside
+/// the chromosome. The tab goes there, and the step's own picture draws
+/// each region so.
+pub fn signal_region_view(start: u32, end: u32, length: f64) -> (f64, f64) {
+    let region = f64::from(end.saturating_sub(start)).max(1.0);
+    let length = length.max(1.0);
+    let width = (region * SIGNAL_REGION_ROOM)
+        .max(SIGNAL_LEAST_VIEW)
+        .min(length);
+    let middle = f64::from(start) + region / 2.0;
+    let start = (middle - width / 2.0).clamp(0.0, length - width);
+    (start, width)
+}
+
+/// The tracks of an ATAC-seq analysis's run, as a Signal figure records
+/// them (relative to the project), and the samples left out in Read
+/// quality; none before Find the peaks.
+pub fn signal_tracks(analysis: &crate::GuidedAnalysis) -> (Vec<QuickSignalTrack>, Vec<String>) {
+    let tracks = analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.pipeline.as_deref())
+        .and_then(|pipeline| pipeline.atac.as_ref())
+        .map(|atac| {
+            atac.outputs
+                .tracks
+                .iter()
+                .filter_map(|track| {
+                    Some(QuickSignalTrack {
+                        group: track.group.clone()?,
+                        sample: track.sample.clone(),
+                        path: track.path.clone(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let left_out = analysis
+        .steps
+        .iter()
+        .filter(|step| step.id == crate::GuidedStepId::FindPeaks)
+        .flat_map(|step| &step.left_out)
+        .map(|left| left.sample.clone())
+        .collect();
+    (tracks, left_out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn the_scale_rounds_up_to_a_plain_number() {
+        assert_eq!(signal_scale_top(9.2), 10.0);
+        assert_eq!(signal_scale_top(10.0), 10.0);
+        assert_eq!(signal_scale_top(11.0), 15.0);
+        assert_eq!(signal_scale_top(0.37), 0.4);
+        assert_eq!(signal_scale_top(0.0), 1.0);
+        assert_eq!(signal_scale_top(f64::NAN), 1.0);
+        assert_eq!(signal_detail(32.35), 32);
+        assert_eq!(signal_detail(0.5), 1);
+    }
+
+    #[test]
+    fn a_region_is_shown_in_the_middle_twenty_times_its_width() {
+        // KLK3's enhancer, 688 bases: 13,760 bases, the region centred.
+        let (start, width) = signal_region_view(50_850_402, 50_851_090, 58_617_616.0);
+        assert_eq!(width, 13_760.0);
+        assert_eq!(start + width / 2.0, 50_850_402.0 + 688.0 / 2.0);
+        // A small region: never less than 10 kb; near the start: inside.
+        assert_eq!(signal_region_view(100, 300, 1e6), (0.0, 10_000.0));
+        assert_eq!(signal_region_view(100, 300, 5_000.0), (0.0, 5_000.0));
+    }
 
     proptest! {
         /// Every float, NaN included, comes back as the same bits.

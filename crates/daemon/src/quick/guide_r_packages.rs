@@ -55,6 +55,9 @@ pub(crate) fn remaining(
             ]),
             Step::Changed => {
                 packages.extend(["PubOmixR", "ggplot2", "ggrepel", "pheatmap", "ggsci"]);
+                // The Signal at the most changed regions reads the tracks
+                // with rtracklayer, which Nearby genes installs already.
+                packages.extend(["rtracklayer", "GenomicRanges", "IRanges", "GenomeInfoDb"]);
                 if let QuickRequest::Differential { settings, .. } = request {
                     match settings.method {
                         QuickDeMethod::Deseq2 => {

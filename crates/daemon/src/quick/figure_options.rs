@@ -181,10 +181,11 @@ pub(crate) fn export(
         .context("The figure has no name.")?
         .to_string();
     // A figure drawn from a table, with its options.
-    if let (Some(plot), Some(table)) = (shown.plot, shown.table.as_deref())
-        && let Some(request) = recorded.requests.iter().find(|r| {
-            matches!(r, QuickRequest::Plot { plot: p, table: t, .. } if *p == plot && t == table)
-        })
+    if shown.plot.is_some()
+        && let Some(request) = recorded
+            .requests
+            .iter()
+            .find(|r| sandhill_proto::draws_figure(r, shown))
     {
         let target = target(&root, step, request, Some(export))?;
         let drawn = root.join(EXPORT).join(file_name(&target, &export.format));
@@ -349,6 +350,71 @@ mod tests {
         assert_eq!(kept, format!("results/figures/{name}"));
         assert_eq!(fs::read(folder.join(&kept)).unwrap(), b"png");
         assert!(!folder.join(PREVIEW).join(&name).exists());
+    }
+
+    /// The Signal's figures (genome-browser-plan, section 6): one saved
+    /// from the tab is named after what it shows, so a step keeps several
+    /// side by side, and the step's own picture has its own name; their
+    /// previews and Keep use those names.
+    #[test]
+    fn the_signals_figures_are_named_after_what_they_show() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().to_string_lossy().into_owned();
+        let folder =
+            crate::quick::guided::create_plan(GuidedKind::BulkAtacseq, &parent, "LNCaP").unwrap();
+        let signal = |plot: QuickPlot, name: &str| {
+            let QuickRequest::Plot {
+                table, settings, ..
+            } = volcano()
+            else {
+                unreachable!()
+            };
+            let mut settings = *settings;
+            settings.regions = true;
+            settings.signal = Some(Box::new(sandhill_proto::QuickSignal {
+                name: name.into(),
+                ..Default::default()
+            }));
+            QuickRequest::Plot {
+                plot,
+                table,
+                settings: Box::new(settings),
+                output: None,
+            }
+        };
+        let named = |request: &QuickRequest| {
+            let target = target(&folder, GuidedStepId::Changed, request, None).unwrap();
+            let (name, label) = target.plot.clone().unwrap();
+            (file_name(&target, "png"), name, label)
+        };
+        let (klk3, _, label) = named(&signal(QuickPlot::SignalView, "KLK3"));
+        // The comparison as every figure of the step has it ("R1881" has a
+        // capital, so its file also carries a short hash).
+        assert!(
+            klk3.starts_with("find-changed-regions-signal-klk3-r1881-vs-vehicle"),
+            "{klk3}"
+        );
+        assert_eq!(label, "Signal at KLK3");
+        let (place, ..) = named(&signal(
+            QuickPlot::SignalView,
+            "chr19:50,840,001-50,884,000",
+        ));
+        assert!(
+            place.starts_with(
+                "find-changed-regions-signal-chr19-50840001-50884000-r1881-vs-vehicle"
+            ),
+            "{place}"
+        );
+        let (top, _, label) = named(&signal(QuickPlot::SignalTop, ""));
+        assert!(
+            top.starts_with("find-changed-regions-signal-most-changed-r1881-vs-vehicle"),
+            "{top}"
+        );
+        assert_eq!(label, sandhill_proto::SIGNAL_TOP_LABEL);
+        // Every name is one a saved figure may have.
+        for file in [klk3, place, top] {
+            assert!(super::super::run::figure_file(&format!("{FIGURES}/{file}")));
+        }
     }
 
     #[test]

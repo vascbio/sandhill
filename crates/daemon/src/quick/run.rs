@@ -237,6 +237,12 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             if let Some(file) = &settings.library_sizes {
                 settings.library_sizes = Some(full(file)?);
             }
+            // A Signal figure's tracks, as the run's record has them.
+            if let Some(signal) = settings.signal.as_mut() {
+                for track in &mut signal.tracks {
+                    track.path = full(&track.path)?;
+                }
+            }
             QuickRequest::Plot {
                 plot: *plot,
                 table: table.clone(),
@@ -1166,7 +1172,8 @@ pub(super) fn figure_file(file: &str) -> bool {
 pub(crate) struct FigureTarget {
     pub(crate) directory: String,
     pub(crate) prefix: &'static str,
-    pub(crate) plot: Option<(String, &'static str)>,
+    /// The figure's file name after the prefix, and its label.
+    pub(crate) plot: Option<(String, String)>,
     /// A figure's preview or export (`figure_options`): the folder the
     /// result names its file in, relative to the project; drawn only into
     /// the file.
@@ -1212,6 +1219,11 @@ pub(crate) fn figure_target(
                 Plot::Volcano => ("volcano", "Volcano"),
                 Plot::Ma => ("ma", "MA plot"),
                 Plot::ResultsHeatmap => ("heatmap", "Heatmap"),
+                // The Signal's figures (genome-browser-plan, section 6),
+                // named after what they show below.
+                Plot::SignalView | Plot::SignalTop if settings.regions => {
+                    ("signal", sandhill_proto::SIGNAL_TOP_LABEL)
+                }
                 _ => return Ok(None),
             };
             let prefix = if settings.regions {
@@ -1269,14 +1281,38 @@ pub(crate) fn figure_target(
     let directory = sc_output_dir(&folder.canonicalize()?, FIGURES, FIGURES)?;
     fs::create_dir_all(&directory).with_context(|| format!("Could not create {FIGURES}."))?;
     let plot = plot.map(|(name, label)| {
+        let (name, label) = match request {
+            // A figure saved from the Signal is named after what it shows,
+            // "Signal at KLK3", and the step keeps one of each name.
+            QuickRequest::Plot {
+                plot: QuickPlot::SignalView,
+                settings,
+                ..
+            } => {
+                let shown = settings
+                    .signal
+                    .as_ref()
+                    .map(|signal| signal.name.as_str())
+                    .unwrap_or_default();
+                (
+                    format!("signal-{}", signal_slug(shown)),
+                    sandhill_proto::signal_label(shown),
+                )
+            }
+            QuickRequest::Plot {
+                plot: QuickPlot::SignalTop,
+                ..
+            } => ("signal-most-changed".to_owned(), label.to_owned()),
+            _ => (name.to_owned(), label.to_owned()),
+        };
         let name = match request {
             QuickRequest::Plot { settings, .. } if figure_step != Step::Quality => {
                 settings.comparison.as_ref().map_or_else(
-                    || name.to_owned(),
+                    || name.clone(),
                     |c| format!("{name}-{}", figure_comparison(c)),
                 )
             }
-            _ => name.to_owned(),
+            _ => name,
         };
         (name, label)
     });
@@ -1287,6 +1323,33 @@ pub(crate) fn figure_target(
         relative: None,
         export: None,
     }))
+}
+
+/// What a figure saved from the Signal shows, as part of a file name:
+/// "KLK3" is `klk3`, "chr19:50,840,001-50,884,000" is
+/// `chr19-50840001-50884000`; at most 40 letters, digits and dashes.
+pub(crate) fn signal_slug(name: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            if dash && !out.is_empty() {
+                out.push('-');
+            }
+            dash = false;
+            if out.len() >= 40 {
+                break;
+            }
+            out.push(c.to_ascii_lowercase());
+        } else if c != ',' {
+            dash = true;
+        }
+    }
+    if out.is_empty() {
+        "view".to_owned()
+    } else {
+        out
+    }
 }
 
 fn figure_comparison(comparison: &QuickComparison) -> String {
@@ -1358,6 +1421,7 @@ pub(crate) fn visible_code(
             r_string(target.prefix)
         );
         if let Some((name, label)) = &target.plot {
+            let label = label.as_str();
             args.push_str(&format!(
                 ", name = {}, label = {}",
                 r_string(name),
@@ -2183,6 +2247,7 @@ pub fn sentence(plot: QuickPlot, settings: &QuickSettings, facts: &Value) -> Opt
             text
         }
         // The step's own sentence says what was found.
+        QuickPlot::SignalView | QuickPlot::SignalTop => return None,
         QuickPlot::EnrichmentDot
         | QuickPlot::EnrichmentBar
         | QuickPlot::GseaVolcano

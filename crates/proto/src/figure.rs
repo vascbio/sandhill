@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{QuickPlot, QuickSettings};
+use crate::{GuidedFigure, QuickPlot, QuickRequest, QuickSettings};
 
 /// How the volcano's and MA plot's dots are drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +74,14 @@ pub struct QuickFigure {
     /// The dot plot's two panel titles, higher then lower.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_titles: Option<(String, String)>,
+    /// A Signal figure's tracks: each sample's under its group, or the
+    /// groups' alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub every_sample: Option<bool>,
+    /// A Signal figure's scale runs to this; `None` is fitted to the
+    /// highest point shown, rounded up, as in the tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_limit: Option<f64>,
 }
 
 /// One option of a figure, in the order the panel and the script give
@@ -95,6 +103,10 @@ pub enum FigureOption {
     Terms,
     Wrap,
     PanelTitles,
+    /// A Signal figure's Groups | Every sample.
+    Tracks,
+    /// A Signal figure's scale: fitted, or up to a number.
+    ScaleLimit,
 }
 
 /// The choices of the volcano's Genes labelled, on each side.
@@ -143,6 +155,17 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
             &[O::Colours, O::Terms, O::TextSize]
         }
         QuickPlot::GseaVolcano => &[O::Colours, O::Labelled, O::LabelGenes, O::TextSize],
+        // The Signal's figures (genome-browser-plan, section 6): title, text
+        // size, which tracks, the scale's height, gene names.
+        QuickPlot::SignalView => &[
+            O::Colours,
+            O::Tracks,
+            O::ScaleLimit,
+            O::GeneNames,
+            O::TextSize,
+            O::Title,
+        ],
+        QuickPlot::SignalTop => &[O::Colours, O::ScaleLimit, O::TextSize, O::Title],
         _ => return None,
     })
 }
@@ -206,6 +229,10 @@ impl QuickFigure {
                 figure.terms = Some(10);
             }
             QuickPlot::GseaVolcano => figure.labelled = Some(10),
+            QuickPlot::SignalView => {
+                figure.every_sample = Some(false);
+                figure.gene_names = Some(true);
+            }
             _ => {}
         }
         figure
@@ -234,6 +261,8 @@ impl QuickFigure {
                 .panel_titles
                 .clone()
                 .or_else(|| sandhill.panel_titles.clone()),
+            every_sample: self.every_sample.or(sandhill.every_sample),
+            scale_limit: self.scale_limit.or(sandhill.scale_limit),
         }
     }
 
@@ -274,7 +303,52 @@ pub fn shows_groups(plot: QuickPlot) -> bool {
             | QuickPlot::CountDistribution
             | QuickPlot::Correlation
             | QuickPlot::ResultsHeatmap
+            | QuickPlot::SignalView
+            | QuickPlot::SignalTop
     )
+}
+
+/// Whether `request` is the one a figure of `plot` drawn from `table` and
+/// named `label` came from: a plot of the same kind and table, and for a
+/// figure saved from the Signal, of the same name too, since a step keeps
+/// several of those (`docs/design/genome-browser-plan.md`, section 6).
+pub fn draws(request: &QuickRequest, plot: QuickPlot, table: &str, label: &str) -> bool {
+    let QuickRequest::Plot {
+        plot: p,
+        table: t,
+        settings,
+        ..
+    } = request
+    else {
+        return false;
+    };
+    *p == plot
+        && t == table
+        && (plot != QuickPlot::SignalView
+            || settings
+                .signal
+                .as_ref()
+                .is_some_and(|signal| crate::signal_label(&signal.name) == label))
+}
+
+/// Whether `request` drew `figure` ([`draws`]).
+pub fn draws_figure(request: &QuickRequest, figure: &GuidedFigure) -> bool {
+    match (figure.plot, figure.table.as_deref()) {
+        (Some(plot), Some(table)) => draws(request, plot, table, &figure.label),
+        _ => false,
+    }
+}
+
+/// The name a figure of `plot` drawn with `settings` is saved under, when
+/// it isn't the kind's own ("Signal at KLK3").
+pub fn figure_label(plot: QuickPlot, settings: &QuickSettings) -> Option<String> {
+    match plot {
+        QuickPlot::SignalView => settings
+            .signal
+            .as_ref()
+            .map(|signal| crate::signal_label(&signal.name)),
+        _ => None,
+    }
 }
 
 /// The groups a figure drawn with `settings` shows, in their order: the
@@ -700,6 +774,61 @@ pub fn colour_name(colour: &str) -> String {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    /// A step keeps several figures saved from the Signal, all of the same
+    /// kind and table: each is its own request's by its name; any other
+    /// figure is matched by its kind and table alone.
+    #[test]
+    fn a_figure_saved_from_the_signal_is_told_apart_by_its_name() {
+        let request = |plot: QuickPlot, name: &str| QuickRequest::Plot {
+            plot,
+            table: "regions_deseq2".into(),
+            settings: Box::new(QuickSettings {
+                signal: (plot == QuickPlot::SignalView).then(|| {
+                    Box::new(crate::QuickSignal {
+                        name: name.into(),
+                        ..Default::default()
+                    })
+                }),
+                ..Default::default()
+            }),
+            output: None,
+        };
+        let figure = |plot: QuickPlot, label: &str| GuidedFigure {
+            file: String::new(),
+            label: label.into(),
+            plot: Some(plot),
+            table: Some("regions_deseq2".into()),
+        };
+        let (klk3, fkbp5) = (
+            request(QuickPlot::SignalView, "KLK3"),
+            request(QuickPlot::SignalView, "FKBP5"),
+        );
+        let saved = figure(QuickPlot::SignalView, "Signal at FKBP5");
+        assert!(!draws_figure(&klk3, &saved));
+        assert!(draws_figure(&fkbp5, &saved));
+        assert_eq!(
+            figure_label(QuickPlot::SignalView, &QuickSettings::default()),
+            None
+        );
+        // Kind and table alone for the rest.
+        let volcano = request(QuickPlot::Volcano, "");
+        assert!(draws_figure(
+            &volcano,
+            &figure(QuickPlot::Volcano, "Volcano")
+        ));
+        assert!(draws_figure(
+            &volcano,
+            &figure(QuickPlot::Volcano, "Anything")
+        ));
+        assert!(!draws_figure(&volcano, &figure(QuickPlot::Ma, "Volcano")));
+        // The tab's mode and the fitted scale are Sandhill's for a view.
+        let drawn = QuickFigure::drawn(QuickPlot::SignalView, &QuickSettings::default());
+        assert_eq!(
+            (drawn.every_sample, drawn.scale_limit, drawn.gene_names),
+            (Some(false), None, Some(true))
+        );
+    }
 
     fn rgb(text: &str) -> Rgb {
         parse_colour(text).unwrap()

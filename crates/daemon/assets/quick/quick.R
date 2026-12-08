@@ -4896,6 +4896,562 @@ sandhill_quick <- local({
                       motifs = nrow(out), genome = against$facts, methods = methods))
   }
 
+  # ---- The Signal's figures (docs/design/genome-browser-plan.md, section 6).
+  # The run's bigWig tracks read with rtracklayer in the tab's own columns
+  # (`detail` bases each, from the chromosome's start), its rows (each group
+  # in Your samples' order, its own track or the mean of its kept samples),
+  # one scale rounded up as the tab rounds it, the changed regions and the
+  # genes: so a figure's heights are the tab's. No text is bold.
+
+  signal_value <- function(x) if (is.null(x) || !length(x)) NULL else unlist(x, use.names = FALSE)[1L]
+
+  # A figure saved from the tab: "Signal at KLK3".
+  signal_label <- function(name) paste("Signal at", signal_value(name))
+
+  # The one scale's top: the highest value rounded up to 1, 1.5, 2, 2.5, 3,
+  # 4, 5, 6 or 8 times a power of ten; 1 when nothing shows (the tab's
+  # signal_scale_top).
+  signal_top <- function(highest) {
+    if (!length(highest) || !is.finite(highest) || highest <= 0) return(1)
+    power <- 10^floor(log10(highest))
+    for (times in c(1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10)) {
+      top <- signif(power * times, 13L)
+      if (top >= highest * (1 - 1e-9)) return(top)
+    }
+    power * 10
+  }
+
+  # A number on the scale, as the tab says it: "10", "2.5", "0.4".
+  signal_said <- function(x) {
+    if (x >= 10 || abs(x - round(x)) < 1e-9) return(format(round(x), big.mark = ",", scientific = FALSE, trim = TRUE))
+    sub("0+$", "", sprintf("%.3f", x))
+  }
+
+  # "chr19:50,840,001-50,884,000" for the 0-based start..end.
+  signal_place <- function(chromosome, start, end) {
+    number <- function(x) format(x, big.mark = ",", scientific = FALSE, trim = TRUE)
+    paste0(chromosome, ":", number(start + 1), "-", number(end))
+  }
+
+  # The rows drawn, as the tab makes them; with `every`, each sample's
+  # under its group, those left out in Read quality faint.
+  signal_rows <- function(sig, s, every) {
+    tracks <- sig$tracks
+    if (!length(tracks)) skip_figure("The run kept no signal tracks, so there is no signal to draw.")
+    text <- function(t, key) { value <- signal_value(t[[key]]); if (is.null(value)) NA_character_ else as.character(value) }
+    group <- vapply(tracks, text, character(1), "group")
+    sample <- vapply(tracks, text, character(1), "sample")
+    path <- vapply(tracks, text, character(1), "path")
+    left <- as.character(unlist(sig$left_out))
+    levels <- as.character(unlist(s$group_levels))
+    groups <- c(levels[levels %in% group], setdiff(unique(group), levels))
+    colours <- figure_group_colours(s, groups)
+    if (is.null(colours)) colours <- unname(default_group_colours(length(groups)))
+    rows <- list()
+    for (at in seq_along(groups)) {
+      g <- groups[at]
+      own <- which(group == g & is.na(sample))
+      samples <- which(group == g & !is.na(sample))
+      kept <- samples[!sample[samples] %in% left]
+      paths <- if (length(own)) path[own[1L]] else path[kept]
+      if (length(paths)) {
+        rows[[length(rows) + 1L]] <- list(name = g, group = g, paths = paths, colour = colours[at],
+                                          group_row = TRUE, faint = FALSE)
+      }
+      if (every) {
+        for (i in samples) {
+          rows[[length(rows) + 1L]] <- list(name = sample[i], group = g, paths = path[i], colour = colours[at],
+                                            group_row = FALSE, faint = sample[i] %in% left)
+        }
+      }
+    }
+    if (!length(rows)) skip_figure("The run kept no signal tracks, so there is no signal to draw.")
+    rows
+  }
+
+  # A chromosome's length, from the first track's header that knows it.
+  signal_length <- function(rows, chromosome) {
+    for (row in rows) for (path in row$paths) {
+      lengths <- tryCatch(GenomeInfoDb::seqlengths(GenomeInfoDb::seqinfo(rtracklayer::BigWigFile(path))),
+                          error = function(e) NULL)
+      if (!is.null(lengths) && chromosome %in% names(lengths)) return(as.numeric(lengths[[chromosome]]))
+    }
+    fail(paste0("The tracks have no chromosome ", chromosome, ", or their files can't be read."))
+  }
+
+  # The columns over start..end: `detail` bases each from the chromosome's
+  # start, as the tab reads them; one at the chromosome's end is shorter.
+  signal_edges <- function(start, end, detail, length) {
+    detail <- max(1, detail)
+    a0 <- floor(start / detail) * detail
+    a1 <- min(ceiling(end / detail) * detail, length)
+    if (a1 <= a0) a1 <- min(a0 + detail, length)
+    from <- a0 + detail * (seq_len(ceiling((a1 - a0) / detail)) - 1)
+    list(from = from, to = pmin(from + detail, a1), detail = detail)
+  }
+
+  # Each column's mean over the bases with data (NA where none) of one
+  # file, with rtracklayer's summary(), which phase 0 checked against the
+  # tab's reader column by column.
+  signal_file_means <- function(path, chromosome, edges) {
+    bw <- rtracklayer::BigWigFile(path)
+    n <- length(edges$from)
+    read <- function(a, b, size) {
+      which <- GenomicRanges::GRanges(chromosome, IRanges::IRanges(a + 1, b))
+      as.numeric(suppressWarnings(rtracklayer::summary(bw, which = which, size = as.integer(size), type = "mean",
+                                                       defaultValue = NA_real_, as = "matrix")))
+    }
+    whole <- sum(edges$to - edges$from == edges$detail)
+    out <- if (whole) read(edges$from[1L], edges$from[1L] + whole * edges$detail, whole) else numeric()
+    if (whole < n) out <- c(out, read(edges$from[n], edges$to[n], 1L))
+    out
+  }
+
+  # Each row's columns: its file's, or its files' means averaged (a group
+  # without its own track), each file read once.
+  signal_row_means <- function(rows, chromosome, edges, read) {
+    lapply(rows, function(row) {
+      m <- vapply(row$paths, function(path) {
+        if (is.null(read[[path]])) {
+          read[[path]] <- tryCatch(signal_file_means(path, chromosome, edges),
+                                   error = function(e) rep(NA_real_, length(edges$from)))
+        }
+        read[[path]]
+      }, numeric(length(edges$from)))
+      m <- matrix(m, nrow = length(edges$from))
+      v <- rowMeans(m, na.rm = TRUE)
+      v[is.nan(v)] <- NA_real_
+      v
+    })
+  }
+
+  # The changed rows of the comparison's table: their places, direction,
+  # fold change, adjusted p and nearest gene, counted with the step's
+  # cutoffs, biggest change first (the Signal's list order).
+  signal_changed <- function(tab, s) {
+    ids <- as.character(column(tab, s$gene, "region IDs"))
+    fc <- column(tab, s$fc, "fold change", numeric = TRUE)
+    padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
+    changes <- de_changes(fc, padj, s)
+    rows <- sort(c(changes$up, changes$down))
+    genes <- if (!is.null(s$label) && s$label %in% names(tab)) as.character(tab[[s$label]]) else rep("", nrow(tab))
+    found <- regmatches(ids[rows], regexec("^(.+):([0-9,]+)-([0-9,]+)$", trimws(ids[rows])))
+    place <- lengths(found) == 4L
+    rows <- rows[place]
+    found <- found[place]
+    number <- function(i) as.numeric(gsub(",", "", vapply(found, `[`, character(1), i)))
+    out <- data.frame(id = ids[rows], chromosome = vapply(found, `[`, character(1), 2L),
+                      start = number(3L) - 1, end = number(4L), fc = fc[rows], padj = padj[rows],
+                      gene = ifelse(is.na(genes[rows]), "", genes[rows]), stringsAsFactors = FALSE)
+    out <- out[out$end > out$start, , drop = FALSE]
+    out$opened <- out$fc > 0
+    out[order(-abs(out$fc), out$padj), , drop = FALSE]
+  }
+
+  # A colour mixed with white: a sample's row, lighter than its group's.
+  signal_lighter <- function(colour, white = 0.3) {
+    rgb <- grDevices::col2rgb(colour) / 255
+    rgb <- rgb + (1 - rgb) * white
+    grDevices::rgb(rgb[1L], rgb[2L], rgb[3L])
+  }
+
+  # The ruler's marks in Mb, as many decimals as the step needs.
+  signal_axis <- function(start, end) {
+    breaks <- pretty(c(start, end), n = 5L)
+    breaks <- breaks[breaks >= start & breaks <= end]
+    step <- if (length(breaks) > 1L) diff(breaks)[1L] else end - start
+    digits <- max(0L, min(6L, as.integer(-floor(log10(step / 1e6) + 1e-9))))
+    list(breaks = breaks, labels = paste(formatC(breaks / 1e6, format = "f", digits = digits, big.mark = ","), "Mb"))
+  }
+
+  # Each gene's lane, so names don't run into each other (at most three),
+  # and whether it has room for its name: as the tab places them. A gene
+  # whose drawn transcript is out of view takes no lane and has no name.
+  signal_lanes <- function(genes, start, end, name_bases) {
+    ends <- numeric()
+    lane <- rep(NA_integer_, length(genes))
+    named <- rep(FALSE, length(genes))
+    for (i in seq_along(genes)) {
+      span <- genes[[i]]$span
+      from <- max(span[1L], start)
+      to <- min(span[2L], end)
+      if (from >= to) next
+      right <- max(to, from + nchar(genes[[i]]$name) * name_bases + 2 * name_bases)
+      free <- which(ends + name_bases < from)[1L]
+      if (is.na(free)) {
+        if (length(ends) < 3L) ends <- c(ends, -Inf)
+        at <- length(ends)
+        room <- ends[at] == -Inf
+      } else {
+        at <- free
+        room <- TRUE
+      }
+      if (room) ends[at] <- max(ends[at], right)
+      lane[i] <- at
+      named[i] <- room
+    }
+    list(lane = lane, named = named, lanes = max(1L, length(ends)))
+  }
+
+  # The genes the tab drew, read from the request: each with its drawn
+  # span (its transcript's first to last exon) and the part that codes.
+  signal_genes <- function(sig, far) {
+    genes <- lapply(sig$genes, function(g) {
+      exons <- lapply(g$exons, function(e) as.numeric(unlist(e)))
+      exons <- exons[lengths(exons) == 2L]
+      start <- as.numeric(signal_value(g$start))
+      end <- as.numeric(signal_value(g$end))
+      span <- if (length(exons)) c(exons[[1L]][1L], exons[[length(exons)]][2L]) else c(start, end)
+      coding <- as.numeric(unlist(g$coding))
+      list(name = as.character(signal_value(g$name)), kind = as.character(signal_value(g$kind)),
+           strand = as.character(signal_value(g$strand)), start = start, end = end, span = span,
+           exons = exons, coding = if (length(coding) == 2L) coding)
+    })
+    # Far out, protein-coding genes as plain bars (the tab's rule).
+    if (far) genes <- Filter(function(g) identical(g$kind, "protein_coding"), genes)
+    genes
+  }
+
+  # Opened and closed: the project's two change colours, a triangle up and
+  # a triangle down, in one legend.
+  signal_change_scales <- function(kinds, palette) {
+    list(ggplot2::scale_fill_manual(values = stats::setNames(c(palette[["up"]], palette[["down"]]), kinds),
+                                    limits = kinds, drop = FALSE, name = NULL),
+         ggplot2::scale_shape_manual(values = stats::setNames(c(24, 25), kinds), limits = kinds, drop = FALSE,
+                                     name = NULL))
+  }
+
+  # The legend of a plot, alone, for the foot of a stacked figure.
+  signal_legend <- function(plot) {
+    g <- ggplot2::ggplotGrob(plot)
+    boxes <- g$grobs[grepl("^guide-box", g$layout$name)]
+    boxes <- Filter(function(b) !inherits(b, "zeroGrob"), boxes)
+    if (length(boxes)) boxes[[1L]]
+  }
+
+  # Plots stacked one under the other with their panels lined up, the
+  # panels `heights` apart in proportion; `y_title` beside the rows
+  # `y_rows`, and `legend` at the foot.
+  signal_stack <- function(plots, heights, y_title = NULL, y_rows = NULL, legend = NULL, size = 13) {
+    grobs <- lapply(plots, ggplot2::ggplotGrob)
+    g <- do.call(rbind, c(grobs, list(size = "max")))
+    panels <- g$layout[grepl("^panel", g$layout$name), , drop = FALSE]
+    panels <- panels[order(panels$t), , drop = FALSE]
+    g$heights[panels$t] <- grid::unit(heights, "null")
+    if (!is.null(y_title) && length(y_rows)) {
+      g <- gtable::gtable_add_cols(g, grid::unit(size * 1.6, "pt"), pos = 0)
+      rows <- panels$t[y_rows]
+      g <- gtable::gtable_add_grob(g, grid::textGrob(y_title, rot = 90, gp = grid::gpar(fontsize = size)),
+                                   t = min(rows), b = max(rows), l = 1L, clip = "off", name = "signal-y-title")
+      panels$l <- panels$l + 1L
+      panels$r <- panels$r + 1L
+    }
+    if (!is.null(legend)) {
+      g <- gtable::gtable_add_rows(g, grid::grobHeight(legend) + grid::unit(size * 0.4, "pt"), pos = -1)
+      g <- gtable::gtable_add_grob(g, legend, t = nrow(g), l = min(panels$l), r = max(panels$r),
+                                   clip = "off", name = "signal-legend")
+    }
+    g
+  }
+
+  # Save as Figure: the stretch the tab showed, its tracks on one scale,
+  # the changed regions and the genes.
+  signal_view_plot <- function(tab, s, render) {
+    sig <- s$signal
+    place <- sig$place
+    if (is.null(place)) fail("The figure has no stretch to draw.")
+    chromosome <- as.character(signal_value(place$chromosome))
+    start <- as.numeric(signal_value(place$start))
+    end <- as.numeric(signal_value(place$end))
+    detail <- as.numeric(signal_value(place$detail))
+    if (!length(start) || !length(end) || !is.finite(start) || !is.finite(end) || end <= start) {
+      fail("The figure's stretch is empty.")
+    }
+    every <- isTRUE(as.logical(signal_value(figure_value(s, "every_sample"))))
+    names_on <- !identical(as.logical(signal_value(figure_value(s, "gene_names"))), FALSE)
+    size <- figure_number(s, "text_size")
+    if (is.null(size)) size <- 13
+    rows <- signal_rows(sig, s, every)
+    length <- signal_length(rows, chromosome)
+    edges <- signal_edges(start, end, detail, length)
+    read <- new.env(parent = emptyenv())
+    means <- signal_row_means(rows, chromosome, edges, read)
+    shown <- !vapply(rows, `[[`, logical(1), "faint")
+    highest <- suppressWarnings(max(unlist(means[shown]), na.rm = TRUE))
+    if (!is.finite(highest)) highest <- 0
+    limit <- figure_number(s, "scale_limit")
+    top <- if (is.null(limit)) signal_top(highest) else limit
+    xlim <- c(start, end)
+    axis <- signal_axis(start, end)
+    width <- end - start
+    blank <- ggplot2::element_blank()
+    line <- ggplot2::element_line(colour = "black", linewidth = 0.4)
+    theme <- plot_theme(s = s) +
+      ggplot2::theme(legend.position = "none", plot.title.position = "plot", panel.border = blank,
+                     panel.background = blank, plot.title = ggplot2::element_text(hjust = 0),
+                     plot.subtitle = ggplot2::element_text(hjust = 0, size = size * 0.85))
+    # Room between rows, so one row's top number keeps off the next's 0.
+    inner <- ggplot2::theme(axis.title.x = blank, axis.text.x = blank, axis.ticks.x = blank,
+                            axis.line.x = line, axis.line.y = line,
+                            plot.margin = ggplot2::margin(size * 0.45, size * 0.6, size * 0.45, size * 0.3))
+    plots <- list()
+    heights <- numeric()
+    title <- figure_text(s, "title")
+    title <- if (length(title) && nzchar(title[1L])) title[1L] else signal_label(sig$name)
+    genome <- signal_value(sig$genome)
+    subtitle <- paste0(signal_place(chromosome, start, end), if (!is.null(genome) && nzchar(genome)) paste0(" (", genome, ")"))
+    for (k in seq_along(rows)) {
+      row <- rows[[k]]
+      v <- means[[k]]
+      d <- data.frame(xmin = edges$from, xmax = edges$to, value = v)
+      d <- d[is.finite(d$value) & d$value > 0, , drop = FALSE]
+      d$ymax <- pmin(d$value, top)
+      colour <- if (row$group_row) row$colour else signal_lighter(row$colour)
+      name <- if (row$faint) paste(row$name, "(left out)") else row$name
+      p <- ggplot2::ggplot(d) +
+        ggplot2::geom_rect(ggplot2::aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = ymax), fill = colour, colour = NA,
+                           alpha = if (row$faint) 0.35 else 1) +
+        ggplot2::annotate("text", x = start + width * 0.004, y = top, label = name, hjust = 0, vjust = 1,
+                          size = (if (row$group_row) size else size * 0.85) / ggplot2::.pt) +
+        ggplot2::scale_y_continuous(breaks = c(0, top / 2, top), labels = c("0", signal_said(top / 2), signal_said(top))) +
+        ggplot2::coord_cartesian(xlim = xlim, ylim = c(0, top), expand = FALSE) +
+        theme + inner + ggplot2::theme(axis.title.y = blank)
+      if (k == 1L) p <- p + ggplot2::labs(title = title, subtitle = subtitle)
+      plots[[k]] <- p
+      heights <- c(heights, if (row$group_row) 1 else 0.55)
+    }
+    track_rows <- seq_along(rows)
+
+    # The changed regions in view: opened in the project's higher colour,
+    # closed in its lower one; a region narrower than a hair drawn as one.
+    changed <- signal_changed(tab, s)
+    here <- changed[changed$chromosome == chromosome & changed$end > start & changed$start < end, , drop = FALSE]
+    palette <- change_palette(s)
+    higher <- if (!is.null(s$comparison$higher)) as.character(signal_value(s$comparison$higher)) else "the first group"
+    kinds <- c(paste("Opened with", higher), paste("Closed with", higher))
+    if (nrow(here)) {
+      here$xmin <- pmax(here$start, start)
+      here$xmax <- pmax(pmin(here$end, end), here$xmin + width * 0.002)
+      here$kind <- factor(ifelse(here$opened, kinds[1L], kinds[2L]), levels = kinds)
+    } else {
+      here <- data.frame(xmin = numeric(), xmax = numeric(), kind = factor(character(), levels = kinds))
+    }
+    side <- ggplot2::theme(axis.title.y = ggplot2::element_text(angle = 0, vjust = 0.5, hjust = 1),
+                           axis.text.y = blank, axis.ticks.y = blank, axis.line = blank)
+    # Each region's extent, and a triangle over it the way it changed (the
+    # tab's arrows): Sandhill's closed blue is close to the first group's.
+    plots[[length(plots) + 1L]] <- ggplot2::ggplot(here) +
+      ggplot2::geom_rect(ggplot2::aes(xmin = xmin, xmax = xmax, ymin = 0.08, ymax = 0.38, fill = kind), colour = NA) +
+      # A border of no width: ggplot2 drops a point whose colour is NA.
+      ggplot2::geom_point(ggplot2::aes(x = (xmin + xmax) / 2, y = 0.72, shape = kind, fill = kind),
+                          colour = "transparent", stroke = 0, size = size / 4.5) +
+      signal_change_scales(kinds, palette) +
+      ggplot2::coord_cartesian(xlim = xlim, ylim = c(0, 1), expand = FALSE, clip = "off") +
+      ggplot2::labs(y = "Changed") + theme + inner + side
+    heights <- c(heights, 0.3)
+
+    # The genes, one transcript each, as the tab drew them: a line, its
+    # exons (taller where it codes), arrowheads the way it reads, its name
+    # under where its line comes into view.
+    far <- width > 2e6
+    genes <- signal_genes(sig, far)
+    inches <- attr(render, "inches")
+    panel_inches <- max(2, (if (length(inches) == 2L) inches[1L] else 9) - 1.6)
+    name_bases <- width / panel_inches * (size * 0.85 * 0.55 / 72)
+    lanes <- signal_lanes(genes, start, end, if (names_on && !far) name_bases else 0)
+    lane_y <- function(lane) -(lane - 0.5)
+    lines <- list(); boxes <- list(); labels <- list(); heads <- list()
+    for (i in seq_along(genes)) {
+      lane <- lanes$lane[i]
+      if (is.na(lane)) next
+      g <- genes[[i]]
+      y <- lane_y(lane) + if (names_on && !far) 0.18 else 0
+      from <- max(g$span[1L], start)
+      to <- min(g$span[2L], end)
+      if (far) {
+        boxes[[length(boxes) + 1L]] <- data.frame(xmin = from, xmax = max(to, from + width * 0.001), ymin = y - 0.1, ymax = y + 0.1)
+        next
+      }
+      lines[[length(lines) + 1L]] <- data.frame(x = from, xend = to, y = y)
+      for (e in g$exons) {
+        a <- max(e[1L], start); b <- min(e[2L], end)
+        if (a >= b) next
+        boxes[[length(boxes) + 1L]] <- data.frame(xmin = a, xmax = max(b, a + width * 0.0005), ymin = y - 0.1, ymax = y + 0.1)
+        if (!is.null(g$coding)) {
+          ca <- max(a, g$coding[1L]); cb <- min(b, g$coding[2L])
+          if (ca < cb) boxes[[length(boxes) + 1L]] <- data.frame(xmin = ca, xmax = max(cb, ca + width * 0.0005), ymin = y - 0.2, ymax = y + 0.2)
+        }
+      }
+      if (g$strand %in% c("+", "-")) {
+        step <- width / 30
+        at <- seq(from + step / 2, to, by = step)
+        if (length(at)) {
+          way <- if (g$strand == "+") 1 else -1
+          heads[[length(heads) + 1L]] <- data.frame(x = at - way * width * 1e-4, xend = at, y = y)
+        }
+      }
+      if (names_on && lanes$named[i]) {
+        labels[[length(labels) + 1L]] <- data.frame(x = from, y = y - 0.3, label = g$name)
+      }
+    }
+    bind <- function(parts, columns) if (length(parts)) do.call(rbind, parts) else as.data.frame(stats::setNames(rep(list(numeric()), length(columns)), columns))
+    lines <- bind(lines, c("x", "xend", "y"))
+    boxes <- bind(boxes, c("xmin", "xmax", "ymin", "ymax"))
+    heads <- bind(heads, c("x", "xend", "y"))
+    labels <- if (length(labels)) do.call(rbind, labels) else data.frame(x = numeric(), y = numeric(), label = character())
+    ink <- "grey15"
+    genes_plot <- ggplot2::ggplot() +
+      ggplot2::geom_segment(data = lines, ggplot2::aes(x = x, xend = xend, y = y, yend = y), colour = ink, linewidth = 0.4) +
+      ggplot2::geom_rect(data = boxes, ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax), fill = ink, colour = NA) +
+      ggplot2::geom_segment(data = heads, ggplot2::aes(x = x, xend = xend, y = y, yend = y), colour = ink, linewidth = 0.3,
+                            arrow = grid::arrow(length = grid::unit(size * 0.28, "pt"), angle = 35, type = "open")) +
+      ggplot2::geom_text(data = labels, ggplot2::aes(x = x, y = y, label = label), hjust = 0, vjust = 1,
+                         fontface = "italic", size = size * 0.85 / ggplot2::.pt) +
+      ggplot2::scale_x_continuous(breaks = axis$breaks, labels = axis$labels) +
+      ggplot2::coord_cartesian(xlim = xlim, ylim = c(-lanes$lanes, 0), expand = FALSE) +
+      ggplot2::labs(y = "Genes", x = NULL) + theme + side +
+      ggplot2::theme(axis.line.x = line,
+                     plot.margin = ggplot2::margin(size * 0.15, size * 0.6, size * 0.4, size * 0.3))
+    plots[[length(plots) + 1L]] <- genes_plot
+    heights <- c(heights, lanes$lanes * if (names_on && !far) 0.5 else 0.25)
+
+    legend <- signal_legend(ggplot2::ggplot(data.frame(kind = factor(kinds, levels = kinds), x = 0, y = 0)) +
+                              ggplot2::geom_point(ggplot2::aes(x = x, y = y, shape = kind, fill = kind),
+                                                  colour = "transparent", stroke = 0, size = size / 3.5) +
+                              signal_change_scales(kinds, palette) +
+                              plot_theme(s = s) + ggplot2::theme(legend.position = "bottom"))
+    figure <- signal_stack(plots, heights, y_title = "Signal (per million reads)", y_rows = track_rows,
+                           legend = legend, size = size)
+    tall <- 520 + 300 * sum(vapply(rows, `[[`, logical(1), "group_row")) + 170 * sum(!vapply(rows, `[[`, logical(1), "group_row"))
+    render(figure, width = 1800L, height = as.integer(min(4000, max(1000, tall))))
+    facts <- list(top = top, highest = highest, detail = edges$detail, columns = length(edges$from),
+                  start = edges$from[1L], end = edges$to[length(edges$to)], changed = nrow(here),
+                  rows = I(lapply(seq_along(rows), function(k) {
+                    row <- list(name = rows[[k]]$name, group = rows[[k]]$group, colour = rows[[k]]$colour,
+                                faint = rows[[k]]$faint)
+                    if (isTRUE(sig$columns_in_facts)) row$means <- I(signif(means[[k]], 9L))
+                    row
+                  })))
+    list(facts = facts)
+  }
+
+  # The step's own picture: the signal at the most changed regions, each in
+  # its own small panel with each group's signal on the panel's one scale
+  # and the region under it, biggest change first (the Signal's list).
+  signal_top_plot <- function(tab, s, render) {
+    sig <- s$signal
+    n <- signal_value(sig$regions)
+    n <- if (is.null(n)) 6L else max(1L, as.integer(n))
+    size <- figure_number(s, "text_size")
+    if (is.null(size)) size <- 13
+    changed <- utils::head(signal_changed(tab, s), n)
+    if (!nrow(changed)) skip_figure("No region passed the cutoffs, so there is no changed region's signal to show.")
+    rows <- signal_rows(sig, s, FALSE)
+    groups <- vapply(rows, `[[`, character(1), "name")
+    colours <- vapply(rows, `[[`, character(1), "colour")
+    limit <- figure_number(s, "scale_limit")
+    palette <- change_palette(s)
+    higher <- if (!is.null(s$comparison$higher)) as.character(signal_value(s$comparison$higher)) else "the first group"
+    kinds <- c(paste("Opened with", higher), paste("Closed with", higher))
+    lengths <- list()
+    gap <- 0.2
+    K <- length(rows)
+    bars <- list(); regions <- list(); bases <- list(); scales <- list(); panels <- character(); facts <- list()
+    quote <- function(x) paste0("\"", gsub("([\"\\\\])", "\\\\\\1", x), "\"")
+    for (i in seq_len(nrow(changed))) {
+      r <- changed[i, ]
+      chromosome <- r$chromosome
+      if (is.null(lengths[[chromosome]])) lengths[[chromosome]] <- signal_length(rows, chromosome)
+      length <- lengths[[chromosome]]
+      # Twenty times the region, never less than 10 kb (the tab's way to a
+      # region, signal_region_view).
+      region <- max(1, r$end - r$start)
+      width <- min(max(region * 20, 1e4), length)
+      wstart <- min(max(r$start + region / 2 - width / 2, 0), length - width)
+      wend <- wstart + width
+      detail <- 2^floor(log2(max(1, width / 400)))
+      edges <- signal_edges(wstart, wend, detail, length)
+      read <- new.env(parent = emptyenv())
+      means <- signal_row_means(rows, chromosome, edges, read)
+      highest <- suppressWarnings(max(unlist(means), na.rm = TRUE))
+      if (!is.finite(highest)) highest <- 0
+      top <- if (is.null(limit)) signal_top(highest) else limit
+      said <- quote(signal_place(chromosome, r$start, r$end))
+      panel <- if (nzchar(r$gene)) paste0("atop(italic(", quote(r$gene), "), ", said, ")") else said
+      panels <- c(panels, panel)
+      for (k in seq_len(K)) {
+        base <- (K - k) * (1 + gap)
+        d <- data.frame(panel = panel, xmin = edges$from, xmax = edges$to, value = means[[k]])
+        d <- d[is.finite(d$value) & d$value > 0, , drop = FALSE]
+        d$ymin <- rep(base, nrow(d))
+        d$ymax <- base + pmin(d$value / top, 1)
+        d$kind <- rep(groups[k], nrow(d))
+        bars[[length(bars) + 1L]] <- d
+        bases[[length(bases) + 1L]] <- data.frame(panel = panel, x = wstart, xend = wend, y = base)
+      }
+      regions[[i]] <- data.frame(panel = panel, xmin = r$start, xmax = max(r$end, r$start + width * 0.004),
+                                 ymin = -0.3, ymax = -0.16, kind = if (r$opened) kinds[1L] else kinds[2L],
+                                 x = wstart + width * 0.06)
+      scales[[i]] <- data.frame(panel = panel, x = wend, y = (K - 1) * (1 + gap) + 1, label = paste0("0-", signal_said(top)))
+      facts[[i]] <- list(id = r$id, gene = r$gene, fold = r$fc, padj = r$padj, chromosome = chromosome,
+                         start = wstart, end = wend, detail = detail, top = top)
+    }
+    levels <- c(groups, kinds)
+    values <- stats::setNames(c(colours, palette[["up"]], palette[["down"]]), levels)
+    shapes <- stats::setNames(c(rep(22, length(groups)), 24, 25), levels)
+    bars <- do.call(rbind, bars)
+    regions <- do.call(rbind, regions)
+    bases <- do.call(rbind, bases)
+    scales <- do.call(rbind, scales)
+    for (name in c("bars", "regions", "bases", "scales")) {
+      d <- get(name)
+      d$panel <- factor(d$panel, levels = panels)
+      if (!is.null(d$kind)) d$kind <- factor(d$kind, levels = levels)
+      assign(name, d)
+    }
+    # An unseen point for each group, so the legend has its square
+    # (ggplot2 draws a layer's key only for values it holds).
+    keys <- data.frame(panel = factor(panels[1L], levels = panels), x = bases$x[1L], y = 0,
+                       kind = factor(groups, levels = levels))
+    blank <- ggplot2::element_blank()
+    title <- figure_text(s, "title")
+    p <- ggplot2::ggplot() +
+      ggplot2::geom_point(data = keys, ggplot2::aes(x = x, y = y, fill = kind, shape = kind), alpha = 0,
+                          colour = "transparent", stroke = 0) +
+      ggplot2::geom_rect(data = bars, ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = kind), colour = NA,
+                         show.legend = FALSE) +
+      ggplot2::geom_segment(data = bases, ggplot2::aes(x = x, xend = xend, y = y, yend = y), colour = "grey30", linewidth = 0.3) +
+      ggplot2::geom_rect(data = regions, ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = kind), colour = NA,
+                         show.legend = FALSE) +
+      # The way it changed, as a triangle at the region's left (the tab's
+      # arrows): Sandhill's closed blue is close to the first group's.
+      ggplot2::geom_point(data = regions, ggplot2::aes(x = (xmin + xmax) / 2, y = -0.04, fill = kind, shape = kind),
+                          colour = "transparent", stroke = 0, size = size / 5) +
+      ggplot2::geom_text(data = scales, ggplot2::aes(x = x, y = y, label = label), hjust = 1, vjust = 1,
+                         size = size * 0.7 / ggplot2::.pt, colour = "grey30") +
+      ggplot2::scale_fill_manual(values = values, limits = levels, drop = FALSE, name = NULL) +
+      ggplot2::scale_shape_manual(values = shapes, limits = levels, drop = FALSE, name = NULL) +
+      # The legend from the points: a square for each group, a triangle
+      # for each way of changing.
+      ggplot2::guides(fill = ggplot2::guide_legend(override.aes = list(size = size / 3.2, alpha = 1))) +
+      ggplot2::coord_cartesian(ylim = c(-0.36, K * (1 + gap) - gap + 0.02), expand = FALSE) +
+      ggplot2::facet_wrap(~panel, ncol = min(3L, length(panels)), scales = "free_x", labeller = ggplot2::label_parsed) +
+      plot_theme(s = s) +
+      ggplot2::theme(axis.text = blank, axis.ticks = blank, axis.line = blank, axis.title = blank,
+                     panel.border = blank, panel.background = blank,
+                     strip.background = blank, strip.text = ggplot2::element_text(size = size * 0.85),
+                     panel.spacing.x = grid::unit(size * 1.2, "pt"), panel.spacing.y = grid::unit(size * 0.8, "pt"),
+                     legend.position = "bottom")
+    if (length(title) && nzchar(title[1L])) p <- p + ggplot2::labs(title = title[1L])
+    columns <- min(3L, length(panels))
+    render(p, width = 1600L, height = as.integer(if (length(panels) > columns) 1200L else 700L))
+    list(facts = list(regions = I(facts), groups = I(groups), colours = I(unname(colours))))
+  }
+
+  signal_plots <- function(plot, tab, s, render) {
+    if (plot == "signal_view") signal_view_plot(tab, s, render) else signal_top_plot(tab, s, render)
+  }
+
   enrichment_plot_names <- c("enrichment_dot", "enrichment_bar", "gsea_volcano", "gsea_ridge", "gsea_bar")
 
   run <- function(request, render) {
@@ -4954,9 +5510,14 @@ sandhill_quick <- local({
                          volcano = c("ggplot2", if (!is.null(s$gene)) "ggrepel"),
                          enrichment_dot = c("ggplot2", "patchwork"),
                          gsea_volcano = c("ggplot2", "ggrepel"),
-                         gsea_ridge = c("ggplot2", "ggridges"), "ggplot2"))
+                         gsea_ridge = c("ggplot2", "ggridges"),
+                         signal_view = , signal_top = c("ggplot2", "gtable", "rtracklayer", "GenomicRanges",
+                                                        "IRanges", "GenomeInfoDb"), "ggplot2"))
     if (plot %in% enrichment_plot_names) {
       return(enrichment_plots(plot, request$table, s, render))
+    }
+    if (plot %in% c("signal_view", "signal_top")) {
+      return(signal_plots(plot, get_table(request$table), s, render))
     }
     tab <- get_table(request$table)
     if (plot %in% c("volcano", "ma", "up_down", "top_genes", "results_heatmap")) {

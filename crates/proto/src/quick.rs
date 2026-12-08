@@ -893,6 +893,14 @@ pub enum QuickPlot {
     GseaRidge,
     /// GSEA: one divergent bar plot of NES.
     GseaBar,
+    // The Signal's figures, kept with Find changed regions (phase 3 of
+    // `docs/design/genome-browser-plan.md`, section 6), drawn from the
+    // run's bigWig tracks with rtracklayer.
+    /// Save as Figure in the Signal tab: the stretch on screen, "Signal at
+    /// KLK3". A step keeps several, told apart by their names.
+    SignalView,
+    /// The step's own picture: the signal at the most changed regions.
+    SignalTop,
 }
 
 /// Everything a template reads. Column names refer to `table`; the app
@@ -963,6 +971,10 @@ pub struct QuickSettings {
     /// none: Sandhill's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colours: Option<crate::QuickColours>,
+    /// A Signal figure's tracks, stretch and genes
+    /// ([`QuickPlot::SignalView`], [`QuickPlot::SignalTop`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<Box<crate::QuickSignal>>,
 }
 
 /// How Find changed regions normalises: by each sample's usable fragments
