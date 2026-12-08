@@ -404,6 +404,9 @@ pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
         .test_id(if picked { "file-tabs" } else { "capsule-files" })
         // The Guide leads them, in a guided project (`guide`).
         .child(crate::guide::tab(wb, picked))
+        // The Signal of a Bulk ATAC-seq analysis, beside the Guide
+        // (`panes/signal`).
+        .child(crate::panes::signal::tab(wb, picked))
         .child(document_tab(wb, picked))
         // A Git diff's tab, after the document's (`panes/git/diff.rs`).
         .child(crate::panes::git::diff::tab(wb, picked))
@@ -421,6 +424,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
     let (tabs, open, parked_dirty, dirty) = (wb.tabs, wb.open_file, wb.parked_dirty, wb.dirty);
     let diff_shown = wb.git.diff_shown;
     let guide = wb.guide;
+    let signal_shown = wb.signal.inner().shown;
     let p = palette();
     // One ref per file, kept by this lasting scope, so the pill outside the
     // rebuilt tabs slides from one to the next (Juanjose, 2026-11-26).
@@ -445,7 +449,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
             .and_then(|p| hidden_wb.images_hidden_names(&p))
     });
     let front = computed(move || {
-        if diff_shown.get() || guide.selected.get() {
+        if diff_shown.get() || guide.selected.get() || signal_shown.get() {
             return None;
         }
         open.get().filter(|rel| tabs.with(|t| t.contains(rel)))
@@ -484,7 +488,8 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                     .unwrap_or_else(|| rel.rsplit('/').next().unwrap_or(&rel).to_string());
                 let front = shown.as_deref() == Some(rel.as_str())
                     && !diff_shown.get()
-                    && !guide.selected.get();
+                    && !guide.selected.get()
+                    && !signal_shown.get();
                 let unsaved = is_dirty(&rel);
                 let (show, close) = (wb.clone(), wb.clone());
                 let (show_rel, close_rel) = (rel.clone(), rel.clone());
@@ -530,6 +535,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                     .on_press(move || {
                         diff_shown.set(false);
                         guide.selected.set(false);
+                        signal_shown.set(false);
                         show.open_file(show_rel.clone());
                     });
                 if trailing {
@@ -1331,6 +1337,7 @@ fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
 fn middle_column(wb: &Workbench) -> View {
     let l = wb.layout;
     let diff_shown = wb.git.diff_shown;
+    let signal_shown = wb.signal.inner().shown;
     let guide_wb = wb.clone();
     let guide_shown = computed(move || guide_wb.guide_active());
     let console = signal(Tab::Console(ConsoleTab::default()));
@@ -1351,13 +1358,20 @@ fn middle_column(wb: &Workbench) -> View {
                 .min_h(move || px(look::side_bar()))
                 .on_mouse_up(in_use(l, Panel::Editor))
                 .style_when(
-                    move || !l.visible(Panel::Editor) || diff_shown.get() || guide_shown.get(),
+                    move || {
+                        !l.visible(Panel::Editor)
+                            || diff_shown.get()
+                            || guide_shown.get()
+                            || signal_shown.get()
+                    },
                     |s| s.hidden(),
                 )
                 .child(panes::side::data::editor(wb, crate::cells::editor_pane(wb))),
         )
         // The Guide takes the document's place while it is active.
         .child(crate::guide::view_in_editor(wb).on_mouse_up(in_use(l, Panel::Editor)))
+        // The Signal takes the document's place while its tab is picked.
+        .child(crate::panes::signal::view_in_editor(wb).on_mouse_up(in_use(l, Panel::Editor)))
         // A Git diff takes the document's place while its tab is picked.
         .child(
             crate::panes::git::diff::view_in_editor(wb)

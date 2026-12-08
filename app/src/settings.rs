@@ -351,6 +351,27 @@ pub fn save_project_panes(host: &str, path: &str, panes: Value) {
     write("projectPanes", all);
 }
 
+/// Where a Bulk ATAC-seq analysis's Signal tab was left, and whether it
+/// was open (`panes/signal`): `{open, place, every}`.
+pub fn project_signal(host: &str, path: &str) -> Value {
+    read()["projectSignal"][host][path].clone()
+}
+
+pub fn save_project_signal(host: &str, path: &str, signal: Value) {
+    let mut all = read()["projectSignal"].clone();
+    if !all.is_object() {
+        all = json!({});
+    }
+    if !all[host].is_object() {
+        all[host] = json!({});
+    }
+    if all[host][path] == signal {
+        return;
+    }
+    all[host][path] = signal;
+    write("projectSignal", all);
+}
+
 /// Whether a project's settings were asked about on opening (once each).
 pub fn settings_asked(project: &str) -> bool {
     read()["settingsAsked"]

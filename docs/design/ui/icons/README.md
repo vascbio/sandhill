@@ -38,6 +38,9 @@ gone.
 The cell map (2026-12-04, `../../cell-map-plan.md`) takes Lucide's scatter
 chart for its button in Variables (`cellmap`) and its four corners for Fit
 (`fit`).
+The Signal tab (2026-12-07, `../../genome-browser-plan.md`) takes the wave
+of the bigWig file icon, drawn for Sandhill as a line in Lucide's stroke
+(`signal`).
 Sandhill's crane and macOS app icon remain separate in
 [`../brand/`](../brand/README.md). Code is in SF Mono and the interface in
 the system font (2026-11-18).

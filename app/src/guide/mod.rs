@@ -118,6 +118,7 @@ impl Workbench {
             && (self.guide.selected.get()
                 || (self.open_file.with(Option::is_none)
                     && !self.git.diff_shown.get()
+                    && !self.signal.inner().shown.get()
                     && self.history.file.with(Option::is_none)
                     && !self.side.data.shown()))
     }
@@ -131,6 +132,7 @@ impl Workbench {
             l.reveal(Panel::Editor);
             self.guide.selected.set(true);
             self.git.diff_shown.set(false);
+            self.signal.inner().shown.set(false);
             self.side.data.document();
         });
     }
@@ -171,6 +173,7 @@ impl Workbench {
                 wb.git.diff_shown.get(),
                 wb.history.file.with(Option::is_some),
                 wb.side.data.shown(),
+                wb.signal.inner().shown.get(),
             )
         });
         let before = std::rc::Rc::new(std::cell::RefCell::new(bodies.get_untracked()));
@@ -180,7 +183,8 @@ impl Workbench {
             let came = (now.0.is_some() && now.0 != was.0)
                 || (now.1 && !was.1)
                 || (now.2 && !was.2)
-                || (now.3 && !was.3);
+                || (now.3 && !was.3)
+                || (now.4 && !was.4);
             if came {
                 g.selected.set(false);
             }

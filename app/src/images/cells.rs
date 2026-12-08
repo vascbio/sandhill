@@ -603,6 +603,7 @@ pub fn undo(wb: &Workbench, doc: &Doc) -> bool {
     let shown = untracked(|| {
         !wb.guide_active()
             && !wb.git.diff_shown.get()
+            && !wb.signal_shown()
             && wb.layout.visible(crate::layout::Panel::Editor)
     });
     if !shown {

@@ -716,6 +716,12 @@
       "group": "plots",
       "label": "Fit"
     },
+    "signal": {
+      "file": "system/signal.svg",
+      "kind": "system",
+      "group": "plots",
+      "label": "Signal"
+    },
     "zoom": {
       "file": "system/zoom.svg",
       "kind": "system",

@@ -93,6 +93,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `next` | i-rt | `lucide/icons/arrow-right.svg` |  |
 | `cellmap` |  | `lucide/icons/chart-scatter.svg` | A scatter chart: the cell map's button in Variables (Juanjose, 2026-12-04; docs/design/cell-map-plan.md). |
 | `fit` |  | `lucide/icons/scan.svg` | Four corners: the cell map's Fit, every cell in view again. |
+| `signal` |  | `sandhill/icons/signal-wave.svg` | The Signal tab's mark: the wave of the bigWig file icon drawn as a line (Juanjose, 2026-12-07; docs/design/genome-browser-plan.md, section 5). |
 | `zoom` | i-zoom | `lucide/icons/zoom-in.svg` |  |
 | `help` | i-help | `lucide/icons/circle-question-mark.svg` |  |
 | `git` | i-git | `lucide/icons/git-graph.svg` | Generic commit graph represents Git controls, not the Git brand logo. |

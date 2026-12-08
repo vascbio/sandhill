@@ -13,6 +13,7 @@ pub mod import;
 pub mod kernels;
 pub mod packages;
 pub mod side;
+pub mod signal;
 pub mod viewer;
 
 use nsh_core::prelude::*;

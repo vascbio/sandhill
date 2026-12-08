@@ -83,6 +83,7 @@
   "zoom": {"library": "lucide", "path": "icons/zoom-in.svg"},
   "cellmap": {"library": "lucide", "path": "icons/chart-scatter.svg", "note": "A scatter chart: the cell map's button in Variables (Juanjose, 2026-12-04; docs/design/cell-map-plan.md)."},
   "fit": {"library": "lucide", "path": "icons/scan.svg", "note": "Four corners: the cell map's Fit, every cell in view again."},
+  "signal": {"library": "sandhill", "path": "icons/signal-wave.svg", "note": "The Signal tab's mark: the wave of the bigWig file icon drawn as a line (Juanjose, 2026-12-07; docs/design/genome-browser-plan.md, section 5)."},
   "help": {"library": "lucide", "path": "icons/circle-question-mark.svg"},
   "git": {"library": "lucide", "path": "icons/git-graph.svg", "note": "Generic commit graph represents Git controls, not the Git brand logo."},
   "git.branch": {"library": "lucide", "path": "icons/git-branch.svg"},

@@ -125,6 +125,8 @@ fn set_menus(wb: &Workbench) {
                         // then the data explorer, then the document.
                         if close.git.diff_shown.get_untracked() {
                             crate::panes::git::diff::close(&close);
+                        } else if close.signal.inner().shown.get_untracked() {
+                            close.close_signal();
                         } else if !close.side.data.close_active() {
                             close.close_file();
                         }

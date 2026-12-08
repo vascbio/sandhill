@@ -122,6 +122,9 @@
 //!   the AI pane in this project window;
 //! - `quick ...`: Explore a Table's session and Guide (`crate::quick::checks`);
 //! - `guide COMMAND`: the Guide's (`crate::guide::checks`);
+//! - `signal COMMAND`: the Signal tab's (`open`, `go`, `groups`,
+//!   `every`, `zoom`, `pan`, `hover`, `close`, `state`, `drag`:
+//!   `crate::panes::signal::checks`);
 //! - `cellmap COMMAND`: the cell map tab's (`made-up`, `open`, `state`,
 //!   `fit`, `zoom`, `pan`, `colour`, `hover`, `sweep`...:
 //!   `crate::panes::side::cellmap::checks`);
@@ -437,6 +440,10 @@ async fn run(dir: &std::path::Path, line: &str) {
         },
         "samples" => match crate::quick::samples::view::check(&wb(), &arg) {
             Ok(said) => log(dir, &format!("did: {line}{said}")),
+            Err(err) => log(dir, &format!("{line}: {err}")),
+        },
+        "signal" => match crate::panes::signal::checks::run(&wb(), &arg).await {
+            Ok(said) => log(dir, &format!("did: {line}: {said}")),
             Err(err) => log(dir, &format!("{line}: {err}")),
         },
         "cellmap" => match crate::panes::side::cellmap::checks::run(&wb(), &arg).await {
