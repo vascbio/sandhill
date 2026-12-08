@@ -34,6 +34,9 @@ mod real_tests;
 #[cfg(test)]
 mod atac_tests;
 
+#[cfg(test)]
+mod golden_tests;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::os::unix::fs::OpenOptionsExt;

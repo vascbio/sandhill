@@ -1,0 +1,675 @@
+=== rnaseq
+--- pipeline/samplesheet.csv (Build, Apptainer)
+sample,fastq_1,fastq_2,strandedness
+KO_1,/reads/KO_1_L001_R1.fastq.gz,/reads/KO_1_L001_R2.fastq.gz,auto
+KO_1,/reads/KO_1_L002_R1.fastq.gz,/reads/KO_1_L002_R2.fastq.gz,auto
+WT_1,"/reads/a,b/WT_1.fq.gz",,auto
+
+--- pipeline/params.yaml (Build, Apptainer)
+# nf-core/rnaseq 3.28.0 parameters, written by Sandhill. nf-core's defaults apply to everything else.
+# nf-core refuses a sheet path with spaces: this link names pipeline/samplesheet.csv.
+input: "/srv/me/.sandhill/environment/nextflow-tools/nextflow-home/sandhill-inputs/ef230a7dd8f1-samplesheet.csv"
+outdir: "/data/Treated vs control/results/pipeline"
+fasta: "/refs/human-50/sources/GRCh38.primary_assembly.genome.fa.gz"
+gtf: "/refs/human-50/sources/gencode.v50.annotation.gtf.gz"
+gencode: true
+save_reference: true
+multiqc_title: "Treated \"vs\" $control"
+
+--- pipeline/sandhill.config (Build, Apptainer)
+// What nf-core/rnaseq 3.28.0 may use on this server, written by Sandhill.
+// Nextflow fails a step that asks for more than the machine has;
+// resourceLimits lowers each request to these instead.
+process {
+    resourceLimits = [cpus: 14, memory: '52.GB', time: '240.h']
+}
+executor {
+    cpus = 14
+    memory = '52 GB'
+}
+apptainer {
+    cacheDir = '/refs/images'
+    pullTimeout = '3h'
+}
+trace {
+    fields = 'task_id,hash,native_id,process,tag,name,status,exit,attempt,submit,start,complete,duration,realtime,cpus,memory,peak_rss,workdir'
+    raw = true
+}
+
+--- pipeline/run-pipeline.sh (Build, Apptainer)
+#!/bin/bash
+# Runs nf-core/rnaseq 3.28.0 with nf-core's default settings, as Sandhill reviewed it.
+# Continue Counting runs it again with -resume; finished steps are reused.
+set -euo pipefail
+cd "$(dirname "$0")"
+export JAVA_HOME='/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/lib/jvm'
+export NXF_JAVA_HOME="$JAVA_HOME"
+export NXF_HOME='/srv/me/.sandhill/environment/nextflow-tools/nextflow-home'
+export NXF_OPTS='-Xms1g -Xmx4g'
+# Plain log lines, also when Nextflow sees an AI agent's settings.
+export NXF_ANSI_LOG=false
+export NXF_AGENT_MODE=false
+export NXF_DISABLE_CHECK_LATEST=true
+scratch="${TMPDIR:-/tmp}/sandhill-apptainer-$(id -u)"
+export APPTAINER_CACHEDIR="$scratch/cache" APPTAINER_TMPDIR="$scratch/tmp"
+mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR"
+exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/bin/nextflow' run nf-core/rnaseq \
+  -r f24c6c0e9469d04975d87c3a8bf9020800978782 \
+  -profile apptainer \
+  -params-file params.yaml \
+  -c sandhill.config \
+  -w '/scratch/me/work' \
+  -ansi-log false \
+  "$@"
+
+--- pipeline/samplesheet.csv (Use { folder: "/refs/human-50/kept-index" }, Singularity)
+sample,fastq_1,fastq_2,strandedness
+KO_1,/reads/KO_1_L001_R1.fastq.gz,/reads/KO_1_L001_R2.fastq.gz,auto
+KO_1,/reads/KO_1_L002_R1.fastq.gz,/reads/KO_1_L002_R2.fastq.gz,auto
+WT_1,"/reads/a,b/WT_1.fq.gz",,auto
+
+--- pipeline/params.yaml (Use { folder: "/refs/human-50/kept-index" }, Singularity)
+# nf-core/rnaseq 3.28.0 parameters, written by Sandhill. nf-core's defaults apply to everything else.
+# nf-core refuses a sheet path with spaces: this link names pipeline/samplesheet.csv.
+input: "/srv/me/.sandhill/environment/nextflow-tools/nextflow-home/sandhill-inputs/ef230a7dd8f1-samplesheet.csv"
+outdir: "/data/Treated vs control/results/pipeline"
+fasta: "/refs/human-50/sources/GRCh38.primary_assembly.genome.fa.gz"
+gtf: "/refs/human-50/sources/gencode.v50.annotation.gtf.gz"
+gencode: true
+star_index: "/refs/human-50/kept-index/index"
+multiqc_title: "Treated \"vs\" $control"
+
+--- pipeline/sandhill.config (Use { folder: "/refs/human-50/kept-index" }, Singularity)
+// What nf-core/rnaseq 3.28.0 may use on this server, written by Sandhill.
+// Nextflow fails a step that asks for more than the machine has;
+// resourceLimits lowers each request to these instead.
+process {
+    resourceLimits = [cpus: 14, memory: '52.GB', time: '240.h']
+}
+executor {
+    cpus = 14
+    memory = '52 GB'
+}
+singularity {
+    cacheDir = '/refs/images'
+    pullTimeout = '3h'
+}
+trace {
+    fields = 'task_id,hash,native_id,process,tag,name,status,exit,attempt,submit,start,complete,duration,realtime,cpus,memory,peak_rss,workdir'
+    raw = true
+}
+
+--- pipeline/run-pipeline.sh (Use { folder: "/refs/human-50/kept-index" }, Singularity)
+#!/bin/bash
+# Runs nf-core/rnaseq 3.28.0 with nf-core's default settings, as Sandhill reviewed it.
+# Continue Counting runs it again with -resume; finished steps are reused.
+set -euo pipefail
+cd "$(dirname "$0")"
+export JAVA_HOME='/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/lib/jvm'
+export NXF_JAVA_HOME="$JAVA_HOME"
+export NXF_HOME='/srv/me/.sandhill/environment/nextflow-tools/nextflow-home'
+export NXF_OPTS='-Xms1g -Xmx4g'
+# Plain log lines, also when Nextflow sees an AI agent's settings.
+export NXF_ANSI_LOG=false
+export NXF_AGENT_MODE=false
+export NXF_DISABLE_CHECK_LATEST=true
+scratch="${TMPDIR:-/tmp}/sandhill-singularity-$(id -u)"
+export SINGULARITY_CACHEDIR="$scratch/cache" SINGULARITY_TMPDIR="$scratch/tmp"
+mkdir -p "$SINGULARITY_CACHEDIR" "$SINGULARITY_TMPDIR"
+exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/bin/nextflow' run nf-core/rnaseq \
+  -r f24c6c0e9469d04975d87c3a8bf9020800978782 \
+  -profile singularity \
+  -params-file params.yaml \
+  -c sandhill.config \
+  -w '/scratch/me/work' \
+  -ansi-log false \
+  "$@"
+
+--- pipeline/samplesheet.csv (Use { folder: "/refs/human-50/kept-index" }, Docker)
+sample,fastq_1,fastq_2,strandedness
+KO_1,/reads/KO_1_L001_R1.fastq.gz,/reads/KO_1_L001_R2.fastq.gz,auto
+KO_1,/reads/KO_1_L002_R1.fastq.gz,/reads/KO_1_L002_R2.fastq.gz,auto
+WT_1,"/reads/a,b/WT_1.fq.gz",,auto
+
+--- pipeline/params.yaml (Use { folder: "/refs/human-50/kept-index" }, Docker)
+# nf-core/rnaseq 3.28.0 parameters, written by Sandhill. nf-core's defaults apply to everything else.
+# nf-core refuses a sheet path with spaces: this link names pipeline/samplesheet.csv.
+input: "/srv/me/.sandhill/environment/nextflow-tools/nextflow-home/sandhill-inputs/ef230a7dd8f1-samplesheet.csv"
+outdir: "/data/Treated vs control/results/pipeline"
+fasta: "/refs/human-50/sources/GRCh38.primary_assembly.genome.fa.gz"
+gtf: "/refs/human-50/sources/gencode.v50.annotation.gtf.gz"
+gencode: true
+star_index: "/refs/human-50/kept-index/index"
+multiqc_title: "Treated \"vs\" $control"
+
+--- pipeline/sandhill.config (Use { folder: "/refs/human-50/kept-index" }, Docker)
+// What nf-core/rnaseq 3.28.0 may use on this server, written by Sandhill.
+// Nextflow fails a step that asks for more than the machine has;
+// resourceLimits lowers each request to these instead.
+process {
+    resourceLimits = [cpus: 14, memory: '52.GB', time: '240.h']
+}
+executor {
+    cpus = 14
+    memory = '52 GB'
+}
+trace {
+    fields = 'task_id,hash,native_id,process,tag,name,status,exit,attempt,submit,start,complete,duration,realtime,cpus,memory,peak_rss,workdir'
+    raw = true
+}
+
+--- pipeline/run-pipeline.sh (Use { folder: "/refs/human-50/kept-index" }, Docker)
+#!/bin/bash
+# Runs nf-core/rnaseq 3.28.0 with nf-core's default settings, as Sandhill reviewed it.
+# Continue Counting runs it again with -resume; finished steps are reused.
+set -euo pipefail
+cd "$(dirname "$0")"
+export JAVA_HOME='/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/lib/jvm'
+export NXF_JAVA_HOME="$JAVA_HOME"
+export NXF_HOME='/srv/me/.sandhill/environment/nextflow-tools/nextflow-home'
+export NXF_OPTS='-Xms1g -Xmx4g'
+# Plain log lines, also when Nextflow sees an AI agent's settings.
+export NXF_ANSI_LOG=false
+export NXF_AGENT_MODE=false
+export NXF_DISABLE_CHECK_LATEST=true
+exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/bin/nextflow' run nf-core/rnaseq \
+  -r f24c6c0e9469d04975d87c3a8bf9020800978782 \
+  -profile docker \
+  -params-file params.yaml \
+  -c sandhill.config \
+  -w '/scratch/me/work' \
+  -ansi-log false \
+  "$@"
+
+pin: nf-core/rnaseq 3.28.0 | nf-core/rnaseq | f24c6c0e9469d04975d87c3a8bf9020800978782 | 25.10.4
+index: STAR star 2.7.11b star-2.7.11b-rnaseq-3.28.0 star.json
+index folder: /refs/human-50/star-2.7.11b-rnaseq-3.28.0
+saved copy: /data/study/results/pipeline/genome/index/star
+continue: Continue Counting | counts: results/pipeline/gene_counts.tsv | multiqc: results/pipeline/multiqc/star_salmon/multiqc_report.html
+title: Full pipeline
+release Apptainer: nf-core/rnaseq 3.28.0 f24c6c0e9469d04975d87c3a8bf9020800978782 25.10.4 ["nf-schema@2.7.3", "nf-core-utils@0.7.0"] 2.7.11b 2.11.0 nf-core's default settings images 27 bytes 7362899968
+release Docker: nf-core/rnaseq 3.28.0 f24c6c0e9469d04975d87c3a8bf9020800978782 25.10.4 ["nf-schema@2.7.3", "nf-core-utils@0.7.0"] 2.7.11b 2.11.0 nf-core's default settings images 27 bytes 7362899968
+sheet problems: []
+words: The full pipeline stopped when the server restarted. 1 of 2 samples are done. | Continue Counting reuses the finished steps.
+words: Stopped: the disk with the work folder has 1 GB left. | Free some space on the disk with /scratch/work, then Continue Counting.
+words: Nextflow couldn't start its Java. | Check and repair sandhill-nextflow, then Continue Counting.
+step NFCORE_RNASEQ:RNASEQ:BEDTOOLS_GENOMECOV: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:BEDTOOLS_GENOMECOV: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:BEDTOOLS_GENOMECOV: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:BEDTOOLS_GENOMECOV: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:CUSTOM_GTFFILTER: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:CUSTOM_GTFFILTER: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:CUSTOM_GTFFILTER: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:CUSTOM_GTFFILTER: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:CUSTOM_MULTIQCCUSTOMBIOTYPE: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:CUSTOM_MULTIQCCUSTOMBIOTYPE: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:CUSTOM_MULTIQCCUSTOMBIOTYPE: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:CUSTOM_MULTIQCCUSTOMBIOTYPE: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:CUSTOM_TX2GENE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:CUSTOM_TX2GENE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:CUSTOM_TX2GENE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:CUSTOM_TX2GENE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:DESEQ2_QC: None Some(Study(ComparingSamples))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:DESEQ2_QC: None Some(Study(ComparingSamples))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:DESEQ2_QC: None Some(Study(ComparingSamples))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:DESEQ2_QC: None Some(Study(ComparingSamples))
+step NFCORE_RNASEQ:RNASEQ:DUPRADAR: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:DUPRADAR: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:DUPRADAR: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:DUPRADAR: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:EAUTILS_GTF2BED: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:EAUTILS_GTF2BED: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:EAUTILS_GTF2BED: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:EAUTILS_GTF2BED: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:FASTQC: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:FASTQC: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:FASTQC: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:FASTQC: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FQ_LINT: Some(Checking) Some(Sample(Checking))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:FQ_LINT: Some(Checking) Some(Sample(Checking))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:FQ_LINT: Some(Checking) Some(Sample(Checking))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:FQ_LINT: Some(Checking) Some(Sample(Checking))
+step NFCORE_RNASEQ:RNASEQ:GUNZIP: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:GUNZIP: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:GUNZIP: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:GUNZIP: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:MULTIQC: None Some(Study(MakingReport))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:MULTIQC: None Some(Study(MakingReport))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:MULTIQC: None Some(Study(MakingReport))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:MULTIQC: None Some(Study(MakingReport))
+step NFCORE_RNASEQ:RNASEQ:PICARD_MARKDUPLICATES: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:PICARD_MARKDUPLICATES: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:PICARD_MARKDUPLICATES: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:PICARD_MARKDUPLICATES: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPROCESS_TRANSCRIPTS_FASTA_GENCODE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:PREPROCESS_TRANSCRIPTS_FASTA_GENCODE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:PREPROCESS_TRANSCRIPTS_FASTA_GENCODE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:PREPROCESS_TRANSCRIPTS_FASTA_GENCODE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:QUALIMAP_RNASEQ: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:QUALIMAP_RNASEQ: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:QUALIMAP_RNASEQ: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:QUALIMAP_RNASEQ: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:RSEM_PREPAREREFERENCE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:RSEM_PREPAREREFERENCE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:RSEM_PREPAREREFERENCE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:RSEM_PREPAREREFERENCE: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:RSEQC_READDISTRIBUTION: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:RSEQC_READDISTRIBUTION: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:RSEQC_READDISTRIBUTION: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:RSEQC_READDISTRIBUTION: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:SALMON_INDEX: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:SALMON_INDEX: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:SALMON_INDEX: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:SALMON_INDEX: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:SAMTOOLS_FAIDX: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:SAMTOOLS_FAIDX: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:SAMTOOLS_FAIDX: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:SAMTOOLS_FAIDX: None Some(Setup(PreparingReference))
+step NFCORE_RNASEQ:RNASEQ:STAR_ALIGN: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:STAR_ALIGN: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:STAR_ALIGN: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:STAR_ALIGN: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_RNASEQ:RNASEQ:STAR_GENOMEGENERATE: None Some(Setup(BuildingStarIndex))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:STAR_GENOMEGENERATE: None Some(Setup(BuildingStarIndex))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:STAR_GENOMEGENERATE: None Some(Setup(BuildingStarIndex))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:STAR_GENOMEGENERATE: None Some(Setup(BuildingStarIndex))
+step NFCORE_RNASEQ:RNASEQ:STRINGTIE_STRINGTIE: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:STRINGTIE_STRINGTIE: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:STRINGTIE_STRINGTIE: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:STRINGTIE_STRINGTIE: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:SUBREAD_FEATURECOUNTS: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:SUBREAD_FEATURECOUNTS: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:SUBREAD_FEATURECOUNTS: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:SUBREAD_FEATURECOUNTS: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:SUMMARIZEDEXPERIMENT_SUMMARIZEDEXPERIMENT: None Some(Study(AddingUpCounts))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:SUMMARIZEDEXPERIMENT_SUMMARIZEDEXPERIMENT: None Some(Study(AddingUpCounts))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:SUMMARIZEDEXPERIMENT_SUMMARIZEDEXPERIMENT: None Some(Study(AddingUpCounts))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:SUMMARIZEDEXPERIMENT_SUMMARIZEDEXPERIMENT: None Some(Study(AddingUpCounts))
+step NFCORE_RNASEQ:RNASEQ:TRIMGALORE: Some(Trimming) Some(Sample(Trimming))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:TRIMGALORE: Some(Trimming) Some(Sample(Trimming))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:TRIMGALORE: Some(Trimming) Some(Sample(Trimming))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:TRIMGALORE: Some(Trimming) Some(Sample(Trimming))
+step NFCORE_RNASEQ:RNASEQ:TXIMETA_TXIMPORT: None Some(Study(AddingUpCounts))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:TXIMETA_TXIMPORT: None Some(Study(AddingUpCounts))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:TXIMETA_TXIMPORT: None Some(Study(AddingUpCounts))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:TXIMETA_TXIMPORT: None Some(Study(AddingUpCounts))
+step NFCORE_RNASEQ:RNASEQ:UCSC_BEDCLIP: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:UCSC_BEDCLIP: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:UCSC_BEDCLIP: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:UCSC_BEDCLIP: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:UCSC_BEDGRAPHTOBIGWIG: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:UCSC_BEDGRAPHTOBIGWIG: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:UCSC_BEDGRAPHTOBIGWIG: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_RNASEQ:RNASEQ:FASTQ_ALIGN_BWA:UCSC_BEDGRAPHTOBIGWIG: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+=== atacseq
+--- pipeline/samplesheet.csv (Build, Apptainer)
+sample,fastq_1,fastq_2,replicate
+Knock_out,/reads/KO_1_L001_R1.fastq.gz,/reads/KO_1_L001_R2.fastq.gz,1
+Knock_out,/reads/KO_1_L002_R1.fastq.gz,/reads/KO_1_L002_R2.fastq.gz,1
+Wild_type,"/reads/a,b/WT_1.fq.gz",,1
+
+--- pipeline/params.yaml (Build, Apptainer)
+# nf-core/atacseq 2.2.0dev parameters, written by Sandhill. nf-core's defaults apply to everything else.
+# nf-core refuses a sheet path with spaces: this link names pipeline/samplesheet.csv.
+input: "/srv/me/.sandhill/environment/nextflow-tools/nextflow-home/sandhill-inputs/ef230a7dd8f1-samplesheet.csv"
+outdir: "/data/Treated vs control/results/pipeline"
+fasta: "/refs/human-50/sources/GRCh38.primary_assembly.genome.fa.gz"
+gtf: "/refs/human-50/atacseq/genes.filtered.gtf.gz"
+blacklist: "/refs/human-50/atacseq/ENCFF356LFX.bed.gz"
+tss_bed: "/refs/human-50/atacseq/ENCFF766FGL.bed.gz"
+mito_name: "chrM"
+macs_gsize: 2913022398
+narrow_peak: true
+save_reference: true
+multiqc_title: "Treated  vs   control"
+
+--- pipeline/sandhill.config (Build, Apptainer)
+// What nf-core/atacseq 2.2.0dev may use on this server, written by Sandhill.
+// Nextflow fails a step that asks for more than the machine has;
+// resourceLimits lowers each request to these instead.
+process {
+    resourceLimits = [cpus: 14, memory: '52.GB', time: '240.h']
+}
+executor {
+    cpus = 14
+    memory = '52 GB'
+}
+apptainer {
+    cacheDir = '/refs/images'
+    pullTimeout = '3h'
+}
+trace {
+    fields = 'task_id,hash,native_id,process,tag,name,status,exit,attempt,submit,start,complete,duration,realtime,cpus,memory,peak_rss,workdir'
+    raw = true
+}
+
+--- pipeline/run-pipeline.sh (Build, Apptainer)
+#!/bin/bash
+# Runs nf-core/atacseq 2.2.0dev with nf-core's defaults with narrow peaks, as Sandhill reviewed it.
+# Continue Finding Peaks runs it again with -resume; finished steps are reused.
+set -euo pipefail
+cd "$(dirname "$0")"
+export JAVA_HOME='/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/lib/jvm'
+export NXF_JAVA_HOME="$JAVA_HOME"
+export NXF_HOME='/srv/me/.sandhill/environment/nextflow-tools/nextflow-home'
+export NXF_OPTS='-Xms1g -Xmx4g'
+# Plain log lines, also when Nextflow sees an AI agent's settings.
+export NXF_ANSI_LOG=false
+export NXF_AGENT_MODE=false
+export NXF_DISABLE_CHECK_LATEST=true
+export NXF_SYNTAX_PARSER=v2
+scratch="${TMPDIR:-/tmp}/sandhill-apptainer-$(id -u)"
+export APPTAINER_CACHEDIR="$scratch/cache" APPTAINER_TMPDIR="$scratch/tmp"
+mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR"
+exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/bin/nextflow' run nf-core/atacseq \
+  -r 73155d2b59d37f521e3f00228d559031d2e7847f \
+  -profile apptainer \
+  -params-file params.yaml \
+  -c sandhill.config \
+  -w '/scratch/me/work' \
+  -ansi-log false \
+  "$@"
+
+--- pipeline/samplesheet.csv (Use { folder: "/refs/human-50/kept-index" }, Singularity)
+sample,fastq_1,fastq_2,replicate
+Knock_out,/reads/KO_1_L001_R1.fastq.gz,/reads/KO_1_L001_R2.fastq.gz,1
+Knock_out,/reads/KO_1_L002_R1.fastq.gz,/reads/KO_1_L002_R2.fastq.gz,1
+Wild_type,"/reads/a,b/WT_1.fq.gz",,1
+
+--- pipeline/params.yaml (Use { folder: "/refs/human-50/kept-index" }, Singularity)
+# nf-core/atacseq 2.2.0dev parameters, written by Sandhill. nf-core's defaults apply to everything else.
+# nf-core refuses a sheet path with spaces: this link names pipeline/samplesheet.csv.
+input: "/srv/me/.sandhill/environment/nextflow-tools/nextflow-home/sandhill-inputs/ef230a7dd8f1-samplesheet.csv"
+outdir: "/data/Treated vs control/results/pipeline"
+fasta: "/refs/human-50/sources/GRCh38.primary_assembly.genome.fa.gz"
+gtf: "/refs/human-50/atacseq/genes.filtered.gtf.gz"
+blacklist: "/refs/human-50/atacseq/ENCFF356LFX.bed.gz"
+tss_bed: "/refs/human-50/atacseq/ENCFF766FGL.bed.gz"
+mito_name: "chrM"
+macs_gsize: 2913022398
+narrow_peak: true
+save_reference: true
+bwa_index: "/refs/human-50/kept-index/index"
+multiqc_title: "Treated  vs   control"
+
+--- pipeline/sandhill.config (Use { folder: "/refs/human-50/kept-index" }, Singularity)
+// What nf-core/atacseq 2.2.0dev may use on this server, written by Sandhill.
+// Nextflow fails a step that asks for more than the machine has;
+// resourceLimits lowers each request to these instead.
+process {
+    resourceLimits = [cpus: 14, memory: '52.GB', time: '240.h']
+}
+executor {
+    cpus = 14
+    memory = '52 GB'
+}
+singularity {
+    cacheDir = '/refs/images'
+    pullTimeout = '3h'
+}
+trace {
+    fields = 'task_id,hash,native_id,process,tag,name,status,exit,attempt,submit,start,complete,duration,realtime,cpus,memory,peak_rss,workdir'
+    raw = true
+}
+
+--- pipeline/run-pipeline.sh (Use { folder: "/refs/human-50/kept-index" }, Singularity)
+#!/bin/bash
+# Runs nf-core/atacseq 2.2.0dev with nf-core's defaults with narrow peaks, as Sandhill reviewed it.
+# Continue Finding Peaks runs it again with -resume; finished steps are reused.
+set -euo pipefail
+cd "$(dirname "$0")"
+export JAVA_HOME='/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/lib/jvm'
+export NXF_JAVA_HOME="$JAVA_HOME"
+export NXF_HOME='/srv/me/.sandhill/environment/nextflow-tools/nextflow-home'
+export NXF_OPTS='-Xms1g -Xmx4g'
+# Plain log lines, also when Nextflow sees an AI agent's settings.
+export NXF_ANSI_LOG=false
+export NXF_AGENT_MODE=false
+export NXF_DISABLE_CHECK_LATEST=true
+export NXF_SYNTAX_PARSER=v2
+scratch="${TMPDIR:-/tmp}/sandhill-singularity-$(id -u)"
+export SINGULARITY_CACHEDIR="$scratch/cache" SINGULARITY_TMPDIR="$scratch/tmp"
+mkdir -p "$SINGULARITY_CACHEDIR" "$SINGULARITY_TMPDIR"
+exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/bin/nextflow' run nf-core/atacseq \
+  -r 73155d2b59d37f521e3f00228d559031d2e7847f \
+  -profile singularity \
+  -params-file params.yaml \
+  -c sandhill.config \
+  -w '/scratch/me/work' \
+  -ansi-log false \
+  "$@"
+
+--- pipeline/samplesheet.csv (Use { folder: "/refs/human-50/kept-index" }, Docker)
+sample,fastq_1,fastq_2,replicate
+Knock_out,/reads/KO_1_L001_R1.fastq.gz,/reads/KO_1_L001_R2.fastq.gz,1
+Knock_out,/reads/KO_1_L002_R1.fastq.gz,/reads/KO_1_L002_R2.fastq.gz,1
+Wild_type,"/reads/a,b/WT_1.fq.gz",,1
+
+--- pipeline/params.yaml (Use { folder: "/refs/human-50/kept-index" }, Docker)
+# nf-core/atacseq 2.2.0dev parameters, written by Sandhill. nf-core's defaults apply to everything else.
+# nf-core refuses a sheet path with spaces: this link names pipeline/samplesheet.csv.
+input: "/srv/me/.sandhill/environment/nextflow-tools/nextflow-home/sandhill-inputs/ef230a7dd8f1-samplesheet.csv"
+outdir: "/data/Treated vs control/results/pipeline"
+fasta: "/refs/human-50/sources/GRCh38.primary_assembly.genome.fa.gz"
+gtf: "/refs/human-50/atacseq/genes.filtered.gtf.gz"
+blacklist: "/refs/human-50/atacseq/ENCFF356LFX.bed.gz"
+tss_bed: "/refs/human-50/atacseq/ENCFF766FGL.bed.gz"
+mito_name: "chrM"
+macs_gsize: 2913022398
+narrow_peak: true
+save_reference: true
+bwa_index: "/refs/human-50/kept-index/index"
+multiqc_title: "Treated  vs   control"
+
+--- pipeline/sandhill.config (Use { folder: "/refs/human-50/kept-index" }, Docker)
+// What nf-core/atacseq 2.2.0dev may use on this server, written by Sandhill.
+// Nextflow fails a step that asks for more than the machine has;
+// resourceLimits lowers each request to these instead.
+process {
+    resourceLimits = [cpus: 14, memory: '52.GB', time: '240.h']
+}
+executor {
+    cpus = 14
+    memory = '52 GB'
+}
+trace {
+    fields = 'task_id,hash,native_id,process,tag,name,status,exit,attempt,submit,start,complete,duration,realtime,cpus,memory,peak_rss,workdir'
+    raw = true
+}
+
+--- pipeline/run-pipeline.sh (Use { folder: "/refs/human-50/kept-index" }, Docker)
+#!/bin/bash
+# Runs nf-core/atacseq 2.2.0dev with nf-core's defaults with narrow peaks, as Sandhill reviewed it.
+# Continue Finding Peaks runs it again with -resume; finished steps are reused.
+set -euo pipefail
+cd "$(dirname "$0")"
+export JAVA_HOME='/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/lib/jvm'
+export NXF_JAVA_HOME="$JAVA_HOME"
+export NXF_HOME='/srv/me/.sandhill/environment/nextflow-tools/nextflow-home'
+export NXF_OPTS='-Xms1g -Xmx4g'
+# Plain log lines, also when Nextflow sees an AI agent's settings.
+export NXF_ANSI_LOG=false
+export NXF_AGENT_MODE=false
+export NXF_DISABLE_CHECK_LATEST=true
+export NXF_SYNTAX_PARSER=v2
+exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/bin/nextflow' run nf-core/atacseq \
+  -r 73155d2b59d37f521e3f00228d559031d2e7847f \
+  -profile docker \
+  -params-file params.yaml \
+  -c sandhill.config \
+  -w '/scratch/me/work' \
+  -ansi-log false \
+  "$@"
+
+pin: nf-core/atacseq 2.2.0dev | nf-core/atacseq | 73155d2b59d37f521e3f00228d559031d2e7847f | 25.10.4
+index: BWA bwa 0.7.19 bwa-0.7.19-atacseq-2.2.0dev bwa.json
+index folder: /refs/human-50/bwa-0.7.19-atacseq-2.2.0dev
+saved copy: /data/study/results/pipeline/genome/index/bwa
+continue: Continue Finding Peaks | counts: results/peaks/region_counts.tsv | multiqc: results/pipeline/multiqc/narrow_peak/multiqc_report.html
+title: Find the peaks
+release Apptainer: nf-core/atacseq 2.2.0dev 73155d2b59d37f521e3f00228d559031d2e7847f 25.10.4 ["nf-schema@2.5.1"]   nf-core's default settings, with narrow peaks images 25 bytes 4488233177
+release Docker: nf-core/atacseq 2.2.0dev 73155d2b59d37f521e3f00228d559031d2e7847f 25.10.4 ["nf-schema@2.5.1"]   nf-core's default settings, with narrow peaks images 25 bytes 4488233177
+sheet problems: ["nf-core can't read WT_1's file path /reads/a,b/WT_1.fq.gz. Remove spaces, commas or quotes from the path."]
+words: The full pipeline stopped when the server restarted. 1 of 2 samples are done. | Continue Finding Peaks reuses the finished steps.
+words: Stopped: the disk with the work folder has 1 GB left. | Free some space on the disk with /scratch/work, then Continue Finding Peaks.
+words: Nextflow couldn't start its Java. | Check and repair sandhill-nextflow, then Continue Finding Peaks.
+step NFCORE_ATACSEQ:ATACSEQ:BAMTOOLS_FILTER: Some(Filtering) Some(Sample(Filtering))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:BAMTOOLS_FILTER: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:BAMTOOLS_FILTER: Some(Filtering) Some(Sample(Filtering))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:BAMTOOLS_FILTER: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:BAM_REMOVE_ORPHANS: Some(Filtering) Some(Sample(Filtering))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:BAM_REMOVE_ORPHANS: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:BAM_REMOVE_ORPHANS: Some(Filtering) Some(Sample(Filtering))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:BAM_REMOVE_ORPHANS: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:BEDTOOLS_GENOMECOV: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:BEDTOOLS_GENOMECOV: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:BEDTOOLS_GENOMECOV: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:BEDTOOLS_GENOMECOV: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:BWA_INDEX: None Some(Setup(BuildingBwaIndex))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:BWA_INDEX: None Some(Setup(BuildingBwaIndex))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:BWA_INDEX: None Some(Setup(BuildingBwaIndex))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:BWA_INDEX: None Some(Setup(BuildingBwaIndex))
+step NFCORE_ATACSEQ:ATACSEQ:BWA_MEM: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:BWA_MEM: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:BWA_MEM: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:BWA_MEM: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:DEEPTOOLS_COMPUTEMATRIX: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:DEEPTOOLS_COMPUTEMATRIX: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:DEEPTOOLS_COMPUTEMATRIX: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:DEEPTOOLS_COMPUTEMATRIX: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:DEEPTOOLS_PLOTFINGERPRINT: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:DEEPTOOLS_PLOTFINGERPRINT: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:DEEPTOOLS_PLOTFINGERPRINT: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:DEEPTOOLS_PLOTFINGERPRINT: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:DEEPTOOLS_PLOTHEATMAP: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:DEEPTOOLS_PLOTHEATMAP: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:DEEPTOOLS_PLOTHEATMAP: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:DEEPTOOLS_PLOTHEATMAP: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:DEEPTOOLS_PLOTPROFILE: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:DEEPTOOLS_PLOTPROFILE: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:DEEPTOOLS_PLOTPROFILE: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:DEEPTOOLS_PLOTPROFILE: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:DESEQ2_QC: None Some(Study(ComparingSamples))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:DESEQ2_QC: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:DESEQ2_QC: None Some(Study(ComparingSamples))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:DESEQ2_QC: None Some(Study(ComparingSamples))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQC: Some(Checking) Some(Sample(Checking))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:FASTQC: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:FASTQC: Some(Checking) Some(Sample(Checking))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:FASTQC: Some(Checking) Some(Sample(Checking))
+step NFCORE_ATACSEQ:ATACSEQ:FRIP_SCORE: Some(FindingPeaks) Some(Sample(FindingPeaks))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:FRIP_SCORE: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:FRIP_SCORE: Some(FindingPeaks) Some(Sample(FindingPeaks))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:FRIP_SCORE: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:GENOME_BLACKLIST_REGIONS: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:GENOME_BLACKLIST_REGIONS: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:GENOME_BLACKLIST_REGIONS: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:GENOME_BLACKLIST_REGIONS: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:GET_AUTOSOMES: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:GET_AUTOSOMES: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:GET_AUTOSOMES: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:GET_AUTOSOMES: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:GTF2BED: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:GTF2BED: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:GTF2BED: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:GTF2BED: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:GUNZIP: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:GUNZIP: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:GUNZIP: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:GUNZIP: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:HOMER_ANNOTATEPEAKS: Some(FindingPeaks) Some(Sample(FindingPeaks))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:HOMER_ANNOTATEPEAKS: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:HOMER_ANNOTATEPEAKS: Some(FindingPeaks) Some(Sample(FindingPeaks))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:HOMER_ANNOTATEPEAKS: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:IGV: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:IGV: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:IGV: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:IGV: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:MACS3_CALLPEAK: Some(FindingPeaks) Some(Sample(FindingPeaks))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:MACS3_CALLPEAK: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:MACS3_CALLPEAK: Some(FindingPeaks) Some(Sample(FindingPeaks))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:MACS3_CALLPEAK: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:MACS3_CONSENSUS: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:MACS3_CONSENSUS: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:MACS3_CONSENSUS: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:MACS3_CONSENSUS: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:MERGED_LIBRARY_ATAQV_ATAQV: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:MERGED_LIBRARY_ATAQV_ATAQV: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:MERGED_LIBRARY_ATAQV_ATAQV: Some(MeasuringQuality) Some(Sample(MeasuringQuality))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:MERGED_LIBRARY_ATAQV_ATAQV: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:MERGED_LIBRARY_ATAQV_MKARV: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:MERGED_LIBRARY_ATAQV_MKARV: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:MERGED_LIBRARY_ATAQV_MKARV: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:MERGED_LIBRARY_ATAQV_MKARV: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:MULTIQC: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:MULTIQC: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:MULTIQC: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:MULTIQC: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:MULTIQC_CUSTOM_PEAKS: Some(FindingPeaks) Some(Sample(FindingPeaks))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:MULTIQC_CUSTOM_PEAKS: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:MULTIQC_CUSTOM_PEAKS: Some(FindingPeaks) Some(Sample(FindingPeaks))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:MULTIQC_CUSTOM_PEAKS: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:PICARD_COLLECTMULTIPLEMETRICS: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:PICARD_COLLECTMULTIPLEMETRICS: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:PICARD_COLLECTMULTIPLEMETRICS: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:PICARD_COLLECTMULTIPLEMETRICS: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:PICARD_MARKDUPLICATES: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:PICARD_MARKDUPLICATES: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:PICARD_MARKDUPLICATES: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:PICARD_MARKDUPLICATES: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:PICARD_MERGESAMFILES: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:PICARD_MERGESAMFILES: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:PICARD_MERGESAMFILES: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:PICARD_MERGESAMFILES: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:PLOT_HOMER_ANNOTATEPEAKS: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:PLOT_HOMER_ANNOTATEPEAKS: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:PLOT_HOMER_ANNOTATEPEAKS: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:PLOT_HOMER_ANNOTATEPEAKS: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:PLOT_MACS3_QC: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:PLOT_MACS3_QC: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:PLOT_MACS3_QC: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:PLOT_MACS3_QC: None Some(Study(MakingReport))
+step NFCORE_ATACSEQ:ATACSEQ:SAMPLESHEET_CHECK: Some(Checking) Some(Sample(Checking))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:SAMPLESHEET_CHECK: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:SAMPLESHEET_CHECK: Some(Checking) Some(Sample(Checking))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:SAMPLESHEET_CHECK: Some(Checking) Some(Sample(Checking))
+step NFCORE_ATACSEQ:ATACSEQ:SAMTOOLS_FAIDX: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:SAMTOOLS_FAIDX: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:SAMTOOLS_FAIDX: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:SAMTOOLS_FAIDX: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:SAMTOOLS_FLAGSTAT: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:SAMTOOLS_FLAGSTAT: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:SAMTOOLS_FLAGSTAT: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:SAMTOOLS_FLAGSTAT: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:SAMTOOLS_IDXSTATS: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:SAMTOOLS_IDXSTATS: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:SAMTOOLS_IDXSTATS: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:SAMTOOLS_IDXSTATS: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:SAMTOOLS_INDEX: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:SAMTOOLS_INDEX: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:SAMTOOLS_INDEX: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:SAMTOOLS_INDEX: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:SAMTOOLS_SORT: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:SAMTOOLS_SORT: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:SAMTOOLS_SORT: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:SAMTOOLS_SORT: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:SAMTOOLS_STATS: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:SAMTOOLS_STATS: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:SAMTOOLS_STATS: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:SAMTOOLS_STATS: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:SUBREAD_FEATURECOUNTS: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:SUBREAD_FEATURECOUNTS: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:SUBREAD_FEATURECOUNTS: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:SUBREAD_FEATURECOUNTS: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:TRIMGALORE: Some(Trimming) Some(Sample(Trimming))
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:TRIMGALORE: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:TRIMGALORE: Some(Trimming) Some(Sample(Trimming))
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:TRIMGALORE: Some(Trimming) Some(Sample(Trimming))
+step NFCORE_ATACSEQ:ATACSEQ:TSS_EXTRACT: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:TSS_EXTRACT: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:TSS_EXTRACT: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:TSS_EXTRACT: Some(Aligning) Some(Sample(Aligning))
+step NFCORE_ATACSEQ:ATACSEQ:UCSC_BEDGRAPHTOBIGWIG: None None
+step NFCORE_ATACSEQ:ATACSEQ:PREPARE_GENOME:UCSC_BEDGRAPHTOBIGWIG: None Some(Setup(PreparingReference))
+step NFCORE_ATACSEQ:ATACSEQ:ALIGN_STAR:UCSC_BEDGRAPHTOBIGWIG: None None
+step NFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:UCSC_BEDGRAPHTOBIGWIG: Some(Aligning) Some(Sample(Aligning))
