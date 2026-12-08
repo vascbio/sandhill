@@ -1,6 +1,6 @@
 //! What the Guide is working on now, so people see it is running and not
 //! stuck (Juanjose, 2026-12-07, Q925–Q927,
-//! `docs/design/running-indicator-plan.md`): the work's start (a step's
+//! `docs/design/done/running-indicator-plan.md`): the work's start (a step's
 //! chain of runs keeps its first), Stop asked in the footer's row and then
 //! sent, and a counted phase ("Choosing a resolution", 9 of 14) from the
 //! scripts' `SANDHILL_QUICK_PROGRESS` lines.

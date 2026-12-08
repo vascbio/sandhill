@@ -447,7 +447,7 @@ differs, this wins.
   window with the AI shown, 417 with it hidden, and 513 on a
   2560-point window with the AI shown.
   While a step runs (Juanjose, 2026-12-07, Q925,
-  `docs/design/running-indicator-plan.md`), it never shows the warning
+  `docs/design/done/running-indicator-plan.md`), it never shows the warning
   triangle, which stays for problems; Starting R…, Waiting for R. and
   Python's progress lines get the busy mark too. In the step list, the
   step that runs has the working spinner for its mark and "Running ·
@@ -552,7 +552,7 @@ differs, this wins.
   sample is done), the reference's line and a row per sample, and under
   the top line a thin bar of the samples done, 4 points high in the
   accent like the compress card's (4 of 12 while sample 5 is counted;
-  Juanjose, 2026-12-07, Q927, `docs/design/running-indicator-plan.md`,
+  Juanjose, 2026-12-07, Q927, `docs/design/done/running-indicator-plan.md`,
   replacing "no bar", which stood when Q221 went unanswered);
   Stop is asked in the footer's row; picking up again is "Continue
   Counting", since Continue goes to the next step. Done hands the count
@@ -630,7 +630,7 @@ differs, this wins.
   pairs and share aligned, "Failed · out of memory", "Trying again with
   more memory") and the study's three rows, with a thin bar of the
   samples done under the top line (Juanjose, 2026-12-07, Q927,
-  `docs/design/running-indicator-plan.md`, replacing "no bar"). Stop
+  `docs/design/done/running-indicator-plan.md`, replacing "no bar"). Stop
   is asked in the
   footer's row ("Stop the pipeline? Finished steps are kept.");
   Continue Counting says how many finished steps it reused. Each failure

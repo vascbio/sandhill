@@ -176,7 +176,7 @@ by sentence); where an older plan differs, this wins.
   a failure). The Console tab carries the spinner and the time while the
   Terminal or Jobs is in front. The Guide's own runs (source "Sandhill")
   show the spinner without a time, which the Guide's footer has
-  (Juanjose, 2026-12-07, Q926, `docs/design/running-indicator-plan.md`,
+  (Juanjose, 2026-12-07, Q926, `docs/design/done/running-indicator-plan.md`,
   replacing the still busy dot of 2026-12-03). Typing ahead still works,
   and Enter queues. Minimized, the panel shows its tab
   bar and the prompt line. The completion list opens as in scripts, under

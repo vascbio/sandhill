@@ -278,7 +278,7 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
     };
     let tone = status.clone();
     // The working spinner before "running 12s" (Juanjose, 2026-12-07,
-    // `docs/design/running-indicator-plan.md`); not while it waits.
+    // `docs/design/done/running-indicator-plan.md`); not while it waits.
     let spinning = {
         let run = run.clone();
         computed(move || run().as_ref().is_some_and(crate::cells::spins))

@@ -131,7 +131,7 @@ fn timing(ms: f32) -> KeyframeTiming {
 // ---- The working spinner ------------------------------------------------------
 
 /// The working spinner turns once in this long, at an even speed
-/// (Juanjose, 2026-12-07, Q925–Q927, `docs/design/running-indicator-plan.md`).
+/// (Juanjose, 2026-12-07, Q925–Q927, `docs/design/done/running-indicator-plan.md`).
 pub const TURN_MS: u128 = 1000;
 /// A running time beside a spinner shows after this long while things
 /// move, so the many commands that finish in under a second say nothing;

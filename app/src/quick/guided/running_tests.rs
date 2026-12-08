@@ -1,5 +1,5 @@
 //! The Guide while a step runs (Juanjose, 2026-12-07, Q925–Q927,
-//! `docs/design/running-indicator-plan.md`): the footer's spinner, its time
+//! `docs/design/done/running-indicator-plan.md`): the footer's spinner, its time
 //! from 3 seconds and "last time", Stop asked in the row, Stopping… and
 //! Stopped after, the step list's "Running", and a counted phase's bar.
 //! Drawn without a window, from a made-up human bulk RNA-seq analysis.

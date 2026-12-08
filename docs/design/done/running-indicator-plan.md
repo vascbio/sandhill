@@ -2,7 +2,7 @@
 
 A plan, with drawings, for showing that the Guide or the Console is at
 work and not stuck. Drawn on 2026-12-07. **Approved by Juanjose on
-2026-12-07 (Q925–Q927); not built yet.** Its questions were on the Live
+2026-12-07 (Q925–Q927); built 2026-12-07** (see "As built"). Its questions were on the Live
 page `docs/design/ui/running-indicator/running-indicator-page.html`, in
 Chinese, light and dark. The drawings are in the same folder, each as
 `-light.png` and `-dark.png`, made from `drawings.html` there. The data
@@ -407,3 +407,104 @@ and figures up to 560 points, as built on 2026-12-07
 `drawings.html` is their source. Open it with `#guide-1512-light` (or any
 drawing's name and `-light` or `-dark`) to see one drawing alone. The
 Live page draws the same mockups, with spinners that turn.
+
+## As built (2026-12-07)
+
+- **The spinner** is `look::motion::spinner(size)`: an SVG ring
+  (`spinner_svg`, the busy colour at 25% with a quarter in full) turned
+  by a linear, endless Rotate motion that starts at `turn_at(now)` on one
+  process-wide clock, so every spinner shows the same angle; with Reduce
+  Motion it isn't played and stands still. Its sizes are roles:
+  `look::icon_small` (12) and the new `look::icon_prompt` (the code size
+  − 5, 9 at 14) in the Console's prompt mark. `look::motion::time_since`
+  is the running time beside it: it counts each second in fixed-width
+  digits, from 3 seconds (`shows_time`, `running_time`), or at once with
+  Reduce Motion. `look::progress_bar` (with `bar_share`) is the compress
+  card's thin bar, which the card now uses too.
+- **The Guide** (`app/src/quick/guided/running.rs`): `Quick::work` says
+  what runs and since when; a step's next run (its figures after its
+  tables) keeps the step's start, so the time and the end notice cover
+  the whole step. `footer_state` keeps what runs apart from problems: the
+  spinner, never the triangle, for a step, Starting R…, Waiting for R.
+  and Python's progress lines. The footer shows the time so far, "last
+  time" (the new `GuidedStep::last_run_ms` in `crates/proto`, saved when
+  a step finishes) and Stop; while something runs it offers nothing
+  else, as drawn. Work of no step (a plot drawn again, gene symbols, R
+  starting) has the spinner and time, no Stop. The Report step turns in
+  the step list while it is written, without Stop (the daemon writes
+  it, which an interrupt can't reach). `step_row` turns the running
+  step's mark and says "Running · 1m 12s"; the reads, pipeline and images
+  jobs keep their own line with the spinner (`rail_run`).
+- **Stop** asks in the footer's row (Cancel, then the red Stop; Escape
+  is Cancel), sends `Call::Interrupt` to the Guide's session and shows
+  "Stopping…". What the code shows (no step was stopped on a real R or
+  Python kernel in this work):
+  - An interrupted request comes back as a failure, as the plan
+    expected: R's run ends with an error, Python's comes back as a
+    problem with KeyboardInterrupt's (empty) message, or the reply is
+    missing. The app tells them apart by its own Stopping state, not by
+    the words, so R and Python take the same path. The next request of
+    the step never starts (checked before each), and a step's next run
+    (its figures) doesn't start either.
+  - The scripts write each table and figure to a temporary file and
+    rename it, so no single file is left half written, but a step
+    writes several one after another, and a few `.rds` files are saved
+    in place. So a stopped step can have some files new and others old.
+    It is marked out of date with the steps after it, for every kind of
+    analysis, and its page says so: "You stopped this step after 1m 12s,
+    before it finished. Some of its files may already be new and others
+    not, so run it again before using its results." Nothing says the
+    last results were kept. Its footer says "Stopped after 1m 12s. Run
+    it again to continue."
+  - How long R takes to stop was not measured: no R ran in this work
+    (Juanjose's R and its libraries were left alone). R checks for an
+    interrupt in its interpreter loop and in many base routines, so most
+    steps stop within a moment; compiled code that doesn't check, such
+    as DESeq2's model fit, stops only when that call returns. That is
+    what "Stopping…" covers. The 10-minute limit stays.
+- **The Console** keeps each run's start, end and outcome from the
+  daemon's events. The prompt mark is the spinner while code runs
+  (`Running::of`: the oldest run going that isn't the Guide's, whose
+  runs turn the spinner without a time); "running 48s" shows at the
+  line's end from 3 seconds; when it ends, "took 1m 56s" (grey) or
+  "failed after 12s" (red) shows there until something is typed, and
+  after the run's first line. A choice made when building: "took"
+  follows the same 3-second rule as "running", so the many commands that
+  finish in under a second say nothing. The Console tab carries the
+  spinner and the time while the Terminal or Jobs is in front.
+- **Counted phases**: `SANDHILL_QUICK_PROGRESS <done> <total> <name>`
+  lines are read from R's and Python's output alike
+  (`running::progress_phase`, with a property test); the Python clusters
+  search prints them for "Choosing a resolution" and "Checking shuffled
+  data". The app counts the bulk Guides' Pathways by comparisons (two or
+  more) and the figures drawn again after Options… by figures. A phase's
+  bar goes when a line of another phase comes. Not done: the single-cell
+  samples read in one request, Python's per-sample quality and doublets
+  lines (they need "of N" in the scripts) and downloads by size.
+- **Bars on the counting pages**: under the top line, the samples done
+  (4 of 12 while sample 5 is counted): the quick count, the full
+  pipeline (and so Find the peaks), and the single-cell count.
+- **The reads and images pages**: their running footers and lines take
+  the spinner in place of the still busy dot (the images' `Mark::Busy`,
+  the reads' `busy_line`, the sample rows' Checking and Counting); the
+  quick count's running footer had the warning triangle, which now shows
+  only when a sample failed meanwhile. The Kernels list, the tree's
+  kernel dots and the Jobs list keep their still dot.
+- **Notebook cells and Quarto chunks** show the spinner before "running
+  12s" (`cells::spins`, not while waiting). The notebook's "Opening…"
+  bar stands still across the pane's top with Reduce Motion
+  (`cells::opening_bar`). The end notice says "Find changed genes
+  finished in 1m 52s" (`run::finished_notice`).
+- **Tests**: the time rule and the one clock (property tests in
+  `look::motion`), the bar's share (`look::bar_tests`), the progress
+  line reader and the counted phases (`guided::running`), the stopped
+  step's words (`guided::stopped`), the footer while running, asked,
+  stopping, stopped, failed and for work of no step, and a phase's bar
+  (`guided::running_tests`, drawn without a window), the counting page's
+  bar and spinner (`reads::tests`), the cells' spinner and Opening… bar,
+  and the Console with a real Python kernel (`app/tests/console_running.rs`).
+- **Pictures**: the check aid's `quick guided-running` and `quick
+  guided-counting` make up the drawings' human bulk RNA-seq Guide (lung
+  fibroblasts, control and TGF-β) while Find changed genes runs or the
+  quick count counts, so the Guide can be pictured on a Mac without R;
+  nothing runs. The Console pictures are of a real Python kernel.

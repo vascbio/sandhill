@@ -1,5 +1,5 @@
 //! The Console while code runs (Juanjose, 2026-12-07, Q926,
-//! `docs/design/running-indicator-plan.md`), with a real Python kernel
+//! `docs/design/done/running-indicator-plan.md`), with a real Python kernel
 //! against a home and a daemon of the test's own: the working spinner in
 //! the prompt mark's place, "running 4s" at the line's end only from 3
 //! seconds, then "took 4.2s" in its place and after the run's first line

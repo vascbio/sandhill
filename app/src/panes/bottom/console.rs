@@ -1947,7 +1947,7 @@ fn prompt_end(console: &Console) -> View {
             return None;
         }
         took.get().map(|(said, failed)| {
-            words(text(said).tabular_nums()).text_color(if failed { p.err } else { p.faint })
+            words(text(said).tabular_nums()).text_color(if failed { p.err } else { p.muted })
         })
     }))
 }

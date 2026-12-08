@@ -422,7 +422,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   loops but a working spinner, menus the Mac draws itself are left
   alone, and with the Mac's Reduce Motion on everything lands at once.
   The working spinner (Juanjose, 2026-12-07, Q925–Q927,
-  `docs/design/running-indicator-plan.md`): a ring 12 points across (9
+  `docs/design/done/running-indicator-plan.md`): a ring 12 points across (9
   in the Console's prompt mark), its track the busy colour at 25% and a
   quarter of it in the full busy colour, turning once a second at an
   even speed; every spinner on screen turns on one clock. With Reduce

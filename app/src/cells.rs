@@ -647,7 +647,7 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
     let id3 = id.clone();
     let id4 = id.clone();
     // The working spinner before "running 12s" (Juanjose, 2026-12-07,
-    // `docs/design/running-indicator-plan.md`); not while it waits.
+    // `docs/design/done/running-indicator-plan.md`); not while it waits.
     let spinning = computed(move || runs.with(|r| r.get(&id4).is_some_and(spins)));
     view()
         .flex_row()
