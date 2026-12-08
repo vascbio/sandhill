@@ -1,9 +1,35 @@
 # Sandhill's look beside shadcn-nsh's Apple theme
 
-Juanjose, 2026-12-08. Status: **waiting for Juanjose's answers** (Q960 to
-Q966 on the page). Design only: no app code changes. Drawings and the page
-are in `docs/design/ui/look-shadcn-compare/`; the page Juanjose answers on
-is `look-shadcn-compare-page.html` there.
+Juanjose, 2026-12-08. Status: **approved** (Q960 to Q966, 2026-12-08):
+all six picks adopted, to be built in order 1 to 6, one step each.
+Drawings and the page are in `docs/design/ui/look-shadcn-compare/`; the
+page Juanjose answered on is `look-shadcn-compare-page.html` there.
+
+## Juanjose's answers (2026-12-08)
+
+Every recommended answer:
+- **Q960: adopt.** Pick 1: the floating surface in Dark becomes #2C2C2C,
+  a step lighter than the editor; Light stays white.
+- **Q961: adopt.** Pick 2: one focus ring, 3 points just outside the
+  edge, following its corners, the accent at 50% (Light) and 70% (Dark):
+  on a field while it edits, on a button, a tab and an icon button when
+  Tab brings the keyboard there; not on the message box, the Console's
+  prompt or the editor.
+- **Q962: adopt.** Pick 3: the arrow over controls, the pointing hand
+  only on links.
+- **Q963: adopt.** Pick 4: one labelled button, Welcome's filled plain
+  look everywhere, with a pressed look: plain ones the text at 8%
+  pointed at and 14% pressed, the main button 90% and 80%, red ones
+  darkening (black at 8% and 16%).
+- **Q964: adopt.** Pick 5: half-point, see-through lines (grey at 29% in
+  Light, 60% in Dark) for groups' edges, menu separators, field and
+  button edges and the floating edge.
+- **Q965: adopt.** Pick 6: the off switch's track the text at 12%, its
+  knob raised; the immunofluorescence Guide's toggle becomes the same
+  switch.
+- **Q966: approve.** Build what was adopted, in the order 1 to 6, each
+  its own step and commit, with its `look.md` lines rewritten as it is
+  built.
 
 ## What Juanjose asked
 

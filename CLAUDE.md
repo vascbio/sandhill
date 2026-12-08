@@ -111,7 +111,10 @@ like PR and CI.
   `docs/design/ui/running-indicator/`.
 - `docs/design/look-shadcn-compare-plan.md`: Sandhill's look beside
   shadcn-nsh's Apple theme, part by part, and six changes picked from
-  it; waiting for Juanjose's answers. Drawings in
+  it (Dark's popups lighter, one focus ring, the arrow over controls,
+  one labelled button with a pressed look, half-point lines, an off
+  switch that shows); approved by Juanjose on 2026-12-08 (Q960–Q966),
+  built in that order. Drawings in
   `docs/design/ui/look-shadcn-compare/`.
 - `docs/design/chip-cut-plan.md`: ChIP-seq, CUT&RUN and CUT&Tag as one
   Guide with the method chosen up front, on nf-core/chipseq and
