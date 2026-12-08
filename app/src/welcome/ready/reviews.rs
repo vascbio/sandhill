@@ -221,7 +221,7 @@ pub(super) fn own_copy(
         return None;
     }
     let panel = body()
-        .border_t(px(1.0))
+        .border_t(px(look::HAIRLINE))
         .border_t_color(p.line)
         .child(line("Where the copies will come from", p.text).font_weight(FontWeight::MEDIUM));
     if plan.copy.is_empty() {
@@ -286,7 +286,7 @@ pub(super) fn own_copy(
                         if item.cant.is_some() { p.warn } else { p.muted },
                     ),
                 ])
-                .border_t(px(1.0))
+                .border_t(px(look::HAIRLINE))
                 .border_t_color(p.line),
             );
         }
@@ -315,7 +315,7 @@ pub(super) fn copy_report(report: &CopyReport, busy: bool, fix: Rc<dyn Fn(Packag
     for (ix, problem) in report.failed.iter().enumerate() {
         let mut item = row_d(problem.package.clone(), problem.reason.clone())
             .pl(px(0.0))
-            .border_t(px(1.0))
+            .border_t(px(look::HAIRLINE))
             .border_t_color(p.line);
         if let Some(change) = problem.fix.clone() {
             let fix = fix.clone();

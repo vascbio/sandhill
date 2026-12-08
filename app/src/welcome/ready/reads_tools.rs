@@ -596,7 +596,7 @@ fn addon_rows(
                     .size(px(12.0))
                     .mt(px(1.0))
                     .rounded_full()
-                    .border_1()
+                    .border(px(look::HAIRLINE))
                     .border_color(p.line)
                     .into_element()
             })

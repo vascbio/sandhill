@@ -389,7 +389,7 @@ fn button(label: &str, enabled: impl Fn() -> bool + 'static) -> View {
         .h(move || px(look::control_row()))
         .px(px(look::TAB_PAD))
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .opacity(move || if enabled() { 1.0_f32 } else { 0.45 })
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))

@@ -595,7 +595,7 @@ pub(crate) fn most_changed(s: &Shown) -> Option<View> {
                 .items_center()
                 .h(move || px(look::dense_row()))
                 .px(px(look::GAP_6))
-                .border_b(px(1.0))
+                .border_b(px(look::HAIRLINE))
                 .border_b_color(p.line)
                 .child(cell(92.0).child(muted("Change")))
                 .child(cell(84.0).justify_end().child(muted("Fold change")))

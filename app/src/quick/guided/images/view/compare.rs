@@ -538,7 +538,7 @@ fn change(page: &Page, a: &Actions) -> View {
         .gap(px(look::GAP_6))
         .p(px(look::GAP_8))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .max_w(px(770.0))
         .test_id("compare-change")

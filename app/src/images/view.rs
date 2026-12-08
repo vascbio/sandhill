@@ -683,7 +683,7 @@ fn read_row(wb: &Workbench, doc: &Doc) -> View {
         .px(px(SIDE_PAD))
         .gap(px(look::GAP_12))
         .bg(p.content)
-        .border_t(px(1.0))
+        .border_t(px(look::HAIRLINE))
         .border_color(p.line)
         .overflow_hidden()
         .test_id("image-readings")
@@ -815,7 +815,7 @@ pub(super) fn section() -> View {
         .px(px(SIDE_PAD))
         .py(px(SIDE_PAD))
         .gap(px(look::GAP_6))
-        .border_b(px(1.0))
+        .border_b(px(look::HAIRLINE))
         .border_color(palette().line)
 }
 

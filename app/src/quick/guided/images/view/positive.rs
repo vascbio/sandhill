@@ -464,7 +464,7 @@ pub fn histogram_view(
         .flex_none()
         .border_b(px(0.0))
         .child(
-            plot.border_b(px(1.0))
+            plot.border_b(px(look::HAIRLINE))
                 .border_b_color(p.line)
                 .pointer_events(PointerEvents::None),
         )
@@ -837,7 +837,7 @@ fn scatter_view(points: &[[f64; 2]], lines: (f64, f64), (w, h): (f32, f32)) -> V
         .w(px(w))
         .h(px(h))
         .flex_none()
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .rounded(px(look::CONTROL_RADIUS))
         .overflow_hidden()

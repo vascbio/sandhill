@@ -188,7 +188,7 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
         .px(px(look::GAP_12))
         .pt(px(look::GAP_4))
         .bg(p.content)
-        .border_t(px(1.0))
+        .border_t(px(look::HAIRLINE))
         .border_color(p.line)
         .test_id("image-strip")
         .child(bar)
@@ -380,7 +380,7 @@ fn hint() -> View {
         view()
             .px(px(3.0))
             .rounded(px(3.0))
-            .border_1()
+            .border(px(look::HAIRLINE))
             .border_color(p.line)
             .child(
                 text(k.to_string())

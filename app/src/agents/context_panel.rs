@@ -138,7 +138,7 @@ fn heading(label: &str) -> Text {
 fn rule() -> View {
     view()
         .w_full()
-        .h(px(1.))
+        .h(px(look::HAIRLINE))
         .my(px(look::GAP_12))
         .bg(palette().line)
 }

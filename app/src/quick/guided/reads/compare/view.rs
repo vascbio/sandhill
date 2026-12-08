@@ -162,7 +162,7 @@ fn wrap_row(odd: bool) -> View {
         .min_h(move || px(look::row()))
         .flex_shrink_0()
         .px(px(look::GAP_8))
-        .border_b_1()
+        .border_b(px(look::HAIRLINE))
         .border_b_color(p.line);
     if odd {
         r.bg(p.ink(look::ROW_HOVER / 2.0))

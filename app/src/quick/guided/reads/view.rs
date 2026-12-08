@@ -81,7 +81,7 @@ pub(crate) fn card(heading: &str) -> View {
         .gap(px(look::GAP_4))
         .p(px(look::GAP_8))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .child(
             text(heading.to_string())
@@ -137,7 +137,7 @@ pub(crate) fn table_row(header: bool, odd: bool) -> View {
         .h(move || px(look::row()))
         .flex_shrink_0()
         .px(px(look::GAP_8))
-        .border_b_1()
+        .border_b(px(look::HAIRLINE))
         .border_b_color(p.line);
     if header {
         r.bg(p.ink(look::ROW_HOVER))
@@ -155,7 +155,7 @@ pub(crate) fn table_box() -> View {
         .self_start()
         .max_w(relative(1.0))
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .overflow_hidden()
 }
@@ -579,7 +579,7 @@ fn matching_box(page: &ReadsPage, a: &ReadsActions, m: &Matching) -> Option<View
     let mut b = view()
         .max_w(px(GUIDE_PROSE + 80.0))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .test_id("reads-matching")
         .child(head);
@@ -593,7 +593,7 @@ fn matching_box(page: &ReadsPage, a: &ReadsActions, m: &Matching) -> Option<View
                 .gap(px(look::GAP_12))
                 .px(px(look::GAP_12))
                 .py(px(look::GAP_8))
-                .border_t_1()
+                .border_t(px(look::HAIRLINE))
                 .border_t_color(p.line)
                 .child(
                     view()
@@ -616,7 +616,7 @@ fn matching_box(page: &ReadsPage, a: &ReadsActions, m: &Matching) -> Option<View
             view()
                 .px(px(look::GAP_12))
                 .py(px(look::GAP_8))
-                .border_t_1()
+                .border_t(px(look::HAIRLINE))
                 .border_t_color(p.line)
                 .child(line(
                     format!(

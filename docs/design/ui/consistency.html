@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sandhill UI rules</title>
 <style>
+/* Lines are half a point and see-through (Juanjose, 2026-12-08, Q964). */
 :root {
   font: 15px/1.45 system-ui, -apple-system, sans-serif;
   color-scheme: light dark;
@@ -20,17 +21,17 @@ header p { margin-top: 4px; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 1120px; margin: auto; }
 .theme {
   color-scheme: light;
-  --bg: #fff; --card: #f6f6f6; --ink: #191919; --muted: #545454; --line: #d5d5d5;
+  --bg: #fff; --card: #f6f6f6; --ink: #191919; --muted: #545454; --line: rgba(60, 60, 60, .29);
   --accent: #142844; --on-accent: #fff; --danger: #dc2626; --plain: #f5f5f5;
-  color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+  color: var(--ink); background: var(--bg); border: .5px solid var(--line);
   border-radius: 12px; min-width: 0; padding: 8px 12px;
 }
 .theme.dark {
   color-scheme: dark;
-  --bg: #111; --card: #242424; --ink: #efefef; --muted: #b7b7b7; --line: #515151;
+  --bg: #111; --card: #242424; --ink: #efefef; --muted: #b7b7b7; --line: rgba(84, 84, 84, .6);
   --accent: #8dacd5; --on-accent: #142844; --danger: #dc2626; --plain: #262626;
 }
-.theme > section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.theme > section { margin-top: 12px; padding-top: 12px; border-top: .5px solid var(--line); }
 .sample, .question, .card { margin-top: 8px; }
 .sample { display: grid; gap: 4px; }
 .caption, small { font-size: 13px; color: var(--muted); }
@@ -44,7 +45,7 @@ code { font: 15px var(--mono); }
 button { font: 13px system-ui, sans-serif; }
 button {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  padding: 0 8px; border: 1px solid var(--line); border-radius: 6px;
+  padding: 0 8px; border: .5px solid var(--line); border-radius: 6px;
   color: inherit; background: transparent;
 }
 /* One focus ring (Juanjose, 2026-12-08, Q961): 3 points outside the edge, the accent at 50% / 70%. */
@@ -66,7 +67,7 @@ button:active { background: color-mix(in srgb, var(--ink) 14%, var(--plain)); }
 .h30 { height: 30px; }
 .row, .dense { display: flex; align-items: center; gap: 4px; padding: 0 8px; font-size: 13px; }
 .row { height: 28px; border-radius: 6px; }
-.dense { height: 22px; border-radius: 4px; border: 1px solid var(--line); }
+.dense { height: 22px; border-radius: 4px; border: .5px solid var(--line); }
 .row-hover, .picker:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .picked { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .ico { width: 14px; height: 14px; flex: none; }
@@ -77,13 +78,13 @@ button:active { background: color-mix(in srgb, var(--ink) 14%, var(--plain)); }
 .tab, .close { height: 20px; border-radius: 999px; background: var(--bg); }
 .close { width: 16px; height: 16px; padding: 0; }
 .close .ico { width: 12px; height: 12px; }
-.card { padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.card { padding: 8px 12px; border: .5px solid var(--line); border-radius: 12px; background: var(--card); }
 .card > p, .card-actions { margin-top: 8px; }
 .card-actions { display: grid; gap: 8px; }
 .card h2, .prompt { display: flex; align-items: center; gap: 4px; }
 .question { padding: 4px 8px; display: grid; gap: 4px; font-size: 13px; }
 .actions { justify-content: end; }
-.frame { padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.frame { padding: 8px 12px; border: .5px solid var(--line); border-radius: 12px; }
 .snippet { background: var(--card); padding: 2px 6px; border-radius: 4px; }
 @media (max-width: 760px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 390px) {

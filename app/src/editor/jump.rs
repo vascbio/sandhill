@@ -300,7 +300,7 @@ pub fn bar(wb: &Workbench) -> View {
         .pr(px(PAD_RIGHT))
         .gap(px(look::GAP_4))
         .overflow_hidden()
-        .border_b(px(1.0))
+        .border_b(px(look::HAIRLINE))
         .border_b_color(p.line)
         .test_id("jump-bar")
         .on_layout(move |bounds: &Bounds<Points>| {

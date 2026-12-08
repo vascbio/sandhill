@@ -414,7 +414,7 @@ fn endings_editor(page: &Page, a: &Actions, joined: &[words::Joined]) -> View {
         .max_w(px(WIDE))
         .p(px(look::GAP_8))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .child(t("Channel endings").font_weight(FontWeight::SEMIBOLD))
         .child(muted(words::ENDINGS_EXPLAINED))

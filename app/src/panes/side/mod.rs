@@ -115,7 +115,7 @@ pub(crate) fn field() -> Input {
         .text_size(move || px(look::small()))
         .h(move || px(look::control_card()))
         .px(px(look::GAP_6))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .rounded(px(look::CONTROL_RADIUS))
         .focus_visible(look::focus_ring)

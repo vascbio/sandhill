@@ -1162,7 +1162,7 @@ fn columns(wb: &Workbench) -> View {
         .flex_row()
         .min_h(px(0.0))
         // The panes' top line, under the title bar's room.
-        .border_t(px(1.0))
+        .border_t(px(look::HAIRLINE))
         .border_t_color(palette().line)
         .child(left_column(wb, widths))
         // A line stays while it is dragged, even after the drag has hidden
@@ -1383,7 +1383,7 @@ fn middle_column(wb: &Workbench) -> View {
         .child(
             look::pane()
                 .relative()
-                .border_t(px(1.0))
+                .border_t(px(look::HAIRLINE))
                 .border_t_color(palette().line)
                 .test_id("console-panel")
                 .on_mouse_up(in_use(l, Panel::Console))
@@ -1512,7 +1512,7 @@ fn icon_frame(
         .h(move || px(look::side_bar()))
         .px(px(look::GAP_6))
         .overflow_hidden()
-        .border_b(px(1.0))
+        .border_b(px(look::HAIRLINE))
         .border_b_color(p.line)
         .child(track);
     let head = {
@@ -1724,7 +1724,7 @@ fn console_frame(
         .overflow_hidden()
         .z_index(1)
         .bg(look::bar_bg(true))
-        .border_b(px(1.0))
+        .border_b(px(look::HAIRLINE))
         .border_b_color(p.line)
         .test_id("console-head")
         .on_press(fills_on_double_click(l, Panel::Console))
@@ -1794,7 +1794,7 @@ pub fn pane_head_row() -> View {
         .pr(px(look::GAP_4))
         .gap(px(look::GAP_4))
         .overflow_hidden()
-        .border_b(px(1.0))
+        .border_b(px(look::HAIRLINE))
         .border_b_color(palette().line)
 }
 
@@ -1811,7 +1811,7 @@ pub fn editor_bar_row() -> View {
         .pr(px(look::GAP_6))
         .gap(px(look::GAP_4))
         .overflow_hidden()
-        .border_b(px(1.0))
+        .border_b(px(look::HAIRLINE))
         .border_b_color(palette().line)
         .bg(look::bar_bg(true))
 }

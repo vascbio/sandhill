@@ -368,7 +368,7 @@ fn menu_face(value: &str, width: f32, id: &str, items: Vec<MenuEntry>) -> View {
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .bg(p.bg)
         .role(AccessibilityRole::Button)

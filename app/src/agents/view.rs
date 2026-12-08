@@ -1074,7 +1074,7 @@ fn made_card(
     let mut card = view()
         .w_full()
         .test_id("agent-made")
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .rounded(px(look::RADIUS))
         .overflow_hidden()
@@ -1113,7 +1113,7 @@ fn made_card(
                     .rounded(px(look::CONTROL_RADIUS))
                     .overflow_hidden()
                     .bg(look::both(0xFFFFFF, 0xFFFFFF))
-                    .border_1()
+                    .border(px(look::HAIRLINE))
                     .border_color(p.line)
                     .on_press(move || {
                         w.layout.reveal_middle();
@@ -1145,7 +1145,7 @@ fn made_card(
             .gap(px(look::GAP_6))
             .px(px(look::GAP_8 + look::GAP_2))
             .py(px(look::GAP_6 + 1.0))
-            .border_t_1()
+            .border_t(px(look::HAIRLINE))
             .border_t_color(p.line)
             .test_id("agent-made-file")
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
@@ -2969,7 +2969,7 @@ fn popup() -> View {
         .p(px(look::GAP_6))
         .gap(px(look::GAP_4))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(palette().line)
         .bg(palette().bg)
 }

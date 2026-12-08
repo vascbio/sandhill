@@ -208,7 +208,7 @@ fn panel(docs: &Docs) -> AnyElement {
             .relative()
             .w(move || px(size.get().0))
             .h(move || px(size.get().1))
-            .border_l(px(1.0))
+            .border_l(px(look::HAIRLINE))
             .border_color(p.line)
             .overflow_hidden()
             .font_family(look::UI_FONT)

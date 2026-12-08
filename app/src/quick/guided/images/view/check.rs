@@ -73,7 +73,7 @@ fn check_row(
     if first {
         r
     } else {
-        r.border_t_1().border_t_color(p.line)
+        r.border_t(px(look::HAIRLINE)).border_t_color(p.line)
     }
 }
 
@@ -237,7 +237,7 @@ fn rows(
     let mut b = view()
         .max_w(px(WIDE + 160.0))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .overflow_hidden()
         .test_id("check-rows");

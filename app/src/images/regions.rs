@@ -848,7 +848,13 @@ pub fn tools(wb: &Workbench, doc: &Doc) -> Option<View> {
             .gap(px(look::GAP_6))
             .flex_none()
             .child(seg)
-            .child(view().w(px(1.0)).h(px(16.0)).bg(palette().line).flex_none()),
+            .child(
+                view()
+                    .w(px(look::HAIRLINE))
+                    .h(px(16.0))
+                    .bg(palette().line)
+                    .flex_none(),
+            ),
     )
 }
 

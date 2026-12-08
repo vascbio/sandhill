@@ -520,7 +520,7 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                                 .h(px(look::control_row() + 4.0))
                                 .px(px(look::GAP_6))
                                 .rounded(px(look::CONTROL_RADIUS))
-                                .border_1()
+                                .border(px(look::HAIRLINE))
                                 .border_color(p.line)
                                 .text_size(move || px(look::small()))
                                 .focus_visible(look::focus_ring)

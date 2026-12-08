@@ -52,7 +52,7 @@ fn panel_card(title: &str, done: View) -> View {
         .gap(px(look::GAP_4))
         .p(px(look::GAP_8))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .child(
             row_of()
@@ -73,7 +73,7 @@ fn sample_card(title: &str) -> View {
         .gap(px(look::GAP_4))
         .p(px(look::GAP_8))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .child(
             text(title.to_string())
@@ -397,7 +397,7 @@ fn sample_table(
             .h(move || px(look::row()))
             .flex_shrink_0()
             .px(px(inset))
-            .border_b_1()
+            .border_b(px(look::HAIRLINE))
             .border_b_color(p.line)
     };
     let bold = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
@@ -529,7 +529,7 @@ fn sample_table(
         .w_full()
         .min_w(px(0.0))
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .overflow_hidden()
         .test_id("guide-samples-table")

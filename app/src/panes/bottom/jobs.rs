@@ -412,7 +412,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
                                 .child(input().element_ref(&cmd).test_id("job-command")
                                     .text_size(move || px(look::small()))
                                     .h(move || px(look::control_card())).w_full()
-                                    .border_1().border_color(p.line)
+                                    .border(px(look::HAIRLINE)).border_color(p.line)
                                     .rounded(px(look::CONTROL_RADIUS))
                                     .px(px(look::GAP_6))
                                     .focus_visible(look::focus_ring)

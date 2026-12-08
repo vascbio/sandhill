@@ -853,7 +853,13 @@ fn account_foot(wb: &Workbench, shown: Memo<Now>) -> View {
         Some(
             view()
                 .gap(px(look::GAP_6))
-                .child(view().h(px(1.0)).mx(px(look::GAP_6)).flex_none().bg(p.line))
+                .child(
+                    view()
+                        .h(px(look::HAIRLINE))
+                        .mx(px(look::GAP_6))
+                        .flex_none()
+                        .bg(p.line),
+                )
                 .child(
                     view()
                         .flex_row()

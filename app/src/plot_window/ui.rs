@@ -226,7 +226,7 @@ fn zoom_card(wb: &Workbench, window: &PlotWindow) -> View {
         .w(move || px(bounds.get().2))
         .h(move || px(bounds.get().3))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .shadow_lg()
         .bg(p.bg)

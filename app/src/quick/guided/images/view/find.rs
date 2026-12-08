@@ -934,7 +934,7 @@ fn cells_per_field(page: &Page, run: &CellRun) -> View {
         .gap(px(1.0))
         .px(px(look::GAP_6))
         .pt(px(look::GAP_6))
-        .border_b(px(1.0))
+        .border_b(px(look::HAIRLINE))
         .border_b_color(p.line);
     let mut sample_ix = 0;
     let mut last: Option<&str> = None;
@@ -969,7 +969,7 @@ fn cells_per_field(page: &Page, run: &CellRun) -> View {
             view()
                 .p(px(look::GAP_6))
                 .rounded(px(look::CONTROL_RADIUS))
-                .border_1()
+                .border(px(look::HAIRLINE))
                 .border_color(p.line)
                 .child(
                     row()
@@ -1095,7 +1095,7 @@ fn nucleus_sizes(found: &sandhill_proto::ImageFoundCells) -> View {
             view()
                 .p(px(look::GAP_6))
                 .rounded(px(look::CONTROL_RADIUS))
-                .border_1()
+                .border(px(look::HAIRLINE))
                 .border_color(p.line)
                 .child(
                     row()
@@ -1109,7 +1109,7 @@ fn nucleus_sizes(found: &sandhill_proto::ImageFoundCells) -> View {
                             p.muted,
                         )),
                 )
-                .child(plot.border_b(px(1.0)).border_b_color(p.line))
+                .child(plot.border_b(px(look::HAIRLINE)).border_b_color(p.line))
                 .child(axis)
                 .child(line("Nucleus area (µm²)", p.muted).text_center()),
         )
@@ -1185,7 +1185,7 @@ fn change_form(page: &Page, a: &Actions, d: &FindDraft) -> View {
         .gap(px(look::GAP_6))
         .p(px(look::GAP_8))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .max_w(px(760.0))
         .test_id("find-change")

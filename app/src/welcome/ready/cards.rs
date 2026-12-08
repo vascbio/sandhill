@@ -2391,7 +2391,7 @@ fn add_packages(w: &Welcome, card: &EnvCard, mode: Option<EnvMode>, busy: bool) 
                         !busy,
                     );
                     let mut item = view()
-                        .border_t(px(1.0))
+                        .border_t(px(look::HAIRLINE))
                         .border_t_color(p.line)
                         .py(px(look::GAP_6))
                         .pr(px(look::GAP_8))
@@ -2551,7 +2551,7 @@ fn env_updates(w: &Welcome, card: &EnvCard, busy: bool) -> View {
             list = list.child(
                 row_d(update.name.clone(), about)
                     .flex_shrink_0()
-                    .border_t(px(1.0))
+                    .border_t(px(look::HAIRLINE))
                     .border_t_color(p.line)
                     .pl(px(0.0))
                     .pr(px(look::GAP_8))
@@ -2591,7 +2591,7 @@ fn env_check(w: &Welcome, card: &EnvCard, busy: bool) -> View {
             .flex_shrink_0()
             .pl(px(0.0))
             .pr(px(look::GAP_8))
-            .border_t(px(1.0))
+            .border_t(px(look::HAIRLINE))
             .border_t_color(p.line);
         if let Some(change) = problem.fix.clone() {
             let libraries = if change.action == PackageAction::Install {

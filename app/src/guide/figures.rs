@@ -359,7 +359,7 @@ pub fn frame() -> View {
         .max_w(px(FIGURE_MAX_WIDTH))
         .aspect_ratio(FIGURE_RATIO)
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .bg(p.panel)
         .overflow_hidden()

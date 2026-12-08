@@ -841,7 +841,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                         .min_w(px(0.0))
                         .h(px(300.0))
                         .bg(p.bg)
-                        .border_1()
+                        .border(px(look::HAIRLINE))
                         .border_color(p.line)
                         .rounded(px(look::RADIUS))
                         .child(view().p(px(look::GAP_4)).child(list)),

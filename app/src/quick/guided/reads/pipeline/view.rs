@@ -1697,7 +1697,7 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
             px(GUIDE_PROSE + 80.0).into()
         })
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .overflow_hidden()
         .test_id("pipeline-kept");
@@ -1705,7 +1705,7 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
         boxed = boxed.child(if ix == 0 {
             r
         } else {
-            r.border_t_1().border_t_color(p.line)
+            r.border_t(px(look::HAIRLINE)).border_t_color(p.line)
         });
     }
     Some(

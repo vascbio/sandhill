@@ -188,7 +188,7 @@ fn rows(page: &Page, a: &Actions, checks: &[ImageCheck]) -> View {
     let mut b = view()
         .max_w(px(WIDE + 160.0))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .overflow_hidden()
         .test_id("quality-rows");
@@ -232,7 +232,7 @@ fn rows(page: &Page, a: &Actions, checks: &[ImageCheck]) -> View {
             .child(if later { found.opacity(0.75) } else { found })
             .child(buttons(page, a, check));
         if ix > 0 {
-            r = r.border_t_1().border_t_color(p.line);
+            r = r.border_t(px(look::HAIRLINE)).border_t_color(p.line);
         }
         b = b.child(r);
         let correction = match check.id.as_str() {

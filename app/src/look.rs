@@ -665,6 +665,45 @@ pub(crate) mod contrast {
 }
 
 #[cfg(test)]
+mod line_tests {
+    use super::contrast::{contrast, luminance};
+    use super::{HAIRLINE, Palette, over};
+
+    /// Lines are half a point and see-through, so they show on every
+    /// surface: about 1.7:1 on white, 1.6:1 on the editor and 1.3:1 on the
+    /// side columns in Dark, where they are always lighter than what they
+    /// sit on, never the groove Kit's #262626 was (Juanjose, 2026-12-08,
+    /// Q964).
+    #[test]
+    fn lines_show_on_every_surface() {
+        let p = Palette::new(false);
+        let line = p.line;
+        for (name, line, surface, least) in [
+            ("light on white", line.light, p.content.light, 1.6),
+            (
+                "light on the side columns",
+                line.light,
+                p.sidebar.light,
+                1.4,
+            ),
+            ("dark on the editor", line.dark, p.content.dark, 1.5),
+            ("dark on the side columns", line.dark, p.sidebar.dark, 1.25),
+            ("dark on what floats", line.dark, p.float.dark, 1.3),
+        ] {
+            let shown = over(line, surface);
+            let ratio = contrast(shown, surface);
+            assert!(ratio >= least, "{name}: {ratio:.2}:1");
+            if name.starts_with("dark") {
+                assert!(luminance(shown) > luminance(surface), "{name}: a groove");
+            }
+        }
+        assert_eq!(p.float_edge.light, line.light);
+        assert_eq!(p.float_edge.dark, line.dark);
+        assert_eq!(HAIRLINE, 0.5);
+    }
+}
+
+#[cfg(test)]
 mod focus_ring_tests {
     use super::contrast::contrast;
     use super::{FOCUS_RING, Palette, focus_ring_color, over};
@@ -930,8 +969,21 @@ pub fn both_a(light: u32, la: f32, dark: u32, da: f32) -> AdaptiveColor {
     AdaptiveColor::new(hex(light).alpha(la), hex(dark).alpha(da))
 }
 
+/// The line colour (groups' edges, separators, field and button edges,
+/// the floating edge): neutral grey, see-through, the Apple theme's
+/// separator without its faint blue, so a line shows on every surface
+/// and is lighter than the surface in Dark (Juanjose, 2026-12-08, Q964;
+/// `docs/design/look-shadcn-compare-plan.md`, pick 5). It was Kit's
+/// opaque #E5E5E5 / #262626, a groove in Dark.
+pub const LINE: (u32, u32) = (0x3C3C3C, 0x545454);
+/// The line colour's opacity, Light and Dark.
+pub const LINE_A: (f32, f32) = (0.29, 0.60);
+/// A line's width: half a point, one screen pixel on a Retina screen and
+/// one pixel on others (Juanjose, 2026-12-08, Q964; it was 1 point).
+pub const HAIRLINE: f32 = 0.5;
+
 /// Sandhill's palette: Kit's Default Light and Dark values, with the glass
-/// alphas of `app/src/look.rs`.
+/// alphas of `app/src/look.rs`; the line is the Apple theme's (pick 5).
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub bg: AdaptiveColor,
@@ -985,7 +1037,8 @@ pub struct Palette {
     /// #1C1C1C a shade darker (Juanjose, 2026-12-08, Q960;
     /// `docs/design/look-shadcn-compare-plan.md`, pick 1).
     pub float: AdaptiveColor,
-    /// The floating surface's hairline edge.
+    /// The floating surface's hairline edge: the line colour, half a
+    /// point (Juanjose, 2026-12-08, Q964; it was black 8% / white 9%).
     pub float_edge: AdaptiveColor,
     /// The faint dim behind a card that stops the window.
     pub scrim: AdaptiveColor,
@@ -1063,7 +1116,7 @@ impl Palette {
         Palette {
             bg: both(0xFFFFFF, 0x0A0A0A),
             panel: both(0xFAFAFA, 0x0A0A0A),
-            line: both(0xE5E5E5, 0x262626),
+            line: both_a(LINE.0, LINE_A.0, LINE.1, LINE_A.1),
             text: both(0x0A0A0A, 0xFAFAFA),
             muted: both(0x737373, 0xA3A3A3),
             faint: both_a(0xA3A3A3, 0.9, 0x525252, 0.9),
@@ -1087,7 +1140,7 @@ impl Palette {
             raised: both_a(0xFFFFFF, 1.0, 0xFAFAFA, 0.12),
             shadow: both_a(0x0A0A0A, 56.0 / 255.0, 0x0A0A0A, 179.0 / 255.0),
             float: both(0xFFFFFF, 0x2C2C2C),
-            float_edge: both_a(0x000000, 0.08, 0xFFFFFF, 0.09),
+            float_edge: both_a(LINE.0, LINE_A.0, LINE.1, LINE_A.1),
             scrim: both_a(0x0A0A0A, 0.16, 0x0A0A0A, 0.45),
             text_rgb: (hex(0x0A0A0A), hex(0xFAFAFA)),
         }
@@ -1256,7 +1309,7 @@ fn float_shadows(dark: bool) -> Vec<BoxShadow> {
 pub fn float_on(v: View, corner: f32) -> View {
     let p = palette();
     v.bg(p.float)
-        .border_1()
+        .border(px(HAIRLINE))
         .border_color(p.float_edge)
         .rounded(px(corner))
         .shadow(float_shadows(false))
@@ -1379,10 +1432,10 @@ pub fn menu_heading(name: &str) -> View {
     )
 }
 
-/// The line between a menu's groups.
+/// The line between a menu's groups: half a point (Q964).
 pub fn menu_separator() -> View {
     view()
-        .h(px(1.0))
+        .h(px(HAIRLINE))
         .my(px(3.0))
         .mx(px(GAP_6))
         .bg(palette().line)
@@ -1396,7 +1449,7 @@ pub fn group() -> View {
     view()
         .w_full()
         .rounded(px(RADIUS))
-        .border_1()
+        .border(px(HAIRLINE))
         .border_color(palette().line)
         .overflow_hidden()
 }
@@ -1680,7 +1733,7 @@ pub fn button_look(b: View, kind: ButtonKind) -> View {
         ButtonKind::Plain => {
             let (hover, pressed) = (plain_fill_at(PLAIN_HOVER), plain_fill_at(PLAIN_PRESSED));
             b.bg(plain_fill())
-                .border_1()
+                .border(px(HAIRLINE))
                 .border_color(p.line)
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))

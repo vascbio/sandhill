@@ -1269,7 +1269,7 @@ fn sidebar(w: &Welcome) -> View {
     let rows = w.clone();
     view()
         .bg(look::glass_surface)
-        .border_r(px(1.0))
+        .border_r(px(look::HAIRLINE))
         .border_r_color(p.line)
         .w(px(SIDEBAR_WIDTH))
         .h_full()

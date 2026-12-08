@@ -94,7 +94,7 @@ pub fn page(w: &Welcome) -> AnyElement {
                                 }),
                         );
                     if !first {
-                        row = row.border_t(px(1.0)).border_t_color(p.line);
+                        row = row.border_t(px(look::HAIRLINE)).border_t_color(p.line);
                     }
                     rows.push(row);
                 }

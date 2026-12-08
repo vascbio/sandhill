@@ -808,7 +808,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .child(
             view()
@@ -1035,7 +1035,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
             let mut block = view()
                 .w_full()
                 .pt(px(look::GAP_8))
-                .border_t(px(1.0))
+                .border_t(px(look::HAIRLINE))
                 .border_t_color(p.line)
                 .child(
                     view()
@@ -1211,7 +1211,7 @@ fn actions(w: &Welcome, r: &Resources) -> View {
             .gap(px(look::GAP_12))
             .p(px(look::GAP_12))
             .rounded(px(look::RADIUS))
-            .border_1()
+            .border(px(look::HAIRLINE))
             .border_color(p.line)
             .child(
                 view()

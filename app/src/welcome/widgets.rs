@@ -333,7 +333,7 @@ pub fn settings_group(title: &str, rows: Vec<AnyElement>) -> View {
     for (i, row) in rows.into_iter().enumerate() {
         let mut cell = view().w_full();
         if i > 0 {
-            cell = cell.border_t(px(1.0)).border_t_color(line);
+            cell = cell.border_t(px(look::HAIRLINE)).border_t_color(line);
         }
         body = body.child(cell.child(row));
     }
@@ -432,7 +432,7 @@ pub fn field(value: Signal<String>, placeholder: &str) -> Input {
         .h(move || px(look::control_card()))
         .px(px(look::GAP_8))
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .bg(clear())
         .text_size(move || px(look::small()))
@@ -544,7 +544,7 @@ pub fn menu_item(name: &str, label: &str, usable: bool, act: impl Fn() + 'static
 
 pub fn menu_separator() -> View {
     view()
-        .h(px(1.0))
+        .h(px(look::HAIRLINE))
         .my(px(look::GAP_4))
         .mx(px(look::GAP_8))
         .bg(wp().line)

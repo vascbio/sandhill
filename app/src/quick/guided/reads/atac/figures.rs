@@ -101,7 +101,7 @@ fn chart(title: &str, id: &str, figure: Option<String>, note: &str) -> View {
         .items_center()
         .justify_center()
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .overflow_hidden();
     if let Some(svg) = figure

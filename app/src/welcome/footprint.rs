@@ -956,7 +956,7 @@ fn uninstall_card(
         .gap(px(look::GAP_12))
         .p(px(look::PANE_PAD_X))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .test_id("uninstall-card")
         .child(title("Uninstall Sandhill"));

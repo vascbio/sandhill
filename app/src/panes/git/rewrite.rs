@@ -297,7 +297,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
     };
     let mut list = view()
         .p(px(look::GAP_4))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .rounded(px(look::CONTROL_RADIUS))
         .bg(p.chunk);
@@ -410,7 +410,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
                         .px(px(look::GAP_8))
                         .py(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
-                        .border_1()
+                        .border(px(look::HAIRLINE))
                         .border_color(p.line)
                         .focus_visible(look::focus_ring)
                         .bg(p.bg)

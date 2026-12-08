@@ -50,7 +50,13 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Source view is replaced by the Quarto page, which keeps them.]
   Sandhill's theme supplies neutral surfaces, semantic status, chart and
   terminal ANSI colours (the values of Kit's Default Light/Dark, kept
-  when the app moved to nsh). Interactive accents use the crane icon's
+  when the app moved to nsh), except the line colour: lines (groups'
+  edges, separators, field and button edges, the floating edge) are
+  half a point and see-through, neutral grey at 29% in Light and 60% in
+  Dark (rgb 60 and 84), the Apple theme's separator without its faint
+  blue, so they show on every surface and are lighter than the surface
+  in Dark (Juanjose, 2026-12-08, Q964; Kit's opaque #E5E5E5 / #262626
+  was a groove in Dark; `look::LINE`, `look::HAIRLINE`). Interactive accents use the crane icon's
   navy `#142844`, with a lighter blue counterpart in dark mode (Juanjose, 2026-11-08).
   Glass can be turned off on Settings → General (Juanjose, 2026-11-16; on by
   default, this Mac's choice): the window is then solid and the
@@ -154,8 +160,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `docs/design/look-refresh-plan.md`, the shared rules; `look::menu()`,
   `look::float_surface()`). Menus have 6 points inside their edge, rows
   24 high at the default size (growing with General's size), 14-point
-  muted icons, shortcuts faint at the right, a 1-point line between
-  groups and group names in small semibold muted text. A picked item is
+  muted icons, shortcuts faint at the right, a half-point line between
+  groups (1 point until Juanjose, 2026-12-08, Q964) and group names in
+  small semibold muted text. A picked item is
   tinted neutrally with its check in the text colour (the model popup
   marks the chosen model with its family's colour alone, filled to its
   level, as the file icons' colours say their family; Juanjose,

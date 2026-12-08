@@ -486,7 +486,7 @@ pub(crate) fn boxed(rows: Vec<AnyElement>) -> View {
     for (i, r) in rows.into_iter().enumerate() {
         let mut cell = view().w_full();
         if i > 0 {
-            cell = cell.border_t(px(1.0)).border_t_color(p.line);
+            cell = cell.border_t(px(look::HAIRLINE)).border_t_color(p.line);
         }
         body = body.child(cell.child(r));
     }

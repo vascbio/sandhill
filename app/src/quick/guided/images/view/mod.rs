@@ -619,7 +619,7 @@ pub fn dropdown_with(
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .bg(p.bg)
         .role(AccessibilityRole::Button)
@@ -772,7 +772,7 @@ pub fn card(heading: &str, width: f32) -> View {
         .gap(px(look::GAP_4))
         .p(px(look::GAP_8))
         .rounded(px(look::RADIUS))
-        .border_1()
+        .border(px(look::HAIRLINE))
         .border_color(p.line)
         .child(t(heading.to_string()).font_weight(FontWeight::SEMIBOLD))
 }
