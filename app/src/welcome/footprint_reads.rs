@@ -55,6 +55,20 @@ impl FootprintPage {
         });
     }
 
+    /// The check aid's `footprint-gene-ask HOST FOLDER` (Remove… on a
+    /// gene file's row), `footprint-gene-remove HOST FOLDER` (its red
+    /// Remove) and `footprint-gene-cancel HOST`.
+    pub(super) fn check_gene_file(&self, what: &str, host: &str, folder: &str) {
+        let item = Item::Pipeline(PipelineStorageItem::GeneFile {
+            folder: folder.to_string(),
+        });
+        match what {
+            "ask" => self.ask_remove(host, Some(item)),
+            "remove" => self.remove(host.to_string(), item),
+            _ => self.ask_remove(host, None),
+        }
+    }
+
     fn ask_remove(&self, host: &str, item: Option<Item>) {
         self.edit_device(host, |d| {
             d.reads.asking = item;

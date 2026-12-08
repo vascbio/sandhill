@@ -661,148 +661,154 @@ async fn copy_files(
 pub fn review_card(wb: &Workbench, tab: &SignalTab) -> View {
     let (wb, tab) = (wb.clone(), tab.clone());
     let review = tab.inner().copy_review;
-    view().child(dynamic(move || {
-        let r = review.get()?;
-        let p = palette();
-        let (cancel, escape, outside, choose, go) = (
-            tab.clone(),
-            tab.clone(),
-            tab.clone(),
-            (tab.clone(), wb.clone()),
-            (tab.clone(), wb.clone()),
-        );
-        look::on_escape(move || escape.copy_cancel());
-        let device = device_said(&wb.host);
-        let left_out = tab
-            .description()
-            .map(|d| d.left_out.clone())
-            .unwrap_or_default();
-        let mut card = view()
-            .w(px(look::CARD_FORM_WIDTH))
-            .max_w(relative(0.95))
-            .max_h(relative(0.92))
-            .p(px(look::CARD_PAD))
-            .gap(px(look::GAP_12))
-            .on_float()
-            .rises_in()
-            .test_id("signal-copy-card")
-            .on_press(|| {})
-            .child(
-                text("Copy the tracks to This Mac?")
-                    .text_size(move || px(look::title()))
-                    .line_height(look::title_line())
-                    .font_weight(FontWeight::SEMIBOLD),
+    // Over the whole Signal; only the card and its dimmed back take the
+    // pointer, and nothing does while there is no review.
+    view()
+        .absolute()
+        .inset_0()
+        .pointer_events(nsh_core::PointerEvents::BoxNone)
+        .child(dynamic(move || {
+            let r = review.get()?;
+            let p = palette();
+            let (cancel, escape, outside, choose, go) = (
+                tab.clone(),
+                tab.clone(),
+                tab.clone(),
+                (tab.clone(), wb.clone()),
+                (tab.clone(), wb.clone()),
             );
-        let mut ready = false;
-        match &r.listing {
-            None => {
-                card = card.child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(look::GAP_6))
-                        .child(look::motion::spinner(look::icon_small))
-                        .child(text("Reading what to copy…").text_color(p.muted)),
+            look::on_escape(move || escape.copy_cancel());
+            let device = device_said(&wb.host);
+            let left_out = tab
+                .description()
+                .map(|d| d.left_out.clone())
+                .unwrap_or_default();
+            let mut card = view()
+                .w(px(look::CARD_FORM_WIDTH))
+                .max_w(relative(0.95))
+                .max_h(relative(0.92))
+                .p(px(look::CARD_PAD))
+                .gap(px(look::GAP_12))
+                .on_float()
+                .rises_in()
+                .test_id("signal-copy-card")
+                .on_press(|| {})
+                .child(
+                    text("Copy the tracks to This Mac?")
+                        .text_size(move || px(look::title()))
+                        .line_height(look::title_line())
+                        .font_weight(FontWeight::SEMIBOLD),
                 );
-            }
-            Some(Err(err)) => {
-                card = card.child(text(err.clone()).text_color(p.err).select_text());
-            }
-            Some(Ok(copy)) => {
-                ready = true;
-                let needed: u64 = copy.files.iter().map(|f| f.bytes).sum();
-                card = card
-                    .child(text(review_line(&copy.name, &device)))
-                    .child(file_list(copy, &left_out, r.window.as_ref()));
-                if copy.higher.is_none() {
+            let mut ready = false;
+            match &r.listing {
+                None => {
                     card = card.child(
-                        text("The changed regions come once Find changed regions has run.")
-                            .text_size(move || px(look::small()))
-                            .text_color(p.muted),
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(look::GAP_6))
+                            .child(look::motion::spinner(look::icon_small))
+                            .child(text("Reading what to copy…").text_color(p.muted)),
                     );
                 }
-                let into = r.parent.join(folder_name(&copy.name));
-                card = card.child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(look::GAP_8))
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .gap(px(look::GAP_2))
-                                .child(text("Into a new folder"))
-                                .child(
-                                    text(home_said(&into))
-                                        .text_size(move || px(look::small()))
-                                        .text_color(p.muted)
-                                        .number_of_lines(1)
-                                        .select_text()
-                                        .test_id("signal-copy-folder"),
-                                ),
-                        )
-                        .child(
-                            crate::window::button("Choose…", false)
-                                .test_id("signal-copy-choose")
-                                .on_press(move || choose.0.copy_choose(&choose.1)),
-                        ),
-                );
-                let mut room = format!("{} in all", decimal_size(needed));
-                if let Some(free) = r.free {
-                    room.push_str(&format!(" · {} free on this Mac", decimal_size(free)));
+                Some(Err(err)) => {
+                    card = card.child(text(err.clone()).text_color(p.err).select_text());
                 }
-                card = card.child(
-                    text(room)
-                        .text_size(move || px(look::small()))
-                        .text_color(p.muted)
-                        .tabular_nums()
-                        .test_id("signal-copy-room"),
-                );
-                if let Some(problem) = room_problem(needed, r.free) {
-                    ready = false;
-                    card = card.child(text(problem).text_color(p.err));
-                }
-                if tab.inner().copying.get() {
-                    ready = false;
+                Some(Ok(copy)) => {
+                    ready = true;
+                    let needed: u64 = copy.files.iter().map(|f| f.bytes).sum();
+                    card = card
+                        .child(text(review_line(&copy.name, &device)))
+                        .child(file_list(copy, &left_out, r.window.as_ref()));
+                    if copy.higher.is_none() {
+                        card = card.child(
+                            text("The changed regions come once Find changed regions has run.")
+                                .text_size(move || px(look::small()))
+                                .text_color(p.muted),
+                        );
+                    }
+                    let into = r.parent.join(folder_name(&copy.name));
                     card = card.child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(look::GAP_8))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .gap(px(look::GAP_2))
+                                    .child(text("Into a new folder"))
+                                    .child(
+                                        text(home_said(&into))
+                                            .text_size(move || px(look::small()))
+                                            .text_color(p.muted)
+                                            .number_of_lines(1)
+                                            .select_text()
+                                            .test_id("signal-copy-folder"),
+                                    ),
+                            )
+                            .child(
+                                crate::window::button("Choose…", false)
+                                    .test_id("signal-copy-choose")
+                                    .on_press(move || choose.0.copy_choose(&choose.1)),
+                            ),
+                    );
+                    let mut room = format!("{} in all", decimal_size(needed));
+                    if let Some(free) = r.free {
+                        room.push_str(&format!(" · {} free on this Mac", decimal_size(free)));
+                    }
+                    card = card.child(
+                        text(room)
+                            .text_size(move || px(look::small()))
+                            .text_color(p.muted)
+                            .tabular_nums()
+                            .test_id("signal-copy-room"),
+                    );
+                    if let Some(problem) = room_problem(needed, r.free) {
+                        ready = false;
+                        card = card.child(text(problem).text_color(p.err));
+                    }
+                    if tab.inner().copying.get() {
+                        ready = false;
+                        card = card.child(
                         text("A copy of these tracks is under way. Stop it first, or wait for it.")
                             .text_color(p.muted),
                     );
+                    }
                 }
             }
-        }
-        let go_button = crate::window::button("Copy the Tracks", true)
-            .test_id("signal-copy-go")
-            .on_press(move || go.0.copy_start(&go.1));
-        card = card.child(
-            view()
-                .flex_row()
-                .justify_end()
-                .gap(px(look::GAP_8))
-                .child(
-                    crate::window::button("Cancel", false)
-                        .test_id("signal-copy-cancel")
-                        .on_press(move || cancel.copy_cancel()),
-                )
-                .child(if ready {
-                    go_button
-                } else {
-                    go_button.opacity(0.5).disabled(true)
-                }),
-        );
-        Some(
-            view()
-                .absolute()
-                .inset_0()
-                .items_center()
-                .justify_center()
-                .bg(p.scrim)
-                .z_index(30)
-                .on_press(move || outside.copy_cancel())
-                .child(card),
-        )
-    }))
+            let go_button = crate::window::button("Copy the Tracks", true)
+                .test_id("signal-copy-go")
+                .on_press(move || go.0.copy_start(&go.1));
+            card = card.child(
+                view()
+                    .flex_row()
+                    .justify_end()
+                    .gap(px(look::GAP_8))
+                    .child(
+                        crate::window::button("Cancel", false)
+                            .test_id("signal-copy-cancel")
+                            .on_press(move || cancel.copy_cancel()),
+                    )
+                    .child(if ready {
+                        go_button
+                    } else {
+                        go_button.opacity(0.5).disabled(true)
+                    }),
+            );
+            Some(
+                view()
+                    .absolute()
+                    .inset_0()
+                    .items_center()
+                    .justify_center()
+                    .bg(p.scrim)
+                    .z_index(30)
+                    .on_press(move || outside.copy_cancel())
+                    .child(card),
+            )
+        }))
 }
 
 /// The files, each with its size: the tracks, the regions, the session.

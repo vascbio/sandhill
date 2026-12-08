@@ -98,6 +98,10 @@ are in `look.md`.
   tests keep two million bases of an ENCODE human track (free to use
   without restrictions) and a piece of GENCODE 50's annotation (open
   access), credited in `crates/daemon/tests/fixtures/signal/README.md`.
+  Copy the Tracks to This Mac (2026-12-08, Q945: A) writes an IGV
+  session file in IGV desktop's own format for people who use IGV (MIT);
+  Sandhill ships, starts and links to nothing of IGV's, and copies only
+  the analysis's own files.
 
 - Immunofluorescence readers (Juanjose, 2026-12-01, questions 472 and 486):
   sandhill-imaging installs tifffile, czifile, liffile, nd2, oirfile and

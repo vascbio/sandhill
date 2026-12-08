@@ -1048,8 +1048,8 @@ million made-up points, decides whether the rest goes ahead. See
   session drew. The map is a live view of an object, as the Data Explorer
   is of a table, not a plot (Q620 A).
 
-**Signal (approved 2026-12-07; phase 0 built the same day, phases 1, 2
-and 3 on 2026-12-08).** Juanjose
+**Signal (approved 2026-12-07; phase 0 built the same day, phases 1, 2,
+3 and 4 on 2026-12-08).** Juanjose
 approved `design/genome-browser-plan.md` on 2026-12-07 (Q940–Q947): a
 genome browser of Sandhill's own, a Signal tab beside the Bulk ATAC-seq
 Guide, drawn natively, in place of Open in IGV. Built in phases; phase 0,
@@ -1107,6 +1107,27 @@ Why it is made this way:
   step keeps several saved figures of one table, told apart by their
   names (`draws_figure` in `sandhill_proto`); Change… and running the
   step again draw them again rather than drop them.
+- *Copy the Tracks moves real files only.* `signal_copy` writes the
+  opened and closed regions as BED files into the analysis
+  (`results/browser/`) before listing them, so every file the Mac copies
+  is one on the server, copied with the same `read_bytes` pieces as
+  Download to this Mac and comparable byte for byte. Two pieces are
+  asked ahead: enough to keep the link busy, few enough that the tab's
+  own reads, on the same connection, aren't held behind a queue of
+  5.6 MB answers. A file that changes size or date mid-copy fails the
+  copy, and a stopped or failed copy removes what it wrote, so a folder
+  either holds every file and the session or doesn't exist.
+- *The IGV session is written on the Mac.* It needs the project's
+  colours, Your samples' order and the Signal's place, which the app
+  has; its paths are the files' names in its own folder, which IGV
+  2.19.9 resolves against the session's folder, and the signal tracks
+  share IGV's group autoscale, as the tab's one scale.
+- *The gene file's Remove is held by the windows that read it.* The
+  daemon lists which analyses a gene file serves and refuses only while
+  it is being made; the app holds Remove while one of those analyses has
+  its Signal tab open in a window on this Mac. A tab open on another Mac
+  isn't seen, and costs only the ten seconds of making it again on its
+  next gene.
 
 
 **The nf-core runner: one record per pipeline (built 2026-12-08).** The

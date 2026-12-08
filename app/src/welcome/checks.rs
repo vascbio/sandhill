@@ -43,6 +43,10 @@
 //!   (never `resources-run`: it would act on this Mac's real daemon);
 //! - `footprint-review`: Sandhill's Files' Review… (planning only; the
 //!   check aid never presses Uninstall);
+//! - `footprint-read HOST`: its Read Again; `footprint-gene-ask HOST
+//!   FOLDER`, `footprint-gene-remove HOST FOLDER`, `footprint-gene-cancel
+//!   HOST`: a gene file's Remove… asked in its row, its red Remove and
+//!   Cancel;
 //! - `install-sample`: the install confirmation with a made-up plan;
 //! - R and Python (`ready/mod.rs`, `command`): `ready-state` logs the
 //!   device, the check, the cards and what is open; `ready-host HOST`;
@@ -166,6 +170,14 @@ pub async fn run(line: &str) -> Result<String, String> {
         "server-dialog" => w.ask_server(),
         // Sandhill's Files' Review… (it only plans; nothing is removed).
         "footprint-review" => w.footprint_review(),
+        // A gene file's row in Sandhill's Files (Remove… asked, the red
+        // Remove, Cancel) and Read Again.
+        "footprint-gene-ask" | "footprint-gene-remove" | "footprint-gene-cancel" => {
+            let (host, folder) = arg.split_once(' ').unwrap_or((arg, ""));
+            let what = cmd.trim_start_matches("footprint-gene-");
+            w.footprint.check_gene_file(what, host, folder);
+        }
+        "footprint-read" => w.footprint.refresh_footprint(arg),
         "install-sample" => w.dialog.set(Some(Dialog::InstallSample)),
         cmd if cmd.starts_with("analysis-") => {
             return super::start_analysis::check(&w, cmd, arg);

@@ -89,7 +89,9 @@ like PR and CI.
   Signal tab drawn by Sandhill, the daemon reading the bigWig tracks;
   approved by Juanjose on 2026-12-07 (Q940–Q947); built in phases,
   phase 0 a measured trial, phase 1 (the Signal tab), phase 2 (the
-  changed regions) and phase 3 (the figure) built on 2026-12-08. Drawings in `docs/design/ui/genome-browser/`.
+  changed regions), phase 3 (the figure) and phase 4 (Copy the Tracks
+  to This Mac, the gene file's row, Recent and the notification) built
+  on 2026-12-08. Drawings in `docs/design/ui/genome-browser/`.
 - `docs/design/done/guide-side-columns-plan.md`: more room for the
   Guide's open step: the right column (a finished step's checks and
   What to look at) narrowed from 40% to 30% of the step and starting

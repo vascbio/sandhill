@@ -659,8 +659,9 @@ by sentence); where an older plan differs, this wins.
   the Signal tab (Juanjose, 2026-12-07, Q940–Q947;
   `docs/design/genome-browser-plan.md`, approved), drawn by Sandhill, not
   igv.js in a web view (Q940). Built in phases; phase 1 ("See the
-  signal") and phase 2 ("Step through the changed regions") on
-  2026-12-08.
+  signal"), phase 2 ("Step through the changed regions"), phase 3 (the
+  figure) and phase 4 (Copy the Tracks, the gene file's row, Recent and
+  the notification) on 2026-12-08.
   - **What is drawn.** A ruler; one track for each group, in the order of
     Your samples' Levels and the group's colour from the project's colours
     (a step lighter in Dark); Every sample adds each sample's track under
@@ -699,7 +700,25 @@ by sentence); where an older plan differs, this wins.
     gives the comparison and its counts.
   - **The gene file** is made once per reference release from the run's
     annotation, beside Nearby genes' gene table with the same lock and
-    receipt, the first time a gene is drawn or typed.
+    receipt, the first time a gene is drawn or typed. It has its row in
+    Sandhill's Files, "Gene file, GENCODE 50", with Remove asked in its
+    row, held while it is being made or while a Signal tab that reads it
+    is open on this Mac (built 2026-12-08).
+  - **Copy the Tracks to This Mac** (Q945: A; built 2026-12-08) is in
+    the tab's ⋯ with the tracks' size, an extra: the signal is looked at
+    in the tab. Its review, over the Signal, names each track, the open
+    regions and the changed regions (opened and closed, as BED files)
+    with their sizes, the IGV session and the new folder (Downloads
+    first, Choose… with the system's folder picker), with the room on
+    the Mac; a copy that wouldn't fit is refused there. The copy runs
+    with a progress card and Stop in the window's stack of notices; a
+    stopped or failed copy leaves nothing. The folder holds
+    `igv_session.xml` for people who use IGV: its paths relative to the
+    folder, the group tracks first in the project's colours on one scale,
+    the open regions in grey and the changed regions in the project's
+    higher and lower colours, opening at the Signal's place. There is no
+    Open in IGV: Sandhill never starts IGV, checks for it or links to
+    it. The alignments stay on the server.
   - **A saved figure is drawn by R** (Q944), kept with Find changed
     regions (built 2026-12-08). Save as Figure… draws the stretch on
     screen with rtracklayer in the tab's own columns and rows and on its

@@ -5,7 +5,8 @@ Written on 2026-12-07 for Juanjose. Status: **approved on 2026-12-07
 passed the same day** (Phase 0 measured, after the answers); **phase 1,
 the Signal tab, built on 2026-12-08** (Phase 1 built); **phase 2, the
 changed regions, built the same day** (Phase 2 built); **phase 3, the
-figure, built the same day** (Phase 3 built). Phase 0 changed
+figure, built the same day** (Phase 3 built); **phase 4, the rest of
+phase 3, built the same day** (Phase 4 built). Phase 0 changed
 no app code; the app's `Cargo.lock` gained the reader's libraries, since
 the app uses the daemon's library.
 
@@ -1331,7 +1332,8 @@ On screen, with LNCaP:
 - The step's own picture has no title unless one is typed, as the drawing.
 
 **Not built here:** phase 4 (Copy the Tracks to This Mac, the Storage
-row, Recent's words and the notification's).
+row, Recent's words and the notification's), built the same day (Phase
+4 built).
 
 **Not tried:** Remove on screen (a test covers it); the scale up to a
 typed number on screen; saving a Signal figure as SVG or PNG from the plot
@@ -1339,6 +1341,158 @@ window (PDF only); a figure saved more than 2 million bases wide; a study
 of three or more groups; the ENCODE study; VoiceOver and other Interface
 sizes; pictures of the whole screen (the Mac's screen was locked, so the
 check aid drew the windows itself).
+
+## Phase 4 built (2026-12-08)
+
+Built: Copy the Tracks to This Mac with its review and the IGV session
+(`app/src/panes/signal/copy.rs`; the daemon's `signal_copy`,
+`crates/daemon/src/signal/copy.rs`), the gene file's row in Sandhill's
+Files with Remove (`gene_files` in `pipeline_storage`,
+`crates/daemon/src/quick/reads/pipeline/storage.rs`;
+`app/src/welcome/footprint_reads.rs`), and Recent's and the
+notification's words for Bulk ATAC-seq (`app/src/welcome/mod.rs`,
+`app/src/quick/guided/reads/banners.rs`, the daemon's notice in
+`pipeline/state.rs`). `docs/protocol.md` has the call.
+
+**What Juanjose sees.**
+- **⋯ in the Signal's bar** gains "Copy the Tracks to This Mac (1.6
+  GB)…", the size being the tracks'.
+- **The review,** a form card over the Signal that dims it (over its own
+  window when the Signal is in one; Escape or a click outside is Cancel):
+  "Copy the tracks to This Mac?", "GM12878 vs K562's tracks and regions,
+  with an IGV session, go into a new folder on this Mac. The alignments
+  stay on lab-server."; then "6 tracks", each with its size and its
+  file's name under it ("K562, its samples together · K562.mRp.clN.bigWig
+  · 395 MB", "K562_1 · K562_REP1.mLb.clN.bigWig · 234 MB", a sample left
+  out with "(left out)"); "Regions": "Open regions, 136,618 regions"
+  (`open-regions.bed`), and once Find changed regions has run "Opened in
+  K562, … regions" and "Closed in K562, …" (`changed-regions-opened.bed`,
+  `…-closed.bed`), else the line "The changed regions come once Find
+  changed regions has run."; "IGV session, opening at
+  chrX:48,762,001-48,806,000"; "Into a new folder" with the folder
+  (`~/Downloads/GM12878 vs K562 tracks` at first) and Choose… (the
+  system's folder picker); "1.6 GB in all · 12.9 GB free on this Mac";
+  Cancel and Copy the Tracks. A copy that wouldn't fit is refused there
+  ("This Mac has 1.2 GB free there; the copy needs 1.6 GB.").
+- **The copy** runs in the window's stack of notices, bottom right, so it
+  goes on when the tab is closed: "Copying the tracks to This Mac…", the
+  share done, Stop, a thin bar, "134 MB of 1.6 GB · file 1 of 8:
+  GM12878.mRp.clN.bigWig" and the folder. Each file comes in 4 MiB
+  pieces under a temporary name (`….download`) until whole, two pieces
+  asked ahead. Stop, a failure or a file that changes on the server
+  mid-copy remove what the copy wrote and its folder: "Stopped copying
+  the tracks. Nothing was kept." When done: "Copied the tracks to …: 8
+  files, 1.6 GB, in 1m 59s.", and the folder is shown in Finder.
+- **The folder** holds the tracks under the run's own names, the open
+  regions, the changed regions when there are any, and `igv_session.xml`.
+- **Sandhill's Files** on the server lists, under References and beside
+  its release, "Gene file, GENCODE 50", its folder, "Genes the Signal tab
+  draws · made 2026-12-08 · used by GM12878 vs K562", 10.5 MB and
+  Remove…. While that analysis's Signal tab is open in a window on this
+  Mac, Remove… is dimmed and the row says "GM12878 vs K562 has its
+  Signal tab open. Remove it once the tab is closed."; while the file is
+  being made, "Sandhill is making it now. Remove it once it is made."
+  Remove… asks in the row: "Remove the gene file, GENCODE 50?", "10.5 MB
+  on lab-server. The next Signal tab that shows genes makes it again, in
+  about ten seconds.", Cancel, then the red Remove.
+- **Recent** says, for a Bulk ATAC-seq analysis, "Finding peaks: 4 of 6
+  samples" while Find the peaks runs, "Peaks ready" once its regions are
+  handed over, "Stopped: no space left" or "Stopped: 4 of 6 done" with
+  the waiting mark; Find the peaks counts as a running pipeline in its
+  groups.
+- **The notification** when Find the peaks ends: "GM12878 vs K562: peaks
+  ready, 4 samples" with "Found the peaks with the full pipeline on
+  lab-server in 6h 12m."; "GM12878 vs K562: the pipeline stopped" with
+  the reason; "peaks found in 3 of 4 samples" with "Missing from the
+  region counts: …" when the hand-over lacks one.
+
+**How it was checked.** As in phases 1 to 3: on the lab server, a copy of
+the ENCODE study (GM12878 against K562) in one temporary folder
+(Sandhill's files copied, nf-core's results linked and only read, the
+annotation linked into a reference folder there) with a test daemon whose
+home was that folder; on this Mac, a test copy of the app with its own
+home and daemon, driven by the check aid, the copies made into one fresh
+temporary folder. All of it stopped and deleted afterwards, the copies by
+their own paths. Pictures in light and dark (the Mac's screen was locked,
+so the check aid drew the windows itself).
+
+The plan's lines (section 10):
+
+| Line | Measured | |
+|---|---|---|
+| The time to copy the ENCODE study's 1.579 GB | The 6 tracks (1,579,246,831 bytes) and the open regions (9,606,000): **1m 59s** (119.1 s), and 1m 58s (117.7 s) a second time, from Copy the Tracks to the session written, in a **debug build** of the app: 13.3 MB a second. The same link carried 22.1 MB a second for a plain `ssh … cat` of K562's track; the copy's pieces travel as base64, a third larger, so about 95 s is the most this way of copying could reach here | Measured |
+| Every copied file has the size and checksum of the server's | **7 of 7** files, both copies: the same size and SHA-256 as `sha256sum` gave on the server (read only) | Pass |
+| The session opens in IGV 2.19.9 with the tracks at GATA1 as in the Signal tab | **Not opened in IGV** (IGV is not installed on this Mac and wasn't installed). Checked instead against IGV 2.19.9's own source and test sessions (below) | Checked against the format |
+
+**The session, against IGV 2.19.9's format** (its `SessionWriter`,
+`IGVSessionReader`, `AbstractTrack`, `FileUtils`, `ColorUtilities` and
+`test/data/sessions/`, tag v2.19.9, read on 2026-12-08):
+- `<Session genome="hg38" locus="chrX:48762001-48806000"
+  nextAutoscaleGroup="2" version="8">`: version 8 is what 2.19.9 writes;
+  `hg38` is IGV's id for GRCh38; the locus is the Signal's place,
+  1-based with the end included and no commas.
+- Every `Resource` path is the file's name. IGV makes a resource's path
+  absolute from "the parent directory of" the session file, and finds a
+  `Track` whose `id` is relative the same way, so the colours, the order
+  and the scale reach the tracks loaded from the folder. All seven paths
+  are present in the copied folder and every `Track` id names one of
+  them.
+- The tracks: GM12878 and K562 first, then GM12878_1, GM12878_2, K562_1
+  and K562_2, in their group's colour as `R,G,B` (230,75,53 and
+  77,187,213: the tab's NPG colours), `autoScale="true"
+  autoscaleGroup="1"` on all six (IGV's group autoscale, one scale as in
+  the tab), `windowFunction="mean"` as the tab's columns, the bar chart
+  IGV's own sessions use; the open regions in grey in the feature panel.
+- GENCODE's scaffold names: 146 of the 170 sequences in K562's track
+  carry GenBank names (`KI270302.1`, `GL000194.1`…). IGV's hg38 alias
+  table lists them as aliases of its own names (`KI270302.1` of
+  `chrUn_KI270302v1`), so tracks there should draw; not tried. The main
+  chromosomes' names are IGV's.
+
+Also checked on screen: Stop at 8% (the copy held there by the check
+aid), after which nothing of the copy was left; the gene file's row held
+while the Signal tab was open, free once closed, Remove asked in its row
+and done (the file, its receipt and its folder gone from the server's
+copy, the row gone after Read Again); Recent's "Peaks ready" for the
+study.
+
+**Changed on the way.**
+- **The changed regions' BED files are written on the server,** into
+  `results/browser/` of the analysis, each time the copy is reviewed, so
+  every copied file is a server file the copy can be checked against; two
+  files, opened and closed, so IGV and other programs show them in the
+  project's two colours without reading BED colours. Their lines are the
+  region's place (0-based) and the nearest gene, else the region's id.
+- **The session is written on the Mac,** last, from the project's
+  colours, Your samples' order and the Signal's place, all of which the
+  app has; nothing of IGV's runs or is checked for.
+- **The review is over the Signal, not the window,** so it shows where
+  the Signal is when the Signal is in its own window; the copy's card is
+  in the window's stack, as compress and extract's is.
+- **The gene file's Remove is held by this Mac's windows.** The daemon
+  lists which analyses read a gene file and refuses only while the file
+  is being made; the app holds Remove while one of those analyses has its
+  Signal tab open here. A tab open on another Mac isn't seen; removing
+  under it costs only the ten seconds of making the file again on its
+  next gene.
+- **Recent and the notification** now know Bulk ATAC-seq's job, "Find the
+  peaks", and its hand-over, which before said nothing or said "counts
+  ready".
+
+**Found on the way, not built.** Section 7 says Sandhill's Files already
+lists BWA's index; it doesn't: Sandhill's Files lists only kept STAR
+indexes, and the ATAC-seq plan left BWA's index's row and Remove as later
+work (its section 3). The gene file's row is the only ATAC-seq row today.
+
+**Not tried:** opening the session in IGV; the macOS banner on screen
+(the check aid never asks macOS for notifications; the words are held by
+tests); Recent's "Finding peaks: 4 of 6 samples" and the stopped words on
+screen (no run was going; tests hold them); the opened and closed
+regions in a real study's copy (the ENCODE study hasn't run Find changed
+regions; the daemon's test writes and reads them); ⋯'s item and Choose…
+by hand (the check aid opened the review and gave the folder as Choose…
+would); a link lost mid-copy; the time in a release build; VoiceOver and
+other Interface sizes.
 
 ## Sources
 
@@ -1377,7 +1531,14 @@ Read on 2026-12-07.
   <https://rdrr.io/bioc/rtracklayer/man/BigWigFile.html>.
 - **IGV desktop:** 2.19.9, MIT,
   <https://igv.org/doc/desktop/ReleaseNotes/2.19.x/>; sessions,
-  <https://igv.org/doc/desktop/UserGuide/sessions/>.
+  <https://igv.org/doc/desktop/UserGuide/sessions/>; read on 2026-12-08
+  for phase 4, the session format in its source at tag v2.19.9
+  (<https://github.com/igvteam/igv/tree/v2.19.9>:
+  `session/SessionWriter.java`, `session/IGVSessionReader.java`,
+  `track/AbstractTrack.java`, `util/FileUtils.java`,
+  `ui/color/ColorUtilities.java`, `test/data/sessions/merged_tracks.xml`
+  and `testBedsRelPath.xml`) and its hg38 alias table,
+  <https://s3.amazonaws.com/igv.org.genomes/hg38/hg38_alias.tab>.
 - **Genes:** GENCODE 50, <https://www.gencodegenes.org/human/>, open
   access, <https://www.gencodegenes.org/pages/data_access.html>; MANE,
   <https://www.ncbi.nlm.nih.gov/refseq/MANE/>.

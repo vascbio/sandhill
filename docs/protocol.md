@@ -92,6 +92,7 @@ Responses can arrive out of order; match them by `id`.
 | `signal_regions` | `path`, `chromosome`, `start`, `end`, `columns` | `{regions: [[start, end]], total}`: a BED file's regions in a window, neighbours closer than a column joined |
 | `signal_changed` | `project`, `filter?`, `order?`, `offset?`, `limit?`, `find?` | `{ran, table, file, higher, lower, padj, lfc, opened, closed, total, offset, rows: [{id, chromosome, start, end, fold, padj, gene, place, distance?}], found?, size, mtime_ms}`: a page of Find changed regions' changed regions (see below) |
 | `signal_changed_in` | `project`, `chromosome`, `start`, `end`, `columns` | `{ran, regions: [{start, end, opened}], total}`: the changed regions in a window, neighbours of one direction closer than a column joined |
+| `signal_copy` | `project` | `{name, files: [{path, name, bytes, kind, group?, sample?, regions?}], higher?, lower?, genome}`: what Copy the Tracks to This Mac copies (see below) |
 | `list_files` | `path`, `limit?` | `[path]`: the files under the folder, relative to it, nearest first; hidden files and package folders (`node_modules`, `renv`, …) left out; at most 5000 unless `limit` |
 | `file_outputs` | `file` | `{file, cells, seq}` |
 | `clear_cell_outputs` | `file`, `cell_ids` | the number of runs cleared: the cells' finished runs leave `file_outputs` until they run again, and stay in `session_runs` |
@@ -1808,7 +1809,7 @@ and lock. Types are in `crates/proto/src/pipeline.rs`.
 | `plan_pipeline_tools` | None | `ReadsToolsReview` for sandhill-nextflow |
 | `run_pipeline_tools` | `review` | `QuickInstalling` |
 | `pipeline_storage` | None | `PipelineStorage` |
-| `remove_pipeline_storage` | `item`: `{kind, folder}`, kind `star_index`, `images`, `pipelines` or `work_folder` | `PipelineStorage` |
+| `remove_pipeline_storage` | `item`: `{kind, folder}`, kind `star_index`, `images`, `pipelines`, `work_folder` or `gene_file` | `PipelineStorage` |
 | `use_reads_counts` | `project`, `route` (`quick` or `pipeline`) | `GuidedAnalysis` |
 | `reads_comparison` | `project` | `ReadsComparison` or null |
 | `start_reads_compare` | `project` | `ReadsComparison` or null |
@@ -1950,10 +1951,24 @@ report is `results/pipeline/multiqc/star_salmon/multiqc_report.html`.
 (`reference`, `folder`, `star_version`, `pipeline`, `bytes`, `built_on`,
 `in_use`, `analyses`), `images` and `pipelines` (`folder`, `bytes`,
 `files`, `in_use`, `analyses`: the analyses whose full pipeline ran with
-them) and `work_folders` on another disk (`folder`,
-`project`, `name`, `bytes`, `in_use`). Removing a work folder whose
-analysis is there starts the same delete job as its page. The full
-pipeline's jobs report through `reads_notices` like the quick count's.
+them), `work_folders` on another disk (`folder`,
+`project`, `name`, `bytes`, `in_use`) and `gene_files`, the Signal tab's
+gene file of each managed release (`folder`: `<release>/signal-genes`,
+`label` "GENCODE 50" from its receipt's annotation, `bytes`, `built_on`,
+`making` while its build lock is held, `analyses`: the Bulk ATAC-seq
+analyses whose run's annotation it is made from). Removing a work folder
+whose analysis is there starts the same delete job as its page. Removing
+a gene file (`gene_file`) takes only `genes.tsv` and its receipt
+`genes.json` from a managed release's `signal-genes` (then the folder,
+once empty), refuses while it is being made, and forgets the copy read
+into memory; the next `signal_genes` or `signal_find_gene` makes it
+again. The app keeps Remove from it while a window on this Mac shows the
+Signal tab of one of its `analyses`. The full pipeline's jobs report
+through `reads_notices` like the quick count's: for Bulk ATAC-seq the
+title says "peaks ready, 6 samples" (or "peaks found in 4 of 6 samples",
+"Missing from the region counts: …") and the body "The full pipeline
+(nf-core/atacseq …) found the peaks in 5h 20m."; the job is titled "Find
+the peaks".
 
 **Both counts (phase 4b).** The first way to count is the analysis's
 counts: its table is the one `counts` input and `reads.counts` names it.
@@ -3317,6 +3332,20 @@ the app edits files the same way locally and on a server.
   window, sorted by start, neighbours of one direction closer than
   `(end - start) / columns` bases joined, at most 5000 after joining;
   `total` counts those that overlap.
+- `signal_copy` (Copy the Tracks to This Mac, `design/genome-browser-plan.md`,
+  phase 4) lists what the copy takes from the Bulk ATAC-seq analysis in
+  `project`, each file with its size now: every track (`kind: "track"`),
+  each group's then its samples', named as the run named them (a name
+  already taken gets the sample's or group's name in front); the open
+  regions (`open_regions`, named `open-regions.bed`, `regions` its
+  regions); and once Find changed regions has run, the opened and closed
+  regions (`opened`, `closed`), which it first writes again from the
+  step's table into `results/browser/changed-regions-opened.bed` and
+  `…-closed.bed`: chromosome, start (0-based), end and the nearest gene,
+  else the region's id, sorted by chromosome and start. `higher` and
+  `lower` are the comparison. A track whose file is gone is an error
+  ("K562's track isn't there any more"). The app copies each file with
+  `read_bytes` and writes the IGV session itself.
 - The Signal's figures (`design/genome-browser-plan.md`, section 6) are
   `quick_run` plot requests of Find changed regions (`guided_step:
   "changed"`): `plot: "signal_view"` (Save as Figure) and `plot:

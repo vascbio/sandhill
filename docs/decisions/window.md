@@ -726,11 +726,24 @@ differs, this wins.
   regions, biggest change first, the wave at the end of a row opening the
   Signal at that region (built 2026-12-08). Its bar: the gene or place field, the place and its
   width, − and +, Groups | Every sample, Save as Figure…, and ⋯ with Open
-  in a New Window and Copy the Place. Of the ATAC-seq plan's phase 3, Open
+  in a New Window, Copy the Place and Copy the Tracks to This Mac (1.6
+  GB)…. Of the ATAC-seq plan's phase 3, Open
   in IGV went (Q945); Copy the Tracks to This Mac stays as an extra in the
   ⋯ menu with an IGV session in its folder; the region figure is drawn by
   R and kept with Find changed regions (Q944); the Storage rows, Recent's
-  words and the notification's stay. The figures (built 2026-12-08): Save
+  words and the notification's stay. Built 2026-12-08: Copy the Tracks'
+  review is a form card over the Signal (over its own window when the
+  Signal is in one), Escape or a click outside is Cancel, and the copy's
+  progress card, with Stop, is in the window's stack of notices, so it
+  stays when the tab is closed; a copy that ends is shown in Finder.
+  Sandhill's Files lists "Gene file, GENCODE 50" under References,
+  beside its release. Recent says "Finding peaks: 4 of 6 samples",
+  "Peaks ready", "Stopped: no space left" or "Stopped: 4 of 6 done" for
+  a Bulk ATAC-seq analysis, its Find the peaks job counted as a running
+  pipeline; the notification is titled "GM12878 vs K562: peaks ready, 4
+  samples" and says "Found the peaks with the full pipeline on
+  lab-server in 6h 12m.", or "GM12878 vs K562: the pipeline stopped"
+  with the reason. The figures (built 2026-12-08): Save
   as Figure… draws the stretch on screen in R as "Signal at KLK3" (the
   gene in view, else the place), kept with Find changed regions and opened
   in the plot window, dimmed until that step has run; Find changed regions
