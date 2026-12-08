@@ -64,7 +64,7 @@ window colours below are from the real screenshot of 2026-12-07
 | **Fields** | 25 high, corners 6, a 1-point `line` edge, no fill. | White (Light) or `surface` (Dark), edge `border` / `input`. | Only their focus (next row); the rest **no**. |
 | **Focus rings** | Fields: **none**. nsh turns off the Mac's own ring (`NSFocusRingType::None`, `vendor/nsh-platform-macos/src/text_input.rs`) and Sandhill draws none. Labelled buttons: none. Icon buttons, chevrons and close buttons: a 2-point solid accent ring. | A 3-point halo in the accent around whatever has the keyboard, fields while they edit. Apple's own fields show the accent ring while they edit. | **Yes: pick 2.** |
 | **Menus and popups** | One solid floating surface: white / **#1C1C1C**, a 1-point edge, 12 corners, one soft shadow (`0 12 32` at 14% / 50% with a half-point contact line), 6 inside, rows 24, an 8% tint. | Frosted "regular" glass with its fill at 88% (menus, popovers, tooltips) and 90% (dialogs); corners 12 (16 dialogs); shadow a half-point edge and `0 8 24` at 14% / 38%; **dark popover #2C2C2E**. | **Dark colour yes: pick 1.** The rest **no**: the shadow is the same idea; at 88% fill only an eighth of what is behind shows, so it reads as solid anyway, and frosting Sandhill's menus would need a blur inside the window that its menus don't have today. Juanjose chose one solid floating surface (look refresh, question 8). |
-| **Switches** | Kit's small switch, 28 × 16, a 12-point knob, the accent when on; the knob white in Light and **navy in Dark** (on the light blue accent); **no shadow**; off track #E5E5E5 / #262626 at 80%. | 54 × 24 (small 40 × 18) with a capsule knob, Liquid Glass's shape; the knob white in both, with a small shadow; off track light grey. Apple's own knobs are white with a shadow. | **Shadow yes: pick 6.** The white knob in Dark **no**: Sandhill's dark accent is light blue (#8DACD5), and white on it is 2.3:1 where the navy knob is 6.4:1. The size **no**. |
+| **Switches** | Kit's small switch, 28 × 16, a 12-point knob, the accent when on; the knob white in Light and **navy in Dark** (on the light blue accent); **no shadow**; off track #E5E5E5 / #262626 at 80% (#242424 on the dark page: the track all but vanishes). | 54 × 24 (small 40 × 18) with a capsule knob, Liquid Glass's shape; the knob white in both, with a small shadow; off track light grey. Apple's own knobs are white with a shadow. | **The off track and the knob's shadow yes: pick 6.** The white knob in Dark **no**: Sandhill's dark accent is light blue (#8DACD5), and white on it is 2.3:1 where the navy knob is 6.4:1. The size **no**. |
 | **Sliders** | General's See-through: a 4-point rail, the accent from its start, a 16-point round knob with the raised shadow. | A 4-point rail; a 20 × 16 capsule knob, white with an edge. | **No.** Only the knob's shape differs. |
 | **Progress bars and spinner** | A 4-point bar, the accent on the text at 12%; the spinner a ring with its track at 25% (Juanjose, 2026-12-07, Q925–Q927). | An 8-point bar; a spinner without a track. | **No.** Settled yesterday. |
 | **Motion** | About 0.2 s on one spring that doesn't bounce (`Spring::new(140.0)`: a 140 ms response); menus fade in over 0.16 s and grow from 96%; cards rise 4 points, notices 8; menus don't fade when they close yet. | 120 / 150 / 250 / 350 ms; springs 360/30, snappy 520/34, smooth 340/34, bouncy 380/26 (responses 0.27 to 0.34 s; three of the four overshoot a little); popovers from 94% and 4 points toward what opened them; dialogs from 94% and 8 points below, on the bouncy spring. | **No.** Juanjose chose small, quick and no bounce (look refresh, question 5); the theme's springs are slower and some bounce. A 0.12 s fade when a menu closes and the grow "from what opened them" are already in the look refresh's shared rules, approved and not built yet: they need no new decision. |
@@ -209,15 +209,17 @@ places that draw the line colour take them. nsh's Mac drawing takes any
 border width (Core Animation borders, `decor.rs`); the half point is
 rounded to one screen pixel.
 
-### 6. The switch's knob stands off its track (Q-F)
+### 6. An off switch shows its shape (Q-F)
 
-**Today.** The knob is flat. In Light, a white knob on the off track
-(#E5E5E5) is 1.26:1: off, it nearly disappears.
+**Today.** In Dark the off track (#262626 at 80%) comes out #242424 on
+the page, 1.07:1: an off switch is a lone white dot. In Light the knob is
+flat, and a white knob on the off track (#E5E5E5) is 1.26:1: off, it
+nearly disappears.
 
-**Change.** The knob takes the raised shadow the picked tab and the
-See-through knob already have (`look::raise`); the off track becomes the
-text at 12%, the thin bars' track. Size and colours stay, the navy knob
-in Dark included.
+**Change.** The off track becomes the text at 12%, the thin bars' track
+(#383838 on the dark page, 1.4:1; #E2E2E2 in Light), and the knob takes
+the raised shadow the picked tab and the See-through knob already have
+(`look::raise`). Size and colours stay, the navy knob in Dark included.
 
 **Goes against.** Nothing settled (the switch is Kit's small switch,
 carried over).
@@ -252,7 +254,7 @@ check aid's `shot-views`, and its `look.md` lines rewritten as it is built:
 4. Pick 4: one button look and pressed state in `look.rs`.
 5. Pick 5: `look::HAIRLINE` and the new `line`; every edge drawn in the
    line colour.
-6. Pick 6: the switch's knob and off track.
+6. Pick 6: the switch's off track and knob.
 
 ## Questions for Juanjose
 
@@ -266,7 +268,7 @@ On the page, tagged Q-A to Q-G, each under its drawings.
 - **Q-D** Pick 4, one labelled button that answers a press: adopt
   (recommended) or not.
 - **Q-E** Pick 5, half-point lines: adopt (recommended) or not.
-- **Q-F** Pick 6, the switch's knob: adopt (recommended) or not.
+- **Q-F** Pick 6, an off switch that shows its shape: adopt (recommended) or not.
 - **Q-G** The set: approve what was adopted above to be built in that
   order (recommended), or wait.
 
@@ -278,10 +280,15 @@ and Dark, at Interface size 14 with Glass off:
 - `drawings.html`: the mockups, drawn from `look.rs`'s values (dark by
   default; open with `#<id>-light` or `#<id>-dark` to see one alone, as
   the PNGs were made).
-- `<pick>-before-light.png`, `-before-dark.png`, `-after-light.png`,
-  `-after-dark.png` for each pick.
+- `<id>-before-light.png`, `-before-dark.png`, `-after-light.png` and
+  `-after-dark.png` for each pick: `float` (pick 1), `focus` (2),
+  `cursor` (3), `buttons` (4), `lines` (5) and `switch` (6). In Light,
+  pick 1's two pictures are the same: Light doesn't change.
 - `look-shadcn-compare-page.html`: the Live page in Chinese, with the
   same mockups and the questions.
+- `build.py`: writes the three from one set of mockups
+  (`/usr/bin/python3 -I build.py`; `--png` with a headless Chromium named
+  in `CHROME` makes the pictures).
 
 Every "before" is a drawing, not a screenshot: no test copy of Sandhill
 was built for this (design only), and the Mac's screen was locked. The

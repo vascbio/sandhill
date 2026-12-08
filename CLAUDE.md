@@ -109,6 +109,10 @@ like PR and CI.
   counted phases and on the counting pages; approved by Juanjose on
   2026-12-07 (Q925–Q927) and built the same day. Drawings in
   `docs/design/ui/running-indicator/`.
+- `docs/design/look-shadcn-compare-plan.md`: Sandhill's look beside
+  shadcn-nsh's Apple theme, part by part, and six changes picked from
+  it; waiting for Juanjose's answers. Drawings in
+  `docs/design/ui/look-shadcn-compare/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

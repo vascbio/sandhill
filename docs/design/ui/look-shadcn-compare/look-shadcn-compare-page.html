@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Sandhill 外观：从 Apple 主题里挑的 6 处改动</title>
+<!-- Made by build.py beside this file, from the same mockups as
+     drawings.html. The plan: docs/design/look-shadcn-compare-plan.md. -->
+<style>
+  .why { margin: 6px 0; font-size: 14px; line-height: 1.6; }
+  .mock { margin: 0; }
+  .gx-card h3 { margin: 0 0 8px; }
+
+  /* Dark on .sh; light under the page's light theme. */
+  .sh { --mid: #1E1E1E; --side: #383838; --chrome: #171717; --page: #1E1E1E;
+    --text: #FAFAFA; --mu: #A3A3A3; --wmu: rgba(250,250,250,.85); --fa: rgba(82,82,82,.9);
+    --acc: #8DACD5; --onacc: #142844; --ok: #4ADE80; --danger: #DC2626;
+    --line: #262626; --hair: rgba(84,84,84,.6);
+    --fl: #1C1C1C; --fedge: rgba(255,255,255,.09);
+    --fsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5);
+    --t8: rgba(250,250,250,.08); --t14: rgba(250,250,250,.14);
+    --cap: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20);
+    --raise: 0 1px 2px rgba(10,10,10,.35);
+    --btn: #262626; --track12: rgba(250,250,250,.12);
+    --swoff: rgba(38,38,38,.8); --knob: #FAFAFA; --knobon: #142844;
+    --ring: rgba(141,172,213,.7);
+    --k: #FC5FA3; --s: #FC6A5D; --n: #D0BF69; --fn: #67B7A4; --cm: #6C7986;
+    --crop: rgba(255,255,255,.14); --note: #8E8E8E;
+    color: var(--text);
+    font: 14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: none; text-size-adjust: none; }
+  [data-gx-theme=light] .sh { --mid: #FFFFFF; --side: #F6F6F6; --chrome: #F8F8F8; --page: #FFFFFF;
+    --text: #0A0A0A; --mu: #737373; --wmu: #737373; --fa: rgba(163,163,163,.9);
+    --acc: #142844; --onacc: #FFFFFF; --ok: #22C55E;
+    --line: #E5E5E5; --hair: rgba(60,60,60,.29);
+    --fl: #FFFFFF; --fedge: rgba(0,0,0,.08);
+    --fsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14);
+    --t8: rgba(10,10,10,.08); --t14: rgba(10,10,10,.14);
+    --cap: rgba(10,10,10,.055); --capon: #FFFFFF;
+    --raise: 0 0 0 .5px rgba(10,10,10,.06), 0 1px 3px rgba(10,10,10,.10);
+    --btn: #F5F5F5; --track12: rgba(10,10,10,.12);
+    --swoff: #E5E5E5; --knob: #FFFFFF; --knobon: #FFFFFF;
+    --ring: rgba(20,40,68,.5);
+    --k: #9B2393; --s: #C41A16; --n: #1C00CF; --fn: #326D74; --cm: #5D6C79;
+    --crop: rgba(0,0,0,.12); --note: #8A8A8A; }
+  /* Pick 1 (after): the floating surface one step lighter in Dark. */
+  .sh.lift { --fl: #2C2C2C; }
+  [data-gx-theme=light] .sh.lift { --fl: #FFFFFF; }
+  /* Pick 5 (after): half-point, see-through lines. */
+  .sh.hair { --line: var(--hair); }
+
+  .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
+  .sh svg.ic { width: 14px; height: 14px; flex: none; display: block; stroke-width: 1.714; }
+  .sh svg.ic.s12 { width: 12px; height: 12px; stroke-width: 2; }
+  .sh svg.ic.s16 { width: 16px; height: 16px; stroke-width: 1.5; }
+  .sh .mu { color: var(--mu); }
+  .sh .row { display: flex; align-items: center; }
+  .sh .grow { flex: 1 1 auto; min-width: 0; }
+  .sh .num { font-variant-numeric: tabular-nums; }
+  .sh .cap { font-size: 11px; line-height: 14px; color: var(--note); margin: 0 0 6px; }
+  .sh .crop { position: relative; overflow: hidden; border-radius: 8px; box-shadow: 0 0 0 1px var(--crop); }
+  .sh .stack { display: flex; flex-direction: column; gap: 14px; }
+  .sh .pair { display: flex; gap: 14px; align-items: flex-start; }
+
+  /* The title bar's right end: a round icon button, 25 across, its icon 16. */
+  .sh .tb { height: 38px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 0 6px; }
+  .sh .tbtn { width: 25px; height: 25px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--mu); }
+  .sh .tbtn.on { color: var(--text); background: var(--t8); }
+
+  /* The editor. */
+  .sh .ed { background: var(--mid); }
+  .sh .code { font: 14px/20px ui-monospace, "SF Mono", Menlo, monospace; padding: 4px 0; max-width: 366px; }
+  .sh .cl { display: flex; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .sh .cl > span:last-child { min-width: 0; }
+  .sh .ln { width: 34px; flex: none; text-align: right; padding-right: 12px; color: var(--fa); }
+  .sh .k { color: var(--k); } .sh .s { color: var(--s); } .sh .n { color: var(--n); }
+  .sh .fn { color: var(--fn); } .sh .cm { color: var(--cm); }
+
+  /* A side column: Finder's opaque sidebar (Glass off). */
+  .sh .sd { background: var(--side); }
+  .sh .itrack { margin: 4px 6px; height: 26px; border-radius: 99px; background: var(--cap); display: flex; padding: 2px; }
+  .sh .itab { flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 99px; color: var(--mu); }
+  .sh .itab.on { background: var(--capon); color: var(--text); box-shadow: var(--raise); }
+  .sh .phead { height: 30px; padding: 0 12px; display: flex; align-items: center; gap: 6px; }
+  .sh .phead .t { flex: 1; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sh .reply { padding: 4px 12px 0; font-size: 14px; line-height: 21px; }
+  .sh .reply p { margin: 0 0 8px; }
+  .sh .mbox { margin: 0 6px 6px; min-height: 40px; padding: 10px 12px; border-radius: 12px; background: var(--mid);
+    border: 1px solid var(--line); font-size: 14px; }
+  .sh .lnk { color: var(--acc); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+
+  /* What floats: one surface, a hairline edge, 12 corners, one soft shadow. */
+  .sh .menu { position: absolute; width: 260px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--fl); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh);
+    font-size: 13px; line-height: 17px; }
+  .sh .menu.inline { position: relative; }
+  .sh .mrow { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 6px; border-radius: 6px; }
+  .sh .mrow.tint { background: var(--t8); }
+  .sh .mrow .lead { width: 14px; flex: none; color: var(--mu); }
+  .sh .mrow .lead.on { color: var(--text); }
+  .sh .mrow .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sh .mrow .keys { padding-left: 16px; color: var(--fa); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sh .mrow .chev { color: var(--mu); }
+  .sh .msep { height: 1px; margin: 3px 6px; background: var(--line); }
+  .sh.hair .msep { height: .5px; }
+
+  /* A card, on the floating surface: 20 inside. */
+  .sh .card { background: var(--fl); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); padding: 20px; }
+
+  /* Fields: 25 high, 6 inside, corners 6, an edge in the line colour. */
+  .sh .field { height: 25px; padding: 0 6px; display: flex; align-items: center; border: 1px solid var(--line);
+    border-radius: 6px; font-size: 12px; min-width: 0; }
+  .sh.hair .field { border-width: .5px; }
+  .sh .field.focus { box-shadow: 0 0 0 3px var(--ring); }
+  .sh .caret { display: inline-block; width: 1px; height: 14px; background: var(--text); margin-left: 1px; }
+  .sh .trow { min-height: 37px; padding: 0 8px 0 12px; display: flex; align-items: center; gap: 4px; }
+  .sh .ibtn { width: 23px; height: 23px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .sh .vrow { min-height: 27px; padding: 0 12px; display: flex; align-items: center; gap: 8px; }
+  .sh .vrow .nm { font-weight: 500; }
+  .sh .vrow .ty { font-size: 12px; color: var(--mu); }
+
+  /* The Guide's footer: a band with its message and buttons (Row size, 19). */
+  .sh .gfoot { min-height: 44px; padding: 0 12px; display: flex; align-items: center; gap: 8px; background: var(--chrome);
+    border-top: 1px solid var(--line); }
+  .sh .gfoot .msg { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sh .gfoot .okc { color: var(--ok); }
+
+  /* Labelled buttons (Kit's, as Sandhill has them). */
+  .sh .btn { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; border-radius: 6px;
+    font-size: 13px; line-height: 17px; flex: none; position: relative; }
+  .sh .btn.r { height: 19px; padding: 0 8px; }
+  .sh .btn.c { height: 25px; padding: 0 12px; }
+  .sh .btn.plain { background: var(--btn); border: 1px solid var(--line); color: var(--text); }
+  .sh .btn.outline { background: transparent; border: 1px solid var(--line); color: var(--text); }
+  .sh .btn.pri { background: var(--acc); color: var(--onacc); }
+  .sh .btn.red { background: var(--danger); color: #FFFFFF; }
+  .sh .btn.hov8 { background-image: linear-gradient(var(--t8), var(--t8)); }
+  .sh .btn.pr14 { background-image: linear-gradient(var(--t14), var(--t14)); }
+  .sh .btn.o90 { opacity: .9; }
+  .sh .btn.o80 { opacity: .8; }
+  .sh .btn.focus { box-shadow: 0 0 0 3px var(--ring); }
+
+  /* A settings group (Welcome's): a heading, then a box of rows with lines between them. */
+  .sh .page { background: var(--page); padding: 12px; }
+  .sh .gtitle { padding: 0 12px; font-size: 12px; font-weight: 600; color: var(--wmu); margin-bottom: 6px; }
+  .sh .gbox { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .sh.hair .gbox { border-width: .5px; }
+  .sh .srow { display: flex; align-items: center; gap: 12px; min-height: 27px; padding: 8px 12px; }
+  .sh .srow + .srow { border-top: 1px solid var(--line); }
+  .sh.hair .srow + .srow { border-top-width: .5px; }
+  .sh .srow .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .sh .srow .det { font-size: 12px; color: var(--wmu); }
+  .sh .ctrack { display: inline-flex; gap: 1px; height: 23px; padding: 2px; border-radius: 99px; background: var(--cap); flex: none; }
+  .sh .ctab { height: 19px; padding: 0 8px; border-radius: 99px; display: flex; align-items: center; font-size: 13px; color: var(--mu); }
+  .sh .ctab.on { background: var(--capon); color: var(--text); box-shadow: var(--raise); }
+
+  /* Kit's small switch: 28 x 16, a 12-point knob; pick 6 raises the knob. */
+  .sh .sw { width: 28px; height: 16px; border-radius: 8px; padding: 2px; display: flex; flex: none; background: var(--swoff); }
+  .sh .sw.on { background: var(--acc); justify-content: flex-end; }
+  .sh .sw i { width: 12px; height: 12px; border-radius: 50%; background: var(--knob); display: block; }
+  .sh .sw.on i { background: var(--knobon); }
+  .sh.raised .sw { background: var(--track12); }
+  .sh.raised .sw.on { background: var(--acc); }
+  .sh.raised .sw i { box-shadow: var(--raise); }
+  .sh .zoom { display: flex; gap: 110px; align-items: center; justify-content: center; height: 76px; }
+  .sh .zoom .sw { transform: scale(3); }
+
+  /* The pointer, drawn at its real size over what it points at. */
+  .sh .ptr { position: absolute; width: 18px; height: 24px; pointer-events: none; }
+
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-folder" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></g></symbol><symbol id="i-welcome" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+  <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></g></symbol><symbol id="i-device.mac" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2" />
+  <line x1="8" x2="16" y1="21" y2="21" />
+  <line x1="12" x2="12" y1="17" y2="21" /></g></symbol><symbol id="i-check" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></g></symbol><symbol id="i-settings" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+  <circle cx="12" cy="12" r="3" /></g></symbol><symbol id="i-close" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></g></symbol><symbol id="i-theme.dark" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" /></g></symbol><symbol id="i-chevron.right" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></g></symbol><symbol id="i-menu" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16" />
+  <path d="M4 12h16" />
+  <path d="M4 19h16" /></g></symbol><symbol id="i-chat" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+  <path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1" /></g></symbol><symbol id="i-viewer" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+  <circle cx="12" cy="12" r="3" /></g></symbol><symbol id="i-help" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" />
+  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+  <path d="M12 17h.01" /></g></symbol><symbol id="i-edit.compose" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+  <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" /></g></symbol><symbol id="i-history" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+  <path d="M12 7v5l4 2" /></g></symbol><symbol id="i-data.import" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" />
+  <path d="m8 11 4 4 4-4" />
+  <path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4" /></g></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <path d="M21 3v5h-5" />
+  <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+  <path d="M8 16H3v5" /></g></symbol><symbol id="i-outline" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5h13" />
+  <path d="M13 12h8" />
+  <path d="M13 19h8" />
+  <path d="M3 10a2 2 0 0 0 2 2h3" />
+  <path d="M3 5v12a2 2 0 0 0 2 2h3" /></g></symbol><symbol id="i-git.branch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6a9 9 0 0 0-9 9V3" />
+  <circle cx="18" cy="6" r="3" />
+  <circle cx="6" cy="18" r="3" /></g></symbol><symbol id="i-package" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" />
+  <path d="M12 22V12" />
+  <polyline points="3.29 7 12 12 20.71 7" />
+  <path d="m7.5 4.27 9 5.15" /></g></symbol><symbol id="i-step.done" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></g></symbol><symbol id="i-layout.right" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" />
+  <path d="M15 4v16M17.75 8h1.5M17.75 11h1.5M17.75 14h1.5" /></g></symbol><symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" /></g></symbol></svg>
+<gx-questions submit="发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 外观对照 · 只是设计稿</span>
+    <h1>从 shadcn-nsh 的 Apple 主题里挑出的 6 处改动</h1>
+    <p class="gx-lede">shadcn-nsh 的控件是给 nsh 的 JavaScript 用的，Sandhill 用不了；能借的是它 Apple 主题里的数字和做法。我逐项对比了圆角、细线、标签、按钮、文字框、菜单、开关、滑块、动画和疏密，下面是看得出差别、值得改的 6 处，按好处从大到小排。每项都是“现在”和“改后”，亮色暗色用右上角的开关切换。</p>
+    <div class="gx-chips"><span class="gx-chip">改动 <b>6 处</b></span><span class="gx-chip">代码改动 <b>无</b></span><span class="gx-chip">和已定规矩冲突 <b>3 处</b></span></div>
+  </header>
+  <div class="gx-callout"><b>不改的地方：</b>圆角（6 和 12 已经和它一样）、标签的轨道（只差几级灰）、按钮大小和指着时的灰度、动画（你定的是快、小、不弹；它的弹簧更慢还会弹一下）、进度条和转圈（昨天刚定）、字号、疏密、菜单做成毛玻璃（它自己也把菜单做到 88% 不透明，几乎看不出来）。理由都写在计划里：docs/design/look-shadcn-compare-plan.md。画的“现在”都是照 look.rs 的数值画的，不是截图：这次只做设计，没有编译测试用的 Sandhill，而且屏幕锁着。</div>
+
+  <h2>1. 暗色下，弹出菜单比下面的面板还暗</h2>
+  <p class="why"><b>现在：</b>暗色模式里，所有菜单、弹出框、卡片和提示都是 #1C1C1C。11 月 29 日中间一栏换成 Finder 的颜色以后，编辑区是 #1E1E1E，右栏（关掉玻璃时）是 #383838（从 12 月 7 日的真实截图里量的），所以菜单比两边都暗，看起来像一个洞。11 月 26 日问题 8 已经定过“浮起来的东西比面板亮一级”，后来面板变了，这条又不成立了。</p>
+  <p class="why"><b>改成：</b>暗色下的浮层改成 <b>#2C2C2C</b>（Apple 主题的弹出框颜色 #2C2C2E，去掉一点点蓝）。亮色不变，还是白色。边线、圆角、阴影都不变。</p>
+  <div class="gx-chips"><span class="gx-chip">比编辑区 <b>亮一级</b></span><span class="gx-chip">灰字对比 <b>5.5:1</b></span><span class="gx-chip">亮色 <b>不变</b></span></div>
+  <gx-wide><div class="gx-grid" style="--gx-grid-min:760px">
+    <div class="gx-card" data-question="Q-A" data-choice="skip"><h3>现在</h3><div class="gx-frame"><div class="mock" style="width:640px"><div class="sh"><div class="stack"><div><p class="cap">盖在编辑区上（右栏收起时）</p><div class="crop ed" style="width:640px;height:290px"><div class="tb"><span class="tbtn"><svg class="ic s16" aria-hidden="true"><use href="#i-search"/></svg></span><span class="tbtn on"><svg class="ic s16" aria-hidden="true"><use href="#i-menu"/></svg></span></div><div class="code"><div class="cl"><span class="ln">1</span><span><span class="fn">library</span>(DESeq2)</span></div><div class="cl"><span class="ln">2</span><span>samples <span class="k">&lt;-</span> <span class="fn">read.csv</span>(<span class="s">"samples.csv"</span>)</span></div><div class="cl"><span class="ln">3</span><span>dds <span class="k">&lt;-</span> <span class="fn">DESeqDataSetFromMatrix</span>(</span></div><div class="cl"><span class="ln">4</span><span>  counts, samples, <span class="k">~</span> condition)</span></div><div class="cl"><span class="ln">5</span><span>dds <span class="k">&lt;-</span> <span class="fn">DESeq</span>(dds)</span></div><div class="cl"><span class="ln">6</span><span>res <span class="k">&lt;-</span> <span class="fn">results</span>(dds)</span></div><div class="cl"><span class="ln">7</span><span></span></div><div class="cl"><span class="ln">8</span><span><span class="cm"># the androgen response genes</span></span></div><div class="cl"><span class="ln">9</span><span>res[<span class="fn">c</span>(<span class="s">"KLK3"</span>, <span class="s">"TMPRSS2"</span>, <span class="s">"FKBP5"</span>), ]</span></div><div class="cl"><span class="ln">10</span><span><span class="fn">summary</span>(res)</span></div><div class="cl"><span class="ln">11</span><span><span class="fn">plotMA</span>(res, ylim = <span class="fn">c</span>(<span class="k">-</span><span class="n">4</span>, <span class="n">4</span>))</span></div></div><div class="menu" style="top:37px;right:6px"><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-folder"/></svg></span><span class="lbl">Open project…</span><span class="keys">⌘O</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-welcome"/></svg></span><span class="lbl">Welcome</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-device.mac"/></svg></span><span class="lbl">This Mac</span><span class="chev"><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></span></div><div class="msep"></div><div class="mrow"><span class="lead on"><svg class="ic " aria-hidden="true"><use href="#i-check"/></svg></span><span class="lbl">Show editor</span></div><div class="mrow tint"><span class="lead on"><svg class="ic " aria-hidden="true"><use href="#i-check"/></svg></span><span class="lbl">Show console</span><span class="keys">⌘J</span></div><div class="msep"></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></span><span class="lbl">Project settings…</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-close"/></svg></span><span class="lbl">Close project</span></div><div class="msep"></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-theme.dark"/></svg></span><span class="lbl">Appearance</span><span class="keys">System</span><span class="chev"><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></span></div></div></div></div><div><p class="cap">盖在右栏上（关掉玻璃时）</p><div class="crop sd" style="width:380px;height:340px;display:flex;flex-direction:column"><div class="tb"><span class="tbtn"><svg class="ic s16" aria-hidden="true"><use href="#i-layout.right"/></svg></span><span class="tbtn"><svg class="ic s16" aria-hidden="true"><use href="#i-search"/></svg></span><span class="tbtn on"><svg class="ic s16" aria-hidden="true"><use href="#i-menu"/></svg></span></div><div class="itrack"><span class="itab on"><svg class="ic s16" aria-hidden="true"><use href="#i-chat"/></svg></span><span class="itab"><svg class="ic s16" aria-hidden="true"><use href="#i-viewer"/></svg></span><span class="itab"><svg class="ic s16" aria-hidden="true"><use href="#i-help"/></svg></span></div><div class="grow"></div><div class="mbox"><span class="mu">Ask Claude…</span></div><div class="menu" style="top:37px;right:6px"><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-folder"/></svg></span><span class="lbl">Open project…</span><span class="keys">⌘O</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-welcome"/></svg></span><span class="lbl">Welcome</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-device.mac"/></svg></span><span class="lbl">This Mac</span><span class="chev"><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></span></div><div class="msep"></div><div class="mrow"><span class="lead on"><svg class="ic " aria-hidden="true"><use href="#i-check"/></svg></span><span class="lbl">Show editor</span></div><div class="mrow tint"><span class="lead on"><svg class="ic " aria-hidden="true"><use href="#i-check"/></svg></span><span class="lbl">Show console</span><span class="keys">⌘J</span></div><div class="msep"></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></span><span class="lbl">Project settings…</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-close"/></svg></span><span class="lbl">Close project</span></div><div class="msep"></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-theme.dark"/></svg></span><span class="lbl">Appearance</span><span class="keys">System</span><span class="chev"><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></span></div></div></div></div></div></div></div></div></div>
+    <div class="gx-card" data-question="Q-A" data-choice="adopt"><h3>改后</h3><div class="gx-frame"><div class="mock" style="width:640px"><div class="sh lift"><div class="stack"><div><p class="cap">盖在编辑区上（右栏收起时）</p><div class="crop ed" style="width:640px;height:290px"><div class="tb"><span class="tbtn"><svg class="ic s16" aria-hidden="true"><use href="#i-search"/></svg></span><span class="tbtn on"><svg class="ic s16" aria-hidden="true"><use href="#i-menu"/></svg></span></div><div class="code"><div class="cl"><span class="ln">1</span><span><span class="fn">library</span>(DESeq2)</span></div><div class="cl"><span class="ln">2</span><span>samples <span class="k">&lt;-</span> <span class="fn">read.csv</span>(<span class="s">"samples.csv"</span>)</span></div><div class="cl"><span class="ln">3</span><span>dds <span class="k">&lt;-</span> <span class="fn">DESeqDataSetFromMatrix</span>(</span></div><div class="cl"><span class="ln">4</span><span>  counts, samples, <span class="k">~</span> condition)</span></div><div class="cl"><span class="ln">5</span><span>dds <span class="k">&lt;-</span> <span class="fn">DESeq</span>(dds)</span></div><div class="cl"><span class="ln">6</span><span>res <span class="k">&lt;-</span> <span class="fn">results</span>(dds)</span></div><div class="cl"><span class="ln">7</span><span></span></div><div class="cl"><span class="ln">8</span><span><span class="cm"># the androgen response genes</span></span></div><div class="cl"><span class="ln">9</span><span>res[<span class="fn">c</span>(<span class="s">"KLK3"</span>, <span class="s">"TMPRSS2"</span>, <span class="s">"FKBP5"</span>), ]</span></div><div class="cl"><span class="ln">10</span><span><span class="fn">summary</span>(res)</span></div><div class="cl"><span class="ln">11</span><span><span class="fn">plotMA</span>(res, ylim = <span class="fn">c</span>(<span class="k">-</span><span class="n">4</span>, <span class="n">4</span>))</span></div></div><div class="menu" style="top:37px;right:6px"><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-folder"/></svg></span><span class="lbl">Open project…</span><span class="keys">⌘O</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-welcome"/></svg></span><span class="lbl">Welcome</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-device.mac"/></svg></span><span class="lbl">This Mac</span><span class="chev"><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></span></div><div class="msep"></div><div class="mrow"><span class="lead on"><svg class="ic " aria-hidden="true"><use href="#i-check"/></svg></span><span class="lbl">Show editor</span></div><div class="mrow tint"><span class="lead on"><svg class="ic " aria-hidden="true"><use href="#i-check"/></svg></span><span class="lbl">Show console</span><span class="keys">⌘J</span></div><div class="msep"></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></span><span class="lbl">Project settings…</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-close"/></svg></span><span class="lbl">Close project</span></div><div class="msep"></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-theme.dark"/></svg></span><span class="lbl">Appearance</span><span class="keys">System</span><span class="chev"><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></span></div></div></div></div><div><p class="cap">盖在右栏上（关掉玻璃时）</p><div class="crop sd" style="width:380px;height:340px;display:flex;flex-direction:column"><div class="tb"><span class="tbtn"><svg class="ic s16" aria-hidden="true"><use href="#i-layout.right"/></svg></span><span class="tbtn"><svg class="ic s16" aria-hidden="true"><use href="#i-search"/></svg></span><span class="tbtn on"><svg class="ic s16" aria-hidden="true"><use href="#i-menu"/></svg></span></div><div class="itrack"><span class="itab on"><svg class="ic s16" aria-hidden="true"><use href="#i-chat"/></svg></span><span class="itab"><svg class="ic s16" aria-hidden="true"><use href="#i-viewer"/></svg></span><span class="itab"><svg class="ic s16" aria-hidden="true"><use href="#i-help"/></svg></span></div><div class="grow"></div><div class="mbox"><span class="mu">Ask Claude…</span></div><div class="menu" style="top:37px;right:6px"><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-folder"/></svg></span><span class="lbl">Open project…</span><span class="keys">⌘O</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-welcome"/></svg></span><span class="lbl">Welcome</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-device.mac"/></svg></span><span class="lbl">This Mac</span><span class="chev"><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></span></div><div class="msep"></div><div class="mrow"><span class="lead on"><svg class="ic " aria-hidden="true"><use href="#i-check"/></svg></span><span class="lbl">Show editor</span></div><div class="mrow tint"><span class="lead on"><svg class="ic " aria-hidden="true"><use href="#i-check"/></svg></span><span class="lbl">Show console</span><span class="keys">⌘J</span></div><div class="msep"></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></span><span class="lbl">Project settings…</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-close"/></svg></span><span class="lbl">Close project</span></div><div class="msep"></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-theme.dark"/></svg></span><span class="lbl">Appearance</span><span class="keys">System</span><span class="chev"><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></span></div></div></div></div></div></div></div></div></div>
+  </div></gx-wide>
+  <p class="why">盖在关掉玻璃的侧栏上时，菜单仍然暗一点点，靠边线和阴影分开，和 Mac 自己的菜单一样。快捷键（⌘O 这种淡字）会再淡一点（2.0:1 变 1.7:1）；如果看不清，可以换成灰字的颜色。</p>
+  <gx-question tag="Q-A" title="第 1 项：暗色下的弹出层改成比编辑区亮一级（#2C2C2C）？">
+    <p>改的是 look.md 里写的数字 #1C1C1C；那条规矩本身（“暗色下比面板亮一级”）保留，而且重新成立。</p>
+    <gx-choice value="skip">不采用：保持现在</gx-choice>
+    <gx-choice value="adopt" recommended>采用：改成“改后”</gx-choice>
+  </gx-question>
+  <h2>2. 看得出键盘在哪儿</h2>
+  <p class="why"><b>现在：</b>在文字框里打字时，除了闪烁的光标什么都不显示：nsh 把 Mac 自带的聚焦框关掉了，Sandhill 自己也没画。按 Tab 走到带字的按钮上，也看不出来。现在只有图标按钮会显示一圈 2 点粗的深蓝线。</p>
+  <p class="why"><b>改成：</b>凡是键盘所在的地方，都画同一个框，照 Mac 的样子：<b>3 点宽，紧贴在边外，跟着圆角走，用主题色：亮色 50%、暗色 70%</b>（在所有底色上都不低于 3:1）。文字框在打字时显示；按钮、标签和图标按钮在用 Tab 走到时显示，鼠标点击时不显示。发消息的框、Console 和代码编辑器不加，那里本来就一直在打字。</p>
+  <div class="gx-chips"><span class="gx-chip">宽度 <b>3 点</b></span><span class="gx-chip">对比 <b>≥ 3:1</b></span><span class="gx-chip">只改样式 <b>不用补丁</b></span></div>
+  <gx-wide size="full"><div class="gx-grid" style="--gx-grid-min:440px">
+    <div class="gx-card" data-question="Q-B" data-choice="skip"><h3>现在</h3><div class="gx-frame"><div class="mock" style="width:410px"><div class="sh"><div class="stack"><div><p class="cap">在文字框里打字</p><div class="crop sd" style="width:300px"><div class="itrack"><span class="itab"><svg class="ic s16" aria-hidden="true"><use href="#i-folder"/></svg></span><span class="itab on"><svg class="ic s16" aria-hidden="true"><use href="#i-outline"/></svg></span><span class="itab"><svg class="ic s16" aria-hidden="true"><use href="#i-git.branch"/></svg></span><span class="itab"><svg class="ic s16" aria-hidden="true"><use href="#i-package"/></svg></span></div><div class="trow"><span class="field grow ">res<span class="caret"></span></span><span class="ibtn"><svg class="ic " aria-hidden="true"><use href="#i-data.import"/></svg></span><span class="ibtn"><svg class="ic " aria-hidden="true"><use href="#i-refresh"/></svg></span></div><div class="vrow"><span class="nm">res</span><span class="ty grow">DESeqResults</span><span class="ty num">21,474 × 6</span></div><div class="vrow"><span class="nm">res_shrunk</span><span class="ty grow">DESeqResults</span><span class="ty num">21,474 × 5</span></div><div style="height:6px"></div></div></div><div><p class="cap">按 Tab 移到 Continue 上</p><div class="crop" style="width:410px"><div class="gfoot"><span class="msg"><span class="okc"><svg class="ic " aria-hidden="true"><use href="#i-step.done"/></svg></span><span>Ready to continue</span></span><span class="btn r plain">Change…</span><span class="btn r pri ">Continue</span></div></div></div></div></div></div></div></div>
+    <div class="gx-card" data-question="Q-B" data-choice="adopt"><h3>改后</h3><div class="gx-frame"><div class="mock" style="width:410px"><div class="sh"><div class="stack"><div><p class="cap">在文字框里打字</p><div class="crop sd" style="width:300px"><div class="itrack"><span class="itab"><svg class="ic s16" aria-hidden="true"><use href="#i-folder"/></svg></span><span class="itab on"><svg class="ic s16" aria-hidden="true"><use href="#i-outline"/></svg></span><span class="itab"><svg class="ic s16" aria-hidden="true"><use href="#i-git.branch"/></svg></span><span class="itab"><svg class="ic s16" aria-hidden="true"><use href="#i-package"/></svg></span></div><div class="trow"><span class="field grow focus">res<span class="caret"></span></span><span class="ibtn"><svg class="ic " aria-hidden="true"><use href="#i-data.import"/></svg></span><span class="ibtn"><svg class="ic " aria-hidden="true"><use href="#i-refresh"/></svg></span></div><div class="vrow"><span class="nm">res</span><span class="ty grow">DESeqResults</span><span class="ty num">21,474 × 6</span></div><div class="vrow"><span class="nm">res_shrunk</span><span class="ty grow">DESeqResults</span><span class="ty num">21,474 × 5</span></div><div style="height:6px"></div></div></div><div><p class="cap">按 Tab 移到 Continue 上</p><div class="crop" style="width:410px"><div class="gfoot"><span class="msg"><span class="okc"><svg class="ic " aria-hidden="true"><use href="#i-step.done"/></svg></span><span>Ready to continue</span></span><span class="btn r plain">Change…</span><span class="btn r pri focus">Continue</span></div></div></div></div></div></div></div></div>
+  </div></gx-wide>
+  <p class="why">图标按钮现在那圈 2 点的实线，也换成这一种，全 App 只有一种聚焦框。</p>
+  <gx-question tag="Q-B" title="第 2 项：文字框和按钮显示键盘所在的那一圈框？">
+    <p>没有和已定的规矩冲突：look.md 只说键盘走到的按钮“显示主题色的框”，文字框是新加的。</p>
+    <gx-choice value="skip">不采用：保持现在</gx-choice>
+    <gx-choice value="adopt" recommended>采用：改成“改后”</gx-choice>
+  </gx-question>
+  <h2>3. 指着按钮是箭头，只有链接才是小手</h2>
+  <p class="why"><b>现在：</b>现在指着任何按钮、标签、菜单行、列表行、勾选框和开关，鼠标都会变成小手（代码里 144 处，67 个文件）。这是网页的习惯：Finder、Mail、Xcode、系统设置指着按钮都还是箭头，小手只表示“这是链接”。</p>
+  <p class="why"><b>改成：</b>按钮、标签、菜单等控件上保持<b>箭头</b>；<b>小手只留给链接</b>（Markdown、Help、AI 回复里的链接，以及少数打开网页的地方）。按钮被指着时照样有那层浅灰，能看出可以点。</p>
+  <div class="gx-chips"><span class="gx-chip">要改的地方 <b>144 处</b></span><span class="gx-chip">链接 <b>照旧是小手</b></span></div>
+  <gx-wide size="full"><div class="gx-grid" style="--gx-grid-min:440px">
+    <div class="gx-card" data-question="Q-C" data-choice="skip"><h3>现在</h3><div class="gx-frame"><div class="mock" style="width:410px"><div class="sh"><div class="stack"><div><p class="cap">指着按钮</p><div class="crop" style="width:410px"><div class="gfoot"><span class="msg"><span class="okc"><svg class="ic " aria-hidden="true"><use href="#i-step.done"/></svg></span><span>Ready to continue</span></span><span class="btn r plain">Change…</span><span class="btn r pri  o90">Continue</span></div><svg class="ptr" viewBox="0 0 18 24" style="left:365px;top:14px"><path d="M6.6 1.4c.9 0 1.6.7 1.6 1.6v6.2c.3-.3.8-.5 1.3-.5.8 0 1.4.5 1.5 1.2.3-.4.8-.6 1.3-.6.8 0 1.4.6 1.5 1.3.3-.3.7-.4 1.2-.4.9 0 1.6.7 1.6 1.6v4.6c0 3.3-2.3 5.9-5.6 5.9H9.7c-1.9 0-3.3-.8-4.5-2.3l-3.4-4.4c-.5-.7-.4-1.6.3-2.1.6-.5 1.5-.4 2 .2L5 14.9V3c0-.9.7-1.6 1.6-1.6z" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/><path d="M8.2 9.4v4.4M11 10.2v3.6M13.6 11v2.8" stroke="#000" stroke-width="1" stroke-linecap="round"/></svg></div></div><div><p class="cap">指着链接</p><div class="crop sd" style="width:410px;height:48px"><div class="reply" style="padding-top:10px"><p>Its steps are in <span class="lnk">nf-core/rnaseq's documentation</span>.</p></div><svg class="ptr" viewBox="0 0 18 24" style="left:170px;top:17px"><path d="M6.6 1.4c.9 0 1.6.7 1.6 1.6v6.2c.3-.3.8-.5 1.3-.5.8 0 1.4.5 1.5 1.2.3-.4.8-.6 1.3-.6.8 0 1.4.6 1.5 1.3.3-.3.7-.4 1.2-.4.9 0 1.6.7 1.6 1.6v4.6c0 3.3-2.3 5.9-5.6 5.9H9.7c-1.9 0-3.3-.8-4.5-2.3l-3.4-4.4c-.5-.7-.4-1.6.3-2.1.6-.5 1.5-.4 2 .2L5 14.9V3c0-.9.7-1.6 1.6-1.6z" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/><path d="M8.2 9.4v4.4M11 10.2v3.6M13.6 11v2.8" stroke="#000" stroke-width="1" stroke-linecap="round"/></svg></div></div></div></div></div></div></div>
+    <div class="gx-card" data-question="Q-C" data-choice="adopt"><h3>改后</h3><div class="gx-frame"><div class="mock" style="width:410px"><div class="sh"><div class="stack"><div><p class="cap">指着按钮</p><div class="crop" style="width:410px"><div class="gfoot"><span class="msg"><span class="okc"><svg class="ic " aria-hidden="true"><use href="#i-step.done"/></svg></span><span>Ready to continue</span></span><span class="btn r plain">Change…</span><span class="btn r pri  o90">Continue</span></div><svg class="ptr" viewBox="0 0 18 24" style="left:370px;top:14px"><path d="M2 1.5v17.2l4.3-4.1 2.9 6.6 2.9-1.3-2.8-6.4h6.1z" fill="#000" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg></div></div><div><p class="cap">指着链接</p><div class="crop sd" style="width:410px;height:48px"><div class="reply" style="padding-top:10px"><p>Its steps are in <span class="lnk">nf-core/rnaseq's documentation</span>.</p></div><svg class="ptr" viewBox="0 0 18 24" style="left:170px;top:17px"><path d="M6.6 1.4c.9 0 1.6.7 1.6 1.6v6.2c.3-.3.8-.5 1.3-.5.8 0 1.4.5 1.5 1.2.3-.4.8-.6 1.3-.6.8 0 1.4.6 1.5 1.3.3-.3.7-.4 1.2-.4.9 0 1.6.7 1.6 1.6v4.6c0 3.3-2.3 5.9-5.6 5.9H9.7c-1.9 0-3.3-.8-4.5-2.3l-3.4-4.4c-.5-.7-.4-1.6.3-2.1.6-.5 1.5-.4 2 .2L5 14.9V3c0-.9.7-1.6 1.6-1.6z" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/><path d="M8.2 9.4v4.4M11 10.2v3.6M13.6 11v2.8" stroke="#000" stroke-width="1" stroke-linecap="round"/></svg></div></div></div></div></div></div></div>
+  </div></gx-wide>
+  
+  <gx-question tag="Q-C" title="第 3 项：控件上用箭头，只有链接用小手？">
+    <p>没有冲突：已定的规矩里没有提到鼠标形状（只有图片窗口用普通箭头，这项和它一致）。</p>
+    <gx-choice value="skip">不采用：保持现在</gx-choice>
+    <gx-choice value="adopt" recommended>采用：改成“改后”</gx-choice>
+  </gx-question>
+  <h2>4. 一种带字的按钮，按下去有反应</h2>
+  <p class="why"><b>现在：</b>现在有两种普通按钮：主窗口里的（卡片、提示、行内提问）只有一圈边、没有底色；Welcome 和 Guide 里的有浅灰底和边。主窗口的按钮和红色按钮按下去什么变化都没有；Welcome 的变淡到 80%。</p>
+  <p class="why"><b>改成：</b>到处都用 Welcome 那种有底色的普通按钮（#F5F5F5 / #262626 加边）。鼠标指着：加 8% 的灰（有颜色的按钮变成 90%，和现在一样）。<b>按下：普通按钮加 14% 的灰（和图标按钮按下一样），主按钮和红色按钮变成 80%。</b>按钮不缩小：Apple 主题里缩到 97% 来自它的基础主题和 iPhone 那一边，Mac 自己的按钮按下是变暗，大小不变。</p>
+  <div class="gx-chips"><span class="gx-chip">按钮样子 <b>一种</b></span><span class="gx-chip">按下 <b>有反应</b></span><span class="gx-chip">缩小 <b>不</b></span></div>
+  <gx-wide size="full"><div class="gx-grid" style="--gx-grid-min:440px">
+    <div class="gx-card" data-question="Q-D" data-choice="skip"><h3>现在</h3><div class="gx-frame"><div class="mock" style="width:410px"><div class="sh"><div style="padding:6px 0 20px"><div class="row" style="gap:12px;margin:0 0 4px 20px"><span style="width:56px"></span><span class="cap" style="width:92px;margin:0">平时</span><span class="cap" style="width:92px;margin:0">鼠标指着</span><span class="cap" style="width:92px;margin:0">按下</span></div><div class="card" style="width:408px;padding:12px 20px"><div class="row" style="gap:12px;height:37px"><span class="cap" style="width:56px;margin:0">普通</span><span style="width:92px;display:flex"><span class="btn c outline ">Cancel</span></span><span style="width:92px;display:flex"><span class="btn c outline hov8">Cancel</span></span><span style="width:92px;display:flex"><span class="btn c outline hov8">Cancel</span></span></div><div class="row" style="gap:12px;height:37px"><span class="cap" style="width:56px;margin:0">主按钮</span><span style="width:92px;display:flex"><span class="btn c pri ">Save</span></span><span style="width:92px;display:flex"><span class="btn c pri ">Save</span></span><span style="width:92px;display:flex"><span class="btn c pri ">Save</span></span></div><div class="row" style="gap:12px;height:37px"><span class="cap" style="width:56px;margin:0">红色</span><span style="width:92px;display:flex"><span class="btn c red ">Stop</span></span><span style="width:92px;display:flex"><span class="btn c red o90">Stop</span></span><span style="width:92px;display:flex"><span class="btn c red o90">Stop</span></span></div></div></div></div></div></div></div>
+    <div class="gx-card" data-question="Q-D" data-choice="adopt"><h3>改后</h3><div class="gx-frame"><div class="mock" style="width:410px"><div class="sh"><div style="padding:6px 0 20px"><div class="row" style="gap:12px;margin:0 0 4px 20px"><span style="width:56px"></span><span class="cap" style="width:92px;margin:0">平时</span><span class="cap" style="width:92px;margin:0">鼠标指着</span><span class="cap" style="width:92px;margin:0">按下</span></div><div class="card" style="width:408px;padding:12px 20px"><div class="row" style="gap:12px;height:37px"><span class="cap" style="width:56px;margin:0">普通</span><span style="width:92px;display:flex"><span class="btn c plain ">Cancel</span></span><span style="width:92px;display:flex"><span class="btn c plain hov8">Cancel</span></span><span style="width:92px;display:flex"><span class="btn c plain pr14">Cancel</span></span></div><div class="row" style="gap:12px;height:37px"><span class="cap" style="width:56px;margin:0">主按钮</span><span style="width:92px;display:flex"><span class="btn c pri ">Save</span></span><span style="width:92px;display:flex"><span class="btn c pri o90">Save</span></span><span style="width:92px;display:flex"><span class="btn c pri o80">Save</span></span></div><div class="row" style="gap:12px;height:37px"><span class="cap" style="width:56px;margin:0">红色</span><span style="width:92px;display:flex"><span class="btn c red ">Stop</span></span><span style="width:92px;display:flex"><span class="btn c red o90">Stop</span></span><span style="width:92px;display:flex"><span class="btn c red o80">Stop</span></span></div></div></div></div></div></div></div>
+  </div></gx-wide>
+  
+  <gx-question tag="Q-D" title="第 4 项：带字的按钮统一成有底色的样子，按下有反应？">
+    <p>和 consistency.html 里“普通按钮只有一圈边”那句冲突。CLAUDE.md 里“用 Sandhill 的 Button”那条不变：两个按钮函数还在，只是长得一样。</p>
+    <gx-choice value="skip">不采用：保持现在</gx-choice>
+    <gx-choice value="adopt" recommended>采用：改成“改后”</gx-choice>
+  </gx-question>
+  <h2>5. 半点粗、半透明的细线</h2>
+  <p class="why"><b>现在：</b>现在的线是 1 点粗、不透明：亮色 #E5E5E5，在白底上只有 1.26:1；暗色 #262626，在编辑区上几乎看不见（1.10:1），在侧栏（#383838）上反而比底色暗，像刻进去的一道沟。</p>
+  <p class="why"><b>改成：</b>线改成<b>半点粗</b>（Retina 屏上正好一个像素）而且<b>半透明</b>：亮色是 29% 的灰，暗色是 60% 的灰（Apple 主题的分隔线去掉一点蓝）。结果：白底上 #C6C6C6（1.7:1），暗色编辑区上 #3E3E3E（1.6:1），侧栏上 #494949（1.3:1）。暗色下线永远比底色亮，不再像沟。设置分组的边、菜单分隔线、文字框和按钮的边、浮层的边都用它。</p>
+  <div class="gx-chips"><span class="gx-chip">粗细 <b>0.5 点</b></span><span class="gx-chip">暗色 <b>不再像沟</b></span><span class="gx-chip">要改的地方 <b>约 110 处</b></span></div>
+  <gx-wide size="full"><div class="gx-grid" style="--gx-grid-min:440px">
+    <div class="gx-card" data-question="Q-E" data-choice="skip"><h3>现在</h3><div class="gx-frame"><div class="mock" style="width:410px"><div class="sh"><div class="stack"><div><p class="cap">设置里的一组（General）</p><div class="crop page" style="width:410px"><div class="gtitle">Appearance</div><div class="gbox"><div class="srow"><span class="txt"><span>Theme</span><span class="det">System follows the Mac's light or dark appearance.</span></span><span class="ctrack"><span class="ctab on">System</span><span class="ctab">Light</span><span class="ctab">Dark</span></span></div><div class="srow"><span class="txt"><span>Glass</span><span class="det">The window shows a blur of what is behind it. Off, it is solid.</span></span><span class="sw on"><i></i></span></div></div></div></div><div><p class="cap">侧栏里的筛选框</p><div class="crop sd" style="width:260px;height:62px;padding-top:12px"><div class="trow" style="padding:0 8px 0 12px"><span class="field grow"><span class="mu">Filter variables</span></span><span class="ibtn"><svg class="ic " aria-hidden="true"><use href="#i-refresh"/></svg></span></div></div></div><div><p class="cap">菜单里的分隔线</p><div class="crop ed" style="width:284px;height:128px;padding:12px"><div class="menu inline"><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></span><span class="lbl">Project settings…</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-close"/></svg></span><span class="lbl">Close project</span></div><div class="msep"></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-theme.dark"/></svg></span><span class="lbl">Appearance</span><span class="keys">System</span><span class="chev"><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></span></div></div></div></div></div></div></div></div></div>
+    <div class="gx-card" data-question="Q-E" data-choice="adopt"><h3>改后</h3><div class="gx-frame"><div class="mock" style="width:410px"><div class="sh hair"><div class="stack"><div><p class="cap">设置里的一组（General）</p><div class="crop page" style="width:410px"><div class="gtitle">Appearance</div><div class="gbox"><div class="srow"><span class="txt"><span>Theme</span><span class="det">System follows the Mac's light or dark appearance.</span></span><span class="ctrack"><span class="ctab on">System</span><span class="ctab">Light</span><span class="ctab">Dark</span></span></div><div class="srow"><span class="txt"><span>Glass</span><span class="det">The window shows a blur of what is behind it. Off, it is solid.</span></span><span class="sw on"><i></i></span></div></div></div></div><div><p class="cap">侧栏里的筛选框</p><div class="crop sd" style="width:260px;height:62px;padding-top:12px"><div class="trow" style="padding:0 8px 0 12px"><span class="field grow"><span class="mu">Filter variables</span></span><span class="ibtn"><svg class="ic " aria-hidden="true"><use href="#i-refresh"/></svg></span></div></div></div><div><p class="cap">菜单里的分隔线</p><div class="crop ed" style="width:284px;height:128px;padding:12px"><div class="menu inline"><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-settings"/></svg></span><span class="lbl">Project settings…</span></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-close"/></svg></span><span class="lbl">Close project</span></div><div class="msep"></div><div class="mrow"><span class="lead"><svg class="ic " aria-hidden="true"><use href="#i-theme.dark"/></svg></span><span class="lbl">Appearance</span><span class="keys">System</span><span class="chev"><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></span></div></div></div></div></div></div></div></div></div>
+  </div></gx-wide>
+  
+  <gx-question tag="Q-E" title="第 5 项：线改成半点粗、半透明？">
+    <p>和 look.md 的两句冲突：菜单里“组之间一条 1 点的线”会变成半点；“中性颜色用 Kit 的默认值”那句里，线不再是 Kit 的颜色。</p>
+    <gx-choice value="skip">不采用：保持现在</gx-choice>
+    <gx-choice value="adopt" recommended>采用：改成“改后”</gx-choice>
+  </gx-question>
+  <h2>6. 关着的开关看得出形状</h2>
+  <p class="why"><b>现在：</b>暗色下，关着的开关的槽（#262626，80%）和页面几乎一样（1.07:1），只剩一个白点；亮色下，白色圆钮放在关着的浅灰槽（#E5E5E5）上只有 1.26:1，圆钮几乎看不见。</p>
+  <p class="why"><b>改成：</b>关着的槽改成 12% 的灰（和细进度条的槽一样：暗色页面上是 #383838，1.4:1）；圆钮加上和选中标签、See-through 滑块圆钮一样的那层浅影子。大小和颜色不变，暗色下打开时的深蓝圆钮也不变（暗色的主题色是浅蓝，白钮在上面只有 2.3:1，深蓝钮是 6.4:1）。</p>
+  <div class="gx-chips"><span class="gx-chip">改动 <b>两行</b></span><span class="gx-chip">暗色 <b>槽看得见</b></span><span class="gx-chip">大小 <b>不变</b></span></div>
+  <gx-wide size="full"><div class="gx-grid" style="--gx-grid-min:440px">
+    <div class="gx-card" data-question="Q-F" data-choice="skip"><h3>现在</h3><div class="gx-frame"><div class="mock" style="width:410px"><div class="sh"><div class="stack"><div><p class="cap">General 里的 Fonts</p><div class="crop page" style="width:410px"><div class="gtitle">Fonts</div><div class="gbox"><div class="srow"><span class="txt"><span>Italic in syntax highlighting</span><span class="det">Syntax colours draw argument names, library() and import in italic. Off, code is never italic.</span></span><span class="sw"><i></i></span></div><div class="srow"><span class="txt"><span>Ligatures</span><span class="det">Fonts that have them draw -&gt;, != and |&gt; as one sign; SF Mono has none. Off, each character shows on its own.</span></span><span class="sw on"><i></i></span></div></div></div></div><div><p class="cap">放大三倍</p><div class="crop page" style="width:410px"><div class="zoom"><span class="sw"><i></i></span><span class="sw on"><i></i></span></div></div></div></div></div></div></div></div>
+    <div class="gx-card" data-question="Q-F" data-choice="adopt"><h3>改后</h3><div class="gx-frame"><div class="mock" style="width:410px"><div class="sh raised"><div class="stack"><div><p class="cap">General 里的 Fonts</p><div class="crop page" style="width:410px"><div class="gtitle">Fonts</div><div class="gbox"><div class="srow"><span class="txt"><span>Italic in syntax highlighting</span><span class="det">Syntax colours draw argument names, library() and import in italic. Off, code is never italic.</span></span><span class="sw"><i></i></span></div><div class="srow"><span class="txt"><span>Ligatures</span><span class="det">Fonts that have them draw -&gt;, != and |&gt; as one sign; SF Mono has none. Off, each character shows on its own.</span></span><span class="sw on"><i></i></span></div></div></div></div><div><p class="cap">放大三倍</p><div class="crop page" style="width:410px"><div class="zoom"><span class="sw"><i></i></span><span class="sw on"><i></i></span></div></div></div></div></div></div></div></div>
+  </div></gx-wide>
+  
+  <gx-question tag="Q-F" title="第 6 项：关着的开关加深槽、圆钮加浅影子？">
+    <p>没有冲突：开关是从 Kit 搬过来的小开关，没有定过样子。</p>
+    <gx-choice value="skip">不采用：保持现在</gx-choice>
+    <gx-choice value="adopt" recommended>采用：改成“改后”</gx-choice>
+  </gx-question>
+  <h2>这一组</h2>
+  <p class="why">上面选了“采用”的几项，按 1 到 6 的顺序一项一步做：每步单独提交，亮色暗色都用检查工具截图看过，同时把 look.md 里对应的那几句改掉。</p>
+  <gx-question tag="Q-G" title="批准上面选“采用”的几项，按顺序做？">
+    <gx-choice value="approve" recommended>批准，按 1 到 6 的顺序做<small>每项一步，单独提交</small></gx-choice>
+    <gx-choice value="wait">先不做<small>只留下这份对照</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
