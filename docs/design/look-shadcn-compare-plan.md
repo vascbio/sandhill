@@ -1,7 +1,7 @@
 # Sandhill's look beside shadcn-nsh's Apple theme
 
-Juanjose, 2026-12-08. Status: **waiting for Juanjose's answers** (Q-A to
-Q-G on the page). Design only: no app code changes. Drawings and the page
+Juanjose, 2026-12-08. Status: **waiting for Juanjose's answers** (Q960 to
+Q966 on the page). Design only: no app code changes. Drawings and the page
 are in `docs/design/ui/look-shadcn-compare/`; the page Juanjose answers on
 is `look-shadcn-compare-page.html` there.
 
@@ -58,7 +58,7 @@ window colours below are from the real screenshot of 2026-12-07
 | **Tabs and segmented controls** | Track: the text colour at 5.5% (Light) and 7.5% (Dark); the picked pill white, or the text at 20% in Dark, with a soft shadow. | Track: rgb(118, 118, 128) at 12% / 24%; the picked segment white with a half-point edge and `0 1px 2px` at 6%; #636366 in Dark. | **No.** On white the tracks come out #F2F2F2 and #EFEFF0; on #1E1E1E, #2E2E2E and #333336; the dark picked pill about #575757 against #636366. A few levels apart. |
 | **Buttons: size and corners** | 25 high in cards and popups, 19 in rows, 29 on Welcome; corners 6. | 24 / 28 / 32; corners 5 / 6 / capsule. | **No.** Within a point or two. |
 | **Buttons: hover** | Plain: the text at 8% (12% in Welcome's). Filled: none in the main window, 90% in Welcome's. | 6% wash; filled 94%. | **No.** Two points of a percent don't show. |
-| **Buttons: pressed** | Main window's `button` and the red `danger_button`: no pressed look at all. Welcome's: 80% opacity. Icon buttons: the text at 14% (settled). | 16% wash (20% in Dark); filled at 72%; the whole button shrinks to 97% (`press.scale`, from its base theme, used on iOS too). Apple's own push buttons turn darker while pressed and keep their size. | **Yes: pick 4** (a pressed look; no shrinking). |
+| **Buttons: pressed** | Main window's `button` and the red `danger_button`: no pressed look at all (the red one fades to 90% under the pointer: its label 4.3:1 on a white card). Welcome's: 80% opacity. Icon buttons: the text at 14% (settled). | 16% wash (20% in Dark); filled at 72%; the whole button shrinks to 97% (`press.scale`, from its base theme, used on iOS too). Apple's own push buttons turn darker while pressed and keep their size. | **Yes: pick 4** (a pressed look; no shrinking). |
 | **Buttons: plain look** | Two: the main window's is outlined (an edge, no fill); Welcome's and the Guide's are filled (#F5F5F5 / #262626) with an edge. | Secondary filled (`surface`), no edge. Apple's own push buttons are filled. | **Yes: pick 4** (one plain look, filled). |
 | **Buttons: disabled** | Icon buttons: faint, no wash, no presses (settled, `look::Off`). Welcome's buttons and switches: 50% opacity. | Content at 40%. | **No.** 40% and 50% look the same. |
 | **Fields** | 25 high, corners 6, a 1-point `line` edge, no fill. | White (Light) or `surface` (Dark), edge `border` / `input`. | Only their focus (next row); the rest **no**. |
@@ -78,7 +78,7 @@ window colours below are from the real screenshot of 2026-12-07
 
 ## The picks, best first
 
-### 1. Popups in Dark lighter than what they float over (Q-A)
+### 1. Popups in Dark lighter than what they float over (Q960)
 
 **Today.** Every menu, popup, card, notice and tooltip in Dark is
 #1C1C1C (`look::Palette::float`). Since the columns took Finder's
@@ -118,7 +118,7 @@ instead").
 **Work.** One value in `look.rs`, and a check that Dark's floating colour
 stays lighter than the middle column's.
 
-### 2. Show where the keyboard is (Q-B)
+### 2. Show where the keyboard is (Q961)
 
 **Today.** A one-line field (Welcome's dialogs and settings, the side
 panes' filters, the Guide's forms) shows nothing while you type in it but
@@ -144,7 +144,7 @@ buttons changes from 2 points solid to this one.
 edits", and `focus_within` rings a field's frame. `look::focus_ring`
 changes; fields and the two labelled buttons take it.
 
-### 3. The arrow over controls, the hand only on links (Q-C)
+### 3. The arrow over controls, the hand only on links (Q962)
 
 **Today.** The pointing hand shows over every button, tab, menu row, list
 row, checkbox and switch (`cursor_pointer()`, 144 places in 67 files).
@@ -161,7 +161,7 @@ the plot window's arrow, which this follows).
 
 **Work.** Mechanical: the hand comes off each control; links keep it.
 
-### 4. One labelled button that answers a press (Q-D)
+### 4. One labelled button that answers a press (Q963)
 
 **Today.** Two labelled buttons look different: the main window's plain
 button (cards, notices, questions in a row) is outlined with no fill;
@@ -169,9 +169,14 @@ Welcome's and the Guide's is filled with an edge. Pressing the main
 window's buttons, or a red one, changes nothing; Welcome's fade to 80%.
 
 **Change.** Welcome's filled plain look everywhere (#F5F5F5 / #262626
-with its edge). Pointed at: the text colour at 8% over the fill
-(filled ones 90%, as now). **Pressed: plain ones the text at 14% (the
-icon buttons' pressed wash), filled and red ones 80%.** Nothing shrinks:
+with its edge). Pointed at: the text colour at 8% over the fill.
+**Pressed: plain ones the text at 14% (the icon buttons' pressed wash);
+the main button 80%, after 90% pointed at, as Welcome's are now (its
+label keeps 7.8:1 in Light and 4.6:1 in Dark); red ones darken, black at
+8% pointed at and 16% pressed, so their white label keeps 5.6:1 and
+6.4:1.** Today a red button fades to 90% under the pointer, and its
+label drops to 4.3:1 on a white card, under the 4.5:1 `look.md` asks
+for (2026-12-05); fading to 80% would make it 3.8:1. Nothing shrinks:
 the Apple theme's 97% comes from its base theme and its iPhone side; the
 Mac's own buttons darken and keep their size.
 
@@ -183,7 +188,7 @@ keep their names and take one look.
 **Work.** `window::button`, `danger_button` and Welcome's `button` share
 one look and one pressed state in `look.rs`.
 
-### 5. Half-point lines that show on every surface (Q-E)
+### 5. Half-point lines that show on every surface (Q964)
 
 **Today.** Lines are opaque and 1 point: #E5E5E5 (Light) is 1.26:1 on
 white and 1.17:1 on the side columns; #262626 (Dark) is 1.10:1 on the
@@ -204,33 +209,39 @@ between groups" becomes half a point; `look.md`, Glass, colours and tabs:
 "Sandhill's theme supplies neutral surfaces ... (the values of Kit's
 Default Light/Dark)": the line is no longer Kit's colour.
 
-**Work.** A half-point width in `look.rs` and a new `line`; the 110
-places that draw the line colour take them. nsh's Mac drawing takes any
-border width (Core Animation borders, `decor.rs`); the half point is
-rounded to one screen pixel.
+**Work.** A half-point width in `look.rs` and a new `line`; the places
+that draw the line colour (about 110) take them. nsh's Mac drawing takes
+any border width (Core Animation borders, `decor.rs`); the half point
+would be rounded to one screen pixel.
 
-### 6. An off switch shows its shape (Q-F)
+### 6. An off switch shows its shape (Q965)
 
 **Today.** In Dark the off track (#262626 at 80%) comes out #242424 on
 the page, 1.07:1: an off switch is a lone white dot. In Light the knob is
 flat, and a white knob on the off track (#E5E5E5) is 1.26:1: off, it
-nearly disappears.
+nearly disappears. And there are two switches: Kit's small switch
+(`welcome::widgets::switch`, used by Welcome and the reads and
+single-cell Guides) and the immunofluorescence Guide's own `toggle`
+(26 × 15, an 11-point knob that stays white on the dark accent).
 
 **Change.** The off track becomes the text at 12%, the thin bars' track
 (#383838 on the dark page, 1.4:1; #E2E2E2 in Light), and the knob takes
 the raised shadow the picked tab and the See-through knob already have
 (`look::raise`). Size and colours stay, the navy knob in Dark included.
+The immunofluorescence Guide's toggle becomes the same switch.
 
 **Goes against.** Nothing settled (the switch is Kit's small switch,
 carried over).
 
-**Work.** Two lines in `welcome::widgets::switch`; the Guide's switches use
-it too.
+**Work.** Two lines in `welcome::widgets::switch`, and the images Guide's
+`toggle` (seven places) calls it instead of drawing its own.
 
 ## What goes against settled decisions
 
 - **Pick 1**: the number in `look.md` (#1C1C1C), not its rule.
-- **Pick 4**: `consistency.html`'s "plain for an outlined action".
+- **Pick 4**: `consistency.html`'s "plain for an outlined action". Its red
+  buttons darken rather than fade, which keeps `look.md`'s red-button
+  rule (at least 4.5:1) where today's 90% under the pointer breaks it.
 - **Pick 5**: `look.md`'s "a 1-point line between groups" and the line
   being Kit's colour.
 - **Picks 2, 3 and 6**: nothing.
@@ -251,25 +262,27 @@ check aid's `shot-views`, and its `look.md` lines rewritten as it is built:
    the fields and the labelled buttons; a headless test that an editing
    field shows its ring.
 3. Pick 3: the hand off the controls, kept on links.
-4. Pick 4: one button look and pressed state in `look.rs`.
+4. Pick 4: one button look and pressed state in `look.rs`; the red
+   buttons' darker states join `red_button_tests`.
 5. Pick 5: `look::HAIRLINE` and the new `line`; every edge drawn in the
    line colour.
-6. Pick 6: the switch's off track and knob.
+6. Pick 6: the switch's off track and knob; the images Guide's toggle
+   uses it.
 
 ## Questions for Juanjose
 
-On the page, tagged Q-A to Q-G, each under its drawings.
+On the page, tagged Q960 to Q966, each under its drawings.
 
-- **Q-A** Pick 1, popups in Dark lighter than what they float over:
+- **Q960** Pick 1, popups in Dark lighter than what they float over:
   adopt (recommended) or not.
-- **Q-B** Pick 2, the ring that shows where the keyboard is: adopt
+- **Q961** Pick 2, the ring that shows where the keyboard is: adopt
   (recommended) or not.
-- **Q-C** Pick 3, the arrow over controls: adopt (recommended) or not.
-- **Q-D** Pick 4, one labelled button that answers a press: adopt
+- **Q962** Pick 3, the arrow over controls: adopt (recommended) or not.
+- **Q963** Pick 4, one labelled button that answers a press: adopt
   (recommended) or not.
-- **Q-E** Pick 5, half-point lines: adopt (recommended) or not.
-- **Q-F** Pick 6, an off switch that shows its shape: adopt (recommended) or not.
-- **Q-G** The set: approve what was adopted above to be built in that
+- **Q964** Pick 5, half-point lines: adopt (recommended) or not.
+- **Q965** Pick 6, an off switch that shows its shape: adopt (recommended) or not.
+- **Q966** The set: approve what was adopted above to be built in that
   order (recommended), or wait.
 
 ## Drawings

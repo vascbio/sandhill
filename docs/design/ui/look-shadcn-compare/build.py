@@ -189,6 +189,8 @@ CSS = r"""
   .sh .btn.red { background: var(--danger); color: #FFFFFF; }
   .sh .btn.hov8 { background-image: linear-gradient(var(--t8), var(--t8)); }
   .sh .btn.pr14 { background-image: linear-gradient(var(--t14), var(--t14)); }
+  .sh .btn.dk8 { background-image: linear-gradient(rgba(0,0,0,.08), rgba(0,0,0,.08)); }
+  .sh .btn.dk16 { background-image: linear-gradient(rgba(0,0,0,.16), rgba(0,0,0,.16)); }
   .sh .btn.o90 { opacity: .9; }
   .sh .btn.o80 { opacity: .8; }
   .sh .btn.focus { box-shadow: 0 0 0 3px var(--ring); }
@@ -422,12 +424,15 @@ def d_buttons(after, w):
         if kind == "plain":
             base = "plain" if after else "outline"
             extra = {"rest": "", "pointed": "hov8", "pressed": "pr14" if after else "hov8"}[state]
+        elif kind == "primary":
+            base = "pri"
+            extra = {"rest": "", "pointed": "o90", "pressed": "o80"}[state] if after else ""
         else:
-            base = "pri" if kind == "primary" else "red"
-            if kind == "primary" and not after:
-                extra = ""
+            base = "red"
+            if after:
+                extra = {"rest": "", "pointed": "dk8", "pressed": "dk16"}[state]
             else:
-                extra = {"rest": "", "pointed": "o90", "pressed": "o80" if after else "o90"}[state]
+                extra = {"rest": "", "pointed": "o90", "pressed": "o90"}[state]
         return f'<span class="btn c {base} {extra}">{e(label)}</span>'
 
     head = "".join(f'<span class="cap" style="width:92px;margin:0">{w[s]}</span>' for s in ("rest", "pointed", "pressed"))
@@ -590,7 +595,7 @@ def write_drawings():
 
 PICKS = [
     {
-        "name": "float", "tag": "Q-A",
+        "name": "float", "tag": "Q960",
         "h": "1. 暗色下，弹出菜单比下面的面板还暗",
         "why": "暗色模式里，所有菜单、弹出框、卡片和提示都是 #1C1C1C。11 月 29 日中间一栏换成 Finder 的颜色以后，编辑区是 #1E1E1E，右栏（关掉玻璃时）是 #383838（从 12 月 7 日的真实截图里量的），所以菜单比两边都暗，看起来像一个洞。11 月 26 日问题 8 已经定过“浮起来的东西比面板亮一级”，后来面板变了，这条又不成立了。",
         "change": "暗色下的浮层改成 <b>#2C2C2C</b>（Apple 主题的弹出框颜色 #2C2C2E，去掉一点点蓝）。亮色不变，还是白色。边线、圆角、阴影都不变。",
@@ -600,7 +605,7 @@ PICKS = [
         "q": "第 1 项：暗色下的弹出层改成比编辑区亮一级（#2C2C2C）？",
     },
     {
-        "name": "focus", "tag": "Q-B",
+        "name": "focus", "tag": "Q961",
         "h": "2. 看得出键盘在哪儿",
         "why": "在文字框里打字时，除了闪烁的光标什么都不显示：nsh 把 Mac 自带的聚焦框关掉了，Sandhill 自己也没画。按 Tab 走到带字的按钮上，也看不出来。现在只有图标按钮会显示一圈 2 点粗的深蓝线。",
         "change": "凡是键盘所在的地方，都画同一个框，照 Mac 的样子：<b>3 点宽，紧贴在边外，跟着圆角走，用主题色：亮色 50%、暗色 70%</b>（在所有底色上都不低于 3:1）。文字框在打字时显示；按钮、标签和图标按钮在用 Tab 走到时显示，鼠标点击时不显示。发消息的框、Console 和代码编辑器不加，那里本来就一直在打字。",
@@ -610,7 +615,7 @@ PICKS = [
         "q": "第 2 项：文字框和按钮显示键盘所在的那一圈框？",
     },
     {
-        "name": "cursor", "tag": "Q-C",
+        "name": "cursor", "tag": "Q962",
         "h": "3. 指着按钮是箭头，只有链接才是小手",
         "why": "现在指着任何按钮、标签、菜单行、列表行、勾选框和开关，鼠标都会变成小手（代码里 144 处，67 个文件）。这是网页的习惯：Finder、Mail、Xcode、系统设置指着按钮都还是箭头，小手只表示“这是链接”。",
         "change": "按钮、标签、菜单等控件上保持<b>箭头</b>；<b>小手只留给链接</b>（Markdown、Help、AI 回复里的链接，以及少数打开网页的地方）。按钮被指着时照样有那层浅灰，能看出可以点。",
@@ -620,17 +625,17 @@ PICKS = [
         "q": "第 3 项：控件上用箭头，只有链接用小手？",
     },
     {
-        "name": "buttons", "tag": "Q-D",
+        "name": "buttons", "tag": "Q963",
         "h": "4. 一种带字的按钮，按下去有反应",
         "why": "现在有两种普通按钮：主窗口里的（卡片、提示、行内提问）只有一圈边、没有底色；Welcome 和 Guide 里的有浅灰底和边。主窗口的按钮和红色按钮按下去什么变化都没有；Welcome 的变淡到 80%。",
-        "change": "到处都用 Welcome 那种有底色的普通按钮（#F5F5F5 / #262626 加边）。鼠标指着：加 8% 的灰（有颜色的按钮变成 90%，和现在一样）。<b>按下：普通按钮加 14% 的灰（和图标按钮按下一样），主按钮和红色按钮变成 80%。</b>按钮不缩小：Apple 主题里缩到 97% 来自它的基础主题和 iPhone 那一边，Mac 自己的按钮按下是变暗，大小不变。",
-        "facts": [("按钮样子", "一种"), ("按下", "有反应"), ("缩小", "不")],
+        "change": "到处都用 Welcome 那种有底色的普通按钮（#F5F5F5 / #262626 加边）。鼠标指着：加 8% 的灰。<b>按下：普通按钮加 14% 的灰（和图标按钮按下一样）；主按钮从 90% 变成 80%（和 Welcome 现在一样）；红色按钮变深，指着加 8% 的黑、按下加 16% 的黑</b>，这样白字一直有 5.6:1 以上（现在红按钮指着时淡到 90%，白字只剩 4.3:1，低于 look.md 定的 4.5:1）。按钮不缩小：Apple 主题里缩到 97% 来自它的基础主题和 iPhone 那一边，Mac 自己的按钮按下是变暗，大小不变。",
+        "facts": [("按钮样子", "一种"), ("按下", "有反应"), ("红按钮白字", "≥ 5.6:1")],
         "note": "",
         "against": "和 consistency.html 里“普通按钮只有一圈边”那句冲突。CLAUDE.md 里“用 Sandhill 的 Button”那条不变：两个按钮函数还在，只是长得一样。",
         "q": "第 4 项：带字的按钮统一成有底色的样子，按下有反应？",
     },
     {
-        "name": "lines", "tag": "Q-E",
+        "name": "lines", "tag": "Q964",
         "h": "5. 半点粗、半透明的细线",
         "why": "现在的线是 1 点粗、不透明：亮色 #E5E5E5，在白底上只有 1.26:1；暗色 #262626，在编辑区上几乎看不见（1.10:1），在侧栏（#383838）上反而比底色暗，像刻进去的一道沟。",
         "change": "线改成<b>半点粗</b>（Retina 屏上正好一个像素）而且<b>半透明</b>：亮色是 29% 的灰，暗色是 60% 的灰（Apple 主题的分隔线去掉一点蓝）。结果：白底上 #C6C6C6（1.7:1），暗色编辑区上 #3E3E3E（1.6:1），侧栏上 #494949（1.3:1）。暗色下线永远比底色亮，不再像沟。设置分组的边、菜单分隔线、文字框和按钮的边、浮层的边都用它。",
@@ -640,11 +645,11 @@ PICKS = [
         "q": "第 5 项：线改成半点粗、半透明？",
     },
     {
-        "name": "switch", "tag": "Q-F",
+        "name": "switch", "tag": "Q965",
         "h": "6. 关着的开关看得出形状",
-        "why": "暗色下，关着的开关的槽（#262626，80%）和页面几乎一样（1.07:1），只剩一个白点；亮色下，白色圆钮放在关着的浅灰槽（#E5E5E5）上只有 1.26:1，圆钮几乎看不见。",
-        "change": "关着的槽改成 12% 的灰（和细进度条的槽一样：暗色页面上是 #383838，1.4:1）；圆钮加上和选中标签、See-through 滑块圆钮一样的那层浅影子。大小和颜色不变，暗色下打开时的深蓝圆钮也不变（暗色的主题色是浅蓝，白钮在上面只有 2.3:1，深蓝钮是 6.4:1）。",
-        "facts": [("改动", "两行"), ("暗色", "槽看得见"), ("大小", "不变")],
+        "why": "暗色下，关着的开关的槽（#262626，80%）和页面几乎一样（1.07:1），只剩一个白点；亮色下，白色圆钮放在关着的浅灰槽（#E5E5E5）上只有 1.26:1，圆钮几乎看不见。另外，免疫荧光 Guide 自己画了第二种开关（26 × 15，圆钮在暗色下也是白的）。",
+        "change": "关着的槽改成 12% 的灰（和细进度条的槽一样：暗色页面上是 #383838，1.4:1）；圆钮加上和选中标签、See-through 滑块圆钮一样的那层浅影子。大小和颜色不变，暗色下打开时的深蓝圆钮也不变（暗色的主题色是浅蓝，白钮在上面只有 2.3:1，深蓝钮是 6.4:1）。免疫荧光 Guide 的开关也换成这一种。",
+        "facts": [("暗色", "槽看得见"), ("两种开关", "变成一种"), ("大小", "不变")],
         "note": "",
         "against": "没有冲突：开关是从 Kit 搬过来的小开关，没有定过样子。",
         "q": "第 6 项：关着的开关加深槽、圆钮加浅影子？",
@@ -704,7 +709,7 @@ def write_page():
 {"".join(sections)}
   <h2>这一组</h2>
   <p class="why">上面选了“采用”的几项，按 1 到 6 的顺序一项一步做：每步单独提交，亮色暗色都用检查工具截图看过，同时把 look.md 里对应的那几句改掉。</p>
-  <gx-question tag="Q-G" title="批准上面选“采用”的几项，按顺序做？">
+  <gx-question tag="Q966" title="批准上面选“采用”的几项，按顺序做？">
     <gx-choice value="approve" recommended>批准，按 1 到 6 的顺序做<small>每项一步，单独提交</small></gx-choice>
     <gx-choice value="wait">先不做<small>只留下这份对照</small></gx-choice>
   </gx-question>
