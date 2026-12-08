@@ -366,7 +366,9 @@ fn compare_view(
         assert_eq!(fig["name"].as_str(), Some(row.name.as_str()), "{said}");
         // The row's colour is the tab's for its group.
         let at = groups.iter().position(|g| g == &row.group).unwrap();
-        let colour = colours.group(&row.group, at).to_ascii_uppercase();
+        let colour = colours
+            .group(&row.group, at, groups.len())
+            .to_ascii_uppercase();
         let drew = fig["colour"].as_str().unwrap().to_ascii_uppercase();
         assert_eq!(&drew[..7], colour, "{said}: {}'s colour", row.name);
         let tab = tab_columns(
@@ -580,8 +582,8 @@ fn signal_figure_agrees_with_the_tab() {
     assert_eq!(
         top["colours"],
         json!([
-            QuickColours::colour_blind().group("Vehicle", 0),
-            QuickColours::colour_blind().group("R1881", 1)
+            QuickColours::colour_blind().group("Vehicle", 0, 2),
+            QuickColours::colour_blind().group("R1881", 1, 2)
         ])
     );
     for name in ["view-0", "top"] {

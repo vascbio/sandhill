@@ -1276,10 +1276,17 @@ The plan's lines, written before the run:
 | Line | Measured | |
 |---|---|---|
 | At 20 places, the figure's heights equal the tab's: every row's every column within 0.001% of the tab's (empty in both or neither), and the scale's top the tab's | The list's 20 most changed regions, each in the tab's view of it at a 1360-point track area, in Groups and Every sample, with Sandhill's colours and Colour-blind safe: 80 views, 400 rows, 920,440 columns. The largest difference is 6.3 × 10⁻⁸ (the rounding of 32-bit numbers); the scale's top is the tab's in 80 of 80 | Pass |
-| Colour-blind safe changes both | In all 80 views every row is drawn in the tab's colour for its group, Sandhill's D3 colours and Okabe and Ito's. On screen, Keep with Colour-blind safe drew the step's picture and the project's other seven figures again in vermillion and blue, and the Signal tab took the same colours | Pass |
+| Colour-blind safe changes both | In all 80 views every row is drawn in the tab's colour for its group, Sandhill's (D3's that day) and Okabe and Ito's. On screen, Keep with Colour-blind safe drew the step's picture and the project's other seven figures again in vermillion and blue, and the Signal tab took the same colours | Pass |
 | The step's picture shows the list's first six regions | The same six, in the same order, each in the tab's view of it | Pass |
 | The saved figure at KLK3 as a PDF at 7 by 4.5 inches | One page of 504 × 324 points (7 × 4.5 inches); its fonts Helvetica and Helvetica-Oblique only | Pass |
 | The report with both figures | `report.qmd` places both pictures, the slides give them slides 7 and 8, and their scripts (07 and 08) draw them again in R from the project folder | Pass |
+
+Sandhill's default group colours became NPG's for up to ten groups the
+same day (`QuickColours::group` with the figure's group count, and
+`default_group_colours` in `quick.R`); the Signal's tab and figures take
+them through those same rules, so the checks above hold for them, and
+the test on the K562 track checks the figure's colours against the tab's
+with NPG's.
 
 How it was measured: the trial `signal_figure_trial` in
 `crates/daemon/tests/signal_figure.rs`, run only when asked, built for
