@@ -15,6 +15,7 @@ mod failure;
 pub(crate) mod files;
 mod handover;
 pub(crate) mod index;
+pub(crate) mod nf_core;
 pub mod outputs;
 pub(crate) mod plan;
 pub(crate) mod quality;
@@ -52,9 +53,6 @@ use serde::{Deserialize, Serialize};
 use super::samples;
 use crate::quick::guided;
 
-/// The job's title, which also finds the pipeline's jobs.
-pub(crate) const TITLE: &str = "Full pipeline";
-pub(crate) const ATAC_TITLE: &str = "Find the peaks";
 const CONTROL: &str = ".sandhill/pipeline";
 const PROGRESS: &str = ".sandhill/pipeline/progress.tsv";
 const WORK: &str = ".sandhill/pipeline/approved.json";
@@ -100,42 +98,6 @@ pub(crate) static ATAC_PIN: LazyLock<Pin> = LazyLock::new(|| {
     ))
     .expect("the shipped nf-core/atacseq pin")
 });
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Assay {
-    Rna,
-    Atac,
-}
-
-impl Assay {
-    fn continue_label(self) -> &'static str {
-        match self {
-            Self::Rna => "Continue Counting",
-            Self::Atac => "Continue Finding Peaks",
-        }
-    }
-
-    fn pin(self) -> &'static Pin {
-        match self {
-            Self::Rna => &PIN,
-            Self::Atac => &ATAC_PIN,
-        }
-    }
-
-    fn counts(self) -> &'static str {
-        match self {
-            Self::Rna => sandhill_proto::PIPELINE_COUNTS,
-            Self::Atac => sandhill_proto::ATAC_COUNTS,
-        }
-    }
-
-    fn multiqc(self) -> &'static str {
-        match self {
-            Self::Rna => sandhill_proto::PIPELINE_MULTIQC,
-            Self::Atac => sandhill_proto::ATAC_MULTIQC,
-        }
-    }
-}
 
 impl PinnedImage {
     fn uri(&self, container: sandhill_proto::PipelineContainerKind) -> &str {
@@ -200,12 +162,9 @@ pub(crate) struct Work {
 }
 
 impl Work {
-    fn assay(&self) -> Assay {
-        if self.plan.atac.is_some() {
-            Assay::Atac
-        } else {
-            Assay::Rna
-        }
+    /// The pipeline this review was made for.
+    pub(crate) fn pipeline(&self) -> &'static nf_core::Pipeline {
+        nf_core::for_plan(&self.plan)
     }
 
     fn active_samples(&self) -> Vec<SheetSample> {
@@ -215,7 +174,7 @@ impl Work {
             .filter(|sample| !self.leave_out.contains_key(&sample.name))
             .cloned()
             .collect();
-        if self.assay() == Assay::Atac && !self.leave_out.is_empty() {
+        if self.pipeline().numbers_replicates && !self.leave_out.is_empty() {
             let mut groups = BTreeMap::<String, Vec<&mut AtacSample>>::new();
             for row in kept.iter_mut().filter_map(|sample| sample.atac.as_mut()) {
                 groups
@@ -234,26 +193,12 @@ impl Work {
     }
 
     fn sample_for_tag<'a>(
-        &'a self,
+        &self,
         tag: &str,
         active: &'a [SheetSample],
         names: &'a [String],
     ) -> Option<&'a str> {
-        if self.assay() == Assay::Rna {
-            return sample_of(tag, names);
-        }
-        let tag = tag.trim();
-        let stem = tag
-            .rsplit_once("_T")
-            .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-            .map_or(tag, |(id, _)| id);
-        active.iter().find_map(|sample| {
-            sample
-                .atac
-                .as_ref()
-                .filter(|row| row.pipeline_sample() == stem)
-                .map(|_| sample.name.as_str())
-        })
+        (self.pipeline().sample_for_tag)(tag, active, names)
     }
 }
 

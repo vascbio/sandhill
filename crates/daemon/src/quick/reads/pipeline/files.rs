@@ -10,7 +10,8 @@ use sandhill_proto::{
     PipelineContainerKind, PipelineFile,
 };
 
-use super::{Assay, SheetSample, StarUse};
+use super::nf_core::Pipeline;
+use super::{SheetSample, StarUse};
 use crate::agents::shell_quote;
 
 /// Every step's resources capped at what the run may use; nf-core's steps
@@ -19,6 +20,7 @@ pub(crate) const MAX_HOURS: u32 = 240;
 
 /// Everything the four files are made from.
 pub(crate) struct Inputs<'a> {
+    pub pipeline: &'static Pipeline,
     pub project: &'a Path,
     pub analysis_name: &'a str,
     pub samples: &'a [SheetSample],
@@ -41,7 +43,7 @@ pub(crate) fn render(inputs: &Inputs) -> Result<Vec<PipelineFile>> {
     Ok(vec![
         PipelineFile {
             path: PIPELINE_SHEET.into(),
-            text: sheet(inputs.samples),
+            text: (inputs.pipeline.sheet)(inputs.samples),
         },
         PipelineFile {
             path: PIPELINE_PARAMS.into(),
@@ -66,13 +68,19 @@ fn csv(field: &str) -> String {
     }
 }
 
-/// nf-core's columns; a sample's lanes are rows with the same name.
-pub(crate) fn sheet(samples: &[SheetSample]) -> String {
-    let mut text = if samples.first().is_some_and(|sample| sample.atac.is_some()) {
-        String::from("sample,fastq_1,fastq_2,replicate\n")
-    } else {
-        String::from("sample,fastq_1,fastq_2,strandedness\n")
-    };
+/// nf-core/rnaseq's columns; a sample's lanes are rows with the same name.
+pub(crate) fn rnaseq_sheet(samples: &[SheetSample]) -> String {
+    sheet("sample,fastq_1,fastq_2,strandedness\n", samples)
+}
+
+/// nf-core/atacseq's columns: the sample column is the group, and a
+/// sample's lanes are rows with the same group and replicate.
+pub(crate) fn atacseq_sheet(samples: &[SheetSample]) -> String {
+    sheet("sample,fastq_1,fastq_2,replicate\n", samples)
+}
+
+fn sheet(header: &str, samples: &[SheetSample]) -> String {
+    let mut text = String::from(header);
     for sample in samples {
         let (name, last) = sample.atac.as_ref().map_or_else(
             || (sample.name.as_str(), "auto".to_owned()),
@@ -148,13 +156,20 @@ fn absolute(project: &Path, relative: &str) -> String {
     project.join(relative).to_string_lossy().into_owned()
 }
 
+/// A path as YAML text.
+pub(crate) fn yaml_path(path: &Path) -> Result<String> {
+    path.to_str()
+        .map(yaml)
+        .context("A reference path isn't text.")
+}
+
 /// As nf-core asks: parameters in a file, never with `-c`. Nothing else.
 fn params(inputs: &Inputs) -> Result<String> {
+    let pipeline = inputs.pipeline;
     let mut text = format!(
         "# {} parameters, written by Sandhill. nf-core's defaults apply to everything else.\n",
-        inputs.assay().pin().label()
+        pipeline.pin().label()
     );
-    let path = |p: &Path| p.to_str().map(yaml).context("A reference path isn't text.");
     let sheet = sheet_for_params(inputs.project, inputs.nextflow_home);
     if sheet != inputs.project.join(PIPELINE_SHEET) {
         text.push_str(
@@ -167,31 +182,24 @@ fn params(inputs: &Inputs) -> Result<String> {
         "outdir: {}",
         yaml(&absolute(inputs.project, PIPELINE_RESULTS))
     );
-    let _ = writeln!(text, "fasta: {}", path(inputs.fasta)?);
-    if let Some(atac) = inputs.atac {
-        text.push_str(&atac_params(atac));
-    } else {
-        let _ = writeln!(text, "gtf: {}", path(inputs.gtf)?);
-        if inputs.gencode {
-            text.push_str("gencode: true\n");
-        }
-    }
+    let _ = writeln!(text, "fasta: {}", yaml_path(inputs.fasta)?);
+    text.push_str(&(pipeline.settings)(inputs)?);
     match inputs.star {
         StarUse::Build => text.push_str("save_reference: true\n"),
         StarUse::Use { folder } => {
-            if inputs.atac.is_some() {
+            if pipeline.index.save_reference_always {
                 text.push_str("save_reference: true\n");
             }
             let _ = writeln!(
                 text,
                 "{}_index: {}",
-                inputs.assay().index_dir(),
+                pipeline.index.dir,
                 yaml(&Path::new(folder).join("index").to_string_lossy())
             );
         }
     }
     // Upstream puts this value inside a command-line shell string.
-    let title = if inputs.atac.is_some() {
+    let title = if pipeline.title_in_shell {
         inputs
             .analysis_name
             .replace(['"', '\'', '`', '$', '\\', '\n', '\r'], " ")
@@ -202,7 +210,7 @@ fn params(inputs: &Inputs) -> Result<String> {
     Ok(text)
 }
 
-pub(super) fn atac_params(atac: &sandhill_proto::AtacReview) -> String {
+pub(crate) fn atac_params(atac: &sandhill_proto::AtacReview) -> String {
     use crate::quick::reads::reference::atac::{EXCLUSION, GTF, TSS};
     let mut text = String::new();
     for file in &atac.reference_files {
@@ -224,16 +232,6 @@ pub(super) fn atac_params(atac: &sandhill_proto::AtacReview) -> String {
     }
     text.push_str("narrow_peak: true\n");
     text
-}
-
-impl Inputs<'_> {
-    fn assay(&self) -> Assay {
-        if self.atac.is_some() {
-            Assay::Atac
-        } else {
-            Assay::Rna
-        }
-    }
 }
 
 pub(super) fn groovy(value: &str) -> String {
@@ -259,7 +257,7 @@ pub(crate) fn limits(inputs: &Inputs) -> String {
          // resourceLimits lowers each request to these instead.\n\
          process {{\n    resourceLimits = [cpus: {cores}, memory: '{gb}.GB', time: '{MAX_HOURS}.h']\n}}\n\
          executor {{\n    cpus = {cores}\n    memory = '{gb} GB'\n}}\n",
-        inputs.assay().pin().label()
+        inputs.pipeline.pin().label()
     );
     if let Some(images) = inputs.images {
         let scope = match inputs.container {
@@ -290,13 +288,10 @@ pub(crate) fn nextflow(tools: &Path) -> PathBuf {
 /// The one `nextflow run` line with Sandhill's Nextflow and Java.
 pub(crate) fn script(inputs: &Inputs) -> String {
     let quote = |path: &Path| shell_quote(&path.to_string_lossy());
-    let assay = inputs.assay();
-    let pin = assay.pin();
-    let settings = match assay {
-        Assay::Rna => "nf-core's default settings",
-        Assay::Atac => "nf-core's defaults with narrow peaks",
-    };
-    let resume = assay.continue_label();
+    let pipeline = inputs.pipeline;
+    let pin = pipeline.pin();
+    let settings = pipeline.script_settings;
+    let resume = pipeline.continue_label;
     let mut text = format!(
         "#!/bin/bash\n\
          # Runs {} with {settings}, as Sandhill reviewed it.\n\
@@ -315,7 +310,7 @@ pub(crate) fn script(inputs: &Inputs) -> String {
         quote(&java_home(inputs.tools)),
         quote(inputs.nextflow_home),
     );
-    if assay == Assay::Atac {
+    if pipeline.strict_syntax {
         text.push_str("export NXF_SYNTAX_PARSER=v2\n");
     }
     match inputs.container {
@@ -358,9 +353,11 @@ pub(crate) fn script(inputs: &Inputs) -> String {
 mod tests {
     use super::*;
     use crate::quick::reads::pipeline::PIN;
+    use crate::quick::reads::pipeline::nf_core::RNASEQ;
 
     fn inputs<'a>(samples: &'a [SheetSample], star: &'a StarUse) -> Inputs<'a> {
         Inputs {
+            pipeline: &RNASEQ,
             project: Path::new("/data/Treated vs control"),
             analysis_name: "Treated \"vs\" control",
             samples,
@@ -414,7 +411,7 @@ mod tests {
     #[test]
     fn the_sheet_names_each_lane_where_the_reads_are() {
         assert_eq!(
-            sheet(&samples()),
+            rnaseq_sheet(&samples()),
             "sample,fastq_1,fastq_2,strandedness\n\
              KO_1,/reads/KO_1_L001_R1.fastq.gz,/reads/KO_1_L001_R2.fastq.gz,auto\n\
              KO_1,/reads/KO_1_L002_R1.fastq.gz,/reads/KO_1_L002_R2.fastq.gz,auto\n\

@@ -15,7 +15,7 @@ use sandhill_proto::{
     PIPELINE_RESULTS, ReadsRoute,
 };
 
-use super::{PIN, Work, update_record};
+use super::{Work, update_record};
 use crate::quick::guided;
 use crate::quick::reads::counts::{self, Handed};
 
@@ -90,9 +90,9 @@ pub(crate) fn hand_over(
             .as_mut()
             .context("This analysis doesn't start from FASTQ.")?;
         reads.pipeline = Some(Box::new(GuidedPipeline {
-            name: PIN.name.clone(),
-            release: PIN.release.clone(),
-            commit: PIN.commit.clone(),
+            name: work.pipeline().pin().name.clone(),
+            release: work.pipeline().pin().release.clone(),
+            commit: work.pipeline().pin().commit.clone(),
             nextflow_version: nextflow_version.to_owned(),
             java_version: java_version.to_owned(),
             container: Some(work.container.clone()),
@@ -168,7 +168,7 @@ pub(crate) fn handed(project: &Path, work: &Work) -> Result<Option<Handed>> {
             "{} of {} samples counted with {}.",
             present.len(),
             expected.len(),
-            PIN.label()
+            work.pipeline().pin().label()
         ),
         outputs: vec![PIPELINE_COUNTS.into()],
         left_out,

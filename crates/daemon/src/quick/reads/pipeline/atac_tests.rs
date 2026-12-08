@@ -126,6 +126,7 @@ fn fixture_for(
     }
     let work_folder = root.join("work");
     let mut files = files::render(&files::Inputs {
+        pipeline: &nf_core::ATACSEQ,
         project: &project,
         analysis_name: "Human ATAC",
         samples: &samples,
@@ -161,7 +162,12 @@ fn fixture_for(
         .text
         .replace(work_folder.to_str().unwrap(), folder_name.to_str().unwrap());
     let mut plan = test_plan(&root, files, prefix, &folder_name);
-    plan.pipeline = plan::release(Assay::Atac, PipelineContainerKind::Apptainer, None, &home);
+    plan.pipeline = plan::release(
+        &nf_core::ATACSEQ,
+        PipelineContainerKind::Apptainer,
+        None,
+        &home,
+    );
     plan.atac = Some(review);
     run::approve_with(&project, plan, environment).unwrap();
     let work = work(&project).unwrap();
@@ -327,7 +333,7 @@ fn a_reference_failure_before_nextflow_can_continue_once_the_worker_exits() {
     let mut job: TerminalInfo = serde_json::from_value(serde_json::json!({
         "id": "find-peaks",
         "kind": "job",
-        "title": ATAC_TITLE,
+        "title": nf_core::ATACSEQ.title,
         "cwd": fixture.project,
         "created_ms": 0,
         "running": true,
@@ -338,7 +344,7 @@ fn a_reference_failure_before_nextflow_can_continue_once_the_worker_exits() {
     events::event(project, "begin", "", &job.id).unwrap();
     events::stage(project, PipelineStage::DownloadingGenome, "").unwrap();
     let error = anyhow::Error::new(run::Reported(failure::reference(
-        Assay::Atac,
+        &nf_core::ATACSEQ,
         &fixture.sources,
         &std::io::Error::from(std::io::ErrorKind::StorageFull).into(),
     )));
@@ -609,7 +615,7 @@ fn atac_stand_in_hands_over_counts_and_read_quality_and_deletes_the_work_folder(
     assert!(kept.join("bwa.json").is_file());
     assert_eq!(
         index::status_for(
-            Assay::Atac,
+            &nf_core::ATACSEQ,
             &fixture.sources.release,
             &fixture.sources.genome,
             &fixture.sources.annotation

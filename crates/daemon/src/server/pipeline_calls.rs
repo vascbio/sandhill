@@ -472,7 +472,7 @@ impl Daemon {
 
 pub(super) fn pipeline_job(job: &TerminalInfo) -> bool {
     job.kind == TERMINAL_JOB
-        && matches!(job.title.as_str(), pipeline::TITLE | pipeline::ATAC_TITLE)
+        && pipeline::nf_core::for_title(&job.title).is_some()
         && job.job.is_none()
 }
 

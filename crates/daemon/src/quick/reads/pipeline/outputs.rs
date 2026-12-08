@@ -207,11 +207,14 @@ fn out(project: &Path) -> PathBuf {
     project.join(PIPELINE_RESULTS).join("star_salmon")
 }
 
-/// One BAM per sample with its index, and the bigWig coverage files.
+/// The alignments the run keeps, as its pipeline lists them.
 pub(crate) fn alignments(project: &Path, work: &Work) -> Option<PipelineAlignments> {
-    if work.assay() == super::Assay::Atac {
-        return super::atac_outputs::alignments(project, work);
-    }
+    (work.pipeline().alignments)(project, work)
+}
+
+/// nf-core/rnaseq's: one BAM per sample with its index, and the bigWig
+/// coverage files.
+pub(crate) fn rnaseq_alignments(project: &Path, work: &Work) -> Option<PipelineAlignments> {
     let all = names(work);
     let folder = out(project);
     let mut files = Vec::new();
@@ -301,13 +304,10 @@ pub(crate) fn delete_plan(
                 bytes: reference::bytes(&work.work_folder)?,
                 paths,
                 consequence: if counted {
-                    match work.assay() {
-                        super::Assay::Rna => "Continue Counting won't be possible after this.",
-                        super::Assay::Atac => {
-                            "Continue Finding Peaks won't be possible after this."
-                        }
-                    }
-                    .into()
+                    format!(
+                        "{} won't be possible after this.",
+                        work.pipeline().continue_label
+                    )
                 } else {
                     "The next start begins from the start.".into()
                 },
@@ -323,11 +323,9 @@ fn under(path: &Path, folder: &Path) -> bool {
 /// Deletes the reviewed alignments; they are plain files nf-core copied.
 pub(crate) fn delete_alignments(project: &Path, plan: &PipelineDeletePlan) -> Result<()> {
     let work = super::work(project)?;
-    let folder = if work.assay() == super::Assay::Atac {
-        project.join(PIPELINE_RESULTS).join("bwa")
-    } else {
-        out(project)
-    };
+    let folder = project
+        .join(PIPELINE_RESULTS)
+        .join(work.pipeline().alignments_folder);
     for path in &plan.paths {
         let path = Path::new(path);
         ensure!(

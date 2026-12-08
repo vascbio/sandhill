@@ -8,11 +8,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use sandhill_proto::{
     GuidedAnalysis, GuidedKind, PipelineContainerKind, PipelineContainers, PipelineImage,
-    PipelineName, PipelineOptions, PipelinePlan, PipelineProblem, PipelineProblemKind as Problem,
+    PipelineOptions, PipelinePlan, PipelineProblem, PipelineProblemKind as Problem,
     PipelineReference, PipelineRelease, PipelineStarIndexState, ReadsToolsState,
 };
 
-use super::{Assay, PIN, StarUse, atac, files, index, outputs, sheet_problems, sheet_samples};
+use super::nf_core::{self, Pipeline};
+use super::{StarUse, atac, files, index, outputs, sheet_samples};
 use crate::quick::reads::plan::{Disks, disk_problem, size};
 use crate::quick::reads::reference::{self, pipeline as sources};
 use crate::quick::reads::tools::{NEXTFLOW, Spec};
@@ -63,12 +64,12 @@ pub(crate) fn images_folder(record: &Path) -> Result<PathBuf> {
 }
 
 pub(super) fn release(
-    assay: Assay,
+    pipeline: &Pipeline,
     container: PipelineContainerKind,
     images: Option<&Path>,
     nextflow_home: &Path,
 ) -> PipelineRelease {
-    let pin = assay.pin();
+    let pin = pipeline.pin();
     let images_list: Vec<PipelineImage> = pin
         .images
         .iter()
@@ -106,11 +107,7 @@ pub(super) fn release(
         plugins: pin.plugins.clone(),
         star_version: pin.star_version.clone(),
         salmon_version: pin.salmon_version.clone(),
-        settings: match assay {
-            Assay::Rna => "nf-core's default settings",
-            Assay::Atac => "nf-core's default settings, with narrow peaks",
-        }
-        .into(),
+        settings: pipeline.review_settings.into(),
         images: images_list,
         image_bytes,
         image_download_bytes,
@@ -162,7 +159,7 @@ pub(in crate::quick::reads) fn reviewed_sources(
 
 /// About 18 hours for 60 GB of compressed reads on 14 cores, plus the STAR
 /// index once (estimates until a real run measures them).
-fn estimate(input_bytes: u64, cores: u32, building: bool) -> u64 {
+pub(super) fn estimate(input_bytes: u64, cores: u32, building: bool) -> u64 {
     let reads = input_bytes
         .saturating_mul(1080)
         .div_ceil(1_000_000_000)
@@ -179,42 +176,30 @@ pub(crate) fn prepare(
     device: &Device,
     found: PipelineContainers,
 ) -> Result<PipelinePlan> {
-    let (assay, name, minimum_cores, minimum_memory_bytes, typical_free_bytes) = match analysis.kind
-    {
-        GuidedKind::BulkRnaseq => (
-            Assay::Rna,
-            PipelineName::Rnaseq,
-            MIN_CORES,
-            MIN_MEMORY,
-            TYPICAL_FREE,
-        ),
-        GuidedKind::BulkAtacseq => (
-            Assay::Atac,
-            PipelineName::Atacseq,
-            8,
-            32_000_000_000,
-            200_000_000_000,
-        ),
-        GuidedKind::Immunofluorescence => {
-            anyhow::bail!("Immunofluorescence analyses use image readers.")
-        }
-
-        GuidedKind::SingleCell => anyhow::bail!(
-            "The full pipeline counts bulk RNA-seq reads. Single-cell reads use simpleaf."
-        ),
+    let Some(pipeline) = nf_core::for_kind(analysis.kind) else {
+        anyhow::bail!(match analysis.kind {
+            GuidedKind::Immunofluorescence => "Immunofluorescence analyses use image readers.",
+            _ => "The full pipeline counts bulk RNA-seq reads. Single-cell reads use simpleaf.",
+        })
     };
+    let server = &pipeline.server;
+    let (minimum_cores, minimum_memory_bytes, typical_free_bytes) = (
+        server.minimum_cores,
+        server.minimum_memory_bytes,
+        server.typical_free_bytes,
+    );
     anyhow::ensure!(
-        options.pipeline.is_none_or(|requested| requested == name),
+        options
+            .pipeline
+            .is_none_or(|requested| requested == pipeline.name),
         "Choose the pipeline for this analysis."
     );
+    let peaks = pipeline.hand_over == nf_core::HandOver::Peaks;
     let mut problems = Vec::new();
     let mut problem = |kind, text: String| problems.push(PipelineProblem { kind, text });
     let samples = sheet_samples(project, analysis, &Default::default())?;
-    let sample_problems = match assay {
-        Assay::Rna => sheet_problems(&samples),
-        Assay::Atac => atac::sheet_problems(&samples),
-    };
-    let read_length = if assay == Assay::Atac && sample_problems.is_empty() {
+    let sample_problems = (pipeline.sheet_problems)(&samples);
+    let read_length = if peaks && sample_problems.is_empty() {
         match atac::read_length(&samples) {
             Ok(length) => Some(length),
             Err(error) => {
@@ -229,26 +214,20 @@ pub(crate) fn prepare(
         problem(Problem::Samples, text);
     }
     if !device.linux {
-        problem(
-            Problem::System,
-            match assay {
-                Assay::Rna => "The full pipeline runs on Intel or AMD Linux servers. Use the quick count on this device.",
-                Assay::Atac => "Find the peaks runs on Intel or AMD Linux servers. Choose a connected server that holds the reads.",
-            }.into(),
-        );
+        problem(Problem::System, pipeline.needs_linux.into());
     }
-    if assay == Assay::Rna && device.cores < MIN_CORES {
+    if server.firm_minimum && device.cores < minimum_cores {
         problem(
             Problem::Cores,
             format!(
-                "This server has {} cores. The full pipeline needs {MIN_CORES}.",
+                "This server has {} cores. The full pipeline needs {minimum_cores}.",
                 device.cores
             ),
         );
     }
-    if assay == Assay::Rna {
+    if server.firm_minimum {
         match device.memory {
-            Some(memory) if memory >= MIN_MEMORY => {}
+            Some(memory) if memory >= minimum_memory_bytes => {}
             memory => problem(
                 Problem::Memory,
                 format!(
@@ -257,7 +236,7 @@ pub(crate) fn prepare(
                         || "Sandhill couldn't read this server's memory.".to_owned(),
                         |bytes| format!("This server has {} of memory.", size(bytes))
                     ),
-                    size(MIN_MEMORY)
+                    size(minimum_memory_bytes)
                 ),
             ),
         }
@@ -302,7 +281,7 @@ pub(crate) fn prepare(
         }
         _ => None,
     };
-    let pipeline = release(assay, container, images.as_deref(), &nextflow_home);
+    let release = release(pipeline, container, images.as_deref(), &nextflow_home);
     let sources = match sources_for(analysis, record) {
         Ok(sources) => Some(sources),
         Err(error) => {
@@ -324,8 +303,7 @@ pub(crate) fn prepare(
         );
     }
     let input_bytes: u64 = samples.iter().map(|sample| sample.bytes).sum();
-    let mut atac_review =
-        (assay == Assay::Atac).then(|| atac::review(sources.as_ref(), &samples, read_length));
+    let mut atac_review = peaks.then(|| atac::review(sources.as_ref(), &samples, read_length));
     if let Some(review) = &mut atac_review
         && (device.cores < minimum_cores
             || device
@@ -378,7 +356,7 @@ pub(crate) fn prepare(
                     files: vec![sources.genome.clone(), sources.annotation.clone()],
                     download_bytes,
                     copy_bytes,
-                    gencode: sources.gencode && assay == Assay::Rna,
+                    gencode: sources.gencode && pipeline.takes_gencode,
                     star_index,
                 }),
                 star,
@@ -389,17 +367,12 @@ pub(crate) fn prepare(
     let building = star == StarUse::Build;
     let mut space = Disks::default();
     let star_room = if building {
-        match assay {
-            Assay::Rna => index::BUILD_BYTES,
-            Assay::Atac => index::BWA_BUILD_BYTES,
-        }
+        pipeline.index.build_bytes
     } else {
         0
     };
-    let (results_multiple, results_extra, work_multiple, work_extra) = match assay {
-        Assay::Rna => (2, 5_000_000_000, 6, 40_000_000_000),
-        Assay::Atac => (1, 4_000_000_000, 5, 1_000_000_000),
-    };
+    let ((results_multiple, results_extra), (work_multiple, work_extra)) =
+        (server.results_room, server.work_room);
     space.add(
         project,
         "Results with alignments",
@@ -417,15 +390,12 @@ pub(crate) fn prepare(
     if let Some(reference) = &reference {
         space.add(
             Path::new(&reference.folder),
-            match assay {
-                Assay::Rna => "Reference and STAR index",
-                Assay::Atac => "Reference and BWA index",
-            },
+            pipeline.index.disk_label,
             reference
                 .download_bytes
                 .saturating_add(reference.copy_bytes)
                 .saturating_add(star_room)
-                .saturating_add(if assay == Assay::Atac {
+                .saturating_add(if server.filtered_annotation {
                     reference.files.get(1).map_or(0, |file| file.bytes)
                 } else {
                     0
@@ -433,7 +403,7 @@ pub(crate) fn prepare(
         )?;
     }
     if let Some(images) = &images {
-        space.add(images, "Tools' images", pipeline.image_download_bytes)?;
+        space.add(images, "Tools' images", release.image_download_bytes)?;
     }
     space.add(&environment, NEXTFLOW.purpose, Spec::needed(&tools))?;
     let space = space.finish();
@@ -451,9 +421,10 @@ pub(crate) fn prepare(
     };
     let download_bytes = tools_download
         .saturating_add(reference.as_ref().map_or(0, |r| r.download_bytes))
-        .saturating_add(pipeline.image_download_bytes);
+        .saturating_add(release.image_download_bytes);
     let files = match &sources {
         Some(sources) => files::render(&files::Inputs {
+            pipeline,
             project,
             analysis_name: &analysis.name,
             samples: &samples,
@@ -483,17 +454,17 @@ pub(crate) fn prepare(
         download_bytes: 0,
         copy_bytes: 0,
         gencode: false,
-        star_index: if assay == Assay::Atac {
+        star_index: if peaks {
             unused_star()
         } else {
             sandhill_proto::PipelineStarIndex {
                 state: PipelineStarIndexState::BuiltByThisRun,
                 folder: String::new(),
-                star_version: PIN.star_version.clone(),
+                star_version: pipeline.index_version().into(),
                 bytes: None,
                 built_on: None,
-                build_bytes: index::BUILD_BYTES,
-                build_seconds: index::BUILD_SECONDS,
+                build_bytes: pipeline.index.build_bytes,
+                build_seconds: pipeline.index.build_seconds,
                 builder: None,
             }
         },
@@ -511,27 +482,12 @@ pub(crate) fn prepare(
         scheduler,
         containers: found,
         tools,
-        pipeline,
+        pipeline: release,
         reference,
         work_folder: work_folder.to_string_lossy().into_owned(),
         space,
         download_bytes,
-        estimated_seconds: Some(match assay {
-            Assay::Rna => estimate(input_bytes, cores_to_use, building),
-            Assay::Atac => {
-                input_bytes
-                    .saturating_mul(1800)
-                    .div_ceil(1_000_000_000)
-                    .saturating_mul(14)
-                    .div_ceil(u64::from(cores_to_use.max(1)))
-                    .max(3600)
-                    + if building {
-                        index::BWA_BUILD_SECONDS
-                    } else {
-                        0
-                    }
-            }
-        }),
+        estimated_seconds: Some((server.estimate)(input_bytes, cores_to_use, building)),
         problems,
         files,
         atac: atac_review,
@@ -600,7 +556,7 @@ mod tests {
     #[test]
     fn the_pinned_images_add_up() {
         let release = release(
-            Assay::Rna,
+            &nf_core::RNASEQ,
             PipelineContainerKind::Docker,
             None,
             Path::new("/nonexistent"),

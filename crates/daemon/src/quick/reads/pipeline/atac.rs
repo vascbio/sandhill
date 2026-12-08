@@ -10,8 +10,9 @@ use sandhill_proto::{
     PipelineStudyStep as Study,
 };
 
+use super::nf_core::ATACSEQ;
 use super::state::Step;
-use super::{Assay, SheetSample, Work, index};
+use super::{SheetSample, Work, index};
 use crate::quick::reads::{Sample as ReadsSample, check, reference};
 use reference::pipeline::Sources;
 
@@ -163,7 +164,7 @@ pub(super) fn review(
         || PipelineBwaIndex {
             state: PipelineStarIndexState::BuiltByThisRun,
             folder: String::new(),
-            version: Assay::Atac.index_version().into(),
+            version: ATACSEQ.index_version().into(),
             bytes: None,
             built_on: None,
             built_by: None,
@@ -174,7 +175,7 @@ pub(super) fn review(
         },
         |sources| {
             index::status_for(
-                Assay::Atac,
+                &ATACSEQ,
                 &sources.release,
                 &sources.genome,
                 &sources.annotation,
@@ -195,6 +196,22 @@ pub(super) fn review(
         mito_name: sources.and_then(reference::atac::mito),
         warnings,
     }
+}
+
+/// Half an hour for each GB of compressed reads on 14 cores, at least an
+/// hour, plus the BWA index once: the review's first estimate.
+pub(super) fn estimate(input_bytes: u64, cores: u32, building: bool) -> u64 {
+    input_bytes
+        .saturating_mul(1800)
+        .div_ceil(1_000_000_000)
+        .saturating_mul(14)
+        .div_ceil(u64::from(cores.max(1)))
+        .max(3600)
+        + if building {
+            index::BWA_BUILD_SECONDS
+        } else {
+            0
+        }
 }
 
 pub(super) fn classify(process: &str) -> Option<Step> {

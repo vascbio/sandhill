@@ -1,0 +1,456 @@
+//! One record for each pinned nf-core pipeline: its pin, sample sheet,
+//! settings, step table, aligner index, server lines, hand-over and the
+//! words that differ. The runner asks the record what to do and never
+//! which pipeline it is running, so a third pipeline is a third record
+//! here (with its pin, sheet writer, step table and readers beside it).
+//!
+//! Two kinds of hand-over exist, and they set the page's shape: a gene
+//! count table (nf-core/rnaseq) or peaks with their regions and counts
+//! (nf-core/atacseq). Where the runner differs by that, it asks
+//! [`Pipeline::hand_over`]; everything else is a field of the record.
+
+use std::path::Path;
+use std::sync::LazyLock;
+
+use anyhow::{Context, Result};
+use sandhill_proto::{
+    GuidedKind, PipelineAlignments, PipelineName, PipelinePlan, PipelineSetupStep as Setup,
+    PipelineStage, PipelineStudyStep as Study,
+};
+
+use super::state::Step;
+use super::{ATAC_PIN, PIN, Pin, SheetSample, Work, atac, files, index, outputs};
+use crate::quick::reads::reference::pipeline as sources;
+
+/// What a pipeline hands to the Guide when it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HandOver {
+    /// One gene count table; Read quality from nf-core's own numbers.
+    Counts,
+    /// Peaks, the regions they make up and the counts in them.
+    Peaks,
+}
+
+/// The aligner index a pipeline builds once and Sandhill keeps.
+pub(crate) struct Index {
+    /// Its name in the words: "STAR", "BWA".
+    pub tool: &'static str,
+    /// nf-core's folder under `genome/index/` and the start of its
+    /// parameter: `star` and `star_index`.
+    pub dir: &'static str,
+    /// Its version in the pin.
+    pub version: fn(&Pin) -> &str,
+    /// The receipt beside a kept index.
+    pub receipt: &'static str,
+    /// nf-core's step that builds it.
+    pub step: &'static str,
+    /// Room and time to build it (estimates until a run measures them).
+    pub build_bytes: u64,
+    pub build_seconds: u64,
+    /// Endings of the files a finished build must have, each not empty.
+    pub files: &'static [&'static str],
+    /// A kept index serves only runs of the commit that built it.
+    pub same_commit_only: bool,
+    /// The receipt names the analysis that built it.
+    pub names_builder: bool,
+    /// A run that uses a kept index still asks nf-core to save the
+    /// reference (the genome copy Motifs reads).
+    pub save_reference_always: bool,
+    /// The index is kept as soon as nf-core has saved it, while the run
+    /// goes on, not only when it ends.
+    pub keep_while_running: bool,
+    /// The page's stage and lines while waiting for, building and keeping it.
+    pub waiting_stage: PipelineStage,
+    pub waiting: Setup,
+    pub building: Setup,
+    pub keeping: Setup,
+    /// The review's line for the reference folder's disk.
+    pub disk_label: &'static str,
+}
+
+/// What a server needs, and the review's room and time.
+pub(crate) struct Server {
+    pub minimum_cores: u32,
+    pub minimum_memory_bytes: u64,
+    pub typical_free_bytes: u64,
+    /// The minimums are settled: a server under them can't start. When not,
+    /// they are a first estimate and the review only warns.
+    pub firm_minimum: bool,
+    /// Room for the results and for the work folder: bytes for each byte
+    /// of reads, plus a fixed amount.
+    pub results_room: (u64, u64),
+    pub work_room: (u64, u64),
+    /// The reference folder also keeps a filtered copy of the annotation.
+    pub filtered_annotation: bool,
+    /// Seconds for this many bytes of reads on this many cores, with or
+    /// without building the index.
+    pub estimate: fn(u64, u32, bool) -> u64,
+}
+
+/// One pinned nf-core pipeline.
+pub(crate) struct Pipeline {
+    pub name: PipelineName,
+    /// The Guide that runs it.
+    pub kind: GuidedKind,
+    pin: &'static LazyLock<Pin>,
+    /// The start of every step's name in Nextflow: `NFCORE_ATACSEQ:`.
+    pub process_prefix: &'static str,
+    pub hand_over: HandOver,
+    /// The job's title, which also finds its jobs.
+    pub title: &'static str,
+    pub continue_label: &'static str,
+    /// How the run script and the review name the settings.
+    pub script_settings: &'static str,
+    pub review_settings: &'static str,
+    /// The review's problem on a device that isn't Intel or AMD Linux.
+    pub needs_linux: &'static str,
+    /// What the log says when Nextflow can't load the pinned code.
+    pub load_failure: Option<&'static str>,
+    /// The sample sheet, and what nf-core's sheet checker would refuse.
+    pub sheet: fn(&[SheetSample]) -> String,
+    pub sheet_problems: fn(&[SheetSample]) -> Vec<String>,
+    /// params.yaml's lines after the sheet, the output and the genome.
+    pub settings: fn(&files::Inputs) -> Result<String>,
+    /// nf-core puts `multiqc_title` inside a shell command line.
+    pub title_in_shell: bool,
+    /// The pinned code needs Nextflow's strict syntax parser.
+    pub strict_syntax: bool,
+    /// nf-core's `gencode` switch applies (GENCODE's transcript names).
+    pub takes_gencode: bool,
+    /// The step table: which row a step of nf-core's default route is.
+    pub classify: fn(&str) -> Option<Step>,
+    /// The steps every sample finishes; once all are done it is Done.
+    pub sample_ends: &'static [&'static str],
+    /// The rows for the whole study, with or without group tracks.
+    pub study_steps: fn(bool) -> &'static [Study],
+    /// The sample a step's tag belongs to.
+    pub sample_for_tag: for<'a> fn(&str, &'a [SheetSample], &'a [String]) -> Option<&'a str>,
+    /// The sheet numbers replicates within a group, so they close up when
+    /// a sample is left out, and earlier results move aside first.
+    pub numbers_replicates: bool,
+    /// nf-core makes one track for each group, which can be skipped.
+    pub group_tracks: bool,
+    /// The reads' recorded checksums are checked before Nextflow starts.
+    pub checks_reads: bool,
+    /// Sandhill prepares reference files of its own before Nextflow starts.
+    pub(in crate::quick::reads) prepare_reference: Option<super::run::PrepareReference>,
+    /// The page shows Installing Nextflow as done when it was ready.
+    pub shows_ready_tools: bool,
+    pub index: Index,
+    pub server: Server,
+    /// nf-core's table of counts as handed over, and its MultiQC page.
+    pub counts: &'static str,
+    pub multiqc: &'static str,
+    /// What a finished run hands over, and what a failed one still reads.
+    pub(in crate::quick::reads) finish: super::run::Finish,
+    pub(in crate::quick::reads) after_failure: Option<super::run::AfterFailure>,
+    /// The alignments the run keeps, and their folder under the results.
+    pub alignments: fn(&Path, &Work) -> Option<PipelineAlignments>,
+    pub alignments_folder: &'static str,
+}
+
+impl PartialEq for Pipeline {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for Pipeline {}
+
+impl std::fmt::Debug for Pipeline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.pin().name)
+    }
+}
+
+impl Pipeline {
+    pub(crate) fn pin(&self) -> &'static Pin {
+        LazyLock::force(self.pin)
+    }
+
+    pub(crate) fn index_version(&self) -> &'static str {
+        (self.index.version)(self.pin())
+    }
+
+    /// The kept index's folder in the release folder:
+    /// `bwa-0.7.19-atacseq-2.2.0dev`.
+    pub(crate) fn index_name(&self) -> String {
+        format!(
+            "{}-{}-{}-{}",
+            self.index.dir,
+            self.index_version(),
+            self.pin().name.trim_start_matches("nf-core/"),
+            self.pin().release,
+        )
+    }
+}
+
+/// Every pinned pipeline.
+pub(crate) static ALL: [&Pipeline; 2] = [&RNASEQ, &ATACSEQ];
+
+/// The pipeline a Guide runs.
+pub(crate) fn for_kind(kind: GuidedKind) -> Option<&'static Pipeline> {
+    ALL.into_iter().find(|pipeline| pipeline.kind == kind)
+}
+
+/// The pipeline a review was made for, by the release it names. A review
+/// with no known release name is nf-core/atacseq's when it has an ATAC
+/// review, as before the records.
+pub(crate) fn for_plan(plan: &PipelinePlan) -> &'static Pipeline {
+    ALL.into_iter()
+        .find(|pipeline| pipeline.pin().name == plan.pipeline.name)
+        .unwrap_or(if plan.atac.is_some() {
+            &ATACSEQ
+        } else {
+            &RNASEQ
+        })
+}
+
+/// The pipeline a step belongs to, by its name; nf-core/rnaseq's when the
+/// name has no known start.
+pub(crate) fn for_process(process: &str) -> &'static Pipeline {
+    ALL.into_iter()
+        .find(|pipeline| process.starts_with(pipeline.process_prefix))
+        .unwrap_or(&RNASEQ)
+}
+
+/// The pipeline whose jobs have this title.
+pub(crate) fn for_title(title: &str) -> Option<&'static Pipeline> {
+    ALL.into_iter().find(|pipeline| pipeline.title == title)
+}
+
+fn star_version(pin: &Pin) -> &str {
+    &pin.star_version
+}
+
+fn bwa_version(pin: &Pin) -> &str {
+    &pin.bwa_version
+}
+
+fn rnaseq_study(_group_tracks_skipped: bool) -> &'static [Study] {
+    &[
+        Study::AddingUpCounts,
+        Study::ComparingSamples,
+        Study::MakingReport,
+    ]
+}
+
+fn atacseq_study(group_tracks_skipped: bool) -> &'static [Study] {
+    if group_tracks_skipped {
+        &[
+            Study::ConsensusRegions,
+            Study::ComparingSamples,
+            Study::MakingReport,
+        ]
+    } else {
+        &[
+            Study::GroupTracks,
+            Study::ConsensusRegions,
+            Study::ComparingSamples,
+            Study::MakingReport,
+        ]
+    }
+}
+
+fn rnaseq_sample<'a>(tag: &str, _: &'a [SheetSample], names: &'a [String]) -> Option<&'a str> {
+    super::sample_of(tag, names)
+}
+
+/// nf-core/atacseq tags a step with `GROUP_REP1`, and a sample's
+/// separate runs with `_T1`, `_T2`… after it.
+fn atacseq_sample<'a>(tag: &str, active: &'a [SheetSample], _: &'a [String]) -> Option<&'a str> {
+    let tag = tag.trim();
+    let stem = tag
+        .rsplit_once("_T")
+        .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(tag, |(id, _)| id);
+    active.iter().find_map(|sample| {
+        sample
+            .atac
+            .as_ref()
+            .filter(|row| row.pipeline_sample() == stem)
+            .map(|_| sample.name.as_str())
+    })
+}
+
+fn rnaseq_settings(inputs: &files::Inputs) -> Result<String> {
+    let mut text = format!("gtf: {}\n", files::yaml_path(inputs.gtf)?);
+    if inputs.gencode {
+        text.push_str("gencode: true\n");
+    }
+    Ok(text)
+}
+
+fn atacseq_settings(inputs: &files::Inputs) -> Result<String> {
+    Ok(files::atac_params(
+        inputs.atac.context("The ATAC review is missing.")?,
+    ))
+}
+
+/// nf-core/rnaseq 3.28.0: STAR and Salmon, a gene count table.
+pub(crate) static RNASEQ: Pipeline = Pipeline {
+    name: PipelineName::Rnaseq,
+    kind: GuidedKind::BulkRnaseq,
+    pin: &PIN,
+    process_prefix: "NFCORE_RNASEQ:",
+    hand_over: HandOver::Counts,
+    title: "Full pipeline",
+    continue_label: "Continue Counting",
+    script_settings: "nf-core's default settings",
+    review_settings: "nf-core's default settings",
+    needs_linux: "The full pipeline runs on Intel or AMD Linux servers. Use the quick count on this device.",
+    load_failure: None,
+    sheet: files::rnaseq_sheet,
+    sheet_problems: super::sheet_problems,
+    settings: rnaseq_settings,
+    title_in_shell: false,
+    strict_syntax: false,
+    takes_gencode: true,
+    classify: super::state::classify,
+    sample_ends: &[
+        "SALMON_QUANT",
+        "PICARD_MARKDUPLICATES",
+        "QUALIMAP_RNASEQ",
+        "RSEQC_READDISTRIBUTION",
+    ],
+    study_steps: rnaseq_study,
+    sample_for_tag: rnaseq_sample,
+    numbers_replicates: false,
+    group_tracks: false,
+    checks_reads: false,
+    prepare_reference: None,
+    shows_ready_tools: false,
+    index: Index {
+        tool: "STAR",
+        dir: "star",
+        version: star_version,
+        receipt: sources::STAR_RECEIPT,
+        step: "STAR_GENOMEGENERATE",
+        build_bytes: index::BUILD_BYTES,
+        build_seconds: index::BUILD_SECONDS,
+        files: &[],
+        same_commit_only: false,
+        names_builder: false,
+        save_reference_always: false,
+        keep_while_running: false,
+        waiting_stage: PipelineStage::WaitingForStarIndex,
+        waiting: Setup::WaitingForStarIndex,
+        building: Setup::BuildingStarIndex,
+        keeping: Setup::KeepingStarIndex,
+        disk_label: "Reference and STAR index",
+    },
+    server: Server {
+        minimum_cores: super::plan::MIN_CORES,
+        minimum_memory_bytes: super::plan::MIN_MEMORY,
+        typical_free_bytes: super::plan::TYPICAL_FREE,
+        firm_minimum: true,
+        results_room: (2, 5_000_000_000),
+        work_room: (6, 40_000_000_000),
+        filtered_annotation: false,
+        estimate: super::plan::estimate,
+    },
+    counts: sandhill_proto::PIPELINE_COUNTS,
+    multiqc: sandhill_proto::PIPELINE_MULTIQC,
+    finish: super::run::rnaseq_finish,
+    after_failure: None,
+    alignments: outputs::rnaseq_alignments,
+    alignments_folder: "star_salmon",
+};
+
+/// nf-core/atacseq 2.2.0dev: BWA and MACS3 narrow peaks, the regions and
+/// their counts.
+pub(crate) static ATACSEQ: Pipeline = Pipeline {
+    name: PipelineName::Atacseq,
+    kind: GuidedKind::BulkAtacseq,
+    pin: &ATAC_PIN,
+    process_prefix: "NFCORE_ATACSEQ:",
+    hand_over: HandOver::Peaks,
+    title: "Find the peaks",
+    continue_label: "Continue Finding Peaks",
+    script_settings: "nf-core's defaults with narrow peaks",
+    review_settings: "nf-core's default settings, with narrow peaks",
+    needs_linux: "Find the peaks runs on Intel or AMD Linux servers. Choose a connected server that holds the reads.",
+    load_failure: Some("Nextflow couldn't load the pinned ATAC-seq pipeline or its plugin."),
+    sheet: files::atacseq_sheet,
+    sheet_problems: atac::sheet_problems,
+    settings: atacseq_settings,
+    title_in_shell: true,
+    strict_syntax: true,
+    takes_gencode: false,
+    classify: atac::classify,
+    sample_ends: &[
+        "MERGED_LIBRARY_ATAQV_ATAQV",
+        "MERGED_LIBRARY_PICARD_COLLECTMULTIPLEMETRICS",
+        "DEEPTOOLS_PLOTPROFILE",
+        "MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT",
+    ],
+    study_steps: atacseq_study,
+    sample_for_tag: atacseq_sample,
+    numbers_replicates: true,
+    group_tracks: true,
+    checks_reads: true,
+    prepare_reference: Some(super::run::prepare_atac_reference),
+    shows_ready_tools: true,
+    index: Index {
+        tool: "BWA",
+        dir: "bwa",
+        version: bwa_version,
+        receipt: sources::BWA_RECEIPT,
+        step: "BWA_INDEX",
+        build_bytes: index::BWA_BUILD_BYTES,
+        build_seconds: index::BWA_BUILD_SECONDS,
+        files: &[".amb", ".ann", ".bwt", ".pac", ".sa"],
+        same_commit_only: true,
+        names_builder: true,
+        save_reference_always: true,
+        keep_while_running: true,
+        waiting_stage: PipelineStage::WaitingForBwaIndex,
+        waiting: Setup::WaitingForBwaIndex,
+        building: Setup::BuildingBwaIndex,
+        keeping: Setup::KeepingBwaIndex,
+        disk_label: "Reference and BWA index",
+    },
+    server: Server {
+        minimum_cores: 8,
+        minimum_memory_bytes: 32_000_000_000,
+        typical_free_bytes: 200_000_000_000,
+        firm_minimum: false,
+        results_room: (1, 4_000_000_000),
+        work_room: (5, 1_000_000_000),
+        filtered_annotation: true,
+        estimate: atac::estimate,
+    },
+    counts: sandhill_proto::ATAC_COUNTS,
+    multiqc: sandhill_proto::ATAC_MULTIQC,
+    finish: super::run::atacseq_finish,
+    after_failure: Some(super::run::atacseq_after_failure),
+    alignments: super::atac_outputs::alignments,
+
+    alignments_folder: "bwa",
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_record_is_found_by_its_kind_title_steps_and_release() {
+        for pipeline in ALL {
+            assert_eq!(for_kind(pipeline.kind), Some(pipeline));
+            assert_eq!(for_title(pipeline.title), Some(pipeline));
+            assert_eq!(
+                for_process(&format!(
+                    "{}PREPARE_GENOME:GUNZIP_FASTA",
+                    pipeline.process_prefix
+                )),
+                pipeline
+            );
+        }
+        assert_eq!(for_kind(GuidedKind::SingleCell), None);
+        assert_eq!(for_title("Count the reads"), None);
+        assert_eq!(for_process("STAR_ALIGN"), &RNASEQ);
+        let names: std::collections::BTreeSet<_> =
+            ALL.iter().map(|pipeline| pipeline.index_name()).collect();
+        assert_eq!(names.len(), ALL.len(), "each record keeps its own index");
+    }
+}

@@ -12,8 +12,9 @@ use sandhill_proto::{
 };
 
 use super::events::{Progress, Task, TaskState};
+use super::nf_core::{self, HandOver, Pipeline};
 use super::state::stage_for_process;
-use super::{ATAC_PIN, Assay, PIN, SheetSample, Work, atac};
+use super::{SheetSample, Work, atac};
 use crate::quick::reads::failure as reads_failure;
 use crate::quick::reads::plan::size;
 use crate::quick::reads::reference::{DownloadConnection, DownloadFailed, pipeline::Sources};
@@ -89,7 +90,7 @@ fn doing(process: &str) -> &'static str {
 }
 
 pub(super) fn restarted(
-    assay: Assay,
+    pipeline: &Pipeline,
     done: usize,
     total: usize,
     restarted: bool,
@@ -102,12 +103,12 @@ pub(super) fn restarted(
     issue(
         Kind::Restarted,
         format!("The full pipeline stopped {when}. {done} of {total} samples are done."),
-        format!("{} reuses the finished steps.", assay.continue_label()),
+        format!("{} reuses the finished steps.", pipeline.continue_label),
         &[Continue],
     )
 }
 
-pub(super) fn disk(assay: Assay, path: &Path, free: u64) -> PipelineFailure {
+pub(super) fn disk(pipeline: &Pipeline, path: &Path, free: u64) -> PipelineFailure {
     issue(
         Kind::Disk,
         format!(
@@ -117,7 +118,7 @@ pub(super) fn disk(assay: Assay, path: &Path, free: u64) -> PipelineFailure {
         format!(
             "Free some space on the disk with {}, then {}.",
             path.display(),
-            assay.continue_label(),
+            pipeline.continue_label,
         ),
         &[FreeSpace, Continue],
     )
@@ -403,9 +404,9 @@ pub(crate) fn image(
     // The step that needed it, else the pinned image's first step.
     let step = process.map(|p| last(p).to_owned()).or_else(|| {
         let url = url?;
-        PIN.images
+        nf_core::ALL
             .iter()
-            .chain(ATAC_PIN.images.iter())
+            .flat_map(|pipeline| pipeline.pin().images.iter())
             .find(|image| {
                 url.contains(image.singularity.as_str())
                     || image.singularity.contains(url)
@@ -537,20 +538,24 @@ fn docker_pull(process: &str, text: &str) -> Option<PipelineFailure> {
     Some(image(Some(process), url, registry_reason(text, None)))
 }
 
-pub(super) fn tools(assay: Assay, detail: &str) -> PipelineFailure {
+pub(super) fn tools(pipeline: &Pipeline, detail: &str) -> PipelineFailure {
     issue(
         Kind::Tools,
         detail.to_owned(),
         format!(
             "Check and repair sandhill-nextflow, then {}.",
-            assay.continue_label()
+            pipeline.continue_label
         ),
         &[RepairTools, Continue],
     )
 }
 
-pub(super) fn reference(assay: Assay, sources: &Sources, error: &anyhow::Error) -> PipelineFailure {
-    let resume = assay.continue_label();
+pub(super) fn reference(
+    pipeline: &Pipeline,
+    sources: &Sources,
+    error: &anyhow::Error,
+) -> PipelineFailure {
+    let resume = pipeline.continue_label;
     let folder = sources.release.join("sources");
     // Writing the download into the folder can fail inside the download
     // too: a folder problem wins, since sending would fail the same way.
@@ -751,10 +756,6 @@ const NETWORK_WORDS: &[&str] = &[
     "UnknownHostException",
     "Connection refused",
     "Connection timed out",
-    "Cannot find `nf-core/rnaseq`",
-    "Unknown project `nf-core/rnaseq`",
-    "Cannot find `nf-core/atacseq`",
-    "Unknown project `nf-core/atacseq`",
     "Plugin with id",
     "Cannot download plugin",
     "Remote resource not found",
@@ -764,13 +765,22 @@ const NETWORK_WORDS: &[&str] = &[
     "Cannot read project manifest",
 ];
 
+/// Nextflow couldn't fetch a pinned pipeline's code: it names the pipeline.
+fn unreachable_pipeline(log: &str) -> bool {
+    nf_core::ALL.iter().any(|pipeline| {
+        let name = &pipeline.pin().name;
+        log.contains(&format!("Cannot find `{name}`"))
+            || log.contains(&format!("Unknown project `{name}`"))
+    })
+}
+
 /// Steps that failed for good in this attempt, each in plain words. When
 /// none did, Nextflow's own words decide.
 pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<PipelineFailure> {
     let all = super::names(work);
     let active = work.active_samples();
-    let assay = work.assay();
-    let is_atac = assay == Assay::Atac;
+    let pipeline = work.pipeline();
+    let peaks = pipeline.hand_over == HandOver::Peaks;
     let pulled = pull_failure(log);
     let mut found = Vec::new();
     let failed: Vec<&Task> = progress
@@ -805,7 +815,7 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             issue.actions.push(ShowStepLog);
             issue
         } else if matches!(exit, 137 | 140) || MEMORY_WORDS.iter().any(|w| text.contains(w)) {
-            if is_atac && atac::group_track(&task.process) {
+            if pipeline.group_tracks && atac::group_track(&task.process) {
                 let group = active
                     .iter()
                     .filter_map(|sample| sample.atac.as_ref())
@@ -835,7 +845,7 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
                 )
             }
         } else if text.contains("No space left on device") {
-            let mut issue = disk(assay, &work.work_folder, 0);
+            let mut issue = disk(pipeline, &work.work_folder, 0);
             issue.message = "The disk with the work folder filled up.".into();
             issue
         } else if let Some(pull) = docker_pull(&task.process, &text).or_else(|| {
@@ -844,7 +854,7 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
                 .filter(|pull| pull.step.as_deref() == Some(last(&task.process)))
         }) {
             pull
-        } else if is_atac
+        } else if peaks
             && sample.is_some()
             && ((text.to_ascii_lowercase().contains("no peaks")
                 && last(&task.process) == "MACS3_CALLPEAK")
@@ -873,7 +883,7 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             issue
         } else if let Some(sample) = sample.filter(|_| {
             last(&task.process) == "FQ_LINT"
-                || (is_atac
+                || (peaks
                     && last(&task.process) == "TRIMGALORE"
                     && (text.contains("FASTQ format")
                         || text.contains("unexpected end of file")
@@ -905,8 +915,8 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             }
             issue
         };
-        if is_atac {
-            atac_words(&mut issue);
+        if peaks {
+            peaks_words(pipeline, &mut issue);
         }
         if !found.contains(&issue) {
             found.push(issue);
@@ -921,20 +931,17 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
         let mut issue = containers(work.container.kind.name());
         issue.message.push_str(&format!(" {detail}"));
         issue
-    } else if is_atac
-        && (log.contains("Script compilation error")
+    } else if let Some(words) = pipeline.load_failure.filter(|_| {
+        log.contains("Script compilation error")
             || log.contains("Unexpected input")
             || log.contains("Unable to load plugin")
-            || log.contains("No such function") && log.contains("plugin"))
-    {
-        tools(
-            Assay::Atac,
-            "Nextflow couldn't load the pinned ATAC-seq pipeline or its plugin.",
-        )
-    } else if NETWORK_WORDS.iter().any(|w| log.contains(w)) {
+            || log.contains("No such function") && log.contains("plugin")
+    }) {
+        tools(pipeline, words)
+    } else if NETWORK_WORDS.iter().any(|w| log.contains(w)) || unreachable_pipeline(log) {
         network()
     } else if log.contains("JAVA_HOME") || log.contains("Cannot find Java") {
-        tools(assay, "Nextflow couldn't start its Java.")
+        tools(pipeline, "Nextflow couldn't start its Java.")
     } else if log.contains("Process requirement exceeds available memory") {
         memory(
             "NEXTFLOW",
@@ -952,13 +959,14 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             .unwrap_or_default();
         other(&line)
     };
-    if is_atac {
-        atac_words(&mut issue);
+    if peaks {
+        peaks_words(pipeline, &mut issue);
     }
     vec![issue]
 }
 
-pub(super) fn atac_words(issue: &mut PipelineFailure) {
+/// A peaks run has no quick count to fall back on, and its own Continue.
+pub(super) fn peaks_words(pipeline: &Pipeline, issue: &mut PipelineFailure) {
     if issue.actions.contains(&UseQuickCount) {
         issue.actions.retain(|action| *action != UseQuickCount);
         issue.advice = match issue.kind {
@@ -972,7 +980,7 @@ pub(super) fn atac_words(issue: &mut PipelineFailure) {
     }
     issue.advice = issue
         .advice
-        .replace(Assay::Rna.continue_label(), Assay::Atac.continue_label());
+        .replace(nf_core::RNASEQ.continue_label, pipeline.continue_label);
 }
 
 #[cfg(test)]
@@ -1043,7 +1051,7 @@ mod tests {
                 problem: ConnectionProblem::Refused,
                 attempts: 3,
             });
-        let issue = reference(Assay::Atac, &sources, &network);
+        let issue = reference(&nf_core::ATACSEQ, &sources, &network);
         assert_eq!(issue.kind, Kind::Reference);
         assert_eq!(
             issue.message,
@@ -1064,11 +1072,11 @@ mod tests {
                 sources.release.join("sources").display(),
             )
         );
-        let issue = reference(Assay::Rna, &sources, &network);
+        let issue = reference(&nf_core::RNASEQ, &sources, &network);
         assert!(issue.advice.ends_with("Then select Continue Counting."));
 
         let disk = io::Error::from(io::ErrorKind::StorageFull).into();
-        let issue = reference(Assay::Rna, &sources, &disk);
+        let issue = reference(&nf_core::RNASEQ, &sources, &disk);
         assert_eq!(
             issue.advice,
             "Check that the folder is there, that you can write to it and that it has room, then select Continue Counting."
@@ -1076,7 +1084,7 @@ mod tests {
         assert_eq!(issue.actions, vec![ChangeReferenceFolder, Continue]);
         // Not a download: preparing ATAC-seq's own files, for one.
         let other = anyhow::anyhow!("The reference genome has no bases MACS3 can use.");
-        let issue = reference(Assay::Atac, &sources, &other);
+        let issue = reference(&nf_core::ATACSEQ, &sources, &other);
         assert_eq!(
             issue.advice,
             "Show Log has details. Once you have fixed the problem, select Continue Finding Peaks."
@@ -1116,7 +1124,7 @@ mod tests {
             )
             .into(),
         ] {
-            let issue = reference(Assay::Atac, &sources, &failed(cause));
+            let issue = reference(&nf_core::ATACSEQ, &sources, &failed(cause));
             assert_eq!(
                 issue.actions,
                 vec![DownloadAndSend, ChangeReferenceFolder, Continue]
@@ -1143,7 +1151,7 @@ mod tests {
             .set_len(sources.annotation.bytes)
             .unwrap();
         let broke = failed(io::Error::from(io::ErrorKind::ConnectionReset).into());
-        let issue = reference(Assay::Rna, &sources, &broke);
+        let issue = reference(&nf_core::RNASEQ, &sources, &broke);
         assert!(
             issue.advice.starts_with(
                 "Download on This Mac and Send brings the missing files from this Mac (846 MB). Or put the files (GRCh38.primary_assembly.genome.fa.gz) in "
@@ -1155,7 +1163,11 @@ mod tests {
         // Writing the download into a full or locked folder: sending would
         // fail the same way.
         for kind in [io::ErrorKind::StorageFull, io::ErrorKind::PermissionDenied] {
-            let issue = reference(Assay::Atac, &sources, &failed(io::Error::from(kind).into()));
+            let issue = reference(
+                &nf_core::ATACSEQ,
+                &sources,
+                &failed(io::Error::from(kind).into()),
+            );
             assert_eq!(issue.actions, vec![ChangeReferenceFolder, Continue]);
             assert!(issue.advice.starts_with("Check that the folder is there"));
         }
@@ -1183,7 +1195,7 @@ mod tests {
         assert_eq!(issue.actions, vec![UseQuickCount, OtherServer]);
         assert_eq!(issue.step.as_deref(), Some("STAR_ALIGN"));
         assert_eq!(
-            disk(Assay::Rna, Path::new("/scratch/work"), 20_000_000_000).message,
+            disk(&nf_core::RNASEQ, Path::new("/scratch/work"), 20_000_000_000).message,
             "Stopped: the disk with the work folder has 20 GB left."
         );
     }

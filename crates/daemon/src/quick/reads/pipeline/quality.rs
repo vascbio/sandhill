@@ -576,7 +576,8 @@ pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep])
             )
         });
     let short: String = record.commit.chars().take(7).collect();
-    let pin = &*super::PIN;
+    // The counts route's methods: nf-core/rnaseq's record.
+    let pin = super::nf_core::RNASEQ.pin();
     let mut text = format!(
         "Reads were processed with {} {} (commit {short}) with nf-core's default settings, using Nextflow {}{container}. Trim Galore trimmed the reads, STAR {} aligned them to {source}, and Salmon {} quantified transcripts from the alignments; tximport summed transcript estimates to genes using length-scaled TPM. Gene counts are estimates rounded to whole numbers. Software versions and the exact parameters are in results/pipeline/pipeline_info.",
         record.name, record.release, record.nextflow_version, pin.star_version, pin.salmon_version,

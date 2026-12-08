@@ -126,7 +126,7 @@ pub(super) fn test_plan(
         containers: containers::choose(vec![apptainer()]),
         tools: tools_plan(prefix),
         pipeline: plan::release(
-            Assay::Rna,
+            &nf_core::RNASEQ,
             PipelineContainerKind::Apptainer,
             None,
             &root.join("nextflow-home"),
@@ -180,6 +180,7 @@ pub(super) fn approve(
     let work_folder = project.join(sandhill_proto::PIPELINE_FOLDER).join("work");
     let star = StarUse::Build;
     let mut files = files::render(&files::Inputs {
+        pipeline: &nf_core::RNASEQ,
         project,
         analysis_name: &analysis.name,
         samples: &samples,
@@ -739,7 +740,7 @@ fn the_star_index_is_kept_once_and_found_again() {
     let built = root.join("work/ab/cdef/star");
     fs::create_dir_all(&built).unwrap();
     fs::write(built.join("SA"), "index").unwrap();
-    let saved = index::saved_copy(Assay::Rna, &project);
+    let saved = index::saved_copy(&nf_core::RNASEQ, &project);
     fs::create_dir_all(&saved).unwrap();
     fs::write(saved.join("SA"), "wrong!").unwrap();
     let (genome, gtf) = (file("genome.fa.gz"), file("genes.gtf.gz"));
@@ -747,7 +748,7 @@ fn the_star_index_is_kept_once_and_found_again() {
     let check = || Ok(());
     assert!(
         index::keep(
-            Assay::Rna,
+            &nf_core::RNASEQ,
             &project,
             &release,
             &built,
@@ -762,7 +763,7 @@ fn the_star_index_is_kept_once_and_found_again() {
     );
     fs::write(saved.join("SA"), "index").unwrap();
     let kept = index::keep(
-        Assay::Rna,
+        &nf_core::RNASEQ,
         &project,
         &release,
         &built,
@@ -775,18 +776,20 @@ fn the_star_index_is_kept_once_and_found_again() {
     .unwrap();
     assert_eq!(kept, release.join("star-2.7.11b-rnaseq-3.28.0"));
     assert_eq!(
-        index::receipt(Assay::Rna, &kept).unwrap().build_seconds,
+        index::receipt(&nf_core::RNASEQ, &kept)
+            .unwrap()
+            .build_seconds,
         Some(3840)
     );
     assert!(!saved.exists(), "moved, not copied, on one disk");
     assert_eq!(fs::read_to_string(kept.join("index/SA")).unwrap(), "index");
-    assert!(index::kept(Assay::Rna, &release, &genome, &gtf).is_some());
+    assert!(index::kept(&nf_core::RNASEQ, &release, &genome, &gtf).is_some());
     // A continued run saves it into the results again: that copy goes.
     fs::create_dir_all(&saved).unwrap();
     fs::write(saved.join("SA"), "index").unwrap();
     assert_eq!(
         index::keep(
-            Assay::Rna,
+            &nf_core::RNASEQ,
             &project,
             &release,
             &built,
@@ -808,13 +811,13 @@ fn the_star_index_is_kept_once_and_found_again() {
         ..gtf.clone()
     };
     assert!(
-        index::kept(Assay::Rna, &release, &genome, &other).is_none(),
+        index::kept(&nf_core::RNASEQ, &release, &genome, &other).is_none(),
         "another GTF builds anew"
     );
     // A run building the index holds its lock: another review says so,
     // and names the analysis once the run has named itself.
     fs::remove_dir_all(&kept).unwrap();
-    let building = index::build_lock(Assay::Rna, &release, false).unwrap();
+    let building = index::build_lock(&nf_core::RNASEQ, &release, false).unwrap();
     let status = index::status(&release, &genome, &gtf);
     assert_eq!(status.state, PipelineStarIndexState::BuildingElsewhere);
     assert_eq!(status.builder, None);
@@ -822,13 +825,13 @@ fn the_star_index_is_kept_once_and_found_again() {
     let status = index::status(&release, &genome, &gtf);
     assert_eq!(status.builder.as_deref(), Some("Time course"));
     assert_eq!(
-        index::builder(Assay::Rna, &release).unwrap().project,
+        index::builder(&nf_core::RNASEQ, &release).unwrap().project,
         root.join("Time course").to_string_lossy()
     );
     drop(building);
     // Free again: the name in the lock's file is no longer read.
     let deadline = Instant::now() + Duration::from_secs(5);
-    while index::builder(Assay::Rna, &release).is_some() {
+    while index::builder(&nf_core::RNASEQ, &release).is_some() {
         assert!(Instant::now() < deadline, "the released lock names no one");
         std::thread::sleep(Duration::from_millis(20));
     }

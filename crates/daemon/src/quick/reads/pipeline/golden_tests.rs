@@ -1,15 +1,13 @@
 //! What the two pinned pipelines write and say, recorded in
 //! `tests/fixtures/pipeline/golden.txt` before the runner became one
-//! record per pipeline. Any change to these files, names or words shows
-//! here. `SANDHILL_WRITE_GOLDEN=1` rewrites the record after a change that
-//! is meant.
+//! record per pipeline, and unchanged since. Any change to these files,
+//! names or words shows here. `SANDHILL_WRITE_GOLDEN=1` rewrites the
+//! record after a change that is meant.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use sandhill_proto::{
-    AtacAssignment, AtacReferenceFile, AtacSample, PipelineContainerKind,
-};
+use sandhill_proto::{AtacAssignment, AtacReferenceFile, AtacSample, PipelineContainerKind};
 
 use super::*;
 
@@ -77,7 +75,12 @@ fn review(samples: &[SheetSample]) -> sandhill_proto::AtacReview {
     review
 }
 
-fn render_all(out: &mut String, samples: &[SheetSample], atac: Option<&sandhill_proto::AtacReview>) {
+fn render_all(
+    out: &mut String,
+    pipeline: &'static nf_core::Pipeline,
+    samples: &[SheetSample],
+    atac: Option<&sandhill_proto::AtacReview>,
+) {
     let kept = StarUse::Use {
         folder: "/refs/human-50/kept-index".into(),
     };
@@ -87,10 +90,15 @@ fn render_all(out: &mut String, samples: &[SheetSample], atac: Option<&sandhill_
             PipelineContainerKind::Apptainer,
             Some(Path::new("/refs/images")),
         ),
-        (&kept, PipelineContainerKind::Singularity, Some(Path::new("/refs/images"))),
+        (
+            &kept,
+            PipelineContainerKind::Singularity,
+            Some(Path::new("/refs/images")),
+        ),
         (&kept, PipelineContainerKind::Docker, None),
     ] {
         let inputs = files::Inputs {
+            pipeline,
             project: Path::new("/data/Treated vs control"),
             analysis_name: "Treated \"vs\" $control",
             samples,
@@ -104,24 +112,30 @@ fn render_all(out: &mut String, samples: &[SheetSample], atac: Option<&sandhill_
             container,
             images,
             work_folder: Path::new("/scratch/me/work"),
-            tools: Path::new("/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow"),
+            tools: Path::new(
+                "/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow",
+            ),
             nextflow_home: Path::new("/srv/me/.sandhill/environment/nextflow-tools/nextflow-home"),
         };
         for file in files::render(&inputs).unwrap() {
-            let _ = writeln!(out, "--- {} ({star:?}, {container:?})\n{}", file.path, file.text);
+            let _ = writeln!(
+                out,
+                "--- {} ({star:?}, {container:?})\n{}",
+                file.path, file.text
+            );
         }
     }
 }
 
 fn golden() -> String {
     let mut out = String::new();
-    for (label, assay) in [("rnaseq", Assay::Rna), ("atacseq", Assay::Atac)] {
-        let atac = assay == Assay::Atac;
+    for (label, pipeline) in [("rnaseq", &nf_core::RNASEQ), ("atacseq", &nf_core::ATACSEQ)] {
+        let atac = pipeline.hand_over == nf_core::HandOver::Peaks;
         let samples = samples(atac);
         let review = atac.then(|| review(&samples));
         let _ = writeln!(out, "=== {label}");
-        render_all(&mut out, &samples, review.as_ref());
-        let pin = assay.pin();
+        render_all(&mut out, pipeline, &samples, review.as_ref());
+        let pin = pipeline.pin();
         let _ = writeln!(
             out,
             "pin: {} | {} | {} | {}",
@@ -133,40 +147,34 @@ fn golden() -> String {
         let _ = writeln!(
             out,
             "index: {} {} {} {} {}",
-            assay.index_tool(),
-            assay.index_dir(),
-            assay.index_version(),
-            assay.index_name(),
-            assay.index_receipt()
+            pipeline.index.tool,
+            pipeline.index.dir,
+            pipeline.index_version(),
+            pipeline.index_name(),
+            pipeline.index.receipt
         );
         let release = Path::new("/refs/human-50");
         let _ = writeln!(
             out,
             "index folder: {}",
-            index::folder(assay, release).display()
+            index::folder(pipeline, release).display()
         );
         let _ = writeln!(
             out,
             "saved copy: {}",
-            index::saved_copy(assay, Path::new("/data/study")).display()
+            index::saved_copy(pipeline, Path::new("/data/study")).display()
         );
         let _ = writeln!(
             out,
             "continue: {} | counts: {} | multiqc: {}",
-            assay.continue_label(),
-            assay.counts(),
-            assay.multiqc()
+            pipeline.continue_label, pipeline.counts, pipeline.multiqc
         );
-        let title = match assay {
-            Assay::Rna => TITLE,
-            Assay::Atac => ATAC_TITLE,
-        };
-        let _ = writeln!(out, "title: {title}");
+        let _ = writeln!(out, "title: {}", pipeline.title);
         for container in [
             PipelineContainerKind::Apptainer,
             PipelineContainerKind::Docker,
         ] {
-            let release = plan::release(assay, container, None, Path::new("/nonexistent"));
+            let release = plan::release(pipeline, container, None, Path::new("/nonexistent"));
             let _ = writeln!(
                 out,
                 "release {container:?}: {} {} {} {} {:?} {} {} {} images {} bytes {}",
@@ -182,21 +190,19 @@ fn golden() -> String {
                 release.image_bytes
             );
         }
-        let _ = writeln!(out, "sheet problems: {:?}", match assay {
-            Assay::Rna => sheet_problems(&samples),
-            Assay::Atac => atac::sheet_problems(&samples),
-        });
+        let _ = writeln!(
+            out,
+            "sheet problems: {:?}",
+            (pipeline.sheet_problems)(&samples)
+        );
         for issue in [
-            failure::restarted(assay, 1, 2, true),
-            failure::disk(assay, Path::new("/scratch/work"), 1_000_000_000),
-            failure::tools(assay, "Nextflow couldn't start its Java."),
+            failure::restarted(pipeline, 1, 2, true),
+            failure::disk(pipeline, Path::new("/scratch/work"), 1_000_000_000),
+            failure::tools(pipeline, "Nextflow couldn't start its Java."),
         ] {
             let _ = writeln!(out, "words: {} | {}", issue.message, issue.advice);
         }
-        let prefix = match assay {
-            Assay::Rna => "NFCORE_RNASEQ:RNASEQ:",
-            Assay::Atac => "NFCORE_ATACSEQ:ATACSEQ:",
-        };
+        let prefix = format!("{}{}:", pipeline.process_prefix, label.to_uppercase());
         let mut steps: Vec<&str> = pin
             .images
             .iter()
@@ -211,10 +217,7 @@ fn golden() -> String {
                     out,
                     "step {process}: {:?} {:?}",
                     state::stage_for_process(&process),
-                    match assay {
-                        Assay::Rna => state::classify(&process),
-                        Assay::Atac => atac::classify(&process),
-                    }
+                    (pipeline.classify)(&process)
                 );
             }
         }

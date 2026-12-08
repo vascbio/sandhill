@@ -8,7 +8,8 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{PIPELINE_RESULTS, PipelineContainerKind};
 
-use super::super::{ATAC_PIN, SheetSample, Work, atac, plan};
+use super::super::nf_core::ATACSEQ;
+use super::super::{SheetSample, Work, atac, plan};
 use crate::quick::reads::reference::atac::TSS;
 
 const PROGRAM: &str = include_str!("tss.py");
@@ -82,7 +83,8 @@ fn run(
     command.current_dir("/");
     match work.container.kind {
         PipelineContainerKind::Apptainer | PipelineContainerKind::Singularity => {
-            let tool = ATAC_PIN
+            let tool = ATACSEQ
+                .pin()
                 .images
                 .iter()
                 .find(|image| {

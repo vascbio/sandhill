@@ -10,7 +10,8 @@ use anyhow::{Context, Result, ensure};
 use sandhill_proto::{ATAC_ATAQV, AtacQuality, AtacQualitySample, PIPELINE_RESULTS, ReadsOrganism};
 use serde::Deserialize;
 
-use super::{Assay, SheetSample, Work, atac_outputs, quality};
+use super::nf_core::ATACSEQ;
+use super::{SheetSample, Work, atac_outputs, quality};
 
 mod figures;
 mod tss;
@@ -371,7 +372,7 @@ fn fragment_pattern(bins: &[(u32, u64)]) -> Option<bool> {
 }
 
 fn multiqc_report(project: &Path) -> Option<String> {
-    let default = Assay::Atac.multiqc();
+    let default = ATACSEQ.multiqc;
     if project.join(default).is_file() {
         return Some(default.into());
     }
@@ -614,7 +615,7 @@ mod tests {
     fn multiqc_opens_the_default_or_one_title_prefixed_report_on_reopen() {
         let temporary = crate::quick::test_common::tempdir().unwrap();
         let project = temporary.path();
-        let default = Path::new(Assay::Atac.multiqc());
+        let default = Path::new(ATACSEQ.multiqc);
         let folder = default.parent().unwrap();
         fs::create_dir_all(project.join(folder)).unwrap();
         fs::create_dir_all(project.join(QUALITY).parent().unwrap()).unwrap();

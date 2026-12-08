@@ -20,9 +20,10 @@ use sandhill_proto::{
 };
 
 use super::events::{self, LogLine, TaskState, TraceReader, event, read_progress, setup, stage};
+use super::nf_core::{self, HandOver};
 use super::{
-    ATAC_TITLE, Assay, StarUse, TITLE, Work, atac, failure, files, handover, index, outputs, plan,
-    quality, reserve, save_work, sheet_samples, try_lock, work,
+    StarUse, Work, atac, failure, files, handover, index, outputs, plan, quality, reserve,
+    save_work, sheet_samples, try_lock, work,
 };
 use crate::agents::shell_quote;
 use crate::quick::guided;
@@ -60,7 +61,7 @@ pub(super) fn approve_with(project: &Path, plan: PipelinePlan, environment: Path
     let _lock = try_lock(project)?;
     let analysis = guided::read(project)?;
     let samples = sheet_samples(project, &analysis, &Default::default())?;
-    let sheet = files::sheet(&samples);
+    let sheet = (nf_core::for_plan(&plan).sheet)(&samples);
     ensure!(
         plan.files
             .iter()
@@ -138,11 +139,7 @@ pub(crate) fn launch(
     Ok((
         Launch {
             kind: TERMINAL_JOB.into(),
-            title: match work.assay() {
-                Assay::Rna => TITLE,
-                Assay::Atac => ATAC_TITLE,
-            }
-            .into(),
+            title: work.pipeline().title.into(),
             program,
             args,
             env: Vec::new(),
@@ -169,7 +166,8 @@ pub(crate) fn leave_out(project: &Path, sample: &str) -> Result<()> {
     let _lock = try_lock(project)?;
     let mut work = work(project)?;
     let progress = read_progress(project)?;
-    if work.assay() == Assay::Atac && progress.stage == PipelineStage::Done {
+    let pipeline = work.pipeline();
+    if pipeline.hand_over == HandOver::Peaks && progress.stage == PipelineStage::Done {
         return super::atac_outputs::leave_out(project, sample);
     }
     ensure!(
@@ -204,8 +202,8 @@ pub(crate) fn leave_out(project: &Path, sample: &str) -> Result<()> {
         );
     work.leave_out.insert(sample.to_owned(), reason);
     let kept = work.active_samples();
-    let text = files::sheet(&kept);
-    if work.assay() == Assay::Atac {
+    let text = (pipeline.sheet)(&kept);
+    if pipeline.numbers_replicates {
         // Replicate numbers can close up after a sample is left out. A
         // cached step republishes its files on resume, but existing files
         // under a reassigned name could otherwise win.
@@ -275,7 +273,7 @@ pub(crate) fn skip_group_tracks(project: &Path) -> Result<()> {
     let mut work = work(project)?;
     let progress = read_progress(project)?;
     ensure!(
-        work.assay() == Assay::Atac
+        work.pipeline().group_tracks
             && progress.stage == PipelineStage::Failed
             && progress
                 .failures
@@ -427,7 +425,7 @@ fn prepare_and_run(
     resume: bool,
     stop: &AtomicBool,
 ) -> Result<()> {
-    let assay = work.assay();
+    let pipeline = work.pipeline();
     let terminal = std::env::var_os("SANDHILL_TERMINAL").and_then(|folder| {
         PathBuf::from(folder)
             .file_name()
@@ -464,7 +462,7 @@ fn prepare_and_run(
                 return error;
             }
             reported(failure::tools(
-                assay,
+                pipeline,
                 &match NEXTFLOW.first_missing(&work.environment) {
                     Some(tool) => format!("{tool} isn't where Sandhill installed it."),
                     None => format!("sandhill-nextflow couldn't be made: {error:#}"),
@@ -476,7 +474,7 @@ fn prepare_and_run(
     }
     check(stop)?;
     let analysis = guided::read(project)?;
-    if assay == Assay::Atac {
+    if pipeline.checks_reads {
         atac::verify_checksums(work, &|| check(stop))?;
     }
     let found = plan::reviewed_sources(&analysis, record, &work.plan.reference)?;
@@ -501,27 +499,21 @@ fn prepare_and_run(
             if error.is::<Stopped>() {
                 return error;
             }
-            let issue = failure::reference(assay, &found, &error);
+            let issue = failure::reference(pipeline, &found, &error);
             error.context(Reported(issue))
         })?;
         setup(project, Setup::DownloadingGenome, PipelineStepState::Done)?;
     }
     let _sources = sources::sources_lease(&found.release, true)?;
-    if assay == Assay::Atac {
-        prepare_atac_reference(project, work, &found, stop)?;
+    if let Some(prepare) = pipeline.prepare_reference {
+        prepare(project, work, &found, stop)?;
     }
-    let tool = assay.index_tool();
-    let (waiting_stage, waiting) = match assay {
-        Assay::Rna => (
-            PipelineStage::WaitingForStarIndex,
-            Setup::WaitingForStarIndex,
-        ),
-        Assay::Atac => (PipelineStage::WaitingForBwaIndex, Setup::WaitingForBwaIndex),
-    };
+    let tool = pipeline.index.tool;
+    let (waiting_stage, waiting) = (pipeline.index.waiting_stage, pipeline.index.waiting);
     let mut kept_lease = None;
     let mut building = None;
     if work.star == StarUse::Build {
-        let lock = match index::build_lock(assay, &found.release, false) {
+        let lock = match index::build_lock(pipeline, &found.release, false) {
             Ok(lock) => lock,
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 stage(project, waiting_stage, "")?;
@@ -529,14 +521,14 @@ fn prepare_and_run(
                 let mut named = None;
                 let lock = loop {
                     check(stop)?;
-                    match index::build_lock(assay, &found.release, false) {
+                    match index::build_lock(pipeline, &found.release, false) {
                         Ok(lock) => break lock,
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
                         Err(error) => return Err(error.into()),
                     }
                     // Named so the page says whose run it waits for, also
                     // after a reconnect.
-                    let builder = index::builder(assay, &found.release).map(|b| b.name);
+                    let builder = index::builder(pipeline, &found.release).map(|b| b.name);
                     if builder.is_some() && builder != named {
                         let name = builder.clone().unwrap_or_default();
                         println!("{name}'s run is building the {tool} index; waiting for it.");
@@ -554,11 +546,12 @@ fn prepare_and_run(
             Err(error) => return Err(error.into()),
         };
         index::claim(&lock, project, &analysis.name)?;
-        if !resume && index::kept(assay, &found.release, &found.genome, &found.annotation).is_some()
+        if !resume
+            && index::kept(pipeline, &found.release, &found.genome, &found.annotation).is_some()
         {
             // Kept meanwhile: use it. A stopped first run keeps building
             // its own, since passing the kept one would redo every alignment.
-            let folder = index::folder(assay, &found.release);
+            let folder = index::folder(pipeline, &found.release);
             kept_lease = Some(index::usage_lease(&folder, true)?);
             drop(lock);
             use_kept_index(project, work, &folder)?;
@@ -568,7 +561,7 @@ fn prepare_and_run(
     } else if let StarUse::Use { folder } = &work.star {
         kept_lease = Some(index::usage_lease(Path::new(folder), true)?);
         ensure!(
-            index::kept(assay, &found.release, &found.genome, &found.annotation).is_some(),
+            index::kept(pipeline, &found.release, &found.genome, &found.annotation).is_some(),
             "The kept {tool} index has been removed. Review this run again."
         );
     }
@@ -587,7 +580,13 @@ fn prepare_and_run(
     )
 }
 
-fn prepare_atac_reference(
+/// Reference files Sandhill prepares before Nextflow starts.
+pub(super) type PrepareReference =
+    fn(&Path, &mut Work, &sources::Sources, &AtomicBool) -> Result<()>;
+
+/// nf-core/atacseq's: the filtered annotation, the problem regions, the
+/// gene starts, the mitochondrial name and the effective genome size.
+pub(super) fn prepare_atac_reference(
     project: &Path,
     work: &mut Work,
     sources: &sources::Sources,
@@ -610,7 +609,7 @@ fn prepare_atac_reference(
                 if error.is::<Stopped>() {
                     error
                 } else {
-                    let issue = failure::reference(Assay::Atac, sources, &error);
+                    let issue = failure::reference(&nf_core::ATACSEQ, sources, &error);
                     error.context(Reported(issue))
                 }
             },
@@ -647,7 +646,7 @@ fn prepare_atac_reference(
 
 /// Switches the parameters to a STAR index another run kept meanwhile.
 fn use_kept_index(project: &Path, work: &mut Work, folder: &Path) -> Result<()> {
-    let assay = work.assay();
+    let pipeline = work.pipeline();
     work.star = StarUse::Use {
         folder: folder.to_string_lossy().into_owned(),
     };
@@ -660,18 +659,19 @@ fn use_kept_index(project: &Path, work: &mut Work, folder: &Path) -> Result<()> 
         .context("The reviewed parameters are missing.")?;
     let index_line = format!(
         "{}_index: {}",
-        assay.index_dir(),
+        pipeline.index.dir,
         files::yaml(&folder.join("index").to_string_lossy()),
     );
-    let replacement = match assay {
-        Assay::Rna => index_line,
-        Assay::Atac => format!("save_reference: true\n{index_line}"),
+    let replacement = if pipeline.index.save_reference_always {
+        format!("save_reference: true\n{index_line}")
+    } else {
+        index_line
     };
     file.text = file.text.replacen("save_reference: true", &replacement, 1);
     crate::files::write_atomic(&project.join(params), file.text.as_bytes())?;
     println!(
         "Using the {} index kept in {}.",
-        assay.index_tool(),
+        pipeline.index.tool,
         folder.display()
     );
     save_work(project, work)
@@ -894,7 +894,7 @@ fn run_with_reference(
             events::record_rows(project, &trace.poll())?;
             last_trace = Instant::now();
         }
-        if work.assay() == Assay::Atac
+        if work.pipeline().index.keep_while_running
             && last_keep.elapsed() >= Duration::from_secs(3)
             && let Some(reference) = reference
                 .as_mut()
@@ -902,9 +902,10 @@ fn run_with_reference(
         {
             last_keep = Instant::now();
             let progress = read_progress(project)?;
-            if let Some(task) = index_task(Assay::Atac, &progress)
+            let pipeline = work.pipeline();
+            if let Some(task) = index_task(pipeline, &progress)
                 && let Some(dir) = task.workdir.as_deref()
-                && index::published(Assay::Atac, project, &Path::new(dir).join("bwa"))
+                && index::published(pipeline, project, &Path::new(dir).join(pipeline.index.dir))
             {
                 kept = keep_index(project, work, &progress, Some(reference.sources));
                 if kept.is_some() {
@@ -936,7 +937,7 @@ fn run_with_reference(
                     crate::quick::reads::plan::size(disk.available)
                 );
                 disk_stop = Some(disk.available);
-                let issue = failure::disk(work.assay(), &work.work_folder, disk.available);
+                let issue = failure::disk(work.pipeline(), &work.work_folder, disk.available);
                 event(project, "failure", "", &serde_json::to_string(&issue)?)?;
                 signal(&child, libc::SIGTERM);
                 stopping_since = Some(Instant::now());
@@ -986,27 +987,15 @@ fn run_with_reference(
         stage(
             project,
             PipelineStage::Stopped,
-            &failure::disk(work.assay(), &work.work_folder, free).message,
+            &failure::disk(work.pipeline(), &work.work_folder, free).message,
         )?;
         return Ok(());
     }
     let log: String = tail.iter().map(|line| format!("{line}\n")).collect();
     if !exit.success() {
         let mut issues = failure::classify(work, &progress, &log);
-        if work.assay() == Assay::Atac {
-            if let Err(error) = super::atac_outputs::partial_quality(project, work) {
-                eprintln!("Read quality couldn't be read after the run stopped: {error:#}");
-            }
-            for sample in work.active_samples() {
-                let trimmed = super::atac_quality::trimmed_lanes(project, &sample);
-                if trimmed.len() == sample.lanes.len()
-                    && trimmed
-                        .iter()
-                        .all(|(_, kept)| *kept < super::atac_quality::MIN_TRIMMED)
-                {
-                    issues.push(atac::too_few_reads(&sample.name));
-                }
-            }
+        if let Some(read) = work.pipeline().after_failure {
+            read(project, work, &mut issues);
         }
         for issue in &issues {
             event(project, "failure", "", &serde_json::to_string(issue)?)?;
@@ -1025,17 +1014,55 @@ fn run_with_reference(
         }
         None => rscript(project, &watch.rscript),
     };
-    if work.assay() == Assay::Atac {
-        stage(project, PipelineStage::HandingOver, "")?;
-        super::atac_outputs::hand_over(project, work, star, r.as_deref())
-    } else {
-        hand_over(project, work, found, star, r.as_deref())
+    (work.pipeline().finish)(project, work, found, star, r.as_deref())
+}
+
+/// What a finished run hands over: the sources it used, the kept index's
+/// folder and the R that draws Read quality.
+pub(super) type Finish =
+    fn(&Path, &Work, Option<&sources::Sources>, Option<String>, Option<&Path>) -> Result<()>;
+
+/// What a failed run still reads before it reports: Read quality so far,
+/// and failures the steps' own files show.
+pub(super) type AfterFailure = fn(&Path, &Work, &mut Vec<PipelineFailure>);
+
+/// nf-core/atacseq's: Read quality so far, and samples with too few reads
+/// left after trimming.
+pub(super) fn atacseq_after_failure(
+    project: &Path,
+    work: &Work,
+    issues: &mut Vec<PipelineFailure>,
+) {
+    if let Err(error) = super::atac_outputs::partial_quality(project, work) {
+        eprintln!("Read quality couldn't be read after the run stopped: {error:#}");
     }
+    for sample in work.active_samples() {
+        let trimmed = super::atac_quality::trimmed_lanes(project, &sample);
+        if trimmed.len() == sample.lanes.len()
+            && trimmed
+                .iter()
+                .all(|(_, kept)| *kept < super::atac_quality::MIN_TRIMMED)
+        {
+            issues.push(atac::too_few_reads(&sample.name));
+        }
+    }
+}
+
+/// nf-core/atacseq's: the peaks, regions and counts, and Read quality.
+pub(super) fn atacseq_finish(
+    project: &Path,
+    work: &Work,
+    _found: Option<&sources::Sources>,
+    star: Option<String>,
+    rscript: Option<&Path>,
+) -> Result<()> {
+    stage(project, PipelineStage::HandingOver, "")?;
+    super::atac_outputs::hand_over(project, work, star, rscript)
 }
 
 /// Bytes of finished images in the images folder.
 fn images_ready(work: &Work, folder: &Path) -> (usize, u64) {
-    work.assay()
+    work.pipeline()
         .pin()
         .images
         .iter()
@@ -1051,11 +1078,11 @@ fn images_ready(work: &Work, folder: &Path) -> (usize, u64) {
         .fold((0, 0), |(n, bytes), size| (n + 1, bytes + size))
 }
 
-fn index_task(assay: Assay, progress: &events::Progress) -> Option<&events::Task> {
-    let step = match assay {
-        Assay::Rna => "STAR_GENOMEGENERATE",
-        Assay::Atac => "BWA_INDEX",
-    };
+fn index_task<'a>(
+    pipeline: &nf_core::Pipeline,
+    progress: &'a events::Progress,
+) -> Option<&'a events::Task> {
+    let step = pipeline.index.step;
     progress.tasks.values().find(|task| {
         task.process.rsplit(':').next() == Some(step)
             && matches!(task.state, TaskState::Completed | TaskState::Cached)
@@ -1074,14 +1101,11 @@ fn keep_index(
         return Some(folder.clone());
     }
     let found = found?;
-    let assay = work.assay();
-    let keeping = match assay {
-        Assay::Rna => Setup::KeepingStarIndex,
-        Assay::Atac => Setup::KeepingBwaIndex,
-    };
-    let tool = assay.index_tool();
-    let built = index_task(assay, progress)?;
-    let workdir = PathBuf::from(built.workdir.as_ref()?).join(assay.index_dir());
+    let pipeline = work.pipeline();
+    let keeping = pipeline.index.keeping;
+    let tool = pipeline.index.tool;
+    let built = index_task(pipeline, progress)?;
+    let workdir = PathBuf::from(built.workdir.as_ref()?).join(pipeline.index.dir);
     let _ = setup(project, keeping, PipelineStepState::Running);
     println!("Keeping the {tool} index in the reference folder for later runs.");
     // Keeping finishes even after a stop: it only moves a finished index.
@@ -1096,7 +1120,7 @@ fn keep_index(
         })
         .filter(|seconds| *seconds > 0);
     match index::keep(
-        assay,
+        pipeline,
         project,
         &found.release,
         &workdir,
@@ -1120,7 +1144,8 @@ fn keep_index(
     }
 }
 
-fn hand_over(
+/// nf-core/rnaseq's: the gene count table, and Read quality.
+pub(super) fn rnaseq_finish(
     project: &Path,
     work: &Work,
     found: Option<&sources::Sources>,
