@@ -409,6 +409,14 @@ by sentence); where an older plan differs, this wins.
 - A volcano's up and down gene counts are written in plain type, not
   bold, in their colours and size (Juanjose, 2026-12-07). PubOmixR
   0.3.2 draws them so, and Sandhill's pin moved to it the same day.
+- No text in any figure is bold: "全部不要粗体，任何图都是，粗体不好放文章里"
+  (no bold at all, in any figure; bold is bad for putting figures in a
+  paper) (Juanjose, 2026-12-07). Every figure the Guides and Explore
+  draw or save is written with plain text, whatever drew it: PubOmixR,
+  scop, pheatmap, ComplexHeatmap, OmicVerse, scanpy or Sandhill itself.
+  Sandhill makes their text plain as the figure is drawn and leaves
+  their code as it is; italics stay italic. PubOmixR 0.3.3 draws no bold
+  of its own, and Sandhill's pin moved to it the same day.
 - A cell map is not a plot; a figure saved from one is drawn by R or
   Python, shows in the Console like any run, and opens in the plot
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell

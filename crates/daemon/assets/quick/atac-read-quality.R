@@ -165,7 +165,7 @@ usable_fragments_plot <- function(samples, file, width = NULL, height = 1200, re
         text(x, -top * .018, samples$sample, srt = name_angle, adj = c(0, 1), xpd = TRUE,
              cex = name_cex)
         abline(h = cutoffs, lty = 2, col = "grey45")
-        text(n + .45, cutoffs, cutoff_labels, adj = c(1, -.5), cex = .75, col = "grey25", font = 2)
+        text(n + .45, cutoffs, cutoff_labels, adj = c(1, -.5), cex = .75, col = "grey25")
         box()
         legend(grconvertX(.5, "npc"), grconvertY(1, "npc"), legend = shown, fill = colors[shown],
                border = NA, bty = "n", xjust = .5, yjust = 0, xpd = NA, ncol = min(length(shown), 5), cex = .8)
@@ -204,7 +204,7 @@ fragments_in_regions_plot <- function(samples, file, width = NULL, height = 1200
         text(x, -top * .018, samples$sample, srt = name_angle, adj = c(0, 1), xpd = TRUE,
              cex = name_cex)
         abline(h = cutoffs, lty = 2, col = "grey45")
-        text(n + .45, cutoffs, cutoff_labels, adj = c(1, -.5), cex = .75, col = "grey25", font = 2)
+        text(n + .45, cutoffs, cutoff_labels, adj = c(1, -.5), cex = .75, col = "grey25")
         box()
         legend(grconvertX(.5, "npc"), grconvertY(1, "npc"), legend = shown, fill = colors[shown],
                border = NA, bty = "n", xjust = .5, yjust = 0, xpd = NA, ncol = min(length(shown), 5), cex = .8)

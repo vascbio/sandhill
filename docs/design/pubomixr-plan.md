@@ -150,9 +150,11 @@ only for what was used: clusterProfiler, fgsea, g:Profiler, and PubOmixR
    pathway plots' colours, `docs/design/figure-options-plan.md`), 0.3.1 at
    `3a34eab3467e8a726450da69719a2373bfaa34a1` the same day (colour-bar
    labels that never repeat, both group names on every volcano, and the size
-   legend's title and count keys; Q916), and 0.3.2 at
-   `4dc6baad2f52792e798101dec4afa5a4779aa6a6` since the same day (the
-   volcanoes' up and down counts in plain type, not bold).
+   legend's title and count keys; Q916), 0.3.2 at
+   `4dc6baad2f52792e798101dec4afa5a4779aa6a6` the same day (the
+   volcanoes' up and down counts in plain type, not bold), and 0.3.3 at
+   `e85496457dc722779acdc8238b7e37dd914d5be1` since the same day (no bold
+   text in any figure).
    On the R and Python page, choose the R environment, open Updates, and
    select Update for PubOmixR. Restart the R session before drawing again.
 

@@ -759,3 +759,16 @@ slides, and an AI setting the options for you.
   `vizGSEAVolcano()` (commit `4dc6baad2f52792e798101dec4afa5a4779aa6a6`,
   on its `main`), and Sandhill's pin moved to it. Sandhill's own
   volcanoes (the single-cell R and Python Guides') draw no bold counts.
+- **No bold (Juanjose, 2026-12-07).** "全部不要粗体，任何图都是，粗体不好放文章里":
+  no text in any figure is bold. Every R figure of the Guides and
+  Explore is drawn by `plain_draw` in `quick.R`, which builds the
+  ggplot, patchwork, pheatmap or ComplexHeatmap drawing and writes its
+  fonts and plotmath plain (bold italic becomes italic), after taking
+  bold off text layers that ggrepel draws later; the image comparison
+  saves through it too. The Python Guide's figures have every text set
+  to normal weight before `publish_guided_object` saves them, and save
+  with matplotlib's weights normal. The ATAC-seq read quality's cutoff
+  labels lost their bold. PubOmixR 0.3.3 (commit
+  `e85496457dc722779acdc8238b7e37dd914d5be1`) draws no bold itself:
+  `vizGSEAVolcano()`'s pathway names and NES/FDR labels and
+  `vizHomer()`'s legend title were the last.

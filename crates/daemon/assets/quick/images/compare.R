@@ -1,5 +1,28 @@
 # Compare the samples, with their fields shown in the SuperPlots.
-sandhill_image_compare <- function(s, theme, palette) {
+sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
+  # Each figure as a PNG at 300 dots per inch and a PDF, drawn by `draw`
+  # when given (Sandhill's, which writes no text in bold) or by ggsave.
+  save_figure <- function(path, plot, width, height) {
+    for (ext in c("png", "pdf")) {
+      file <- paste0(path, ".", ext)
+      if (is.null(draw)) {
+        ggplot2::ggsave(file, plot, width = width, height = height, dpi = 300, bg = "white")
+        next
+      }
+      was <- grDevices::dev.cur()
+      if (ext == "pdf") {
+        grDevices::pdf(file, width = width, height = height, bg = "white")
+      } else {
+        grDevices::png(file, width = round(width * 300), height = round(height * 300), res = 300, bg = "white",
+                       type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
+      }
+      device <- grDevices::dev.cur()
+      tryCatch(draw(plot), finally = {
+        grDevices::dev.off(device)
+        if (was > 1L) grDevices::dev.set(was)
+      })
+    }
+  }
   read_fields <- function(path) read.csv(path, check.names = FALSE,
                      colClasses = c(field = "character", sample = "character"))
   fields <- if (!is.null(s$fields)) read_fields(s$fields) else NULL
@@ -282,15 +305,13 @@ sandhill_image_compare <- function(s, theme, palette) {
       p <- p + ggplot2::annotate("segment", x = 1, xend = length(n), y = y, yend = y) +
         ggplot2::annotate("text", x = (length(n)+1)/2, y = y, label = paste("p =", format_number(result$p_value[1L])), vjust = -.4)
     }
-    for (ext in c("png", "pdf")) ggplot2::ggsave(file.path(s$plots, paste0(stem, ".", ext)), p,
-      width = max(5, length(n)*1.4), height = 4, dpi = 300, bg = "white")
+    save_figure(file.path(s$plots, stem), p, max(5, length(n)*1.4), 4)
     figures[[length(figures)+1L]] <- list(file = paste0(stem, ".png"), label = label)
   }
   if (!length(samples)) stop("No sample fields have measures.")
   positive_figures <- list()
   save_plot <- function(stem, label, plot) {
-    for (ext in c("png", "pdf")) ggplot2::ggsave(file.path(s$positive_plots, paste0(stem, ".", ext)),
-      plot, width = 5, height = 4, dpi = 300, bg = "white")
+    save_figure(file.path(s$positive_plots, stem), plot, 5, 4)
     positive_figures[[length(positive_figures) + 1L]] <<- list(file = paste0(stem, ".png"), label = label)
   }
   signed_log <- function(x) sign(x) * log1p(abs(x))
@@ -323,8 +344,7 @@ sandhill_image_compare <- function(s, theme, palette) {
   }
   area_figures <- list()
   save_area <- function(plot, stem, label) {
-    for (ext in c("png", "pdf")) ggplot2::ggsave(file.path(s$area_plots, paste0(stem, ".", ext)),
-       plot, width = 5, height = 4, dpi = 300, bg = "white")
+    save_figure(file.path(s$area_plots, stem), plot, 5, 4)
     area_figures[[length(area_figures)+1L]] <<- list(file = paste0(stem, ".png"), label = label)
   }
   for (marker in s$area_histograms) {

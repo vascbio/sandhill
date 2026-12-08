@@ -1352,3 +1352,224 @@ stopifnot(identical(t$label, "Treated"), identical(t$colour, colours[2L]))
         "the single-cell volcano's group names",
     );
 }
+
+/// No figure has bold text (Juanjose, 2026-12-07: "全部不要粗体，任何图都是，
+/// 粗体不好放文章里", bold is bad for putting figures in a paper). The Guides'
+/// and Explore's figures are drawn as PDFs through the templates' own render,
+/// whatever PubOmixR is installed, and a PDF names every font it used, so
+/// none may be bold. Figures made bold on purpose (theme, text layers,
+/// repelled labels, plotmath, pheatmap's title, a ComplexHeatmap wrapped by
+/// patchwork as scop's marker heatmap is) come out plain, a hidden legend
+/// title staying hidden.
+#[test]
+fn no_figure_has_bold_text() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{COUNTS}{PATHWAYS}{}",
+        r##"
+fonts_of <- function(file) {
+  raw <- readBin(file, "raw", file.size(file))
+  text <- rawToChar(raw[raw != as.raw(0)])
+  Encoding(text) <- "bytes"
+  sub("/BaseFont /", "", unique(regmatches(text, gregexpr("/BaseFont /[A-Za-z-]+", text, useBytes = TRUE))[[1L]]))
+}
+dir.create("pdfs", showWarnings = FALSE)
+checked <- character()
+plain <- function(file, what) {
+  stopifnot(file.exists(file))
+  fonts <- fonts_of(file)
+  if (!length(fonts) || any(grepl("Bold", fonts))) stop(what, " drew ", paste(fonts, collapse = ", "))
+  checked <<- c(checked, what)
+}
+# Through the templates' render, as a Guide step or Explore draws.
+as_pdf <- function(plot, table, s, name) {
+  set.seed(1)
+  out <- sandhill_quick(list(action = "plot", plot = plot, table = table, settings = s,
+                             figure_directory = file.path(getwd(), "pdfs"), figure_prefix = "t",
+                             figure_name = name, figure_label = name, figure_relative = "pdfs",
+                             figure_quiet = TRUE, figure_format = "pdf"))
+  if (!is.null(out$problem)) stop(out$problem$message)
+  plain(file.path("pdfs", paste0("t-", name, ".pdf")), name)
+}
+as_pdf("volcano", "res", settings, "volcano")
+as_pdf("ma", "res", settings, "ma")
+# The heatmap of changed genes, from results whose genes are the counts'.
+ids <- sprintf("ENSG%011d", seq_len(400L))
+utils::write.csv(data.frame(gene_id = ids, gene_symbol = c("KLK3", "TMPRSS2", sprintf("LNC%03d", 3:400)),
+                            log2FoldChange = c(rep(2, 30), rep(-2, 30), rep(0, 340)),
+                            padj = c(10^-(30:1), 10^-(30:1), rep(0.9, 340))), "heat.csv", row.names = FALSE)
+invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "heat.csv"), name = "heat")))
+shown <- c(quality, list(fc = "log2FoldChange", padj = "padj", expression_table = "counts",
+                         comparison = list(higher = "R1881", lower = "Vehicle"), cutoffs = list(padj = 0.05, lfc = 1),
+                         figure = list(title = "Androgen response")))
+as_pdf("results_heatmap", "heat", shown, "results-heatmap")
+as_pdf("correlation", "counts", quality, "correlation")
+as_pdf("pca", "counts", quality, "pca")
+for (plot in c("enrichment_dot", "enrichment_bar", "gsea_volcano", "gsea_ridge", "gsea_bar")) {
+  as_pdf(plot, if (startsWith(plot, "gsea")) "pw_gsea" else "pw_ora", compared, plot)
+}
+terms <- data.frame(term = sprintf("Term %d", 1:8), p.adjust = 10^-seq(8, 2, length.out = 8), Count = 8:1)
+utils::write.csv(terms, "terms.csv", row.names = FALSE)
+invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "terms.csv"), name = "terms")))
+as_pdf("enrich_dot", "terms", list(term = "term", padj = "p.adjust", count = "Count"), "terms-dot")
+# The Motifs figures, with a render that writes PDFs as the real one does.
+pdf_render <- function(name) {
+  r <- function(plot, stem = name, label = name, draw = q$plain_draw, draw_live = TRUE,
+                width = 1600L, height = 1200L) {
+    file <- file.path("pdfs", paste0(name, ".pdf"))
+    grDevices::pdf(file, width = width / 200, height = height / 200)
+    tryCatch(draw(plot), finally = grDevices::dev.off())
+    plain(file, name)
+  }
+  attr(r, "quiet") <- TRUE
+  r
+}
+bins <- c("-5.0 to -1.5", "-1.5 to -1.0", "unchanged", "1.0 to 1.5", "1.5 to 2.1", "2.1 to 7.0")
+q$motif_heatmap(matrix(abs(stats::rnorm(30L, 3, 3)), 5L, 6L), c("AR", "FOXA1", "CTCF", "NR3C1", "GRHL2"),
+                bins, pdf_render("motifs-by-bin"), NULL, "t")
+genome <- data.frame(figure_row = c("FOX: 28 factors", "CTCF and CTCFL", "AR"), figure_order = 1:3,
+                     share_of_open_regions = c(0.2, 0.12, 0.1), share_of_genome = c(0.08, 0.05, 0.06),
+                     times_more_common = c(2.4, 2.3, 1.7), adjusted_p = c(1e-50, 1e-30, 1e-10))
+q$motifs_genome_figure(genome, 20000, 205022, pdf_render("motifs-against-the-genome"), NULL, "t")
+# Figures made bold on purpose.
+d <- data.frame(x = 1:6, y = c(2, 4, 3, 6, 5, 7), g = rep(c("R1881", "Vehicle"), 3),
+                lab = c("KLK3", "AR", "FKBP5", "MYC", "TP53", "FOS"))
+bold <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = g, label = lab)) + ggplot2::geom_point() +
+  ggplot2::geom_text(fontface = "bold", nudge_y = 0.3) +
+  ggrepel::geom_text_repel(fontface = "bold.italic") +
+  ggplot2::annotate("text", x = 3, y = 6, label = "bold(NES)~bolditalic(FDR)", parse = TRUE) +
+  ggplot2::facet_wrap(~g) + ggplot2::labs(title = quote(bold("Title")), colour = "Hidden title") +
+  ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"),
+                 axis.title = ggplot2::element_text(face = "bold"),
+                 strip.text = ggplot2::element_text(face = "bold.italic"),
+                 axis.text = ggplot2::element_text(face = "bold"), legend.title = ggplot2::element_blank())
+pdf_render("bold-ggplot")(bold)
+grob <- q$plain_grob(ggplot2::ggplotGrob(bold))
+labels <- character()
+walk <- function(x) {
+  if (inherits(x, "text")) labels <<- c(labels, as.character(x$label))
+  for (child in c(x$grobs, x$children)) walk(child)
+}
+walk(grob)
+stopifnot(!"Hidden title" %in% labels)
+heatmap <- pheatmap::pheatmap(matrix(stats::rnorm(40), 8L, dimnames = list(paste0("G", 1:8), paste0("S", 1:5))),
+                              main = "Top genes", silent = TRUE,
+                              annotation_col = data.frame(Group = rep(c("R1881", "Vehicle"), c(2, 3)),
+                                                          row.names = paste0("S", 1:5)))
+pdf_render("pheatmap")(heatmap$gtable)
+tree <- grid::grid.grabExpr(ComplexHeatmap::draw(ComplexHeatmap::Heatmap(
+  matrix(stats::rnorm(20), 4L), name = "Mean log-normalized RNA", column_title = "Top cluster marker genes",
+  column_title_gp = grid::gpar(fontface = "bold"))))
+pdf_render("complexheatmap-in-patchwork")(patchwork::wrap_plots(tree))
+pdf_render("two-panels")(patchwork::wrap_plots(bold, bold) +
+  patchwork::plot_annotation(title = "Both", theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))))
+# A cell map labelled by cluster, as scop's CellDimPlot draws it: its
+# labels are bold, made by ggrepel as it draws.
+if (requireNamespace("thisplot", quietly = TRUE)) {
+  cells <- data.frame(UMAP_1 = c(stats::rnorm(40, 0), stats::rnorm(30, 5)),
+                      UMAP_2 = c(stats::rnorm(40, 0), stats::rnorm(30, 5)),
+                      cell_type = rep(c("Luminal", "Basal"), c(40, 30)))
+  pdf_render("scop-cell-map")(thisplot::DimDataPlot(cells, x = "UMAP_1", y = "UMAP_2", group.by = "cell_type",
+                                                    label = TRUE))
+}
+cat("CHECKED", length(checked), "\n")
+"##
+    );
+    let Some(out) = run_r(
+        dir.path(),
+        &code,
+        &[
+            "jsonlite",
+            "ggplot2",
+            "ggrepel",
+            "ggsci",
+            "patchwork",
+            "ggridges",
+            "clusterProfiler",
+            "fgsea",
+            "pheatmap",
+            "ComplexHeatmap",
+            "png",
+            "PubOmixR",
+        ],
+        "no bold text",
+    ) else {
+        return;
+    };
+    if out.contains("CHECKED 17") {
+        eprintln!("thisplot is missing: scop's cell map labels wait for it");
+    } else {
+        assert!(out.contains("CHECKED 18"), "{out}");
+    }
+}
+
+/// The Python Guide's figures (OmicVerse's, scanpy's) have no bold text
+/// either: before a figure is saved every text in it is set to normal
+/// weight, and bold mathtext becomes upright. Checked with stand-ins for
+/// matplotlib's artists, since the test Python has no matplotlib.
+#[test]
+fn a_python_guide_figure_writes_no_text_in_bold() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("python_figures.py"),
+        include_str!("../assets/quick/python_figures.py"),
+    )
+    .unwrap();
+    let code = r##"
+import contextlib
+namespace = {"contextlib": contextlib, "__name__": "python_figures"}
+with open("python_figures.py", encoding="utf-8") as file:
+    exec(compile(file.read(), "python_figures.py", "exec"), namespace)
+
+
+class Text:
+    def __init__(self, text, weight):
+        self.text, self.weight = text, weight
+
+    def set_fontweight(self, weight):
+        self.weight = weight
+
+    def get_text(self):
+        return self.text
+
+    def set_text(self, text):
+        self.text = text
+
+
+class Line:
+    pass
+
+
+class Figure:
+    def __init__(self, artists):
+        self.artists = artists
+
+    def findobj(self, match):
+        return [artist for artist in self.artists if match(artist)]
+
+
+texts = [Text("Volcano: R1881 vs Vehicle", "bold"), Text("KLK3", "heavy"), Text("up:553", 700),
+         Text(r"$\mathbf{FDR}$ and $\bf x$", "normal"), Text("Plain", "normal")]
+namespace["plain_figure_text"](Figure(texts + [Line()]))
+assert all(text.weight == "normal" for text in texts), [text.weight for text in texts]
+assert texts[3].text == r"$\mathrm{FDR}$ and $\rm x$", texts[3].text
+assert texts[4].text == "Plain"
+assert "font.weight" in namespace["PLAIN_WEIGHTS"]
+print("PLAIN_OK")
+"##;
+    let out = common::python_command(&python)
+        .arg("-c")
+        .arg(code)
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("PLAIN_OK"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

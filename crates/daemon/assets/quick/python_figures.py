@@ -43,6 +43,37 @@ def guide_figure(width, height):
     return figure
 
 
+# No text in a figure is bold (Juanjose, 2026-12-07: "全部不要粗体，任何图都是，
+# 粗体不好放文章里", bold is bad for putting figures in a paper). Every Guide
+# figure is saved by publish_guided_object, which writes all its text in
+# normal weight first, whatever OmicVerse, scanpy or matplotlib chose; their
+# own code is left as it is.
+PLAIN_WEIGHTS = ("font.weight", "axes.titleweight", "axes.labelweight",
+                 "figure.titleweight", "figure.labelweight")
+
+
+def plain_figure_text(figure):
+    """Every text of `figure` in normal weight, bold mathtext upright."""
+    for artist in figure.findobj(lambda a: hasattr(a, "set_fontweight") and hasattr(a, "get_text")):
+        artist.set_fontweight("normal")
+        text = artist.get_text()
+        if isinstance(text, str) and "$" in text:
+            plain = (text.replace("\\mathbf{", "\\mathrm{").replace("\\boldsymbol{", "\\mathrm{")
+                     .replace("\\bf ", "\\rm "))
+            if plain != text:
+                artist.set_text(plain)
+    return figure
+
+
+@contextlib.contextmanager
+def plain_weights():
+    """Text made while a figure saves (its tick labels) in normal weight."""
+    import matplotlib as mpl
+
+    with mpl.rc_context({key: "normal" for key in PLAIN_WEIGHTS if key in mpl.rcParams}):
+        yield
+
+
 @contextlib.contextmanager
 def guide_write_lock(output):
     import fcntl
@@ -73,7 +104,9 @@ def publish_guided_object(output, adata, figures, designs, tables=()):
         for suffix, label, figure in designs:
             name = f"{figures['prefix']}-{suffix}.png"
             temporary_png = staging / name
-            figure.savefig(temporary_png, dpi=300, facecolor="white", transparent=False)
+            plain_figure_text(figure)
+            with plain_weights():
+                figure.savefig(temporary_png, dpi=300, facecolor="white", transparent=False)
             target = Path(figures["directory"]) / name
             pending.append((temporary_png, target))
             reported.append({"file": f"results/figures/{name}", "label": label})

@@ -2686,6 +2686,15 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
         }
     }
     assert!(root.join("plots/trial-positive_1.png").is_file());
+    // Saved through Sandhill's plain drawing: no font of its PDF is bold
+    // (Juanjose, 2026-12-07).
+    let pdf = fs::read(root.join("plots/trial-positive_1.pdf")).unwrap();
+    let pdf = String::from_utf8_lossy(&pdf);
+    assert!(
+        pdf.contains("/BaseFont /Helvetica"),
+        "the PDF names no font"
+    );
+    assert!(!pdf.contains("-Bold"), "the PDF uses a bold font");
     let blocked = run("blocked", serde_json::json!([]));
     let tests = blocked["tests"].as_array().unwrap();
     assert!(tests.iter().any(|r| r["test"] == "Blocked ANOVA"));

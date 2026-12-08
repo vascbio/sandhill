@@ -1425,9 +1425,86 @@ sandhill_quick <- local({
     x / spread
   }
 
-  draw_grid <- function(grob) {
+  # No text in a figure is bold (Juanjose, 2026-12-07: "全部不要粗体，任何图
+  # 都是，粗体不好放文章里", bold is bad for putting figures in a paper).
+  # Every figure Sandhill shows or saves is drawn by plain_draw, whatever
+  # made it: PubOmixR, scop, pheatmap, ComplexHeatmap or Sandhill itself.
+  # Their own code is left as it is.
+  plain_face <- function(face) {
+    if (is.null(face)) return(face)
+    if (is.numeric(face)) {
+      face <- unname(face)
+      face[face == 2] <- 1
+      face[face == 4] <- 3
+      return(face)
+    }
+    face <- as.character(face)
+    face[face == "bold"] <- "plain"
+    face[face %in% c("bold.italic", "bolditalic")] <- "italic"
+    face
+  }
+
+  # Plotmath without bold: bold() becomes plain(), bolditalic() italic().
+  plain_math <- function(x) {
+    if (is.expression(x)) return(as.expression(lapply(x, plain_math)))
+    if (!is.call(x)) return(x)
+    if (identical(x[[1L]], as.name("bold"))) x[[1L]] <- as.name("plain")
+    if (identical(x[[1L]], as.name("bolditalic"))) x[[1L]] <- as.name("italic")
+    for (i in seq_along(x)[-1L]) if (is.call(x[[i]])) x[[i]] <- plain_math(x[[i]])
+    x
+  }
+
+  # A drawing's grobs, every level: their fonts, plotmath labels, and the
+  # faces of labels a grob makes as it draws (ggrepel's).
+  plain_grob <- function(g) {
+    if (inherits(g, "gList")) {
+      for (i in seq_along(g)) g[[i]] <- plain_grob(g[[i]])
+      return(g)
+    }
+    if (!inherits(g, "grob")) return(g)
+    if (!is.null(g$gp)) {
+      if (!is.null(g$gp$font)) g$gp$font <- plain_face(g$gp$font)
+      if (!is.null(g$gp$fontface)) g$gp$fontface <- plain_face(g$gp$fontface)
+    }
+    for (field in c("label", "lab")) {
+      if (is.expression(g[[field]]) || is.call(g[[field]])) g[[field]] <- plain_math(g[[field]])
+    }
+    if (is.data.frame(g$data) && "fontface" %in% names(g$data)) g$data$fontface <- plain_face(g$data$fontface)
+    if (inherits(g$grob, "grob")) g$grob <- plain_grob(g$grob)
+    if (is.list(g$grobs)) for (i in seq_along(g$grobs)) g$grobs[[i]] <- plain_grob(g$grobs[[i]])
+    if (length(g$children)) for (i in seq_along(g$children)) g$children[[i]] <- plain_grob(g$children[[i]])
+    g
+  }
+
+  # A ggplot's (or each panel of patchwork's) text layers, which ggrepel
+  # turns into labels only as it draws.
+  plain_layers <- function(plot) {
+    if (inherits(plot, "patchwork")) for (i in seq_along(plot)) plain_layers(plot[[i]])
+    if (!inherits(plot, "ggplot")) return(invisible(plot))
+    for (layer in plot$layers) {
+      face <- layer$aes_params$fontface
+      if (is.null(face)) face <- layer$geom$default_aes$fontface
+      if (is.null(face) || is.call(face)) next
+      plain <- plain_face(face)
+      if (!identical(plain, face) || !is.null(layer$aes_params$fontface)) layer$aes_params$fontface <- plain
+    }
+    invisible(plot)
+  }
+
+  plain_draw <- function(plot) {
+    grob <- if (inherits(plot, "patchwork")) {
+      plain_layers(plot)
+      patchwork::patchworkGrob(plot)
+    } else if (inherits(plot, "ggplot")) {
+      plain_layers(plot)
+      ggplot2::ggplotGrob(plot)
+    } else if (inherits(plot, "grob") || inherits(plot, "gList")) {
+      plot
+    }
+    if (is.null(grob)) return(invisible(print(plot)))
     grid::grid.newpage()
-    grid::grid.draw(grob)
+    grid::grid.draw(plain_grob(grob))
+    invisible(plot)
   }
 
   # Z-scores are centred at zero; positive correlations can use their own span.
@@ -1461,8 +1538,9 @@ sandhill_quick <- local({
                             annotation_colors = bands, labels_row = labels_row, main = title,
                             border_color = NA, angle_col = 45, fontsize = 10 * scale,
                             fontsize_row = (if (nrow(x) > 30L) 6 else 9) * scale,
-                            show_rownames = show_rownames)
-    render(p$gtable, draw_live = FALSE, draw = draw_grid, height = height)
+                            show_rownames = show_rownames, silent = TRUE)
+    # pheatmap's title is bold; plain_draw, render's, makes it plain.
+    render(p$gtable, height = height)
   }
 
   expression_plots <- function(plot, tab, s, render) {
@@ -2230,13 +2308,13 @@ sandhill_quick <- local({
   # Elsewhere (a report rendered by knitr) it draws as any plot does.
   draw_wide <- function(p, width, height) {
     if (!isTRUE(getOption("jupyter.in_kernel")) || !requireNamespace("IRdisplay", quietly = TRUE)) {
-      return(print(p))
+      return(plain_draw(p))
     }
     file <- tempfile(fileext = ".png")
     on.exit(unlink(file))
     grDevices::png(file, width = width * 120, height = height * 120, res = 120,
                    type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
-    tryCatch(print(p), finally = grDevices::dev.off())
+    tryCatch(plain_draw(p), finally = grDevices::dev.off())
     IRdisplay::display_png(file = file)
   }
 
@@ -4820,7 +4898,7 @@ sandhill_quick <- local({
       list(width = round(inches[[1L]] * res), height = round(inches[[2L]] * res), res = res)
     }
     render <- function(plot, stem = request$figure_name, label = request$figure_label,
-                       draw = print, draw_live = TRUE, width = 1600L, height = 1200L) {
+                       draw = plain_draw, draw_live = TRUE, width = 1600L, height = 1200L) {
       if (draw_live && !quiet) draw(plot)
       drew <<- TRUE
       if (!is.null(directory)) {
@@ -4857,7 +4935,7 @@ sandhill_quick <- local({
       need_packages(c("ggplot2", "PubOmixR", "emmeans", "multcomp",
                       if (identical(request$comparison$test, "mixed_model")) "lme4"))
       problem <- plot_style_problem()
-      result <- sandhill_image_compare(request, plot_theme, group_palette)
+      result <- sandhill_image_compare(request, plot_theme, group_palette, plain_draw)
       if (!is.null(problem)) result$warnings <- I(c(result$warnings, problem))
       return(result)
     }
