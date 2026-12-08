@@ -8,7 +8,9 @@
 //! its bleed-through warning (question 510).
 
 use nsh_core::prelude::*;
-use sandhill_proto::{GuidedStepId, ImageGroupTest, ImageMeasureAdjustment};
+use sandhill_proto::{
+    GuidedCheck, GuidedOutcome, GuidedStepId, ImageGroupTest, ImageMeasureAdjustment,
+};
 
 use super::super::facts::{self, CompareFacts, ComparisonPlan, MeasureOption, TestRow};
 use super::super::{Work, run, words};
@@ -701,14 +703,19 @@ fn results(
             ));
         }
     }
+    // The warnings first, as in every Guide (Juanjose, 2026-12-07), then
+    // what passed.
     let mut notes = column().gap(px(look::GAP_6));
+    let checks = step.map(|s| s.checks.as_slice()).unwrap_or_default();
+    let passed = |c: &&GuidedCheck| c.outcome == GuidedOutcome::Pass;
+    for check in checks.iter().filter(|c| !passed(c)) {
+        notes = notes.child(check_line(check));
+    }
     if let Some(floor) = floor_line(done, step, cells_found(page.analysis)) {
         notes = notes.child(mark_line(Mark::Ok, floor, true));
     }
-    if let Some(step) = step {
-        for check in &step.checks {
-            notes = notes.child(check_line(check));
-        }
+    for check in checks.iter().filter(passed) {
+        notes = notes.child(check_line(check));
     }
     notes = notes.child(look_at_note(if page.imaging.samples.batch_factor.is_some() {
         "Whether every sample moves the same way: a line joins each pair. One line going the other way would show here, not in the p-value."

@@ -675,7 +675,12 @@ fn saved_view(page: &Page, a: &Actions, saved: &PositiveFacts, head: View) -> Vi
     if saved.thresholds.len() >= 2 {
         results = results.child(double_view(page, a, saved));
     }
-    let mut notes = column().gap(px(look::GAP_6)).child(ok_line(
+    // The warnings first, as in every Guide (Juanjose, 2026-12-07).
+    let mut notes = column().gap(px(look::GAP_6));
+    for b in &saved.bleed_through {
+        notes = notes.child(mark_line(Mark::Warn, super::check::bleed_line(b), true));
+    }
+    notes = notes.child(ok_line(
         "One line per marker for the whole experiment; no field has its own.",
     ));
     if let Some(s) = saved
@@ -687,9 +692,6 @@ fn saved_view(page: &Page, a: &Actions, saved: &PositiveFacts, head: View) -> Vi
             "The control has {} cells, over the 200 a line needs.",
             count(s.control_cells.unwrap_or(0))
         )));
-    }
-    for b in &saved.bleed_through {
-        notes = notes.child(mark_line(Mark::Warn, super::check::bleed_line(b), true));
     }
     notes = notes.child(look_at_note(
         "Whether the line sits in the dip between dim and bright cells in both groups. A line inside one group’s bright cells moves its share a lot.",

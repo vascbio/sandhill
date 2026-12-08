@@ -256,7 +256,9 @@ he saw the overflow wasn't the one drawn.
   `with_notes`, the five reads pages, and the immunofluorescence
   Guide's `split` (Find the cells, Positive cells, Positive areas and
   Compare groups), whose pages now pass their title and opening lines
-  in. The immunofluorescence notes keep their own order.
+  in. Their notes now list warnings first, before what passed, as the
+  other Guides' do (decided the same day as part of the same rule; a
+  passed line had come first in all four).
 - **Figures:** `FIGURE_MAX_WIDTH` is 560 (`app/src/guide/figures.rs`);
   `plot_grid` and the ATAC-seq charts read it. Two to a row, each 49% of
   a row of at most 1126 points less its cell's padding, so the widest
@@ -274,7 +276,9 @@ he saw the overflow wasn't the one drawn.
   and 760 points, through both `beside_notes` and the immunofluorescence
   `split`. It checks the 30% column, the notes beside the title, the
   long single-cell line and Locate… inside the middle column, the switch
-  at 760, and each figure's width.
+  at 760, and each figure's width. `every_step_lists_its_warnings_first`
+  in `app/src/quick/guided/images/tests/cells.rs` checks the
+  immunofluorescence steps' warnings come first.
 
 ## Drawings
 

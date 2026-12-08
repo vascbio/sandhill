@@ -437,12 +437,15 @@ differs, this wins.
   immunofluorescence Guide follows the same rule: its notes take 30%
   of the step from the title down and go under the results below a
   760-point step (Juanjose, 2026-12-07, replacing a fixed 300-point
-  notes column that went under results narrower than 420 points). A
-  step's figures sit two to a row, each as wide as the middle column allows,
-  up to 560 points, the size the Options… panel draws them (Juanjose,
-  2026-12-07, Q920, replacing at most 280 points in a row of at most
-  566): 261 points on a 1512-point window with the AI shown, 417 with
-  it hidden, and 513 on a 2560-point window with the AI shown.
+  notes column that went under results narrower than 420 points), and
+  they list their warnings first, before what passed, in Find the
+  cells, Positive cells, Positive areas and Compare groups (2026-12-07,
+  as part of that rule). A step's figures sit two to a row, each as
+  wide as the middle column allows, up to 560 points, the size the
+  Options… panel draws them (Juanjose, 2026-12-07, Q920, replacing at
+  most 280 points in a row of at most 566): 261 points on a 1512-point
+  window with the AI shown, 417 with it hidden, and 513 on a
+  2560-point window with the AI shown.
   While a step runs (Juanjose, 2026-12-07, Q925,
   `docs/design/running-indicator-plan.md`), it never shows the warning
   triangle, which stays for problems; Starting R…, Waiting for R. and

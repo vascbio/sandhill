@@ -1667,3 +1667,97 @@ mod vessels_only {
         }
     }
 }
+
+/// Each step's notes list their warnings before what passed, as in every
+/// Guide (Juanjose, 2026-12-07, with Q919's 30% notes column).
+#[test]
+fn every_step_lists_its_warnings_first() {
+    fn at(texts: &[String], want: &str) -> usize {
+        texts
+            .iter()
+            .position(|t| t.contains(want))
+            .unwrap_or_else(|| panic!("{want}: {texts:?}"))
+    }
+    let first = |texts: &[String], warning: &str, passed: &[&str]| {
+        for line in passed {
+            assert!(
+                at(texts, warning) < at(texts, line),
+                "{warning} before {line}: {texts:?}"
+            );
+        }
+    };
+    // Find the cells: a field with few cells.
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    step(&mut a, GuidedStepId::FindCells).facts = json!({
+        "full": run(&[600, 620, 640, 30, 610, 600, 590, 605, 200]),
+    });
+    let texts = draw(i, a, GuidedStepId::FindCells);
+    first(
+        &texts,
+        "under a tenth of its sample’s median",
+        &["Every field has nuclei", "The model matched its SHA-256"],
+    );
+    // Positive cells: bleed-through.
+    let i = imaging();
+    let mut a = lines_ready();
+    let s = step(&mut a, GuidedStepId::PositiveCells);
+    s.status = GuidedStatus::Done;
+    s.facts = json!({
+        "thresholds": [{"channel": 1, "value": 412.0, "method": "control", "marker": "CD31", "control_cells": 1212}],
+        "bleed_through": [{"channels": [0, 1], "markers": ["DAPI", "CD31"], "correlation": 0.87,
+                           "by_sample": {"P01_N": 0.84, "P01_T": 0.91}}],
+    });
+    let texts = draw_with(i, a, GuidedStepId::PositiveCells, |g: &mut ImagesGuide| {
+        g.cells.lines = Some(Ok(vec![marker_line(1, "CD31", "control", false)]));
+    });
+    first(
+        &texts,
+        "rise and fall together",
+        &[
+            "One line per marker for the whole experiment",
+            "The control has 1,212 cells",
+        ],
+    );
+    // Positive areas: the step's check.
+    let (i, mut a) = squares_ready(false);
+    step(&mut a, GuidedStepId::PositiveAreas).checks = vec![sandhill_proto::GuidedCheck {
+        outcome: sandhill_proto::GuidedOutcome::Warning,
+        text: "P02_T has little tissue in 2 fields.".into(),
+    }];
+    let texts = draw(i, a, GuidedStepId::PositiveAreas);
+    first(
+        &texts,
+        "P02_T has little tissue in 2 fields.",
+        &["One line per marker on pixels"],
+    );
+    // Compare groups: a warning, the floor, then a passed check.
+    let i = imaging();
+    let mut a = compared_ready();
+    let s = step(&mut a, GuidedStepId::CompareGroups);
+    s.status = GuidedStatus::Warning;
+    s.facts = json!({
+        "tests": [{"label": "CD31+ cells", "sentence": "Higher in T.", "measure": "positive_1"}],
+        "comparison": {"test": "paired", "adjustment": "holm", "min_fields": 2, "min_cells": 100},
+    });
+    s.checks = vec![
+        sandhill_proto::GuidedCheck {
+            outcome: sandhill_proto::GuidedOutcome::Pass,
+            text: "Each pair has both groups.".into(),
+        },
+        sandhill_proto::GuidedCheck {
+            outcome: sandhill_proto::GuidedOutcome::Warning,
+            text: "CD31’s detector gain followed the groups.".into(),
+        },
+    ];
+    let texts = draw(i, a, GuidedStepId::CompareGroups);
+    first(
+        &texts,
+        "CD31’s detector gain followed the groups.",
+        &[
+            "Every sample has at least 2 fields and 100 cells.",
+            "Each pair has both groups.",
+        ],
+    );
+}

@@ -786,8 +786,10 @@ fn done(page: &Page, a: &Actions, run: &CellRun, head: View) -> View {
                 }),
         )
         .children(cells_table(page, a));
-    // The notes: what was checked, and what to look at.
+    // The notes: the warnings first, as in every Guide (Juanjose,
+    // 2026-12-07), then what was checked, and what to look at.
     let mut notes = column().gap(px(look::GAP_6));
+    let mut checked = Vec::new();
     let empty: Vec<_> = run.fields.iter().filter(|f| f.cells == 0).collect();
     if empty.is_empty() {
         let markers = imaging
@@ -795,7 +797,7 @@ fn done(page: &Page, a: &Actions, run: &CellRun, head: View) -> View {
             .iter()
             .filter(|m| m.use_as == sandhill_proto::ImageChannelUse::Marker)
             .count();
-        notes = notes.child(mark_line(
+        checked.push(mark_line(
             Mark::Ok,
             format!(
                 "Every field has nuclei; each cell is measured in {}.",
@@ -808,19 +810,15 @@ fn done(page: &Page, a: &Actions, run: &CellRun, head: View) -> View {
             false,
         ));
     }
-    if run.model.is_some() {
-        notes = notes.child(mark_line(
-            Mark::Ok,
-            "The model matched its SHA-256; the device and every setting are in the record.",
-            false,
-        ));
-    } else {
-        notes = notes.child(mark_line(
-            Mark::Ok,
-            "The device and every setting are in the record.",
-            false,
-        ));
-    }
+    checked.push(mark_line(
+        Mark::Ok,
+        if run.model.is_some() {
+            "The model matched its SHA-256; the device and every setting are in the record."
+        } else {
+            "The device and every setting are in the record."
+        },
+        false,
+    ));
     for (field, cells, sample_median) in low_fields(page, run) {
         notes = notes.child(mark_line(
             Mark::Warn,
@@ -864,7 +862,7 @@ fn done(page: &Page, a: &Actions, run: &CellRun, head: View) -> View {
             notes = notes.child(super::quality::leave_out_row(page, a, asked, *reason));
         }
     }
-    notes = notes.child(look_at_note(
+    notes = notes.children(checked).child(look_at_note(
         if matches!(&page.g.cells.found, Some(Ok(f)) if !f.nucleus_sizes.is_empty()) {
             "The outlines, next, in Check the cells: patches from every sample, before anything is measured. In Nucleus sizes the dashed line is the smallest nucleus kept; real nuclei should sit to its right."
         } else {

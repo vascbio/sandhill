@@ -786,7 +786,15 @@ fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts, head: View) -> View {
                 .test_id("areas-open-vessels"),
         ));
     }
-    let mut notes = column().gap(px(look::GAP_6)).child(ok_line(
+    // The warnings first, as in every Guide (Juanjose, 2026-12-07), then
+    // what was checked.
+    let mut notes = column().gap(px(look::GAP_6));
+    if let Some(step) = facts::step_of(page.analysis, GuidedStepId::PositiveAreas) {
+        for check in &step.checks {
+            notes = notes.child(mark_line(Mark::Warn, check.text.clone(), true));
+        }
+    }
+    notes = notes.child(ok_line(
         "One line per marker on pixels, for the whole experiment; no field has its own.",
     ));
     for (c, _) in saved.thresholds.iter().map(|t| (t.channel, ())) {
@@ -809,11 +817,6 @@ fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts, head: View) -> View {
                 line_.label,
                 count(line_.control_pixels)
             )));
-        }
-    }
-    if let Some(step) = facts::step_of(page.analysis, GuidedStepId::PositiveAreas) {
-        for check in &step.checks {
-            notes = notes.child(mark_line(Mark::Warn, check.text.clone(), true));
         }
     }
     // What a vessel profile is: a note, not a warning.
