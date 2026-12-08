@@ -118,6 +118,7 @@ pub(crate) fn field() -> Input {
         .border_1()
         .border_color(p.line)
         .rounded(px(look::CONTROL_RADIUS))
+        .focus_visible(look::focus_ring)
 }
 
 pub(crate) fn action(label: impl Into<String>) -> ButtonElement {
@@ -131,6 +132,7 @@ pub(crate) fn action(label: impl Into<String>) -> ButtonElement {
         .rounded(px(look::CONTROL_RADIUS))
         .text_size(move || px(look::small()))
         .hover(|s| s.bg(look::palette().ink(look::BUTTON_HOVER)))
+        .focus_visible(look::focus_ring)
         .child(text(label.into()))
 }
 

@@ -37,6 +37,7 @@ pub fn bar_button(symbol: Option<&str>, label: &str) -> View {
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .focus_visible(look::focus_ring)
         .child(symbol.map(|s| icon(s, look::icon, p.muted)))
         .child((!label.is_empty()).then(|| {
             text(label.to_string())

@@ -228,8 +228,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   circle and behaviour, answering in 20 points like the rest; Juanjose,
   2026-11-26), and the project capsules theirs. Checkbox boxes are the text's size, their tick
   `icon_tick()`; Variables' chevrons sit in a leaf-wide slot, so names
-  line up. A button the keyboard brings the focus to shows an accent ring,
-  the accent's only use on icons (2026-11-26). One icon, one meaning
+  line up. One focus ring shows where the keyboard is (Juanjose,
+  2026-12-08, Q961; it was a 2-point solid accent ring on icon buttons
+  only, 2026-11-26): 3 points just outside the edge, following its
+  corners, the accent at 50% in Light and 70% in Dark (`look::focus_ring`).
+  A field shows it while it edits; a button, a tab and an icon button
+  when Tab brings the keyboard there, not after a click. The message box,
+  the Console's prompt and the editor don't take it. It is the accent's
+  only use on icons. One icon, one meaning
   (2026-11-26, step 27 of the plan): stop is a filled square; the Data
   Explorer opens a new window with `window.pop-out` and shows columns with
   `column.select`, and its statistics chevron turns down when open;

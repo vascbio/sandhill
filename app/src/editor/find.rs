@@ -466,6 +466,7 @@ fn field(placeholder: &str) -> nsh_core::element::Input {
         .border_color(p.line)
         .bg(p.bg)
         .text_size(move || px(look::small()))
+        .focus_visible(look::focus_ring)
 }
 
 /// A text button of the bar ("Aa", "Word", "Replace"), filled while `on`.

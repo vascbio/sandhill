@@ -1490,6 +1490,8 @@ fn icon_frame(
                 .role(AccessibilityRole::Tab)
                 .label(name.to_string())
                 .tooltip(look::tip(name))
+                // The keyboard's ring, round as the inner capsule.
+                .focus_visible(|s| look::focus_ring(s).rounded_full())
                 .on_press(move |e: &PressEvent| {
                     picked.set(tab);
                     fills_on_double_click(l, column)(e);
@@ -2061,6 +2063,7 @@ pub fn danger_button(label: &str) -> View {
         .cursor_pointer()
         .bg(look::danger_fill())
         .hover(|s| s.opacity(0.9))
+        .focus_visible(look::focus_ring)
         .child(
             text(label.to_string())
                 .text_size(move || px(look::label()))
@@ -2079,6 +2082,7 @@ pub fn button_with(lead: Option<AnyElement>, label: &str, primary: bool) -> View
         .px(px(12.0))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
+        .focus_visible(look::focus_ring)
         .child(lead);
     if primary {
         b.bg(p.accent).child(

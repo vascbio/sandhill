@@ -523,6 +523,7 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                                 .border_1()
                                 .border_color(p.line)
                                 .text_size(move || px(look::small()))
+                                .focus_visible(look::focus_ring)
                                 .test_id("outline-filter")
                                 .on_change(move |t: &str| filter.set(t.to_string()))
                                 .on_key_down({

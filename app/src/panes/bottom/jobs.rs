@@ -415,6 +415,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
                                     .border_1().border_color(p.line)
                                     .rounded(px(look::CONTROL_RADIUS))
                                     .px(px(look::GAP_6))
+                                    .focus_visible(look::focus_ring)
                                     .placeholder("A command, like snakemake -j 8 or bash align.sh")
                                     .on_submit(move |command: &str| wb.bottom.jobs.start_command(&wb, command)))
                                 .child(note("Runs in this project’s folder. Enter starts it.", p.faint))

@@ -413,6 +413,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
                         .rounded(px(look::CONTROL_RADIUS))
                         .border_1()
                         .border_color(p.line)
+                        .focus_visible(look::focus_ring)
                         .bg(p.bg)
                         .font_family(look::mono_family)
                         .text_size(move || px(look::small()))

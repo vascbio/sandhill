@@ -79,7 +79,8 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
         .bg(bg)
         .cursor_pointer()
         .role(AccessibilityRole::Button)
-        .label(label.to_string());
+        .label(label.to_string())
+        .focus_visible(look::focus_ring);
     b = match kind {
         Kind::Plain => b.hover(move |s| s.bg(p.ink(look::BUTTON_HOVER + 4.0))),
         _ => b.hover(|s| s.opacity(0.9)),
@@ -453,6 +454,8 @@ pub fn field(value: Signal<String>, placeholder: &str) -> Input {
         .bg(clear())
         .text_size(move || px(look::small()))
         .text_color(p.text)
+        // The focus ring while it edits (Juanjose, 2026-12-08, Q961).
+        .focus_visible(look::focus_ring)
 }
 
 /// Escape in a field: the field reports it as a key press and leaves the

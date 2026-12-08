@@ -662,6 +662,45 @@ pub(crate) mod contrast {
         let (a, b) = (luminance(a), luminance(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
+
+    /// `top` (with its alpha) laid on the opaque `under`.
+    pub fn over(top: Hsla, under: Hsla) -> Hsla {
+        let (t, u) = (top.to_rgb(), under.to_rgb());
+        let mix = |a: f32, b: f32| a * t.a + b * (1.0 - t.a);
+        nsh_core::prelude::Rgba {
+            r: mix(t.r, u.r),
+            g: mix(t.g, u.g),
+            b: mix(t.b, u.b),
+            a: 1.0,
+        }
+        .to_hsla()
+    }
+}
+
+#[cfg(test)]
+mod focus_ring_tests {
+    use super::contrast::{contrast, over};
+    use super::{FOCUS_RING, Palette, focus_ring_color};
+
+    /// The one focus ring reads at 3:1 or more against every surface it
+    /// sits on: white in Light, the editor and the side columns in Dark
+    /// (Juanjose, 2026-12-08, Q961: 3.1, 4.2 and 3.3:1), 3 points wide.
+    #[test]
+    fn the_focus_ring_shows_on_every_surface() {
+        let p = Palette::new(false);
+        let ring = focus_ring_color();
+        for (name, ring, surface) in [
+            ("light on white", ring.light, p.content.light),
+            ("light on the side columns", ring.light, p.sidebar.light),
+            ("dark on the editor", ring.dark, p.content.dark),
+            ("dark on the side columns", ring.dark, p.sidebar.dark),
+            ("dark on what floats", ring.dark, p.float.dark),
+        ] {
+            let ratio = contrast(over(ring, surface), surface);
+            assert!(ratio >= 3.0, "{name}: {ratio:.2}:1");
+        }
+        assert_eq!(FOCUS_RING, 3.0);
+    }
 }
 
 #[cfg(test)]
@@ -1467,7 +1506,8 @@ fn tab_as(
                 .flex_shrink(1.0)
                 .text_overflow(nsh_core::EllipsizeMode::Tail),
         )
-        .child(trail);
+        .child(trail)
+        .focus_visible(focus_ring);
     if picked {
         if raised {
             t = raise(t.bg(p.cap_on));
@@ -1696,10 +1736,29 @@ pub fn close_button() -> View {
         .focus_visible(move |s| focus_ring(s).rounded_full())
 }
 
-/// The ring a button shows while the keyboard has brought the focus to
-/// it: the accent, its only use on icons (the shared rules).
+/// The focus ring's width: 3 points just outside the edge, following its
+/// corners, drawn the Mac's way (Juanjose, 2026-12-08, Q961).
+pub const FOCUS_RING: f32 = 3.0;
+
+/// The focus ring's colour: the accent at 50% in Light and 70% in Dark, at
+/// least 3:1 against every surface it sits on (the plan's pick 2).
+pub fn focus_ring_color() -> AdaptiveColor {
+    let accent = palette().accent;
+    AdaptiveColor::new(accent.light.alpha(0.5), accent.dark.alpha(0.7))
+}
+
+/// The one ring that shows where the keyboard is (Juanjose, 2026-12-08,
+/// Q961; `docs/design/look-shadcn-compare-plan.md`, pick 2): a field
+/// shows it while it edits; a button, a tab and an icon button when Tab
+/// brings the keyboard there, not after a click (`focus_visible`). The
+/// message box, the Console's prompt and the editor don't take it: they
+/// are where one types all the time. The accent's only use on icons.
+/// Drawn as an outline right at the edge, whose corners follow the
+/// view's outwards: it takes no room and needs no shadow.
 pub fn focus_ring(s: nsh_core::element::StyleRefinement) -> nsh_core::element::StyleRefinement {
-    s.ring(px(2.0)).ring_color(palette().accent)
+    s.outline(px(FOCUS_RING))
+        .outline_offset(px(0.0))
+        .outline_color(focus_ring_color())
 }
 
 /// What an empty pane says, centred (Juanjose, 2026-11-26;
