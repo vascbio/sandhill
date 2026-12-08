@@ -38,7 +38,7 @@ impl Source {
 /// Juanjose's PubOmixR, pinned to one commit (Juanjose, 2026-11-21;
 /// `docs/design/pubomixr-plan.md`): its updates reach Sandhill when this
 /// pin moves.
-pub const PUBOMIXR: &str = "vascbio/PubOmixR@072bcf5e942d5b2b0909b237e643063f2543505d";
+pub const PUBOMIXR: &str = "vascbio/PubOmixR@f68ddbfc3d6170f86602df5400e0e0707a52255a";
 
 pub const PUBOMIXR_VERSION: &str = "0.3.4";
 

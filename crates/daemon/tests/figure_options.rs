@@ -1687,3 +1687,69 @@ grDevices::dev.off()
         "a p-value colour bar's labels never touch",
     );
 }
+
+/// The GSEA ridge plot names every set whole (2026-12-07): round 6's
+/// picture cut off "Primary alcohol metabolic process" at the panel's left
+/// edge. From PubOmixR 0.3.4 the names stand beside the panel, and Sandhill
+/// wraps them to the width drawn at, so at a single column's 3.5 inches,
+/// 5, 7 and the Guide's 8 a long name and an underscored one are whole
+/// among the axis's labels and the panel keeps half an inch or more.
+#[test]
+fn a_gsea_ridge_plot_names_every_set_whole_at_any_width() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{TABLE}{PATHWAYS}{}",
+        r##"
+stopifnot(q$ridge_names_wrap() == 40L, q$ridge_names_wrap(8) == 40L, q$ridge_names_wrap(3.5) == 10L)
+long <- "Negative regulation of viral genome replication and of the primary alcohol metabolic process"
+underscored <- "Hallmark_epithelial_mesenchymal_transition_and_cholesterol_homeostasis"
+named <- pw_gsea
+up <- which(named$result$NES > 0 & named$result$padj < 0.05)
+down <- which(named$result$NES < 0 & named$result$padj < 0.05)
+stopifnot(length(up) >= 1L, length(down) >= 1L)
+named$result$term_name[up[1L]] <- long
+named$result$term_name[down[1L]] <- underscored
+assign("pw_gsea_named", named, envir = globalenv())
+if (utils::packageVersion("PubOmixR") >= "0.3.4") {
+  for (width in c(3.5, 5, 7, 8)) {
+    kept <- NULL
+    render <- function(p, ...) kept <<- p
+    attr(render, "inches") <- c(width, 6)
+    q$enrichment_plots("gsea_ridge", "pw_gsea_named", compared, render)
+    stopifnot(!any(vapply(kept$layers, function(l) inherits(l$geom, "GeomText"), TRUE)))
+    grDevices::pdf(NULL, width = width, height = 6)
+    labels <- ggplot2::ggplot_build(kept)$layout$panel_params[[1L]]$y$get_labels()
+    grob <- ggplot2::ggplotGrob(kept)
+    panel <- grob$layout[grob$layout$name == "panel", ]
+    beside <- setdiff(seq_along(grob$widths), panel$l:panel$r)
+    room <- width * 72 - sum(grid::convertWidth(grob$widths[beside], "pt", valueOnly = TRUE))
+    grDevices::dev.off()
+    joined <- gsub("\n", " ", labels)
+    stopifnot(long %in% joined, underscored %in% gsub("\n", "", labels))
+    if (room < 36) stop(width, " inches: ", round(room), " pt left for the panel")
+  }
+  cat("RIDGE_NAMES\n")
+}
+"##
+    );
+    let Some(out) = run_r(
+        dir.path(),
+        &code,
+        &[
+            "jsonlite",
+            "ggplot2",
+            "ggrepel",
+            "patchwork",
+            "ggridges",
+            "clusterProfiler",
+            "fgsea",
+            "PubOmixR",
+        ],
+        "a GSEA ridge plot's names",
+    ) else {
+        return;
+    };
+    if !out.contains("RIDGE_NAMES") {
+        eprintln!("PubOmixR before 0.3.4: the ridge plot's names wait for it");
+    }
+}

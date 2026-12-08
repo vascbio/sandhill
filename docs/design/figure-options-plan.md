@@ -779,7 +779,7 @@ slides, and an AI setting the options for you.
   powers of ten are marked as densely as they fit (every one, else every
   second, third...), then 5, 2, 3 and 7 times a power of ten where they
   fit, and a bar keeps two labels. PubOmixR
-  0.3.4 (commit `072bcf5e942d5b2b0909b237e643063f2543505d`) does this
+  0.3.4 (commit `f68ddbfc3d6170f86602df5400e0e0707a52255a`) does this
   for the pathway dot plot and the GSEA bar and ridge plots, and
   Sandhill for Explore's terms dot plot, whose ticks now follow
   PubOmixR's steps. The point-size legends keep their keys.
@@ -789,7 +789,19 @@ slides, and an AI setting the options for you.
   most significant shown in the full colour, the least in a pale tint,
   on one scale for both directions. The legend has an FDR bar per
   direction. PubOmixR 0.3.4 (commit
-  `072bcf5e942d5b2b0909b237e643063f2543505d`) does this; Sandhill passes
+  `f68ddbfc3d6170f86602df5400e0e0707a52255a`) does this; Sandhill passes
   the project's colours as before. The other figures already colour by
   direction; the Python Guide's pathway figure (OmicVerse) uses its own
   yellow-to-blue scale in one panel per direction.
+- **Ridge plot names whole (2026-12-07).** The GSEA ridge plot drew its
+  sets' names inside the panel by the zero line, so the start of a long
+  one ran out of the panel ("rimary alcohol metabolic process"). PubOmixR
+  0.3.4 draws them beside the panel as the axis's labels, wrapping after
+  underscores too (MSigDB's names), and Sandhill wraps them to the width
+  the figure is drawn at (`ridge_names_wrap`): 40 characters on the
+  Guide's 8 inches, down to 10 on a narrow paper, so no name is cut off.
+  Measured on GSE196813's 16 sets: at 8 by 6 and 7 by 5 inches each name
+  is whole on one line; at 5 by 5 two-line names just touch; on a single
+  column (3.5 inches wide) 16 sets at this text size don't fit, and their
+  wrapped lines run into each other (fewer sets, smaller text or a
+  taller figure would make room).

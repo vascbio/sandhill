@@ -1085,6 +1085,18 @@ sandhill_quick <- local({
     out
   }
 
+  # How many characters a GSEA ridge plot's names may take on a line at a
+  # figure `width` in inches (the Guide's 8 when none) and text `size`:
+  # the names, at 3.5 mm by 13 points, a character about 0.55 of that
+  # wide, beside the legend (about 125 points at 13) with two thirds of
+  # the width for both, the rest left to the panel; 10 to 40.
+  ridge_names_wrap <- function(width = NULL, size = 13) {
+    if (is.null(width) || !is.finite(width)) width <- 8
+    text <- 3.5 * ggplot2::.pt * size / 13
+    room <- width * 72 * 2 / 3 - 125 * size / 13
+    as.integer(max(10, min(40, floor(room / (0.55 * text)))))
+  }
+
   # The share of a colour bar two tick labels need between them at a
   # figure's text size: legends write at 0.8 of `base_size`, and a label
   # 1.6 times that tall clears its neighbours, superscript and all, on
@@ -2308,6 +2320,13 @@ sandhill_quick <- local({
     if (!is.null(wrap) && plot == "enrichment_dot") looks$label_wrap <- max(10L, as.integer(wrap))
     takes <- names(formals(PubOmixR::vizEnrichment))
     size <- figure_number(s, "text_size")
+    # The GSEA ridge plot names its sets beside its panel (PubOmixR 0.3.4),
+    # so they wrap to fit the width it is drawn at: 40 characters on the
+    # Guide's 8 inches, fewer on a narrow paper, every name whole.
+    if (plot == "gsea_ridge") {
+      looks$label_wrap <- if (!is.null(wrap)) max(10L, as.integer(wrap)) else
+        ridge_names_wrap(attr(render, "inches")[1L], if (is.null(size)) 13 else size)
+    }
     if (!is.null(size) && "base_size" %in% takes) looks$base_size <- size
     colours <- figure_change_colours(s)
     if (!is.null(colours) && "col_up" %in% takes) {
