@@ -1087,10 +1087,12 @@ stopifnot(is.null(grDevices::dev.list()))
 }
 
 /// A p-value colour bar on a log scale never labels two ticks the same
-/// (Q897): PubOmixR labels every tick 10^floor(log10(x)), so LNCaP's dot
-/// plot read 10⁻⁴, 10⁻³, 10⁻³. Checked over many ranges, then on the
-/// pathway dot plot, the GSEA plots and Explore's terms dot plot with
-/// adjusted p-values less than two powers of ten apart.
+/// (Q897): PubOmixR before 0.3.1 labelled every tick 10^floor(log10(x)),
+/// so LNCaP's dot plot read 10⁻⁴, 10⁻³, 10⁻³. Sandhill's own rule checked
+/// over many ranges and on Explore's terms dot plot, which Sandhill
+/// draws; with PubOmixR 0.3.1, which labels its own (Q916), the pathway
+/// dot plot and the GSEA plots too. Adjusted p-values less than two
+/// powers of ten apart.
 #[test]
 fn a_p_value_colour_bar_never_repeats_a_label() {
     let dir = common::tempdir().unwrap();
@@ -1135,15 +1137,18 @@ bars <- function(p) {
            function(s) said(s$get_labels()))
   }), recursive = FALSE)
 }
-checked <- 0L
-for (plot in c("enrichment_dot", "gsea_volcano", "gsea_ridge", "gsea_bar")) {
-  name <- if (startsWith(plot, "gsea")) "pw_gsea_narrow" else "pw_ora_narrow"
-  for (labels in bars(capture(plot, name, compared)$plot)) {
-    stopifnot(length(labels) >= 2L, !anyDuplicated(labels))
-    checked <- checked + 1L
+if (utils::packageVersion("PubOmixR") >= "0.3.1") {
+  checked <- 0L
+  for (plot in c("enrichment_dot", "gsea_volcano", "gsea_ridge", "gsea_bar")) {
+    name <- if (startsWith(plot, "gsea")) "pw_gsea_narrow" else "pw_ora_narrow"
+    for (labels in bars(capture(plot, name, compared)$plot)) {
+      stopifnot(length(labels) >= 2L, !anyDuplicated(labels))
+      checked <- checked + 1L
+    }
   }
+  stopifnot(checked >= 2L)
+  cat("PUBOMIXR_0_3_1\n")
 }
-stopifnot(checked >= 2L)
 # Explore's terms dot plot draws its own bar the same way.
 terms <- data.frame(term = sprintf("Term %d", 1:8), p.adjust = 10^-seq(4, 2.1, length.out = 8), Count = 8:1)
 utils::write.csv(terms, "terms.csv", row.names = FALSE)
@@ -1155,7 +1160,7 @@ labels <- bars(kept)[[1L]]
 stopifnot(length(labels) >= 2L, !anyDuplicated(labels))
 "##
     );
-    run_r(
+    let Some(out) = run_r(
         dir.path(),
         &code,
         &[
@@ -1169,13 +1174,18 @@ stopifnot(length(labels) >= 2L, !anyDuplicated(labels))
             "PubOmixR",
         ],
         "a p-value colour bar's labels",
-    );
+    ) else {
+        return;
+    };
+    if !out.contains("PUBOMIXR_0_3_1") {
+        eprintln!("PubOmixR before 0.3.1: the pathway plots' colour bars wait for it");
+    }
 }
 
 /// Every volcano names its two groups over its two sides (Q897), coloured
-/// as the down and up dots, even when no gene passes the fold change
-/// cutoff and PubOmixR, which names only the regions past it, leaves the
-/// names out; with the cutoff's regions shown it names each once.
+/// as the down and up dots; with the cutoff's regions shown it names each
+/// once. From PubOmixR 0.3.1 (Q916) also when no gene passes the fold
+/// change cutoff, where PubOmixR before it left the names out.
 #[test]
 fn a_volcano_names_both_groups_when_no_gene_passes_the_fold_change() {
     let dir = common::tempdir().unwrap();
@@ -1203,28 +1213,38 @@ titles_of <- function(table, colours = NULL) {
              colour = unlist(lapply(layers, function(l) unname(l$aes_params$colour))))
 }
 palette <- q$change_palette()
-for (table in c("small", "res")) {
+whole <- utils::packageVersion("PubOmixR") >= "0.3.1"
+for (table in if (whole) c("small", "res") else "res") {
   t <- titles_of(table)
   stopifnot(nrow(t) == 2L, identical(t$label[order(t$x)], c("Vehicle", "R1881")))
   stopifnot(identical(t$colour[order(t$x)], unname(palette[c("down", "up")])))
 }
 # The project's colours.
-t <- titles_of("small", cb)
+t <- titles_of(if (whole) "small" else "res", cb)
 stopifnot(identical(t$colour[order(t$x)], c("#0072B2", "#D55E00")))
+if (whole) cat("PUBOMIXR_0_3_1\n")
 "##
     );
-    run_r(
+    let Some(out) = run_r(
         dir.path(),
         &code,
         &["jsonlite", "ggplot2", "ggrepel", "PubOmixR"],
         "a volcano's group names",
-    );
+    ) else {
+        return;
+    };
+    if !out.contains("PUBOMIXR_0_3_1") {
+        eprintln!(
+            "PubOmixR before 0.3.1: a volcano with no gene past the cutoff waits for its names"
+        );
+    }
 }
 
 /// A volcano's dot-size legend (Q911): "Mean normalized count" for genes,
 /// "Mean normalized reads" for an ATAC-seq study's regions, its keys real
-/// counts never repeated while the sizes stay on the log scale; Dots other
-/// than By average draw no size legend and no error.
+/// counts never repeated while the sizes stay on the log scale, from
+/// PubOmixR 0.3.1, which takes the title (Q916); Dots other than By
+/// average draw no size legend and no error.
 #[test]
 fn a_volcanos_size_legend_reads_in_real_counts() {
     let dir = common::tempdir().unwrap();
@@ -1232,17 +1252,6 @@ fn a_volcanos_size_legend_reads_in_real_counts() {
         "{TABLE}{}",
         r##"
 q <- environment(sandhill_quick)
-set.seed(911)
-# The keys' rule over many ranges of log10(mean + 1).
-for (i in seq_len(4000L)) {
-  low <- stats::runif(1L, 0, 6)
-  limits <- c(low, low + stats::runif(1L, 0, 4))
-  b <- q$count_breaks(limits)
-  labels <- q$count_labels(b)
-  stopifnot(length(b) >= 1L, all(b >= limits[1L] - 1e-9), all(b <= limits[2L] + 1e-9), !anyDuplicated(labels))
-  stopifnot(diff(limits) < 1e-6 || length(b) >= 2L)
-}
-stopifnot(identical(q$count_labels(q$count_breaks(log10(c(2, 2001)))), c("1", "10", "100", "1,000")))
 drawn_plot <- function(table, s) {
   kept <- NULL
   set.seed(1)
@@ -1254,35 +1263,43 @@ legend_of <- function(p) {
   if (is.null(scale)) return(NULL)
   list(name = scale$name, labels = scale$get_labels(), breaks = scale$get_breaks())
 }
-# Genes: Mean normalized count, keyed 100 and 1,000 (means of 20 to 9,000).
-genes <- legend_of(drawn_plot("res", settings))
-stopifnot(identical(genes$name, "Mean normalized count"), all(c("100", "1,000") %in% genes$labels),
-          !anyDuplicated(genes$labels), isTRUE(all.equal(genes$breaks[genes$labels == "1,000"], log10(1001))))
-# Regions: Mean normalized reads.
-regions <- legend_of(drawn_plot("res", c(settings, list(regions = TRUE))))
-stopifnot(identical(regions$name, "Mean normalized reads"))
-# A mean that isn't DESeq2's (Explore's column named mean): Mean expression.
-plain <- res
-names(plain)[names(plain) == "baseMean"] <- "mean"
-utils::write.csv(plain, "plain.csv", row.names = FALSE)
-invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "plain.csv"), name = "plain")))
-s <- settings
-s$mean <- "mean"
-stopifnot(identical(legend_of(drawn_plot("plain", s))$name, "Mean expression"))
 # Dots other than By average: no size legend, no error.
 for (dots in c("small", "medium", "large")) {
   s <- settings
   s$figure <- list(dots = dots)
   stopifnot(is.null(legend_of(drawn_plot("res", s))))
 }
+if ("size_title" %in% names(formals(PubOmixR::vizVolcano))) {
+  # Genes: Mean normalized count, keyed 100 and 1,000 (means of 20 to 9,000).
+  genes <- legend_of(drawn_plot("res", settings))
+  stopifnot(identical(genes$name, "Mean normalized count"), all(c("100", "1,000") %in% genes$labels),
+            !anyDuplicated(genes$labels), isTRUE(all.equal(genes$breaks[genes$labels == "1,000"], log10(1001))))
+  # Regions: Mean normalized reads.
+  regions <- legend_of(drawn_plot("res", c(settings, list(regions = TRUE))))
+  stopifnot(identical(regions$name, "Mean normalized reads"))
+  # A mean that isn't DESeq2's (Explore's column named mean): Mean expression.
+  plain <- res
+  names(plain)[names(plain) == "baseMean"] <- "mean"
+  utils::write.csv(plain, "plain.csv", row.names = FALSE)
+  invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "plain.csv"), name = "plain")))
+  s <- settings
+  s$mean <- "mean"
+  stopifnot(identical(legend_of(drawn_plot("plain", s))$name, "Mean expression"))
+  cat("SIZE_TITLE\n")
+}
 "##
     );
-    run_r(
+    let Some(out) = run_r(
         dir.path(),
         &code,
         &["jsonlite", "ggplot2", "ggrepel", "PubOmixR"],
         "a volcano's size legend",
-    );
+    ) else {
+        return;
+    };
+    if !out.contains("SIZE_TITLE") {
+        eprintln!("PubOmixR before 0.3.1: the size legend's title and count keys wait for it");
+    }
 }
 
 /// The single-cell Guide's volcano (scop's) names its two groups over its

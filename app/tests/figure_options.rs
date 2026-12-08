@@ -168,7 +168,7 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
         "Methods\n\ntreatment (ctrl: ctrl_1, ctrl_2, ctrl_3; trt: trt_1, trt_2, trt_3)\n\n\
          DESeq2 used ~treatment with a Wald test. Genes with an adjusted p below 0.05, \
          and |log2 fold change| above 1, were counted as changed.\n\n\
-         Software: R 4.6.2; DESeq2 1.52.0; PubOmixR 0.3.0.\n",
+         Software: R 4.6.2; DESeq2 1.52.0; PubOmixR 0.3.1.\n",
     )
     .unwrap();
     let mut card: QuickCard = recovery::call(

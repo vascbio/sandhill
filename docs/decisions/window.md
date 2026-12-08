@@ -1221,8 +1221,10 @@ differs, this wins.
   without it") draws the volcano plot (`vizVolcano()`) and the plots of
   Find Enriched Pathways (`vizEnrichment()`), and runs the enrichment
   (`runEnrichment()`); Getting Ready installs it from GitHub, pinned to one
-  commit: 0.3.0's, which adds the text size and the pathway plots'
-  colours, since 2026-12-07 (question 875). The selected R's card shows it (Juanjose, 2026-11-26;
+  commit: 0.3.1's since 2026-12-07 (question 916), which keeps the
+  colour bars' labels apart, names both groups on every volcano and
+  takes the size legend's title, after 0.3.0's, which added the text
+  size and the pathway plots' colours (question 875). The selected R's card shows it (Juanjose, 2026-11-26;
   `docs/design/plot-style-plan.md`): Install PubOmixR while missing, the
   installed version with Update to the pinned one while older, the version
   once ready, nothing when the check isn't available; the change goes

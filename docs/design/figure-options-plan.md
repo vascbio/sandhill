@@ -743,3 +743,13 @@ slides, and an AI setting the options for you.
   pinned. The volcano's dot-size legend says "Mean normalized count"
   (RNA-seq) or "Mean normalized reads" (ATAC-seq), with real counts as
   its keys; Dots "By average" keeps it, the other Dots have none.
+- **Q916.** PubOmixR 0.3.1 is on its `main` on GitHub (commit
+  `3a34eab3467e8a726450da69719a2373bfaa34a1`), and Sandhill's pin moved
+  to it (`PUBOMIXR` and `PUBOMIXR_VERSION` in
+  `crates/daemon/src/quick/setup.rs`). The volcano passes the size
+  legend's title as `size_title`, and Sandhill's own fixes for the
+  pathway and GSEA colour bars, the volcano's names over a half and the
+  size legend are gone: PubOmixR does them. Explore's terms dot plot,
+  which Sandhill draws, keeps Sandhill's colour-bar labels, and the
+  single-cell R and Python volcanoes their group names. With an older
+  PubOmixR the figures draw as that version does until Update.

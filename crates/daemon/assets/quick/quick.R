@@ -996,8 +996,9 @@ sandhill_quick <- local({
     out
   }
 
-  # PubOmixR 0.3.0 adds these titles with an annotation at the top of
-  # each high-change zone. Its other text layers label counts or genes.
+  # PubOmixR adds these titles with an annotation at the top of each
+  # high-change zone, or of its half of the plot when that zone is off the
+  # x axis (0.3.1, Q897). Its other text layers label counts or genes.
   volcano_title_colours <- function(plot, colours) {
     for (layer in plot$layers) {
       if (inherits(layer$geom, "GeomText") && is.data.frame(layer$data) &&
@@ -1006,102 +1007,6 @@ sandhill_quick <- local({
       }
     }
     plot
-  }
-
-  # PubOmixR names each group over its high-change region, beyond the fold
-  # change cutoff, and leaves the name out when that region is off the x
-  # axis: when no gene passes the cutoff on that side, or the axis stops
-  # short of it. Such a name goes over its half of the plot instead, so
-  # every volcano says which side is which group (Juanjose, 2026-12-07,
-  # Q897). Drawn as PubOmixR draws its own: the same size, wrapping and
-  # height above the panel, coloured afterwards by volcano_title_colours.
-  volcano_side_titles <- function(plot, title_down, title_up, base_size = 13) {
-    wanted <- c(down = !is.null(title_down), up = !is.null(title_up))
-    drawn <- c(down = FALSE, up = FALSE)
-    labels <- character()
-    for (layer in plot$layers) {
-      if (inherits(layer$geom, "GeomText") && is.data.frame(layer$data) &&
-          length(layer$data$y) && all(layer$data$y == Inf) && length(layer$aes_params$label)) {
-        drawn[ifelse(layer$data$x < 0, "down", "up")] <- TRUE
-        labels <- c(labels, as.character(layer$aes_params$label))
-      }
-    }
-    missing <- names(wanted)[wanted & !drawn]
-    x <- plot$coordinates$limits$x
-    if (!length(missing) || length(x) != 2L || !all(is.finite(x))) return(plot)
-    padding <- 0.05 * if (x[1L] == x[2L]) 1 else x[2L] - x[1L]
-    left <- x[1L] - padding
-    right <- x[2L] + padding
-    from <- c(down = left, up = max(0, left))
-    to <- c(down = min(0, right), up = right)
-    missing <- missing[from[missing] < to[missing]]
-    if (!length(missing)) return(plot)
-    scale <- base_size / 13
-    wrap <- get0(".wrap_title", envir = asNamespace("PubOmixR"), inherits = FALSE)
-    if (!is.function(wrap)) wrap <- function(label, width) paste(strwrap(label, width), collapse = "\n")
-    share <- (to[missing] - from[missing]) / (right - left)
-    added <- mapply(wrap, c(down = title_down, up = title_up)[missing],
-                    pmax(12L, floor(50 / scale * share)), USE.NAMES = FALSE)
-    # PubOmixR's measures: a plot title's size, grid's line gap, and a
-    # line of Helvetica rising about 0.72 of its size.
-    size <- base_size * 1.2
-    gap <- size * 1.2
-    lines <- lengths(strsplit(added, "\n", fixed = TRUE))
-    heights <- 0.72 * size + (lines - 1L) * gap
-    extra <- (max(lines, lengths(strsplit(labels, "\n", fixed = TRUE))) - 1L) * gap
-    plot + ggplot2::annotate("text", x = (from[missing] + to[missing]) / 2, y = Inf, label = added,
-                             vjust = -0.8 * 0.72 * size / heights, lineheight = 1, size = size / ggplot2::.pt) +
-      ggplot2::theme(
-        plot.title = ggplot2::element_text(hjust = 0.5, margin = ggplot2::margin(b = 26 * scale + extra)),
-        plot.margin = ggplot2::margin(t = if (is.null(plot$labels$title)) 30 * scale + extra else 6,
-                                      r = 6, b = 6, l = 6)
-      )
-  }
-
-  # A volcano's dot sizes are log10(mean + 1), DESeq2's mean of normalized
-  # counts; PubOmixR 0.3.0 titles their legend log10(MeanExpression) and
-  # keys it in logs. Its title says what the mean is, of reads for an
-  # ATAC-seq study's regions, and its keys are real counts (10, 100,
-  # 1,000), the sizes still on the log scale (Juanjose, 2026-12-07, Q911).
-  # A volcano without dots sized by average has no size legend. A mean
-  # that isn't DESeq2's (Explore's table with a column named mean) is
-  # called what PubOmixR 0.3.1 calls it, "Mean expression".
-  volcano_size_legend <- function(plot, regions, column = NULL) {
-    scale <- plot$scales$get_scales("size")
-    if (is.null(scale)) return(plot)
-    deseq2 <- identical(tolower(gsub("[^A-Za-z0-9]", "", as.character(column))), "basemean")
-    scale$name <- if (regions) "Mean normalized reads" else if (deseq2) "Mean normalized count" else "Mean expression"
-    scale$breaks <- count_breaks
-    scale$labels <- count_labels
-    plot
-  }
-
-  # Keys for sizes on log10(count + 1) between `limits` (in logs): the
-  # counts p_value_breaks would pick; a mean of 0 starts them at 1, or at
-  # a tenth of the largest when that is under 1.
-  count_breaks <- function(limits) {
-    counts <- 10^limits[is.finite(limits)] - 1
-    if (!length(counts) || max(counts) <= 0) return(numeric())
-    high <- max(counts)
-    low <- if (min(counts) > 0) min(counts) else min(1, high / 10)
-    log10(p_value_breaks(c(low, high)) + 1)
-  }
-
-  # Their labels: the counts with thousands marked, as many digits as keep
-  # every label apart.
-  count_labels <- function(x) {
-    counts <- 10^x - 1
-    out <- character(length(counts))
-    ok <- is.finite(counts)
-    if (any(ok)) {
-      for (digits in seq_len(15L)) {
-        label <- format(signif(counts[ok], digits), big.mark = ",", scientific = FALSE, trim = TRUE,
-                        drop0trailing = TRUE)
-        if (!anyDuplicated(label)) break
-      }
-      out[ok] <- label
-    }
-    out
   }
 
   # The ticks of a p-value colour bar on a log scale, between `limits`:
@@ -1127,8 +1032,8 @@ sandhill_quick <- local({
   }
 
   # Their labels: 10^e, or m × 10^e with as many digits as keep every
-  # label apart. PubOmixR labels every tick 10^floor(log10(x)), so 2e-4
-  # and 5e-4 both read 10^-4 (Juanjose, 2026-12-07, Q897).
+  # label apart, for Explore's terms dot plot. PubOmixR labels its own
+  # plots' bars this way from 0.3.1 on (Juanjose, 2026-12-07, Q897, Q916).
   p_value_labels <- function(x) {
     ok <- is.finite(x) & x > 0
     text <- rep("NA", length(x))
@@ -1146,24 +1051,6 @@ sandhill_quick <- local({
       text[ok] <- label
     }
     parse(text = text)
-  }
-
-  # Every p-value colour bar on a log scale in `plot` (a ggplot, or each
-  # panel of patchwork's) with those ticks and labels.
-  p_value_bars_apart <- function(plot) {
-    if (inherits(plot, "patchwork")) {
-      for (i in seq_along(plot)) plot[[i]] <- p_value_bars_apart(plot[[i]])
-      return(plot)
-    }
-    if (!inherits(plot, "ggplot")) return(plot)
-    for (scale in plot$scales$scales) {
-      transform <- tryCatch(scale$get_transformation()$name, error = function(e) NULL)
-      if (identical(transform, "log-10") && any(c("fill", "colour") %in% scale$aesthetics)) {
-        scale$breaks <- p_value_breaks
-        scale$labels <- p_value_labels
-      }
-    }
-    plot
   }
 
   # The cutoffs a gene or region passed to count as changed, for the methods.
@@ -1417,15 +1304,22 @@ sandhill_quick <- local({
       if (!is.null(x_limit) && x_limit > 0) args$xlim <- c(-x_limit, x_limit)
       y_limit <- figure_number(s, "significance_limit")
       if (!is.null(y_limit) && y_limit > 0) args$ylim <- c(0, y_limit)
+      # The dot-size legend says what the mean is (Juanjose, 2026-12-07,
+      # Q911): reads for an ATAC-seq study's regions, DESeq2's mean of
+      # normalized counts for genes, and PubOmixR's "Mean expression" for
+      # another mean (Explore's column named mean). PubOmixR 0.3.1 takes
+      # the title and keys the legend in counts.
+      if ("size_title" %in% names(formals(PubOmixR::vizVolcano))) {
+        deseq2 <- identical(tolower(gsub("[^A-Za-z0-9]", "", as.character(s[["mean"]]))), "basemean")
+        args$size_title <- if (regions) "Mean normalized reads" else if (deseq2) "Mean normalized count" else
+          "Mean expression"
+      }
       # vizVolcano draws as it builds the plot. Show only the finished
-      # drawing, including the changes to its titles and legend below.
+      # drawing, including the colours of its titles below.
       grDevices::pdf(NULL)
       p <- tryCatch(suppressMessages(do.call(PubOmixR::vizVolcano, args)),
                     finally = grDevices::dev.off())
-      p <- volcano_side_titles(p, args$title_down, args$title_up,
-                               if (is.null(args$base_size)) 13 else args$base_size)
       p <- volcano_title_colours(p, change_palette(s))
-      p <- volcano_size_legend(p, regions, s[["mean"]])
       render(p)
       return(list(facts = facts))
     }
@@ -2321,7 +2215,6 @@ sandhill_quick <- local({
         do.call(PubOmixR::vizEnrichment, c(list(res, type = "bar", title = title), looks))
       }
     }
-    p <- p_value_bars_apart(p)
     if (plot == "enrichment_dot" && facts$up && facts$down) {
       # Two panels side by side with long term names: at the kernel's 7 by
       # 7 inches the dots get no room, so this one is drawn 14 by 7.

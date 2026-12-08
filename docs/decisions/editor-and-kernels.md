@@ -385,9 +385,11 @@ by sentence); where an older plan differs, this wins.
   question 897).
 - PubOmixR itself gets the fixes Sandhill works around: a p-value colour
   bar never repeating a label, the volcano's group names when no gene
-  passes the cutoff, and the size legend below, in a new version 0.3.1;
-  Juanjose approves its push separately, and Sandhill keeps its own
-  fixes until 0.3.1 is pinned (Juanjose, 2026-12-07, Q909). The
+  passes the cutoff, and the size legend below, in a new version 0.3.1
+  (Juanjose, 2026-12-07, Q909). Juanjose approved its push and
+  Sandhill's pin moved to it the same day, its own fixes removed;
+  Explore's terms dot plot, which Sandhill draws, keeps Sandhill's
+  labels for its colour bar (Q916). The
   single-cell R Guide's and the Python Guide's volcanoes also name their
   two groups over their two sides, in the colours of their down and up
   dots (Q910).
