@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Western blot 和 RT-qPCR：计划、图和 19 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each drawing is a
+     picture of the mockup in drawings.html, one for each theme. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  .tw { overflow-x: auto; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 待批准的计划</span>
+    <h1>Western blot 和 RT-qPCR：计划、图和 19 个问题</h1>
+    <p class="gx-lede">你说“添加 western blotting 以及 realtime qpcr 的分析”。计划写好了，在 <code>docs/design/western-qpcr-plan.md</code>。下面是主要界面的图、我的建议，和要你定的 19 个问题（Q1016 到 Q1034）。还没有写任何程序。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>2</b> 个 Guide，各 <b>7</b> 步</span>
+      <span class="gx-chip">都在<b>这台 Mac</b> 上跑，不用服务器</span>
+      <span class="gx-chip">先做 <b>RT-qPCR</b></span>
+      <span class="gx-chip"><b>6</b> 个阶段</span>
+      <span class="gx-chip"><b>19</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>一句话：</b>两种实验最后都是同一种图：几个组，每组几个样本，每个样本一个数。所以“比较各组、画图、写报告”这后半段，直接用免疫荧光 Guide 已经做好的那一套。要新做的是前半段：Western blot 要从成像仪的原始图片里找泳道、找条带、算数字、归一化；RT-qPCR 要读各家仪器导出的文件，检查复孔、空白对照和内参基因，再算相对表达量。图里的数据是编的（人的 LNCaP 细胞：Vehicle、R1881、R1881 加恩杂鲁胺），膜是画出来的，不是照片。</div>
+
+  <p>几个词。<b>泳道</b>（lane）：一个样本在胶上跑出来的那一列。<b>条带</b>（band）：某个蛋白在泳道里的那一道。<b>上样对照</b>（loading control）：用来看每个泳道上了多少蛋白，可以是一个管家蛋白（GAPDH、β-actin），也可以是把整条泳道所有蛋白都染出来的<b>总蛋白染色</b>。<b>饱和</b>：条带亮得超出相机能记录的上限，真实亮度就丢了。<b>Cq</b>（也写作 Ct、Cp）：荧光越过阈值线的那个循环数，早一个循环就是起始量多一倍。<b>内参基因</b>（reference gene）：用来代表每个样本放了多少 RNA 的基因。<b>扩增效率</b>：每个循环离“正好翻倍”有多近，100% 就是正好翻倍。<b>NTC</b>：不加模板、只加水的空白孔，用来查污染。</p>
+
+  <h2>1. 两个 Guide 在 Start an Analysis 里怎么出现</h2>
+  <p>我建议做成<b>两个 Guide</b>，不是一个“实验台分析”：两种方法只有最后一步相同，前面一个是图片、泳道、条带，一个是板、孔、循环数。问题是页面放不下：“What kind of data?” 加上 ChIP-seq 那一行已经有五行，正好一屏，再加两行就是七行。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:400px">
+    <section data-question="Q1016" data-choice="two lists">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 分成两个短列表</h3>
+      <p class="how">上面两个按钮：Sequencing（四种测序）和 Images, blots and qPCR（免疫荧光、Western blot、RT-qPCR）。两边都不用滚动；以后加 DAB、H&amp;E 也有地方。</p>
+      <figure class="gx-figure shot"><img class="dk" src="start-groups-dark.png" alt="两个短列表，深色"><img class="lt" src="start-groups-light.png" alt="两个短列表，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>每个列表</small><b>4 行和 3 行</b></div><div class="gx-stat"><small>要滚动</small><b>否</b></div></div>
+    </section>
+    <section data-question="Q1016" data-choice="seven rows">
+      <h3>B. 一个列表七行</h3>
+      <p class="how">不分组，少点一次。但窗口放不下，最后的 RT-qPCR 和 Back 要滚下去才看得到。</p>
+      <figure class="gx-figure shot"><img class="dk" src="start-seven-dark.png" alt="七行，深色"><img class="lt" src="start-seven-light.png" alt="七行，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>列表</small><b>7 行</b></div><div class="gx-stat"><small>要滚动</small><b>是</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1016" title="Western blot 和 RT-qPCR 在 Start an Analysis 里怎么出现？">
+    <p>选一个。还有 C：合成一行“Western blot or RT-qPCR”，下一页再问是哪个，像 ChIP-seq 那样；但这两种方法没有共用的步骤，多一页没有意义，而且还是六行。</p>
+    <gx-choice value="two lists" recommended>A. 两个短列表：Sequencing；Images, blots and qPCR</gx-choice>
+    <gx-choice value="seven rows">B. 一个列表，七行</gx-choice>
+    <gx-choice value="one row">C. 一行“Western blot or RT-qPCR”，下一页再问</gx-choice>
+  </gx-question>
+
+  <h2>2. 先做哪个，你们用什么仪器</h2>
+  <gx-question tag="Q1017" title="先做 RT-qPCR 还是先做 Western blot？">
+    <p>选一个。我推荐先做 RT-qPCR：它没有图片，不用装大的环境，工作量小，能早两个阶段用上一个完整的 Guide。</p>
+    <gx-choice value="qpcr first" recommended>A. 先 RT-qPCR，再 Western blot</gx-choice>
+    <gx-choice value="western first">B. 先 Western blot<small>如果你们更急着用它。代价：先做难的那一半（图片、泳道、新的看图界面）。</small></gx-choice>
+    <gx-choice value="one only">C. 现在只做一个，另一个以后再说<small>请在备注里写是哪个。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q1018" title="你们实验室拍 Western blot 用哪种成像仪？" multiple preselect="false">
+    <p>可以多选。这样先试你们的文件；第 0 阶段也想请你给一张真实的膜（原始文件）。</p>
+    <gx-choice value="chemidoc">Bio-Rad ChemiDoc（Image Lab）</gx-choice>
+    <gx-choice value="odyssey">LI-COR Odyssey</gx-choice>
+    <gx-choice value="azure">Azure</gx-choice>
+    <gx-choice value="ibright">Thermo iBright</gx-choice>
+    <gx-choice value="amersham">Amersham ImageQuant</gx-choice>
+    <gx-choice value="film">胶片加扫描仪</gx-choice>
+    <gx-choice value="other imager">别的<small>请在备注里写型号。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q1019" title="你们实验室的实时定量 PCR 仪是哪种？" multiple preselect="false">
+    <p>可以多选。同样想请你给一个真实的导出文件。</p>
+    <gx-choice value="quantstudio">Applied Biosystems QuantStudio</gx-choice>
+    <gx-choice value="stepone 7500">StepOne / StepOnePlus / 7500</gx-choice>
+    <gx-choice value="cfx">Bio-Rad CFX</gx-choice>
+    <gx-choice value="lightcycler">Roche LightCycler</gx-choice>
+    <gx-choice value="other pcr">别的<small>请在备注里写型号。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. Western blot：七步</h2>
+  <p>Your blots → Lanes → Your samples → Bands → Normalise → Compare groups → Report。</p>
+
+  <h3>3.1 把图片拿进来（Your blots）</h3>
+  <p>只量成像仪自己存的 16 位原始图。每台成像仪还会另存一张“给幻灯片用”的图（8 位、彩色或 JPEG，对比度已经调过），那种图量出来的数字不可靠，Sandhill 会认出来放到一边。每张图还会数有多少像素顶到了上限（饱和）。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="blots-dark.png" alt="Your blots，深色"><img class="lt" src="blots-light.png" alt="Your blots，浅色"><figcaption>一张膜的四张图：PSA、AR、GAPDH、总蛋白。GAPDH 有 212 个像素饱和；一张“给图用”的 JPEG 被放到一边。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1020" title="Western blot 的图片在哪里读、在哪里量？">
+    <p>选一个。A 用的是免疫荧光已经在用的 sandhill-imaging 环境（只要它的第一部分）和已经做好的看图界面。</p>
+    <gx-choice value="sandhill-imaging" recommended>A. 用 sandhill-imaging 的第一部分，在已有的图像界面里看<small>各种 TIFF 都能读，16 位的看图界面是现成的，新写的程序最少。代价：没用过免疫荧光 Guide 的人第一次要下载 192 MB、占 948 MB 硬盘（实测）。</small></gx-choice>
+    <gx-choice value="r only">B. 只用 R<small>不用装大东西，整个分析是一个 R 脚本。代价：要另做一套读图和看图的办法；有些特殊的 TIFF 可能读不了（没试过）。</small></gx-choice>
+    <gx-choice value="in sandhill">C. 写进 Sandhill 自己的程序里<small>什么都不用装。代价：新写的程序最多，能读的格式最少。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q1021" title="Bio-Rad 自己的 .scn 文件怎么办？">
+    <p>选一个。能读 .scn 的只有 Bio-Formats（GPL 许可、要 Java），没有找到别的开源读法。</p>
+    <gx-choice value="tiff export" recommended>A. 不读 .scn；界面上告诉用户在 Image Lab 里点 Export for Analysis 导出 16 位 TIFF<small>ChemiDoc 的用户多导出一次，两下点击。</small></gx-choice>
+    <gx-choice value="bio-formats">B. 第 5 阶段通过 Bio-Formats 读（免疫荧光里已有的可选部分）<small>代价：为一种格式再下载 180 MB、占 350 MB（实测）。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q1025" title="屏幕上的膜怎么显示？">
+    <p>选一个。只影响看，不影响数字。</p>
+    <gx-choice value="dark on light" recommended>A. 浅底深条带，和文章里印的一样；点一下可以换成“成像仪存的样子”</gx-choice>
+    <gx-choice value="as saved">B. 按成像仪存的样子（多数是黑底亮条带）；点一下可以换成浅底深条带</gx-choice>
+  </gx-question>
+
+  <h3>3.2 泳道（Lanes）</h3>
+  <p>在总蛋白那张图上自动找泳道，可以拖动边界、加减泳道。图下面每个泳道一列，写它装的是什么：样本、marker 还是空的。上样顺序可以从表格里一次粘贴进来。同一张膜的所有图共用这些泳道。自动找泳道是所有软件的弱项，所以“手动放 N 条等宽泳道再微调”也是正路，不是备用。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="lanes-dark.png" alt="Lanes，深色"><img class="lt" src="lanes-light.png" alt="Lanes，浅色"></figure></gx-wide>
+
+  <h3>3.3 条带和数字（Bands）</h3>
+  <p>在一个泳道里点一下要量的条带，Sandhill 在其他泳道里找到同一条。每个条带的数字是“高出背景的亮度加起来”。下面那条曲线是选中泳道从上到下的亮度：虚线是背景，蓝色那块面积就是这个条带的数字，用户能直接看到减掉了什么。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="bands-dark.png" alt="Bands，深色"><img class="lt" src="bands-light.png" alt="Bands，浅色"><figcaption>PSA 那张图：每个条带一个框，框下面是数字；图下面是每张图每个泳道的数字；最下面是第 6 泳道的亮度曲线。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1022" title="默认减哪一种背景？">
+    <p>选一个。背景怎么减，是密度分析里对结果影响最大的一步：有人在同一张膜上用不同的办法，得到的 p 值从 0.000013 到 0.76。另一种办法始终可以在 Change… 里选。</p>
+    <gx-choice value="lane profile" recommended>A. 泳道曲线下面的背景（一个球沿着曲线下面滚过去画出的线）<small>背景沿泳道变化时也跟得上；不用手画；曲线上看得见减掉了什么。</small></gx-choice>
+    <gx-choice value="box edge">B. 每个框四周一圈的中位数（LI-COR 和 Image Lab 的做法）<small>代价：旁边有别的条带或拖尾时，背景会被抬高。</small></gx-choice>
+    <gx-choice value="decide in phase 0">C. 第 0 阶段用公开数据和作者自己的数字比，哪种更接近就用哪种</gx-choice>
+  </gx-question>
+
+  <h3>3.4 归一化（Normalise）</h3>
+  <p>每个条带除以自己泳道的上样对照。管家蛋白有两个已知的问题：它可能随处理而变；它太多了，条带很容易饱和。图里就是第二种：GAPDH 在上样最多的三个泳道里不再跟着总蛋白往上走（右图的空心点）。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="normalise-dark.png" alt="Normalise，深色"><img class="lt" src="normalise-light.png" alt="Normalise，浅色"></figure></gx-wide>
+  <gx-question tag="Q1023" title="Normalise 默认建议用哪种上样对照？">
+    <p>选一个。Journal of Biological Chemistry 的要求是：尽量用总蛋白归一化；用管家蛋白要有证据说明它不受实验处理影响。</p>
+    <gx-choice value="total protein first" recommended>A. 有总蛋白的图并且通过检查，就建议总蛋白；否则用管家蛋白，旁边显示对它的检查<small>两种随时可以换。</small></gx-choice>
+    <gx-choice value="housekeeping first">B. 只要有管家蛋白就默认用它，多数实验室的习惯<small>代价：它的两个问题只有被检查抓到时才会说。</small></gx-choice>
+    <gx-choice value="no suggestion">C. 不建议，每次都让用户自己选</gx-choice>
+  </gx-question>
+
+  <h3>3.5 几张膜怎么比</h3>
+  <p>不同的膜之间亮度不能直接比（转膜、抗体、曝光每次都不一样）。但最常见的做法正是“每次独立实验跑一张膜，每张膜上都有所有的组”。</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>办法</th><th>怎么做</th><th>代价</th></tr>
+    <tr><td><b>把实验当作配对</b>（推荐）</td><td>检验时把“哪一次实验”考虑进去（两组就是配对 t 检验）；画图时每张膜除以自己的平均值</td><td>每张膜上都要有被比较的各组</td></tr>
+    <tr><td>对照定为 1</td><td>每张膜的每个泳道都除以这张膜的对照泳道</td><td>对照没有误差线；它的误差被分摊到其他每个组里；检验要换成单样本检验</td></tr>
+  </table></div>
+  <gx-question tag="Q1024" title="分开跑在几张膜上的实验怎么比较？">
+    <p>选一个。</p>
+    <gx-choice value="block" recommended>A. 把实验当作配对来检验；每张膜对自己的平均值显示<small>对照组保留自己的波动，不拿某一个泳道当尺子。</small></gx-choice>
+    <gx-choice value="control is 1">B. 每张膜除以自己的对照泳道，对照处处为 1，用单样本检验<small>很多实验室的习惯。</small></gx-choice>
+    <gx-choice value="both">C. 两种都提供，不设默认</gx-choice>
+  </gx-question>
+
+  <h3>3.6 图和报告</h3>
+  <p>左边是“文章里的那种图”：每个蛋白裁一条，上面是处理，右边是分子量。右边是每个蛋白各组的值，每个点是一次独立实验。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="western-figure-dark.png" alt="Western blot 的 Compare groups，深色"><img class="lt" src="western-figure-light.png" alt="Western blot 的 Compare groups，浅色"></figure></gx-wide>
+  <p>期刊的要求（我读了 Nature、JBC、PLOS ONE、JCB、EMBO Journal、eLife 现在的投稿须知；Science 和 Cell 的页面今天打不开，没有引用）直接做进了界面：</p>
+  <ul class="pts">
+    <li><b>未裁剪的原图</b>：每家都要。Sandhill 为每张图写一个 PDF：整张膜、泳道编号和名字、marker 的分子量、裁剪的位置画成框，旁边附原始文件清单。</li>
+    <li><b>拼接</b>：去掉或挪动泳道可以，但不相邻的泳道之间会自动画一条分隔线，用户去不掉；不同胶的条带不能拼成一条。</li>
+    <li><b>亮度</b>：只能整条一起线性调整，不能只调某一个泳道，范围写进 methods。</li>
+    <li><b>裁剪</b>：条带上下留出背景；可以勾选“裁高一点，把上下各一个 marker 带进来”。</li>
+    <li><b>上样对照在同一张膜上</b>、<b>抗体的货号、批号、RRID</b>：报告里有一张表，逐条对照这次分析做到了没有。</li>
+  </ul>
+
+  <h2>4. RT-qPCR：七步</h2>
+  <p>Your plates → Targets → Your samples → Replicates and blanks → Reference genes → Compare groups → Report。</p>
+
+  <h3>4.1 把板拿进来（Your plates）</h3>
+  <p>读仪器<b>导出</b>的文件（Excel、文本、CSV），不读仪器自己的运行文件（.eds、.pcrd，没有公开的格式说明）。支持 Applied Biosystems（QuantStudio 新旧两种版式、StepOne、7500）、Bio-Rad CFX、Roche LightCycler、通用的 RDML，以及任何一张普通表格（问你哪一列是孔、样本、基因、Cq）。板按你加样的样子画出来，每个孔写着样本和 Cq，可以选中修改；文件里没填名字的话可以从表格粘贴整板布局。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="plates-dark.png" alt="Your plates，深色"><img class="lt" src="plates-light.png" alt="Your plates，浅色"><figcaption>三块板的导出文件，下面是第 1 块板：按基因上色，虚线框是空白对照，选中了 B5。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1026" title="用谁算的 Cq？">
+    <p>选一个。</p>
+    <gx-choice value="machine" recommended>A. 用仪器算的 Cq，阈值写进 methods<small>现在每个实验室报告的就是这个数，也不需要原始曲线。</small></gx-choice>
+    <gx-choice value="refit">B. Sandhill 用原始荧光曲线重新算（LinRegPCR 的办法），顺便得到每个孔的效率<small>代价：每个导出文件都要带曲线；工作量大；数字和仪器屏幕上的不一样。更适合以后单独做一个计划。</small></gx-choice>
+  </gx-question>
+
+  <h3>4.2 基因和扩增效率（Targets）</h3>
+  <p>每个基因标成“目的基因”或“内参基因”（按常见内参的名字先猜）。然后是效率。常用的 2<sup>−ΔΔCt</sup> 算法假设每个循环正好翻倍；2025 年的 MIQE 2.0 指南明确说，假设 100% 会带来偏差，并且不建议只依赖 ΔΔCq。Sandhill 的算法把每个基因的效率算进去，按样本逐个归一化；效率都是 100% 时，结果和 2<sup>−ΔΔCt</sup> 完全一样，报告里会这样说明。</p>
+  <gx-question tag="Q1027" title="没有测过扩增效率时怎么办？">
+    <p>选一个。板上有稀释系列（标准品）时，Sandhill 会自己拟合出效率；也可以手动填。</p>
+    <gx-choice value="100 with warning" recommended>A. 按 100% 算，并带一条警告，一直跟到结果和报告里</gx-choice>
+    <gx-choice value="require">B. 每个基因都给出效率才往下走<small>代价：多数实验室没有测过，就用不了这个 Guide。</small></gx-choice>
+    <gx-choice value="100 silent">C. 按 100% 算，不提醒，像多数表格那样</gx-choice>
+  </gx-question>
+
+  <h3>4.3 复孔和空白对照（Replicates and blanks）</h3>
+  <p>在算任何结果之前先检查：每个样本的三个复孔一致吗？空白孔干净吗？熔解曲线是不是只有一个峰？图里有两处要看：一个孔比另外两个晚了 1.2 个循环；一个空白孔在第 37.9 个循环出了信号，但比样本晚 12 个循环以上，熔解温度也不对，是引物二聚体。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="replicates-dark.png" alt="Replicates and blanks，深色"><img class="lt" src="replicates-light.png" alt="Replicates and blanks，浅色"></figure></gx-wide>
+  <gx-question tag="Q1029" title="三个复孔里有一个和另外两个不一致，怎么办？">
+    <p>选一个。</p>
+    <gx-choice value="suggest" recommended>A. Sandhill 指出来并建议去掉；用户打勾才去掉，理由记进报告</gx-choice>
+    <gx-choice value="auto">B. Sandhill 按规则自动去掉，并说明<small>代价：没有人看过就丢了数据。</small></gx-choice>
+    <gx-choice value="list only">C. 只列出离散程度，不给建议</gx-choice>
+  </gx-question>
+  <gx-question tag="Q1030" title="样本孔没有 Cq（Undetermined）怎么办？">
+    <p>选一个。</p>
+    <gx-choice value="leave out" recommended>A. 去掉并计数；一个样本某个基因所有孔都没有 Cq，就写“未检出”，不编造倍数</gx-choice>
+    <gx-choice value="set to 40">B. 当作第 40 个循环（或最后一个循环），有些软件这样做<small>代价：这是编出来的数，会拉动平均值，让检验结果看起来更好。</small></gx-choice>
+  </gx-question>
+
+  <h3>4.4 内参基因（Reference genes）</h3>
+  <p>内参基因不能随处理变化，否则所有目的基因都会被算反。这一步在用内参之前先检查它：每个内参在各组的 Cq（左图），以及它们彼此之间稳不稳（右图，geNorm 的 M 值，低于 0.5 算稳）。只有一个内参时，什么都没法互相检查。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="reference-genes-dark.png" alt="Reference genes，深色"><img class="lt" src="reference-genes-light.png" alt="Reference genes，浅色"></figure></gx-wide>
+  <gx-question tag="Q1028" title="实验只有一个内参基因怎么办？">
+    <p>选一个。MIQE 指南的原话：用单个内参归一化不可接受，除非有明确证据说明它在这个实验条件下不变。</p>
+    <gx-choice value="go on with warning" recommended>A. 继续，带一条警告跟到 Compare groups 和报告里，并显示这个基因在各组的 Cq</gx-choice>
+    <gx-choice value="stop">B. 停下：至少要两个<small>代价：很多已经做完的实验根本没法分析。</small></gx-choice>
+  </gx-question>
+
+  <h3>4.5 倍数变化的图（Compare groups）</h3>
+  <p>每个点是一个样本（三个复孔先平均，所以每组 3 个样本就是 3 个值，不是 9 个）。纵轴每上一格是翻一倍。对照组自己的点也散开显示，不画成一根正好等于 1、没有误差的柱子。右图把所有倍数变化和它们的 95% 区间放在一起。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="fold-change-dark.png" alt="RT-qPCR 的 Compare groups，深色"><img class="lt" src="fold-change-light.png" alt="RT-qPCR 的 Compare groups，浅色"></figure></gx-wide>
+  <gx-question tag="Q1031" title="两个 Guide 的图默认怎么画一个组？">
+    <p>选一个。另一种画法始终可以在图的 Options… 里选。颜色用项目的配色（不超过 10 组默认 NPG）。</p>
+    <gx-choice value="dots" recommended>A. 每个样本一个点，均值一条线，95% 区间一根竖线，纵轴按翻倍刻度</gx-choice>
+    <gx-choice value="bars">B. 柱子加误差线，点叠在上面，多数文章的样子</gx-choice>
+  </gx-question>
+  <p>报告里有一张 <b>MIQE 清单</b>：MIQE 2.0 里分析软件能回答的那些行（用什么软件和版本、Cq 怎么算的、空白对照的数量和 Cq、效率和来源、怎么归一化、内参怎么验证、用什么统计）从记录里自动填好；只有实验台上才知道的（RNA 质量、引物序列、试剂盒）列为“请手动填写”，不乱猜。</p>
+
+  <h2>5. 和其他 Guide 共用什么，以及实验设计</h2>
+  <ul class="pts">
+    <li><b>直接沿用：</b>Your samples、Leave Out…（要写理由）、右边 30% 的检查栏、免疫荧光的 Compare groups（Welch t 检验、ANOVA 加 Dunnett、配对、Holm 校正）、报告（methods 从记录里写出来）、项目配色和图的 Options…、PowerPoint 幻灯片加脚本、给 Prism 用的表。</li>
+    <li><b>不需要新的 R 包。</b>两边的算术都很小，用 Sandhill 自己的 R 代码写，并用已发表的答案核对到最后一位（Livak 和 Schmittgen 2001 的例子；geNorm 论文的数据）。没有哪个还在维护的 R 包能量 Western blot；最常用的 ΔΔCt 包 <code>pcr</code> 已在 2025 年 11 月被 CRAN 下架。</li>
+    <li><b>实验设计（最后一个阶段）：</b>在跑胶、上机之前给建议，每条都带出处（比如：先跑稀释系列找线性范围；用总蛋白染色；至少两三个内参；每个基因都设 NTC；同一个基因的所有样本放在一块板上）。和测序不同的是，它写出来的<b>上样顺序表</b>和<b>板布局表</b>，之后分析时会直接读回来，不用再手打一遍。</li>
+  </ul>
+  <gx-question tag="Q1032" title="Western blot 和 RT-qPCR 要不要做实验设计这一步？">
+    <p>选一个。</p>
+    <gx-choice value="last phase" recommended>A. 要，放在最后一个阶段：带出处的建议，加上能被分析读回来的上样顺序表和板布局表</gx-choice>
+    <gx-choice value="later plan">B. 现在不做，以后单独写计划</gx-choice>
+    <gx-choice value="first">C. 先做它，再做两个 Guide<small>代价：表写出来以后暂时没有东西去读它。</small></gx-choice>
+  </gx-question>
+
+  <h2>6. 阶段，和用来验证的公开数据（只用人的）</h2>
+  <div class="tw"><table class="cmp">
+    <tr><th>阶段</th><th>做什么</th><th>结束时怎么验证</th></tr>
+    <tr><td>0</td><td>不做界面。把公开文件读一遍，记下各家导出文件真实的样子；试找泳道和条带；两种背景和作者的数字比</td><td>一份简短报告，你点头再继续</td></tr>
+    <tr><td>1</td><td>RT-qPCR：读板、Targets、复孔和空白检查</td><td>三套真实导出文件（Bio-Rad CFX、StepOnePlus、ViiA 7，都是人的样本）每个孔读出来和文件里一致</td></tr>
+    <tr><td>2</td><td>RT-qPCR：内参、相对表达量、比较、图、报告</td><td>Livak 2001 表 1（人脑和肾，c-myc 对 GAPDH）算出 5.6 倍，每个数对到印出来的那一位；geNorm 的 M 值对到小数点后三位；一篇重复性研究发表的 6 个均值，误差 15% 以内</td></tr>
+    <tr><td>3</td><td>Western blot：读图、泳道、条带</td><td>程序自己画的假膜（已知答案）：每个条带误差 2% 到 5% 以内；公开的人细胞膜全部能读</td></tr>
+    <tr><td>4</td><td>Western blot：归一化、比较、文章图、未裁剪原图、报告</td><td>和作者自己的密度数字比：一套 HeLa 等细胞的 16 位 TIFF（相关系数 0.95 以上），一套 DU145 细胞（发表的 3 个比值，误差 0.10 以内）</td></tr>
+    <tr><td>5</td><td>实验设计；板间校准；稀释系列的线性范围；其余</td><td>实验设计写出的板布局能逐孔读回来</td></tr>
+  </table></div>
+  <p class="how">没找到的：人样本的 Roche LightCycler 导出文件；带作者数字的人细胞裂解液稀释系列的原始膜图；iBright、Azure、Amersham 的公开原始图。计划里每一条都写了出处和“读过/没读到”。</p>
+  <gx-question tag="Q1033" title="公开的测试文件谁来下载？">
+    <p>选一个。这些文件不大（除了一套只取其中一个图的压缩包，合计不到 1 GB），第 0 阶段没有界面就要用到。</p>
+    <gx-choice value="thread" recommended>A. 由做这件事的线程下载到临时文件夹，检查完就删；每个阶段结束时你再在 Sandhill 里打开同样的数据看</gx-choice>
+    <gx-choice value="by hand">B. 像免疫荧光那样由你手动下载<small>代价：第 0 阶段要等你。</small></gx-choice>
+  </gx-question>
+
+  <h2>7. 批准</h2>
+  <gx-question tag="Q1034" title="Western blot 和 RT-qPCR 的计划批准吗？">
+    <p>选一个。有要改的地方请写在备注里。</p>
+    <gx-choice value="approve" recommended>批准，按上面选的做，从第 0 阶段开始</gx-choice>
+    <gx-choice value="approve with changes">批准，但有改动<small>请在备注里写。</small></gx-choice>
+    <gx-choice value="not yet">先不做</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

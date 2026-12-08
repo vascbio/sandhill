@@ -123,6 +123,12 @@ like PR and CI.
   recommendation); built in phases, ChIP-seq first; phase 0 (the
   runner's one record per pipeline, and both pipelines tried on the lab
   server) built on 2026-12-08. Drawings in `docs/design/ui/chip-cut/`.
+- `docs/design/western-qpcr-plan.md`: Western blot and RT-qPCR as two
+  Guides that run on This Mac: lanes, bands and loading controls from
+  the imager's own pictures, and plates, blanks, reference genes and
+  relative expression from the PCR machine's export; written on
+  2026-12-08, waiting for Juanjose's answers (Q1016–Q1034). Drawings in
+  `docs/design/ui/western-qpcr/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

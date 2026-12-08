@@ -1,0 +1,1611 @@
+# Western blot and RT-qPCR
+
+Juanjose asked on 2026-12-08: "添加western blotting 以及realtime qpcr的分析"
+(add Western blot and real-time qPCR analysis). This is the plan, with
+drawings. **Status: waiting for Juanjose's answers** (questions Q1016 to
+Q1034, at the end). Nothing is built; no app or daemon code was written.
+
+Drawings, light and dark, in [`ui/western-qpcr/`](ui/western-qpcr/):
+`drawings.html` (every mockup at its real size; `build.py` makes it), a
+picture of each as `-light.png` and `-dark.png`, and the page for
+Juanjose, [`western-qpcr-page.html`](ui/western-qpcr/western-qpcr-page.html).
+The data in the mockups is made up, on a human study (LNCaP cells given
+Vehicle, the androgen R1881, or R1881 with enzalutamide); the blots are
+drawn, not photographed.
+
+**Read** marks what was read on 2026-12-08, on the web or in Sandhill's
+code (section 23 lists every source and says which were read in full,
+which as an abstract, and which could not be opened). Numbers called
+**proposals** (marks, cut-offs, defaults) are for Juanjose to approve
+before the phase that uses them ships, and phase 0 tries them on public
+human data first. Sizes and times not marked are **estimates**.
+
+## Why
+
+Two bench methods sit beside almost every sequencing experiment, and both
+end in the same kind of figure: a few groups, a handful of samples in
+each, one value for each sample.
+
+- **A Western blot** shows how much of one protein each sample holds.
+  Proteins are spread by size in a gel, moved onto a membrane, and found
+  with an antibody; an imager photographs the bands. The darker the band,
+  the more protein.
+- **RT-qPCR** shows how much of one gene's RNA each sample holds. The RNA
+  is copied into DNA, and a machine doubles that DNA cycle after cycle
+  while watching it glow. The sooner a well glows, the more there was.
+
+Today a person measures the bands by hand in ImageJ or in the imager's
+software, copies numbers into Excel, divides by GAPDH, and tests in
+Prism; for qPCR they copy Ct values into a spreadsheet that works out
+2^−ΔΔCt. The usual ways this goes wrong are the ones this plan is built
+against:
+
+- **Blots:** bands measured on a picture saved for a figure (8-bit, the
+  contrast already changed); bands brighter than the camera could record;
+  a background taken away differently for each band, or not said at all
+  (a survey of 100 papers found none that documented it [W15]); a
+  housekeeping protein that changes with the treatment or has run out of
+  range; values compared between blots as if they were one; every lane
+  counted as a replicate; a figure with lanes joined or brightened and no
+  uncropped blot to go with it.
+- **qPCR:** one reference gene, never checked; primers assumed to double
+  the DNA exactly each cycle; a well dropped quietly because it looked
+  wrong; a blank that amplified and was ignored; "Undetermined" typed in
+  as cycle 40; wells counted as replicates; the control drawn as a bar of
+  exactly 1 with no spread; nothing a reviewer could check against the
+  MIQE guidelines.
+
+Sandhill's manners stay: every step shown before it runs and explained on
+the person's own files, asked before anything installs, working without
+an AI account, and leaving a report the person owns.
+
+## A few words used below
+
+- A **lane** is one sample's track down the gel. A **band** is one
+  protein's mark in a lane. The **marker** (ladder) is a lane of proteins
+  of known sizes, in kDa (kilodaltons, the unit of a protein's size).
+- A **membrane** is what the gel's proteins were moved onto; one membrane
+  can be photographed several times, once for each antibody or stain.
+- **Densitometry:** turning a band's darkness into a number.
+  **Background:** the membrane's own darkness, to be taken away first.
+- A **loading control** shows how much protein went into each lane: one
+  **housekeeping protein** (GAPDH, β-actin, tubulin) or a **total-protein
+  stain** of everything in the lane. **Normalising** is dividing each
+  band by its lane's loading control.
+- **Saturated:** brighter than the camera can record, so the true
+  brightness is lost. **Bit depth:** how many steps of brightness a
+  picture holds (8-bit 256, 16-bit 65,536). The **linear range** is the
+  range in which twice the protein gives twice the signal.
+- A **plate** has 96 or 384 **wells**; each well holds one reaction: one
+  sample with the primers for one gene.
+- **Cq** (also written Ct or Cp): the cycle at which a well's glow
+  crosses a line. One cycle earlier means twice as much to start with.
+- A **target** is one gene's assay. A **gene of interest** is what the
+  experiment asks about; a **reference gene** (often called a
+  housekeeping gene) is measured to show how much RNA each sample gave.
+- **Efficiency:** how close each cycle comes to doubling. 100% is exact
+  doubling.
+- **Technical replicates** are the same sample measured again (three
+  wells; two lanes). **Biological replicates** are different samples: an
+  independent culture, an animal, a person. Only these count in a test.
+- **Blanks:** **NTC** (no-template control), a well with water in place
+  of the sample, to catch contamination; **No-RT**, RNA that was never
+  copied into DNA, to catch leftover DNA.
+- A **melt curve** warms the finished wells and watches the glow fall;
+  one product gives one peak.
+- **MIQE:** the guidelines for publishing qPCR experiments (2009; MIQE
+  2.0 in 2025).
+- **Fold change:** how many times higher one group is than another.
+
+## What exists today that this builds on
+
+Read in the code and the decision files on 2026-12-08.
+
+- **Guided analyses** (`crates/proto/src/guided.rs`): four kinds built
+  (Bulk RNA-seq, Bulk ATAC-seq, Immunofluorescence images, Single-cell
+  RNA-seq) and a fifth approved and begun (ChIP-seq, CUT&RUN or CUT&Tag).
+  `.sandhill/analysis.json` records the inputs with their SHA-256 and each
+  step's settings, checks, outputs and package versions; inputs are linked
+  into `data/`, never copied; changing a step puts the later ones out of
+  date.
+- **The immunofluorescence Guide** is the nearest relative and is built
+  through phase 3:
+  - `sandhill-imaging`, Sandhill's own Python environment, made on
+    request after a review. Its first part (the readers: tifffile,
+    imagecodecs, numpy, scipy, pandas, pillow) is 192 MB to download and
+    948 MB on disk on Apple silicon, made in 24 seconds (**measured**,
+    `assets/quick/sandhill-imaging.json`). Bio-Formats is an on-request
+    part of it (`sandhill-imaging-bioformats.json`).
+  - **The image view** (`app/src/images/`): 16-bit pictures with a
+    brightness range "for looking only", the raw value under the pointer,
+    shapes drawn over the picture, small in the step and as a tab.
+  - **Compare groups** (`assets/quick/images/compare.R`): one value per
+    sample, Welch's t-test, ANOVA with Dunnett's or Tukey's comparisons,
+    the paired test, the experiment as a block, Holm's adjustment, and
+    plots that show every field and every sample.
+  - The notes column at 30% of the step, warnings first.
+- **Your samples** (groups, factors, Levels…, what one sample is),
+  **Leave Out a Sample…** with a reason, and **the report** (`report.qmd`
+  written from the record, placing the figures the steps saved, never
+  written over once changed).
+- **For the Bulk RNA-seq and ATAC-seq Guides only, so far:** Experiment
+  design as a first step (suggestions with their sources, and a sheet for
+  the facility); figure options (the project's colours, each figure's
+  labels, text size, axes and titles); the Report's slides and scripts.
+- **Group colours:** ggsci's NPG for up to ten groups since 2026-12-08,
+  with Colour-blind safe as a choice.
+- **Reading spreadsheets and zipped XML in the daemon:** `calamine`
+  (`.xls`, `.xlsx`), `zip` and `roxmltree` are already dependencies
+  (`crates/daemon/Cargo.toml`); `recognise.rs` already tells kinds of
+  tables apart.
+- **Not there at all:** anything about lanes, bands, plates, wells, Cq or
+  reference genes; a view of a plate; a reader for any qPCR machine's
+  export.
+
+## The short answer
+
+1. **Two Guides, one for each method,** each a kind in Start an Analysis:
+   **Western blot** and **RT-qPCR**. They share parts but not steps, and
+   one analysis is one experiment of one method (question 1 is how seven
+   kinds fit on the page).
+2. **Both run on This Mac, with no server.** RT-qPCR needs only R.
+   Western blot reads its pictures in `sandhill-imaging`'s first part,
+   as immunofluorescence does, and does the rest in R (question 5).
+3. **RT-qPCR first,** then Western blot (question 2). It has no pictures
+   and no new view beyond a plate, and gives a whole Guide two phases
+   sooner.
+4. **Western blot, seven steps:** Your blots, Lanes, Your samples, Bands,
+   Normalise, Compare groups, Report.
+   - It measures only the imager's own 16-bit pictures, sets aside
+     pictures saved for a figure, and counts saturated pixels.
+   - Lanes and bands are found automatically and corrected by hand; each
+     band's number is its light above the background under the lane's
+     profile (question 7).
+   - It suggests total protein as the loading control when it is there,
+     and shows why (question 8).
+   - It compares blots only through the experiment, never raw (question
+     9).
+   - It draws the blot for a figure by the journals' rules and writes the
+     uncropped blots they ask for.
+5. **RT-qPCR, seven steps:** Your plates, Targets, Your samples,
+   Replicates and blanks, Reference genes, Compare groups, Report.
+   - It reads the exports of Applied Biosystems, Bio-Rad and Roche
+     machines, RDML, and any plain table, with readers of Sandhill's own.
+   - It checks the wells, the blanks and the melt curves before working
+     anything out, suggests but never drops a well (question 14), and
+     never invents a Cq (question 15).
+   - It checks the reference genes against each other and across the
+     groups.
+   - It works out each sample's relative expression with each target's
+     efficiency, the way MIQE 2.0 asks, and tests samples on the log
+     scale. With 100% efficiency this is the familiar 2^−ΔΔCt, and the
+     report says so.
+   - The report carries a MIQE list filled in from the record.
+6. **No new R package is needed.** The arithmetic of both is small and is
+   Sandhill's own R code, checked against published answers (Livak and
+   Schmittgen's worked example; the geNorm paper's data). No maintained
+   R package measures blots, and the best-known ΔΔCt package left CRAN in
+   2025 (section 18).
+7. **Shared with the other Guides:** Your samples, Compare groups, the
+   notes column, the report with its slides and scripts, the project's
+   colours and the figures' options, and, in the last phase, Experiment
+   design: a loading order for the gel and a layout for the plate, which
+   the analysis then reads back (section 17).
+8. **Six phases.** Phase 0 has no screen: it tries the readers and the
+   measures on public human files and reports. Then two phases for
+   RT-qPCR, two for Western blot, one for Experiment design and what was
+   left. Each ends with Juanjose opening public human data against gates
+   written here (section 19).
+
+## 1. Two Guides, and where they sit in Start an Analysis
+
+**Why not one "bench assays" Guide.** The two methods share a sentence
+("a few groups, one value per sample") and nothing before it: one starts
+from pictures, lanes and bands, the other from plates, wells and cycles.
+A single Guide would be two Guides behind one name, with a first step
+that asks which. ChIP-seq, CUT&RUN and CUT&Tag are one Guide because
+their steps are the same; these aren't. A lab that measured the same
+samples both ways makes two analyses with the same sample names; putting
+RNA and protein side by side in one figure is left for later (section
+22).
+
+**The page is full.** "What kind of data?" shows five rows once ChIP-seq,
+CUT&RUN or CUT&Tag is in, which is what Welcome's window holds without
+scrolling (`chip-cut-plan.md`, question Q973). Two more make seven.
+
+- **A (recommended): two short lists.** Two pills above the rows:
+  **Sequencing** (Bulk RNA-seq, Single-cell RNA-seq, Bulk ATAC-seq,
+  ChIP-seq, CUT&RUN or CUT&Tag) and **Images, blots and qPCR**
+  (Immunofluorescence images, Western blot, RT-qPCR). Drawing
+  `start-groups`. The page opens on Sequencing, or on the pill last
+  used.
+  - Why: four rows and three, both inside the window; the three kinds
+    that start from a bench instrument sit together; room for brightfield
+    DAB and H&E later (the image plan's phases 4 and 5) without another
+    change.
+  - Costs: the bench kinds are one click away when the page opens on
+    Sequencing. The second pill names all three so that none is hidden
+    behind a vague word.
+- **B: one list of seven.** Drawing `start-seven`. No pill. Costs: the
+  list no longer fits; RT-qPCR and Back are under the fold.
+- **C: one row, "Western blot or RT-qPCR", then a page that asks
+  which,** as ChIP-seq, CUT&RUN or CUT&Tag does. Six rows. Costs: an
+  extra page between two things that share nothing, and still one row too
+  many.
+
+The page before it, "What do you have?", says "Files from sequencing or a
+microscope" under "Data from my own experiment" (question 480); it
+becomes "Files from sequencing, a microscope, a gel imager or a qPCR
+machine". Set-up then asks for the folder, as the image Guide's does.
+
+**In the code:** two kinds, `WesternBlot` and `Rtqpcr`, each with its own
+steps; Your samples, Compare groups and Report are the shared step ids.
+
+## 2. Where they run
+
+**On the device that holds the files,** as every Guide. For these two
+that is nearly always This Mac: a blot is 2 to 25 MB, a plate's export
+under 10 MB, and nothing takes more than seconds (**estimates**). A
+connected server works the same way when the files are kept there. There
+is no pipeline, no reference and no job that outlives the app.
+
+- **RT-qPCR** needs R on that device, as Bulk RNA-seq from a count table
+  does, and the packages the Guides already ask for (section 18). The
+  daemon reads the exports itself.
+- **Western blot** needs R, and `sandhill-imaging`'s first part to read
+  the pictures and find the lanes and bands (question 5). A person who
+  has used the image Guide has it already; otherwise its review is shown
+  in Your blots once the files are found, before any is read, as Your
+  images shows it (question 485).
+
+**Question 5's choices,** since 948 MB is a lot for a few TIFFs:
+
+- **A (recommended): `sandhill-imaging`'s first part, and the image
+  view.** What is built is used again: the readers (tifffile opens every
+  TIFF in section 3's table, LI-COR's floating-point channels and the
+  square-root `.gel` included), the 16-bit view with its looking-only
+  brightness, the shapes over a picture, Check and Repair. Costs: 192 MB
+  to fetch and 948 MB on disk the first time, for people who never used
+  the image Guide; the measuring is in Python, so the Report's R scripts
+  start from the table of bands, not from the pictures.
+- **B: R alone.** The pictures are read with the small `tiff` package and
+  measured in Sandhill's own R. Nothing big to install; the whole
+  analysis is one R script. Costs: a second way of reading and showing
+  16-bit pictures to build and keep (a view of its own, since today's
+  preview likely shows 12-bit pictures nearly black: the image plan's
+  estimate); `tiff` reads plain 8- and
+  16-bit TIFFs, and whether it reads LI-COR's and the `.gel` kind isn't
+  known (not tried).
+- **C: in the daemon itself,** in Rust. Nothing to install at all.
+  Costs: the most new code, the fewest formats.
+
+Phase 0 reads the public blots with tifffile and with R's `tiff` in a
+test home and says whether they give the same numbers, so B stays open
+if A's size turns out to bother people.
+
+## 3. Western blot: the pictures
+
+### What a person brings
+
+One folder for one experiment: the pictures an imager took of one or more
+membranes. Typically one membrane, 10 to 15 lanes, two to four pictures:
+the protein of interest, perhaps a second protein, and a loading control
+(one housekeeping protein, a total-protein stain, or both). Three to five
+biological replicates, either side by side on one gel or one gel for each
+experiment.
+
+### What each imager saves, and what Sandhill reads
+
+| Imager and software | Its own file | What to bring into Sandhill | Read with |
+|---|---|---|---|
+| Bio-Rad ChemiDoc, Image Lab | `.scn` (`.sscn`) | **Export for Analysis**: "exports the raw data only as a 16-bit .tif file", one file for each channel, its application's name added to the file name [W1] | tifffile |
+| LI-COR Odyssey, Image Studio, Empiria Studio | acquisition folders in a zip | the TIFFs in the zip export, or the OME-TIFF that Image Studio 6 writes with every channel in one file [W2, W3] | tifffile |
+| Azure imagers | TIFF or JPEG | the TIFF: "Adjusting these settings will not affect the raw data when saved as a .tiff file" [W4] | tifffile |
+| Thermo iBright | `.g2i` | **Analysis** export as TIFF: "16-bit raw image files… no image adjustments" [W5] | tifffile |
+| Cytiva Amersham ImageQuant 800 | a 16-bit TIF and a JPEG for each capture | the TIF; the JPEG holds the on-screen contrast and is set aside [W6, W7] | tifffile |
+| Cytiva Typhoon and older scanners | `.gel` | the `.gel` itself: its values are stored as square roots, which tifffile undoes ("Molecular Dynamics GEL") [W7, W8] | tifffile |
+| Film, scanned on a flatbed | TIFF from the scanner | an uncompressed grey TIFF, 16-bit when the scanner offers it | tifffile |
+
+**Read** on 2026-12-08 in each maker's manual or help page. Two things were
+not found: the bit depth of Azure's TIFF, and whether ImageQuant 800 saves
+the marker's white-light picture as its own file. Phase 0 settles both on
+real files. Nothing was found for Syngene's or Analytik Jena's exports
+beyond "TIFF, JPEG or BMP".
+
+**Not read, and what the step says instead.**
+- **Bio-Rad `.scn` and `.1sc`.** Only Bio-Formats opens them, under the
+  GPL, in Java [W9]. No permissive reader was found (tifffile's "SCN" is
+  Leica's). The file is set aside with one line: "Image Lab's own file.
+  In Image Lab choose File, Export, Export for Analysis, and add the
+  .tif files it writes." LI-COR also uses `.scn` for another format, so
+  the line is chosen by what is inside the file. Bio-Formats is already
+  an on-request part of `sandhill-imaging` (question 472); reading `.scn`
+  through it is question 6's choice B.
+- **iBright `.g2i`, Syngene `.sgd`:** no open reader. Set aside with how
+  to export a TIFF.
+- **Pictures saved for a figure** (below).
+
+### Pictures saved for a figure
+
+Every imager also writes a picture for slides and figures: Image Lab's
+Export for Publication ("a displayed image", with the lanes and notes
+drawn on it, or an 8-bit TIFF), iBright's "24-bit RGB image files as they
+appear on the instrument with any image adjustments", LI-COR's TIFF, PNG
+or JPEG "at 150, 300, or 600 dots per inch" [W1, W5, W3]. Their brightness
+was changed when they were saved. Cytiva says of its own: "these files
+should not be used for further analysis" [W7]; the Journal of Biological
+Chemistry: "A loss of tonal range is a loss of data" [W10].
+
+Sandhill tells them by what the file is: colour (three values a pixel),
+JPEG or PNG, 8 bits when the same blot's 16-bit picture is in the folder,
+or drawings baked into the pixels.
+- **When the imager's own picture of the same blot is there,** the
+  display copy is set aside with its reason, as the drawing shows.
+- **When it is the only picture** (an old imager, a figure from a
+  colleague), it can be measured only after the person ticks "This is
+  the only picture I have." A warning then stays on every number, in
+  Compare groups and in the report: "Measured on a picture saved for
+  display. Its brightness was changed, so these numbers are rough."
+- **A grey 8-bit TIFF from a film scanner** is that blot's original and
+  is read as it is, with a note that film runs out of range quickly:
+  "quantitative analysis is virtually impossible" with film at high
+  signal, in Janes's words [W11].
+
+### What Your blots checks
+
+Drawn in `blots`. For each picture: the format, the pixels, the real bit
+depth and the brightest pixel.
+
+- **Saturation.** Pixels on the top value: 65,535 for 16 bits, 4,095 for a
+  12-bit camera stored in 16, 255 for 8. LI-COR stores its fluorescent and
+  luminescent channels as 16-bit floating point, where older versions
+  wrote values above 65,504 as infinity [W2]; both count. Imagers show
+  these pixels in red or pink on their own screens [W1, W4, W6]; the
+  exported TIFF carries no such mark, so Sandhill counts them. A picture
+  with saturated pixels gets a warning here; whether they sit in a band is
+  checked in Bands, where it matters.
+- **Dim pictures.** The brightest pixel under about 2,000 of 65,535
+  (**proposal**): a note that the bands are close to the noise.
+- **Which pictures share a membrane.** Pictures of the same size from one
+  multichannel capture share their lanes. A membrane imaged again after
+  another antibody (moved in between) is the same membrane with its own
+  lanes, matched lane for lane. Pictures of another gel are another
+  membrane. Guessed from the names, sizes and times; confirmed in the
+  table.
+- **What each picture shows:** the protein, guessed from the file name
+  and marked Guess, and what it is for: Protein of interest; Loading
+  control, one protein; Loading control, total protein; Marker picture
+  (the white-light picture of the ladder that some imagers take); Not
+  used.
+- **Bright bands or dark bands.** Chemiluminescence and fluorescence give
+  bright bands on a dark ground; film and colour stains give dark bands on
+  a light one. Sandhill works out which from the picture (the ground is
+  what most pixels are) and measures signal as "away from the ground"
+  either way. On screen every blot is shown with dark bands on light, as
+  papers print them, with "As the imager saved them" one click away
+  (question 10).
+- **Several exposures of one blot:** the longest one without a saturated
+  pixel in a band is suggested; the others are kept, not measured.
+- **Antibodies,** optional: the maker, catalogue number, lot, RRID and
+  dilution, for the methods. Journals ask: "catalog, lot and RRID numbers
+  where appropriate" [W10].
+
+The step stops only when no picture can be read. It writes
+`results/blots/pictures.tsv` (file, SHA-256, membrane, what it shows,
+sizes, bit depth, brightest pixel, saturated pixels).
+
+## 4. Western blot: lanes
+
+Drawn in `lanes`.
+
+### Finding them
+
+- **On which picture.** The total-protein picture when there is one,
+  since every lane shows in it from top to bottom; else all the
+  membrane's pictures added together.
+- **How.** The picture is added up down its columns, which gives one curve
+  across the membrane: a hill for each lane, a dip between lanes. Lanes
+  are the hills; their edges are the dips. A gel that ran at a slant is
+  found by comparing the top third of the picture with the bottom third,
+  and the lanes lean with it.
+- **When it fails.** Automatic lane finding is the weak part of every
+  tool: one lab reported that Image Lab's own satisfied them "about 50%
+  of the time" [W12]. So the hand route is a first choice, not a
+  fallback: "How many lanes?" with the usual well counts (10, 12, 15 and
+  17 for small gels, 20 and 26 for wide ones [W13]) places that many even
+  lanes between two dragged ends; each edge can then be moved.
+- **By hand, always:** drag an edge, Add a Lane, remove one, Straighten…
+  (turns the picture; the methods say by how much).
+
+### What each lane holds
+
+Under the picture, a column for each lane: **Holds** (Sample, Marker,
+Empty, Not used), the **Sample** name, and the group and experiment
+guessed from the name, to be confirmed in Your samples.
+
+- **Paste the Loading Order…** takes one name per lane from a
+  spreadsheet or a notebook. An analysis that began in Experiment design
+  (section 17) already has it.
+- **The marker.** Lane 1 is guessed to be the marker when its bands are
+  sharp and evenly spread with no smear. Its sizes are typed in or picked
+  from a short list of common ladders, and give every band its size in
+  kDa. When the marker shows only in the white-light picture, it is read
+  from that one.
+- **The same sample in two lanes,** or on two blots, has one name: its
+  lanes are averaged before anything is compared (section 7).
+- **Not used** lanes stay on the uncropped picture marked with an X, as
+  PLOS ONE asks [W14].
+- **A dilution series,** when one was loaded (the same sample at 1, ½,
+  ¼…): marked here, used in Normalise to find the range in which signal
+  follows the amount loaded.
+
+The same lanes serve every picture of the membrane. The step writes
+`results/blots/lanes.tsv`.
+
+## 5. Western blot: bands and their numbers
+
+Drawn in `bands`.
+
+### Finding a band
+
+The person clicks the band in one lane, or types its size when there is a
+marker. Sandhill reads each lane's **profile** (its brightness from the
+top of the picture to the bottom, averaged across the middle four fifths
+of the lane's width) and takes the peak nearest that height in every
+lane. The band's box runs from the dip above the peak to the dip below
+it. A second band in the same picture is another click.
+
+### The number
+
+A band's number is its **volume**: its brightness above the background,
+added up over the box. The same definition every tool uses under other
+names ("Adjusted Volume" in Image Lab [W1]).
+
+### The background (question 7)
+
+Where the background is taken from changes the answer more than anything
+else in densitometry. Gassmann and colleagues found that different
+procedures on one blot gave p-values from 0.000013 to 0.76, and that none
+of 100 papers they read said which they had used [W15].
+
+| Way | How it works | Used by | Weakness |
+|---|---|---|---|
+| **Under the lane's profile** | a ball rolled along under the lane's profile draws the baseline; the band is what stands above it | ImageJ's gel tool with a drawn baseline, IOCBIO Gel [W16, W17] | the ball's size matters: too small eats the band [W12] |
+| **Around each box** | the median of a thin border above and below the box | LI-COR ("Median… to reduce the impact of outlier pixel intensities") and Image Lab's local background [W18, W1] | a neighbour band or a smear in the border lifts it |
+| **One patch for the whole blot** | a box drawn on an empty part | Image Lab's global background [W1] | ignores a ground that changes across the membrane |
+| **Rolling ball over the whole picture** | ImageJ's Subtract Background | much hand-made analysis | "such as found in ImageJ should be avoided" [W12]; never offered |
+
+**Recommended default: under the lane's profile,** with the ball's
+radius set from the bands themselves (twice the tallest box, shown in
+pixels and in the methods), and **Around each box** as the other choice
+under Change…. Reasons: it follows a ground that changes down the lane,
+it needs nothing drawn, and the profile shows the person exactly what was
+taken away, which no box can. Phase 0 runs both on the public blots
+against their authors' numbers before the default is fixed.
+
+### Total protein
+
+The whole lane, from the top marker to the bottom one (ends that can be
+dragged, the same for every lane), above the ground measured in the gaps
+between lanes and in empty lanes.
+
+### Checks, in the notes
+
+- **A saturated pixel inside a band:** its number is too low, and
+  saturation "can substantially underestimate" a change [W11]. The band is
+  marked, kept out of tests unless the person chooses Test Anyway, and
+  Normalise is told when it is a loading control.
+- **A faint band:** under three times its background's noise
+  (**proposal**).
+- **Two peaks where one was asked for,** a band at the picture's edge, a
+  band wider than its lane, a box much wider or narrower than the others.
+- **By hand:** drag a box or its edges on the profile; Add a Band; Find
+  the Bands Again. Every hand fix is kept in the record and listed in the
+  report, as the image Guide's fixes are.
+
+The step writes `results/blots/bands.tsv`: one row for each lane and
+band, with the volume, the raw sum, the background, the pixels, the size
+in kDa, the saturated pixels and whether it was fixed by hand.
+
+### Why not a trained model
+
+GelGenie (2025) finds bands with a neural network and is open (code
+Apache-2.0), but it was trained on DNA gels (438 of its 524 training
+pictures are agarose gels) and its paper doesn't mention Western blots;
+its model's licence could not be read [W19]. Blots also differ from gels
+in what matters here: the bands are known to sit in lanes at one height.
+So Sandhill uses lane profiles, which a person can check by eye. A model
+can be looked at again when one is trained on blots under a licence that
+fits.
+
+## 6. Western blot: evening out the loading
+
+Drawn in `normalise`.
+
+### One protein or the whole lane
+
+A loading control answers "how much protein went into this lane?". There
+are two kinds.
+
+- **One housekeeping protein** (GAPDH, β-actin, tubulin), found with its
+  own antibody. Long the habit. Its troubles, each **read** as the paper's
+  abstract or text on 2026-12-08:
+  - it can change with the treatment or the state of the cells: β-actin
+    fell by 19% in one disease model [W20]; confluence changes tubulin
+    and GAPDH [W21];
+  - it is so abundant that its band runs out of range at loads far below
+    what the protein of interest needs: GAPDH plateaus "above 0.5 μg of
+    HeLa lysate" [W22]; housekeeping proteins "fail to show loading
+    differences above small loading amounts of 0.5-10 μg" [W23]; at
+    higher loads β-actin antibodies "failed to distinguish differences"
+    [W24].
+- **Total protein:** a stain of everything on the membrane (Ponceau S,
+  Stain-Free, Revert, Coomassie). Stain-Free was "superior to β-actin"
+  [W25] and more reliable than GAPDH for a 20% change [W26]; Revert had a
+  wider linear range than tubulin, actin or GAPDH [W27].
+- **Total protein is not magic.** In one group's heart samples both
+  stains were linear only between 40 and 60 μg [W12], and Janes holds
+  that "Ponceau S cannot be used for relative protein quantification" and
+  suggests several loading controls together [W11].
+- **Journals.** The Journal of Biological Chemistry: "Normalize signal
+  intensity to total protein loading (assessed by staining membranes for
+  total protein) whenever possible", and "“House-keeping” proteins should
+  not be used for normalization without evidence that the experimental
+  manipulations do not affect expression" [W10]. Nature: "Loading controls
+  (e.g. GAPDH, actin) must be run on the same blot" [W28].
+
+**Recommended (question 8):** total protein when its picture is in the
+folder and passes the checks; else the housekeeping protein, with the
+checks below shown beside it. Either can be chosen. A modified protein
+(phospho-AKT) is divided by the same protein's total (AKT), as JBC asks:
+"Antibodies that recognize post-translationally modified proteins should
+be normalized to total levels of the target protein" [W10].
+
+### What Normalise checks
+
+- **Even loading:** the loading control across lanes. A lane with less
+  than half or more than twice the average is a warning, since dividing
+  only helps while the bands stay in range (**proposal**).
+- **Does the loading control follow the groups?** When its lanes differ
+  between groups by more than 20% (**proposal**), a strong warning for a
+  housekeeping protein ("GAPDH is 1.4 times higher in the treated lanes:
+  either they were loaded more, or GAPDH answers to the treatment"), with
+  total protein suggested when it is there to tell the two apart.
+- **Housekeeping against total protein,** when both are there: the second
+  figure of the drawing. Lanes where the housekeeping band stops rising
+  while total protein goes on are named.
+- **Saturated loading-control bands** (from Bands): that control is not
+  suggested.
+- **The linear range,** when a dilution series was loaded: signal against
+  amount for each antibody, the range in which they keep step, and a
+  warning for any band outside it. JBC asks authors to record "whether
+  signal intensity was linear with antigen loading" [W10]; Butler and
+  colleagues show how wrong the numbers go without it [W29]. Without a
+  series the report says the range wasn't measured. No fixed "safe load"
+  is offered, since the published numbers run from 0.5 to 50 μg depending
+  on the protein and the antibody [W11, W22, W30].
+
+It writes `results/blots/normalised.tsv`.
+
+## 7. Western blot: replicates, several blots, and the tests
+
+**The unit is the sample:** one independent experiment (cells grown and
+treated on another day), one animal or one person. Lanes are not
+replicates. EMBO's words: "the number (n) of independent experiments
+underlying each data point (not replicate measures of one sample)" [W31].
+The same sample loaded twice is averaged first. This is the image Guide's
+rule (question 469) and single-cell's.
+
+**On a log scale.** Blot noise is "multiplicative and log-normally
+distributed" [W32], so values are compared as log2, and a result is said
+as a fold change with its interval.
+
+**Tests,** the image Guide's Compare groups as built
+(`assets/quick/images/compare.R`): Welch's t-test for two groups; ANOVA
+then each group against the reference (Dunnett's) for more; the paired
+t-test or ANOVA with the experiment as a block when the experiments are
+matched; Holm's adjustment across proteins. With 2 samples in a group the
+test runs with a caution; with 1 it doesn't.
+
+### More than one blot (question 9)
+
+Brightness can't be compared between blots: transfer, antibody and
+exposure differ each time. Nature: "Quantitative comparisons between
+samples on different gels/blots are strongly discouraged" [W28]. Yet the
+commonest design is one blot for each experiment, each holding every
+group. Three ways are in use; Degasperi and colleagues compared them and
+recommend none outright [W33]:
+
+| Way | What it does | Cost |
+|---|---|---|
+| **Fixed point** | divide every lane of a blot by that blot's control lane, so control is 1 on every blot | control then "assumes value 1 with probability 1": it has no spread, and its noise is pushed into every other group [W33]. The right test becomes a one-sample test of the log ratios against 0 [W34] |
+| **By the blot's own average** | divide every lane by the average of that blot's lanes ("by sum") | every blot must hold the same samples; each value then leans a little on the others |
+| **The experiment as a block** | leave the values as they are on the log scale and let the test take out each blot's own level | needs every compared group on every blot |
+
+**Recommended:** the experiment as a block, which is the paired t-test
+for two groups and blocked ANOVA for more, and the image Guide already has
+both (question 515). It uses no arbitrary lane as its yardstick. For
+looking at, the plot shows each experiment's values divided by that
+blot's own average (the second way), so the three blots sit on one
+scale and control keeps its spread. Fixed point stays a choice under
+Change…, with the one-sample test and one line saying why control has no
+error bar. A group missing from a blot can't be compared through that
+blot unless both blots carry a shared reference lane; the step says so.
+
+## 8. Western blot: the figures
+
+Drawn in `western-figure`.
+
+- **The blot for a figure.** One strip for each protein, cut from its
+  picture: the treatments or groups over the lanes, the protein's name at
+  the left, sizes in kDa at the right.
+  - **Cropping** keeps room above and below the band: "Figure panels
+    should include some background area above and below bands" (PLOS ONE
+    [W14]); "Cropped gels in the paper must retain all important bands"
+    (Nature [W28]). A taller cut that takes in a marker above and below
+    the band is one tick, for the journals that ask for it ("positions of
+    molecular weight markers above and below the band(s) of interest",
+    JBC [W10]).
+  - **Brightness:** one linear range for a whole strip, never for a lane;
+    no gamma. The range is written into the methods. "Adjusting the
+    intensity of a single band in a blot constitutes a violation" [W35];
+    changes are acceptable "if they are applied to every pixel in the
+    image" [W10]. Sandhill offers nothing else.
+  - **Lanes left out or moved:** allowed, and then a dividing line is
+    drawn between lanes that didn't sit side by side on the gel, and the
+    legend's sentence says so. Nature: vertical splices "must be clearly
+    marked with separation or a line" [W28]. The person can't take the
+    line away. Strips from different gels are never joined in one strip:
+    "Splicing between different blots or gels is not allowed" [W10].
+  - Saved as TIFF, PNG or PDF at the picture's own resolution.
+- **Each protein by group:** every sample a dot, the mean a line, its 95%
+  interval a bar, on a doubling scale, in the project's colours (NPG for
+  up to ten groups since 2026-12-08). EMBO asks for the individual points
+  when n is under 5 [W31]. Bars with their error are a choice in the
+  figure's options (question 16).
+- **The uncropped blots.** Every journal read asks for them: Nature
+  ("unprocessed original images of gels and western blots… published in
+  the Supplementary Information" [W28]), PLOS ONE ("original, uncropped
+  and minimally adjusted images", in one PDF named `S1_raw_images`, with
+  the markers shown and unused lanes marked X [W14]), JCB ("fully
+  uncropped and unprocessed images", the cropping "marked (with a box)"
+  [W36]), eLife (the raw files, and "the uncropped gels or blots with the
+  relevant bands clearly labelled" [W37]), EMBO (source data at revision
+  [W31]). Sandhill writes, for each figure, one PDF with every whole
+  picture, its lanes numbered and named, the marker's sizes, and the cuts
+  drawn as boxes; and beside it a list of the original files with their
+  SHA-256. Science's and Cell Press's pages could not be opened on
+  2026-12-08 and are not quoted.
+
+## 9. Western blot: the report
+
+As in the other Guides, written from the record and never written over
+once changed:
+
+- **Methods:** the imager and its settings where the file carries them;
+  the bit depth; how the lanes and bands were found and which were fixed
+  by hand; the background and its setting; the loading control and why;
+  the linear range, or that it wasn't measured; the antibodies; what one
+  sample is and how many; the tests; the display range of every strip;
+  Sandhill's and the packages' versions.
+- **The figures and tables,** placed as the steps saved them
+  (`report-slides-plan.md`), the per-sample table also laid out for
+  Prism.
+- **The uncropped blots.**
+- **What journals ask, and where it is:** a short table that ticks each
+  rule above against this analysis ("Loading control on the same blot:
+  yes, GAPDH and total protein, membrane 1").
+
+## 10. RT-qPCR: the plates
+
+### What a person brings
+
+One folder for one experiment: the files a real-time PCR machine exported,
+one for each plate. Typically one to four 96-well plates (384 wells in
+bigger labs), 6 to 24 samples in two to four groups, two to six genes of
+interest, one to three reference genes, each sample in three wells for
+each gene, and a few blank wells.
+
+### What each machine exports, and what Sandhill reads
+
+Sandhill reads the **export**, not the machine's own run file. The run
+files (`.eds`, `.pcrd`, `.ixo`) have no public description; what could be
+found about their insides came from file-type sites and is not relied on.
+
+| Machine and software | Bring into Sandhill | What it holds (**read** in the maker's guide) |
+|---|---|---|
+| Applied Biosystems QuantStudio 1, 3 and 5 (Design & Analysis 1.x), and the 7500, StepOne and ViiA 7 that share its layout | the export as `.xlsx`, `.xls` or `.txt` | header lines `* name = value`; a Results table with `Well`, `Well Position`, `Sample Name`, `Target Name`, `Task` (UNKNOWN, NTC, STANDARD), `CT`, `Ct Mean`, `Ct SD`, the threshold and baseline, `Tm1`… and a true/false column for each of the machine's flags; amplification and melt tables when they were ticked [P1, P2] |
+| QuantStudio 6 and 7 Pro (Design & Analysis 2.x) | the same three kinds | a different layout: `# name: value`; `Well`, `Well Position`, `Omit`, `Sample`, `Target`, `Task`, `Amp Status`, `Cq`, `Cq Confidence`, `Tm1`…; melt and amplification tables [P3] |
+| Bio-Rad CFX (CFX Maestro, CFX Manager) | the Cq results as `.csv`, `.xlsx` or `.txt`, with the melt and amplification files beside it when wanted | `Well`, `Fluor`, `Target`, `Content` (Unkn, Std, NTC, NRT, Pos, Neg), `Sample`, `Biological Set Name`, `Cq`… [P4]. Its Custom Export lets a person rename columns, so the names can't be trusted blindly |
+| Roche LightCycler 480 | the Cp table saved as text | two lines, then `Include`, `Color`, `Pos`, `Name`, `Cp`, `Concentration`, `Standard`, `Status` [P5]. It has no target column: the target is set on the plate in Sandhill |
+| Any machine that writes **RDML** (CFX, QuantStudio, StepOne, LightCycler 96, Rotor-Gene Q, AriaMx) | the `.rdml` file | the open format for qPCR data: a zipped XML with samples, targets, Cq and the raw curves, version 1.3 since 2022 [P6]. Makers fill it in differently, and Thermo writes it for three kinds of experiment only [P3, P7] |
+| Anything else | a table: `.csv`, `.tsv` or `.xlsx` | Sandhill asks which column is the well, the sample, the target and the Cq, as Explore a Table asks for columns |
+
+- **The Cq column has many names:** `CT`, `Ct`, `Cq`, `Cp`, `Crt`, and in
+  some QuantStudio files a "т" that is not a Latin T [P8]. MIQE's word is
+  **Cq** ("quantification cycle, previously known as the threshold cycle
+  (Ct), crossing point (Cp)" [P9]); Sandhill says Cq everywhere and the
+  first mention explains it.
+- **No Cq** is written "Undetermined" (QuantStudio), `N/A` or `NaN`, an
+  empty cell, or `-1.0`. All are read as "no Cq", never as a number.
+- **Decimal commas** occur: the machine's software follows the computer's
+  settings [P2].
+- **Wells the person omitted on the machine** (`Omit`) arrive left out,
+  with the reason "omitted on the machine", and can be brought back.
+- **The Cq is the machine's** (question 11): Sandhill uses the number
+  the machine worked out and says in the methods how and with which
+  threshold. The curves, when the export has them, are shown and used
+  for the melt check only.
+- **The machine's own flags** (too wide a spread, no amplification, a
+  blank that amplified, two melt peaks [P10]) are shown beside Sandhill's
+  checks; they don't replace them.
+- **Not read:** `.eds`, `.pcrd`, `.ixo`, `.lc96p`, `.rex`, `.amxd`. Each
+  is set aside with one line on how to export from that machine's
+  software.
+
+The readers are Sandhill's own code in the daemon (section 18). Exactly
+what real files look like is phase 0's first job, since the guides
+disagree with real files in small ways (allotropy, an open parser kept by
+Benchling, was read for those [P8]).
+
+### The plate on screen
+
+Drawn in `plates`. The files, then each plate as its grid: every well
+with its sample and its Cq, coloured by target, by sample or by group;
+blanks dashed; empty wells empty. Selecting wells shows what they hold
+and lets the person change the sample, the target and what the well is
+(Sample, NTC, No-RT, Standard with its amount, Calibrator, Not used).
+The Cq itself can't be edited.
+
+- **No names in the file** is common (many people never fill in the
+  plate on the machine): select wells and type, or **Paste a Layout…**
+  from a spreadsheet, 8 rows of 12 or 16 of 24. An analysis that began in
+  Experiment design already has its layout (section 17).
+- **The same sample spelled two ways** across plates ("R1881-2",
+  "R1881_2") is read as one and flagged for a look, as drawn.
+- **Checked here:** every sample has the same number of wells for each
+  target; each target has blanks; and how targets are spread over plates
+  (below).
+
+**Several plates.** The safest design puts every sample of one gene on
+one plate ("as many samples as possible are analyzed in the same run"
+[P11]), because differences between plates then never fall between the
+samples being compared. Sandhill says which design it sees. A gene split
+over plates needs samples that are on both plates to tie them together
+(calibrators); Hellemans and colleagues advise more than one [P11].
+Without them the step warns; with plates that follow the groups it
+warns strongly. Calibrating between plates comes in phase 2.
+
+It writes `results/qpcr/wells.tsv` (plate, well, sample, target, what it
+holds, Cq, the machine's flags, left out and why).
+
+## 11. RT-qPCR: targets and efficiency
+
+A **target** is one gene's assay. The step lists the targets found and
+asks two things.
+
+**Gene of interest or reference gene.** Guessed from the name against
+the reference genes in common use (the ten of the geNorm paper: ACTB,
+B2M, GAPDH, HMBS, HPRT1, RPL13A, SDHA, TBP, UBC, YWHAZ [P12]; and 18S,
+PPIA, GUSB, RPLP0, PGK1), marked Guess until confirmed.
+
+**Efficiency:** how close each cycle comes to doubling the DNA. 100%
+means exactly doubling. Three choices for each target (question 12):
+- **100%,** when nothing was measured. It is what most labs assume, and
+  it is what the common 2^−ΔΔCt sum assumes. MIQE 2.0 says plainly that
+  "assuming a 100% PCR efficiency introduces a Cq-dependent bias" [P13],
+  so the step warns, and the warning stays on the results and in the
+  report.
+- **From my standards,** when the plate carries a dilution series (wells
+  marked Standard with their amounts): Sandhill fits Cq against the log
+  of the amount and reports the slope, the efficiency (100 × (10^(−1/slope)
+  − 1)) with its interval, and R². Shown beside the maker's guidance: a
+  slope near −3.3 is 100%; "An R2 value > 0.99 is desirable"; standards
+  over "5 to 6 logs" [P2]; three wells for each step [P13].
+- **Typed in,** when the primers were tested another day or came with a
+  number, with a line for where it came from.
+
+The often-quoted "90 to 110% is acceptable" could not be traced to a
+source read on 2026-12-08, so Sandhill shows the number and its interval
+and draws no pass line (**proposal**: a note outside 90 to 110%).
+
+## 12. RT-qPCR: replicates and blanks
+
+Drawn in `replicates`. Everything here runs before any gene is compared.
+The marks are **proposals** and settings; where a maker's default could
+not be read, that is said.
+
+| Check | How | Mark | What Sandhill offers |
+|---|---|---|---|
+| A sample's wells agree | the spread (SD) of the wells of one sample and target | above 0.3 cycles | lists them. The makers' own limits (0.2, 0.3 and 0.5 are all quoted) could not be confirmed, so this one is a setting |
+| One well is the odd one out | of three wells, one is more than 0.5 cycles from the middle one while the other two agree within 0.3 | — | **suggests** leaving that well out; the person ticks it and the reason is kept (question 14). Thermo's software drops such wells itself by "a modified Grubb's test" [P10]; MIQE asks that the method "must be specified" [P9] |
+| Two wells that disagree | a sample with two wells more than 0.5 apart | — | says it can't tell which is right; the sample keeps both, with a warning |
+| Late wells | Cq above 35 | a note | "A Ct value > 8 and < 35 is desirable" [P2]; near 35 the number of starting copies is so small that spreads widen [P13] |
+| Wells with no Cq | a sample well without a Cq | any | left out and counted, never given a made-up cycle (question 15). A target with no Cq in any well of a sample is "not detected" in that sample |
+| Blanks without sample (NTC) | the blank's Cq against the samples' | within 5 cycles of the latest sample | a strong warning on that target, carried to the results. MIQE 2.0: a sample counts as positive "only if its Cq precedes that of the negative control by at least 5 cycles" [P13]. A later blank is a note; no Cq is a pass |
+| Blanks without the RNA-to-DNA step (No-RT) | the same | the same | the same warning, worded for DNA left in the RNA. Having none is not a warning: MIQE 2.0 calls it "desirable, but no longer essential" [P13] |
+| One product (melt curve) | when the file has melt data: one peak in each well, at the target's usual temperature | a second peak; a peak more than 1 °C from the target's median | names the wells and shows their curves. The 1 °C is web LinRegPCR's default [P14]. The note says what MIQE 2.0 says: one peak "does not guarantee identification of the intended amplicon" [P13] |
+| The machine's flags | from the file | any | shown beside the well |
+
+**Leave Out a Well…** always asks for a reason, as Leave Out a Sample…
+does, and the report lists every well left out.
+
+## 13. RT-qPCR: reference genes
+
+Drawn in `reference-genes`. A reference gene stands for "how much RNA
+went in", so it must not answer to the treatment. MIQE has said so since
+2009: "Normalization against a single reference gene is not acceptable
+unless the investigators present clear evidence… that confirms its
+invariant expression under the experimental conditions" [P9]; MIQE 2.0
+asks to "justify the selection and number of reference genes" by
+"demonstrating the stability of their expression levels" [P13]. With one
+unchecked gene the error was "up to 3.0- and 6.4-fold in 25% and 10% of
+the cases" in the geNorm paper [P12].
+
+What the step shows and checks:
+
+- **Each reference gene's Cq in every sample, by group.** A group that
+  sits higher in every reference gene only had less RNA, which is what
+  the genes are there to correct.
+- **Each one against the others.** For each reference gene, how far it
+  moves between the groups when measured against the other reference
+  genes. A gene that moves alone by more than 0.5 cycles (1.4-fold;
+  **proposal**) is flagged: it answers to the treatment. This is the
+  check that tells "less RNA" from "this gene changed", and it is
+  Sandhill's own wording of what geNorm does.
+- **geNorm's stability, M,** with three or more: for each gene, how much
+  its ratio to each other gene varies across the samples, averaged
+  [P12]. Under 0.5 is usual for steady genes in alike samples, up to 1
+  across unlike tissues [P11].
+- **Would one more help?** geNorm's V: how much the average changes when
+  the next gene is added; under 0.15, "the inclusion of an additional
+  control gene is not required" [P12].
+- **With two reference genes:** the spread of their difference across
+  samples, and the check against each other.
+- **With one:** nothing can be checked against anything. Sandhill goes
+  on, shows that gene's Cq by group so a shift can at least be seen, and
+  carries a warning into Compare groups and the report (question 13).
+
+The reference genes ticked are used together, as the average of their
+Cq values weighted by efficiency, which is the geometric mean of their
+amounts [P12, P13]. NormFinder, which also weighs the groups [P15],
+is left for later.
+
+## 14. RT-qPCR: relative expression and the tests
+
+Drawn in `fold-change`.
+
+### One number for each sample and target
+
+1. A sample's wells are averaged for each target (after the wells left
+   out).
+2. Each average is weighted by the target's efficiency: Cq × log2(E),
+   where E is 2 at 100%. This puts every target on the same scale of
+   doublings (the "common base" way of Ganger and colleagues, and the
+   heart of qBase [P16, P11]).
+3. The sample's reference genes are averaged on that scale, and the
+   target's value is taken from it. The result is the target's
+   **relative expression** in that sample, on a log2 scale.
+
+At 100% efficiency with one reference gene, step 3's number is the
+familiar −ΔCt, and a difference between groups is 2^−ΔΔCt [P17]. The
+report says so for readers who know those names. Sandhill doesn't lead
+with them, because MIQE 2.0 does not: "we strongly recommend against
+relying on the ΔΔCq approach in quantitative analysis", since as usually
+done, "by averaging Cq values within experimental groups, the ΔΔCq
+approach obscures biological variation" [P13]. What MIQE 2.0 asks for
+instead is what the three steps do: efficiency-corrected amounts,
+normalised sample by sample, and "statistical analysis… with the
+normalized data per sample before averaging per group" [P13].
+
+### The tests
+
+- **The unit is the sample** (a culture, an animal, a person), never the
+  well: "This technical variation should be distinguished from biological
+  variation" [P9].
+- **On the log scale,** where the spread is even: Ganger: "apply
+  parametric statistical techniques in the logscale" [P16]; Bio-Rad's
+  software does the same [P4].
+- **Which test:** the image Guide's Compare groups, as built: Welch's
+  t-test for two groups; ANOVA then each group against the reference
+  group (Dunnett's) or chosen pairs (Tukey's) for more; the paired test or
+  a block when the samples are matched "with a biological motive for the
+  pairing" [P16]; Holm's adjustment across the targets. Dunnett's test is
+  not named in the qPCR papers read; it is used because it is the settled
+  test for "each group against control" in Sandhill (question 469).
+- **Said as a fold change with its interval:** the difference of the
+  group means on the log scale, turned back into a fold, with its 95%
+  interval turned back the same way, so the interval is wider above than
+  below, as it should be [P17].
+- **The control group keeps its spread.** Its samples scatter around 1;
+  it is never drawn as a bar of exactly 1 with no error.
+- **Not detected** in a whole group: no fold change is given; the result
+  says in which group the target wasn't detected.
+
+It writes `results/qpcr/samples.tsv` (one row for each sample and
+target) and `results/qpcr/fold-changes.tsv`.
+
+## 15. RT-qPCR: the figures and the report
+
+- **Each target by group:** every sample a dot, the mean a line, its 95%
+  interval a bar, on a doubling scale, in the project's colours. "Univariate
+  scatterplots are the best choice for showing the distribution of the
+  data in these small samples" [P18].
+- **Every fold change with its interval,** in one figure.
+- **The checks' figures:** the spread of each sample's wells, the melt
+  curves, each reference gene by group and their stability, and a picture
+  of each plate.
+- **The report,** from the record:
+  - **Methods:** the machine and its software as the file names them; how
+    the Cq was worked out, with the threshold of each plate (MIQE 2.0
+    asks "Whether thresholds are consistent across runs" [P13]); the
+    blanks and what they showed; the efficiency of each target and where
+    it came from; the wells left out and why; the reference genes and how
+    they were checked; how the relative expression was worked out; what
+    one sample is; the tests.
+  - **The MIQE list:** MIQE 2.0's own rows that an analysis can answer
+    (the analysis program and version; the Cq method; the negative
+    controls' number and Cq; the efficiency and its method; how amounts
+    were worked out; the replicates; the repeatability; how the
+    reference genes were validated; the normalisation; the statistics),
+    each filled in from the record. The rows only the bench can answer
+    (the RNA's quality, the primers' sequences, the kit) are listed as
+    "to fill in by hand", never guessed.
+  - **The tables,** the per-sample one also laid out for Prism.
+- **The raw curves, for the journal.** MIQE 2.0 asks that "Raw
+  fluorescence data should be collected and made available upon request"
+  and names two formats, RDML and the simpler RDES table [P13, P6]. When
+  the export carried the curves, a later phase writes them as an RDES
+  table beside the report.
+
+## 16. The screens
+
+Drawn in [`ui/western-qpcr/drawings.html`](ui/western-qpcr/drawings.html),
+each in Light and Dark, in Sandhill's look as of 2026-12-08 (half-point
+lines, the filled plain button, the notes column at 30%).
+
+| Drawing | What it shows |
+|---|---|
+| `blots` | Western blot, Your blots: four pictures of one membrane, what each shows, each one's brightest pixel; GAPDH out of range; a picture saved for a figure set aside |
+| `lanes` | Lanes: the twelve lanes on the total-protein picture, numbered, with what each holds under it; the marker's sizes; Paste the Loading Order… |
+| `bands` | Bands: a box around each PSA band with its number, every picture's numbers lane by lane, and one lane's profile with its background and the band's area |
+| `normalise` | Normalise: each band divided by its lane's total protein, and the two figures that show why not GAPDH here |
+| `western-figure` | Compare groups: the blot as a paper shows it, beside each protein by group, the table, Save the Blot Figure… and Show the Uncropped Blots |
+| `plates` | RT-qPCR, Your plates: three exports, and plate 1 as it was pipetted, each well with its sample and Cq; one well selected |
+| `replicates` | Replicates and blanks: how well each sample's wells agree, the melt curves, and the two wells that need a look |
+| `reference-genes` | Reference genes: each one by group, how steady each is against the others, and which are used |
+| `fold-change` | Compare groups: every sample as a dot on a doubling scale, every fold change with its interval, and the table |
+| `start-groups` | Start an Analysis with two pills (question 1, choice A), both lists |
+| `start-seven` | The same page as one list of seven (choice B) |
+
+Not drawn: Targets (a table like the image Guide's Channels), Your
+samples (the existing step), the two Reports (the existing step with the
+parts sections 9 and 15 add), the review of `sandhill-imaging` (as
+built), and Experiment design's two pages (drawn before the phase that
+builds them, as ATAC-seq's were).
+
+## 17. What is shared with the other Guides
+
+| Part | Western blot | RT-qPCR |
+|---|---|---|
+| Start an Analysis, the Guide's steps, the record, out-of-date steps | as built | as built |
+| Your samples; what one sample is; Leave Out…, with a reason | as built; a lane's sample comes from Lanes | as built; a well's sample comes from Your plates |
+| The notes column (30%, warnings first), What to look at | as built | as built |
+| Compare groups: one value per sample, the tests, the plots that show every replicate | `compare.R`, with lanes where it has fields | `compare.R`, with wells where it has fields |
+| The image view and `sandhill-imaging` | yes: the blot view is the image view with lanes and boxes over it | no |
+| The project's colours (NPG, Colour-blind safe, Your own) | yes | yes |
+| A figure's Options… (text size, labels, axes, titles; dots or bars) | the plots; the blot figure has options of its own (which strips, their order, the labels, the taller cut) | the plots |
+| The plot window's Save at any size | the plots | yes |
+| The report: methods from the record, the steps' saved figures placed, never written over | yes, with the uncropped blots | yes, with the MIQE list |
+| Slides and scripts | yes; the scripts start from the table of bands | yes; the scripts start from the table of wells |
+| The per-sample table laid out for Prism | yes | yes |
+| The AI pane's tables as @ chips | `bands.tsv`, `normalised.tsv` | `wells.tsv`, `samples.tsv`, `fold-changes.tsv` |
+
+Figure options, slides and scripts are built for the two sequencing
+Guides only (`figure-options-plan.md`, `report-slides-plan.md`). The
+image Guide doesn't have them yet. These two Guides get them in their
+second phases, through the same code.
+
+### Experiment design, in the last phase (question 17)
+
+"An experiment I'm planning" would offer Western blot and RT-qPCR beside
+Bulk RNA-seq and Bulk ATAC-seq: a few questions on one page, suggestions
+under them each with its reason and source, and a sheet. The difference
+from sequencing is what the sheet is for. There it goes to the
+facility. Here it goes to the bench, and **comes back**: the gel's
+loading order and the plate's layout are exactly what Lanes and Your
+plates otherwise ask the person to type.
+
+- **Western blot.** Questions: cells or tissue; the groups and how many
+  experiments; whether the protein is a modified form (phospho); the
+  imager (film, camera, fluorescence); which loading control is at hand.
+  Suggestions, each with its source from section 23: a total-protein
+  stain on the same membrane [W10]; a dilution series first, to find the
+  range in which each antibody follows the amount loaded [W29, W30]; three
+  or more independent experiments, every group on each gel [W28, W31]; the
+  loading control on the same blot [W28]; a marker lane; a camera rather
+  than film [W11]; keep the imager's 16-bit file; write down each
+  antibody's catalogue number, lot and RRID [W10]; a modified protein
+  beside its total [W10]. The sheet: the loading order of each gel (lane,
+  sample, amount).
+- **RT-qPCR.** Questions: the samples and groups; the genes; the plate's
+  size; the chemistry (a dye such as SYBR Green, or probes). Suggestions:
+  two or three reference genes, to be checked on these samples [P9, P12];
+  each primer pair's efficiency from a dilution series over five to six
+  logs, three wells a step [P2, P13]; a blank without template for every
+  target [P9]; a blank without the RNA-to-DNA step, "desirable" [P13];
+  three wells for each sample and gene; every sample of a gene on one
+  plate, and shared samples on each plate when they don't fit [P11]. The
+  sheet: the plate layout, to print and to pipette from.
+
+Both are drawn with their own questions before they are built.
+
+## 18. Tools and licences
+
+**Nothing new ships inside Sandhill, and no new environment is made.**
+
+| Part | Version read | Licence | Used for | Installed |
+|---|---|---|---|---|
+| tifffile, imagecodecs | 2026.11.26, 2026.11.11 | BSD-3 | reading the blots | already in `sandhill-imaging`'s first part |
+| numpy, scipy, pandas, pillow | as pinned | BSD-3; pillow's own permissive licence | profiles, the baseline, peaks, the display copy | the same |
+| Sandhill's own Python (`assets/quick/blots/`) | — | Sandhill's | lanes, bands, the numbers | with Sandhill |
+| Sandhill's own readers in the daemon (Rust) | — | Sandhill's | the qPCR exports and RDML | with Sandhill |
+| `calamine`, `zip`, `roxmltree` | as locked | MIT, MIT, MIT or Apache-2.0 | `.xls` and `.xlsx`, RDML's zip and XML | already in the daemon |
+| Sandhill's own R (`assets/quick/`) | — | Sandhill's | relative expression, geNorm's M and V, the loading checks | with Sandhill |
+| ggplot2, ggsci, PubOmixR | as the Guides pin them | MIT, GPL-3, Juanjose's own | the plots | on request, as for every Guide |
+| emmeans, multcomp | 2.0.5, 1.4-32 (read for the image plan, 2026-12-01) | GPL-2 or GPL-3, GPL-2 | Dunnett's and Tukey's comparisons | on request, as the image Guide asks |
+| Bio-Formats, only if question 6 says so | 8.5.0 | GPL-2.0-or-later | Bio-Rad's `.scn` | the image Guide's on-request part |
+
+**Why Sandhill's own code and not a package.**
+
+- **Blots.** No R package on CRAN or in Bioconductor 3.24 measures blots
+  or gels (lists **read** 2026-12-08). EBImage (LGPL) is a general image
+  toolbox with no lanes or bands. blotIt (MIT) aligns tables of band
+  values across blots; it is on GitHub only, last changed in June 2024.
+  Outside R: IOCBIO Gel (GPL-3, lanes placed by hand, rolling ball on the
+  profile) is the closest in method and was read as a description, not
+  copied; GelAnalyzer is free but not open; GelGenie was trained on DNA
+  gels (section 5).
+- **qPCR.** The packages exist but fit badly:
+
+  | Package | State (**read**) | Why not built on |
+  |---|---|---|
+  | `pcr` (the usual 2^−ΔΔCt package) | "Archived on 2025-11-07" from CRAN | gone |
+  | `EasyqpcR` | removed from Bioconductor 3.14 | gone |
+  | `NormqPCR`, `ReadqPCR` (Bioconductor 3.24, LGPL-3) | released each cycle | its own table layout; its geNorm is the answer key for Sandhill's (section 19), which needs no install to be |
+  | `rtpcr` (CRAN 2.2.0, 2026-09-30, GPL-3) | active | the efficiency-weighted way Sandhill follows; brings lme4 and more for what is a few lines |
+  | `HTqPCR` (Artistic-2.0) | released each cycle | for cards of hundreds of genes; sets "Undetermined" to 40 by default |
+  | `ctrlGene` (CRAN, 2019) | no release since | geNorm, NormFinder and BestKeeper; unkept |
+  | `RDML` (CRAN 1.1, 2025-07-23, MIT) | active | reads RDML 1.1 and 1.2; the daemon reads the XML itself, 1.3 included |
+  | `qpcR` (CRAN, GPL) | active | fits raw curves, which these phases don't (question 11) |
+
+  The sums are: an average, a weighted difference, a mean of logs, a
+  standard deviation of ratios. Writing them keeps every number
+  explainable in the step, needs nothing installed, and the published
+  answers make them checkable to the last digit.
+- **Readers.** allotropy (MIT, kept by Benchling) reads QuantStudio and
+  CFX exports in Python and was read as the best account of real files'
+  quirks [P8]. Sandhill's readers are its own, in the daemon, where
+  spreadsheets are already read and where the parser rule applies: every
+  fix to a reader gets a property test (`property-tests-plan.md`).
+
+Under the rule in `docs/decisions/licences.md`, nothing here is copied
+code. If a later step copied from allotropy or rdmlpython (both MIT),
+the file would keep its header and its notice would ship.
+
+## 19. Test data (human only), and the gates
+
+Real-data checks use human data only (Juanjose, 2026-11-28). Each set
+was **read** on its repository's page on 2026-12-08; what is inside the
+archives is known only as far as the page says, and phase 0 opens them.
+Nothing here enters Sandhill's repository.
+
+### RT-qPCR
+
+| Set | What it is | Format | Licence | For |
+|---|---|---|---|---|
+| **Livak and Schmittgen 2001, Table 1** [P17] | human brain and kidney RNA, c-myc against GAPDH, six wells each: 24 Cq values printed in the paper | typed into a table | a published table | the arithmetic, to the last digit |
+| **Vandesompele 2002** (geNorm) [P12], as `data(geNorm)` in NormqPCR or the paper's own file | 85 human samples (neuroblastoma lines, fibroblasts, leukocytes, bone marrow, pooled tissues), 10 reference genes; relative amounts, not Cq | a table | LGPL-3 (the package); the paper's file is the publisher's | geNorm's M and V |
+| **Kerwin 2020** [D1], the Reproducibility Project's repeat of a PTEN study | human DU145 cells after siRNA; four primer plates, technical triplicates, five experiments | Bio-Rad CFX Manager 3.1 `.xlsx` exports: Cq, amplification, melt, standards | CC BY 4.0 | a real CFX export from Your plates to the report |
+| **Wang 2020** [D2], another repeat | human HCT116 cells; TaqMan; blanks included | StepOnePlus `.xls` exports | CC BY 4.0 | a real Applied Biosystems export |
+| **Zenodo 11484200** [D3] | human patients' samples (tissue not stated); no paper linked | ViiA 7 `.xls` exports beside their `.eds` | CC BY 4.0 | a second Applied Biosystems layout; reading only |
+
+Not found: a Roche LightCycler export from human samples, and a
+QuantStudio-branded export from human samples with a paper. The
+LightCycler reader is checked on files the tests write, and on Juanjose's
+own if his lab has one (question 4). Set aside as not human or not
+stated: Pfaffl's 2001 example (*E. coli*), `pcr`'s fourth table
+(Arabidopsis), NormqPCR's TaqMan example (rat assays), and the Zenodo
+`.pcrd` and `.eds` deposits found (chicken, plants, bee, zebrafish,
+hamster cells, mouse).
+
+**Gates** (proposals; if one fails, building stops and the numbers go to
+Juanjose):
+
+- **Livak's table:** the averages 30.49 and 23.63 (brain), 27.03 and
+  22.66 (kidney); ΔCt 6.86 and 4.37; the difference −2.50; kidney 5.6
+  times brain. Each to the printed digit.
+- **geNorm:** on the bone-marrow samples, M for the ten genes as the
+  NormqPCR vignette prints them (HPRT1 0.516 … ACTB 0.850; the last pair
+  RPL13A and UBC at 0.349), to three decimals; and the same first pair in
+  each of the five sample sets.
+- **Kerwin's CFX files:** every well of every Cq file read, with the Cq
+  the file shows (compared cell by cell: all equal); where a plate
+  carries standards, their efficiency equal to the file's own Standard
+  Curve Results to one decimal; and, worked the paper's way (one reference gene, β-actin,
+  100%), PTEN and PTENP1 within 15% of each of the six published means
+  (0.298, 0.317, 0.883; 0.287, 0.453, 0.797).
+- **Wang's StepOnePlus files:** every well read as the file shows; the
+  knockdown within 5 points of the paper's 81%.
+- **The ViiA 7 files:** every well read as the file shows.
+
+### Western blot
+
+| Set | What it is | Format | Licence | For |
+|---|---|---|---|---|
+| **Starost 2026** [D4] | human HeLa, A549, U87, HUVEC and MDA-MB-231 cells; phospho and total pairs, GAPDH | "raw 16-bit TIFFs", an Excel sheet for each blot with the authors' intensity, background and relative values; 45.8 GB in all, so one figure's zip | CC0 | Sandhill's numbers against the authors' |
+| **Kerwin 2020**, Figure 3 [D1] | human DU145; PTEN against HSP90, five experiments; chemiluminescence | a TIFF for each exposure, a marker picture, Ponceau as JPEG; the authors' quantitation sheet | CC BY 4.0 | exposures, and three published ratios |
+| **Lewis 2018** [D5], another repeat | human P493-6 B cells; c-Myc near the limit of detection; a Syngene camera | five TIFFs (5, 7 and 15 minutes), the authors' sheet | CC BY 4.0 | a faint band |
+| **Radziwon 2026** [D6] | HEK293T cells (human, by the line's name); phospho-kinases in one colour, the loading control in the other | LI-COR TIFF pairs | CC0 | two-colour LI-COR pictures; reading only |
+| **Pillai-Kastoori 2020** [D7] | LI-COR's own study: total-protein stain, housekeeping proteins and dilution series; HEK293T for one series, the rest to be confirmed zip by zip | Image Studio archives, about 5 MB | CC BY 4.0 | the linear range, **only** for zips shown to be human |
+| **Hundley 2024** [D8] | human stem cells and neurons; three exposure series of eight steps, stain-free gel and blot | Bio-Rad `.scn` and `.mscn` | CC BY 4.0 | only if question 6 brings `.scn` in |
+
+Not found: a dilution series of a human lysate with open pictures and the
+authors' numbers (LI-COR's is the nearest); any iBright, Azure or
+Amersham set; any set of blots with lanes and bands marked by hand.
+Set aside: a `.scn` set whose blots may be hamster cells, one of mouse
+cells, one of yeast, one with no species; LI-COR's sample downloads (no
+terms stated).
+
+**Gates** (proposals):
+
+- **Reading:** every TIFF of the four sets opens with the size and bit
+  depth its file states, and the saturated pixels Sandhill counts equal
+  a plain count of pixels at the top value.
+- **Kerwin's blots:** for the exposure the authors measured, PTEN ÷
+  HSP90 against the control within 0.10 of each published mean (0.41,
+  0.65, 0.17); and across the exposures, the longest one without a
+  saturated band is the one Sandhill suggests.
+- **Starost's blots,** one figure's worth: on each blot, Sandhill's
+  relative values against the authors' with a correlation of 0.95 or
+  more and a median difference of 15% or less; reported for both
+  backgrounds (question 7), the default being the one that does better.
+  How many blots needed a lane or a band fixed by hand is counted and
+  told, with no pass line: it decides how much the hand tools matter.
+- **Lewis's blots:** the 0-hour c-Myc band is flagged faint.
+- **The linear range,** on a human zip of LI-COR's study: in the range
+  its authors call linear, signal against amount has R² of 0.98 or more;
+  outside it Sandhill's warning shows.
+- **Made-up pictures,** written by the tests (they carry no species):
+  bands of known light on a flat, a sloped and an uneven ground, a
+  saturated band, lanes at a slant, a marker. Each planted band's number
+  comes back within 2% on the flat ground and 5% on the others, each
+  ratio within 2%, the saturated band is flagged and no other, and every
+  lane is found.
+
+### Who fetches the files (question 18)
+
+For the image Guide Juanjose downloads the public sets by hand when a
+phase ends (question 475). These are small (under 1 GB together, bar
+Starost's), and phase 0 needs them before any screen exists. The
+recommendation is that the building thread fetches them into a fresh
+temporary folder, treats them as untrusted, runs the gates, reports, and
+deletes them; Juanjose then opens the same sets in the app at each
+phase's end.
+
+## 20. How it is built, the phases and the checks
+
+### How it is built
+
+- **Proto** (`crates/proto`, `docs/protocol.md`): kinds `WesternBlot` and
+  `Rtqpcr`; steps Blots, Lanes, Bands, Normalise, and Plates, Targets,
+  WellChecks, ReferenceGenes, beside the shared Samples, CompareGroups
+  and Report; the tables each step writes.
+- **Daemon, RT-qPCR:** `crates/daemon/src/quick/qpcr/`: one reader for
+  each layout (QuantStudio 1.x, QuantStudio 2.x, CFX, LightCycler, RDML,
+  a plain table), all giving one list of wells; the record; the R actions
+  in `assets/quick/qpcr.R`.
+- **Daemon, Western blot:** `crates/daemon/src/quick/blots/`, shaped like
+  `quick/images/`: finding the pictures, the environment's review, the
+  jobs; their Python in `assets/quick/blots/` (reading, lanes, bands);
+  the R actions in `assets/quick/blots.R`; the display copies through the
+  image view's path.
+- **App:** the two kinds in Start an Analysis with the pills; the steps'
+  pages in `app/src/quick/guided/qpcr/` and `…/blots/`; a plate view (a
+  grid, new and small); lanes and boxes over the image view
+  (`app/src/images/`).
+- **Record:** `analysis.json` gains, for RT-qPCR, each file's SHA-256 and
+  layout, the wells changed by hand, each target's kind and efficiency,
+  the wells left out with their reasons, the reference genes used; for
+  Western blot, each picture, the membranes, the lanes and what they
+  hold, the bands, every hand fix, the background, the loading control,
+  and the display range of each strip.
+- It touches far more than eight files and adds modules to the daemon
+  and the app, hence the phases.
+
+### Phases
+
+0. **A measured trial, no screen.** The public files fetched (question
+   18). For RT-qPCR: what each export really looks like, line by line,
+   written down; a throwaway reader for each; Livak's and geNorm's
+   answers reproduced. For Western blot: every picture read; lanes and
+   bands found on them; both backgrounds against the authors' numbers;
+   tifffile against R's `tiff`. Juanjose's own export and blot, if he
+   gives one (questions 3 and 4). It ends with a short report: what the
+   files held, the gates' first numbers, and any change to this plan.
+   *Check:* the report, and Juanjose's go-ahead.
+1. **RT-qPCR: plates in and checked.** The kind and the pills; Your
+   plates (every reader, the plate view, changing wells, Paste a
+   Layout…); Targets (kinds and efficiency, the standards' fit); Your
+   samples; Replicates and blanks (every check of section 12, Leave Out a
+   Well…). Its screens are drawn first where they differ from these
+   drawings. *Juanjose opens:* Kerwin's, Wang's and the ViiA 7 files.
+   *Gates:* the three reading gates.
+2. **RT-qPCR: the answer.** Reference genes; relative expression; Compare
+   groups; the figures with their options; the Report with its methods,
+   MIQE list, slides and scripts. *Juanjose opens:* Kerwin's files
+   through to the report. *Gates:* Livak, geNorm, Kerwin's six means,
+   Wang's knockdown.
+3. **Western blot: pictures, lanes and bands.** The kind; Your blots
+   (reading, pictures saved for a figure, saturation, membranes, what
+   each shows); the blot view; Lanes; Your samples; Bands with the
+   profile and the hand fixes. *Juanjose opens:* Kerwin's blots and one
+   figure of Starost's. *Gates:* reading, the made-up pictures, Lewis's
+   faint band.
+4. **Western blot: the answer.** Normalise with its checks; several
+   blots; Compare groups; the blot for a figure and the uncropped blots;
+   the Report with its methods, the journals' table, slides and scripts.
+   *Juanjose opens:* Kerwin's and Starost's blots through to the report.
+   *Gates:* Kerwin's ratios, Starost's correlation.
+5. **Before the experiment, and what was left.** Experiment design for
+   both, with the loading order and the plate layout read back (question
+   17); calibrating between plates; the linear range from a dilution
+   series; the raw curves written as an RDES table; `.scn` through
+   Bio-Formats if question 6 says so. Each drawn first. *Gates:* the
+   linear range; a plate layout written by Experiment design read back
+   well for well.
+
+Question 2's choice B swaps phases 1 and 2 with 3 and 4.
+
+### Checks
+
+Following `CLAUDE.md`:
+
+- **Every daemon feature with a real kernel:** the R steps run in a real
+  R kernel and skip with a message when it is missing; the Python jobs
+  skip with a message when `sandhill-imaging` isn't made. Temporary
+  folders from `tests/common`.
+- **Made-up files, written by the tests:** exports in each maker's
+  layout (with decimal commas, renamed columns, "Undetermined", omitted
+  wells, a missing sheet), and the made-up blots of section 19.
+- **Property tests** for the readers and the sums, each a rule the code
+  relies on: a reader never panics on any bytes; a well's Cq is exactly
+  the number its cell shows, with a comma or a point; no spelling of "no
+  Cq" becomes a number; well names and well numbers map one to one on 96
+  and 384 wells; adding the same amount to every Cq of a sample changes
+  no relative expression; A against B is the inverse of B against A;
+  M doesn't change when a sample's amounts are all doubled; a band's
+  number doesn't change when a constant is added to the whole picture.
+- **Statistics:** small tables with answers worked out beforehand, as the
+  image Guide's.
+- **The record and the report:** steps going out of date, a changed
+  report never written over, every setting in the methods, every well
+  and fix listed.
+- **App tests without a window:** the kinds, the pills, the pages'
+  states, the plate's selection, the words.
+
+## 21. Settled decisions this touches
+
+Written into the decision files, with the date, once approved.
+
+- **`docs/decisions/window.md`, Start an Analysis:** two more kinds,
+  Western blot and RT-qPCR, with their steps; "What kind of data?" in two
+  lists (question 1); "Files from sequencing, a microscope, a gel imager
+  or a qPCR machine"; Experiment design offering both, in phase 5.
+- **`docs/decisions/editor-and-kernels.md`:** figure options and the
+  project's colours reach these two Guides' plots; dots with the mean
+  and its interval as their default (question 16).
+- **`docs/decisions/files.md`:** qPCR exports open as tables, as today;
+  16-bit blot TIFFs already open in the image view (question 490).
+- **`docs/decisions/devices.md`:** Western blot uses `sandhill-imaging`'s
+  first part (question 5); no new environment.
+- **`docs/decisions/licences.md`:** nothing new ships; the readers and
+  sums are Sandhill's own; test data stays outside the repository.
+
+It goes against none. Two settled answers are reused as they stand: the
+sample as the unit with Welch's test, ANOVA and Dunnett's (question 469),
+and blocked ANOVA for matched experiments (question 515).
+
+## 22. Risks, and what is left out
+
+**Risks.**
+
+- **Automatic lane finding fails on real blots** more often than on drawn
+  ones: smiling gels, bubbles, smears, lanes that touch. The hand route
+  is built first and phase 0 counts how often it is needed.
+- **Real exports differ from their guides.** Column names change with
+  the software's version and the person's settings. Hence the plain
+  table with a column chooser as the way that always works, and phase
+  0's line-by-line record.
+- **The gates lean on other people's analyses.** The repeat studies
+  measured their blots in ImageJ by hand; a 15% difference may be theirs.
+  A miss goes to Juanjose with both workings, not to a looser gate.
+- **No public dilution series of a human lysate** with numbers was
+  found, so the linear-range check rests on LI-COR's own study and on
+  made-up pictures.
+- **MIQE 2.0 was read through a reader that summarises,** so its quoted
+  sentences are checked against the paper before any is shown in the app.
+- **Sizes of the first install** (948 MB) may put off people who only
+  ever run blots; question 5's choice B stays open.
+
+**Left out of these phases:**
+
+- putting RNA and protein from the same samples in one figure;
+- working out Cq again from the raw curves, and efficiency from each
+  curve (LinRegPCR's way; question 11);
+- amounts in copies from a standard curve; digital PCR; cards of
+  hundreds of genes; genotyping and high-resolution melting;
+- NormFinder and BestKeeper beside geNorm;
+- designing primers;
+- lanes that curve; gels with two rows of wells; two-dimensional gels;
+  dot blots; capillary Westerns (their software gives a table, which
+  Compare groups could take later);
+- film's optical-density calibration with a grey scale;
+- finding bands with a trained model (section 5);
+- reading the machines' own run files (`.eds`, `.pcrd`, `.ixo`, `.g2i`).
+
+## 23. What was read, and what wasn't
+
+All on 2026-12-08, by three readers working for this plan, whose reports
+mark each fact as read or not. **Read** below means the page or paper
+was opened; "abstract" means only that much was. Some pages were read
+through a tool that summarises, so short quotes may differ in a word
+from the original; each is checked against its source before it is
+shown in the app.
+
+**Could not be opened, so not quoted:** Science's and Cell Press's
+author pages, jbc.org itself (JBC's rules were read on the society's
+page) and bio-rad.com (403); Fosang and Colbran 2015; Taylor 2019 and
+Schmittgen and Livak 2008 beyond their abstracts; Rieu and Powers 2009;
+Bio-Rad's Windows guide to CFX Maestro; the insides of `.eds`, `.pcrd`
+and `.ixo`. **Not confirmed anywhere, and so called proposals here:** the
+makers' default limits for the spread of replicate wells; where "90 to
+110%" comes from; a limit for a blank without RT; a limit for a
+reference gene's shift between groups.
+
+### Western blot
+
+- [W1] Bio-Rad, Image Lab Software User Guide 6.1 (2020), a university's copy: <https://cils.northeastern.edu/files/2024/01/Image-Lab-6.1-Guide-72816207bf789f91.pdf>. Read.
+- [W2] LI-COR, Image Studio, Image Formats: <https://licorbio.com/help/image-studio/ImageFormats.html>. Read.
+- [W3] LI-COR, Image Studio export options, and Empiria Studio best practices: <https://licorbio.com/help/image-studio/Export/ExportOverview.html>, <https://licorbio.com/empiria-studio/best-practices>. Read.
+- [W4] Azure Imaging Systems User Manual (2019), a university's copy: <https://lscf.uta.edu/files/2023/10/User-Manual-Azure-600.pdf>. Read.
+- [W5] Thermo Fisher, iBright CL750 Quick Reference, 100085110 Rev B (2020): <https://documents.thermofisher.com/TFS-Assets/LSG/manuals/100085110_iBr750_QR.pdf>. Read.
+- [W6] Cytiva, Amersham ImageQuant 800 operation guide 2.0 (2021, Japanese): <https://www.cytivalifesciences.co.jp/tech_support/manual/pdf/amersham-imagequant-800-operation-manual-v2.pdf>. Read.
+- [W7] Cytiva, "From photons to publications", CY34057 (2023): <https://cdn.cytivalifesciences.com/api/public/content/From-photons-to-publications-CY34057-23Mar23-WP>. Read.
+- [W8] tifffile 2026.11.26 and its source (`series_mdgel`): <https://pypi.org/project/tifffile/>. Read.
+- [W9] Bio-Formats, supported formats and licensing: <https://bio-formats.readthedocs.io/en/latest/supported-formats.html>, <https://www.openmicroscopy.org/licensing/>. Read.
+- [W10] American Society for Biochemistry and Molecular Biology, "Collecting and presenting data" (the Journal of Biological Chemistry's rules): <https://www.asbmb.org/journals/author-resources/collecting-and-presenting-data>. Read.
+- [W11] Janes 2015, Science Signaling, "An analysis of critical factors for quantitative immunoblotting": <https://doi.org/10.1126/scisignal.2005966>. Read.
+- [W12] Ghosh, Gilda and Gomes 2014, Expert Review of Proteomics: <https://doi.org/10.1586/14789450.2014.939635>. Read.
+- [W13] Thermo Fisher, the NuPAGE Bis-Tris gels page on thermofisher.com (well counts). Read. Bio-Rad's well counts were not confirmed.
+- [W14] PLOS ONE, figures and blot requirements: <https://journals.plos.org/plosone/s/figures>. Read.
+- [W15] Gassmann and others 2009, Electrophoresis, "Quantifying Western blots: pitfalls of densitometry": <https://doi.org/10.1002/elps.200800720>. Abstract.
+- [W16] ImageJ's guide (gel tool, Subtract Background): <https://imagej.net/ij/docs/menus/analyze.html>. Read.
+- [W17] IOCBIO Gel, BMC Biology 2023: <https://doi.org/10.1186/s12915-023-01734-8>. Read.
+- [W18] LI-COR, background subtraction for blots and gels: <https://www.licorbio.com/bio/help/image-studio/Background/StandardMethodsForBlotsAndGels.html>. Read.
+- [W19] GelGenie, Aquilina and others 2025, Nature Communications: <https://doi.org/10.1038/s41467-025-59189-0>; data <https://zenodo.org/records/14641949>. Read; the model's licence page could not be opened.
+- [W20] Eaton and others 2013, PLoS One: <https://doi.org/10.1371/journal.pone.0072457>. Abstract.
+- [W21] Greer and others 2010, Journal of Immunological Methods: <https://doi.org/10.1016/j.jim.2010.02.006>. Abstract.
+- [W22] Taylor and others 2013, Molecular Biotechnology: <https://doi.org/10.1007/s12033-013-9672-6>. Read.
+- [W23] Moritz 2017, Proteomics, "Tubulin or not tubulin": <https://doi.org/10.1002/pmic.201600189>. Abstract.
+- [W24] Dittmer and Dittmer 2006, Electrophoresis: <https://doi.org/10.1002/elps.200500785>. Abstract.
+- [W25] Gilda and Gomes 2013, Analytical Biochemistry: <https://doi.org/10.1016/j.ab.2013.05.027>. Abstract.
+- [W26] Gürtler and others 2013, Analytical Biochemistry: <https://doi.org/10.1016/j.ab.2012.10.010>. Abstract.
+- [W27] Kirshner and Gibbs 2018, Molecular and Cellular Endocrinology: <https://doi.org/10.1016/j.mce.2018.01.015>. Abstract.
+- [W28] Nature Portfolio, image integrity: <https://www.nature.com/nature-portfolio/editorial-policies/image-integrity>. Read.
+- [W29] Butler and others 2019, BioMed Research International, "Misleading Westerns": <https://doi.org/10.1155/2019/5214821>. Read.
+- [W30] Taylor and Posch 2014, BioMed Research International: <https://doi.org/10.1155/2014/361590>. Read.
+- [W31] The EMBO Journal, author guidelines: <https://link.springer.com/journal/44318/submission-guidelines>. Read.
+- [W32] Kreutz and others 2007, Bioinformatics: <https://doi.org/10.1093/bioinformatics/btm397>. Abstract.
+- [W33] Degasperi and others 2014, PLoS One: <https://doi.org/10.1371/journal.pone.0087293>. Read.
+- [W34] GraphPad, the ratio paired t test: <https://www.graphpad.com/support/faq/the-ratio-paired-t-test/>. Read.
+- [W35] Rossner and Yamada 2004, Journal of Cell Biology, "What's in a picture?": <https://doi.org/10.1083/jcb.200406019>. Read.
+- [W36] Journal of Cell Biology, editorial policies: <https://rupress.org/jcb/pages/editorial-policies>. Read.
+- [W37] eLife, author instructions: <https://elife-rp.msubmit.net/html/elife-rp_author_instructions.html>. Read.
+
+Also read, for section 18: EBImage and the CRAN and Bioconductor lists;
+blotIt (<https://github.com/JetiLab/blotIt>); GelAnalyzer
+(<http://www.gelanalyzer.com/>); scikit-image and SciPy's pages.
+
+### RT-qPCR
+
+- [P1] Thermo Fisher, Command-Line Application for QuantStudio Design and Analysis desktop Software 1.2.x, MAN0010409 (2015): <https://documents.thermofisher.com/TFS-Assets/LSG/manuals/MAN0010409_QuantStudio_CLA_UG.pdf>. Read.
+- [P2] Thermo Fisher, QuantStudio Design and Analysis Desktop Software User Guide 1.5.x, MAN0010408 (2018), a university's copy: <https://warwick.ac.uk/fac/sci/lifesci/tic/genomics/rtpcr/man0010408_quantstudiodesign_analysis_desktop_software_ug.pdf>. Read.
+- [P3] Thermo Fisher, QuantStudio Design and Analysis Software v2 Command-Line Application User Guide, MAN0019142 (2021): <https://documents.thermofisher.com/TFS-Assets/LSG/manuals/MAN0019142_Command-LineApplication_UG.pdf>. Read.
+- [P4] Bio-Rad, CFX Maestro Software for Mac User Guide 1.1 (2017), a college's copy: <https://biology.lafayette.edu/wp-content/uploads/sites/77/2021/11/CFX-Maestro-Mac-Software-User-Guide.pdf>. Read.
+- [P5] tidyqpcr's and ReadqPCR's LightCycler readers: <https://github.com/ropensci/tidyqpcr>, <https://bioconductor.org/packages/release/bioc/html/ReadqPCR.html>. Read. Roche's own description was not found.
+- [P6] The RDML consortium (RDML 1.3, RDES 1.0): <https://rdml.org/>. Read.
+- [P7] The R package RDML 1.1: <https://cran.r-project.org/web/packages/RDML/index.html>. Read.
+- [P8] allotropy (Benchling), its QuantStudio and CFX parsers: <https://github.com/Benchling-Open-Source/allotropy>. Read.
+- [P9] Bustin and others 2009, Clinical Chemistry, "The MIQE Guidelines": <https://doi.org/10.1373/clinchem.2008.112797>. Read.
+- [P10] Applied Biosystems analysis software help (the flags): <https://apps.thermofisher.com/apps/help/MAN0010505/suitehelp_topic_list.html>. Read.
+- [P11] Hellemans and others 2007, Genome Biology (qBase): <https://doi.org/10.1186/gb-2007-8-2-r19>. Read.
+- [P12] Vandesompele and others 2002, Genome Biology (geNorm): <https://doi.org/10.1186/gb-2002-3-7-research0034>. Read.
+- [P13] Bustin and others 2025, Clinical Chemistry, "MIQE 2.0": <https://doi.org/10.1093/clinchem/hvaf043>. Read through a summarising reader.
+- [P14] Untergasser and others 2021, BMC Bioinformatics (web LinRegPCR): <https://doi.org/10.1186/s12859-021-04306-1>. Read.
+- [P15] Andersen, Jensen and Ørntoft 2004, Cancer Research (NormFinder): <https://doi.org/10.1158/0008-5472.CAN-04-0496>. Abstract.
+- [P16] Ganger, Dietz and Ewing 2017, BMC Bioinformatics (the common base method): <https://doi.org/10.1186/s12859-017-1949-5>. Read.
+- [P17] Livak and Schmittgen 2001, Methods: <https://doi.org/10.1006/meth.2001.1262>. Read.
+- [P18] Weissgerber and others 2015, PLoS Biology, "Beyond Bar and Line Graphs": <https://doi.org/10.1371/journal.pbio.1002128>. Read.
+
+Also read, for section 18: the CRAN pages of `pcr` (archived),
+`rtpcr`, `qpcR`, `ctrlGene`, `qPCRtools` and `RQdeltaCT`; the
+Bioconductor 3.24 pages of NormqPCR, ReadqPCR, HTqPCR, ddCt and SLqPCR;
+the NormqPCR vignette dated 2026-11-24; Pfaffl 2001 (its example is
+*E. coli*); Yuan and others 2006 (Arabidopsis).
+
+### Test data
+
+- [D1] Kerwin and others 2020, eLife 9:e51019; files at <https://osf.io/re87y> (blots) and <https://osf.io/4uard> (qPCR). Read.
+- [D2] Wang, Radomska and Phelps 2020, eLife 9:e56651; files at <https://osf.io/drcbw>. Read.
+- [D3] Zenodo, <https://doi.org/10.5281/zenodo.11484200>. Read.
+- [D4] Starost and others 2026, Dryad, <https://doi.org/10.5061/dryad.jsxksn0pr>. Read.
+- [D5] Lewis and others 2018, eLife 7:e30274; files at <https://osf.io/ujg7t>. Read.
+- [D6] Radziwon and others 2026, Dryad, <https://doi.org/10.5061/dryad.95x69p8z0>. Read.
+- [D7] Pillai-Kastoori, Schutz-Geschwender and Harford 2020, Mendeley Data, <https://doi.org/10.17632/vwcy56z5jh.1>. Read; the paper's full text could not be opened.
+- [D8] Hundley, Gonzalez-Lozano and Cook 2024, Zenodo, <https://doi.org/10.5281/zenodo.13882568>. Read.
+
+## Questions for Juanjose
+
+Each with the choices, what each costs, and the one recommended. They
+have the numbers Q1016 to Q1034 on the page; "question 7" in the text
+above is Q1022, and so on in order.
+
+1. **(Q1016) How do Western blot and RT-qPCR appear in Start an
+   Analysis?** Drawings `start-groups` and `start-seven`.
+   - **A (recommended): two short lists under two pills,** Sequencing
+     and Images, blots and qPCR. Costs: one click to reach the second
+     list. Gives: both lists fit the window; room for more kinds later.
+   - B: one list of seven. Costs: the last rows are under the fold.
+   - C: one row, "Western blot or RT-qPCR", then a page that asks
+     which. Costs: an extra page, and still six rows.
+
+2. **(Q1017) Which is built first?**
+   - **A (recommended): RT-qPCR, then Western blot.** No pictures, no
+     big install, the smaller build: a whole Guide two phases sooner.
+   - B: Western blot first. Say so if your lab needs it sooner. Costs:
+     the harder half first (pictures, lanes, the new view).
+   - C: only one for now; the other waits for its own go-ahead.
+
+3. **(Q1018) Which gel imager does your lab use?** So that its files are
+   tried first, and so phase 0 can ask you for one real blot. More than
+   one is fine: Bio-Rad ChemiDoc; LI-COR Odyssey; Azure; Thermo iBright;
+   Amersham ImageQuant; film and a scanner; another (say which).
+
+4. **(Q1019) Which real-time PCR machine does your lab use?** The same,
+   for one real export: Applied Biosystems QuantStudio; StepOne or
+   7500; Bio-Rad CFX; Roche LightCycler; another (say which).
+
+5. **(Q1020) Where are the blot pictures read and measured?** Section 2.
+   - **A (recommended): in `sandhill-imaging`'s first part, shown in the
+     image view,** as immunofluorescence. Costs: 192 MB to fetch and 948
+     MB on disk the first time, for someone who never used the image
+     Guide. Gives: every TIFF kind read, the 16-bit view as built, the
+     least new code.
+   - B: in R alone, with the small `tiff` package. Costs: a second way
+     of reading and showing pictures to build and keep; odd TIFFs may
+     not open. Gives: nothing big to install; one R script for the whole
+     analysis.
+   - C: in Sandhill's own program. Costs: the most new code.
+
+6. **(Q1021) Bio-Rad's own `.scn` files?** Section 3.
+   - **A (recommended): not read; the step says how to export the
+     16-bit TIFF from Image Lab** (two clicks). Costs: one export for
+     ChemiDoc users.
+   - B: read through Bio-Formats, the image Guide's on-request part
+     (GPL, with Java), in phase 5. Costs: 180 MB more to fetch and 350
+     MB on disk (measured) for one format.
+
+7. **(Q1022) Which background is taken away from a band by default?**
+   Section 5; drawing `bands`.
+   - **A (recommended): the one under the lane's profile** (a ball
+     rolled along under it). Follows a ground that changes down the
+     lane; nothing to draw; the profile shows what was taken away.
+   - B: the edge around each box (LI-COR's and Image Lab's way). Costs:
+     a neighbour band or a smear in the edge lifts it.
+   - C: whichever does better against the authors' numbers in phase 0,
+     decided then.
+   Either way the other stays a choice under Change….
+
+8. **(Q1023) Which loading control does Normalise suggest?** Section 6;
+   drawing `normalise`.
+   - **A (recommended): total protein when its picture is there and
+     passes the checks; else the housekeeping protein, with its checks
+     beside it.** As the Journal of Biological Chemistry asks.
+   - B: always the housekeeping protein when there is one, the habit of
+     most labs. Costs: its two known faults go unsaid unless the checks
+     catch them.
+   - C: no suggestion; the person always picks.
+
+9. **(Q1024) How are experiments on separate blots compared?** Section
+   7.
+   - **A (recommended): the experiment as a block in the test (a paired
+     test), and each blot shown against its own average.** Control keeps
+     its spread; no single lane is the yardstick. Costs: every compared
+     group must be on every blot.
+   - B: every lane divided by its blot's control lane, so control is 1
+     everywhere, with a one-sample test. The habit of many labs. Costs:
+     control has no error bar, and its noise goes into every other
+     group.
+   - C: both offered, no default.
+
+10. **(Q1025) How are blots shown on screen?**
+    - **A (recommended): dark bands on a light ground, as papers print
+      them,** with "As the imager saved them" one click away. The
+      numbers are the same.
+    - B: as the imager saved them (bright bands on dark for most), with
+      the other one click away.
+
+11. **(Q1026) Whose Cq does Sandhill use?**
+    - **A (recommended): the machine's,** with its threshold written
+      into the methods. What every lab reports today; no curves needed.
+    - B: Sandhill works the Cq out again from the raw curves (LinRegPCR's
+      way), which also gives each well's efficiency. Costs: needs the
+      curves in every export; a large piece of its own; numbers that
+      differ from the machine's screen. Better as a later plan.
+
+12. **(Q1027) What efficiency when none was measured?** Section 11.
+    - **A (recommended): 100%, with a warning that stays on the results
+      and in the report;** from the standards when the plate has them;
+      or typed in.
+    - B: stop until an efficiency is given for every target. Costs: most
+      labs have none to give and couldn't use the Guide.
+    - C: 100%, silently, as most spreadsheets do.
+
+13. **(Q1028) An experiment with only one reference gene?** Section 13.
+    - **A (recommended): go on, with a warning carried into Compare
+      groups and the report, and that gene's Cq shown by group.**
+    - B: stop: at least two. Costs: many past experiments couldn't be
+      analysed at all.
+
+14. **(Q1029) A well that disagrees with its two partners?** Section
+    12; drawing `replicates`.
+    - **A (recommended): Sandhill names it and suggests leaving it out;
+      the person ticks, and the reason is kept.**
+    - B: Sandhill leaves it out by its rule and says so. Costs: data
+      dropped without a person looking.
+    - C: Sandhill only lists the spread, and suggests nothing.
+
+15. **(Q1030) A sample well with no Cq ("Undetermined")?**
+    - **A (recommended): left out and counted; a target with no Cq in
+      any well of a sample is "not detected" there, and no fold change
+      is made up for it.**
+    - B: given cycle 40 (or the run's last cycle), as some tools do.
+      Costs: an invented number that shifts means and makes tests look
+      better than they are.
+
+16. **(Q1031) How do the figures of both Guides show a group?** Drawings
+    `fold-change` and `western-figure`.
+    - **A (recommended): every sample a dot, the mean a line, its 95%
+      interval a bar, on a doubling scale;** bars are a choice in the
+      figure's options.
+    - B: bars with their error and the dots over them, the look of most
+      papers; the dots-only figure a choice.
+
+17. **(Q1032) Experiment design for both?** Section 17.
+    - **A (recommended): yes, in the last phase:** suggestions with
+      their sources, and a loading order and a plate layout that the
+      analysis reads back.
+    - B: not now; a plan of its own later.
+    - C: before the two Guides. Costs: the sheets would have nothing to
+      read them back yet.
+
+18. **(Q1033) Who fetches the public test files?** Section 19.
+    - **A (recommended): the building thread, into a temporary folder,
+      deleted after each check;** you open the same sets in the app at
+      each phase's end.
+    - B: you download them by hand, as for the image Guide (question
+      475). Costs: phase 0 waits for you.
+
+19. **(Q1034) Is the plan approved?** Approve; approve with changes
+    (say which); or not yet.
