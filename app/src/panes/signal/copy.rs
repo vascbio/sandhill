@@ -1,5 +1,5 @@
 //! Copy the Tracks to This Mac (phase 4 of
-//! `docs/design/genome-browser-plan.md`, sections 7 and 8; Juanjose,
+//! `docs/design/done/genome-browser-plan.md`, sections 7 and 8; Juanjose,
 //! 2026-12-07, Q945: A): the Signal's ⋯ offers it with the tracks' size.
 //! A review names what is copied (each bigWig with its size, the open
 //! regions and the changed regions as BED files, the IGV session) and the
@@ -362,7 +362,12 @@ impl SignalTab {
             self.set_listing(Err(format!("Not connected to {}.", device_said(&wb.host))));
             return;
         };
-        let call = daemon.call::<SignalCopy>(Call::SignalCopy { project });
+        // The review only lists: nothing is written into the analysis
+        // until Copy the Tracks is pressed.
+        let call = daemon.call::<SignalCopy>(Call::SignalCopy {
+            project,
+            write: false,
+        });
         let tab = self.clone();
         wb.task(async move {
             tab.set_listing(call.await.map_err(|err| format!("{err:#}")));
@@ -421,21 +426,22 @@ impl SignalTab {
         let Some(review) = self.inner().copy_review.get_untracked() else {
             return;
         };
-        let Some(Ok(copy)) = review.listing.clone() else {
+        let Some(Ok(reviewed)) = review.listing.clone() else {
             return;
         };
-        let (Some(daemon), Some(d)) = (wb.daemon(), self.description_untracked()) else {
+        let (Some(daemon), Some(d), Some(project)) =
+            (wb.daemon(), self.description_untracked(), wb.project_path())
+        else {
             return;
         };
         let (levels, colours) = super::levels_and_colours(wb, &d);
-        let (signal, features) = session_tracks(&copy, &d, &levels, &colours);
-        let genome = copy.genome.split(".p").next().unwrap_or(&copy.genome);
-        let session = igv_session(
-            igv_genome(&copy.genome).unwrap_or(genome),
-            review.window.as_ref().map(igv_locus).as_deref(),
-            &signal,
-            &features,
-        );
+        // Now the changed regions' BED files are written on the server,
+        // and the list read again with every file's size now.
+        let written = daemon.call::<SignalCopy>(Call::SignalCopy {
+            project,
+            write: true,
+        });
+        let copy = reviewed;
         // A new folder, never one there already (Downloads made first if
         // this Mac has none, as Download to this Mac does).
         let folder =
@@ -468,8 +474,33 @@ impl SignalTab {
         self.inner().copying.set(true);
         let tab = self.clone();
         let device = device_said(&wb.host);
+        let locus = review.window.as_ref().map(igv_locus);
         wb.task(async move {
             let started = Instant::now();
+            let copy = match written.await {
+                Ok(copy) => copy,
+                Err(err) => {
+                    let _ = std::fs::remove_dir(&folder);
+                    notices.remove(id);
+                    notices.problem(format!("Could not copy the tracks: {err:#}"));
+                    tab.inner().copy_card.set(None);
+                    tab.inner().copying.set(false);
+                    return;
+                }
+            };
+            let total: u64 = copy.files.iter().map(|f| f.bytes).sum();
+            notices.update_copy(id, |t| {
+                t.total = total;
+                t.files = copy.files.len() + 1;
+            });
+            let (signal, features) = session_tracks(&copy, &d, &levels, &colours);
+            let genome = copy.genome.split(".p").next().unwrap_or(&copy.genome);
+            let session = igv_session(
+                igv_genome(&copy.genome).unwrap_or(genome),
+                locus.as_deref(),
+                &signal,
+                &features,
+            );
             let result = copy_files(&daemon, &copy.files, &folder, notices, id, &device).await;
             let result = result.and_then(|()| {
                 std::fs::write(folder.join(SIGNAL_IGV_SESSION), session.as_bytes()).map_err(|err| {

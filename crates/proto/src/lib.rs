@@ -963,12 +963,16 @@ pub enum Call {
     },
     /// What Copy the Tracks to This Mac copies from the ATAC-seq analysis
     /// in `project`: its tracks, the open regions and, once Find changed
-    /// regions has run, the opened and closed regions as BED files, which
-    /// this writes again into [`SIGNAL_BROWSER_DIR`] first. Each file with
-    /// its size now; the app copies them with `ReadBytes`. Returns
+    /// regions has run, the opened and closed regions as BED files in
+    /// [`SIGNAL_BROWSER_DIR`]. Each file with its size now; the BED files'
+    /// sizes are those of the text they hold. Only with `write` (Copy the
+    /// Tracks pressed) are the BED files written first; the review writes
+    /// nothing. The app copies the files with `ReadBytes`. Returns
     /// [`SignalCopy`].
     SignalCopy {
         project: String,
+        #[serde(default)]
+        write: bool,
     },
     /// Read a bounded AnnData preview without loading the expression matrix.
     /// Returns [`H5adSummary`].

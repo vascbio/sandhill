@@ -763,6 +763,11 @@ async fn copy_the_tracks_lists_every_file_and_writes_the_changed_regions() {
     let path = project.to_string_lossy().into_owned();
     let list = || Call::SignalCopy {
         project: path.clone(),
+        write: false,
+    };
+    let press = || Call::SignalCopy {
+        project: path.clone(),
+        write: true,
     };
 
     // Before Find changed regions: the track and the open regions.
@@ -807,11 +812,20 @@ async fn copy_the_tracks_lists_every_file_and_writes_the_changed_regions() {
             ("chr1:1001-1500", "A", "Promoter", 0.5, "1e-9"),
         ],
     );
-    let after: SignalCopy = client.call(list()).await.unwrap();
+    // The review lists the changed regions with the sizes they will have
+    // and writes nothing into the analysis, so Cancel leaves it as it was.
+    let reviewed: SignalCopy = client.call(list()).await.unwrap();
     assert_eq!(
-        (after.higher.as_deref(), after.lower.as_deref()),
+        (reviewed.higher.as_deref(), reviewed.lower.as_deref()),
         (Some("R1881"), Some("Vehicle"))
     );
+    assert!(
+        !project.join(SIGNAL_BROWSER_DIR).exists(),
+        "the review writes nothing"
+    );
+    // Copy the Tracks writes them, with exactly the sizes reviewed.
+    let after: SignalCopy = client.call(press()).await.unwrap();
+    assert_eq!(after, reviewed);
     let opened = after
         .files
         .iter()

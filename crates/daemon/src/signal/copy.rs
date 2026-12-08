@@ -1,11 +1,14 @@
 //! Copy the Tracks to This Mac (phase 4 of
-//! `docs/design/genome-browser-plan.md`, section 7): what the copy takes
-//! from an ATAC-seq analysis, each file with its size now. The tracks and
-//! the open regions are the run's own files; the opened and closed
-//! regions are written here first, as BED files made from Find changed
-//! regions' table, so every file the Mac copies is a file on this machine
-//! and can be checked against it. The app copies them with `ReadBytes`
-//! and writes the IGV session itself.
+//! `docs/design/done/genome-browser-plan.md`, section 7): what the copy
+//! takes from an ATAC-seq analysis, each file with its size now. The
+//! tracks and the open regions are the run's own files; the opened and
+//! closed regions are BED files made from Find changed regions' table.
+//! The review only lists them (their sizes from the text they will have);
+//! they are written into the analysis when Copy the Tracks is pressed
+//! (`write`), so a review that is cancelled leaves the analysis as it
+//! was, and every file the Mac copies is then a file on this machine that
+//! can be checked against it. The app copies them with `ReadBytes` and
+//! writes the IGV session itself.
 
 use std::fs;
 use std::path::Path;
@@ -18,8 +21,10 @@ use sandhill_proto::{
 
 use super::changed;
 
-/// Answers [`sandhill_proto::Call::SignalCopy`].
-pub fn list(project: &Path) -> Result<SignalCopy> {
+/// Answers [`sandhill_proto::Call::SignalCopy`]: with `write`, the
+/// opened and closed regions' BED files are written into the analysis
+/// first; without, nothing is written.
+pub fn list(project: &Path, write: bool) -> Result<SignalCopy> {
     let analysis = crate::quick::guided::read(project)?;
     ensure!(
         analysis.kind == GuidedKind::BulkAtacseq,
@@ -101,8 +106,10 @@ pub fn list(project: &Path) -> Result<SignalCopy> {
     if let Some(source) = changed::source(project)? {
         let (found, _, _) = changed::changed_of(&source)?;
         let folder = project.join(SIGNAL_BROWSER_DIR);
-        fs::create_dir_all(&folder)
-            .with_context(|| format!("Could not make {SIGNAL_BROWSER_DIR}."))?;
+        if write {
+            fs::create_dir_all(&folder)
+                .with_context(|| format!("Could not make {SIGNAL_BROWSER_DIR}."))?;
+        }
         for (kind, name, opened) in [
             (SignalCopyKind::Opened, SIGNAL_OPENED_BED, true),
             (SignalCopyKind::Closed, SIGNAL_CLOSED_BED, false),
@@ -114,8 +121,10 @@ pub fn list(project: &Path) -> Result<SignalCopy> {
                 .collect();
             let text = bed(&rows);
             let path = folder.join(name);
-            crate::files::write_atomic(&path, text.as_bytes())
-                .with_context(|| format!("Could not write {SIGNAL_BROWSER_DIR}/{name}."))?;
+            if write {
+                crate::files::write_atomic(&path, text.as_bytes())
+                    .with_context(|| format!("Could not write {SIGNAL_BROWSER_DIR}/{name}."))?;
+            }
             copy.files.push(SignalCopyFile {
                 path: path.to_string_lossy().into_owned(),
                 name: name.into(),

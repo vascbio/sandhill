@@ -1,6 +1,6 @@
 //! The Signal tab's calls: the signal of bigWig tracks over a window of
 //! one chromosome, summarised by the daemon beside the files
-//! (`docs/design/genome-browser-plan.md`, section 3).
+//! (`docs/design/done/genome-browser-plan.md`, section 3).
 
 use serde::{Deserialize, Serialize};
 
@@ -75,7 +75,7 @@ pub fn decode_signal(text: &str) -> Result<Vec<f32>, base64::DecodeError> {
 
 /// The Signal's gene file's folder, in the reference release folder
 /// beside Nearby genes' gene table, made once per release
-/// (`docs/design/genome-browser-plan.md`, section 4).
+/// (`docs/design/done/genome-browser-plan.md`, section 4).
 pub const SIGNAL_GENE_DIR: &str = "signal-genes";
 /// The most genes [`crate::Call::SignalGenes`] answers for one window.
 pub const SIGNAL_MAX_GENES: usize = 3000;
@@ -288,9 +288,9 @@ pub struct SignalChangedPage {
 }
 
 /// Where the changed regions' BED files are written for Copy the Tracks
-/// to This Mac (phase 4 of `docs/design/genome-browser-plan.md`, section
-/// 7), in the analysis: made again from Find changed regions' table each
-/// time the copy is reviewed.
+/// to This Mac (phase 4 of `docs/design/done/genome-browser-plan.md`,
+/// section 7), in the analysis: made again from Find changed regions'
+/// table each time Copy the Tracks is pressed, never by its review.
 pub const SIGNAL_BROWSER_DIR: &str = "results/browser";
 /// The opened and closed regions' BED files there.
 pub const SIGNAL_OPENED_BED: &str = "changed-regions-opened.bed";
@@ -372,7 +372,7 @@ pub struct SignalChangedRegions {
 }
 
 /// A Signal figure's own settings, in `QuickSettings.signal` (phase 3 of
-/// `docs/design/genome-browser-plan.md`, section 6): R reads the run's
+/// `docs/design/done/genome-browser-plan.md`, section 6): R reads the run's
 /// bigWig tracks with rtracklayer and draws them as the tab does, on one
 /// scale, in the same columns.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
