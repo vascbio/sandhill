@@ -96,14 +96,15 @@ pub fn icon_button(name: &str, round: bool) -> View {
     look::icon_button(name, round, || false)
 }
 
-/// Kit's small switch: a 28 × 16 track, a 12 px thumb, the accent when on.
+/// The one switch (Kit's small switch): a 28 × 16 track, a 12 px thumb
+/// with the raised shadow, the accent when on; off, the track is the text
+/// colour at 12% (the thin bars' track), so an off switch shows its shape
+/// in both appearances (Juanjose, 2026-12-08, Q965; it was #E5E5E5 and
+/// #262626 at 80%, 1.07:1 on the dark page). The immunofluorescence
+/// Guide's switches are this one too.
 pub fn switch(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
     let p = wp();
-    let track = if on {
-        p.accent
-    } else {
-        AdaptiveColor::new(hex(0xE5E5E5), hex(0x262626).alpha(0.8))
-    };
+    let track = if on { p.accent } else { p.ink(look::BAR_TRACK) };
     let thumb = if on {
         AdaptiveColor::new(hex(0xFFFFFF), hex(0x142844))
     } else {
@@ -121,7 +122,7 @@ pub fn switch(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'stat
         .when(on, |v| v.justify_end())
         .role(AccessibilityRole::Switch)
         .label(label.to_string())
-        .child(view().size(px(12.0)).rounded_full().bg(thumb));
+        .child(look::raise(view().size(px(12.0)).rounded_full().bg(thumb)));
     if usable {
         s.on_press(move || change(!on))
     } else {

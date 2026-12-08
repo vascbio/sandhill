@@ -256,7 +256,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   (rendered Markdown, Help, the agents' replies, the Experiment design
   step's sources, the import pane's Insert into Document) and on the few
   buttons that open a web page (Juanjose, 2026-12-08, Q962; the hand was
-  on every control, a web page's habit). One icon, one meaning
+  on every control, a web page's habit).
+  One switch (`welcome::widgets::switch`, Kit's small switch, 28 × 16
+  with a 12-point knob, the accent when on, the knob navy on Dark's
+  light blue): off, its track is the text colour at 12%, the thin bars'
+  track, and its knob takes the raised shadow, so an off switch shows
+  its shape in both appearances (Juanjose, 2026-12-08, Q965; the off
+  track was #E5E5E5 / #262626 at 80%, 1.07:1 on the dark page). The
+  immunofluorescence Guide's own toggle became this switch. One icon, one meaning
   (2026-11-26, step 27 of the plan): stop is a filled square; the Data
   Explorer opens a new window with `window.pop-out` and shows columns with
   `column.select`, and its statistics chevron turns down when open;

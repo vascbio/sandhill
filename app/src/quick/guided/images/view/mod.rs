@@ -650,28 +650,11 @@ pub fn dropdown_with(
         .child(icon("chevron.down", look::icon_tick, p.muted))
 }
 
-/// A switch (the drawings' `tog`), named for VoiceOver by `label`.
+/// A switch, named for VoiceOver by `label`: the one switch
+/// (`welcome::widgets::switch`; it drew its own, 26 × 15 with a knob that
+/// stayed white on the dark accent, until Juanjose, 2026-12-08, Q965).
 pub fn toggle(on: bool, label: &str, id: &str, change: impl Fn(bool) + 'static) -> View {
-    let p = gp();
-    view()
-        .w(px(26.0))
-        .h(px(15.0))
-        .flex_none()
-        .rounded_full()
-        .bg(if on { p.accent } else { p.ink(18.0) })
-        .role(AccessibilityRole::Switch)
-        .label(label.to_string())
-        .test_id(id)
-        .on_press(move || change(!on))
-        .child(
-            view()
-                .absolute()
-                .top(px(2.0))
-                .left(px(if on { 13.0 } else { 2.0 }))
-                .size(px(11.0))
-                .rounded_full()
-                .bg(look::both(0xffffff, 0xffffff)),
-        )
+    crate::welcome::widgets::switch(on, true, label, change).test_id(id)
 }
 
 /// "What this step makes": groups of (name, what it is for).
