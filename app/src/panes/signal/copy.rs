@@ -436,10 +436,13 @@ impl SignalTab {
             &signal,
             &features,
         );
-        // A new folder, never one there already.
+        // A new folder, never one there already (Downloads made first if
+        // this Mac has none, as Download to this Mac does).
         let folder =
             crate::panes::files::download::free_name(&review.parent, &folder_name(&copy.name));
-        if let Err(err) = std::fs::create_dir(&folder) {
+        if let Err(err) =
+            std::fs::create_dir_all(&review.parent).and_then(|()| std::fs::create_dir(&folder))
+        {
             wb.notice
                 .problem(format!("Could not make {}: {err}", home_said(&folder)));
             return;

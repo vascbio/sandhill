@@ -726,8 +726,9 @@ differs, this wins.
   regions, biggest change first, the wave at the end of a row opening the
   Signal at that region (built 2026-12-08). Its bar: the gene or place field, the place and its
   width, − and +, Groups | Every sample, Save as Figure…, and ⋯ with Open
-  in a New Window, Copy the Place and Copy the Tracks to This Mac (1.6
-  GB)…. Of the ATAC-seq plan's phase 3, Open
+  in a New Window, Copy the Place and Copy the Tracks to This Mac…,
+  which gives the tracks' size ("(1.6 GB)"). Of the ATAC-seq plan's
+  phase 3, Open
   in IGV went (Q945); Copy the Tracks to This Mac stays as an extra in the
   ⋯ menu with an IGV session in its folder; the region figure is drawn by
   R and kept with Find changed regions (Q944); the Storage rows, Recent's
