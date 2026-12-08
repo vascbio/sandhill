@@ -1364,6 +1364,9 @@ impl Daemon {
                 })
                 .await?,
             )?,
+            Call::SignalCopy { project } => serde_json::to_value(
+                blocking(move || crate::signal::copy::list(Path::new(&project))).await?,
+            )?,
             Call::DescribeH5ad { path } => {
                 crate::h5ad::describe(&self.options.executable, path).await?
             }

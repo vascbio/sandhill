@@ -726,21 +726,38 @@ pub(crate) fn notice(
     } else {
         &nf_core::RNASEQ
     };
+    let atac = state.atac.is_some();
     let (kind, title, body) = match state.stage {
+        // ATAC-seq's words name the peaks (the Bulk ATAC-seq plan, section
+        // 10; `docs/design/genome-browser-plan.md`, section 7).
         PipelineStage::Done if state.missing_samples.is_empty() => (
             Kind::Ready,
-            format!("counts ready, {done} {label}"),
+            if atac {
+                format!("peaks ready, {done} {label}")
+            } else {
+                format!("counts ready, {done} {label}")
+            },
             format!(
-                "The full pipeline ({}) finished in {}.",
+                "The full pipeline ({}) {} in {}.",
                 pipeline.pin().label(),
+                if atac { "found the peaks" } else { "finished" },
                 duration(state.elapsed_seconds)
             ),
         ),
         PipelineStage::Done => (
             Kind::Partial,
-            format!("{done} of {total} samples counted"),
+            if atac {
+                format!("peaks found in {done} of {total} samples")
+            } else {
+                format!("{done} of {total} samples counted")
+            },
             format!(
-                "Missing from nf-core's counts: {}.",
+                "Missing from {}: {}.",
+                if atac {
+                    "the region counts"
+                } else {
+                    "nf-core's counts"
+                },
                 state.missing_samples.join(", ")
             ),
         ),
@@ -926,11 +943,30 @@ mod tests {
             "The full pipeline (nf-core/rnaseq 3.28.0) finished in 1m 00s."
         );
 
+        assert_eq!(rna.title, "Study: counts ready, 1 sample");
+
         state.atac = Some(AtacProgress::default());
         let atac = notice(project, "run", "Study", &state).unwrap();
         assert_eq!(
             atac.body,
-            "The full pipeline (nf-core/atacseq 2.2.0dev) finished in 1m 00s."
+            "The full pipeline (nf-core/atacseq 2.2.0dev) found the peaks in 1m 00s."
         );
+        assert_eq!(atac.title, "Study: peaks ready, 1 sample");
+        let sample = |name: &str| sandhill_proto::PipelineSampleProgress {
+            name: name.into(),
+            stage: Default::default(),
+            retrying: false,
+            paired: true,
+            reads: None,
+            percent_aligned: None,
+            reused_steps: 0,
+            message: None,
+            atac: None,
+        };
+        state.samples = vec![sample("K562_REP1"), sample("K562_REP2")];
+        state.missing_samples = vec!["K562_REP2".into()];
+        let partial = notice(project, "run", "Study", &state).unwrap();
+        assert_eq!(partial.title, "Study: peaks found in 1 of 2 samples");
+        assert_eq!(partial.body, "Missing from the region counts: K562_REP2.");
     }
 }

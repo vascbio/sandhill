@@ -107,13 +107,22 @@ pub(crate) fn receipt(folder: &Path) -> Option<GeneTableReceipt> {
 /// The lock a run holds while it makes the release's gene table; a second
 /// analysis waits for it.
 pub(crate) fn gene_table_lock(folder: &Path) -> io::Result<File> {
+    folder_lock(folder, true)
+}
+
+/// The same lock without waiting: an error while another holds it.
+pub(crate) fn gene_table_lock_now(folder: &Path) -> io::Result<File> {
+    folder_lock(folder, false)
+}
+
+fn folder_lock(folder: &Path, wait: bool) -> io::Result<File> {
     let name = folder
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| ATAC_GENE_TABLE_DIR.to_owned());
     sources::lock(
         &folder.with_file_name(format!(".{name}-build.lock")),
-        true,
+        wait,
         false,
     )
 }

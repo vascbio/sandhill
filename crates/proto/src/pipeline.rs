@@ -625,6 +625,29 @@ pub struct PipelineStorage {
     /// are part of it.
     #[serde(default)]
     pub work_folders: Vec<PipelineWorkFolderEntry>,
+    /// The Signal tab's gene files, one per reference release
+    /// (`docs/design/genome-browser-plan.md`, sections 4 and 7).
+    #[serde(default)]
+    pub gene_files: Vec<PipelineGeneFileEntry>,
+}
+
+/// A gene file the Signal tab made from a release's annotation, kept in
+/// the release folder's `signal-genes`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineGeneFileEntry {
+    /// `<release>/signal-genes`.
+    pub folder: String,
+    /// What it was made from, "GENCODE 50".
+    pub label: String,
+    pub bytes: u64,
+    pub built_on: String,
+    /// Being made now: Remove waits for it.
+    #[serde(default)]
+    pub making: bool,
+    /// The ATAC-seq analyses whose Signal reads it ("used by …"); the app
+    /// keeps Remove from it while one has its Signal tab open.
+    #[serde(default)]
+    pub analyses: Vec<ReadsReferenceAnalysis>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -641,6 +664,11 @@ pub enum PipelineStorageItem {
     },
     /// Deleted by a job, as from the analysis.
     WorkFolder {
+        folder: String,
+    },
+    /// The Signal tab's gene file; the next Signal made after it makes it
+    /// again (about ten seconds for human).
+    GeneFile {
         folder: String,
     },
 }

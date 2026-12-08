@@ -8,6 +8,7 @@
 //! on disk, and a file that changed (a run done again) is opened afresh.
 
 pub mod changed;
+pub mod copy;
 pub mod genes;
 pub mod kept;
 pub mod regions;

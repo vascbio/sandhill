@@ -287,6 +287,71 @@ pub struct SignalChangedPage {
     pub mtime_ms: i64,
 }
 
+/// Where the changed regions' BED files are written for Copy the Tracks
+/// to This Mac (phase 4 of `docs/design/genome-browser-plan.md`, section
+/// 7), in the analysis: made again from Find changed regions' table each
+/// time the copy is reviewed.
+pub const SIGNAL_BROWSER_DIR: &str = "results/browser";
+/// The opened and closed regions' BED files there.
+pub const SIGNAL_OPENED_BED: &str = "changed-regions-opened.bed";
+pub const SIGNAL_CLOSED_BED: &str = "changed-regions-closed.bed";
+/// The open regions' name in the copied folder.
+pub const SIGNAL_OPEN_BED: &str = "open-regions.bed";
+/// The IGV session the copied folder holds, written on the Mac.
+pub const SIGNAL_IGV_SESSION: &str = "igv_session.xml";
+
+/// The answer to [`crate::Call::SignalCopy`]: what Copy the Tracks to
+/// This Mac copies, each file with its size now.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SignalCopy {
+    /// The analysis's name, for the folder made on the Mac.
+    pub name: String,
+    /// The tracks (each group's, then its samples'), the open regions and,
+    /// once Find changed regions has run, the opened and closed regions.
+    pub files: Vec<SignalCopyFile>,
+    /// The comparison, once Find changed regions has run: opened means
+    /// more signal in `higher` than in `lower`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub higher: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lower: Option<String>,
+    /// The reference's genome, "GRCh38".
+    pub genome: String,
+}
+
+/// One file Copy the Tracks copies.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SignalCopyFile {
+    /// On the daemon's machine.
+    pub path: String,
+    /// Its name in the copied folder.
+    pub name: String,
+    pub bytes: u64,
+    pub kind: SignalCopyKind,
+    /// A track's group, and its sample for a sample's track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample: Option<String>,
+    /// The regions a BED file holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regions: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SignalCopyKind {
+    /// A bigWig track.
+    #[default]
+    Track,
+    /// The consensus regions.
+    OpenRegions,
+    /// The changed regions with more signal in the comparison's first
+    /// group, and with less.
+    Opened,
+    Closed,
+}
+
 /// A changed region drawn in the Changed regions row, neighbours of the
 /// same direction closer than a column joined.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]

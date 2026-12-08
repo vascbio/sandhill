@@ -253,6 +253,7 @@ fn sandhills_files_say_which_analyses_use_the_images_and_the_pipelines() {
         images: Some(row(&images)),
         pipelines: Some(row(&fixture.project.join("nextflow-home"))),
         work_folders: Vec::new(),
+        gene_files: Vec::new(),
     };
     super::storage::note_user(&mut list, &fixture.project, false);
     let names = |row: &Option<sandhill_proto::PipelineStorageFolder>| {

@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    PipelineStorage, PipelineStorageFolder, PipelineStorageItem, PipelineWorkFolderEntry,
+    PipelineGeneFileEntry, PipelineStorage, PipelineStorageFolder, PipelineStorageItem,
+    PipelineWorkFolderEntry, SIGNAL_GENE_DIR,
 };
 
 use super::events::read_progress;
-use super::{index, outputs, plan};
-use crate::quick::reads::reference;
+use super::{atac_guide, index, outputs, plan};
+use crate::quick::reads::reference::{self, pipeline as sources};
 use crate::quick::reads::tools::NEXTFLOW;
 
 fn folder_row(folder: &Path, in_use: bool) -> Option<PipelineStorageFolder> {
@@ -56,7 +57,93 @@ pub(crate) fn list(record: &Path, running: bool) -> Result<PipelineStorage> {
         images: folder_row(&plan::images_folder(record)?, running),
         pipelines: folder_row(&pipelines_folder()?, running),
         work_folders,
+        gene_files: gene_files(record)?,
     })
+}
+
+/// The Signal tab's gene files kept in the managed releases
+/// (`docs/design/genome-browser-plan.md`, section 7): each with its
+/// receipt, its size and whether it is being made now.
+fn gene_files(record: &Path) -> Result<Vec<PipelineGeneFileEntry>> {
+    let mut entries = Vec::new();
+    for root in sources::roots(record)? {
+        let Ok(releases) = fs::read_dir(&root) else {
+            continue;
+        };
+        for release in releases.flatten().map(|entry| entry.path()) {
+            if !sources::managed(&release) {
+                continue;
+            }
+            let folder = release.join(SIGNAL_GENE_DIR);
+            let file = folder.join(crate::signal::genes::FILE);
+            let (Some(saved), Ok(meta)) = (atac_guide::receipt(&folder), fs::metadata(&file))
+            else {
+                continue;
+            };
+            entries.push(PipelineGeneFileEntry {
+                folder: folder.to_string_lossy().into_owned(),
+                label: crate::signal::kept::label_of_annotation(&saved.annotation),
+                bytes: meta.len(),
+                built_on: saved.built_on,
+                making: atac_guide::gene_table_lock_now(&folder).is_err(),
+                analyses: Vec::new(),
+            });
+        }
+    }
+    entries.sort_by(|a, b| a.folder.cmp(&b.folder));
+    Ok(entries)
+}
+
+/// Notes an ATAC-seq analysis among its gene file's users.
+fn note_gene_file_user(list: &mut PipelineStorage, project: &Path, name: &str) {
+    let Ok(place) = crate::signal::kept::place(project) else {
+        return;
+    };
+    // The rows' folders are under the canonical reference folder.
+    let folder = place.folder.canonicalize().unwrap_or(place.folder);
+    let folder = folder.to_string_lossy();
+    if let Some(entry) = list.gene_files.iter_mut().find(|e| e.folder == folder) {
+        entry.analyses.push(sandhill_proto::ReadsReferenceAnalysis {
+            project: project.to_string_lossy().into_owned(),
+            name: name.to_owned(),
+            counting: false,
+        });
+    }
+}
+
+/// Removes a kept gene file: its file and receipt, and the folder once
+/// empty. Refused while it is being made.
+fn remove_gene_file(record: &Path, folder: &Path) -> Result<()> {
+    let release = folder.parent().context("The gene file has moved.")?;
+    ensure!(
+        folder
+            .file_name()
+            .is_some_and(|name| name == SIGNAL_GENE_DIR)
+            && sources::roots(record)?
+                .iter()
+                .any(|root| release.parent() == Some(root.as_path()))
+            && sources::managed(release)
+            && release.canonicalize()? == release
+            && folder.canonicalize()? == folder,
+        "This isn't a gene file Sandhill kept."
+    );
+    atac_guide::receipt(folder).context("This isn't a gene file Sandhill kept.")?;
+    let _lock = atac_guide::gene_table_lock_now(folder)
+        .ok()
+        .context("Sandhill is making this gene file now. Remove it once it is made.")?;
+    let file = folder.join(crate::signal::genes::FILE);
+    for path in [
+        file.clone(),
+        folder.join(sandhill_proto::ATAC_GENE_TABLE_RECEIPT),
+    ] {
+        if path.is_file() {
+            fs::remove_file(&path)
+                .with_context(|| format!("Couldn't remove {}.", path.display()))?;
+        }
+    }
+    let _ = fs::remove_dir(folder);
+    crate::signal::kept::forget(&file);
+    Ok(())
 }
 
 /// Notes an analysis among the rows' users ("used by …"): every full
@@ -67,6 +154,9 @@ pub(crate) fn note_user(list: &mut PipelineStorage, project: &Path, counting: bo
     let Ok(analysis) = crate::quick::guided::read(project) else {
         return;
     };
+    if analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq {
+        note_gene_file_user(list, project, &analysis.name);
+    }
     let work = super::work(project).ok();
     let record = analysis
         .reads
@@ -122,6 +212,7 @@ pub(crate) fn remove(record: &Path, item: &PipelineStorageItem, running: bool) -
             outputs::remove_orphan(&folder, &project)
         }
         PipelineStorageItem::StarIndex { folder } => index::remove(record, Path::new(folder)),
+        PipelineStorageItem::GeneFile { folder } => remove_gene_file(record, Path::new(folder)),
         PipelineStorageItem::Images { folder } => {
             ensure!(!running, "A full pipeline run is using the images.");
             let expected = plan::images_folder(record)?;

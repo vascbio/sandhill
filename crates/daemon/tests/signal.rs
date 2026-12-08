@@ -749,3 +749,175 @@ async fn an_atac_analysis_lists_its_changed_regions() {
         .unwrap();
     assert_eq!((again.opened, again.closed, again.total), (1, 0, 1));
 }
+
+#[tokio::test]
+async fn copy_the_tracks_lists_every_file_and_writes_the_changed_regions() {
+    use sandhill_proto::{
+        SIGNAL_BROWSER_DIR, SIGNAL_CLOSED_BED, SIGNAL_OPEN_BED, SIGNAL_OPENED_BED, SignalCopy,
+        SignalCopyKind,
+    };
+    let dir = common::tempdir().unwrap();
+    let (project, _) = atac_analysis(dir.path());
+    let daemon = TestDaemon::start(dir.path()).await;
+    let client = daemon.client().await;
+    let path = project.to_string_lossy().into_owned();
+    let list = || Call::SignalCopy {
+        project: path.clone(),
+    };
+
+    // Before Find changed regions: the track and the open regions.
+    let before: SignalCopy = client.call(list()).await.unwrap();
+    assert_eq!(before.name, "project");
+    assert_eq!(before.genome, "GRCh38.p14");
+    assert!(before.higher.is_none());
+    let kinds: Vec<SignalCopyKind> = before.files.iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, [SignalCopyKind::Track, SignalCopyKind::OpenRegions]);
+    let track = &before.files[0];
+    assert_eq!(track.name, "K562.mRp.clN.bigWig");
+    assert_eq!(track.group.as_deref(), Some("K562"));
+    assert_eq!(
+        track.bytes,
+        std::fs::metadata(fixture("k562-chrX-48-50Mb.bigWig"))
+            .unwrap()
+            .len(),
+        "the size now, not the record's"
+    );
+    assert_eq!(before.files[1].name, SIGNAL_OPEN_BED);
+    assert_eq!(before.files[1].regions, Some(3));
+    assert!(!project.join(SIGNAL_BROWSER_DIR).exists());
+
+    changed_step(
+        &project,
+        &[
+            ("chrX:48786101-48786700", "GATA1", "Promoter", 3.1, "1e-40"),
+            (
+                "chrX:48786801-48787200",
+                "GATA1",
+                "First intron",
+                2.2,
+                "1e-20",
+            ),
+            (
+                "chr4:68566311-68566902",
+                "UGT2B17",
+                "Promoter",
+                -2.76,
+                "8e-131",
+            ),
+            ("chr1:1001-1500", "A", "Promoter", 0.5, "1e-9"),
+        ],
+    );
+    let after: SignalCopy = client.call(list()).await.unwrap();
+    assert_eq!(
+        (after.higher.as_deref(), after.lower.as_deref()),
+        (Some("R1881"), Some("Vehicle"))
+    );
+    let opened = after
+        .files
+        .iter()
+        .find(|f| f.kind == SignalCopyKind::Opened)
+        .unwrap();
+    let closed = after
+        .files
+        .iter()
+        .find(|f| f.kind == SignalCopyKind::Closed)
+        .unwrap();
+    assert_eq!((opened.regions, closed.regions), (Some(2), Some(1)));
+    assert_eq!(opened.name, SIGNAL_OPENED_BED);
+    let written = std::fs::read_to_string(&opened.path).unwrap();
+    assert_eq!(
+        written,
+        "chrX\t48786100\t48786700\tGATA1\nchrX\t48786800\t48787200\tGATA1\n"
+    );
+    assert_eq!(opened.bytes, written.len() as u64);
+    assert_eq!(
+        std::fs::read_to_string(project.join(SIGNAL_BROWSER_DIR).join(SIGNAL_CLOSED_BED)).unwrap(),
+        "chr4\t68566310\t68566902\tUGT2B17\n"
+    );
+
+    // A track whose file is gone is said, not copied short.
+    std::fs::remove_file(&track.path).unwrap();
+    let gone = client.call::<SignalCopy>(list()).await.unwrap_err();
+    assert!(format!("{gone}").contains("K562's track isn't there any more"));
+}
+
+#[tokio::test]
+async fn the_gene_file_has_its_storage_row_and_can_be_removed() {
+    use sandhill_proto::{
+        PipelineStorage, PipelineStorageItem, ReadsReferences, SIGNAL_GENE_DIR, SignalFound,
+    };
+    let dir = common::tempdir().unwrap();
+    let (project, release) = atac_analysis(dir.path());
+    // The release is a managed one in the device's reference folder.
+    std::fs::write(release.join(".sandhill-reference"), "GENCODE").unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let client = daemon.client().await;
+    let path = project.to_string_lossy().into_owned();
+    let _: ReadsReferences = client
+        .call(Call::SetReadsReferenceFolder {
+            folder: Some(release.parent().unwrap().to_string_lossy().into_owned()),
+        })
+        .await
+        .unwrap();
+    let _: serde_json::Value = client
+        .call(Call::OpenProject { path: path.clone() })
+        .await
+        .unwrap();
+
+    let none: PipelineStorage = client.call(Call::PipelineStorage).await.unwrap();
+    assert!(none.gene_files.is_empty(), "nothing before it is made");
+    let _: Vec<SignalFound> = client
+        .call(Call::SignalFindGene {
+            project: path.clone(),
+            text: "KLK3".into(),
+        })
+        .await
+        .unwrap();
+    let listed: PipelineStorage = client.call(Call::PipelineStorage).await.unwrap();
+    let [row] = listed.gene_files.as_slice() else {
+        panic!("one gene file: {:?}", listed.gene_files);
+    };
+    let folder = release.canonicalize().unwrap().join(SIGNAL_GENE_DIR);
+    assert_eq!(row.folder, folder.to_string_lossy());
+    assert_eq!(row.label, "GENCODE 50");
+    assert_eq!(
+        row.bytes,
+        std::fs::metadata(folder.join("genes.tsv")).unwrap().len()
+    );
+    assert!(!row.making);
+    let users: Vec<&str> = row.analyses.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(users, ["project"]);
+
+    // Only a gene file Sandhill kept is removed.
+    let other = client
+        .call::<PipelineStorage>(Call::RemovePipelineStorage {
+            item: PipelineStorageItem::GeneFile {
+                folder: release.join("atacseq").to_string_lossy().into_owned(),
+            },
+        })
+        .await
+        .unwrap_err();
+    assert!(format!("{other}").contains("isn't a gene file Sandhill kept"));
+    assert!(release.join("atacseq/genes.on_assembly.gtf.gz").is_file());
+
+    let after: PipelineStorage = client
+        .call(Call::RemovePipelineStorage {
+            item: PipelineStorageItem::GeneFile {
+                folder: row.folder.clone(),
+            },
+        })
+        .await
+        .unwrap();
+    assert!(after.gene_files.is_empty());
+    assert!(!folder.exists());
+    // The next gene typed makes it again.
+    let found: Vec<SignalFound> = client
+        .call(Call::SignalFindGene {
+            project: path.clone(),
+            text: "KLK3".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(found[0].name, "KLK3");
+    assert!(folder.join("genes.tsv").is_file());
+}

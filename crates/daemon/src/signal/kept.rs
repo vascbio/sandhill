@@ -68,6 +68,26 @@ pub fn annotation_label(release: &str) -> String {
     }
 }
 
+/// "GENCODE 50" from the annotation's file name
+/// (`gencode.v50.primary_assembly.annotation.gtf.gz`, or a link to it),
+/// for a gene file listed without its analysis; the file's name
+/// otherwise.
+pub fn label_of_annotation(annotation: &str) -> String {
+    let name = annotation.rsplit('/').next().unwrap_or(annotation).trim();
+    name.to_ascii_lowercase()
+        .strip_prefix("gencode.v")
+        .and_then(|rest| rest.split('.').next())
+        .filter(|release| !release.is_empty())
+        .map(|release| format!("GENCODE {}", release.to_ascii_uppercase()))
+        .unwrap_or_else(|| name.to_owned())
+}
+
+/// Forgets the gene file at `path` read into memory (it was removed).
+pub fn forget(path: &Path) {
+    let mut read = READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    read.retain(|kept| kept.path != path);
+}
+
 /// The gene file's state for `signal_describe`.
 pub fn state(project: &Path) -> SignalGeneFile {
     match place(project) {
@@ -399,6 +419,17 @@ mod tests {
     fn gencode_releases_are_named() {
         assert_eq!(annotation_label("50"), "GENCODE 50");
         assert_eq!(annotation_label("M37"), "M37");
+        assert_eq!(
+            label_of_annotation("gencode.v50.primary_assembly.annotation.gtf.gz"),
+            "GENCODE 50"
+        );
+        assert_eq!(
+            label_of_annotation(
+                "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M37/gencode.vM37.primary_assembly.annotation.gtf.gz"
+            ),
+            "GENCODE M37"
+        );
+        assert_eq!(label_of_annotation("own.gtf"), "own.gtf");
     }
 
     proptest! {

@@ -411,7 +411,7 @@ const KEPT_READ: usize = 4;
 /// The changed regions of `source`'s table: read once and kept while the
 /// file and the way it is counted stay as they were. With the file's size
 /// and date in milliseconds.
-fn changed_of(source: &Source) -> Result<(Arc<Changed>, u64, i64)> {
+pub fn changed_of(source: &Source) -> Result<(Arc<Changed>, u64, i64)> {
     let meta = fs::metadata(&source.path).with_context(|| {
         format!(
             "Find changed regions' table {} isn't there. Run the step again.",
