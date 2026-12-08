@@ -659,11 +659,40 @@ fn a_base_r_figure_is_drawn_at_a_papers_size_when_asked() {
         String::from_utf8_lossy(&out.stderr)
     );
     let svg = std::fs::read_to_string(at.join("paper.svg")).unwrap();
-    assert!(
-        svg.contains("width=\"252pt\"") && svg.contains("height=\"216pt\""),
+    assert_eq!(
+        svg_size(&svg),
+        Some((252.0, 216.0)),
         "{}",
         &svg[..svg.len().min(300)]
     );
+}
+
+/// The width and height in points on an SVG's root element. Cairo writes
+/// them as `252pt` on macOS and as plain `252` (which is points) on
+/// Linux.
+fn svg_size(svg: &str) -> Option<(f64, f64)> {
+    let start = svg.find("<svg")?;
+    let tag = &svg[start..start + svg[start..].find('>')?];
+    let attribute = |name: &str| -> Option<f64> {
+        let at = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+        let value = &tag[at..at + tag[at..].find('"')?];
+        value.strip_suffix("pt").unwrap_or(value).parse().ok()
+    };
+    Some((attribute("width")?, attribute("height")?))
+}
+
+#[test]
+fn an_svgs_size_reads_in_points_with_or_without_the_unit() {
+    let mac = r#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="252pt" height="216pt" viewBox="0 0 252 216">"#;
+    let linux = r#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="252" height="216" viewBox="0 0 252 216">"#;
+    assert_eq!(svg_size(mac), Some((252.0, 216.0)));
+    assert_eq!(svg_size(linux), Some((252.0, 216.0)));
+    // A child's size is not the picture's.
+    assert_eq!(
+        svg_size(r#"<svg viewBox="0 0 9 9"><rect width="5" height="5"/></svg>"#),
+        None
+    );
+    assert_eq!(svg_size("<svg width=\"3in\" height=\"2in\">"), None);
 }
 
 #[test]
