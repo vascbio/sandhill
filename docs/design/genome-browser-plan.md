@@ -3,7 +3,8 @@
 Written on 2026-12-07 for Juanjose. Status: **approved on 2026-12-07
 (his answers are at the end); phase 0, the measured trial, built and
 passed the same day** (Phase 0 measured, after the answers); **phase 1,
-the Signal tab, built on 2026-12-08** (Phase 1 built). Phase 0 changed
+the Signal tab, built on 2026-12-08** (Phase 1 built); **phase 2, the
+changed regions, built the same day** (Phase 2 built). Phase 0 changed
 no app code; the app's `Cargo.lock` gained the reader's libraries, since
 the app uses the daemon's library.
 
@@ -1085,6 +1086,109 @@ than the default; a study with more than eight tracks; a track whose file
 is gone (its words are in place and the daemon's test covers the
 answer); the spinner (the lab's network answered every read well under a
 third of a second).
+
+## Phase 2 built (2026-12-08)
+
+Built: the Changed regions row, the list of changed regions under the
+tracks with its order and filter, ↑ and ↓, the band on the region
+chosen, and Find changed regions' way in (`app/src/panes/signal/changed.rs`
+and `list.rs`; the daemon's `signal_changed` and `signal_changed_in`,
+`crates/daemon/src/signal/changed.rs`, `docs/protocol.md`).
+
+**What Juanjose sees.**
+- **Find changed regions** gets, under its All results and Changed
+  regions rows, "Most changed regions" with **Show the Signal** at its
+  right and a short table of the five most changed regions, biggest
+  change first: the change with its arrow, the fold change, the region
+  and the nearest gene. The wave at the end of a row opens the Signal at
+  that region, chosen in its list.
+- **The Changed regions row,** under Open regions: opened in the
+  project's red with a small arrow up, closed in its blue with one down;
+  in Dark their light shades, as the step's tiles have them. Past 400 in
+  view, the bars without arrows.
+- **The list,** in the rest of the tab's height: "Changed regions",
+  All | Opened | Closed, the order ("Biggest change first"; a click makes
+  it "Most certain first" and back), "5 of 62,309" and ↑ ↓. Its columns:
+  Change, Fold change, Adjusted p, Region, Width (bases), Nearest gene,
+  Where. A click on a row, ↑ and ↓ (the keys or the two buttons) go to
+  that region: in the middle, twenty times its width and never less than
+  10 kb, with a band down every row in the accent. The list's top edge
+  drags. The list is the data explorer's table, which makes only the
+  rows in sight; the daemon sends the rows in pages.
+- **Before Find changed regions has run:** in the list's place, "Find
+  changed regions hasn't run yet. When it has, its regions are listed
+  here.", and no Changed regions row.
+- **The footer** says the comparison and its counts once the step has
+  run: "R1881 against Vehicle · 55,400 opened · 6,909 closed".
+- **When the step runs again,** the list, the row and the Guide's short
+  table are read again by themselves.
+
+**How it was checked.** As in phase 1: on the lab server, a copy of the
+LNCaP study in one temporary folder (Sandhill's files copied, nf-core's
+results linked and only read, the annotation linked into a release
+folder there) with a test daemon in that folder; on this Mac, a test copy
+of the app with its own home and daemon, driven by the check aid. All of
+it deleted afterwards. Pictures in light and dark.
+
+**The line, written in advance (section 10).** For the 200 most changed
+regions, the group whose track is higher in the region is the group the
+table says, in at least 95%.
+
+| Line | Measured | |
+|---|---|---|
+| The 200 most changed regions, the list's own first 200 (biggest change first): the higher group track is the group the table says, in at least 95% | **200 of 200** (100%); no region differs. 193 are opened and 7 closed. In all 200, every sample of the higher group is above every sample of the other too, and the higher group's mean is at least 10.2 times the other's | Pass |
+| The list counts what the step counted | 55,400 opened and 6,909 closed, the numbers the step recorded | Pass |
+
+How it was measured: the daemon's own `signal_changed` and `signal_read`
+(one column over the region: the mean over its bases with data, as the
+tab reads it) in a test that runs only when asked
+(`crates/daemon/tests/signal_changed_trial.rs`), built for Linux and run
+on the server's copy. A tie, or a track with no data there, would have
+counted as differing.
+
+On screen, with LNCaP:
+- From the Guide's FKBP5 row (the fifth), the Signal opened at
+  chr6:35,715,933–35,729,233 with the region in a band and "5 of 62,309":
+  R1881 far above Vehicle there, in each of the three R1881 samples with
+  Every sample, and Vehicle flat.
+- ↓ and ↑, pressed as the system presses keys, step one row each, also
+  after a click on a row has given the table the keyboard; a click on
+  SYT1's row goes there.
+- Opened and Closed list 55,400 and 6,909 rows. Most certain first
+  starts with FKBP5, NCAPD3 and KLK2, the regions the step's own sentence
+  names as most significant.
+
+**Changed on the way.**
+- **The order** is switched by its own words: "Biggest change first", a
+  click away from "Most certain first".
+- **Where** is Nearby genes' place as its table writes it ("Promoter",
+  "Other intron", "Between genes"…), not the drawing's "4 kb before the
+  gene": the table has the place and the distance from the nearest
+  gene's start, not which side of the gene a region between genes lies.
+- **The fold change** is the fold, "48.7-fold" (2 to the size of the
+  log2 change), the direction in the Change column; an adjusted p that R
+  wrote as 0 is said "< 1 × 10⁻³⁰⁰".
+- **The Guide's short table** has five rows (the drawing four) and no
+  Open the Table of its own: the Changed regions row above it opens the
+  same table.
+- **↑ and ↓ are the tab's,** taken ahead of the table's own keys, so one
+  press is one step whether or not the table has the keyboard.
+- **One comparison:** the list is the step's first comparison. A study
+  of three or more groups would need a choice; not built.
+- **What is kept:** the list starts with All, biggest change first, each
+  time; besides the place and Groups | Every sample, the tab now keeps
+  the list's height.
+- A region asked for from the Guide decides where the tab first opens.
+
+**Not built here:** Save as Figure and the step's still picture,
+"Signal at the most changed regions" (phase 3); Copy the Tracks to This
+Mac (phase 4).
+
+**Not tried:** on screen, the list before Find changed regions has run
+and after the step runs again (the daemon's test covers both answers);
+dragging the list's edge and a real mouse or trackpad by hand; VoiceOver;
+Interface sizes other than the default; a study of three or more groups;
+the ENCODE study.
 
 ## Sources
 

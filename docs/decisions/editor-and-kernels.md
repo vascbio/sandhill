@@ -655,7 +655,8 @@ by sentence); where an older plan differs, this wins.
   the Signal tab (Juanjose, 2026-12-07, Q940–Q947;
   `docs/design/genome-browser-plan.md`, approved), drawn by Sandhill, not
   igv.js in a web view (Q940). Built in phases; phase 1 ("See the
-  signal") on 2026-12-08.
+  signal") and phase 2 ("Step through the changed regions") on
+  2026-12-08.
   - **What is drawn.** A ruler; one track for each group, in the order of
     Your samples' Levels and the group's colour from the project's colours
     (a step lighter in Dark); Every sample adds each sample's track under
@@ -680,6 +681,18 @@ by sentence); where an older plan differs, this wins.
     alignments, bookmarks or sessions; the tab opens where it was last
     left for the analysis (kept in this Mac's settings), and that is all
     it remembers.
+  - **The changed regions.** Once Find changed regions has run: a
+    Changed regions row under Open regions (opened in the project's red
+    with an arrow up, closed in its blue with an arrow down), and under the
+    tracks the list of the step's changed regions, as its cutoffs count
+    them, biggest change first (Q943) or most certain first, All | Opened
+    | Closed. A click on a row, ↑ or ↓ goes to the region, in the middle
+    at twenty times its width (never less than 10 kb), marked with a band
+    in the accent down every row; "3 of 24,316" says where in the list.
+    The list is the data explorer's table, its rows sent by the daemon in
+    pages; its top edge drags. Before the step has run the list's place
+    says so; after it runs again, the list follows by itself. The footer
+    gives the comparison and its counts.
   - **The gene file** is made once per reference release from the run's
     annotation, beside Nearby genes' gene table with the same lock and
     receipt, the first time a gene is drawn or typed.

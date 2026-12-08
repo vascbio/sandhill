@@ -1048,8 +1048,8 @@ million made-up points, decides whether the rest goes ahead. See
   session drew. The map is a live view of an object, as the Data Explorer
   is of a table, not a plot (Q620 A).
 
-**Signal (approved 2026-12-07; phase 0 built the same day, phase 1 on
-2026-12-08).** Juanjose
+**Signal (approved 2026-12-07; phase 0 built the same day, phases 1 and
+2 on 2026-12-08).** Juanjose
 approved `design/genome-browser-plan.md` on 2026-12-07 (Q940–Q947): a
 genome browser of Sandhill's own, a Signal tab beside the Bulk ATAC-seq
 Guide, drawn natively, in place of Open in IGV. Built in phases; phase 0,
@@ -1081,6 +1081,14 @@ Why it is made this way:
   column a point, so eight tracks are about eleven thousand bars: each
   track is one filled outline recorded again for every frame of a drag,
   which kept 60 frames a second on LNCaP's eight tracks in a debug build.
+- *The changed regions are the daemon's.* `signal_changed` reads Find
+  changed regions' results table once, counts the changed regions with
+  the step's own cutoffs as `quick.R` counts them (on LNCaP the step's
+  55,400 and 6,909 exactly), and answers the list in pages in its order
+  and filter, so 62,309 rows never cross the network at once;
+  `signal_changed_in` answers the Changed regions row by window. The app
+  keeps one block of rows around those in sight, as the data explorer
+  does.
 - *Pieces kept on the Mac.* What was read is kept in pieces of 1,024
   columns at powers of two bases a column, a screen ahead on each side,
   at most 64 MB and nothing on disk, so dragging back, a lost connection

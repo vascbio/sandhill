@@ -721,9 +721,10 @@ differs, this wins.
   ATAC-seq plan): a tab beside the Guide's in the title bar, with the
   bigWig wave as its mark and an ×, belonging to the analysis as the Guide
   does; it takes the editor's place while picked, and Close Tab closes it.
-  Its two ways in are Show the Signal in Read quality (built 2026-12-08)
-  and, in phase 2, in Find changed regions with a short table of the most
-  changed regions. Its bar: the gene or place field, the place and its
+  Its two ways in are Show the Signal in Read quality and Show the Signal
+  in Find changed regions, with a short table of its five most changed
+  regions, biggest change first, the wave at the end of a row opening the
+  Signal at that region (built 2026-12-08). Its bar: the gene or place field, the place and its
   width, − and +, Groups | Every sample, and ⋯ with Open in a New Window
   and Copy the Place. Of the ATAC-seq plan's phase 3, Open in IGV went
   (Q945); Copy the Tracks to This Mac stays as an extra in the ⋯ menu with
