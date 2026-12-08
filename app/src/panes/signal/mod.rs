@@ -50,6 +50,8 @@ const SPINNER_AFTER: Duration = Duration::from_millis(333);
 /// A drag asks for what it shows once it rests this long, so a fast drag
 /// asks only for where it ends (section 3).
 const DRAG_REST: Duration = Duration::from_millis(120);
+/// Going to a place takes this long (section 5, "The look").
+const GO_SECONDS: f64 = 0.2;
 
 /// What the daemon said the analysis has.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -358,8 +360,40 @@ impl SignalTab {
         let Some(length) = self.length_of(&w.chromosome) else {
             return;
         };
-        self.0.window.set(Some(w.clamped(length)));
-        self.0.moved_at.set(self.0.moved_at.get() + 1);
+        let to = w.clamped(length);
+        let mark = self.0.moved_at.get() + 1;
+        self.0.moved_at.set(mark);
+        // Along the same chromosome the view moves there in about 0.2 s,
+        // easing out with no bounce; at once under Reduce Motion or to
+        // another chromosome (section 5, "The look").
+        let from = self
+            .0
+            .window
+            .get_untracked()
+            .filter(|f| f.chromosome == to.chromosome && *f != to);
+        let Some(from) = from.filter(|_| crate::look::motion::moves()) else {
+            self.0.window.set(Some(to));
+            return;
+        };
+        let tab = self.clone();
+        // Reads wait for the view to rest, as during a drag.
+        self.0.dragging.set(true);
+        drop(spawn(async move {
+            let started = std::time::Instant::now();
+            loop {
+                next_frame().await;
+                if tab.0.moved_at.get() != mark {
+                    // Another move took over (a drag, another place).
+                    return;
+                }
+                let t = (started.elapsed().as_secs_f64() / GO_SECONDS).min(1.0);
+                tab.0.window.set(Some(place::between(&from, &to, t)));
+                if t >= 1.0 {
+                    break;
+                }
+            }
+            tab.0.dragging.set(false);
+        }));
     }
 
     /// Zoomed by `factor` about the point at `fraction` of the width.

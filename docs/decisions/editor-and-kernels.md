@@ -694,4 +694,5 @@ by sentence); where an older plan differs, this wins.
   - **The look.** The middle column's surface; names and numbers at the
     label and small sizes; the floating surface for the pointer's label;
     the accent only for what is picked; the tab's mark is the bigWig wave
-    drawn as a line.
+    drawn as a line. Motion only for going to a place: 0.2 s, no bounce,
+    none under Reduce Motion.

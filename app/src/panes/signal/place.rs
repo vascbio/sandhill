@@ -78,6 +78,28 @@ impl Window {
     }
 }
 
+/// The view `t` of the way (0 to 1) from `from` to `to` on one
+/// chromosome, easing out: the middle moves evenly, the width by equal
+/// ratios, so zooming in and out reads the same.
+pub fn between(from: &Window, to: &Window, t: f64) -> Window {
+    let t = t.clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - t).powi(3);
+    let width = (from.width.ln() + (to.width.ln() - from.width.ln()) * eased).exp();
+    let (a, b) = (from.start + from.width / 2.0, to.start + to.width / 2.0);
+    let middle = a + (b - a) * eased;
+    if t <= 0.0 {
+        return from.clone();
+    }
+    if t >= 1.0 {
+        return to.clone();
+    }
+    Window {
+        chromosome: to.chromosome.clone(),
+        start: middle - width / 2.0,
+        width,
+    }
+}
+
 /// "chr19:50,840,001-50,884,000" for the 0-based `start..end`.
 pub fn place_said(chromosome: &str, start: u32, end: u32) -> String {
     format!(
@@ -406,6 +428,24 @@ mod tests {
         // Near the chromosome's start, the window stays inside it.
         let w = around_gene("chrM", 10, 100, 16_569.0);
         assert_eq!(w.start, 0.0);
+    }
+
+    #[test]
+    fn going_to_a_place_starts_where_it_was_and_ends_where_asked() {
+        let from = Window {
+            chromosome: "chr19".into(),
+            start: 1_000.0,
+            width: 10_000.0,
+        };
+        let to = Window {
+            chromosome: "chr19".into(),
+            start: 50_000.0,
+            width: 40_000.0,
+        };
+        assert_eq!(between(&from, &to, 0.0), from);
+        assert_eq!(between(&from, &to, 1.0), to);
+        let half = between(&from, &to, 0.5);
+        assert!(half.width > from.width && half.width < to.width);
     }
 
     #[test]

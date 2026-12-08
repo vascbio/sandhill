@@ -1289,7 +1289,7 @@ fn colour_now(colour: AdaptiveColor) -> Hsla {
 }
 
 /// The Signal in a window of its own, as a table's Open in a New Window.
-fn pop_out(wb: &Workbench, tab: &SignalTab) {
+pub(super) fn pop_out(wb: &Workbench, tab: &SignalTab) {
     let p = palette();
     let open = tab.inner().detached;
     if open.get_untracked() {

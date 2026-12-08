@@ -1047,15 +1047,14 @@ by the check aid. Pictures in light and dark.
 debug build, which is slower than the app as shipped). The line: smooth,
 60 pictures a second.
 
-| Drag | Frames a second | Each track drawn a second | Gaps: median, 95%, longest |
+| Drag, 5 s, three times | Frames a second | Each track drawn a second | Gaps: median, 95%, longest |
 |---|---:|---:|---|
-| Moved once a display frame, 5 s, three times | 59.4, 59.6, 60.0 | the same | 16.7 ms, 16.7 ms, 23 to 42 ms |
-| Mouse moves posted as the system posts them, once a frame, 5 s, three times | 57.7, 58.5, 58.7 | 57.5, 58.3, 58.5 | 16.7 ms, 17.2 to 19.4 ms, 37 to 52 ms |
+| Mouse moves posted as the system posts them, one a display frame | 59.9, 60.0, 60.0 | 59.8 each time | 16.7 ms, 17.1 to 17.3 ms, 19 to 26 ms |
+| The view moved once a display frame | 60.0 each time | 59.8 each time | 16.7 ms, 16.8 ms, 21 to 22 ms |
 
-Passed: the tracks follow every frame the drag gives them. The posted
-drags are a little under 60 because posting each move costs a trip to
-the main thread; the frames between moves stay at 16.7 ms. No picture
-of each track was needed.
+**Passed:** the tracks follow every frame. (A first try waited for each
+posted move to be taken before the next frame and gave 57.7 to 58.7; that
+was the posting, not the drawing.) No picture of each track was needed.
 
 **Changed on the way.**
 - A group without its own track (a run continued without group tracks)
@@ -1068,13 +1067,20 @@ of each track was needed.
   project's other window state, not in the project.
 - Gene names: where genes overlap, up to three lanes; a gene past them is
   drawn without its name.
+- Going to a place moves the view there in 0.2 s, easing out with no
+  bounce, along the same chromosome; at once under Reduce Motion or to
+  another chromosome. Reads wait until it rests.
 
 **Not built here:** the Changed regions row, the list, ↑ and ↓, the band
 and Find changed regions' table (phase 2); Save as Figure (phase 3); Copy
 the Tracks to This Mac (phase 4).
 
-**Not tried:** a real trackpad's pinch and two fingers, ⌘-scroll, Open in
-a New Window and Copy the Place by hand; VoiceOver; Interface sizes other
+Also checked: − and + (44 to 88 kb and back), ← and → (a third of a
+screen), Open in a New Window (the Signal in its own window, "The Signal
+is open in its own window." and Show Here in the tab).
+
+**Not tried:** a real trackpad's pinch and two fingers, ⌘-scroll, Copy
+the Place by hand; VoiceOver; Interface sizes other
 than the default; a study with more than eight tracks; a track whose file
 is gone (its words are in place and the daemon's test covers the
 answer); the spinner (the lab's network answered every read well under a

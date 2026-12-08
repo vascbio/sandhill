@@ -9,7 +9,7 @@
 //! - `zoom FACTOR`: − (2) and + (0.5) as the buttons, about the middle;
 //! - `pan POINTS`: the view moved as a drag of POINTS does;
 //! - `hover X`: the pointer X points across the signal (`off`: gone);
-//! - `close`: the tab's ×;
+//! - `close`: the tab's ×; `pop-out`: ⋯'s Open in a New Window;
 //! - `state`: logs the place, the rows, the scale, what was read and the
 //!   states shown;
 //! - `drag SECONDS`: drags the tracks back and forth for SECONDS, one move
@@ -82,6 +82,11 @@ pub async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             }
             timer(Duration::from_millis(100)).await;
             Ok(state(wb))
+        }
+        "pop-out" => {
+            super::ui::pop_out(wb, &tab);
+            timer(Duration::from_millis(800)).await;
+            Ok(format!("detached {}", s.detached.get_untracked()))
         }
         "close" => {
             wb.close_signal();
@@ -265,9 +270,9 @@ async fn hand_drag(
         i += 1;
         let phase = (i as f64 * 12.0) % 960.0;
         let offset = if phase < 480.0 { phase } else { 960.0 - phase };
-        post(Mouse::Drag, x + offset, y)
-            .await
-            .map_err(|e| format!("{e:?}"))??;
+        // Posted without waiting for AppKit to take it, so the frames are
+        // counted as the screen gives them, not as fast as posting is.
+        drop(post(Mouse::Drag, x + offset, y));
     }
     post(Mouse::Up, x, y)
         .await
