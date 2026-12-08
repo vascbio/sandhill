@@ -1,0 +1,329 @@
+//! What the Guide is working on now, so people see it is running and not
+//! stuck (Juanjose, 2026-12-07, Q925–Q927,
+//! `docs/design/running-indicator-plan.md`): the work's start (a step's
+//! chain of runs keeps its first), Stop asked in the footer's row and then
+//! sent, and a counted phase ("Choosing a resolution", 9 of 14) from the
+//! scripts' `SANDHILL_QUICK_PROGRESS` lines.
+
+use sandhill_proto::GuidedStepId;
+
+use crate::quick::Quick;
+
+/// What the Guide is working on: a step, or work that belongs to none (a
+/// plot drawn again, gene symbols added, R starting).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Work {
+    pub step: Option<GuidedStepId>,
+    /// When it started, in milliseconds since the epoch: a step's first
+    /// run, kept while the step's next runs follow it (its tables, then
+    /// its figures).
+    pub started_ms: i64,
+    /// The step's first busy line ("Finding changed genes…"), which its
+    /// Stop question names.
+    pub words: String,
+    /// The Guide's session its requests run in, while they can be stopped
+    /// there; `None` for work Stop can't reach (the report, R starting).
+    pub session: Option<String>,
+}
+
+impl Work {
+    /// Whether the footer offers Stop: a step's run in the Guide's session.
+    pub fn stoppable(&self) -> bool {
+        self.step.is_some() && self.session.is_some()
+    }
+}
+
+/// Stop, from the footer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stop {
+    #[default]
+    No,
+    /// Asked in the footer's row: "Stop finding changed genes? It will
+    /// need to run again.", Cancel, then the red Stop.
+    Asked,
+    /// Sent: "Stopping…" until R or Python answers.
+    Stopping,
+}
+
+/// One counted phase of a step: a thin bar between its name and its count
+/// ("Choosing a resolution", the bar, "9 of 14"). It goes when the phase
+/// ends; never a whole step's share (Q927).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Phase {
+    pub name: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+impl Phase {
+    pub fn new(name: impl Into<String>, done: u64, total: u64) -> Self {
+        Self {
+            name: name.into(),
+            done,
+            total,
+        }
+    }
+
+    /// "9 of 14".
+    pub fn count(&self) -> String {
+        format!("{} of {}", self.done, self.total)
+    }
+
+    /// A later progress line still belongs to this phase when it names it
+    /// ("Choosing a resolution: 9 of 14 tried…"); any other line ends it.
+    pub fn goes_on_in(&self, line: &str) -> bool {
+        line.starts_with(&self.name)
+    }
+}
+
+/// The line a script prints for each unit of a phase it finishes:
+/// `SANDHILL_QUICK_PROGRESS <done> <total> <phase name>`, from R or Python.
+pub const PROGRESS: &str = "SANDHILL_QUICK_PROGRESS";
+
+/// The last progress line in a piece of a step's standard output, as a
+/// phase: whole numbers with `done` at most `total` (above zero) and a
+/// name; anything else is left out.
+pub fn progress_phase(text: &str) -> Option<Phase> {
+    text.lines().rev().find_map(|line| {
+        let rest = line.trim().strip_prefix(PROGRESS)?;
+        if !rest.starts_with(char::is_whitespace) {
+            return None;
+        }
+        let mut parts = rest.trim_start().splitn(3, char::is_whitespace);
+        let done: u64 = parts.next()?.parse().ok()?;
+        let total: u64 = parts.next()?.parse().ok()?;
+        let name = parts.next()?.trim();
+        (total > 0 && done <= total && !name.is_empty() && name.chars().count() <= 120)
+            .then(|| Phase::new(name, done, total))
+    })
+}
+
+/// The bulk Guides' Pathways, counted by the app (Q927): one load and one
+/// enrichment per comparison.
+pub const PATHWAYS_PHASE: &str = "Finding enriched pathways";
+
+/// What a step's requests count by themselves, `done` of them finished:
+/// Pathways by the comparisons enriched, when there are two or more (one
+/// would be a bar of one).
+pub fn counted_phase(
+    step: Option<GuidedStepId>,
+    requests: &[sandhill_proto::QuickRequest],
+    done: usize,
+) -> Option<Phase> {
+    if step != Some(GuidedStepId::Pathways) {
+        return None;
+    }
+    let enrich = |r: &&sandhill_proto::QuickRequest| {
+        matches!(r, sandhill_proto::QuickRequest::Enrich { .. })
+    };
+    let total = requests.iter().filter(enrich).count() as u64;
+    let finished = requests.iter().take(done).filter(enrich).count() as u64;
+    (total > 1).then(|| Phase::new(PATHWAYS_PHASE, finished, total))
+}
+
+/// The footer's Stop question, from the step's busy line: "Finding changed
+/// genes…" asks "Stop finding changed genes? It will need to run again."
+pub fn stop_question(words: &str) -> String {
+    let what = words
+        .trim()
+        .trim_end_matches('…')
+        .trim_end_matches("...")
+        .trim_end_matches('.')
+        .trim();
+    let mut chars = what.chars();
+    let what = match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect::<String>(),
+        None => "this step".into(),
+    };
+    format!("Stop {what}? It will need to run again.")
+}
+
+/// The step list's line for the step that runs: "Running", then " · 1m
+/// 12s" once its time shows (`look::motion::time_since`).
+pub const RUNNING: &str = "Running";
+
+/// Whether the Guide is at work: a run, or a step's save.
+pub fn working(q: &Quick) -> bool {
+    q.busy.is_some() || q.guide_draft.is_some()
+}
+
+/// After every change to the session (`update_quick`): work that belongs
+/// to no step (R starting, gene symbols, the report) starts when the Guide
+/// turns busy and ends when it isn't. A step's work is ended by its run
+/// (`guided_run`), since its next run follows a moment later; and Stop
+/// asked goes with the work it asked about.
+pub fn follow_busy(q: &mut Quick, now_ms: i64) {
+    let working = working(q);
+    match &q.work {
+        None if working => {
+            q.work = Some(Work {
+                step: None,
+                started_ms: now_ms,
+                words: q.busy.clone().unwrap_or_default(),
+                session: None,
+            });
+        }
+        Some(work) if !working && work.step.is_none() => q.work = None,
+        _ => {}
+    }
+    if q.work.as_ref().is_none_or(|work| !work.stoppable()) && q.stop == Stop::Asked {
+        q.stop = Stop::No;
+    }
+    if q.work.is_none() {
+        q.phase = None;
+    }
+}
+
+/// The step that runs now, from the Guide's own runs (not the reads' or
+/// images' jobs), with when it started.
+pub fn running_step(q: &Quick) -> Option<(GuidedStepId, i64)> {
+    let work = q.work.as_ref()?;
+    Some((work.step?, work.started_ms))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn a_progress_line_is_a_phase() {
+        assert_eq!(
+            progress_phase("SANDHILL_QUICK_PROGRESS 9 14 Choosing a resolution\n"),
+            Some(Phase::new("Choosing a resolution", 9, 14))
+        );
+        // The last one in a piece of output.
+        assert_eq!(
+            progress_phase(
+                "Choosing a resolution: 1 of 14 tried…\nSANDHILL_QUICK_PROGRESS 1 14 Choosing a resolution\n\
+                 SANDHILL_QUICK_PROGRESS 2 14 Choosing a resolution\nChoosing a resolution: 2 of 14 tried…\n"
+            ),
+            Some(Phase::new("Choosing a resolution", 2, 14))
+        );
+        for bad in [
+            "",
+            "Choosing a resolution: 9 of 14 tried…",
+            "SANDHILL_QUICK_PROGRESS 15 14 Too many",
+            "SANDHILL_QUICK_PROGRESS 0 0 Nothing",
+            "SANDHILL_QUICK_PROGRESS 3 4",
+            "SANDHILL_QUICK_PROGRESS -1 4 Negative",
+            "SANDHILL_QUICK_PROGRESSX 1 4 Joined",
+            "SANDHILL_QUICK_abc:{\"facts\":{}}",
+        ] {
+            assert_eq!(progress_phase(bad), None, "{bad:?}");
+        }
+        let phase = Phase::new("Choosing a resolution", 9, 14);
+        assert_eq!(phase.count(), "9 of 14");
+        assert!(phase.goes_on_in("Choosing a resolution: 10 of 14 tried…"));
+        assert!(!phase.goes_on_in("Checking shuffled data: 1 of 14 tried…"));
+    }
+
+    /// Pathways counts its comparisons: a load and an enrichment each.
+    #[test]
+    fn pathways_count_the_comparisons_enriched() {
+        use sandhill_proto::QuickRequest;
+        let load = |name: &str| QuickRequest::Load {
+            file: format!("results/{name}.tsv"),
+            sheet: None,
+            name: name.into(),
+        };
+        let enrich = |name: &str| QuickRequest::Enrich {
+            table: name.into(),
+            settings: Box::new(sandhill_proto::QuickEnrichSettings {
+                gene: "gene".into(),
+                ids: sandhill_proto::GeneIds::Ensembl,
+                organism: "human".into(),
+                fc: "log2FoldChange".into(),
+                padj: "padj".into(),
+                pvalue: Some("pvalue".into()),
+                cutoffs: sandhill_proto::QuickCutoffs::default(),
+                choices: sandhill_proto::QuickEnrichChoices::default(),
+                comparison: None,
+                object: format!("{name}_go"),
+                tables: vec![format!("{name}_go_terms")],
+                directory: "results".into(),
+                regions: None,
+            }),
+        };
+        let two = vec![
+            load("de_tgfb"),
+            enrich("de_tgfb"),
+            load("de_tgfb_late"),
+            enrich("de_tgfb_late"),
+        ];
+        let at = |done| counted_phase(Some(GuidedStepId::Pathways), &two, done);
+        assert_eq!(at(0), Some(Phase::new(PATHWAYS_PHASE, 0, 2)));
+        assert_eq!(at(1), Some(Phase::new(PATHWAYS_PHASE, 0, 2)));
+        assert_eq!(at(2), Some(Phase::new(PATHWAYS_PHASE, 1, 2)));
+        assert_eq!(at(3), Some(Phase::new(PATHWAYS_PHASE, 1, 2)));
+        // Another step, or one comparison: nothing to count.
+        assert_eq!(counted_phase(Some(GuidedStepId::Changed), &two, 2), None);
+        assert_eq!(counted_phase(None, &two, 2), None);
+        assert_eq!(
+            counted_phase(Some(GuidedStepId::Pathways), &two[..2], 1),
+            None
+        );
+    }
+
+    #[test]
+    fn stop_asks_with_the_steps_own_words() {
+        assert_eq!(
+            stop_question("Finding changed genes…"),
+            "Stop finding changed genes? It will need to run again."
+        );
+        assert_eq!(
+            stop_question("Drawing the plot..."),
+            "Stop drawing the plot? It will need to run again."
+        );
+        assert_eq!(
+            stop_question("Checking the samples…"),
+            "Stop checking the samples? It will need to run again."
+        );
+        assert_eq!(
+            stop_question(""),
+            "Stop this step? It will need to run again."
+        );
+    }
+
+    #[test]
+    fn only_a_steps_run_in_the_guides_session_can_stop() {
+        let work = |step, session: Option<&str>| Work {
+            step,
+            started_ms: 0,
+            words: String::new(),
+            session: session.map(str::to_owned),
+        };
+        assert!(work(Some(GuidedStepId::Changed), Some("s")).stoppable());
+        assert!(!work(None, Some("s")).stoppable());
+        assert!(!work(Some(GuidedStepId::Report), None).stoppable());
+    }
+
+    proptest! {
+        /// The reader takes exactly the lines a script prints, whatever
+        /// the numbers and name, and nothing past the line's rules.
+        #[test]
+        fn progress_lines_read_back(
+            done in 0..10_000_u64,
+            total in 0..10_000_u64,
+            name in "[A-Za-z][A-Za-z ,()-]{0,40}[a-z]",
+            before in "[^\n]{0,30}",
+        ) {
+            let line = format!("{PROGRESS} {done} {total} {name}");
+            let read = progress_phase(&format!("{before}\n{line}\n"));
+            if total > 0 && done <= total {
+                prop_assert_eq!(read, Some(Phase::new(name.trim(), done, total)));
+            } else {
+                prop_assert_eq!(read, None);
+            }
+        }
+
+        /// Any text at all reads as a phase only with its counts in order.
+        #[test]
+        fn any_text_gives_a_sound_phase_or_none(text in "\\PC{0,200}") {
+            if let Some(phase) = progress_phase(&text) {
+                prop_assert!(phase.total > 0 && phase.done <= phase.total);
+                prop_assert!(!phase.name.is_empty());
+            }
+        }
+    }
+}

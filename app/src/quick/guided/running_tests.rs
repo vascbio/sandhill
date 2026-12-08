@@ -1,0 +1,247 @@
+//! The Guide while a step runs (Juanjose, 2026-12-07, Q925–Q927,
+//! `docs/design/running-indicator-plan.md`): the footer's spinner, its time
+//! from 3 seconds and "last time", Stop asked in the row, Stopping… and
+//! Stopped after, the step list's "Running", and a counted phase's bar.
+//! Drawn without a window, from a made-up human bulk RNA-seq analysis.
+
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use nsh_core::prelude::*;
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+use sandhill_proto::{
+    GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep, GuidedStepId,
+};
+
+use super::running::{Phase, Stop, Work};
+use super::stopped::Halted;
+use super::view::{Shown, footer_view, rail_run};
+use crate::quick::Quick;
+use crate::workbench::{Workbench, now_ms};
+
+const LIMIT: Duration = Duration::from_secs(10);
+const SESSION: &str = "guide-r";
+
+fn analysis() -> GuidedAnalysis {
+    let kind = GuidedKind::BulkRnaseq;
+    GuidedAnalysis {
+        figure_colours: None,
+        reads: None,
+        language: GuidedLanguage::R,
+        version: 1,
+        kind,
+        name: "Lung fibroblasts, TGF-β".into(),
+        inputs: Vec::new(),
+        imaging: None,
+        geo_symbol_package: None,
+        steps: kind
+            .steps_in(GuidedLanguage::R)
+            .iter()
+            .map(|id| GuidedStep {
+                status: GuidedStatus::Done,
+                last_run_ms: (*id == GuidedStepId::Changed).then_some(112_000),
+                ..GuidedStep::new(*id)
+            })
+            .collect(),
+        report_file: None,
+        report_sha256: None,
+        design: None,
+    }
+}
+
+fn changed_running(since_ms: i64) -> Quick {
+    Quick {
+        analysis: Some(analysis()),
+        loaded_in: Some(SESSION.into()),
+        busy: Some("Finding changed genes…".into()),
+        running: Some((SESSION.into(), Some(GuidedStepId::Changed))),
+        step_open: Some(GuidedStepId::Changed),
+        work: Some(Work {
+            step: Some(GuidedStepId::Changed),
+            started_ms: now_ms() - since_ms,
+            words: "Finding changed genes…".into(),
+            session: Some(SESSION.into()),
+        }),
+        ..Quick::default()
+    }
+}
+/// The case the next app draws, made on the engine's thread; the tests
+/// take turns ([`SERIAL`]).
+static CASE: Mutex<Option<fn() -> Quick>> = Mutex::new(None);
+static SERIAL: Mutex<()> = Mutex::new(());
+
+#[component]
+fn Footer() -> impl IntoElement {
+    let wb = Workbench::new("local".into());
+    let make = CASE.lock().unwrap().take().expect("a case");
+    let q = make();
+    let analysis = q.analysis.clone().unwrap();
+    let open = q.step_open.unwrap();
+    let step = analysis
+        .steps
+        .iter()
+        .find(|s| s.id == open)
+        .unwrap()
+        .clone();
+    let shown = Shown {
+        wb: wb.clone(),
+        q,
+        analysis,
+        links: Default::default(),
+        sc: Default::default(),
+        editor: 1058.0,
+    };
+    let run = rail_run(&shown, GuidedStepId::Changed);
+    view()
+        .size_full()
+        .child(footer_view(&shown, &step))
+        .child(text(format!("rail {run:?}")).test_id("rail-run"))
+}
+
+fn draw(make: fn() -> Quick) -> (Headless, MutexGuard<'static, ()>) {
+    let turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    *CASE.lock().unwrap() = Some(make);
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<Footer>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1058.0), px(200.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within("id:guided-footer", LIMIT).unwrap();
+    (app, turn)
+}
+
+fn texts(app: &Headless) -> String {
+    app.screen().texts().join("|")
+}
+
+fn has_id(app: &Headless, id: &str) -> bool {
+    app.screen().matches(&format!("id:{id}")).unwrap()
+}
+
+/// A step that runs: the spinner, never the warning triangle; its line,
+/// the time so far and last time; Stop; the step list says it runs.
+#[test]
+fn a_running_step_shows_the_spinner_its_time_last_time_and_stop() {
+    let (app, _turn) = draw(|| changed_running(72_000));
+    let all = texts(&app);
+    assert!(all.contains("Finding changed genes…"), "{all}");
+    assert!(all.contains(" · 1m 12s so far"), "{all}");
+    assert!(all.contains(" · last time 1m 52s"), "{all}");
+    assert!(has_id(&app, "spinner"), "{all}");
+    assert!(has_id(&app, "guided-stop"), "{all}");
+    assert!(!has_id(&app, "guided-continue"), "{all}");
+    assert!(all.contains("rail Since("), "{all}");
+}
+
+/// The 3-second rule: a step just started shows no time yet.
+#[test]
+fn the_time_waits_three_seconds() {
+    let (app, _turn) = draw(|| changed_running(500));
+    let all = texts(&app);
+    assert!(all.contains("Finding changed genes…"), "{all}");
+    assert!(!all.contains("so far"), "{all}");
+    assert!(all.contains(" · last time 1m 52s"), "{all}");
+}
+
+#[test]
+fn stop_is_asked_in_the_row() {
+    let (app, _turn) = draw(|| Quick {
+        stop: Stop::Asked,
+        ..changed_running(72_000)
+    });
+    let all = texts(&app);
+    assert!(
+        all.contains("Stop finding changed genes? It will need to run again."),
+        "{all}"
+    );
+    assert!(has_id(&app, "guided-stop-cancel"));
+    assert!(has_id(&app, "guided-stop-confirm"));
+    assert!(!has_id(&app, "spinner"));
+}
+
+#[test]
+fn stopping_waits_for_r_without_stop() {
+    let (app, _turn) = draw(|| Quick {
+        stop: Stop::Stopping,
+        ..changed_running(72_000)
+    });
+    let all = texts(&app);
+    assert!(all.contains("Stopping…"), "{all}");
+    assert!(!all.contains("so far"), "{all}");
+    assert!(has_id(&app, "spinner"));
+    assert!(!has_id(&app, "guided-stop"));
+}
+
+/// Stopped: the spinner stops, the line says so, the step runs again.
+#[test]
+fn a_stopped_step_says_after_how_long() {
+    let (app, _turn) = draw(|| Quick {
+        busy: None,
+        running: None,
+        work: None,
+        halted: Some(Halted {
+            step: GuidedStepId::Changed,
+            after_ms: 72_000,
+        }),
+        ..changed_running(0)
+    });
+    let all = texts(&app);
+    assert!(
+        all.contains("Stopped after 1m 12s. Run it again to continue."),
+        "{all}"
+    );
+    assert!(!has_id(&app, "spinner"), "{all}");
+    assert!(all.contains("rail No"), "{all}");
+}
+
+/// Work that belongs to no step: the spinner and its line, no Stop, and
+/// no step turns in the list.
+#[test]
+fn work_of_no_step_has_no_stop() {
+    let (app, _turn) = draw(|| Quick {
+        busy: Some("Starting R…".into()),
+        work: Some(Work {
+            step: None,
+            started_ms: now_ms() - 12_000,
+            words: "Starting R…".into(),
+            session: None,
+        }),
+        ..changed_running(72_000)
+    });
+    let all = texts(&app);
+    assert!(all.contains("Starting R…"), "{all}");
+    assert!(all.contains(" · 12s so far"), "{all}");
+    assert!(has_id(&app, "spinner"));
+    assert!(!has_id(&app, "guided-stop"));
+    assert!(all.contains("rail No"), "{all}");
+}
+
+/// A counted phase: its name, a thin bar and "9 of 14".
+#[test]
+fn a_counted_phase_has_a_thin_bar() {
+    let (app, _turn) = draw(|| Quick {
+        phase: Some(Phase::new("Choosing a resolution", 9, 14)),
+        ..changed_running(130_000)
+    });
+    let all = texts(&app);
+    assert!(all.contains("Choosing a resolution"), "{all}");
+    assert!(all.contains("9 of 14"), "{all}");
+    assert!(all.contains(" · 2m 10s so far"), "{all}");
+    assert!(has_id(&app, "progress-bar"), "{all}");
+}
+
+/// A run that failed: the problem keeps its triangle, nothing turns.
+#[test]
+fn a_failed_run_stops_the_spinner() {
+    let (app, _turn) = draw(|| Quick {
+        busy: None,
+        running: None,
+        work: None,
+        error: Some("DESeq2 couldn't fit the model.".into()),
+        ..changed_running(0)
+    });
+    let all = texts(&app);
+    assert!(all.contains("DESeq2 couldn't fit the model."), "{all}");
+    assert!(!has_id(&app, "spinner"), "{all}");
+    assert!(all.contains("rail No"), "{all}");
+}

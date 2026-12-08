@@ -114,6 +114,20 @@ impl Work {
         }
     }
 
+    /// The step whose page runs it, for the step list's spinner; none for
+    /// making the tools, which every step waits for.
+    pub fn step(self) -> Option<GuidedStepId> {
+        Some(match self {
+            Work::Tools => return None,
+            Work::Read => GuidedStepId::Images,
+            Work::Quality | Work::Calibrate => GuidedStepId::ImageQuality,
+            Work::Trial | Work::Find => GuidedStepId::FindCells,
+            Work::Compare => GuidedStepId::CompareGroups,
+            Work::Report => GuidedStepId::Report,
+            Work::Areas | Work::Tissue => GuidedStepId::PositiveAreas,
+        })
+    }
+
     pub fn from_title(title: &str) -> Option<Work> {
         [
             Work::Tools,

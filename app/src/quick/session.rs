@@ -41,7 +41,8 @@ impl Workbench {
         if self.quick.with_untracked(Option::is_some) {
             self.quick.update(|q| {
                 if let Some(q) = q {
-                    f(q)
+                    f(q);
+                    crate::quick::guided::running::follow_busy(q, crate::workbench::now_ms());
                 }
             });
         }

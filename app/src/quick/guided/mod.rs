@@ -13,11 +13,14 @@ pub mod images;
 pub mod links;
 pub mod reads;
 pub mod run;
+pub mod running;
 pub mod stopped;
 pub mod view;
 
 #[cfg(test)]
 mod notes_column_tests;
+#[cfg(test)]
+mod running_tests;
 #[cfg(test)]
 mod state_tests;
 

@@ -198,7 +198,10 @@ impl Workbench {
     }
 
     /// A Python step's printed line becomes the footer's busy line while
-    /// it runs (R keeps its fixed lines).
+    /// it runs (R keeps its fixed lines); from R and Python alike, a
+    /// `SANDHILL_QUICK_PROGRESS` line counts a phase, with its thin bar,
+    /// which goes when a line of another phase comes (Juanjose,
+    /// 2026-12-07, Q927).
     pub fn guided_progress(&self, event: &Event) {
         if event.msg_type != "stream" || event.content["name"] != "stdout" {
             return;
@@ -206,16 +209,31 @@ impl Workbench {
         let Some(text) = event.content["text"].as_str() else {
             return;
         };
-        let follows = self
+        let Some(python) = self
             .with_quick_untracked(|q| {
-                q.busy.is_some()
-                    && q.loaded_in.as_deref() == Some(event.session.as_str())
-                    && q.analysis.as_ref().is_some_and(is_python)
+                (q.busy.is_some() && q.loaded_in.as_deref() == Some(event.session.as_str()))
+                    .then(|| q.analysis.as_ref().is_some_and(is_python))
             })
-            .unwrap_or(false);
-        if follows && let Some(line) = progress_line(text) {
-            self.update_quick(|q| q.progress = Some(line));
+            .flatten()
+        else {
+            return;
+        };
+        let line = python.then(|| progress_line(text)).flatten();
+        let phase = crate::quick::guided::running::progress_phase(text);
+        if line.is_none() && phase.is_none() {
+            return;
         }
+        self.update_quick(|q| {
+            if let Some(line) = line {
+                if q.phase.as_ref().is_some_and(|p| !p.goes_on_in(&line)) {
+                    q.phase = None;
+                }
+                q.progress = Some(line);
+            }
+            if phase.is_some() {
+                q.phase = phase;
+            }
+        });
     }
 
     // ---- Change… --------------------------------------------------------------

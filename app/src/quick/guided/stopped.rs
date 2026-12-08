@@ -57,6 +57,43 @@ impl Stopped {
     }
 }
 
+/// A step stopped with the footer's Stop (Juanjose, 2026-12-07, Q925): an
+/// interrupted run comes back as an error, which this tells apart. The
+/// step's scripts write each file whole (to a temporary, then renamed),
+/// but one after another, so a stop can leave some of its files new and
+/// others old: the step is out of date, and nothing says the last results
+/// were kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Halted {
+    pub step: GuidedStepId,
+    /// How long it had run, in milliseconds.
+    pub after_ms: i64,
+}
+
+impl Halted {
+    /// Whether `id`'s footer and page say so.
+    pub fn shows_on(self, id: GuidedStepId) -> bool {
+        self.step == id
+    }
+
+    /// The footer's line: "Stopped after 1m 12s. Run it again to continue."
+    pub fn footer(self) -> String {
+        format!(
+            "Stopped after {}. Run it again to continue.",
+            crate::units::duration(self.after_ms)
+        )
+    }
+
+    /// The step's page: what stopping did to its files.
+    pub fn page(self) -> String {
+        format!(
+            "You stopped this step after {}, before it finished. Some of its files may \
+             already be new and others not, so run it again before using its results.",
+            crate::units::duration(self.after_ms)
+        )
+    }
+}
+
 /// A guided run, as Run pressed it.
 type Run = Box<dyn FnOnce(&Workbench)>;
 
@@ -173,6 +210,80 @@ impl Workbench {
         true
     }
 
+    /// The footer's Stop: asked in its row first (`asked`), or the
+    /// question's Cancel (Juanjose, 2026-12-07, Q925).
+    pub fn guided_stop_ask(&self, asked: bool) {
+        self.update_quick(|q| {
+            if asked && q.work.as_ref().is_some_and(super::running::Work::stoppable) {
+                q.stop = super::running::Stop::Asked;
+            } else if q.stop == super::running::Stop::Asked {
+                q.stop = super::running::Stop::No;
+            }
+        });
+    }
+
+    /// The question's red Stop: interrupts the step's request in the
+    /// Guide's R or Python ("Stopping…" until it answers); the run then
+    /// ends as stopped (`guided_halted`), and a step's next run doesn't
+    /// start.
+    pub fn guided_stop(&self) {
+        let Some(session) = self
+            .with_quick_untracked(|q| {
+                q.work
+                    .as_ref()
+                    .filter(|work| work.stoppable())
+                    .and_then(|work| work.session.clone())
+            })
+            .flatten()
+        else {
+            return;
+        };
+        self.update_quick(|q| q.stop = super::running::Stop::Stopping);
+        if let Some(daemon) = self.daemon() {
+            daemon.fire(Call::Interrupt { session });
+        }
+    }
+
+    /// A step's run ended because of Stop: it says "Stopped after 1m
+    /// 12s", and it is out of date, with the steps after it, since some of
+    /// its files may be new (`Halted`).
+    pub(crate) fn guided_halted(&self) {
+        let now = crate::workbench::now_ms();
+        let mut halted = None;
+        self.update_quick(|q| {
+            let work = q.work.take();
+            q.busy = None;
+            q.running = None;
+            q.progress = None;
+            q.phase = None;
+            q.stop = super::running::Stop::No;
+            q.error = None;
+            q.problem = None;
+            q.missing_packages.clear();
+            if let Some(work) = work
+                && let Some(step) = work.step
+            {
+                q.halted = Some(Halted {
+                    step,
+                    after_ms: now - work.started_ms,
+                });
+                halted = Some(step);
+            }
+        });
+        let Some(id) = halted else {
+            return;
+        };
+        self.guide.figures.invalidate(id);
+        self.guided_update(|analysis| {
+            if let Some(step) = super::step_mut(analysis, id)
+                && super::finished(step.status)
+            {
+                step.status = sandhill_proto::GuidedStatus::OutOfDate;
+            }
+            super::outdate_after(analysis, id);
+        });
+    }
+
     /// Whether the daemon has ended `session`, after a guided run in it
     /// failed.
     pub(crate) async fn guided_session_gone(&self, session: &str) -> bool {
@@ -218,6 +329,26 @@ mod tests {
             "R stopped before this step finished. Nothing already saved was changed. \
              Run the step again to start R and finish it."
         );
+    }
+
+    #[test]
+    fn a_step_you_stopped_says_how_long_it_ran_and_to_run_it_again() {
+        let halted = Halted {
+            step: GuidedStepId::Changed,
+            after_ms: 72_000,
+        };
+        assert_eq!(
+            halted.footer(),
+            "Stopped after 1m 12s. Run it again to continue."
+        );
+        assert_eq!(
+            halted.page(),
+            "You stopped this step after 1m 12s, before it finished. Some of its files may \
+             already be new and others not, so run it again before using its results."
+        );
+        assert!(!halted.page().contains("Nothing already saved was changed"));
+        assert!(halted.shows_on(GuidedStepId::Changed));
+        assert!(!halted.shows_on(GuidedStepId::Pathways));
     }
 
     #[test]

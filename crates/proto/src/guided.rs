@@ -672,6 +672,12 @@ pub struct GuidedStep {
     /// step's samples, cells kept, clusters and top markers.
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub facts: serde_json::Value,
+    /// How long its last finished run took, in milliseconds: the Guide's
+    /// footer says "last time 1m 52s" while it runs again (Juanjose,
+    /// 2026-12-07, Q925). None for a step never finished in the app since,
+    /// and in analyses saved before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_ms: Option<u64>,
 }
 
 impl GuidedStep {
@@ -687,6 +693,7 @@ impl GuidedStep {
             methods: None,
             left_out: Vec::new(),
             facts: serde_json::Value::Null,
+            last_run_ms: None,
         }
     }
 

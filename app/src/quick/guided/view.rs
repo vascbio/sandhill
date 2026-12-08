@@ -1170,7 +1170,65 @@ pub(super) fn atac_later_rows(p: &Palette, one: bool, first: usize) -> impl Iter
         })
 }
 
+/// How a step runs, for its line in the step list (Juanjose, 2026-12-07,
+/// Q925 A).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RailRun {
+    No,
+    /// The Guide's own run of the step, since then: "Running · 1m 12s".
+    Since(i64),
+    /// A step with its own running state (counting the reads, the full
+    /// pipeline, finding the peaks, the images' jobs), which keeps its own
+    /// line ("Sample 5 of 12 · counting").
+    Own,
+}
+
+/// Whether step `id` runs: the Guide's run of it (not work that belongs
+/// to no step, such as a plot drawn again), else its own running state.
+pub(crate) fn rail_run(s: &Shown, id: GuidedStepId) -> RailRun {
+    let q = &s.q;
+    let working = super::running::working(q) || q.stop == super::running::Stop::Stopping;
+    if working
+        && let Some((step, since)) = super::running::running_step(q)
+        && step == id
+    {
+        return RailRun::Since(since);
+    }
+    if own_running(s) == Some(id) {
+        return RailRun::Own;
+    }
+    RailRun::No
+}
+
+/// The step whose own job runs: counting the reads (Count the reads, or
+/// Find the peaks for ATAC-seq's pipeline), or an images page's job.
+fn own_running(s: &Shown) -> Option<GuidedStepId> {
+    if images::is_images(&s.analysis) {
+        return s
+            .wb
+            .guide
+            .images
+            .with(|g| g.running.as_ref().and_then(|r| r.work.step()));
+    }
+    if !reads::is_reads(&s.analysis) && s.analysis.kind != GuidedKind::BulkAtacseq {
+        return None;
+    }
+    s.wb.guide.reads.with(|r| {
+        if r.pipeline.running() {
+            Some(if s.analysis.kind == GuidedKind::BulkAtacseq {
+                GuidedStepId::FindPeaks
+            } else {
+                GuidedStepId::CountReads
+            })
+        } else {
+            r.running().then_some(GuidedStepId::CountReads)
+        }
+    })
+}
+
 /// A step's line: its mark, number and name, then what it found or is for.
+/// While it runs, the working spinner is its mark, and the Guide's own run
+/// says "Running · 1m 12s" (Juanjose, 2026-12-07, Q925 A).
 fn step_row(
     s: &Shown,
     ix: usize,
@@ -1180,7 +1238,14 @@ fn step_row(
     summary: String,
 ) -> View {
     let p = gp();
+    let run = rail_run(s, step.id);
     let mark: View = match step.status {
+        _ if run != RailRun::No => view()
+            .size(move || px(look::icon()))
+            .items_center()
+            .justify_center()
+            .test_id("guided-step-running")
+            .child(look::motion::spinner(look::icon_small)),
         GuidedStatus::Done => view().child(icon("step.done", look::icon, p.ok)),
         GuidedStatus::Warning => view().child(icon("warning", look::icon, p.warn)),
         GuidedStatus::OutOfDate => view().child(icon("refresh", look::icon, p.muted)),
@@ -1206,11 +1271,21 @@ fn step_row(
         .min_w(px(0.0))
         .child(bold(format!("{} {}", ix + 1, name)).number_of_lines(1));
     if !narrow {
-        text_col = text_col.flex_1().child(
-            line(summary, p.muted)
-                .number_of_lines(2)
-                .text_overflow(nsh_core::EllipsizeMode::Tail),
-        );
+        text_col = text_col.flex_1().child(match run {
+            RailRun::Since(since) => view()
+                .flex_row()
+                .test_id("guided-step-running-line")
+                .child(line(super::running::RUNNING.to_string(), p.muted).number_of_lines(1))
+                .child(
+                    look::motion::time_since(move || Some(since), |t| format!(" · {t}"))
+                        .text_color(p.muted),
+                ),
+            _ => view().child(
+                line(summary, p.muted)
+                    .number_of_lines(2)
+                    .text_overflow(nsh_core::EllipsizeMode::Tail),
+            ),
+        });
     }
     let mut r = view()
         .flex_row()
@@ -1436,6 +1511,9 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     body = body.children(input_problems(s));
     if let Some(stopped) = q.stopped.filter(|stopped| stopped.shows_on(id)) {
         body = body.child(line(stopped.page(), p.err).max_w(px(GUIDE_PROSE)));
+    } else if let Some(halted) = q.halted.filter(|halted| halted.shows_on(id)) {
+        // Stopped with Stop: no error, but its files may be half new.
+        body = body.child(line(halted.page(), p.muted).max_w(px(GUIDE_PROSE)));
     } else if let Some(error) = &q.error {
         body = body.child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE)));
     }
@@ -2534,12 +2612,28 @@ pub(crate) fn preview(s: &Shown, id: GuidedStepId) -> View {
 
 // ---- The footer --------------------------------------------------------------
 
+/// What a running footer shows beside the working spinner (Juanjose,
+/// 2026-12-07, Q925 C): its line, the time so far from `since` (after 3
+/// seconds), the step's "last time", Stop, and a counted phase's bar.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FooterRunning {
+    pub since: Option<i64>,
+    pub last_ms: Option<u64>,
+    pub stop: bool,
+    pub phase: Option<super::running::Phase>,
+}
+
 /// What the footer works out from the step: its line and what its buttons
 /// may do.
 struct FooterState {
     message: String,
     mark: &'static str,
     color: AdaptiveColor,
+    /// Running, not a problem: the spinner, never the warning triangle,
+    /// which stays for problems.
+    running: Option<FooterRunning>,
+    /// Stop asked in the row: its question.
+    asking: Option<String>,
     ready_before: bool,
     ready: bool,
     skip: bool,
@@ -2643,12 +2737,15 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         .stopped
         .filter(|stopped| stopped.shows_on(id))
         .map(|stopped| stopped.footer());
-    let problem = stopped
+    // What is wrong first; then what runs, which is no problem (the
+    // spinner, not the triangle); then why the step can't run yet; last,
+    // waiting for R or Python, also running.
+    let early = stopped
         .or(error)
         .or_else(|| s.links.status_error.clone())
-        .or_else(|| s.links.status.missing.first().map(|input| input.message()))
-        .or(busy_line)
-        .or_else(|| blocked.clone())
+        .or_else(|| s.links.status.missing.first().map(|input| input.message()));
+    let late = blocked
+        .clone()
         .or_else(|| {
             (id == GuidedStepId::Samples && !single_cell && reads::waits_for_counts(analysis, id))
                 .then(|| reads::words::SAMPLES_WAITING.into())
@@ -2666,18 +2763,53 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             } else {
                 None
             }
-        })
-        .or_else(|| {
-            (busy && q.loaded_in.is_none()).then(|| {
-                if python {
-                    sc::python::WAITING.into()
-                } else {
-                    "Waiting for R.".into()
-                }
-            })
         });
+    let waiting = (busy && q.loaded_in.is_none()).then(|| {
+        if python {
+            sc::python::WAITING.into()
+        } else {
+            "Waiting for R.".into()
+        }
+    });
+    let stopping = q.stop == super::running::Stop::Stopping;
+    let busy_line = if stopping {
+        Some("Stopping…".to_string())
+    } else {
+        busy_line
+    };
+    // A step stopped with Stop says so before why it can't run yet.
+    let halted = q.halted.filter(|halted| halted.shows_on(id));
+    let (problem, running_line) = match (early, busy_line) {
+        (Some(problem), _) => (Some(problem), None),
+        (None, Some(line)) => (None, Some(line)),
+        (None, None) if halted.is_some() => (None, None),
+        (None, None) => match late {
+            Some(problem) => (Some(problem), None),
+            None => (None, waiting),
+        },
+    };
+    let work = q.work.as_ref();
+    let running = running_line.as_ref().map(|_| FooterRunning {
+        since: (!stopping).then(|| work.map(|w| w.started_ms)).flatten(),
+        last_ms: work
+            .and_then(|w| w.step)
+            .and_then(|step_id| super::step(analysis, step_id))
+            .and_then(|s| s.last_run_ms)
+            .filter(|_| !stopping),
+        stop: !stopping && work.is_some_and(super::running::Work::stoppable),
+        phase: q.phase.clone().filter(|_| !stopping),
+    });
+    let asking = (q.stop == super::running::Stop::Asked)
+        .then(|| work.filter(|w| w.stoppable()))
+        .flatten()
+        .map(|w| super::running::stop_question(&w.words));
+    let halted = halted.filter(|_| running.is_none());
     let (message, mark, color) = if let Some(problem) = &problem {
         (problem.clone(), "warning", p.warn)
+    } else if let Some(line) = running_line {
+        (line, "spinner", p.busy)
+    } else if let Some(halted) = halted {
+        (halted.footer(), "refresh", p.muted)
     } else if id == GuidedStepId::Report {
         if ready {
             ("Report written".into(), "step.done", p.ok)
@@ -2699,6 +2831,8 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         message,
         mark,
         color,
+        running,
+        asking,
         ready_before,
         ready,
         skip,
@@ -2712,6 +2846,145 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             || stopped_for_python,
         open_ready: blocked.is_some() || stopped_for_python,
     }
+}
+
+/// The footer's bar, under the open step.
+fn footer_frame() -> View {
+    let p = gp();
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .min_h(move || px(look::row()))
+        .gap(px(look::GAP_8))
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y))
+        .bg(p.chrome)
+        .border_t(px(1.0))
+        .border_t_color(p.glass_edge)
+        .test_id("guided-footer")
+}
+
+/// A counted phase's bar in the running footer: as wide as the drawings'
+/// (`docs/design/ui/running-indicator/bars-c`).
+pub const GUIDE_PHASE_BAR: f32 = 160.0;
+
+/// The footer while the Guide works (Juanjose, 2026-12-07, Q925 C and
+/// Q927): the working spinner, its line ("Finding changed genes…", or a
+/// counted phase's name, its bar and "9 of 14"), " · 1m 12s so far" from 3
+/// seconds, " · last time 1m 52s" in grey for a step that ran before, and
+/// Stop for a step's run. Nothing else is offered meanwhile.
+fn running_footer(wb: &Workbench, line: String, running: FooterRunning) -> View {
+    let p = gp();
+    let since = running.since;
+    let time = look::motion::time_since(move || since, |t| format!(" · {t} so far"))
+        .test_id("guided-footer-time");
+    let last = running.last_ms.map(|ms| {
+        line_text(format!(
+            " · last time {}",
+            crate::units::duration(ms as i64)
+        ))
+        .text_color(p.muted)
+        .tabular_nums()
+        .flex_shrink_0()
+        .test_id("guided-footer-last")
+    });
+    let words = match &running.phase {
+        Some(phase) => view()
+            .flex_row()
+            .items_center()
+            .min_w(px(0.0))
+            .gap(px(look::GAP_8))
+            .child(
+                t(phase.name.clone())
+                    .number_of_lines(1)
+                    .text_overflow(nsh_core::EllipsizeMode::Tail)
+                    .min_w(px(0.0))
+                    .test_id("guided-footer-message"),
+            )
+            .child(
+                view()
+                    .w(px(GUIDE_PHASE_BAR))
+                    .flex_shrink_0()
+                    .child(look::progress_bar(phase.done, phase.total)),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .flex_shrink_0()
+                    .child(
+                        line_text(phase.count())
+                            .tabular_nums()
+                            .test_id("guided-footer-count"),
+                    )
+                    .child(time),
+            ),
+        None => view()
+            .flex_row()
+            .items_center()
+            .min_w(px(0.0))
+            .child(
+                t(line)
+                    .number_of_lines(1)
+                    .text_overflow(nsh_core::EllipsizeMode::Tail)
+                    .flex_shrink(1.0)
+                    .min_w(px(0.0))
+                    .test_id("guided-footer-message"),
+            )
+            .child(time)
+            .children(last),
+    };
+    let mut bar = footer_frame()
+        .child(look::motion::spinner(look::icon_small))
+        .child(view().flex_1().min_w(px(0.0)).child(words));
+    if running.stop {
+        let wb = wb.clone();
+        bar = bar.child(
+            small_button("Stop", Kind::Plain, true, move || wb.guided_stop_ask(true))
+                .test_id("guided-stop"),
+        );
+    }
+    bar
+}
+
+/// Stop asked in the footer's row: "Stop finding changed genes? It will
+/// need to run again.", Cancel, then the red Stop (Escape is Cancel).
+fn stop_row(wb: &Workbench, question: String) -> View {
+    let p = gp();
+    let cancel = wb.clone();
+    look::on_escape(move || cancel.guided_stop_ask(false));
+    let (cancel, stop) = (wb.clone(), wb.clone());
+    footer_frame()
+        .child(view().child(icon("warning", look::icon_small, p.warn)))
+        .child(
+            t(question)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .flex_1()
+                .min_w(px(0.0))
+                .test_id("guided-footer-message"),
+        )
+        .child(
+            small_button("Cancel", Kind::Plain, true, move || {
+                cancel.guided_stop_ask(false)
+            })
+            .test_id("guided-stop-cancel"),
+        )
+        .child(
+            small_button("Stop", Kind::Danger, true, move || stop.guided_stop())
+                .test_id("guided-stop-confirm"),
+        )
+}
+
+/// One line of the footer's words, in its text.
+fn line_text(s: String) -> Text {
+    t(s).number_of_lines(1)
+}
+
+/// The open step's footer, as drawn (the running tests draw it alone).
+#[cfg(test)]
+pub(crate) fn footer_view(s: &Shown, step: &GuidedStep) -> View {
+    footer(s, step)
 }
 
 fn footer(s: &Shown, step: &GuidedStep) -> View {
@@ -2752,6 +3025,8 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
         message,
         mark,
         color,
+        running,
+        asking,
         ready_before,
         ready,
         skip,
@@ -2759,6 +3034,14 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
         run_blocked,
         open_ready,
     } = footer_state(s, step);
+    // Stop asked in the row, as on the reads and images pages: Cancel,
+    // then the red Stop; Escape is Cancel.
+    if let Some(question) = asking {
+        return stop_row(&s.wb, question);
+    }
+    if let Some(running) = running {
+        return running_footer(&s.wb, message, running);
+    }
     let mark: View = if mark == "circle" {
         view()
             .size(move || px(look::icon_small()))
@@ -2768,27 +3051,14 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     } else {
         view().child(icon(mark, look::icon_small, color))
     };
-    let mut bar = view()
-        .flex_row()
-        .items_center()
-        .flex_none()
-        .min_h(move || px(look::row()))
-        .gap(px(look::GAP_8))
-        .px(px(look::PANE_PAD_X))
-        .py(px(look::PANE_PAD_Y))
-        .bg(p.chrome)
-        .border_t(px(1.0))
-        .border_t_color(p.glass_edge)
-        .test_id("guided-footer")
-        .child(mark)
-        .child(
-            t(message)
-                .number_of_lines(1)
-                .text_overflow(nsh_core::EllipsizeMode::Tail)
-                .flex_1()
-                .min_w(px(0.0))
-                .test_id("guided-footer-message"),
-        );
+    let mut bar = footer_frame().child(mark).child(
+        t(message)
+            .number_of_lines(1)
+            .text_overflow(nsh_core::EllipsizeMode::Tail)
+            .flex_1()
+            .min_w(px(0.0))
+            .test_id("guided-footer-message"),
+    );
     if ready_before && let Some(change) = change_button(s, step, busy) {
         bar = bar.child(change);
     }

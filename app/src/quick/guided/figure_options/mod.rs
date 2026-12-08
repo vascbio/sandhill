@@ -27,6 +27,8 @@ use crate::workbench::Workbench;
 const PAUSE: Duration = Duration::from_millis(500);
 /// How often a waiting preview looks whether R is free.
 const WAIT: Duration = Duration::from_millis(400);
+/// Figures drawn again after Options…, counted by those drawn (Q927).
+pub const REDRAW_PHASE: &str = "Drawing the figures again";
 
 /// Which colour a swatch sets: a change colour, or the `n`-th group's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -858,7 +860,8 @@ impl Workbench {
     }
 
     /// Draws `figures` again in their steps, one after another, saying
-    /// "Drawing the figures again: 2 of 3…", and records each as drawn.
+    /// "Drawing the figures again: 2 of 3…" (a counted phase in the footer),
+    /// and records each as drawn.
     pub fn guided_redraw_figures(&self, figures: Vec<(GuidedStepId, QuickRequest)>) {
         if figures.is_empty() {
             return;
@@ -878,6 +881,15 @@ impl Workbench {
             for (at, (id, request)) in figures.into_iter().enumerate() {
                 wb.update_quick(|q| {
                     q.busy = Some(format!("Drawing the figures again: {} of {total}…", at + 1));
+                    // Counted, with its thin bar, by the figures drawn
+                    // (Juanjose, 2026-12-07, Q927).
+                    q.phase = (total > 1).then(|| {
+                        crate::quick::guided::running::Phase::new(
+                            REDRAW_PHASE,
+                            at as u64,
+                            total as u64,
+                        )
+                    });
                 });
                 let run = daemon
                     .call::<QuickResult>(Call::QuickRun {

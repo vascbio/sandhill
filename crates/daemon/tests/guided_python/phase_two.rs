@@ -220,11 +220,18 @@ assert not network_attempts, network_attempts
     timeout(Duration::from_secs(10), async {
         let mut saw_real = false;
         let mut saw_null = false;
-        while !saw_real || !saw_null {
+        // The Guide's thin bar reads these (2026-12-07, Q927).
+        let mut counted_real = false;
+        let mut counted_null = false;
+        while !saw_real || !saw_null || !counted_real || !counted_null {
             let event = daemon.client.next_event().await.unwrap();
             if let Some(text) = event.content["text"].as_str() {
                 saw_real |= text.contains("Choosing a resolution: 6 of 14 tried…");
                 saw_null |= text.contains("Checking shuffled data: 14 of 14 tried…");
+                counted_real |=
+                    text.contains("SANDHILL_QUICK_PROGRESS 6 14 Choosing a resolution");
+                counted_null |=
+                    text.contains("SANDHILL_QUICK_PROGRESS 14 14 Checking shuffled data");
             }
         }
     })

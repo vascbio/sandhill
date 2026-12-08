@@ -259,6 +259,15 @@ pub struct Quick {
     pub stopped: Option<guided::stopped::Stopped>,
     /// The run waiting for the Guide's kernel to start again.
     pub rerun: Option<guided::stopped::Rerun>,
+    /// What the Guide is working on now and since when (`guided::running`):
+    /// the footer's time, the step list's running step and Stop.
+    pub work: Option<guided::running::Work>,
+    /// Stop, asked in the footer's row or sent.
+    pub stop: guided::running::Stop,
+    /// The step stopped with Stop, and after how long (`guided::stopped`).
+    pub halted: Option<guided::stopped::Halted>,
+    /// A counted phase of the running step, with its thin bar.
+    pub phase: Option<guided::running::Phase>,
     /// The Python a Python analysis runs in (`single_cell::python`).
     pub python: single_cell::python::PythonUse,
     /// R or its kernel is missing: Welcome → R and Python sets it up.

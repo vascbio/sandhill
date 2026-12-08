@@ -19,6 +19,8 @@ class ResolutionProgress(io.StringIO):
             self.completed[phase] += 1
             label = "Choosing a resolution" if phase == "real" else "Checking shuffled data"
             self.progress(f"{label}: {self.completed[phase]} of {len(RESOLUTIONS)} tried…")
+            # The Guide's thin bar for the phase (Juanjose, 2026-12-07, Q927).
+            self.progress(f"SANDHILL_QUICK_PROGRESS {self.completed[phase]} {len(RESOLUTIONS)} {label}")
         return super().write(text)
 
 

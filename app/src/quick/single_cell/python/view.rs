@@ -166,6 +166,12 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
 fn stopped(s: &Shown, id: GuidedStepId, doublets: bool) -> Option<View> {
     let p = gp();
     let q = &s.q;
+    // Stopped with Stop (`guided::stopped::Halted`): no error, in grey.
+    if q.stopped.is_none()
+        && let Some(halted) = q.halted.filter(|halted| halted.shows_on(id))
+    {
+        return Some(column().child(line(halted.page(), p.muted).max_w(px(GUIDE_PROSE))));
+    }
     let (text, offer) = if let Some(halted) = q.stopped.filter(|halted| halted.shows_on(id)) {
         // Python itself stopped while the step ran (`guided::stopped`).
         (halted.page(), false)

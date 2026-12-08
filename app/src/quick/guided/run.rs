@@ -14,6 +14,7 @@ use sandhill_proto::{
 };
 
 use super::links;
+use super::running::{Stop, Work};
 use super::*;
 use crate::quick::pathways::{
     enrich_request, enrich_runs, found_any, plot_request, result_plots, typed_choices,
@@ -77,6 +78,12 @@ fn finish_draft(
     q.guide_draft = None;
     q.busy = None;
     outcome
+}
+
+/// The notice when a step finishes: "Find changed genes finished in 1m
+/// 52s", in the settled time format (it said "112 s").
+pub fn finished_notice(step: &str, took_ms: i64) -> String {
+    format!("{step} finished in {}", crate::units::duration(took_ms))
 }
 
 fn incomplete_bulk_step(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
@@ -323,17 +330,26 @@ impl Workbench {
         if self.guide.links.with_untracked(|l| l.locating.is_some()) {
             return;
         }
-        let Some((loaded, running, check_inputs)) = self.with_quick_untracked(|q| {
+        let Some((loaded, running, check_inputs, stopping)) = self.with_quick_untracked(|q| {
             (
                 q.loaded_in.clone(),
                 q.busy.is_some() || q.guide_draft.is_some(),
                 q.analysis
                     .as_ref()
                     .is_some_and(|a| requests.iter().any(|r| reads_input(a, r))),
+                // Stop came between a step's runs (its tables saved, its
+                // figures next): the next one doesn't start.
+                q.stop == Stop::Stopping
+                    && step_id.is_some()
+                    && q.work.as_ref().is_some_and(|w| w.step == step_id),
             )
         }) else {
             return;
         };
+        if stopping {
+            self.guided_halted();
+            return;
+        }
         if running {
             return;
         }
@@ -352,7 +368,26 @@ impl Workbench {
             return;
         };
         let busy = busy.to_string();
+        let now = crate::workbench::now_ms();
         self.update_quick(|q| {
+            // A step's next run (its figures after its tables) keeps the
+            // step's start and words; anything else starts anew.
+            match q.work.as_mut() {
+                Some(work) if step_id.is_some() && work.step == step_id => {
+                    work.session = Some(session.clone());
+                }
+                _ => {
+                    q.work = Some(Work {
+                        step: step_id,
+                        started_ms: now,
+                        words: busy.clone(),
+                        session: Some(session.clone()),
+                    });
+                    q.stop = Stop::No;
+                }
+            }
+            q.halted = None;
+            q.phase = None;
             q.busy = Some(busy);
             q.running = Some((session.clone(), step_id.or(q.step_open)));
             // A step that runs again makes its figures anew: its figure's
@@ -370,7 +405,6 @@ impl Workbench {
             q.problem = None;
             q.sentence = None;
         });
-        let started = std::time::Instant::now();
         let wb = self.clone();
         self.task(async move {
             let inputs = if check_inputs {
@@ -384,8 +418,23 @@ impl Workbench {
             let mut missing = Vec::new();
             let mut stopped = None;
             let mut figure_errors = Vec::new();
+            let stopping = |wb: &Workbench| {
+                wb.with_quick_untracked(|q| q.stop == Stop::Stopping)
+                    .unwrap_or(false)
+            };
+            let mut halted = false;
             if !blocked {
-                for request in &requests {
+                for (at, request) in requests.iter().enumerate() {
+                    // Stop between two requests: the next doesn't start.
+                    if stopping(&wb) {
+                        halted = true;
+                        break;
+                    }
+                    // What the requests count by themselves (Pathways'
+                    // comparisons), with its thin bar.
+                    if let Some(phase) = super::running::counted_phase(step_id, &requests, at) {
+                        wb.update_quick(|q| q.phase = Some(phase));
+                    }
                     let figure = step_id.is_some() && matches!(request, QuickRequest::Plot { .. });
                     let run = daemon.call::<QuickResult>(Call::QuickRun {
                         session: session.clone(),
@@ -446,11 +495,21 @@ impl Workbench {
             if !ours(&wb) {
                 return;
             }
+            // Stopped from the footer: the interrupted request came back
+            // as an error, or the next one never started. The step says
+            // it was stopped, not the error.
+            if (halted || failed.is_some()) && stopping(&wb) {
+                wb.guided_halted();
+                return;
+            }
             wb.update_quick(|q| {
                 q.progress = None;
+                q.phase = None;
                 q.running = None;
                 if blocked || failed.is_some() {
                     q.busy = None;
+                    q.work = None;
+                    q.stop = Stop::No;
                 }
             });
             if let Some(inputs) = inputs {
@@ -477,13 +536,20 @@ impl Workbench {
                     if wb.project_path().as_deref() != Some(&project) {
                         return;
                     }
+                    let mut ended = None;
                     wb.update_quick(|q| {
-                        // A completion can already have started drawing its plots.
+                        // A completion can already have started drawing its
+                        // plots: the step's work goes on in that run.
                         if q.running.is_none() && q.guide_draft.is_none() {
                             q.busy = None;
+                            ended = q.work.take();
+                            q.stop = Stop::No;
                         }
                     });
-                    if let Some(id) = step_id
+                    let took = ended
+                        .filter(|work| work.step.is_some() && work.step == step_id)
+                        .map(|work| crate::workbench::now_ms() - work.started_ms);
+                    if let (Some(id), Some(took)) = (step_id, took)
                         && wb
                             .with_quick_untracked(|q| {
                                 q.error.is_none()
@@ -494,9 +560,14 @@ impl Workbench {
                             })
                             .unwrap_or(false)
                     {
-                        let seconds = started.elapsed().as_secs_f64().round().max(1.);
-                        wb.notice
-                            .notice(format!("{} finished in {seconds:.0} s", id.label()));
+                        // In the settled format ("1m 52s", not "112 s"), and
+                        // kept for the next run's "last time".
+                        wb.notice.notice(finished_notice(id.label(), took));
+                        wb.guided_update(|analysis| {
+                            if let Some(step) = step_mut(analysis, id) {
+                                step.last_run_ms = Some(took.max(0) as u64);
+                            }
+                        });
                     }
                 }
             }
@@ -1125,18 +1196,26 @@ impl Workbench {
             .with_quick_untracked(|q| q.analysis.as_ref().is_some_and(super::slides_report))
             .unwrap_or(false);
         let render = render || slides;
+        let words = if slides {
+            "Writing the report, its page and the slides…"
+        } else if render {
+            "Making the report with Quarto…"
+        } else {
+            "Writing the report…"
+        };
+        let now = crate::workbench::now_ms();
         self.update_quick(|q| {
-            q.busy = Some(
-                if slides {
-                    "Writing the report, its page and the slides…"
-                } else if render {
-                    "Making the report with Quarto…"
-                } else {
-                    "Writing the report…"
-                }
-                .into(),
-            );
+            q.busy = Some(words.into());
             q.error = None;
+            // The Report step runs (its spinner in the step list); the
+            // daemon writes it, so Stop can't reach it.
+            q.work = Some(Work {
+                step: Some(GuidedStepId::Report),
+                started_ms: now,
+                words: words.into(),
+                session: None,
+            });
+            q.halted = None;
         });
         let check_inputs = render && has_analysis && !slides;
         let wb = self.clone();
@@ -1186,6 +1265,7 @@ impl Workbench {
             };
             wb.update_quick(|q| {
                 q.busy = None;
+                q.work = None;
                 match written {
                     Some(Ok(written)) => q.report = Some(written),
                     Some(Err(err)) => q.error = Some(format!("{err:#}")),
@@ -1273,6 +1353,23 @@ mod tests {
         assert_eq!(analysis.steps[0].status, GuidedStatus::Done);
         assert_eq!(analysis.steps[1].status, GuidedStatus::OutOfDate);
         assert_eq!(analysis.steps[2].status, GuidedStatus::OutOfDate);
+    }
+
+    /// The end notice in the settled format: "1m 52s", never "112 s".
+    #[test]
+    fn a_finished_step_says_its_time_as_everything_else_does() {
+        assert_eq!(
+            finished_notice("Find changed genes", 112_000),
+            "Find changed genes finished in 1m 52s"
+        );
+        assert_eq!(
+            finished_notice("Quality check", 4_200),
+            "Quality check finished in 4.2s"
+        );
+        assert_eq!(
+            finished_notice("Find clusters", 3_725_000),
+            "Find clusters finished in 1h 02m"
+        );
     }
 
     #[test]
