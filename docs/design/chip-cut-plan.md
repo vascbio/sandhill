@@ -2051,3 +2051,24 @@ Read in the pinned nf-core/chipseq (`fa365ecb`) while drawing:
   (deepTools' 50-base value for 36-base reads), but its sentence today
   names the measured length as if the table had it; phase 1 says "the
   nearest to the shortest reads here".
+
+### Juanjose's answers on the phase 1 screens (2026-12-08)
+
+Asked on `ui/chip-cut/phase1-page.html`; every recommendation, and the
+screens approved as drawn:
+- (Q1006) The method page shows CUT&RUN and CUT&Tag, each saying it comes
+  in a later version, with Continue off.
+- (Q1007) A sample whose reads are shorter than 30 bases is unticked in
+  Your reads, with the reason; ticking it again keeps it, and the line
+  stays.
+- (Q1008) Continue with 200 Bases changes only the sample whose fragment
+  length MACS3 couldn't measure.
+- (Q1009) Apptainer's working files go on the reference folder's disk,
+  beside the images, counted there; `/tmp` is no longer used. The run
+  script is shared, so RNA-seq and ATAC-seq change too: their golden test
+  keeps passing, and the change is tried on the lab server's disk.
+- (Q1010) The fingerprint stays a figure, with no number.
+- (Q1011) The kept BWA index gets its row in Sandhill's Files, with
+  Remove asked in the row, in phase 1. (Section 6 says the ATAC-seq plan
+  left that row for later; it was never added, so this adds it.)
+- (Q1012) Build phase 1 as drawn.
