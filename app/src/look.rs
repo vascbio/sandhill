@@ -503,6 +503,15 @@ pub fn icon_tick() -> f32 {
 pub fn icon_small() -> f32 {
     (ui_size() - 2.0).max(LEAST_TEXT)
 }
+/// The working spinner in the Console's prompt mark, where the busy dot
+/// stood: the code size − 5 (9 at the default code size 14; Juanjose,
+/// 2026-12-07, Q926), never smaller than the dot it replaced.
+pub fn icon_prompt() -> f32 {
+    (code() - 5.0).max(BUSY_DOT)
+}
+/// The still busy dot ([`dot`]: connection and kernel state, the Kernels
+/// list).
+pub const BUSY_DOT: f32 = 7.0;
 /// Every icon beside body or label text: bars, menus, buttons, rows, file
 /// pictures in tabs and capsules: n (14).
 pub fn icon() -> f32 {
@@ -1292,18 +1301,30 @@ pub fn tab(label: &str, picked: bool) -> View {
 
 /// A tab led by an icon (a document's, in the title bar).
 pub fn tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> View {
-    tab_as(label, picked, lead, true)
+    tab_as(label, picked, lead, None, true)
 }
 
 /// A tab in a strip with a sliding pill ([`tab_pill`]): the pill behind it
 /// shows it is picked, so only its text colour changes.
 pub fn pill_tab(label: &str, picked: bool) -> View {
-    tab_as(label, picked, None, false)
+    tab_as(label, picked, None, None, false)
 }
 
 /// [`pill_tab`] led by an icon.
 pub fn pill_tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> View {
-    tab_as(label, picked, lead, false)
+    tab_as(label, picked, lead, None, false)
+}
+
+/// [`pill_tab`] with something before and after its name (the Console
+/// tab's spinner and running time while the Terminal or Jobs is in
+/// front).
+pub fn pill_tab_around(
+    label: &str,
+    picked: bool,
+    lead: Option<AnyElement>,
+    trail: Option<AnyElement>,
+) -> View {
+    tab_as(label, picked, lead, trail, false)
 }
 
 /// The picked tab's raised pill, drawn once behind a strip's tabs: it
@@ -1354,7 +1375,13 @@ fn raised_behind(
     .style_when(move || none().is_none(), |s| s.hidden())
 }
 
-fn tab_as(label: &str, picked: bool, lead: Option<AnyElement>, raised: bool) -> View {
+fn tab_as(
+    label: &str,
+    picked: bool,
+    lead: Option<AnyElement>,
+    trail: Option<AnyElement>,
+    raised: bool,
+) -> View {
     let p = palette();
     let mut t = view()
         .flex_row()
@@ -1373,7 +1400,8 @@ fn tab_as(label: &str, picked: bool, lead: Option<AnyElement>, raised: bool) -> 
                 // name short; the others never shrink.
                 .flex_shrink(1.0)
                 .text_overflow(nsh_core::EllipsizeMode::Tail),
-        );
+        )
+        .child(trail);
     if picked {
         if raised {
             t = raise(t.bg(p.cap_on));
@@ -1386,7 +1414,36 @@ fn tab_as(label: &str, picked: bool, lead: Option<AnyElement>, raised: bool) -> 
 
 /// A small coloured dot (connection state, kernel state).
 pub fn dot(color: AdaptiveColor) -> View {
-    view().size(px(7.0)).rounded_full().bg(color)
+    view().size(px(BUSY_DOT)).rounded_full().bg(color)
+}
+
+/// A thin bar of `done` of `total` (Juanjose, 2026-12-07, Q927): 4 points
+/// high, the share done in the accent on a faint track, as the compress
+/// and extract card's. Empty while nothing is counted yet.
+pub fn progress_bar(done: u64, total: u64) -> View {
+    let p = palette();
+    view()
+        .w_full()
+        .h(px(GAP_4))
+        .rounded_full()
+        .bg(p.ink(BAR_TRACK))
+        .test_id("progress-bar")
+        .children(bar_share(done, total).map(|share| {
+            view()
+                .h_full()
+                .w(relative(share))
+                .rounded_full()
+                .bg(p.accent)
+        }))
+}
+
+/// A thin bar's track, as a percentage of the text colour.
+pub const BAR_TRACK: f32 = 12.0;
+
+/// The share of a thin bar that is done: `done` of `total`, at most all
+/// of it; nothing to draw while nothing is counted.
+pub fn bar_share(done: u64, total: u64) -> Option<f32> {
+    (total > 0 && done > 0).then(|| (done.min(total) as f64 / total as f64) as f32)
 }
 
 /// Text on the accent (a primary button).

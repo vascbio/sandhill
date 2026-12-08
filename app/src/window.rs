@@ -1650,6 +1650,9 @@ fn console_frame(
             || (look::tab_track() - look::tab_h()) / 2.0,
         ));
     for ((label, id, tab), (_, r)) in tabs.iter().copied().zip(refs) {
+        let console = wb.bottom.console.clone();
+        // A memo, so the output streaming in doesn't draw the tab again.
+        let console_running = computed(move || console.running());
         track = track.child(
             view()
                 .test_id(id)
@@ -1659,7 +1662,30 @@ fn console_frame(
                     l.reveal(Panel::Console);
                     fills_on_double_click(l, Panel::Console)(e);
                 })
-                .child(dynamic(move || look::pill_tab(label, picked.get() == tab))),
+                .child(dynamic(move || {
+                    let shown = picked.get() == tab;
+                    // The Console tab carries the spinner and the time while
+                    // the Terminal or Jobs is in front (Juanjose, 2026-12-07,
+                    // Q926 B); in front, the prompt has them.
+                    let running = (tab == Tab::Console(ConsoleTab::Console) && !shown)
+                        .then(|| console_running.get())
+                        .filter(|running| running.busy());
+                    match running {
+                        Some(running) => look::pill_tab_around(
+                            label,
+                            shown,
+                            Some(look::motion::spinner(look::icon_small).into_element()),
+                            running.since().map(|since| {
+                                look::motion::time_since(move || Some(since), |t| t)
+                                    .text_size(move || px(look::label()))
+                                    .text_color(palette().busy)
+                                    .test_id("console-tab-time")
+                                    .into_element()
+                            }),
+                        ),
+                        None => look::pill_tab(label, shown),
+                    }
+                })),
         );
     }
     let fold = look::icon_button("chevron.down", false, || false)

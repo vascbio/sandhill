@@ -15,10 +15,11 @@
 //! what a layout change brings in is not used, since only display frames
 //! finish it and nothing can.
 
-use std::time::Duration;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use nsh_core::animation::{Easing, KeyframeTiming, MotionChannel, MotionSpec};
-use nsh_core::element::{Motion, Spring, motion, reduce_motion, set_timeout};
+use nsh_core::element::{ImageSrc, Motion, Spring, motion, reduce_motion, set_timeout, svg};
 use nsh_core::prelude::*;
 use nsh_core::{LayoutAnimation, LayoutCurve, LayoutTransition};
 
@@ -127,6 +128,140 @@ fn timing(ms: f32) -> KeyframeTiming {
     KeyframeTiming::new(ms).easing(Easing::EaseOut)
 }
 
+// ---- The working spinner ------------------------------------------------------
+
+/// The working spinner turns once in this long, at an even speed
+/// (Juanjose, 2026-12-07, Q925–Q927, `docs/design/running-indicator-plan.md`).
+pub const TURN_MS: u128 = 1000;
+/// A running time beside a spinner shows after this long while things
+/// move, so the many commands that finish in under a second say nothing;
+/// with Reduce Motion it shows from the first second.
+pub const TIME_AFTER_MS: i64 = 3000;
+/// The share of the ring drawn in the full busy colour; the rest is its
+/// track.
+pub const ARC_SHARE: f32 = 0.25;
+/// The track's opacity: the busy colour at 25%.
+pub const TRACK_ALPHA: f32 = 0.25;
+
+/// The one clock every spinner turns on: the first time any asked.
+fn clock() -> Instant {
+    static START: OnceLock<Instant> = OnceLock::new();
+    *START.get_or_init(Instant::now)
+}
+
+/// Where in its turn a spinner is `elapsed_ms` into the one clock, in
+/// degrees clockwise from the top: every spinner shows the same angle at
+/// the same moment, whenever it appeared.
+pub fn turn_at(elapsed_ms: u128) -> f32 {
+    (elapsed_ms % TURN_MS) as f32 * 360.0 / TURN_MS as f32
+}
+
+/// The spinner's loop from `from` degrees: a whole turn a second, linear,
+/// until the view goes.
+pub fn spin(from: f32) -> MotionSpec {
+    MotionSpec::new(
+        KeyframeTiming::new(TURN_MS as f32)
+            .easing(Easing::Linear)
+            .infinite(),
+    )
+    .values(MotionChannel::Rotate, [from, from + 360.0])
+}
+
+/// Whether a running time shows `elapsed_ms` in: after
+/// [`TIME_AFTER_MS`] while things move (`moving`), at once with Reduce
+/// Motion.
+pub fn shows_time(elapsed_ms: i64, moving: bool) -> bool {
+    !moving || elapsed_ms >= TIME_AFTER_MS
+}
+
+/// A running time in the settled format (`crate::units::duration`), or
+/// nothing yet ([`shows_time`]).
+pub fn running_time(elapsed_ms: i64, moving: bool) -> Option<String> {
+    shows_time(elapsed_ms, moving).then(|| crate::units::duration(elapsed_ms))
+}
+
+/// The spinner's ring as SVG, `size` points across: its track in `busy`
+/// at [`TRACK_ALPHA`], a quarter of it in full `busy` from the top.
+pub fn spinner_svg(size: f32, busy: Hsla) -> String {
+    let stroke = (size / 8.0).max(1.25);
+    let radius = (size - stroke) / 2.0;
+    let c = size / 2.0;
+    let rgb = busy.to_rgb();
+    let colour = format!(
+        "#{:02x}{:02x}{:02x}",
+        (rgb.r * 255.0).round() as u8,
+        (rgb.g * 255.0).round() as u8,
+        (rgb.b * 255.0).round() as u8
+    );
+    let round = std::f32::consts::TAU * radius;
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {size} {size}\">\
+         <circle cx=\"{c}\" cy=\"{c}\" r=\"{radius}\" fill=\"none\" stroke=\"{colour}\" stroke-opacity=\"{track}\" stroke-width=\"{stroke}\"/>\
+         <circle cx=\"{c}\" cy=\"{c}\" r=\"{radius}\" fill=\"none\" stroke=\"{colour}\" stroke-opacity=\"{alpha}\" stroke-width=\"{stroke}\" stroke-linecap=\"round\" stroke-dasharray=\"{arc} {round}\" transform=\"rotate(-90 {c} {c})\"/>\
+         </svg>",
+        track = TRACK_ALPHA * busy.a,
+        alpha = busy.a,
+        arc = round * ARC_SHARE,
+    )
+}
+
+/// The working spinner (Juanjose, 2026-12-07, Q925–Q927): a ring `size`
+/// points across (`look::icon_small`, or `look::icon_prompt` in the
+/// Console's prompt mark) turning once a second on the one clock, so
+/// every spinner on screen moves together; still with Reduce Motion. The
+/// one loop the motion rule allows. It stands wherever something is
+/// working now, in place of the still busy dot.
+pub fn spinner(size: impl Fn() -> f32 + Copy + 'static) -> View {
+    let busy = super::palette().busy;
+    let ring = view()
+        .size(move || px(size()))
+        .flex_none()
+        .test_id("spinner")
+        .child(
+            svg(move || {
+                let colour = if nsh_core::element::dark() {
+                    busy.dark
+                } else {
+                    busy.light
+                };
+                ImageSrc::svg_markup(&spinner_svg(size(), colour))
+            })
+            .size(move || px(size())),
+        );
+    if !moves() {
+        return ring;
+    }
+    let from = turn_at(clock().elapsed().as_millis());
+    let m = motion();
+    m.value(MotionChannel::Rotate).set(from);
+    drop(m.play(spin(from)));
+    ring.bind_motion(&m)
+}
+
+/// A running time beside a spinner, counting each second in fixed-width
+/// digits: `words` of the time since `started_ms` (milliseconds since the
+/// epoch, as `crate::workbench::now_ms` and the daemon's events give
+/// them), and nothing while [`running_time`] says not yet or nothing
+/// runs. Only this text redraws each second.
+pub fn time_since(
+    started_ms: impl Fn() -> Option<i64> + 'static,
+    words: impl Fn(String) -> String + 'static,
+) -> Text {
+    let tick = signal(0u64);
+    set_interval(Duration::from_secs(1), move || tick.update(|t| *t += 1));
+    let moving = moves();
+    text(move || {
+        tick.get();
+        started_ms()
+            .and_then(|start| running_time(crate::workbench::now_ms() - start, moving))
+            .map(&words)
+            .unwrap_or_default()
+    })
+    .tabular_nums()
+    .number_of_lines(1)
+    .flex_shrink_0()
+}
+
 /// The layout change about to happen (the steps folding or unfolding) moves
 /// there smoothly: frames on the soft spring and what goes fading out.
 /// What comes in fades in by itself ([`Moves::fades_in`], with the
@@ -186,6 +321,84 @@ impl Moves for View {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        /// The 3-second rule: a running time shows from 3 s while things
+        /// move and at once with Reduce Motion, always in the settled
+        /// format.
+        #[test]
+        fn a_running_time_shows_after_three_seconds(
+            elapsed in prop_oneof![any::<i64>(), (0..10_000_i64), (2_900..3_100_i64)],
+            moving in any::<bool>(),
+        ) {
+            let shown = running_time(elapsed, moving);
+            prop_assert_eq!(shown.is_none(), moving && elapsed < TIME_AFTER_MS);
+            if let Some(words) = shown {
+                prop_assert_eq!(words, crate::units::duration(elapsed));
+            }
+        }
+
+        /// One clock: two spinners that appear at any two moments show
+        /// the same angle at any later moment.
+        #[test]
+        fn every_spinner_turns_together(
+            first in 0..10_000_000_u128,
+            second in 0..10_000_000_u128,
+            later in 0..10_000_000_u128,
+        ) {
+            let angle = |appeared: u128| {
+                let at = appeared.max(first).max(second) + later;
+                let from = turn_at(appeared);
+                // How far it has turned since, a whole turn a second.
+                let since = ((at - appeared) % TURN_MS) as f32 * 360.0 / TURN_MS as f32;
+                (from + since) % 360.0
+            };
+            let (a, b) = (angle(first), angle(second));
+            let apart = (a - b).abs().min(360.0 - (a - b).abs());
+            prop_assert!(apart < 0.01, "{a} {b}");
+        }
+    }
+
+    /// proptest's shrunk case (2026-12-07): a spinner from 2,963,913 ms
+    /// and one from 7,765,384 ms agree, counted in whole turns first (the
+    /// test's own sum lost the angle in f32 when it didn't).
+    #[test]
+    fn spinners_far_apart_still_agree() {
+        let (first, second) = (7_765_384_u128, 2_963_913_u128);
+        let since = ((first - second) % TURN_MS) as f32 * 360.0 / TURN_MS as f32;
+        let late = (turn_at(second) + since) % 360.0;
+        assert!((late - turn_at(first)).abs() < 0.01, "{late}");
+    }
+
+    #[test]
+    fn a_turn_a_second_at_an_even_speed() {
+        assert_eq!(turn_at(0), 0.0);
+        assert_eq!(turn_at(250), 90.0);
+        assert_eq!(turn_at(1_000), 0.0);
+        assert_eq!(turn_at(12_750), 270.0);
+        let spec = spin(90.0);
+        assert_eq!(spec.timing.iterations, None, "it loops until the view goes");
+        assert_eq!(spec.timing.duration_ms, TURN_MS as f32);
+        assert_eq!(spec.timing.easing, Easing::Linear);
+        assert!(spec.spring.is_none());
+        let frames = &spec.tracks[0].1;
+        assert_eq!(spec.tracks[0].0, MotionChannel::Rotate);
+        assert_eq!(
+            (frames.first().unwrap().value, frames.last().unwrap().value),
+            (90.0, 450.0)
+        );
+    }
+
+    #[test]
+    fn the_ring_is_a_faint_track_with_a_quarter_in_full() {
+        let ring = spinner_svg(12.0, super::super::hex(0x0891B2));
+        assert_eq!(ring.matches("<circle").count(), 2);
+        assert!(ring.contains("stroke-opacity=\"0.25\""), "{ring}");
+        assert!(ring.contains("stroke-opacity=\"1\""), "{ring}");
+        assert!(ring.contains("#0891b2"), "{ring}");
+        assert!(ring.contains("width=\"12\""), "{ring}");
+    }
 
     /// About 0.2 s, never past a quarter second, and no bounce.
     #[test]

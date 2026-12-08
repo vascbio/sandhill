@@ -54,6 +54,12 @@ struct Run {
     by: Option<String>,
     outputs: Vec<Value>,
     pending: bool,
+    /// When it started and ended, as the daemon recorded them
+    /// (milliseconds since the epoch), and how it ended (`ok`, `error`,
+    /// `aborted`).
+    started_ms: Option<i64>,
+    finished_ms: Option<i64>,
+    status: Option<String>,
 }
 
 impl From<SessionRun> for Run {
@@ -65,6 +71,76 @@ impl From<SessionRun> for Run {
             by: run.by,
             outputs: run.outputs,
             pending: run.finished_ms.is_none(),
+            started_ms: Some(run.started_ms),
+            finished_ms: run.finished_ms,
+            status: run.status,
+        }
+    }
+}
+
+/// The Guide's own runs carry this source; the Guide's footer has their
+/// time, so the Console shows none for them (Juanjose, 2026-12-07, Q926).
+const GUIDE_SOURCE: &str = "Sandhill";
+
+impl Run {
+    fn guides(&self) -> bool {
+        self.by.as_deref() == Some(GUIDE_SOURCE)
+    }
+
+    /// How long it took, once it ended.
+    fn took_ms(&self) -> Option<i64> {
+        Some(self.finished_ms? - self.started_ms?)
+    }
+
+    /// Its end, in the notebook cells' words: "took 1m 56s", or "failed
+    /// after 12s" (`failed`); nothing for the Guide's runs, or for one
+    /// quicker than the running time shows (`look::motion::shows_time`).
+    fn end_words(&self, moving: bool) -> Option<(String, bool)> {
+        if self.pending || self.guides() {
+            return None;
+        }
+        let took = self.took_ms()?;
+        if !look::motion::shows_time(took, moving) {
+            return None;
+        }
+        let words = crate::units::duration(took);
+        Some(match self.status.as_deref() {
+            Some("ok") | None => (format!("took {words}"), false),
+            _ => (format!("failed after {words}"), true),
+        })
+    }
+}
+
+/// What runs in a session, for the prompt and the Console tab: nothing,
+/// the Guide's run (the spinner without a time), or a run started at
+/// `started_ms` (the oldest still going that isn't the Guide's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Running {
+    Idle,
+    Guide,
+    Since(i64),
+}
+
+impl Running {
+    fn of(runs: &[Run]) -> Self {
+        let mut pending = runs.iter().filter(|run| run.pending).peekable();
+        if pending.peek().is_none() {
+            return Running::Idle;
+        }
+        pending
+            .filter(|run| !run.guides())
+            .find_map(|run| run.started_ms)
+            .map_or(Running::Guide, Running::Since)
+    }
+
+    pub fn busy(self) -> bool {
+        self != Running::Idle
+    }
+
+    pub fn since(self) -> Option<i64> {
+        match self {
+            Running::Since(ms) => Some(ms),
+            _ => None,
         }
     }
 }
@@ -80,6 +156,9 @@ struct Transcript {
     quiet: Rc<RefCell<HashMap<String, Instant>>>,
     /// When a run, quiet or not, last ended.
     ended: Rc<Cell<Option<Instant>>>,
+    /// The run whose "took 1m 56s" shows at the prompt's right end: the
+    /// last to end, until something is typed (Juanjose, 2026-12-07, Q926).
+    took: Signal<Option<String>>,
 }
 
 #[derive(Default)]
@@ -114,6 +193,7 @@ impl Transcript {
             })),
             quiet: Rc::default(),
             ended: Rc::default(),
+            took: signal(None),
         }
     }
 
@@ -165,6 +245,9 @@ impl Transcript {
                         by,
                         outputs: Vec::new(),
                         pending: true,
+                        started_ms: Some(event.ts_ms),
+                        finished_ms: None,
+                        status: None,
                     });
                 }
             });
@@ -186,11 +269,20 @@ impl Transcript {
             EVENT_RUN_FINISHED => {
                 state.collected.remove(id);
                 self.question.set(None);
+                let status = event.content["status"].as_str().map(str::to_owned);
+                let mut last = false;
                 self.runs.update(|runs| {
                     if let Some(run) = runs.iter_mut().find(|run| &run.id == id) {
                         run.pending = false;
+                        run.finished_ms = Some(event.ts_ms);
+                        run.status = status;
                     }
+                    last = !runs.iter().any(|run| run.pending);
                 });
+                // The last run to end says how long it took at the prompt.
+                if last {
+                    self.took.set(Some(id.clone()));
+                }
             }
             typ if is_output(typ) => {
                 let collected = state.collected.entry(id.clone()).or_default();
@@ -819,11 +911,39 @@ impl Console {
         )
     }
 
-    /// Whether the shown session is running code (tracked): the busy dot
-    /// stands in the prompt's place.
+    /// Whether the shown session is running code (tracked): the working
+    /// spinner stands in the prompt's place.
     fn busy(&self) -> bool {
+        self.running().busy()
+    }
+
+    /// What the shown session runs (tracked): for the prompt's spinner and
+    /// time, and the Console tab's while the Terminal or Jobs is in front
+    /// (Juanjose, 2026-12-07, Q926).
+    pub fn running(&self) -> Running {
         self.active()
-            .is_some_and(|t| t.runs.with(|runs| runs.iter().any(|run| run.pending)))
+            .map_or(Running::Idle, |t| t.runs.with(|runs| Running::of(runs)))
+    }
+
+    /// The prompt's right end once code ended: the last run's "took 1m
+    /// 56s" or "failed after 12s" (`failed`), until something is typed
+    /// (tracked).
+    fn took(&self) -> Option<(String, bool)> {
+        let t = self.active()?;
+        let id = t.took.get()?;
+        let moving = look::motion::moves();
+        t.runs.with(|runs| {
+            runs.iter()
+                .find(|run| run.id == id)
+                .and_then(|run| run.end_words(moving))
+        })
+    }
+
+    /// Something typed at the prompt: the last run's time there goes.
+    fn typed(&self) {
+        if let Some(t) = self.active() {
+            t.took.set(None);
+        }
     }
 
     /// Enter at the prompt (Juanjose, 2026-12-03): finished code runs;
@@ -1763,8 +1883,9 @@ fn mark(words: &'static str) -> View {
 }
 
 /// The marks before code `rows` lines long, one a line: `marks.0` first,
-/// then `marks.1`. `busy`: the busy dot stands in the first mark's place
-/// (Juanjose, 2026-12-03), which keeps its width.
+/// then `marks.1`. `busy`: the working spinner stands in the first mark's
+/// place (Juanjose, 2026-12-07, Q926, replacing the still busy dot of
+/// 2026-12-03), which keeps its width.
 fn marks_column(marks: (&'static str, &'static str), rows: usize, busy: bool) -> View {
     let mut column = view().flex_shrink_0().test_id("console-prompt-marks");
     for row in 0..rows.max(1) {
@@ -1782,7 +1903,7 @@ fn marks_column(marks: (&'static str, &'static str), rows: usize, busy: bool) ->
                         .flex_row()
                         .items_center()
                         .pl(px(1.0))
-                        .child(look::dot(look::palette().busy)),
+                        .child(look::motion::spinner(look::icon_prompt)),
                 )
                 .into_element()
         } else {
@@ -1790,6 +1911,45 @@ fn marks_column(marks: (&'static str, &'static str), rows: usize, busy: bool) ->
         });
     }
     column
+}
+
+/// The prompt line's right end (Juanjose, 2026-12-07, Q926): "running 48s"
+/// in the busy colour from 3 seconds into a run (`look::motion::time_since`;
+/// none for the Guide's runs, whose footer has it), then "took 1m 56s" in
+/// grey, or "failed after 12s" in red, until something is typed. It shows
+/// minimized too, where the prompt line is all that is left.
+fn prompt_end(console: &Console) -> View {
+    let p = look::palette();
+    let c = console.clone();
+    let words = |t: Text| {
+        t.text_size(move || px(look::small()))
+            .line_height(move || px(look::code_line()))
+            .number_of_lines(1)
+            .flex_shrink_0()
+            .pl(px(look::GAP_12))
+            .test_id("console-prompt-time")
+    };
+    // Memos, so the output streaming in doesn't draw them again.
+    let running = {
+        let c = c.clone();
+        computed(move || c.running())
+    };
+    let took = computed(move || c.took());
+    view().flex_shrink_0().child(dynamic(move || {
+        let running = running.get();
+        if let Some(since) = running.since() {
+            return Some(words(
+                look::motion::time_since(move || Some(since), |t| format!("running {t}"))
+                    .text_color(p.busy),
+            ));
+        }
+        if running.busy() {
+            return None;
+        }
+        took.get().map(|(said, failed)| {
+            words(text(said).tabular_nums()).text_color(if failed { p.err } else { p.faint })
+        })
+    }))
 }
 
 fn prompt(wb: &Workbench) -> View {
@@ -1833,6 +1993,7 @@ fn prompt(wb: &Workbench) -> View {
     });
     // The marks: the kernel's language's, one a line of the draft (one
     // line minimized), the busy dot first while code runs.
+    let ended = c.clone();
     let marked = c.clone();
     let marks = computed(move || {
         let language = marked.kernel().map(|(_, language)| language);
@@ -1940,6 +2101,7 @@ fn prompt(wb: &Workbench) -> View {
                     .on_change(move |value: &SharedString| {
                         if changed.draft() != value.as_str() {
                             changed.walk.borrow_mut().take();
+                            changed.typed();
                             changed.write_draft(value.to_string());
                             // Typing brings the prompt back into view, and
                             // its signature hint with it (after the scroll).
@@ -1968,6 +2130,7 @@ fn prompt(wb: &Workbench) -> View {
                         marks_column(marks, rows, busy)
                     }))
                     .child(input)
+                    .child(prompt_end(&ended))
             },
         ))
         .child(when(
@@ -2187,6 +2350,7 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
             .as_ref()
             .and_then(|c| c.file.rsplit('/').next().map(str::to_owned))
     });
+    let sourced = from.is_some();
     let marked = c.clone();
     let marks = computed(move || prompt_marks(marked.kernel().map(|(_, l)| l).as_deref()));
     // A run's code takes presses, selection and copying; what is typed in
@@ -2266,6 +2430,22 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                             .flex_shrink_0()
                             .pl(px(look::GAP_12))
                             .test_id("console-run-source")
+                    })
+                }))
+                // "· took 1m 56s" after its source once it ended, or
+                // "failed after 12s" in red (Juanjose, 2026-12-07, Q926).
+                .child(dynamic(move || {
+                    let moving = look::motion::moves();
+                    row.with(|r| r.end_words(moving)).map(|(said, failed)| {
+                        text(if sourced { format!("· {said}") } else { said })
+                            .text_color(if failed { p.err } else { p.muted })
+                            .text_size(move || px(look::small()))
+                            .line_height(move || px(look::code_line()))
+                            .number_of_lines(1)
+                            .flex_shrink_0()
+                            .tabular_nums()
+                            .pl(px(if sourced { look::GAP_4 } else { look::GAP_12 }))
+                            .test_id("console-run-took")
                     })
                 })),
         )
@@ -2422,6 +2602,62 @@ mod tests {
         );
         assert_eq!(name(None, None, None, Some("gone")), None);
         assert_eq!(name(None, None, None, None), None);
+    }
+
+    fn run(by: Option<&str>, started: i64, finished: Option<i64>, status: Option<&str>) -> Run {
+        Run {
+            id: format!("run-{started}"),
+            code: "x".into(),
+            cell: None,
+            by: by.map(str::to_owned),
+            outputs: Vec::new(),
+            pending: finished.is_none(),
+            started_ms: Some(started),
+            finished_ms: finished,
+            status: status.map(str::to_owned),
+        }
+    }
+
+    /// The prompt's spinner and time follow the oldest run still going;
+    /// the Guide's runs turn the spinner but have no time (Q926).
+    #[test]
+    fn the_prompt_times_the_oldest_run_that_isnt_the_guides() {
+        assert_eq!(Running::of(&[]), Running::Idle);
+        let done = run(None, 1_000, Some(2_000), Some("ok"));
+        assert_eq!(Running::of(std::slice::from_ref(&done)), Running::Idle);
+        let first = run(None, 5_000, None, None);
+        let queued = run(None, 6_000, None, None);
+        assert_eq!(
+            Running::of(&[done.clone(), first, queued.clone()]),
+            Running::Since(5_000)
+        );
+        let guide = run(Some(GUIDE_SOURCE), 4_000, None, None);
+        assert_eq!(Running::of(std::slice::from_ref(&guide)), Running::Guide);
+        assert!(Running::Guide.busy() && Running::Guide.since().is_none());
+        assert_eq!(Running::of(&[guide, queued]), Running::Since(6_000));
+        assert!(!Running::Idle.busy());
+    }
+
+    /// The end, in the cells' words: "took" in grey, "failed after" in
+    /// red, from 3 seconds while things move, nothing for the Guide's.
+    #[test]
+    fn a_run_says_how_long_it_took() {
+        let ok = run(None, 0, Some(116_000), Some("ok"));
+        assert_eq!(ok.end_words(true), Some(("took 1m 56s".into(), false)));
+        let failed = run(Some("analysis.R"), 0, Some(12_000), Some("error"));
+        assert_eq!(
+            failed.end_words(true),
+            Some(("failed after 12s".into(), true))
+        );
+        let stopped = run(None, 0, Some(4_000), Some("aborted"));
+        assert_eq!(stopped.end_words(true).unwrap().0, "failed after 4.0s");
+        let quick = run(None, 0, Some(400), Some("ok"));
+        assert_eq!(quick.end_words(true), None);
+        assert_eq!(quick.end_words(false), Some(("took 0.4s".into(), false)));
+        let guide = run(Some(GUIDE_SOURCE), 0, Some(116_000), Some("ok"));
+        assert_eq!(guide.end_words(true), None);
+        let going = run(None, 0, None, None);
+        assert_eq!(going.end_words(false), None);
     }
 
     #[test]

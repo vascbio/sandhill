@@ -182,16 +182,10 @@ pub fn card(
                     },
                 )),
         )
-        .child(
-            view()
-                .w_full()
-                .h(px(look::GAP_4))
-                .rounded_full()
-                .bg(p.ink(12.0))
-                .child(dynamic(move || {
-                    share().map(|s| view().h_full().w(relative(s)).rounded_full().bg(p.accent))
-                })),
-        )
+        .child(dynamic(move || {
+            let t = task();
+            look::progress_bar(t.done, t.total)
+        }))
 }
 
 #[cfg(test)]
