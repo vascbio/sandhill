@@ -68,7 +68,7 @@ Base R plots keep their usual appearance. A later Python version would need a Ma
 
 ## Built (2026-11-26)
 
-Sandhill pins PubOmixR 0.3.1 at `3a34eab3467e8a726450da69719a2373bfaa34a1` (2026-12-07, Q916; 0.3.0 at `44f1a001d617df233f059cff9b498b7e0af682b2` and 0.2.0 at `1e7a62d436b5a05e06d41926a9e14e6f94997f47` before, `docs/design/figure-options-plan.md`). The daemon reports the selected R’s installed version and offers the pinned update through package confirmation. Explore and guided analyses use the shared style. A real R kernel test draws a grouped ggplot. Tests capture both sets of instructions received by Claude Code and Codex in project and Explore chats. Repeat those delivery checks before bringing back a paused agent.
+Sandhill pins PubOmixR 0.3.2 at `4dc6baad2f52792e798101dec4afa5a4779aa6a6` (2026-12-07, the volcanoes' counts plain; 0.3.1 at `3a34eab3467e8a726450da69719a2373bfaa34a1` (Q916), 0.3.0 at `44f1a001d617df233f059cff9b498b7e0af682b2` and 0.2.0 at `1e7a62d436b5a05e06d41926a9e14e6f94997f47` before, `docs/design/figure-options-plan.md`). The daemon reports the selected R’s installed version and offers the pinned update through package confirmation. Explore and guided analyses use the shared style. A real R kernel test draws a grouped ggplot. Tests capture both sets of instructions received by Claude Code and Codex in project and Explore chats. Repeat those delivery checks before bringing back a paused agent.
 
 The UI thread has two rows left. General reads `settings::general().use_pubomixr_for_ai_plots` and saves the switch with `settings::save_flag(settings::USE_PUBOMIXR_FOR_AI_PLOTS, on)`. The app sends this Mac’s choice with each new chat, including chats on a connected server.
 

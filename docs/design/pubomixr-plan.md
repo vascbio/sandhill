@@ -147,10 +147,12 @@ only for what was used: clusterProfiler, fgsea, g:Profiler, and PubOmixR
    axis label "log2 fold change" (Juanjose, 2026-11-23). Sandhill now pins PubOmixR
    0.2.0 at `1e7a62d436b5a05e06d41926a9e14e6f94997f47` (2026-11-26), 0.3.0 at
    `44f1a001d617df233f059cff9b498b7e0af682b2` (2026-12-07; `base_size` and the
-   pathway plots' colours, `docs/design/figure-options-plan.md`), and 0.3.1 at
-   `3a34eab3467e8a726450da69719a2373bfaa34a1` since the same day (colour-bar
+   pathway plots' colours, `docs/design/figure-options-plan.md`), 0.3.1 at
+   `3a34eab3467e8a726450da69719a2373bfaa34a1` the same day (colour-bar
    labels that never repeat, both group names on every volcano, and the size
-   legend's title and count keys; Q916).
+   legend's title and count keys; Q916), and 0.3.2 at
+   `4dc6baad2f52792e798101dec4afa5a4779aa6a6` since the same day (the
+   volcanoes' up and down counts in plain type, not bold).
    On the R and Python page, choose the R environment, open Updates, and
    select Update for PubOmixR. Restart the R session before drawing again.
 

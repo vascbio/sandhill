@@ -406,6 +406,9 @@ by sentence); where an older plan differs, this wins.
   RNA-seq) or "Mean normalized reads" (Bulk ATAC-seq, whose dots are
   regions), and its keys are real counts (10, 100, 1,000) while the dot
   sizes stay on the log scale (Juanjose, 2026-12-07, Q911).
+- A volcano's up and down gene counts are written in plain type, not
+  bold, in their colours and size (Juanjose, 2026-12-07). PubOmixR
+  0.3.2 draws them so, and Sandhill's pin moved to it the same day.
 - A cell map is not a plot; a figure saved from one is drawn by R or
   Python, shows in the Console like any run, and opens in the plot
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell

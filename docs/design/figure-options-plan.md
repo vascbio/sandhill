@@ -753,3 +753,9 @@ slides, and an AI setting the options for you.
   which Sandhill draws, keeps Sandhill's colour-bar labels, and the
   single-cell R and Python volcanoes their group names. With an older
   PubOmixR the figures draw as that version does until Update.
+- **Plain counts (Juanjose, 2026-12-07).** The volcano's up and down
+  gene counts are written in plain type, not bold, in their colours and
+  size. PubOmixR 0.3.2 does this in `vizVolcano()` and
+  `vizGSEAVolcano()` (commit `4dc6baad2f52792e798101dec4afa5a4779aa6a6`,
+  on its `main`), and Sandhill's pin moved to it. Sandhill's own
+  volcanoes (the single-cell R and Python Guides') draw no bold counts.
