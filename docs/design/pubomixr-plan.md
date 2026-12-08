@@ -154,8 +154,9 @@ only for what was used: clusterProfiler, fgsea, g:Profiler, and PubOmixR
    `4dc6baad2f52792e798101dec4afa5a4779aa6a6` the same day (the
    volcanoes' up and down counts in plain type, not bold), 0.3.3 at
    `e85496457dc722779acdc8238b7e37dd914d5be1` the same day (no bold text
-   in any figure), and 0.3.4 at `7a95b3f8809605a8c3c7f7ae0c169d52741dce18`
-   since the same day (colour bar tick labels that never touch).
+   in any figure), and 0.3.4 at `072bcf5e942d5b2b0909b237e643063f2543505d`
+   since the same day (colour bar tick labels that never touch, and GSEA
+   bars and ridges coloured by direction, Q930).
    On the R and Python page, choose the R environment, open Updates, and
    select Update for PubOmixR. Restart the R session before drawing again.
 

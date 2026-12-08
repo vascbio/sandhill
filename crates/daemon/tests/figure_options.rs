@@ -460,6 +460,18 @@ for (plot in c("gsea_ridge", "gsea_bar")) {
   p <- capture(plot, "pw_gsea", c(compared, list(figure = list(terms = 5))))$plot
   stopifnot(length(unique(p$data$y_pos %||% p$data$term_name)) <= 10L)
 }
+# From PubOmixR 0.3.4 (Q930) the GSEA bars and ridges take the project's
+# colours by direction: an FDR shade bar each, the up colour for positive
+# NES and the down colour for negative, the strongest at the full colour.
+if (utils::packageVersion("PubOmixR") >= "0.3.4") {
+  for (plot in c("gsea_ridge", "gsea_bar")) {
+    p <- capture(plot, "pw_gsea", c(compared, list(colours = cb)))$plot
+    scales <- ggplot2::ggplot_build(p)$plot$scales
+    stopifnot(identical(toupper(scales$get_scales("colour")$palette(0)), "#D55E00"),
+              identical(toupper(scales$get_scales("fill")$palette(0)), "#0072B2"))
+  }
+  cat("DIRECTION_COLOURS\n")
+}
 # None: as before.
 plain <- capture("enrichment_dot", "pw_ora", compared)$plot
 stopifnot(identical(plain[[1L]]$labels$title, "Higher in R1881"))
@@ -484,6 +496,11 @@ stopifnot(identical(plain[[1L]]$labels$title, "Higher in R1881"))
     };
     if !out.contains("NEW_PUBOMIXR") {
         eprintln!("PubOmixR before 0.3.0: the pathway plots' colours and text size wait for it");
+    }
+    if !out.contains("DIRECTION_COLOURS") {
+        eprintln!(
+            "PubOmixR before 0.3.4: the GSEA bars' and ridges' colours by direction wait for it"
+        );
     }
 }
 

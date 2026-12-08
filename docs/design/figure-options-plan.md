@@ -779,7 +779,17 @@ slides, and an AI setting the options for you.
   powers of ten are marked as densely as they fit (every one, else every
   second, third...), then 5, 2, 3 and 7 times a power of ten where they
   fit, and a bar keeps two labels. PubOmixR
-  0.3.4 (commit `7a95b3f8809605a8c3c7f7ae0c169d52741dce18`) does this
+  0.3.4 (commit `072bcf5e942d5b2b0909b237e643063f2543505d`) does this
   for the pathway dot plot and the GSEA bar and ridge plots, and
   Sandhill for Explore's terms dot plot, whose ticks now follow
   PubOmixR's steps. The point-size legends keep their keys.
+- **Q930.** GSEA bar and ridge plots colour each gene set by direction,
+  positive NES in the up colour and negative in the down colour (the
+  project's colours, colour-blind safe included), shaded by FDR: the
+  most significant shown in the full colour, the least in a pale tint,
+  on one scale for both directions. The legend has an FDR bar per
+  direction. PubOmixR 0.3.4 (commit
+  `072bcf5e942d5b2b0909b237e643063f2543505d`) does this; Sandhill passes
+  the project's colours as before. The other figures already colour by
+  direction; the Python Guide's pathway figure (OmicVerse) uses its own
+  yellow-to-blue scale in one panel per direction.

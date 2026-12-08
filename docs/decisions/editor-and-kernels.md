@@ -420,6 +420,14 @@ by sentence); where an older plan differs, this wins.
   Sandhill makes their text plain as the figure is drawn and leaves
   their code as it is; italics stay italic. PubOmixR 0.3.3 draws no bold
   of its own, and Sandhill's pin moved to it the same day.
+- GSEA bar and ridge plots colour each gene set by its direction, as the
+  volcano colours genes: positive NES in the project's up colour (red),
+  negative NES in its down colour (blue), following the colour settings
+  and the colour-blind safe choice; the shade shows the FDR, the more
+  significant the stronger the colour. The legend has an FDR shade bar
+  for each direction, "FDR (NES > 0)" and "FDR (NES < 0)" (Juanjose,
+  2026-12-07, Q930). Before, one red-to-blue scale showed FDR alone, so a
+  set with positive NES could be blue. PubOmixR 0.3.4 draws them so.
 - A cell map is not a plot; a figure saved from one is drawn by R or
   Python, shows in the Console like any run, and opens in the plot
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell
