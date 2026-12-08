@@ -22,8 +22,8 @@ use anyhow::{Context, Result, bail, ensure};
 use bigtools::BigWigRead;
 use bigtools::utils::reopen::ReopenableFile;
 use sandhill_proto::{
-    ATAC_REGIONS, GuidedKind, SIGNAL_MAX_COLUMNS, SIGNAL_MAX_TRACKS, SignalChromosome,
-    SignalColumns, SignalDescription, SignalTrack, SignalTrackInfo, encode_signal,
+    ATAC_REGIONS, SIGNAL_MAX_COLUMNS, SIGNAL_MAX_TRACKS, SignalChromosome, SignalColumns,
+    SignalDescription, SignalTrack, SignalTrackInfo, encode_signal,
 };
 
 /// Answers [`sandhill_proto::Call::SignalDescribe`] for the ATAC-seq
@@ -33,8 +33,8 @@ use sandhill_proto::{
 pub fn describe(project: &Path) -> Result<SignalDescription> {
     let analysis = crate::quick::guided::read(project)?;
     ensure!(
-        analysis.kind == GuidedKind::BulkAtacseq,
-        "The Signal belongs to a Bulk ATAC-seq analysis."
+        analysis.kind.peaks(),
+        "The Signal belongs to a Bulk ATAC-seq or ChIP-seq analysis."
     );
     let reads = analysis.reads.as_ref().context("Find the peaks first.")?;
     let pipeline = reads.pipeline.as_deref().context("Find the peaks first.")?;
@@ -52,6 +52,7 @@ pub fn describe(project: &Path) -> Result<SignalDescription> {
                 group: track.group.clone()?,
                 sample: track.sample.clone(),
                 bytes: track.bytes,
+                control: track.control,
             })
         })
         .collect();

@@ -79,6 +79,53 @@ pub(crate) fn atacseq_sheet(samples: &[SheetSample]) -> String {
     sheet("sample,fastq_1,fastq_2,replicate\n", samples)
 }
 
+/// nf-core/chipseq's seven columns: the sample column is the group, each
+/// sample names its antibody and its control by the control's sample and
+/// replicate, and a control is a row with neither (`docs/design/chip-cut-plan.md`,
+/// section 7).
+pub(crate) fn chipseq_sheet(samples: &[SheetSample]) -> String {
+    let mut text =
+        String::from("sample,fastq_1,fastq_2,replicate,antibody,control,control_replicate\n");
+    let names: std::collections::HashMap<&str, &sandhill_proto::AtacSample> = samples
+        .iter()
+        .filter_map(|sample| Some((sample.name.as_str(), sample.atac.as_ref()?)))
+        .collect();
+    for sample in samples {
+        let Some(row) = &sample.atac else { continue };
+        let (antibody, control, number) = if row.assignment.is_control() {
+            (String::new(), String::new(), String::new())
+        } else {
+            let control = row
+                .assignment
+                .control
+                .as_deref()
+                .and_then(|name| names.get(name));
+            (
+                row.assignment.antibody.clone().unwrap_or_default(),
+                control
+                    .map(|c| c.pipeline_group.clone())
+                    .unwrap_or_default(),
+                control
+                    .map(|c| c.pipeline_replicate.to_string())
+                    .unwrap_or_default(),
+            )
+        };
+        for [read1, read2] in &sample.lanes {
+            let _ = writeln!(
+                text,
+                "{},{},{},{},{},{},{number}",
+                csv(&row.pipeline_group),
+                csv(read1),
+                csv(read2),
+                row.pipeline_replicate,
+                csv(&antibody),
+                csv(&control),
+            );
+        }
+    }
+    text
+}
+
 fn sheet(header: &str, samples: &[SheetSample]) -> String {
     let mut text = String::from(header);
     for sample in samples {
@@ -234,6 +281,57 @@ pub(crate) fn atac_params(atac: &sandhill_proto::AtacReview) -> String {
     text
 }
 
+/// nf-core/chipseq's settings: the filtered annotation, the problem regions
+/// cut to the genome, the effective genome size, and sharp peaks unless the
+/// antibody is against a wide mark (nf-core's default is wide).
+pub(crate) fn chip_params(atac: &sandhill_proto::AtacReview) -> String {
+    use crate::quick::reads::reference::atac::{EXCLUSION, GTF};
+    let mut text = String::new();
+    for file in &atac.reference_files {
+        let key = match file.label.as_str() {
+            GTF => "gtf",
+            EXCLUSION => "blacklist",
+            _ => continue,
+        };
+        let _ = writeln!(text, "{key}: {}", yaml(&file.path));
+    }
+    if let Some(size) = atac.macs_gsize {
+        let _ = writeln!(text, "macs_gsize: {size}");
+    } else {
+        text.push_str("# Sandhill fills in the genome's non-N base count before starting.\n");
+    }
+    if atac.chip.as_ref().is_none_or(|chip| chip.target.narrow()) {
+        text.push_str("narrow_peak: true\n");
+    }
+    text
+}
+
+/// MACS3's settings for the samples told their fragment length (Continue
+/// with 200 Bases, Q1008): nf-core's own, with `--nomodel --extsize 200`
+/// for those samples only, so the others' steps are reused.
+pub(crate) fn fixed_fragments(samples: &[String]) -> String {
+    let ids = samples
+        .iter()
+        .map(|id| groovy(id))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "// MACS3 couldn't measure these samples' fragment length: it is told\n\
+         // 200 bases, nf-core's length for its tracks. Every other setting is nf-core's.\n\
+         process {{\n    withName: 'MACS3_CALLPEAK' {{\n        ext.args = {{ [\n\
+         \x20           '--keep-dup all',\n\
+         \x20           params.narrow_peak ? '' : \"--broad --broad-cutoff ${{params.broad_cutoff}}\",\n\
+         \x20           params.save_macs_pileup ? '--bdg --SPMR' : '',\n\
+         \x20           params.macs_fdr ? \"--qvalue ${{params.macs_fdr}}\" : '',\n\
+         \x20           params.macs_pvalue ? \"--pvalue ${{params.macs_pvalue}}\" : '',\n\
+         \x20           meta.id in [{ids}] ? '--nomodel --extsize {FIXED_FRAGMENT}' : ''\n\
+         \x20       ].join(' ').trim() }}\n    }}\n}}\n"
+    )
+}
+
+/// The fragment length MACS3 is told when it can't measure one.
+pub(crate) const FIXED_FRAGMENT: u32 = 200;
+
 pub(super) fn groovy(value: &str) -> String {
     format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
 }
@@ -320,14 +418,23 @@ pub(crate) fn script(inputs: &Inputs) -> String {
             } else {
                 "SINGULARITY"
             };
-            // The container system's own cache and temporary files on a
-            // local disk; only finished images go beside the references.
+            // The container system's own cache and temporary files on the
+            // disk beside the finished images, never in /tmp, which some
+            // servers keep in memory (Juanjose, 2026-12-08, Q1009).
+            let scratch = inputs.images.map_or_else(
+                || {
+                    format!(
+                        "\"${{TMPDIR:-/tmp}}/sandhill-{}-$(id -u)\"",
+                        inputs.container.profile()
+                    )
+                },
+                |images| quote(&images.join(format!(".{}-scratch", inputs.container.profile()))),
+            );
             let _ = write!(
                 text,
-                "scratch=\"${{TMPDIR:-/tmp}}/sandhill-{}-$(id -u)\"\n\
+                "scratch={scratch}\n\
                  export {tool}_CACHEDIR=\"$scratch/cache\" {tool}_TMPDIR=\"$scratch/tmp\"\n\
-                 mkdir -p \"${tool}_CACHEDIR\" \"${tool}_TMPDIR\"\n",
-                inputs.container.profile()
+                 mkdir -p \"${tool}_CACHEDIR\" \"${tool}_TMPDIR\"\n"
             );
         }
         _ => {}

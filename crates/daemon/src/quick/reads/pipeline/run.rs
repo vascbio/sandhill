@@ -96,6 +96,7 @@ pub(super) fn approve_with(project: &Path, plan: PipelinePlan, environment: Path
         star,
         leave_out: Default::default(),
         skip_group_tracks: false,
+        fixed_fragment: Vec::new(),
         plan,
     };
     event(project, "reset", "", "")?;
@@ -644,6 +645,110 @@ pub(super) fn prepare_atac_reference(
     setup(project, Setup::PreparingReference, PipelineStepState::Done)
 }
 
+/// nf-core/chipseq's: the filtered annotation, the problem regions cut to
+/// the genome's own sequences, and the effective genome size.
+pub(super) fn prepare_chip_reference(
+    project: &Path,
+    work: &mut Work,
+    sources: &sources::Sources,
+    stop: &AtomicBool,
+) -> Result<()> {
+    let review = work
+        .plan
+        .atac
+        .as_mut()
+        .context("The ChIP-seq review is missing.")?;
+    let before = files::chip_params(review);
+    setup(
+        project,
+        Setup::PreparingReference,
+        PipelineStepState::Running,
+    )?;
+    let (used, non_n) =
+        crate::quick::reads::reference::atac::prepare_chip(sources, &|| check(stop)).map_err(
+            |error| {
+                if error.is::<Stopped>() {
+                    error
+                } else {
+                    let issue = failure::reference(&nf_core::CHIPSEQ, sources, &error);
+                    error.context(Reported(issue))
+                }
+            },
+        )?;
+    if review.macs_gsize.is_none() {
+        ensure!(
+            non_n > 0,
+            "The reference genome has no bases MACS3 can use."
+        );
+        review.macs_gsize = Some(non_n);
+    }
+    review.reference_files = used;
+    let after = files::chip_params(review);
+    let params = sandhill_proto::PIPELINE_PARAMS;
+    if after != before {
+        let file = work
+            .plan
+            .files
+            .iter_mut()
+            .find(|file| file.path == params)
+            .context("The reviewed parameters are missing.")?;
+        let path = project.join(params);
+        ensure!(
+            fs::read_to_string(&path)? == file.text && file.text.contains(&before),
+            "params.yaml has changed since the review."
+        );
+        file.text = file.text.replacen(&before, &after, 1);
+        crate::files::write_atomic(&path, file.text.as_bytes())?;
+    }
+    save_work(project, work)?;
+    setup(project, Setup::PreparingReference, PipelineStepState::Done)
+}
+
+/// Continue with 200 Bases (Q1008): MACS3 is told this sample's fragment
+/// length in the limits file, and only its peaks are found again.
+pub(crate) fn fix_fragment_length(project: &Path, sample: &str) -> Result<()> {
+    let _lock = try_lock(project)?;
+    let mut work = work(project)?;
+    let progress = read_progress(project)?;
+    ensure!(
+        progress.stage == PipelineStage::Failed
+            && progress.failures.iter().any(|issue| {
+                issue.kind == PipelineFailureKind::FragmentLength
+                    && issue.sample.as_deref() == Some(sample)
+            }),
+        "Continue with {} Bases after MACS3 couldn't measure {sample}'s fragment length.",
+        files::FIXED_FRAGMENT
+    );
+    let id = work
+        .samples
+        .iter()
+        .find(|row| row.name == sample)
+        .and_then(|row| row.atac.as_ref())
+        .map(sandhill_proto::AtacSample::pipeline_sample)
+        .with_context(|| format!("{sample} isn't in this run."))?;
+    if !work.fixed_fragment.contains(&id) {
+        work.fixed_fragment.push(id);
+    }
+    let path = sandhill_proto::PIPELINE_LIMITS;
+    let mut text = work
+        .plan
+        .files
+        .iter()
+        .find(|file| file.path == path)
+        .context("The reviewed limits file is missing.")?
+        .text
+        .clone();
+    if let Some(at) = text.find(FIXED_MARK) {
+        text.truncate(at);
+    }
+    text.push_str(FIXED_MARK);
+    text.push_str(&files::fixed_fragments(&work.fixed_fragment));
+    update_approved_file(project, &mut work, path, text)
+}
+
+/// Where the limits file's MACS3 settings for fixed fragment lengths begin.
+const FIXED_MARK: &str = "// Sandhill: fragment lengths set after MACS3 couldn't measure them.\n";
+
 /// Switches the parameters to a STAR index another run kept meanwhile.
 fn use_kept_index(project: &Path, work: &mut Work, folder: &Path) -> Result<()> {
     let pipeline = work.pipeline();
@@ -1058,6 +1163,88 @@ pub(super) fn atacseq_finish(
 ) -> Result<()> {
     stage(project, PipelineStage::HandingOver, "")?;
     super::atac_outputs::hand_over(project, work, star, rscript)
+}
+
+/// nf-core/chipseq's: Read quality so far, and samples with too few reads
+/// left after trimming.
+pub(super) fn chipseq_after_failure(
+    project: &Path,
+    work: &Work,
+    issues: &mut Vec<PipelineFailure>,
+) {
+    if let Err(error) = super::chip_outputs::partial_quality(project, work) {
+        eprintln!("Read quality couldn't be read after the run stopped: {error:#}");
+    }
+    // A step that failed for a sample with no read left after aligning:
+    // its reads were too short for BWA (found in phase 0).
+    for issue in issues.iter_mut() {
+        let Some(sample) = issue.sample.clone() else {
+            continue;
+        };
+        if !matches!(
+            issue.kind,
+            PipelineFailureKind::StepFailed | PipelineFailureKind::Other
+        ) {
+            continue;
+        }
+        let Some(row) = work.samples.iter().find(|row| row.name == sample) else {
+            continue;
+        };
+        let Some(id) = row
+            .atac
+            .as_ref()
+            .map(sandhill_proto::AtacSample::pipeline_sample)
+        else {
+            continue;
+        };
+        let flagstat = project.join(PIPELINE_RESULTS).join(format!(
+            "bwa/merged_library/samtools_stats/{id}.mLb.clN.sorted.bam.flagstat"
+        ));
+        let empty = fs::read_to_string(flagstat).ok().and_then(|text| {
+            text.lines()
+                .find(|line| line.contains(" in total"))
+                .and_then(|line| line.split_whitespace().next()?.parse::<u64>().ok())
+        }) == Some(0);
+        if empty {
+            let length = row
+                .lanes
+                .iter()
+                .filter_map(|lane| {
+                    crate::quick::reads::check::first_read_length(Path::new(&lane[0]))
+                })
+                .min();
+            let step = issue.step.take();
+            let tool = issue.tool.take();
+            let log = issue.step_log.take();
+            *issue = super::chip::no_reads_aligned(&sample, length);
+            issue.step = step;
+            issue.tool = tool;
+            issue.step_log = log;
+        }
+    }
+    for sample in work.active_samples() {
+        let trimmed = super::atac_quality::trimmed_lanes(project, &sample);
+        if trimmed.len() == sample.lanes.len()
+            && trimmed
+                .iter()
+                .all(|(_, kept)| *kept < super::atac_quality::MIN_TRIMMED)
+        {
+            issues.push(atac::too_few_reads(&sample.name));
+        }
+    }
+}
+
+/// nf-core/chipseq's: the antibody's merged peaks and their counts, the
+/// tracks with the controls', and Read quality.
+pub(super) fn chipseq_finish(
+    project: &Path,
+    work: &Work,
+    _found: Option<&sources::Sources>,
+    star: Option<String>,
+    _rscript: Option<&Path>,
+) -> Result<()> {
+    stage(project, PipelineStage::HandingOver, "")?;
+    super::chip_outputs::hand_over(project, work, star)
 }
 
 /// Bytes of finished images in the images folder.

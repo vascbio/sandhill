@@ -4,6 +4,7 @@
 pub(crate) mod atac_samples;
 mod cells;
 mod check;
+pub(crate) mod chip_samples;
 pub mod compare;
 pub(crate) mod counts;
 mod failure;
@@ -23,8 +24,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    AtacAssignment, AtacReadGroups, AtacSample, GuidedAnalysis, GuidedInput, GuidedInputRole,
-    GuidedKind, GuidedLanguage, GuidedReads, QuickCard, ReadsSelection,
+    AtacAssignment, AtacReadGroups, AtacSample, ChipChoice, GuidedAnalysis, GuidedInput,
+    GuidedInputRole, GuidedKind, GuidedLanguage, GuidedReads, QuickCard, ReadsSelection,
 };
 
 use super::{folder, guided};
@@ -59,13 +60,21 @@ pub(crate) fn create_atac(
     selection: ReadsSelection,
     groups: Vec<AtacAssignment>,
     needs_confirmation: bool,
+    chip: Option<ChipChoice>,
 ) -> Result<PathBuf> {
+    if let Some(chip) = &chip {
+        ensure!(
+            chip.method.built(),
+            "{} comes in a later version of Sandhill. For now, ChIP-seq can be analysed here.",
+            chip.method.label()
+        );
+    }
     create_with_groups(
         parent,
         name,
         selection,
         None,
-        Some((groups, needs_confirmation)),
+        Some((groups, needs_confirmation, chip)),
     )
 }
 
@@ -74,11 +83,13 @@ fn create_with_groups(
     name: &str,
     mut selection: ReadsSelection,
     language: Option<GuidedLanguage>,
-    groups: Option<(Vec<AtacAssignment>, bool)>,
+    groups: Option<(Vec<AtacAssignment>, bool, Option<ChipChoice>)>,
 ) -> Result<PathBuf> {
     let single_cell = language.is_some();
     let kind = if single_cell {
         GuidedKind::SingleCell
+    } else if groups.as_ref().is_some_and(|(_, _, chip)| chip.is_some()) {
+        GuidedKind::ChipCut
     } else if groups.is_some() {
         GuidedKind::BulkAtacseq
     } else {
@@ -88,7 +99,7 @@ fn create_with_groups(
     find::validate(&mut selection, single_cell)?;
     let atac = groups
         .as_ref()
-        .map(|(groups, needs_confirmation)| {
+        .map(|(groups, needs_confirmation, _)| {
             atac_samples::assign(&selection.samples, groups, !needs_confirmation)
         })
         .transpose()?;
@@ -115,7 +126,10 @@ fn create_with_groups(
                     pipeline: None,
                     compare_in_report: false,
                     atac: atac.map(|rows| {
-                        record_groups(rows, groups.is_some_and(|(_, pending)| pending))
+                        let (pending, chip) = groups
+                            .map(|(_, pending, chip)| (pending, chip))
+                            .unwrap_or_default();
+                        record_groups(rows, pending, chip)
                     }),
                 }),
             ))
@@ -181,7 +195,7 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
         counts: None,
         pipeline: None,
         compare_in_report: false,
-        atac: rows.map(|rows| record_groups(rows, confirm)),
+        atac: rows.map(|rows| record_groups(rows, confirm, None)),
     });
     if let Some(step) = analysis
         .steps
@@ -258,6 +272,7 @@ fn plan_groups(
                     sample: s.name.clone(),
                     group: group.clone(),
                     replicate: *replicate,
+                    ..AtacAssignment::default()
                 })
             })
             .collect();
@@ -274,22 +289,32 @@ pub(crate) fn save_atac_selection(
     project: &Path,
     selection: ReadsSelection,
     groups: Vec<AtacAssignment>,
+    chip: Option<ChipChoice>,
 ) -> Result<GuidedAnalysis> {
-    save_selection_with_groups(project, selection, Some(groups))
+    save_selection_with_groups(project, selection, Some((groups, chip)))
 }
 
 fn save_selection_with_groups(
     project: &Path,
     mut selection: ReadsSelection,
-    groups: Option<Vec<AtacAssignment>>,
+    groups: Option<(Vec<AtacAssignment>, Option<ChipChoice>)>,
 ) -> Result<GuidedAnalysis> {
     let _lease = run::try_project_lock(project)?;
     let _record = guided::record_lock(project)?;
     let mut analysis = guided::read(project)?;
     ensure!(
-        (analysis.kind == GuidedKind::BulkAtacseq) == groups.is_some(),
+        analysis.kind.peaks() == groups.is_some(),
         "Use the sample table for this analysis's kind. ATAC-seq needs groups and replicates."
     );
+    ensure!(
+        (analysis.kind == GuidedKind::ChipCut)
+            == groups.as_ref().is_some_and(|(_, chip)| chip.is_some()),
+        "Use the sample table for this analysis's kind: ChIP-seq needs its antibody and controls."
+    );
+    let (groups, chip) = match groups {
+        Some((groups, chip)) => (Some(groups), chip),
+        None => (None, None),
+    };
     let single_cell = analysis.kind == GuidedKind::SingleCell;
     let reads = analysis
         .reads
@@ -322,7 +347,7 @@ fn save_selection_with_groups(
     let linked = link(&data, &selection, single_cell, atac.as_deref())?;
     let old = std::mem::replace(&mut analysis.inputs, linked);
     reads.selection = selection;
-    reads.atac = atac.map(|rows| record_groups(rows, false));
+    reads.atac = atac.map(|rows| record_groups(rows, false, chip));
     if groups.is_some()
         && let Some(step) = analysis
             .steps
@@ -363,10 +388,15 @@ fn save_selection_with_groups(
     Ok(analysis)
 }
 
-fn record_groups(rows: Vec<AtacSample>, needs_confirmation: bool) -> Box<AtacReadGroups> {
+fn record_groups(
+    rows: Vec<AtacSample>,
+    needs_confirmation: bool,
+    chip: Option<ChipChoice>,
+) -> Box<AtacReadGroups> {
     Box::new(AtacReadGroups {
         assignments: rows.into_iter().map(|row| row.assignment).collect(),
         needs_confirmation,
+        chip,
     })
 }
 
@@ -385,7 +415,13 @@ fn link(
         fs::symlink_metadata(&reads)?.is_dir(),
         "The analysis reads folder has moved."
     );
-    let mut sheet = String::from(if atac.is_some() {
+    let chip = atac.is_some_and(|rows| {
+        rows.iter()
+            .any(|row| row.assignment.is_control() || row.assignment.antibody.is_some())
+    });
+    let mut sheet = String::from(if chip {
+        "sample,fastq_1,fastq_2,replicate,antibody,control,control_replicate\n"
+    } else if atac.is_some() {
         "sample,fastq_1,fastq_2,replicate\n"
     } else if single_cell {
         "sample,fastq_1,fastq_2,expected_cells\n"
@@ -433,7 +469,25 @@ fn link(
                 };
                 let name =
                     atac.map_or(sample.name.as_str(), |rows| rows[i].pipeline_group.as_str());
-                writeln!(sheet, "{name},{r1},{r2},{value}")?;
+                if chip && let Some(rows) = atac {
+                    let row = &rows[i];
+                    let control = row.assignment.control.as_ref().and_then(|control| {
+                        rows.iter()
+                            .find(|other| other.assignment.sample == *control)
+                    });
+                    let antibody = row.assignment.antibody.as_deref().unwrap_or_default();
+                    let (control, number) = control.map_or((String::new(), String::new()), |c| {
+                        (c.pipeline_group.clone(), c.pipeline_replicate.to_string())
+                    });
+                    writeln!(
+                        sheet,
+                        "{name},{r1},{r2},{value},{},{},{number}",
+                        find::csv_field(antibody),
+                        find::csv_field(&control)
+                    )?;
+                } else {
+                    writeln!(sheet, "{name},{r1},{r2},{value}")?;
+                }
             }
         }
         if let Some(path) = &selection.sample_sheet {

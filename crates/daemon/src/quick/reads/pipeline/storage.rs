@@ -186,6 +186,7 @@ pub(crate) fn note_user(list: &mut PipelineStorage, project: &Path, counting: bo
     }
     let star = record
         .and_then(|record| record.star_index.clone())
+        .or_else(|| record.and_then(|record| record.atac.as_ref()?.bwa_index.clone()))
         .or_else(|| {
             work.and_then(|work| match work.star {
                 super::StarUse::Use { folder } => Some(folder),

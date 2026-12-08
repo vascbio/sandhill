@@ -90,6 +90,22 @@ const ATAC_DESIGN: [GuidedStepId; 11] = [
     GuidedStepId::Report,
 ];
 
+/// ChIP-seq, CUT&RUN or CUT&Tag against a histone mark: Bulk ATAC-seq's
+/// steps without Motifs (Juanjose, 2026-12-08, Q981). Experiment design
+/// first; without it, the order from `[1..]`.
+const CHIP_MARK_DESIGN: [GuidedStepId; 10] = [
+    GuidedStepId::Design,
+    GuidedStepId::Reads,
+    GuidedStepId::FindPeaks,
+    GuidedStepId::ReadQuality,
+    GuidedStepId::Samples,
+    GuidedStepId::Quality,
+    GuidedStepId::NearbyGenes,
+    GuidedStepId::Changed,
+    GuidedStepId::Pathways,
+    GuidedStepId::Report,
+];
+
 /// Bulk RNA-seq from a count table, Experiment design first.
 const BULK_COUNTS_DESIGN: [GuidedStepId; 6] = [
     GuidedStepId::Design,
@@ -103,8 +119,10 @@ const BULK_COUNTS_DESIGN: [GuidedStepId; 6] = [
 impl GuidedAnalysis {
     /// Whether the analysis has the Experiment design step.
     pub fn has_design(&self) -> bool {
-        matches!(self.kind, GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq)
-            && self.design.is_some()
+        matches!(
+            self.kind,
+            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::ChipCut
+        ) && self.design.is_some()
     }
 
     /// Made from a plan and still waiting for the reads: no reads chosen
@@ -129,6 +147,10 @@ impl GuidedAnalysis {
             (GuidedKind::BulkRnaseq, _, true) => &BULK_READS_DESIGN[design..],
             (GuidedKind::BulkRnaseq, _, false) => &BULK_COUNTS_DESIGN[design..],
             (GuidedKind::BulkAtacseq, _, _) => &ATAC_DESIGN[design..],
+            (GuidedKind::ChipCut, _, _) if !self.chip_target().motifs() => {
+                &CHIP_MARK_DESIGN[design..]
+            }
+            (GuidedKind::ChipCut, _, _) => &ATAC_DESIGN[design..],
             (GuidedKind::SingleCell, GuidedLanguage::R, true) => &[
                 Reads,
                 CountReads,
@@ -158,6 +180,17 @@ impl GuidedAnalysis {
             ],
             _ => self.kind.steps_in(self.language),
         }
+    }
+
+    /// A ChIP-seq, CUT&RUN or CUT&Tag analysis's choices, once Your reads
+    /// has them.
+    pub fn chip(&self) -> Option<&crate::ChipChoice> {
+        self.reads.as_ref()?.atac.as_ref()?.chip.as_ref()
+    }
+
+    /// What the antibody is against; a transcription factor until chosen.
+    pub fn chip_target(&self) -> crate::ChipTarget {
+        self.chip().map(|chip| chip.target).unwrap_or_default()
     }
 
     /// Adds, not run, the steps of its kind that a record made by an
@@ -206,6 +239,11 @@ pub enum GuidedKind {
     BulkRnaseq,
     /// Bulk ATAC-seq from FASTQ on a connected server.
     BulkAtacseq,
+    /// ChIP-seq, CUT&RUN or CUT&Tag from FASTQ on a connected server: one
+    /// Guide, the method chosen up front (`docs/design/chip-cut-plan.md`,
+    /// Juanjose, 2026-12-08, Q973). The method, the antibody and what it is
+    /// against are in Your reads' groups.
+    ChipCut,
     Immunofluorescence,
     /// Single-cell RNA-seq with Seurat from Cell Ranger output (phase 3,
     /// Juanjose, 2026-11-21; `docs/design/guided-analysis-plan.md`, section 4).
@@ -334,6 +372,14 @@ pub enum GuidedOmicverseCompatibility {
 }
 
 impl GuidedKind {
+    /// Peaks from FASTQ files on a connected server through the shared
+    /// nf-core runner, the steps after them in R: Bulk ATAC-seq, and
+    /// ChIP-seq, CUT&RUN or CUT&Tag, which shares its Guide
+    /// (`docs/design/chip-cut-plan.md`, section 10).
+    pub const fn peaks(self) -> bool {
+        matches!(self, Self::BulkAtacseq | Self::ChipCut)
+    }
+
     /// The steps of this kind, in order.
     pub fn steps(self) -> &'static [GuidedStepId] {
         self.steps_in(GuidedLanguage::R)
@@ -367,7 +413,7 @@ impl GuidedKind {
                 GuidedStepId::CompareGroups,
                 GuidedStepId::Report,
             ],
-            Self::BulkAtacseq => &[
+            Self::BulkAtacseq | Self::ChipCut => &[
                 GuidedStepId::Reads,
                 GuidedStepId::FindPeaks,
                 GuidedStepId::ReadQuality,
@@ -406,6 +452,7 @@ impl GuidedKind {
         match self {
             Self::BulkRnaseq => "Bulk RNA-seq",
             Self::BulkAtacseq => "Bulk ATAC-seq",
+            Self::ChipCut => "ChIP-seq, CUT&RUN or CUT&Tag",
             Self::Immunofluorescence => "Immunofluorescence images",
             Self::SingleCell => "Single-cell RNA-seq",
             Self::Rtqpcr => "RT-qPCR",
@@ -645,7 +692,7 @@ impl GuidedStepId {
     /// changed regions for ATAC-seq.
     pub fn label_in(self, kind: GuidedKind) -> &'static str {
         match (self, kind) {
-            (Self::Changed, GuidedKind::BulkAtacseq) => "Find changed regions",
+            (Self::Changed, kind) if kind.peaks() => "Find changed regions",
             _ => self.label(),
         }
     }

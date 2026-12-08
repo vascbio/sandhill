@@ -13,7 +13,7 @@ use sandhill_proto::{
 };
 
 use super::nf_core::{self, Pipeline};
-use super::{StarUse, atac, files, index, outputs, sheet_samples};
+use super::{StarUse, atac, chip, files, index, outputs, sheet_samples};
 use crate::quick::reads::plan::{Disks, disk_problem, size};
 use crate::quick::reads::reference::{self, pipeline as sources};
 use crate::quick::reads::tools::{NEXTFLOW, Spec};
@@ -90,6 +90,22 @@ pub(super) fn release(
         })
         .collect();
     let image_bytes = images_list.iter().map(|image| image.bytes).sum();
+    // Converting a Docker image left its layers in Apptainer's cache:
+    // 15.2 GB for images of about 9.7 GB (measured, chip-cut plan phase 0).
+    let scratch_bytes = if images.is_some() {
+        pin.images
+            .iter()
+            .zip(&images_list)
+            .filter(|(image, listed)| {
+                !listed.ready && image.uri(container).starts_with("docker://")
+            })
+            .map(|(image, _)| image.bytes)
+            .sum::<u64>()
+            .saturating_mul(8)
+            / 5
+    } else {
+        0
+    };
     let image_download_bytes = if images.is_some() {
         images_list
             .iter()
@@ -112,6 +128,7 @@ pub(super) fn release(
         image_bytes,
         image_download_bytes,
         images_folder: images.map(|folder| folder.to_string_lossy().into_owned()),
+        scratch_bytes,
         fetched: nextflow_home
             .join("assets")
             .join(pin.repository())
@@ -303,7 +320,12 @@ pub(crate) fn prepare(
         );
     }
     let input_bytes: u64 = samples.iter().map(|sample| sample.bytes).sum();
-    let mut atac_review = peaks.then(|| atac::review(sources.as_ref(), &samples, read_length));
+    let mut atac_review = peaks.then(|| match analysis.chip() {
+        Some(chip) if pipeline.name == sandhill_proto::PipelineName::Chipseq => {
+            chip::review(sources.as_ref(), &samples, read_length, chip.clone())
+        }
+        _ => atac::review(sources.as_ref(), &samples, read_length),
+    });
     if let Some(review) = &mut atac_review
         && (device.cores < minimum_cores
             || device
@@ -403,7 +425,13 @@ pub(crate) fn prepare(
         )?;
     }
     if let Some(images) = &images {
-        space.add(images, "Tools' images", release.image_download_bytes)?;
+        space.add(
+            images,
+            "Tools' images",
+            release
+                .image_download_bytes
+                .saturating_add(release.scratch_bytes),
+        )?;
     }
     space.add(&environment, NEXTFLOW.purpose, Spec::needed(&tools))?;
     let space = space.finish();

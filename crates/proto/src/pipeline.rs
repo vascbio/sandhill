@@ -30,6 +30,31 @@ pub enum PipelineName {
     Rnaseq,
     #[serde(rename = "nf-core/atacseq")]
     Atacseq,
+    #[serde(rename = "nf-core/chipseq")]
+    Chipseq,
+}
+
+impl PipelineName {
+    /// nf-core's name: `nf-core/chipseq`.
+    pub const fn nf_core(self) -> &'static str {
+        match self {
+            Self::Rnaseq => "nf-core/rnaseq",
+            Self::Atacseq => "nf-core/atacseq",
+            Self::Chipseq => "nf-core/chipseq",
+        }
+    }
+
+    /// The pipeline named this way, by nf-core's name.
+    pub fn from_nf_core(name: &str) -> Option<Self> {
+        [Self::Rnaseq, Self::Atacseq, Self::Chipseq]
+            .into_iter()
+            .find(|pipeline| pipeline.nf_core() == name)
+    }
+
+    /// It hands over peaks, their regions and counts.
+    pub const fn peaks(self) -> bool {
+        matches!(self, Self::Atacseq | Self::Chipseq)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +154,11 @@ pub struct PipelineRelease {
     pub image_download_bytes: u64,
     /// Null with Docker: its images stay in Docker's own store.
     pub images_folder: Option<String>,
+    /// Room the container system needs beside the images while it
+    /// converts the images given by a Docker address, the first time
+    /// (Juanjose, 2026-12-08, Q1009: never in /tmp).
+    #[serde(default)]
+    pub scratch_bytes: u64,
     /// Whether Nextflow already has this commit (no fetch needed).
     pub fetched: bool,
 }
@@ -374,6 +404,12 @@ pub enum PipelineFailureKind {
     TooFewReads,
     NoPeaks,
     GroupTrackMemory,
+    /// MACS3 couldn't work out a weak single-end sample's fragment length
+    /// (nf-core/chipseq issue 524).
+    FragmentLength,
+    /// No read of a sample was left after aligning: its reads are too short
+    /// for BWA.
+    NoReadsAligned,
     /// The container system wouldn't start the tools for this account.
     Containers,
     /// The pipeline, a plugin or an image couldn't be fetched.
@@ -405,6 +441,11 @@ pub enum PipelineAction {
     AskAdministrator,
     ChangeReferenceFolder,
     ContinueWithoutGroupTracks,
+    /// Tells MACS3 the failed sample's fragments are 200 bases long and
+    /// finds its peaks again (Q1008: that sample only).
+    ContinueWithFragmentLength,
+    /// A control's file is damaged: choose another control in Your reads.
+    ChooseControl,
     /// The server couldn't download a reference file: Download on This
     /// Mac and Send.
     DownloadAndSend,
@@ -581,6 +622,11 @@ pub struct PipelineWorkFolders {
 pub struct PipelineStarIndexEntry {
     pub reference: ReadsReferenceUsed,
     pub folder: String,
+    /// The aligner: empty for STAR; `BWA` for the index Bulk ATAC-seq and
+    /// ChIP-seq share (Juanjose, 2026-12-08, Q1011).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tool: String,
+    /// The aligner's version (STAR's, or BWA's).
     pub star_version: String,
     /// `nf-core/rnaseq 3.28.0`.
     pub pipeline: String,

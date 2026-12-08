@@ -17,7 +17,7 @@ mod figures;
 mod tss;
 mod words;
 
-const QUALITY: &str = ".sandhill/pipeline/atac-quality.json";
+pub(super) const QUALITY: &str = ".sandhill/pipeline/atac-quality.json";
 const TABLE: &str = "results/peaks/read_quality.tsv";
 pub(super) const MIN_TRIMMED: u64 = 10_000;
 
@@ -532,6 +532,13 @@ pub(crate) fn figures_for_report(
 /// Apply the current bands to the saved measurements.
 pub(crate) fn for_view(project: &Path) -> Option<AtacQuality> {
     let mut report = saved(project)?;
+    if let Ok(analysis) = crate::quick::guided::read(project)
+        && analysis.kind == sandhill_proto::GuidedKind::ChipCut
+    {
+        super::chip_quality::assess(&mut report, analysis.chip_target());
+        report.multiqc_report = super::chip_quality::multiqc_for_view(project);
+        return Some(report);
+    }
     let mut updated_tss = false;
     let lock = (!report.encode_tss)
         .then(|| super::try_lock(project).ok())

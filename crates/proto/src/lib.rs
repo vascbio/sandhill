@@ -1525,6 +1525,18 @@ pub enum Call {
     ReadAtacSheet {
         path: String,
     },
+    /// ChIP-seq's guesses from the names or a sheet: each file's sample or
+    /// control, group, antibody and control, the antibody the analysis is
+    /// about, what it is against, and the files to untick. Returns
+    /// [ChipSuggestion].
+    SuggestChipReads {
+        samples: Vec<ReadsSample>,
+        sample_sheet: Option<String>,
+        method: ChipMethod,
+        /// The antibody asked for, else the first found.
+        #[serde(default)]
+        antibody: Option<String>,
+    },
     /// Makes and trusts an ATAC analysis with its suggested or confirmed groups.
     CreateAtacReads {
         parent: String,
@@ -1533,12 +1545,17 @@ pub enum Call {
         assignments: Vec<AtacAssignment>,
         #[serde(default)]
         needs_confirmation: bool,
+        /// A ChIP-seq, CUT&RUN or CUT&Tag analysis: its choices.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chip: Option<ChipChoice>,
     },
     /// Saves the ATAC sample table and its confirmed groups before starting.
     SaveAtacReads {
         project: String,
         selection: ReadsSelection,
         assignments: Vec<AtacAssignment>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chip: Option<ChipChoice>,
     },
     /// Reviews the exact work before network access or installation. Returns [ReadsPlan].
     PlanReads {
@@ -1635,6 +1652,12 @@ pub enum Call {
     /// Continue a stopped ATAC run with merged-group coverage tracks off.
     ContinuePipelineWithoutGroupTracks {
         project: String,
+    },
+    /// Continue a stopped ChIP-seq run with MACS3 told this sample's
+    /// fragment length (Continue with 200 Bases, Q1008).
+    ContinuePipelineWithFragmentLength {
+        project: String,
+        sample: String,
     },
     /// Returns [PipelineRunState] from disk and the current job, if any.
     PipelineState {

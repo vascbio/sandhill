@@ -135,8 +135,20 @@ pub(crate) struct SampleView {
     pub failed: Option<String>,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn sample_view_for(
     pipeline: &Pipeline,
+    progress: &Progress,
+    running: bool,
+    matches: impl Fn(&str) -> bool,
+) -> SampleView {
+    sample_view_ending(pipeline, pipeline.sample_ends, progress, running, matches)
+}
+
+/// A sample's or a control's row: done once its own last steps are.
+fn sample_view_ending(
+    pipeline: &Pipeline,
+    ends: &[&str],
     progress: &Progress,
     running: bool,
     matches: impl Fn(&str) -> bool,
@@ -178,7 +190,7 @@ fn sample_view_for(
             .iter()
             .any(|task| task.state == TaskState::Completed && task.attempt > 1);
     let any_busy = running && tasks.iter().any(|task| task.state == TaskState::Running);
-    if pipeline.sample_ends.iter().all(|name| ended(name)) && !any_busy {
+    if ends.iter().all(|name| ended(name)) && !any_busy {
         view.stage = Stage::Done;
         return view;
     }
@@ -414,7 +426,17 @@ pub(crate) fn state(
                 .map(|task| &task.process)
                 .collect::<Vec<_>>()
         );
-        let view = sample_view_for(pipeline, &progress, running, ours);
+        let control = sample
+            .atac
+            .as_ref()
+            .is_some_and(|row| row.assignment.is_control());
+        let view = sample_view_ending(
+            pipeline,
+            pipeline.ends_for(control),
+            &progress,
+            running,
+            ours,
+        );
         let numbers = measured.get(&sample.name);
         let atac_numbers = peaks.then(|| {
             atac_quality
@@ -433,6 +455,10 @@ pub(crate) fn state(
             // Handed over: a sample is done when nf-core's counts hold it.
             let done = match pipeline.hand_over {
                 HandOver::Counts => numbers.is_some_and(|n| n.counted),
+                // A control finds no peaks: done once the run is handed over.
+                HandOver::Peaks if control => {
+                    pipeline_record.is_some() || view.stage == Stage::Done
+                }
                 HandOver::Peaks => {
                     pipeline_record.is_some_and(|record| record.samples.contains(&sample.name))
                         || ((progress.handed_over.is_none()
@@ -720,12 +746,18 @@ pub(crate) fn notice(
         .map(|f| f.message.clone())
         .unwrap_or_else(|| "Finished steps are kept.".into());
     let label = if done == 1 { "sample" } else { "samples" };
-    // The page's state names no pipeline: its peaks part says which.
-    let pipeline = if state.atac.is_some() {
-        &nf_core::ATACSEQ
-    } else {
-        &nf_core::RNASEQ
-    };
+    // The page's state names no pipeline: the reviewed run, else its
+    // peaks part says which.
+    let pipeline = super::work(project).map_or_else(
+        |_| {
+            if state.atac.is_some() {
+                &nf_core::ATACSEQ
+            } else {
+                &nf_core::RNASEQ
+            }
+        },
+        |work| work.pipeline(),
+    );
     let atac = state.atac.is_some();
     let (kind, title, body) = match state.stage {
         // ATAC-seq's words name the peaks (the Bulk ATAC-seq plan, section

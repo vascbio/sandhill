@@ -854,6 +854,16 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
                 .filter(|pull| pull.step.as_deref() == Some(last(&task.process)))
         }) {
             pull
+        } else if let Some(sample) = sample.filter(|_| {
+            pipeline.name == sandhill_proto::PipelineName::Chipseq
+                && last(&task.process) == "MACS3_CALLPEAK"
+                && super::chip::model_failed(&text)
+        }) {
+            let mut issue = super::chip::fragment_length(sample);
+            issue.step = Some(last(&task.process).into());
+            issue.tool = Some(tool(&task.process));
+            issue.step_log = log_path;
+            issue
         } else if peaks
             && sample.is_some()
             && ((text.to_ascii_lowercase().contains("no peaks")
@@ -870,13 +880,23 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
                         .and_then(|workdir| std::fs::read_dir(workdir).ok())
                         .is_some_and(|entries| {
                             entries.flatten().any(|entry| {
-                                entry.file_name().to_string_lossy().ends_with(".narrowPeak")
+                                let name = entry.file_name().to_string_lossy().into_owned();
+                                (name.ends_with(".narrowPeak") || name.ends_with(".broadPeak"))
                                     && std::fs::metadata(entry.path())
                                         .is_ok_and(|meta| meta.len() == 0)
                             })
                         })))
         {
-            let mut issue = atac::no_peaks(sample.unwrap_or_default());
+            let sample = sample.unwrap_or_default();
+            let mut issue = if pipeline.name == sandhill_proto::PipelineName::Chipseq {
+                let control = active
+                    .iter()
+                    .find(|row| row.name == sample)
+                    .and_then(|row| row.atac.as_ref()?.assignment.control.as_deref());
+                super::chip::no_peaks(sample, control)
+            } else {
+                atac::no_peaks(sample)
+            };
             issue.step = Some(last(&task.process).into());
             issue.tool = Some(tool(&task.process));
             issue.step_log = log_path;
@@ -917,6 +937,7 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
         };
         if peaks {
             peaks_words(pipeline, &mut issue);
+            control_words(work, &mut issue);
         }
         if !found.contains(&issue) {
             found.push(issue);
@@ -966,6 +987,50 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
 }
 
 /// A peaks run has no quick count to fall back on, and its own Continue.
+/// A control's damaged reads: the samples that need it, and choosing
+/// another control in Your reads instead of leaving it out.
+fn control_words(work: &Work, issue: &mut PipelineFailure) {
+    let Some(control) = issue.sample.clone() else {
+        return;
+    };
+    let is_control = work
+        .samples
+        .iter()
+        .find(|row| row.name == control)
+        .and_then(|row| row.atac.as_ref())
+        .is_some_and(|row| row.assignment.is_control());
+    if !is_control {
+        return;
+    }
+    let served: Vec<&str> = work
+        .samples
+        .iter()
+        .filter(|row| {
+            row.atac
+                .as_ref()
+                .is_some_and(|atac| atac.assignment.control.as_deref() == Some(control.as_str()))
+        })
+        .map(|row| row.name.as_str())
+        .collect();
+    if served.is_empty() {
+        return;
+    }
+    let names = match served.as_slice() {
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => String::new(),
+    };
+    let verb = if served.len() == 1 { "needs" } else { "need" };
+    issue.advice = format!(
+        "{names} {verb} it as {} control. Replace the file and Continue Finding Peaks, or choose another control for {names} in Your reads.",
+        if served.len() == 1 { "its" } else { "their" }
+    );
+    issue.actions.retain(|action| *action != LeaveOut);
+    if !issue.actions.contains(&ChooseControl) {
+        issue.actions.insert(0, ChooseControl);
+    }
+}
+
 pub(super) fn peaks_words(pipeline: &Pipeline, issue: &mut PipelineFailure) {
     if issue.actions.contains(&UseQuickCount) {
         issue.actions.retain(|action| *action != UseQuickCount);

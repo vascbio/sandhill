@@ -1,0 +1,355 @@
+{
+  "name": "nf-core/chipseq",
+  "release": "2.2.0dev",
+  "commit": "fa365ecb616c651435211a39d9c4815468e9021f",
+  "nextflow_minimum": "25.10.4",
+  "plugins": [
+    "nf-schema@2.7.3"
+  ],
+  "star_version": "",
+  "salmon_version": "",
+  "bwa_version": "0.7.19",
+  "images": [
+    {
+      "steps": [
+        "GUNZIP"
+      ],
+      "tools": [
+        "coreutils=9.5",
+        "grep=3.11",
+        "gzip=1.13",
+        "lbzip2=2.5",
+        "sed=4.8",
+        "tar=1.34"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/52/52ccce28d2ab928ab862e25aae26314d69c8e38bd41ca9431c67ef05221348aa/data",
+      "apptainer": "docker://community.wave.seqera.io/library/coreutils_grep_gzip_lbzip2_pruned:838ba80435a629f8",
+      "bytes": 57905152
+    },
+    {
+      "steps": [
+        "SAMTOOLS_FAIDX",
+        "SAMTOOLS_SORT",
+        "SAMTOOLS_INDEX",
+        "SAMTOOLS_STATS",
+        "SAMTOOLS_IDXSTATS",
+        "SAMTOOLS_FLAGSTAT"
+      ],
+      "tools": [
+        "htslib=1.24",
+        "samtools=1.24"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/e9/e994bf4eb3731150511a14f5706b7bdfd64df1b6d40898fff334286c027e0859/data",
+      "bytes": 114147328
+    },
+    {
+      "steps": [
+        "BWA_INDEX"
+      ],
+      "tools": [
+        "bwa=0.7.19",
+        "htslib=1.22.1",
+        "samtools=1.22.1"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/d7/d7e24dc1e4d93ca4d3a76a78d4c834a7be3985b0e1e56fddd61662e047863a8a/data",
+      "apptainer": "docker://community.wave.seqera.io/library/bwa_htslib_samtools:83b50ff84ead50d0",
+      "bytes": 92295168
+    },
+    {
+      "steps": [
+        "GTF2BED"
+      ],
+      "tools": [
+        "perl=5.26.2"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/perl:5.26.2",
+      "apptainer": "docker://quay.io/biocontainers/perl:5.26.2",
+      "bytes": 30883840
+    },
+    {
+      "steps": [
+        "GENOME_BLACKLIST_REGIONS"
+      ],
+      "tools": [
+        "bedtools=2.31.1"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/7d/7df273d12f0c4d8539440b68876edf39b739cb78bb806418c5b5d057fe11bdbd/data",
+      "apptainer": "docker://community.wave.seqera.io/library/bedtools:2.31.1--7c4ce4cb07c09ee4",
+      "bytes": 50053120
+    },
+    {
+      "steps": [
+        "SAMPLESHEET_CHECK",
+        "IGV"
+      ],
+      "tools": [
+        "python=3.12.3"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/62/622d8944750bc95bb56b4c3ed5c2b827e677c14073d48a5231e0f2bec0718add/data",
+      "apptainer": "docker://community.wave.seqera.io/library/python:3.12.12--74abbf3898230efd",
+      "bytes": 158035968
+    },
+    {
+      "steps": [
+        "FASTQC"
+      ],
+      "tools": [
+        "fastqc=0.13.0"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/81/816bda6dd014e810753f642611232443ddeabb2b47f9681ad43f9044816f00ff/data",
+      "bytes": 438120448
+    },
+    {
+      "steps": [
+        "TRIMGALORE"
+      ],
+      "tools": [
+        "trim-galore=0.6.10"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/trim-galore:0.6.10--hdfd78af_2",
+      "apptainer": "docker://quay.io/biocontainers/trim-galore:0.6.10--hdfd78af_2",
+      "bytes": 305762304
+    },
+    {
+      "steps": [
+        "BWA_MEM"
+      ],
+      "tools": [
+        "bwa=0.7.19",
+        "htslib=1.22.1",
+        "samtools=1.22.1"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/d7/d7e24dc1e4d93ca4d3a76a78d4c834a7be3985b0e1e56fddd61662e047863a8a/data",
+      "bytes": 92295168
+    },
+    {
+      "steps": [
+        "PICARD_MERGESAMFILES",
+        "PICARD_COLLECTMULTIPLEMETRICS"
+      ],
+      "tools": [
+        "picard=3.4.0"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/08/0861295baa7c01fc593a9da94e82b44a729dcaf8da92be8e565da109aa549b25/data",
+      "apptainer": "docker://community.wave.seqera.io/library/picard:3.4.0--e9963040df0a9bf6",
+      "bytes": 716197888
+    },
+    {
+      "steps": [
+        "PICARD_MARKDUPLICATES"
+      ],
+      "tools": [
+        "picard=3.4.0"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/08/0861295baa7c01fc593a9da94e82b44a729dcaf8da92be8e565da109aa549b25/data",
+      "bytes": 716197888
+    },
+    {
+      "steps": [
+        "BAMTOOLS_FILTER"
+      ],
+      "tools": [
+        "bamtools=2.5.3",
+        "samtools=1.23"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/b9/b935ba4da9d5bcaa5b036493218c4d76f4a018751fc6db47f144e88c16128eb5/data",
+      "apptainer": "docker://community.wave.seqera.io/library/bamtools_samtools:d0efa2e3de1e3441",
+      "bytes": 71589888
+    },
+    {
+      "steps": [
+        "BAM_REMOVE_ORPHANS"
+      ],
+      "tools": [
+        "pysam=0.23.3",
+        "samtools=1.23"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/87/87b06acf94e50ddd0d4ce705952ecb496a81b6665f7971cd7492f270d921cb6c/data",
+      "apptainer": "docker://community.wave.seqera.io/library/pysam_samtools:b9e3a5f6b6caee59",
+      "bytes": 190025728
+    },
+    {
+      "steps": [
+        "PHANTOMPEAKQUALTOOLS"
+      ],
+      "tools": [
+        "r-base=4.3.3",
+        "phantompeakqualtools=1.2.2"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/4a/4a1cddfad5b503ee347cc5de17d172e1876c547fca00aa844559c9e764fb400f/data",
+      "bytes": 544178176
+    },
+    {
+      "steps": [
+        "MULTIQC_CUSTOM_PHANTOMPEAKQUALTOOLS"
+      ],
+      "tools": [
+        "r-base=4.5.3"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/c7/c73daa0b0040137fbea15fc8ee54c9bf4e0a9c5e9412cc7c13f7b38cc9c8bbd9/data",
+      "apptainer": "docker://community.wave.seqera.io/library/r-base:4.5.3--6814a4ccafc04d08",
+      "bytes": 439951360
+    },
+    {
+      "steps": [
+        "BEDTOOLS_GENOMECOV"
+      ],
+      "tools": [
+        "bedtools=2.31.1"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/63/6397750e9730a3fbcc5b4c43f14bd141c64c723fd7dad80e47921a68a7c3cd21/data",
+      "apptainer": "docker://community.wave.seqera.io/library/bedtools_coreutils:a623c13f66d5262b",
+      "bytes": 47034368
+    },
+    {
+      "steps": [
+        "UCSC_BEDGRAPHTOBIGWIG"
+      ],
+      "tools": [
+        "ucsc-bedgraphtobigwig=482"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/ucsc-bedgraphtobigwig:482--hdc0a859_0",
+      "apptainer": "docker://quay.io/biocontainers/ucsc-bedgraphtobigwig:482--hdc0a859_0",
+      "bytes": 23728128
+    },
+    {
+      "steps": [
+        "DEEPTOOLS_COMPUTEMATRIX",
+        "DEEPTOOLS_PLOTPROFILE",
+        "DEEPTOOLS_PLOTHEATMAP",
+        "DEEPTOOLS_PLOTFINGERPRINT"
+      ],
+      "tools": [
+        "deeptools=3.5.6"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/deeptools:3.5.6--pyhdfd78af_0",
+      "apptainer": "docker://quay.io/biocontainers/deeptools:3.5.6--pyhdfd78af_0",
+      "bytes": 203870208
+    },
+    {
+      "steps": [
+        "MACS3_CALLPEAK"
+      ],
+      "tools": [
+        "macs3=3.0.4"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/2f/2fb492856efb63a7f824f0801b1386d08468cd4b7819ddc4c21e7f10e09b4fda/data",
+      "apptainer": "docker://community.wave.seqera.io/library/macs3:3.0.4--e0346d811b8b428e",
+      "bytes": 238747648
+    },
+    {
+      "steps": [
+        "HOMER_ANNOTATEPEAKS"
+      ],
+      "tools": [
+        "bioconductor-deseq2=1.42.0",
+        "bioconductor-edger=4.0.16",
+        "homer=4.11",
+        "samtools=1.21",
+        "r-essentials=4.3",
+        "wget=1.21.4"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/0f/0fe4a3875b78dce3c66b43fb96489769cc32e55e329e2525d2af09096af2252a/data",
+      "bytes": 852344832
+    },
+    {
+      "steps": [
+        "FRIP_SCORE"
+      ],
+      "tools": [
+        "bedtools=2.31.1",
+        "samtools=1.23"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/92/92ad9212aec8a409dba3ed5468c74d59c93f4eb30a663379f8b405e24fbbf97f/data",
+      "apptainer": "docker://community.wave.seqera.io/library/bedtools_samtools:163d535533d93abd",
+      "bytes": 73703424
+    },
+    {
+      "steps": [
+        "MULTIQC_CUSTOM_PEAKS",
+        "ANNOTATE_BOOLEAN_PEAKS"
+      ],
+      "tools": [
+        "sed=4.7"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/ubuntu:20.04",
+      "apptainer": "docker://quay.io/nf-core/ubuntu:20.04",
+      "bytes": 27750400
+    },
+    {
+      "steps": [
+        "PLOT_MACS3_QC",
+        "PLOT_HOMER_ANNOTATEPEAKS"
+      ],
+      "tools": [
+        "bioconductor-biostrings=2.78.0",
+        "bioconductor-complexheatmap=2.26.1",
+        "r-base=4.5.3",
+        "r-ggplot2=4.0.2",
+        "r-optparse=1.7.5",
+        "r-reshape2=1.4.5",
+        "r-scales=1.4.0",
+        "r-tidyverse=2.0.0",
+        "r-viridis=0.6.5"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/23/23e639aceaf0ba484c7d306cbd39c038117c12d35beccfa6e811c96d22bea799/data",
+      "apptainer": "docker://community.wave.seqera.io/library/bioconductor-biostrings_bioconductor-complexheatmap_r-base_r-ggplot2_pruned:d46617a59d25f733",
+      "bytes": 590581760
+    },
+    {
+      "steps": [
+        "MACS3_CONSENSUS"
+      ],
+      "tools": [
+        "biopython=1.86",
+        "r-optparse=1.7.1",
+        "r-upsetr=1.4.0",
+        "bedtools=2.31.1"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/4e/4e436f4ee12251d8c31265011461931589fd7c2df00779dc58a8a44222f4bd65/data",
+      "apptainer": "docker://community.wave.seqera.io/library/bedtools_biopython_r-optparse_r-upsetr:fcaaffce306c29ed",
+      "bytes": 583069696
+    },
+    {
+      "steps": [
+        "SUBREAD_FEATURECOUNTS"
+      ],
+      "tools": [
+        "subread=2.1.1"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/subread:2.1.1--h577a1d6_0",
+      "apptainer": "docker://quay.io/biocontainers/subread:2.1.1--h577a1d6_0",
+      "bytes": 30392320
+    },
+    {
+      "steps": [
+        "DESEQ2_QC"
+      ],
+      "tools": [
+        "r-base =4.0.3",
+        "bioconductor-deseq2 =1.28.0",
+        "bioconductor-biocparallel",
+        "bioconductor-tximport",
+        "bioconductor-complexheatmap",
+        "r-optparse",
+        "r-ggplot2",
+        "r-rcolorbrewer",
+        "r-pheatmap"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/mulled-v2-8849acf39a43cdd6c839a369a74c0adc823e2f91:ab110436faf952a33575c64dd74615a84011450b-0",
+      "apptainer": "docker://quay.io/biocontainers/mulled-v2-8849acf39a43cdd6c839a369a74c0adc823e2f91:ab110436faf952a33575c64dd74615a84011450b-0",
+      "bytes": 357408799
+    },
+    {
+      "steps": [
+        "MULTIQC"
+      ],
+      "tools": [
+        "multiqc=1.33"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/34/34e733a9ae16a27e80fe00f863ea1479c96416017f24a907996126283e7ecd4d/data",
+      "apptainer": "docker://community.wave.seqera.io/library/multiqc:1.33--ee7739d47738383b",
+      "bytes": 424173568
+    }
+  ]
+}

@@ -62,6 +62,9 @@ pub fn create(
         }
         (GuidedKind::Rtqpcr, _) => bail!("Choose a folder of a PCR machine's exports."),
         (GuidedKind::BulkAtacseq, _) => bail!("Start bulk ATAC-seq from FASTQ files on a server."),
+        (GuidedKind::ChipCut, _) => {
+            bail!("Start ChIP-seq, CUT&RUN or CUT&Tag from FASTQ files on a server.")
+        }
         (GuidedKind::SingleCell, []) => bail!("Choose at least one filtered Cell Ranger matrix."),
         (GuidedKind::SingleCell, paths) => paths
             .iter()
@@ -342,7 +345,11 @@ fn create_project(
             // Every new Bulk RNA-seq and ATAC-seq analysis has Experiment
             // design first: answered in a plan, skipped in one made from
             // data (Q844).
-            design: matches!(kind, GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq).then(|| {
+            design: matches!(
+                kind,
+                GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::ChipCut
+            )
+            .then(|| {
                 Box::new(if planned {
                     GuidedDesign::planned(kind)
                 } else {

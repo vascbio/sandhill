@@ -50,7 +50,7 @@ export NXF_OPTS='-Xms1g -Xmx4g'
 export NXF_ANSI_LOG=false
 export NXF_AGENT_MODE=false
 export NXF_DISABLE_CHECK_LATEST=true
-scratch="${TMPDIR:-/tmp}/sandhill-apptainer-$(id -u)"
+scratch='/refs/images/.apptainer-scratch'
 export APPTAINER_CACHEDIR="$scratch/cache" APPTAINER_TMPDIR="$scratch/tmp"
 mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR"
 exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/bin/nextflow' run nf-core/rnaseq \
@@ -113,7 +113,7 @@ export NXF_OPTS='-Xms1g -Xmx4g'
 export NXF_ANSI_LOG=false
 export NXF_AGENT_MODE=false
 export NXF_DISABLE_CHECK_LATEST=true
-scratch="${TMPDIR:-/tmp}/sandhill-singularity-$(id -u)"
+scratch='/refs/images/.singularity-scratch'
 export SINGULARITY_CACHEDIR="$scratch/cache" SINGULARITY_TMPDIR="$scratch/tmp"
 mkdir -p "$SINGULARITY_CACHEDIR" "$SINGULARITY_TMPDIR"
 exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/bin/nextflow' run nf-core/rnaseq \
@@ -358,7 +358,7 @@ export NXF_ANSI_LOG=false
 export NXF_AGENT_MODE=false
 export NXF_DISABLE_CHECK_LATEST=true
 export NXF_SYNTAX_PARSER=v2
-scratch="${TMPDIR:-/tmp}/sandhill-apptainer-$(id -u)"
+scratch='/refs/images/.apptainer-scratch'
 export APPTAINER_CACHEDIR="$scratch/cache" APPTAINER_TMPDIR="$scratch/tmp"
 mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR"
 exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/bin/nextflow' run nf-core/atacseq \
@@ -427,7 +427,7 @@ export NXF_ANSI_LOG=false
 export NXF_AGENT_MODE=false
 export NXF_DISABLE_CHECK_LATEST=true
 export NXF_SYNTAX_PARSER=v2
-scratch="${TMPDIR:-/tmp}/sandhill-singularity-$(id -u)"
+scratch='/refs/images/.singularity-scratch'
 export SINGULARITY_CACHEDIR="$scratch/cache" SINGULARITY_TMPDIR="$scratch/tmp"
 mkdir -p "$SINGULARITY_CACHEDIR" "$SINGULARITY_TMPDIR"
 exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/bin/nextflow' run nf-core/atacseq \
@@ -502,8 +502,8 @@ exec '/srv/me/.sandhill/environment/nextflow-tools/conda/envs/sandhill-nextflow/
   "$@"
 
 pin: nf-core/atacseq 2.2.0dev | nf-core/atacseq | 73155d2b59d37f521e3f00228d559031d2e7847f | 25.10.4
-index: BWA bwa 0.7.19 bwa-0.7.19-atacseq-2.2.0dev bwa.json
-index folder: /refs/human-50/bwa-0.7.19-atacseq-2.2.0dev
+index: BWA bwa 0.7.19 bwa-0.7.19 bwa.json
+index folder: /refs/human-50/bwa-0.7.19
 saved copy: /data/study/results/pipeline/genome/index/bwa
 continue: Continue Finding Peaks | counts: results/peaks/region_counts.tsv | multiqc: results/pipeline/multiqc/narrow_peak/multiqc_report.html
 title: Find the peaks

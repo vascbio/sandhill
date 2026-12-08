@@ -19,7 +19,7 @@ use sandhill_proto::{
 };
 
 use super::state::Step;
-use super::{ATAC_PIN, PIN, Pin, SheetSample, Work, atac, files, index, outputs};
+use super::{ATAC_PIN, CHIP_PIN, PIN, Pin, SheetSample, Work, atac, chip, files, index, outputs};
 use crate::quick::reads::reference::pipeline as sources;
 
 /// What a pipeline hands to the Guide when it ends.
@@ -51,6 +51,10 @@ pub(crate) struct Index {
     pub files: &'static [&'static str],
     /// A kept index serves only runs of the commit that built it.
     pub same_commit_only: bool,
+    /// The kept index is named for the tool's version alone and serves
+    /// every pipeline with the same version (BWA's, for ATAC-seq and
+    /// ChIP-seq: `docs/design/chip-cut-plan.md`, section 6).
+    pub shared: bool,
     /// The receipt names the analysis that built it.
     pub names_builder: bool,
     /// A run that uses a kept index still asks nf-core to save the
@@ -121,6 +125,8 @@ pub(crate) struct Pipeline {
     pub classify: fn(&str) -> Option<Step>,
     /// The steps every sample finishes; once all are done it is Done.
     pub sample_ends: &'static [&'static str],
+    /// The steps every control finishes: controls find no peaks.
+    pub control_ends: &'static [&'static str],
     /// The rows for the whole study, with or without group tracks.
     pub study_steps: fn(bool) -> &'static [Study],
     /// The sample a step's tag belongs to.
@@ -172,9 +178,18 @@ impl Pipeline {
         (self.index.version)(self.pin())
     }
 
-    /// The kept index's folder in the release folder:
-    /// `bwa-0.7.19-atacseq-2.2.0dev`.
+    /// The kept index's folder in the release folder: `bwa-0.7.19` when
+    /// shared, else named for the pipeline too (`star-2.7.11b-rnaseq-3.28.0`).
     pub(crate) fn index_name(&self) -> String {
+        if self.index.shared {
+            return format!("{}-{}", self.index.dir, self.index_version());
+        }
+        self.pipeline_index_name()
+    }
+
+    /// The name a kept index had before indexes were shared:
+    /// `bwa-0.7.19-atacseq-2.2.0dev`.
+    fn pipeline_index_name(&self) -> String {
         format!(
             "{}-{}-{}-{}",
             self.index.dir,
@@ -183,10 +198,35 @@ impl Pipeline {
             self.pin().release,
         )
     }
+
+    /// Names a shared index was kept under by an earlier Sandhill, by any
+    /// pipeline with the same tool and version.
+    pub(crate) fn earlier_index_names(&self) -> Vec<String> {
+        if !self.index.shared {
+            return Vec::new();
+        }
+        ALL.into_iter()
+            .filter(|other| {
+                other.index.shared
+                    && other.index.dir == self.index.dir
+                    && other.index_version() == self.index_version()
+            })
+            .map(Pipeline::pipeline_index_name)
+            .collect()
+    }
+
+    /// Whether a sample's step names are a control's: controls find no peaks.
+    pub(crate) fn ends_for(&self, control: bool) -> &'static [&'static str] {
+        if control && !self.control_ends.is_empty() {
+            self.control_ends
+        } else {
+            self.sample_ends
+        }
+    }
 }
 
 /// Every pinned pipeline.
-pub(crate) static ALL: [&Pipeline; 2] = [&RNASEQ, &ATACSEQ];
+pub(crate) static ALL: [&Pipeline; 3] = [&RNASEQ, &ATACSEQ, &CHIPSEQ];
 
 /// The pipeline a Guide runs.
 pub(crate) fn for_kind(kind: GuidedKind) -> Option<&'static Pipeline> {
@@ -252,6 +292,14 @@ fn atacseq_study(group_tracks_skipped: bool) -> &'static [Study] {
     }
 }
 
+fn chipseq_study(_group_tracks_skipped: bool) -> &'static [Study] {
+    &[
+        Study::ConsensusRegions,
+        Study::ComparingSamples,
+        Study::MakingReport,
+    ]
+}
+
 fn rnaseq_sample<'a>(tag: &str, _: &'a [SheetSample], names: &'a [String]) -> Option<&'a str> {
     super::sample_of(tag, names)
 }
@@ -279,6 +327,12 @@ fn rnaseq_settings(inputs: &files::Inputs) -> Result<String> {
         text.push_str("gencode: true\n");
     }
     Ok(text)
+}
+
+fn chipseq_settings(inputs: &files::Inputs) -> Result<String> {
+    Ok(files::chip_params(
+        inputs.atac.context("The ChIP-seq review is missing.")?,
+    ))
 }
 
 fn atacseq_settings(inputs: &files::Inputs) -> Result<String> {
@@ -313,6 +367,7 @@ pub(crate) static RNASEQ: Pipeline = Pipeline {
         "QUALIMAP_RNASEQ",
         "RSEQC_READDISTRIBUTION",
     ],
+    control_ends: &[],
     study_steps: rnaseq_study,
     sample_for_tag: rnaseq_sample,
     numbers_replicates: false,
@@ -330,6 +385,7 @@ pub(crate) static RNASEQ: Pipeline = Pipeline {
         build_seconds: index::BUILD_SECONDS,
         files: &[],
         same_commit_only: false,
+        shared: false,
         names_builder: false,
         save_reference_always: false,
         keep_while_running: false,
@@ -384,6 +440,7 @@ pub(crate) static ATACSEQ: Pipeline = Pipeline {
         "DEEPTOOLS_PLOTPROFILE",
         "MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT",
     ],
+    control_ends: &[],
     study_steps: atacseq_study,
     sample_for_tag: atacseq_sample,
     numbers_replicates: true,
@@ -400,7 +457,8 @@ pub(crate) static ATACSEQ: Pipeline = Pipeline {
         build_bytes: index::BWA_BUILD_BYTES,
         build_seconds: index::BWA_BUILD_SECONDS,
         files: &[".amb", ".ann", ".bwt", ".pac", ".sa"],
-        same_commit_only: true,
+        same_commit_only: false,
+        shared: true,
         names_builder: true,
         save_reference_always: true,
         keep_while_running: true,
@@ -429,6 +487,85 @@ pub(crate) static ATACSEQ: Pipeline = Pipeline {
     alignments_folder: "bwa",
 };
 
+/// nf-core/chipseq 2.2.0dev: BWA, each sample's MACS3 peaks against its
+/// control, sharp or wide by what the antibody is against, the antibody's
+/// merged peaks and their counts (`docs/design/chip-cut-plan.md`).
+pub(crate) static CHIPSEQ: Pipeline = Pipeline {
+    name: PipelineName::Chipseq,
+    kind: GuidedKind::ChipCut,
+    pin: &CHIP_PIN,
+    process_prefix: "NFCORE_CHIPSEQ:",
+    hand_over: HandOver::Peaks,
+    title: "Find the ChIP-seq peaks",
+    continue_label: "Continue Finding Peaks",
+    script_settings: "nf-core's defaults",
+    review_settings: "nf-core's default settings",
+    needs_linux: "Find the peaks runs on Intel or AMD Linux servers. Choose a connected server that holds the reads.",
+    load_failure: Some("Nextflow couldn't load the pinned ChIP-seq pipeline or its plugin."),
+    sheet: files::chipseq_sheet,
+    sheet_problems: chip::sheet_problems,
+    settings: chipseq_settings,
+    title_in_shell: true,
+    strict_syntax: true,
+    takes_gencode: false,
+    classify: chip::classify,
+    sample_ends: &[
+        "MACS3_CALLPEAK",
+        "PICARD_COLLECTMULTIPLEMETRICS",
+        "PHANTOMPEAKQUALTOOLS",
+        "DEEPTOOLS_PLOTFINGERPRINT",
+        "UCSC_BEDGRAPHTOBIGWIG",
+    ],
+    control_ends: &[
+        "PICARD_COLLECTMULTIPLEMETRICS",
+        "PHANTOMPEAKQUALTOOLS",
+        "UCSC_BEDGRAPHTOBIGWIG",
+    ],
+    study_steps: chipseq_study,
+    sample_for_tag: atacseq_sample,
+    numbers_replicates: true,
+    group_tracks: false,
+    checks_reads: true,
+    prepare_reference: Some(super::run::prepare_chip_reference),
+    shows_ready_tools: true,
+    index: Index {
+        tool: "BWA",
+        dir: "bwa",
+        version: bwa_version,
+        receipt: sources::BWA_RECEIPT,
+        step: "BWA_INDEX",
+        build_bytes: index::BWA_BUILD_BYTES,
+        build_seconds: index::BWA_BUILD_SECONDS,
+        files: &[".amb", ".ann", ".bwt", ".pac", ".sa"],
+        same_commit_only: false,
+        shared: true,
+        names_builder: true,
+        save_reference_always: true,
+        keep_while_running: true,
+        waiting_stage: PipelineStage::WaitingForBwaIndex,
+        waiting: Setup::WaitingForBwaIndex,
+        building: Setup::BuildingBwaIndex,
+        keeping: Setup::KeepingBwaIndex,
+        disk_label: "Reference and BWA index",
+    },
+    server: Server {
+        minimum_cores: 8,
+        minimum_memory_bytes: 32_000_000_000,
+        typical_free_bytes: 150_000_000_000,
+        firm_minimum: false,
+        results_room: (1, 4_000_000_000),
+        work_room: (5, 1_000_000_000),
+        filtered_annotation: true,
+        estimate: chip::estimate,
+    },
+    counts: sandhill_proto::ATAC_COUNTS,
+    multiqc: sandhill_proto::CHIP_MULTIQC,
+    finish: super::run::chipseq_finish,
+    after_failure: Some(super::run::chipseq_after_failure),
+    alignments: super::atac_outputs::alignments,
+    alignments_folder: "bwa",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -449,8 +586,21 @@ mod tests {
         assert_eq!(for_kind(GuidedKind::SingleCell), None);
         assert_eq!(for_title("Count the reads"), None);
         assert_eq!(for_process("STAR_ALIGN"), &RNASEQ);
-        let names: std::collections::BTreeSet<_> =
-            ALL.iter().map(|pipeline| pipeline.index_name()).collect();
-        assert_eq!(names.len(), ALL.len(), "each record keeps its own index");
+        // ATAC-seq and ChIP-seq share BWA's index; RNA-seq keeps STAR's.
+        assert_eq!(ATACSEQ.index_name(), "bwa-0.7.19");
+        assert_eq!(CHIPSEQ.index_name(), ATACSEQ.index_name());
+        assert_ne!(RNASEQ.index_name(), ATACSEQ.index_name());
+        assert!(
+            CHIPSEQ
+                .earlier_index_names()
+                .contains(&"bwa-0.7.19-atacseq-2.2.0dev".to_owned())
+        );
+        let titles: std::collections::BTreeSet<_> =
+            ALL.iter().map(|pipeline| pipeline.title).collect();
+        assert_eq!(
+            titles.len(),
+            ALL.len(),
+            "each record's jobs have their own title"
+        );
     }
 }

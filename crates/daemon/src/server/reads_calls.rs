@@ -155,11 +155,18 @@ impl Daemon {
         selection: ReadsSelection,
         assignments: Vec<AtacAssignment>,
         needs_confirmation: bool,
+        chip: Option<sandhill_proto::ChipChoice>,
     ) -> Result<Value> {
         let journal = self.journal.clone();
         blocking(move || {
-            let project =
-                reads::create_atac(&parent, &name, selection, assignments, needs_confirmation)?;
+            let project = reads::create_atac(
+                &parent,
+                &name,
+                selection,
+                assignments,
+                needs_confirmation,
+                chip,
+            )?;
             let path = project.to_string_lossy().into_owned();
             projects::trust::trust(&journal, &path)?;
             Ok(Value::String(path))
@@ -172,6 +179,7 @@ impl Daemon {
         project: String,
         selection: ReadsSelection,
         assignments: Vec<AtacAssignment>,
+        chip: Option<sandhill_proto::ChipChoice>,
     ) -> Result<Value> {
         let project = self
             .reads_project(&project, "edit ATAC-seq groups and replicates")
@@ -179,7 +187,7 @@ impl Daemon {
         let _gate = self.reads_gate.lock().await;
         let saved = blocking({
             let project = project.clone();
-            move || reads::save_atac_selection(&project, selection, assignments)
+            move || reads::save_atac_selection(&project, selection, assignments, chip)
         })
         .await?;
         self.pipeline_reviews.lock().unwrap().remove(&project);

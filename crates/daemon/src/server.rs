@@ -536,22 +536,49 @@ impl Daemon {
                 })
                 .await?
             }
+            Call::SuggestChipReads {
+                samples,
+                sample_sheet,
+                method,
+                antibody,
+            } => {
+                blocking(move || {
+                    Ok(serde_json::to_value(
+                        crate::quick::reads::chip_samples::suggest(
+                            &samples,
+                            sample_sheet.as_deref(),
+                            method,
+                            antibody.as_deref(),
+                        )?,
+                    )?)
+                })
+                .await?
+            }
             Call::CreateAtacReads {
                 parent,
                 name,
                 selection,
                 assignments,
                 needs_confirmation,
+                chip,
             } => {
-                self.create_atac_reads(parent, name, selection, assignments, needs_confirmation)
-                    .await?
+                self.create_atac_reads(
+                    parent,
+                    name,
+                    selection,
+                    assignments,
+                    needs_confirmation,
+                    chip,
+                )
+                .await?
             }
             Call::SaveAtacReads {
                 project,
                 selection,
                 assignments,
+                chip,
             } => {
-                self.save_atac_reads(project, selection, assignments)
+                self.save_atac_reads(project, selection, assignments, chip)
                     .await?
             }
             Call::PlanPipeline { project, options } => self.plan_pipeline(project, options).await?,
@@ -566,6 +593,10 @@ impl Daemon {
             Call::ContinuePipeline { project } => self.continue_pipeline(project).await?,
             Call::ContinuePipelineWithoutGroupTracks { project } => {
                 self.continue_pipeline_without_group_tracks(project).await?
+            }
+            Call::ContinuePipelineWithFragmentLength { project, sample } => {
+                self.continue_pipeline_with_fragment_length(project, sample)
+                    .await?
             }
             Call::PipelineState { project } => self.pipeline_state(project).await?,
             Call::StopPipeline { project } => self.stop_pipeline(project).await?,

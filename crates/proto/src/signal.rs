@@ -120,6 +120,11 @@ pub struct SignalTrackInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample: Option<String>,
     pub bytes: u64,
+    /// A ChIP-seq control's track: grey under the group it serves, on the
+    /// same scale, never in the group's mean (`docs/design/chip-cut-plan.md`,
+    /// section 11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<crate::ChipControlKind>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

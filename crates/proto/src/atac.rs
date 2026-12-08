@@ -113,15 +113,35 @@ const fn genome_regions() -> u32 {
 }
 
 pub const ATAC_MULTIQC: &str = "results/pipeline/multiqc/narrow_peak/multiqc_report.html";
+/// nf-core/chipseq's MultiQC page for sharp peaks; wide peaks' is under
+/// `broad_peak`.
+pub const CHIP_MULTIQC: &str = "results/pipeline/multiqc/narrow_peak/multiqc_report.html";
 pub const ATAC_ATAQV: &str =
     "results/pipeline/bwa/merged_library/ataqv/narrow_peak/html/index.html";
 
 /// One biological replicate. Extra lanes and runs belong to the same sample.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// For ChIP-seq it also names the sample's antibody and its control; a
+/// control is a row with a control kind, no group and no antibody.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AtacAssignment {
     pub sample: String,
     pub group: String,
     pub replicate: u32,
+    /// What the sample's antibody recognises: `CTCF`, `H3K27me3`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub antibody: Option<String>,
+    /// The sample's control, by the control's sample name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
+    /// Set on a control's own row: input DNA or IgG.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_kind: Option<ChipControlKind>,
+}
+
+impl AtacAssignment {
+    pub fn is_control(&self) -> bool {
+        self.control_kind.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,10 +150,135 @@ pub struct AtacReadGroups {
     /// Suggested names are saved so Your reads can ask for confirmation on reopen.
     #[serde(default)]
     pub needs_confirmation: bool,
+    /// ChIP-seq, CUT&RUN or CUT&Tag: the method, the antibody this analysis
+    /// is about and what it is against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chip: Option<ChipChoice>,
+}
+
+/// The methods of the ChIP-seq, CUT&RUN and CUT&Tag Guide
+/// (`docs/design/chip-cut-plan.md`, section 1). ChIP-seq is built first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChipMethod {
+    #[default]
+    ChipSeq,
+    CutRun,
+    CutTag,
+}
+
+impl ChipMethod {
+    pub const ALL: [Self; 3] = [Self::ChipSeq, Self::CutRun, Self::CutTag];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ChipSeq => "ChIP-seq",
+            Self::CutRun => "CUT&RUN",
+            Self::CutTag => "CUT&Tag",
+        }
+    }
+
+    /// Whether this Sandhill can analyse it (Juanjose, 2026-12-08, Q1006:
+    /// CUT&RUN and CUT&Tag show on the method page as coming later).
+    pub const fn built(self) -> bool {
+        matches!(self, Self::ChipSeq)
+    }
+
+    /// A control's kind for this method: input DNA for ChIP-seq, IgG for
+    /// CUT&RUN and CUT&Tag.
+    pub const fn control_kind(self) -> ChipControlKind {
+        match self {
+            Self::ChipSeq => ChipControlKind::InputDna,
+            Self::CutRun | Self::CutTag => ChipControlKind::Igg,
+        }
+    }
+}
+
+/// What the antibody is against (plan section 7): it sets sharp or wide
+/// peaks, the reads that are enough and whether Motifs applies.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChipTarget {
+    #[default]
+    Factor,
+    SharpMark,
+    BroadMark,
+}
+
+impl ChipTarget {
+    pub const ALL: [Self; 3] = [Self::Factor, Self::SharpMark, Self::BroadMark];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Factor => "Transcription factor",
+            Self::SharpMark => "Histone mark, sharp",
+            Self::BroadMark => "Histone mark, broad",
+        }
+    }
+
+    /// MACS3's narrow peaks; a wide mark keeps nf-core's broad default.
+    pub const fn narrow(self) -> bool {
+        !matches!(self, Self::BroadMark)
+    }
+
+    /// Motifs only for transcription factors (Q981).
+    pub const fn motifs(self) -> bool {
+        matches!(self, Self::Factor)
+    }
+
+    pub const fn is_mark(self) -> bool {
+        !matches!(self, Self::Factor)
+    }
+}
+
+/// A control sample's kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChipControlKind {
+    InputDna,
+    Igg,
+}
+
+impl ChipControlKind {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::InputDna => "Input DNA",
+            Self::Igg => "IgG",
+        }
+    }
+}
+
+/// The ChIP-seq, CUT&RUN or CUT&Tag choices of an analysis.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChipChoice {
+    pub method: ChipMethod,
+    /// The antibody this analysis is about (one in an analysis, Q978).
+    #[serde(default)]
+    pub antibody: String,
+    pub target: ChipTarget,
+}
+
+/// Your reads' guesses for ChIP-seq: each file's sample or control, its
+/// group, antibody and control, the antibodies found, and the files left
+/// unticked with their reason.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChipSuggestion {
+    pub assignments: Vec<AtacAssignment>,
+    /// Every antibody found, in the order first met.
+    pub antibodies: Vec<String>,
+    pub choice: ChipChoice,
+    /// Samples to untick, each with the reason said in Your reads.
+    pub unticked: Vec<(String, String)>,
+    /// The first read's length of each sample, in bases.
+    #[serde(default)]
+    pub read_lengths: Vec<(String, u32)>,
+    /// Nothing could be guessed from the names.
+    #[serde(default)]
+    pub nothing_guessed: bool,
 }
 
 /// Which names nf-core sees and which names the person chose.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AtacSample {
     #[serde(flatten)]
     pub assignment: AtacAssignment,
@@ -180,6 +325,20 @@ pub struct PipelineBwaIndex {
     pub builder_started_at: Option<u64>,
 }
 
+/// The read length deepTools' table of effective genome sizes has for
+/// these reads: the greatest it lists that isn't longer than the shortest
+/// read. The review says which.
+pub const fn deeptools_read_length(shortest: u32) -> u32 {
+    match shortest {
+        250.. => 250,
+        200.. => 200,
+        150.. => 150,
+        100.. => 100,
+        75.. => 75,
+        _ => 50,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AtacReview {
     pub samples: Vec<AtacSample>,
@@ -189,6 +348,9 @@ pub struct AtacReview {
     pub macs_gsize: Option<u64>,
     pub mito_name: Option<String>,
     pub warnings: Vec<String>,
+    /// ChIP-seq's choices, as reviewed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chip: Option<ChipChoice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,6 +361,10 @@ pub struct AtacKeptFile {
     pub sample: Option<String>,
     pub group: Option<String>,
     pub bytes: u64,
+    /// A ChIP-seq control's file: drawn grey under its group, never in a
+    /// group's mean (plan section 11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<ChipControlKind>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,6 +441,32 @@ pub struct AtacQualitySample {
     /// Signal around gene starts, by offset in bases.
     pub tss_profile: Vec<(i32, f64)>,
     pub checks: Vec<GuidedCheck>,
+    /// ChIP-seq (plan section 9): a control's row, and a sample's control.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<ChipControlKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub against: Option<String>,
+    /// The first reads' length, in bases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_length: Option<u32>,
+    /// The share of reads that are not duplicates, Picard's on the merged
+    /// library: a stand-in for ENCODE's NRF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_duplicates: Option<f64>,
+    /// The strand cross-correlation's NSC and RSC, and the fragment length
+    /// with the highest correlation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nsc: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rsc: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fragment_length: Option<i32>,
+    /// The cross-correlation by strand shift in bases.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cross_correlation: Vec<(i32, f64)>,
+    /// The fingerprint: the share of bins against the share of reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fingerprint: Vec<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

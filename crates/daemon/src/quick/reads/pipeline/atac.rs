@@ -138,6 +138,17 @@ pub(super) fn review(
     samples: &[SheetSample],
     read_length: Option<u32>,
 ) -> AtacReview {
+    review_for(&ATACSEQ, sources, samples, read_length)
+}
+
+/// The peaks pipelines' shared review: the read length, the groups, the
+/// kept BWA index and the reference files.
+pub(super) fn review_for(
+    pipeline: &'static super::nf_core::Pipeline,
+    sources: Option<&Sources>,
+    samples: &[SheetSample],
+    read_length: Option<u32>,
+) -> AtacReview {
     let mut warnings = Vec::new();
     if let Some(n) = read_length.filter(|n| *n < 45) {
         warnings.push(format!(
@@ -145,7 +156,11 @@ pub(super) fn review(
         ));
     }
     let mut counts = BTreeMap::new();
-    for row in samples.iter().filter_map(|sample| sample.atac.as_ref()) {
+    for row in samples
+        .iter()
+        .filter_map(|sample| sample.atac.as_ref())
+        .filter(|row| !row.assignment.is_control())
+    {
         *counts.entry(&row.assignment.group).or_insert(0) += 1;
     }
     for (group, _) in counts.into_iter().filter(|(_, count)| *count == 1) {
@@ -164,7 +179,7 @@ pub(super) fn review(
         || PipelineBwaIndex {
             state: PipelineStarIndexState::BuiltByThisRun,
             folder: String::new(),
-            version: ATACSEQ.index_version().into(),
+            version: pipeline.index_version().into(),
             bytes: None,
             built_on: None,
             built_by: None,
@@ -175,7 +190,7 @@ pub(super) fn review(
         },
         |sources| {
             index::status_for(
-                &ATACSEQ,
+                pipeline,
                 &sources.release,
                 &sources.genome,
                 &sources.annotation,
@@ -195,6 +210,7 @@ pub(super) fn review(
         }),
         mito_name: sources.and_then(reference::atac::mito),
         warnings,
+        chip: None,
     }
 }
 

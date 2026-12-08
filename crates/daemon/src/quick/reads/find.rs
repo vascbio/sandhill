@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    AtacAssignment, AtacReadsSheet, ReadsExcluded, ReadsFile, ReadsFound, ReadsLane, ReadsLayout,
-    ReadsSample, ReadsSelection, ReadsSheet,
+    AtacAssignment, AtacReadsSheet, ChipControlKind, ReadsExcluded, ReadsFile, ReadsFound,
+    ReadsLane, ReadsLayout, ReadsSample, ReadsSelection, ReadsSheet,
 };
 
 use crate::quick::{folder, geo, guide_workbook};
@@ -510,6 +510,13 @@ fn read_sheet_for(path: &str, single_cell: bool, atac: bool) -> Result<AtacReads
         } else {
             None
         };
+        // nf-core/chipseq's sheet: each sample's antibody and its control,
+        // by the control's sample and replicate; a control is a row with
+        // neither (`docs/design/chip-cut-plan.md`, section 7).
+        let antibody = keys.iter().position(|key| key == "antibody");
+        let antibody_column = antibody.is_some();
+        let control = keys.iter().position(|key| key == "control");
+        let control_replicate = keys.iter().position(|key| key == "control_replicate");
         let mut indexes = BTreeMap::new();
         let mut used = HashSet::new();
         for row in rows {
@@ -529,10 +536,29 @@ fn read_sheet_for(path: &str, single_cell: bool, atac: bool) -> Result<AtacReads
                     None => unique(sample_name(group), &mut used),
                 };
                 if let Some(replicate) = number {
+                    let cell = |col: Option<usize>| {
+                        col.map(|col| row[col].trim().to_owned())
+                            .filter(|value| !value.is_empty())
+                    };
+                    let (antibody, control) = (cell(antibody), cell(control));
+                    let control = control.map(|control| {
+                        let n = cell(control_replicate)
+                            .and_then(|n| n.parse::<u32>().ok())
+                            .unwrap_or(1);
+                        sample_name(&format!("{control}_REP{n}"))
+                    });
+                    let is_control = antibody_column && antibody.is_none() && control.is_none();
                     assignments.push(AtacAssignment {
                         sample: name.clone(),
-                        group: group.clone(),
-                        replicate,
+                        group: if is_control {
+                            String::new()
+                        } else {
+                            group.clone()
+                        },
+                        replicate: if is_control { 0 } else { replicate },
+                        antibody,
+                        control,
+                        control_kind: is_control.then_some(ChipControlKind::InputDna),
                     });
                 }
                 samples.push(ReadsSample {

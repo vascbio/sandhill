@@ -72,12 +72,12 @@ pub(in crate::quick::reads) fn effective_size(
     sources: &pipeline::Sources,
     read_length: u32,
 ) -> Option<u64> {
-    let (human, mouse) = match read_length {
-        250.. => (2_919_128_283, 2_538_633_971),
-        200.. => (2_909_040_054, 2_521_902_382),
-        150.. => (2_884_242_992, 2_495_461_690),
-        100.. => (2_820_945_813, 2_468_088_461),
-        75.. => (2_765_133_945, 2_410_055_689),
+    let (human, mouse) = match sandhill_proto::deeptools_read_length(read_length) {
+        250 => (2_919_128_283, 2_538_633_971),
+        200 => (2_909_040_054, 2_521_902_382),
+        150 => (2_884_242_992, 2_495_461_690),
+        100 => (2_820_945_813, 2_468_088_461),
+        75 => (2_765_133_945, 2_410_055_689),
         _ => (2_708_135_512, 2_309_746_861),
     };
     match assembly(sources) {
@@ -138,12 +138,93 @@ struct Prepared {
     mito_name: Option<String>,
 }
 
+/// nf-core/chipseq's: the annotation filtered to the genome's own
+/// sequences and the problem regions cut to them, in the release's
+/// `chipseq` folder. nf-core/chipseq stops when the list names a sequence
+/// the genome hasn't (found in phase 0, `docs/design/chip-cut-plan.md`).
+pub(in crate::quick::reads) fn chip_files(sources: &pipeline::Sources) -> Vec<AtacReferenceFile> {
+    let folder = sources.release.join("chipseq");
+    let mut files = vec![derived(
+        GTF,
+        &folder.join("genes.on_assembly.gtf.gz"),
+        &sources.annotation.name,
+    )];
+    if let Some(asset) = bundled(sources)
+        .iter()
+        .find(|asset| asset.label == EXCLUSION)
+    {
+        files.push(derived(
+            EXCLUSION,
+            &folder.join(cut_name(asset.name)),
+            asset.source,
+        ));
+    }
+    files
+}
+
+/// `ENCFF356LFX.bed.gz` → `ENCFF356LFX.on_assembly.bed.gz`.
+fn cut_name(name: &str) -> String {
+    let stem = name
+        .strip_suffix(".bed.gz")
+        .or_else(|| name.strip_suffix(".bed"))
+        .unwrap_or(name);
+    format!("{stem}.on_assembly.bed.gz")
+}
+
+/// The problem regions on the genome's own sequences only.
+fn cut_regions(data: &[u8], target: &Path, contigs: &HashSet<String>) -> Result<()> {
+    let text: Box<dyn std::io::Read> = if data.starts_with(&[0x1f, 0x8b]) {
+        Box::new(flate2::read::MultiGzDecoder::new(data))
+    } else {
+        Box::new(data)
+    };
+    let mut kept = Vec::new();
+    {
+        let mut writer = GzEncoder::new(&mut kept, Compression::fast());
+        for line in std::io::BufReader::new(text).lines() {
+            let line = line?;
+            let chr = line.split('\t').next().unwrap_or_default();
+            if line.is_empty() || line.starts_with('#') || contigs.contains(chr) {
+                writeln!(writer, "{line}")?;
+            }
+        }
+        writer.finish()?;
+    }
+    crate::files::write_atomic(target, &kept)
+}
+
 pub(in crate::quick::reads) fn prepare(
     sources: &pipeline::Sources,
     check: &dyn Fn() -> Result<()>,
 ) -> Result<(Vec<AtacReferenceFile>, u64, Option<String>)> {
+    prepare_in(sources, check, false)
+}
+
+/// nf-core/chipseq's reference files, and the genome's bases that aren't N.
+pub(in crate::quick::reads) fn prepare_chip(
+    sources: &pipeline::Sources,
+    check: &dyn Fn() -> Result<()>,
+) -> Result<(Vec<AtacReferenceFile>, u64)> {
+    let (files, non_n, _) = prepare_in(sources, check, true)?;
+    Ok((files, non_n))
+}
+
+fn prepare_in(
+    sources: &pipeline::Sources,
+    check: &dyn Fn() -> Result<()>,
+    chip: bool,
+) -> Result<(Vec<AtacReferenceFile>, u64, Option<String>)> {
+    let list = |sources: &pipeline::Sources| {
+        if chip {
+            chip_files(sources)
+        } else {
+            files(sources)
+        }
+    };
     pipeline::with_release_lock(&sources.release, check, || {
-        let folder = sources.release.join("atacseq");
+        let folder = sources
+            .release
+            .join(if chip { "chipseq" } else { "atacseq" });
         if !folder.exists() {
             fs::create_dir(&folder)?;
         }
@@ -160,7 +241,7 @@ pub(in crate::quick::reads) fn prepare(
         let previous = fs::read(&receipt)
             .ok()
             .and_then(|data| serde_json::from_slice::<Prepared>(&data).ok());
-        let current = files(sources);
+        let current = list(sources);
         let derived_ready = current
             .iter()
             .filter(|file| file.sha256.is_none())
@@ -196,8 +277,11 @@ pub(in crate::quick::reads) fn prepare(
                     .map(str::to_owned)
             });
             let gtf = folder.join("genes.on_assembly.gtf.gz");
-            let mouse_tss = assembly(sources) == Some(ReadsOrganism::Mouse);
+            let mouse_tss = !chip && assembly(sources) == Some(ReadsOrganism::Mouse);
             filter_gtf(&sources.annotation_path(), &gtf, mouse_tss, &contigs, check)?;
+            if chip && let Some(asset) = bundled(sources).iter().find(|a| a.label == EXCLUSION) {
+                cut_regions(asset.data, &folder.join(cut_name(asset.name)), &contigs)?;
+            }
             let prepared = Prepared {
                 genome,
                 annotation,
@@ -207,7 +291,7 @@ pub(in crate::quick::reads) fn prepare(
             crate::files::write_atomic(&receipt, &serde_json::to_vec(&prepared)?)?;
             prepared
         };
-        for asset in bundled(sources) {
+        for asset in bundled(sources).iter().filter(|_| !chip) {
             let path = folder.join(asset.name);
             if !fs::read(&path).is_ok_and(|bytes| bytes == asset.data) {
                 crate::files::write_atomic(&path, asset.data)?;
@@ -216,7 +300,7 @@ pub(in crate::quick::reads) fn prepare(
         if !bundled(sources).is_empty() {
             crate::files::write_atomic(&folder.join("NOTICE"), NOTICE)?;
         }
-        let mut used = files(sources);
+        let mut used = list(sources);
         for file in used.iter_mut().filter(|file| file.sha256.is_none()) {
             file.sha256 = Some(crate::quick::guided::file_sha256(Path::new(&file.path))?);
         }

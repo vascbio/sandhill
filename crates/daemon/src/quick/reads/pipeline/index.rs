@@ -17,7 +17,7 @@ use sandhill_proto::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::nf_core::{Pipeline, RNASEQ};
+use super::nf_core::{ATACSEQ, Pipeline, RNASEQ};
 use crate::quick::reads::reference::{self, pipeline as sources};
 use crate::quick::record;
 
@@ -59,8 +59,19 @@ pub(crate) struct Builder {
     pub started_at: Option<u64>,
 }
 
+/// The kept index's folder: its own name, else a name an earlier Sandhill
+/// kept the same index under (ATAC-seq's `bwa-0.7.19-atacseq-2.2.0dev`).
 pub(super) fn folder(pipeline: &Pipeline, release: &Path) -> PathBuf {
-    release.join(pipeline.index_name())
+    let at = release.join(pipeline.index_name());
+    if receipt(pipeline, &at).is_some() {
+        return at;
+    }
+    pipeline
+        .earlier_index_names()
+        .into_iter()
+        .map(|name| release.join(name))
+        .find(|old| receipt(pipeline, old).is_some())
+        .unwrap_or(at)
 }
 
 fn build_lock_path(pipeline: &Pipeline, release: &Path) -> PathBuf {
@@ -377,14 +388,20 @@ pub(crate) fn list(record_path: &Path) -> Result<Vec<PipelineStarIndexEntry>> {
             }
             for entry in fs::read_dir(&release)?.flatten() {
                 let path = entry.path();
-                let Some(saved) = receipt(&RNASEQ, &path) else {
+                let Some((pipeline, saved)) = kept_receipt(&path) else {
                     continue;
                 };
+                let bwa = pipeline.index.tool == "BWA";
                 entries.push(PipelineStarIndexEntry {
                     in_use: usage_lease(&path, false).is_err(),
                     bytes: reference::bytes(&path.join("index")).unwrap_or(saved.bytes),
                     folder: path.to_string_lossy().into_owned(),
-                    star_version: saved.star_version,
+                    tool: if bwa { "BWA".into() } else { String::new() },
+                    star_version: if bwa {
+                        saved.bwa_version
+                    } else {
+                        saved.star_version
+                    },
                     pipeline: saved.pipeline,
                     built_on: saved.built_on,
                     reference: saved.reference,
@@ -397,10 +414,18 @@ pub(crate) fn list(record_path: &Path) -> Result<Vec<PipelineStarIndexEntry>> {
     Ok(entries)
 }
 
+/// A kept index's receipt and the record of a pipeline that keeps it:
+/// STAR's, or the BWA index ATAC-seq and ChIP-seq share.
+fn kept_receipt(folder: &Path) -> Option<(&'static Pipeline, Receipt)> {
+    receipt(&RNASEQ, folder)
+        .map(|saved| (&RNASEQ, saved))
+        .or_else(|| receipt(&ATACSEQ, folder).map(|saved| (&ATACSEQ, saved)))
+}
+
 /// Removes an idle kept index; the release's checked downloads go too
 /// when it was the last index there.
 pub(crate) fn remove(record_path: &Path, folder: &Path) -> Result<()> {
-    let release = folder.parent().context("The STAR index has moved.")?;
+    let release = folder.parent().context("The index has moved.")?;
     ensure!(
         sources::roots(record_path)?
             .iter()
@@ -408,18 +433,19 @@ pub(crate) fn remove(record_path: &Path, folder: &Path) -> Result<()> {
             && release.canonicalize()? == release
             && folder.canonicalize()? == folder
             && sources::managed(release),
-        "This is not a STAR index Sandhill kept."
+        "This is not an index Sandhill kept."
     );
-    let saved = receipt(&RNASEQ, folder).context("This is not a STAR index Sandhill kept.")?;
+    let (pipeline, saved) = kept_receipt(folder).context("This is not an index Sandhill kept.")?;
+    let tool = pipeline.index.tool;
     ensure!(
         record::directory_identity(&folder.join("index")).as_deref()
             == Some(saved.index_identity.as_str()),
-        "The STAR index has changed since Sandhill kept it."
+        "The {tool} index has changed since Sandhill kept it."
     );
-    let _lease =
-        usage_lease(folder, false).context("A full pipeline run is using this STAR index.")?;
-    let _builder = build_lock(&RNASEQ, release, false)
-        .context("A full pipeline run is building a STAR index here.")?;
+    let _lease = usage_lease(folder, false)
+        .with_context(|| format!("A pipeline run is using this {tool} index."))?;
+    let _builder = build_lock(pipeline, release, false)
+        .with_context(|| format!("A pipeline run is building a {tool} index here."))?;
     fs::remove_dir_all(folder)?;
     sources::remove_unused_sources(release)
 }

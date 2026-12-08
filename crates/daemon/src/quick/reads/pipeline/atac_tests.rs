@@ -57,6 +57,7 @@ fn project(root: &Path, single_end: bool, pending: bool) -> PathBuf {
             sample: sample.into(),
             group: group.into(),
             replicate,
+            ..AtacAssignment::default()
         })
         .collect();
     reads::create_atac(
@@ -70,6 +71,7 @@ fn project(root: &Path, single_end: bool, pending: bool) -> PathBuf {
         },
         assignments,
         pending,
+        None,
     )
     .unwrap()
 }
@@ -566,9 +568,13 @@ fn suggested_atac_groups_survive_reopen_and_block_the_review_until_confirmed() {
             .contains("Confirm the groups")
     );
     let reads = record.reads.unwrap();
-    let confirmed =
-        reads::save_atac_selection(&project, reads.selection, reads.atac.unwrap().assignments)
-            .unwrap();
+    let confirmed = reads::save_atac_selection(
+        &project,
+        reads.selection,
+        reads.atac.unwrap().assignments,
+        None,
+    )
+    .unwrap();
     assert_eq!(reads_step(&confirmed), sandhill_proto::GuidedStatus::Done);
     assert_eq!(
         sheet_samples(&project, &confirmed, &Default::default())

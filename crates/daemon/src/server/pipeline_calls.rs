@@ -145,6 +145,30 @@ impl Daemon {
         self.launch_pipeline(project, true).await
     }
 
+    pub(super) async fn continue_pipeline_with_fragment_length(
+        &self,
+        project: String,
+        sample: String,
+    ) -> Result<Value> {
+        let project = self
+            .reads_project(
+                &project,
+                "continue finding peaks with a set fragment length",
+            )
+            .await?;
+        let _gate = self.reads_gate.lock().await;
+        let state = self.pipeline_state_at(&project).await?;
+        if !state.can_continue {
+            bail!("There is no stopped ChIP-seq run to continue.");
+        }
+        blocking({
+            let project = project.clone();
+            move || run::fix_fragment_length(&project, &sample)
+        })
+        .await?;
+        self.launch_pipeline(project, true).await
+    }
+
     async fn launch_pipeline(&self, project: PathBuf, resume: bool) -> Result<Value> {
         let executable = self.options.executable.clone();
         let record = self.install_record();

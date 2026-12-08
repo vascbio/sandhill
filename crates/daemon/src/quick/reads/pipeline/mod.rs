@@ -9,6 +9,9 @@ mod atac;
 pub(crate) mod atac_guide;
 mod atac_outputs;
 pub(crate) mod atac_quality;
+mod chip;
+mod chip_outputs;
+pub(crate) mod chip_quality;
 pub(crate) mod containers;
 mod events;
 mod failure;
@@ -99,8 +102,15 @@ pub(crate) static ATAC_PIN: LazyLock<Pin> = LazyLock::new(|| {
     .expect("the shipped nf-core/atacseq pin")
 });
 
+pub(crate) static CHIP_PIN: LazyLock<Pin> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../assets/quick/nf-core-chipseq.json"
+    ))
+    .expect("the shipped nf-core/chipseq pin")
+});
+
 impl PinnedImage {
-    fn uri(&self, container: sandhill_proto::PipelineContainerKind) -> &str {
+    pub(super) fn uri(&self, container: sandhill_proto::PipelineContainerKind) -> &str {
         if container == sandhill_proto::PipelineContainerKind::Apptainer {
             self.apptainer.as_deref().unwrap_or(&self.singularity)
         } else {
@@ -159,6 +169,10 @@ pub(crate) struct Work {
     pub leave_out: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skip_group_tracks: bool,
+    /// nf-core's sample IDs MACS3 is told the fragment length of
+    /// (Continue with 200 Bases).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fixed_fragment: Vec<String>,
 }
 
 impl Work {
@@ -260,7 +274,7 @@ pub(crate) fn sheet_samples(
         .collect();
     let mut rows = Vec::new();
     let empty = Vec::new();
-    let mut atac = if analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq {
+    let mut atac = if analysis.kind.peaks() {
         let reads = analysis
             .reads
             .as_ref()

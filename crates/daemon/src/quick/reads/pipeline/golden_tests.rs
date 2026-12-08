@@ -22,6 +22,7 @@ fn samples(atac: bool) -> Vec<SheetSample> {
                 sample: name.into(),
                 group: group.into(),
                 replicate,
+                ..AtacAssignment::default()
             },
             pipeline_group: group.replace(' ', "_"),
             pipeline_replicate: replicate,

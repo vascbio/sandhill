@@ -45,21 +45,21 @@ pub(super) fn column_sample(column: &str, samples: &[SheetSample]) -> Result<Str
 }
 
 #[derive(Debug)]
-struct Region {
-    chr: String,
-    start: u64,
-    end: u64,
-    source_id: String,
-    summit: Option<(f64, u64)>,
+pub(super) struct Region {
+    pub chr: String,
+    pub start: u64,
+    pub end: u64,
+    pub source_id: String,
+    pub summit: Option<(f64, u64)>,
 }
 
 impl Region {
-    fn id(&self) -> String {
+    pub(super) fn id(&self) -> String {
         format!("{}:{}-{}", self.chr, self.start + 1, self.end)
     }
 }
 
-fn regions(path: &Path) -> Result<Vec<Region>> {
+pub(super) fn regions(path: &Path) -> Result<Vec<Region>> {
     let mut regions = Vec::new();
     for line in BufReader::new(fs::File::open(path)?).lines() {
         let line = line?;
@@ -94,9 +94,19 @@ fn regions(path: &Path) -> Result<Vec<Region>> {
 }
 
 fn add_summits(project: &Path, samples: &[SheetSample], regions: &mut [Region]) -> Result<()> {
+    add_summits_from(project, samples, regions, sample_peak)
+}
+
+/// The strongest summit in each region, from the samples' narrow peaks.
+pub(super) fn add_summits_from(
+    project: &Path,
+    samples: &[SheetSample],
+    regions: &mut [Region],
+    peaks: impl Fn(&str) -> String,
+) -> Result<()> {
     for sample in samples {
         let Some(row) = &sample.atac else { continue };
-        let path = project.join(sample_peak(&row.pipeline_sample()));
+        let path = project.join(peaks(&row.pipeline_sample()));
         let Ok(file) = fs::File::open(path) else {
             continue;
         };
@@ -138,7 +148,7 @@ fn add_summits(project: &Path, samples: &[SheetSample], regions: &mut [Region]) 
     Ok(())
 }
 
-fn write_counts(
+pub(super) fn write_counts(
     project: &Path,
     path: &Path,
     regions: &[Region],
@@ -282,7 +292,7 @@ fn files(project: &Path, samples: &[SheetSample], skip_tracks: bool) -> AtacOutp
     out
 }
 
-fn kept(
+pub(super) fn kept(
     project: &Path,
     path: String,
     label: &str,
@@ -296,6 +306,7 @@ fn kept(
         sample: sample.map(str::to_owned),
         group: group.map(str::to_owned),
         bytes: meta.len(),
+        control: None,
     })
 }
 
