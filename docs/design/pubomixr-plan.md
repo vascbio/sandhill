@@ -152,9 +152,10 @@ only for what was used: clusterProfiler, fgsea, g:Profiler, and PubOmixR
    labels that never repeat, both group names on every volcano, and the size
    legend's title and count keys; Q916), 0.3.2 at
    `4dc6baad2f52792e798101dec4afa5a4779aa6a6` the same day (the
-   volcanoes' up and down counts in plain type, not bold), and 0.3.3 at
-   `e85496457dc722779acdc8238b7e37dd914d5be1` since the same day (no bold
-   text in any figure).
+   volcanoes' up and down counts in plain type, not bold), 0.3.3 at
+   `e85496457dc722779acdc8238b7e37dd914d5be1` the same day (no bold text
+   in any figure), and 0.3.4 at `7a95b3f8809605a8c3c7f7ae0c169d52741dce18`
+   since the same day (colour bar tick labels that never touch).
    On the R and Python page, choose the R environment, open Updates, and
    select Update for PubOmixR. Restart the R session before drawing again.
 

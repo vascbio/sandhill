@@ -38,9 +38,9 @@ impl Source {
 /// Juanjose's PubOmixR, pinned to one commit (Juanjose, 2026-11-21;
 /// `docs/design/pubomixr-plan.md`): its updates reach Sandhill when this
 /// pin moves.
-pub const PUBOMIXR: &str = "vascbio/PubOmixR@e85496457dc722779acdc8238b7e37dd914d5be1";
+pub const PUBOMIXR: &str = "vascbio/PubOmixR@7a95b3f8809605a8c3c7f7ae0c169d52741dce18";
 
-pub const PUBOMIXR_VERSION: &str = "0.3.3";
+pub const PUBOMIXR_VERSION: &str = "0.3.4";
 
 /// R package versions are whole numbers separated by dots or hyphens.
 /// Missing trailing components are zero (0.2 and 0.2.0 compare equal).
@@ -564,9 +564,9 @@ mod tests {
         let status = || parse_installed(&output, |_| true).pubomixr().unwrap();
         assert_eq!(status(), PubOmixRStatus::Missing);
         for (lib, version, ready) in [
-            (&second, "0.3.3", true),
-            (&first, "0.3.2", false),
-            (&first, "0.3.3.0", true),
+            (&second, "0.3.4", true),
+            (&first, "0.3.3", false),
+            (&first, "0.3.4.0", true),
             (&first, "0.10.0", true),
         ] {
             std::fs::write(

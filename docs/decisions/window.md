@@ -1257,8 +1257,9 @@ differs, this wins.
   without it") draws the volcano plot (`vizVolcano()`) and the plots of
   Find Enriched Pathways (`vizEnrichment()`), and runs the enrichment
   (`runEnrichment()`); Getting Ready installs it from GitHub, pinned to one
-  commit: 0.3.3's since 2026-12-07, which writes no text of any figure
-  in bold, after 0.3.2's, which wrote the volcanoes' up and down counts
+  commit: 0.3.4's since 2026-12-07, which keeps a colour bar's tick
+  labels from touching, after 0.3.3's, which writes no text of any
+  figure in bold, 0.3.2's, which wrote the volcanoes' up and down counts
   in plain type, 0.3.1's (question 916), which keeps
   the colour bars' labels apart, names both groups on every volcano and
   takes the size legend's title, and 0.3.0's, which added the text

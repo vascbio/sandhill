@@ -1573,3 +1573,100 @@ print("PLAIN_OK")
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// A p-value colour bar's tick labels never touch (Juanjose, 2026-12-07):
+/// round 5's GO dot plot read 7 × 10⁻⁵ over 10⁻⁴. Neighbouring ticks stay
+/// at least `bar_gap` of the bar apart at a figure's text size, the powers
+/// of ten that fit are still marked and a bar keeps two labels: checked over
+/// 5,000 random ranges and text sizes, then on Explore's terms dot plot as
+/// drawn, by measuring its bar.
+#[test]
+fn a_p_value_colour_bars_labels_never_touch() {
+    let dir = common::tempdir().unwrap();
+    let code = r##"
+q <- environment(sandhill_quick)
+said <- function(labels) vapply(labels, function(e) gsub("[[:space:]]+", "", paste(deparse(e), collapse = "")), "")
+set.seed(934)
+broken <- character()
+for (i in seq_len(5000L)) {
+  lo <- 10^stats::runif(1L, -300, 0)
+  hi <- min(1, lo * 10^stats::runif(1L, 0, 14))
+  base <- stats::runif(1L, 8, 30)
+  gap <- q$bar_gap(base)
+  b <- q$bar_breaks(base)(c(lo, hi))
+  span <- log10(hi) - log10(lo)
+  at <- if (span > 0) (log10(b) - log10(lo)) / span else 0
+  powers <- 10^seq(ceiling(log10(lo) - 1e-9), floor(log10(hi) + 1e-9))
+  powers <- powers[powers >= lo * (1 - 1e-9) & powers <= hi * (1 + 1e-9)]
+  marked <- vapply(powers, function(p) any(abs(b / p - 1) < 1e-9), TRUE)
+  fits <- length(powers) >= 2L && length(powers) <= 6L && span > 0 && 1 / span >= gap - 1e-9
+  # As many powers as fit: the step between those marked is 1, or one less
+  # would put them under `gap` apart or make more than six labels.
+  step_ok <- TRUE
+  if (length(powers) >= 2L && span > 0) {
+    e <- round(log10(powers[marked]))
+    n <- length(powers)
+    step <- if (length(e) >= 2L) min(diff(e)) else n
+    smaller <- step - 1L
+    step_ok <- step == 1L || (smaller / span < gap - 1e-9) || (floor((n - 1) / smaller) + 1 > 6)
+  }
+  ok <- all(b >= lo * (1 - 1e-9) & b <= hi * (1 + 1e-9)) && !anyDuplicated(said(q$p_value_labels(b))) &&
+    (span <= 0 || (length(b) >= 2L && all(diff(at) >= gap - 1e-9))) &&
+    (!length(powers) || any(marked)) && (!fits || all(marked)) && step_ok
+  if (!ok) broken <- c(broken, sprintf("lo %g, hi %g, base %.1f: %s", lo, hi, base, paste(signif(b, 3), collapse = " ")))
+}
+if (length(broken)) stop(paste(utils::head(broken, 5L), collapse = "\n"))
+# Round 5's range: 2 and 5 x 10^-5, 10^-4 and 2 x 10^-4 at 13 points.
+stopifnot(isTRUE(all.equal(q$bar_breaks(13)(c(1.5e-5, 2.3e-4)), c(2e-5, 5e-5, 1e-4, 2e-4))))
+# Sixteen powers of ten: every fourth fits at 13 points.
+stopifnot(isTRUE(all.equal(q$bar_breaks(13)(c(10^-20.6, 10^-4.6)), 10^-c(17, 13, 9, 5))))
+# Without a gap, the ticks are as before.
+stopifnot(identical(unname(said(q$p_value_labels(q$p_value_breaks(c(2e-3, 8e-3))))),
+                    c("2%*%10^{-3}", "3%*%10^{-3}", "5%*%10^{-3}", "7%*%10^{-3}")))
+# Explore's terms dot plot as drawn: its bar measured, ticks 1.5 text
+# heights apart or more.
+bar_of <- function(plot) {
+  find <- function(g) {
+    if (!inherits(g, "gtable")) return(NULL)
+    hit <- which(g$layout$name == "bar")
+    if (length(hit)) {
+      row <- g$layout[hit[1L], ]
+      return(sum(grid::convertHeight(g$heights[row$t:row$b], "pt", valueOnly = TRUE)))
+    }
+    for (child in g$grobs) {
+      found <- find(child)
+      if (!is.null(found)) return(found)
+    }
+    NULL
+  }
+  grob <- ggplot2::ggplotGrob(plot)
+  unlist(lapply(grob$grobs[grepl("guide-box", grob$layout$name)], find))[1L]
+}
+grDevices::pdf(NULL, width = 8, height = 6)
+for (range in list(c(4.82, 3.64), c(7.4, 6.2), c(9, 2.1), c(2.6, 2.05))) {
+  terms <- data.frame(term = sprintf("Term %d", 1:8), p.adjust = 10^-seq(range[1L], range[2L], length.out = 8),
+                      Count = 8:1)
+  utils::write.csv(terms, "terms.csv", row.names = FALSE)
+  invisible(sandhill_quick(list(action = "load", file = file.path(getwd(), "terms.csv"), name = "terms")))
+  kept <- NULL
+  q$enrich_plots("enrich_dot", q$get_table("terms"), list(term = "term", padj = "p.adjust", count = "Count"),
+                 function(p, ...) kept <<- p)
+  plot <- kept + q$plot_theme(legend = "right")
+  scale <- ggplot2::ggplot_build(plot)$plot$scales$get_scales("fill")
+  limits <- scale$get_limits()
+  at <- sort(scale$get_breaks()[is.finite(scale$get_breaks())])
+  size <- ggplot2::calc_element("legend.text", ggplot2::complete_theme(plot$theme))$size
+  apart <- diff((at - limits[1L]) / diff(limits)) * bar_of(plot)
+  if (length(at) < 2L || any(apart < 1.5 * size)) {
+    stop("10^-", range[1L], " to 10^-", range[2L], ": ticks ", paste(round(apart, 1), collapse = " "), " pt apart")
+  }
+}
+grDevices::dev.off()
+"##;
+    run_r(
+        dir.path(),
+        code,
+        &["jsonlite", "ggplot2", "ggrepel", "scales", "PubOmixR"],
+        "a p-value colour bar's labels never touch",
+    );
+}

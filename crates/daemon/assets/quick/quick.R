@@ -1009,10 +1009,13 @@ sandhill_quick <- local({
     plot
   }
 
-  # The ticks of a p-value colour bar on a log scale, between `limits`:
-  # powers of ten when two or more fall inside, else steps of 1, 2 and 5
-  # or finer; never two the same.
-  p_value_breaks <- function(limits) {
+  # The ticks of a p-value colour bar on a log scale, between `limits`,
+  # as PubOmixR 0.3.4 picks them: powers of ten when two or more fall
+  # inside (at most six), else steps of 1, 2, 3, 5 and 7 times a power of
+  # ten (1, 2 and 5 when more than six fit), else ordinary steps; never
+  # two the same. With `gap` (a share of the bar), only as many as keep
+  # each pair of neighbours that far apart (thin_breaks).
+  p_value_breaks <- function(limits, gap = 0) {
     limits <- limits[is.finite(limits) & limits > 0]
     if (!length(limits)) return(numeric())
     lo <- min(limits)
@@ -1022,13 +1025,76 @@ sandhill_quick <- local({
     first <- ceiling(log10(lo) - 1e-9)
     last <- floor(log10(hi) + 1e-9)
     if (last - first >= 1) {
-      exponents <- seq(last, first, by = -ceiling((last - first + 1) / 6))
-      return(sort(10^exponents))
+      # Every power inside, or every second, third...: at most six, and
+      # with `gap` the smallest step that keeps them that far apart.
+      step <- ceiling((last - first + 1) / 6)
+      if (gap > 0) step <- max(step, ceiling(gap * (log10(hi) - log10(lo)) - 1e-9))
+      exponents <- seq(last, first, by = -step)
+      return(thin_breaks(sort(10^exponents), lo, hi, gap))
     }
-    breaks <- inside(scales::breaks_log(n = 5, base = 10)(c(lo, hi)))
+    powers <- 10^seq(floor(log10(lo)) - 1, ceiling(log10(hi)) + 1)
+    breaks <- inside(sort(as.vector(outer(c(1, 2, 3, 5, 7), powers))))
+    if (length(breaks) > 6L) breaks <- inside(sort(as.vector(outer(c(1, 2, 5), powers))))
     if (length(breaks) < 2L) breaks <- inside(pretty(c(lo, hi), n = 3))
     if (length(breaks) < 2L) breaks <- c(lo, hi)
-    sort(breaks)
+    thin_breaks(sort(breaks), lo, hi, gap)
+  }
+
+  # Of `breaks` on a log scale from `lo` to `hi`, as many as keep every two
+  # neighbours at least `gap` of the bar apart, so their labels never touch
+  # (Juanjose, 2026-12-07; PubOmixR 0.3.4's rule): the powers of ten first
+  # (every one that fits, else every second or third, the largest kept),
+  # then the others, roundest first (5, 2, 3 and 7 times a power of ten).
+  # None is added, except when only one fits: then the roundest step of 1,
+  # 2, 3, 5 or 7 that fits beside it, or else the end of the bar farther
+  # from it, so a bar has two labels.
+  thin_breaks <- function(breaks, lo, hi, gap) {
+    span <- log10(hi) - log10(lo)
+    if (gap <= 0 || !length(breaks) || !is.finite(span) || span <= 0) return(breaks)
+    position <- function(x) (log10(x) - log10(lo)) / span
+    mantissa <- function(x) round(x / 10^floor(log10(x) + 1e-9), 6)
+    at <- position(breaks)
+    apart <- function(x, kept) !length(kept) || all(abs(position(x) - position(kept)) >= gap - 1e-9)
+    m <- mantissa(breaks)
+    powers <- rev(which(m == 1))
+    kept <- integer()
+    if (length(powers)) {
+      for (step in seq_along(powers)) {
+        kept <- powers[seq(1L, length(powers), by = step)]
+        if (length(kept) < 2L || all(abs(diff(at[kept])) >= gap - 1e-9)) break
+      }
+    }
+    others <- setdiff(seq_along(breaks), kept)
+    roundness <- match(m[others], c(5, 2, 3, 7))
+    for (i in others[order(is.na(roundness), roundness, -abs(at[others] - 0.5))]) {
+      if (apart(breaks[i], breaks[kept])) kept <- c(kept, i)
+    }
+    out <- sort(breaks[kept])
+    if (length(out) == 1L) {
+      decades <- 10^seq(floor(log10(lo)) - 1, ceiling(log10(hi)) + 1)
+      steps <- as.vector(outer(c(5, 2, 3, 7, 1), decades))
+      steps <- steps[steps >= lo * (1 - 1e-9) & steps <= hi * (1 + 1e-9)]
+      steps <- steps[order(match(mantissa(steps), c(5, 2, 3, 7, 1)))]
+      for (x in c(steps, if (position(out) >= 0.5) lo else hi)) {
+        if (apart(x, out)) {
+          out <- sort(c(out, x))
+          break
+        }
+      }
+    }
+    out
+  }
+
+  # The share of a colour bar two tick labels need between them at a
+  # figure's text size: legends write at 0.8 of `base_size`, and a label
+  # 1.6 times that tall clears its neighbours, superscript and all, on
+  # ggplot2's bar of five legend keys (5 x 1.2 lines of 14.45 points).
+  bar_gap <- function(base_size = 13) 1.6 * 0.8 * base_size / (5 * 1.2 * 14.454)
+
+  # A p-value colour bar's breaks function at a figure's text size.
+  bar_breaks <- function(base_size = 13) {
+    gap <- bar_gap(base_size)
+    function(limits) p_value_breaks(limits, gap)
   }
 
   # Their labels: 10^e, or m × 10^e with as many digits as keep every
@@ -1726,9 +1792,10 @@ sandhill_quick <- local({
                                      shape = 21, colour = "black", stroke = 0.5) +
           ggplot2::scale_size_continuous(name = "Gene count", range = c(3, 8))
       }
+      # Its bar's ticks never touch at the 13 points finish_plot draws it.
       p <- p + ggplot2::scale_fill_gradientn(name = "Adjusted p-value", colours = c(change_palette()[["up"]], "#FFFFFF"),
                                              trans = "log10", guide = ggplot2::guide_colourbar(reverse = TRUE),
-                                             breaks = p_value_breaks, labels = p_value_labels) +
+                                             breaks = bar_breaks(), labels = p_value_labels) +
         ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.12, 0.15))) +
         ggplot2::labs(x = axis_label)
     }
