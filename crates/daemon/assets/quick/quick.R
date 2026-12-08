@@ -5409,10 +5409,11 @@ sandhill_quick <- local({
       if (!is.null(d$kind)) d$kind <- factor(d$kind, levels = levels)
       assign(name, d)
     }
-    # An unseen point for each group, so the legend has its square
-    # (ggplot2 draws a layer's key only for values it holds).
+    # An unseen point for each group and each way of changing, so the
+    # legend has every key (ggplot2 draws a layer's key only for values it
+    # holds; the six regions may all have opened).
     keys <- data.frame(panel = factor(panels[1L], levels = panels), x = bases$x[1L], y = 0,
-                       kind = factor(groups, levels = levels))
+                       kind = factor(levels, levels = levels))
     blank <- ggplot2::element_blank()
     title <- figure_text(s, "title")
     p <- ggplot2::ggplot() +
