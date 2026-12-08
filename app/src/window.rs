@@ -2051,25 +2051,22 @@ pub fn button(label: &str, primary: bool) -> View {
 /// then the verb, red only when it removes or stops something): white on
 /// the red buttons' own deeper red in both appearances (`look::danger_fill`).
 pub fn danger_button(label: &str) -> View {
-    view()
-        .flex_row()
-        .items_center()
-        .h(move || px(look::control_card()))
-        .px(px(12.0))
-        .rounded(px(look::CONTROL_RADIUS))
-        .bg(look::danger_fill())
-        .hover(|s| s.opacity(0.9))
-        .focus_visible(look::focus_ring)
-        .child(
-            text(label.to_string())
-                .text_size(move || px(look::label()))
-                .text_color(look::danger_text()),
-        )
+    labelled(None, label, look::ButtonKind::Danger)
 }
 
 /// [`button`] led by an icon (a kernel's language, a file's kind).
 pub fn button_with(lead: Option<AnyElement>, label: &str, primary: bool) -> View {
-    let p = palette();
+    let kind = if primary {
+        look::ButtonKind::Primary
+    } else {
+        look::ButtonKind::Plain
+    };
+    labelled(lead, label, kind)
+}
+
+/// The one labelled button (`look::button_look`, Juanjose, 2026-12-08,
+/// Q963): plain ones filled as Welcome's, a pressed look for every kind.
+fn labelled(lead: Option<AnyElement>, label: &str, kind: look::ButtonKind) -> View {
     let b = view()
         .flex_row()
         .items_center()
@@ -2078,19 +2075,13 @@ pub fn button_with(lead: Option<AnyElement>, label: &str, primary: bool) -> View
         .px(px(12.0))
         .rounded(px(look::CONTROL_RADIUS))
         .focus_visible(look::focus_ring)
-        .child(lead);
-    if primary {
-        b.bg(p.accent).child(
+        .child(lead)
+        .child(
             text(label.to_string())
                 .text_size(move || px(look::label()))
-                .text_color(look::primary_text()),
-        )
-    } else {
-        b.border_1()
-            .border_color(p.line)
-            .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-            .child(text(label.to_string()).text_size(move || px(look::label())))
-    }
+                .text_color(look::button_label(kind)),
+        );
+    look::button_look(b, kind)
 }
 
 /// A file tab's close button answers in a 20-point area and keeps the

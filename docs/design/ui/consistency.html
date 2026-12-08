@@ -21,14 +21,14 @@ header p { margin-top: 4px; }
 .theme {
   color-scheme: light;
   --bg: #fff; --card: #f6f6f6; --ink: #191919; --muted: #545454; --line: #d5d5d5;
-  --accent: #142844; --on-accent: #fff; --danger: #fa554a;
+  --accent: #142844; --on-accent: #fff; --danger: #dc2626; --plain: #f5f5f5;
   color: var(--ink); background: var(--bg); border: 1px solid var(--line);
   border-radius: 12px; min-width: 0; padding: 8px 12px;
 }
 .theme.dark {
   color-scheme: dark;
   --bg: #111; --card: #242424; --ink: #efefef; --muted: #b7b7b7; --line: #515151;
-  --accent: #8dacd5; --on-accent: #142844; --danger: #fb655a;
+  --accent: #8dacd5; --on-accent: #142844; --danger: #dc2626; --plain: #262626;
 }
 .theme > section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .sample, .question, .card { margin-top: 8px; }
@@ -50,13 +50,17 @@ button {
 /* One focus ring (Juanjose, 2026-12-08, Q961): 3 points outside the edge, the accent at 50% / 70%. */
 button:focus-visible, input:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }
 .theme.dark button:focus-visible, .theme.dark input:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 70%, transparent); }
-button:hover, .control-hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+/* One labelled button (Juanjose, 2026-12-08, Q963): plain is filled with an edge; each kind answers a press. */
+button { background: var(--plain); }
+button:hover, .control-hover { background: color-mix(in srgb, var(--ink) 8%, var(--plain)); }
+button:active { background: color-mix(in srgb, var(--ink) 14%, var(--plain)); }
 .primary, .sidebar { color: var(--on-accent); background: var(--accent); border-color: transparent; }
-.danger { color: #250404; background: var(--danger); border-color: transparent; }
-.primary:hover { background: var(--accent); }
-.danger:hover { background: var(--danger); }
-.primary:hover, .danger:hover { filter: brightness(1.1); }
-.quiet { border-color: transparent; width: 20px; }
+.danger { color: #fff; background: var(--danger); border-color: transparent; }
+.primary:hover { background: var(--accent); opacity: .9; }
+.primary:active { background: var(--accent); opacity: .8; }
+.danger:hover { background: color-mix(in srgb, #000 8%, var(--danger)); }
+.danger:active { background: color-mix(in srgb, #000 16%, var(--danger)); }
+.quiet { border-color: transparent; width: 20px; background: transparent; }
 .h20 { height: 20px; }
 .h26 { height: 26px; }
 .h30 { height: 30px; }
@@ -116,7 +120,7 @@ button:hover, .control-hover { background: color-mix(in srgb, var(--ink) 8%, tra
       <div class="control-line"><button type="button" class="primary h20">Run</button><button type="button" class="h20">Cancel</button><button type="button" class="quiet h20" aria-label="Refresh"><svg class="ico" aria-hidden="true"><use href="#refresh"/></svg></button><button type="button" class="danger h20">Remove</button><small>20 px in rows and tool rows</small></div>
       <div class="control-line"><button type="button" class="primary h26">Save</button><button type="button" class="h26">Cancel</button><small>26 px in cards, forms and popups</small></div>
       <div class="control-line"><button type="button" class="primary h30">Open Folder…</button><small>30 px on Welcome</small></div>
-      <p class="caption">Use Kit’s Button. Use primary for the main action, plain for an outlined action, quiet for an icon without an outline, and one red style for destructive actions.</p>
+      <p class="caption">Use Kit’s Button. Use primary for the main action, plain for a filled action with an edge (Juanjose, 2026-12-08, Q963: it was outlined), quiet for an icon without an outline, and one red style for destructive actions. Each answers the pointer and a press: plain the text at 8% then 14% over its fill, primary 90% then 80%, red darkening by black at 8% then 16%.</p>
     </div>
   </section>
   <section>

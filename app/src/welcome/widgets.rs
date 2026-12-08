@@ -49,22 +49,17 @@ pub enum Kind {
 /// size with an optional 14 px icon. A disabled one is faded and takes no
 /// presses.
 pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> View {
-    let p = wp();
     let (h, pad) = match size {
         Size::Row => (look::control_row(), look::GAP_8),
         Size::Card => (look::control_card(), 12.0),
         Size::Welcome => (control_welcome(), 14.0),
     };
-    let secondary = AdaptiveColor::new(hex(0xF5F5F5), hex(0x262626));
-    let (bg, fg, edge) = match kind {
-        Kind::Plain => (secondary, p.text, p.line),
-        Kind::Primary => (p.accent, look::primary_text(), p.accent),
-        Kind::Danger => (
-            look::danger_fill(),
-            look::danger_text(),
-            look::danger_fill(),
-        ),
+    let kind = match kind {
+        Kind::Plain => look::ButtonKind::Plain,
+        Kind::Primary => look::ButtonKind::Primary,
+        Kind::Danger => look::ButtonKind::Danger,
     };
+    let fg = look::button_label(kind);
     let mut b = view()
         .flex_row()
         .items_center()
@@ -74,16 +69,11 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
         .px(px(pad))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
-        .border_1()
-        .border_color(edge)
-        .bg(bg)
         .role(AccessibilityRole::Button)
         .label(label.to_string())
         .focus_visible(look::focus_ring);
-    b = match kind {
-        Kind::Plain => b.hover(move |s| s.bg(p.ink(look::BUTTON_HOVER + 4.0))),
-        _ => b.hover(|s| s.opacity(0.9)),
-    };
+    // The one labelled button's look (Juanjose, 2026-12-08, Q963).
+    b = look::button_look(b, kind);
     if let Some(name) = icon_name {
         b = b.child(icon(name, look::icon, fg));
     }
@@ -93,7 +83,6 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
             .text_color(fg)
             .number_of_lines(1),
     )
-    .active(|s| s.opacity(0.8))
 }
 
 /// Fades a button and stops its presses while `enabled` is false.

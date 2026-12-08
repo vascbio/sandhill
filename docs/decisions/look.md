@@ -185,7 +185,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   are white on their own deeper red, `#DC2626`, in both appearances,
   about 4.8:1; the error colour of text keeps its colour (Juanjose,
   2026-12-05; white on the error colour was 2.8:1 in Dark and 3.8:1 in
-  Light; `look::danger_fill`). Popups over the editor float too: the completion list and
+  Light; `look::danger_fill`). One labelled button (Juanjose, 2026-12-08, Q963;
+  `look::button_look`): the main window's and Welcome's share Welcome's
+  filled plain look (#F5F5F5 / #262626 with its edge; the main window's
+  was outlined), and every kind answers a press: plain ones the text at
+  8% over their fill pointed at and 14% pressed, the main button 90% and
+  80%, red ones darkening by black at 8% and 16% so their white label
+  keeps 5.6:1 and 6.4:1 (they faded to 90%, 4.3:1 on a white card).
+  Nothing shrinks when pressed. Popups over the editor float too: the completion list and
   its documentation joined in one box, the hover box, the signature hint,
   and one tooltip (6-point corners) wherever a tooltip shows.
   Clicking the same dropdown trigger again closes it; outside clicks and

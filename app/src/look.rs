@@ -662,25 +662,12 @@ pub(crate) mod contrast {
         let (a, b) = (luminance(a), luminance(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
-
-    /// `top` (with its alpha) laid on the opaque `under`.
-    pub fn over(top: Hsla, under: Hsla) -> Hsla {
-        let (t, u) = (top.to_rgb(), under.to_rgb());
-        let mix = |a: f32, b: f32| a * t.a + b * (1.0 - t.a);
-        nsh_core::prelude::Rgba {
-            r: mix(t.r, u.r),
-            g: mix(t.g, u.g),
-            b: mix(t.b, u.b),
-            a: 1.0,
-        }
-        .to_hsla()
-    }
 }
 
 #[cfg(test)]
 mod focus_ring_tests {
-    use super::contrast::{contrast, over};
-    use super::{FOCUS_RING, Palette, focus_ring_color};
+    use super::contrast::contrast;
+    use super::{FOCUS_RING, Palette, focus_ring_color, over};
 
     /// The one focus ring reads at 3:1 or more against every surface it
     /// sits on: white in Light, the editor and the side columns in Dark
@@ -731,7 +718,7 @@ mod float_tests {
 #[cfg(test)]
 mod red_button_tests {
     use super::contrast::contrast;
-    use super::{danger_fill, danger_text};
+    use super::{DANGER_HOVER, DANGER_PRESSED, danger_fill, danger_fill_at, danger_text};
 
     /// A red button's label reads in both appearances (d0fa8dcd: dark
     /// mode's light red couldn't carry its label). White on the buttons'
@@ -747,6 +734,53 @@ mod red_button_tests {
             let ratio = contrast(label, fill);
             assert!(ratio >= 4.5, "{name}: {ratio:.2}:1");
         }
+    }
+
+    /// A red button darkens under the pointer and while pressed, black at
+    /// 8% and 16% over its red, so its white label keeps about 5.6:1
+    /// (5.55) and 6.4:1, more the further it darkens (Juanjose,
+    /// 2026-12-08, Q963); fading to 90%, as it did, dropped the label to
+    /// 4.3:1 on a white card.
+    #[test]
+    fn a_red_button_darkens_and_its_label_reads_better() {
+        let label = danger_text().light;
+        let rest = contrast(label, danger_fill().light);
+        let hover = contrast(label, danger_fill_at(DANGER_HOVER).light);
+        let pressed = contrast(label, danger_fill_at(DANGER_PRESSED).light);
+        assert!(hover >= 5.5, "pointed at: {hover:.2}:1");
+        assert!(pressed >= 6.3, "pressed: {pressed:.2}:1");
+        assert!(
+            rest < hover && hover < pressed,
+            "{rest:.2} {hover:.2} {pressed:.2}"
+        );
+        // One red in both appearances, so Dark's are the same.
+        assert_eq!(
+            danger_fill_at(DANGER_PRESSED).light,
+            danger_fill_at(DANGER_PRESSED).dark
+        );
+    }
+}
+
+#[cfg(test)]
+mod button_tests {
+    use super::contrast::luminance;
+    use super::{PLAIN_HOVER, PLAIN_PRESSED, plain_fill, plain_fill_at};
+
+    /// A plain button is filled and answers the pointer and a press, each a
+    /// step further from its fill in both appearances (Juanjose,
+    /// 2026-12-08, Q963).
+    #[test]
+    fn a_plain_button_steps_away_from_its_fill() {
+        let (rest, hover, pressed) = (
+            plain_fill(),
+            plain_fill_at(PLAIN_HOVER),
+            plain_fill_at(PLAIN_PRESSED),
+        );
+        // Light darkens toward the text, Dark lightens toward it.
+        let l = |c| luminance(c);
+        assert!(l(rest.light) > l(hover.light) && l(hover.light) > l(pressed.light));
+        assert!(l(rest.dark) < l(hover.dark) && l(hover.dark) < l(pressed.dark));
+        assert_eq!(plain_fill_at(0.0).light, rest.light);
     }
 }
 
@@ -872,6 +906,20 @@ pub const ACCENT: (u32, u32) = (0x142844, 0x8DACD5);
 /// `0xRRGGBB`, opaque.
 pub(crate) fn hex(c: u32) -> Hsla {
     rgb(c).to_hsla()
+}
+
+/// `top` (with its alpha) laid on the opaque `under`: the one colour the
+/// two show as.
+pub fn over(top: Hsla, under: Hsla) -> Hsla {
+    let (t, u) = (top.to_rgb(), under.to_rgb());
+    let mix = |a: f32, b: f32| a * t.a + b * (1.0 - t.a);
+    Rgba {
+        r: mix(t.r, u.r),
+        g: mix(t.g, u.g),
+        b: mix(t.b, u.b),
+        a: 1.0,
+    }
+    .to_hsla()
 }
 
 pub fn both(light: u32, dark: u32) -> AdaptiveColor {
@@ -1567,6 +1615,100 @@ pub fn danger_fill() -> AdaptiveColor {
 /// A red button's label: white in both appearances.
 pub fn danger_text() -> AdaptiveColor {
     both(0xFFFFFF, 0xFFFFFF)
+}
+
+// ---- Labelled buttons ------------------------------------------------------
+//
+// One labelled button (Juanjose, 2026-12-08, Q963;
+// `docs/design/look-shadcn-compare-plan.md`, pick 4): Welcome's filled
+// plain look everywhere, and a pressed look for every kind. Nothing
+// shrinks: the Mac's own buttons darken and keep their size.
+
+/// A plain button's fill (Kit's secondary): #F5F5F5 in Light, #262626 in
+/// Dark, with an edge in the line colour.
+pub fn plain_fill() -> AdaptiveColor {
+    both(0xF5F5F5, 0x262626)
+}
+
+/// A plain button pointed at: the text colour at this percent over its
+/// fill (the hover wash).
+pub const PLAIN_HOVER: f32 = BUTTON_HOVER;
+/// A plain button pressed: the text colour at this percent over its fill
+/// (the icon buttons' pressed wash).
+pub const PLAIN_PRESSED: f32 = PRESSED_TINT;
+
+/// A plain button's fill with the text colour at `percent`% laid over it,
+/// as one opaque colour, so nothing behind the button shows through.
+pub fn plain_fill_at(percent: f32) -> AdaptiveColor {
+    let (fill, wash) = (plain_fill(), palette().ink(percent));
+    AdaptiveColor::new(over(wash.light, fill.light), over(wash.dark, fill.dark))
+}
+
+/// The main button's opacity pointed at and pressed, as Welcome's were:
+/// its label keeps 7.8:1 in Light and 4.6:1 in Dark pressed.
+pub const PRIMARY_HOVER: f32 = 0.9;
+pub const PRIMARY_PRESSED: f32 = 0.8;
+
+/// A red button pointed at and pressed: black at this percent over its
+/// red, so its white label keeps 5.6:1 and 6.4:1 (fading it, as before,
+/// took the label under 4.5:1).
+pub const DANGER_HOVER: f32 = 8.0;
+pub const DANGER_PRESSED: f32 = 16.0;
+
+/// A red button's fill darkened by black at `percent`%.
+pub fn danger_fill_at(percent: f32) -> AdaptiveColor {
+    let (fill, black) = (danger_fill(), hex(0x000000).alpha(percent / 100.0));
+    AdaptiveColor::new(over(black, fill.light), over(black, fill.dark))
+}
+
+/// The three kinds of labelled button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonKind {
+    /// Filled with Kit's secondary and an edge.
+    Plain,
+    /// The one main action: the accent.
+    Primary,
+    /// Removes or stops something: white on the buttons' deeper red.
+    Danger,
+}
+
+/// Gives `b` a labelled button's fill, edge and the looks it answers the
+/// pointer and a press with; its label takes [`button_label`]'s colour.
+pub fn button_look(b: View, kind: ButtonKind) -> View {
+    let p = palette();
+    match kind {
+        ButtonKind::Plain => {
+            let (hover, pressed) = (plain_fill_at(PLAIN_HOVER), plain_fill_at(PLAIN_PRESSED));
+            b.bg(plain_fill())
+                .border_1()
+                .border_color(p.line)
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
+        }
+        ButtonKind::Primary => b
+            .bg(p.accent)
+            .border_1()
+            .border_color(p.accent)
+            .hover(|s| s.opacity(PRIMARY_HOVER))
+            .active(|s| s.opacity(PRIMARY_PRESSED)),
+        ButtonKind::Danger => {
+            let (hover, pressed) = (danger_fill_at(DANGER_HOVER), danger_fill_at(DANGER_PRESSED));
+            b.bg(danger_fill())
+                .border_1()
+                .border_color(danger_fill())
+                .hover(move |s| s.bg(hover).border_color(hover))
+                .active(move |s| s.bg(pressed).border_color(pressed))
+        }
+    }
+}
+
+/// A labelled button's label colour for its kind.
+pub fn button_label(kind: ButtonKind) -> AdaptiveColor {
+    match kind {
+        ButtonKind::Plain => palette().text,
+        ButtonKind::Primary => primary_text(),
+        ButtonKind::Danger => danger_text(),
+    }
 }
 
 /// A pane bar's backdrop. Pane bars are solid (Juanjose after stage 3,
