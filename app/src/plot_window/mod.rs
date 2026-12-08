@@ -534,7 +534,12 @@ impl PlotWindow {
         mtime_ms: Option<i64>,
         guide: save::GuideFigure,
     ) {
-        self.open_saved_png(wb, file, base64, mtime_ms);
+        let mut item = Item::picture("", file, "image/png", Value::String(base64), None);
+        item.plot.ts_ms = mtime_ms.unwrap_or(0);
+        // Titled by its name and step, not its file (the genome browser's
+        // drawing `figure`).
+        item.plot.by = Some(guide.title.clone());
+        self.open_drawn(wb, item, "this figure is a saved PNG");
         self.save.guide(guide);
     }
 

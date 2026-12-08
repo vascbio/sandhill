@@ -147,6 +147,9 @@ fn dimension(value: f64, unit: Unit) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct GuideFigure {
     pub step: GuidedStepId,
+    /// The window's title: the figure's name and its step's, "Signal at
+    /// KLK3 · Find changed regions".
+    pub title: String,
     /// The figure's file in its step, as the record has it.
     pub file: String,
     /// How it is drawn again: "Drawn again by Find changed genes with

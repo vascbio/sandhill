@@ -276,8 +276,9 @@ impl Workbench {
                 return None;
             }
             let step = crate::quick::guided::step(analysis, id)?;
-            step.figures.iter().find(|f| f.file == file)?;
+            let shown = step.figures.iter().find(|f| f.file == file)?;
             let name = id.label_in(analysis.kind);
+            let title = format!("{} · {name}", shown.label);
             let options =
                 crate::quick::guided::figure_options::figure_has_options(analysis, id, file)
                     .is_some();
@@ -308,6 +309,7 @@ impl Workbench {
             let (w, h) = png_size(&head)?;
             Some(crate::plot_window::GuideFigure {
                 step: id,
+                title,
                 file: file.to_string(),
                 note,
                 size: (f64::from(w) / dpi, f64::from(h) / dpi),

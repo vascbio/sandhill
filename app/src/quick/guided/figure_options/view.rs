@@ -1035,7 +1035,9 @@ pub fn redraw_note(s: &Shown, panel: &Panel) -> Option<String> {
             unique.push(label.clone());
         }
     }
-    let what = if unique.len() == others.len() {
+    // Named while they are few; counted when many (a study with the
+    // Signal's figures has eight or more).
+    let what = if unique.len() == others.len() && unique.len() <= 3 {
         let named: Vec<String> = unique.iter().map(|l| the(l)).collect();
         super::super::listed(&named)
     } else {
@@ -1063,18 +1065,25 @@ fn foot(s: &Shown, panel: &Panel) -> View {
             )
             .test_id("figure-options-reset"),
         )
-        .child(view().flex_1())
-        .children(redraw_note(s, panel).map(|note| {
-            line(note, p.muted)
-                .number_of_lines(1)
-                .text_overflow(nsh_core::EllipsizeMode::Tail)
-                .min_w(px(0.0))
-                .test_id("figure-options-redraw-note")
-        }))
+        // The note takes the room between, shortened before it can push
+        // Cancel and Keep out of the card.
+        .child(match redraw_note(s, panel) {
+            Some(note) => view().flex_1().min_w(px(0.0)).items_end().child(
+                line(note, p.muted)
+                    .number_of_lines(1)
+                    .text_overflow(nsh_core::EllipsizeMode::Tail)
+                    .min_w(px(0.0))
+                    .w_full()
+                    .text_right()
+                    .test_id("figure-options-redraw-note"),
+            ),
+            None => view().flex_1(),
+        })
         .child(
             small_button("Cancel", Kind::Plain, !panel.keeping, move || {
                 cancel.figure_options_cancel()
             })
+            .flex_none()
             .test_id("figure-options-cancel"),
         )
         .child(
@@ -1084,6 +1093,7 @@ fn foot(s: &Shown, panel: &Panel) -> View {
                 panel.can_keep() || panel.busy() && !panel.keeping,
                 move || keep.figure_options_keep(),
             )
+            .flex_none()
             .test_id("figure-options-keep"),
         )
 }
