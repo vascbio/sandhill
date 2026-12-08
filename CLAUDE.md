@@ -113,6 +113,11 @@ like PR and CI.
   shadcn-nsh's Apple theme, part by part, and six changes picked from
   it; waiting for Juanjose's answers. Drawings in
   `docs/design/ui/look-shadcn-compare/`.
+- `docs/design/chip-cut-plan.md`: ChIP-seq, CUT&RUN and CUT&Tag as one
+  Guide with the method chosen up front, on nf-core/chipseq and
+  nf-core/cutandrun, with controls, antibodies and the spike-in
+  question; waiting for Juanjose's answers (Q973–Q987). Drawings in
+  `docs/design/ui/chip-cut/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

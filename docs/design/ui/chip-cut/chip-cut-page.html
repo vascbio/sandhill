@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>ChIP-seq、CUT&amp;RUN 和 CUT&amp;Tag：计划、图和 15 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each drawing is a
+     picture of the mockup in drawings.html, one for each theme. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  .tw { overflow-x: auto; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 待批准的计划</span>
+    <h1>ChIP-seq、CUT&amp;RUN 和 CUT&amp;Tag：计划、图和 15 个问题</h1>
+    <p class="gx-lede">你说“写一下计划”。计划写好了，在 <code>docs/design/chip-cut-plan.md</code>。下面是和 ATAC-seq 不一样的那几个界面、我的建议，和要你定的 15 个问题（Q973 到 Q987）。还没有写任何程序。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>1</b> 个 Guide，<b>3</b> 种方法</span>
+      <span class="gx-chip"><b>2</b> 条 nf-core 流程</span>
+      <span class="gx-chip">后半段沿用 <b>ATAC-seq</b> 的</span>
+      <span class="gx-chip"><b>6</b> 个阶段</span>
+      <span class="gx-chip"><b>15</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>一句话：</b>三种方法问的是同一个问题（这个蛋白或这个组蛋白修饰在 DNA 的哪里），最后也都和 ATAC-seq 一样变成“峰”。所以后半段（比较两组、最近的基因、motif、通路、Signal、报告）直接用已经做好的 ATAC-seq Guide；要新做的是前半段：两条 nf-core 流程、<b>对照样本</b>、<b>抗体</b>、峰是尖还是宽，以及每种方法自己的质量指标。</div>
+
+  <p>几个词。<b>抗体</b>：认一种蛋白或一种组蛋白修饰（比如 AR、CTCF、H3K27me3）。<b>对照</b>：用来看背景的样本，ChIP-seq 用 <b>input DNA</b>（不加抗体的同一批 DNA），CUT&amp;RUN 和 CUT&amp;Tag 用 <b>IgG</b>（什么都不认的抗体）。<b>尖峰和宽峰</b>：转录因子只占几十个碱基，峰很尖；有的组蛋白修饰（H3K27me3）盖住整个基因，峰很宽。<b>spike-in</b>：每管里加一点固定量的外来 DNA，当一把尺子，看抗体到底拉下来多少 DNA。</p>
+
+  <h2>1. 三种方法在 Start an Analysis 里怎么出现</h2>
+  <p>“What kind of data?” 现在已经有四行。左边：加一行，写上三个名字，下一页再问是哪种方法。右边：三种方法各占一行，一共七行，Welcome 窗口一屏放不下。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:400px">
+    <section data-question="Q973" data-choice="one row">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 一行，再问方法</h3>
+      <p class="how">一行叫“ChIP-seq, CUT&amp;RUN or CUT&amp;Tag”，三个名字都在，找得到。下一页三个选项，说明选了以后会变什么。底下是同一个 Guide。</p>
+      <figure class="gx-figure shot"><img class="dk" src="start-one-dark.png" alt="一行，然后问方法，深色"><img class="lt" src="start-one-light.png" alt="一行，然后问方法，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>列表</small><b>5 行</b></div><div class="gx-stat"><small>多点一次</small><b>是</b></div></div>
+    </section>
+    <section data-question="Q973" data-choice="three rows">
+      <h3>B. 三行</h3>
+      <p class="how">每种方法一行，不用多点一次。但一共七行，三行的说明几乎一样；做实验设计时，还没决定用哪种方法的人没法选。</p>
+      <figure class="gx-figure shot"><img class="dk" src="start-three-dark.png" alt="三种方法各一行，深色"><img class="lt" src="start-three-light.png" alt="三种方法各一行，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>列表</small><b>7 行</b></div><div class="gx-stat"><small>多点一次</small><b>否</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q973" title="三种方法在 Start an Analysis 里怎么出现？">
+    <p>选一个。还有 C：两行（“ChIP-seq”和“CUT&amp;RUN or CUT&amp;Tag”），按两条流程分；但那是 Sandhill 内部的分法，不是做实验的人的想法。我没有用“Bulk chromatin”这个名字：实验室里没人这么说，ATAC-seq 也是 chromatin。</p>
+    <gx-choice value="one row" recommended>A. 一行，三个名字都写上，下一页问方法</gx-choice>
+    <gx-choice value="three rows">B. 三行，每种方法一行</gx-choice>
+    <gx-choice value="two rows">C. 两行：ChIP-seq；CUT&amp;RUN or CUT&amp;Tag</gx-choice>
+  </gx-question>
+
+  <h2>2. 先做哪个，用哪个版本</h2>
+  <div class="tw"><table class="cmp">
+    <tr><th></th><th>ChIP-seq</th><th>CUT&amp;RUN、CUT&amp;Tag</th></tr>
+    <tr><td>nf-core 流程</td><td>nf-core/chipseq</td><td>nf-core/cutandrun（两种方法共用）</td></tr>
+    <tr><td>最新正式版</td><td>2.1.0（2024 年 10 月）；<b>2.2.0 马上发布</b>，12 月 4 日已提交发布</td><td>3.2.2（2024 年 2 月）；开发版这周很活跃，但没有发布日期</td></tr>
+    <tr><td>正式版能在 Sandhill 的 Nextflow 上跑吗</td><td>看代码不能（没有实际试）</td><td>不能，用户报告 Nextflow 25.10 以后就启动不了</td></tr>
+    <tr><td>对照</td><td>input DNA，<b>每个样本都必须有</b></td><td>IgG，建议有，可以没有</td></tr>
+    <tr><td>测序</td><td>单端或双端</td><td>只支持双端</td></tr>
+    <tr><td>比对的索引</td><td>BWA，<b>实验室服务器上 ATAC-seq 已经建好的那个可以直接用</b></td><td>Bowtie2，第一次要建（估计 1 到 3 小时）</td></tr>
+    <tr><td>比较两组用的计数表</td><td>nf-core 自己出</td><td>nf-core 不出，Sandhill 自己数</td></tr>
+  </table></div>
+  <gx-question tag="Q974" title="先做哪种方法？">
+    <p>选一个。我推荐先做 ChIP-seq：它的流程和 ATAC-seq 的是“兄弟”，改动最小；它带来的对照、抗体、灰色对照轨道，后面两种方法也都要用。如果你和同事现在主要做的是 CUT&amp;Tag 或 CUT&amp;RUN，请选 B。</p>
+    <gx-choice value="chip first" recommended>A. 先 ChIP-seq，再 CUT&amp;RUN 和 CUT&amp;Tag</gx-choice>
+    <gx-choice value="cut first">B. 先 CUT&amp;RUN 和 CUT&amp;Tag<small>更难的那条流程先做：要建 Bowtie2 索引、自己计数、先定 spike-in。</small></gx-choice>
+    <gx-choice value="one only">C. 现在只做其中一个，另一个以后再说<small>请在备注里写是哪个。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q975" title="两条 nf-core 流程各用哪个版本？">
+    <p>选一个。A 和你给 nf-core/atacseq 选的一样：用开发版，钉在一个通过了 Sandhill 启动检查的提交上。</p>
+    <gx-choice value="pinned dev" recommended>A. 开发版，各钉一个测过的提交；chipseq 2.2.0 发布后换成它<small>代价：不是正式版；cutandrun 的正式版没有日期。</small></gx-choice>
+    <gx-choice value="wait">B. 等正式版<small>chipseq 快了；cutandrun 没人说什么时候，CUT&amp;RUN 和 CUT&amp;Tag 就得无限期等。</small></gx-choice>
+    <gx-choice value="old releases">C. 用 2024 年的正式版，另外再装一个旧的 Nextflow<small>代价：要维护两个 Nextflow；旧版有已知的错（单端 ChIP-seq 计数失败，spike-in 算偏）。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. Your reads：抗体、对照，和“抗体认的是什么”</h2>
+  <p>样本表多了 <b>Antibody</b> 和 <b>Control</b> 两列；对照样本列在下面，每个样本选自己的对照。表上面多一行：抗体认的是转录因子、尖的组蛋白修饰，还是宽的组蛋白修饰。都先从文件名猜，你确认以后才开始跑。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="reads-chip-dark.png" alt="ChIP-seq 的 Your reads，深色"><img class="lt" src="reads-chip-light.png" alt="ChIP-seq 的 Your reads，浅色"><figcaption>ChIP-seq（示意数据：LNCaP 细胞的 AR 抗体，Vehicle 对 R1881）。每组有自己的 input DNA。</figcaption></figure></gx-wide>
+  <gx-question tag="Q977" title="Sandhill 怎么知道峰该是尖的还是宽的？">
+    <p>选一个。nf-core/chipseq 默认把所有东西都当宽峰，而且一次运行只能选一种。</p>
+    <gx-choice value="ask the target" recommended>A. 在 Your reads 里问抗体认的是什么（三选一），按 ENCODE 的名单从抗体名字猜，你确认<small>这一个回答同时决定：尖峰还是宽峰、多少 reads 才够、要不要 Motifs 这一步。</small></gx-choice>
+    <gx-choice value="always sharp">B. 一律尖峰，和 ATAC-seq 一样<small>代价：宽的修饰会碎成几千小段。</small></gx-choice>
+    <gx-choice value="always wide">C. 一律宽峰，nf-core 的默认<small>代价：转录因子没有峰顶，Motifs 只能用区域中点。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q978" title="一个研究里有好几种抗体怎么办？">
+    <p>选一个。两条流程都是一种抗体合并一次峰，后面的步骤也只认一张区域表。</p>
+    <gx-choice value="one per analysis" recommended>A. 一个分析只管一种抗体；另一种抗体就从同一个文件夹再建一个分析<small>reads 只是链接不复制，索引和工具都留着；代价是对照要再比对一次。</small></gx-choice>
+    <gx-choice value="several in one">B. 现在就支持一次跑多种抗体，后面每一步都按抗体分开<small>代价：后面每一步、Signal、报告都要认识“哪种抗体”，第 2 阶段工作量大约翻倍。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q984" title="没有 input DNA 的 ChIP-seq 怎么办？">
+    <p>选一个。nf-core/chipseq 对没有对照的样本不找峰（它会把这样的样本当成对照）。</p>
+    <gx-choice value="not offered" recommended>A. 不支持；Your reads 里说明每个 ChIP-seq 样本都要有对照，以及为什么</gx-choice>
+    <gx-choice value="through atacseq">B. 这种研究改用 ATAC-seq 的流程跑，nf-core 的维护者是这么建议的<small>代价：ChIP-seq 多一条不同的路，质量指标也不同；峰没有背景可比。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. spike-in 和大肠杆菌（要你一句话）</h2>
+  <p>按“每个样本自己的大小”来比，等于假设两组里抗体拉下来的 DNA 差不多。偏偏最有意思的情况不是这样：比如 EZH2 抑制剂把全基因组的 H3K27me3 都去掉了，按样本大小一归一，看起来就像没变。spike-in 就是为这个准备的尺子。</p>
+  <ul class="pts">
+    <li><b>nf-core/cutandrun 默认用大肠杆菌（<i>E. coli</i>）的 DNA 当 spike-in</b>：做酶的时候会带进来一点，或者实验时特意加。</li>
+    <li><b>但它自己的文档也说现在不太靠得住</b>：很多商品化试剂盒里的酶很干净，几乎没有 <i>E. coli</i> DNA；EpiCypher 说它的 CUT&amp;Tag 酶“不能用残留的 <i>E. coli</i> DNA 来归一”。一个样本要是一条 <i>E. coli</i> reads 都没有，流程会悄悄把它的系数当成 1，轨道就错了，而且没有任何提示。</li>
+    <li><b>不选 spike-in 时，流程完全不碰 <i>E. coli</i></b>（读代码看到的；第 0 阶段实际验证）。</li>
+    <li><b>你的规则是只做人和小鼠。</b><i>E. coli</i> 是别的物种，但它在这里不是研究对象：只数它的 reads，它本来就混在人的样本里。这算不算破例，由你定。</li>
+  </ul>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="reads-cut-dark.png" alt="CUT&Tag 的 Your reads，带 Spike-in 一行，深色"><img class="lt" src="reads-cut-light.png" alt="CUT&Tag 的 Your reads，带 Spike-in 一行，浅色"><figcaption>CUT&amp;Tag 的 Your reads：对照是 IgG，多一行 Spike-in（一开始是 None；图里选了 <i>E. coli</i> DNA）。</figcaption></figure></gx-wide>
+  <gx-question tag="Q976" title="CUT&amp;RUN 和 CUT&amp;Tag 的 spike-in 怎么处理？" preselect="false">
+    <p>选一个。这个要你亲自定，所以没有预先选好。我推荐 A。</p>
+    <gx-choice value="own size, E. coli by choice" recommended>A. 默认按样本自己的大小；在 Your reads 里可以选“<i>E. coli</i> DNA”，需要你同意<small>你同意的是：只有用户选了才下载大肠杆菌基因组（约 1.4 MB）并比对，只用来数 reads；测试仍然只用人的样本。Read quality 会显示每个样本的 spike-in reads，少于 1,000 条就警告，并可以退回按样本大小重找峰。</small></gx-choice>
+    <gx-choice value="own size only">B. 只按样本自己的大小，Sandhill 里完全没有 <i>E. coli</i><small>规则不用破例。代价：全基因组的变化在 Sandhill 里看不出来。</small></gx-choice>
+    <gx-choice value="always spike-in">C. 照 nf-core 的默认，永远用 spike-in<small>代价：每个分析都要 <i>E. coli</i>；试剂盒里没带时轨道悄悄出错。</small></gx-choice>
+    <gx-choice value="always count">D. 每次都数 <i>E. coli</i> reads，事后再决定用不用<small>好处：没想到的全基因组变化能被发现。代价：每个分析都要 <i>E. coli</i>；要多写一步 Sandhill 自己的程序。</small></gx-choice>
+  </gx-question>
+
+  <h2>5. Read quality：每种方法各一页</h2>
+  <p>样子和 ATAC-seq 的一样（一句话、数字卡片、四张图、表、What to look at），内容换成每种方法自己的指标。对照样本单独列在表的下面。</p>
+  <gx-tabs>
+    <section data-tab="ChIP-seq">
+      <p class="how">按 ENCODE 的标准：可用 reads（转录因子和尖的修饰 2 千万，宽的修饰 4.5 千万）、重复、峰里的 reads（低于 1% 警告）、链互相关（NSC 低于 1.05 且 RSC 低于 0.8 警告），以及和对照比的 fingerprint 图。</p>
+      <figure class="gx-figure shot"><img class="dk" src="quality-chip-dark.png" alt="ChIP-seq 的 Read quality，深色"><img class="lt" src="quality-chip-light.png" alt="ChIP-seq 的 Read quality，浅色"></figure>
+    </section>
+    <section data-tab="CUT&amp;RUN">
+      <p class="how">没有 ENCODE 标准，用方法作者和试剂盒厂商的建议，写成“建议”而不是“及格线”：片段大小（转录因子应以 120 个碱基以下的短片段为主）、重复、峰里的片段、可用片段。这张图没有选 spike-in，底下有一行说明这意味着什么。</p>
+      <figure class="gx-figure shot"><img class="dk" src="quality-cutrun-dark.png" alt="CUT&RUN 的 Read quality，深色"><img class="lt" src="quality-cutrun-light.png" alt="CUT&RUN 的 Read quality，浅色"></figure>
+    </section>
+    <section data-tab="CUT&amp;Tag">
+      <p class="how">片段大小里能看到一个、两个核小体的山，和 Tn5 特有的每 10 个碱基一道的波纹；重复不算问题（作者建议样本不去重复）。这张图选了 spike-in：EZH2 抑制剂组的 spike-in 比例是对照组的 4 倍，说明抗体拉下来的 DNA 少了。</p>
+      <figure class="gx-figure shot"><img class="dk" src="quality-cuttag-dark.png" alt="CUT&Tag 的 Read quality，深色"><img class="lt" src="quality-cuttag-light.png" alt="CUT&Tag 的 Read quality，浅色"></figure>
+    </section>
+  </gx-tabs>
+  <p>图比真实窗口高，是为了把整一步都画出来；在 app 里这一步是可以滚动的。每一条及格线和建议线都写了出处，每个阶段上线前你都会先看一遍。</p>
+  <gx-question tag="Q979" title="CUT&amp;RUN 和 CUT&amp;Tag 用哪个找峰的程序？">
+    <p>选一个。</p>
+    <gx-choice value="SEACR" recommended>A. SEACR，nf-core 的默认，有 IgG 就用 IgG<small>专门为这两种方法写的（背景几乎是空的）；不用告诉它尖还是宽。代价：版本旧，没有峰顶，Motifs 用它“信号最强那一段”的中点。</small></gx-choice>
+    <gx-choice value="MACS2">B. MACS2，和 ChIP-seq 一样<small>代价：是为背景更吵的数据写的，在空背景里会找出假峰。</small></gx-choice>
+    <gx-choice value="both">C. 两个都跑，用 SEACR 的<small>代价：找峰时间翻倍；两个结果可能差很多，没法说谁对。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q980" title="CUT&amp;RUN 和 CUT&amp;Tag 用哪份“问题区域”名单？">
+    <p>选一个。问题区域是每个实验里都会出假信号的地方，那里的 reads 会被去掉。</p>
+    <gx-choice value="suspect list" recommended>A. nf-core/cutandrun 自带并用来测试的 CUT&amp;RUN suspect list，随 Sandhill 一起发，注明出处<small>2023 年发表，用 20 个人类阴性对照做的，1,049 个区域。代价：和 ENCODE 那份并存两份名单。</small></gx-choice>
+    <gx-choice value="ENCODE">B. ENCODE 的名单，和 ATAC-seq、ChIP-seq 一样<small>代价：它是用 ChIP-seq 的 input 做的，流程的作者正是因为它漏掉假峰才换掉的。</small></gx-choice>
+  </gx-question>
+
+  <h2>6. 找到峰以后：沿用 ATAC-seq 的 Guide，改三处</h2>
+  <ul class="pts">
+    <li><b>说法：</b>ATAC-seq 说 opened / closed（DNA 打开、关上）。这里是蛋白或修饰在不在，所以说 <b>gained / lost</b>，区域叫 <b>peaks</b>。</li>
+    <li><b>Motifs：</b>只在抗体认的是转录因子时才有。比如 CTCF 的 ChIP-seq，“和全基因组比”那张图里排第一的应该就是 CTCF 自己的 motif，这是验收线之一。</li>
+    <li><b>计数：</b>nf-core/cutandrun 不出“每个样本在每个峰里有多少片段”的表，所以 Sandhill 在它跑完以后自己数一次。</li>
+  </ul>
+  <gx-question tag="Q981" title="组蛋白修饰要不要 Motifs 这一步？">
+    <p>选一个。一个修饰的峰说的是“这里的核小体带着这个修饰”，不是“哪个蛋白坐在旁边”。</p>
+    <gx-choice value="left out" recommended>A. 抗体认的是组蛋白修饰时，不显示 Motifs 这一步</gx-choice>
+    <gx-choice value="sharp marks too">B. 尖的修饰（H3K27ac、H3K4me3）也提供，加一句提醒<small>确实有人这样找活跃增强子上的因子；但修饰的峰顶是核小体，不是因子坐的空隙，结果更弱，需要解释。</small></gx-choice>
+    <gx-choice value="always">C. 所有修饰都提供</gx-choice>
+  </gx-question>
+  <gx-question tag="Q982" title="用哪些词？">
+    <p>选一个。界面是英文，所以是英文词。</p>
+    <gx-choice value="peaks, gained, lost" recommended>A. 区域叫 peaks，变化叫 gained 和 lost；步骤名字沿用 ATAC-seq 的<small>gained / lost 也是 DiffBind 用的词。</small></gx-choice>
+    <gx-choice value="more signal, less signal">B. more signal 和 less signal<small>更白话，但更长。</small></gx-choice>
+    <gx-choice value="opened, closed">C. 都用 opened 和 closed<small>对蛋白和修饰来说意思不对。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q983" title="CUT&amp;RUN 和 CUT&amp;Tag 的片段，谁来数？">
+    <p>选一个。没有这张计数表，就没法比较两组。</p>
+    <gx-choice value="Sandhill counts" recommended>A. Sandhill 在 nf-core 跑完后数一次：用 nf-core 自己的 featureCounts 镜像，参数和 nf-core/chipseq 的一样<small>一条命令，写进报告的方法里；三种方法的计数表做法一致。代价：这一步 nf-core 不替我们检查，第 3 阶段的验收会用另一种方法复核。</small></gx-choice>
+    <gx-choice value="in R">B. 在 Guide 的 R 里数<small>代价：R 要读所有的比对文件，还要多装一个大包。</small></gx-choice>
+    <gx-choice value="no comparison">C. 这两种方法先不做组间比较，等 nf-core 加上计数<small>代价：Guide 到 Read quality 和 Signal 就停了。</small></gx-choice>
+  </gx-question>
+
+  <h2>7. Signal：对照画成灰色的轨道</h2>
+  <p>还是已经做好的 Signal 标签页。每组的轨道下面多一条它的对照，灰色、细一点，<b>用同一个刻度</b>：真的峰远远高出灰色；灰色里也有的小山就是背景。对照不参与组的平均，鼠标指到哪里，标签里也读出对照的高度。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="signal-dark.png" alt="Signal 标签页，对照是灰色轨道，深色"><img class="lt" src="signal-light.png" alt="Signal 标签页，对照是灰色轨道，浅色"><figcaption>AR 的 ChIP-seq，输入 KLK3（示意数据）。Peaks 一行代替了 Open regions；列表里是 Gained 和 Lost。</figcaption></figure></gx-wide>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="signal-samples-dark.png" alt="Every sample，每组的对照排在样本下面，深色"><img class="lt" src="signal-samples-light.png" alt="Every sample，每组的对照排在样本下面，浅色"><figcaption>切到 Every sample：每个样本排在自己的组下面，然后是这一组的对照。</figcaption></figure></gx-wide>
+
+  <h2>8. 怎么分阶段做，用什么数据验收</h2>
+  <p>每个阶段都在实验室服务器上用公开的<b>人类</b>数据验证，及格线事先写在计划第 14 节，不用小鼠。</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>阶段</th><th>做什么</th><th>你打开什么</th></tr>
+    <tr><td>0（小，没有界面）</td><td>两条流程在 Sandhill 的 Nextflow 上能不能启动；把“跑 nf-core 流程”的程序整理成每条流程一份说明</td><td>不用打开；有问题就停下来问你</td></tr>
+    <tr><td>1（大）</td><td>ChIP-seq 找峰：Your reads、运行、Read quality、Signal 的灰色对照</td><td>ENCODE 的 CTCF（尖峰）和 H3K27me3（宽峰），K562 和 GM12878，共 14.1 GB，旁边放 ENCODE 自己的数字</td></tr>
+    <tr><td>2（中）</td><td>ChIP-seq 的 Guide 后半段</td><td>GSE262744：LNCaP 细胞的 AR ChIP-seq，Vehicle 对 R1881，25.3 GB。<b>和 ATAC-seq 用的是同一篇论文、同一批细胞</b></td></tr>
+    <tr><td>3（大）</td><td>CUT&amp;RUN 和 CUT&amp;Tag 找峰</td><td>Henikoff 实验室 CUT&amp;Tag 教程用的 K562 数据（H3K27me3、H3K4me3、IgG，一共才 0.6 GB）；同一个实验室的 K562 CUT&amp;RUN（CTCF 加 IgG，3.3 GB）</td></tr>
+    <tr><td>4（中）</td><td>CUT&amp;RUN 和 CUT&amp;Tag 的 Guide 后半段</td><td>GSE273809：LNCaP 细胞的 AR CUT&amp;RUN，有雄激素对去掉激素一个月，带 IgG，8.9 GB。和第 2 阶段是同一种蛋白、同一种细胞，换了一种方法</td></tr>
+    <tr><td>5（中）</td><td>Experiment design 加上这三种方法，以及收尾</td><td>每条建议和它的出处</td></tr>
+  </table></div>
+  <p>六批数据一共约 52 GB。另外还有两个备用的：雌激素受体的 CUT&amp;Tag（GSE301553，论文里有答案），和 EZH2 抑制剂处理后的 H3K27me3 CUT&amp;Tag（GSE297899，正好是上面第 4 节说的“全基因组都变了”的情况，用来检查 Guide 在这种时候说得对不对）。</p>
+  <gx-question tag="Q985" title="用哪些公开的人类数据来验收？">
+    <p>选一个。</p>
+    <gx-choice value="all" recommended>A. 上面表里的全部<small>代价：要手动下载六批数据，约 52 GB。</small></gx-choice>
+    <gx-choice value="one each">B. 每种方法只用一个<small>代价：宽峰、或者“论文里有答案的 motif”就没有验证。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q986" title="Experiment design 什么时候加这三种方法？">
+    <p>选一个。到时候会多一个“还没决定用哪种方法”的选项，按细胞数、抗体认的是什么、样本是不是固定过的，给出建议。</p>
+    <gx-choice value="last phase" recommended>A. 最后一个阶段做<small>这样它的建议可以对照已经做好的 Guide 来核对。</small></gx-choice>
+    <gx-choice value="with each method">B. 跟着每种方法的第一个阶段一起做<small>代价：每个阶段都变大；“选哪种方法”的建议要在另外两种还没做出来时就写。</small></gx-choice>
+    <gx-choice value="not now">C. 这个计划里先不做</gx-choice>
+  </gx-question>
+
+  <h2>9. 读代码时发现的几件事</h2>
+  <ul class="pts">
+    <li><b>ATAC-seq 计划说要做一个“能带任何 nf-core 流程”的程序，实际做出来的只认两条</b>（RNA-seq 和 ATAC-seq），而且“是不是 ATAC-seq”这个判断散在几十处。所以第 0 阶段先把它整理好，再加两条新流程。</li>
+    <li><b>保留下来的 BWA 索引在 Sandhill's Files 里看不到</b>，也没有 Remove。这个计划会把这一行补上。</li>
+    <li><b>Signal 的 Save as Figure 和 Copy the Tracks to This Mac 还没做</b>（基因组浏览器计划的第 3、4 阶段）。做的时候会把灰色对照一起画进去。</li>
+  </ul>
+  <gx-question tag="Q987" title="批准这个计划吗？" preselect="false">
+    <p>选一个。完整的计划在 <code>docs/design/chip-cut-plan.md</code>，其中第 5 节是 spike-in，第 14 节是阶段和验收线。</p>
+    <gx-choice value="approve" recommended>A. 批准，按上面的回答做</gx-choice>
+    <gx-choice value="phase 0 only">B. 先只做第 0 阶段的检查，看了结果再定后面的</gx-choice>
+    <gx-choice value="change">C. 要改<small>请在备注里写改什么。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

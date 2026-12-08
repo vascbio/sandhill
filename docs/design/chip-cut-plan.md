@@ -1,0 +1,1785 @@
+# ChIP-seq, CUT&RUN and CUT&Tag from FASTQ files
+
+Juanjose asked on 2026-12-08 whether ChIP-seq, CUT&Tag and CUT&RUN had been
+planned, then said "写一下计划" (write the plan). The
+[Bulk ATAC-seq plan](atacseq-plan.md) left them as "later plans" and
+compared them in its section 9, so that ATAC-seq's parts were built to be
+shared. This is that plan. **Status: waiting for Juanjose's answers**
+(the questions are at the end). Nothing is built; no code was changed.
+
+Drawings, light and dark, in [`ui/chip-cut/`](ui/chip-cut/):
+`drawings.html` (every mockup at its real size; `build.py` makes it), a
+picture of each as `-light.png` and `-dark.png`, and the page for
+Juanjose, [`chip-cut-page.html`](ui/chip-cut/chip-cut-page.html). The
+data in the mockups is made up, on human studies (LNCaP and K562 cells).
+
+**Read** marks what was read on 2026-12-08, on the web, in nf-core's code
+or in Sandhill's code (section 17). **Measured** marks numbers from the
+ATAC-seq runs on the lab server. Sizes and times not marked are
+**estimates** until a phase measures them.
+
+## Why
+
+A cell's DNA is wrapped around proteins, and other proteins sit on it at
+particular places: transcription factors, which switch genes on and off,
+and histones, the spools the DNA is wound on, which carry chemical marks
+that say whether a stretch is active or silent. Three methods ask the same
+question, "where on the DNA is this protein or this mark?", each with an
+antibody that recognises it:
+
+- **ChIP-seq.** The proteins are fixed to the DNA, the DNA is broken into
+  pieces, and the antibody pulls down the pieces that carry the protein.
+  It needs a million cells or more and has the most background.
+- **CUT&RUN.** In whole cells or nuclei, the antibody guides an enzyme
+  (MNase) that cuts the DNA on both sides of the protein; the small
+  pieces float out and are sequenced. Far fewer cells and reads.
+- **CUT&Tag.** The same idea with another enzyme (Tn5, the one ATAC-seq
+  uses), which cuts and pastes the sequencing adapters in one go.
+
+All three end as ATAC-seq does: reads piled up in peaks. So the second
+half of the work, from peaks to changed regions, nearby genes, motifs,
+pathways, the Signal tab and the report, is the Bulk ATAC-seq Guide that
+is already built. The first half differs: another nf-core pipeline, a
+**control** sample to measure the background, an **antibody** to name,
+peaks that are sharp or wide depending on what the antibody is against,
+and each method's own signs of a good library.
+
+**A few words used below.**
+- **Antibody, target.** The antibody recognises one protein or one
+  histone mark: its target. `H3K27me3` is a mark; `CTCF` and `AR` (the
+  androgen receptor) are transcription factors.
+- **Control.** A sample that shows the background. For ChIP-seq it is
+  **input DNA**: the same broken-up DNA with no antibody. For CUT&RUN and
+  CUT&Tag it is **IgG**: an antibody that recognises nothing in the cell.
+- **Sharp and wide peaks.** A transcription factor sits on a few dozen
+  bases, so its peaks are sharp ("narrow"). Some histone marks (H3K4me3,
+  H3K27ac) are sharp too; others (H3K27me3, H3K36me3) cover whole genes
+  and give wide ("broad") peaks.
+- **FRiP:** the fraction of reads in peaks, as in ATAC-seq.
+- **Fingerprint.** A curve that shows how unevenly a sample's reads are
+  spread over the genome. An antibody sample should be more uneven than
+  its control.
+- **Strand cross-correlation.** Reads from the two DNA strands pile up on
+  either side of a real binding place, one fragment length apart. How
+  clearly they do is a measure of signal that needs no peaks. Its two
+  numbers are called NSC and RSC.
+- **Spike-in.** A small, known amount of foreign DNA in every sample. Its
+  reads say how much DNA the antibody brought down, which library size
+  alone cannot.
+- **SEACR:** a peak finder written for CUT&RUN, where the background is
+  almost empty. **MACS** is the peak finder ATAC-seq and ChIP-seq use.
+- A **peak**, **consensus regions**, a **problem-region list**, a
+  **bigWig track** and a **motif** are as in the ATAC-seq plan.
+
+## What exists today that this builds on
+
+Read in the code on 2026-12-08, not assumed. The ATAC-seq plan said it
+would build "a runner that carries any pinned nf-core pipeline". What was
+built carries exactly two.
+
+**Shared as built, usable unchanged.**
+- **The runner's core** (`crates/daemon/src/quick/reads/pipeline/`): the
+  job that outlives quitting, Stop and Continue with `-resume`, the disk
+  watch, reading Nextflow's log and trace, the limits file, the run
+  script, finding Apptainer, Singularity or Docker, the images' cache,
+  the review's shape, the work folder's row and Delete.
+- **The reference** (`reads/reference/`): GENCODE's checked downloads,
+  the release lock, the annotation filtered to the genome's own
+  sequences, ENCODE's problem-region list and gene starts, the effective
+  genome sizes by read length, Download on This Mac and Send.
+- **The R steps** (`assets/quick/quick.R`): Find changed regions (DESeq2
+  with library sizes), the Quality check on region counts, Nearby genes
+  (ChIPseeker), Motifs by bin and against the genome (monaLisa with
+  JASPAR 2024) and Pathways on nearest genes. They read
+  `results/peaks/regions.bed` (eight columns, the summit in the last two),
+  `region_counts.tsv` and `library_sizes.tsv`. A pipeline whose hand-over
+  writes those three files gets all of them.
+- **The Signal tab** (`crates/daemon/src/signal/`, `app/src/panes/signal/`):
+  the bigWig reader, the gene file, the list of changed regions, the
+  drawing, the scale.
+- **The report, the slides, the scripts and the figure options.**
+
+**Shared in idea, but each needs a place for a third and fourth pipeline.**
+- **Which pipeline** is a two-way switch, `Assay { Rna, Atac }`
+  (`pipeline/mod.rs`), and beside it the code asks "is this ATAC-seq?" in
+  many places: 16 files of the daemon, and the app compares the
+  pipeline's name with the text `nf-core/atacseq` in 43 places of one
+  file (`app/src/quick/guided/reads/pipeline/view.rs`). Two more
+  pipelines would turn each of those into a four-way choice.
+- **The pin** (`assets/quick/nf-core-atacseq.json`) must carry RNA-seq's
+  `star_version` and `salmon_version`, empty, or it doesn't load.
+- **The kept BWA index** is named after the pipeline and kept only for
+  the same commit (`bwa-0.7.19-atacseq-2.2.0dev`, `index.rs`). As built,
+  ChIP-seq would build its own copy of the same index: 38 minutes and
+  5.4 GB again (**measured**, ATAC-seq phase 1).
+- **Kept BWA indexes aren't listed in Sandhill's Files:** the list and
+  Remove read STAR's receipts only (`index.rs`, `storage.rs`). The
+  ATAC-seq plan left that row for later; it is still missing.
+- **The hand-over** (`atac_outputs.rs`) has nf-core/atacseq's folder and
+  file names written in, `narrow_peak` among them.
+- **The words** "opened", "closed" and "open regions" are written into
+  `quick.R`, the report, the app's steps and the Signal's filter.
+- **A track has no kind.** `SignalTrackInfo` holds a path, a group and a
+  sample. A control's track sent as it is would be drawn as a coloured
+  sample and averaged into its group's mean (`app/src/panes/signal/mod.rs`).
+- **The sample sheet** is written in three places (`files.rs`,
+  `reads/mod.rs`, `find.rs`), each with ATAC-seq's four columns.
+
+**ATAC-seq's alone, needing a counterpart for each method.** Read
+quality as a whole (ataqv, TSS enrichment, the mitochondrial share,
+their marks and four figures), the progress rows' table of nf-core's step
+names, Experiment design's questions and rules, the stand-in Nextflow's
+scenario for the checks.
+
+**Not there at all.** Anything about a control or an antibody: not in
+Your reads, the sample sheet, the hand-over, the tracks or the Signal.
+A second genome beside the organism's. Counting fragments in regions
+outside nf-core. The Signal's Save as Figure and Copy the Tracks to This
+Mac (the genome browser plan's phases 3 and 4) are not built yet.
+
+## The short answer
+
+1. **One Guide for the three methods, with the method chosen up front.**
+   Start an Analysis gets one row, "ChIP-seq, CUT&RUN or CUT&Tag", then
+   asks which method made the libraries. The steps and their names are
+   the Bulk ATAC-seq Guide's eleven (question 1).
+2. **The peaks come from two nf-core pipelines, on servers, through the
+   runner:** nf-core/chipseq for ChIP-seq, nf-core/cutandrun for CUT&RUN
+   and CUT&Tag. Before either is added, the runner is given the shape the
+   ATAC-seq plan promised: one description per pipeline, so a pipeline is
+   added in one place.
+3. **Both are pinned at one tested commit of their development version,**
+   as Juanjose chose for nf-core/atacseq. Their newest releases are from
+   2024 and were written before Nextflow's stricter syntax checker, which
+   Sandhill's Nextflow uses. nf-core/chipseq 2.2.0 is about to be
+   released; the pin moves to it when it is (question 3).
+4. **ChIP-seq first, then CUT&RUN and CUT&Tag** (question 2).
+   nf-core/chipseq is nf-core/atacseq's sibling: the same aligner, the
+   same kept index, the same kind of results. It brings the control and
+   the antibody, which the other two need as well.
+5. **Your reads gains Antibody and Control,** and asks what the antibody
+   is against: a transcription factor, a sharp histone mark or a wide
+   one. That one answer sets sharp or wide peaks, how many reads are
+   enough, and whether the Motifs step applies. It is guessed from the
+   antibody's name and confirmed (question 5).
+6. **One antibody in one analysis,** in these phases. A study with three
+   antibodies is three analyses from the same folder (question 6).
+7. **Spike-in: samples are compared by their own size unless the person
+   says the libraries carry an *E. coli* spike-in.** Then, and only
+   then, nf-core's own spike-in way is used, and the *E. coli* genome is
+   fetched to count those reads. *E. coli* is another species, so this
+   needs Juanjose's word under the human-and-mouse rule (question 4, and
+   section 5).
+8. **Read quality is each method's own:** for ChIP-seq, ENCODE's
+   standards (usable reads, library complexity, reads in peaks, the
+   strand cross-correlation, the fingerprint against the control); for
+   CUT&RUN and CUT&Tag, the measures their authors use (fragment sizes,
+   duplicates, fragments in peaks, the spike-in share), said as advice
+   because no ENCODE standard exists for them.
+9. **The Guide after the peaks is ATAC-seq's,** with three changes: it
+   says "gained" and "lost" where ATAC-seq says "opened" and "closed";
+   Motifs is left out for histone marks; and for CUT&RUN and CUT&Tag
+   Sandhill counts the fragments in the merged peaks itself, because
+   nf-core/cutandrun makes no count table (section 10).
+10. **The Signal tab draws each control as a grey track** under its
+    group, on the same scale, in Groups and in Every sample.
+11. **Experiment design gains the three methods,** with a question that
+    helps choose between them, in the last phase.
+12. **Six phases,** the first with no screen and the last for
+    Experiment design. Each of the four between ends with Juanjose
+    opening public human data on the lab server, with the gates written
+    in section 14.
+
+## 1. One Guide or three
+
+**What differs between the three methods, and what doesn't.**
+
+| | ChIP-seq | CUT&RUN | CUT&Tag |
+|---|---|---|---|
+| nf-core pipeline | chipseq | cutandrun | cutandrun |
+| Control | input DNA; every sample needs one | IgG; advised, not required | IgG; advised, not required |
+| Reads | single-end or paired-end | paired-end only | paired-end only |
+| Aligner and kept index | BWA, shared with ATAC-seq | Bowtie2 | Bowtie2 |
+| Peak finder | MACS3 | SEACR (or MACS2) | SEACR (or MACS2) |
+| Spike-in genome | none | *E. coli*, when the libraries carry one | *E. coli*, when the libraries carry one |
+| Count table for comparing groups | nf-core makes it | Sandhill makes it | Sandhill makes it |
+| Read quality | ENCODE's ChIP-seq standards | the authors' advice | the authors' advice; duplicates and Tn5's pattern read differently |
+| Experiment design's advice | cells, fixing, input DNA, 20 to 45 million reads | cells or nuclei, IgG, a few million read pairs | the same, fewer cells still |
+| Steps of the Guide, and their names | the same eleven | the same | the same |
+| Your samples to Report | the same | the same | the same |
+
+CUT&RUN and CUT&Tag share everything Sandhill runs; they differ in what
+Read quality expects and in Experiment design's advice. ChIP-seq differs
+from them in the pipeline and its results, and shares the Guide.
+
+**The choices.**
+
+- **A (recommended): one Guide, one row in Start an Analysis named for
+  all three, then "Which method made the libraries?"** (drawing
+  `start-one`). The row reads "ChIP-seq, CUT&RUN or CUT&Tag", so each
+  name is there to be found. The page after it has three pills and one
+  line saying what the method changes. The Guide's header then says
+  the method ("CUT&Tag · human · 4 samples and 1 control").
+  - Why: "What kind of data?" already has four rows (Bulk RNA-seq,
+    Single-cell RNA-seq, Bulk ATAC-seq, Immunofluorescence images).
+    Three more make seven, more than Welcome's window shows without
+    scrolling (drawing `start-three`), and the three new lines would say
+    nearly the same thing. In Experiment design the same row lets a
+    person who hasn't chosen a method yet be helped to choose one.
+  - Costs: one more page, one more click.
+- **B: three rows,** one for each method. No extra page. Costs: seven
+  rows, and a planner must know the method before any advice.
+- **C: two rows,** "ChIP-seq" and "CUT&RUN or CUT&Tag", following the
+  two pipelines. Costs: the split is Sandhill's plumbing, not something
+  the person at the bench thinks in; six rows.
+
+Not offered: the name "Bulk chromatin". Nobody at the bench says it, and
+Bulk ATAC-seq is chromatin too.
+
+**In the code,** whichever is chosen: the three methods are one family
+with one set of steps, a method (ChIP-seq, CUT&RUN, CUT&Tag) and a
+target kind (section 7) in the analysis's record. Bulk ATAC-seq stays
+its own kind; folding it into the family is not in this plan.
+
+## 2. Where it runs
+
+**On a connected server only, the one holding the reads,** as for Bulk
+ATAC-seq and the full RNA-seq pipeline: Intel or AMD Linux, Apptainer,
+Singularity or Docker already there, an ordinary account. This Mac isn't
+offered (settled for nf-core pipelines). The Guide after the peaks runs
+in the analysis's R; the Signal tab reads the tracks from the server.
+
+**The server lines** (all **estimates**; phases 1 and 3 measure them):
+
+| | ChIP-seq | CUT&RUN and CUT&Tag |
+|---|---|---|
+| Cores, least and comfortable | 8 and 16, ATAC-seq's line | 8 and 16 |
+| Memory, least and comfortable | 32 GB and 64 GB, ATAC-seq's line | 16 GB and 32 GB |
+| What sets the memory | Picard's duplicate marking peaked at 28 to 29 GB in ATAC-seq (**measured**); the same step, on fewer reads | Bowtie2's index is about 3.2 GB in memory (**read**, ATAC-seq plan); libraries are a tenth the size |
+| Free disk for a typical study | about 150 GB for 6 samples and 2 controls of 30 million reads | about 40 GB for 8 samples and 2 controls of 8 million read pairs |
+| Time for that study on a server like the lab's | 3 to 5 hours with the index kept | 1 to 2 hours with the index kept |
+
+How the ChIP-seq numbers were scaled: the ATAC-seq run on the lab server
+(four samples of 35 to 42 million 2×100 read pairs) took 4 h 12 min and
+238 GB (**measured**). A ChIP-seq sample of 30 million 76-base reads has
+about a third of the bases of one of those. nf-core's own step sizes ask
+for up to 12 cores and 72 GB, capped by Sandhill's limits file at what
+the server has, as today.
+
+As for ATAC-seq, a server under the least line gets a yellow warning and
+may still start (question 383's answer), until a measured run sets the
+line.
+
+## 3. Getting the peaks for ChIP-seq: nf-core/chipseq
+
+### The pipeline and its release
+
+nf-core/chipseq is the community's ChIP-seq pipeline, under the MIT
+licence (**read**). Its steps, from its README (**read**): FastQC; Trim
+Galore; alignment with BWA (the default), Bowtie2, Chromap or STAR;
+Picard to merge a sample's lanes and runs and mark duplicates; filters
+(problem regions, duplicates, reads placed at several places, more than 4
+mismatches, pairs that don't fit); Picard's metrics; bigWig tracks
+"scaled to 1 million mapped reads"; deepTools' profile at genes and its
+fingerprint of each sample against its control; phantompeakqualtools'
+strand cross-correlation with NSC and RSC; MACS3 peaks, each sample
+against its control; HOMER's annotation; consensus regions for each
+antibody with BEDTools and their counts with featureCounts; DESeq2's PCA
+and clustering; an IGV session; MultiQC.
+
+**Releases** (**read**, GitHub): 2.1.0 on 2024-10-07, 2.0.0 on
+2022-10-03, 1.2.2 on 2021-04-22.
+
+**Its development version is a release candidate.** On 2026-12-04 the
+version on the `dev` branch became "2.2.0" and a pull request to release
+it was opened (number 553, "pipeline_release/2.2.0"); it was still open
+on 2026-12-08, with nf-core's own check complaining about one config
+line (**read**). The newest commit is `fa365ecb`, of 2026-12-04. Against
+2.1.0 it has (**read**, its changelog and code):
+- code that passes Nextflow's stricter checker (0 errors in nf-core's
+  own table of pipelines, **read**); 2.1.0 has constructs the checker
+  refuses, in its config and its main workflow (**read** in its code;
+  not tried);
+- the plugin `nf-schema` 2.7.3 in place of the archived `nf-validation`;
+- Nextflow 25.10.4 or later asked for; Sandhill has 26.10.7;
+- a fix for single-end studies: 2.1.0 passes featureCounts its
+  paired-end switch for single-end reads, and the counting step fails
+  (issue 451). Most ChIP-seq is single-end;
+- fixes for two antibodies on one sample name, and for one sample
+  against several controls (issues 440, 467, 510);
+- MACS3 3.0.4, BWA 0.7.19 (the version ATAC-seq's pin has), samtools
+  1.24, deepTools 3.5.6;
+- the merged alignments' suffix written `.mLb.` everywhere, and the
+  counts file named `.featureCounts.tsv`, as in ATAC-seq's pin.
+
+**Recommended (question 3): pin `fa365ecb`, or 2.2.0 itself if it is out
+when building starts,** after the startup check below passes. It is the
+answer Juanjose gave for nf-core/atacseq (answer 2 of that plan), and
+here the development version is days from a release.
+
+**The startup check, before anything is built** (phase 0): the pinned
+commit's own stub run on Sandhill's Nextflow 26.10.7 with Sandhill's
+sheet, parameters and limits, on nf-core's small human test files, as
+was done for nf-core/atacseq on 2026-11-29. It also checks one thing
+read in the code and not tried: 35 of the pipeline's 52 steps choose
+their image by asking whether the container system is called
+"singularity", so under Apptainer they may ask for a Docker address
+(**read**). ATAC-seq's pin runs under Apptainer on the lab server; the
+check says whether this one does.
+
+### What it makes
+
+Under `results/pipeline/`, with BWA and narrow peaks (**read**, the
+development version's own record of its outputs):
+
+| What | Where | Used by Sandhill for |
+|---|---|---|
+| Filtered alignments per sample and control | `bwa/merged_library/*.mLb.clN.sorted.bam` | kept; usable reads |
+| Alignment numbers, duplicates, insert sizes | `bwa/merged_library/samtools_stats/`, `picard_metrics/` | Read quality |
+| Tracks for every sample and every control, "scaled to 1 million mapped reads" | `bwa/merged_library/bigwig/*.bigWig` | the Signal tab |
+| Each sample's peaks, with summits when narrow | `bwa/merged_library/macs3/narrow_peak/*_peaks.narrowPeak`, `*_summits.bed` (`broad_peak/*_peaks.broadPeak` when wide) | Read quality, the hand-over |
+| Consensus regions for the antibody, and their counts | `…/consensus/<antibody>/<antibody>.consensus_peaks.bed`, `.featureCounts.tsv`, `.summary` | the hand-over, reads in peaks |
+| Strand cross-correlation | `bwa/merged_library/phantompeakqualtools/*.spp.out` (its ninth and tenth columns are NSC and RSC) | Read quality |
+| Fingerprint, one for each sample with its control | `bwa/merged_library/deepTools/plotFingerprint/*.plotFingerprint.raw.txt`, `.qcmetrics.txt` | Read quality's figure |
+| MultiQC | `multiqc/narrow_peak/multiqc_report.html` | the Viewer |
+| A copy of the genome | `genome/` | Motifs |
+
+**What it doesn't make:** one track for each group (nf-core/atacseq
+merges a group's replicates; nf-core/chipseq doesn't), so the Signal
+shows each group as the mean of its samples, which it already does for an
+ATAC-seq run continued without group tracks. No track of a sample with
+its control taken away. No table of changed regions; that is the Guide's
+work, as for ATAC-seq.
+
+### Its settings
+
+**Recommended: nf-core's defaults, with the peaks sharp or wide by what
+the antibody is against** (section 7). nf-core's default is wide peaks
+for everything ("MACS3 is run by default with the `--broad` flag",
+**read**); `narrow_peak` switches to sharp ones for the whole run. So a
+transcription factor or a sharp mark gets `narrow_peak: true`, and a wide
+mark nf-core's default. This is the one setting Sandhill chooses, and the
+methods say which.
+
+**The files Sandhill writes,** shown behind Show the Files and runnable
+without Sandhill, as for ATAC-seq:
+- `samplesheet.csv` in nf-core/chipseq's seven columns (section 7);
+- `params.yaml`: `input`, `outdir`, `fasta`, `gtf` (filtered to the
+  genome's sequences), `blacklist`, `macs_gsize`, `narrow_peak` when
+  sharp, `save_reference`, the kept `bwa_index` when present, and
+  `multiqc_title`;
+- `sandhill.config`, the limits file; `run-pipeline.sh` with the pinned
+  commit.
+
+**The effective genome size is always passed,** from the same table by
+read length as ATAC-seq (the plan's section 2). Without it or a read
+length "the pipeline stops with an error" (**read**).
+
+**No mitochondrial filter and no `mito_name`:** nf-core/chipseq has
+neither (**read**).
+
+### Three things in it, and what Sandhill does about them
+
+- **Reads in peaks counted once for every peak a read touches.** The
+  command is the one in nf-core/atacseq, line for line (**read**), with
+  the fault the ATAC-seq plan describes. Sandhill takes the share from
+  featureCounts' summary on the antibody's consensus regions, as it does
+  for ATAC-seq.
+- **MACS3 works out the fragment length itself, and can fail on a weak
+  single-end sample:** "needs at least 100 paired peaks at + and - strand
+  to build the model, but can only find 0" (**read**, issue 524, open).
+  nf-core never passes a fragment length to MACS3. Sandhill reads this
+  failure and says it plainly (section 8).
+- **The fingerprint's numbers are thin.** nf-core runs deepTools'
+  fingerprint without the switch that adds its comparison numbers, so
+  the file has each sample's curve and three simple numbers, no measure
+  of how far a sample is from its control (**read**, nf-core's command
+  and deepTools' code). Read quality draws the curves and judges by eye,
+  with words (section 9); it gives the fingerprint no pass mark.
+
+### A study without input DNA
+
+nf-core/chipseq finds no peaks for a sample that names no control: such
+a row is taken for a control itself (**read**, its code). Its
+maintainers' advice for such a study is to run nf-core/atacseq instead
+(**read**, issue 457). **Recommended (question 12): Sandhill asks for a
+control for every ChIP-seq sample and says why;** a study with none
+can't start as ChIP-seq in these phases. One control may serve several samples; one
+sample can't have two controls (**read**, its sheet checker).
+
+## 4. Getting the peaks for CUT&RUN and CUT&Tag: nf-core/cutandrun
+
+### The pipeline and its release
+
+nf-core/cutandrun is "a best-practice bioinformatic analysis pipeline for
+CUT&RUN and CUT&Tag experimental protocols" (**read**, its usage page),
+under the MIT licence. One pipeline serves both methods; it has no switch
+between them. Its steps, from its README (**read**): FastQC; Trim Galore;
+"Alignment to both target and spike-in genomes" with Bowtie2; a filter on
+alignment quality; Picard's duplicate marking; bedGraph and bigWig
+tracks; peaks with SEACR or MACS2; consensus peaks; deepTools' PCA,
+fingerprint and correlation; peak counts, how well replicates' peaks
+agree, and FRiP; fragment sizes; heatmaps; an IGV session; MultiQC.
+
+**Releases** (**read**, GitHub): 3.2.2 on 2024-02-01, 3.2.1 on
+2023-10-25, 3.2 on 2023-08-31. Its development version, "3.3.0dev", is
+being worked on now: its newest commit, `4dbdddb2`, is from 2026-12-08,
+the day this was written. It asks for Nextflow 25.10.4 or later and uses
+`nf-schema` 2.7.3 on nf-core's current template (**read**), as
+nf-core/chipseq's does. No release is announced.
+
+**3.2.2 doesn't start on Sandhill's Nextflow.** Its users report that it
+fails on Nextflow 25.10 and later, its own test included, and runs only
+on 24 and 25.04 (**read**, issues 301, 309 and 318; not tried here).
+Sandhill's `sandhill-nextflow` holds 26.10.7.
+
+**Recommended (question 3): pin one tested commit of 3.3.0dev,** after
+the same startup check. Three things about it:
+- "Spike-in reads are now aligned with the same Bowtie2 pairing flags as
+  target reads, which changes spike-in scale factors" (**read**, its
+  changelog). 3.2.2 threw away every spike-in fragment shorter than twice
+  the read length, which with long reads biased the scaling between
+  groups (issue 323). The pin's commit and that line go into the methods.
+- On Nextflow 26.04 and later, a yes-or-no setting typed on the command
+  line is read wrongly; given in a settings file it is read right
+  (**read**, issue 326, tested by its reporter on 26.10.7). Sandhill
+  always writes a settings file (`params.yaml`).
+- Its tools are older than the other two pipelines': Bowtie2 2.4.4,
+  SEACR 1.3, MACS2 2.2.7.1, deepTools 3.5.1 (**read**).
+
+### What differs from nf-core/atacseq and nf-core/chipseq
+
+- **Paired-end reads only:** "This pipeline does not support single-end
+  reads" (**read**). Your reads refuses a single-end CUT&RUN or CUT&Tag
+  study with that sentence.
+- **Its sample sheet** is `group,replicate,fastq_1,fastq_2,control`:
+  `control` names the control's group. "If there are an equal number of
+  replicates assigned to the samples from the control group … the IgG
+  controls will automatically be assigned to the same replicate number.
+  If there is a mismatch then the first replicate of the control group
+  will be assigned to all" (**read**).
+- **The control is optional.** With IgG, SEACR calls no peak where the
+  IgG is as high as the sample. Without (`use_control: false`), "SEACR
+  calls enriched regions in target data by selecting the top 5% of
+  regions" (**read**).
+- **Duplicates are removed from the controls only,** by default: in the
+  samples "such duplicates are generally valid", while controls "have
+  relatively high duplication rates due to non-specific interactions"
+  (**read**). Sandhill keeps that default.
+- **Tracks are scaled in one of five ways** (`normalisation_mode`:
+  Spikein, the default, or RPKM, CPM, BPM, None; **read**). Section 5.
+- **Consensus peaks are merged for each group** by default, or across
+  every sample with `consensus_peak_mode: all` (**read**). With one
+  antibody in an analysis (section 7), "all" is the antibody's merged
+  peaks, which is what the Guide needs. Sandhill sets it.
+- **No count table.** Nothing counts the fragments in the consensus
+  peaks: no featureCounts, no DESeq2, no annotation of the peaks
+  (**read**, its code, both versions). Section 10 says how Sandhill
+  counts them.
+- **No FRiP at its defaults.** The step that computes it gets nothing to
+  work on when duplicates are removed from the controls only, which is
+  the default (**read** in its code, and its users say so in issue 291;
+  not tried). Sandhill takes the share from its own count, as it does
+  for the other pipelines.
+- **SEACR's peaks have no summit.** Each line is a region, its total
+  signal, its highest signal and the stretch where the signal is highest
+  (**read**, SEACR's README). Sandhill takes the middle of that stretch
+  as the summit, for Motifs.
+- **Its results are laid out differently:** `02_alignment/bowtie2/target/markdup/`
+  for the alignments, `03_peak_calling/03_bed_to_bigwig/` for the tracks,
+  `03_peak_calling/04_called_peaks/` for each sample's peaks and
+  `04_reporting/` for the reports (**read**). The hand-over for this
+  pipeline is its own reader.
+
+### Its settings
+
+**Recommended: nf-core's defaults, with three things set.**
+- `consensus_peak_mode: all`, above.
+- `normalisation_mode`: `CPM`, each sample's own size, unless the person
+  names a spike-in (section 5). nf-core's default is `Spikein`.
+- `peakcaller: seacr`, nf-core's default, with the IgG control when there
+  is one (question 7). SEACR was written for these methods: with a
+  background this empty, "any spurious background read" can be "called as
+  a peak" by a ChIP-seq peak finder (**read**, Meers and others 2019).
+  nf-core's advice is to switch to MACS2 only "if you are having trouble
+  calling peaks in SEACR" (**read**). SEACR finds sharp and wide peaks
+  without being told which, so the target kind doesn't change the peak
+  finding here; it still sets what Read quality expects and whether
+  Motifs applies.
+- `mito_name: chrM`, which nf-core/cutandrun asks for with a genome of
+  one's own (**read**); mitochondrial reads are kept, its default.
+
+**The files Sandhill writes:** `samplesheet.csv` in nf-core/cutandrun's
+five columns; `params.yaml` with `input`, `outdir`, `fasta`, `gtf`
+(filtered), `blacklist` (always named: nf-core/cutandrun doesn't pick one
+by itself, **read**, its pull request 288), the kept `bowtie2` index when
+present, `save_reference`, `igenomes_ignore`, the settings above and
+`multiqc_title`; and, when a spike-in is named, `spikein_fasta`,
+`spikein_bowtie2` (both, always: given only the first, nf-core can take
+another genome's index, issue 313) and `dump_scale_factors`; the limits
+file and the run script, as for the others.
+
+**Two known faults Sandhill steps around.** A sample with no alignments
+at all stops the whole run at SEACR (issue 303, open): Your reads' check
+of each file and Leave Out a Sample… cover it. And SEACR and MACS2 can
+disagree wildly on the same sample (issue 292, open, "199 against
+594,947" peaks): one more reason to offer one peak finder and say which.
+
+## 5. Spike-in
+
+### Why it matters
+
+Comparing two samples by their own size assumes the antibody brought down
+about as much DNA in both. That fails exactly where it is most
+interesting: a drug that removes a histone mark from the whole genome
+leaves a sample with a fraction of the signal, and scaling each sample
+to a million reads blows the little that is left back up to look like
+the untreated one. The textbook case: "inhibition of the
+methyltransferase EZH2 reduces global levels of histone H3 lysine 27
+trimethylation (H3K27me3). However, standard ChIP-seq normalization and
+analysis methods fail to detect a decrease" (**read**, Egan and others
+2016). A
+spike-in is a ruler for that: a fixed amount of foreign DNA in every
+tube. If a sample has four times the share of spike-in reads, the
+antibody brought down a quarter of the DNA.
+
+### What nf-core/cutandrun does
+
+- **Its default is the *E. coli* spike-in.** "Traditionally, DNA from E.
+  coli is carried along with bacterially-produced enzymes that are used
+  in CUT&RUN and CUT&Tag experiments … Since a constant amount of protein
+  is added to the reactions and brings along a fixed amount of E. coli
+  DNA, E. coli reads can be used to normalize epitope abundance"
+  (**read**, its usage page). Each sample's track is multiplied by
+  10,000 divided by its reads aligned to *E. coli* (**read**, its code:
+  `normalisation_c / bt2_total_aligned`).
+- **Its own page warns against relying on it.** "Many commercially
+  available kits now have very low levels of E. coli DNA in them, which
+  therefore requires users to spike-in their own DNA for normalisation
+  which is not always done. Secondly the normalisation approach is
+  dependant on the cell count between samples being constant, which in
+  our experience is quite difficult to achieve especially in tissue
+  samples" (**read**). And: "If you see very low spike-in levels for all
+  samples … spike-in normalisation cannot be used and normalisation must
+  be switched to read count" (**read**, its output page).
+- **How many reads are enough,** in its words: samples "have usually <
+  1% spike-in alignment (but still with > 1000 reads to reach above noise
+  thresholds) while IgG should have the most … (2-5%)" (**read**).
+- **A sample with no *E. coli* reads at all is scaled by 1,** not
+  refused (**read**, its code: the divisor falls back to the constant).
+  Beside samples scaled by 5 or 50, that is a wrong track with no
+  warning.
+- **With any other mode, the spike-in genome isn't used.** The code sets
+  up the spike-in genome and its index only when the mode is `Spikein`
+  (**read**, `prepare_genome.nf`), and its changelog for 3.1 says
+  "Spike-in genome processes and checks no longer run when the
+  normalisation mode is set to something other than `SpikeIn`"
+  (**read**). So nf-core/cutandrun can run with the human genome alone;
+  phase 0's startup check confirms it.
+- **The makers of the enzymes say the same.** EpiCypher, for CUT&RUN:
+  normalising "was originally performed with carryover E. coli DNA from
+  MNase preparation … however pure preps of enzyme require post hoc DNA
+  spike-in", and it advises adding its *E. coli* DNA "to all CUT&RUN
+  reactions", aiming for about 1% of the reads (0.2 to 5%). For CUT&Tag
+  its enzyme "is highly purified … so residual E. coli DNA cannot be used
+  for sequencing normalization", and it doesn't advise adding any
+  (**read**, its pages). So the *E. coli* spike-in is sound where the DNA
+  was added on purpose, or where a lab's own enzyme carries it; with a
+  bought CUT&Tag enzyme there is usually nothing to count.
+- **For the read-count modes,** its advice: "we recommend using CPM with
+  a bin size of 1 as a default" (**read**).
+
+### The rule this meets
+
+"Focus on human and mouse; other species and own files stay as options,
+never tested" (Juanjose, 2026-11-28, `docs/decisions/window.md`). *E.
+coli* is another species. The rule was written about the organism a
+person studies. A spike-in genome is never studied: its reads are only
+counted, and they come inside human samples. Whether that falls under
+the rule is Juanjose's to say.
+
+### The choices (question 4)
+
+- **A (recommended): each sample's own size by default, and the *E.
+  coli* spike-in as a choice in Your reads, with Juanjose's word.**
+  - Your reads for CUT&RUN and CUT&Tag gets one row: **Spike-in: None ·
+    *E. coli* DNA**, starting on None. Its line: "Pick *E. coli* DNA if
+    you added it to every tube, or if your own enzyme carries enough of
+    it. It lets a change across the whole genome show."
+  - On None, nf-core runs with `CPM`. No *E. coli* file is fetched or
+    used. The Guide says, in Find changed regions, that samples were
+    compared by their own size and what that can hide.
+  - On *E. coli* DNA, nf-core runs its own default. Sandhill fetches the
+    *E. coli* K-12 MG1655 genome once (about 4.6 million bases, 1.4 MB;
+    **estimate**), asked first in the review with its source and
+    checksum, and keeps it with its small Bowtie2 index beside the
+    references. Read quality shows each sample's spike-in reads and
+    share, and warns when any sample has fewer than 1,000 (nf-core's
+    line) or none, offering **Find the Peaks Again by Sample Size**,
+    which reuses the finished alignments. The tracks, the peaks and Find
+    changed regions then all use the spike-in, and the report says so.
+  - *What Juanjose's word covers:* the *E. coli* genome is fetched and
+    aligned to, only when a person picks it, only to count reads. Nothing
+    about *E. coli* is analysed, annotated or shown beyond a number per
+    sample. The checks run on human samples only: the *E. coli* reads are
+    inside them.
+  - Costs: one more thing to ask; a person who didn't know their enzyme
+    carried *E. coli* DNA never sees it.
+- **B: each sample's own size only. No *E. coli* anywhere.** The rule
+  holds without a ruling. Costs: a change across the whole genome can't
+  be seen in Sandhill; the methods say Sandhill left nf-core's default.
+- **C: nf-core's default as it is, the spike-in always.** Costs: the *E.
+  coli* genome for every analysis, and silently wrong tracks whenever a
+  kit carries little *E. coli* DNA, which nf-core itself says is now
+  common.
+- **D: always count the *E. coli* reads, decide afterwards.** Sandhill
+  would align every sample to *E. coli* in a step of its own, run nf-core
+  with `CPM`, show the spike-in share in Read quality always, and offer
+  the spike-in as a switch in Find changed regions and the Signal.
+  Gives: an unexpected whole-genome change gets noticed. Costs: the *E.
+  coli* genome for every analysis; a step of Sandhill's own to write and
+  keep; peaks found one way and compared another.
+
+**Not offered, and why.**
+- **Other spike-in genomes.** nf-core/cutandrun can use yeast or fruit
+  fly DNA instead (`spikein_genome`, **read**), and one maker's CUT&Tag
+  kit advises fruit fly nuclei (**read**, Cell Signaling Technology's
+  page). Two more species; left for a later ruling if a lab of
+  Juanjose's needs one.
+- **A spike-in for ChIP-seq.** The known way adds chromatin of another
+  species, "usually from Drosophila melanogaster" (**read**, DiffBind's
+  guide; Egan and others 2016; Orlando and others 2014).
+  nf-core/chipseq has no spike-in support (**read**, its issue 321,
+  open). Left out; Experiment design says so
+  when a whole-genome change is expected.
+- **Reads in peaks** as the size of a sample, DESeq2's own way: already a
+  choice under Change… in Find changed regions, for studies expected to
+  change only a little. It hides a whole-genome change even more.
+- **Counting on background windows** (csaw). DiffBind's guide calls it
+  "the 'safest' method" when there is no spike-in (**read**). It was left
+  out of the ATAC-seq plan for needing the alignments in R, and the same
+  holds. It is the first thing to add if own size proves too blunt.
+
+### In Find changed regions
+
+- **Own size:** DESeq2's size factors come from each sample's usable
+  fragments, as for ATAC-seq (DiffBind's default).
+- **Spike-in:** they come from each sample's *E. coli* reads instead,
+  as DiffBind does when "spike-in reads [are] included in the
+  experiment" and counted (**read**, its guide). The hand-over
+  writes them into `library_sizes.tsv` in a second column, so the R step
+  needs no new mechanism, and the step's sentence says which was used.
+
+## 6. The reference
+
+| | ChIP-seq | CUT&RUN and CUT&Tag |
+|---|---|---|
+| Genome and annotation | GENCODE 50 (human), M39 (mouse), as today | the same |
+| Annotation passed to nf-core | filtered to the genome's own sequences, as for ATAC-seq | the same |
+| Aligner's index | BWA's, **the one ATAC-seq built** (below) | Bowtie2's: built by the first run, then kept (about 4 GB, 1 to 3 hours; **estimate**) |
+| Problem regions | ENCODE's GRCh38 list, ENCFF356LFX, already shipped; excluderanges' GRCm39 list for mouse | the CUT&RUN suspect list, the one nf-core/cutandrun bundles (question 8) |
+| Effective genome size | deepTools' table by read length, as for ATAC-seq | not needed by SEACR |
+| Gene starts | not used by nf-core/chipseq | not used |
+| Mitochondrial chromosome | no setting | `chrM`, named; its reads are kept |
+| Spike-in genome | none | *E. coli* K-12 MG1655, only when chosen (section 5) |
+
+**One BWA index for ATAC-seq and ChIP-seq.** BWA's index depends on the
+genome and on BWA, not on the pipeline that asked for it. The pins of
+nf-core/atacseq and of nf-core/chipseq's development version both have
+BWA 0.7.19 (**read**). Today the kept index is named after the pipeline
+and reused only for the same commit (`index.rs`). Recommended: name it
+after the genome's release and BWA's version alone, and let any pipeline
+whose BWA has the same version use it. A server that has run ATAC-seq
+then starts ChIP-seq with no index to build. The index ATAC-seq already
+built is found under its old name and kept.
+
+**Bowtie2's index** is kept the same way, under its own name, with the
+same lock, lease and receipt.
+
+**Both indexes get their row in Sandhill's Files,** with Remove asked in
+the row. The ATAC-seq plan left BWA's row for later, and it is still
+missing (section "What exists today").
+
+**Problem regions for CUT&RUN and CUT&Tag** (question 8). Since its
+release 3.2, nf-core/cutandrun bundles "more accurate CUT&RUN specific
+regions rather than the old ChIP-Seq ENCODE blacklist" (**read**, its
+changelog): the CUT&RUN suspect list of Nordin and others (Genome Biology
+2023, CC BY 4.0), made from the places where 20 human negative controls
+kept giving peaks. For hg38 it has 1,049 regions, under 0.2% of the
+genome, the whole mitochondrial chromosome among them (**read**, the
+paper and the file). nf-core's own tests use it.
+- **Recommended: that list, shipped inside Sandhill with its credit,** as
+  ENCODE's two files are. The pipeline was written and is tested with it,
+  and SEACR "is particularly sensitive to spurious signal" (**read**, the
+  paper). Sandhill ships its own checked copy of the `chr`-named hg38
+  file, because the pipeline's second copy of it has places one base off
+  (**read**, its pull request 288). It was made from CUT&RUN controls
+  only; the same list is used for CUT&Tag, as nf-core does.
+- ENCODE's list, as for ATAC-seq and ChIP-seq. Gives: one list for every
+  method. Costs: it was made from ChIP-seq inputs, and the pipeline's
+  authors left it for a reason.
+- For mouse the paper has an mm39 list; it ships as it is and Juanjose
+  tests mouse himself.
+
+## 7. Your reads: the antibody, the control, and what the antibody is against
+
+Drawings: `reads-chip` and `reads-cut`.
+
+Your reads keeps what ATAC-seq's has (the files found, pairs and lanes,
+Group and Replicate guessed from the names and confirmed before the run,
+the organism, checksums) and adds three things.
+
+**1. Antibody.** A column of the sample table: what each sample's
+antibody recognises (`AR`, `H3K27me3`). nf-core/chipseq needs it: "The
+`antibody` column is required to separate the downstream consensus peak
+merging for different antibodies" (**read**). It is guessed from the
+names and typed over when wrong.
+
+**2. Control.** A second part of the table lists the controls, under a
+line saying what a control is. Each sample's Control cell names its
+control, from a menu of them.
+- A file is taken for a control when its name has `input`, `IgG`,
+  `control`, `ctrl` or `WCE` in it; its kind (Input DNA, IgG) shows in
+  its Antibody cell and can be changed.
+- A sample's control is guessed: the control that shares the sample's
+  group in its name; with one control, every sample gets it.
+- **ChIP-seq:** every sample needs a control (section 3). One control may
+  serve several samples. Continue waits until each has one.
+- **CUT&RUN and CUT&Tag:** a study without IgG runs, with a line: "No
+  control: peaks are the strongest 5% of regions, nf-core's rule without
+  one." nf-core pairs samples and controls by replicate number
+  (section 4), so the Controls card says which sample got which.
+- Controls aren't compared between groups: they leave Your samples and
+  the steps after it, and come back as grey tracks in the Signal.
+
+**3. What the antibody is against.** One row of pills over the table:
+**Transcription factor · Histone mark, sharp · Histone mark, broad.**
+- It is guessed from the antibody's name by ENCODE's lists (**read**,
+  its histone ChIP-seq page): H3K27me3, H3K36me3, H3K4me1, H3K79me2,
+  H3K79me3, H3K9me1, H3K9me2 and H4K20me1 are wide; H3K27ac, H3K4me2,
+  H3K4me3, H3K9ac and H2A.Z are sharp; H3K9me3 is wide and a case of its
+  own, in repeats. A name that isn't a histone mark is a transcription
+  factor. The guess is marked and confirmed with the
+  groups.
+- What it sets:
+
+| | Transcription factor | Histone mark, sharp | Histone mark, broad |
+|---|---|---|---|
+| ChIP-seq peaks (MACS3) | sharp | sharp | wide, nf-core's default |
+| CUT&RUN and CUT&Tag peaks (SEACR) | the same for all three | | |
+| Reads that are enough (Read quality) | fewest | middle | most |
+| Fragment sizes expected (CUT&RUN, CUT&Tag) | short, under 120 bases | one and two nucleosomes | one and two nucleosomes |
+| Motifs step | yes | no (question 9) | no |
+
+**One antibody in one analysis** (recommended, question 6).
+nf-core/chipseq sets sharp or wide peaks for a whole run, and both
+pipelines merge peaks for one antibody at a time. The Guide after the
+peaks works on one table of regions. So an analysis is about one
+antibody:
+- when the folder holds several, Your reads asks "This analysis is
+  about:" with a pill for each antibody found; the other antibodies'
+  samples are unticked, and the chosen one's controls stay;
+- another antibody is another analysis from the same folder. The reads
+  are linked, never copied, and the index and the images are kept, so it
+  costs only the run itself; the controls are aligned again, and the
+  review says so.
+- Several antibodies in one run, with the Guide's later steps asked for
+  each, is a later plan.
+
+**Sample sheets.** Sandhill's own kind gains `antibody` and `control`
+columns after `group` and `replicate`. An nf-core/chipseq or
+nf-core/cutandrun sheet is used as written. Experiment design's
+`samples.csv` (section 12) fills the same columns, so nothing is guessed
+when the names match the plan.
+
+**What Sandhill writes for nf-core,** keeping the map from the person's
+names to nf-core's and back, as for ATAC-seq:
+- ChIP-seq: `sample,fastq_1,fastq_2,replicate,antibody,control,control_replicate`.
+  `sample` is the group; a control is a sample with no antibody and no
+  control (**read**, its usage page).
+- CUT&RUN and CUT&Tag: `group,replicate,fastq_1,fastq_2,control`.
+
+**Reads.**
+- ChIP-seq takes single-end and paired-end. Single-end reads are
+  stretched to 200 bases for the tracks (nf-core's `fragment_size`,
+  **read**), and one line says the fragment sizes can't be measured.
+- CUT&RUN and CUT&Tag: paired-end only (section 4).
+- The read length sets the effective genome size for ChIP-seq, as for
+  ATAC-seq.
+
+## 8. While it runs, and when it fails
+
+The full pipeline's page, with each pipeline's own table from its step
+names to the page's rows, as for ATAC-seq:
+- **a row for each sample and each control:** Waiting, Checking the
+  reads, Trimming, Aligning, Filtering, Measuring quality, Finding peaks
+  (samples only), Done or Failed;
+- **the study's rows:** Merging the peaks and counting (for CUT&RUN and
+  CUT&Tag the counting is Sandhill's own step after nf-core ends,
+  section 10), Comparing the samples, Making the report;
+- **setting-up lines** while they matter: the pipeline, the tools'
+  images, the reference, the index ("Using the BWA index built on 6
+  December" when ATAC-seq left one).
+
+Stop, Continue Finding Peaks, the disk watch, Recent and the
+notification are the full pipeline's.
+
+**Failures that are new:**
+
+| What happened | What Sandhill says and offers |
+|---|---|
+| ChIP-seq: MACS3 can't work out the fragment length of a weak single-end sample (issue 524) | "MACS3 couldn't find enough clear peaks in Veh_AR_2 to measure its fragment length. Its antibody may have pulled down little." Leave Out a Sample…, or Continue with 200 Bases, which passes MACS3 a set fragment length |
+| No peaks in a sample | As for ATAC-seq: the sample named, Read quality, Leave Out a Sample… |
+| A control is missing or unreadable | The control named; the samples that need it listed; Choose Another Control… in Your reads |
+| CUT&RUN, CUT&Tag with a spike-in: a sample has no *E. coli* reads | Found by Read quality, not a failure of the run: Find the Peaks Again by Sample Size (section 5) |
+| CUT&RUN, CUT&Tag: Sandhill's counting step fails | The step's log; Count Again. nf-core's results are kept |
+
+## 9. When it ends: the hand-over and Read quality
+
+The hand-over writes the three files of section 10 and links nf-core's
+peaks, tracks, alignments and MultiQC page. Read quality then judges
+each library, with the look of ATAC-seq's step: a sentence, tiles, four
+figures, the table with its marks, What to look at, Open MultiQC's
+Report and Show the Signal. Controls have their own rows under the
+samples, with a dash where a measure has no meaning for them. Only a
+failed check is a warning; a middle band is a plain note (question 778's
+answer). Every mark below is a proposal Juanjose reads before its phase
+ships.
+
+### ChIP-seq, by ENCODE's standards
+
+Drawing: `quality-chip`.
+
+| Measure | From | Pass mark | Where the mark comes from |
+|---|---|---|---|
+| Reads | Trim Galore's reports | shown | — |
+| Alignment rate | samtools flagstat | as ATAC-seq: a warning under 80% | ENCODE's ATAC-seq line, kept for one rule across methods; BWA places almost every read |
+| Usable reads (fragments for pairs), after nf-core's filters | flagstat of the filtered alignments | Transcription factor or sharp mark: 20 million; a note from 10 to 20, a warning under 10. Wide mark: 45 million; a note from 20 to 45, a warning under 20 | ENCODE: "Each replicate should have 20 million usable fragments", "low read depth: 10 million to 20 million"; "For broad-peak histone experiments, each replicate should have 45 million usable fragments" (**read**); the 20 million line for wide marks is ENCODE's earlier standard (**read**) |
+| Not duplicates (a stand-in for library complexity) | Picard's duplicate metrics on the merged library | above 0.8 fine (ideal above 0.9); a note from 0.5 to 0.8; a warning under 0.5 | ENCODE's ChIP-seq bands for NRF: under 0.5 concerning, 0.5 to 0.8 acceptable, 0.8 to 0.9 compliant, above 0.9 ideal (**read**, its terms page); "Preferred values are as follows: NRF>0.9, PBC1>0.9, and PBC2>10" (**read**). As for ATAC-seq, nf-core doesn't compute NRF itself, and the step says this is a stand-in |
+| Reads in peaks (FRiP) | featureCounts' summary on the antibody's consensus regions | a warning under 1% | "The ENCODE Consortium scrutinizes experiments in which the FRiP falls below 1%", with its caution that "a FRiP below the threshold does not automatically mean failure" (**read**, Landt and others). ENCODE today gives FRiP no threshold (**read**) |
+| Strand cross-correlation: NSC and RSC | phantompeakqualtools' `spp.out` | a warning when NSC is under 1.05 and RSC under 0.8; a note when one of them is | "We repeat replicates with NSC values <1.05 and RSC values <0.8" (**read**, Landt and others). For a wide mark, a note at most: "broad-source data sets are expected to have flatter cross-correlation profiles … even when they are of very high quality" (**read**) |
+| Fingerprint | deepTools' curves, each sample beside its control | no mark; the figure and What to look at | nf-core's run of it gives no number that compares the two (section 3) |
+| Peaks per sample | MACS3 | a warning under a third of the study's median | the Quality check's rule, as for ATAC-seq |
+| The control | the control's own usable reads | a note when a control has fewer usable reads than a sample it serves | ENCODE: "a corresponding input control experiment with matching run type, read length, and replicate structure" (**read**); the depth rule is proposed |
+| Read length | the first reads | a note under 50 bases | ENCODE: "a minimum of 50 base pairs" (**read**) |
+| Replicates agreeing | the Quality check's PCA and correlation | its rules | ENCODE uses IDR, which nf-core doesn't compute |
+
+**Figures:** the fingerprint (each sample's curve with its control's in
+grey), the strand cross-correlation, reads in peaks, and usable reads
+with the controls in grey.
+
+**What a control's row shows:** reads, alignment, usable reads, not
+duplicates, NSC and RSC. An input DNA's NSC near 1 and low RSC are
+right: it "lacks this pattern" (**read**, Landt and others). The row
+says so, so that a low number there isn't taken for a fault.
+
+### CUT&RUN and CUT&Tag, by their authors' advice
+
+Drawings: `quality-cutrun` and `quality-cuttag`.
+
+ENCODE has no standard for either. The marks are advice from the people
+who made the methods, the makers of the kits, and nf-core, said as
+advice: Read quality's notes line says "no ENCODE standard", and every
+mark here is a note unless it says warning.
+
+| Measure | From | Mark | Where it comes from |
+|---|---|---|---|
+| Read pairs | Trim Galore's reports | a note under 3 million | "Libraries should be sequenced to a depth of 3-8 million total reads" (**read**, EpiCypher); "~5 million paired-end reads … for abundant chromatin features" (**read**, the CUT&Tag tutorial) |
+| Alignment rate | Bowtie2's log | a warning under 80% | "The majority of reads (>80%) should align uniquely to the species genome" (**read**, EpiCypher) |
+| Duplicates | Picard, on each sample | a note above 20% for CUT&RUN; shown, with no mark, for CUT&Tag | CUT&RUN: "Sequence duplication levels should be low (<20% of total sequence reads)" (**read**, EpiCypher). CUT&Tag: "even the apparent 'duplicate' fragments are likely to be true fragments. Thus, we do not recommend removing the duplicates" (**read**, the tutorial). A control's are expected high (**read**, nf-core) |
+| Usable fragments | the kept alignments, after the quality filter | a warning under 1 million; a note from 1 to 3 million | proposed, from: "as few as 1 million mapped fragments can give robust profiles for a histone modification in the human genome" (**read**, the tutorial); "typically 3 million paired-end reads suffice for nucleosome modifications" (**read**, Kaya-Okur and others 2019); nf-core: "for an abundant epitope like H3K27me3, we recommend no fewer than 5M aligned reads" (**read**) |
+| Fragment sizes | nf-core's fragment lengths; for controls, counted the same way by Sandhill | Histone mark: a hill at one nucleosome and one at two. Transcription factor: the share under 120 bases, shown | nf-core: "predominantly results in fragments that are nucleosomal lengths (~180 bp), or multiples of that length"; for CUT&Tag, "a 10-bp sawtooth periodicity, which is typical of successful CUT&Tag experiments" (**read**). The 120-base line is the first CUT&RUN paper's: "As we expect TF complexes to be smaller than ~100 bp, and nucleosomes are ~150 bp, we mapped ≤120 bp and ≥150 bp fragments separately" (**read**, Skene and Henikoff 2017) |
+| Fragments in peaks | Sandhill's count on the merged peaks | shown; a note under 20% for a histone mark | nf-core: "Generally FRiP scores > 0.3 are considered to be reasonable" (**read**), counted its own way; Sandhill's count differs, so its line is lower and proposed. No mark for transcription factors |
+| Spike-in reads and share, when named | Bowtie2's log for the spike-in | a warning under 1,000 reads in any sample; a note outside 0.2 to 5% | nf-core: "> 1000 reads to reach above noise thresholds"; EpiCypher: "~1% (0.2-5%) of total sequencing reads"; "the IgG negative control typically has a high percentage" (**read**) |
+| Peaks per sample | SEACR | a warning under a third of the study's median; a note when two replicates differ more than 3-fold | the Quality check's rule; nf-core: "it is important to see consistency between peak counts of biological replicates" (**read**); 3-fold is proposed |
+| Replicates agreeing | the Quality check's PCA and correlation | its rules | — |
+
+**Figures:** fragment sizes (each sample, the controls in grey);
+duplicates; fragments in peaks; and usable fragments, or the spike-in
+share when one was named.
+
+**What differs between the two methods here:** how duplicates are read
+(above), and the fragment sizes' fine pattern: only Tn5 leaves the
+10-base ripple, so its absence is said for CUT&Tag and never for
+CUT&RUN.
+
+**What is kept, and cleaning.** As for ATAC-seq: the filtered alignments
+listed with their size and Delete the Alignments… asked in their row;
+Delete the Work Folder; nf-core's copy of the genome kept while Motifs
+needs it. For CUT&RUN and CUT&Tag the counting step needs the
+alignments, so deleting them says that the counts can't be made again
+without a new run.
+
+## 10. The Guide after the peaks
+
+In R only, as Bulk ATAC-seq's (answer 13 of that plan).
+
+### What every method hands over
+
+The same three files ATAC-seq hands over, so the R steps need no new
+reader:
+- `results/peaks/regions.bed`: the antibody's merged peaks, each named by
+  its place, with its summit (MACS3's for sharp ChIP-seq peaks; the
+  middle of SEACR's strongest stretch for CUT&RUN and CUT&Tag; the middle
+  of the region for wide ChIP-seq peaks, which have none);
+- `results/peaks/region_counts.tsv`: a column for each sample in the
+  person's names, whole numbers. Controls have no column;
+- `results/peaks/library_sizes.tsv`: each sample's usable reads or
+  fragments, and its spike-in reads when a spike-in was named.
+
+**ChIP-seq:** nf-core makes the consensus regions and counts them with
+featureCounts, as for ATAC-seq; the hand-over reads the antibody's
+`consensus_peaks` files.
+
+**CUT&RUN and CUT&Tag: Sandhill counts** (question 11).
+nf-core/cutandrun stops at the merged peaks. After it ends, Sandhill
+runs featureCounts once, over every sample's kept alignments and the
+merged peaks, with the settings
+nf-core/chipseq uses for its own count (**read**: `-F SAF -O
+--fracOverlap 0.2`, and `-p` for pairs), in the featureCounts image
+nf-core/chipseq's pin names. So the three methods' count tables are made
+the same way, by a tool reviewers know, and the numbers in the report
+can be made again from the files and one command, which the methods
+give. It runs as Read quality's TSS number does for ATAC-seq today: one
+command in a pinned image, read-only on the results (`tss.rs`).
+- Time and memory: nf-core/atacseq's featureCounts took 21 seconds and
+  235 MB on four samples of 23 million fragments (**measured**). These
+  libraries are a fifth of that.
+- Why not in R: the alignments would have to be read by the analysis's
+  R, which the ATAC-seq plan avoided (its question 6).
+- Why not nf-core's own peak counts: there are none.
+
+### The steps
+
+| Step | What changes from ATAC-seq |
+|---|---|
+| **Your samples** | Groups come from Your reads; only Levels… is left, as for ATAC-seq. Controls aren't listed. |
+| **Quality check** | The same, on the region counts. Library sizes are usable reads (ChIP-seq) or usable fragments, the part in peaks drawn inside each bar. |
+| **Nearby genes** | The same (ChIPseeker, the kept gene table). For a wide mark, "Where" matters less than "which gene": a region that covers a gene is said to cover it. |
+| **Find changed regions** | DESeq2 as for ATAC-seq: own size by default, Reads in regions under Change…, the spike-in when one was named (section 5); the MA plot first; an adjusted p below 0.05 and more than 2-fold. It says **gained** and **lost**, not opened and closed. |
+| **Motifs** | Only when the antibody is against a transcription factor. Then both parts run as for ATAC-seq: motifs by bin, and motifs in the peaks against the genome. For a ChIP-seq of CTCF, CTCF's own motif should come first against the genome; that is a gate (section 14). For histone marks the step is left out of the rail (question 9). |
+| **Pathways** | The same: the genes nearest to gained regions and to lost regions, apart. |
+| **Report** | The methods paragraph names the method, the pipeline and its commit, the peak finder and whether peaks were sharp or wide, the control of each sample, the problem-region list, the spike-in or own size, and Read quality's numbers. The slides and scripts follow, as built. |
+
+**The words** (question 10). ATAC-seq's "open regions", "opened" and
+"closed" are about DNA being open. Here the regions are where the
+protein or the mark is. Proposed:
+- the regions are **peaks** ("205 peaks near KLK3"; the Signal's row is
+  named Peaks);
+- a region with more signal in the second group is **gained**, with less
+  **lost** ("9,412 gained · 388 lost"); DiffBind's own words;
+- the steps keep their names: Find the peaks, Find changed regions.
+The words live in one place for each kind, so ATAC-seq keeps its own.
+
+**Packages:** nothing new. The step's R packages are the Bulk ATAC-seq
+set (DESeq2, ChIPseeker, txdbmaker, monaLisa, TFBSTools, JASPAR2024,
+rtracklayer), installed on request as today.
+
+## 11. Seeing the signal: the control as a grey track
+
+Drawings: `signal` and `signal-samples`.
+
+The Signal tab is the one built for ATAC-seq (the
+[genome browser plan](genome-browser-plan.md), whose section 9 foresaw
+this: "the control (input DNA or IgG) as a grey track under its
+sample"). What is added:
+
+- **A track knows whether it is a control.** The daemon's list of tracks
+  gains that one fact, and which samples a control serves.
+- **Groups** (the first view): each group's track in its colour, as
+  today, and under it its control, thinner and grey, named as in Your
+  reads with "Control: input DNA" or "Control: IgG" under the name. When
+  every group has the same control, it is drawn once, under the last
+  group.
+- **Every sample:** each sample under its group, then the group's
+  control.
+- **One scale for all, the controls too.** That is the point of showing
+  them: a real peak stands far above the grey; a hill the control has as
+  well is background. The scale is fitted to the samples, as today.
+- **A control is never part of a group's mean,** and has no colour of
+  its own in the project's colours: it is always the same grey, in Light
+  and in Dark.
+- **The pointer's label** reads the control too ("Vehicle 0.6 · R1881 9.4
+  · Input DNA 0.3").
+- **Peaks** in place of Open regions; **Changed regions** with gained in
+  the project's red and an arrow up, lost in its blue and an arrow down;
+  the list under the tracks with All | Gained | Lost.
+- **A group's track is the mean of its samples** for all three methods:
+  neither pipeline makes one track for each group. The tab already does
+  this for an ATAC-seq run without group tracks.
+
+**What the heights mean.**
+- ChIP-seq: every track, controls too, is "scaled to 1 million mapped
+  reads" by nf-core (**read**). The footer says "Signal per million
+  reads", as today.
+- CUT&RUN and CUT&Tag by own size: per million reads too. nf-core halves
+  the control's track in this mode (`igg_scale_factor` 0.5, used when it
+  finds peaks; **read**), so the Signal doubles it back and draws every
+  track per million.
+- With a spike-in: the tracks are nf-core's, scaled by the spike-in. The
+  footer says "Signal scaled by the *E. coli* spike-in", and equal
+  heights then mean equal amounts of DNA brought down, which is what a
+  spike-in is for.
+
+**Save as Figure** and **Copy the Tracks to This Mac** are the genome
+browser plan's phases 3 and 4, not built yet. When they are, the figure
+draws the controls grey as the tab does, and the copied folder holds the
+controls' tracks. If these phases come first, both are built with the
+control from the start.
+
+## 12. Experiment design
+
+The step built for Bulk RNA-seq and Bulk ATAC-seq
+([its plan](done/experiment-design-plan.md)) gains the three methods:
+"What will you sequence?" gets the same row, "ChIP-seq, CUT&RUN or
+CUT&Tag", and the page asks its questions, suggests, and writes the
+facility's sheet, `samples.csv` and `design.md`, as today. Each
+suggestion keeps its reason, its source, and the **rule of thumb** mark
+when the number isn't one a source states. The rules go into
+`design-rules.json` with the sentence each was checked against, as the
+others are; the sources below are the ones read for this plan, and the
+rest are read when the phase is built.
+
+### The questions (eight)
+
+| # | Question | Choices | What it changes |
+|---|---|---|---|
+| 1 | **Method** | ChIP-seq · CUT&RUN · CUT&Tag · Not decided yet | everything below; "Not decided yet" shows the three side by side for the answers given, and the sheet waits for a choice |
+| 2 | **The antibody is against a** | Transcription factor · Histone mark, sharp · Histone mark, broad; and its name | reads per sample; sharp or wide peaks later; whether Motifs applies |
+| 3 | **Samples** | Cells · Tissue; **Kept as:** Fresh · Frozen (ChIP-seq also: Fixed) | fixing, nuclei, which method fits |
+| 4 | **Cells per sample** | 1 million or more · 100,000 to 1 million · 5,000 to 100,000 · Under 5,000 · Not counted yet | which method fits; extra reads |
+| 5 | **Organism** | as for RNA-seq | the reference |
+| 6 | **Could the treatment change the mark or protein across the whole genome?** | No, or only at some places · Yes, or I don't know | the spike-in suggestion |
+| 7 | **Groups and replicates** | the groups table | the sample sheet's group and replicate |
+| 8 | **Collected** | All at once · In batches | as for RNA-seq |
+
+### The suggestions
+
+| Setting | When | Suggest | Why | Source |
+|---|---|---|---|---|
+| Method | Not decided, under 1 million cells | CUT&RUN or CUT&Tag | ChIP-seq needs "approximately 1-10 million cells as input"; CUT&Tag was shown on "60–500,000 cells" | Abbasova and others 2025; Kaya-Okur and others 2019 |
+| Method | Not decided, a transcription factor | CUT&RUN before CUT&Tag | CUT&Tag was shown first on histone marks; factors are harder with it | **rule of thumb**; sources read when built |
+| Method | Not decided, fixed or archived tissue | ChIP-seq | the other two work on unfixed cells or nuclei | **rule of thumb**; sources read when built |
+| Control | ChIP-seq | Input DNA for every group and treatment, made in the same batch, sequenced like the samples | ENCODE: "Each ChIP-seq experiment should have a corresponding input control experiment with matching run type, read length, and replicate structure"; "Control experiments need to be performed for each cell line, developmental stage and different condition/treatment". Sandhill's ChIP-seq needs one for every sample | ENCODE's ChIP-seq standards and guideline |
+| Control | CUT&RUN, CUT&Tag | An IgG sample with every batch; not a tube with no antibody | "we recommend the use of a non-specific rabbit IgG antibody … We do not recommend a no-antibody control"; SEACR leaves out places where the IgG is as high as the sample | the CUT&RUN protocol on protocols.io; nf-core/cutandrun's pages |
+| Reads | ChIP-seq, transcription factor or sharp mark | 20 million usable reads per sample; ask for about 30 million | ENCODE's standard; duplicates and reads placed at several places take a share | ENCODE; the 30 million is a **rule of thumb** |
+| Reads | ChIP-seq, wide mark | 45 million usable reads per sample; ask for about 60 million | ENCODE's standard for wide marks | ENCODE; the 60 million is a **rule of thumb** |
+| Reads | ChIP-seq, the control | at least as many as the samples it serves | a shallow control hides background the sample shows | **rule of thumb** |
+| Reads | CUT&RUN, CUT&Tag | 3 to 8 million read pairs per sample; more for a rare protein | "Libraries should be sequenced to a depth of 3-8 million total reads"; "typically 3 million paired-end reads suffice for nucleosome modifications"; "~5 million paired-end reads … for abundant chromatin features" | EpiCypher; Kaya-Okur and others 2019; the CUT&Tag tutorial |
+| Layout | ChIP-seq | Single-end 50 or longer is enough; paired-end gives the fragment sizes | ENCODE: "a minimum of 50 base pairs … Sequencing may be paired- or single-ended" | ENCODE |
+| Layout | CUT&RUN, CUT&Tag | Paired-end, 2×50 or longer | nf-core/cutandrun "does not support single-end reads"; the fragment sizes are the method's main check | nf-core/cutandrun |
+| Replicates | Always | At least 2, and 3 or more per group to find changed regions | ENCODE: "Experiments should have two or more biological replicates"; three is the minimum for a test | ENCODE; the RNA-seq rule's source |
+| Spike-in | CUT&RUN, question 6 is Yes | Add *E. coli* spike-in DNA to every tube, aiming for about 1% of the reads, and the same number of cells in every tube | "The major goal is for E. coli DNA to comprise ~1% (0.2-5%) of total sequencing reads"; the scaling "is dependant on the cell count between samples being constant" | EpiCypher; nf-core/cutandrun |
+| Spike-in | CUT&Tag, question 6 is Yes | Ask the enzyme's maker: a bought enzyme often carries too little *E. coli* DNA to count | "highly purified and depleted of contaminating nucleic acids, so residual E. coli DNA cannot be used for sequencing normalization" | EpiCypher |
+| Spike-in | ChIP-seq, question 6 is Yes | The known way adds chromatin of another species; Sandhill can't use it yet, so the comparison would be by each sample's own size | "standard ChIP-seq normalization and analysis methods fail to detect a decrease upon EZH2 inhibitor treatment"; nf-core/chipseq has no spike-in support | Egan and others 2016; nf-core/chipseq's issue 321 |
+| Batches | In batches | every group, and a control, in each batch | as for RNA-seq | the RNA-seq rule's source |
+| Antibody | Always | One that has been shown to work for this method; say which in the sheet | "Antibodies must be characterized according to standards set by the ENCODE Consortium"; the antibody is the commonest reason a library fails | ENCODE; the second half is a **rule of thumb** |
+
+**What the step never does** stays as written: it names no kit to buy,
+never says a design is wrong, and asks no AI.
+
+**The sheet** for the facility gains the method, the antibody, each
+sample's control and the spike-in. `samples.csv` gains `antibody` and
+`control`, which Your reads then reads (section 7), so nothing is
+guessed from names.
+
+**Kinds Sandhill can't analyse** get the advice and one plain line, as
+today: a ChIP-seq spike-in; two antibodies compared with each other.
+
+**Work It Out** (samples per group) is offered as for ATAC-seq, with its
+line that it is rougher still for regions.
+
+## 13. The screens
+
+Drawn in [`ui/chip-cut/drawings.html`](ui/chip-cut/drawings.html), each
+in Light and Dark. Only what differs from Bulk ATAC-seq is drawn; a
+screen not listed here is ATAC-seq's with the method's name and words.
+
+| Drawing | What it shows |
+|---|---|
+| `start-one` | Start an Analysis with one row for the three methods, then "Which method made the libraries?" (choice A of question 1) |
+| `start-three` | The same page with a row for each method (choice B) |
+| `reads-chip` | Your reads for ChIP-seq: the Antibody and Control columns, the controls under the samples, what the antibody is against, the Controls card |
+| `reads-cut` | Your reads for CUT&Tag: IgG as the control, paired reads, the Spike-in row with *E. coli* DNA picked |
+| `quality-chip` | Read quality for ChIP-seq: the fingerprint, the strand cross-correlation, reads in peaks and usable reads; the table with NSC and RSC; one warning |
+| `quality-cutrun` | Read quality for CUT&RUN, a transcription factor, no spike-in named: fragment sizes, duplicates, fragments in peaks, usable fragments |
+| `quality-cuttag` | Read quality for CUT&Tag, a wide mark, with a spike-in: Tn5's pattern in the fragment sizes, the spike-in share, duplicates |
+| `signal` | The Signal tab with each group's control as a grey track, Peaks, and Changed regions saying gained and lost |
+| `signal-samples` | The same with Every sample |
+
+The Read quality drawings are taller than a window, so the whole step
+shows; in the app the step scrolls. The screens for the review, the
+progress rows, the failures and Experiment design are drawn with their
+own questions before the phase that builds them, as ATAC-seq's were
+(questions 382 to 387, 788 to 792).
+
+**Changed, not drawn:** the Guide's header ("ChIP-seq · human · 4
+samples and 2 controls · on lab-server"); the rail's lines; the review
+(the control of each sample, sharp or wide peaks, the index "kept from 6
+December" or "built by this run, then kept", the spike-in genome when
+named); Sandhill's Files (BWA's and Bowtie2's indexes, the suspect list,
+the *E. coli* genome when fetched); Recent and the notification; the
+report's methods.
+
+## 14. How it is built, the phases, the studies, the gates and the checks
+
+### How it is built
+
+- **Daemon, first of all: one description for each pipeline.** Today's
+  two-way switch and its scattered "is this ATAC-seq?" become one record
+  per pipeline: its pin, its sheet writer, its settings, its table of
+  step names, its server lines, its index, its hand-over and its Read
+  quality. nf-core/rnaseq and nf-core/atacseq are moved onto it with no
+  change in what they do; their own checks say so. The two new pipelines
+  are then two more records.
+- **Daemon, new:** `nf-core-chipseq.json` and `nf-core-cutandrun.json`
+  (release, commit, plugin, images and their sizes); the two hand-overs;
+  the readers for Read quality (phantompeakqualtools, the fingerprint's
+  curves, Picard, flagstat, MACS3 and SEACR peaks, Bowtie2's logs,
+  nf-core/cutandrun's fragment lengths and scale factors); the counting
+  step; the suspect list with its notice; the *E. coli* genome's checked
+  download; the index names; the indexes' rows in Sandhill's Files.
+- **Proto** (`crates/proto`, `docs/protocol.md`): the kind, its method
+  and target; the antibody and control of a sample; a track's role; the
+  quality tables.
+- **Record:** `analysis.json` names the method, the pipeline and its
+  pin, the antibody, what it is against, each sample's control, the
+  spike-in and the reference files used.
+- **R** (`quick.R`): the words by kind; nothing else new.
+- **App:** Start an Analysis's row and method page; Your reads' columns,
+  the controls, the pills; the three Read quality pages; the Guide's
+  words; the Signal's control rows; Experiment design's questions.
+
+### Phases
+
+Each of phases 1 to 4 ends with something Juanjose opens on real human
+data on the lab server. Never mouse or another species.
+
+**Phase 0. Will the two pipelines start? (small; no screen)**
+- The pinned commits' own stub runs on Sandhill's Nextflow 26.10.7, with
+  Sandhill's sheet, settings file and limits, on nf-core's small human
+  test files (both pipelines' tests can run on human files: **read**).
+- It answers, before anything is built: do both start under Apptainer;
+  does nf-core/cutandrun run with the human genome alone when samples
+  are compared by their own size; does its mitochondrial filter hold
+  with a genome of one's own; where its scale factors are written; is
+  its FRiP missing at the defaults.
+- The runner's one-record-per-pipeline shape is built here, with RNA-seq
+  and ATAC-seq moved onto it and their checks passing.
+- **Stop and ask if** either pipeline can't start, or nf-core/cutandrun
+  can't run without a spike-in genome. The findings go into this plan.
+
+**Phase 1. ChIP-seq: peaks on one server (large).**
+- Built: the kind and its method page; Your reads with the antibody,
+  the controls and what the antibody is against; the review; the
+  progress rows, Stop and Continue, the failures; the shared BWA index;
+  the hand-over; Read quality for ChIP-seq; the Signal tab with the
+  control's grey track. Screens drawn and approved first.
+- *Juanjose opens:* ENCODE's CTCF ChIP-seq in K562 and GM12878 (sharp
+  peaks), then ENCODE's H3K27me3 in the same two cell lines (wide
+  peaks), each with Read quality beside ENCODE's own numbers.
+- *Measured:* time, memory and disk for each step, as for ATAC-seq.
+
+**Phase 2. ChIP-seq: the Guide (medium).**
+- Built: Your samples to Report on the ChIP-seq hand-over; gained and
+  lost; Motifs for transcription factors only; the changed regions in
+  the Signal; the report's methods.
+- *Juanjose opens:* the androgen receptor ChIP-seq of the LNCaP study
+  whose ATAC-seq is already on the lab server, through to the motifs,
+  the Signal and the report.
+
+**Phase 3. CUT&RUN and CUT&Tag: peaks on one server (large).**
+- Built: the second pipeline's record; paired-end only; IgG; the
+  Spike-in row and, if question 4 allows, the *E. coli* genome; the kept
+  Bowtie2 index; the suspect list; SEACR's hand-over; Sandhill's count;
+  Read quality for the two methods. Screens drawn and approved first.
+- *Juanjose opens:* the CUT&Tag tutorial's K562 data, H3K27me3 and then
+  H3K4me3 with their IgG, beside the tutorial's own figures; and the
+  Henikoff lab's K562 CUT&RUN of CTCF with its IgG.
+
+**Phase 4. CUT&RUN and CUT&Tag: the Guide (medium).**
+- Built: the steps after the peaks on this hand-over; the spike-in in
+  Find changed regions and the Signal.
+- *Juanjose opens:* the androgen receptor CUT&RUN of LNCaP cells, with
+  and without androgen, through to the motifs, the Signal and the
+  report.
+
+**Phase 5. Experiment design, and the rest (medium).**
+- Built: the three methods in Experiment design with its sheet; the
+  rules with their sources read and dated; Recent's and the
+  notification's words; anything the earlier phases' answers added.
+- *Juanjose reads:* every suggestion beside its source, as for the
+  first two kinds.
+
+If question 2 is answered B, phases 3 and 4 come before 1 and 2, and the
+control's grey track is built with phase 3.
+
+### The studies
+
+All human. ENCODE: "freely download, analyze and publish results …
+without restrictions"; reads in SRA and ENA carry "no use restrictions
+or licensing requirements" (**read**, ATAC-seq plan).
+
+- **ENCODE's CTCF and H3K27me3 ChIP-seq in K562 and GM12878, the Broad
+  Institute's** (**read**, ENCODE's records, 2026-12-08). One lab, two
+  cell lines, a transcription factor and a wide mark, each with input
+  DNA:
+
+  | Experiment | What | Replicates | Reads | FASTQ |
+  |---|---|---|---|---:|
+  | ENCSR000AKO | CTCF, K562 | 2 | single-end, 36 and 51 bases; 19.7 and 16.4 million | 1.55 GB |
+  | ENCSR000AKB | CTCF, GM12878 | 2 | single-end, 51 and 36 bases; 17.9 and 29.9 million | 1.86 GB |
+  | ENCSR000AKQ | H3K27me3, K562 | 3 | single-end, 36 and 51 bases; 19.3 to 93.3 million | 5.31 GB |
+  | ENCSR000AKD | H3K27me3, GM12878 | 2 | single-end, 51 bases; 28.8 and 10.3 million | 1.89 GB |
+  | ENCSR000AKY | input DNA, K562 | 3 (the third paired-end) | 36 bases; 27.6, 20.9 and 15.5 million | 2.53 GB |
+  | ENCSR000AKJ | input DNA, GM12878 | 2 | single-end, 51 bases; 10.7 and 10.0 million | 0.93 GB |
+
+  14.1 GB in all. ENCODE publishes for each replicate its NRF, PBC1,
+  PBC2, NSC and RSC, and for each experiment its reproducible peaks on
+  GRCh38: for CTCF the conservative IDR peaks ENCFF769AUF (K562, 51,759
+  peaks) and ENCFF017XLW (GM12878, 41,017); for H3K27me3 the replicated
+  peaks ENCFF509EWI (K562, 97,162) and ENCFF807CVL (GM12878, 16,450).
+  They are libraries of 2011: single-end, short, and under today's
+  ENCODE depth for a wide mark, which Read quality should say. That is
+  part of the check.
+- **GSE262744: androgen receptor ChIP-seq in LNCaP cells, vehicle
+  against 10 nM R1881 for 24 hours,** from the same study, paper and
+  cells as the ATAC-seq of phase 2 of that plan (GSE247591; Safi and
+  others, Nature Communications 2024). Two androgen receptor samples and
+  two input DNA samples for each treatment, paired-end 2×38, 46.7 to
+  75.2 million read pairs each, 25.3 GB of FASTQ in the eight runs
+  (**read**, GEO's and ENA's records). The same series has four other
+  doses and VCaP cells, not used (GEO's titles and file names disagree
+  about the low doses; vehicle and 10 nM are plain). The paper's answer,
+  with DiffBind: "10 nM R1881: 53,786 sites; 52,249 up and 1537 down",
+  and "AREs, FOXA1 and HoxB13 binding sequences as the top enriched
+  motifs" (**read**). Sandhill's own ATAC-seq of the same cells is there
+  to compare with (55,400 regions opened).
+- **GSE145187: the CUT&Tag tutorial's K562 data** (Kaya-Okur and others
+  2020; **read**, the tutorial, GEO and ENA). H3K27me3 (SRX8754646,
+  SRX7713678), H3K4me3 (SRX7713692, SRX7713696) and IgG (SRX8468909, and
+  SRX5545346 of GSE124557): six libraries, paired-end 2×25, 1.6 to 3.4
+  million read pairs each, 0.6 GB in all. nf-core/cutandrun's own tests
+  use the same six (**read**). The tutorial shows its alignment rates,
+  fragment sizes, peak counts and FRiP for exactly these files. ENCODE
+  has ChIP-seq of H3K27me3 in K562 (above) and of H3K4me3 to compare
+  with.
+- **The Henikoff lab's K562 CUT&RUN on the 4DN portal** (**read**, its
+  records): CTCF (set 4DNESMSEE62M, 3 replicates, 1.6 GB), H3K27me3
+  (4DNESTTCK612, 5 replicates, 4.4 GB), H3K4me3 (4DNESV634K6K, 3
+  replicates, 2.1 GB) and IgG (4DNESMJCIHO8, 3 replicates, 1.7 GB),
+  paired-end 2×25, from the lab that made the method. Each replicate is
+  several lane files; the read counts weren't read. The files are on
+  4DN's public store; 4DN asks that its White Paper be cited and the lab
+  acknowledged (**read**). No peaks or quality numbers are published
+  with them, so they are compared with ENCODE's K562 ChIP-seq of the
+  same targets. The method's paper says such libraries carry enough *E.
+  coli* DNA to scale by (**read**, Meers and others 2019); whether these
+  do isn't in their records, and phase 3 finds out.
+- **GSE273809: androgen receptor CUT&RUN in LNCaP cells, with DHT (an
+  androgen) against a month without hormone** (Cipolla and others,
+  iScience 2025; **read**, GEO's and ENA's records). Two androgen
+  receptor samples and two IgG for each, paired-end 2×100, 9.2 to 12.0
+  million read pairs each, 8.9 GB in the eight runs. The same protein,
+  the same cells and the same question as phase 2's ChIP-seq, by the
+  other method. Its paper is about something else and gives no count of
+  sites, so the expected direction (the receptor leaves the DNA without
+  its hormone) is from the biology, and phase 2's own result is the
+  thing to compare with.
+- **In reserve, both human, both read in GEO's and ENA's records:**
+  - GSE301553: CUT&Tag of the oestrogen receptor and of H3K27ac in
+    breast cancer cells, vehicle against oestradiol against fulvestrant,
+    two replicates each with IgG, 8.8 GB. Its paper's answer: "both E2
+    and FULV promote ER recruitment to DNA, with E2 increasing …
+    H3K27ac levels at ER binding sites" (**read**, its abstract). One of
+    its IgG runs is nearly empty (100,955 read pairs), which makes it a
+    test of Read quality as well.
+  - GSE297899: CUT&Tag of H3K27me3 in prostate cancer cells, vehicle
+    against an EZH2 inhibitor, two replicates each with IgG, 7.2 GB. The
+    case section 5 opens with: the treated libraries came out a third
+    the size, and no spike-in is mentioned. It can't be a gate, because
+    comparing by own size is expected to miss the loss; it is the study
+    to show what the Guide says about that.
+- **Published, for scale:** a 2025 comparison of K562 CUT&Tag with
+  ENCODE's ChIP-seq found "an average recall of 54% known ENCODE peaks"
+  for H3K27ac and H3K27me3 (**read**, Abbasova and others). So the gates
+  below ask how many of Sandhill's peaks ENCODE also has, and only
+  record how many of ENCODE's peaks Sandhill found.
+
+**What the lab server should need** (**estimates**, scaled from the
+ATAC-seq run as section 2 says; phases 1 to 3 replace them with
+measurements):
+
+| Study | Free disk for work and results | Time | Notes |
+|---|---:|---|---|
+| ENCODE CTCF (4 samples, 4 controls; 5.8 GB) | about 70 GB | 1½ to 2½ hours | the BWA index is already there |
+| ENCODE H3K27me3 (5 samples, 4 controls; 9.6 GB) | about 110 GB | 2 to 4 hours | |
+| LNCaP androgen receptor (4 samples, 4 controls; 25.3 GB) | about 330 GB | 6 to 9 hours | 1.2 times the bases of the ATAC-seq run that took 4 h 12 min, in twice the libraries |
+| CUT&Tag tutorial, one mark (2 samples, 2 controls; about 0.4 GB) | about 10 GB, and 4 GB for Bowtie2's index | under an hour, after 1 to 3 hours for the index, once | |
+| K562 CUT&RUN, CTCF (3 samples, 3 controls; 3.3 GB) | about 40 GB | 1 to 2 hours | |
+| LNCaP androgen receptor CUT&RUN (4 samples, 4 controls; 8.9 GB) | about 100 GB | 2 to 4 hours | |
+
+The Guide's R steps: minutes each; Motifs as measured for ATAC-seq
+(under 3 minutes on LNCaP).
+
+### The gates
+
+Written now, so the results can't move the line. Proposals until
+Juanjose approves them. If one fails, building stops and the numbers go
+to Juanjose.
+
+*Like with like,* as for ATAC-seq: ENCODE aligns and calls peaks its own
+way, so only numbers measured the same way get a pass line; the others
+are recorded beside ENCODE's and written into this plan.
+
+**Phase 1, on ENCODE's CTCF and H3K27me3.**
+- Both runs finish for every sample and control, and each hand-over has
+  its regions, counts and library sizes, with counts for the samples
+  only.
+- Each replicate's share of not-duplicates is within 0.1 of ENCODE's
+  NRF.
+- Each replicate's NSC and RSC fall on the same side of 1.05 and 0.8 as
+  ENCODE's own. The values go beside ENCODE's; they are computed by the
+  same tool on differently filtered reads, and ENCODE's own two analyses
+  of one K562 replicate differ by 15% (NSC 3.30 and 2.86; **read**).
+- CTCF: at least 90% of ENCODE's conservative IDR peaks for each cell
+  line are overlapped by Sandhill's peaks for that cell line.
+- H3K27me3: at least half of ENCODE's replicated peaks for each cell
+  line are overlapped by Sandhill's wide peaks for that cell line. The
+  line is low on purpose: wide peaks from shallow libraries break up
+  differently in every pipeline. The share of bases in common is
+  recorded.
+- Read quality says, without being told, that these wide-mark libraries
+  are under ENCODE's 45 million, and that an input DNA's low RSC is as
+  it should be.
+- Recorded, no line: reads in peaks beside ENCODE's FRiP; usable reads;
+  peaks per sample.
+
+**Phase 2, on LNCaP's androgen receptor.**
+- More regions are gained than lost with R1881, and at least 10,000 are
+  gained (adjusted p below 0.05 and more than 2-fold; the paper found
+  52,249 up and 1,537 down with another method).
+- Among the gained regions are ones nearest KLK3, TMPRSS2 and FKBP5.
+- An androgen receptor motif (JASPAR's AR, or the near-identical GR and
+  PR motifs) is first in the most-gained bin, and its row is among the
+  first 5 of Motifs against the genome.
+- In the Signal, at the 200 most gained regions, R1881's track is
+  higher than Vehicle's and higher than its input DNA's, in at least
+  95%.
+- Recorded, no line: how many of the gained regions overlap a region
+  the ATAC-seq analysis of the same cells found opened; Vehicle's Read
+  quality, which should show little receptor on the DNA without its
+  hormone. Juanjose judges the biology.
+
+**Phase 3, on the CUT&Tag tutorial's data.**
+- Both analyses finish, with nothing fetched for *E. coli* when no
+  spike-in is named.
+- Each library's alignment rate is above 80%, the tutorial's line, and
+  H3K27me3's first replicate is within 3 points of the 95.81% the
+  tutorial prints for that file (2,984,630 read pairs; **read**); and
+  the fragment sizes show one and two nucleosomes for both marks.
+- Sandhill's count agrees with a second count of the same fragments in
+  the same regions made with bedtools from nf-core's fragment files:
+  every sample's total within 1%.
+- At least 60% of Sandhill's K562 H3K4me3 peaks overlap ENCODE's K562
+  H3K4me3 ChIP-seq peaks (ENCFF885FQN), and fewer than 10% of them
+  overlap its H3K27me3 peaks (ENCFF323WOT): the two marks sit in
+  different places. How many of ENCODE's peaks Sandhill found is
+  recorded.
+- If question 4 is answered A: the run with *E. coli* DNA named
+  finishes; each sample's spike-in reads equal Bowtie2's own count; and
+  a sample given none is warned about, not scaled by 1.
+- CUT&RUN, on K562's CTCF: the run finishes for the three samples and
+  three IgG; more than half of each sample's fragments are under 120
+  bases; at least 70% of Sandhill's merged peaks overlap ENCODE's K562
+  CTCF ChIP-seq peaks (ENCFF769AUF); and CTCF's own motif is first in
+  Motifs against the genome, run on these peaks as a check even though
+  the study has one group.
+
+**Phase 4, on LNCaP's androgen receptor by CUT&RUN.**
+- More regions are lost than gained without hormone (DHT is the first
+  group), and at least 2,000 change.
+- Among the regions lost are ones nearest KLK3, TMPRSS2 and FKBP5.
+- An androgen receptor motif (JASPAR's AR, GR or PR) is among the first
+  5 in the bin that loses most.
+- In the Signal, at the 200 most changed regions, the group the table
+  says is higher is higher, and higher than its IgG, in at least 95%.
+- Recorded, no line: how many of these regions phase 2's ChIP-seq also
+  found gained with androgen. Juanjose judges the biology.
+
+### Checks
+
+Following `CLAUDE.md`: real tools where possible, skipped with a message
+when missing, temporary folders from `tests/common`. Nothing in the
+checks downloads a genome, containers or public reads.
+
+- **The stand-in Nextflow** plays back each pinned pipeline's log lines,
+  trace rows and output files: the page's states and rows, each failure,
+  Stop and Continue, the maps of names, the hand-overs, Read quality's
+  numbers. The moved RNA-seq and ATAC-seq scenarios pass unchanged.
+- **The readers** on small real files saved from the phases' runs (an
+  `spp.out`, a fingerprint's raw counts, a SEACR bed, a Bowtie2 log, a
+  fragment-length file, a scale-factors file).
+- **Property tests** (the project's rule for parsers and formats):
+  SEACR's line and its strongest stretch; the two sheet writers (any
+  set of samples, controls and names gives a sheet nf-core's own rules
+  accept, and maps back to the same names); the guess of an antibody
+  and a control from file names never pairs a sample with itself or
+  with another sample; a track's role survives the trip to the app.
+- **The tiny real Nextflow pipelines,** one named like each new
+  pipeline's steps, checking limits and cached steps.
+- **The pinned pipelines' own stub runs,** only when asked.
+- **The counting step** with a real featureCounts where there is one:
+  made-up alignments with known fragments in known regions.
+- **The R steps** as today, with a made-up study that has a control,
+  and the words checked for each kind.
+- **App tests without a window:** the method page, Your reads' states,
+  Read quality's three tables, the Signal's rows with a control.
+- **Never in the checks:** a real genome, nf-core's containers, public
+  reads, *E. coli*. Those are Juanjose's openings.
+
+## 15. Settled decisions this touches
+
+Written into the decision files, with the date, once approved.
+
+- **`docs/decisions/window.md`, Start an Analysis:** a fifth row in "What
+  kind of data?", ChIP-seq, CUT&RUN or CUT&Tag, then the method; from
+  FASTQ files on a server; its Guide is Bulk ATAC-seq's eleven steps.
+  "An experiment I'm planning" offers it once phase 5 is built.
+- **`window.md`, Bulk ATAC-seq's paragraph** is the model for a new one:
+  Your reads confirms the groups, the antibody, each sample's control and
+  what the antibody is against before Find the peaks; one antibody in an
+  analysis; every ChIP-seq sample needs a control; CUT&RUN and CUT&Tag
+  are paired-end only; gained and lost; Motifs only for transcription
+  factors.
+- **`window.md`, "Focus on human and mouse":** if question 4 is answered
+  A, one sentence is added: the *E. coli* K-12 genome may be fetched and
+  aligned to as a spike-in for CUT&RUN and CUT&Tag, only when a person
+  names it, only to count reads; checks still use human samples only.
+  If B, nothing changes.
+- **`window.md`, the Signal's paragraph, and
+  `editor-and-kernels.md`, "Signal":** the Signal tab serves these
+  analyses too; a control is a grey track under its group on the shared
+  scale, never in a group's mean; Peaks, gained and lost.
+- **`docs/decisions/devices.md`, FASTQ reference storage:** a release
+  folder's BWA index is named for the genome and BWA's version and
+  shared by ATAC-seq and ChIP-seq; it also holds Bowtie2's index and the
+  CUT&RUN suspect list; the *E. coli* genome and its index sit beside
+  the releases; the kept indexes get their rows in Sandhill's Files.
+- **"The full pipeline… on servers only… Sandhill installs no container
+  system":** unchanged; the two pipelines follow it.
+- **`docs/decisions/licences.md`:** nf-core/chipseq and nf-core/cutandrun
+  (both MIT), fetched by Nextflow at the person's request with their
+  images; the CUT&RUN suspect list (CC BY 4.0, credited) shipped in
+  Sandhill; the *E. coli* genome (NCBI's, public domain) fetched on
+  request; featureCounts (subread, GPL-3) run from nf-core's image, not
+  shipped. The Guide's R packages are ATAC-seq's.
+- **`docs/decisions/agents.md`:** a conversation in one of these analyses
+  gets Read quality's table and the changed regions as @ chips, as for
+  ATAC-seq.
+- **Unchanged:** inputs linked, never copied; quitting; folder trust; the
+  free-space reserve; ARM Linux refused; R only; the figure options, the
+  report, the slides and the scripts.
+
+## 16. Risks, and what is left out
+
+**Risks**
+- **Two development pins.** Neither pinned commit is a release.
+  nf-core/chipseq's is a release candidate; nf-core/cutandrun's has no
+  release in sight and had 49 commits in the week this was written
+  (**read**). Each pin is one commit that passed Sandhill's startup
+  check and its phase's gate, and moves only after passing them again.
+- **nf-core/cutandrun is the least tended of the three.** No release
+  since February 2024, 52 open issues, its first author last answering
+  in early 2025; other nf-core people are now bringing it up to date
+  (**read**). Its tools are old (SEACR 1.3, MACS2). If it stalls again,
+  Sandhill's pin still runs; the risk is fixes that never come.
+- **Faults found by reading, not by running:** nf-core/cutandrun's FRiP
+  missing at its defaults, a possible fault in its mitochondrial filter
+  with a genome of one's own, both pipelines' images under Apptainer.
+  Phase 0 tries each before anything is built.
+- **Sandhill's own counting step** for CUT&RUN and CUT&Tag is code
+  nf-core doesn't check. It is one command with nf-core/chipseq's
+  settings; phase 3's gate compares its numbers with a second count made
+  another way.
+- **No standard to judge CUT&RUN and CUT&Tag by.** Read quality's marks
+  for them are the authors' and makers' advice. They are said as advice,
+  each with its source, and Juanjose reads them before phase 3 ships.
+- **The spike-in can mislead** when a sample has few *E. coli* reads or
+  the tubes held different numbers of cells. Hence own size by default,
+  the 1,000-read line, and the way back.
+- **The guesses in Your reads** (antibody, control, what the antibody is
+  against) can be wrong, and a wrong control gives wrong peaks. Every
+  guess is marked, and nothing runs until they are confirmed.
+- **Wide marks are harder to compare.** Their peaks break up differently
+  in each sample, so the merged regions can be ragged. The gate for the
+  wide mark (section 14) is where this shows first.
+- **The explanations and marks must be right:** Juanjose reads every step
+  text, What to look at and warning before each phase ships.
+
+**Left out**
+- **Several antibodies in one analysis** (section 7), and comparing two
+  antibodies' peaks.
+- **ChIP-seq without input DNA** (section 3), and a spike-in for
+  ChIP-seq (section 5).
+- **MACS2 for CUT&RUN and CUT&Tag,** unless question 7 says otherwise.
+- **Reproducible peak sets by IDR,** ENCODE's way: neither pipeline
+  computes it (nf-core/chipseq's issue 87, open). ENCODE's IDR peaks are
+  used in the gates, as something to compare with.
+- **Greylists made from each study's own input DNA,** DiffBind's way of
+  masking a study's own noisy places, such as "areas of high copy-number
+  alterations in a cell line" (**read**, its guide). A natural later
+  addition for cancer cell lines.
+- **Other spike-in species,** and synthetic nucleosome spike-ins that
+  check an antibody.
+- **Super-enhancers, chromatin states** from several marks, **signal
+  around genes as heatmaps** (nf-core/cutandrun makes some; they stay in
+  its MultiQC page).
+- **A Mac way, clusters, public FASTQ, Python:** as for ATAC-seq.
+- **Single-cell CUT&Tag,** TIP-seq and other variants
+  nf-core/cutandrun has switches for.
+- **Folding Bulk ATAC-seq into the same family** of kinds.
+
+## 17. What was read, and what wasn't
+
+Read on 2026-12-08 through GitHub's, ENCODE's, GEO's, ENA's and Europe
+PMC's interfaces and the web pages named; no browser was started.
+Nothing was run: what the pipelines do is read from their code and
+pages, and phase 0 tries it.
+
+- **nf-core/chipseq:** the release list; at tag 2.1.0 and at the
+  development commit `fa365ecb`: `nextflow.config`, `nextflow_schema.json`,
+  `conf/base.config`, `conf/modules.config`, `conf/igenomes.config`,
+  `docs/usage.md`, `docs/output.md`, the README, the changelog, the main
+  workflow, the sheet checker, the FRiP, fingerprint, cross-correlation,
+  MACS3 and consensus steps, and the development version's record of its
+  test outputs; pull request 553; issues 87, 321, 440, 451, 457, 467,
+  510 and 524; nf-core's table of pipelines checked against the stricter
+  syntax; deepTools 3.5.6's fingerprint code; phantompeakqualtools'
+  README.
+- **nf-core/cutandrun:** the release list; at tag 3.2.2 and at the
+  development commit `4dbdddb2`: the same files, and
+  `prepare_genome.nf`, `prepare_peakcalling.nf`, `align_bowtie2.nf`, the
+  FRiP step, the test profiles and their sheet; the changelog; issues
+  255, 256, 291, 292, 301, 303, 309, 313, 318, 323 and 326; pull
+  requests 288, 324 and 329; its bundled problem-region file.
+- **Nextflow:** the strict-syntax page and the 26.10 notes.
+- **ENCODE:** the transcription factor and histone ChIP-seq standards
+  pages; the records of ENCSR000AKO, ENCSR000AKB, ENCSR000AKQ,
+  ENCSR000AKD, ENCSR000AKY and ENCSR000AKJ with their quality numbers
+  and peak files; the list of CTCF and H3K27me3 experiments in K562 and
+  GM12878.
+- **Landt and others,** "ChIP-seq guidelines and practices of the ENCODE
+  and modENCODE consortia", Genome Research 2012, in full (Europe PMC).
+- **CUT&RUN and CUT&Tag:** the CUT&Tag data-processing tutorial of Zheng,
+  Ahmad and Henikoff; Meers, Bryson, Henikoff and Henikoff, eLife 2019
+  (the *E. coli* carry-over); Meers, Tenenbaum and Henikoff, Epigenetics
+  & Chromatin 2019 (SEACR) and SEACR's README; Nordin and others, Genome
+  Biology 2023 (the suspect list); EpiCypher's pages on spike-in amounts,
+  sequencing numbers and CUT&Tag's enzyme; Cell Signaling Technology's
+  page on spike-ins for CUT&Tag.
+- **The studies:** GEO's records of GSE247593, GSE247591, GSE247592,
+  GSE262744, GSE145187, GSE124557, GSE126612, GSE104550, GSE273809,
+  GSE301553 and GSE297899; ENA's run lists for them; the 4DN portal's
+  records of the K562 CUT&RUN sets and its pages on downloading and on
+  data use; the paper of GSE247593 (Safi and others 2024) on its
+  androgen receptor ChIP-seq.
+- **Also:** Skene and Henikoff, eLife 2017 (CUT&RUN); Kaya-Okur and
+  others, Nature Communications 2019 (CUT&Tag); the CUT&RUN protocol's
+  page on protocols.io; Abbasova and others, Nature Communications 2025
+  (CUT&Tag against ENCODE); Egan and others, PLoS One 2016, and the
+  abstract of Orlando and others, Cell Reports 2014 (spike-ins for
+  ChIP-seq); DiffBind 3.24's guide; the csaw book's chapter on
+  normalising; ENCODE's terms page (library complexity bands) and its
+  2017 ChIP-seq guideline.
+- **Sandhill's code:** the pipeline runner
+  (`crates/daemon/src/quick/reads/pipeline/`), `atac_samples.rs`,
+  `reference/atac.rs`, `signal.rs` and `signal/`, `quick.R`,
+  `report_bulk.rs`, `design.rs` and `design-rules.json`,
+  `crates/proto/src/{atac,guided,signal,pipeline,design}.rs`, the app's
+  `quick/guided/reads/`, `atac_steps.rs`, `panes/signal/` and
+  `welcome/start_analysis/`; `docs/decisions/` and the plans named at
+  the top.
+
+**Not read, or not settled:**
+- Whether either pinned commit starts on Nextflow 26.10.7 under
+  Apptainer with Sandhill's files; every "read in its code" above
+  (phase 0).
+- Any measured time, memory or disk for either pipeline.
+- The image lists and sizes of both pins (written with the pins).
+- The read counts of the 4DN CUT&RUN sets, and whether they carry *E.
+  coli* reads.
+- The full papers of GSE273809, GSE301553 and GSE297899 (their GEO
+  records and, for the second, its abstract were read); the cell line
+  of GSE301553.
+- The CUT&Tag protocol's own step text on protocols.io, and the 2018
+  and 2020 protocol papers, which aren't open.
+- ENCODE's K562 H3K4me3 record beyond its peak file's accession.
+- Juanjose's own or his colleagues' ChIP-seq, CUT&RUN or CUT&Tag data:
+  what methods, kits and spike-ins they use would sharpen questions 2
+  and 4.
+
+## Questions for Juanjose
+
+Each with the choices, what each costs, and the one recommended. They
+were given the numbers Q973 to Q987 for the page; "question 4" in the
+text above is Q976, and so on in order.
+
+1. **(Q973) How do the three methods appear in Start an Analysis?**
+   Drawings `start-one` and `start-three`.
+   - **A (recommended): one row, "ChIP-seq, CUT&RUN or CUT&Tag", then a
+     page asking which method made the libraries.** One Guide underneath.
+     Costs: one more click. Gives: a short list (five rows, not seven),
+     and in Experiment design a person who hasn't chosen a method can be
+     helped to.
+   - B: three rows, one for each method. Costs: seven rows, more than
+     Welcome shows without scrolling; three lines that say nearly the
+     same thing.
+   - C: two rows, "ChIP-seq" and "CUT&RUN or CUT&Tag", after the two
+     pipelines. Costs: a split that is Sandhill's plumbing.
+
+2. **(Q974) Which method is built first?**
+   - **A (recommended): ChIP-seq, then CUT&RUN and CUT&Tag.** Its
+     pipeline is nf-core/atacseq's sibling, about to be released, and
+     reuses the BWA index the lab server already has. It brings the
+     control, the antibody and the grey track, which the other two need.
+     Costs: CUT&RUN and CUT&Tag come second.
+   - B: CUT&RUN and CUT&Tag first. Say so if that is what your lab and
+     colleagues make now. Costs: the harder pipeline first (a Bowtie2
+     index to build and keep, Sandhill's own counting, the spike-in
+     ruling), on the less tended of the two pipelines.
+   - C: only one of the two for now; the other waits for its own
+     go-ahead.
+
+3. **(Q975) Which version of each nf-core pipeline?**
+   - **A (recommended): each one's development version, pinned at one
+     commit that passed Sandhill's startup check; nf-core/chipseq moves
+     to 2.2.0 when it is released.** As you chose for nf-core/atacseq.
+     Costs: not releases; nf-core/cutandrun's has no release in sight.
+   - B: wait for releases. nf-core/chipseq's is close; for
+     nf-core/cutandrun nobody has named a date, so CUT&RUN and CUT&Tag
+     would wait without one.
+   - C: the 2024 releases with an older Nextflow kept beside the new one
+     (nf-core/cutandrun 3.2.2 needs Nextflow 25.04 or older). Costs: two
+     Nextflows in `sandhill-nextflow` to keep and repair; 3.2.2's
+     spike-in fault; 2.1.0's fault with single-end ChIP-seq.
+
+4. **(Q976) The spike-in for CUT&RUN and CUT&Tag, and *E. coli*.**
+   Section 5 has the whole of it.
+   - **A (recommended): each sample's own size by default; the *E. coli*
+     spike-in as a choice in Your reads, with your word** that the *E.
+     coli* genome may be fetched and aligned to, only then, only to count
+     reads; checks stay on human samples. Costs: one more thing to ask;
+     a person who didn't know their enzyme carried *E. coli* DNA never
+     sees it.
+   - B: each sample's own size only; no *E. coli* anywhere. Costs: a
+     change across the whole genome (a mark removed by a drug) can't be
+     seen in Sandhill.
+   - C: nf-core's default, the spike-in always. Costs: *E. coli* for
+     every analysis; silently wrong tracks when a kit carries little of
+     it, which nf-core and the kits' makers say is now common.
+   - D: always count the *E. coli* reads in a step of Sandhill's own,
+     decide afterwards. Costs: *E. coli* for every analysis; more of
+     Sandhill's own code; peaks found one way and compared another.
+
+5. **(Q977) How does Sandhill know whether the peaks are sharp or wide?**
+   Drawing `reads-chip`.
+   - **A (recommended): Your reads asks what the antibody is against
+     (transcription factor, sharp mark, wide mark), guessed from its name
+     by ENCODE's lists and confirmed.** One answer sets the peaks, the
+     reads that are enough, and Motifs. Costs: one more thing to confirm.
+   - B: sharp peaks always, as ATAC-seq. Costs: a wide mark comes out as
+     thousands of scraps.
+   - C: nf-core/chipseq's default, wide peaks always. Costs: no summits,
+     so Motifs works from the middle of each region; peaks unlike
+     ENCODE's for transcription factors.
+
+6. **(Q978) A study with several antibodies?**
+   - **A (recommended): one antibody in one analysis; another antibody
+     is another analysis from the same folder.** Costs: the controls are
+     aligned once more for each; nothing compares two antibodies.
+   - B: several antibodies in one run now, with the steps after the
+     peaks asked for each. Costs: every later step, its record, the
+     Signal and the report learn about "which antibody", roughly doubling
+     phase 2; all antibodies of a ChIP-seq run must be sharp, or all
+     wide.
+
+7. **(Q979) Which peak finder for CUT&RUN and CUT&Tag?**
+   - **A (recommended): SEACR, nf-core's default, with the IgG control
+     when there is one.** Written for these methods; needs no sharp or
+     wide setting. Costs: SEACR 1.3 is old, and it has no summit, so
+     Motifs uses the middle of its strongest stretch.
+   - B: MACS2, as ChIP-seq. Costs: made for a noisier background; finds
+     false peaks in an empty one (the SEACR paper's own test); needs the
+     sharp or wide setting.
+   - C: both, SEACR's used and MACS2's kept beside. Costs: twice the
+     peak finding, and two answers that can differ wildly with no way to
+     say which is right.
+
+8. **(Q980) Which problem-region list for CUT&RUN and CUT&Tag?**
+   - **A (recommended): the CUT&RUN suspect list nf-core/cutandrun
+     bundles and tests with,** shipped in Sandhill with its credit.
+     Costs: a second list beside ENCODE's; made from CUT&RUN controls
+     only.
+   - B: ENCODE's list, as for ATAC-seq and ChIP-seq. Costs: made from
+     ChIP-seq inputs; the pipeline's authors replaced it because it let
+     false peaks through.
+
+9. **(Q981) Motifs for histone marks?**
+   - **A (recommended): left out of the rail when the antibody is against
+     a histone mark,** with one line in Your reads saying so. A mark's
+     peak says a nucleosome carries the mark, not which protein sits
+     beside it.
+   - B: offered for sharp marks (H3K27ac, H3K4me3), with a line of
+     caution. Gives: the factors at active enhancers and promoters, which
+     people do look for. Costs: the summit of a mark's peak is a
+     nucleosome, not the gap where the factor sits, so results are
+     weaker and need explaining.
+   - C: offered for every mark.
+
+10. **(Q982) The words.**
+    - **A (recommended): "peaks" for the regions, "gained" and "lost"
+      for the changes; the steps keep ATAC-seq's names.**
+    - B: "more signal" and "less signal". Plainer, longer.
+    - C: "opened" and "closed" everywhere, as ATAC-seq. Costs: wrong for
+      a protein or a mark.
+
+11. **(Q983) Who counts the fragments in the peaks for CUT&RUN and
+    CUT&Tag?** nf-core/cutandrun makes no count table.
+    - **A (recommended): Sandhill, after nf-core ends, with
+      featureCounts in nf-core's own image and nf-core/chipseq's
+      settings.** One command, written into the methods. Costs: a small
+      step nf-core doesn't check; phase 3's gate checks it.
+    - B: in R, in the Guide. Costs: the analysis's R reads every
+      alignment file; a large package more.
+    - C: no comparison of groups for these two methods until nf-core
+      adds a count. Costs: the Guide stops at Read quality and the
+      Signal.
+
+12. **(Q984) A ChIP-seq study without input DNA?**
+    - **A (recommended): not offered; Your reads says every ChIP-seq
+      sample needs a control, and why.** nf-core/chipseq finds no peaks
+      without one.
+    - B: run such a study through nf-core/atacseq's pipeline, as
+      nf-core's maintainers suggest. Costs: a second way through for
+      ChIP-seq with different quality checks; peaks with nothing to
+      measure the background against.
+
+13. **(Q985) Which public human studies do you open?** Section 14.
+    - **A (recommended): all six:** ENCODE's CTCF and its H3K27me3
+      ChIP-seq (phase 1), the LNCaP androgen receptor ChIP-seq (phase
+      2), the CUT&Tag tutorial's K562 data and the K562 CUT&RUN of CTCF
+      (phase 3), and the LNCaP androgen receptor CUT&RUN (phase 4).
+      About 52 GB in all. Costs: six downloads by hand.
+    - B: one for each method only. Costs: wide marks, or a published
+      motif answer, go unchecked.
+
+14. **(Q986) Experiment design for the three methods?**
+    - **A (recommended): in the last phase, with "Not decided yet" as a
+      method,** so its advice can be checked against Guides that exist.
+    - B: with each method's first phase. Costs: each phase grows; the
+      "which method" advice is written before two of the three exist.
+    - C: not in this plan.
+
+15. **(Q987) Approve the plan?** Approve; approve phase 0's checks only
+    and decide the rest on what they find; or change it (say what).
