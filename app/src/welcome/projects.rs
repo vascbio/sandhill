@@ -1513,5 +1513,66 @@ mod tests {
             crate::welcome::pipeline_word(&PipelineRunState::default()),
             None
         );
+
+        // Bulk ATAC-seq says the peaks (the ATAC-seq plan, section 10).
+        let mut atac = PipelineRunState {
+            stage: PipelineStage::Running,
+            completed_samples: 4,
+            samples: (0..6).map(|i| sample(&format!("S{i}"))).collect(),
+            atac: Some(Default::default()),
+            ..Default::default()
+        };
+        assert_eq!(
+            crate::welcome::pipeline_word(&atac),
+            Some(("Finding peaks: 4 of 6 samples".into(), false))
+        );
+        atac.stage = PipelineStage::Done;
+        assert_eq!(
+            crate::welcome::pipeline_word(&atac),
+            Some(("Peaks ready".into(), false))
+        );
+        atac.stage = PipelineStage::Stopped;
+        atac.failures = state.failures.clone();
+        assert_eq!(
+            crate::welcome::pipeline_word(&atac),
+            Some(("Stopped: no space left".into(), true))
+        );
+        atac.failures.clear();
+        assert_eq!(
+            crate::welcome::pipeline_word(&atac),
+            Some(("Stopped: 4 of 6 done".into(), true))
+        );
+        // Stopped after the regions were handed over: they are ready.
+        atac.atac = Some(sandhill_proto::AtacProgress {
+            outputs: Some(Default::default()),
+            ..Default::default()
+        });
+        assert_eq!(
+            crate::welcome::pipeline_word(&atac),
+            Some(("Peaks ready".into(), false))
+        );
+    }
+
+    #[test]
+    fn recent_counts_find_the_peaks_as_a_running_pipeline() {
+        let job = |title: &str, project: &str| sandhill_proto::TerminalInfo {
+            title: title.into(),
+            running: true,
+            project: Some(project.into()),
+            ..serde_json::from_value(serde_json::json!({
+                "id": "t", "title": "", "cwd": "/", "kind": "job",
+                "running": true, "created_ms": 0, "end": 0,
+            }))
+            .unwrap()
+        };
+        let running = crate::welcome::pipeline_jobs(&[
+            job("Find the peaks", "/data/atac"),
+            job("Full pipeline", "/data/rna"),
+            job("Quick count", "/data/other"),
+        ]);
+        assert_eq!(
+            running.into_iter().collect::<Vec<_>>(),
+            ["/data/atac", "/data/rna"]
+        );
     }
 }

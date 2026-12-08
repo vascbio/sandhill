@@ -28,6 +28,7 @@
 pub mod changed;
 pub(crate) mod checks;
 pub mod colour;
+pub mod copy;
 mod list;
 pub mod place;
 mod ui;
@@ -272,6 +273,13 @@ pub struct Inner {
     pub changes: changed::Changes,
     /// Save as Figure's drawing, or why it didn't draw (phase 3).
     pub saving: Signal<Option<crate::quick::guided::signal_figures::Saving>>,
+    /// Copy the Tracks to This Mac's review, while it shows (phase 4).
+    pub copy_review: Signal<Option<copy::Review>>,
+    /// A copy is under way, and how the last one ended.
+    pub copying: Signal<bool>,
+    pub copied: RefCell<Option<copy::Copied>>,
+    /// The copy's card in the window's stack, while it is under way.
+    pub copy_card: Cell<Option<u64>>,
 }
 
 impl Inner {
@@ -332,6 +340,10 @@ impl SignalTab {
             rows_shown: Cell::new(0),
             changes: changed::Changes::default(),
             saving: signal(None),
+            copy_review: signal(None),
+            copying: signal(false),
+            copied: RefCell::default(),
+            copy_card: Cell::new(None),
         }))
     }
 
@@ -485,21 +497,7 @@ impl SignalTab {
             return Vec::new();
         };
         let every = self.0.every.get();
-        let (levels, colours) = wb
-            .with_quick(|q| {
-                let levels = crate::quick::factors(&q.card)
-                    .iter()
-                    .map(|f| f.levels.clone())
-                    .find(|levels| d.tracks.iter().all(|t| levels.contains(&t.group)))
-                    .unwrap_or_default();
-                let colours = q
-                    .analysis
-                    .as_ref()
-                    .and_then(|a| a.figure_colours.clone())
-                    .unwrap_or_default();
-                (levels, colours)
-            })
-            .unwrap_or_default();
+        let (levels, colours) = levels_and_colours(wb, &d);
         rows_of(&d, &levels, &colours, every)
     }
 
@@ -1061,6 +1059,7 @@ impl SignalTab {
         *self.0.genes_asked.borrow_mut() = None;
         *self.0.regions_asked.borrow_mut() = None;
         self.0.changes.reset();
+        self.0.copy_review.set(None);
     }
 }
 
@@ -1073,16 +1072,7 @@ pub fn rows_of(
     colours: &sandhill_proto::QuickColours,
     every: bool,
 ) -> Vec<Row> {
-    let mut groups: Vec<String> = levels
-        .iter()
-        .filter(|l| d.tracks.iter().any(|t| &t.group == *l))
-        .cloned()
-        .collect();
-    for t in &d.tracks {
-        if !groups.contains(&t.group) {
-            groups.push(t.group.clone());
-        }
-    }
+    let groups = group_order(d, levels);
     let mut rows = Vec::new();
     for (at, group) in groups.iter().enumerate() {
         let colour = colour::group(&colours.group(group, at, groups.len()));
@@ -1147,6 +1137,44 @@ pub fn rows_of(
         }
     }
     rows
+}
+
+/// Your samples' Levels for the tracks' groups, and the project's colours
+/// (tracked).
+pub fn levels_and_colours(
+    wb: &Workbench,
+    d: &SignalDescription,
+) -> (Vec<String>, sandhill_proto::QuickColours) {
+    wb.with_quick(|q| {
+        let levels = crate::quick::factors(&q.card)
+            .iter()
+            .map(|f| f.levels.clone())
+            .find(|levels| d.tracks.iter().all(|t| levels.contains(&t.group)))
+            .unwrap_or_default();
+        let colours = q
+            .analysis
+            .as_ref()
+            .and_then(|a| a.figure_colours.clone())
+            .unwrap_or_default();
+        (levels, colours)
+    })
+    .unwrap_or_default()
+}
+
+/// The groups of `d` in the order of `levels`, then any other group in
+/// the tracks' order: the order of the rows and of their colours.
+pub fn group_order(d: &SignalDescription, levels: &[String]) -> Vec<String> {
+    let mut groups: Vec<String> = levels
+        .iter()
+        .filter(|l| d.tracks.iter().any(|t| &t.group == *l))
+        .cloned()
+        .collect();
+    for t in &d.tracks {
+        if !groups.contains(&t.group) {
+            groups.push(t.group.clone());
+        }
+    }
+    groups
 }
 
 /// A piece's columns for a row: one file's as kept, or several files'

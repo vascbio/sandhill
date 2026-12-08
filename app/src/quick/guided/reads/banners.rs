@@ -32,6 +32,8 @@ thread_local! {
 pub fn words(notice: &ReadsNotice, device: &str) -> (String, String) {
     let pipeline = notice.body.starts_with("The full pipeline")
         || notice.title.ends_with("full pipeline stopped");
+    // Bulk ATAC-seq's run found peaks, not counts.
+    let peaks = notice.body.contains("found the peaks");
     let name = notice
         .title
         .split_once(": ")
@@ -39,6 +41,10 @@ pub fn words(notice: &ReadsNotice, device: &str) -> (String, String) {
     let took = crate::units::duration(notice.elapsed_seconds as i64 * 1000);
     let curly = |s: &str| s.replace('\'', "’");
     match (pipeline, notice.kind) {
+        (true, ReadsNoticeKind::Ready) if peaks => (
+            curly(&notice.title),
+            format!("Found the peaks with the full pipeline on {device} in {took}."),
+        ),
         (true, ReadsNoticeKind::Ready) => (
             curly(&notice.title),
             format!("Counted with the full pipeline on {device} in {took}."),
@@ -173,6 +179,34 @@ mod tests {
             (
                 "KO vs WT: the pipeline stopped".into(),
                 "The disk with the work folder has 20 GB left. 7 of 12 samples are done.".into()
+            )
+        );
+        assert_eq!(
+            words(
+                &notice(
+                    ReadsNoticeKind::Ready,
+                    "GM12878 vs K562: peaks ready, 4 samples",
+                    "The full pipeline (nf-core/atacseq 2.2.0dev) found the peaks in 16h 42m."
+                ),
+                "lab-server"
+            ),
+            (
+                "GM12878 vs K562: peaks ready, 4 samples".into(),
+                "Found the peaks with the full pipeline on lab-server in 16h 42m.".into()
+            )
+        );
+        assert_eq!(
+            words(
+                &notice(
+                    ReadsNoticeKind::Stopped,
+                    "GM12878 vs K562: full pipeline stopped",
+                    "Stopped: the disk with the work folder has 20 GB left. 2 of 4 samples are done."
+                ),
+                "lab-server"
+            ),
+            (
+                "GM12878 vs K562: the pipeline stopped".into(),
+                "The disk with the work folder has 20 GB left. 2 of 4 samples are done.".into()
             )
         );
         let mut quick = notice(

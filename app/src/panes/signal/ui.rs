@@ -150,6 +150,7 @@ fn body(wb: &Workbench, tab: &SignalTab) -> View {
         }))
         .child(footer(wb, tab))
         .child(dropdown(wb, tab))
+        .child(super::copy::review_card(wb, tab))
 }
 
 fn quiet(said: &str, failed: bool) -> View {
@@ -397,7 +398,8 @@ fn save_button(wb: &Workbench, tab: &SignalTab) -> View {
     }))
 }
 
-/// ⋯: Open in a New Window and Copy the Place.
+/// ⋯: Open in a New Window, Copy the Place and Copy the Tracks to This
+/// Mac (phase 4).
 fn more_menu(wb: &Workbench, tab: &SignalTab, anchor: ElementRef) {
     let (pop_wb, pop_tab, copy_tab) = (wb.clone(), tab.clone(), tab.clone());
     let mut items = Vec::new();
@@ -411,6 +413,13 @@ fn more_menu(wb: &Workbench, tab: &SignalTab, anchor: ElementRef) {
             drop(set_clipboard(w.said()));
         }
     }));
+    if let Some(d) = tab.description_untracked() {
+        let (tracks_wb, tracks_tab) = (wb.clone(), tab.clone());
+        items.push(
+            MenuItem::new(super::copy::menu_label(&d))
+                .on_select(move || tracks_tab.copy_review(&tracks_wb)),
+        );
+    }
     spawn(async move {
         match anchor.measure().await {
             Some(m) => drop(popup_menu_at(

@@ -39,6 +39,18 @@
 //!   has drawn it (at most five minutes); logs what was saved and opened;
 //! - `saved`: logs the figures saved from the Signal, and the step's own
 //!   picture.
+//!
+//! Phase 4's, for Copy the Tracks to This Mac:
+//!
+//! - `copy-review [FOLDER]`: ⋯'s Copy the Tracks to This Mac…, the new
+//!   folder going in FOLDER when given (as Choose… would set it); logs the
+//!   review once its list is read;
+//! - `copy-start`: the review's Copy the Tracks; logs the new folder;
+//! - `copy-wait`: waits for the copy to end (at most thirty minutes) and
+//!   logs its folder, files, bytes, seconds and how it ended;
+//! - `copy-stop`: the copy card's Stop; `copy-cancel`: the review's
+//!   Cancel. A `hold-copy` file in the check aid's folder holds the copy
+//!   between two pieces, so it can be pictured under way.
 
 use std::time::{Duration, Instant};
 
@@ -225,6 +237,45 @@ pub async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             ),
             None => "top: none".into(),
         }),
+        "copy-review" => {
+            tab.copy_review(wb);
+            if !rest.is_empty() {
+                tab.copy_parent(std::path::PathBuf::from(rest));
+            }
+            for _ in 0..600 {
+                if s.copy_review
+                    .with_untracked(|r| r.as_ref().is_some_and(|r| r.listing.is_some()))
+                {
+                    break;
+                }
+                timer(Duration::from_millis(100)).await;
+            }
+            timer(Duration::from_millis(300)).await;
+            Ok(copy_state(wb))
+        }
+        "copy-cancel" => {
+            tab.copy_cancel();
+            Ok(copy_state(wb))
+        }
+        "copy-start" => {
+            tab.copy_start(wb);
+            timer(Duration::from_millis(300)).await;
+            Ok(copy_state(wb))
+        }
+        "copy-stop" => {
+            let id = copy_card(wb).ok_or("no copy under way")?;
+            super::copy::stop(wb.notice, id);
+            Ok(copy_state(wb))
+        }
+        "copy-wait" => {
+            for _ in 0..(30 * 60 * 5) {
+                if !s.copying.get_untracked() {
+                    break;
+                }
+                timer(super::copy::CHECK_EVERY).await;
+            }
+            Ok(copy_state(wb))
+        }
         other => Err(format!("unknown signal command {other}")),
     }
 }
@@ -518,4 +569,64 @@ fn list_state(wb: &Workbench) -> String {
         picked.unwrap_or_else(|| "none".into()),
         first.join(" | ")
     )
+}
+
+/// The copy card's id in the stack, while a copy is under way.
+fn copy_card(wb: &Workbench) -> Option<u64> {
+    wb.signal
+        .inner()
+        .copy_card
+        .get()
+        .filter(|id| wb.notice.copy(*id).is_some())
+}
+
+/// The review, the copy under way and how the last one ended.
+fn copy_state(wb: &Workbench) -> String {
+    let s = wb.signal.inner();
+    let review = s.copy_review.get_untracked().map(|r| {
+        let listing = match &r.listing {
+            None => "reading".to_string(),
+            Some(Err(err)) => format!("error {err}"),
+            Some(Ok(copy)) => copy
+                .files
+                .iter()
+                .map(|f| format!("{} {}", f.name, f.bytes))
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        format!(
+            "review into {} (free {:?}): {listing}",
+            r.parent.display(),
+            r.free
+        )
+    });
+    let under_way = copy_card(wb).and_then(|id| wb.notice.copy(id)).map(|t| {
+        format!(
+            "copying {} of {} bytes, file {} of {} ({}){}",
+            t.done,
+            t.total,
+            t.files_done + 1,
+            t.files,
+            t.file,
+            if t.stopping { ", stopping" } else { "" }
+        )
+    });
+    let copied = s.copied.borrow().as_ref().map(|c| {
+        format!(
+            "copied into {}: {} files, {} bytes in {:.1} s: {}",
+            c.folder.display(),
+            c.files,
+            c.bytes,
+            c.seconds,
+            match &c.result {
+                Ok(()) => "done".to_string(),
+                Err(err) => err.clone(),
+            }
+        )
+    });
+    [review, under_way, copied]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("; ")
 }

@@ -12,6 +12,7 @@ use nsh_core::prelude::*;
 use crate::look::motion::Moves as _;
 use crate::look::{self, palette};
 use crate::panes::files::archive::{self, ArchiveTask};
+use crate::panes::signal::copy::{self as tracks_copy, CopyTask};
 use crate::workbench::Workbench;
 
 /// How long a notice shows before it fades.
@@ -41,6 +42,8 @@ pub enum Kind {
     Notice { text: String, fading: bool },
     /// A compression or extraction under way: until it ends.
     Archive(ArchiveTask),
+    /// The Signal's Copy the Tracks to This Mac under way: until it ends.
+    Copy(CopyTask),
 }
 
 /// The stack's cards, oldest first. Kept apart from the signal so the
@@ -154,6 +157,35 @@ impl Notices {
             .with_untracked(|i| i.iter().find(|i| i.id == id).cloned())
             .and_then(|i| match i.kind {
                 Kind::Archive(task) => Some(task),
+                _ => None,
+            })
+    }
+
+    /// Copy the Tracks' card, until [`Notices::remove`]: its id.
+    pub fn start_copy(&self, task: CopyTask) -> u64 {
+        self.push(Kind::Copy(task))
+    }
+
+    /// Changes the copy under way `id`, if it still is.
+    pub fn update_copy(&self, id: u64, f: impl FnOnce(&mut CopyTask)) {
+        if self.has(id) {
+            self.items.update(|i| {
+                if let Some(task) = i.iter_mut().find_map(|i| match &mut i.kind {
+                    Kind::Copy(task) if i.id == id => Some(task),
+                    _ => None,
+                }) {
+                    f(task);
+                }
+            });
+        }
+    }
+
+    /// The copy under way `id`, if it still is.
+    pub fn copy(&self, id: u64) -> Option<CopyTask> {
+        self.items
+            .with_untracked(|i| i.iter().find(|i| i.id == id).cloned())
+            .and_then(|i| match i.kind {
+                Kind::Copy(task) => Some(task),
                 _ => None,
             })
     }
@@ -291,6 +323,15 @@ fn card(wb: &Workbench, item: ReadSignal<Item>) -> AnyElement {
                 })
             };
             archive::card(wb, surface, id, task).into_element()
+        }
+        Kind::Copy(_) => {
+            let task = move || {
+                item.with(|i| match &i.kind {
+                    Kind::Copy(task) => task.clone(),
+                    _ => CopyTask::default(),
+                })
+            };
+            tracks_copy::progress_card(surface, wb.notice, id, task).into_element()
         }
     }
 }

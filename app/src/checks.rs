@@ -159,6 +159,21 @@ pub fn folder() -> Option<PathBuf> {
     std::env::var_os("SANDHILL_CHECKS").map(PathBuf::from)
 }
 
+/// Holds Copy the Tracks between two pieces while the check aid's folder
+/// has a `hold-copy` file, so the copy under way can be pictured (at
+/// most ten minutes).
+pub(crate) async fn hold_copy() {
+    let Some(hold) = folder().map(|dir| dir.join("hold-copy")) else {
+        return;
+    };
+    for _ in 0..3000 {
+        if !hold.is_file() {
+            break;
+        }
+        timer(Duration::from_millis(200)).await;
+    }
+}
+
 /// Lets the headless device test inspect a notebook mid-reopen.
 pub(crate) async fn hold_notebook_restore() {
     let Some(hold) = folder().map(|dir| dir.join("hold-notebook-restore")) else {

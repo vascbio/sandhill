@@ -775,29 +775,38 @@ impl Work {
     }
 }
 
-/// The projects whose full pipeline runs now (its job, "Full pipeline").
+/// The projects whose full pipeline runs now: its job, "Full pipeline",
+/// or Bulk ATAC-seq's "Find the peaks".
 pub fn pipeline_jobs(terminals: &[TerminalInfo]) -> std::collections::BTreeSet<String> {
     terminals
         .iter()
-        .filter(|t| t.running && t.title == "Full pipeline")
+        .filter(|t| t.running && matches!(t.title.as_str(), "Full pipeline" | "Find the peaks"))
         .filter_map(|t| t.project.clone())
         .collect()
 }
 
 /// Recent's quiet words for a project's full pipeline: "Full pipeline: 4
 /// of 12 samples", "Counts ready", "Stopped: no space left" (with the
-/// waiting mark); none before it starts.
+/// waiting mark); for Bulk ATAC-seq "Finding peaks: 4 of 6 samples" and
+/// "Peaks ready" (the ATAC-seq plan, section 10; the genome browser plan,
+/// section 7); none before it starts.
 pub fn pipeline_word(state: &sandhill_proto::PipelineRunState) -> Option<(String, bool)> {
     use sandhill_proto::{PipelineFailureKind, PipelineStage};
-    if state.atac.is_some() {
-        return None;
-    }
+    let atac = state.atac.is_some();
+    // ATAC-seq's run has handed its regions over once its outputs are on
+    // record; RNA-seq's once its counts are.
+    let handed_over = if atac {
+        state.atac.as_ref().is_some_and(|a| a.outputs.is_some())
+    } else {
+        state.counts.is_some()
+    };
+    let ready = if atac { "Peaks ready" } else { "Counts ready" };
     let n = state.samples.len();
     match state.stage {
         PipelineStage::NotStarted => None,
-        PipelineStage::Done => Some(("Counts ready".into(), false)),
-        PipelineStage::Stopped | PipelineStage::Failed if state.counts.is_some() => {
-            Some(("Counts ready".into(), false))
+        PipelineStage::Done => Some((ready.into(), false)),
+        PipelineStage::Stopped | PipelineStage::Failed if handed_over => {
+            Some((ready.into(), false))
         }
         PipelineStage::Stopped | PipelineStage::Failed => {
             if state
@@ -815,7 +824,12 @@ pub fn pipeline_word(state: &sandhill_proto::PipelineRunState) -> Option<(String
         }
         _ => Some((
             format!(
-                "Full pipeline: {} of {n} {}",
+                "{}: {} of {n} {}",
+                if atac {
+                    "Finding peaks"
+                } else {
+                    "Full pipeline"
+                },
                 state.completed_samples,
                 if n == 1 { "sample" } else { "samples" }
             ),

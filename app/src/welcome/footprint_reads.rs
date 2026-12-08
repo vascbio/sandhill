@@ -245,6 +245,60 @@ pub fn remove_question(
                 decimal_size(bytes)
             ),
         ),
+        Item::Pipeline(PipelineStorageItem::GeneFile { .. }) => (
+            "Remove the gene file?".into(),
+            format!(
+                "{} on {device}. The next Signal tab that shows genes makes it again, in about ten seconds.",
+                decimal_size(bytes)
+            ),
+        ),
+    }
+}
+
+/// The Signal's gene file's note: "Genes the Signal tab draws · made
+/// 2026-12-08 · used by GM12878 vs K562".
+pub fn gene_file_note(entry: &sandhill_proto::PipelineGeneFileEntry) -> String {
+    let names: Vec<String> = entry.analyses.iter().map(|a| a.name.clone()).collect();
+    let mut parts = vec!["Genes the Signal tab draws".to_string()];
+    if !entry.built_on.is_empty() {
+        parts.push(format!("made {}", entry.built_on));
+    }
+    parts.push(used_by(&names));
+    parts.join(" · ")
+}
+
+/// The analyses of `entry` whose Signal tab is open in a window on
+/// `host` now.
+fn signal_open_on(host: &str, entry: &sandhill_proto::PipelineGeneFileEntry) -> Vec<String> {
+    crate::devices::devices()
+        .projects_open()
+        .into_iter()
+        .filter(|(wb, open_host, _)| open_host == host && wb.signal.inner().open.get_untracked())
+        .filter_map(|(_, _, folder)| {
+            entry
+                .analyses
+                .iter()
+                .find(|a| a.project == folder)
+                .map(|a| a.name.clone())
+        })
+        .collect()
+}
+
+/// Why Remove waits for a gene file: it is being made, or a Signal tab
+/// that reads it is open.
+pub fn gene_file_waiting(making: bool, open: &[String]) -> Option<String> {
+    if making {
+        return Some("Sandhill is making it now. Remove it once it is made.".into());
+    }
+    match open {
+        [] => None,
+        [one] => Some(format!(
+            "{one} has its Signal tab open. Remove it once the tab is closed."
+        )),
+        _ => Some(format!(
+            "{} have their Signal tabs open. Remove it once the tabs are closed.",
+            listed(open)
+        )),
     }
 }
 
@@ -441,6 +495,17 @@ pub(super) fn rows(page: &FootprintPage, host: &str, storage: &ReadsStorage) -> 
                 )),
                 waiting,
             ));
+            // The Signal's gene file of this release, beside it.
+            if let Some(storage) = pipeline {
+                for gene in storage
+                    .gene_files
+                    .iter()
+                    .filter(|g| parent(&g.folder) == release_folder)
+                {
+                    out.references
+                        .push(gene_row(page, host, gene, busy, asked, &device));
+                }
+            }
             // The full pipeline's STAR indexes of this release, beside it.
             if let Some(storage) = pipeline {
                 for (jx, star) in storage
@@ -480,6 +545,16 @@ pub(super) fn rows(page: &FootprintPage, host: &str, storage: &ReadsStorage) -> 
         {
             out.references
                 .push(star_row(page, host, star, busy, asked, &device, 1000 + jx));
+        }
+        // Gene files whose release isn't listed with the references (a
+        // release kept for ATAC-seq only).
+        for gene in storage
+            .gene_files
+            .iter()
+            .filter(|g| !releases.contains(&parent(&g.folder)))
+        {
+            out.references
+                .push(gene_row(page, host, gene, busy, asked, &device));
         }
         if let Some(images) = &storage.images {
             let item = Item::Pipeline(PipelineStorageItem::Images {
@@ -569,6 +644,47 @@ pub(super) fn rows(page: &FootprintPage, host: &str, storage: &ReadsStorage) -> 
         }
     }
     out
+}
+
+/// The Signal's gene file of a release ("Gene file, GENCODE 50"), with
+/// Remove asked in its row; refused while it is being made or a Signal
+/// tab that reads it is open on this Mac.
+fn gene_row(
+    page: &FootprintPage,
+    host: &str,
+    gene: &sandhill_proto::PipelineGeneFileEntry,
+    busy: bool,
+    asked: impl Fn(&Item) -> bool,
+    device: &str,
+) -> AnyElement {
+    let item = Item::Pipeline(PipelineStorageItem::GeneFile {
+        folder: gene.folder.clone(),
+    });
+    if asked(&item) {
+        let (_, line) = remove_question(&item, gene.bytes, device, None);
+        return ask_row(
+            page,
+            host,
+            item,
+            (format!("Remove the gene file, {}?", gene.label), line),
+            busy,
+        );
+    }
+    let waiting = gene_file_waiting(gene.making, &signal_open_on(host, gene));
+    row(
+        format!("Gene file, {}", gene.label),
+        &gene.folder,
+        gene_file_note(gene),
+        gene.bytes,
+        Some(remove_button(
+            page,
+            host,
+            item,
+            waiting.is_none() && !busy,
+            "footprint-gene-file-remove".into(),
+        )),
+        waiting,
+    )
 }
 
 fn star_row(
@@ -701,6 +817,34 @@ mod tests {
         assert_eq!(
             remove_question(&star, 29_800_000_000, "lab-server", None).1,
             "29.8 GB on lab-server. The next full pipeline run on lab-server builds it again, in about an hour."
+        );
+        let gene = sandhill_proto::PipelineGeneFileEntry {
+            folder: "/scratch/sandhill-references/human-50/signal-genes".into(),
+            label: "GENCODE 50".into(),
+            bytes: 10_500_000,
+            built_on: "2026-12-08".into(),
+            making: false,
+            analyses: vec![analysis("GM12878 vs K562")],
+        };
+        assert_eq!(
+            gene_file_note(&gene),
+            "Genes the Signal tab draws · made 2026-12-08 · used by GM12878 vs K562"
+        );
+        let item = Item::Pipeline(PipelineStorageItem::GeneFile {
+            folder: gene.folder.clone(),
+        });
+        assert_eq!(
+            remove_question(&item, gene.bytes, "lab-server", None).1,
+            "10.5 MB on lab-server. The next Signal tab that shows genes makes it again, in about ten seconds."
+        );
+        assert_eq!(gene_file_waiting(false, &[]), None);
+        assert_eq!(
+            gene_file_waiting(false, &["GM12878 vs K562".into()]).as_deref(),
+            Some("GM12878 vs K562 has its Signal tab open. Remove it once the tab is closed.")
+        );
+        assert_eq!(
+            gene_file_waiting(true, &["GM12878 vs K562".into()]).as_deref(),
+            Some("Sandhill is making it now. Remove it once it is made.")
         );
         let work = Item::Pipeline(PipelineStorageItem::WorkFolder {
             folder: "/scratch/sandhill-work/Time course".into(),
