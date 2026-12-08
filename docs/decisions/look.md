@@ -147,8 +147,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   2026-11-26, the Text design; one 13px size before).
   Every menu, dropdown, popup, card, notice and tooltip Sandhill draws
   uses one floating surface: white in light, one step lighter than the
-  panes in dark (`#1C1C1C`), a hairline edge, 12-point corners (6 for
-  one-line tooltips) and one soft shadow (Juanjose, 2026-11-26;
+  panes in dark (`#2C2C2C`, a step lighter than the editor's `#1E1E1E`;
+  it was `#1C1C1C`, a shade darker once the columns took Finder's
+  colours: Juanjose, 2026-12-08, Q960), a hairline edge, 12-point
+  corners (6 for one-line tooltips) and one soft shadow (Juanjose, 2026-11-26;
   `docs/design/look-refresh-plan.md`, the shared rules; `look::menu()`,
   `look::float_surface()`). Menus have 6 points inside their edge, rows
   24 high at the default size (growing with General's size), 14-point

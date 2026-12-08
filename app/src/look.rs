@@ -637,11 +637,14 @@ mod see_through_tests {
     }
 }
 
+/// WCAG's relative luminance and contrast, for the tests that check a
+/// colour reads on another.
 #[cfg(test)]
-mod red_button_tests {
-    use super::{danger_fill, danger_text};
+pub(crate) mod contrast {
+    use nsh_core::prelude::Hsla;
 
-    fn luminance(c: nsh_core::prelude::Hsla) -> f64 {
+    /// `c`'s relative luminance, 0 (black) to 1 (white).
+    pub fn luminance(c: Hsla) -> f64 {
         let c = c.to_rgb();
         let lin = |v: f32| {
             let v = f64::from(v);
@@ -654,10 +657,42 @@ mod red_button_tests {
         0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
     }
 
-    fn contrast(a: nsh_core::prelude::Hsla, b: nsh_core::prelude::Hsla) -> f64 {
+    /// The contrast between `a` and `b`, 1 to 21.
+    pub fn contrast(a: Hsla, b: Hsla) -> f64 {
         let (a, b) = (luminance(a), luminance(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
+}
+
+#[cfg(test)]
+mod float_tests {
+    use super::Palette;
+    use super::contrast::{contrast, luminance};
+
+    /// Dark's floating surface is a step lighter than the middle column it
+    /// floats over, as the look refresh asked (question 8), where #1C1C1C
+    /// had become a shade darker than the editor's #1E1E1E once the columns
+    /// took Finder's colours; muted text on it still reads, and Light stays
+    /// white (Juanjose, 2026-12-08, Q960).
+    #[test]
+    fn darks_floating_surface_is_a_step_lighter_than_the_editor() {
+        for glass in [false, true] {
+            let p = Palette::new(glass);
+            let (float, editor) = (p.float.dark, p.content.dark);
+            assert!(luminance(float) > luminance(editor), "{glass}");
+            let step = contrast(float, editor);
+            assert!(step >= 1.15, "{glass}: {step:.2}:1");
+            let muted = contrast(p.muted.dark, float);
+            assert!(muted >= 4.5, "{glass}: muted {muted:.2}:1");
+            assert_eq!(p.float.light, p.content.light, "Light stays white");
+        }
+    }
+}
+
+#[cfg(test)]
+mod red_button_tests {
+    use super::contrast::contrast;
+    use super::{danger_fill, danger_text};
 
     /// A red button's label reads in both appearances (d0fa8dcd: dark
     /// mode's light red couldn't carry its label). White on the buttons'
@@ -858,7 +893,10 @@ pub struct Palette {
     pub shadow: AdaptiveColor,
     /// What floats (menus, popups, cards, notices, tooltips): white in
     /// light, one step lighter than the panes in dark (Juanjose, 2026-11-26;
-    /// `plan-page.html`'s `--float`).
+    /// `plan-page.html`'s `--float`): #2C2C2C, a step lighter than the
+    /// editor's #1E1E1E, since the columns took Finder's colours had made
+    /// #1C1C1C a shade darker (Juanjose, 2026-12-08, Q960;
+    /// `docs/design/look-shadcn-compare-plan.md`, pick 1).
     pub float: AdaptiveColor,
     /// The floating surface's hairline edge.
     pub float_edge: AdaptiveColor,
@@ -961,7 +999,7 @@ impl Palette {
             cap_on: both_a(0xFFFFFF, 1.0, 0xFAFAFA, 0.20),
             raised: both_a(0xFFFFFF, 1.0, 0xFAFAFA, 0.12),
             shadow: both_a(0x0A0A0A, 56.0 / 255.0, 0x0A0A0A, 179.0 / 255.0),
-            float: both(0xFFFFFF, 0x1C1C1C),
+            float: both(0xFFFFFF, 0x2C2C2C),
             float_edge: both_a(0x000000, 0.08, 0xFFFFFF, 0.09),
             scrim: both_a(0x0A0A0A, 0.16, 0x0A0A0A, 0.45),
             text_rgb: (hex(0x0A0A0A), hex(0xFAFAFA)),
