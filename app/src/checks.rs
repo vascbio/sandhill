@@ -77,6 +77,11 @@
 //! - `mouse-drag X1 Y1 X2 Y2`: the mouse pressed at (X1, Y1), moved to
 //!   (X2, Y2) in steps and let go, in points from the top left of the
 //!   project window's content, posted as the system posts them;
+//!   `mouse-move X Y`: the pointer resting at (X, Y), without moving the
+//!   Mac's own pointer (what is under it shows its hover);
+//!   `mouse-down X Y` and `mouse-up X Y`: the left button pressed and let
+//!   go there, alone (a press held for a picture of its pressed look,
+//!   then let go away from what was pressed, so it does nothing);
 //! - `appearance`: log the theme used to draw and each visible window's
 //!   AppKit appearance alongside the application's inherited appearance;
 //! - `data-pop-out`: open the active Data Explorer table in its own window;
@@ -676,6 +681,25 @@ async fn run(dir: &std::path::Path, line: &str) {
                 }
             }
         }
+        "mouse-move" | "mouse-down" | "mouse-up" => {
+            let v: Vec<f64> = arg
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            let [x, y] = v[..] else {
+                log(dir, &format!("{cmd} needs X Y"));
+                return;
+            };
+            let kind = match cmd {
+                "mouse-move" => Mouse::Move,
+                "mouse-down" => Mouse::Down,
+                _ => Mouse::Up,
+            };
+            if let Ok(Err(err)) = run_on_main_thread(move || mouse(kind, x, y)).await {
+                log(dir, &err);
+                return;
+            }
+        }
         "mouse-drag" => {
             let v: Vec<f64> = arg
                 .split_whitespace()
@@ -973,9 +997,13 @@ fn press(keys: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A mouse event `mouse-drag` posts.
+/// A mouse event `mouse-drag`, `mouse-move`, `mouse-down` and `mouse-up`
+/// post.
 #[derive(Clone, Copy)]
 pub(crate) enum Mouse {
+    /// The pointer moved, no button down: given straight to the view under
+    /// it, as its tracking area would (a posted move reaches no view).
+    Move,
     Down,
     Drag,
     Up,
@@ -996,7 +1024,9 @@ pub(crate) fn mouse(kind: Mouse, x: f64, y: f64) -> Result<(), String> {
         .or_else(|| app.windows().iter().find(|w| w.isVisible()))
         .ok_or("No window is shown")?;
     let height = window.contentView().map_or(0.0, |v| v.frame().size.height);
+    let moved = matches!(kind, Mouse::Move);
     let kind = match kind {
+        Mouse::Move => NSEventType::MouseMoved,
         Mouse::Down => NSEventType::LeftMouseDown,
         Mouse::Drag => NSEventType::LeftMouseDragged,
         Mouse::Up => NSEventType::LeftMouseUp,
@@ -1010,10 +1040,28 @@ pub(crate) fn mouse(kind: Mouse, x: f64, y: f64) -> Result<(), String> {
         None,
         0,
         1,
-        if kind == NSEventType::LeftMouseUp { 0.0 } else { 1.0 },
+        if matches!(kind, NSEventType::LeftMouseUp | NSEventType::MouseMoved) {
+            0.0
+        } else {
+            1.0
+        },
     )
     .ok_or("mouse-drag: AppKit made no mouse event")?;
-    app.postEvent_atStart(&event, false);
+    if moved {
+        let content = window
+            .contentView()
+            .ok_or("The window has no content view")?;
+        // `hitTest:` takes the point in the content view's superview,
+        // where its frame is.
+        let at = content.frame().origin;
+        let point = NSPoint::new(at.x + x, at.y + height - y);
+        let view = content.hitTest(point).unwrap_or(content);
+        // SAFETY: NSResponder's own message, on the main thread, with the
+        // event AppKit made for this window.
+        let _: () = unsafe { nsh_platform_macos::objc2::msg_send![&*view, mouseMoved: &*event] };
+    } else {
+        app.postEvent_atStart(&event, false);
+    }
     Ok(())
 }
 
