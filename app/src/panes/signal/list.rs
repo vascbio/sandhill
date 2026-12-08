@@ -178,7 +178,7 @@ fn note(said: &str, colour: AdaptiveColor) -> View {
     view()
         .px(px(look::PANE_PAD_X))
         .py(px(look::GAP_8))
-        .border_t(px(1.0))
+        .border_t(px(look::HAIRLINE))
         .border_t_color(palette().line)
         .test_id("signal-list-note")
         .child(
@@ -240,7 +240,7 @@ fn list(wb: &Workbench, tab: &SignalTab) -> View {
     view()
         .flex_none()
         .h(move || px(height.get() as f32))
-        .border_t(px(1.0))
+        .border_t(px(look::HAIRLINE))
         .border_t_color(palette().line)
         .child(edge(tab))
         .child(header(wb, tab))

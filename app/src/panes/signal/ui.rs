@@ -53,8 +53,8 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
                         .items_center()
                         .justify_center()
                         .rounded_full()
-                        .cursor_pointer()
                         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                        .focus_visible(|s| look::focus_ring(s).rounded_full())
                         .test_id("signal-close")
                         .tooltip(look::tip("Close the Signal"))
                         .on_press(move || close.close_signal())
@@ -70,7 +70,6 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
                 .child((!picked).then(look::capsule_divider))
                 .child(
                     t.test_id("signal-tab")
-                        .cursor_pointer()
                         .tooltip(look::tip("Signal"))
                         .on_press(move || show.show_signal(None)),
                 ),
@@ -277,11 +276,16 @@ fn bar(wb: &Workbench, tab: &SignalTab) -> View {
         .px(px(look::GAP_8))
         .rounded(px(look::CONTROL_RADIUS))
         .bg(p.cap_bg)
+        // The one focus ring on the field's frame while it edits
+        // (Juanjose, 2026-12-08, Q961).
+        .focus_within(look::focus_ring)
         .child(icon("search", look::icon, p.muted))
         .child(input);
     let mode = |label: &'static str, on: bool, id: &'static str| {
         view()
             .test_id(id)
+            .rounded_full()
+            .focus_visible(look::focus_ring)
             .on_press(move || every.set(on))
             .child(dynamic(move || look::tab(label, every.get() == on)))
     };
@@ -707,7 +711,7 @@ pub(super) fn label_cell(h: f64) -> View {
         .flex_none()
         .h(px(h as f32))
         .px(px(look::PANE_PAD_X))
-        .border_r(px(1.0))
+        .border_r(px(look::HAIRLINE))
         .border_r_color(palette().line)
         .relative()
 }
@@ -718,7 +722,7 @@ pub(super) fn row_frame(h: f64, test: &str) -> View {
         .w_full()
         .h(px(h as f32))
         .flex_none()
-        .border_b(px(1.0))
+        .border_b(px(look::HAIRLINE))
         .border_b_color(palette().line)
         .test_id(test)
 }
@@ -1434,7 +1438,7 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
         .h(move || px(look::row()))
         .px(px(look::PANE_PAD_X))
         .gap(px(look::GAP_8))
-        .border_t(px(1.0))
+        .border_t(px(look::HAIRLINE))
         .border_t_color(p.line)
         .test_id("signal-footer")
         .child(left)
