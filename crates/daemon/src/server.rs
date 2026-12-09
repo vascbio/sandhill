@@ -667,7 +667,8 @@ impl Daemon {
             | Call::SaveQpcrPlates { .. }
             | Call::SaveQpcrTargets { .. }
             | Call::SaveQpcrSamples { .. }
-            | Call::SaveQpcrWells { .. }) => self.qpcr_call(call).await?,
+            | Call::SaveQpcrWells { .. }
+            | Call::SaveQpcrReferences { .. }) => self.qpcr_call(call).await?,
             Call::PlanPipelineTools => self.plan_pipeline_tools().await?,
             Call::RunPipelineTools { review } => self.run_pipeline_tools(review).await?,
             Call::PipelineStorage => self.pipeline_storage().await?,

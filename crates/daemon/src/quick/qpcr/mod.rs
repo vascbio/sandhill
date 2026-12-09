@@ -2,13 +2,19 @@
 //! (`docs/design/western-qpcr-plan.md`, sections 10 to 12; phase 1): the
 //! exports found and linked, the plates read by Sandhill's own readers,
 //! the person's changes applied on top, the targets and their standards,
-//! Your samples, and the checks of the wells. Nothing here runs R.
+//! Your samples, and the checks of the wells; then (phase 2) the
+//! reference genes and each sample's relative expression. Nothing here
+//! runs R: Compare groups' tests and every figure are drawn in the
+//! project's R session (`assets/quick/qpcr.R`).
 
 mod checks;
+mod expression;
 mod read;
 mod record;
+mod reference;
 mod standards;
 
 pub(crate) use record::{
     create, find, read_project, save_plates, save_samples, save_targets, save_wells,
 };
+pub(crate) use reference::save_references;

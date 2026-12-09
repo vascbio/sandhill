@@ -92,6 +92,22 @@ impl Daemon {
                 })
                 .await
             }
+            Call::SaveQpcrReferences {
+                project,
+                revision,
+                used,
+                confirm,
+            } => {
+                let project = self
+                    .reads_project(&project, "save the reference genes")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(qpcr::save_references(
+                        &project, revision, used, confirm,
+                    )?)?)
+                })
+                .await
+            }
             _ => unreachable!("not an RT-qPCR call"),
         }
     }

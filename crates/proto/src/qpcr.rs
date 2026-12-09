@@ -14,6 +14,16 @@ pub const QPCR_WELLS: &str = "results/qpcr/wells.tsv";
 pub const QPCR_SAMPLE_GROUPS: &str = "results/qpcr/sample-groups.tsv";
 /// Replicates and blanks: every well listed, with why.
 pub const QPCR_WELL_CHECKS: &str = "results/qpcr/well-checks.tsv";
+/// One row for each sample and target: its wells' mean Cq and its
+/// relative expression (section 14), which Compare groups tests.
+pub const QPCR_SAMPLES: &str = "results/qpcr/samples.tsv";
+/// Each reference gene's mean Cq in each sample, by group (section 13).
+pub const QPCR_REFERENCE_CQ: &str = "results/qpcr/reference-genes.tsv";
+/// Each reference gene's mean Cq, shifts, stability (M) and use.
+pub const QPCR_STABILITY: &str = "results/qpcr/stability.tsv";
+/// Each target's fold change against the reference group, with its
+/// interval and p-values (section 14).
+pub const QPCR_FOLD_CHANGES: &str = "results/qpcr/fold-changes.tsv";
 
 /// How an export was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -467,6 +477,45 @@ pub struct QpcrLeftOut {
     pub reason: String,
 }
 
+/// A reference gene, as Reference genes shows it (section 13).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrReferenceGene {
+    pub gene: String,
+    /// The mean of its samples' mean Cq.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean_cq: Option<f64>,
+    pub samples: u32,
+    /// How far it moves between each group and the reference group when
+    /// measured against the other reference genes, in cycles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shifts: Vec<(String, f64)>,
+    /// geNorm's stability M among every reference gene measured, with
+    /// three or more (with two, the spread of their difference).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub m: Option<f64>,
+    pub used: bool,
+    /// A shift above 0.5 cycles: it answers to the treatment.
+    #[serde(default)]
+    pub moves: bool,
+}
+
+/// Reference genes' numbers and the genes used (Q1028).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct QpcrReferences {
+    pub genes: Vec<QpcrReferenceGene>,
+    /// The group the shifts are measured from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_group: Option<String>,
+    /// geNorm's V n/n+1 over the steadiest genes, n from 2.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variation: Vec<(u32, f64)>,
+    /// The person's ticks; none: every reference gene that doesn't move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<Vec<String>>,
+    /// The checks in plain words, warnings first.
+    pub checks: Vec<GuidedCheck>,
+}
+
 /// What a finding of Replicates and blanks is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -577,6 +626,63 @@ pub struct GuidedQpcr {
     pub left_out: Vec<QpcrLeftOut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checks: Option<QpcrChecks>,
+    /// Reference genes (phase 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub references: Option<QpcrReferences>,
+}
+
+/// The warning that stays with one reference gene, in Reference genes,
+/// Compare groups and the report (Q1028).
+pub fn qpcr_one_reference(gene: &str) -> String {
+    format!(
+        "Only one reference gene, {gene}: nothing can check it against another. The MIQE guidelines ask for more than one, each shown to be steady; this warning stays in the results and the report."
+    )
+}
+
+/// The warnings that stay in Compare groups and the report: an assumed
+/// efficiency (Q1027) and one reference gene (Q1028).
+pub fn qpcr_lasting_warnings(qpcr: &GuidedQpcr) -> Vec<String> {
+    let mut out = Vec::new();
+    let used: Vec<&QpcrTarget> = qpcr
+        .targets
+        .iter()
+        .filter(|t| t.kind != QpcrTargetKind::NotUsed)
+        .collect();
+    let assumed: Vec<&str> = used
+        .iter()
+        .filter(|t| match t.efficiency {
+            QpcrEfficiency::Assumed => true,
+            QpcrEfficiency::Standards => t.standards.is_none(),
+            QpcrEfficiency::Typed { .. } => false,
+        })
+        .map(|t| t.target.as_str())
+        .collect();
+    if !assumed.is_empty() {
+        let which = if assumed.len() == used.len() {
+            "every target".to_string()
+        } else {
+            match assumed.as_slice() {
+                [one] => one.to_string(),
+                [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+                [] => unreachable!(),
+            }
+        };
+        out.push(format!(
+            "Efficiency is taken as 100% for {which}: each cycle doubles the DNA. If you measured your primers, say so in Targets: a target at 90% would change its fold changes."
+        ));
+    }
+    if let Some(refs) = &qpcr.references {
+        let used: Vec<&str> = refs
+            .genes
+            .iter()
+            .filter(|g| g.used)
+            .map(|g| g.gene.as_str())
+            .collect();
+        if let [one] = used.as_slice() {
+            out.push(qpcr_one_reference(one));
+        }
+    }
+    out
 }
 
 /// The reference genes in common use, guessed from a target's name:

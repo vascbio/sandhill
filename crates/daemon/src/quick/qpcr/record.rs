@@ -445,7 +445,7 @@ fn plates_list(qpcr: &GuidedQpcr, ids: &[&str]) -> String {
     }
 }
 
-fn and_list(items: &[String]) -> String {
+pub(super) fn and_list(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
@@ -1083,7 +1083,7 @@ fn sample_checks(samples: &mut ImageSamples) {
 
 // ---- The record and its steps ------------------------------------------
 
-fn read_analysis(project: &Path) -> Result<GuidedAnalysis> {
+pub(super) fn read_analysis(project: &Path) -> Result<GuidedAnalysis> {
     let analysis = guided::read(project)?;
     ensure!(
         analysis.kind == GuidedKind::Rtqpcr && analysis.qpcr.is_some(),
@@ -1092,11 +1092,11 @@ fn read_analysis(project: &Path) -> Result<GuidedAnalysis> {
     Ok(analysis)
 }
 
-fn qpcr_mut(analysis: &mut GuidedAnalysis) -> &mut GuidedQpcr {
+pub(super) fn qpcr_mut(analysis: &mut GuidedAnalysis) -> &mut GuidedQpcr {
     analysis.qpcr.as_mut().expect("read RT-qPCR analysis")
 }
 
-fn revision(analysis: &GuidedAnalysis, expected: u64) -> Result<()> {
+pub(super) fn revision(analysis: &GuidedAnalysis, expected: u64) -> Result<()> {
     ensure!(
         analysis
             .qpcr
@@ -1107,7 +1107,7 @@ fn revision(analysis: &GuidedAnalysis, expected: u64) -> Result<()> {
     Ok(())
 }
 
-fn index(analysis: &GuidedAnalysis, id: GuidedStepId) -> Result<usize> {
+pub(super) fn index(analysis: &GuidedAnalysis, id: GuidedStepId) -> Result<usize> {
     analysis
         .steps
         .iter()
@@ -1115,7 +1115,7 @@ fn index(analysis: &GuidedAnalysis, id: GuidedStepId) -> Result<usize> {
         .with_context(|| format!("This analysis has no {} step.", id.label()))
 }
 
-fn done(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+pub(super) fn done(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
     analysis
         .steps
         .iter()
@@ -1124,7 +1124,7 @@ fn done(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
 }
 
 /// The steps after `id` that ran are out of date.
-fn downstream(analysis: &mut GuidedAnalysis, at: usize) {
+pub(super) fn downstream(analysis: &mut GuidedAnalysis, at: usize) {
     for step in &mut analysis.steps[at + 1..] {
         if step.status != GuidedStatus::NotRun {
             step.status = GuidedStatus::OutOfDate;
@@ -1136,7 +1136,7 @@ fn data(project: &Path) -> PathBuf {
     project.join("data")
 }
 
-fn advance(project: &Path, mut analysis: GuidedAnalysis) -> Result<GuidedQpcr> {
+pub(super) fn advance(project: &Path, mut analysis: GuidedAnalysis) -> Result<GuidedQpcr> {
     qpcr_mut(&mut analysis).revision += 1;
     guided::save_record(project, &analysis)?;
     Ok(*analysis.qpcr.expect("read RT-qPCR analysis"))
@@ -1545,7 +1545,12 @@ fn tsv(value: &str) -> String {
         .collect()
 }
 
-fn write_table(project: &Path, file: &str, headers: &[&str], rows: Vec<Vec<String>>) -> Result<()> {
+pub(super) fn write_table(
+    project: &Path,
+    file: &str,
+    headers: &[&str],
+    rows: Vec<Vec<String>>,
+) -> Result<()> {
     let mut text = headers.join("\t");
     text.push('\n');
     for row in rows {
@@ -1560,7 +1565,7 @@ fn write_table(project: &Path, file: &str, headers: &[&str], rows: Vec<Vec<Strin
 }
 
 /// Every digit kept: `{}` is the shortest form that reads back the same.
-fn number(x: Option<f64>) -> String {
+pub(super) fn number(x: Option<f64>) -> String {
     x.map(|x| format!("{x}")).unwrap_or_default()
 }
 

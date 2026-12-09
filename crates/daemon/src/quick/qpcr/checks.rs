@@ -71,15 +71,15 @@ fn and_list(items: &[String]) -> String {
     }
 }
 
-struct Used<'a> {
-    plate: &'a QpcrPlate,
-    well: &'a QpcrWell,
+pub(super) struct Used<'a> {
+    pub plate: &'a QpcrPlate,
+    pub well: &'a QpcrWell,
 }
 
 /// The wells the checks look at: what the plates hold, less those left
 /// out, omitted on the machine, of a target not used, or of a sample not
 /// kept.
-fn used<'a>(
+pub(super) fn used<'a>(
     plates: &'a [QpcrPlate],
     targets: &[QpcrTarget],
     samples: &ImageSamples,

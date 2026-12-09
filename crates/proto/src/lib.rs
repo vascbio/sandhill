@@ -2142,6 +2142,17 @@ pub enum Call {
         #[serde(default)]
         confirm: bool,
     },
+    /// Reference genes: the genes ticked (none: Sandhill's choice), and
+    /// Continue (`confirm`), which writes `results/qpcr/samples.tsv`.
+    /// Returns [GuidedQpcr].
+    SaveQpcrReferences {
+        project: String,
+        revision: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        used: Option<Vec<String>>,
+        #[serde(default)]
+        confirm: bool,
+    },
     FindImages {
         folder: String,
     },
