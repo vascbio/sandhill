@@ -670,7 +670,11 @@ impl Workbench {
 fn plate_fields(qpcr: &GuidedQpcr) -> Vec<(String, Signal<String>)> {
     qpcr.plates
         .iter()
-        .filter(|p| p.swap.is_some() || p.needs_target || p.table.is_some())
+        .filter(|p| {
+            p.swap.is_some()
+                || p.needs_target
+                || (p.table.is_some() && p.wells.iter().any(|w| w.target.is_empty()))
+        })
         .map(|p| {
             let typed = qpcr
                 .edits

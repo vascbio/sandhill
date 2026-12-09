@@ -1241,8 +1241,9 @@ pub(super) fn plates_summary(qpcr: &GuidedQpcr) -> String {
         )
     } else {
         format!(
-            "{n} {}, {wells} wells, from {machine}",
-            if n == 1 { "plate" } else { "plates" }
+            "{n} {}, {wells} wells, from {}",
+            if n == 1 { "plate" } else { "plates" },
+            qpcr_with_article(&machine)
         )
     }
 }
@@ -1924,5 +1925,108 @@ mod tests {
         assert_eq!(plates[0].wells[0].target, "KLK3");
         assert_eq!(plates[0].wells[1].target, "KLK2");
         assert!(changed.contains(&("p1".to_string(), "D5".to_string())));
+    }
+
+    /// Kerwin's PTENP1 plate (the gates, 2026-12-08): the gene's own wells
+    /// melt anywhere from 76 to 85 °C, this sample's three at 77, and the
+    /// three extra wells at 89.5, where β-actin's do. Only the extras are
+    /// pointed at.
+    #[test]
+    fn extra_wells_are_found_when_the_genes_own_wells_melt_widely() {
+        let mut wells = Vec::new();
+        for (c, s) in ["siLUC-rep1", "siLUC-rep2", "siLUC-rep5"]
+            .iter()
+            .enumerate()
+        {
+            for r in 0..3u8 {
+                let peak = match (c, r) {
+                    (2, _) => 77.0,
+                    (0, 0) => 76.0,
+                    (0, 1) => 85.0,
+                    _ => 80.5,
+                };
+                wells.push(well(
+                    &format!("{}{}", (b'A' + r) as char, c + 1),
+                    s,
+                    "PTENP1",
+                    31.0,
+                    peak,
+                ));
+            }
+        }
+        for (i, name) in ["H1", "H2", "H3"].iter().enumerate() {
+            wells.push(well(
+                name,
+                "siLUC-rep5",
+                "PTENP1",
+                15.0 + i as f64 * 0.1,
+                89.5,
+            ));
+        }
+        let actin: Vec<QpcrWell> = (0..3)
+            .map(|r| {
+                well(
+                    &format!("{}1", (b'A' + r) as char),
+                    "siLUC-rep1",
+                    "Actin",
+                    15.0,
+                    89.5,
+                )
+            })
+            .collect();
+        let qpcr = GuidedQpcr {
+            plates: vec![plate("p3", wells), plate("p2", actin)],
+            ..Default::default()
+        };
+        let found = other_targets(&qpcr);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].wells, ["H1", "H2", "H3"]);
+        assert_eq!(found[0].guess.as_deref(), Some("Actin"));
+    }
+
+    /// Not a Plate: a spreadsheet in the folder set aside stops waiting,
+    /// and Bring Back brings it back.
+    #[test]
+    fn a_table_set_aside_no_longer_waits_and_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfx = ",Well,Fluor,Target,Content,Sample,Biological Set Name,Cq\n,A01,SYBR,KLK3,Unkn,Veh_1,,25.1\n,B01,SYBR,KLK3,Unkn,Veh_1,,25.2\n,A02,SYBR,KLK3,Unkn,Veh_2,,25.6\n";
+        fs::write(dir.path().join("run -  Quantification Cq Results.csv"), cfx).unwrap();
+        fs::write(
+            dir.path().join("RNA conc.csv"),
+            "Sample,Cq_GAPDH\nVeh_1,18.2\nVeh_2,18.4\n",
+        )
+        .unwrap();
+        let found = find(dir.path()).unwrap();
+        assert_eq!(found.exports.len(), 2, "{found:?}");
+        let mut qpcr = GuidedQpcr {
+            sources: found.exports,
+            ..Default::default()
+        };
+        let base = dir.path().canonicalize().unwrap();
+        rebuild(&base, &mut qpcr).unwrap();
+        assert_eq!(qpcr.plates.len(), 2);
+        assert_eq!(qpcr.waiting, ["Confirm how RNA conc.csv is laid out."]);
+        let table = qpcr
+            .plates
+            .iter()
+            .find(|p| p.table.is_some())
+            .unwrap()
+            .id
+            .clone();
+        qpcr.edits.set_aside.push(table.clone());
+        rebuild(&base, &mut qpcr).unwrap();
+        assert_eq!(qpcr.plates.len(), 1);
+        assert!(qpcr.waiting.is_empty());
+        assert!(
+            qpcr.plate_checks
+                .iter()
+                .any(|c| c.text == "Set aside by you, as not a plate: RNA conc.csv.")
+        );
+        qpcr.edits.set_aside.clear();
+        rebuild(&base, &mut qpcr).unwrap();
+        assert_eq!(qpcr.plates.len(), 2);
+        // Every plate set aside is refused.
+        qpcr.edits.set_aside = qpcr.plates.iter().map(|p| p.id.clone()).collect();
+        assert!(rebuild(&base, &mut qpcr).is_err());
     }
 }

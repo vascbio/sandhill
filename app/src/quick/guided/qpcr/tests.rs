@@ -208,7 +208,7 @@ fn your_plates_asks_about_the_swap_and_continue_waits() {
     assert!(has(
         "Swap Sample and Target, or keep them as read, on all 2 plates."
     ));
-    assert!(has("2 plates, 18 wells in use, from Bio-Rad CFX"));
+    assert!(has("2 plates, 18 wells in use, from a Bio-Rad CFX"));
     // Each plate's target, guessed from the file's name, marked Guess.
     assert!(has("Guess"));
 }
@@ -399,4 +399,55 @@ fn targets_warn_about_one_reference_gene_and_100_percent() {
     assert!(has("Only one reference gene"));
     assert!(has("Gene of interest") && has("Reference gene") && has("Not used"));
     assert!(has("9 wells, 3 samples"));
+}
+
+#[test]
+fn your_samples_asks_what_one_sample_is() {
+    let mut qpcr = swapped_record();
+    qpcr.samples = ImageSamples {
+        unit: None,
+        group_factor: Some("group".into()),
+        batch_factor: None,
+        rows: ["Veh_1", "Veh_2", "R1881_1"]
+            .iter()
+            .map(|s| ImageSample {
+                sample: s.to_string(),
+                fields: 3,
+                usable_fields: 3,
+                keep: true,
+                factors: [(
+                    "group".to_string(),
+                    s.split('_').next().unwrap().to_string(),
+                )]
+                .into(),
+            })
+            .collect(),
+        checks: vec!["R1881 has only 1 sample.".into()],
+        table: None,
+    };
+    let texts = texts(
+        qpcr,
+        |g| {
+            let rows = &g.qpcr.as_ref().unwrap().samples;
+            g.samples = rows
+                .rows
+                .iter()
+                .map(|r| super::SampleRow {
+                    sample: r.sample.clone(),
+                    keep: r.keep,
+                    group: signal(r.factors["group"].clone()),
+                    experiment: signal(String::new()),
+                })
+                .collect();
+        },
+        GuidedStepId::Samples,
+        "text:Save the Samples",
+    );
+    let has = |s: &str| texts.iter().any(|t| t.contains(s));
+    assert!(has("One sample is"));
+    assert!(has("An independent experiment") && has("An animal") && has("A person"));
+    assert!(has("3, 3 with a Cq"));
+    assert!(has("R1881 has only 1 sample."));
+    // Save waits for what one sample is.
+    assert!(has("Say what one sample is to continue."));
 }

@@ -245,14 +245,7 @@ fn summary_line(q: &GuidedQpcr) -> String {
         format!(
             "{n} {}, {wells} wells in use, from {}",
             if n == 1 { "plate" } else { "plates" },
-            if machine.starts_with("Bio-Rad")
-                || machine.starts_with("a ")
-                || machine.starts_with("the ")
-            {
-                machine
-            } else {
-                format!("a {machine}")
-            }
+            sandhill_proto::qpcr_with_article(&machine)
         )
     }
 }
@@ -486,7 +479,8 @@ fn colour_key(page: &Page, w: &QpcrWell) -> String {
 fn plate_grid(page: &Page, plate: &QpcrPlate, d: &Do) -> View {
     let big = plate.size == Some(384);
     let (rows, cols) = if big { (16u8, 24u32) } else { (8u8, 12u32) };
-    let (w, h) = if big { (40.0, 28.0) } else { (64.0, 36.0) };
+    // A well's size follows the Interface size: a row and a half high.
+    let (w, h) = if big { (1.5, 1.05) } else { (2.35, 1.35) };
     let mut keys: Vec<String> = Vec::new();
     for well in &plate.wells {
         let k = colour_key(page, well);
@@ -539,7 +533,7 @@ fn grid_rows(
     for c in 1..=cols {
         head = head.child(
             view()
-                .w(px(w))
+                .w(move || px(look::row() * w))
                 .items_center()
                 .child(t(c.to_string()).text_color(p.muted)),
         );
@@ -557,8 +551,8 @@ fn grid_rows(
             let name = format!("{letter}{c}");
             let selected = page.g.selected.contains(&name);
             let mut box_ = view()
-                .w(px(w))
-                .h(px(h))
+                .w(move || px(look::row() * w))
+                .h(move || px(look::row() * h))
                 .flex_none()
                 .rounded(px(look::CONTROL_RADIUS))
                 .items_center()
@@ -1269,16 +1263,13 @@ pub fn targets_body(page: &Page, d: &Do) -> View {
         if let Some(fit) = saved.and_then(|t| t.standards.as_ref()) {
             eff = eff.child(muted(fit_line(fit)));
         }
+        let taller = r.efficiency == Efficiency::Typed || has_fit;
         let measured = saved.map_or_else(String::new, |t| {
             format!("{} wells, {} samples", t.wells, t.samples)
         });
         table = table.child(
             table_row(false, i % 2 == 1)
-                .h(px(if r.efficiency == Efficiency::Typed || has_fit {
-                    64.0
-                } else {
-                    34.0
-                }))
+                .h(move || px(look::row() * if taller { 2.4 } else { 1.25 }))
                 .child(cell(Some(110.0), bold(r.target.clone())))
                 .child(cell(
                     Some(320.0),
@@ -1709,6 +1700,53 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
         } else {
             view().child(muted("Counted"))
         };
+        // Leave Out a Well…: asked in the well's own row, which keeps its
+        // height, with its reason (UI rules).
+        if let Some((_, _, reason)) = page
+            .g
+            .leave_out
+            .as_ref()
+            .filter(|(plate, w, _)| *plate == f.plate && *w == well)
+        {
+            let cancel = d.act(|wb| wb.qpcr_leave_out_cancel());
+            look::on_escape({
+                let cancel = cancel.clone();
+                move || cancel()
+            });
+            let leave = d.act(|wb| wb.qpcr_leave_out());
+            let submit = leave.clone();
+            table = table.child(
+                table_row(false, i % 2 == 1)
+                    .gap(px(look::GAP_8))
+                    .test_id("qpcr-leave-out")
+                    .child(bold(format!("Leave out {well}?")))
+                    .child(
+                        field(*reason, "Why")
+                            .w(px(320.0))
+                            .test_id("qpcr-leave-out-reason")
+                            .on_submit(move |_: &str| submit()),
+                    )
+                    .child(muted(
+                        "It stays in wells.tsv with your reason; the report lists it.",
+                    ))
+                    .child(view().flex_1())
+                    .child(button(
+                        "Cancel",
+                        Kind::Plain,
+                        true,
+                        "qpcr-leave-out-cancel",
+                        cancel,
+                    ))
+                    .child(button(
+                        "Leave Out",
+                        Kind::Danger,
+                        !page.g.sending,
+                        "qpcr-leave-out-confirm",
+                        leave,
+                    )),
+            );
+            continue;
+        }
         table = table.child(
             table_row(false, i % 2 == 1)
                 .child(cell(Some(64.0), cell_text(plate_label(q, &f.plate))))
@@ -1726,45 +1764,6 @@ pub fn wells_body(page: &Page, d: &Do) -> View {
     }
     if !listed.is_empty() {
         results = results.child(table);
-    }
-    // Leave Out a Well…: asked in its row, with its reason (UI rules).
-    if let Some((_, well, reason)) = &page.g.leave_out {
-        let cancel = d.act(|wb| wb.qpcr_leave_out_cancel());
-        look::on_escape({
-            let cancel = cancel.clone();
-            move || cancel()
-        });
-        let leave = d.act(|wb| wb.qpcr_leave_out());
-        let submit = leave.clone();
-        results = results.child(
-            row()
-                .gap(px(look::GAP_8))
-                .test_id("qpcr-leave-out")
-                .child(bold(format!("Leave out {well}?")))
-                .child(
-                    field(*reason, "Why")
-                        .w(px(360.0))
-                        .test_id("qpcr-leave-out-reason")
-                        .on_submit(move |_: &str| submit()),
-                )
-                .child(button(
-                    "Cancel",
-                    Kind::Plain,
-                    true,
-                    "qpcr-leave-out-cancel",
-                    cancel,
-                ))
-                .child(button(
-                    "Leave Out",
-                    Kind::Danger,
-                    !page.g.sending,
-                    "qpcr-leave-out-confirm",
-                    leave,
-                ))
-                .child(muted(
-                    "It stays in wells.tsv with your reason, and the report lists it.",
-                )),
-        );
     }
     let mut notes = column()
         .gap(px(look::GAP_6))

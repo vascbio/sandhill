@@ -2061,10 +2061,12 @@ with phase 0's changes 1 to 6.
   well, so reading the files again gives the same plates. No R runs.
 - **App:** RT-qPCR under Images, blots and qPCR in Start an Analysis, and
   the four pages (`app/src/quick/guided/qpcr/`).
-- **Checks:** 27 reader tests (5 of them property tests), 18 tests of the
+- **Checks:** 33 reader tests (7 of them property tests), 20 tests of the
   record, checks and standard curve (2 property tests), a test through
-  the daemon's requests on made-up CFX files, and 10 app tests without a
-  window (Start an Analysis and the four pages).
+  the daemon's requests on made-up CFX files, and 11 app tests without a
+  window (Start an Analysis and the four pages). Each fix the gates
+  found has a test of its own on made-up files, so it is checked on
+  every run, not only with the public files.
 
 ### The reading gates
 
@@ -2103,7 +2105,11 @@ reading with something it did not make. **All pass.**
   PTENP1 wells, and Your plates says the gene is tied across its two
   plates by 25 samples.
 
-**Not built in phase 1:** Add Plates… (to bring more exports into an
-analysis) and the melt curves themselves (only their peaks are read);
-the efficiency gate on a real file waits for Juanjose's CFX export with
-standards.
+**Not built in phase 1:**
+- Add Plates…, to bring more exports into an analysis;
+- the melt curves themselves (only their peaks are read);
+- bringing back a well omitted on the machine (section 10): it stays
+  left out, with that reason;
+- typing a standard's amount, and the Calibrator role;
+- the efficiency gate on a real file, which waits for Juanjose's CFX
+  export with standards.

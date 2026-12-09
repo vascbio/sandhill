@@ -103,6 +103,10 @@ fn start_from_microscope_images_and_name_the_analysis() {
     app.wait_for_within(&w("text:What do you have?"), long)
         .unwrap();
     app.press(&w("id:analysis-own-data")).unwrap();
+    // The bench kinds sit under the second pill (Q1016).
+    app.wait_for_within(&w("text:Images, blots and qPCR"), long)
+        .unwrap();
+    app.press(&w("text:Images, blots and qPCR")).unwrap();
     app.wait_for_within(&w("id:analysis-immunofluorescence"), long)
         .unwrap();
     app.press(&w("id:analysis-immunofluorescence")).unwrap();

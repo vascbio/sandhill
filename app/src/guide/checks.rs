@@ -252,7 +252,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                     | GuidedStepId::ReferenceGenes,
                     _,
                 ) => {
-                    return Err("Use the RT-qPCR commands (qpcr-…) for this step.".into());
+                    return Err("RT-qPCR's steps have no Run: their own buttons save.".into());
                 }
                 (GuidedStepId::Samples, _) => return Err("Your samples has no Run".into()),
                 (GuidedStepId::Design, _) => wb.design_make_sheet(),

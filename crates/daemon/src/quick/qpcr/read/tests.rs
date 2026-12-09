@@ -891,3 +891,166 @@ fn every_well_of_both_plates_has_its_own_name_and_number() {
     }
     assert_eq!(number_of_well("I1", 96), None);
 }
+
+// ---- What the reading gates found on real files (2026-12-08) --------------
+
+/// A run's file name holds a date, a time and the machine's serial number
+/// before the gene (Kerwin's `20160711_122845_CT017641_PTEN`).
+#[test]
+fn a_serial_number_in_a_file_name_is_no_gene() {
+    assert_eq!(
+        target_from_name("20160711_122845_CT017641_PTEN -  Quantification Cq Results.xlsx")
+            .as_deref(),
+        Some("PTEN")
+    );
+    assert_eq!(
+        target_from_name("36B4 Primer Plate_Run1_08JUL2016 -  Quantification Cq Results.xlsx")
+            .as_deref(),
+        Some("36B4")
+    );
+}
+
+proptest! {
+    /// No token with five digits or more is ever taken for a gene.
+    #[test]
+    fn a_token_with_five_digits_is_never_a_gene(
+        letters in "[A-Z]{0,3}",
+        digits in "[0-9]{5,9}",
+        gene in proptest::option::of("[A-Z]{3,5}[0-9]?"),
+    ) {
+        let token = format!("{letters}{digits}");
+        let name = match &gene {
+            Some(g) => format!("{token}_{g} -  Quantification Cq Results.xlsx"),
+            None => format!("{token} -  Quantification Cq Results.xlsx"),
+        };
+        prop_assert_ne!(target_from_name(&name), Some(token));
+    }
+
+    /// A Cq column named for its gene gives that gene, whatever its case;
+    /// a Cq column with only a number after it gives none.
+    #[test]
+    fn a_cq_column_named_for_its_gene_gives_the_gene(
+        word in "(Cq|CT|Ct|cq|Cp)",
+        sep in "[_ .-]",
+        gene in "[A-Za-z][A-Za-z0-9]{1,7}",
+        n in 0u32..100,
+    ) {
+        prop_assert_eq!(table::cq_target(&format!("{word}{sep}{gene}")), Some(gene.clone()));
+        prop_assert_eq!(table::cq_target(&format!("{gene}{sep}{word}")), Some(gene));
+        prop_assert_eq!(table::cq_target(&format!("{word}{sep}{n}")), None);
+    }
+}
+
+#[test]
+fn gene_named_cq_columns_read_as_genes() {
+    assert_eq!(table::cq_target("Cq_36B4").as_deref(), Some("36B4"));
+    assert_eq!(table::cq_target("Cq_Actin").as_deref(), Some("Actin"));
+    assert_eq!(table::cq_target("GAPDH Ct").as_deref(), Some("GAPDH"));
+    assert_eq!(table::cq_target("Ct"), None);
+    assert_eq!(table::cq_target("Cq_1"), None);
+}
+
+/// Kerwin's own table: one Cq column for each gene, named `Cq_…`, the
+/// condition in a column headed Target and the experiment numbered in
+/// Replicate; an old Mac's line ends.
+#[test]
+fn a_table_with_a_cq_column_for_each_gene_and_an_experiment_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut text = String::from("Target,Replicate,Cq_36B4,Cq_Actin\r");
+    for (condition, exp) in [
+        ("untransfected", 1),
+        ("siLuc", 1),
+        ("untransfected", 2),
+        ("siLuc", 2),
+    ] {
+        for well in 0..3 {
+            text.push_str(&format!(
+                "{condition},{exp},{},{}\r",
+                17.4 + f64::from(well) * 0.1,
+                16.0 + f64::from(well) * 0.1
+            ));
+        }
+    }
+    let path = write(dir.path(), "Cq_P3.csv", text.as_bytes());
+    assert_eq!(sniff(&path), Some(QpcrLayout::Table));
+    let plate = read(&path, QpcrLayout::Table, "data/Cq_P3.csv", None)
+        .unwrap()
+        .remove(0);
+    let table = plate.table.as_ref().unwrap();
+    assert!(table.notes.iter().any(|n| n.contains("a lone CR")));
+    let roles: Vec<(&str, QpcrColumnRole, Option<&str>)> = table
+        .guess
+        .columns
+        .iter()
+        .map(|c| (c.name.as_str(), c.role, c.target.as_deref()))
+        .collect();
+    assert_eq!(table.guess.layout, QpcrTableLayout::PerTarget);
+    assert_eq!(
+        roles,
+        [
+            ("Target", QpcrColumnRole::Group, None),
+            ("Replicate", QpcrColumnRole::Experiment, None),
+            ("Cq_36B4", QpcrColumnRole::Cq, Some("36B4")),
+            ("Cq_Actin", QpcrColumnRole::Cq, Some("Actin")),
+        ]
+    );
+    assert_eq!(plate.wells.len(), 24);
+    assert_eq!(plate.wells[0].sample, "untransfected 1");
+    assert_eq!(plate.wells[0].experiment.as_deref(), Some("1"));
+    let samples: std::collections::BTreeSet<&str> =
+        plate.wells.iter().map(|w| w.sample.as_str()).collect();
+    assert_eq!(
+        samples.len(),
+        4,
+        "a condition in each experiment, 3 wells each"
+    );
+}
+
+/// Wang's own table: a byte-order mark, the gene in Gene, and one Cq
+/// column for each repeated experiment, which is never read until the
+/// person says what the columns are (Q1055).
+#[test]
+fn a_table_with_a_cq_column_for_each_repeat_waits_for_the_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut text =
+        String::from("\u{feff}Cell,Gene,Condition,Replicate,Repeat 1,Repeat 2,Repeat 3\n");
+    for cell in ["WT", "MUT"] {
+        for condition in ["siNC", "siVAPA"] {
+            for rep in 1..=3 {
+                text.push_str(&format!(
+                    "{cell},VAPA,{condition},{rep},21.8{rep},22.0{rep},22.6{rep}\n"
+                ));
+            }
+        }
+    }
+    let path = write(dir.path(), "qRT-PCR_Data.csv", text.as_bytes());
+    assert_eq!(sniff(&path), Some(QpcrLayout::Table));
+    let plate = read(&path, QpcrLayout::Table, "data/qRT-PCR_Data.csv", None)
+        .unwrap()
+        .remove(0);
+    let table = plate.table.as_ref().unwrap();
+    assert!(table.notes.iter().any(|n| n.contains("byte-order mark")));
+    assert_eq!(table.guess.layout, QpcrTableLayout::PerReplicate);
+    assert_eq!(table.guess.replicates, None);
+    assert!(plate.wells.is_empty(), "no wells before the answer");
+    let mut answer: QpcrTableAnswer = table.guess.clone();
+    answer.replicates = Some(QpcrReplicates::Experiments);
+    for c in &mut answer.columns {
+        if c.name == "Cell" {
+            c.role = QpcrColumnRole::Group;
+        }
+    }
+    let wells = table_wells(&path, None, &answer).unwrap();
+    assert_eq!(wells.len(), 36);
+    assert_eq!(wells[0].sample, "WT siNC Repeat 1");
+    assert_eq!(wells[0].target, "VAPA");
+    assert_eq!(wells[0].experiment.as_deref(), Some("Repeat 1"));
+    // Each experiment's sample has the three wells of its rows.
+    assert_eq!(
+        wells
+            .iter()
+            .filter(|w| w.sample == "WT siNC Repeat 1")
+            .count(),
+        3
+    );
+}
