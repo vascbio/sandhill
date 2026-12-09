@@ -3166,6 +3166,16 @@ warnings first. Every Cq keeps the number the file holds; the app shows
 it rounded half up (`qpcr_half_up`), and `results/qpcr/wells.tsv` keeps
 every digit.
 
+`GuidedQpcr.calibration` ties each gene's later plates to the first
+plate holding it, by two or more samples run on both (Q1161): each entry
+has the `target`, the `plate` moved, the plate it is tied to (`against`),
+the `shared` samples with their mean Cq on each, the `offset` (their
+mean difference, cycles) and the `spread` between them (told above 0.5).
+The offsets are taken off those plates' wells of the gene in every sum
+behind Reference genes and the fold changes, unless `edits.no_calibration`
+switches it off; the wells keep the machine's Cq. Your plates writes
+`results/qpcr/calibration.tsv` (each shared sample and the offset).
+
 `GuidedQpcr.references` holds each reference gene's mean Cq, its shift
 against the others between each group and `reference_group` (cycles),
 geNorm's M (with three or more), whether it is used and whether it

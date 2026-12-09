@@ -7,6 +7,7 @@
 //! runs R: Compare groups' tests and every figure are drawn in the
 //! project's R session (`assets/quick/qpcr.R`).
 
+mod calibrate;
 mod checks;
 mod expression;
 mod read;

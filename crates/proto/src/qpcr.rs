@@ -10,6 +10,12 @@ use crate::{GuidedCheck, ImageComparison, ImageSamples};
 
 /// Your plates' table of every well, as read and changed.
 pub const QPCR_WELLS: &str = "results/qpcr/wells.tsv";
+/// Calibrating between plates (Q1161): each gene's plates tied by the
+/// samples run on both.
+pub const QPCR_CALIBRATION: &str = "results/qpcr/calibration.tsv";
+/// Samples on both plates that disagree about the plates' difference by
+/// more than this many cycles are told (Q1161).
+pub const QPCR_CALIBRATION_SPREAD: f64 = 0.5;
 /// Your samples' table: each sample's factors.
 pub const QPCR_SAMPLE_GROUPS: &str = "results/qpcr/sample-groups.tsv";
 /// Replicates and blanks: every well listed, with why.
@@ -382,6 +388,36 @@ pub struct QpcrEdits {
     /// isn't a plate (Not a Plate).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub set_aside: Vec<String>,
+    /// Calibrating between plates switched off (Q1161: on by default).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_calibration: bool,
+}
+
+/// One gene's plate tied to the first plate holding it, by the samples
+/// run on both (Juanjose, 2026-12-09, Q1161; Hellemans and others 2007,
+/// qBase's calibrators): their mean difference is taken off this plate's
+/// wells of the gene before anything is compared, unless switched off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrCalibration {
+    pub target: String,
+    /// The plate moved, and the first plate holding the gene.
+    pub plate: String,
+    pub against: String,
+    /// Each sample on both, with its mean Cq on each.
+    pub shared: Vec<QpcrShared>,
+    /// The samples' mean difference, `plate` less `against`, in cycles.
+    pub offset: f64,
+    /// The widest gap between two samples' differences.
+    pub spread: f64,
+}
+
+/// A sample on two plates: its mean Cq on the first plate holding the
+/// gene, and on the plate tied to it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrShared {
+    pub sample: String,
+    pub against: f64,
+    pub plate: f64,
 }
 
 /// Wells that may hold another target (Q1053): a sample with more wells
@@ -672,6 +708,10 @@ pub struct GuidedQpcr {
     /// Reference genes (phase 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub references: Option<QpcrReferences>,
+    /// Each gene's plates tied together (Q1161), whether or not switched
+    /// on (`edits.no_calibration`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calibration: Vec<QpcrCalibration>,
 }
 
 /// The warning that stays with one reference gene, in Reference genes,

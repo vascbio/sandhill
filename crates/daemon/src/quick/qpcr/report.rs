@@ -15,6 +15,40 @@ use super::checks::plate_name;
 use super::record::and_list;
 use super::reference::efficiency_words;
 
+/// Calibrating between plates (Q1161), for the methods: empty when no
+/// gene's plates were tied.
+fn calibration_words(qpcr: &GuidedQpcr) -> String {
+    if qpcr.calibration.is_empty() {
+        return String::new();
+    }
+    let ties: Vec<String> = qpcr
+        .calibration
+        .iter()
+        .map(|c| {
+            format!(
+                "{}, {} {} cycles {} than {} by {} samples",
+                c.target,
+                plate_name(&qpcr.plates, &c.plate).to_lowercase(),
+                qpcr_half_up(c.offset.abs(), 2),
+                if c.offset >= 0.0 { "later" } else { "earlier" },
+                plate_name(&qpcr.plates, &c.against).to_lowercase(),
+                c.shared.len()
+            )
+        })
+        .collect();
+    if qpcr.edits.no_calibration {
+        format!(
+            " Some genes' wells were on more than one plate, and the samples run on both showed the plates' difference ({}); calibrating between plates was switched off, so it was not taken off.",
+            ties.join("; ")
+        )
+    } else {
+        format!(
+            " Where a gene's wells were on more than one plate, each later plate was calibrated to the first by the mean Cq difference of the samples run on both, as qBase does with inter-run calibrators ({}).",
+            ties.join("; ")
+        )
+    }
+}
+
 /// What each step does, under its heading.
 pub(crate) fn explanation(id: GuidedStepId) -> Option<&'static str> {
     Some(match id {
@@ -160,6 +194,7 @@ pub(crate) fn methods(analysis: &GuidedAnalysis) -> Option<String> {
         ));
     }
     text.push_str(&format!(" {}", left_out_words(qpcr)));
+    text.push_str(&calibration_words(qpcr));
     text.push_str(&format!(
         " Amplification efficiency: {}.",
         efficiency_words(qpcr)

@@ -203,6 +203,11 @@ impl Workbench {
         );
     }
 
+    /// Calibrating between plates on or off (Q1161).
+    pub fn qpcr_calibrate(&self, on: bool) {
+        self.qpcr_save_edits(move |edits| edits.no_calibration = !on);
+    }
+
     /// Swap Sample and Target (true) or Keep Them as Read (false), on
     /// every plate that waits for it (Q1044).
     pub fn qpcr_swap(&self, swap: bool) {

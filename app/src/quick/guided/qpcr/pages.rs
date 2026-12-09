@@ -1097,6 +1097,7 @@ pub fn plates_body(page: &Page, d: &Do) -> View {
         }
     }
     results = results.children(changes(page, d));
+    results = results.children(calibration_view(page, d));
     let mut notes = column()
         .gap(px(look::GAP_6))
         .child(notes_head(&q.plate_checks));
@@ -1132,6 +1133,108 @@ pub fn plates_body(page: &Page, d: &Do) -> View {
         .child(numbers)
         .child(look_at_note("the plate should look the way you pipetted it: each target where you put it, the blanks where you put them, and no well that should be empty holding a number."));
     split(page.wide, head, results, notes)
+}
+
+/// Calibrating between plates (Q1161): each gene's later plate tied to
+/// its first by the samples on both, with On and Off.
+fn calibration_view(page: &Page, d: &Do) -> Option<View> {
+    let q = page.qpcr;
+    if q.calibration.is_empty() {
+        return None;
+    }
+    let name = |id: &str| {
+        q.plates
+            .iter()
+            .position(|p| p.id == id)
+            .map_or_else(|| id.to_string(), |i| format!("plate {}", i + 1))
+    };
+    let on = !q.edits.no_calibration;
+    let (calibrate, leave) = (
+        d.act(|wb| wb.qpcr_calibrate(true)),
+        d.act(|wb| wb.qpcr_calibrate(false)),
+    );
+    let mut shared: Vec<String> = Vec::new();
+    for c in &q.calibration {
+        for s in &c.shared {
+            if !shared.contains(&s.sample) {
+                shared.push(s.sample.clone());
+            }
+        }
+    }
+    let mut table = table_box().w_full().max_w(px(1000.0)).child(
+        table_row(true, false)
+            .child(cell(Some(110.0), bold("Target")))
+            .child(cell(None, bold("Shared sample")))
+            .child(cell(Some(130.0), bold("Mean Cq, first")))
+            .child(cell(Some(130.0), bold("Mean Cq, later")))
+            .child(cell(Some(130.0), bold("Later − first"))),
+    );
+    for c in &q.calibration {
+        for (i, s) in c.shared.iter().enumerate() {
+            table = table.child(
+                table_row(false, false)
+                    .child(cell(
+                        Some(110.0),
+                        t(if i == 0 {
+                            c.target.clone()
+                        } else {
+                            String::new()
+                        }),
+                    ))
+                    .child(cell(None, t(s.sample.clone())))
+                    .child(cell(Some(130.0), t(qpcr_half_up(s.against, 2))))
+                    .child(cell(Some(130.0), t(qpcr_half_up(s.plate, 2))))
+                    .child(cell(Some(130.0), t(format!("{:+.2}", s.plate - s.against)))),
+            );
+        }
+        table = table.child(
+            table_row(false, false)
+                .child(cell(Some(110.0), t(String::new())))
+                .child(cell(
+                    None,
+                    muted(format!(
+                        "{} against {}: {} by",
+                        upper(&name(&c.plate)),
+                        name(&c.against),
+                        if c.offset >= 0.0 { "later" } else { "earlier" }
+                    )),
+                ))
+                .child(cell(Some(130.0), t(String::new())))
+                .child(cell(Some(130.0), t(String::new())))
+                .child(cell(Some(130.0), bold(qpcr_half_up(c.offset.abs(), 2)))),
+        );
+    }
+    Some(
+        column()
+            .gap(px(look::GAP_6))
+            .test_id("qpcr-calibration")
+            .child(bold("Calibrating between plates"))
+            .child(prose("A gene on more than one plate is compared across plates. Samples run on both show the plates’ own difference, which is taken off the later plate’s wells of that gene before anything is compared. The wells keep the Cq the machine wrote."))
+            .child(
+                row()
+                    .gap(px(look::GAP_8))
+                    .items_center()
+                    .child(t("Calibrate between plates"))
+                    .child(
+                        row()
+                            .gap(px(look::GAP_2))
+                            .child(pill("On", on, move || calibrate()))
+                            .child(pill("Off", !on, move || leave())),
+                    )
+                    .child(muted(format!(
+                        "Shared samples, found by name on both plates: {}.",
+                        shared.join(", ")
+                    ))),
+            )
+            .child(table),
+    )
+}
+
+fn upper(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 pub fn plates_footer(page: &Page, d: &Do) -> View {

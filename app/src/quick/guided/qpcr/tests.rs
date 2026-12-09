@@ -212,6 +212,41 @@ fn texts_with(
     app.screen().texts().iter().map(|t| t.to_string()).collect()
 }
 
+/// Q1161: a gene tied between two plates shows under the plate, with On
+/// and Off and the shared samples' Cq; switched off, Off is the one on.
+#[test]
+fn calibrating_between_plates_shows_its_samples_and_switch() {
+    let mut q = swapped_record();
+    q.calibration = vec![sandhill_proto::QpcrCalibration {
+        target: "KLK3".into(),
+        plate: q.plates[1].id.clone(),
+        against: q.plates[0].id.clone(),
+        shared: vec![
+            sandhill_proto::QpcrShared {
+                sample: "Veh_1".into(),
+                against: 28.02,
+                plate: 28.41,
+            },
+            sandhill_proto::QpcrShared {
+                sample: "R1881_1".into(),
+                against: 23.10,
+                plate: 23.44,
+            },
+        ],
+        offset: 0.365,
+        spread: 0.05,
+    }];
+    let texts = texts(q, |_| {}, GuidedStepId::Plates, "id:qpcr-calibration");
+    let has = |s: &str| texts.iter().any(|t| t.contains(s));
+    assert!(has("Calibrating between plates"));
+    assert!(has("Calibrate between plates") && has("On") && has("Off"));
+    assert!(has(
+        "Shared samples, found by name on both plates: Veh_1, R1881_1."
+    ));
+    assert!(has("28.02") && has("28.41") && has("+0.39"));
+    assert!(has("Plate 2 against plate 1: later by") && has("0.37"));
+}
+
 #[test]
 fn your_plates_asks_about_the_swap_and_continue_waits() {
     let texts = texts(

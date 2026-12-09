@@ -13,7 +13,7 @@ use sandhill_proto::*;
 
 use super::super::guided;
 use super::checks::{self, MELT, median, plate_name};
-use super::{read, standards};
+use super::{calibrate, read, standards};
 
 /// Folders below the chosen one that are looked through.
 const DEPTH: usize = 6;
@@ -292,6 +292,7 @@ fn rebuild(base: &Path, qpcr: &mut GuidedQpcr) -> Result<Changed> {
     let merged = one_spelling(&mut plates, &changed);
     qpcr.plates = plates;
     qpcr.other_targets = other_targets(qpcr);
+    qpcr.calibration = calibrate::tie(qpcr);
     qpcr.plate_checks = plate_checks(qpcr, &merged);
     qpcr.waiting = waiting(qpcr);
     update_targets(qpcr);
@@ -703,12 +704,46 @@ fn plate_checks(qpcr: &GuidedQpcr, merged: &[(String, Vec<String>)]) -> Vec<Guid
                 "{target}'s samples are on {}, and no sample is on more than one to tie them together. Differences between the plates then fall between the samples being compared.",
                 plates_list(qpcr, &ids)
             )));
+        } else if shared < calibrate::FEWEST {
+            warnings.push(warn(format!(
+                "{target}'s samples are on {}, and only 1 sample is on more than one. Calibrating between plates needs {} on both, so the plates' difference stays between the samples being compared.",
+                plates_list(qpcr, &ids),
+                calibrate::FEWEST
+            )));
         } else {
             passes.push(pass(format!(
-                "{target}'s samples are on {}, tied together by {shared} {} on more than one.",
-                plates_list(qpcr, &ids),
-                if shared == 1 { "sample" } else { "samples" }
+                "{target}'s samples are on {}, tied together by {shared} samples on more than one.",
+                plates_list(qpcr, &ids)
             )));
+        }
+        for c in qpcr.calibration.iter().filter(|c| c.target == **target) {
+            let (plate, against) = (
+                plates_list(qpcr, &[c.plate.as_str()]),
+                plates_list(qpcr, &[c.against.as_str()]),
+            );
+            let mut shift = format!(
+                "{plate} runs {} than {against} for {target}, by {} cycles",
+                if c.offset >= 0.0 { "later" } else { "earlier" },
+                qpcr_half_up(c.offset.abs(), 2)
+            );
+            shift[..1].make_ascii_uppercase();
+            if qpcr.edits.no_calibration {
+                passes.push(pass(format!(
+                    "{shift}, by the {} samples on both. Calibrating between plates is off, so that difference stays in.",
+                    c.shared.len()
+                )));
+            } else {
+                passes.push(pass(format!(
+                    "{shift}, by the {} samples on both: it is taken off {plate}'s {target} wells before anything is compared.",
+                    c.shared.len()
+                )));
+            }
+            if c.spread > QPCR_CALIBRATION_SPREAD {
+                warnings.push(warn(format!(
+                    "{target}: the samples on both {plate} and {against} disagree about the plates' difference by up to {} cycles. Look at their wells before trusting the calibration.",
+                    qpcr_half_up(c.spread, 2)
+                )));
+            }
         }
     }
     if even && !wells_of.is_empty() {
@@ -1137,7 +1172,9 @@ fn data(project: &Path) -> PathBuf {
 }
 
 pub(super) fn advance(project: &Path, mut analysis: GuidedAnalysis) -> Result<GuidedQpcr> {
-    qpcr_mut(&mut analysis).revision += 1;
+    let qpcr = qpcr_mut(&mut analysis);
+    qpcr.calibration = calibrate::tie(qpcr);
+    qpcr.revision += 1;
     guided::save_record(project, &analysis)?;
     Ok(*analysis.qpcr.expect("read RT-qPCR analysis"))
 }
@@ -1190,8 +1227,12 @@ pub(crate) fn save_plates(
         .any(|c| c.outcome == GuidedOutcome::Warning);
     let checks = qpcr.plate_checks.clone();
     let summary = plates_summary(qpcr);
+    let tied = !qpcr.calibration.is_empty();
     let step = &mut analysis.steps[at];
     step.outputs = vec![QPCR_WELLS.into()];
+    if tied {
+        step.outputs.push(QPCR_CALIBRATION.into());
+    }
     step.checks = checks;
     step.sentence = Some(summary);
     if confirm {
@@ -1569,7 +1610,59 @@ pub(super) fn number(x: Option<f64>) -> String {
     x.map(|x| format!("{x}")).unwrap_or_default()
 }
 
+/// `calibration.tsv`: each sample on two plates, its mean Cq on each,
+/// and each plate's offset (Q1161); removed when no gene is tied.
+fn write_calibration(project: &Path, qpcr: &GuidedQpcr) -> Result<()> {
+    let file = project.join(QPCR_CALIBRATION);
+    if qpcr.calibration.is_empty() {
+        if file.exists() {
+            fs::remove_file(&file)
+                .with_context(|| format!("Could not remove {QPCR_CALIBRATION}"))?;
+        }
+        return Ok(());
+    }
+    let name = |id: &str| plate_name(&qpcr.plates, id);
+    let mut rows = Vec::new();
+    for c in &qpcr.calibration {
+        for s in &c.shared {
+            rows.push(vec![
+                c.target.clone(),
+                name(&c.plate),
+                name(&c.against),
+                s.sample.clone(),
+                number(Some(s.against)),
+                number(Some(s.plate)),
+                number(Some(s.plate - s.against)),
+                number(Some(c.offset)),
+                if qpcr.edits.no_calibration {
+                    "no"
+                } else {
+                    "yes"
+                }
+                .into(),
+            ]);
+        }
+    }
+    write_table(
+        project,
+        QPCR_CALIBRATION,
+        &[
+            "target",
+            "plate",
+            "tied_to",
+            "sample",
+            "mean_cq_tied_to",
+            "mean_cq_plate",
+            "difference",
+            "plate_offset",
+            "taken_off",
+        ],
+        rows,
+    )
+}
+
 fn write_wells(project: &Path, qpcr: &GuidedQpcr, changed: &Changed) -> Result<()> {
+    write_calibration(project, qpcr)?;
     let out: HashMap<(&str, &str), &str> = qpcr
         .left_out
         .iter()

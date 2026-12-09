@@ -543,3 +543,145 @@ async fn plates_swapped_another_target_targets_samples_and_wells() {
         GuidedStatus::OutOfDate
     );
 }
+
+/// One CFX plate in the usual orientation (the gene in Target, the sample
+/// in Sample), three wells a sample and gene: `samples` with each gene's
+/// base Cq, moved by `later` cycles for the whole plate.
+fn named_plate(folder: &Path, name: &str, samples: &[(&str, f64)], later: [(&str, f64); 2]) {
+    let mut cq = String::from(
+        ",Well,Fluor,Target,Content,Sample,Biological Set Name,Cq,Cq Mean,Cq Std. Dev,Starting Quantity (SQ)\n",
+    );
+    for (g, (gene, by)) in later.iter().enumerate() {
+        let gene_base = if *gene == "GAPDH" { -7.0 } else { 0.0 };
+        for (col, (sample, base)) in samples.iter().enumerate() {
+            for row in 0..3u8 {
+                let well = format!("{}{:02}", (b'A' + 3 * g as u8 + row) as char, col + 1);
+                let value = base + gene_base + by + f64::from(row) * 0.02;
+                cq.push_str(&format!(
+                    ",{well},SYBR,{gene},Unkn-{},{sample},,{value:.2},,,\n",
+                    col + 1
+                ));
+            }
+        }
+        cq.push_str(&format!(",G{:02},SYBR,{gene},NTC,,,NaN,,,\n", g + 1));
+    }
+    fs::write(
+        folder.join(format!("{name} -  Quantification Cq Results.csv")),
+        cq,
+    )
+    .unwrap();
+}
+
+/// Q1161: KLK3 and GAPDH each on two plates, Veh_1 and R1881_1 on both,
+/// plate 2 planted 0.4 cycles later for KLK3 and 0.2 for GAPDH. Your
+/// plates ties them, says so, and writes calibration.tsv; switched off,
+/// it says the difference stays in.
+#[tokio::test]
+async fn a_gene_on_two_plates_is_calibrated_by_the_samples_on_both() {
+    let root = common::tempdir().unwrap();
+    let exports = root.path().join("exports");
+    fs::create_dir(&exports).unwrap();
+    named_plate(
+        &exports,
+        "plate1",
+        &[
+            ("Veh_1", 28.0),
+            ("Veh_2", 28.2),
+            ("R1881_1", 23.1),
+            ("R1881_2", 23.3),
+        ],
+        [("KLK3", 0.0), ("GAPDH", 0.0)],
+    );
+    named_plate(
+        &exports,
+        "plate2",
+        &[
+            ("Veh_1", 28.0),
+            ("Veh_3", 28.1),
+            ("R1881_1", 23.1),
+            ("R1881_3", 23.2),
+        ],
+        [("KLK3", 0.4), ("GAPDH", 0.2)],
+    );
+    let (client, _child) = daemon(root.path()).await;
+    let parent = root.path().join("analyses");
+    fs::create_dir(&parent).unwrap();
+    let project: String = client
+        .call(Call::CreateQpcr {
+            parent: parent.to_string_lossy().into_owned(),
+            name: "Two plates".into(),
+            folder: exports.to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap();
+    let qpcr: GuidedQpcr = client
+        .call(Call::ReadQpcr {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    let by: Vec<(&str, f64, usize)> = qpcr
+        .calibration
+        .iter()
+        .map(|c| (c.target.as_str(), c.offset, c.shared.len()))
+        .collect();
+    assert_eq!(by.len(), 2, "{by:?}");
+    let offset = |gene: &str| by.iter().find(|b| b.0 == gene).unwrap().1;
+    assert!((offset("KLK3") - 0.4).abs() < 1e-6, "{by:?}");
+    assert!((offset("GAPDH") - 0.2).abs() < 1e-6, "{by:?}");
+    assert!(by.iter().all(|b| b.2 == 2));
+    let said = |q: &GuidedQpcr, words: &str| q.plate_checks.iter().any(|c| c.text.contains(words));
+    assert!(
+        said(
+            &qpcr,
+            "Plate 2 runs later than plate 1 for KLK3, by 0.40 cycles, by the 2 samples on both: it is taken off plate 2's KLK3 wells"
+        ),
+        "{:?}",
+        qpcr.plate_checks
+    );
+    assert!(said(&qpcr, "tied together by 2 samples on more than one"));
+    // Your plates writes its tables when it is saved, as wells.tsv.
+    let qpcr: GuidedQpcr = client
+        .call(Call::SaveQpcrPlates {
+            project: project.clone(),
+            revision: qpcr.revision,
+            edits: qpcr.edits.clone(),
+            confirm: false,
+        })
+        .await
+        .unwrap();
+    let table = fs::read_to_string(Path::new(&project).join(QPCR_CALIBRATION)).unwrap();
+    assert!(
+        table.starts_with("target\tplate\ttied_to\tsample\t"),
+        "{table}"
+    );
+    assert_eq!(table.lines().count(), 5, "{table}");
+    assert!(
+        table.lines().skip(1).all(|l| l.ends_with("\tyes")),
+        "{table}"
+    );
+
+    // Switched off: the plates stay tied and shown, the difference stays in.
+    let qpcr: GuidedQpcr = client
+        .call(Call::SaveQpcrPlates {
+            project: project.clone(),
+            revision: qpcr.revision,
+            edits: QpcrEdits {
+                no_calibration: true,
+                ..qpcr.edits.clone()
+            },
+            confirm: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(qpcr.calibration.len(), 2);
+    assert!(said(
+        &qpcr,
+        "Calibrating between plates is off, so that difference stays in."
+    ));
+    let table = fs::read_to_string(Path::new(&project).join(QPCR_CALIBRATION)).unwrap();
+    assert!(
+        table.lines().skip(1).all(|l| l.ends_with("\tno")),
+        "{table}"
+    );
+}

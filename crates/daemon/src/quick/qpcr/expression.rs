@@ -184,6 +184,8 @@ impl Measured {
             }
         }
         let mut sums: BTreeMap<(String, String), (f64, u32)> = BTreeMap::new();
+        // Each gene's later plates moved onto its first (Q1161).
+        let moved = super::calibrate::offsets(qpcr);
         for u in used(&qpcr.plates, &qpcr.targets, &qpcr.samples, &qpcr.left_out) {
             let w = u.well;
             if w.role != QpcrRole::Sample
@@ -197,8 +199,12 @@ impl Measured {
             count.1 += 1;
             if let Some(cq) = w.cq {
                 count.0 += 1;
+                let by = moved
+                    .get(&(w.target.clone(), u.plate.id.clone()))
+                    .copied()
+                    .unwrap_or(0.0);
                 let sum = sums.entry(key).or_default();
-                sum.0 += cq;
+                sum.0 += cq - by;
                 sum.1 += 1;
             }
         }
