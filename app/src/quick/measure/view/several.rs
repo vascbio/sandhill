@@ -568,6 +568,20 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
         .map(|c| check(words::typographic(&c.text), true))
         .collect();
     let mut oks = Vec::new();
+    // Opened from a Guide (`p2-explore-from-guide`): its design came along.
+    let from = d.facts.from_guide.as_ref();
+    if from.is_some() {
+        oks.push(check(
+            format!(
+                "Opened from the Guide with its design: the groups, what one row is, the control and {}. Change any of them in What we know; the Guide keeps its own.",
+                match outcome.spec.compare_as {
+                    CompareAs::Ratios => "ratios",
+                    CompareAs::Differences => "differences",
+                }
+            ),
+            false,
+        ));
+    }
     let how = match outcome.spec.compare_as {
         CompareAs::Ratios => "as ratios",
         CompareAs::Differences => "as measured",
@@ -638,9 +652,28 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
         .iter()
         .filter(|c| c.p_across.is_some_and(|p| p >= 0.05))
         .count();
-    let look_at = format!(
-        "each panel’s own axis: the measures can differ a hundredfold, so each is drawn on its own scale. {not_told} of the {m} comparisons cannot be told from {control} once the {n} measures are counted."
-    );
+    if from.is_some() {
+        let mut names: Vec<String> = Vec::new();
+        for g in &outcome.groups {
+            if !names.contains(&g.group) {
+                names.push(g.group.clone());
+            }
+        }
+        oks.push(check(
+            format!(
+                "The colours are the Guide’s project’s: {} look the same here as in the Guide’s figures.",
+                words::list(&names)
+            ),
+            false,
+        ));
+    }
+    let look_at = if from.is_some() {
+        "Change…: a rank test, every pair, or another figure, without touching the Guide. Save Session… keeps this session inside the Guide’s project folder, beside its results.".to_string()
+    } else {
+        format!(
+            "each panel’s own axis: the measures can differ a hundredfold, so each is drawn on its own scale. {not_told} of the {m} comparisons cannot be told from {control} once the {n} measures are counted."
+        )
+    };
     Some(notes(warnings, oks, Some(look_at)))
 }
 

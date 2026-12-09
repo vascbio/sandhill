@@ -63,7 +63,12 @@ pub fn figure_name(file: &str, facts: &MeasureFacts) -> String {
             .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
         let mut letters = stem.chars();
         if let (false, Some(first)) = (own, letters.next()) {
-            return format!("{}{} by group", first.to_uppercase(), letters.as_str());
+            // "relative-expression.tsv": "Relative expression by group".
+            return format!(
+                "{}{} by group",
+                first.to_uppercase(),
+                letters.as_str().replace(['-', '_'], " ")
+            );
         }
     }
     figure_label(facts)

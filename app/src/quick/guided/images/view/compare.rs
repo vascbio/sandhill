@@ -805,6 +805,13 @@ fn results(
     if let Some(table) = done.explore_table.clone() {
         let paired = page.imaging.samples.batch_factor.is_some();
         let control = control_group(page);
+        let colours = done.explore_colours.clone();
+        let unit = match page.imaging.samples.unit {
+            Some(sandhill_proto::ImageSampleUnit::Person) => "person",
+            Some(sandhill_proto::ImageSampleUnit::Animal) => "animal",
+            Some(sandhill_proto::ImageSampleUnit::IndependentExperiment) => "experiment",
+            None => "sample",
+        };
         let explore = a.cells.act(move |wb| {
             let Some(project) = wb.project_path() else {
                 return;
@@ -817,10 +824,16 @@ fn results(
                 sandhill_proto::OneRowIs::Sample
             }));
             facts.control = control.clone().map(sandhill_proto::Known::told);
+            facts.values_name = Some(sandhill_proto::Known::told(format!(
+                "Per {unit}, its fields pooled"
+            )));
+            facts.options.colours = colours.clone();
             facts.from_guide = Some(sandhill_proto::FromGuide {
                 guide: "image".into(),
                 project: name,
                 folder: project.clone(),
+                groups_from: "Your samples".into(),
+                measures_from: "Compare groups".into(),
             });
             wb.explore_from_guide(format!("{project}/{table}"), facts);
         });

@@ -1387,7 +1387,7 @@ fn compared_three_groups_read_one_line_a_measure_and_explore() {
              "sentence": "CD31+ cells: C is 1 percentage point above A (95% interval -3 to 5; p = 0.4).", "measure": "positive_1"},
         ],
         "samples_table": "results/tables/image-compare-1/samples.csv",
-        "explore_table": "results/tables/image-compare-1/explore.tsv",
+        "explore_table": "results/tables/image-compare-1/measures-per-sample.tsv",
         "selected_measures": ["positive_1"],
         "comparison": {"test": "automatic", "adjustment": "holm", "min_fields": 2, "min_cells": 100},
     });

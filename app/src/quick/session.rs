@@ -131,6 +131,7 @@ impl Workbench {
         self.update_quick(|quick| {
             for table in tables {
                 merge(&mut quick.card, &table);
+                apply_guide(quick);
                 quick.tables.retain(|t| t.name != table.name);
                 if table.rows > 0 {
                     made.push(table.name.clone());
@@ -140,6 +141,16 @@ impl Workbench {
         });
         self.quick_save_card();
         made
+    }
+
+    /// Applies a Guide's design to its table once the table is on the card
+    /// (`apply_guide`), and saves the card.
+    pub fn quick_apply_guide(&self) {
+        let mut applied = false;
+        self.update_quick(|q| applied = apply_guide(q));
+        if applied {
+            self.quick_save_card();
+        }
     }
 
     /// Runs `requests` one after another in the session's R, then `done`
@@ -382,18 +393,9 @@ impl Workbench {
             }
             // A session a Guide's Explore This Table started: its table is
             // measurements by group with the Guide's design (Q1150).
-            if let Some((file, facts)) = crate::quick::welcome::take_pending_guide(&project) {
-                wb.update_quick(|q| {
-                    if let Some(t) = q.card.tables.iter_mut().find(|t| t.file.ends_with(&file)) {
-                        t.kind = sandhill_proto::Known::told(
-                            sandhill_proto::QuickTableKind::Measurements,
-                        );
-                        t.question = None;
-                        t.measure = Some(facts);
-                        q.shown = Some(t.name.clone());
-                    }
-                });
-                wb.quick_save_card();
+            if let Some(pending) = crate::quick::welcome::take_pending_guide(&project) {
+                wb.update_quick(|q| q.pending_guide = Some(pending));
+                wb.quick_apply_guide();
             }
             // A guided analysis's record, and where its linked inputs are.
             if let Some(analysis) = analysis {
@@ -1723,6 +1725,16 @@ impl Workbench {
             if let Some(kept) = &quick.card.kept {
                 return crate::panes::files::names::base_name(kept).to_string();
             }
+            // Opened by a Guide's Explore This Table: "From LNCaP R1881 qPCR".
+            if quick.card.scratch
+                && let Some(g) = quick
+                    .card
+                    .tables
+                    .iter()
+                    .find_map(|t| t.measure.as_ref()?.from_guide.as_ref())
+            {
+                return format!("From {}", g.project);
+            }
             if quick.card.scratch
                 && let Some(first) = quick.card.sources.first()
             {
@@ -1783,12 +1795,23 @@ impl Workbench {
             inputs.keep_name.set(name);
         }
         self.update_quick(|quick| {
-            let parent = quick
+            // A table from a Guide's Explore This Table is kept in the
+            // Guide's project folder (Q1150).
+            let guide = quick
                 .card
-                .sources
-                .first()
-                .and_then(|s| std::path::Path::new(s).parent())
-                .map(|p| p.to_string_lossy().into_owned())
+                .tables
+                .iter()
+                .find_map(|t| t.measure.as_ref()?.from_guide.as_ref())
+                .map(|g| g.folder.clone());
+            let parent = guide
+                .or_else(|| {
+                    quick
+                        .card
+                        .sources
+                        .first()
+                        .and_then(|s| std::path::Path::new(s).parent())
+                        .map(|p| p.to_string_lossy().into_owned())
+                })
                 .or_else(|| std::env::var("HOME").ok())
                 .unwrap_or_default();
             quick.keeping = Some(Keeping {
@@ -2039,5 +2062,66 @@ mod own_files_tests {
         assert!(super::guided_own_file(sandhill_proto::READS_SHEET));
         assert!(!super::guided_own_file("counts.csv"));
         assert!(!super::guided_own_file("results/methods.txt"));
+    }
+}
+
+/// A Guide's Explore This Table (Q1150): once its table is on the card, the
+/// table is measurements by group with the Guide's design, and shown.
+/// Whether it was applied now.
+fn apply_guide(q: &mut Quick) -> bool {
+    let Some((file, _)) = &q.pending_guide else {
+        return false;
+    };
+    let Some(ix) = q
+        .card
+        .tables
+        .iter()
+        .position(|t| t.file.ends_with(file.as_str()))
+    else {
+        return false;
+    };
+    let Some((_, facts)) = q.pending_guide.take() else {
+        return false;
+    };
+    let t = &mut q.card.tables[ix];
+    t.kind = sandhill_proto::Known::told(sandhill_proto::QuickTableKind::Measurements);
+    t.question = None;
+    t.measure = Some(facts);
+    q.shown = Some(t.name.clone());
+    true
+}
+
+#[cfg(test)]
+mod guide_tests {
+    use super::*;
+
+    /// The design waits for its table: applied once the table is on the
+    /// card, never to another table, and only once.
+    #[test]
+    fn a_guides_design_waits_for_its_table() {
+        let mut q = Quick::default();
+        let mut facts = sandhill_proto::MeasureFacts::new(Vec::new(), true, false);
+        facts.from_guide = Some(sandhill_proto::FromGuide {
+            guide: "image".into(),
+            ..Default::default()
+        });
+        q.pending_guide = Some(("measures-per-sample.tsv".into(), facts));
+        assert!(!apply_guide(&mut q));
+        let table = |file: &str| {
+            QuickCardTable {
+            name: file.trim_end_matches(".tsv").into(),
+            file: file.into(),
+            ..serde_json::from_value(serde_json::json!({"name": "", "file": "", "kind": {"value": "unknown", "from": "found"}})).unwrap()
+        }
+        };
+        q.card.tables.push(table("other.tsv"));
+        assert!(!apply_guide(&mut q));
+        q.card.tables.push(table("measures-per-sample.tsv"));
+        assert!(apply_guide(&mut q));
+        let t = &q.card.tables[1];
+        assert_eq!(t.kind.value, sandhill_proto::QuickTableKind::Measurements);
+        assert!(t.measure.as_ref().is_some_and(|m| m.from_guide.is_some()));
+        assert!(q.card.tables[0].measure.is_none());
+        assert!(q.pending_guide.is_none() && !apply_guide(&mut q));
     }
 }

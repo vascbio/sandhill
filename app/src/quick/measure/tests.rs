@@ -1106,13 +1106,14 @@ fn a_table_from_a_guide_says_so_and_opens_the_guide() {
         guide: "image".into(),
         project: "Prostate IF".into(),
         folder: "/projects/prostate-if".into(),
+        ..Default::default()
     });
     let mut d = read_in(f);
-    d.file = "explore.tsv".into();
+    d.file = "measures-per-sample.tsv".into();
     let shown = texts(Drawn::new(d, grid));
     for want in [
         "From Prostate IF · Compare groups",
-        "The Guide’s samples, one column for each measure, read from explore.tsv. What you change here stays here: the Guide’s own result is not touched.",
+        "The Guide’s samples, one column for each measure, read from measures-per-sample.tsv. What you change here stays here: the Guide’s own result is not touched.",
         "Open the Guide",
         "Your numbers",
     ] {
@@ -1120,6 +1121,64 @@ fn a_table_from_a_guide_says_so_and_opens_the_guide() {
     }
     let (grid, f) = cytokines(true);
     lacks(&texts(Drawn::new(read_in(f), grid)), "Open the Guide");
+}
+
+/// The real path of Explore This Table: the image Guide's own file (as
+/// `compare.R` writes it) read into a grid, the facts the Guide sends,
+/// then what reading the cells runs. The Guide's answers stay told and
+/// nothing is left to ask before the test.
+#[test]
+fn the_image_guides_table_reads_ready_with_its_design() {
+    let file = "Sample\tExperiment\tGroup\tKi-67-positive cells\tAR-positive cells
+S01\tBlock-1\tA\t20.3333333333333\t23
+S02\tBlock-1\tB\t35.3333333333333\t52.1666666666667
+S03\tBlock-1\tC\t22.1666666666667\t22.5
+S04\tBlock-2\tA\t16.6666666666667\t21.8333333333333
+S05\tBlock-2\tB\t30.3333333333333\t51
+S06\tBlock-2\tC\t18.6666666666667\t22.8333333333333
+S07\tBlock-3\tA\t18.8333333333333\t25.3333333333333
+S08\tBlock-3\tB\t32\t55.8333333333333
+S09\tBlock-3\tC\t22\t27.8333333333333";
+    let rows: Vec<Vec<String>> = file
+        .lines()
+        .map(|l| l.split('\t').map(str::to_string).collect())
+        .collect();
+    let grid = super::session::grid_of_cells(&rows);
+    // As the image Guide's Explore This Table sends them.
+    let mut f = MeasureFacts::new(Vec::new(), true, false);
+    f.one_row_is = Some(Known::told(OneRowIs::Experiment));
+    f.control = Some(Known::told("A".into()));
+    f.values_name = Some(Known::told("Per sample, its fields pooled".into()));
+    f.options.colours = [("A", "#E64B35"), ("B", "#4DBBD5"), ("C", "#00A087")]
+        .iter()
+        .map(|(g, c)| (g.to_string(), c.to_string()))
+        .collect();
+    f.from_guide = Some(sandhill_proto::FromGuide {
+        guide: "image".into(),
+        project: "LNCaP AR and Ki-67".into(),
+        folder: "/projects/lncap".into(),
+        groups_from: "Your samples".into(),
+        measures_from: "Compare groups".into(),
+    });
+    spec::follow(&mut f, &Grid::new(0, 0), &grid);
+    let several = f.several.clone().expect("read as several measures");
+    assert_eq!(
+        several.measures,
+        ["Ki-67-positive cells", "AR-positive cells"]
+    );
+    assert_eq!(several.group_column, "Group");
+    assert_eq!(several.block_column.as_deref(), Some("Experiment"));
+    assert_eq!(f.one_row_is, Some(Known::told(OneRowIs::Experiment)));
+    assert_eq!(f.control, Some(Known::told("A".into())));
+    assert!(f.from_guide.is_some() && f.options.colours.len() == 3);
+    assert_eq!(spec::waiting(&f, &grid), None);
+    let spec = spec::compare_spec("measures-per-sample.tsv", &f, &grid, "0.1.0").unwrap();
+    assert_eq!(spec.control.as_deref(), Some("A"));
+    assert_eq!(spec.options.colours.len(), 3);
+    assert_eq!(
+        spec::figure_name("measures-per-sample.tsv", &f),
+        "Measures per sample by group"
+    );
 }
 
 #[test]

@@ -674,6 +674,8 @@ pub struct CompareFacts {
     /// The samples as a table of several measures, for Explore This Table
     /// (phase 2, Q1150).
     pub explore_table: Option<String>,
+    /// The groups' colours in this Guide's figures, carried into Explore.
+    pub explore_colours: BTreeMap<String, String>,
     pub selected_measures: Vec<String>,
     pub versions: BTreeMap<String, serde_json::Value>,
     pub bleed_through: Vec<Bleed>,

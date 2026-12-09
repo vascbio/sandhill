@@ -732,20 +732,27 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
     // Q1150): the design is the Guide's, and each fact says so.
     if let (Some(g), Some(s)) = (m.from_guide.as_ref(), several) {
         let from = format!("from the {} Guide", g.guide);
+        let said = |detail: &str| {
+            if detail.is_empty() {
+                from.clone()
+            } else {
+                format!("{from}: {detail}")
+            }
+        };
         let mut card = card
             .child(fact_said(
                 wb,
                 q,
                 Item::Groups,
                 "Groups",
-                known.then(|| (groups.join(", "), from.clone())),
+                known.then(|| (groups.join(", "), said(&g.groups_from))),
             ))
             .child(fact_said(
                 wb,
                 q,
                 Item::Groups,
                 "Measures",
-                Some((s.measures.join(", "), from.clone())),
+                Some((s.measures.join(", "), said(&g.measures_from))),
             ))
             .child(fact_said(
                 wb,
@@ -760,7 +767,11 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
                             }
                             _ => "A separate sample each time".to_string(),
                         },
-                        from.clone(),
+                        said(if s.block_column.is_some() {
+                            ""
+                        } else {
+                            "no blocks"
+                        }),
                     )
                 }),
             ));

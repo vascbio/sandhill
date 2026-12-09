@@ -410,7 +410,12 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
       wide[[s$labels[[k]] %||% k]] <- if (is_share(k)) 100 * v else v
     }
     wide <- wide[base$group %in% groups_whole, , drop = FALSE]
-    utils::write.table(wide, file.path(s$output, "explore.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+    utils::write.table(wide, file.path(s$output, "measures-per-sample.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+  }
+  # The groups' colours in this Guide's figures, so Explore draws the same.
+  explore_colours <- {
+    g <- groups_whole[groups_whole %in% design$group]
+    as.list(stats::setNames(as.character(palette(factor(g, levels = g))), g))
   }
   write.csv(tests, file.path(s$output,"comparisons.csv"), row.names = FALSE, na = "")
   dir.create(file.path(s$output,"prism"))
@@ -426,6 +431,6 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   versions <- sapply(c("ggplot2", "ggsci", "PubOmixR", "nlme", "mvtnorm"), function(pkg)
     if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else "absent")
   list(figures = I(figures), positive_figures = I(positive_figures), area_figures = I(area_figures), warnings = I(notes), tests = tests,
-       explore_table = if (file.exists(file.path(s$output, "explore.tsv"))) file.path(s$output, "explore.tsv") else NULL,
+       explore_colours = explore_colours,
        versions = as.list(c(R = as.character(getRversion()), versions)), measures = I(measured))
 }

@@ -275,6 +275,12 @@ pub struct FromGuide {
     /// The Guide's project's name and folder.
     pub project: String,
     pub folder: String,
+    /// Where in the Guide the groups and the measures were said ("Your
+    /// samples", "Targets"), for What we know; empty: not said.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub groups_from: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub measures_from: String,
 }
 
 /// What What we know holds for a measurements table.

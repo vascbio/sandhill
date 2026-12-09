@@ -302,6 +302,9 @@ pub struct Quick {
     pub ai_ready: bool,
     pub archive_picker: Option<ArchivePicker>,
     pub pending_counts: Option<QuickArchiveCounts>,
+    /// A Guide's Explore This Table: the table's file name and the design
+    /// the Guide filled in, applied once that table is read (Q1150).
+    pub pending_guide: Option<(String, sandhill_proto::MeasureFacts)>,
     /// The project's guided analysis (`quick::guided`), when it has one.
     pub analysis: Option<sandhill_proto::GuidedAnalysis>,
     /// A completed step and any edits waiting for the daemon to save them.

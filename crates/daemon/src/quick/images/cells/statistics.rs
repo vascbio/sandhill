@@ -670,7 +670,7 @@ pub(in super::super) fn compare(
     result["samples_table"] = json!(relative(project, &output.path().join("samples.csv"))?);
     result["comparisons_table"] = json!(relative(project, &output.path().join("comparisons.csv"))?);
     // Explore This Table's samples (Q1150), beside the Guide's tables.
-    let explore = output.path().join("explore.tsv");
+    let explore = output.path().join("measures-per-sample.tsv");
     result["explore_table"] = if explore.is_file() {
         files.push(relative(project, &explore)?);
         json!(relative(project, &explore)?)

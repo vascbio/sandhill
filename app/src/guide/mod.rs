@@ -548,13 +548,21 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
             .one_row_is
             .as_ref()
             .is_some_and(|k| k.value == sandhill_proto::OneRowIs::Experiment);
+        // Opened from a Guide (`p2-explore-from-guide`): "from LNCaP R1881
+        // qPCR", its rows the Guide's samples.
+        let from = m.from_guide.as_ref();
         let rows = if experiments && blocks > 0 {
             crate::quick::measure::words::plural(blocks, "experiment", "experiments")
+        } else if from.is_some() {
+            crate::quick::measure::words::plural(rows, "sample", "samples")
         } else {
             crate::quick::measure::words::plural(rows, "row", "rows")
         };
+        let what = from.map_or("measurements by group".to_string(), |g| {
+            format!("from {}", g.project)
+        });
         return Some(format!(
-            "Explore a Table · measurements by group · {measures}, {groups} groups, {rows} · on {device}"
+            "Explore a Table · {what} · {measures}, {groups} groups, {rows} · on {device}"
         ));
     }
     let rows = crate::quick::measure::words::plural(
