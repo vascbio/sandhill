@@ -886,3 +886,20 @@ fn files_named_1_and_2_are_read_as_two_samples_named_after_them() {
         ]
     );
 }
+
+/// LNCaP's groups came in name order, R1881 first, so "gained" would have
+/// meant more without hormone (Q1171).
+#[test]
+fn the_group_named_as_the_control_is_the_reference() {
+    let levels = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut lncap = levels(&["R1881", "Vehicle"]);
+    super::reference_first(&mut lncap);
+    assert_eq!(lncap, ["Vehicle", "R1881"]);
+    let mut dmso = levels(&["Enza", "R1881", "DMSO 0.1%"]);
+    super::reference_first(&mut dmso);
+    assert_eq!(dmso, ["DMSO 0.1%", "Enza", "R1881"]);
+    // No name says it: the order stays.
+    let mut cells = levels(&["K562", "GM12878"]);
+    super::reference_first(&mut cells);
+    assert_eq!(cells, ["K562", "GM12878"]);
+}

@@ -59,7 +59,8 @@ impl Workbench {
         else {
             return;
         };
-        let factor = sandhill_proto::QuickFactor::from_pairs(ATAC_GROUP.into(), pairs);
+        let mut factor = sandhill_proto::QuickFactor::from_pairs(ATAC_GROUP.into(), pairs);
+        super::reference_first(&mut factor.levels);
         self.update_quick(|q| q.card.factors = Some(sandhill_proto::Known::told(vec![factor])));
         self.quick_save_card();
     }

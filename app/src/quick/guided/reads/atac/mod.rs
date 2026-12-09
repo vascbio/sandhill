@@ -30,6 +30,20 @@ pub(crate) const QUALITY_PURPOSE: &str = "how good each sample’s library is";
 pub(crate) const CONFIRM_FIRST: &str = "Confirm the groups to continue.";
 pub(crate) const ONE_SAMPLE: &str = "With one sample there are no consensus regions, so no region counts or FRiP: the steps after Read quality need two or more samples with peaks. Start a new analysis with more samples to go on.";
 
+/// The group named as the control (Vehicle, Control, DMSO, Mock…) first,
+/// as the reference the others are compared with; else the order stays
+/// (Juanjose, 2026-12-09, Q1171). The same names Compare Groups guesses
+/// from; Levels… still changes it.
+pub(crate) fn reference_first(levels: &mut Vec<String>) {
+    if let Some((named, crate::quick::measure::guess::ControlWhy::Named)) =
+        crate::quick::measure::guess::control(levels)
+        && let Some(at) = levels.iter().position(|level| *level == named)
+    {
+        let level = levels.remove(at);
+        levels.insert(0, level);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct GroupField {
     pub sample: String,
