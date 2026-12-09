@@ -1676,3 +1676,18 @@ test chosen from the design, a figure with its marks).
   stops; "repeats of one sample" with nothing else says nothing can be
   tested and why; Change… shows the mixed model as not fitting until
   phase 2 extends the Statistics kit.
+- Phase 2's screens (Juanjose, 2026-12-09, Q1146–Q1153, as drawn in
+  `docs/design/ui/stats-graphs/p2-*.png`): the image Guide's bar is the
+  mean's 95% interval like every other figure (Q1146); across measures
+  Holm's adjusts every comparison together, in the image Guide too
+  (Q1147); the mixed model is nlme's, by REML with nlme's degrees of
+  freedom, wherever one is used (Q1148); Western blot's Compare groups
+  moves onto the engine with RT-qPCR's, its uneven blocks keeping the
+  seeded multivariate t (Q1149); Explore This Table opens a new Explore
+  session on the table the Guide writes, kept in the Guide's project
+  folder (Q1150); two things varied compares each column with the
+  control inside each row (Dunnett's), then Holm's across the rows
+  (Q1151). Q1152 replaces Q1102 once the Statistics kit is in R: a
+  matched table with a gap then uses the mixed model and every value
+  counts; without the kit it tests only the complete experiments, as
+  Q1102 said, and offers the kit. Changed on 2026-12-09.
