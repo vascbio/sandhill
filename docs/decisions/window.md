@@ -651,9 +651,24 @@ differs, this wins.
   points of room it is one line, "The map needs a wider window to be
   read here."; a step with no place on the map is named in a muted line
   under it. It shows from Nextflow's first step, stays under a stop's or
-  failure's lines, and is not on the finished page. The rows stay. The
+  failure's lines, and is not on the finished page, which has a "Show
+  the Map" line instead. The pointer over a station gives its name and
+  count in the hover box ("STAR · 5 of 8 done · 2 running"); a click
+  opens a popup under it with what it does and a row for each sample
+  (its state, time and Log, which opens that step's own log in the
+  Viewer and shows the Viewer's column, as Show the Step's Log does);
+  after the work folder is deleted it says the logs went with it; Escape
+  or a click elsewhere closes it (Q1095). Open the Map, at the end of the
+  legend line and after the narrow window's line, and Show the Map open
+  the "Pipeline map" tab beside the Guide, as the Signal tab is: every
+  station named, the legend with what each state means in the
+  bottom-left corner, − + and Fit, a drag or two fingers to move, a
+  pinch or ⌘-scroll to zoom, the top line in its bar and the rows under
+  the map; another project closes it (built in phase 2, 2026-12-09). The
+  rows stay. The
   quick count on This Mac has a small map of Sandhill's own in the same
-  place (fastp, Salmon, tximport, MultiQC; Juanjose, 2026-12-09, Q1096).
+  place (fastp, Salmon, tximport, MultiQC; Juanjose, 2026-12-09, Q1096),
+  with the hover box only.
   Helper steps join the station they serve, and preparing the reference
   stays in the setting-up lines (Q1094). Stop
   is asked in the

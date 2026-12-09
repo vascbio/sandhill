@@ -1225,7 +1225,7 @@ window server's share counts against the 2%, are Juanjose's to decide.
 RNA-seq run pages: nf-core/rnaseq's on the full pipeline's, and a small
 map of Sandhill's own on the quick count's (Q1096). Phase 2 (the tab,
 Open the Map, the stations' popup, Show the Map on a finished run) is
-not built.
+built: see "Phase 2" below.
 
 ### What was built
 
@@ -1417,3 +1417,142 @@ taken by the check aid with the final build: `running`, `failed`,
 `narrow` (the files column shown: the line), `quick` (the quick count's
 small map), and the real run's `real-before-stop`, `real-stopped`,
 `real-continued` and `real-running`.
+
+## Phase 2, 2026-12-09
+
+**Status: built and checked on screen.** Juanjose said to start it on
+2026-12-09 (Q1166). The stations answer the pointer and a click, on the
+page and in the map's own tab, and the tab opens from the page and from
+a finished run. No real run was needed: the pictures use the states the
+phase 1 run sent.
+
+### What was built
+
+**The daemon** (`crates/daemon/src/quick/reads/pipeline/map.rs`,
+`state.rs`; the second ask of section 6):
+- A new request, `PipelineStation { project, station }`, answers one
+  station's samples: a row for each sample it serves, in the sheet's
+  order (the study's one row at tximport, MultiQC and the like; only the
+  samples with several lanes at cat FASTQ), each with its state there
+  (waiting, running, trying again with more memory, done, reused,
+  failed, stopped), its time (the steps' own run time once ended, the
+  time so far while one runs) and its log: the file Show the Step's Log
+  opens (`.command.log`, else `.command.err`), from the station's own
+  step's latest attempt, only while it is there. A waiting sample has no
+  time and no Log; after Delete the Work Folder… the answer says the
+  logs went with it.
+- The map's counts and the popup's rows come from one rule for a
+  sample's state at a station, so they can't disagree, and a station now
+  counts the sheet's samples plus any other one a step ran for, as its
+  popup lists them. The report's mark follows MultiQC's state for its
+  count too (below).
+- The page's state reading (the new job, the job that ended without
+  saying so, Stop's killed steps) is one function both requests use.
+
+**The app** (`app/src/quick/guided/reads/metro_stations.rs`,
+`app/src/panes/pipeline_map.rs`):
+- The hover box: "STAR · 5 of 8 done · 2 running", "Salmon · waiting",
+  "STAR · failed for TGFb_3", "BBSplit · not in this run", and "· trying
+  again with more memory" when nf-core tries a sample again.
+- A click opens the popup under the station: its name and one plain
+  line on what it does, with the count ("Aligns each sample's reads to
+  the genome. 5 of 8 samples done, 2 running."), then a row per sample:
+  its name, a mark and the state's word, the time, and Log. All 43
+  stations have a name and a line. Escape or a press elsewhere closes
+  it. While the run works the popup's rows are asked again with each
+  new state, every 2 seconds, and the popup stays open as the page is
+  drawn again.
+- Open the Map at the end of the legend line and after the narrow
+  window's line, and the finished page's "Show the Map" line, open the
+  Pipeline map tab beside the Guide, as the Signal tab is: its mark (two
+  metro lines with their stations, the drawing's, through the icon
+  build as `pipeline.map`), every station named (the ones this run
+  doesn't take faintly), the legend with what each state means in the
+  bottom-left corner, − + and Fit, a drag or a trackpad's two fingers to
+  move, a pinch, ⌘-scroll or a mouse wheel to zoom about the pointer,
+  the pipeline and the top line in its bar, the rows under the map. The
+  tab belongs to its project: another project closes it, and another
+  document, the Guide or the Signal coming up puts it behind. Close Tab
+  (⌘W) closes it while it is in front.
+- Log, and Show the Step's Log, show the right column when it was
+  hidden: the log opened out of sight before.
+- The check aid: `quick guided-station-file PATH` (the popups' rows
+  from a file), `quick guided-station ID [tab]`, `quick guided-map
+  open|close|in|out|fit`.
+
+### Different from the drawings
+
+- **The popup opens under the station, starting at its left edge**, 340
+  points wide; the drawing has it a little to the right of the station.
+  It keeps inside the window, so near an edge it moves in.
+- **A station these settings skip** opens a popup with its name, what
+  it does and "Not in this run: its settings skip this step.", and no
+  rows (the drawing shows only a station of this run).
+- **While its rows are asked** the popup says "Reading the samples…";
+  if the background program can't read them, it says so in their place.
+- **Show the Map had no drawing**: it is a line under the gene counts,
+  "Each step of the run, on the pipeline's map." with Show the Map, as
+  the page's other lines with a button are.
+- **The tab's legend stays in the area's corner** while the map moves
+  under it; the station names keep General's small text size as the map
+  zooms (the stations grow), so zooming in gives the names room.
+- **The rows under the map** take at most 42% of the tab's height and
+  scroll there.
+- **The quick count's small map** has the hover box only: no popup and
+  no Open the Map, as the tab is nf-core's map.
+
+### Checks
+
+- **The daemon:** the popup's rows for each state, a study station,
+  stopped steps, a helper before the pictured step, cat FASTQ's lanes,
+  and a property test that for any mix of steps a station's popup agrees
+  with its place on the map (as many rows as it counts, its done,
+  reused, running and failed rows the map's counts, a waiting row with no
+  time and no Log). It found one counterexample, now fixed with its own
+  test and proptest's record kept: a MultiQC step tagged with a sample
+  made MultiQC part done, and the report's mark counted itself done
+  while it said waiting. The request is also asked in the pipeline's
+  integration test before a review.
+- **Screen tests** (`metro_stations_tests.rs`, `pipeline_map_tests.rs`):
+  the hover box; a click opening the popup just under its station; the
+  popup's rows with their states and times, Log only where there is a
+  log; Log opening that step's log; the popup kept, with its count
+  changed, when the map is drawn again with a new state; Escape closing
+  it; a skipped station's popup; Open the Map on the legend line and on
+  the narrow window's line; and the tab at 1,512 and 2,560 points wide,
+  where every station is whole inside the map at Fit, the bar, the
+  legend and the rows are there, + zooms by a quarter about the middle,
+  Fit comes back, a drag moves the map and a station opens its popup.
+- **On screen** with the check aid: a window of 1,512 by 945 points and
+  one of 2,560 by 1,409 on the main display, Light and Dark, from the
+  phase 1 run's states (running, finished; ENCODE's human K562 and HepG2
+  samples). The popups' rows were made by hand to match those states:
+  the run's own logs went with its test folder. One row's log was a
+  stand-in file in the test project, and pressing its Log opened it in
+  the Viewer through the background program.
+
+### Found on the way
+
+- The first pictures showed the popup at the window's top-left corner:
+  it was made before its station carried the popup's anchor. Each
+  station of each map now has its own anchor, made with the workbench,
+  and the screen test checks the popup's place.
+- The tab's mark first didn't show: an icon's file is found by its id
+  (`system/pipeline.map.svg`).
+- On the page at 1,512 points the "Post-processing" section's title runs
+  past the map's right edge and is cut; the tab has room for it. Not
+  changed in this phase.
+
+### Pictures
+
+In [`ui/metro-map/phase-2/`](ui/metro-map/phase-2/), Light and Dark
+unless said, taken by the check aid with the final build: `page-hover`
+(the hover box on STAR), `page-popup` (STAR's popup on the run page),
+`tab-1512` (Light), `tab-popup-1512`, `tab-2560`, `tab-popup-2560`
+(featureCounts in Light, STAR in Dark), `tab-zoom-2560` (Light, zoomed
+in twice), `log` (K562_1's Log open in the Viewer: in Dark pressed with
+the right column hidden, which Log now shows; in Light, taken before that
+fix, with the column shown by hand), `finished-page` (the Show the Map
+line; cut to the page's top, as the rest names the test folders on the
+lab server) and `finished-tab-popup` (STAR's rows as they read once the
+work folder is deleted, made by hand).

@@ -181,7 +181,9 @@ like PR and CI.
   phase 0, a measured trial, ended on 2026-12-09 (the dots as nsh views
   at 30 frames a second, Q1154); phase 1, the map on the Bulk RNA-seq
   run pages, built on 2026-12-09 and checked on a real human run on the
-  lab server. Drawings in `docs/design/ui/metro-map/`.
+  lab server; phase 2, the Pipeline map tab and the stations' hover box
+  and popup with each sample's state, time and Log (Q1095), built on
+  2026-12-09 (Q1166). Drawings in `docs/design/ui/metro-map/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
