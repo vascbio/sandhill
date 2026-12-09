@@ -633,6 +633,7 @@ fn holds_menu(d: &Do, lane: usize, now: BlotLaneHolds, width: f32) -> View {
     let mut items: Vec<Option<(String, bool, Act)>> = [
         BlotLaneHolds::Sample,
         BlotLaneHolds::Marker,
+        BlotLaneHolds::Series,
         BlotLaneHolds::Empty,
         BlotLaneHolds::NotUsed,
     ]
@@ -707,12 +708,26 @@ fn lanes_table(
             experiments.push(centred("–"));
         }
     }
+    // Phase 5: each lane's load, from the loading order.
+    let loads: Option<Vec<View>> = page.g.lanes.iter().any(|l| l.load_ug.is_some()).then(|| {
+        page.g
+            .lanes
+            .iter()
+            .map(|l| {
+                centred(
+                    l.load_ug
+                        .map_or_else(|| "–".to_string(), |u| format!("{u}")),
+                )
+            })
+            .collect()
+    });
     column()
         .gap(px(0.0))
         .child(lane_row("Holds", lanes, slant, height, s, holds))
         .child(lane_row("Sample", lanes, slant, height, s, names))
         .child(lane_row("Group", lanes, slant, height, s, groups))
         .child(lane_row("Experiment", lanes, slant, height, s, experiments))
+        .children(loads.map(|loads| lane_row("Load, µg", lanes, slant, height, s, loads)))
 }
 
 fn removing_row(page: &Page, d: &Do) -> Option<View> {
@@ -1001,6 +1016,20 @@ pub fn lanes_body(page: &Page, d: &Do) -> View {
         .child(frame(bar_row, body).test_id("blots-lanes"))
         .children(removing_row(page, d))
         .children(asking_box(page, d))
+        .children(
+            (!crate::quick::guided::blots::plan_lanes(page.blots, m.membrane).is_empty()).then(|| {
+                tool_row(
+                    "Use the Loading Order Again",
+                    "blots-plan-again",
+                    &format!(
+                        "From Experiment design, gel {}: puts back any name changed here.",
+                        m.membrane
+                    ),
+                    !busy,
+                    d.act(|wb| wb.blots_plan_again()),
+                )
+            }),
+        )
         .child(tool_row(
             "Paste the Loading Order…",
             "blots-paste",

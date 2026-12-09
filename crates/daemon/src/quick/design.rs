@@ -1637,5 +1637,7 @@ pub fn today() -> String {
 
 mod bench;
 
+pub(crate) use bench::amount as bench_amount;
+
 #[cfg(test)]
 mod tests;

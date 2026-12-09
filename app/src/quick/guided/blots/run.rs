@@ -532,6 +532,7 @@ impl Workbench {
                     } else {
                         String::new()
                     },
+                    load_ug: l.load_ug,
                 })
                 .collect()
         })
@@ -548,6 +549,48 @@ impl Workbench {
     }
 
     /// The lanes saved; Confirm the Lanes and Samples with `confirm`.
+    /// Use the Loading Order Again: the shown membrane's lanes named from
+    /// its gel's loading order, when as many lanes are there as planned.
+    pub fn blots_plan_again(&self) {
+        let (planned, membrane) = self.guide.blots.with_untracked(|g| {
+            (
+                g.blots
+                    .as_ref()
+                    .map(|b| super::plan_lanes(b, g.membrane))
+                    .unwrap_or_default(),
+                g.membrane,
+            )
+        });
+        let mut lanes = self.blots_lanes();
+        if planned.is_empty() {
+            return;
+        }
+        if planned.len() != lanes.len() {
+            let said = format!(
+                "The loading order has {} lanes on gel {membrane}, and {} are placed here: add or remove lanes until they match.",
+                planned.len(),
+                lanes.len()
+            );
+            self.blots_update(|g| g.error = Some(said));
+            return;
+        }
+        for (lane, p) in lanes.iter_mut().zip(&planned) {
+            lane.holds = match p.holds {
+                sandhill_proto::PlannedHolds::Marker => BlotLaneHolds::Marker,
+                sandhill_proto::PlannedHolds::Series => BlotLaneHolds::Series,
+                sandhill_proto::PlannedHolds::Empty => BlotLaneHolds::Empty,
+                sandhill_proto::PlannedHolds::Sample => BlotLaneHolds::Sample,
+            };
+            lane.sample = if p.holds == sandhill_proto::PlannedHolds::Sample {
+                p.sample.clone()
+            } else {
+                String::new()
+            };
+            lane.load_ug = p.load_ug;
+        }
+        self.blots_save_lanes(lanes, self.blots_marker_sizes(), false);
+    }
+
     pub fn blots_save_lanes(&self, lanes: Vec<BlotLane>, sizes: Vec<f64>, confirm: bool) {
         let membrane = self.guide.blots.with_untracked(|g| g.membrane);
         self.blots_send(
@@ -628,6 +671,7 @@ impl Workbench {
                 right: left + wide,
                 holds: BlotLaneHolds::Sample,
                 sample: String::new(),
+                load_ug: None,
             });
         } else {
             let at = (last.left - wide - gap).max(0.0);
@@ -638,6 +682,7 @@ impl Workbench {
                     right: lanes[0].left - 2.0,
                     holds: BlotLaneHolds::Sample,
                     sample: String::new(),
+                    load_ug: None,
                 },
             );
         }
@@ -1078,6 +1123,7 @@ fn lane_rows(blots: &GuidedBlots, membrane: u32) -> Vec<LaneRow> {
                     right: l.right,
                     holds: l.holds,
                     sample: signal(l.sample.clone()),
+                    load_ug: l.load_ug,
                 })
                 .collect()
         })

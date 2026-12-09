@@ -149,6 +149,7 @@ fn record() -> GuidedBlots {
             } else {
                 String::new()
             },
+            load_ug: None,
         });
     }
     let samples = ImageSamples {
@@ -300,6 +301,7 @@ fn Shown() -> impl IntoElement {
                 right: l.right,
                 holds: l.holds,
                 sample: signal(l.sample.clone()),
+                load_ug: l.load_ug,
             })
             .collect(),
         unit: blots.samples.unit,
@@ -407,6 +409,50 @@ fn your_blots_reads_as_drawn() {
     assert!(has("Add the Antibodies…"));
     assert!(has("1 warning: look at it, then continue."));
     assert!(has("Add Pictures…") && has("Continue"));
+}
+
+/// Phase 5: lanes named from the loading order show their load, the
+/// series as its own kind, and Use the Loading Order Again.
+#[test]
+fn lanes_from_the_loading_order_show_their_loads_and_the_order_again() {
+    let mut blots = record();
+    let m = &mut blots.membranes[0];
+    for (i, lane) in m.lanes.iter_mut().enumerate() {
+        lane.load_ug = match i {
+            0 => None,
+            10 | 11 => Some(if i == 10 { 40.0 } else { 20.0 }),
+            _ => Some(20.0),
+        };
+        if i >= 10 {
+            lane.holds = BlotLaneHolds::Series;
+        }
+    }
+    blots.planned = m
+        .lanes
+        .iter()
+        .enumerate()
+        .map(|(i, l)| PlannedLane {
+            gel: 1,
+            lane: i as u32 + 1,
+            holds: match l.holds {
+                BlotLaneHolds::Marker => PlannedHolds::Marker,
+                BlotLaneHolds::Series => PlannedHolds::Series,
+                _ => PlannedHolds::Sample,
+            },
+            sample: l.sample.clone(),
+            group: String::new(),
+            experiment: None,
+            load_ug: l.load_ug,
+        })
+        .collect();
+    let texts = texts(blots, |_| {}, GuidedStepId::Lanes, "id:blots-plan-again");
+    let has = |s: &str| texts.iter().any(|t| t.contains(s));
+    assert!(has("Load, µg") && has("40"), "{texts:?}");
+    assert!(has("Series"));
+    assert!(has("Use the Loading Order Again"));
+    assert!(has(
+        "From Experiment design, gel 1: puts back any name changed here."
+    ));
 }
 
 #[test]

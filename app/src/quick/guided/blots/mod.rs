@@ -38,6 +38,19 @@ use sandhill_proto::{
 
 pub use crate::quick::guided::qpcr::SampleRow;
 
+/// Gel `membrane`'s planned lanes that hold something (phase 5): the
+/// loading order Experiment design wrote.
+pub fn plan_lanes(blots: &GuidedBlots, membrane: u32) -> Vec<sandhill_proto::PlannedLane> {
+    let mut lanes: Vec<sandhill_proto::PlannedLane> = blots
+        .planned
+        .iter()
+        .filter(|l| l.gel == membrane && l.holds != sandhill_proto::PlannedHolds::Empty)
+        .cloned()
+        .collect();
+    lanes.sort_by_key(|l| l.lane);
+    lanes
+}
+
 pub fn is_blots(analysis: &GuidedAnalysis) -> bool {
     analysis.kind == GuidedKind::WesternBlot
 }
@@ -92,6 +105,8 @@ pub struct LaneRow {
     pub right: f64,
     pub holds: BlotLaneHolds,
     pub sample: Signal<String>,
+    /// µg loaded, from the loading order (phase 5).
+    pub load_ug: Option<f64>,
 }
 
 /// An antibody's row in Add the Antibodies….

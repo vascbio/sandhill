@@ -19,7 +19,7 @@ use sandhill_proto::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::names;
+use super::{names, plan};
 use crate::quick::guided;
 
 const DISPLAY: &str = ".sandhill/blots/display";
@@ -530,6 +530,7 @@ fn find_membrane_lanes(
             right,
             holds: BlotLaneHolds::Sample,
             sample: String::new(),
+            load_ug: None,
         })
         .collect();
     let mut marker_rows = Vec::new();
@@ -542,10 +543,16 @@ fn find_membrane_lanes(
     if let Some(before) = before {
         for (lane, old) in lanes.iter_mut().zip(&before.lanes) {
             lane.sample = old.sample.clone();
+            lane.load_ug = old.load_ug;
             if old.holds != BlotLaneHolds::Sample {
                 lane.holds = old.holds;
             }
         }
+    }
+    // Phase 5: lanes found, not placed by hand, and not yet named take
+    // their names from the loading order when as many were found.
+    if count.is_none() && lanes.iter().all(|l| l.sample.is_empty()) {
+        plan::name_lanes(&mut lanes, &blots.planned, membrane);
     }
     Ok(BlotMembrane {
         membrane,
@@ -732,6 +739,62 @@ fn lane_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
             pictures,
             if pictures == 1 { "picture" } else { "pictures" }
         ));
+        // Phase 5: the loading order, when Experiment design wrote one.
+        let planned = plan::loaded(&blots.planned, m.membrane);
+        let from_plan = !planned.is_empty()
+            && planned.len() == m.lanes.len()
+            && planned.iter().zip(&m.lanes).all(|(p, l)| {
+                p.holds != sandhill_proto::PlannedHolds::Sample || p.sample == l.sample
+            });
+        if !planned.is_empty() {
+            let samples = planned
+                .iter()
+                .filter(|p| p.holds == sandhill_proto::PlannedHolds::Sample)
+                .count();
+            let series: Vec<usize> = m
+                .lanes
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.holds == BlotLaneHolds::Series)
+                .map(|(i, _)| i + 1)
+                .collect();
+            if from_plan {
+                passes.push(format!(
+                    "{prefix}{} lanes found, as the loading order has: the marker, {samples} samples{}.",
+                    m.lanes.len(),
+                    if series.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" and {} steps of the series", series.len())
+                    }
+                ));
+                passes.push(format!(
+                    "{prefix}Each lane’s sample, group, experiment and load come from the loading order; nothing is guessed from names."
+                ));
+                if let (Some(first), Some(last)) = (series.first(), series.last()) {
+                    let loads: Vec<f64> = m
+                        .lanes
+                        .iter()
+                        .filter(|l| l.holds == BlotLaneHolds::Series)
+                        .filter_map(|l| l.load_ug)
+                        .collect();
+                    let most = loads.iter().copied().fold(f64::MIN, f64::max);
+                    let least = loads.iter().copied().fold(f64::MAX, f64::min);
+                    passes.push(format!(
+                        "{prefix}Lanes {first} to {last} hold the series, {} to {} µg: Normalise finds each antibody’s range from them.",
+                        super::super::design::bench_amount(most),
+                        super::super::design::bench_amount(least)
+                    ));
+                }
+            } else if planned.len() != m.lanes.len() {
+                warnings.push(format!(
+                    "{prefix}{} lanes found; the loading order has {} on gel {}. Move or add lanes until they match, then Use the Loading Order Again, or name them here.",
+                    m.lanes.len(),
+                    planned.len(),
+                    m.membrane
+                ));
+            }
+        }
         if m.lanes.iter().any(|l| l.holds == BlotLaneHolds::Marker) {
             passes.push(format!(
                 "{prefix}Lane {} looks like a size marker: sharp, evenly spread bands and no smear.",
@@ -765,7 +828,7 @@ fn lane_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
                 lanes_words(&unnamed)
             ));
         }
-        if !m.confirmed {
+        if !m.confirmed && !from_plan {
             warnings.push(format!(
                 "{prefix}The groups and experiments are guesses from the sample names. Check them, then Confirm."
             ));
@@ -1162,7 +1225,9 @@ fn update_samples(blots: &mut GuidedBlots) {
                 .remove(&sample)
                 .filter(|_| !fresh)
                 .unwrap_or_else(|| {
-                    let (group, experiment) = group_and_experiment(&sample);
+                    // Phase 5: the loading order's group, else a guess.
+                    let (group, experiment) = plan::factors(&blots.planned, &sample)
+                        .unwrap_or_else(|| group_and_experiment(&sample));
                     let mut factors = BTreeMap::new();
                     factors.insert("group".to_string(), group);
                     if let Some(e) = experiment {
@@ -1314,6 +1379,9 @@ pub(crate) fn add_pictures(project: &Path, expected: u64, folder: &Path) -> Resu
     let _guard = guided::record_lock(project)?;
     let mut analysis = read_analysis(project)?;
     revision(&analysis, expected)?;
+    if project.join(sandhill_proto::LOADING_ORDER).is_file() {
+        blots_mut(&mut analysis).planned = plan::read_loading_order(project);
+    }
     let found = super::find(folder)?;
     let base = folder
         .file_name()
@@ -1429,6 +1497,9 @@ fn lanes_where_missing(project: &Path, blots: &mut GuidedBlots) -> Result<()> {
 pub(crate) fn read_project(project: &Path) -> Result<GuidedBlots> {
     let _guard = guided::record_lock(project)?;
     let mut analysis = read_analysis(project)?;
+    if project.join(sandhill_proto::LOADING_ORDER).is_file() {
+        blots_mut(&mut analysis).planned = plan::read_loading_order(project);
+    }
     refresh(project, &mut analysis)?;
     let blots = blots_mut(&mut analysis);
     blots.picture_checks = picture_checks(blots);
@@ -1886,6 +1957,7 @@ pub(crate) fn measure_bands(
                     BlotLaneHolds::Marker => "marker",
                     BlotLaneHolds::Empty => "empty",
                     BlotLaneHolds::NotUsed => "not-used",
+                    BlotLaneHolds::Series => "series",
                 }})
             })
             .collect();

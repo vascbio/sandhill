@@ -201,6 +201,9 @@ pub enum BlotLaneHolds {
     Marker,
     Empty,
     NotUsed,
+    /// A step of the dilution series (phase 5): measured for the linear
+    /// range, never compared.
+    Series,
 }
 
 impl BlotLaneHolds {
@@ -210,6 +213,7 @@ impl BlotLaneHolds {
             Self::Marker => "Marker",
             Self::Empty => "Empty",
             Self::NotUsed => "Not used",
+            Self::Series => "Series",
         }
     }
 }
@@ -222,6 +226,9 @@ pub struct BlotLane {
     pub holds: BlotLaneHolds,
     #[serde(default)]
     pub sample: String,
+    /// µg of protein loaded, from the loading order (phase 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_ug: Option<f64>,
 }
 
 /// A membrane's lanes, shared by every picture of it.
@@ -389,6 +396,10 @@ pub struct GuidedBlots {
     /// The blot for a figure and the uncropped blots (phase 4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub figure: Option<BlotFigure>,
+    /// The loading order Experiment design wrote (phase 5): Lanes names
+    /// each lane from it, and Your samples takes the groups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub planned: Vec<crate::PlannedLane>,
 }
 
 /// What each band is divided by (question 8).

@@ -8,6 +8,7 @@
 mod figure;
 mod names;
 mod normalise;
+mod plan;
 mod record;
 pub(crate) mod report;
 #[cfg(test)]
