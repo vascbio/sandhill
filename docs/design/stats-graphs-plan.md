@@ -1781,12 +1781,24 @@ Where the drawings were silent, chosen to match them:
   groups side by side; the facts; a cell waiting until left out; Edit a
   Copy keeping the columns; both pages' words; Options… without From,
   to; Change…'s line.
-- Pictures with the test app (light and dark, without R, the result
-  made up from the known answers): the CSV read in, a paste with its
-  result, Options… and Change…. They found a spare row and column on a
-  table read in, words placed like numbers, the Compare with fact and
-  note saying "the first column", and the wide figure squeezed into the
-  usual frame; all fixed.
+- The table as New Table… writes a paste (`tables/table-2.tsv` from
+  the test app) run with the script Script and Methods… shows: the
+  known answers. Its PDF dropped the β of IL-1β (R's own PDF device),
+  so a PDF is now Cairo's when R has it, and the R test fails on that
+  warning; the same table written as a paste is in the R test too.
+- Pictures with the test app, light and dark, of every screen: the CSV
+  read in, a paste with its result, Options…, Change… and Script and
+  Methods… (without R, so the result is made up from the known answers
+  and no picture shows the figure itself). Laid beside the two drawings,
+  they found a spare row and column on a table read in, words placed
+  like numbers, the Compare with fact and note saying "the first
+  column", the wide figure squeezed into the usual frame, no "No
+  warnings", "three" for "3", the test line's order, the figure's name
+  (Cytokines by group) and the header of a table read in; all fixed.
+  Still different: a table read in shows its numbers as the file has
+  them (2189.7, where the drawing has 2,189.7), and the sentences and
+  the table keep phase 1's three figures (1.21 times, 0.818 to 1.79)
+  where the drawing rounds to two.
 
 ### Juanjose on a table of his lab's
 
