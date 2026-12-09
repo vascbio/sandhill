@@ -514,7 +514,8 @@ sandhill_compare <- local({
       if (k == 2L) (if (matched) "paired t-test" else "Welch's t-test") else paste0(
         if (matched) "ANOVA with the experiment as a block" else "one-way ANOVA", ", then ",
         switch(compare, "every pair" = "Tukey's test (Tukey-Kramer when the groups differ in size)",
-               pairs = "the chosen pairs with Holm's adjustment", "Dunnett's test")))
+               pairs = sprintf("the chosen pairs with %s adjustment", switch(s$correction %||% "holm",
+                 bonferroni = "Bonferroni's", sidak = "Šidák's", "Holm's")), "Dunnett's test")))
   }
 
   # One sentence for each comparison, in plain words.

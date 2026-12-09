@@ -211,6 +211,10 @@ pub struct MeasureFacts {
     /// Chosen pairs, as `[a, b]`, when `compare` is `Pairs`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pairs: Vec<[String; 2]>,
+    /// The chosen pairs' adjustment, picked in Change…: `bonferroni` or
+    /// `sidak`; none: Holm's (section 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction: Option<String>,
     #[serde(default)]
     pub compare_as: CompareAs,
     /// A test chosen in Change…; none: the design's.
@@ -238,6 +242,7 @@ impl MeasureFacts {
             unit: None,
             compare: CompareWith::Control,
             pairs: Vec::new(),
+            correction: None,
             compare_as: CompareAs::Differences,
             test: None,
             left_out: Vec::new(),
@@ -279,6 +284,9 @@ pub struct CompareSpec {
     pub control: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pairs: Vec<[String; 2]>,
+    /// The chosen pairs' adjustment; none: Holm's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction: Option<String>,
     pub compare_as: CompareAs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test: Option<GroupTest>,

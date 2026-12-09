@@ -591,7 +591,7 @@
    "id": "chosen-pairs-holm-recovery",
    "what": "one-way ANOVA, then two chosen pairs with Holm's",
    "phase": 1,
-   "source": "Worked out on 2026-12-09 in a temporary R 4.6.2 with nothing but R's own stats, independent of the engine: pairwise.t.test(value, group, pool.sd = TRUE, p.adjust.method = \"none\") for the two chosen pairs, then p.adjust() (Holm's, Bonferroni's) or 1 - (1 - p)^2 (Šídák's); the differences and their 95% intervals from the pooled SD of lm(value ~ group), on 37 degrees of freedom. The intervals are each pair's own, not adjusted.",
+   "source": "Worked out on 2026-12-09 in a temporary R 4.6.2 with nothing but R's own stats, independent of the engine: pairwise.t.test(value, group, pool.sd = TRUE, p.adjust.method = \"none\") for the two chosen pairs, then p.adjust() (Holm's, Bonferroni's) or 1 - (1 - p)^2 (Šidák's); the differences and their 95% intervals from the pooled SD of lm(value ~ group), on 37 degrees of freedom. The intervals are each pair's own, not adjusted.",
    "data_about": "minutes to recover after surgery by blanket, b0 the standard; multcomp's recovery",
    "licence": "multcomp, GPL-2",
    "data": {
@@ -621,7 +621,7 @@
    "id": "chosen-pairs-bonferroni-recovery",
    "what": "two chosen pairs with Bonferroni's",
    "phase": 1,
-   "source": "Worked out on 2026-12-09 in a temporary R 4.6.2 with nothing but R's own stats, independent of the engine: pairwise.t.test(value, group, pool.sd = TRUE, p.adjust.method = \"none\") for the two chosen pairs, then p.adjust() (Holm's, Bonferroni's) or 1 - (1 - p)^2 (Šídák's); the differences and their 95% intervals from the pooled SD of lm(value ~ group), on 37 degrees of freedom. The intervals are each pair's own, not adjusted.",
+   "source": "Worked out on 2026-12-09 in a temporary R 4.6.2 with nothing but R's own stats, independent of the engine: pairwise.t.test(value, group, pool.sd = TRUE, p.adjust.method = \"none\") for the two chosen pairs, then p.adjust() (Holm's, Bonferroni's) or 1 - (1 - p)^2 (Šidák's); the differences and their 95% intervals from the pooled SD of lm(value ~ group), on 37 degrees of freedom. The intervals are each pair's own, not adjusted.",
    "data_about": "minutes to recover after surgery by blanket, b0 the standard; multcomp's recovery",
    "licence": "multcomp, GPL-2",
    "data": {
@@ -641,9 +641,9 @@
   },
   {
    "id": "chosen-pairs-sidak-recovery",
-   "what": "two chosen pairs with Šídák's",
+   "what": "two chosen pairs with Šidák's",
    "phase": 1,
-   "source": "Worked out on 2026-12-09 in a temporary R 4.6.2 with nothing but R's own stats, independent of the engine: pairwise.t.test(value, group, pool.sd = TRUE, p.adjust.method = \"none\") for the two chosen pairs, then p.adjust() (Holm's, Bonferroni's) or 1 - (1 - p)^2 (Šídák's); the differences and their 95% intervals from the pooled SD of lm(value ~ group), on 37 degrees of freedom. The intervals are each pair's own, not adjusted.",
+   "source": "Worked out on 2026-12-09 in a temporary R 4.6.2 with nothing but R's own stats, independent of the engine: pairwise.t.test(value, group, pool.sd = TRUE, p.adjust.method = \"none\") for the two chosen pairs, then p.adjust() (Holm's, Bonferroni's) or 1 - (1 - p)^2 (Šidák's); the differences and their 95% intervals from the pooled SD of lm(value ~ group), on 37 degrees of freedom. The intervals are each pair's own, not adjusted.",
    "data_about": "minutes to recover after surgery by blanket, b0 the standard; multcomp's recovery",
    "licence": "multcomp, GPL-2",
    "data": {

@@ -39,6 +39,7 @@ fn spec(table: &str) -> CompareSpec {
         compare: CompareWith::Control,
         control: Some("Vehicle".into()),
         pairs: Vec::new(),
+        correction: None,
         compare_as: CompareAs::Differences,
         test: None,
         left_out: Vec::new(),
@@ -398,5 +399,65 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
         folder
             .join("results/redrawn/psa-options-by-group.pdf")
             .is_file()
+    );
+
+    // Chosen pairs with Bonferroni's, in Sandhill and in the script.
+    let mut chosen = spec("tables/psa.tsv");
+    chosen.compare = CompareWith::Pairs;
+    chosen.control = None;
+    chosen.pairs = vec![
+        ["Vehicle".into(), "R1881".into()],
+        ["R1881".into(), "R1881 + Enza".into()],
+    ];
+    chosen.correction = Some("bonferroni".into());
+    chosen.output = Some("results/stats/chosen".into());
+    let replies = run(
+        rscript,
+        folder,
+        &[QuickRequest::CompareGroups {
+            spec: Box::new(chosen.clone()),
+            live: false,
+        }],
+    );
+    let r: GroupResult = serde_json::from_value(replies[0]["facts"].clone()).unwrap();
+    assert!(r.can_test, "{:?}", replies[0]);
+    let names: Vec<&str> = r
+        .comparisons
+        .iter()
+        .map(|c| c.comparison.as_str())
+        .collect();
+    assert_eq!(names, ["R1881 - Vehicle", "R1881 + Enza - R1881"]);
+    for c in &r.comparisons {
+        assert_eq!(c.correction, "bonferroni");
+        let (p, adjusted) = (c.p.unwrap(), c.p_adjusted.unwrap());
+        assert!(near(adjusted, (2.0 * p).min(1.0), 1e-12), "{c:?}");
+    }
+    assert!(
+        r.test
+            .ends_with("the chosen pairs with Bonferroni's adjustment"),
+        "{}",
+        r.test
+    );
+    let chosen_tsv =
+        std::fs::read_to_string(folder.join("results/stats/chosen/comparisons.tsv")).unwrap();
+    std::fs::write(
+        folder.join("scripts/psa-chosen.R"),
+        sandhill_daemon::quick::compare_script::compare_script(&chosen, "psa-chosen", "2026-12-09"),
+    )
+    .unwrap();
+    let out = Command::new(rscript)
+        .args(["--vanilla", "scripts/psa-chosen.R"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("results/redrawn/comparisons.tsv")).unwrap(),
+        chosen_tsv,
+        "the script's chosen pairs differ from Sandhill's"
     );
 }

@@ -131,6 +131,15 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
         )
     };
     let optional = |value: &Option<String>| value.as_deref().map_or("NULL".to_string(), r);
+    // The chosen pairs' adjustment, only when pairs are chosen.
+    let comparisons = if spec.compare == CompareWith::Pairs {
+        format!(
+            "\x20 comparisons = {},  # or \"holm\", \"bonferroni\", \"sidak\"\n",
+            r(spec.correction.as_deref().unwrap_or("holm"))
+        )
+    } else {
+        String::new()
+    };
     let number = |value: Option<f64>| value.map_or("NULL".to_string(), |v| format!("{v}"));
     let names = if o.names.is_empty() {
         "NULL".to_string()
@@ -159,7 +168,7 @@ compare_groups(\n\
 \x20 compare_with = {compare_with},        # or \"every pair\", or a list of pairs\n\
 \x20 compare_as = {compare_as},      # or \"differences\", \"ratios\"\n\
 \x20 test = {test},             # NULL: the test the design suggests\n\
-\x20 left_out = {left_out},\n\
+{comparisons}\x20 left_out = {left_out},\n\
 \x20 values_name = {values_name}, unit = {unit},\n\
 \x20 # How it looks (Options… in Sandhill).\n\
 \x20 kind = {kind}, bar = {bar}, marks = {marks}, colours = {colours},\n\
@@ -222,6 +231,7 @@ mod tests {
             compare: CompareWith::Control,
             control: Some("Vehicle".into()),
             pairs: Vec::new(),
+            correction: None,
             compare_as: CompareAs::Ratios,
             test: Some(GroupTest::Friedman),
             left_out: vec![LeftOut {
