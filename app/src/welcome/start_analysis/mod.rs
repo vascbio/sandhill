@@ -17,6 +17,7 @@
 pub mod geo;
 pub mod images;
 pub mod plan;
+pub mod qpcr;
 pub mod reads;
 
 use std::path::Path;
@@ -47,6 +48,9 @@ pub enum Stage {
     /// Your images: the folder of microscope files and the device that
     /// holds it.
     Images,
+    /// Your plates: the folder of a PCR machine's exports and the device
+    /// that holds it.
+    Plates,
     /// R or Python, for a single-cell analysis.
     Language,
     /// The experiment's inputs and an optional sample sheet.
@@ -64,6 +68,7 @@ impl Stage {
             "from" => Stage::From,
             "reads" => Stage::Reads,
             "images" => Stage::Images,
+            "plates" => Stage::Plates,
             "language" => Stage::Language,
             "files" => Stage::Files,
             "place" => Stage::Place,
@@ -98,6 +103,11 @@ pub struct Setup {
     pub reads: Signal<reads::ReadsStart>,
     /// Your images, for immunofluorescence images.
     pub images: Signal<images::ImagesStart>,
+    /// Your plates, for RT-qPCR.
+    pub plates: Signal<qpcr::PlatesStart>,
+    /// "What kind of data?" shows the second pill, Images, blots and
+    /// qPCR; it opens on the pill last used (Q1016).
+    pub bench: Signal<bool>,
     /// An experiment being planned, before sequencing: no data yet.
     pub planning: Signal<bool>,
     /// Keep it on: the device the plan is kept on.
@@ -143,6 +153,8 @@ pub fn setup() -> Setup {
                 from_fastq: signal(false),
                 reads: signal(reads::ReadsStart::default()),
                 images: signal(images::ImagesStart::default()),
+                plates: signal(qpcr::PlatesStart::default()),
+                bench: signal(false),
                 planning: signal(false),
                 plan_host: signal(LOCAL.to_string()),
             })
@@ -156,7 +168,9 @@ impl Setup {
         match self.kind.get_untracked() {
             GuidedKind::BulkRnaseq => self.counts.get_untracked().into_iter().collect(),
             GuidedKind::SingleCell => self.samples.get_untracked(),
-            GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence => Vec::new(),
+            GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence | GuidedKind::Rtqpcr => {
+                Vec::new()
+            }
         }
     }
 
@@ -164,7 +178,7 @@ impl Setup {
         match self.kind.get() {
             GuidedKind::BulkRnaseq => self.counts.with(Option::is_some),
             GuidedKind::SingleCell => self.samples.with(|s| !s.is_empty()),
-            GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence => false,
+            GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence | GuidedKind::Rtqpcr => false,
         }
     }
 
@@ -198,6 +212,8 @@ impl Setup {
                 Stage::Reads
             } else if kind == GuidedKind::Immunofluorescence {
                 Stage::Images
+            } else if kind == GuidedKind::Rtqpcr {
+                Stage::Plates
             } else {
                 Stage::From
             });
@@ -230,14 +246,19 @@ impl Setup {
         self.kind.get() == GuidedKind::Immunofluorescence
     }
 
+    pub(super) fn qpcr(&self) -> bool {
+        self.kind.get() == GuidedKind::Rtqpcr
+    }
+
     /// The language the analysis is made in: a single-cell analysis's
     /// choice, else R.
     pub fn language_made(&self) -> GuidedLanguage {
         match self.kind.get_untracked() {
             GuidedKind::SingleCell => self.language.get_untracked(),
-            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence => {
-                GuidedLanguage::R
-            }
+            GuidedKind::BulkRnaseq
+            | GuidedKind::BulkAtacseq
+            | GuidedKind::Immunofluorescence
+            | GuidedKind::Rtqpcr => GuidedLanguage::R,
         }
     }
 
@@ -245,9 +266,10 @@ impl Setup {
     fn before_files(&self) -> Stage {
         match self.kind.get_untracked() {
             GuidedKind::SingleCell => Stage::Language,
-            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence => {
-                Stage::From
-            }
+            GuidedKind::BulkRnaseq
+            | GuidedKind::BulkAtacseq
+            | GuidedKind::Immunofluorescence
+            | GuidedKind::Rtqpcr => Stage::From,
         }
     }
 
@@ -349,6 +371,12 @@ impl Setup {
                     ..images::ImagesStart::default()
                 }
             });
+            self.plates.update(|r| {
+                *r = qpcr::PlatesStart {
+                    generation: r.generation + 1,
+                    ..qpcr::PlatesStart::default()
+                }
+            });
         });
     }
 }
@@ -404,7 +432,10 @@ fn add_samples_to(
 fn place_for(kind: GuidedKind, first: &str) -> (Option<String>, String) {
     let path = Path::new(first);
     let (parent, stem) = match kind {
-        GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence => {
+        GuidedKind::BulkRnaseq
+        | GuidedKind::BulkAtacseq
+        | GuidedKind::Immunofluorescence
+        | GuidedKind::Rtqpcr => {
             let name = base_name(first);
             (
                 path.parent(),
@@ -613,6 +644,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
             "single-cell" => GuidedKind::SingleCell,
             "atac" => GuidedKind::BulkAtacseq,
             "imaging" => GuidedKind::Immunofluorescence,
+            "rtqpcr" => GuidedKind::Rtqpcr,
             _ => return Err(format!("no kind {arg:?}")),
         }),
         "analysis-language" => s.choose_language(match arg {
@@ -667,6 +699,24 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
                 r.sheet,
             ));
         }
+        "analysis-pill" => s.bench.set(match arg {
+            "sequencing" => false,
+            "bench" => true,
+            _ => return Err(format!("analysis-pill sequencing|bench, not {arg:?}")),
+        }),
+        "analysis-plates-on" => qpcr::choose_host(arg.to_string()),
+        "analysis-plates-folder" => qpcr::take_folder(w, arg.to_string()),
+        "analysis-plates-state" => {
+            let r = s.plates.get_untracked();
+            return Ok(format!(
+                ": stage {:?}, host {}, folder {:?}, looking {}, found {:?}",
+                s.stage.get_untracked(),
+                r.host,
+                r.folder,
+                r.looking,
+                r.found_lines(),
+            ));
+        }
         "analysis-images-on" => images::choose_host(arg.to_string()),
         "analysis-images-folder" => images::take_folder(w, arg.to_string()),
         "analysis-images-sheet" => images::take_sheet(arg.to_string()),
@@ -684,6 +734,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
             ));
         }
         "analysis-continue" if s.stage.get_untracked() == Stage::Images => images::to_place(),
+        "analysis-continue" if s.stage.get_untracked() == Stage::Plates => qpcr::to_place(),
         "analysis-continue" if s.stage.get_untracked() == Stage::Reads => reads::to_place(),
         "analysis-continue" => s.to_place(),
         "analysis-name" => s.name.set(arg.to_string()),
@@ -692,6 +743,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         "analysis-create" if s.kind.get_untracked() == GuidedKind::Immunofluorescence => {
             images::create(w)
         }
+        "analysis-create" if s.kind.get_untracked() == GuidedKind::Rtqpcr => qpcr::create(w),
         "analysis-create" if s.from_fastq.get_untracked() => reads::create(w),
         "analysis-create" => w.analysis_create(),
         "analysis-geo" => geo::start(w),
@@ -851,8 +903,10 @@ pub fn page(w: &Welcome) -> AnyElement {
             Stage::From => reads::from_page(page),
             Stage::Reads => reads::reads_page(w, page),
             Stage::Images => images::images_page(w, page),
+            Stage::Plates => qpcr::plates_page(w, page),
             Stage::Files => files(w, page),
             Stage::Place if s.imaging() => images::place_page(w, page),
+            Stage::Place if s.qpcr() => qpcr::place_page(w, page),
             Stage::Place if s.from_fastq.get() => reads::place_page(w, page),
             Stage::Place => place(w, page),
         }
@@ -865,25 +919,47 @@ pub fn page(w: &Welcome) -> AnyElement {
     .into_element()
 }
 
+/// The two pills over the kinds (Q1016; drawing `start-groups`).
+pub const SEQUENCING: &str = "Sequencing";
+pub const BENCH: &str = "Images, blots and qPCR";
+
 fn kinds(mut page: View, choose: impl Fn(GuidedKind) + Clone + 'static) -> View {
+    let s = setup();
     page = page.child(heading("What kind of data?"));
-    for (kind, id, description) in [
-        (GuidedKind::BulkRnaseq, "analysis-bulk", reads::BULK_LINE),
-        (
-            GuidedKind::SingleCell,
-            "analysis-single-cell",
-            "Cells and their genes, starting from Cell Ranger output or FASTQ files.",
-        ),
-        (GuidedKind::BulkAtacseq, "analysis-atac", reads::ATAC_LINE),
-        (
-            GuidedKind::Immunofluorescence,
-            "analysis-immunofluorescence",
-            images::KIND_LINE,
-        ),
-    ] {
-        let choose = choose.clone();
-        page = page.child(choice(id, kind.label(), description, move || choose(kind)));
-    }
+    page = page.child(dynamic(move || {
+        let bench = s.bench.get();
+        let pills =
+            widgets::choice_tabs(&[SEQUENCING, BENCH], Some(usize::from(bench)), move |i| {
+                setup().bench.set(i == 1)
+            })
+            .test_id("analysis-pills");
+        let mut list = view().gap(px(look::GAP_8)).child(row().child(pills));
+        let rows: &[(GuidedKind, &str, &str)] = if bench {
+            &[
+                (
+                    GuidedKind::Immunofluorescence,
+                    "analysis-immunofluorescence",
+                    images::KIND_LINE,
+                ),
+                (GuidedKind::Rtqpcr, "analysis-rtqpcr", qpcr::KIND_LINE),
+            ]
+        } else {
+            &[
+                (GuidedKind::BulkRnaseq, "analysis-bulk", reads::BULK_LINE),
+                (
+                    GuidedKind::SingleCell,
+                    "analysis-single-cell",
+                    "Cells and their genes, starting from Cell Ranger output or FASTQ files.",
+                ),
+                (GuidedKind::BulkAtacseq, "analysis-atac", reads::ATAC_LINE),
+            ]
+        };
+        for &(kind, id, description) in rows {
+            let choose = choose.clone();
+            list = list.child(choice(id, kind.label(), description, move || choose(kind)));
+        }
+        list
+    }));
     page.child(row().child(back(Stage::Question)))
 }
 
@@ -901,7 +977,7 @@ fn question(w: &Welcome, page: View) -> View {
         .child(choice(
             "analysis-own-data",
             "Data from my own experiment",
-            "Files from sequencing or a microscope: Sandhill takes you through the analysis.",
+            "Files from sequencing, a microscope, a gel imager or a qPCR machine: Sandhill takes you through the analysis.",
             move || {
                 s.planning.set(false);
                 s.stage.set(Stage::Kind);
@@ -1494,22 +1570,48 @@ mod tests {
     }
 
     #[test]
-    fn immunofluorescence_is_the_fourth_kind_and_asks_for_the_images() {
+    fn immunofluorescence_is_the_first_bench_kind_and_asks_for_the_images() {
         let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtacKind>());
         config.environment.os = nsh_core::platform::Os::MacOs;
         config.viewport = nsh_core::geometry::size(px(900.), px(500.));
         let mut app = nsh_testing::Headless::start(config).unwrap();
         let limit = std::time::Duration::from_secs(5);
+        app.wait_for_within("id:analysis-atac", limit).unwrap();
+        // The page opens on Sequencing: the bench kinds are one pill away.
+        let text = app.screen().texts();
+        assert!(!text.contains(&"Immunofluorescence images"));
+        assert!(!text.contains(&"RT-qPCR"));
+        app.press(&format!("text:{BENCH}")).unwrap();
         app.wait_for_within("id:analysis-immunofluorescence", limit)
             .unwrap();
         let text = app.screen().texts();
         let row = |name| text.iter().position(|s| *s == name).unwrap();
-        assert!(row("What kind of data?") < row("Bulk RNA-seq"));
-        assert!(row("Bulk ATAC-seq") < row("Immunofluorescence images"));
+        assert!(row("What kind of data?") < row(SEQUENCING));
+        assert!(row(BENCH) < row("Immunofluorescence images"));
+        assert!(row("Immunofluorescence images") < row("RT-qPCR"));
+        assert!(!text.contains(&"Bulk RNA-seq"));
         assert!(text.contains(&images::KIND_LINE));
+        assert!(text.contains(&qpcr::KIND_LINE));
         app.press("id:analysis-immunofluorescence").unwrap();
         app.wait_for_within("text:Images · R · FASTQ false", limit)
             .unwrap();
+    }
+
+    #[test]
+    fn rt_qpcr_asks_for_the_plates_in_r() {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtacKind>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.), px(500.));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        app.wait_for_within("id:analysis-atac", limit).unwrap();
+        app.press(&format!("text:{BENCH}")).unwrap();
+        app.wait_for_within("id:analysis-rtqpcr", limit).unwrap();
+        app.press("id:analysis-rtqpcr").unwrap();
+        app.wait_for_within("text:Plates · R · FASTQ false", limit)
+            .unwrap();
+        // The pill last used is kept.
+        assert!(setup().bench.get_untracked());
     }
 
     #[test]

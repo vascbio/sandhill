@@ -211,6 +211,12 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             GuidedStepId::NearbyGenes | GuidedStepId::Motifs => {
                 return Err("a Python analysis has no ATAC-seq steps".into());
             }
+            GuidedStepId::Plates
+            | GuidedStepId::Targets
+            | GuidedStepId::WellChecks
+            | GuidedStepId::ReferenceGenes => {
+                return Err("a Python analysis has no RT-qPCR steps".into());
+            }
         },
         "run" => {
             let single_cell = wb
@@ -238,6 +244,15 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                     _,
                 ) => {
                     return Err("Use the image daemon requests for this step.".into());
+                }
+                (
+                    GuidedStepId::Plates
+                    | GuidedStepId::Targets
+                    | GuidedStepId::WellChecks
+                    | GuidedStepId::ReferenceGenes,
+                    _,
+                ) => {
+                    return Err("Use the RT-qPCR commands (qpcr-…) for this step.".into());
                 }
                 (GuidedStepId::Samples, _) => return Err("Your samples has no Run".into()),
                 (GuidedStepId::Design, _) => wb.design_make_sheet(),

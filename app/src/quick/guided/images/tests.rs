@@ -155,6 +155,7 @@ fn analysis(imaging: &GuidedImaging, confirmed: bool) -> GuidedAnalysis {
         inputs: Vec::new(),
         reads: None,
         imaging: Some(Box::new(imaging.clone())),
+        qpcr: None,
         geo_symbol_package: None,
         steps,
         report_file: None,

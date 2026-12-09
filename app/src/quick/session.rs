@@ -1877,7 +1877,7 @@ fn select_source(quick: &mut Quick, name: &str) {
     quick.sentence = None;
 }
 
-/// Immunofluorescence images run on the daemon; ATAC-seq's steps before
+/// Immunofluorescence images and RT-qPCR run on the daemon; ATAC-seq's steps before
 /// its region counts do too, and its R starts once Find the peaks has
 /// handed them over.
 fn no_r_yet(analysis: &GuidedAnalysis) -> bool {
@@ -1887,6 +1887,8 @@ fn no_r_yet(analysis: &GuidedAnalysis) -> bool {
     }
     match analysis.kind {
         sandhill_proto::GuidedKind::Immunofluorescence => true,
+        // Phase 1's steps all run on the daemon (western-qpcr-plan.md).
+        sandhill_proto::GuidedKind::Rtqpcr => true,
         sandhill_proto::GuidedKind::BulkAtacseq => !super::guided::reads::counted(analysis),
         _ => false,
     }

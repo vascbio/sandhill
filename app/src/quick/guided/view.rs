@@ -153,7 +153,11 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
         | GuidedStepId::CheckCells
         | GuidedStepId::PositiveCells
         | GuidedStepId::PositiveAreas
-        | GuidedStepId::CompareGroups => "",
+        | GuidedStepId::CompareGroups
+        | GuidedStepId::Plates
+        | GuidedStepId::Targets
+        | GuidedStepId::WellChecks
+        | GuidedStepId::ReferenceGenes => "",
         GuidedStepId::NearbyGenes => "the gene nearest each region",
         GuidedStepId::Motifs => "the DNA words in the changed regions",
         GuidedStepId::ReadQuality if single_cell => "how the cells were found",
@@ -191,7 +195,11 @@ pub(crate) fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
         | GuidedStepId::PositiveAreas
         | GuidedStepId::CompareGroups
         | GuidedStepId::NearbyGenes
-        | GuidedStepId::Motifs => "",
+        | GuidedStepId::Motifs
+        | GuidedStepId::Plates
+        | GuidedStepId::Targets
+        | GuidedStepId::WellChecks
+        | GuidedStepId::ReferenceGenes => "",
         GuidedStepId::Samples if single_cell => {
             "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions."
         }
@@ -2630,7 +2638,11 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
         | Step::CompareGroups
         | Step::NearbyGenes
         | Step::Motifs
-        | Step::Design => (&[], &[]),
+        | Step::Design
+        | Step::Plates
+        | Step::Targets
+        | Step::WellChecks
+        | Step::ReferenceGenes => (&[], &[]),
     }
 }
 
@@ -3346,7 +3358,11 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
         | Step::CheckCells
         | Step::PositiveCells
         | Step::PositiveAreas
-        | Step::CompareGroups => return None,
+        | Step::CompareGroups
+        | Step::Plates
+        | Step::Targets
+        | Step::WellChecks
+        | Step::ReferenceGenes => return None,
         Step::NearbyGenes => ("Find Nearby Genes", Workbench::guided_run_nearby, false),
         Step::Motifs => ("Find Motifs", Workbench::guided_run_motifs, false),
         // Python's runs: Run is off while Change… is open or a choice
