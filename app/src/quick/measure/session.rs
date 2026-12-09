@@ -524,6 +524,39 @@ impl Workbench {
         });
     }
 
+    /// The check aid's made-up result (`quick measure-result`): `reply`
+    /// shown as the newest result of the shown table, as a run of R shows
+    /// one, for pictures of the result page in an app without R. No
+    /// figure is drawn without R, so none is shown.
+    pub fn measure_show_reply(&self, reply: &QuickResult) -> Result<(), String> {
+        let (name, ui) = self.measure_ui().ok_or("no typed table is shown")?;
+        let table = self
+            .with_quick_untracked(|q| q.card.tables.iter().find(|t| t.name == name).cloned())
+            .flatten()
+            .ok_or("the table is gone")?;
+        let facts = table.measure.clone().ok_or("the table has no facts")?;
+        let spec = spec::compare_spec(
+            &table.file,
+            &facts,
+            &ui.effective(),
+            env!("CARGO_PKG_VERSION"),
+        )
+        .ok_or("the table can't be compared yet")?;
+        let mut revision = 0;
+        ui.live.update(|l| {
+            revision = l.revision;
+            l.sent = l.revision;
+            l.shown = l.revision;
+            l.out = false;
+        });
+        let outcome = Outcome::from_reply(spec, revision, reply).map_err(|e| format!("{e:#}"))?;
+        ui.running.set(false);
+        ui.error.set(None);
+        ui.outcome.set(Some(outcome));
+        self.update_quick(|q| q.made = true);
+        Ok(())
+    }
+
     /// Opens the shown table's figure in the plot window: as drawn, its
     /// Save drawing the same request again (TIFF and the journal widths
     /// included).

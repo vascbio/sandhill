@@ -25,7 +25,9 @@
 //!   as ⌘V pastes it (`\t` between cells, `\n` between rows).
 //!   `quick measure-one-row sample|experiment|repeat`: what one row is,
 //!   answered. `quick measure-state`: the picked cell, whether the
-//!   grid has the keyboard, and what its text box holds.
+//!   grid has the keyboard, and what its text box holds. `quick measure-result`:
+//!   the drawings' PSA table pasted into a new table and its result shown
+//!   as R returns it (made up: `quick::measure::made_up`; no figure).
 //!
 //! On a real session (Explore a Table opened on a real table), each doing
 //! what its button does: `quick make PLOT` (`volcano`, `pca`…), `quick
@@ -220,6 +222,20 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         // from the picked cell as ⌘V pastes it (`\t` and `\n` written so).
         "new-table" => {
             wb.quick_new_table();
+            Ok(String::new())
+        }
+        "measure-result" => {
+            // The drawings' PSA table pasted into a new table, told one
+            // experiment per row, and its result as stats.R returns it.
+            use crate::quick::measure::made_up::{PSA, psa_reply};
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            ui.grid.update(|g| {
+                g.paste(PSA);
+            });
+            wb.measure_changed();
+            wb.measure_one_row(sandhill_proto::OneRowIs::Experiment);
+            wb.measure_set_values("PSA in the medium".into(), "ng/mL".into());
+            wb.measure_show_reply(&psa_reply())?;
             Ok(String::new())
         }
         "measure-state" => {

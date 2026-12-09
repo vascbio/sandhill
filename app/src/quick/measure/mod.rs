@@ -19,6 +19,7 @@
 pub mod grid;
 pub mod guess;
 pub mod live;
+pub mod made_up;
 mod session;
 pub mod spec;
 pub mod view;
