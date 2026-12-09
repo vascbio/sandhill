@@ -3167,12 +3167,15 @@ and the figure options (`bars` for the targets by group).
 ### Western blot
 
 The `western-blot` Guide runs on the daemon that holds the pictures
-(`docs/design/western-qpcr-plan.md`, phase 3). Its step IDs, in order,
-are `blots`, `lanes`, `samples`, `bands`, `normalise`, `compare-groups`
-and `report`; the first four are worked out by the daemon with the calls
-below, reading the pictures with sandhill-imaging's Python (a call says
-to make it when it is missing). The last three come with the next
-phases.
+(`docs/design/western-qpcr-plan.md`, phases 3 and 4). Its step IDs, in
+order, are `blots`, `lanes`, `samples`, `bands`, `normalise`,
+`compare-groups` and `report`. The daemon works out the first five and
+the blot for a figure with the calls below, reading the pictures with
+sandhill-imaging's Python (a call says to make it when it is missing).
+Normalise's two figures and Compare groups run in the project's R
+through `quick_run`, and the Report is the Bulk Guides' (`guided_report`).
+A `guided_save` of the whole record keeps the daemon's `blots` object,
+as it keeps `qpcr`: only these calls change it.
 Use `guided_read` for the current `GuidedAnalysis` and its `blots`
 object. A save takes the current `blots.revision` and returns the
 updated `GuidedBlots` with its new revision; reload after a
@@ -3193,6 +3196,8 @@ place on its membrane, counted from 0.
 | `save_blot_samples` | `project`, `revision`, `samples` (`ImageSamples`) | `GuidedBlots`; writes `results/blots/sample-groups.tsv` |
 | `measure_blot_bands` | `project`, `revision`, `asks` (each `picture`, `band`, `lane`, `row`: a click), `fixes` (each `picture`, `band`, `lane`, `top`, `bottom`), `background` (`under-profile` or `around-box`), optional `confirm` | `GuidedBlots` with each band asked for measured in every sample lane, and each total-protein picture's whole lanes. Writes `results/blots/bands.tsv` and each lane's profile |
 | `read_blot_profile` | `project`, `picture`, `lane` | `BlotProfile`: the lane's brightness from the top of the picture to the bottom and the background under it, every `step` rows, and the ball's `radius` |
+| `save_blot_normalise` | `project`, `revision`, optional `divide` (`"total"`, `"nothing"` or `{"protein": NAME}`), optional `show` (`fold-of-reference` or `as-measured`), optional `reference` (the group the folds are of), optional `confirm` | `GuidedBlots` with `normalise` worked out (each choice left out stays as it was, else Sandhill's suggestion); refused until Bands is done. Writes `results/blots/normalised.tsv` (each lane and protein), `results/blots/loading.tsv` (each lane's loading control, for the figures) and `results/blots/samples.tsv` (one log2 value for each sample and protein, its `block` and `blot`, what Compare groups tests) |
+| `make_blot_figure` | `project`, `revision`, optional `options` (`BlotFigureOptions`: `membrane`, `lanes` shown in order, `proteins` from the top, `markers` for the taller cut) | `GuidedBlots` with `figure`: `results/figures/blot/blot-figure.png`, `.pdf` and `.tif` cut from the original pixels, each strip's rows and one linear display range, the dividing lines (`splits`), and `results/figures/uncropped/uncropped-blots.pdf` with `originals.tsv` (each picture's SHA-256) |
 
 `GuidedBlots.pictures` holds each picture's size, stored and real bit
 depth, colour (`grey`, `grey stored as colour` or `colour`), the
@@ -3208,6 +3213,27 @@ until the person answers). `picture_checks`, `lane_checks` and
 (`below_noise`: under three times the lane's noise; `below_tenth`: under
 a tenth of the same band in its strongest lane, Q1046). The tables keep
 every digit; the app shows the numbers in thousands.
+
+A picture's `protein` may name its bands from the top, separated by
+commas (`"HSP90, PTEN"`): each band then takes its own name, and a
+housekeeping protein's name makes it a loading control. `normalise`
+holds the choice (`divide`), Sandhill's `suggested` one and `why`,
+`show`, the loading controls `offered`, the `reference` group, the
+`proteins` compared, each lane's row (`volume`, `loading`, `ratio`,
+`fold`, `divided_by`: total protein, a housekeeping protein, or a
+modified protein's own total), each lane's loading control, `blocks`
+(`experiment` or `membrane`) and `several` blots, and the checks, every
+one within one membrane.
+
+Compare groups is RT-qPCR's `qpcr_compare` with `settings.blots` true:
+it reads `results/blots/samples.tsv`, writes
+`results/blots/compare.tsv`, and in a blot's words; each blot or
+experiment is a block that needs every group, and
+`comparison.test: "fixed"` divides each blot by its reference lanes and
+tests each group's log ratios against 0. Its figure is `qpcr_by_group`
+with `qpcr.measure` (`"Band ÷ total protein"`), which shows each blot
+divided by its own average, and `qpcr.fixed`. Normalise's figures are
+`blot_loading` and `blot_housekeeping`, drawn from `loading.tsv`.
 
 ## Windows and agents' edits
 

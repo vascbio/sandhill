@@ -2342,3 +2342,131 @@ phase's gates.
   in the picture is suggested, not "in a band";
 - the gates on Starost, Radziwon and Pillai-Kastoori, and on Juanjose's
   Odyssey pictures.
+
+## Phase 4: built (2026-12-09)
+
+Western blot's answer, as section 20 and the approved drawings
+(`normalise`, `western-figure`) say: Normalise with its checks, several
+blots with the experiment as a block, Compare groups as RT-qPCR's, the
+blot for a figure and the uncropped blots, and the Report with its
+methods, the journals' table, slides and scripts. Juanjose started it on
+2026-12-09 (Q1123); the Mac app is built after it (Q1124).
+
+- **Proto:** the calls `SaveBlotNormalise` and `MakeBlotFigure`;
+  `BlotNormalise` and `BlotFigure` in the record; `QpcrCompareSettings.blots`,
+  `QpcrPlotSettings.measure` and `fixed`; the figures `BlotLoading` and
+  `BlotHousekeeping`; the fixed point as a group test
+  (`ImageGroupTest::Fixed`).
+- **Daemon:** `quick/blots/normalise.rs` (each band against its lane's
+  loading control, the checks, `normalised.tsv`, `loading.tsv`,
+  `samples.tsv`), `quick/blots/figure.rs` (the strips, the lanes and
+  the cuts) and `quick/blots/report.rs` (the explanations, the pictures'
+  methods, the warnings that stay, the figure, the uncropped blots, the
+  journals' table). The report, slides and scripts are the Bulk Guides',
+  opened to Western blot as they were to RT-qPCR. A save of the whole
+  record keeps the daemon's Western blot part.
+- **R:** Compare groups is `assets/quick/qpcr.R` in a blot's words;
+  `assets/quick/blots.R` draws Normalise's two figures.
+- **Python:** `assets/quick/blots/blots.py` gains `figure` and
+  `uncropped` (matplotlib, in sandhill-imaging).
+- **App:** the Normalise and Compare groups pages
+  (`app/src/quick/guided/blots/answer*.rs`); the Report is the Guide's
+  own; R starts with Normalise; the check aid's `blots-divide`,
+  `blots-show`, `blots-change` and `blots-figure-options`.
+- **Test setups:** Sandhill's installer made its own R (r-base 4.5.3
+  with the core and Statistics kits) and sandhill-imaging inside the
+  build folder; `SANDHILL_TEST_RSCRIPT` names that R to the tests and,
+  as `SANDHILL_TEST_ARK` names ark, to a test daemon. Juanjose's R and
+  Python were never used. With it the R tests run on this Mac again:
+  RT-qPCR's four, two for blots (blocks, the fixed point and the
+  paired case against answers worked out beforehand; every figure), and
+  two through a real R session (RT-qPCR's and a blot's).
+- **Checks:** 3 unit tests (a modified protein's own total,
+  housekeeping names, the numbers said), the daemon's made-up blot test
+  carried through Normalise (ratios within 3%; total protein suggested
+  because GAPDH ran out of range), the blot figure, the report and two
+  rules of the record, and 4 app tests without a window (both pages as
+  drawn, the requests in a blot's words, the figure's cache).
+- **A test window** (a debug build with its own home and background
+  program in the build folder, closed after its pictures) walked a
+  made-up blot shaped like the drawings through Normalise, Compare
+  groups and the Report, in Light and Dark. It found five faults, all
+  fixed: a change sent before the record was read again; Normalise's
+  Continue dropping its figures from its outputs; a whole-record save
+  that could overwrite the blot record; Normalise's figures read only
+  after Continue; R's progress and errors hidden by the blot footers.
+
+### The gates
+
+| Gate | Result |
+|---|---|
+| **Made-up blots, through Normalise** | Pass: every PSA ÷ total protein within 3% of the planted ratio; GAPDH's saturated lane 7 named, so total protein is suggested. |
+| **Kerwin's ratios** | **Fails as written** (below). |
+| **Starost's correlation** | **Not run:** the files aren't downloaded yet (Q1048). Its reader for the authors' Excel sheets waits for one look at a real file. |
+| **The faint mark on other blots (Q1046)** | **Not tried:** no new blot arrived. Lewis's lanes are where the rule was found, so they don't count. |
+
+**Kerwin's ratios.** `tests/blot_gates.rs` runs the calls a person
+makes on the 16 exposures of the five repeats: each picture is one of
+ImageJ's 8-bit colour copies, cropped to its own size, so each is "the
+only picture I have" and its own membrane; each holds HSP90 above PTEN
+(named "HSP90, PTEN"); the lanes are found, or counted by hand when they
+aren't; both bands are clicked in the siLUC lane; Normalise divides by
+HSP90; then, as the authors did, each blot's lanes are divided by its
+siLUC lane and the five repeats averaged. The measurer was not changed
+for Kerwin.
+
+| Exposures used | siPTEN (paper 0.41) | siPTENP1 (0.65) | both (0.17) |
+|---|---|---|---|
+| The rule's (the longest without a saturated band: 60 s in every repeat) | 0.56 | 153 | 10.4 |
+| The middle one of each repeat (10 or 20 s) | 0.195 | 0.576 | 0.048 |
+
+The experiment as a block gives 0.14, 0.47 and 0.03 on the middle
+exposures. Why it fails:
+- **Saturation can't be seen on a display copy:** ImageJ's copies put no
+  pixel at the darkest value, so the 60-second pictures, black where the
+  bands are, pass the rule; one of them gives 763 for siPTENP1.
+- **Sandhill's lanes were found on only 4 of the 16 copies;** the other
+  12 were counted by hand (How Many Lanes?).
+- **PTEN is barely there at 5 seconds,** and the authors don't say
+  which exposure they measured (phase 0).
+- The authors' own sheet gives 0.41 only without repeat 5 (0.33 with
+  it), and its 0.17 matches neither way (0.16, 0.19).
+
+### How it differs from the plan and the drawings
+
+- **Two proteins on one picture.** Kerwin's and Lewis's pictures each
+  hold two proteins at different heights, so a picture's "shows" can
+  name its bands from the top, separated by commas ("HSP90, PTEN"); each
+  band then takes its own name, and a housekeeping protein's name makes
+  it a loading control. The drawings show one protein per picture.
+- **Normalise** shows its table one protein at a time ("Table of" pills)
+  and, with more than one membrane, a Membrane column; its Change…
+  chooses the group the folds are of. Each fold is of the reference
+  group's geometric mean on the same membrane.
+- **Exposures:** among pictures of one protein on one membrane,
+  Normalise uses the longest exposure whose bands of that protein hold
+  no saturated pixel (phase 3 chose by the whole picture), and says so.
+- **Compare groups** shows the blot figure beside "Each protein, by
+  group" only; RT-qPCR's every-fold-change figure isn't drawn for blots.
+  Its Change… offers independent samples, each blot or experiment as a
+  block, and the fixed point. With more than one blot, blocks are
+  Sandhill's choice.
+- **The blot for a figure** puts each group's name over its lane and
+  the experiments above them; the drawing's +/− rows for each treatment
+  need treatments Your samples doesn't record yet. Its Options… choose
+  the membrane, the strips, the lanes shown and the taller cut; a lane
+  can be left out (with its line) but not moved. PNG, PDF and TIFF are
+  all written; Save the Blot Figure… copies one where the person says.
+- **Normalise's figures** are R's: the loading control in each lane as
+  a share of the membrane's average, and the housekeeping protein
+  against total protein with a dashed line through 0 at their usual
+  step, its out-of-range lanes as open circles.
+
+### Not built in phase 4
+
+- moving lanes in the blot figure, and treatments as +/− rows;
+- the linear range from a dilution series (phase 5);
+- reading Starost's sheets, and the Starost, Radziwon and
+  Pillai-Kastoori gates (their downloads);
+- the exposure rule across copies of one blot cropped differently, as
+  Kerwin's are: only pictures of one membrane share a frame.

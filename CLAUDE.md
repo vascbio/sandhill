@@ -138,8 +138,9 @@ like PR and CI.
   built in phases, RT-qPCR first: phase 1 (the plates and their checks,
   Q1052–Q1056) and phase 2 (reference genes, Compare groups, the
   Report, Q1060) built on 2026-12-08; phase 3 (Western blot's
-  pictures, lanes and bands, Q1088) built on 2026-12-09. Drawings in
-  `docs/design/ui/western-qpcr/`.
+  pictures, lanes and bands, Q1088) and phase 4 (its answer: Normalise,
+  Compare groups, the blot for a figure and the Report, Q1123) built on
+  2026-12-09. Drawings in `docs/design/ui/western-qpcr/`.
 - `docs/design/stats-graphs-plan.md`: statistics and graphs for bench
   data, the way GraphPad Prism is used (a small table typed or pasted,
   a test chosen from the design, a figure with its marks), in Explore a
