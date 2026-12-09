@@ -378,6 +378,17 @@ fn a_step_killed_by_stop_is_not_a_failure() {
     });
     // B's step failed by itself (exit 1): still a failure; A's was killed.
     assert_eq!(station(&m, "star").failed, vec!["B".to_owned()]);
+    // The rows say the same: A stopped, B failed.
+    let all = vec!["A".to_owned(), "B".to_owned()];
+    use sandhill_proto::PipelineSampleStage;
+    assert_ne!(
+        super::super::state::sample_view(&p, "A", &all, false).stage,
+        PipelineSampleStage::Failed
+    );
+    assert_eq!(
+        super::super::state::sample_view(&p, "B", &all, false).stage,
+        PipelineSampleStage::Failed
+    );
     // A run that failed by itself keeps its killed steps' record.
     let mut killed = task(STAR, "A", TaskState::Failed);
     killed.exit = Some(143);
@@ -512,6 +523,9 @@ const NAMES: &[&str] = &[
     "FASTQ_QC_TRIM_FILTER_SETSTRANDEDNESS:CAT_FASTQ",
     "MULTIQC_RNASEQ:MULTIQC",
     "FASTQ_ALIGN_HISAT2:HISAT2_ALIGN",
+    // A helper that runs before its station's own step, and that step.
+    "FASTQ_QC_TRIM_FILTER_SETSTRANDEDNESS:FASTQ_SUBSAMPLE_FQ_SALMON:FQ_SUBSAMPLE",
+    "FASTQ_QC_TRIM_FILTER_SETSTRANDEDNESS:FASTQ_SUBSAMPLE_FQ_SALMON:SALMON_QUANT",
     "SOMETHING_NEW",
     "ANOTHER:UNKNOWN_STEP",
 ];
@@ -584,6 +598,33 @@ proptest! {
             .collect();
         let without = fold_run(&samples, known, running);
         prop_assert_eq!(&m.stations, &without.stations);
+        // A station with steps of its own counts a sample done only when
+        // that sample has a finished task of the station's own step.
+        for s in &m.stations {
+            let Some(drawn) = map().stations.iter().find(|d| d.id == s.id) else { continue };
+            if drawn.steps.is_empty() {
+                continue;
+            }
+            let mut own_done: Vec<String> = tasks
+                .iter()
+                .filter(|t| matches!(t.state, TaskState::Completed | TaskState::Cached))
+                .filter(|t| place(map(), &t.process) == Some(Place::Station(s.id.as_str())))
+                .filter(|t| drawn.steps.iter().any(|e| matches(&map().scope, &t.process, e)))
+                .map(|t| {
+                    let tag = t.tag.clone().unwrap_or_default();
+                    if ["A", "B", "C"].contains(&tag.as_str()) { tag } else { String::new() }
+                })
+                .collect();
+            own_done.sort();
+            own_done.dedup();
+            prop_assert!(
+                s.done as usize <= own_done.len(),
+                "{} counts {} done with {} samples' own step finished",
+                s.id,
+                s.done,
+                own_done.len()
+            );
+        }
     }
 }
 
@@ -675,4 +716,39 @@ fn the_playback_fixtures_use_the_pins_names() {
     }
     let stale: Vec<(&String, &String)> = seen.iter().filter(|(p, _)| !pin.contains(p)).collect();
     assert!(stale.is_empty(), "names the pin doesn't have: {stale:#?}");
+}
+
+proptest! {
+    /// For any tasks: in a stopped run no step that ended by a signal (or
+    /// with no exit) and wasn't tried again stays failed, and every step
+    /// that failed with an exit from 1 to 128 still fails; in a run that
+    /// isn't stopped nothing changes.
+    #[test]
+    fn a_stop_turns_only_killed_steps_into_stopped_ones(
+        tasks in proptest::collection::vec(
+            (any_task(), proptest::option::of(-2i32..260)),
+            0..30,
+        ),
+        stopped in any::<bool>(),
+    ) {
+        use sandhill_proto::PipelineStage;
+        let tasks: Vec<Task> = tasks
+            .into_iter()
+            .map(|(mut t, exit)| {
+                t.exit = exit;
+                t
+            })
+            .collect();
+        let mut p = progress(tasks.clone());
+        p.stage = if stopped { PipelineStage::Stopped } else { PipelineStage::Failed };
+        crate::quick::reads::pipeline::events::stop_kills_are_not_failures(&mut p);
+        for (before, after) in tasks.iter().zip(p.tasks.values()) {
+            let failure = before.exit.is_some_and(|e| (1..=128).contains(&e));
+            if !stopped || before.state != TaskState::Failed || before.retried || failure {
+                prop_assert_eq!(before.state, after.state);
+            } else {
+                prop_assert_eq!(after.state, TaskState::Aborted);
+            }
+        }
+    }
 }

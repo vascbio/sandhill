@@ -473,11 +473,16 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `docs/design/metro-map-plan.md`): one dot into each station working
   now, a ring in the busy colour, white inside, 7.5 points across,
   travelling the stretch of line into the station once every 1.6
-  seconds on the spinners' one clock, as a small view nsh moves at 30
-  frames a second (Sandhill's own share of one core stays under 2% with
-  eight dots: 1.6% measured). It stands still 60% of the way along with
-  Reduce Motion, and is gone while the window isn't seen (hidden,
-  minimized, or the app out of sight) and when the run is stopped. The
+  seconds on the spinners' one clock, as a small view nsh moves, asking
+  for 30 frames a second (alone in phase 0's trial, eight dots cost
+  Sandhill 1.6% of one core). On the run page the working spinners
+  already draw at the screen's rate, so the page draws 60 frames a
+  second anyway; there the map with six dots adds about 0.4% of one core
+  (phase 1). It stands still 60% of the way along with
+  Reduce Motion, and is gone when the run is stopped and while the
+  window isn't seen: minimized or hidden, or the whole app out of sight
+  (a project window covered while another Sandhill window shows keeps
+  its dots). The
   map's line of the run is `look::METRO_LINE`, nf-core's green for STAR
   and Salmon (#2DB572, #34C57E in Dark).
   The working spinner (Juanjose, 2026-12-07, Q925–Q927,
