@@ -1,15 +1,12 @@
 # A metro map of the pipeline as the run's progress
 
 Written on 2026-12-09 for Juanjose. Status: **approved on 2026-12-09**
-(Q1090–Q1096, his answers at the end). **Phase 0 ran on 2026-12-09**
+(Q1090–Q1096, his answers at the end). **Phase 0 ran and ended on 2026-12-09**
 ("Phase 0, 2026-12-09" at the end): the converter, the map file and the
-pin's list of steps are made, and the map draws on nsh's canvas in
-place; the dots' cost is not measured yet (the screen was locked) and
-the lab server has no Bulk RNA-seq run to record. Juanjose answered
-Q1119–Q1121 the same day, A to each: the real run's steps are recorded
-in phase 1's real run, the cost check runs while he is away with the
-screen unlocked, and cat FASTQ is decided from the sample sheet. Nothing
-people see has changed.
+pin's list of steps are made, the map draws on nsh's canvas in place,
+and the dots, as nsh views at 30 frames a second, cost Sandhill 1.6% of
+one core and stop while the window isn't seen (Q1119–Q1121, Q1138,
+Q1144, Q1154). The real run's steps are recorded in phase 1's real run.
 
 Drawings, light and dark, in [`ui/metro-map/`](ui/metro-map/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), the
@@ -1210,3 +1207,14 @@ What the numbers say:
 
 Phase 1 is not started. What to build the dots with, and whether the
 window server's share counts against the 2%, are Juanjose's to decide.
+
+### Juanjose's answer and the end of phase 0 (2026-12-09, Q1154)
+
+- **The dots are built as nsh views at 30 frames a second**, each moved
+  by nsh's animator through its stretch's points, and they stop while
+  the window isn't seen (hidden, minimized or covered).
+- **The 2% budget counts Sandhill's own share only.** The window
+  server's share is recorded, not counted: Sandhill's working spinner
+  itself costs it about +40% of a core.
+
+**Phase 0 is done.** Phase 1 builds the map with these dots.
