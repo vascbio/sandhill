@@ -568,12 +568,18 @@ impl Workbench {
         let wb = self.clone();
         self.task(async move {
             match read.await {
-                Ok(file) => crate::panes::viewer::show_text(
-                    &wb,
-                    format!("step-log:{path}"),
-                    "The step’s log".into(),
-                    &file.text,
-                ),
+                Ok(file) => {
+                    crate::panes::viewer::show_text(
+                        &wb,
+                        format!("step-log:{path}"),
+                        "The step’s log".into(),
+                        &file.text,
+                    );
+                    // Its column shows too, as the Guide's pages open it:
+                    // a Log pressed with the right column hidden showed
+                    // nothing.
+                    wb.layout.open(crate::layout::RightTab::Viewer);
+                }
                 Err(err) => wb.pipeline_update(|g| g.action_error = Some(format!("{err:#}"))),
             }
         });

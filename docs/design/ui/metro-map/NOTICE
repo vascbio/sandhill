@@ -51,6 +51,12 @@ ones named real-… are the states a real run of four human samples sent
 (ENCODE's K562 and HepG2 RNA-seq). quick-… is the quick count's small map
 of Sandhill's own, which copies nothing of nf-core's.
 
+phase-2/ (2026-12-09) holds pictures of the stations' hover box and popup,
+the Pipeline map tab and Show the Map, as built in phase 2, taken by the
+check aid and drawn from the same file. The maps show the states the
+real run above sent (running, and finished); the popups' rows are made
+by hand to match them, and the log shown is a stand-in file.
+
 ----------------------------------------------------------------------
 
 MIT License

@@ -723,7 +723,7 @@
       "label": "Signal"
     },
     "pipeline.map": {
-      "file": "system/pipeline-map.svg",
+      "file": "system/pipeline.map.svg",
       "kind": "system",
       "group": "plots",
       "label": "Pipeline map"

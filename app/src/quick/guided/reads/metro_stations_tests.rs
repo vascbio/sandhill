@@ -176,6 +176,18 @@ fn a_station_pressed_opens_its_popup_with_each_samples_row_and_log() {
         .unwrap();
     app.press("id:station-star").unwrap();
     app.wait_for_within("id:station-popup", LIMIT).unwrap();
+    // At the station: just under it, starting where it starts.
+    let at = |s: &nsh_testing::Screen, q: &str| s.layout(q).ok().flatten().map(|l| l.bounds);
+    app.wait_until("the popup under STAR", LIMIT, |s| {
+        let (Some(star), Some(card)) = (at(s, "id:station-star"), at(s, "id:station-popup")) else {
+            return false;
+        };
+        let below = star.origin.y.0 + star.size.height.0;
+        (card.origin.x.0 - star.origin.x.0).abs() < 2.0
+            && card.origin.y.0 >= below
+            && card.origin.y.0 <= below + 12.0
+    })
+    .unwrap();
     // Its name, what it does and its count.
     assert!(has(&app, "id:station-popup >> text:STAR"));
     assert!(has(

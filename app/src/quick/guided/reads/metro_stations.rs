@@ -9,8 +9,9 @@
 //! The page is drawn again with each new state, so what is open (the
 //! station, its rows) is kept in [`MapUi`] on the workbench, and the popup
 //! is drawn where it lasts ([`popup`]), against the station's place
-//! ([`MapUi::anchor`]), which the map drawn again gives to the same
-//! station.
+//! ([`MapUi::anchor`]): each station of each map has its own lasting
+//! anchor, made with the workbench, which the map drawn again gives to the
+//! same station.
 
 use std::rc::Rc;
 
@@ -260,11 +261,14 @@ pub(crate) fn words_of(id: &str) -> (&'static str, &'static str) {
 }
 
 /// Which map a popup belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Where {
     Page,
     Tab,
 }
+
+/// Each station's place on each map, by map and station id.
+type Anchors = std::collections::HashMap<(Where, String), ElementRef>;
 
 /// What a map's reader has open, kept on the workbench so the page drawn
 /// again with each new state keeps it.
@@ -274,17 +278,34 @@ pub(crate) struct MapUi {
     pub popup: Signal<Option<(Where, String)>>,
     /// Its samples: none while they are asked for.
     pub detail: Signal<Option<Result<PipelineStationDetail, String>>>,
-    /// The open station's place: the popup is drawn against it.
-    pub anchor: ElementRef,
+    /// Each station's place, the popup drawn against it: made here, with
+    /// what owns the map (the workbench), so it lasts as the map is drawn
+    /// again and is there before a popup opens.
+    anchors: Signal<Rc<Anchors>>,
 }
 
 impl MapUi {
     pub(crate) fn new() -> Self {
+        let anchors: Anchors = [Where::Page, Where::Tab]
+            .into_iter()
+            .flat_map(|place| {
+                super::RNASEQ
+                    .stations
+                    .iter()
+                    .map(move |st| ((place, st.id.clone()), element_ref()))
+            })
+            .collect();
         MapUi {
             popup: signal(None),
             detail: signal(None),
-            anchor: element_ref(),
+            anchors: signal(Rc::new(anchors)),
         }
+    }
+
+    /// A station's place on `place`'s map.
+    pub(crate) fn anchor(&self, place: Where, id: &str) -> Option<ElementRef> {
+        self.anchors
+            .with_untracked(|a| a.get(&(place, id.to_owned())).copied())
     }
 
     pub(crate) fn close(&self) {
@@ -352,15 +373,12 @@ pub(crate) fn hover_words(run: &MapRun, id: &str) -> String {
 pub(crate) fn hit_layer(run: &MapRun, frame: Frame, acts: Option<&MapActs>, place: Where) -> View {
     let run = run.clone();
     let acts = acts.cloned();
-    // Drawn again when another station opens, so the open one carries the
-    // popup's anchor.
     view()
         .absolute()
         .top(px(0.0))
         .left(px(0.0))
         .size_full()
-        .child(dynamic(move || {
-            let open = acts.as_ref().and_then(|a| a.ui.open_on(place));
+        .child({
             let mut layer = view().absolute().top(px(0.0)).left(px(0.0)).size_full();
             for st in &run.data.stations {
                 let (cx, cy) = run.data.at(frame, st.x, st.y);
@@ -404,14 +422,14 @@ pub(crate) fn hit_layer(run: &MapRun, frame: Frame, acts: Option<&MapActs>, plac
                             (a.ask)(id.clone());
                         }
                     });
-                    if open.as_deref() == Some(st.id.as_str()) {
-                        v = v.element_ref(&a.ui.anchor);
+                    if let Some(anchor) = a.ui.anchor(place, &st.id) {
+                        v = v.element_ref(&anchor);
                     }
                 }
                 layer = layer.child(v);
             }
-            Some(layer)
-        }))
+            layer
+        })
 }
 
 /// The popup at the open station of `place`'s map, drawn where it lasts:
@@ -420,10 +438,11 @@ pub(crate) fn popup(run_of: Rc<dyn Fn() -> Option<MapRun>>, acts: MapActs, place
     let ui = acts.ui;
     view().absolute().child(dynamic(move || {
         let id = ui.open_on(place)?;
+        let anchor = ui.anchor(place, &id)?;
         let (run_of, log) = (run_of.clone(), acts.log.clone());
         Some(
             overlay()
-                .anchor(&ui.anchor)
+                .anchor(&anchor)
                 .placement(Placement::Bottom)
                 .align(Align::Start)
                 .offset(px(look::GAP_4))
