@@ -1969,3 +1969,25 @@ For Western blot (phases 3 and 4):
 
 - [D9] Waschbüsch and others 2021, EMBO Reports, "Structural basis for the specificity of PPM1H phosphatase for Rab GTPases": <https://doi.org/10.15252/embr.202152675>; blots at <https://doi.org/10.5281/zenodo.4744783> and <https://doi.org/10.5281/zenodo.4744788>. CC BY 4.0. Read (the methods name HEK293 as the only cells).
 - [D10] Zenodo 19068621, "Western blot and MTT datasets supporting NRF2 activation by omaveloxolone in SMA type I human fibroblasts" (2026): <https://doi.org/10.5281/zenodo.19068621>. CC BY 4.0. Read.
+
+## Juanjose's answers to phase 0 (2026-12-08)
+
+Asked on one page as Q1043–Q1051:
+1. (Q1043) The changes above that had no question of their own are
+   approved: 2, 3, 4, 6, 7, 8, 9 and 11.
+2. (Q1044) Change 1 is added: one action swaps Sample and Target, with the
+   target typed once for the plate, and a few wells can be marked as
+   another target.
+3. (Q1045) Change 5 is adopted: a well more than 3 cycles from both of the
+   others is suggested for leaving out, whatever the others do; the person
+   still ticks it.
+4. (Q1046) Change 10 is tried first: the Western blot screens use the new
+   faint mark labelled as a trial until it has been tried on other blots
+   (Juanjose's own Odyssey pictures and the hand-downloaded sets); the
+   rule is settled after that.
+5. (Q1047) His own Odyssey and CFX files come later. Phases 1 and 3 go on
+   with the public files, and his files join the gates when they arrive.
+6. (Q1048) Juanjose downloads Starost, Radziwon and Pillai-Kastoori by hand
+   at phase 3's end.
+7. (Q1049–Q1051) Phase 1 (RT-qPCR: the plates and their checks) starts
+   now, on Claude.
