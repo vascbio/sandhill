@@ -3203,15 +3203,20 @@ place on its membrane, counted from 0.
 depth, colour (`grey`, `grey stored as colour` or `colour`), the
 brightest pixel, the top value and how many pixels sit on it (65,535,
 4,095 or 255; float16's 65,504 and infinities; 0 on a dark-band 8-bit
-copy), `display_copy` with why when it was saved for a figure, and what
+copy), `software` (the program that saved it, read from the Software
+tag, or `ImageJ` and its version when ImageJ saved it), `display_copy`
+with why when it was saved for a figure (a JPEG, colour, 8 bits beside
+16-bit pictures, or a 16-bit file ImageJ saved with pixels at 65,535 or
+beside the imager's own pictures, Q1142), and what
 was guessed from its name (`protein`, `role`, `exposure`; `guessed`
 until the person answers). `picture_checks`, `lane_checks` and
 `band_checks` are the steps' notes, warnings first. Each band keeps its
 `volume` (its light above the background, added up over the box), `raw`,
 `background`, `pixels`, its size from the marker (`kda`), the
-`saturated` pixels in it, and `faint` with which part of the trial rule
+`saturated` pixels in it, and `faint` with which part of the rule
 (`below_noise`: under three times the lane's noise; `below_tenth`: under
-a tenth of the same band in its strongest lane, Q1046). The tables keep
+a tenth of the same band in its strongest lane; Q1046, settled by
+Q1140). The tables keep
 every digit; the app shows the numbers in thousands.
 
 A picture's `protein` may name its bands from the top, separated by

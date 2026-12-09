@@ -960,3 +960,112 @@ async fn a_figures_copy_is_measured_only_when_it_is_the_only_picture() {
             .any(|c| c.outcome == GuidedOutcome::Warning && c.text == BLOT_DISPLAY_WARNING)
     );
 }
+
+/// The imager's 16-bit pictures (named as Image Lab's), an ImageJ copy of
+/// one stretched by 6 and clipped at 0 and 65,535, an ImageJ copy of the
+/// other saved again unchanged, and alone an ImageJ 16-bit file never
+/// stretched.
+const IMAGEJ_COPIES: &str = r#"
+import sys
+from pathlib import Path
+import numpy as np
+import tifffile
+out = Path(sys.argv[1])
+rng = np.random.default_rng(11)
+h, w = 300, 500
+y = np.arange(h)[:, None].astype(float)
+x = np.arange(w)[None, :].astype(float)
+def blot(row, heights):
+    a = 600.0 + rng.normal(0, 15, (h, w))
+    for i, k in enumerate(heights):
+        a += k * np.exp(-0.5 * ((y - row) / 5.0) ** 2) * np.exp(-(((x - (60 + 60 * i)) / 20.0) ** 8))
+    return np.clip(np.round(a), 0, 65535).astype(np.uint16)
+psa, gapdh = blot(120, [3000, 6000, 9000, 12000] * 2), blot(200, [20000] * 8)
+both = out / "both"
+both.mkdir()
+tifffile.imwrite(both / "PSA.tif", psa, software="Image Lab Touch 2.3")
+tifffile.imwrite(both / "GAPDH.tif", gapdh, software="Image Lab Touch 2.3")
+stretched = np.clip(psa.astype(float) * 6 - 4000, 0, 65535).astype(np.uint16)
+assert (stretched == 65535).any() and (stretched == 0).any()
+tifffile.imwrite(both / "PSA.raw16.tif", stretched, imagej=True)
+tifffile.imwrite(both / "GAPDH copy.tif", gapdh, imagej=True)
+alone = out / "alone"
+alone.mkdir()
+tifffile.imwrite(alone / "PSA.tif", psa, imagej=True)
+"#;
+
+/// Q1142: ImageJ's 16-bit copies are set aside as the 8-bit copies are:
+/// one with pixels at 65,535 (its contrast stretched), and one saved again
+/// beside the imager's own pictures. A 16-bit file ImageJ saved, alone and
+/// never stretched, is measured.
+#[tokio::test]
+async fn imagej_16_bit_copies_are_set_aside_beside_the_imagers_own() {
+    let Some(python) = picture_python() else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let made = common::python_command(&python)
+        .args(["-c", IMAGEJ_COPIES])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let (client, _daemon) = daemon(&root).await;
+    let open = |name: &'static str, folder: &'static str| {
+        let client = &client;
+        let root = &root;
+        async move {
+            let project: String = client
+                .call(Call::CreateBlots {
+                    parent: root.to_string_lossy().into(),
+                    name: name.into(),
+                    folder: root.join(folder).to_string_lossy().into(),
+                })
+                .await
+                .unwrap();
+            client
+                .call::<GuidedBlots>(Call::ReadBlots { project })
+                .await
+                .unwrap()
+        }
+    };
+
+    let both = open("Copies beside", "both").await;
+    let mut kept: Vec<&str> = both.pictures.iter().map(|p| p.file.as_str()).collect();
+    kept.sort_unstable();
+    assert_eq!(kept, ["data/GAPDH.tif", "data/PSA.tif"], "{both:?}");
+    assert!(both.pictures.iter().all(|p| p.display_copy.is_none()));
+    let reason = |file: &str| {
+        both.aside
+            .iter()
+            .find(|a| a.file == file)
+            .map(|a| (a.display_copy, a.reason.clone()))
+            .unwrap_or_else(|| panic!("{file} not set aside: {:?}", both.aside))
+    };
+    let (copy, why) = reason("PSA.raw16.tif");
+    assert!(copy, "{why}");
+    assert!(
+        why.contains("16 bits saved by ImageJ, with pixels at 65,535"),
+        "{why}"
+    );
+    let (copy, why) = reason("GAPDH copy.tif");
+    assert!(copy, "{why}");
+    assert!(
+        why.contains("16 bits saved by ImageJ, beside the imager's own pictures"),
+        "{why}"
+    );
+
+    let alone = open("A copy alone", "alone").await;
+    assert_eq!(alone.pictures.len(), 1, "{alone:?}");
+    assert!(
+        alone.pictures[0].software.starts_with("ImageJ"),
+        "{:?}",
+        alone.pictures[0].software
+    );
+    assert_eq!(alone.pictures[0].display_copy, None);
+}

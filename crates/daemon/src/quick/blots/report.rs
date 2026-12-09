@@ -156,7 +156,7 @@ pub(crate) fn methods(analysis: &GuidedAnalysis) -> Option<String> {
         (BlotBackground::AroundBox, _) => " The background was the median of a 3-pixel border above and below each box; each band's volume is its brightness above it, summed over the box.".into(),
     });
     if blots.bands.iter().any(|b| b.faint) {
-        text.push_str(" Bands under three times the noise, or under a tenth of the same band in its strongest lane, were marked faint (a trial rule).");
+        text.push_str(" Bands under three times the noise, or under a tenth of the same band in its strongest lane, were marked faint.");
     }
     if !blots.totals.is_empty() {
         text.push_str(" Total protein was each whole lane above the ground between the lanes.");
@@ -233,7 +233,7 @@ pub(crate) fn sections(analysis: &GuidedAnalysis, out: &mut String) {
         lasting.push(sandhill_proto::BLOT_DISPLAY_WARNING.into());
     }
     if blots.bands.iter().any(|b| b.faint) {
-        lasting.push("Some bands are faint by a trial rule (Q1046): under three times the noise, or under a tenth of the same band in its strongest lane. Their numbers may be noise.".into());
+        lasting.push("Some bands are faint: under three times the noise, or under a tenth of the same band in its strongest lane. Their numbers may be noise.".into());
     }
     if blots.bands.iter().any(|b| b.saturated > 0) {
         lasting.push(

@@ -139,7 +139,7 @@ fn made_up_pictures_come_back_as_planted() {
         "{lean}"
     );
     assert!(f(&lean["band"]) <= 0.02, "{lean}");
-    // The trial faint rule: the three near the noise and the twentieth.
+    // The faint mark: the three near the noise and the twentieth.
     assert_eq!(r["faint"], serde_json::json!([0, 1, 2, 3]), "{r}");
     // Float16's infinity and its top; a dark-band copy's 0; equal colours
     // read as grey, the transparency layer dropped.
@@ -177,7 +177,7 @@ fn every_public_tiff_reads_as_its_file_states() {
 }
 
 #[test]
-fn lewis_zero_hour_c_myc_is_faint_by_the_trial_rule() {
+fn lewis_zero_hour_c_myc_is_marked_faint() {
     let Some((root, python)) = gates() else {
         return;
     };
@@ -296,7 +296,7 @@ fn median_share_difference(ours: &[f64], theirs: &[f64]) -> f64 {
 /// Told, not asserted, as Kerwin's: what is asserted is what Sandhill
 /// must do, 13 lanes and 13 bands on every blot. Also told: the paper's
 /// answer (each phospho protein ÷ its total, against the EGF MedGC lane,
-/// by group over the three experiments), and the trial faint mark
+/// by group over the three experiments), and the faint mark
 /// (Q1046) by what each lane held.
 #[test]
 fn starost_lanes_are_told_against_the_authors_sheet() {
@@ -442,7 +442,7 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
         }
     }
 
-    // The trial faint mark by what each lane held: no EGF (pEGFR almost
+    // The faint mark by what each lane held: no EGF (pEGFR almost
     // nothing; pAKT a small basal band), wortmannin (pAKT), and the rest.
     for background in ["profile", "box"] {
         let mut tally: Vec<(&str, [usize; 4])> = vec![
@@ -487,7 +487,7 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
     }
 }
 
-/// The trial faint mark (Q1046) on Radziwon's blots, against what a person
+/// The faint mark (Q1046, Q1140) on Radziwon's blots, against what a person
 /// sees in each lane before measuring (radziwon.py): told by half of the
 /// rule; asserted, under the profile, that no clear band is marked and
 /// every empty lane beside a band is. A blot with no band anywhere is told

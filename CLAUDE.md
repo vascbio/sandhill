@@ -190,7 +190,8 @@ its date.
 - `docs/decisions/agents.md`: conversations, the model and effort
   pickers, the agents, accounts and quota.
 - `docs/decisions/devices.md`: the daemon, quitting and closing, device
-  management, folder trust, journaling.
+  management, folder trust, journaling, and RT-qPCR's and Western blot's
+  rules (where they run, the faint mark, copies set aside).
 - `docs/decisions/licences.md`: Sandhill's licence, code from elsewhere,
   notices.
 

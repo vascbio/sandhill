@@ -1,4 +1,4 @@
-"""The trial faint mark (Q1046) on Radziwon's phospho pictures (Amersham
+"""The faint mark (Q1046, Q1140) on Radziwon's phospho pictures (Amersham
 Typhoon, 16-bit; HEK293 Flp-In cells): the six sample lanes between the
 markers ("How Many Lanes?", the ends a person drags, read by eye on
 2026-12-09), the band clicked in a lane that holds it, at the row read by

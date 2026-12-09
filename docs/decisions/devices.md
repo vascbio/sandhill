@@ -268,3 +268,17 @@ where an older plan differs, this wins.
   figures, and reads none of the machine's exports as a table; the
   reference genes and each sample's relative expression are still
   worked out by the daemon.
+
+## Western blot
+
+- The faint mark (Juanjose, 2026-12-09, Q1140, settling Q1046's trial;
+  `docs/design/western-qpcr-plan.md`): a band is marked faint when it is
+  under three times its lane's noise, or under a tenth of the same band
+  in its strongest lane. Its words say its number may be noise. It was
+  tried on Lewis's, Radziwon's and Starost's blots: it marked every empty
+  lane beside a band and no clear band.
+- Copies saved for a figure are set aside when the imager's own pictures
+  are there, and measured only through "This is the only picture I
+  have": JPEGs and PNGs, colour, 8 bits beside 16-bit pictures, and
+  (Juanjose, 2026-12-09, Q1142) a 16-bit file ImageJ saved, with pixels
+  at 65,535 or beside the imager's own pictures.

@@ -308,8 +308,8 @@ pub struct BlotBand {
     pub saturated: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kda: Option<f64>,
-    /// The trial faint mark (Q1046): under three times the noise, or under
-    /// a tenth of the same band in its strongest lane.
+    /// The faint mark (Q1046, settled by Q1140): under three times the
+    /// noise, or under a tenth of the same band in its strongest lane.
     pub faint: bool,
     #[serde(default)]
     pub below_noise: bool,

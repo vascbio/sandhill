@@ -1,4 +1,4 @@
-"""Lewis's faint band (Q1046's trial rule): on each of the four 16-bit blots
+"""Lewis's faint band (the faint mark, Q1046 and Q1140): on each of the four 16-bit blots
 the c-Myc band is clicked in the first tet-free lane, as a person would, and
 followed into the others; β-actin, clicked there too, shows where each
 lane's c-Myc should sit (about 110 rows above it). Lanes 1 and 5 are 0

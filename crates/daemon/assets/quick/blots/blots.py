@@ -45,6 +45,12 @@ def read_picture(path, page=0):
             p = tif.pages[min(page, len(tif.pages) - 1)]
             arr = p.asarray()
             info["software"] = str(p.software or "")
+            # ImageJ writes its version in the description, not the
+            # Software tag: a file it saved is named as ImageJ's (Q1142).
+            description = str(getattr(p, "description", "") or "")
+            if description.startswith("ImageJ="):
+                version = description.split("\n", 1)[0][len("ImageJ="):].strip()
+                info["software"] = f"ImageJ {version}".strip()
             info["compression"] = str(getattr(p.compression, "name", p.compression))
             info["stored_bits"] = int(p.bitspersample)
             info["photometric"] = str(getattr(p.photometric, "name", p.photometric))
@@ -694,8 +700,8 @@ def bands_action(request):
             n = noise(profs[lane], bases[lane], boxes[lane])
             picture_bands.append(dict(m, picture=item["id"], band=band, lane=lane, peak=peak,
                                       top=t, bottom=b, height=lift, noise=n, fixed=fixed))
-        # The trial faint mark (Q1046): under three times the noise, or under
-        # a tenth of the same band in its strongest lane.
+        # The faint mark (Q1046, settled by Q1140): under three times the
+        # noise, or under a tenth of the same band in its strongest lane.
         for band in {b["band"] for b in picture_bands}:
             same = [b for b in picture_bands if b["band"] == band]
             strongest = max((b["volume"] for b in same), default=0.0)

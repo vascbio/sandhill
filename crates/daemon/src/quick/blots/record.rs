@@ -231,8 +231,10 @@ pub(super) fn picture_name(p: &BlotPicture) -> String {
 /// Why a picture is a display copy, when it is one (section 3, phase 0's
 /// change 8): a JPEG or PNG, colour, 8-bit grey stored as colour, or 8 bits
 /// beside the imager's 16-bit pictures. A grey 8-bit TIFF with no 16-bit
-/// picture beside it is a film scan: the original.
-fn display_reason(p: &BlotPicture, deeper: bool) -> Option<String> {
+/// picture beside it is a film scan: the original. A 16-bit file ImageJ
+/// saved is a copy when it holds pixels at 65,535 or when `imager` says
+/// the imager's own 16-bit pictures are beside it (Q1142).
+fn display_reason(p: &BlotPicture, deeper: bool, imager: bool) -> Option<String> {
     let lower = p.file.to_lowercase();
     if lower.ends_with(".jpg") || lower.ends_with(".jpeg") || p.compression.contains("JPEG") {
         return Some("a JPEG, saved for a figure".into());
@@ -256,7 +258,23 @@ fn display_reason(p: &BlotPicture, deeper: bool) -> Option<String> {
     if p.stored_bits <= 8 && deeper {
         return Some("8 bits, beside the imager's 16-bit pictures".into());
     }
+    // ImageJ's 16-bit copies (Q1142): its contrast stretch clips at
+    // 65,535, which the imager's picture never reached; and beside the
+    // imager's own pictures, a file ImageJ saved again is a copy of one.
+    if saved_by_imagej(p) && p.stored_bits > 8 && !p.float {
+        if p.saturated > 0 && p.top == Some(65535.0) {
+            return Some("16 bits saved by ImageJ, with pixels at 65,535".into());
+        }
+        if imager {
+            return Some("16 bits saved by ImageJ, beside the imager's own pictures".into());
+        }
+    }
     None
+}
+
+/// The measurer names ImageJ as the program that saved a file it wrote.
+fn saved_by_imagej(p: &BlotPicture) -> bool {
+    p.software.trim_start().starts_with("ImageJ")
 }
 
 /// The pictures read again from `data/`: their facts from the measurer,
@@ -343,8 +361,11 @@ fn read_pictures(
         });
     }
     let deeper = pictures.iter().any(|p| p.stored_bits > 8 || p.float);
+    let imager = pictures
+        .iter()
+        .any(|p| (p.stored_bits > 8 || p.float) && !saved_by_imagej(p));
     for p in &mut pictures {
-        p.display_copy = display_reason(p, deeper);
+        p.display_copy = display_reason(p, deeper, imager);
     }
     // The imager's own pictures are there: every display copy is set aside.
     let originals = pictures.iter().any(|p| p.display_copy.is_none());
@@ -780,7 +801,7 @@ fn band_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
         let faint: Vec<u32> = bands.iter().filter(|b| b.faint).map(|b| b.lane).collect();
         if !faint.is_empty() {
             warnings.push(format!(
-                "{name}: the bands in {} are faint (a trial rule, Q1046: under three times the noise, or under a tenth of the same band in its strongest lane). Their numbers may be noise.",
+                "{name}: the bands in {} are faint (under three times the noise, or under a tenth of the same band in its strongest lane). Their numbers may be noise.",
                 lanes_words(&faint)
             ));
         }
