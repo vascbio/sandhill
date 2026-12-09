@@ -481,6 +481,25 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
+        // RT-qPCR reads no table into R when it starts: the machine's
+        // exports aren't tables, and each step reads what it uses.
+        if matches!(mode, TableLoad::All)
+            && self
+                .with_quick_untracked(|q| {
+                    q.analysis
+                        .as_ref()
+                        .is_some_and(|a| a.kind == sandhill_proto::GuidedKind::Rtqpcr)
+                })
+                .unwrap_or(false)
+        {
+            self.update_quick(|q| {
+                q.tables_read_in = Some(session.clone());
+                q.busy = None;
+                q.error = None;
+            });
+            self.guided_resume();
+            return;
+        }
         let Some(quick) = self.with_quick_untracked(Quick::clone) else {
             return;
         };
@@ -1887,8 +1906,16 @@ fn no_r_yet(analysis: &GuidedAnalysis) -> bool {
     }
     match analysis.kind {
         sandhill_proto::GuidedKind::Immunofluorescence => true,
-        // Phase 1's steps all run on the daemon (western-qpcr-plan.md).
-        sandhill_proto::GuidedKind::Rtqpcr => true,
+        // RT-qPCR's first four steps run on the daemon; its R starts once
+        // Replicates and blanks is done (western-qpcr-plan.md, phase 2).
+        sandhill_proto::GuidedKind::Rtqpcr => !analysis.steps.iter().any(|s| {
+            matches!(
+                s.id,
+                sandhill_proto::GuidedStepId::WellChecks
+                    | sandhill_proto::GuidedStepId::ReferenceGenes
+                    | sandhill_proto::GuidedStepId::CompareGroups
+            ) && s.status != sandhill_proto::GuidedStatus::NotRun
+        }),
         sandhill_proto::GuidedKind::BulkAtacseq => !super::guided::reads::counted(analysis),
         _ => false,
     }

@@ -2,16 +2,21 @@
 //! 2026-12-08, Q1016 to Q1034, phase 0's answers Q1043 to Q1051 and the
 //! screens' Q1052 to Q1056; `docs/design/western-qpcr-plan.md`, sections
 //! 10 to 12, drawn in `docs/design/ui/western-qpcr/`): Your plates,
-//! Targets, Your samples, and Replicates and blanks. Reference genes,
-//! Compare groups and the Report follow in phase 2: their names show
-//! faint in the step list until then. Everything is worked by the
-//! background program on the device that holds the exports: no R runs.
+//! Targets, Your samples, and Replicates and blanks, worked by the
+//! background program on the device that holds the exports. Phase 2
+//! (2026-12-08), "The answer": Reference genes (worked out there too, its
+//! figures drawn in R), Compare groups (tests and figures in the
+//! project's R, which starts once Replicates and blanks is done) and the
+//! Report, as the Bulk Guides' with slides and scripts.
 //!
 //! - `run`: the workbench's side: the record read, each change sent with
 //!   the latest revision;
 //! - `pages`: the steps' pages and footers, drawn from plain values;
+//! - `answer` and `answer_pages`: phase 2's two steps;
 //! - `guide`: the hooks into the Guide's frame (`quick::guided::view`).
 
+pub(crate) mod answer;
+pub(crate) mod answer_pages;
 pub(crate) mod guide;
 pub(crate) mod pages;
 pub(crate) mod run;
@@ -21,21 +26,11 @@ mod tests;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    GuidedAnalysis, GuidedKind, GuidedQpcr, GuidedStepId, ImageSampleUnit, QpcrEdits,
-    QpcrTargetKind,
+    GuidedAnalysis, GuidedKind, GuidedQpcr, ImageSampleUnit, QpcrEdits, QpcrTargetKind,
 };
 
 pub fn is_qpcr(analysis: &GuidedAnalysis) -> bool {
     analysis.kind == GuidedKind::Rtqpcr
-}
-
-/// Phase 2's steps: their names faint in the step list, never opened.
-pub fn later(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
-    is_qpcr(analysis)
-        && matches!(
-            id,
-            GuidedStepId::ReferenceGenes | GuidedStepId::CompareGroups | GuidedStepId::Report
-        )
 }
 
 /// What colours the plate's wells.
@@ -108,6 +103,8 @@ pub struct QpcrGuide {
     pub samples: Vec<SampleRow>,
     /// Leave Out a Well… asking in its row: the plate, the well, the reason.
     pub leave_out: Option<(String, String, Signal<String>)>,
+    /// Compare groups' Change…, open with the comparison being chosen.
+    pub changing: Option<sandhill_proto::ImageComparison>,
     /// A change is on its way to the device.
     pub sending: bool,
     pub error: Option<String>,

@@ -504,6 +504,10 @@ pub fn plot_label(plot: QuickPlot) -> &'static str {
         QuickPlot::GseaBar => "GSEA bar plot",
         QuickPlot::SignalView => "Signal",
         QuickPlot::SignalTop => "Signal at the most changed regions",
+        QuickPlot::QpcrReferenceCq => "Each reference gene, by group",
+        QuickPlot::QpcrStability => "How steady each reference gene is",
+        QuickPlot::QpcrByGroup => "Each target, by group",
+        QuickPlot::QpcrFoldChanges => "Every fold change with its interval",
     }
 }
 
@@ -657,6 +661,11 @@ pub fn missing(table: &QuickCardTable, plot: QuickPlot, show_gene: &str) -> Vec<
         QuickPlot::SignalView | QuickPlot::SignalTop => {
             need(false, "a Bulk ATAC-seq run's signal tracks")
         }
+        // Drawn from an RT-qPCR analysis's own tables, only in its Guide.
+        QuickPlot::QpcrReferenceCq
+        | QuickPlot::QpcrStability
+        | QuickPlot::QpcrByGroup
+        | QuickPlot::QpcrFoldChanges => need(false, "an RT-qPCR analysis's tables"),
     }
     needs
 }

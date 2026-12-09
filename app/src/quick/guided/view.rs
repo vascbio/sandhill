@@ -929,25 +929,21 @@ fn frame(s: &Shown) -> View {
             ));
             continue;
         }
-        // RT-qPCR: phase 2's steps faint, the others with their lines.
-        if super::qpcr::is_qpcr(&s.analysis) {
-            if super::qpcr::later(&s.analysis, step.id) {
-                rows.push(super::qpcr::guide::faint_row(ix, step.id));
-                continue;
-            }
-            if let Some((status, summary)) = super::qpcr::guide::rail_line(s, step) {
-                let mut drawn = step.clone();
-                drawn.status = status;
-                rows.push(step_row(
-                    s,
-                    ix,
-                    &drawn,
-                    open == Some(step.id),
-                    narrow,
-                    summary,
-                ));
-                continue;
-            }
+        // RT-qPCR: each step with its own line.
+        if super::qpcr::is_qpcr(&s.analysis)
+            && let Some((status, summary)) = super::qpcr::guide::rail_line(s, step)
+        {
+            let mut drawn = step.clone();
+            drawn.status = status;
+            rows.push(step_row(
+                s,
+                ix,
+                &drawn,
+                open == Some(step.id),
+                narrow,
+                summary,
+            ));
+            continue;
         }
         if imaging {
             if let Some(summary) = images::skipped(&s.analysis, step.id) {

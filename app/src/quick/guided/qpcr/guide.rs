@@ -1,15 +1,14 @@
 //! The RT-qPCR steps inside the Guide's frame (`quick::guided::view`):
-//! the step list's lines (phase 2's steps faint, never opened), each
-//! step's page and footer.
+//! the step list's lines, each step's page and footer; the Report is the
+//! Bulk Guides' own page.
 
 use nsh_core::prelude::*;
 use sandhill_proto::{GuidedStatus, GuidedStep, GuidedStepId};
 
+use super::answer_pages;
 use super::pages::{self, Page};
-use crate::look;
 use crate::quick::guided::images::view::Do;
 use crate::quick::guided::view::Shown;
-use crate::quick::view::{gp, line};
 
 /// What each step is for, on its line before it runs.
 pub fn purpose(id: GuidedStepId) -> &'static str {
@@ -61,57 +60,38 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
     Some((step.status, line))
 }
 
-/// Phase 2's steps: number and name faint, never opened from the list.
-pub fn faint_row(ix: usize, id: GuidedStepId) -> View {
-    let p = gp();
-    let faint = p.faint;
-    view()
-        .flex_row()
-        .items_start()
-        .gap(px(look::GAP_8))
-        .p(px(look::GAP_6))
-        .min_h(move || px(look::row()))
-        .test_id(&format!("guided-step-{}", ix + 1))
-        .tooltip(look::tip(pages::LATER))
-        .child(
-            view().w(move || px(look::icon())).items_center().child(
-                view()
-                    .size(move || px(look::icon_small()))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(faint),
-            ),
-        )
-        .child(
-            view()
-                .flex_col()
-                .flex_1()
-                .min_w(px(0.0))
-                .child(line(format!("{} {}", ix + 1, id.label()), faint).number_of_lines(1))
-                .child(line(purpose(id), faint).number_of_lines(1)),
-        )
-}
-
-/// The open step's page.
+/// The open step's page; the Report's is the Guide's own.
 pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
+    if step.id == GuidedStepId::Report {
+        return None;
+    }
     let d = Do(Some(s.wb.clone()));
+    // A step's saved figures, each with Options… (figure-options-plan).
+    let figures = crate::quick::guided::view::step_figures(s, step, false);
     with_page(s, |page| match step.id {
         GuidedStepId::Plates => pages::plates_body(page, &d),
         GuidedStepId::Targets => pages::targets_body(page, &d),
         GuidedStepId::Samples => pages::samples_body(page, &d),
         GuidedStepId::WellChecks => pages::wells_body(page, &d),
-        _ => view().child(crate::quick::guided::view::prose(pages::LATER)),
+        GuidedStepId::ReferenceGenes => answer_pages::references_body(page, &d, figures),
+        GuidedStepId::CompareGroups => answer_pages::compare_body(page, &d, figures),
+        _ => view(),
     })
 }
 
-/// The open step's footer.
+/// The open step's footer; the Report's is the Guide's own.
 pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
+    if step.id == GuidedStepId::Report {
+        return None;
+    }
     let d = Do(Some(s.wb.clone()));
     with_page(s, |page| match step.id {
         GuidedStepId::Plates => pages::plates_footer(page, &d),
         GuidedStepId::Targets => pages::targets_footer(page, &d),
         GuidedStepId::Samples => pages::samples_footer(page, &d),
         GuidedStepId::WellChecks => pages::wells_footer(page, &d),
+        GuidedStepId::ReferenceGenes => answer_pages::references_footer(page, &d),
+        GuidedStepId::CompareGroups => answer_pages::compare_footer(page, &d),
         _ => view(),
     })
 }

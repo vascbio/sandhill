@@ -198,6 +198,16 @@ impl Workbench {
         true
     }
 
+    /// Runs `run` once the Guide's R is ready, starting it when `start`
+    /// (RT-qPCR's R starts once Replicates and blanks is done).
+    pub(crate) fn guided_start_r_then(&self, run: impl FnOnce(&Workbench) + 'static, start: bool) {
+        let rerun = Rerun::new(run);
+        self.update_quick(|q| q.rerun = Some(rerun));
+        if start {
+            self.quick_start_r();
+        }
+    }
+
     /// The Guide's kernel is ready again: runs what waited for it, if
     /// anything did.
     pub(crate) fn guided_resume(&self) -> bool {

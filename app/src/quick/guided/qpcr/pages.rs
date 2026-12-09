@@ -9,10 +9,9 @@ use std::collections::BTreeMap;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedQpcr, GuidedStatus, GuidedStepId,
-    ImageSampleUnit, QpcrColumnRole, QpcrFinding, QpcrFindingKind, QpcrLayout, QpcrPlate,
-    QpcrReplicates, QpcrRole, QpcrTable, QpcrTableAnswer, QpcrTableLayout, QpcrTargetKind,
-    QpcrWell, qpcr_half_up,
+    GuidedAnalysis, GuidedCheck, GuidedOutcome, GuidedQpcr, ImageSampleUnit, QpcrColumnRole,
+    QpcrFinding, QpcrFindingKind, QpcrLayout, QpcrPlate, QpcrReplicates, QpcrRole, QpcrTable,
+    QpcrTableAnswer, QpcrTableLayout, QpcrTargetKind, QpcrWell, qpcr_half_up,
 };
 
 use super::run::{COLUMN_ROLES, role_label};
@@ -41,9 +40,6 @@ pub const LINKED: &str = "Your files stay where they are: data/ links to them. M
 pub const TARGETS_EXPLAINED: &str = "Say which genes are the ones you are asking about and which are reference genes, and how close each comes to doubling every cycle (its efficiency).";
 pub const SAMPLES_EXPLAINED: &str = "Say what one sample is and which group each belongs to. A sample is what the tests count: a culture grown on another day, an animal or a person, never a well.";
 pub const WELLS_EXPLAINED: &str = "Before anything is worked out: do each sample’s wells agree, are the blanks empty, and does each target give one product?";
-/// Phase 2's steps, as the last step's footer says.
-pub const LATER: &str =
-    "Reference genes, Compare groups and the Report come in the next part of RT-qPCR.";
 
 /// A Cq or a number of cycles as papers print it.
 pub fn hu(x: f64) -> String {
@@ -1878,21 +1874,12 @@ fn spread_figure(q: &GuidedQpcr) -> View {
 pub const SPREAD_MARK: f64 = 0.3;
 
 pub fn wells_footer(page: &Page, d: &Do) -> View {
-    let step = page
-        .analysis
-        .steps
-        .iter()
-        .find(|s| s.id == GuidedStepId::WellChecks);
-    let done = step.is_some_and(|s| matches!(s.status, GuidedStatus::Done | GuidedStatus::Warning));
     let warnings = page.qpcr.checks.as_ref().map_or(0, |c| {
         c.checks
             .iter()
             .filter(|x| x.outcome == GuidedOutcome::Warning)
             .count()
     });
-    if done {
-        return plain_bar(LATER.into(), Vec::new());
-    }
     bar(
         if warnings == 0 { Mark::Ok } else { Mark::Warn },
         match warnings {

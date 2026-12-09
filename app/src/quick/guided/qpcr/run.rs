@@ -14,6 +14,9 @@ use super::pages::parse_layout;
 use super::{Asking, ColourBy, Efficiency, QpcrGuide, SampleRow, TargetRow};
 use crate::workbench::Workbench;
 
+/// What runs once a change went through and the record was read again.
+pub(crate) type After = Box<dyn FnOnce(&Workbench)>;
+
 impl Workbench {
     pub(crate) fn qpcr_update(&self, f: impl FnOnce(&mut QpcrGuide)) {
         self.guide.qpcr.update(f);
@@ -76,7 +79,12 @@ impl Workbench {
     }
 
     /// Reads the record again, then opens `then`.
-    fn qpcr_reload(&self, then: Option<GuidedStepId>) {
+    pub(crate) fn qpcr_reload(&self, then: Option<GuidedStepId>) {
+        self.qpcr_reload_after(then, None);
+    }
+
+    /// Reads the record again, opens `then`, and runs `after`.
+    fn qpcr_reload_after(&self, then: Option<GuidedStepId>, after: Option<After>) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -97,6 +105,9 @@ impl Workbench {
                     if let Some(next) = then {
                         wb.update_quick(|q| q.step_open = Some(next));
                     }
+                    if let Some(after) = after {
+                        after(&wb);
+                    }
                 }
                 Err(err) => wb.qpcr_update(|g| g.error = Some(format!("{err:#}"))),
             }
@@ -106,6 +117,17 @@ impl Workbench {
     /// Sends a change with the latest revision; the record is read again
     /// either way (a refused revision gets the latest).
     fn qpcr_send(&self, call: impl FnOnce(String, u64) -> Call, then: Option<GuidedStepId>) {
+        self.qpcr_send_after(call, then, None);
+    }
+
+    /// As `qpcr_send`, running `after` once the record is read again
+    /// after the change went through.
+    pub(crate) fn qpcr_send_after(
+        &self,
+        call: impl FnOnce(String, u64) -> Call,
+        then: Option<GuidedStepId>,
+        after: Option<After>,
+    ) {
         let (Some(daemon), Some(project), Some(revision)) = (
             self.daemon(),
             self.project_path(),
@@ -129,7 +151,7 @@ impl Workbench {
             }
             wb.qpcr_update(|g| g.sending = false);
             match sent {
-                Ok(_) => wb.qpcr_reload(then),
+                Ok(_) => wb.qpcr_reload_after(then, after),
                 Err(err) => {
                     wb.qpcr_update(|g| g.error = Some(format!("{err:#}")));
                     wb.qpcr_reload(None);
@@ -641,14 +663,34 @@ impl Workbench {
         self.qpcr_send_wells(left, false);
     }
 
+    /// Replicates and blanks' Continue: then Reference genes is worked
+    /// out on the device and its figures drawn in R (phase 2).
     pub fn qpcr_continue_wells(&self) {
-        let left = self.guide.qpcr.with_untracked(|g| {
+        let left_out = self.guide.qpcr.with_untracked(|g| {
             g.qpcr
                 .as_ref()
                 .map(|q| q.left_out.clone())
                 .unwrap_or_default()
         });
-        self.qpcr_send_wells(left, true);
+        self.qpcr_send_after(
+            move |project, revision| Call::SaveQpcrWells {
+                project,
+                revision,
+                left_out,
+                confirm: true,
+            },
+            None,
+            Some(Box::new(|wb: &Workbench| {
+                // The ticks a person chose before stay.
+                let chosen = wb.guide.qpcr.with_untracked(|g| {
+                    g.qpcr
+                        .as_ref()
+                        .and_then(|q| q.references.as_ref())
+                        .and_then(|r| r.chosen.clone())
+                });
+                wb.qpcr_references(chosen, true);
+            })),
+        );
     }
 
     fn qpcr_send_wells(&self, left_out: Vec<QpcrLeftOut>, confirm: bool) {

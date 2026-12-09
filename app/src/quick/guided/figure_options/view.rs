@@ -124,7 +124,10 @@ fn options(s: &Shown, panel: &Panel) -> View {
     {
         col = col.child(labels(s, panel));
     }
-    if panel.has(FigureOption::TextSize) || panel.has(FigureOption::Dots) {
+    if panel.has(FigureOption::TextSize)
+        || panel.has(FigureOption::Dots)
+        || panel.has(FigureOption::Bars)
+    {
         col = col.child(text_and_dots(s, panel));
     }
     if panel.has(FigureOption::FoldChangeLimit) || panel.has(FigureOption::SignificanceLimit) {
@@ -838,6 +841,38 @@ fn text_and_dots(s: &Shown, panel: &Panel) -> View {
                 None,
                 CONTROL,
                 "figure-options-text-size",
+                items,
+            ),
+        ));
+    }
+    // RT-qPCR's targets by group: the means as a line or as bars, every
+    // sample a dot either way (Q1031).
+    if panel.has(FigureOption::Bars) {
+        let bars = panel.figure.bars.unwrap_or(false);
+        let items = [
+            ("A line, every sample a dot", false),
+            ("Bars, every sample a dot", true),
+        ]
+        .into_iter()
+        .map(|(word, on)| {
+            Some((
+                word.to_string(),
+                on == bars,
+                act(wb, move |panel| panel.figure.bars = Some(on)),
+            ))
+        })
+        .collect();
+        g = g.child(option_row(
+            "Means",
+            dropdown(
+                if bars {
+                    "Bars, every sample a dot"
+                } else {
+                    "A line, every sample a dot"
+                },
+                None,
+                CONTROL,
+                "figure-options-bars",
                 items,
             ),
         ));

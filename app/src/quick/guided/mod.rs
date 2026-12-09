@@ -241,7 +241,7 @@ pub fn step_summary(step: &GuidedStep, samples: Option<String>, purpose: &str) -
 /// The step the Guide opens: the one asked for, else the first applicable
 /// step that has not finished.
 pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Option<GuidedStepId> {
-    let applies = |id| images::skipped(analysis, id).is_none() && !qpcr::later(analysis, id);
+    let applies = |id| images::skipped(analysis, id).is_none();
     // Experiment design in an analysis made from data opens only when
     // pressed: the Guide opens where it did before the step (Q844).
     asked
@@ -731,12 +731,15 @@ pub fn quick_sample_checks(quick: &Quick) -> Vec<GuidedCheck> {
 
 /// The Guides whose Report makes slides and scripts beside report.qmd and
 /// its page, from what the steps saved: Bulk RNA-seq and ATAC-seq in R
-/// (`docs/design/report-slides-plan.md`).
+/// (`docs/design/report-slides-plan.md`), and RT-qPCR
+/// (`docs/design/western-qpcr-plan.md`, section 15).
 pub(crate) fn slides_report(analysis: &sandhill_proto::GuidedAnalysis) -> bool {
     analysis.language == sandhill_proto::GuidedLanguage::R
         && matches!(
             analysis.kind,
-            sandhill_proto::GuidedKind::BulkRnaseq | sandhill_proto::GuidedKind::BulkAtacseq
+            sandhill_proto::GuidedKind::BulkRnaseq
+                | sandhill_proto::GuidedKind::BulkAtacseq
+                | sandhill_proto::GuidedKind::Rtqpcr
         )
 }
 

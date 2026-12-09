@@ -5,6 +5,7 @@
 use nsh_core::prelude::*;
 use sandhill_proto::*;
 
+use super::answer_pages;
 use super::pages::{self, Page, parse_layout, selection_line, why};
 use super::{Asking, QpcrGuide};
 use crate::quick::guided::images::view::Do;
@@ -126,14 +127,20 @@ fn analysis(qpcr: &GuidedQpcr) -> GuidedAnalysis {
 
 /// The record a drawing shows: the page is drawn on the engine's own
 /// thread, so it is handed over here, one drawing at a time.
-type Shows = (GuidedQpcr, fn(&mut QpcrGuide), GuidedStepId);
+type Shows = (
+    GuidedQpcr,
+    fn(&mut QpcrGuide),
+    fn(&mut GuidedAnalysis),
+    GuidedStepId,
+);
 static SHOW: std::sync::Mutex<Option<Shows>> = std::sync::Mutex::new(None);
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[component]
 fn Shown() -> impl IntoElement {
-    let (qpcr, set, step) = SHOW.lock().unwrap().clone().unwrap();
-    let analysis = analysis(&qpcr);
+    let (qpcr, set, edit, step) = SHOW.lock().unwrap().clone().unwrap();
+    let mut analysis = analysis(&qpcr);
+    edit(&mut analysis);
     let mut g = QpcrGuide {
         qpcr: Some(qpcr.clone()),
         plate_targets: qpcr
@@ -169,14 +176,32 @@ fn Shown() -> impl IntoElement {
             pages::samples_body(&page, &d),
             pages::samples_footer(&page, &d),
         ),
+        GuidedStepId::ReferenceGenes => (
+            answer_pages::references_body(&page, &d, None),
+            answer_pages::references_footer(&page, &d),
+        ),
+        GuidedStepId::CompareGroups => (
+            answer_pages::compare_body(&page, &d, None),
+            answer_pages::compare_footer(&page, &d),
+        ),
         _ => (pages::wells_body(&page, &d), pages::wells_footer(&page, &d)),
     };
     view().child(body).child(footer)
 }
 
 fn texts(qpcr: GuidedQpcr, set: fn(&mut QpcrGuide), step: GuidedStepId, wait: &str) -> Vec<String> {
+    texts_with(qpcr, set, |_| {}, step, wait)
+}
+
+fn texts_with(
+    qpcr: GuidedQpcr,
+    set: fn(&mut QpcrGuide),
+    edit: fn(&mut GuidedAnalysis),
+    step: GuidedStepId,
+    wait: &str,
+) -> Vec<String> {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    *SHOW.lock().unwrap() = Some((qpcr, set, step));
+    *SHOW.lock().unwrap() = Some((qpcr, set, edit, step));
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1500.), px(1000.));
@@ -450,4 +475,208 @@ fn your_samples_asks_what_one_sample_is() {
     assert!(has("R1881 has only 1 sample."));
     // Save waits for what one sample is.
     assert!(has("Say what one sample is to continue."));
+}
+
+// ---- Phase 2: Reference genes and Compare groups ------------------------
+
+fn gene(name: &str, cq: f64, shifts: &[(&str, f64)], m: Option<f64>) -> QpcrReferenceGene {
+    QpcrReferenceGene {
+        gene: name.into(),
+        mean_cq: Some(cq),
+        samples: 9,
+        shifts: shifts.iter().map(|(g, s)| (g.to_string(), *s)).collect(),
+        m,
+        used: true,
+        moves: shifts.iter().any(|(_, s)| s.abs() > 0.5),
+    }
+}
+
+/// The drawing's three steady reference genes, Vehicle the reference.
+fn referenced() -> GuidedQpcr {
+    let mut qpcr = swapped_record();
+    qpcr.references = Some(QpcrReferences {
+        genes: vec![
+            gene("GAPDH", 18.32, &[("R1881", 0.0), ("Enza", 0.02)], Some(0.31)),
+            gene("HPRT1", 24.87, &[("R1881", -0.02), ("Enza", -0.13)], Some(0.27)),
+            gene("TBP", 26.07, &[("R1881", 0.02), ("Enza", 0.11)], Some(0.21)),
+        ],
+        reference_group: Some("Vehicle".into()),
+        variation: vec![(2, 0.11)],
+        chosen: None,
+        checks: vec![GuidedCheck {
+            outcome: GuidedOutcome::Pass,
+            text: "No reference gene moves against the other two by more than 0.5 cycles between the groups (the largest shift is 0.13).".into(),
+        }],
+    });
+    qpcr
+}
+
+#[test]
+fn shown_numbers_read_as_the_drawings_print_them() {
+    use answer_pages::{fold, p_value, signed};
+    assert_eq!(signed(0.0), "+0.00");
+    assert_eq!(signed(-0.13), "−0.13");
+    assert_eq!(signed(5.005), "+5.01");
+    assert_eq!(fold(32.2), "32");
+    assert_eq!(fold(4.44), "4.4");
+    assert_eq!(fold(0.298), "0.30");
+    assert_eq!(fold(1.0), "1.0");
+    assert_eq!(p_value(0.00004), "< 0.0001");
+    assert_eq!(p_value(0.00093), "0.0009");
+    assert_eq!(p_value(0.0412), "0.041");
+    assert_eq!(p_value(0.5), "0.50");
+}
+
+#[test]
+fn reference_genes_says_how_steady_they_are() {
+    let r = referenced().references.unwrap();
+    assert_eq!(
+        answer_pages::references_sentence(&r),
+        "Between the groups, none of GAPDH, HPRT1 and TBP moves against the other two by more than 0.13 cycles. All three are used, as their average."
+    );
+    let mut moving = r.clone();
+    moving.genes[1] = gene("HPRT1", 24.87, &[("R1881", 0.62)], Some(0.4));
+    assert!(
+        answer_pages::references_sentence(&moving).starts_with(
+            "HPRT1 moves by +0.62 cycles with R1881 against the other reference genes"
+        )
+    );
+    let mut one = r;
+    one.genes.truncate(1);
+    assert_eq!(
+        answer_pages::references_sentence(&one),
+        "GAPDH is the only reference gene: nothing can check it against another."
+    );
+}
+
+#[test]
+fn compare_groups_starts_from_the_samples_table_with_the_reference_first() {
+    let mut qpcr = referenced();
+    qpcr.samples.group_factor = Some("group".into());
+    qpcr.samples.rows = ["R1881_1", "Veh_1", "Enza_1"]
+        .iter()
+        .map(|s| ImageSample {
+            sample: s.to_string(),
+            fields: 3,
+            usable_fields: 3,
+            keep: true,
+            factors: [(
+                "group".to_string(),
+                s.split('_').next().unwrap().replace("Veh", "Vehicle"),
+            )]
+            .into(),
+        })
+        .collect();
+    let a = analysis(&qpcr);
+    let requests = super::answer::compare_requests(&a, super::answer::comparison(&a));
+    assert!(matches!(&requests[0], QuickRequest::Load { file, .. } if file == QPCR_SAMPLES));
+    let QuickRequest::QpcrCompare { settings, .. } = &requests[1] else {
+        panic!("the tests second");
+    };
+    assert_eq!(settings.comparison.reference.as_deref(), Some("Vehicle"));
+    assert_eq!(settings.group_levels, ["Vehicle", "R1881", "Enza"]);
+    let QuickRequest::Plot { plot, settings, .. } = &requests[2] else {
+        panic!("a figure");
+    };
+    assert_eq!(*plot, QuickPlot::QpcrByGroup);
+    assert_eq!(settings.groups.len(), 3);
+    assert_eq!(
+        settings.qpcr.as_ref().and_then(|q| q.tests.as_deref()),
+        Some(super::answer::FOLD_CHANGES)
+    );
+    // The warnings that stay come first, then R's, then the wells left out.
+    let checks = super::answer::compare_checks(
+        &a,
+        vec![GuidedCheck {
+            outcome: GuidedOutcome::Pass,
+            text: "3 samples in each group.".into(),
+        }],
+    );
+    assert!(checks[0].text.starts_with("Efficiency is taken as 100%") || qpcr.targets.is_empty());
+    assert_eq!(checks.last().unwrap().text, "3 samples in each group.");
+}
+
+#[test]
+fn reference_genes_page_shows_each_gene_with_its_tick() {
+    let texts = texts(
+        referenced(),
+        |_| {},
+        GuidedStepId::ReferenceGenes,
+        "id:qpcr-reference-2",
+    );
+    let has = |s: &str| texts.iter().any(|t| t.contains(s));
+    assert!(has("Reference genes"));
+    assert!(has("Shift with R1881") && has("Shift with Enza"));
+    assert!(has("Stability (M)") && has("0.31") && has("−0.13"));
+    assert!(has("3 reference genes in use."));
+    assert!(has("What this guards against"));
+    assert!(has("With only one reference gene"));
+    assert!(has("Draw the Figures"));
+}
+
+#[test]
+fn compare_groups_shows_the_table_and_its_warning() {
+    let mut qpcr = referenced();
+    qpcr.targets = ["KLK3", "GAPDH"]
+        .iter()
+        .map(|t| QpcrTarget {
+            target: t.to_string(),
+            kind: if *t == "GAPDH" {
+                QpcrTargetKind::Reference
+            } else {
+                QpcrTargetKind::Interest
+            },
+            guessed: false,
+            efficiency: QpcrEfficiency::Assumed,
+            standards: None,
+            wells: 9,
+            samples: 3,
+        })
+        .collect();
+    let texts = texts_with(
+        qpcr,
+        |_| {},
+        |a| {
+            let step = a
+                .steps
+                .iter_mut()
+                .find(|s| s.id == GuidedStepId::CompareGroups)
+                .unwrap();
+            step.status = GuidedStatus::Warning;
+            step.requests = vec![QuickRequest::Load {
+                file: QPCR_SAMPLES.into(),
+                sheet: None,
+                name: "qpcr_samples".into(),
+            }];
+            step.sentence =
+                Some("KLK3 is 32 times Vehicle with R1881 (95% interval 25 to 42).".into());
+            step.checks = vec![GuidedCheck {
+                outcome: GuidedOutcome::Warning,
+                text: "Efficiency is taken as 100% for every target: each cycle doubles the DNA."
+                    .into(),
+            }];
+            step.facts = serde_json::json!({
+                "reference": "Vehicle",
+                "levels": ["Vehicle", "R1881", "Enza"],
+                "rows": [
+                    {"target": "KLK3", "comparison": "R1881 against Vehicle", "doublings": 5.01,
+                     "fold_change": 32.2, "fold_low": 25.1, "fold_high": 41.6, "p": 0.00001, "p_adjusted": 0.00004},
+                    {"target": "KLK3", "comparison": "Enza against Vehicle", "doublings": 2.15,
+                     "fold_change": 4.44, "fold_low": 3.4, "fold_high": 5.7, "p": 0.00093, "p_adjusted": 0.00093}
+                ]
+            });
+        },
+        GuidedStepId::CompareGroups,
+        "id:qpcr-fold-1",
+    );
+    let has = |s: &str| texts.iter().any(|t| t.contains(s));
+    assert!(has("KLK3 is 32 times Vehicle with R1881"));
+    assert!(has("R1881 against Vehicle") && has("+5.01") && has("25 to 42"));
+    assert!(has("< 0.0001") && has("0.0009"));
+    assert!(has("100% for every target") && has("From my standards") && has("Typed in"));
+    assert!(has("No dilution series was on these plates."));
+    assert!(has(
+        "1 target compared across 3 groups. 1 warning: the efficiency is assumed."
+    ));
+    assert!(has("Change…"));
 }
