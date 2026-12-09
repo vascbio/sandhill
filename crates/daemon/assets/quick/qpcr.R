@@ -385,7 +385,7 @@ sandhill_qpcr <- function(env) local({
                       if (bars) ". Bar: their mean on this scale" else ". Line: their mean on this scale",
                       ". Whisker: its 95% interval.")
     p <- titled(p + ggplot2::labs(caption = caption), s)
-    width <- as.integer(max(1200L, min(3200L, 520L * length(targets) + 300L)))
+    width <- as.integer(max(1600L, min(3200L, 520L * length(targets) + 300L)))
     render(p + plot_theme(legend = "none", s = s), width = width, height = 1200L)
     list(facts = list(targets = I(targets), bars = bars))
   }
@@ -410,7 +410,7 @@ sandhill_qpcr <- function(env) local({
                                   limits = limits + c(-0.3, 0.3)) +
       ggplot2::labs(x = paste("Fold change against", reference), y = NULL)
     p <- titled(p, s)
-    height <- as.integer(max(700L, min(2400L, 110L * nrow(tab) + 300L)))
+    height <- as.integer(max(1200L, min(2400L, 110L * nrow(tab) + 300L)))
     render(p + plot_theme(legend = "none", s = s), width = 1600L, height = height)
     list(facts = list(rows = nrow(tab)))
   }
@@ -434,7 +434,7 @@ sandhill_qpcr <- function(env) local({
       ggplot2::scale_fill_manual(values = colours, guide = "none") +
       ggplot2::facet_wrap(~gene, nrow = 1L, scales = "free_y") +
       ggplot2::labs(x = NULL, y = "Cq of each sample (mean of its wells)")
-    width <- as.integer(max(1200L, min(3200L, 480L * length(genes) + 300L)))
+    width <- as.integer(max(1600L, min(3200L, 480L * length(genes) + 300L)))
     render(p + plot_theme(angled_x = length(levels(tab$group)) > 3L, legend = "none", s = s),
            width = width, height = 1200L)
     list(facts = list(genes = I(genes)))
@@ -455,7 +455,7 @@ sandhill_qpcr <- function(env) local({
                         vjust = -0.5, size = 3, colour = "grey35") +
       ggplot2::scale_y_continuous(limits = c(0, top), expand = ggplot2::expansion(mult = c(0, 0.02))) +
       ggplot2::labs(x = NULL, y = "Stability (geNorm's M): lower is steadier")
-    render(p + plot_theme(legend = "none", s = s), width = 1400L, height = 1200L)
+    render(p + plot_theme(legend = "none", s = s), width = 1600L, height = 1200L)
     list(facts = list(genes = I(as.character(tab$gene))))
   }
 

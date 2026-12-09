@@ -2145,10 +2145,11 @@ phase 1 lands (Q1059).
   the Report step as the Bulk Guides'.
 - **Checks:** 7 unit tests of the sums (2 property tests: loading
   changes no relative expression; M ignores how much each sample gave),
-  1 of the control group's guess, the daemon's request test carried
-  through Reference genes and the report, 3 tests of the tests and
-  figures in real R (answers worked out beforehand), 6 app tests
-  without a window.
+  1 of the control group's guess, 1 of the slides and scripts, the
+  daemon's request test carried through Reference genes and the report,
+  3 tests of the tests and figures in R (answers worked out
+  beforehand), 1 of Compare groups through the daemon in a real R
+  session, 6 app tests without a window.
 
 ### The gates
 
@@ -2180,7 +2181,7 @@ off by default, `SANDHILL_QPCR_GATES`). **All pass.**
   shared, and both files name their samples alike (`R1SINC`) without
   the cell line, so the knockdown is worked from the authors' table.
 
-### How it differs from the plan (none changes a screen)
+### How it differs from the plan and the drawings
 
 - **The sums are in the daemon, the tests and figures in R.** Section
   20 put relative expression and geNorm in `qpcr.R`; they are in Rust,
@@ -2199,10 +2200,19 @@ off by default, `SANDHILL_QPCR_GATES`). **All pass.**
 - **The efficiency pills** in Compare groups say where each target's
   efficiency comes from; choosing another opens Targets, where it is
   changed.
-- **Change…** offers the reference group, matched samples (pairs or
-  blocks, when Your samples names an experiment) and Dunnett's or
-  every pair (Tukey's); the rank tests and the mixed model aren't
-  offered for qPCR.
+- **Change…**, not drawn, is a card above the figures, built from the
+  image Guide's settled tests: the reference group, matched samples
+  (pairs or blocks, when Your samples names an experiment) and
+  Dunnett's or every pair (Tukey's); the rank tests and the mixed model
+  aren't offered for qPCR.
+- **Gene names aren't in italics** in the pages' tables, as drawn:
+  Sandhill's interface has no italic text yet. The figures and the
+  report keep them plain too.
+- **Each target's threshold (Q1026)** is in the methods when the export
+  states it, as Applied Biosystems' do. Kerwin's CFX Manager 3.1
+  exports state none (phase 0 read every sheet), so for a CFX the
+  methods say the threshold isn't in the exports. Whether CFX Maestro's
+  exports state it shows on Juanjose's own file (`juanjose-cfx/`).
 
 ### Not built in phase 2
 

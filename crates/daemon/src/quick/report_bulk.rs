@@ -1082,6 +1082,12 @@ fn step_outputs(analysis: &GuidedAnalysis) -> HashSet<String> {
         .iter()
         .filter(|step| !step.requests.is_empty())
         .flat_map(|step| step.outputs.iter().cloned())
+        // RT-qPCR's tables are the daemon's, worked out from the wells: a
+        // run again reads them where they are, and makes only R's fold
+        // changes (and the figures) again.
+        .filter(|file| {
+            !file.starts_with("results/qpcr/") || file == sandhill_proto::QPCR_FOLD_CHANGES
+        })
         .collect()
 }
 
@@ -1730,6 +1736,185 @@ mod tests {
     fn dates_read_in_words() {
         assert_eq!(long_date("2026-12-06"), "6 December 2026");
         assert_eq!(long_date("someday"), "someday");
+    }
+
+    /// RT-qPCR's slides and scripts (western-qpcr-plan, section 15): the
+    /// targets' figure drawn again from the saved tables with the tests'
+    /// p-values, and the whole analysis again reading the daemon's tables
+    /// where they are, writing only R's fold changes into results-again/.
+    #[test]
+    fn an_rtqpcr_analysis_has_its_slides_and_scripts() {
+        use sandhill_proto::{
+            GuidedStatus, ImageComparison, QPCR_FOLD_CHANGES, QPCR_REFERENCE_CQ, QPCR_SAMPLES,
+            QPCR_STABILITY, QpcrCompareSettings, QpcrPlotSettings,
+        };
+        let mut analysis = GuidedAnalysis {
+            version: 1,
+            kind: GuidedKind::Rtqpcr,
+            language: GuidedLanguage::R,
+            name: "LNCaP qPCR".into(),
+            inputs: Vec::new(),
+            reads: None,
+            imaging: None,
+            qpcr: Some(Box::default()),
+            geo_symbol_package: None,
+            steps: GuidedKind::Rtqpcr
+                .steps()
+                .iter()
+                .map(|id| GuidedStep::new(*id))
+                .collect(),
+            report_file: None,
+            report_sha256: None,
+            design: None,
+            figure_colours: None,
+        };
+        let levels = vec!["Vehicle".to_string(), "R1881".to_string()];
+        let settings = |tests: Option<&str>| {
+            Box::new(QuickSettings {
+                group_levels: levels.clone(),
+                groups: vec![
+                    ("V1".into(), "Vehicle".into()),
+                    ("R1".into(), "R1881".into()),
+                ],
+                qpcr: Some(Box::new(QpcrPlotSettings {
+                    reference: Some("Vehicle".into()),
+                    tests: tests.map(str::to_owned),
+                })),
+                ..QuickSettings::default()
+            })
+        };
+        let load = |file: &str, name: &str| QuickRequest::Load {
+            file: file.into(),
+            sheet: None,
+            name: name.into(),
+        };
+        let figure = |file: &str, label: &str, plot: QuickPlot, table: &str| GuidedFigure {
+            file: file.into(),
+            label: label.into(),
+            plot: Some(plot),
+            table: Some(table.into()),
+        };
+        for step in &mut analysis.steps {
+            step.status = GuidedStatus::Done;
+            match step.id {
+                GuidedStepId::ReferenceGenes => {
+                    step.sentence = Some("GAPDH, HPRT1 and TBP, all steady".into());
+                    step.requests = vec![
+                        load(QPCR_REFERENCE_CQ, "qpcr_reference_cq"),
+                        load(QPCR_STABILITY, "qpcr_stability"),
+                        QuickRequest::Plot {
+                            plot: QuickPlot::QpcrReferenceCq,
+                            table: "qpcr_reference_cq".into(),
+                            settings: settings(None),
+                            output: None,
+                        },
+                    ];
+                    step.outputs = vec![
+                        QPCR_REFERENCE_CQ.into(),
+                        QPCR_STABILITY.into(),
+                        QPCR_SAMPLES.into(),
+                    ];
+                    step.set_figures(vec![figure(
+                        "results/figures/reference-genes-cq-by-group.png",
+                        "Each reference gene, by group",
+                        QuickPlot::QpcrReferenceCq,
+                        "qpcr_reference_cq",
+                    )]);
+                }
+                GuidedStepId::CompareGroups => {
+                    step.sentence =
+                        Some("KLK3 is 32 times Vehicle with R1881 (95% interval 25 to 42).".into());
+                    step.facts = serde_json::json!({"reference": "Vehicle"});
+                    step.requests = vec![
+                        load(QPCR_SAMPLES, "qpcr_samples"),
+                        QuickRequest::QpcrCompare {
+                            table: "qpcr_samples".into(),
+                            settings: Box::new(QpcrCompareSettings {
+                                output: "qpcr_fold_changes".into(),
+                                file: QPCR_FOLD_CHANGES.into(),
+                                comparison: ImageComparison {
+                                    reference: Some("Vehicle".into()),
+                                    ..ImageComparison::default()
+                                },
+                                group_levels: levels.clone(),
+                            }),
+                        },
+                        QuickRequest::Plot {
+                            plot: QuickPlot::QpcrByGroup,
+                            table: "qpcr_samples".into(),
+                            settings: settings(Some("qpcr_fold_changes")),
+                            output: None,
+                        },
+                    ];
+                    step.outputs = vec![QPCR_FOLD_CHANGES.into()];
+                    step.set_figures(vec![figure(
+                        "results/figures/compare-groups-by-group.png",
+                        "Each target, by group",
+                        QuickPlot::QpcrByGroup,
+                        "qpcr_samples",
+                    )]);
+                }
+                GuidedStepId::Report => step.status = GuidedStatus::NotRun,
+                _ => {}
+            }
+        }
+        let deck = deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: None,
+                exists: &|_| true,
+            },
+        );
+        let titles = deck.slide_titles();
+        assert!(
+            titles
+                .iter()
+                .any(|t| t == "KLK3 is 32 times Vehicle with R1881 (95% interval 25 to 42)"),
+            "{titles:?}"
+        );
+        assert!(
+            titles
+                .iter()
+                .any(|t| t == "Reference genes: GAPDH, HPRT1 and TBP, all steady"),
+            "{titles:?}"
+        );
+        let files: HashMap<String, String> = scripts(&analysis, &deck).into_iter().collect();
+        let targets = deck
+            .figures
+            .iter()
+            .find(|f| f.label == "Each target, by group")
+            .and_then(|f| f.script.clone())
+            .expect("the targets' figure has a script");
+        let script = &files[&targets];
+        for part in [
+            "qpcr_targets_plot(\n",
+            "table = \"results/qpcr/samples.tsv\"",
+            "reference = \"Vehicle\"",
+            "tests = \"results/qpcr/fold-changes.tsv\"",
+            "bars = FALSE",
+        ] {
+            assert!(script.contains(part), "{part}: {script}");
+        }
+        let whole = &files["scripts/00-whole-analysis.R"];
+        assert!(
+            whole.contains("\"file\":\"results/qpcr/samples.tsv\""),
+            "{whole}"
+        );
+        assert!(
+            whole.contains("\"file\":\"results/qpcr/reference-genes.tsv\""),
+            "{whole}"
+        );
+        assert!(
+            whole.contains("\"file\":\"results-again/qpcr/fold-changes.tsv\""),
+            "{whole}"
+        );
+        assert!(!whole.contains("results-again/qpcr/samples.tsv"), "{whole}");
+        assert!(
+            whole.contains("Sandhill worked that\n# table out itself from the wells"),
+            "{whole}"
+        );
+        assert!(files["scripts/sandhill-figures.R"].contains("qpcr_targets_plot <- function"));
     }
 
     /// The made-up LNCaP-style ATAC-seq study's record, as the Guide saved

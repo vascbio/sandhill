@@ -4658,3 +4658,158 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         .unwrap();
     assert_report_files(&project, &written, render);
 }
+
+/// RT-qPCR's Compare groups through the daemon in a real R session
+/// (`docs/design/western-qpcr-plan.md`, phase 2): the samples' table read
+/// in, the tests run with the fold changes' file filled in by the daemon,
+/// and the targets' figure saved under Compare groups' own name, ready for
+/// its options. Only R's own and the site library are read: the user's
+/// library is an empty folder here. Skips without IRkernel, ggplot2 or
+/// emmeans.
+#[tokio::test]
+async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
+    use sandhill_proto::{
+        GUIDED_RECORD, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStep, ImageComparison,
+        QPCR_FOLD_CHANGES, QPCR_SAMPLES, QpcrCompareSettings, QpcrPlotSettings, QuickPlot,
+        QuickRequest, QuickResult, QuickSettings,
+    };
+    let dir = common::tempdir().unwrap();
+    let Some(found) = TestR::find(dir.path(), "RT-qPCR's Compare groups").await else {
+        return;
+    };
+    let empty = dir.path().join("no-user-library");
+    fs::create_dir(&empty).unwrap();
+    let r = TestR {
+        user_libs: empty.into_os_string(),
+        ..found
+    };
+    let missing = r
+        .missing(&["IRkernel", "ggplot2", "emmeans", "jsonlite"])
+        .await;
+    if !missing.is_empty() {
+        eprintln!(
+            "skipping RT-qPCR's Compare groups: R lacks {}",
+            missing.join(", ")
+        );
+        return;
+    }
+    let project = dir.path().join("project");
+    fs::create_dir_all(project.join(".sandhill")).unwrap();
+    fs::create_dir_all(project.join("results/qpcr")).unwrap();
+    let analysis = GuidedAnalysis {
+        version: 1,
+        kind: GuidedKind::Rtqpcr,
+        language: GuidedLanguage::R,
+        name: "Made-up qPCR".into(),
+        inputs: Vec::new(),
+        reads: None,
+        imaging: None,
+        qpcr: Some(Box::default()),
+        geo_symbol_package: None,
+        steps: GuidedKind::Rtqpcr
+            .steps()
+            .iter()
+            .map(|id| GuidedStep::new(*id))
+            .collect(),
+        report_file: None,
+        report_sha256: None,
+        design: None,
+        figure_colours: None,
+    };
+    fs::write(
+        project.join(GUIDED_RECORD),
+        serde_json::to_string(&analysis).unwrap(),
+    )
+    .unwrap();
+    // Made-up relative expression, no species: KLK3 32 times higher.
+    let mut table = String::from("sample\tgroup\tblock\ttarget\trelative_log2\n");
+    for (sample, group, value) in [
+        ("V1", "Vehicle", -5.1),
+        ("V2", "Vehicle", -4.9),
+        ("V3", "Vehicle", -5.0),
+        ("R1", "R1881", 0.05),
+        ("R2", "R1881", -0.1),
+        ("R3", "R1881", 0.08),
+    ] {
+        table.push_str(&format!("{sample}\t{group}\t\tKLK3\t{value}\n"));
+    }
+    fs::write(project.join(QPCR_SAMPLES), table).unwrap();
+    let (mut daemon, client) = r.start(dir.path()).await;
+    let folder = project.to_str().unwrap().to_string();
+    client.trust_folder(&folder).await.unwrap();
+    let session = client.start_session("ir", Some(&folder)).await.unwrap().id;
+    let run = |request: QuickRequest| {
+        client.call::<QuickResult>(Call::QuickRun {
+            session: session.clone(),
+            project: folder.clone(),
+            request,
+            guided_step: Some(GuidedStepId::CompareGroups),
+        })
+    };
+    let levels = vec!["Vehicle".to_string(), "R1881".to_string()];
+    run(QuickRequest::Load {
+        file: QPCR_SAMPLES.into(),
+        sheet: None,
+        name: "qpcr_samples".into(),
+    })
+    .await
+    .unwrap();
+    let compared = run(QuickRequest::QpcrCompare {
+        table: "qpcr_samples".into(),
+        settings: Box::new(QpcrCompareSettings {
+            output: "qpcr_fold_changes".into(),
+            file: String::new(),
+            comparison: ImageComparison {
+                reference: Some("Vehicle".into()),
+                ..ImageComparison::default()
+            },
+            group_levels: levels.clone(),
+        }),
+    })
+    .await
+    .unwrap();
+    assert!(
+        compared
+            .sentence
+            .as_deref()
+            .is_some_and(|s| s.starts_with("KLK3 is 32 times Vehicle with R1881")),
+        "{:?}",
+        compared.sentence
+    );
+    assert_eq!(compared.facts["rows"][0]["test"], "Welch's t-test");
+    assert!(
+        compared.facts["methods"]
+            .as_str()
+            .unwrap()
+            .contains("Welch's t-test")
+    );
+    assert!(project.join(QPCR_FOLD_CHANGES).is_file());
+    assert!(project.join("results/qpcr/prism/KLK3.csv").is_file());
+    let drawn = run(QuickRequest::Plot {
+        plot: QuickPlot::QpcrByGroup,
+        table: "qpcr_samples".into(),
+        settings: Box::new(QuickSettings {
+            group_levels: levels,
+            groups: vec![
+                ("V1".into(), "Vehicle".into()),
+                ("R1".into(), "R1881".into()),
+            ],
+            qpcr: Some(Box::new(QpcrPlotSettings {
+                reference: Some("Vehicle".into()),
+                tests: Some("qpcr_fold_changes".into()),
+            })),
+            ..QuickSettings::default()
+        }),
+        output: None,
+    })
+    .await
+    .unwrap();
+    assert!(drawn.problem.is_none(), "{:?}", drawn.problem);
+    let figure = drawn.figures.first().expect("the targets' figure");
+    assert_eq!(figure.file, "results/figures/compare-groups-by-group.png");
+    assert_eq!(figure.label, "Each target, by group");
+    assert_eq!(figure.plot, Some(QuickPlot::QpcrByGroup));
+    assert_png(&project, &figure.file);
+    client.shutdown(&session).await.unwrap();
+    daemon.kill().await.unwrap();
+}

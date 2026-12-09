@@ -362,7 +362,8 @@ impl Workbench {
                             step.sentence = compared.sentence.clone();
                             step.methods = compared.facts["methods"].as_str().map(str::to_string);
                             step.facts = compared.facts.clone();
-                            step.outputs = vec![QPCR_SAMPLES.into(), QPCR_FOLD_CHANGES.into()];
+                            // Its input, samples.tsv, is Reference genes'.
+                            step.outputs = vec![QPCR_FOLD_CHANGES.into()];
                             step.figures.clear();
                             step.set_figures(figures);
                         }

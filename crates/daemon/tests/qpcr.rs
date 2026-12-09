@@ -511,6 +511,9 @@ async fn plates_swapped_another_target_targets_samples_and_wells() {
             .join("scripts/00-whole-analysis.R")
             .is_file()
     );
+    // The templates the scripts source hold RT-qPCR's tests and figures.
+    let templates = fs::read_to_string(Path::new(&project).join(".sandhill/quick.R")).unwrap();
+    assert!(templates.contains("sandhill_qpcr <- function(env)"));
 
     // A change to the plates puts the later steps out of date.
     let qpcr: GuidedQpcr = client
