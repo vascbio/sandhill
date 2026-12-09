@@ -52,6 +52,10 @@ hdf5-pure = "0.48"
 # The Signal tab's bigWig reader (MIT), reading only: no `remote` (a web
 # client), `write` or `cli` (docs/design/done/genome-browser-plan.md).
 bigtools = { version = "=0.5.8", default-features = false, features = ["read"] }
+# Save's TIFF: R draws a PNG, which the daemon reads (png: MIT OR Apache-2.0)
+# and writes as a TIFF compressed with LZW (tiff: MIT); pure Rust.
+png = "0.18"
+tiff = { version = "0.11", default-features = false, features = ["lzw"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The system's own Move to Trash (each disk has its Trash). MIT/Apache-2.0.

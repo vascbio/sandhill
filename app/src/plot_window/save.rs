@@ -10,6 +10,7 @@ use super::{Item, original};
 use crate::{settings, workbench::Workbench};
 
 const POINTS_PER_INCH: f64 = 96.0;
+const MILLIMETRES_PER_INCH: f64 = 25.4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Unit {
@@ -17,14 +18,23 @@ pub(super) enum Unit {
     Pixels,
     Inches,
     Centimetres,
+    Millimetres,
 }
 
 impl Unit {
+    pub const ALL: [Self; 4] = [
+        Self::Pixels,
+        Self::Inches,
+        Self::Centimetres,
+        Self::Millimetres,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Pixels => "px",
             Self::Inches => "in",
             Self::Centimetres => "cm",
+            Self::Millimetres => "mm",
         }
     }
 
@@ -33,6 +43,7 @@ impl Unit {
             Self::Pixels => "pixels",
             Self::Inches => "inches",
             Self::Centimetres => "centimetres",
+            Self::Millimetres => "millimetres",
         }
     }
 
@@ -41,7 +52,51 @@ impl Unit {
             Self::Pixels => dpi.into(),
             Self::Inches => 1.0,
             Self::Centimetres => 2.54,
+            Self::Millimetres => MILLIMETRES_PER_INCH,
         }
+    }
+}
+
+/// A journal's widths (Q1076): Nature's one, one and a half and two
+/// columns. Typed is none of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Column {
+    One,
+    OneAndAHalf,
+    Two,
+}
+
+impl Column {
+    pub const ALL: [Self; 3] = [Self::One, Self::OneAndAHalf, Self::Two];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::One => "One column",
+            Self::OneAndAHalf => "One and a half columns",
+            Self::Two => "Two columns",
+        }
+    }
+
+    pub fn millimetres(self) -> f64 {
+        match self {
+            Self::One => 89.0,
+            Self::OneAndAHalf => 120.0,
+            Self::Two => 183.0,
+        }
+    }
+
+    fn inches(self) -> f64 {
+        self.millimetres() / MILLIMETRES_PER_INCH
+    }
+}
+
+/// The resolution a format starts at (Q1104): a TIFF at 600 dots per inch,
+/// a PNG at 300. PDF and SVG have none of their own.
+fn default_dpi(format: &str) -> Option<u32> {
+    match format {
+        "png" => Some(300),
+        "tiff" => Some(600),
+        _ => None,
     }
 }
 
@@ -51,7 +106,12 @@ pub(super) struct Options {
     pub width: String,
     pub height: String,
     pub dpi: String,
+    /// The resolution was typed: a format no longer changes it.
+    pub dpi_typed: bool,
     pub unit: Unit,
+    /// The width is a journal's column, whatever the unit and resolution;
+    /// `None`: typed.
+    pub column: Option<Column>,
     pub follow: bool,
     pub rasterize: bool,
     pub redraw: bool,
@@ -67,7 +127,9 @@ impl Default for Options {
             width: String::new(),
             height: String::new(),
             dpi: "300".into(),
+            dpi_typed: false,
             unit: Unit::Pixels,
+            column: None,
             follow: true,
             rasterize: false,
             redraw: false,
@@ -102,7 +164,11 @@ impl Options {
                 f64::from(room.1.max(80.0)) / POINTS_PER_INCH,
             )
         } else {
-            (read(&self.width)?, read(&self.height)?)
+            let width = match self.column {
+                Some(column) => column.inches(),
+                None => read(&self.width)?,
+            };
+            (width, read(&self.height)?)
         };
         ((0.5..=100.0).contains(&w)
             && (0.5..=100.0).contains(&h)
@@ -115,6 +181,48 @@ impl Options {
         let scale = self.unit.scale(self.dpi().unwrap_or(300));
         let n = |p: f32| dimension(f64::from(p) / POINTS_PER_INCH * scale, self.unit);
         (n(room.0), n(room.1))
+    }
+
+    /// The width as its field shows it: a column's in the unit at the
+    /// resolution, else as typed.
+    pub fn width_field(&self) -> String {
+        match self.column {
+            Some(column) => dimension(
+                column.inches() * self.unit.scale(self.dpi().unwrap_or(300)),
+                self.unit,
+            ),
+            None => self.width.clone(),
+        }
+    }
+
+    /// Picks a journal's column, or with `None` the width typed, starting
+    /// from the one shown. The height stays as typed; a size that followed
+    /// the window keeps the window's height and no longer follows it.
+    pub fn pick_column(&mut self, column: Option<Column>, room: (f32, f32)) {
+        if self.follow {
+            (self.width, self.height) = self.room_fields(room);
+            self.follow = false;
+        }
+        self.width = self.width_field();
+        self.column = column;
+        self.width = self.width_field();
+    }
+
+    /// Picks `format`. The resolution moves to the format's own (Q1104)
+    /// while it holds another format's, never once typed.
+    pub fn change_format(&mut self, format: &str) {
+        self.format = format.to_string();
+        let a_default = self.dpi.trim().parse::<u32>().is_ok_and(|held| {
+            ["png", "tiff"]
+                .into_iter()
+                .any(|f| default_dpi(f) == Some(held))
+        });
+        if !self.dpi_typed
+            && a_default
+            && let Some(own) = default_dpi(format)
+        {
+            self.dpi = own.to_string();
+        }
     }
 
     pub fn change_unit(&mut self, next: Unit) {
@@ -130,14 +238,21 @@ impl Options {
         self.width = convert(&self.width);
         self.height = convert(&self.height);
         self.unit = next;
+        self.width = self.width_field();
     }
 }
 
 fn dimension(value: f64, unit: Unit) -> String {
-    if unit == Unit::Pixels {
-        format!("{value:.0}")
-    } else {
-        format!("{value:.2}")
+    match unit {
+        Unit::Pixels => format!("{value:.0}"),
+        // Tenths of a millimetre, "89" rather than "89.0".
+        Unit::Millimetres => {
+            let tenths = format!("{value:.1}");
+            tenths
+                .strip_suffix(".0")
+                .map_or_else(|| tenths.clone(), str::to_string)
+        }
+        _ => format!("{value:.2}"),
     }
 }
 
@@ -227,6 +342,7 @@ impl Save {
             opt.unit = match saved["unit"].as_str() {
                 Some("px") | Some("pixels") => Unit::Pixels,
                 Some("cm") | Some("centimetres") => Unit::Centimetres,
+                Some("mm") | Some("millimetres") => Unit::Millimetres,
                 _ => Unit::Inches,
             };
             opt.dpi = saved["exportDpi"]
@@ -259,7 +375,8 @@ impl Save {
                     dimension(n * opt.unit.scale(opt.dpi().unwrap_or(300)), opt.unit)
                 });
         }
-        opt.format = item.original_format().into();
+        // The last save's resolution, unless it was another format's own.
+        opt.change_format(item.original_format());
         opt.name = item.filename();
         batch(|| {
             self.item.set(Some(item.clone()));
@@ -333,6 +450,8 @@ impl Save {
             o.recipe = false;
             o.unit = Unit::Inches;
             o.dpi = "300".into();
+            o.dpi_typed = false;
+            o.column = None;
             o.width = dimension(width, Unit::Inches);
             o.height = dimension(height, Unit::Inches);
         });
@@ -780,4 +899,145 @@ Run: {}
         );
     }
     recipe
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ROOM: (f32, f32) = (480.0, 360.0);
+
+    /// A typed size: `width` by `height` in `unit`, at `dpi`.
+    fn typed(unit: Unit, width: &str, height: &str, dpi: &str) -> Options {
+        Options {
+            width: width.into(),
+            height: height.into(),
+            dpi: dpi.into(),
+            unit,
+            follow: false,
+            ..Options::default()
+        }
+    }
+
+    #[test]
+    fn each_format_starts_at_its_own_resolution() {
+        // Q1104: TIFF at 600, PNG at 300; PDF and SVG keep the one there.
+        let mut o = Options::default();
+        assert_eq!((o.format.as_str(), o.dpi.as_str()), ("png", "300"));
+        o.change_format("tiff");
+        assert_eq!(o.dpi, "600");
+        o.change_format("pdf");
+        assert_eq!(o.dpi, "600");
+        o.change_format("png");
+        assert_eq!(o.dpi, "300");
+        o.change_format("svg");
+        assert_eq!(o.dpi, "300");
+        o.change_format("tiff");
+        assert_eq!((o.format.as_str(), o.dpi.as_str()), ("tiff", "600"));
+        // The last save's 600 for a TIFF, restored for a PNG.
+        let mut o = Options {
+            dpi: "600".into(),
+            ..Options::default()
+        };
+        o.change_format("png");
+        assert_eq!(o.dpi, "300");
+    }
+
+    #[test]
+    fn a_typed_resolution_is_never_changed_by_a_format() {
+        // 600 typed for a PNG stays a PNG's 600 after a TIFF.
+        let mut o = Options {
+            dpi: "600".into(),
+            dpi_typed: true,
+            ..Options::default()
+        };
+        for format in ["tiff", "png", "svg", "png"] {
+            o.change_format(format);
+            assert_eq!(o.dpi, "600", "{format}");
+        }
+        // A resolution of no format's own, restored from the last save.
+        let mut o = Options {
+            dpi: "450".into(),
+            ..Options::default()
+        };
+        o.change_format("tiff");
+        assert_eq!(o.dpi, "450");
+        // Half-typed text is left as it is.
+        let mut o = Options {
+            dpi: "3".into(),
+            ..Options::default()
+        };
+        o.change_format("tiff");
+        assert_eq!(o.dpi, "3");
+    }
+
+    #[test]
+    fn a_journals_columns_in_every_unit() {
+        let cases = [
+            (Column::One, Unit::Pixels, "300", "1051"),
+            (Column::One, Unit::Pixels, "600", "2102"),
+            (Column::One, Unit::Pixels, "1200", "4205"),
+            (Column::One, Unit::Inches, "300", "3.50"),
+            (Column::One, Unit::Centimetres, "300", "8.90"),
+            (Column::One, Unit::Millimetres, "300", "89"),
+            (Column::OneAndAHalf, Unit::Pixels, "300", "1417"),
+            (Column::OneAndAHalf, Unit::Inches, "600", "4.72"),
+            (Column::OneAndAHalf, Unit::Millimetres, "600", "120"),
+            (Column::Two, Unit::Pixels, "300", "2161"),
+            (Column::Two, Unit::Centimetres, "300", "18.30"),
+            (Column::Two, Unit::Millimetres, "1200", "183"),
+        ];
+        for (column, unit, dpi, shown) in cases {
+            // 3 inches high, in the unit.
+            let height = dimension(3.0 * unit.scale(dpi.parse().unwrap()), unit);
+            let mut o = typed(unit, "7", &height, dpi);
+            o.pick_column(Some(column), ROOM);
+            assert_eq!(o.width_field(), shown, "{column:?} in {unit:?} at {dpi}");
+            assert_eq!(o.height, height, "the height stays as typed");
+            let (width, ..) = o.size(ROOM).unwrap();
+            assert!(
+                (width * 25.4 - column.millimetres()).abs() < 1e-9,
+                "{column:?}: {width} in"
+            );
+        }
+    }
+
+    #[test]
+    fn a_column_keeps_its_width_whatever_the_resolution_or_unit() {
+        let mut o = typed(Unit::Pixels, "1200", "800", "300");
+        o.pick_column(Some(Column::One), ROOM);
+        assert_eq!(o.width_field(), "1051");
+        // TIFF's 600: twice the pixels, the same 89 mm.
+        o.change_format("tiff");
+        assert_eq!(o.width_field(), "2102");
+        let (width, height, dpi) = o.size(ROOM).unwrap();
+        assert!((width * 25.4 - 89.0).abs() < 1e-9);
+        assert_eq!((height, dpi), (800.0 / 600.0, 600));
+        o.change_unit(Unit::Millimetres);
+        assert_eq!((o.width_field().as_str(), o.unit.label()), ("89", "mm"));
+        assert_eq!(o.height, "33.9", "800 px at 600 dpi");
+        // Typed again: from the width shown, then the person's own.
+        o.pick_column(None, ROOM);
+        assert_eq!((o.column, o.width.as_str()), (None, "89"));
+        o.width = "100".into();
+        let (width, ..) = o.size(ROOM).unwrap();
+        assert!((width * 25.4 - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_column_stops_the_size_following_the_window() {
+        let mut o = Options {
+            unit: Unit::Inches,
+            ..Options::default()
+        };
+        assert!(o.follow);
+        o.pick_column(Some(Column::Two), ROOM);
+        assert!(!o.follow);
+        assert_eq!(o.width_field(), "7.20");
+        // The window's height, now typed.
+        assert_eq!(o.height, "3.75");
+        let (width, height, dpi) = o.size(ROOM).unwrap();
+        assert!((width - 183.0 / 25.4).abs() < 1e-9);
+        assert_eq!((height, dpi), (3.75, 300));
+    }
 }

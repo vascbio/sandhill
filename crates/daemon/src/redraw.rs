@@ -10,8 +10,9 @@ use serde_json::Value;
 use crate::outputs::is_plot_mime;
 use crate::tables::literal;
 
-/// What a redrawn plot can be saved as.
-pub const FORMATS: &[&str] = &["png", "svg", "pdf"];
+/// What a redrawn plot can be saved as. A TIFF is drawn as a PNG, which the
+/// daemon writes again as the TIFF (`crate::figure_tiff`).
+pub const FORMATS: &[&str] = &["png", "svg", "pdf", "tiff"];
 
 /// The metadata key a Python session tags its figures' images with.
 const TAG: &str = "sandhill_plot";

@@ -106,18 +106,48 @@ impl Daemon {
             std::fs::create_dir_all(dir)
                 .with_context(|| format!("could not make the folder for {}", save.file))?;
         }
-        let file = resolved.to_string_lossy();
+        // A TIFF is drawn as a PNG of the daemon's, then written again as
+        // the TIFF (`crate::figure_tiff`).
+        let tiff = (save.format == "tiff").then(|| {
+            self.state
+                .root()
+                .join("redraw")
+                .join(format!("{}.png", uuid::Uuid::new_v4().simple()))
+        });
+        if let Some(dir) = tiff.as_deref().and_then(Path::parent) {
+            std::fs::create_dir_all(dir)?;
+        }
+        let dpi = save.dpi;
+        let file = tiff.as_deref().unwrap_or(&resolved).to_string_lossy();
         let save = redraw::Save {
             file: &file,
+            format: crate::figure_tiff::drawn_format(save.format),
             ..save
         };
-        let printed = self
+        let drawn = self
             .quietly(session, "draw the plot again", |_| {
                 Some(redraw::code(&plot, &save))
             })
-            .await?;
-        if !redraw::saved(&printed.stdout) {
-            bail!("could not draw the plot again: nothing was written");
+            .await
+            .and_then(|printed| {
+                anyhow::ensure!(
+                    redraw::saved(&printed.stdout),
+                    "could not draw the plot again: nothing was written"
+                );
+                Ok(())
+            });
+        if let Some(png) = tiff {
+            let written = match drawn {
+                Ok(()) => {
+                    let png = png.clone();
+                    blocking(move || crate::figure_tiff::convert(&png, &resolved, dpi)).await
+                }
+                Err(e) => Err(e),
+            };
+            let _ = std::fs::remove_file(&png);
+            written?;
+        } else {
+            drawn?;
         }
         Ok(PlotRedraw {
             can: true,

@@ -212,9 +212,13 @@ impl Daemon {
                     let script = script.clone();
                     blocking(move || Ok(std::fs::write(script, source)?)).await?;
                 }
+                // A TIFF is drawn as a PNG (`crate::figure_tiff`).
                 let device = format!(
                     "{} {} {} {}",
-                    export.format, export.width, export.height, export.dpi
+                    crate::figure_tiff::drawn_format(&export.format),
+                    export.width,
+                    export.height,
+                    export.dpi
                 );
                 let args: Vec<String> = std::iter::once(script.to_string_lossy().into_owned())
                     .chain(args)

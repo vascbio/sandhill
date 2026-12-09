@@ -223,6 +223,25 @@ async fn redraw(
         .await
 }
 
+/// A TIFF's width and height, its resolution in dots per inch (with the
+/// unit inches) and whether it is compressed with LZW.
+fn tiff_facts(path: &Path) -> ((u32, u32), Option<u32>, bool) {
+    use tiff::decoder::{Decoder, ifd::Value};
+    use tiff::tags::Tag;
+    let mut tiff = Decoder::new(std::io::Cursor::new(std::fs::read(path).unwrap())).unwrap();
+    let size = tiff.dimensions().unwrap();
+    let inches = tiff.get_tag_u32(Tag::ResolutionUnit).unwrap() == 2;
+    let dpi = match (
+        tiff.get_tag(Tag::XResolution).unwrap(),
+        tiff.get_tag(Tag::YResolution).unwrap(),
+    ) {
+        (Value::Rational(x, 1), Value::Rational(y, 1)) if x == y && inches => Some(x),
+        _ => None,
+    };
+    let lzw = tiff.get_tag_u32(Tag::Compression).unwrap() == 5;
+    (size, dpi, lzw)
+}
+
 /// A PNG's width and height, from its header.
 fn png_size(path: &Path) -> (u32, u32) {
     let bytes = std::fs::read(path).unwrap();
@@ -351,6 +370,24 @@ async fn plots_are_drawn_again_at_a_new_size() {
         .unwrap();
         assert!(
             std::fs::read(&pdf).unwrap().starts_with(b"%PDF"),
+            "{kernel}"
+        );
+        // A TIFF (Q1076): drawn as a PNG, written again by the daemon,
+        // compressed without loss, at its resolution.
+        let tiff = dir.path().join(format!("{kernel}/plot.tiff"));
+        redraw(
+            &mut client,
+            &session,
+            &plots[0],
+            Some(&tiff),
+            "tiff",
+            (3.0, 2.0, 600),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            tiff_facts(&tiff),
+            ((1800, 1200), Some(600), true),
             "{kernel}"
         );
         // Drawn to show at the plot window's size, on a Retina screen.

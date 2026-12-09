@@ -591,6 +591,7 @@ impl PlotWindow {
                 o.format = format;
                 o.follow = false;
                 o.unit = save::Unit::Inches;
+                o.column = None;
                 o.width = width;
                 o.height = height;
                 o.dpi = dpi;

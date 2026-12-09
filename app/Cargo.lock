@@ -3805,6 +3805,7 @@ dependencies = [
  "noodles-bgzf",
  "objc2-foundation",
  "percent-encoding",
+ "png 0.18.1",
  "roxmltree 0.21.2",
  "rusqlite",
  "sandhill-proto",
@@ -3817,6 +3818,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror 2.0.21",
+ "tiff",
  "tokio",
  "toml 1.2.2+spec-1.1.0",
  "toml_edit 0.25.20+spec-1.1.0",
@@ -4514,6 +4516,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "tiff"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b63feaf3343d35b6ca4d50483f94843803b0f51634937cc2ec519fc32232bc52"
+dependencies = [
+ "half",
+ "quick-error",
+ "weezl",
 ]
 
 [[package]]

@@ -16,6 +16,7 @@ pub mod connectors;
 #[doc(hidden)]
 pub mod csv_line;
 mod dates;
+pub mod figure_tiff;
 pub mod fileops;
 pub mod files;
 pub mod ghost;

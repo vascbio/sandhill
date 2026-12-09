@@ -296,8 +296,8 @@ impl QuickFigure {
 }
 
 /// A Guide figure saved from the plot window at a paper's size: written
-/// to `file` (a full path) as `format` (`png`, `svg` or `pdf`), `width` by
-/// `height` inches at `dpi`.
+/// to `file` (a full path) as `format` (`png`, `svg`, `pdf` or `tiff`),
+/// `width` by `height` inches at `dpi`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FigureExport {
     pub file: String,

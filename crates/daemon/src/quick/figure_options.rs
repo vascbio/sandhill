@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 use sandhill_proto::{FigureExport, GuidedStepId, QuickRequest, figure_options};
 
 use super::run::{FigureTarget, figure_target};
+use crate::figure_tiff::drawn_format;
 
 /// The previews, relative to the project.
 pub const PREVIEW: &str = ".sandhill/figure-preview";
@@ -84,8 +85,8 @@ pub(crate) fn target(
     let relative = match export {
         Some(export) => {
             ensure!(
-                matches!(export.format.as_str(), "png" | "svg" | "pdf"),
-                "Save a figure as PNG, SVG or PDF."
+                matches!(export.format.as_str(), "png" | "svg" | "pdf" | "tiff"),
+                "Save a figure as PNG, SVG, PDF or TIFF."
             );
             ensure!(
                 (0.5..=100.0).contains(&export.width)
@@ -95,8 +96,9 @@ pub(crate) fn target(
                     && export.height * f64::from(export.dpi) <= 30_000.0,
                 "Enter a positive width, height and resolution within the supported size."
             );
+            // R draws a TIFF as a PNG (`crate::figure_tiff`).
             target.export = Some((
-                export.format.clone(),
+                drawn_format(&export.format).to_string(),
                 export.width,
                 export.height,
                 export.dpi,
@@ -190,7 +192,9 @@ pub(crate) fn export(
             .find(|r| sandhill_proto::draws_figure(r, shown))
     {
         let target = target(&root, step, request, Some(export))?;
-        let drawn = root.join(EXPORT).join(file_name(&target, &export.format));
+        let drawn = root
+            .join(EXPORT)
+            .join(file_name(&target, drawn_format(&export.format)));
         let request = Box::new(super::run::resolve(&root, request)?);
         return Ok(Export::Template {
             request,
@@ -221,12 +225,12 @@ pub(crate) fn export(
         target.directory = directory.to_string_lossy().into_owned();
         target.relative = Some(EXPORT.to_string());
         target.export = Some((
-            export.format.clone(),
+            drawn_format(&export.format).to_string(),
             export.width,
             export.height,
             export.dpi,
         ));
-        let drawn = directory.join(format!("{stem}.{}", export.format));
+        let drawn = directory.join(format!("{stem}.{}", drawn_format(&export.format)));
         return Ok(Export::Template {
             request: Box::new(request),
             target,
@@ -276,7 +280,8 @@ pub(crate) fn export(
     bail!("Sandhill can't draw this figure again; it's saved as the step drew it.")
 }
 
-/// The copy drawn, copied to the export's file.
+/// The copy drawn, copied to the export's file; a TIFF written from the
+/// PNG R drew.
 pub(crate) fn copy_drawn(drawn: &Path, export: &FigureExport) -> Result<()> {
     ensure!(
         fs::symlink_metadata(drawn).is_ok_and(|info| info.is_file()),
@@ -284,9 +289,13 @@ pub(crate) fn copy_drawn(drawn: &Path, export: &FigureExport) -> Result<()> {
     );
     let to = Path::new(&export.file);
     ensure!(to.is_absolute(), "Choose a folder to save the figure in.");
-    let result = fs::copy(drawn, to)
-        .map(|_| ())
-        .with_context(|| format!("Could not save {}.", to.display()));
+    let result = if export.format == "tiff" {
+        crate::figure_tiff::convert(drawn, to, export.dpi)
+    } else {
+        fs::copy(drawn, to)
+            .map(|_| ())
+            .with_context(|| format!("Could not save {}.", to.display()))
+    };
     let _ = fs::remove_file(drawn);
     result
 }
@@ -436,13 +445,22 @@ mod tests {
         };
         assert!(target(&folder, GuidedStepId::Changed, &top, None).is_err());
         let export = FigureExport {
-            file: "/elsewhere/v.pdf".into(),
-            format: "tiff".into(),
+            file: "/elsewhere/v.jpeg".into(),
+            format: "jpeg".into(),
             width: 3.5,
             height: 2.6,
             dpi: 300,
         };
         assert!(target(&folder, GuidedStepId::Changed, &volcano(), Some(&export)).is_err());
+        // A TIFF (Q1076): R draws a PNG at its size and resolution.
+        let tiff = FigureExport {
+            format: "tiff".into(),
+            dpi: 600,
+            ..export.clone()
+        };
+        let at = target(&folder, GuidedStepId::Changed, &volcano(), Some(&tiff)).unwrap();
+        assert_eq!(at.export, Some(("png".into(), 3.5, 2.6, 600)));
+        assert!(drawn_file(&at).ends_with(".png"), "{}", drawn_file(&at));
         let export = FigureExport {
             format: "pdf".into(),
             ..export
@@ -450,6 +468,41 @@ mod tests {
         let at = target(&folder, GuidedStepId::Changed, &volcano(), Some(&export)).unwrap();
         assert_eq!(at.export, Some(("pdf".into(), 3.5, 2.6, 300)));
         assert_eq!(at.relative.as_deref(), Some(EXPORT));
+    }
+
+    /// Save's TIFF (Q1076): the PNG R drew is written again as a TIFF at
+    /// the export's resolution, and the PNG goes.
+    #[test]
+    fn a_tiff_is_written_from_the_png_r_drew() {
+        let dir = tempfile::tempdir().unwrap();
+        let drawn = dir.path().join("t-volcano.png");
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 4, 3);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&[200; 4 * 3 * 3]).unwrap();
+            writer.finish().unwrap();
+        }
+        fs::write(&drawn, png).unwrap();
+        let file = dir.path().join("volcano.tiff");
+        let export = FigureExport {
+            file: file.to_string_lossy().into_owned(),
+            format: "tiff".into(),
+            width: 3.5,
+            height: 2.6,
+            dpi: 600,
+        };
+        copy_drawn(&drawn, &export).unwrap();
+        assert!(!drawn.exists(), "the drawn PNG goes");
+        let mut tiff =
+            tiff::decoder::Decoder::new(std::io::Cursor::new(fs::read(&file).unwrap())).unwrap();
+        assert_eq!(tiff.dimensions().unwrap(), (4, 3));
+        assert_eq!(
+            tiff.get_tag(tiff::tags::Tag::XResolution).unwrap(),
+            tiff::decoder::ifd::Value::Rational(600, 1)
+        );
     }
 
     #[test]
@@ -507,6 +560,22 @@ mod tests {
         let (name, _, drawn) = file("results/figures/pipeline-where-reads-fall.png");
         assert_eq!(name, "pipeline-read-quality.R");
         assert_eq!(drawn, run.join("where-reads-fall.png"));
+        // As a TIFF, R draws the same PNGs (Q1076).
+        let tiff = FigureExport {
+            format: "tiff".into(),
+            dpi: 600,
+            ..paper.clone()
+        };
+        for (figure, png) in [
+            ("read-pairs-per-sample.png", "read-pairs-per-sample.png"),
+            ("pipeline-where-reads-fall.png", "where-reads-fall.png"),
+        ] {
+            let figure = format!("results/figures/{figure}");
+            match export(&folder, GuidedStepId::ReadQuality, &figure, &tiff).unwrap() {
+                Export::File { drawn, .. } => assert_eq!(drawn, run.join(png)),
+                Export::Template { .. } => panic!("{figure} is a base-R figure"),
+            }
+        }
         // A figure the step didn't save: refused.
         assert!(
             export(

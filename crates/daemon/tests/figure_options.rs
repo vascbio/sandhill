@@ -1043,6 +1043,47 @@ async fn read_qualitys_figure_is_drawn_again_for_a_paper() {
         String::from_utf8_lossy(&pdf).contains("/MediaBox [0 0 504 216]"),
         "a 7 by 3 inch page"
     );
+    // As a TIFF (Q1076, Q1104): R draws a PNG at 600 dots per inch, which
+    // the daemon writes again as a TIFF compressed without loss.
+    let paper = dir.path().join("read-pairs.tiff");
+    let drawn: QuickResult = client
+        .call(Call::GuidedFigureExport {
+            session: session.id.clone(),
+            project: project.clone(),
+            step: GuidedStepId::ReadQuality,
+            figure: figure.into(),
+            export: FigureExport {
+                file: paper.to_string_lossy().into_owned(),
+                format: "tiff".into(),
+                width: 7.0,
+                height: 3.0,
+                dpi: 600,
+            },
+        })
+        .await
+        .unwrap();
+    assert_eq!(drawn.figures.len(), 1, "{drawn:?}");
+    let mut tiff =
+        tiff::decoder::Decoder::new(std::io::Cursor::new(std::fs::read(&paper).unwrap())).unwrap();
+    assert_eq!(tiff.dimensions().unwrap(), (4200, 1800), "7 by 3 inches");
+    for tag in [tiff::tags::Tag::XResolution, tiff::tags::Tag::YResolution] {
+        assert_eq!(
+            tiff.get_tag(tag).unwrap(),
+            tiff::decoder::ifd::Value::Rational(600, 1)
+        );
+    }
+    assert_eq!(
+        tiff.get_tag_u32(tiff::tags::Tag::ResolutionUnit).unwrap(),
+        2,
+        "inches"
+    );
+    assert_eq!(
+        tiff.get_tag_u32(tiff::tags::Tag::Compression).unwrap(),
+        5,
+        "LZW"
+    );
+    // Drawn on white: RGB, no alpha.
+    assert_eq!(tiff.colortype().unwrap(), tiff::ColorType::RGB(8));
     assert_eq!(
         std::fs::read(folder.join(figure)).unwrap(),
         b"the step's picture",

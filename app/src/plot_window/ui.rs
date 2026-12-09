@@ -7,7 +7,7 @@ use sandhill_daemon::outputs::ImageDisplaySize;
 
 use super::{
     Item, PlotWindow, original,
-    save::{Options, Save, Unit},
+    save::{Column, Options, Save, Unit},
 };
 use crate::look::Off as _;
 use crate::{
@@ -428,7 +428,7 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
             let format = options.with(|o| o.format.clone());
             let redraw = choosable.with(|c| c.as_ref().is_some_and(|c| c.can));
             let names: Vec<&str> = if redraw {
-                vec!["png", "svg", "pdf"]
+                vec!["png", "svg", "pdf", "tiff"]
             } else {
                 vec![&format]
             };
@@ -439,15 +439,28 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
                 let ctx = ask_format.clone();
                 group = group.child(
                     view()
-                        .on_press(move || ctx.1.update(&ctx.0, |o| o.format = name.clone(), false))
+                        .on_press(move || ctx.1.update(&ctx.0, |o| o.change_format(&name), true))
                         .child(look::tab(&label, selected)),
                 );
             }
             group
         }));
+    let tiff_note = when(
+        move || options.with(|o| o.format == "tiff"),
+        move || {
+            note("TIFF: compressed without loss, colours in RGB.", p.muted)
+                .test_id("plot-tiff-note")
+        },
+    );
+    // A journal's columns, or a width typed (Q1076).
+    let mut widths = view().gap(px(look::GAP_2));
+    for column in Column::ALL.map(Some).into_iter().chain([None]) {
+        widths = widths.child(width_choice(wb, save, column));
+    }
     let sizing = view()
         .gap(px(look::GAP_4))
         .child(note("Size", p.text).font_weight(FontWeight::MEDIUM))
+        .child(widths)
         .child(
             view()
                 .flex_row()
@@ -458,7 +471,10 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
                     "Width",
                     "plot-width",
                     |o| &o.width,
-                    |o, s| o.width = s,
+                    |o, s| {
+                        o.width = s;
+                        o.column = None;
+                    },
                     true,
                 ))
                 .child(input_option(
@@ -476,7 +492,7 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
                         .test_id("plot-unit")
                         .on_press(move || {
                             drop(popup_menu(
-                                [Unit::Pixels, Unit::Inches, Unit::Centimetres]
+                                Unit::ALL
                                     .into_iter()
                                     .map(|u| {
                                         let context = context.clone();
@@ -489,13 +505,24 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
                         })
                 })),
         )
+        // R keeps text at its size in points whatever the width.
+        .child(
+            note(
+                "Nature asks for text of 5 to 7 points at a journal’s width. Text keeps its size in points whatever the width.",
+                p.muted,
+            )
+            .test_id("plot-text-note"),
+        )
         .child(input_option(
             wb,
             save,
             "Resolution (dpi)",
             "plot-dpi",
             |o| &o.dpi,
-            |o, s| o.dpi = s,
+            |o, s| {
+                o.dpi = s;
+                o.dpi_typed = true;
+            },
             true,
         ))
         .child(dynamic(move || {
@@ -516,6 +543,9 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
                         |o| {
                             if o.follow {
                                 (o.width, o.height) = o.room_fields(room.get_untracked());
+                            } else {
+                                // The window's size, no journal's column.
+                                o.column = None;
                             }
                             o.follow = !o.follow;
                         },
@@ -622,6 +652,7 @@ fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
                             .gap(px(look::GAP_4))
                             .child(note("Format", p.text).font_weight(FontWeight::MEDIUM))
                             .child(formats)
+                            .child(tiff_note)
                             .child(sizing.style_when(
                                 move || choosable.with(|v| v.as_ref().is_none_or(|v| !v.can)),
                                 |s| s.hidden(),
@@ -681,6 +712,8 @@ fn input_option(
                         if o.follow && matches!(id, "plot-width" | "plot-height") {
                             let (w, h) = o.room_fields(room.get());
                             if id == "plot-width" { w } else { h }
+                        } else if id == "plot-width" {
+                            o.width_field()
                         } else {
                             get(o).clone()
                         }
@@ -693,6 +726,39 @@ fn input_option(
                     save.update(&wb, |o| set(o, value.to_string()), preview)
                 }),
         )
+}
+
+/// One of Save's widths: a journal's column with its millimetres, or with
+/// `None` the width typed.
+fn width_choice(wb: &Workbench, save: &Save, column: Option<Column>) -> View {
+    let p = look::palette();
+    let options = save.options;
+    let room = save.room;
+    let (wb, save) = (wb.clone(), save.clone());
+    let label = column.map_or("Typed", Column::label);
+    let size = column.map_or_else(|| "your own".into(), |c| format!("{} mm", c.millimetres()));
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .h(move || px(look::control_row()))
+        .rounded(px(look::CONTROL_RADIUS))
+        // The focus ring when Tab brings the keyboard (Q1001).
+        .focus_visible(look::focus_ring)
+        .role(AccessibilityRole::Radio)
+        .label(label)
+        .test_id(match column {
+            Some(Column::One) => "plot-width-one",
+            Some(Column::OneAndAHalf) => "plot-width-one-and-a-half",
+            Some(Column::Two) => "plot-width-two",
+            None => "plot-width-typed",
+        })
+        .on_press(move || save.update(&wb, |o| o.pick_column(column, room.get_untracked()), true))
+        .child(dynamic(move || {
+            crate::quick::guided::images::view::ring(options.with(|o| o.column == column), p.muted)
+        }))
+        .child(note(label, p.text).flex_1().min_w(px(0.0)))
+        .child(note(size, p.muted).flex_shrink(0.0))
 }
 
 fn check(
