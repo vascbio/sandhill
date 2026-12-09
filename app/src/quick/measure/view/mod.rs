@@ -995,10 +995,14 @@ fn result_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             if kind == "spread" && alike.is_some() {
                 let ratios = a.compare_ratios.clone();
                 w = w.child(
-                    view().pl(px(look::GAP_12 + look::GAP_4)).child(
-                        small_button("Compare Ratios", Kind::Plain, true, move || ratios())
-                            .test_id("measure-compare-ratios"),
-                    ),
+                    // Its own width, not the column's.
+                    view()
+                        .items_start()
+                        .pl(px(look::GAP_12 + look::GAP_4))
+                        .child(
+                            small_button("Compare Ratios", Kind::Plain, true, move || ratios())
+                                .test_id("measure-compare-ratios"),
+                        ),
                 );
             }
             w
