@@ -1044,6 +1044,7 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
     let spec = spec::compare_spec("cytokines.csv", &f, &grid, "0.1.0").unwrap();
     assert_eq!(spec.measures.len(), 3);
     let outcome = Outcome::from_reply(spec, 1, &super::made_up::cytokines_reply()).unwrap();
+    let (f_methods, grid_methods, outcome_methods) = (f.clone(), grid.clone(), outcome.clone());
     let mut s = Drawn::new(read_in(f.clone()), grid.clone());
     s.outcome = Some(outcome.clone());
     let texts = texts(s);
@@ -1095,5 +1096,14 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
     has(
         &super::tests::texts(s),
         "Three measures, each tested alike; every p is then adjusted across all their comparisons with Holm’s (Benjamini and Hochberg’s from ten measures).",
+    );
+    // Script and Methods… cites Holm's paper too.
+    let mut s = Drawn::new(read_in(f_methods.clone()), grid_methods.clone());
+    s.panel = Panel::Methods;
+    s.outcome = Some(outcome_methods);
+    let shown = super::tests::texts(s);
+    assert!(
+        shown.iter().any(|t| t.contains("Holm S (1979)")),
+        "{shown:?}"
     );
 }

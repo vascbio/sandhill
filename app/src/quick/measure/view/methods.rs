@@ -126,6 +126,16 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 ),
         )
     }));
+    // Several measures cite the adjustment across them as well.
+    let across = match d.facts.several.as_ref().map(|s| s.measures.len()) {
+        Some(n) if n >= 10 => {
+            " Benjamini Y, Hochberg Y (1995), Controlling the false discovery rate: a practical and powerful approach to multiple testing, Journal of the Royal Statistical Society B 57:289–300."
+        }
+        Some(_) => {
+            " Holm S (1979), A simple sequentially rejective multiple test procedure, Scandinavian Journal of Statistics 6:65–70."
+        }
+        None => "",
+    };
     let notes = column()
         .gap(px(look::GAP_8))
         .child(note(
@@ -134,7 +144,7 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         ))
         .child(note(
             "References",
-            "R Core Team (2026), R: A Language and Environment for Statistical Computing. Dunnett CW (1955), A multiple comparison procedure for comparing several treatments with a control, Journal of the American Statistical Association 50:1096–1121. Wickham H (2016), ggplot2. Each package’s own citation follows when it is used.",
+            format!("R Core Team (2026), R: A Language and Environment for Statistical Computing. Dunnett CW (1955), A multiple comparison procedure for comparing several treatments with a control, Journal of the American Statistical Association 50:1096–1121.{across} Wickham H (2016), ggplot2. Each package’s own citation follows when it is used."),
         ));
     beside_notes(d.beside, head, results, notes)
 }
