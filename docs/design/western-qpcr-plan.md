@@ -2486,3 +2486,12 @@ Light and Dark:
    Recommended: as built.
 3. (Q1135) Are phase 4's screens approved as built, so the Mac app is
    made (Q1124)?
+
+### Juanjose's answers to phase 4 (2026-12-09)
+
+1. (Q1133) Two proteins on one picture: its bands are named from the top in
+   Your blots, as built ("HSP90, PTEN").
+2. (Q1134) The blot for a figure's header: the group names with the
+   experiments above them, as built.
+3. (Q1135) Phase 4's screens are approved as built; the Mac app is built
+   next (Q1124).
