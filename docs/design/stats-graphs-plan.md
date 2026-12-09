@@ -1804,3 +1804,10 @@ Where the drawings were silent, chosen to match them:
 
 Waiting for Juanjose: a table of his lab's measurements, typed or pasted
 into New Table…, compared and saved for a paper.
+
+## Phase 2: the Guides, and two things varied
+
+Juanjose said to start phase 2 now (Q1139, 2026-12-09), with phase 1
+merged. As section 9 asks, its changed screens are drawn in light and
+dark and shown before anything is built; the build waits for his
+answers.
