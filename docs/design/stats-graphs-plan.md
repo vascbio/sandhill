@@ -1701,6 +1701,23 @@ measure on its own axis; one comparisons table with a Measure column;
 each p Dunnett's inside its measure, then Holm's across the measures (as
 RT-qPCR across its targets), Benjamini and Hochberg's from ten measures.
 
+### Juanjose's answers on several measures (2026-12-09)
+
+Asked on `phase-1b-page.html` as Q1129–Q1132. He took every
+recommendation and approved the two drawings:
+1. (Q1129) A table of several measures comes from a file or a paste,
+   with one column naming the group, one naming the experiment (it may
+   be missing) and one column for each measure; New Table… stays one
+   measure to a table.
+2. (Q1130) As drawn: a panel for each measure, on its own axis, in one
+   figure; one comparisons table with a Measure column; each p Dunnett's
+   (or the test's own) inside its measure, then adjusted across the
+   measures with Holm's, Benjamini and Hochberg's from ten measures; the
+   figure marks the adjusted p.
+3. (Q1131) The groups' order in Options…: as in the table, by the mean
+   lowest first, or highest first (as built).
+4. (Q1132) Approved: several measures is built from the two drawings.
+
 ### Juanjose on a table of his lab's
 
 Waiting for Juanjose: a table of his lab's measurements, typed or pasted
