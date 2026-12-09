@@ -399,7 +399,7 @@ fn read_lengths(samples: &[ReadsSample]) -> Vec<(String, u32)> {
             let shortest = sample
                 .lanes
                 .iter()
-                .filter_map(|lane| check::first_read_length(Path::new(&lane.read1.path)))
+                .filter_map(|lane| check::read_length(Path::new(&lane.read1.path)))
                 .min()?;
             Some((sample.name.clone(), shortest))
         })

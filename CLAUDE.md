@@ -124,7 +124,10 @@ like PR and CI.
   question; approved by Juanjose on 2026-12-08 (Q973–Q987, every
   recommendation); built in phases, ChIP-seq first; phase 0 (the
   runner's one record per pipeline, and both pipelines tried on the lab
-  server) built on 2026-12-08. Drawings in `docs/design/ui/chip-cut/`.
+  server) built on 2026-12-08; phase 1 (ChIP-seq's peaks on one server,
+  to Read quality, with its screens approved as drawn, Q1006–Q1012)
+  built and run on ENCODE's CTCF and H3K27me3 the same day. Drawings in
+  `docs/design/ui/chip-cut/`.
 - `docs/design/western-qpcr-plan.md`: Western blot and RT-qPCR as two
   Guides that run on This Mac: lanes, bands and loading controls from
   the imager's own pictures, and plates, blanks, reference genes and

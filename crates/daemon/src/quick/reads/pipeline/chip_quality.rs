@@ -100,7 +100,7 @@ pub(super) fn sample_numbers(
     out.read_length = sample
         .lanes
         .iter()
-        .filter_map(|lane| crate::quick::reads::check::first_read_length(Path::new(&lane[0])))
+        .filter_map(|lane| crate::quick::reads::check::read_length(Path::new(&lane[0])))
         .min();
     let bam = project.join(PIPELINE_RESULTS).join("bwa/merged_library");
     let stats = bam.join("samtools_stats");

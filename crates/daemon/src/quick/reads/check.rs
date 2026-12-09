@@ -96,6 +96,30 @@ pub(super) fn first_read_length(path: &Path) -> Option<u32> {
     u32::try_from(record.bases().len()).ok()
 }
 
+/// How many reads [`read_length`] looks at.
+pub(super) const READ_LENGTH_READS: usize = 200;
+
+/// A file's read length: the longest of its first reads, so a trimmed read
+/// at its start doesn't make the whole library look too short for BWA
+/// (ChIP-seq's Q1007 untick).
+pub(crate) fn read_length(path: &Path) -> Option<u32> {
+    longest_read(&mut input(path).ok()?, READ_LENGTH_READS)
+}
+
+/// The longest of the first `reads` records, until one can't be read.
+fn longest_read(reader: &mut dyn BufRead, reads: usize) -> Option<u32> {
+    let mut record = Record::default();
+    let mut longest = None;
+    for _ in 0..reads {
+        if !matches!(record.read(reader), Ok(true)) {
+            break;
+        }
+        let length = u32::try_from(record.bases().len()).ok()?;
+        longest = Some(longest.map_or(length, |old: u32| old.max(length)));
+    }
+    longest
+}
+
 pub(super) fn input(path: &Path) -> io::Result<BufReader<Box<dyn Read>>> {
     let file = File::open(path)?;
     let reader: Box<dyn Read> = if path.extension().is_some_and(|ext| ext == "gz") {
@@ -524,5 +548,40 @@ impl Checksums {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod read_length_tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn fastq(lengths: &[usize]) -> Vec<u8> {
+        let mut text = Vec::new();
+        for (i, &n) in lengths.iter().enumerate() {
+            text.extend(format!("@r{i}\n{}\n+\n{}\n", "A".repeat(n), "I".repeat(n)).bytes());
+        }
+        text
+    }
+
+    #[test]
+    fn a_trimmed_first_read_does_not_make_the_library_short() {
+        let text = fastq(&[24, 51, 51, 50]);
+        assert_eq!(longest_read(&mut &text[..], READ_LENGTH_READS), Some(51));
+        assert_eq!(longest_read(&mut &b""[..], READ_LENGTH_READS), None);
+    }
+
+    proptest! {
+        /// The read length is the longest of the first reads looked at,
+        /// wherever in them the long ones are.
+        #[test]
+        fn the_length_is_the_longest_of_the_first_reads(
+            lengths in prop::collection::vec(1usize..160, 1..40),
+            reads in 1usize..50,
+        ) {
+            let text = fastq(&lengths);
+            let expected = lengths.iter().take(reads).max().map(|&n| n as u32);
+            prop_assert_eq!(longest_read(&mut &text[..], reads), expected);
+        }
     }
 }

@@ -1209,9 +1209,7 @@ pub(super) fn chipseq_after_failure(
             let length = row
                 .lanes
                 .iter()
-                .filter_map(|lane| {
-                    crate::quick::reads::check::first_read_length(Path::new(&lane[0]))
-                })
+                .filter_map(|lane| crate::quick::reads::check::read_length(Path::new(&lane[0])))
                 .min();
             let step = issue.step.take();
             let tool = issue.tool.take();
