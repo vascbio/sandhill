@@ -1252,13 +1252,69 @@ pub(super) fn advance(project: &Path, mut analysis: GuidedAnalysis) -> Result<Gu
 pub(crate) fn read_project(project: &Path) -> Result<GuidedQpcr> {
     let _guard = guided::record_lock(project)?;
     let mut analysis = read_analysis(project)?;
+    // A CFX's curves exported after the analysis was made (as Your plates
+    // says to do), linked beside its Cq Results.
+    let added = link_new_curves(project, qpcr_mut(&mut analysis))?;
+    analysis.inputs.extend(added);
     let qpcr = qpcr_mut(&mut analysis);
     // The layout as Experiment design last wrote it.
     if analysis_planned(project) {
         qpcr.planned = plan::read_layout(project);
     }
     rebuild(&data(project), qpcr)?;
+    if !qpcr.raw_curves.is_empty() {
+        write_rdes(project, qpcr)?;
+        qpcr.plate_checks.extend(rdes_checks(qpcr));
+        let curves: Vec<String> = qpcr
+            .raw_curves
+            .iter()
+            .filter_map(|c| c.file.clone())
+            .collect();
+        if let Ok(at) = index(&analysis, GuidedStepId::Plates) {
+            let step = &mut analysis.steps[at];
+            step.outputs.retain(|o| !o.ends_with(".rdes.tsv"));
+            step.outputs.extend(curves);
+        }
+    }
     advance(project, analysis)
+}
+
+/// A CFX export without its curves: its Amplification Results, when they
+/// have since been exported beside the Cq Results, linked into `data/`.
+fn link_new_curves(project: &Path, qpcr: &mut GuidedQpcr) -> Result<Vec<GuidedInput>> {
+    let mut added = Vec::new();
+    for source in qpcr
+        .sources
+        .iter_mut()
+        .filter(|s| s.layout == QpcrLayout::Cfx && s.curves.is_none())
+    {
+        let Some(found) = read::curves::cfx_partner(Path::new(&source.source)) else {
+            continue;
+        };
+        let Some(name) = found.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let relative = match Path::new(&source.relative).parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => format!("{}/{name}", dir.display()),
+            _ => name.to_string(),
+        };
+        let link = data(project).join(&relative);
+        if fs::symlink_metadata(&link).is_err() {
+            symlink(&found, &link)
+                .with_context(|| format!("cannot link {} into the analysis", found.display()))?;
+        }
+        added.push(GuidedInput {
+            role: GuidedInputRole::PcrExport,
+            file: format!("data/{relative}"),
+            sha256: guided::file_sha256(&link)?,
+            source: found.to_string_lossy().into_owned(),
+            bytes: Some(fs::metadata(&link)?.len()),
+            downloaded: None,
+            sample: None,
+        });
+        source.curves = Some(relative);
+    }
+    Ok(added)
 }
 
 /// The analysis has a plate layout from Experiment design.

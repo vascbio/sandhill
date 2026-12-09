@@ -135,6 +135,11 @@ fn Page() -> impl IntoElement {
         sc: Default::default(),
         editor: 1400.0,
     };
+    if open == GuidedStepId::Report {
+        return view()
+            .size_full()
+            .children(crate::quick::guided::qpcr::guide::raw_curves(&shown));
+    }
     let (body, footer) = if open == GuidedStepId::Design {
         (
             super::view::body(&shown, &step),
@@ -344,4 +349,62 @@ fn a_plan_waits_for_its_export_on_your_plates() {
         all.contains("Add the Export…") && all.contains("Waiting for the export."),
         "{all}"
     );
+}
+
+/// Phase 5 (Q1163): the Report's raw curves, a plate's RDES table with
+/// Open, and how to export them for a plate whose export had none.
+#[test]
+fn the_report_lists_the_raw_curves_and_how_to_get_missing_ones() {
+    let all = draw(
+        || {
+            let mut analysis = plan(GuidedKind::Rtqpcr, qpcr_answers());
+            let plate = |id: &str| sandhill_proto::QpcrPlate {
+                id: id.into(),
+                file: id.into(),
+                sheet: None,
+                layout: sandhill_proto::QpcrLayout::Cfx,
+                size: Some(96),
+                machine: None,
+                software: None,
+                thresholds: Vec::new(),
+                melt_file: None,
+                wells: Vec::new(),
+                swap: None,
+                needs_target: false,
+                target_guess: None,
+                table: None,
+                notes: Vec::new(),
+            };
+            let q = analysis.qpcr.as_mut().unwrap();
+            q.plates = vec![plate("data/p1.csv"), plate("data/p2.csv")];
+            q.raw_curves = vec![
+                sandhill_proto::QpcrRawCurves {
+                    plate: "data/p1.csv".into(),
+                    file: Some("results/qpcr/raw-curves-plate-1.rdes.tsv".into()),
+                    wells: 66,
+                    cycles: 40,
+                    values: String::new(),
+                },
+                sandhill_proto::QpcrRawCurves {
+                    plate: "data/p2.csv".into(),
+                    file: None,
+                    wells: 0,
+                    cycles: 0,
+                    values: String::new(),
+                },
+            ];
+            (analysis, GuidedStepId::Report, DesignGuide::default())
+        },
+        "id:qpcr-raw-curves",
+    );
+    for said in [
+        "The raw curves",
+        "results/qpcr/raw-curves-plate-1.rdes.tsv",
+        "plate 1: 66 wells, 40 cycles",
+        "Open",
+        "When an export has no curves",
+        "plate 2 has no curves in its export.",
+    ] {
+        assert!(all.contains(said), "{said} in {all}");
+    }
 }

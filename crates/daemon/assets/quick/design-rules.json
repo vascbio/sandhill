@@ -398,7 +398,7 @@
       "short": "MIQE 2.0",
       "citation": "Bustin and others 2025, Clinical Chemistry, “MIQE 2.0: Revision of the Minimum Information for Publication of Quantitative Real-Time PCR Experiments Guidelines”.",
       "url": "https://doi.org/10.1093/clinchem/hvaf043",
-      "quote": "However, when dyes are used, performing a melting curve analysis after amplification is essential to identify nonspecific products.",
+      "quote": "…when dyes are used, performing a melting curve analysis after amplification is essential to identify nonspecific products",
       "checked": "2026-12-09"
     },
     {

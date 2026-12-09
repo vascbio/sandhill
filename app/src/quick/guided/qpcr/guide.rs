@@ -109,3 +109,83 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
         _ => view(),
     })
 }
+
+/// The Report's raw curves (phase 5, Q1163, drawing `report-rdes`): each
+/// plate's RDES table with Open, and how to export the curves when an
+/// export had none. From the record, once Your plates was continued.
+pub fn raw_curves(s: &Shown) -> Option<View> {
+    use crate::quick::guided::images::view::card;
+    use crate::quick::guided::view::{bold, column, prose, row};
+    use crate::quick::view::{gp, heading, line, small_button};
+    let qpcr = s.analysis.qpcr.as_deref()?;
+    if qpcr.raw_curves.is_empty() {
+        return None;
+    }
+    let p = gp();
+    let mut out = column()
+        .gap(px(crate::look::GAP_6))
+        .test_id("qpcr-raw-curves")
+        .child(heading("The raw curves"))
+        .child(prose(
+            "Each well\u{2019}s fluorescence, cycle by cycle, kept as an RDES table: one row a well with its sample, target, type and Cq, then a column a cycle. The methods say where the tables are and what the values are; Sandhill doesn\u{2019}t fit the curves again.",
+        ));
+    let plate = |id: &str| {
+        qpcr.plates
+            .iter()
+            .position(|p| p.id == id)
+            .map_or_else(|| id.to_string(), |i| format!("plate {}", i + 1))
+    };
+    for c in qpcr.raw_curves.iter().filter(|c| c.file.is_some()) {
+        let file = c.file.clone().unwrap_or_default();
+        let wb = s.wb.clone();
+        let open = file.clone();
+        out = out.child(
+            row()
+                .gap(px(crate::look::GAP_8))
+                .child(crate::icons::icon(
+                    "table",
+                    crate::look::icon_small,
+                    p.muted,
+                ))
+                .child(bold(file.clone()))
+                .child(line(
+                    format!(
+                        "{}: {} wells, {} cycles",
+                        plate(&c.plate),
+                        c.wells,
+                        c.cycles
+                    ),
+                    p.muted,
+                ))
+                .child(
+                    small_button(
+                        "Open",
+                        crate::welcome::widgets::Kind::Plain,
+                        true,
+                        move || wb.open_file(open.clone()),
+                    )
+                    .test_id("qpcr-raw-curves-open"),
+                ),
+        );
+    }
+    let missing: Vec<String> = qpcr
+        .raw_curves
+        .iter()
+        .filter(|c| c.file.is_none())
+        .map(|c| plate(&c.plate))
+        .collect();
+    if !missing.is_empty() {
+        out = out.child(
+            card("When an export has no curves", 420.0).child(line(
+                format!(
+                    "{} {} no curves in {}. A CFX\u{2019}s Quantification Cq Results hold only the Cq: in CFX Maestro, Export, All Data Sheets writes the Amplification Results beside them; then Read Again on Your plates.",
+                    missing.join(", "),
+                    if missing.len() == 1 { "has" } else { "have" },
+                    if missing.len() == 1 { "its export" } else { "their exports" }
+                ),
+                p.muted,
+            )),
+        );
+    }
+    Some(out)
+}

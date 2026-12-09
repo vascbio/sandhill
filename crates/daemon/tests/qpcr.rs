@@ -818,4 +818,34 @@ async fn the_raw_curves_are_kept_as_an_rdes_table() {
         qpcr.plate_checks
     );
     assert!(said("has no raw curves in its export"));
+
+    // Plate 2's curves are exported afterwards, as that line says to:
+    // Read Again links them and writes their table.
+    let mut later = String::from(",Cycle,A1,A2,G1");
+    later.push('\n');
+    for cycle in 1..=40 {
+        later.push_str(&format!(",{cycle},{0},{0},100\n", 100 + cycle));
+    }
+    fs::write(
+        exports.join("plate2 -  Quantification Amplification Results_SYBR.csv"),
+        later,
+    )
+    .unwrap();
+    let qpcr: GuidedQpcr = client
+        .call(Call::ReadQpcr {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        qpcr.raw_curves.iter().all(|c| c.file.is_some()),
+        "{:?}",
+        qpcr.raw_curves
+    );
+    assert_eq!(read(&client, &project).await.inputs.len(), 4);
+    assert!(
+        Path::new(&project)
+            .join("results/qpcr/raw-curves-plate-2.rdes.tsv")
+            .is_file()
+    );
 }

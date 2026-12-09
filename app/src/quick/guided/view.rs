@@ -1676,10 +1676,14 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             }
             body
         }
-        GuidedStepId::Report => body.children(report_files(s, step)).children(
-            ran.then(|| quick_count_methods(&s.analysis, step))
-                .flatten(),
-        ),
+        GuidedStepId::Report => body
+            .children(report_files(s, step))
+            // RT-qPCR's raw curves as RDES tables (phase 5, Q1163).
+            .children(super::qpcr::guide::raw_curves(s))
+            .children(
+                ran.then(|| quick_count_methods(&s.analysis, step))
+                    .flatten(),
+            ),
         _ => body,
     };
     // A figure's options take the place of the step's figures and notes.
