@@ -1,5 +1,6 @@
 # Compare the samples, with their fields shown in the SuperPlots.
 sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
+  `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
   # Each figure as a PNG at 300 dots per inch and a PDF, drawn by `draw`
   # when given (Sandhill's, which writes no text in bold) or by ggsave.
   save_figure <- function(path, plot, width, height) {
@@ -54,6 +55,7 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   groups_whole <- unique(design$group)
   measured <- character()
   figures <- list()
+  engine_figures <- list()
   tested <- list()
   samples <- list()
   notes <- character()
@@ -166,146 +168,95 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
       warn(paste0(label, ": ", conditionMessage(e)))
       conclusion("No test")
     })
+    # The tests and the figure are the engine's (stats.R; phase 2 of
+    # docs/design/stats-graphs-plan.md, Q1073, Q1078): the same tests as
+    # Explore a Table and the RT-qPCR Guide, a bracket for each comparison,
+    # the project's colours and the mean's 95% interval (Q1146).
     test <- mode_test
+    k <- length(n)
+    paired_rows <- test %in% c("paired", "blocked") || (test == "rank_sum" && any(nzchar(valid$pair)))
+    reference <- if (is.null(config$reference) || !config$reference %in% ordered_groups) ordered_groups[1L] else config$reference
+    every <- length(config$pairs) && length(config$pairs) >= k * (k - 1L) / 2L
+    design <- list(groups = ordered_groups, control = reference,
+                   compare = if (every) "every pair" else if (length(config$pairs)) "pairs" else "control",
+                   pairs = config$pairs, one_row_is = if (paired_rows) "experiment" else "sample",
+                   test = switch(test,
+                     rank_sum = if (k == 2L) (if (paired_rows) "wilcoxon" else "mann_whitney") else if (paired_rows) "friedman" else "kruskal",
+                     mixed_model = "mixed", NULL))
+    share_scale <- if (share) 100 else 1
+    engine_sentence <- function(cmp) {
+      if (!nrow(cmp)) return(character())
+      said <- cmp
+      for (col in c("estimate", "ci_low", "ci_high")) said[[col]] <- said[[col]] * share_scale
+      sandhill_compare$sentences(said, list(unit = if (share) "percentage points" else ""), FALSE)
+    }
     if (length(n) < 2L || any(n < 2L)) {
       if (length(n) > 1L) warn(paste(label, "needs at least two samples with values in every group."))
       result <- conclusion("No test")
+      engine <- NULL
     } else {
       if (any(n == 2L)) warn(paste(label, "has a group with only two samples. Only a large difference may show."))
-      if (test %in% c("paired", "rank_sum") || (test == "automatic" && length(n) == 2L)) {
-        result <- try_result({
-          g <- names(n)
-          x <- valid$value[valid$group == g[1L]]
-          y <- valid$value[valid$group == g[2L]]
-          pair <- paste(g[2L], "minus", g[1L])
-          if (test == "paired" || (test == "rank_sum" && any(nzchar(valid$pair)))) {
-            a <- valid$pair[valid$group == g[1L]]
-            b <- valid$pair[valid$group == g[2L]]
-            if (any(!nzchar(c(a,b))) || anyDuplicated(a) || anyDuplicated(b) || !setequal(a,b))
-              stop("Each retained sample needs exactly one partner in the other group.")
-            if (test == "rank_sum") {
-              t <- suppressWarnings(stats::wilcox.test(y[match(a,b)], x, paired = TRUE, conf.int = TRUE))
-              conclusion("Wilcoxon signed-rank", t$p.value, t$estimate, t$conf.int[1], t$conf.int[2], pair)
-            } else {
-              t <- stats::t.test(y[match(a,b)], x, paired = TRUE)
-              conclusion("Paired t-test", t$p.value, mean(y)-mean(x), t$conf.int[1], t$conf.int[2], pair)
-            }
-          } else if (test == "rank_sum") {
-            if (length(x) == 3L && length(y) == 3L)
-              warn("With three samples against three, the smallest two-sided Mann–Whitney p-value is 0.1.")
-            t <- suppressWarnings(stats::wilcox.test(y, x, conf.int = TRUE, exact = NULL))
-            conclusion("Mann–Whitney", t$p.value, t$estimate, t$conf.int[1], t$conf.int[2], pair)
-          } else {
-            t <- stats::t.test(y, x)
-            conclusion("Welch's t-test", t$p.value, mean(y)-mean(x), t$conf.int[1], t$conf.int[2], pair)
-          }
-        })
+      engine <- tryCatch({
+        if (test == "two_way") {
+          # The two sample factors: the second as the rows, the groups as
+          # the columns, the image Guide's own model (marginal means).
+          sandhill_stats$two_way(list(value = valid$value, row = as.character(valid$second), group = as.character(valid$group),
+                                      rep = valid$sample),
+                                 list(groups = ordered_groups, rows = unique(as.character(valid$second)), control = reference,
+                                      repeat_is = "sample", inside = "marginal", compare = design$compare, pairs = config$pairs))
+        } else if (test == "mixed_model") {
+          f2 <- f[is.finite(f$value), , drop = FALSE]
+          sandhill_stats$compare_groups(list(value = f2$value, group = as.character(f2$group), sample = f2$sample), design)
+        } else {
+          sandhill_stats$compare_groups(list(value = valid$value, group = as.character(valid$group),
+                                             block = if (paired_rows) valid$pair else NULL, sample = valid$sample), design)
+        }
+      }, error = function(e) {
+        warn(paste0(label, ": ", conditionMessage(e)))
+        NULL
+      })
+      if (is.null(engine)) {
+        result <- conclusion("No test")
       } else {
-        result <- try_result({
-          if (!requireNamespace("emmeans", quietly = TRUE)) stop("Install emmeans for these comparisons.")
-          if (test == "mixed_model") {
-            if (!requireNamespace("lme4", quietly = TRUE)) stop("Install lme4 for the mixed model.")
-            f$group <- factor(f$group, levels = ordered_groups)
-            f <- f[is.finite(f$value), , drop = FALSE]
-            fit <- lme4::lmer(value ~ group + (1|sample), data = f, REML = FALSE)
-            null <- lme4::lmer(value ~ 1 + (1|sample), data = f, REML = FALSE)
-            main <- conclusion("Mixed model, likelihood ratio", anova(null, fit)[2L, "Pr(>Chisq)"])
-            em <- emmeans::emmeans(fit, ~group, lmer.df = "asymptotic")
-          } else {
-            model <- switch(test, two_way = value ~ group*second,
-                            blocked = value ~ factor(pair) + group, value ~ group)
-            if (test == "blocked" && any(table(valid$pair, valid$group) != 1L))
-              stop("This measure needs a value in every group of each matched experiment.")
-            fit <- stats::aov(model, data = valid)
-            a <- summary(fit)[[1L]]
-            label_test <- switch(test, two_way = "Two-way ANOVA",
-                                  blocked = "Blocked ANOVA", "One-way ANOVA")
-            main <- conclusion(label_test, a[if (test == "blocked") 2L else 1L, "Pr(>F)"])
-            if (test == "two_way") {
-              main$comparison <- "group"
-              main <- rbind(main, conclusion(label_test, a[2L, "Pr(>F)"], pair = "second factor"),
-                            conclusion(label_test, a[3L, "Pr(>F)"], pair = "interaction"))
-            }
-            em <- emmeans::emmeans(fit, ~group)
+        o <- engine$overall
+        if (is.data.frame(o) && !is.null(o$term)) {
+          # Two-way: the groups' and the second factor's F and their interplay.
+          rows_of <- c(columns = "group", rows = "second factor", interplay = "interaction")
+          result <- do.call(rbind, lapply(seq_len(nrow(o)), function(i) {
+            if (!o$term[i] %in% names(rows_of)) return(NULL)
+            conclusion("Two-way ANOVA", o$p[i], pair = rows_of[[o$term[i]]])
+          }))
+        } else if (nrow(o)) {
+          result <- conclusion(switch(o$test, "One-way ANOVA" = "One-way ANOVA", "ANOVA with the block" = "Blocked ANOVA",
+                                      "Mixed model" = "Mixed model", o$test), o$p)
+        } else {
+          result <- NULL
+        }
+        cmp <- engine$comparisons
+        if (nrow(cmp)) {
+          names_of <- c(dunnett = "Dunnett", tukey = "Tukey", holm = "Holm", bonferroni = "Bonferroni", sidak = "Sidak")
+          sentences <- engine_sentence(cmp)
+          for (i in seq_len(nrow(cmp))) {
+            name <- if (nzchar(cmp$correction[i])) names_of[[cmp$correction[i]]] %||% cmp$correction[i] else
+              switch(cmp$test[i], "Welch's t" = "Welch's t-test", "paired t" = "Paired t-test", "Mann-Whitney" = "Mann–Whitney",
+                     "Wilcoxon signed-rank" = "Wilcoxon signed-rank", cmp$test[i])
+            row <- conclusion(name, cmp$p_adjusted[i], cmp$estimate[i], cmp$ci_low[i], cmp$ci_high[i], cmp$comparison[i])
+            row$engine_sentence <- sentences[i]
+            result <- rbind(if (is.null(result)) NULL else { if (is.null(result$engine_sentence)) result$engine_sentence <- ""; result }, row)
           }
-          if (length(config$pairs) && test != "blocked") {
-            contrast <- emmeans::contrast(em, "revpairwise", adjust = "tukey")
-            keep <- unlist(lapply(config$pairs, function(pair)
-              c(paste(pair[[2L]], pair[[1L]], sep = " - "), paste(pair[[1L]], pair[[2L]], sep = " - "))))
-            label_method <- "Tukey"
-          } else {
-            reference <- if (is.null(config$reference)) ordered_groups[1L] else config$reference
-            contrast <- emmeans::contrast(em, "trt.vs.ctrl", ref = match(reference, levels(valid$group)), adjust = "mvt")
-            keep <- NULL
-            label_method <- "Dunnett"
-          }
-          summary <- as.data.frame(summary(contrast, infer = c(TRUE, TRUE)))
-          if (!is.null(keep)) summary <- summary[summary$contrast %in% keep, , drop = FALSE]
-          low <- if ("lower.CL" %in% names(summary)) summary$lower.CL else summary$asymp.LCL
-          high <- if ("upper.CL" %in% names(summary)) summary$upper.CL else summary$asymp.UCL
-          for (i in seq_len(nrow(summary))) {
-            main <- rbind(main, conclusion(label_method, summary$p.value[i], summary$estimate[i],
-                                           low[i], high[i], summary$contrast[i]))
-          }
-          main
-        })
+        }
+        if (is.null(result)) result <- conclusion("No test")
       }
     }
+    if (is.null(result$engine_sentence)) result$engine_sentence <- ""
     tested[[key]] <- result
     if (!nrow(valid)) next
     measured <- c(measured, key)
     stem <- paste0(s$prefix, "-", key)
     f$group <- factor(f$group, levels = ordered_groups)
     f <- f[is.finite(f$value), , drop = FALSE]
-    # One hue per group, with sample-specific luminance for both kinds of dot.
-    colors <- palette(valid$group)
-    sample_colors <- stats::setNames(character(nrow(valid)), valid$sample)
-    for (g in names(used)) {
-      ids <- valid$sample[valid$group == g]
-      rgb <- grDevices::col2rgb(colors[[g]])/255
-      shade <- if (length(ids) > 1L) seq(0, .55, length.out = length(ids)) else 0
-      sample_colors[ids] <- vapply(shade, function(weight) do.call(grDevices::rgb,
-        as.list(as.numeric((1-weight)*rgb + weight))), character(1))
-    }
-    f <- f[f$sample %in% valid$sample, , drop = FALSE]
-    valid$at <- as.numeric(valid$group)
-    f$at <- as.numeric(f$group)
-    positions <- stats::setNames(rep(0, nrow(valid)), valid$sample)
-    for (g in names(used)) {
-      selected <- valid$sample[valid$group == g]
-      if (length(selected) > 1L) positions[selected] <- seq(-.18, .18, length.out = length(selected))
-    }
-    valid$at <- valid$at + positions[valid$sample]
-    f$at <- f$at + positions[f$sample]
-    means <- do.call(rbind, lapply(split(valid, valid$group, drop = TRUE), function(r) {
-      m <- mean(r$value)
-      sd <- if (nrow(r) > 1L) stats::sd(r$value) else 0
-      data.frame(at = as.numeric(r$group[1L]), mean = m, ymin = m-sd, ymax = m+sd)
-    }))
-    p <- ggplot2::ggplot()
-    if (test %in% c("paired", "blocked") && nrow(valid)) {
-      blocks <- unique(valid$pair)
-      shades <- grDevices::hcl.colors(length(blocks), "Dark 3")
-      sample_colors[valid$sample] <- shades[match(valid$pair, blocks)]
-      p <- p + ggplot2::geom_line(data = valid, ggplot2::aes(x = at, y = value, group = pair),
-                                 linewidth = .25, colour = "grey62")
-    }
-    p <- p +
-      ggplot2::geom_point(data = f, ggplot2::aes(x = at, y = value, colour = sample),
-                           alpha = .4, size = 1.5, position = ggplot2::position_jitter(width = .023, height = 0, seed = 469)) +
-      ggplot2::geom_errorbar(data = means, ggplot2::aes(x = at, ymin = ymin, ymax = ymax), width = .08, colour = "grey35") +
-      ggplot2::geom_crossbar(data = means, ggplot2::aes(x = at, y = mean, ymin = mean, ymax = mean), width = .53) +
-      ggplot2::geom_point(data = valid, ggplot2::aes(x = at, y = value, fill = sample), shape = 21, size = 3.3) +
-      ggplot2::scale_colour_manual(values = sample_colors) + ggplot2::scale_fill_manual(values = sample_colors) +
-      ggplot2::scale_x_continuous(breaks = seq_along(n), labels = labels(n)) +
-      ggplot2::labs(x = NULL, y = label) + theme(legend = "none")
-    if (is.finite(result$p_value[1L])) {
-      span <- range(c(f$value, valid$value, means$ymax))
-      y <- span[2L] + max(.08*diff(span), .01)
-      p <- p + ggplot2::annotate("segment", x = 1, xend = length(n), y = y, yend = y) +
-        ggplot2::annotate("text", x = (length(n)+1)/2, y = y, label = paste("p =", format_number(result$p_value[1L])), vjust = -.4)
-    }
-    save_figure(file.path(s$plots, stem), p, max(5, length(n)*1.4), 4)
+    engine_figures[[key]] <- list(stem = stem, label = label, valid = valid, fields = f[f$sample %in% valid$sample, , drop = FALSE],
+                                  groups = ordered_groups, paired = paired_rows, share = share, engine = engine, k = length(n))
     figures[[length(figures)+1L]] <- list(file = paste0(stem, ".png"), label = label)
   }
   if (!length(samples)) stop("No sample fields have measures.")
@@ -379,8 +330,42 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   }
   sample_table <- do.call(rbind, samples)
   tests <- do.call(rbind, tested)
-  tests$p_holm <- if (adjust) ave(tests$p_value, interaction(tests$test, tests$comparison, drop = TRUE),
-                                   FUN = function(p) stats::p.adjust(p, method = "holm")) else NA_real_
+  # Holm's across every comparison of every measure together (Q1147), as
+  # RT-qPCR and Explore a Table adjust; the overall tests are not
+  # comparisons.
+  compared <- nzchar(tests$comparison) & is.finite(tests$p_value) & !tests$test %in% c("Two-way ANOVA")
+  tests$p_holm <- NA_real_
+  if (adjust && any(compared)) tests$p_holm[compared] <- stats::p.adjust(tests$p_value[compared], method = "holm")
+  # Each SuperPlot, drawn by the engine with the p across the measures over
+  # its brackets.
+  for (key in names(engine_figures)) {
+    e <- engine_figures[[key]]
+    if (is.null(e$engine) || !isTRUE(e$engine$can_test)) {
+      cmp <- data.frame()
+    } else {
+      cmp <- e$engine$comparisons
+      at <- tests[tests$measure == key & nzchar(tests$comparison) & !tests$test %in% c("Two-way ANOVA"), , drop = FALSE]
+      cmp$p_across <- if (adjust && nrow(at) == nrow(cmp)) at$p_holm else cmp$p_adjusted
+      cmp$p_adjusted <- cmp$p_across
+      if (!is.null(cmp$row) && any(nzchar(cmp$row))) cmp <- cmp[0L, , drop = FALSE]
+    }
+    long <- data.frame(row = if (e$paired) e$valid$pair else e$valid$sample, group = as.character(e$valid$group),
+                       value = e$valid$value * if (e$share) 100 else 1, used = TRUE, stringsAsFactors = FALSE)
+    faint <- data.frame(row = if (e$paired) e$valid$pair[match(e$fields$sample, e$valid$sample)] else e$fields$sample,
+                        group = as.character(e$fields$group), value = e$fields$value * if (e$share) 100 else 1,
+                        stringsAsFactors = FALSE)
+    if (nrow(cmp)) for (col in c("estimate", "ci_low", "ci_high")) cmp[[col]] <- cmp[[col]] * if (e$share) 100 else 1
+    colours <- palette(factor(e$groups, levels = e$groups))
+    spec <- list(groups = e$groups, one_row_is = if (e$paired) "experiment" else "sample", faint = faint,
+                 faint_words = "every field", each = "sample", values_name = e$label,
+                 unit = if (e$share) "%" else "", figure = list(width = max(5, e$k * 1.4), height = 4),
+                 options = list(colours = as.list(stats::setNames(unname(colours[e$groups]), e$groups)), caption = TRUE))
+    p <- sandhill_compare$figure(long, list(ratios = FALSE, comparisons = cmp), spec)
+    for (ext in c("png", "pdf")) {
+      sandhill_compare$draw(p, list(file = file.path(s$plots, paste0(e$stem, ".", ext)), format = ext,
+                                    width = max(5, e$k * 1.4), height = 4, dpi = 300))
+    }
+  }
   tests$sentence <- vapply(seq_len(nrow(tests)), function(i) {
     r <- tests[i,]
     share <- is_share(r$source_measure)
@@ -389,10 +374,18 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
     effect <- if (is.finite(r$difference)) sprintf(" Difference %s%s (95%% CI %s to %s).",
       format_number(scale * r$difference), unit,
       format_number(scale * r$ci_low), format_number(scale * r$ci_high)) else ""
-    probability <- if (!is.finite(r$p_value)) "." else if (adjust) sprintf(
+    probability <- if (!is.finite(r$p_value)) "." else if (adjust && is.finite(r$p_holm)) sprintf(
       " p = %s (Holm across measures %s).", format_number(r$p_value), format_number(r$p_holm)) else
       sprintf(" p = %s.", format_number(r$p_value))
     contrast <- if (nzchar(r$comparison)) paste0(" for ", r$comparison) else ""
+    if (nzchar(r$engine_sentence %||% "")) {
+      # The engine's words (Explore a Table's), with the p across the
+      # measures when adjusted.
+      said <- r$engine_sentence
+      if (adjust && is.finite(r$p_holm)) said <- sub("\\((95% interval [^,]*, )?p [=<] [^)]*\\)",
+        sprintf("(\\1%s)", sandhill_compare$pword(r$p_holm)), said)
+      return(paste0(r$label, ": ", said))
+    }
     paste0(r$label, ": ", r$group_means, ". ", r$test, contrast, probability, effect)
   }, character(1))
   tests$acquisition_warning <- vapply(tests$source_measure, function(id) {
@@ -412,7 +405,8 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
     write.csv(as.data.frame(groups, optional = TRUE), file.path(s$output, "prism", paste0(id, ".csv")),
               row.names = FALSE, na = "")
   }
-  versions <- sapply(c("ggplot2", "ggsci", "PubOmixR", "emmeans", "multcomp", "lme4"), function(pkg)
+  tests$engine_sentence <- NULL
+  versions <- sapply(c("ggplot2", "ggsci", "PubOmixR", "nlme", "mvtnorm"), function(pkg)
     if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else "absent")
   list(figures = I(figures), positive_figures = I(positive_figures), area_figures = I(area_figures), warnings = I(notes), tests = tests,
        versions = as.list(c(R = as.character(getRversion()), versions)), measures = I(measured))

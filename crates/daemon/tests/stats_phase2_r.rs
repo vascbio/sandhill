@@ -338,3 +338,60 @@ writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", 
         "the script's comparisons differ from Sandhill's"
     );
 }
+
+/// The gate (Q1073, Q1085): the image Guide's Compare groups on the engine
+/// gives the numbers `compare.R` gave on main before the move
+/// (`tests/fixtures/image-compare-gate.json`, recorded from it with the
+/// same data, `image-compare-gate.R`): every number to 1e-9, but Dunnett's,
+/// whose old p came from random numbers, to 0.001 in p and 0.002 in its
+/// interval. The mixed model and Holm's across measures changed by
+/// answer (Q1148, Q1147) and are left out.
+#[test]
+fn the_image_guides_numbers_stay_within_the_gate() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let code = format!(
+        "source('{compare}')\ngate_out <- 'new.json'\nsource('{gate}')\n",
+        compare = root
+            .join("crates/daemon/assets/quick/images/compare.R")
+            .display(),
+        gate = root.join("tests/fixtures/image-compare-gate.R").display()
+    );
+    r_code(&rscript, dir.path(), &code);
+    let new: Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("new.json")).unwrap()).unwrap();
+    let old: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("tests/fixtures/image-compare-gate.json")).unwrap(),
+    )
+    .unwrap();
+    for (design, rows) in old.as_object().unwrap() {
+        let mine = new[design].as_array().unwrap();
+        assert_eq!(rows.as_array().unwrap().len(), mine.len(), "{design}");
+        for row in rows.as_array().unwrap() {
+            let same = |r: &&Value| {
+                ["measure", "test", "comparison"]
+                    .iter()
+                    .all(|k| r[*k] == row[*k])
+            };
+            let got = mine
+                .iter()
+                .find(same)
+                .unwrap_or_else(|| panic!("{design}: no {row}"));
+            let dunnett = row["test"] == "Dunnett";
+            for (field, tol) in [
+                ("p_value", if dunnett { 1e-3 } else { 1e-9 }),
+                ("difference", 1e-9),
+                ("ci_low", if dunnett { 2e-3 } else { 1e-9 }),
+                ("ci_high", if dunnett { 2e-3 } else { 1e-9 }),
+            ] {
+                if let (Some(a), Some(b)) = (row[field].as_f64(), got[field].as_f64()) {
+                    assert!(
+                        (a - b).abs() <= tol,
+                        "{design} {row}: {field} {b} against {a}"
+                    );
+                }
+            }
+        }
+    }
+}

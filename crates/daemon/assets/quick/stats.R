@@ -625,6 +625,7 @@ sandhill_stats <- local({
     fit_lm <- function(rhs) stats::lm(stats::as.formula(paste0(lhs, rhs)), data = d)
     term <- function(tab, name, label) data.frame(term = label, statistic = tab[name, "F value"], df1 = tab[name, "Df"],
                                                   df2 = tab["Residuals", "Df"], p = tab[name, "Pr(>F)"], stringsAsFactors = FALSE)
+    marginal <- inside == "marginal"
     main_only <- inside == "main"
     if (subject) {
       fit <- nlme::lme(if (main_only) value ~ a + b else value ~ a * b, random = ~ 1 | subject, data = d, method = "REML")
@@ -637,11 +638,51 @@ sandhill_stats <- local({
       # same as R's sequential table when every place holds as many).
       tab_a <- stats::anova(fit_lm(if (main_only) "b + a" else "b + a + a:b"))
       tab_b <- stats::anova(fit_lm(if (main_only) "a + b" else "a + b + a:b"))
+      # The image Guide's two-way (as compare.R ran it): the columns first
+      # in R's sequential table.
+      if (marginal) tab_b <- tab_a
       overall <- rbind(if (!main_only) term(tab_b, "a:b", "interplay"), term(tab_b, "b", "columns"), term(tab_a, "a", "rows"),
                        if (blocked) term(tab_b, "block", "block"))
     }
     exact <- TRUE
-    if (main_only) {
+    if (marginal) {
+      # Each column level's mean over every row, equally weighted, from
+      # the model with the interplay (emmeans' marginal means).
+      fit <- fit_lm("cell")
+      beta <- stats::coef(fit)
+      coefs <- names(beta)
+      pairs <- pairs_of(list(compare = compare, control = control, pairs = design$pairs), cols)
+      K <- matrix(0, length(pairs), length(coefs))
+      for (i in seq_along(pairs)) for (r in rows) {
+        for (side in 1:2) {
+          at <- if (identical(paste(r, pairs[[i]][side], sep = " · "), cells[1L])) NA_integer_ else
+            match(paste0("cell", paste(r, pairs[[i]][side], sep = " · ")), coefs)
+          if (!is.na(at)) K[i, at] <- K[i, at] + (if (side == 1L) 1 else -1) / length(rows)
+        }
+      }
+      est <- drop(K %*% beta)
+      Vc <- K %*% stats::vcov(fit) %*% t(K)
+      se <- sqrt(diag(Vc))
+      tt <- est / se
+      df <- fit$df.residual
+      correction <- design$correction %||% switch(compare, "every pair" = "tukey", "pairs" = "holm", "dunnett")
+      if (correction == "tukey") {
+        adj <- stats::ptukey(abs(tt) * sqrt(2), length(cols), df, lower.tail = FALSE)
+        half <- stats::qtukey(0.95, length(cols), df) / sqrt(2) * se
+      } else if (correction == "dunnett") {
+        dd <- dunnett_any(tt, stats::cov2cor(Vc), df)
+        adj <- dd$p
+        half <- dd$q * se
+        exact <- isTRUE(dd$exact)
+      } else {
+        adj <- adjust(2 * stats::pt(-abs(tt), df), correction)
+        half <- stats::qt(0.975, df) * se
+      }
+      cmp <- do.call(rbind, lapply(seq_along(pairs), function(i) row(
+        pairs[[i]][1L], pairs[[i]][2L], estimate = est[i], se = se[i], low = est[i] - half[i], high = est[i] + half[i],
+        statistic = tt[i], df = df, p = 2 * stats::pt(-abs(tt[i]), df), adjusted = adj[i], test = "t", correction = correction)))
+      cmp <- cbind(row = "", cmp, stringsAsFactors = FALSE)
+    } else if (main_only) {
       pairs <- pairs_of(list(compare = compare, control = control, pairs = design$pairs), cols)
       correction <- design$correction %||% switch(compare, "every pair" = "tukey", "pairs" = "holm", "dunnett")
       if (subject) {
@@ -1003,6 +1044,16 @@ sandhill_compare <- local({
     p <- ggplot2::ggplot()
     if ((s$one_row_is %||% "sample") %in% c("experiment", "well") && !isFALSE(o$join))
       p <- p + ggplot2::geom_line(data = used, ggplot2::aes(x = x, y = value, group = row), colour = "grey62", linewidth = 0.3)
+    if (!wells && !is.null(s$faint) && nrow(s$faint)) {
+      # The image Guide's fields, each faint at its sample's place.
+      faint <- s$faint
+      key <- paste(used$row, used$group, sep = "\r")
+      faint$x <- used$x[match(paste(faint$row, faint$group, sep = "\r"), key)] +
+        stats::ave(seq_along(faint$value), faint$row, faint$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.006)
+      faint <- faint[is.finite(faint$x), , drop = FALSE]
+      p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45) +
+        ggplot2::scale_colour_manual(values = colours, guide = "none")
+    }
     if (wells && !is.null(faint)) {
       faint$x <- match(faint$group, groups) + (match(faint$row, unique(used$row)) - (length(unique(used$row)) + 1) / 2) * 0.05 +
         stats::ave(seq_along(faint$value), faint$row, faint$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.012)
@@ -1032,7 +1083,9 @@ sandhill_compare <- local({
     }
     each <- if ((s$one_row_is %||% "sample") %in% c("experiment", "well")) "experiment" else "value"
     said <- middle_words(m)
-    caption <- sprintf("%sDots: every %s%s. Line: %s. Bar: %s.%s%s", if (wells) "Faint dots: every well. " else "", each,
+    if (!is.null(s$each)) each <- s$each
+    caption <- sprintf("%sDots: every %s%s. Line: %s. Bar: %s.%s%s", if (wells) "Faint dots: every well. " else
+                         if (!is.null(s$faint_words)) paste0("Faint dots: ", s$faint_words, ". ") else "", each,
                        if ((s$one_row_is %||% "sample") %in% c("experiment", "well") && !isFALSE(o$join)) ", joined" else "",
                        said[1L], said[2L],
                        if (several && marks != "none") sprintf(" p: adjusted across the %d measures with %s.", length(measures),
@@ -1421,7 +1474,7 @@ sandhill_compare <- local({
          methods = methods(s, res, long, k, ratios, versions), figures = figures, versions = as.list(versions))
   }
 
-  list(run = run, figure = figure, draw = draw, pval = pval)
+  list(run = run, figure = figure, draw = draw, pval = pval, sentences = sentences, pword = pword)
 })
 
 # For scripts: Compare Groups with named arguments, as Script and

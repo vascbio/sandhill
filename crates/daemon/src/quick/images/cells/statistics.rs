@@ -12,7 +12,9 @@ use super::super::areas;
 use super::*;
 use crate::quick::{guided, own_lock};
 
-const QUICK: &str = include_str!("../../../../assets/quick/quick.R");
+// quick.R with the statistics engine (stats.R) the image Guide's tests
+// and SuperPlots now come from (phase 2, Q1073).
+const QUICK: &str = crate::quick::run::SCRIPT;
 const IMAGE_R: &str = include_str!("../../../../assets/quick/images/compare.R");
 const R_DRIVER: &str = r#"
 if (!requireNamespace("jsonlite", quietly = TRUE)) stop("Install jsonlite for comparisons.")
@@ -296,7 +298,7 @@ pub(crate) fn comparison_plan(project: &Path, expected: u64) -> Result<Value> {
     Ok(
         json!({"measures":comparison_options(&analysis)?, "region_groups":region_groups(&analysis)?,
         "defaults":{"adjustment":defaults.adjustment,"min_fields":defaults.min_fields,"min_cells":defaults.min_cells},
-        "r_packages":["ggplot2","PubOmixR","emmeans","multcomp"], "mixed_model_packages":["lme4"]}),
+        "r_packages":["ggplot2","PubOmixR"], "mixed_model_packages":["nlme"]}),
     )
 }
 
@@ -680,16 +682,31 @@ pub(in super::super) fn compare(
         Some(ImageSampleUnit::IndependentExperiment) => "one independent experiment",
         None => "one biological sample",
     };
-    // What `compare.R` runs, in words (question 1078): Dunnett's against
-    // the first group, never Tukey's, since the app names no pairs; a rank
-    // test with pairs is Wilcoxon's signed-rank.
+    // What the engine runs (stats.R, phase 2; Q1078 fixed): Dunnett's
+    // against the control worked out exactly, Tukey's when every pair is
+    // asked for, Kruskal–Wallis then Dunn's for a rank test of three groups
+    // or more, nlme's mixed model.
+    let groups_n = rows
+        .iter()
+        .filter_map(|r| r["group"].as_str())
+        .collect::<BTreeSet<_>>()
+        .len();
+    let every_pair =
+        !comparison.pairs.is_empty() && comparison.pairs.len() >= groups_n * (groups_n - 1) / 2;
+    let then = if every_pair {
+        "Tukey's comparisons of every pair".to_string()
+    } else {
+        format!(
+            "Dunnett's comparisons of each group with {control} (two-sided; p-values and intervals worked out exactly, by numerical integration)"
+        )
+    };
     let test = match comparison.test {
         ImageGroupTest::Automatic => format!(
-            "Two groups were compared with Welch's t-test. More groups used one-way ANOVA, followed by Dunnett's comparisons of each group with {control}."
+            "Two groups were compared with Welch's t-test. More groups used one-way ANOVA, followed by {then}."
         ),
         ImageGroupTest::Paired => "Paired samples were compared with a paired t-test.".into(),
         ImageGroupTest::Blocked => format!(
-            "ANOVA used the experiment as a block, followed by Dunnett’s comparisons of each group with {control}."
+            "ANOVA used the experiment as a block, followed by {then}."
         ),
         ImageGroupTest::TwoWay => {
             "The two sample factors were compared using two-way ANOVA.".into()
@@ -697,9 +714,12 @@ pub(in super::super) fn compare(
         ImageGroupTest::RankSum if comparison.pair_factor.is_some() => {
             "Paired samples were compared with Wilcoxon's signed-rank test.".into()
         }
+        ImageGroupTest::RankSum if groups_n > 2 => {
+            "Samples were compared with the Kruskal–Wallis test, then each pair by Dunn's test with Holm's adjustment.".into()
+        }
         ImageGroupTest::RankSum => "Samples were compared with the Mann–Whitney test.".into(),
         ImageGroupTest::MixedModel => format!(
-            "A mixed model used field values with a random intercept for the sample, followed by Dunnett's comparisons of each group with {control}."
+            "A mixed model (nlme, REML, its degrees of freedom nlme's own) used field values with a random intercept for the sample, followed by {then}."
         ),
         // A Western blot's choice; the image Guide never offers it.
         ImageGroupTest::Fixed => format!(
@@ -720,7 +740,7 @@ pub(in super::super) fn compare(
     let step = &mut analysis.steps[COMPARE];
     let adjustment = match comparison.adjustment {
         ImageMeasureAdjustment::Holm => {
-            "Holm adjustment was applied across measures for each test and contrast."
+            "Holm adjustment was applied across every comparison of every measure together."
         }
         ImageMeasureAdjustment::None => "P-values were left unadjusted across measures.",
     };
@@ -748,7 +768,7 @@ pub(in super::super) fn compare(
     step.checks = checks;
     step.facts = result;
     step.methods = Some(format!(
-        "One sample represented {unit}.{cell_pooling} {test} {adjustment} Samples below {floors} were flagged and retained whenever a value was available.{positive_floor} Area shares and vessel density pooled pixel areas across fields. Vessel sizes and ring coverage used medians over vessels. Named regions were compared within samples as pairs, or between groups when each group had the region. SuperPlots show fields and samples with group means and sample standard deviations. {versions}."
+        "One sample represented {unit}.{cell_pooling} {test} {adjustment} Samples below {floors} were flagged and retained whenever a value was available.{positive_floor} Area shares and vessel density pooled pixel areas across fields. Vessel sizes and ring coverage used medians over vessels. Named regions were compared within samples as pairs, or between groups when each group had the region. SuperPlots show fields and samples with the group means and their 95% confidence intervals, a bracket for each comparison. {versions}."
     ));
     invalidate(&mut analysis, REPORT);
     advance(project, analysis)?;

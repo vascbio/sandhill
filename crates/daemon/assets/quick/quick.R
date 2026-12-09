@@ -5687,8 +5687,10 @@ sandhill_quick <- local({
 
   function(request) {
     if (identical(request$action, "compare_image_groups")) {
-      need_packages(c("ggplot2", "PubOmixR", "emmeans", "multcomp",
-                      if (identical(request$comparison$test, "mixed_model")) "lme4"))
+      # The tests are the engine's (stats.R, phase 2): R's own, and nlme's
+      # mixed model from the Statistics kit when asked (Q1148).
+      need_packages(c("ggplot2", "PubOmixR",
+                      if (identical(request$comparison$test, "mixed_model")) "nlme"))
       problem <- plot_style_problem()
       result <- sandhill_image_compare(request, plot_theme, group_palette, plain_draw)
       if (!is.null(problem)) result$warnings <- I(c(result$warnings, problem))

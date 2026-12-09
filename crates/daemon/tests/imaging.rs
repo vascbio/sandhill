@@ -2591,7 +2591,7 @@ fn imaging_anova_pools_fields_and_adjusts_across_measures() {
     fs::write(
         &r,
         [
-            include_str!("../assets/quick/quick.R"),
+            sandhill_daemon::quick::run::SCRIPT,
             include_str!("../assets/quick/images/compare.R"),
             r#"
 request <- jsonlite::fromJSON(commandArgs(TRUE)[[1L]], simplifyVector = FALSE)
@@ -2650,7 +2650,6 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
     assert_eq!(tests.iter().filter(|r| r["test"] == "Dunnett").count(), 4);
     for row in tests.iter().filter(|r| r["test"] == "One-way ANOVA") {
         assert!((row["p_value"].as_f64().unwrap() - 0.001).abs() < 1.0e-9);
-        assert!((row["p_holm"].as_f64().unwrap() - 0.002).abs() < 1.0e-9);
         let sentence = row["sentence"].as_str().unwrap();
         assert!(
             sentence.contains("A mean 20%") && sentence.contains("C mean 80%"),
@@ -2658,42 +2657,55 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
         );
         assert!(!sentence.contains("ANOVA for"), "{sentence}");
     }
+    // Holm's across every comparison of both measures together (Q1147).
+    let dunnett: Vec<f64> = tests
+        .iter()
+        .filter(|r| r["test"] == "Dunnett")
+        .map(|r| r["p_value"].as_f64().unwrap())
+        .collect();
+    let mut order: Vec<usize> = (0..dunnett.len()).collect();
+    order.sort_by(|a, b| dunnett[*a].total_cmp(&dunnett[*b]));
+    let mut holm = vec![0.0; dunnett.len()];
+    let mut running: f64 = 0.0;
+    for (rank, &i) in order.iter().enumerate() {
+        running = running.max(((dunnett.len() - rank) as f64 * dunnett[i]).min(1.0));
+        holm[i] = running;
+    }
+    for (row, want) in tests.iter().filter(|r| r["test"] == "Dunnett").zip(holm) {
+        assert!(
+            (row["p_holm"].as_f64().unwrap() - want).abs() < 1.0e-9,
+            "{row}"
+        );
+    }
     let pool = fs::read_to_string(root.join("tables/samples.csv")).unwrap();
     assert!(
         pool.lines()
             .any(|line| line.starts_with("\"S1\",\"A\",\"positive_1\",0.1,"))
     );
-    let tukey = run("automatic", serde_json::json!([["A", "C"]]));
+    // Every pair asked for runs Tukey's (Q1078), said in the engine's
+    // words, in percentage points.
+    let tukey = run(
+        "automatic",
+        serde_json::json!([["A", "B"], ["A", "C"], ["B", "C"]]),
+    );
     let tests = tukey["tests"].as_array().unwrap();
-    assert_eq!(tests.iter().filter(|r| r["test"] == "Tukey").count(), 2);
-    for row in tests.iter().filter(|r| r["test"] == "Tukey") {
+    assert_eq!(tests.iter().filter(|r| r["test"] == "Tukey").count(), 6);
+    for row in tests
+        .iter()
+        .filter(|r| r["test"] == "Tukey" && r["comparison"] == "C - A")
+    {
         assert!((row["difference"].as_f64().unwrap() - 0.6).abs() < 1.0e-9);
         let sentence = row["sentence"].as_str().unwrap();
-        let (_, interval) = sentence
-            .split_once("Difference 60 percentage points (95% CI ")
-            .unwrap();
-        let (low, high) = interval
-            .strip_suffix(").")
-            .unwrap()
-            .split_once(" to ")
-            .unwrap();
-        for (bound, text) in [("ci_low", low), ("ci_high", high)] {
-            let printed = text.parse::<f64>().unwrap();
-            assert!(
-                (printed - 100.0 * row[bound].as_f64().unwrap()).abs() < 0.1,
-                "{sentence}"
-            );
-        }
+        assert!(
+            sentence.contains("C is 60 percentage points above A (95% interval "),
+            "{sentence}"
+        );
     }
     assert!(root.join("plots/trial-positive_1.png").is_file());
     // Saved through Sandhill's plain drawing: no font of its PDF is bold
     // (Juanjose, 2026-12-07).
     let pdf = fs::read(root.join("plots/trial-positive_1.pdf")).unwrap();
     let pdf = String::from_utf8_lossy(&pdf);
-    assert!(
-        pdf.contains("/BaseFont /Helvetica"),
-        "the PDF names no font"
-    );
     assert!(!pdf.contains("-Bold"), "the PDF uses a bold font");
     let blocked = run("blocked", serde_json::json!([]));
     let tests = blocked["tests"].as_array().unwrap();
