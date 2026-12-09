@@ -5,7 +5,10 @@ Written on 2026-12-09 for Juanjose. Status: **approved on 2026-12-09**
 ("Phase 0, 2026-12-09" at the end): the converter, the map file and the
 pin's list of steps are made, and the map draws on nsh's canvas in
 place; the dots' cost is not measured yet (the screen was locked) and
-the lab server has no Bulk RNA-seq run to record (Q1119–Q1121). Nothing
+the lab server has no Bulk RNA-seq run to record. Juanjose answered
+Q1119–Q1121 the same day, A to each: the real run's steps are recorded
+in phase 1's real run, the cost check runs while he is away with the
+screen unlocked, and cat FASTQ is decided from the sample sheet. Nothing
 people see has changed.
 
 Drawings, light and dark, in [`ui/metro-map/`](ui/metro-map/):
@@ -975,18 +978,25 @@ What could be checked from the release's source instead:
 
 ### What the plan changes
 
-- **Phase 1 waits for the cost check** (Q1120): its page is not built
+- **Phase 1 waits for the cost check** (Q1120, answered A: it runs at a
+  time Juanjose is away from the Mac with the screen unlocked, the
+  display kept awake for it with `caffeinate -d -t 2100`, the "Metro
+  map trial" window in front on the U28H75x): its page is not built
   until it passes, which needs both readings: eight dots under 2% of
   one core above the map with no dots, **and** nsh's monitor showing
   about 60 frames a second with the dots on (0 frames with the dots on
   means the dots never moved, and the check is void, not passed); while
   the window is hidden, 0 frames and the CPU back to the no-dots
   reading.
-- **Section 6, the check:** until a real default run is recorded
-  (Q1119), the test checks the pin's list of every step: each name
-  has one place, and every stop has at least one name. The real run's
-  list is added when one exists.
-- **Section 3, cat FASTQ** (Q1121): decided when the run starts.
+- **Section 6, the check** (Q1119, answered A): the real default run's
+  list is recorded during phase 1's real run (human data, when
+  Juanjose asks for that run). Until then the test checks the pin's
+  list of every step: each name has one place, and every stop has at
+  least one name.
+- **Section 3, cat FASTQ** (Q1121, answered A): decided when the run
+  starts, from the sample sheet Sandhill writes: a stop when a sample
+  has more than one file per read, otherwise drawn as "Not in this
+  run".
 - **Section 5, the converter:** as built above. The map file sits in
   `crates/daemon/assets/quick/metro/`, named for the pipeline, its
   release and commit inside; the plain matching rule is written in it.
@@ -1024,3 +1034,18 @@ covered, for about 32 minutes; it takes no keyboard.
 - **B: keep it a stop, and draw it "Not in this run" once the stations
   after it start.** Works without the sheet, but the station waits for
   the first minutes.
+
+### Juanjose's answers (2026-12-09)
+
+Asked on the phase 0 page as Q1119–Q1121. He took the recommendation in
+all three:
+1. (Q1119) **A:** the real default run's list of steps is recorded
+   during phase 1's real run; until then the test uses the pin's list of
+   every step.
+2. (Q1120) **A:** the 32-minute cost check runs at a time he is away
+   from the Mac with the screen unlocked. The display is kept awake for
+   it with `caffeinate -d -t 2100` (which stops by itself), the "Metro
+   map trial" window in front on the main display, and the window is
+   closed after it. Phase 1 starts only once it passes.
+3. (Q1121) **A:** the cat FASTQ station is decided when the run starts,
+   from the sample sheet Sandhill writes.
