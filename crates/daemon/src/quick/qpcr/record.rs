@@ -982,7 +982,9 @@ fn update_samples(qpcr: &mut GuidedQpcr) {
         .into_iter()
         .map(|r| (r.sample.clone(), r))
         .collect();
-    let fresh = previous.is_empty();
+    // Until Your samples is saved, its guesses follow the names as they
+    // are now (a swap changes every one of them).
+    let fresh = qpcr.samples.unit.is_none();
     qpcr.samples.rows = names
         .into_iter()
         .map(|sample| {
@@ -1017,6 +1019,8 @@ fn update_samples(qpcr: &mut GuidedQpcr) {
         })
         .collect();
     if fresh {
+        qpcr.samples.group_factor = None;
+        qpcr.samples.batch_factor = None;
         let groups: BTreeSet<&String> = qpcr
             .samples
             .rows
