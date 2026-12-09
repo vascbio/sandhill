@@ -20,6 +20,12 @@
 //! - `quick de [off]`: Find Changed Genes' Set Up a Comparison…;
 //! - `quick state`: what the session says now; `quick tables`: its
 //!   tables, factors, comparison and outputs.
+//! - `quick new-table`: New Table… (statistics phase 1); `quick
+//!   measure-paste TEXT`: TEXT pasted into its grid from the picked cell,
+//!   as ⌘V pastes it (`\t` between cells, `\n` between rows).
+//!   `quick measure-one-row sample|experiment|repeat`: what one row is,
+//!   answered. `quick measure-state`: the picked cell, whether the
+//!   grid has the keyboard, and what its text box holds.
 //!
 //! On a real session (Explore a Table opened on a real table), each doing
 //! what its button does: `quick make PLOT` (`volcano`, `pca`…), `quick
@@ -207,6 +213,42 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                     wb.toggle_guide_from_menu();
                 }
                 wb.select_guide();
+            }
+            Ok(String::new())
+        }
+        // Statistics phase 1: New Table…, and text pasted into its grid
+        // from the picked cell as ⌘V pastes it (`\t` and `\n` written so).
+        "new-table" => {
+            wb.quick_new_table();
+            Ok(String::new())
+        }
+        "measure-state" => {
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let at = ui.grid.with_untracked(|g| g.active);
+            Ok(format!(
+                " picked={at:?} keyboard={} part={} typed={:?}",
+                ui.keyboard.get_untracked(),
+                ui.part.get_untracked(),
+                ui.typed.get_untracked()
+            ))
+        }
+        "measure-one-row" => {
+            let answer = match rest {
+                "sample" => sandhill_proto::OneRowIs::Sample,
+                "experiment" => sandhill_proto::OneRowIs::Experiment,
+                "repeat" => sandhill_proto::OneRowIs::Repeat,
+                _ => return Err("measure-one-row sample|experiment|repeat".into()),
+            };
+            wb.measure_one_row(answer);
+            Ok(String::new())
+        }
+        "measure-paste" => {
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let text = rest.replace("\\t", "\t").replace("\\n", "\n");
+            let mut changed = false;
+            ui.grid.update(|g| changed = g.paste(&text));
+            if changed {
+                wb.measure_changed();
             }
             Ok(String::new())
         }
