@@ -1564,3 +1564,34 @@ fn change_offers_the_curves_that_fit_and_says_why_others_do_not() {
         has(&texts, want);
     }
 }
+
+#[test]
+fn options_on_a_curve_offer_only_what_its_figure_takes() {
+    use super::made_up as m;
+    let mut s = xy_answered(
+        m::DOCETAXEL,
+        m::docetaxel_reply(),
+        ("Viability", "% of untreated"),
+    );
+    let options = s.outcome.as_ref().unwrap().spec.options.clone();
+    s.panel = Panel::Options(Box::new(OptionsDraft {
+        options: options.clone(),
+        before: options,
+    }));
+    let texts = texts(s);
+    for want in [
+        "Colours", "Dot size", "Axis", "Name", "Text", "Title", "Caption",
+    ] {
+        has(&texts, want);
+    }
+    for unwanted in [
+        "Kind",
+        "Bars",
+        "Middle and spread",
+        "Marks over the groups",
+        "Scale",
+        "Groups",
+    ] {
+        lacks(&texts, unwanted);
+    }
+}

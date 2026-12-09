@@ -260,6 +260,10 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
 fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
     let draft = draft(ui)?;
     let o = draft.options.clone();
+    // X and Y's figures (phase 3) take the colours, the dot size, the
+    // axis's name and the text; the groups' kinds, bars and marks do not
+    // apply to them.
+    let xy = d.facts.xy.is_some();
     let groups = ui.grid.with(|g| spec::group_names(&d.facts, g));
     let matched = d
         .facts
@@ -334,14 +338,16 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
         )
         .child(colours)
         .child(swatches)
-        .child(group("Kind"))
-        .child(pills(vec![
-            ("Dots".into(), o.kind == "dots", kind("dots")),
-            ("Bars".into(), o.kind == "bars", kind("bars")),
-            ("Box".into(), o.kind == "box", kind("box")),
-            ("Violin".into(), o.kind == "violin", kind("violin")),
-        ]));
-    if matched {
+        .child((!xy).then(|| group("Kind")))
+        .child((!xy).then(|| {
+            pills(vec![
+                ("Dots".into(), o.kind == "dots", kind("dots")),
+                ("Bars".into(), o.kind == "bars", kind("bars")),
+                ("Box".into(), o.kind == "box", kind("box")),
+                ("Violin".into(), o.kind == "violin", kind("violin")),
+            ])
+        }));
+    if matched && !xy {
         let join = a.clone();
         left = left.child(checkbox(
             o.join,
@@ -368,6 +374,9 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             ],
         ),
     ));
+    if xy {
+        return Some(left);
+    }
     // The line: as asked, or the median for a rank test and the mean
     // otherwise; the median's bar is always the quartiles.
     let test = ui.outcome.with(|o| o.as_ref().and_then(|o| o.spec.test));
@@ -424,6 +433,9 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
 /// drawn again as they change; the typed fields stay, so they keep the
 /// keyboard while their text changes the options.
 fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    // X and Y: X's axis is the curve's own (tenfold for a dose), and the
+    // series keep their order and names.
+    let xy = d.facts.xy.is_some();
     let (ld, la) = (d.clone(), a.clone());
     let left = view().child(dynamic(move || left_controls(&ld, &la, ui)));
     let (sd, sa) = (d.clone(), a.clone());
@@ -462,7 +474,7 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .gap(px(look::GAP_4))
         .w(px(330.0))
         .child(bold("Axis"))
-        .child(option_row("Scale", scale))
+        .child((!xy).then(|| option_row("Scale", scale)))
         .child(option_row(
             "Name",
             field(ui.axis_name, &axis_placeholder(&d.facts))
@@ -470,7 +482,7 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 .test_id("measure-axis-name"),
         ))
         // Several measures keep each panel's own axis: no ends to type.
-        .child(d.facts.several.is_none().then(|| {
+        .child((d.facts.several.is_none() && !xy).then(|| {
             option_row(
                 "From, to",
                 view()
@@ -489,8 +501,11 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                     ),
             )
         }))
-        .child(group("Groups"))
+        .child((!xy).then(|| group("Groups")))
         .child(view().child(dynamic(move || {
+            if xy {
+                return None;
+            }
             let o = draft(ui)?.options;
             let a = oa.clone();
             // With several measures, the order is the first measure's mean.
@@ -529,7 +544,7 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 ),
             ))
         })))
-        .child(view().child(dynamic(move || names(&nd, &na, ui))))
+        .child((!xy).then(|| view().child(dynamic(move || names(&nd, &na, ui)))))
         .child(group("Text"))
         .child(option_row(
             "Size",
