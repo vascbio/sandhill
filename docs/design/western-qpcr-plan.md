@@ -1643,3 +1643,118 @@ lab's instruments, and approved the plan:
 18. (Q1033) The building thread fetches the public test files into a
     temporary folder deleted after each check.
 19. (Q1034) Approved, built in the phases of section 20, phase 0 first.
+
+## Phase 0: the measured trial (2026-12-08)
+
+Phase 0 of section 20, done on 2026-12-08 with no screen and no app
+or daemon code. The public files were fetched into one temporary folder,
+read as untrusted data and deleted afterwards. The throwaway readers and
+sums lived in that folder too; nothing of them is in the repository.
+Python was a throwaway environment with the same pins as
+`sandhill-imaging`'s first part (tifffile 2026.11.26, imagecodecs
+2026.11.11, numpy 2.5.5, scipy 1.18.1), since the real environment was
+not touched; R was the Mac's own R 4.6.2, read-only, with `tiff` 0.1.12
+in a temporary library. Every set used is human.
+
+### RT-qPCR: what the files held
+
+**Bio-Rad CFX** (Kerwin [D1]; CFX Manager 3.1, six 96-well plates). Each
+plate is twelve `.xlsx` files, one for each thing exported: Quantification
+Cq Results, Quantification Summary, Quantification Plate View Results,
+Quantification Amplification Results, Melt Curve Peak Results, Melt Curve
+Summary, Melt Curve Derivative, Melt Curve RFU, Melt Curve Plate View,
+End Point Results, Standard Curve Results, and Gene Expression Results.
+Line by line:
+- **The files are not quite Excel files.** Inside the zip every part
+  name uses backslashes (`xl\workbook.xml`) and two names are in lower
+  case (`[content_types].xml`, `sharedstrings.xml`). Python's openpyxl
+  refuses them. **The daemon's own `calamine` 0.38 opens them as they
+  are** (tried), so no workaround is needed in the daemon.
+- Cq Results: an empty first column, then `Well` (zero-padded, `A01`),
+  `Fluor`, `Target`, `Content`, `Sample`, `Biological Set Name`, `Cq`,
+  `Cq Mean`, `Cq Std. Dev`, `Starting Quantity (SQ)`, `Log Starting
+  Quantity`, `SQ Mean`, `SQ Std. Dev`, `Set Point`, `Well Note`. A second
+  sheet, `Run Information`, holds the run file's name, the start and end
+  time, the plate layout's file name, the machine's serial numbers and
+  `CFX Manager Version`. The Cq is stored at full precision.
+- The amplification file names wells without the zero (`A1`), one column
+  for each well, one row for each of the 40 cycles.
+- `Content` is `Unkn`, and `Unkn-1`, `Unkn-2`, `Unkn-3` where the
+  software numbered a replicate group: the number after the dash must be
+  read as a group, not as a kind.
+- Melt Peak Results has one row for each peak (up to three were seen in a
+  well); Melt Curve Summary keeps only two. A well with no peak is
+  written as the text `None`. The melt check must read Peak Results.
+- **The names were not what the columns say.** This lab typed the
+  sample ("siLUC-rep5") into `Target` and the well's number ("Sample 1",
+  "Sample 2", "Sample 3") into `Sample`; the gene is only in the file's
+  name. The folders on the repository are also swapped (the "PTEN" folder
+  holds the PTENP1 plates). One plate carries three extra wells of one
+  sample measured with another primer (their melt is β-actin's, 89.5 °C),
+  under the same names as that sample's PTENP1 wells. Only a person can
+  say so: this is what Your plates' "select wells and change the target"
+  is for, and the reader must never take the target from a column name
+  alone.
+- **No plate has standards or blanks.** Standard Curve Results is `N/A`
+  everywhere and every well is `Unkn`.
+- Cross-checks inside each plate: Cq Results, Summary and Plate View give
+  the same Cq in all 453 wells (exactly equal); Melt Peak and Melt Summary
+  agree in every well that has two peaks or fewer.
+
+**Applied Biosystems, Design & Analysis 1.x layout** (Wang [D2]:
+StepOnePlus, three `.xls`; Zenodo 11484200 [D3]: three `.xls`):
+- Header lines are two cells, name then value (`Block Type`, `Chemistry`,
+  `Experiment File Name`, `Instrument Type`, `Passive Reference`, and on
+  the 384-well machines about thirty calibration lines), then the table
+  under a `Well` row, then footer lines (`Analysis Type`, `Endogenous
+  Control`, `RQ Min/Max Confidence Level`, `Reference Sample`).
+- **StepOnePlus heads its Cq column `Cт` with a Cyrillic т (U+0442)**;
+  the 384-well files head it `CT`. Values are stored at 32-bit
+  precision (21.84121322631836).
+- In the 384-well files `Well` is a number (1 to 384) and `Well Position`
+  holds `A1`; the reader must take the position.
+- No Cq is the text `Undetermined`, in blanks and in sample wells.
+- Each target has its own threshold, often set by hand (`Automatic Ct
+  Threshold` 0): 0.4 to 1.5 on Wang's plates. The methods must say each
+  target's threshold, not one for the plate.
+- **"ViiA 7" was the file name, not always the machine:** two of
+  Zenodo's three files say `QuantStudio(TM) 6 Flex System` inside, and
+  the third holds **four plates as four sheets** (`Plate 1` to `Plate
+  4`) of one workbook. Sheets are plates.
+- The machine's own flags arrive as columns: `HIGHSD`, `MTP` (more than
+  one melt peak), `AMPNC` (a blank that amplified), `NOAMP`, `EXPFAIL`,
+  `NOISE`, `THOLDFAIL`, `OUTLIERRG`. Two plates' wells are rounded to
+  three decimals while the machine's `Ct Mean` keeps full precision.
+- The machine's `Endogenous Control` was set to a gene being knocked down
+  on two of Wang's plates: the footer is not to be trusted for which gene
+  is the reference.
+
+**Plain tables** (both labs' own CSV files) are **wide**: one row for each
+sample, the Cq spread over columns (one column per gene in Kerwin's, one
+per experiment in Wang's), with no well column. Kerwin's has old Mac line
+endings (a lone CR); Wang's starts with a byte-order mark. A column chooser
+that asks for "the well, the sample, the target and the Cq" cannot read
+either.
+
+**QuantStudio Design & Analysis 2.x, LightCycler 480 and RDML: no human
+file was found** (as section 19 said). Each reader was tried on files
+written for the trial in the maker's layout from real values (Wang's plate
+as a 2.x text export, with a decimal point and with a decimal comma;
+Kerwin's 36B4 plate as LightCycler 480 text in UTF-16; Kerwin's actin
+plate as RDML 1.3), and read back well for well (84, 84, 75 and 75 equal).
+They are **not seen on a real file**. The trial found one thing worth
+keeping: a decimal-comma export separates its columns with `;`.
+
+### RT-qPCR: the gates' first numbers
+
+| Gate | Result |
+|---|---|
+| **Livak's Table 1** | **Pass.** Every printed number reproduced from the 24 values: brain 30.49 ± 0.15 and 23.63 ± 0.09, kidney 27.03 ± 0.06 and 22.66 ± 0.08, ΔCt 6.86 ± 0.17 and 4.37 ± 0.10, ΔΔCt −2.50 ± 0.10, kidney 5.6 times brain (5.3 to 6.0), and the "calibrator as exactly 1" variant (−2.50 ± 0.20, 4.9 to 6.5). Four of the means are exact halves (30.485, 23.625, 27.025, 4.365): the paper rounds them up, while a computer's ordinary formatting rounds them down and shows 30.48. The difference −2.50 comes from the unrounded means (−2.495); from the printed ones it is −2.49. |
+| **geNorm** | **Pass.** On the bone-marrow samples, all 54 values of M that the NormqPCR 1.60.0 vignette prints, step by step from ten genes to the last pair, equal Sandhill-style R to three decimals (largest difference 0.00000005), in the same order; the last pair RPL13A and UBC at 0.3492712. The whole ranking of all ten genes, not only the first pair, is the vignette's in all five sample sets. V was worked out too, but the vignette prints no V to check it against. |
+| **Kerwin, every well read** | **Pass.** 453 wells, Cq equal across the three Cq files of each plate; 67 of 75 β-actin values and every 36B4, PTEN and PTENP1 value equal the authors' own table to its two decimals. |
+| **Kerwin, the six means** | **Pass from the authors' table; 2 of 12 numbers miss from the machine's files alone.** Worked from the authors' Cq table, their way, all six are the paper's to the third decimal; Sandhill's way (log scale, 100%, β-actin) gives 0.299, 0.875, 0.308 and 0.805, 0.311, 0.459 against 0.298, 0.883, 0.317 and 0.797, 0.287, 0.453 (within 0.4 to 8.3%). From the CFX files, siPTENP1 is 15.4% off for PTEN the authors' way and 20.6% off for PTENP1 Sandhill's way, and every other number is within 7.4%. The cause is not the reader: **8 of the authors' 75 β-actin values are not in the β-actin file deposited** (off by up to 1.2 cycles, from a run that was not shared). The authors also removed one failed well (Cq 38.27 among 14.07 and 15.58) by hand. |
+| **Kerwin, efficiency from standards** | **Not run:** no plate carries standards. |
+| **Wang, every well read** | **Pass.** 189 sample wells equal the authors' table to eight decimals; 27 blanks read as no Cq. |
+| **Wang, the knockdown** | **Pass.** 81.0% Sandhill's way (three ceRNAs, both cell lines), 78.5% the authors' way; the paper says 81%. |
+| **The ViiA 7 and QuantStudio 6 files** | **Pass.** 1,126 wells on six plates read; every sample's mean and SD equal the machine's own `Ct Mean` and `Ct SD` (within 0.002 where the wells were rounded). |
+
