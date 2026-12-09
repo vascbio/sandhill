@@ -433,6 +433,16 @@ by sentence); where an older plan differs, this wins.
   window (Juanjose, 2026-12-04, and 2026-12-07, question 847; see Cell
   map).
 
+- Saving for a paper (Juanjose, 2026-12-08, Q1076,
+  `docs/design/stats-graphs-plan.md`): the plot window's Save offers
+  TIFF, compressed without loss at 300, 600 or 1,200 dots per inch,
+  beside PNG, SVG and PDF, and widths by name (one column 89 mm, one and
+  a half 120 mm, two columns 183 mm) beside a typed size, for every
+  figure Sandhill draws, the Guides' included. PDF and SVG keep text as
+  text; colours stay RGB. Explore's figures (the plan's phase 1) and the
+  bench Guides' (phase 2) are drawn again by Save, and take Options… and
+  the project's colours as the Bulk Guides' do.
+
 ## Completion, documentation and Help
 - Code completion (Juanjose,
   2026-11-13): a plain word's first two letters open the list after a
@@ -513,6 +523,9 @@ by sentence); where an older plan differs, this wins.
     building phase 1, on 2026-12-04).
 
 ## Data explorer
+- A table that can be typed into exists only in Explore a Table's New
+  Table… (Juanjose, 2026-12-08, Q1065, `docs/design/stats-graphs-plan.md`);
+  the data explorer stays read-only.
 - The data explorer's column edges drag to resize (Juanjose, 2026-11-14): no
   type line under names; each header's ⋮ menu (Copy, Select, Pin/Unpin,
   Sort Ascending/Descending with ⇧ adding a key, Clear Sorting, Add Filter)

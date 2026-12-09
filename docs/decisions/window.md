@@ -1567,3 +1567,61 @@ Q1060; R starts once Replicates and blanks is done).
   plates' methods with each target's threshold (Q1026), the wells left
   out and the MIQE 2.0 list, the rows only the bench can answer left
   to fill in by hand.
+
+### Statistics and graphs
+
+Juanjose, 2026-12-08, Q1065 to Q1078, every recommendation
+(`docs/design/stats-graphs-plan.md`): statistics and graphs for bench
+data, the way GraphPad Prism is used (a small table typed or pasted, a
+test chosen from the design, a figure with its marks).
+
+- It lives in Explore a Table (Q1065). A table of measurements is a kind
+  of table Explore understands, What we know holds its design, and
+  Compare Groups (later Fit a Curve, Compare Survival, Test the Counts)
+  is what can be made. New Table… lets a person type or paste. A file of
+  its own, opening as a tab in any project, can follow on the same engine
+  if tables inside ordinary projects turn out to matter. After groups
+  come two things varied and the same subjects again (Q1066).
+- The ways in: Start an Analysis ▸ "a table someone gave me" gains New
+  Table… (its new line, "A table of numbers: someone's results, or my
+  own measurements", is a proposal); Images, blots and qPCR gains a last
+  row, Other measurements, opening the same page; each bench Guide's
+  Compare groups gains Explore This Table; a `.csv` or `.xlsx` in any
+  project gets Open in Explore a Table on its right-click menu.
+- A result is drawn as a Guide's step is: a title, a sentence, the
+  figure, the table, a notes column with warnings first and What to look
+  at, and a bar with Change…. A small typed table also shows in the
+  Guide tab beside its figure.
+- What one row is (a separate sample, one experiment or person with
+  every group in it, or repeats of one sample) is always asked, once for
+  each table, before the first test. Sandhill's guess is marked Guess
+  and waits for the person (Q1067).
+- The test follows the design, as the Guides choose it, never a test of
+  normality. The rank tests are behind Change…, each with when it fits,
+  and the checks warn in words (Q1068).
+- Over each bracket goes the p-value, exact as journals ask; stars are a
+  choice in Options… (Q1069). A bracket is drawn only for a comparison
+  that was tested, never for the overall test.
+- The bar, when nothing is chosen, is the mean's 95% confidence
+  interval; the SD and the SEM are one click away, and the line under
+  the figure says which it is (Q1070).
+- A changed number is worked out again by itself, half a second after
+  the last change, while the session's R runs; otherwise the result
+  says "Out of date: run it again" (Q1071).
+- One engine, `assets/quick/stats.R`, for this and for every Guide's
+  Compare groups (Q1073). The image and RT-qPCR Guides move onto it in
+  the plan's phase 2, behind a gate that their numbers do not change;
+  RT-qPCR's phase 2 finishes on `compare.R` first (Q1077).
+- The Guides keep their table laid out for Prism, with Explore This
+  Table beside it (Q1074).
+- The image Guide's Compare groups (Q1078): until the engine, its words
+  say what `compare.R` runs. For three groups or more that is Dunnett's
+  test of each group against the first in the samples' order, never
+  Tukey's; no rank test is offered for three groups or more; the
+  figure's one bracket carries the overall test's p, and the page says
+  so; the methods say the same. The real fixes come with the engine in
+  phase 2. Changed on 2026-12-09.
+- The plan's numbers marked "proposal" (2,000 typed cells, the warning
+  when one SD is more than 3 times another, the control names, Benjamini
+  and Hochberg from ten measures, a cloud past 200 dots) are tried in
+  phase 0 and asked before the phase that uses them.

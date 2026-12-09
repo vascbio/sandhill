@@ -154,3 +154,17 @@ are in `look.md`.
   description of real files, not copied. Test data stays outside the
   repository: the reading gates fetch the public files into a temporary
   folder and delete it after each check (Q1033).
+
+- Statistics and graphs (Juanjose, 2026-12-08, Q1072,
+  `docs/design/stats-graphs-plan.md`): nothing new ships inside
+  Sandhill. The tests are R's own, with emmeans and multcomp (GPL-2 or
+  GPL-3, and GPL-2), and a few short tests in Sandhill's own R
+  (Games–Howell, Dunnett's T3, Dunn's), checked against published
+  answers. A "statistics" kit offers what the session's R lacks, on the
+  R and Python page and in Explore's Getting Ready, installed by the
+  rules already settled. Sandhill's own R (conda-forge's `r-base`) is
+  built without R's recommended packages, so the kit names survival
+  (LGPL >= 2) and nlme (GPL >= 2) itself (found in phase 0,
+  2026-12-09). rstatix, ggpubr, PMCMRplus, DescTools and drc are only
+  answer keys for the checks, in their own temporary R; none is copied
+  into Sandhill.

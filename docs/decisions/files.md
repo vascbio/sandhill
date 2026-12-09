@@ -141,3 +141,18 @@ wins.
   machine's own run file (`.pcrd`, `.eds`, `.ixo`…) is set aside with how
   to export from it. "Undetermined" and its other spellings are no Cq,
   never a number. The exports still open as tables in the editor.
+
+- Tables for statistics (Juanjose, 2026-12-08, Q1065 and Q1075,
+  `docs/design/stats-graphs-plan.md`). A table pasted from Excel arrives
+  as text with tabs. Its reader takes decimal commas when the whole paste
+  agrees on them, a `%` after a number, thousands marks, and blanks as
+  missing. What it will not guess it marks in the cell and lists in the
+  notes: text among numbers ("n.d.", "<0.1", ">100"), a number Excel
+  turned into a date, two numbers in one cell. Nothing becomes a number
+  silently. A file dropped or imported stays where it is and is read
+  again when it changes; Edit a Copy makes a table of Sandhill's own.
+  Prism's own files (`.prism`, `.pzfx`, `.pzf`) are not read at first:
+  Prism's terms restrict parsing them, and copying a table in Prism and
+  pasting it, or exporting it as text, brings the numbers and names.
+  Sandhill never writes a Prism file; the Guides' table laid out for
+  Prism is a plain CSV.

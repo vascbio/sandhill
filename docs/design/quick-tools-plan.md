@@ -281,6 +281,9 @@ Written into the decision files, with the date, once approved.
 - Opening `.rds` and `.qs2` files, and Finder's Open With.
 - Editing values in a table, and plots of tables that weren't recognised
   beyond what the AI makes on request.
+  Since 2026-12-08 tables typed in New Table… can be edited, for
+  statistics on bench data (`stats-graphs-plan.md`, Q1065); a table read
+  from a file still is not (Edit a Copy makes one of Sandhill's own).
 
 ## 13. Choices made in this plan
 - R only for the templates: DESeq2 is R's own package, GO enrichment
