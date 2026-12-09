@@ -245,3 +245,58 @@ stopifnot(again$facts$rows == 2L, file.exists(file.path("redrawn", "s-figure.png
         "ChIP-seq's motifs",
     );
 }
+
+/// A wide mark's Nearby genes (`docs/design/chip-cut-plan.md`, section
+/// 10): each peak also names the genes it covers in whole or in part, and
+/// says peaks; on the KLK3, KLK2 and NKX3-1 annotation of the Signal's
+/// tests.
+#[test]
+fn a_wide_marks_nearby_genes_says_the_genes_each_peak_covers() {
+    let dir = common::tempdir().unwrap();
+    let gtf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/signal/gencode50-klk3-klk2-nkx3-1.gtf.gz");
+    let code = format!(
+        r##"
+gtf <- {gtf:?}
+# One wide peak over KLK3 and into KLK2, one inside NKX3-1, one between.
+writeLines(c("chr19\t50850000\t50865000\tchr19:50850000-50865000\t0\t.\t50857500\t50857501",
+             "chr8\t23679000\t23680000\tchr8:23679000-23680000\t0\t.\t23679500\t23679501",
+             "chr8\t23000000\t23002000\tchr8:23000000-23002000\t0\t.\t23001000\t23001001"),
+           "regions.bed")
+counts <- data.frame(region_id = c("chr19:50850000-50865000", "chr8:23679000-23680000", "chr8:23000000-23002000"),
+                     a = 1:3, b = 4:6)
+assign("counts", counts, envir = .GlobalEnv)
+s <- list(gene = "region_id", promoter = 3000, output = "nearby", chip = TRUE, wide = TRUE,
+          regions = file.path(getwd(), "regions.bed"), gtf = gtf, gene_table = file.path(getwd(), "genes"),
+          directory = file.path(getwd(), "nearby"))
+a <- sandhill_quick(list(action = "atac_nearby", table = "counts", settings = s,
+                         figure_directory = file.path(getwd(), "nearby"), figure_prefix = "nearby",
+                         figure_relative = "nearby", figure_quiet = TRUE))
+out <- utils::read.csv(file.path("nearby", "regions_nearby.csv"), stringsAsFactors = FALSE)
+covered <- stats::setNames(out$genes_covered, out$region_id)
+stopifnot(identical(covered[["chr19:50850000-50865000"]], "KLK3;KLK2") ||
+            identical(covered[["chr19:50850000-50865000"]], "KLK2;KLK3"))
+stopifnot(identical(covered[["chr8:23679000-23680000"]], "NKX3-1"))
+stopifnot(is.na(covered[["chr8:23000000-23002000"]]) || !nzchar(covered[["chr8:23000000-23002000"]]))
+stopifnot(a$facts$covering == 2L, grepl("^3 peaks near", a$sentence), grepl("2 cover all or part of a gene", a$sentence))
+stopifnot(grepl("Each merged peak's nearest gene", a$facts$methods, fixed = TRUE),
+          grepl("findOverlaps", a$facts$methods, fixed = TRUE))
+"##,
+        gtf = gtf.to_string_lossy()
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &[
+            "jsonlite",
+            "ggplot2",
+            "ChIPseeker",
+            "txdbmaker",
+            "rtracklayer",
+            "AnnotationDbi",
+            "GenomicRanges",
+            "GenomicFeatures",
+        ],
+        "a wide mark's nearby genes",
+    );
+}
