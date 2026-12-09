@@ -84,6 +84,7 @@ impl Pos {
 /// What the grid held before a change, to undo it.
 #[derive(Debug, Clone, PartialEq)]
 struct Snapshot {
+    names_head: String,
     groups: Vec<String>,
     names: Vec<String>,
     cells: Vec<Vec<Cell>>,
@@ -93,6 +94,10 @@ struct Snapshot {
 /// A table of measurements by group, as typed or pasted.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Grid {
+    /// The name over the rows' names (the top left cell): empty in a
+    /// table typed in groups side by side; a table of several measures
+    /// keeps its first column's (Experiment).
+    pub names_head: String,
     /// The groups' names, left to right (the top row).
     pub groups: Vec<String>,
     /// The rows' names, top to bottom (the first column); empty when the
@@ -146,6 +151,7 @@ impl Grid {
     /// `rows` rows without names; the first number's cell picked.
     pub fn new(groups: usize, rows: usize) -> Self {
         Grid {
+            names_head: String::new(),
             groups: (1..=groups).map(|n| format!("Group {n}")).collect(),
             names: vec![String::new(); rows],
             cells: vec![vec![Cell::default(); groups]; rows],
@@ -250,6 +256,7 @@ impl Grid {
 
     fn snapshot(&self) -> Snapshot {
         Snapshot {
+            names_head: self.names_head.clone(),
             groups: self.groups.clone(),
             names: self.names.clone(),
             cells: self.cells.clone(),
@@ -258,6 +265,7 @@ impl Grid {
     }
 
     fn restore(&mut self, s: Snapshot) {
+        self.names_head = s.names_head;
         self.groups = s.groups;
         self.names = s.names;
         self.cells = s.cells;
@@ -356,7 +364,7 @@ impl Grid {
             return;
         }
         match (pos.row, pos.col) {
-            (0, 0) => {}
+            (0, 0) => self.names_head = clean(text),
             (0, c) => {
                 self.grow_to(Pos::new(0, c));
                 self.groups[c - 1] = clean(text);
@@ -452,12 +460,13 @@ impl Grid {
     }
 
     /// The table as Sandhill saves it (`tables/<name>.tsv`): the first
-    /// header cell empty, then the groups' names; each row its name (its
+    /// header cell the rows' names' own (empty but in a table of several
+    /// measures), then the groups' names; each row its name (its
     /// number when it has none) and its cells. Columns without a name and
     /// rows with nothing in them are left out; R reads the rest as typed.
     pub fn tsv(&self) -> String {
         let named = self.named_groups();
-        let mut out = String::new();
+        let mut out = clean(&self.names_head);
         for (_, g) in &named {
             out.push('\t');
             out.push_str(&clean(g));
@@ -484,6 +493,7 @@ impl Grid {
         };
         let groups: Vec<String> = header.iter().skip(1).map(|c| clean(&c.text)).collect();
         let mut grid = Grid {
+            names_head: header.first().map(|c| clean(&c.text)).unwrap_or_default(),
             groups,
             names: Vec::new(),
             cells: Vec::new(),

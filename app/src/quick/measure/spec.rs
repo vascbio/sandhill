@@ -174,6 +174,9 @@ pub enum Waiting {
 
 /// Why Compare Groups can't run yet, if it can't.
 pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
+    if let Some(s) = &facts.several {
+        return super::several::waiting(facts, grid, s);
+    }
     if grid.no_values() {
         return Some(Waiting::Empty);
     }
@@ -224,6 +227,9 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
 /// Cells holding text that are not left out: each must become a number
 /// or be left out with a reason before a test (Q1101).
 pub fn open_marks(facts: &MeasureFacts, grid: &Grid) -> usize {
+    if let Some(s) = &facts.several {
+        return super::several::open_marks(grid, s, facts);
+    }
     grid.marks()
         .iter()
         .filter(|(pos, _, _)| {
@@ -252,6 +258,9 @@ pub fn compare_spec(
     grid: &Grid,
     sandhill: &str,
 ) -> Option<CompareSpec> {
+    if let Some(s) = &facts.several {
+        return super::several::compare_spec(file, facts, grid, s, sandhill);
+    }
     if waiting(facts, grid).is_some() {
         return None;
     }
@@ -311,7 +320,25 @@ pub fn compare_spec(
 /// what one row is is guessed again while it is only a guess; the control
 /// is guessed while the card only found it. True when the facts changed.
 pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
+    // Several measures in one table (Q1129): found in the table's shape,
+    // read or pasted; such a table follows its own columns.
+    if let Some(shape) = super::several::shape(grid) {
+        let was = facts.clone();
+        if facts.several.as_ref() != Some(&shape) {
+            facts.several = Some(shape.clone());
+            facts.row_names = true;
+        }
+        super::several::follow(facts, grid, &shape);
+        return *facts != was;
+    }
     let was = facts.clone();
+    if facts.several.take().is_some() {
+        // No longer that shape: groups side by side again, guessed afresh.
+        facts.one_row_is = facts
+            .one_row_is
+            .take()
+            .filter(|k| k.from == QuickFrom::Told);
+    }
     if before.groups.len() == grid.groups.len() {
         for (old, new) in before.groups.iter().zip(&grid.groups) {
             if old != new && !old.is_empty() && !new.is_empty() {

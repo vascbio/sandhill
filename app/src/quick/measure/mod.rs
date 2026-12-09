@@ -21,6 +21,7 @@ pub mod guess;
 pub mod live;
 pub mod made_up;
 mod session;
+pub mod several;
 pub mod spec;
 pub mod view;
 pub mod words;
