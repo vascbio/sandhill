@@ -42,6 +42,15 @@ says how):
   draws it (the trial's dots on top), to record what it does with the
   file's colours.
 
+phase-1/ (2026-12-09) holds pictures of the run pages as built in phase 1,
+taken by the check aid: the map is drawn from
+crates/daemon/assets/quick/metro/nf-core-rnaseq.json, made from the same
+release (its NOTICE says how). The states named running, failed,
+stopped, continued, unplaced, still, wide and narrow are made up; the
+ones named real-… are the states a real run of four human samples sent
+(ENCODE's K562 and HepG2 RNA-seq). quick-… is the quick count's small map
+of Sandhill's own, which copies nothing of nf-core's.
+
 ----------------------------------------------------------------------
 
 MIT License

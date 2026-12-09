@@ -1218,3 +1218,200 @@ window server's share counts against the 2%, are Juanjose's to decide.
   itself costs it about +40% of a core.
 
 **Phase 0 is done.** Phase 1 builds the map with these dots.
+
+## Phase 1, 2026-12-09
+
+**Status: built and checked on a real run.** The map is on the Bulk
+RNA-seq run pages: nf-core/rnaseq's on the full pipeline's, and a small
+map of Sandhill's own on the quick count's (Q1096). Phase 2 (the tab,
+Open the Map, the stations' popup, Show the Map on a finished run) is
+not built.
+
+### What was built
+
+**The daemon** (`crates/daemon/src/quick/reads/pipeline/map.rs`):
+- Sandhill's table, in the map file's terms: the default route on
+  nf-core's `star_salmon` line (each station stopped at or passed, the
+  defaults read in section 3), the helper steps and the station each
+  serves (sorting and indexing after STAR count with STAR,
+  `SAMTOOLS_SORT_QUALIMAP` with Qualimap, `CUSTOM_TX2GENE` with tximport,
+  the small sample for the strandedness with Infer Strand., the file
+  check with the FASTQ mark…), reference preparation (no station), and
+  a step on several stations (MultiQC) going to the one the route stops
+  at.
+- **cat FASTQ is decided from Sandhill's own sample sheet** (Q1121): a
+  stop when a sample has more than one file for a read, else drawn "Not
+  in this run".
+- Each station's state folded from the run's tasks by sample: done,
+  total, running, reused and failed samples, in the order failed,
+  running, done or part done, waiting; a station of the whole study
+  counts one; the report mark follows MultiQC. It goes to the app in
+  `PipelineRunState.map` with the map's pipeline, release and commit,
+  and the steps with no place.
+- **The rows' step table** knows `SAMTOOLS_SORT_QUALIMAP`,
+  `SE_GENE_UNIFIED`, `SE_TRANSCRIPT_UNIFIED`, `CUSTOM_TX2GENE` after
+  Salmon (adding up the counts), the reads checked again after trimming,
+  and every step of the release's two reference workflows.
+- **The playback fixtures** use the pinned release's names.
+
+**Tests** (`map_tests.rs`): the test that fails when the pin moves (the
+map file and both lists are of the pin's commit; every one of the 179
+steps the pin can run has one place; every rule of the table places a
+step of the pin; every stop has steps and no pattern of the route
+matches nothing; the real run's steps fit the route and the rows know
+each); the fold's examples (filling, helpers, failed, tried again,
+reused, cat FASTQ, the study's stations, reference and unknown steps);
+**a property test** (for any mix of tasks and states a station follows
+the order, its done count never passes its total, and a step outside
+the table changes no station); the rows' new names; and the playback
+fixtures against the pin's list.
+
+**The app** (`app/src/quick/guided/reads/metro.rs`):
+- The map between the top line (with its bar and the setting-up or
+  reference lines) and the rows, from Nextflow's first step; under a
+  stop's or failure's lines when stopped or failed; not on the finished
+  page. A "Map" heading with a chevron folds it away, remembered
+  (`runMapFolded`).
+- As wide as the column, up to 1,100 points; under 640 points the line
+  "The map needs a wider window to be read here." (360 for the quick
+  count's small map).
+- Drawn on nsh's canvas from the map file (the app carries the
+  daemon's), only when the state's commit is the file's: this run's
+  line in `look::METRO_LINE`, faint ahead of the work; the other routes
+  and the sections they alone use grey and dashed; stations filled by
+  samples done, the busy outline while working, red with a ring and the
+  name in red when failed, a paler green when reused; names placed
+  failed first, then running, part done, done, waiting, with "5/8" in
+  the muted colour; the FASTQ and HTML pages at the lines' ends.
+- The legend line inside the box: the states the run has, and
+  "nf-core/rnaseq 3.28.0 · STAR and Salmon".
+- A muted line under the map names a step with no place.
+- **The dots** (`look::motion::travelling_dot`): one into each working
+  station, an nsh view moved through 48 points spread evenly along the
+  stretch from the stop before it, once every 1.6 seconds, asking for 30
+  frames a second (Q1154); each starts where the spinners' one clock is,
+  so a page drawn again for a new state doesn't make it jump; still 60%
+  of the way along with Reduce Motion; none while the run is stopped or
+  the window isn't seen.
+- **The quick count's small map** (Q1096): the FASTQ page, fastp,
+  Salmon, tximport, MultiQC and the HTML page on one line in a section
+  "Sandhill's quick count", from the quick count's own state; a sample's
+  failure marks fastp (damaged, mismatched or short reads), MultiQC, or
+  Salmon (the rest). It had no drawing: Q1096 was answered in words, so
+  its pictures are below for Juanjose to see.
+
+**The check aid**: `quick guided-pipeline running|stopped|failed|continued|unplaced|nomap`
+(the drawings' states, made up), `quick guided-pipeline-file PATH` (a
+state a real run sent), `reduce-motion on|off`, and `minimize` /
+`unminimize`.
+
+**Notices and decisions**: `notices/nf-core-rnaseq-MIT.txt`, added to both
+programs' notices by `notices/make.sh`; the map file's `NOTICE`;
+`docs/decisions/window.md` (the map on the run pages),
+`docs/decisions/look.md` (the dot, the one loop beside the spinner, and
+the line's colour) and `docs/decisions/licences.md` (the map file made
+from nf-core/rnaseq's own).
+
+### Different from the drawings
+
+- **No "Open the Map"** on the legend line, nor on the narrow window's
+  line: it opens the tab, which is phase 2.
+- **The FASTQ and HTML pages show no word** at the page's sizes: at 800
+  to 1,100 points the word would be under 5 points high. It shows when
+  the page is drawn larger (the quick count's map).
+- **The quick count's map** had no drawing (above).
+
+### What the dots cost on the page, and when they stop
+
+- **The run page already draws 60 frames a second** while anything
+  works: its working spinners (the rows, the step list, the footer)
+  turn at the screen's rate, whatever the dots ask. So the dots' 30
+  frames a second don't lower the page's frames; what they cost is their
+  share of those frames.
+- **The map with six dots adds about 0.4% of one core** to the page
+  (the made-up running page, one minute each: 3.93% and 4.02% without
+  the map, 4.38% with it). The page's own 4% is its spinners'.
+- **Stopping:** with every window minimized, 0 frames a second; back to
+  60 when shown (nsh's monitor, a short check). The dots stop while nsh
+  says the window isn't shown (minimized or hidden) or the whole app is
+  out of sight (hidden, or all its windows covered). **Unlike phase 0's
+  trial**, which asked macOS about each window, a project window covered
+  while another Sandhill window still shows keeps its dots moving; nsh
+  doesn't say a single window is covered.
+- The map and its dots are drawn again with each new state (every few
+  seconds); the dots don't jump, as they start where the one clock is.
+
+### The real run on the lab server (Q1119)
+
+- **How:** Sandhill's own background program from this branch, built for
+  Linux, in one fresh folder on the server's data disk with a Sandhill
+  home of its own, driven by its calls (find the reads, make the
+  analysis, the review, start, the state, Stop, Continue Counting);
+  deleted by its literal path afterwards. The human GENCODE 50 sources
+  were copied in from the server's reference folder, which was only
+  read; Juanjose's results, references and running Sandhill were not
+  touched. Sandhill's defaults: nf-core's settings, 16 of the 32 cores.
+- **The data (human):** ENCODE's polyA RNA-seq of K562 (ENCSR000CPS) and
+  HepG2 (ENCSR000CPE), both from CSHL, two replicates each, paired
+  76-base reads; the first 2 million read pairs of each file, streamed
+  rather than downloaded whole; K562's first replicate as two lanes of
+  1 million pairs, so that cat FASTQ runs (Q1121).
+- **Times:** started at 11:59; Nextflow installed; the STAR index built
+  in 39 minutes and nf-core's Salmon index (with the genome as decoys) in
+  22; **stopped at 13:21:49**, when STAR had aligned K562_2 and was
+  aligning K562_1, and stopped in about a minute and a half; **Continue
+  Counting at 13:24**, which reused 34 finished steps (everything before
+  STAR, both indexes and K562_2's alignment); STAR took 4.5 to 8 minutes a
+  sample; **done at 14:03**. The work folder grew to 83 GB, the results to
+  40 GB.
+- **The steps:** 55 different steps, 210 tasks (175 completed, 34 reused,
+  and the one Stop killed). They are recorded in
+  `tests/fixtures/pipeline/nf-core-rnaseq-3.28.0-default-run.txt`, and
+  the test now requires them.
+- **The route, checked against a real run:** every step ran at a station
+  the route stops at, at the FASTQ mark, or in the reference's
+  preparation; every stop had steps (cat FASTQ too, for the sample with
+  lanes); nothing ran at a station the route passes. Section 3's
+  defaults hold. No step was without a place, so the line for such a
+  step never showed. The rows know all 55; five of them only since this
+  phase (`FQ_LINT_AFTER_TRIMMING`, `SAMTOOLS_SORT_QUALIMAP`,
+  `SE_GENE_UNIFIED`, `SE_TRANSCRIPT_UNIFIED` and `CUSTOM_TX2GENE`, which
+  ran after Salmon).
+- **Watched from start to end:** the run's state once a minute, the
+  whole state every ten minutes; and pictures of the real states drawn
+  by the app (through the check aid, on the made-up fibroblast
+  analysis's page, so the page's title and Guide around them are made
+  up): before the stop, stopped, after Continue Counting, and mid-way
+  (pictures `real-…` in [`ui/metro-map/phase-1/`](ui/metro-map/phase-1/)).
+  The app was not connected to the server itself.
+
+**What the real run found, fixed with a test each:**
+1. **Infer Strand. showed done for half an hour too early.** The small
+   sample for the strandedness was taken for every sample at once, but
+   Salmon guessed the strandedness only after its index was built. A
+   station is now done for a sample only once its own pictured step has
+   run, not just a helper before it.
+2. **Stop made a sample look failed.** Stop left STAR's running task
+   FAILED with exit 129, so the rows said "K562_1 · Failed" and STAR
+   turned red (the rows did so before the map). A stopped run's steps
+   that ended by a signal are now stopped, not failed. The picture
+   `real-stopped` was taken before this fix and shows it.
+
+Both fixes were put in the running test's background program during the
+run; the pipeline's own worker went on, and since the state is rebuilt
+from the progress file the map was right from the next ask.
+
+Also seen, not the map's: on the finished run the setting-up line for
+the tools' images still says "4.9 GB of about 7 GB", waiting. Nextflow
+fetches only the images the run's steps use, so the estimate's total is
+never reached.
+
+### Pictures
+
+In [`ui/metro-map/phase-1/`](ui/metro-map/phase-1/), each Light and Dark,
+taken by the check aid with the final build: `running`, `failed`,
+`stopped`, `continued`, `unplaced` (a step with no place), `still`
+(Reduce Motion), `wide` (the right column hidden: 1,100 points),
+`narrow` (the files column shown: the line), `quick` (the quick count's
+small map), and the real run's `real-before-stop`, `real-stopped`,
+`real-continued` and `real-running`.

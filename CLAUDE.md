@@ -168,8 +168,11 @@ like PR and CI.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;
   written on 2026-12-09 and approved by Juanjose the same day
-  (Q1090–Q1096; a small map for the quick count too); built in phases,
-  phase 0 a measured trial. Drawings in `docs/design/ui/metro-map/`.
+  (Q1090–Q1096; a small map for the quick count too); built in phases:
+  phase 0, a measured trial, ended on 2026-12-09 (the dots as nsh views
+  at 30 frames a second, Q1154); phase 1, the map on the Bulk RNA-seq
+  run pages, built on 2026-12-09 and checked on a real human run on the
+  lab server. Drawings in `docs/design/ui/metro-map/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

@@ -160,8 +160,7 @@ fn every_stop_of_the_route_has_steps_in_the_pin() {
 #[test]
 fn the_real_runs_steps_fit_the_route() {
     let Some((_, names)) = list(REAL_RUN) else {
-        eprintln!("skipped: {REAL_RUN} isn't recorded yet");
-        return;
+        panic!("{REAL_RUN} is missing: record it from a real default run");
     };
     let (_, pin) = list(PIN_STEPS).unwrap();
     for name in &names {
