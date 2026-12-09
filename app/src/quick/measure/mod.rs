@@ -26,6 +26,7 @@ pub mod spec;
 pub mod two_way;
 pub mod view;
 pub mod words;
+pub mod xy;
 
 #[cfg(test)]
 mod tests;

@@ -358,7 +358,9 @@ pub fn waiting_footer(w: &Waiting) -> String {
             format!("{n} cells are not numbers yet. Compare Groups waits for them.")
         }
         Waiting::OneRow => "Waiting for one answer: what one row is.".into(),
-        Waiting::EachRepeat => "Waiting for one answer: what each repeat is.".into(),
+        Waiting::EachRepeat | Waiting::XyRepeat => "Waiting for one answer: what each repeat is.".into(),
+        Waiting::XyRows => "Each row must be a separate person or sample: the same one twice would count twice. Put each one in one row.".into(),
+        Waiting::XyPlates => "Each plate needs its own standards: make a table for each plate.".into(),
         Waiting::Repeats(n) => {
             format!("Can’t test: each group is one sample measured {n} times.")
         }

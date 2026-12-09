@@ -297,6 +297,10 @@ pub struct MeasureFacts {
     /// its project, and where its folder is; the design came from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_guide: Option<FromGuide>,
+    /// X and Y (phase 3): where X is and what it is, what each repeat
+    /// is, and the curve; none for the other layouts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xy: Option<XyFacts>,
     /// A result of this table is in `steps.R` (its first is added even
     /// when it was worked out live, Q1125).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -348,6 +352,7 @@ impl MeasureFacts {
             several: None,
             two_way: None,
             from_guide: None,
+            xy: None,
             recorded: false,
             groups: Known::found(groups),
             row_names,
@@ -448,6 +453,50 @@ pub struct CompareSpec {
     /// or a standard curve.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xy: Option<XySpec>,
+}
+
+/// What X is: it decides the curve suggested and the axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum XIs {
+    /// Tenfold or halving steps: dose and response, a tenfold axis.
+    Dose,
+    /// Minutes, hours or days from 0: a decay or a rise.
+    Time,
+    /// Another measure of the same rows: a line and a correlation.
+    Measure,
+    /// Standards' concentrations, with samples to read off.
+    Standard,
+}
+
+/// What we know of an X and Y table (phase 3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct XyFacts {
+    /// X is the rows' names (the first column) when they are numbers;
+    /// else the first column of numbers.
+    pub x_in_names: bool,
+    /// X's name and unit, from its heading ("Docetaxel (nM)").
+    pub x_name: String,
+    pub x_unit: String,
+    pub x_is: Option<Known<XIs>>,
+    pub kind: XyKind,
+    /// The series' thing ("Cell line"), the heading over them.
+    pub series_name: String,
+    /// What each repeat (a column under a series, or a well) is: asked,
+    /// always (Q1067).
+    pub repeat_is: Option<Known<XyRepeat>>,
+    pub curve: Option<Known<CurveModel>>,
+    pub fix_bottom: Option<f64>,
+    pub fix_top: Option<f64>,
+    pub combine: Option<String>,
+    pub compare: Option<String>,
+    pub correlation: Option<String>,
+    /// A standard curve's samples' dilution (1: not diluted).
+    pub dilution: Option<f64>,
+    /// Picked in New Table… or the layout cards: the layout stays X and Y
+    /// whatever the table's shape.
+    pub picked: bool,
 }
 
 /// What an X and Y table is asked for (phase 3, Q1173–Q1180).

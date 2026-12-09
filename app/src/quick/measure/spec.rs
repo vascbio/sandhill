@@ -206,6 +206,13 @@ pub enum Waiting {
     OneRow,
     /// Two things varied: what each repeat is has not been answered.
     EachRepeat,
+    /// X and Y: what each repeat (or well) is has not been answered.
+    XyRepeat,
+    /// X and Y, a line: rows that are repeats of one person can't be
+    /// counted once each.
+    XyRows,
+    /// A standard curve whose columns are separate plates.
+    XyPlates,
     /// Each group is one sample measured this many times.
     Repeats(usize),
     /// Two experiments share a name.
@@ -218,6 +225,9 @@ pub enum Waiting {
 
 /// Why Compare Groups can't run yet, if it can't.
 pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
+    if facts.xy.is_some() {
+        return super::xy::waiting(facts, grid);
+    }
     if let Some(s) = &facts.several {
         return super::several::waiting(facts, grid, s);
     }
@@ -286,6 +296,9 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
 /// Cells holding text that are not left out: each must become a number
 /// or be left out with a reason before a test (Q1101).
 pub fn open_marks(facts: &MeasureFacts, grid: &Grid) -> usize {
+    if facts.xy.is_some() {
+        return super::xy::open_marks(grid, facts);
+    }
     if let Some(s) = &facts.several {
         return super::several::open_marks(grid, s, facts);
     }
@@ -306,6 +319,7 @@ pub fn open_marks(facts: &MeasureFacts, grid: &Grid) -> usize {
 pub fn group_names(facts: &MeasureFacts, grid: &Grid) -> Vec<String> {
     match &facts.several {
         Some(s) => super::several::groups(grid, s),
+        None if facts.xy.is_some() => facts.groups.value.clone(),
         None if facts.two_way.is_some() => super::two_way::groups(grid),
         None => Used::of(facts, grid).names(),
     }
@@ -330,6 +344,9 @@ pub fn compare_spec(
     grid: &Grid,
     sandhill: &str,
 ) -> Option<CompareSpec> {
+    if facts.xy.is_some() {
+        return super::xy::compare_spec(file, facts, grid, sandhill);
+    }
     if let Some(s) = &facts.several {
         return super::several::compare_spec(file, facts, grid, s, sandhill);
     }
@@ -401,6 +418,15 @@ pub fn compare_spec(
 /// what one row is is guessed again while it is only a guess; the control
 /// is guessed while the card only found it. True when the facts changed.
 pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
+    // X and Y (phase 3): picked, or X found in the rows' names (going one
+    // way) or a standard curve's samples without an X.
+    let picked = facts.xy.as_ref().is_some_and(|x| x.picked);
+    if super::xy::shape(grid, picked).is_some() && (facts.xy.is_some() || facts.two_way.is_none()) {
+        return super::xy::follow(facts, grid);
+    }
+    if facts.xy.as_ref().is_some_and(|x| !x.picked) {
+        facts.xy = None;
+    }
     // Several measures in one table (Q1129): found in the table's shape,
     // read or pasted; such a table follows its own columns.
     if let Some(shape) = super::several::shape(grid) {

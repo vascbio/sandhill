@@ -220,3 +220,44 @@ pub fn wells_reply() -> QuickResult {
 pub fn gap_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/gap.json"))
 }
+
+/// Phase 3's drawings, made up (`docs/design/ui/stats-graphs/phase3.py`):
+/// docetaxel on PC-3 and DU145 (% of untreated), 3 experiments with both
+/// cell lines in each, the series over their repeats.
+pub const DOCETAXEL: &str = "Cell line\tPC-3\tPC-3\tPC-3\tDU145\tDU145\tDU145\nDocetaxel (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n0.1\t97.5\t102.0\t93.6\t100.4\t98.6\t97.2\n0.3\t95.6\t96.6\t90.1\t99.9\t98.7\t99.7\n1\t78.8\t86.0\t80.8\t94.3\t99.1\t98.3\n3\t53.5\t62.9\t58.7\t95.9\t93.6\t87.9\n10\t28.2\t30.9\t35.3\t78.9\t80.5\t80.7\n30\t21.3\t26.2\t23.0\t60.7\t60.6\t65.6\n100\t22.3\t20.9\t20.8\t32.5\t38.3\t32.2\n300\t19.5\t19.9\t16.4\t18.7\t27.7\t22.1\n";
+
+/// Enzalutamide on LNCaP cells (the first round's `dose-response`): one
+/// series, 3 experiments.
+pub const ENZA_DOSE: &str = "Enza (µM)\tExp 1\tExp 2\tExp 3\n0.01\t94.9\t101.3\t103.8\n0.03\t97.2\t94.0\t99.0\n0.1\t99.3\t101.8\t92.6\n0.3\t86.8\t94.8\t93.9\n1\t82.8\t80.6\t76.3\n3\t53.5\t64.9\t53.5\n10\t32.4\t31.0\t36.0\n30\t28.5\t26.5\t27.6\n100\t26.2\t27.8\t29.5\n";
+
+/// HbA1c and mean glucose in 24 people, a person a row.
+pub const HBA1C: &str = "Sample\tMean glucose (mmol/L)\tHbA1c (%)\nPerson 1\t5.2\t5.5\nPerson 2\t5.4\t4.9\nPerson 3\t5.6\t4.7\nPerson 4\t5.8\t5.0\nPerson 5\t5.9\t5.0\nPerson 6\t6.0\t5.6\nPerson 7\t6.3\t5.8\nPerson 8\t6.9\t5.7\nPerson 9\t8.2\t7.0\nPerson 10\t8.7\t7.7\nPerson 11\t9.2\t7.8\nPerson 12\t9.5\t7.0\nPerson 13\t9.6\t7.8\nPerson 14\t9.7\t7.6\nPerson 15\t10.1\t7.9\nPerson 16\t10.7\t8.2\nPerson 17\t10.9\t8.0\nPerson 18\t11.2\t8.3\nPerson 19\t11.4\t8.9\nPerson 20\t12.8\t9.1\nPerson 21\t13.2\t10.0\nPerson 22\t13.2\t10.5\nPerson 23\t14.2\t11.5\nPerson 24\t14.7\t10.4\n";
+
+/// An IL-6 ELISA: 8 standards and a blank in duplicate wells, 8
+/// patients' sera (diluted 2 times) without an X.
+pub const IL6_ELISA: &str = "Sample\tIL-6 (pg/mL)\tWell 1\tWell 2\nStandard 1\t400\t2.169\t2.140\nStandard 2\t200\t1.527\t1.629\nStandard 3\t100\t1.049\t1.051\nStandard 4\t50\t0.623\t0.651\nStandard 5\t25\t0.363\t0.367\nStandard 6\t12.5\t0.201\t0.200\nStandard 7\t6.25\t0.121\t0.124\nStandard 8\t3.125\t0.078\t0.090\nBlank\t0\t0.048\t0.048\nPatient 1\t\t0.164\t0.158\nPatient 2\t\t0.309\t0.314\nPatient 3\t\t0.068\t0.076\nPatient 4\t\t0.764\t0.776\nPatient 5\t\t0.099\t0.101\nPatient 6\t\t1.303\t1.215\nPatient 7\t\t2.384\t2.453\nPatient 8\t\t0.464\t0.409\n";
+
+/// MYC mRNA after actinomycin D in HeLa cells (% of time 0), 3
+/// experiments.
+pub const MYC_ACTD: &str = "Minutes after actinomycin D\tExp 1\tExp 2\tExp 3\n0\t100.0\t100.0\t100.0\n15\t61.6\t64.4\t67.1\n30\t41.9\t45.5\t41.3\n45\t28.8\t32.1\t30.0\n60\t20.8\t21.7\t21.3\n90\t10.1\t13.6\t11.8\n120\t7.5\t8.5\t8.1\n";
+
+/// Their results, as the engine gave them on these tables.
+pub fn docetaxel_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p3-docetaxel.json"))
+}
+
+pub fn enza_dose_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p3-enza-dose.json"))
+}
+
+pub fn hba1c_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p3-hba1c.json"))
+}
+
+pub fn il6_elisa_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p3-il6-elisa.json"))
+}
+
+pub fn myc_actd_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p3-myc-actd.json"))
+}
