@@ -694,7 +694,7 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                     continue;
                 }
                 // A file with no row yet is a sample.
-                table = table.child(plain_row(page, a, sample, ix, editable));
+                table = table.child(plain_row(a, sample, ix, editable));
                 continue;
             };
             if fields.is_control() != control_rows {
@@ -924,7 +924,6 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
 
 /// A file the guesses gave no row: drawn as a sample to type in.
 fn plain_row(
-    page: &Page,
     a: &ReadsActions,
     sample: &sandhill_proto::ReadsSample,
     ix: usize,
@@ -932,7 +931,6 @@ fn plain_row(
 ) -> View {
     let p = gp();
     let toggle = a.tick.clone();
-    let _ = page;
     table_row(false, false)
         .child(cell(look::dense_row() * 2.7).child(tick(
             Some(sample.included),

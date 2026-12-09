@@ -2072,3 +2072,63 @@ screens approved as drawn:
   Remove asked in the row, in phase 1. (Section 6 says the ATAC-seq plan
   left that row for later; it was never added, so this adds it.)
 - (Q1012) Build phase 1 as drawn.
+
+## Phase 1 (2026-12-08)
+
+Built as drawn and answered (Q1006–Q1012), after phase 0's runner:
+- **The kind:** a ChIP-seq analysis is the Guide kind `chip-cut` with the
+  method, the antibody and what it is against kept in its record. Start
+  an Analysis has the method page; CUT&RUN and CUT&Tag say they come in
+  a later version, with Continue off.
+- **Your reads:** each file is a sample or a control, guessed from its
+  name (input, IgG, control, ctrl or WCE make a control) or read from a
+  sheet with antibody and control columns; each sample gets the control
+  of its cell line and replicate, or the one control there is. Samples
+  of another antibody, controls no sample uses, and reads shorter than
+  30 bases are unticked, each with its reason (Q1007). "This analysis is
+  about" picks the antibody when a folder holds several; "The antibody
+  is against a" picks sharp or wide peaks and whether Motifs applies.
+- **The review:** samples against their controls, sharp or wide peaks,
+  the shared BWA index, the effective genome size "for N-base reads, the
+  nearest to the shortest reads here", and Apptainer's room beside the
+  images (Q1009).
+- **The run:** a row per sample and per control, with each sample's
+  control beside it; the four new failures (Q1008's Continue with 200
+  Bases for the one sample MACS3 couldn't measure; no peaks against the
+  control; a damaged control, with Choose Another Control…; no reads
+  left after BWA); the hand-over of the merged peaks, counts for the
+  samples only, and Read quality.
+- **Read quality:** the fingerprint, the strand cross-correlation, reads
+  in peaks and usable reads, controls grey; a table with NSC, RSC and
+  not-duplicates and the controls under the samples; ENCODE's marks for a
+  transcription factor or a wide mark. Read quality is the last step for
+  now: the steps after it are faint.
+- **The Signal:** each group's controls in grey under it, never in its
+  mean; "Peaks" in place of open regions; the list says Find changed
+  regions comes later.
+- **Sandhill's Files:** the BWA index Bulk ATAC-seq and ChIP-seq share
+  has its row, with Remove asked in the row (Q1011). ChIP-seq finds an
+  index ATAC-seq kept under its earlier name and builds none.
+- **Phase 0's suggestions:** reads shorter than 30 bases (BWA drops
+  them) are unticked; ENCODE's problem regions and the annotation are
+  cut to the genome's own sequences; Apptainer's cache and working files
+  sit beside the images and are counted (`scratch_bytes`, 1.6 times the
+  images not yet there). RNA-seq's and ATAC-seq's run script changed
+  with it; the golden test was regenerated, and changed only in the
+  scratch lines and the shared BWA index's name and folder.
+
+Found while checking, and fixed:
+- **Replicates numbered across antibodies.** A folder with K562's CTCF and
+  H3K27me3 numbered K562's samples together, so CTCF's came out as
+  replicates 2 and 3 and the sheet was refused. Each antibody is now
+  numbered apart (an example test and a property test).
+- **ChIP-seq's pages went to RNA-seq's.** Your reads, Find the peaks and
+  Read quality chose their pages and loaded the sample table by Bulk
+  ATAC-seq's kind alone; they now ask whether the kind finds peaks.
+- **One read decided a library's length.** A trimmed first read could
+  make a library look too short for BWA; the length is now the longest
+  of the first 200 reads (an example test and a property test).
+- **A reads folder named `_1` and `_2` by replicate** is read as the two
+  ends of paired reads, as SRA names them: ENCODE's two CTCF replicates
+  of different read lengths became one paired-end sample. The check
+  renamed them `rep1` and `rep2`; see the open question below.
