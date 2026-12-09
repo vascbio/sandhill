@@ -1630,7 +1630,10 @@ test chosen from the design, a figure with its marks).
 - Phase 0's answers (Juanjose, 2026-12-09, Q1097, Q1098, Q1084–Q1087):
   Dunnett's p is Sandhill's own exact calculation, the same on every
   run, and Tukey's with unequal groups is Tukey–Kramer, R's own `ptukey`;
-  phase 1 installs nothing, the statistics kit coming with phase 2;
+  phase 1 installs nothing; phase 2 extends the Statistics kit already
+  in Sandhill's install list (emmeans, multcomp, mvtnorm, added for the
+  Guides' Compare groups on 2026-12-09) with survival and nlme, rather
+  than making a second kit;
   phase 2's gate against `compare.R` allows 0.001 in a Dunnett's p and
   0.002 in its interval; the warning that groups do not vary alike uses
   a limit set by the number of groups and their sizes, so that it comes
@@ -1651,4 +1654,4 @@ test chosen from the design, a figure with its marks).
   typed dims and is worked out again half a second after the typing
   stops; "repeats of one sample" with nothing else says nothing can be
   tested and why; Change… shows the mixed model as not fitting until
-  the statistics kit comes.
+  phase 2 extends the Statistics kit.

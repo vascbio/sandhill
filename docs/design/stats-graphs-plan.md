@@ -643,6 +643,10 @@ CRAN on 2026-12-08.
   offered on the R and Python page and in Explore's Getting Ready, so a
   person sees what will be installed before pressing Compare Groups,
   instead of meeting "Missing R packages" after.
+  (2026-12-09: Sandhill's install list now has a "Statistics" kit with
+  emmeans, multcomp and mvtnorm, added for the Guides' Compare groups;
+  phase 2 extends that kit with survival and nlme rather than making a
+  second one.)
 - **Where:** into the R the session uses, by the rules already settled.
   With Sandhill's own R, into that environment and nowhere else. With a
   person's own R, Explore's review asks first and records what Sandhill
@@ -1614,6 +1618,5 @@ nothing installed (Q1084). Each part is a commit of its own.
 
 ### Juanjose on a table of his lab's
 
-Waiting for Juanjose: a table of his own lab's measurements (human data),
-typed or pasted into New Table…, compared and saved for a paper. Mouse is
-his to test.
+Waiting for Juanjose: a table of his lab's measurements, typed or pasted
+into New Table…, compared and saved for a paper.
