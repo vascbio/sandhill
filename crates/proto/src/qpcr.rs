@@ -216,8 +216,12 @@ pub enum QpcrTableLayout {
 pub enum QpcrColumnRole {
     Sample,
     /// Rows with the same group are one sample when the Cq columns are
-    /// one sample's wells, or are told apart by experiment.
+    /// one sample's wells, or are told apart by experiment. Several
+    /// group columns are read together (a cell line and a condition).
     Group,
+    /// Which experiment a row is from: with the group, it names the
+    /// sample (Kerwin's table: the condition, then experiment 1 to 5).
+    Experiment,
     Well,
     Target,
     /// A well's Cq; in a wide table, a target's or a replicate's.
@@ -364,6 +368,10 @@ pub struct QpcrEdits {
     pub tables: Vec<QpcrTableAnswer>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wells: Vec<QpcrWellEdit>,
+    /// Plates set aside by the person: a spreadsheet in the folder that
+    /// isn't a plate (Not a Plate).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set_aside: Vec<String>,
 }
 
 /// Wells that may hold another target (Q1053): a sample with more wells

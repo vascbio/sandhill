@@ -16,6 +16,8 @@ mod text;
 mod values;
 
 #[cfg(test)]
+mod gates;
+#[cfg(test)]
 mod tests;
 
 use std::path::{Path, PathBuf};

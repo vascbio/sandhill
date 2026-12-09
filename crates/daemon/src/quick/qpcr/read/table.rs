@@ -42,6 +42,64 @@ const QUANTITY: &[&str] = &[
     "amount",
 ];
 const GROUP: &[&str] = &["group", "condition", "treatment", "groups"];
+/// A row's experiment, in a table that numbers them in a column.
+const EXPERIMENT: &[&str] = &[
+    "replicate",
+    "experiment",
+    "biologicalreplicate",
+    "bioreplicate",
+    "biorep",
+    "repeat",
+    "rep",
+    "exp",
+];
+
+/// A Cq column named for its gene: `Cq_36B4`, `Ct GAPDH`, `GAPDH Cq`.
+pub(crate) fn cq_target(name: &str) -> Option<String> {
+    let name = name.trim();
+    let lower = name.to_lowercase();
+    let seps = [' ', '_', '-', '.', ':', '('];
+    for word in ["cq", "ct", "cт", "cp"] {
+        if let Some(rest) = lower.strip_prefix(word)
+            && rest.starts_with(seps)
+        {
+            let rest = name[name.len() - rest.len()..]
+                .trim_matches(|c: char| seps.contains(&c) || c == ')');
+            if !rest.is_empty() && !rest.bytes().all(|b| b.is_ascii_digit()) {
+                return Some(rest.to_string());
+            }
+        }
+        if let Some(rest) = lower.strip_suffix(word)
+            && rest.ends_with(seps)
+        {
+            let rest = name[..rest.len()].trim_matches(|c: char| seps.contains(&c));
+            if !rest.is_empty() && !rest.bytes().all(|b| b.is_ascii_digit()) {
+                return Some(rest.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Small whole numbers only: experiment 1 to 5, not Cq values.
+fn small_counts(sheet: &Sheet, head: usize, col: usize) -> bool {
+    let mut any = false;
+    for cell in column(sheet, head, col) {
+        let value = match cell {
+            Cell::Empty => continue,
+            Cell::Number(v) => *v,
+            Cell::Text(t) => match t.trim().parse::<f64>() {
+                Ok(v) => v,
+                Err(_) => return false,
+            },
+        };
+        if value.fract() != 0.0 || !(0.0..=50.0).contains(&value) {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
 
 /// The heading row of a table: the first row with two or more cells.
 fn heading_row(sheet: &Sheet) -> Option<usize> {
@@ -87,6 +145,7 @@ pub(crate) fn replicate_heading(name: &str) -> bool {
         "replicate",
         "experiment",
         "biorep",
+        "repeat",
         "rep",
         "exp",
         "bio",
@@ -162,8 +221,15 @@ pub(crate) fn guess(sheet: &Sheet, plate: &str) -> Option<QpcrTableAnswer> {
         let genes: Vec<usize> = numeric_cols
             .iter()
             .copied()
-            .filter(|&c| !replicate_heading(&names[c]) && gene_like(names[c].trim()))
+            .filter(|&c| {
+                !replicate_heading(&names[c])
+                    && (cq_target(&names[c]).is_some() || gene_like(names[c].trim()))
+                    && !small_counts(sheet, head, c)
+            })
             .collect();
+        // A column numbering the experiments names the sample with the
+        // group (Kerwin's: the condition, then experiment 1 to 5).
+        let experiment = find(EXPERIMENT).filter(|&c| small_counts(sheet, head, c));
         if replicates.len() >= 2 {
             layout = QpcrTableLayout::PerReplicate;
             for &c in &replicates {
@@ -182,12 +248,29 @@ pub(crate) fn guess(sheet: &Sheet, plate: &str) -> Option<QpcrTableAnswer> {
             layout = QpcrTableLayout::PerTarget;
             for &c in &genes {
                 columns[c].role = QpcrColumnRole::Cq;
-                columns[c].target = Some(names[c].trim().to_string());
+                columns[c].target =
+                    Some(cq_target(&names[c]).unwrap_or_else(|| names[c].trim().to_string()));
             }
-            let sample = find(SAMPLE).or_else(|| text_col(&[]));
-            if let Some(s) = sample {
-                columns[s].role = QpcrColumnRole::Sample;
+            // No target column here: a column headed Target holds what
+            // each row is (Kerwin's held the conditions).
+            let sample = find(SAMPLE);
+            match (sample, experiment) {
+                (Some(s), _) => columns[s].role = QpcrColumnRole::Sample,
+                (None, Some(e)) => {
+                    columns[e].role = QpcrColumnRole::Experiment;
+                    if let Some(g) = find(GROUP).or(target).or_else(|| text_col(&[Some(e)])) {
+                        columns[g].role = QpcrColumnRole::Group;
+                    }
+                }
+                (None, None) => {
+                    if let Some(s) = find(GROUP).or(target).or_else(|| text_col(&[])) {
+                        columns[s].role = QpcrColumnRole::Sample;
+                    }
+                }
             }
+            let sample = columns
+                .iter()
+                .position(|c| c.role == QpcrColumnRole::Sample);
             if let Some(w) = well.filter(|w| Some(*w) != sample) {
                 columns[w].role = QpcrColumnRole::Well;
             }
@@ -320,7 +403,14 @@ fn wells_of(sheet: &Sheet, answer: &QpcrTableAnswer) -> Vec<QpcrWell> {
             .and_then(place)
     };
     let sample = with_role(QpcrColumnRole::Sample);
-    let group = with_role(QpcrColumnRole::Group);
+    // Every group column, read together: a cell line and a condition.
+    let groups: Vec<usize> = answer
+        .columns
+        .iter()
+        .filter(|c| c.role == QpcrColumnRole::Group)
+        .filter_map(place)
+        .collect();
+    let experiment = with_role(QpcrColumnRole::Experiment);
     let target = with_role(QpcrColumnRole::Target);
     let well_col = with_role(QpcrColumnRole::Well);
     let role_col = with_role(QpcrColumnRole::Role);
@@ -341,11 +431,24 @@ fn wells_of(sheet: &Sheet, answer: &QpcrTableAnswer) -> Vec<QpcrWell> {
             col.map(|c| sheet.cell(row, c).text().trim().to_string())
                 .unwrap_or_default()
         };
-        let base = match answer.layout {
-            QpcrTableLayout::PerReplicate => text(group.or(sample)),
-            _ => text(sample.or(group)),
+        let group = groups
+            .iter()
+            .map(|&c| text(Some(c)))
+            .filter(|v| !v.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let row_experiment = text(experiment);
+        let base = match (answer.layout, sample) {
+            (QpcrTableLayout::PerReplicate, _) | (_, None) => {
+                if row_experiment.is_empty() || answer.layout == QpcrTableLayout::PerReplicate {
+                    group
+                } else {
+                    format!("{group} {row_experiment}")
+                }
+            }
+            (_, Some(_)) => text(sample),
         };
-        if base.is_empty() {
+        if base.trim().is_empty() {
             continue;
         }
         let row_target = text(target);
@@ -363,6 +466,9 @@ fn wells_of(sheet: &Sheet, answer: &QpcrTableAnswer) -> Vec<QpcrWell> {
                 _ => QpcrWell::new(format!("line {line} · {}", column.name)),
             };
             well.sample = base.clone();
+            if !row_experiment.is_empty() && answer.layout != QpcrTableLayout::PerReplicate {
+                well.experiment = Some(row_experiment.clone());
+            }
             well.target = match answer.layout {
                 QpcrTableLayout::PerTarget => {
                     column.target.clone().unwrap_or_else(|| column.name.clone())

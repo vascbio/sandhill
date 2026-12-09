@@ -153,7 +153,8 @@ type Changed = BTreeSet<(String, String)>;
 /// The person's changes, on top of what was read.
 fn apply(base: &Path, plates: &mut [QpcrPlate], edits: &QpcrEdits) -> Result<Changed> {
     let mut changed = Changed::new();
-    for answer in &edits.tables {
+    let aside = |plate: &str| edits.set_aside.iter().any(|p| p == plate);
+    for answer in edits.tables.iter().filter(|a| !aside(&a.plate)) {
         let plate = plates
             .iter_mut()
             .find(|p| p.id == answer.plate)
@@ -186,7 +187,7 @@ fn apply(base: &Path, plates: &mut [QpcrPlate], edits: &QpcrEdits) -> Result<Cha
             }
         }
     }
-    for edit in &edits.wells {
+    for edit in edits.wells.iter().filter(|e| !aside(&e.plate)) {
         let plate = plates
             .iter_mut()
             .find(|p| p.id == edit.plate)
@@ -275,6 +276,11 @@ fn one_spelling(plates: &mut [QpcrPlate], changed: &Changed) -> Vec<(String, Vec
 /// target, the targets, the samples and Replicates and blanks.
 fn rebuild(base: &Path, qpcr: &mut GuidedQpcr) -> Result<Changed> {
     let mut plates = read_plates(base, &qpcr.sources)?;
+    plates.retain(|p| !qpcr.edits.set_aside.contains(&p.id));
+    ensure!(
+        !plates.is_empty(),
+        "Every plate is set aside. Bring one back to go on."
+    );
     for plate in &mut plates {
         plate.target_guess = plate
             .swap
@@ -345,27 +351,59 @@ fn other_targets(qpcr: &GuidedQpcr) -> Vec<QpcrOtherTarget> {
             if wells.len() <= usual {
                 continue;
             }
-            let off: Vec<&&QpcrWell> = wells
+            let extra = wells.len() - usual;
+            // The sample's wells in groups by their melt peak: a gap of
+            // more than 1 °C starts a new one. A target's own wells can
+            // melt over several degrees (Kerwin's PTENP1, 76 to 85 °C),
+            // so the extra wells are a group of their own size, apart
+            // from the target's usual peak.
+            let mut peaks: Vec<(&QpcrWell, f64)> = wells
                 .iter()
-                .filter(|w| {
-                    w.melt
-                        .first()
-                        .is_some_and(|p| (p - target_melt).abs() > MELT)
-                })
+                .filter_map(|w| w.melt.first().map(|p| (*w, *p)))
                 .collect();
-            if off.is_empty() || off.len() > wells.len() - usual {
-                continue;
+            peaks.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let mut groups: Vec<Vec<(&QpcrWell, f64)>> = Vec::new();
+            for peak in peaks {
+                match groups.last_mut() {
+                    Some(group) if peak.1 - group.last().expect("never empty").1 <= MELT => {
+                        group.push(peak)
+                    }
+                    _ => groups.push(vec![peak]),
+                }
             }
-            let mut peaks: Vec<f64> = off.iter().filter_map(|w| w.melt.first().copied()).collect();
-            let melt = median(&mut peaks).unwrap_or(target_melt);
-            let guess = medians
+            let best = groups
                 .iter()
-                .filter(|(other, m)| **other != *target && (melt - **m).abs() <= MELT)
-                .min_by(|a, b| (melt - a.1).abs().total_cmp(&(melt - b.1).abs()))
-                .map(|(other, _)| other.to_string());
+                .filter(|g| g.len() == extra)
+                .filter_map(|g| {
+                    let mut values: Vec<f64> = g.iter().map(|p| p.1).collect();
+                    let melt = median(&mut values)?;
+                    ((melt - target_melt).abs() > MELT).then(|| {
+                        let guess = medians
+                            .iter()
+                            .filter(|(other, m)| **other != *target && (melt - **m).abs() <= MELT)
+                            .min_by(|a, b| (melt - a.1).abs().total_cmp(&(melt - b.1).abs()))
+                            .map(|(other, _)| other.to_string());
+                        (g, melt, guess)
+                    })
+                })
+                // A group that melts where another plate's target does
+                // first, then the one farthest from this target's peak.
+                .max_by(|a, b| {
+                    a.2.is_some().cmp(&b.2.is_some()).then(
+                        (a.1 - target_melt)
+                            .abs()
+                            .total_cmp(&(b.1 - target_melt).abs()),
+                    )
+                });
+            let Some((group, melt, guess)) = best else {
+                continue;
+            };
+            let mut named: Vec<&QpcrWell> = group.iter().map(|p| p.0).collect();
+            // In the plate's own order.
+            named.sort_by_key(|w| wells.iter().position(|x| std::ptr::eq(*x, *w)));
             found.push(QpcrOtherTarget {
                 plate: plate.id.clone(),
-                wells: off.iter().map(|w| w.well.clone()).collect(),
+                wells: named.iter().map(|w| w.well.clone()).collect(),
                 sample: sample.to_string(),
                 target: target.to_string(),
                 melt,
@@ -579,10 +617,10 @@ fn plate_checks(qpcr: &GuidedQpcr, merged: &[(String, Vec<String>)]) -> Vec<Guid
         });
         let named = match &other.guess {
             Some(guess) => format!(", where {guess}'s wells melt"),
-            None => ", and no other plate's target melts there".into(),
+            None => ", where no other plate's target melts".into(),
         };
         warnings.push(warn(format!(
-            "{}: {} has {n} wells of {}, and every other sample {usual}. {} of them, {}, melt at {} °C, while {}'s other {rest} wells melt at {} °C{named}. They may hold another target: select them, then These Wells Are Another Target….",
+            "{}: {} has {n} wells of {}, and every other sample {usual}. {} of them, {}, melt at {} °C{named}; {}'s other {rest} wells melt around {} °C. They may hold another target: select them, then These Wells Are Another Target….",
             plate_name(&qpcr.plates, &other.plate),
             other.sample,
             other.target,
@@ -775,6 +813,25 @@ fn plate_checks(qpcr: &GuidedQpcr, merged: &[(String, Vec<String>)]) -> Vec<Guid
                 "wells were"
             },
             if omitted == 1 { "is" } else { "are" }
+        )));
+    }
+    if !qpcr.edits.set_aside.is_empty() {
+        let names: Vec<String> = qpcr
+            .edits
+            .set_aside
+            .iter()
+            .map(|id| {
+                let (file, sheet) = id.split_once('#').unwrap_or((id, ""));
+                if sheet.is_empty() {
+                    file_name(file).to_string()
+                } else {
+                    format!("{}, sheet {sheet}", file_name(file))
+                }
+            })
+            .collect();
+        passes.push(pass(format!(
+            "Set aside by you, as not a plate: {}.",
+            and_list(&names)
         )));
     }
     for plate in &qpcr.plates {
@@ -1099,15 +1156,6 @@ pub(crate) fn save_plates(
     revision(&analysis, expected)?;
     let at = index(&analysis, GuidedStepId::Plates)?;
     let qpcr = qpcr_mut(&mut analysis);
-    for answer in &edits.tables {
-        ensure!(
-            qpcr.plates
-                .iter()
-                .any(|p| p.id == answer.plate && p.table.is_some()),
-            "No table {} in this analysis.",
-            answer.plate
-        );
-    }
     for edit in &edits.wells {
         ensure!(!edit.wells.is_empty(), "Choose the wells to change.");
         if let Some(target) = &edit.target {
@@ -1749,7 +1797,7 @@ mod tests {
         assert_eq!(found[0].guess.as_deref(), Some("GAPDH"));
         let checks = plate_checks(&qpcr, &[]);
         assert!(checks[0].text.starts_with("Plate 1: R1881_2 has 6 wells of KLK3, and every other sample 3. Three of them, D5, D6 and D7, melt at 86.2 °C"), "{}", checks[0].text);
-        assert!(checks[0].text.contains("where GAPDH's wells melt"));
+        assert!(checks[0].text.contains("melt at 86.2 °C, where GAPDH's wells melt; KLK3's other 9 wells melt around 82.6 °C."), "{}", checks[0].text);
         // Its count isn't warned about twice.
         assert!(
             !checks

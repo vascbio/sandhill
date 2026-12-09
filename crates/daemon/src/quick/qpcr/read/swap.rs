@@ -90,6 +90,12 @@ pub(crate) fn target_from_name(file_name: &str) -> Option<String> {
         .unwrap_or(file_name);
     stem.split(|c: char| c.is_whitespace() || matches!(c, '_' | ',' | '(' | ')' | '[' | ']'))
         .map(|token| token.trim_matches(|c: char| c == '-' || c == '.'))
-        .find(|token| gene_like(token) && !token.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+        .find(|token| {
+            // A date, a time or a machine's serial number is no gene
+            // (`20160711_122845_CT017641_PTEN`).
+            gene_like(token)
+                && !token.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+                && token.bytes().filter(u8::is_ascii_digit).count() < 5
+        })
         .map(str::to_string)
 }
