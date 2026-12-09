@@ -1909,3 +1909,35 @@ Four things decide what the gate (Q1073, Q1085) can promise:
    today's seeded multivariate t, so its numbers stay as they are.
    RT-qPCR's blocks hold one sample a group, so its Dunnett's becomes
    exact. Q1149.
+
+### Juanjose's answers to phase 2's screens (2026-12-09)
+
+Asked on `phase-2-page.html` as Q1146–Q1153. He took every
+recommendation and approved the nine drawings:
+1. (Q1146) The image Guide's bar is the mean's 95% interval, as every
+   other figure; SD and SEM are one click away in Options….
+2. (Q1147) Across measures, Holm's adjusts every comparison together,
+   as RT-qPCR and Explore do; the image Guide's adjusted p changes, and
+   the report and methods say so.
+3. (Q1148) The mixed model is nlme's own: REML, with nlme's degrees of
+   freedom for small samples, everywhere (the image Guide's every
+   field, a matched table with a gap, repeats inside samples, the same
+   subjects followed down a column).
+4. (Q1149) Western blot's Compare groups moves onto the engine with
+   RT-qPCR's, after the Western blot thread's work lands; its uneven
+   blocks keep today's seeded multivariate t.
+5. (Q1150) Explore This Table opens a new Explore session reading the
+   table the Guide writes; Save Session… keeps it in the Guide's
+   project folder.
+6. (Q1151) Two things varied compares inside each row: each column with
+   the control (Dunnett's), then Holm's across the rows; every cell with
+   every other, and the main effects, are behind Change….
+7. (Q1152) A matched table with a gap uses the mixed model once the
+   Statistics kit is in R, so every value counts; without the kit it is
+   tested as Q1102 said (only the complete experiments, the one left out
+   named), with a line offering the kit. This replaces Q1102's way once
+   the kit is installed.
+8. (Q1153) Approved: phase 2 is built from the nine drawings and these
+   answers. The parts that do not touch `qpcr.R` or the blots code come
+   first; RT-qPCR and Western blot move after the Western blot thread's
+   work is on main.
