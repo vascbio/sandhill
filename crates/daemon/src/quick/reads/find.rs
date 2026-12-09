@@ -78,6 +78,26 @@ fn parts(mut stem: &str) -> (&str, String, Mate) {
     (stem, lane, read)
 }
 
+/// Named by a bare `_1` or `_2`, as SRA names the two ends of paired
+/// reads, and as some name two replicates; not `R1` or `R2`.
+pub(super) fn numbered_end(path: &str) -> bool {
+    let name = Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    let Some(extension) = extension(name) else {
+        return false;
+    };
+    let mut stem = &name[..name.len() - extension.len()];
+    if let Some((rest, token)) = split(stem)
+        && digits(token, Some(3))
+        && split(rest).is_some_and(|(_, end)| mate(end) != Mate::Single)
+    {
+        stem = rest;
+    }
+    split(stem).is_some_and(|(_, token)| token == "1" || token == "2")
+}
+
 fn mate(token: &str) -> Mate {
     match token.to_ascii_uppercase().as_str() {
         "R1" | "1" => Mate::First,

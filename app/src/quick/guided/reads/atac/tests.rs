@@ -503,6 +503,10 @@ fn chip_row(i: usize) -> AtacAssignment {
 }
 
 fn chip_page(id: &str, pending: bool, short: bool) -> View {
+    chip_page_with(id, pending, short, false)
+}
+
+fn chip_page_with(id: &str, pending: bool, short: bool, ends: bool) -> View {
     let samples = CHIP
         .iter()
         .map(|&(name, _, _)| ReadsSample {
@@ -570,6 +574,14 @@ fn chip_page(id: &str, pending: bool, short: bool) -> View {
             })
             .collect(),
         nothing_guessed: false,
+        ends_differ: if ends {
+            vec![(
+                "GM12878_input_1".into(),
+                "GM12878_input_1’s files may be two samples, not the two ends of the same reads: GM12878_input_1_1.fastq.gz’s reads are 36 bases long and GM12878_input_1_2.fastq.gz’s 100. The two ends of the same reads are as long and as many.".into(),
+            )]
+        } else {
+            Vec::new()
+        },
     });
     let guide = ReadsGuide {
         state: Some(ReadsRunState::default()),
@@ -590,6 +602,7 @@ fn chip_page(id: &str, pending: bool, short: bool) -> View {
         target: Rc::new(|_| {}),
         control_kind: Rc::new(|_, _| {}),
         control: Rc::new(|_, _| {}),
+        two_samples: nothing.clone(),
     };
     view()
         .test_id(id)
@@ -603,6 +616,7 @@ fn ChipReads() -> impl IntoElement {
         .child(chip_page("chip-guess", true, false))
         .child(chip_page("chip-confirmed", false, false))
         .child(chip_page("chip-short", true, true))
+        .child(chip_page_with("chip-ends", true, false, true))
 }
 
 #[test]
@@ -644,6 +658,19 @@ fn chipseq_your_reads_draws_controls_antibodies_and_short_reads_as_approved() {
         "chip-short",
         "K562_CTCF_1’s reads are 24 bases long. BWA can’t place reads shorter than about 30 bases, so none of them would be left: it is unticked. Tick it to keep it anyway.",
     );
+    // Files named _1 and _2 whose ends differ: said, with the offer (Q1109).
+    has(
+        &app,
+        "chip-ends",
+        "GM12878_input_1’s files may be two samples, not the two ends of the same reads: GM12878_input_1_1.fastq.gz’s reads are 36 bases long and GM12878_input_1_2.fastq.gz’s 100.",
+    );
+    has(
+        &app,
+        "chip-ends",
+        "If they are the two ends of the same reads, leave them as they are.",
+    );
+    app.press("id:chip-ends >> id:chip-two-samples").unwrap();
+    assert!(app.press("id:chip-guess >> id:chip-two-samples").is_err());
     // The table fits the default width without hiding its last columns.
     let layout = app
         .screen()
@@ -783,5 +810,65 @@ fn chipseq_read_quality_draws_its_figures_table_controls_and_last_step() {
         !app.screen()
             .matches("id:chip-quality-page >> id:guided-continue")
             .unwrap()
+    );
+}
+
+#[test]
+fn files_named_1_and_2_are_read_as_two_samples_named_after_them() {
+    let file = |path: &str| ReadsFile {
+        path: path.into(),
+        bytes: 10,
+    };
+    let sample = |name: &str, read1: &str, read2: Option<&str>| ReadsSample {
+        name: name.into(),
+        included: true,
+        lanes: vec![ReadsLane {
+            run: None,
+            lane: String::new(),
+            read1: file(read1),
+            read2: read2.map(file),
+        }],
+        sample_name: None,
+        kit: None,
+        expected_cells: None,
+    };
+    let selection = ReadsSelection {
+        organism: ReadsOrganism::Human,
+        reference: None,
+        samples: vec![
+            sample(
+                "GM12878_CTCF",
+                "/r/GM12878_CTCF_1.fq.gz",
+                Some("/r/GM12878_CTCF_2.fq.gz"),
+            ),
+            sample("GM12878_CTCF_1", "/r/other.fq.gz", None),
+            sample(
+                "K562_CTCF",
+                "/r/K562_CTCF_1.fq.gz",
+                Some("/r/K562_CTCF_2.fq.gz"),
+            ),
+        ],
+        sample_sheet: None,
+    };
+    let split = super::read_as_two(&selection, &["GM12878_CTCF".into()]);
+    let rows: Vec<(&str, &str, bool)> = split
+        .samples
+        .iter()
+        .map(|s| {
+            (
+                s.name.as_str(),
+                s.lanes[0].read1.path.as_str(),
+                s.lanes[0].read2.is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("GM12878_CTCF_1_2", "/r/GM12878_CTCF_1.fq.gz", false),
+            ("GM12878_CTCF_2", "/r/GM12878_CTCF_2.fq.gz", false),
+            ("GM12878_CTCF_1", "/r/other.fq.gz", false),
+            ("K562_CTCF", "/r/K562_CTCF_1.fq.gz", true),
+        ]
     );
 }

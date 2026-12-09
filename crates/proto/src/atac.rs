@@ -275,6 +275,11 @@ pub struct ChipSuggestion {
     /// Nothing could be guessed from the names.
     #[serde(default)]
     pub nothing_guessed: bool,
+    /// Samples whose files named `_1` and `_2` may be two samples rather
+    /// than the two ends of the same reads, each with what differs
+    /// (Q1109).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ends_differ: Vec<(String, String)>,
 }
 
 /// Which names nf-core sees and which names the person chose.

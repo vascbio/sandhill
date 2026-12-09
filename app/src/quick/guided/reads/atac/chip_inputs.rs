@@ -49,6 +49,8 @@ pub(crate) struct ChipActions {
     pub target: Rc<dyn Fn(ChipTarget)>,
     pub control_kind: Rc<dyn Fn(String, Option<ChipControlKind>)>,
     pub control: Rc<dyn Fn(String, String)>,
+    /// Read the flagged `_1` and `_2` files as two samples each (Q1109).
+    pub two_samples: Act,
 }
 
 fn included_controls(draft: &Draft) -> Vec<String> {
@@ -367,6 +369,39 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
         .child(assigned);
     for text in short_lines(draft) {
         checks = checks.child(mark_line(GuidedOutcome::Warning, text, true));
+    }
+    let split: Vec<&(String, String)> = chip
+        .ends_differ
+        .iter()
+        .filter(|(name, _)| selection.samples.iter().any(|s| s.name == *name))
+        .collect();
+    if !split.is_empty() {
+        let mut lines = column().gap(px(look::GAP_6));
+        for (_, text) in &split {
+            lines = lines.child(mark_line(GuidedOutcome::Warning, text.clone(), true));
+        }
+        checks = checks.child(
+            lines.child(
+                row()
+                    .child(
+                        small_button(
+                            if split.len() == 1 {
+                                "Read as Two Samples"
+                            } else {
+                                "Read Each as Two Samples"
+                            },
+                            Kind::Plain,
+                            editable,
+                            act(&c.two_samples),
+                        )
+                        .test_id("chip-two-samples"),
+                    )
+                    .child(line(
+                        "If they are the two ends of the same reads, leave them as they are.",
+                        palette.muted,
+                    )),
+            ),
+        );
     }
     if missing(draft) && controls == 0 {
         checks = checks.child(mark_line(GuidedOutcome::Warning, NEEDS_CONTROL, true));

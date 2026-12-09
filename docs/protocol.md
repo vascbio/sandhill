@@ -2161,7 +2161,7 @@ phase ends at Read quality. The pinned pipeline is nf-core/chipseq
 
 | Method | Parameters | Result |
 |---|---|---|
-| `suggest_chip_reads` | `samples`, optional `sample_sheet`, `method` (`chip-seq`, `cut-run`, `cut-tag`), optional `antibody` | `ChipSuggestion`: `assignments`, the `antibodies` found, the `choice` (`method`, `antibody`, `target`: `factor`, `sharp-mark` or `broad-mark`), `unticked` (each name with its reason: another antibody, a control no kept sample uses, reads shorter than 30 bases), `read_lengths` (the longest of each file's first 200 reads), `nothing_guessed` |
+| `suggest_chip_reads` | `samples`, optional `sample_sheet`, `method` (`chip-seq`, `cut-run`, `cut-tag`), optional `antibody` | `ChipSuggestion`: `assignments`, the `antibodies` found, the `choice` (`method`, `antibody`, `target`: `factor`, `sharp-mark` or `broad-mark`), `unticked` (each name with its reason: another antibody, a control no kept sample uses, reads shorter than 30 bases), `read_lengths` (the longest of each file's first 200 reads), `nothing_guessed`, `ends_differ` (each sample whose files named `_1` and `_2` differ in read length, or in size by 1.5 times with reads as long, with the sentence Your reads says before Read as Two Samples) |
 | `create_atac_reads`, `save_atac_reads` | as above, with `chip` (the `choice`) | as above; the kind is `chip-cut`; a method not built yet (CUT&RUN, CUT&Tag) is refused |
 | `continue_pipeline_with_fragment_length` | `project`, `sample` | `PipelineRunState`: Continue with 200 Bases, MACS3 told this one sample's fragment length |
 

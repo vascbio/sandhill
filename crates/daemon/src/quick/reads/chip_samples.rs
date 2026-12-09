@@ -406,6 +406,72 @@ fn read_lengths(samples: &[ReadsSample]) -> Vec<(String, u32)> {
         .collect()
 }
 
+/// How many times the size of the other file of a pair, with reads as
+/// long, says it holds more reads. The two ends of the same reads hold as
+/// many, and their files differ by a few percent (R1881_AR_rep2's 1.9 and
+/// 1.92 GB).
+const ENDS_SIZE_RATIO: f64 = 1.5;
+
+/// Samples whose two files are named `_1` and `_2` but whose "ends" differ
+/// in read length, or in size with reads as long, so in number of reads:
+/// likely two replicates (as ENCODE's CTCF files named so), said with an
+/// offer to read them as two samples (Juanjose, 2026-12-09, Q1109).
+pub(super) fn ends_differ(samples: &[ReadsSample]) -> Vec<(String, String)> {
+    let file_name = |path: &str| {
+        Path::new(path).file_name().map_or_else(
+            || path.to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    };
+    let mut found = Vec::new();
+    for sample in samples.iter().filter(|sample| sample.included) {
+        for lane in &sample.lanes {
+            let Some(read2) = &lane.read2 else {
+                continue;
+            };
+            let (one, two) = (&lane.read1, read2);
+            if !find::numbered_end(&one.path) || !find::numbered_end(&two.path) {
+                continue;
+            }
+            let (first, second) = (file_name(&one.path), file_name(&two.path));
+            let detail = match (
+                check::read_length(Path::new(&one.path)),
+                check::read_length(Path::new(&two.path)),
+            ) {
+                (Some(a), Some(b)) if a != b => Some(format!(
+                    "{first}’s reads are {a} bases long and {second}’s {b}"
+                )),
+                (Some(_), Some(_)) => {
+                    let (small, large) = if one.bytes <= two.bytes {
+                        ((&first, one.bytes), (&second, two.bytes))
+                    } else {
+                        ((&second, two.bytes), (&first, one.bytes))
+                    };
+                    let ratio = large.1 as f64 / small.1.max(1) as f64;
+                    (ratio >= ENDS_SIZE_RATIO).then(|| {
+                        format!(
+                            "{} is {ratio:.1} times the size of {} with reads as long, so it holds more reads",
+                            large.0, small.0
+                        )
+                    })
+                }
+                _ => None,
+            };
+            if let Some(detail) = detail {
+                found.push((
+                    sample.name.clone(),
+                    format!(
+                        "{}’s files may be two samples, not the two ends of the same reads: {detail}. The two ends of the same reads are as long and as many.",
+                        sample.name
+                    ),
+                ));
+                break;
+            }
+        }
+    }
+    found
+}
+
 /// Your reads' guesses for ChIP-seq. `antibody` picks the antibody the
 /// analysis is about; else the first found. Samples of other antibodies,
 /// controls no kept sample uses, and samples whose reads are too short for
@@ -523,6 +589,7 @@ pub(crate) fn suggest(
         unticked,
         read_lengths: lengths,
         nothing_guessed,
+        ends_differ: ends_differ(samples),
     })
 }
 
@@ -566,6 +633,88 @@ mod tests {
 
     fn row<'a>(s: &'a ChipSuggestion, name: &str) -> &'a AtacAssignment {
         s.assignments.iter().find(|row| row.sample == name).unwrap()
+    }
+
+    /// A FASTQ file of `reads` reads of `length` bases.
+    fn fastq(folder: &Path, name: &str, reads: usize, length: usize) -> ReadsFile {
+        let path = folder.join(name);
+        let mut text = String::new();
+        for n in 0..reads {
+            text.push_str(&format!(
+                "@read{n}\n{}\n+\n{}\n",
+                "A".repeat(length),
+                "I".repeat(length)
+            ));
+        }
+        std::fs::write(&path, &text).unwrap();
+        ReadsFile {
+            path: path.to_string_lossy().into_owned(),
+            bytes: text.len() as u64,
+        }
+    }
+
+    fn pair(name: &str, read1: ReadsFile, read2: ReadsFile) -> ReadsSample {
+        let mut sample = sample(name);
+        sample.lanes[0].read1 = read1;
+        sample.lanes[0].read2 = Some(read2);
+        sample
+    }
+
+    #[test]
+    fn numbered_ends_that_differ_are_offered_as_two_samples() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = folder.path();
+        // ENCODE's GM12878 CTCF replicates, named _1 and _2: 36 and 100 bases.
+        let lengths = pair(
+            "GM12878_CTCF",
+            fastq(at, "GM12878_CTCF_1.fastq", 20, 36),
+            fastq(at, "GM12878_CTCF_2.fastq", 20, 100),
+        );
+        // As long, but one holds three times the reads.
+        let counts = pair(
+            "K562_input",
+            fastq(at, "K562_input_1.fastq", 30, 36),
+            fastq(at, "K562_input_2.fastq", 90, 36),
+        );
+        // SRA's two ends of the same reads.
+        let ends = pair(
+            "SRR28491387",
+            fastq(at, "SRR28491387_1.fastq", 40, 51),
+            fastq(at, "SRR28491387_2.fastq", 40, 51),
+        );
+        // R1 and R2 always name two ends, whatever their lengths.
+        let named = pair(
+            "LNCaP_AR",
+            fastq(at, "LNCaP_AR_R1.fastq", 20, 26),
+            fastq(at, "LNCaP_AR_R2.fastq", 20, 90),
+        );
+        let found = ends_differ(&[lengths, counts, ends, named]);
+        let names: Vec<&str> = found.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["GM12878_CTCF", "K562_input"]);
+        assert_eq!(
+            found[0].1,
+            "GM12878_CTCF’s files may be two samples, not the two ends of the same reads: GM12878_CTCF_1.fastq’s reads are 36 bases long and GM12878_CTCF_2.fastq’s 100. The two ends of the same reads are as long and as many."
+        );
+        assert!(
+            found[1].1.contains(
+                "K562_input_2.fastq is 3.0 times the size of K562_input_1.fastq with reads as long, so it holds more reads."
+            ),
+            "{}",
+            found[1].1
+        );
+    }
+
+    #[test]
+    fn numbered_ends_are_bare_numbers_not_r1_and_r2() {
+        assert!(find::numbered_end("/reads/GM12878_CTCF_1.fastq.gz"));
+        assert!(find::numbered_end("/reads/SRR28491387_2.fq.gz"));
+        assert!(find::numbered_end("/reads/K562.input.1.fastq"));
+        assert!(find::numbered_end("/reads/K562_input_1_001.fastq.gz"));
+        assert!(!find::numbered_end("/reads/LNCaP_AR_R1.fastq.gz"));
+        assert!(!find::numbered_end("/reads/LNCaP_AR_R2_001.fastq.gz"));
+        assert!(!find::numbered_end("/reads/K562_CTCF_rep1.fastq.gz"));
+        assert!(!find::numbered_end("/reads/K562_CTCF_3.fastq.gz"));
+        assert!(!find::numbered_end("/reads/notes_1.txt"));
     }
 
     #[test]

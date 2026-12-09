@@ -70,6 +70,8 @@ pub(crate) struct ChipDraft {
     pub nothing_guessed: bool,
     /// What the antibody is against is still the guess from its name.
     pub target_guessed: bool,
+    /// Samples whose `_1` and `_2` files may be two samples (Q1109).
+    pub ends_differ: Vec<(String, String)>,
 }
 
 impl ChipDraft {
@@ -81,6 +83,7 @@ impl ChipDraft {
             unticked: suggestion.unticked.clone(),
             read_lengths: suggestion.read_lengths.clone(),
             nothing_guessed: suggestion.nothing_guessed,
+            ends_differ: suggestion.ends_differ.clone(),
         }
     }
 
@@ -91,6 +94,49 @@ impl ChipDraft {
             .find(|(name, _)| name == sample)
             .map(|(_, reason)| reason.as_str())
     }
+}
+
+/// Each sample named in `split` as two single-end samples, its `_1` file's
+/// reads and its `_2` file's, named after it with `_1` and `_2` (Q1109).
+pub(crate) fn read_as_two(selection: &ReadsSelection, split: &[String]) -> ReadsSelection {
+    let mut taken: std::collections::HashSet<String> = selection
+        .samples
+        .iter()
+        .map(|sample| sample.name.to_ascii_lowercase())
+        .collect();
+    let mut unique = |base: String| {
+        let mut name = base.clone();
+        let mut n = 2;
+        while !taken.insert(name.to_ascii_lowercase()) {
+            name = format!("{base}_{n}");
+            n += 1;
+        }
+        name
+    };
+    let mut out = selection.clone();
+    out.samples = Vec::new();
+    for sample in &selection.samples {
+        let paired = sample.lanes.iter().all(|lane| lane.read2.is_some());
+        if !paired || !split.contains(&sample.name) {
+            out.samples.push(sample.clone());
+            continue;
+        }
+        for end in [1, 2] {
+            let mut one = sample.clone();
+            one.name = unique(format!("{}_{end}", sample.name));
+            one.included = true;
+            for lane in &mut one.lanes {
+                let read2 = lane.read2.take();
+                if end == 2
+                    && let Some(read2) = read2
+                {
+                    lane.read1 = read2;
+                }
+            }
+            out.samples.push(one);
+        }
+    }
+    out
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -495,6 +495,23 @@ impl Workbench {
         });
     }
 
+    /// The `_1` and `_2` files whose ends differ read as two samples each,
+    /// guessed again (Q1109).
+    pub(crate) fn chip_read_as_two(&self) {
+        let Some((selection, choice, split)) = self.guide.reads.with_untracked(|guide| {
+            let draft = guide.atac.draft.as_ref()?;
+            let chip = draft.chip.as_ref()?;
+            let split: Vec<String> = chip.ends_differ.iter().map(|(n, _)| n.clone()).collect();
+            Some((draft.selection.clone(), chip.choice.clone(), split))
+        }) else {
+            return;
+        };
+        if split.is_empty() {
+            return;
+        }
+        self.chip_suggest(super::read_as_two(&selection, &split), choice, false);
+    }
+
     /// "This analysis is about": another antibody's samples ticked, the
     /// rest unticked, guessed again.
     pub(crate) fn chip_about(&self, antibody: String) {

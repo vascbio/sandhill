@@ -3935,8 +3935,13 @@ fn atac_inputs(s: &Shown, footer: bool) -> View {
     let edited: reads::view::Act = std::rc::Rc::new(move || edited.atac_group_edited());
     let confirm: reads::view::Act = std::rc::Rc::new(move || confirm.atac_confirm());
     if chip {
-        let (about, target, kind, control) =
-            (s.wb.clone(), s.wb.clone(), s.wb.clone(), s.wb.clone());
+        let (about, target, kind, control, two) = (
+            s.wb.clone(),
+            s.wb.clone(),
+            s.wb.clone(),
+            s.wb.clone(),
+            s.wb.clone(),
+        );
         let chip_actions = atac::chip_inputs::ChipActions {
             edited,
             confirm,
@@ -3944,6 +3949,7 @@ fn atac_inputs(s: &Shown, footer: bool) -> View {
             target: std::rc::Rc::new(move |t| target.chip_target(t)),
             control_kind: std::rc::Rc::new(move |sample, k| kind.chip_control_kind(sample, k)),
             control: std::rc::Rc::new(move |sample, c| control.chip_control(sample, c)),
+            two_samples: std::rc::Rc::new(move || two.chip_read_as_two()),
         };
         return atac::chip_inputs::body(&page, &actions, &chip_actions);
     }
