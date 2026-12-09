@@ -43,19 +43,25 @@ const RESULTS: [GuidedStepId; 5] = [
     GuidedStepId::CompareGroups,
 ];
 /// Steps whose figures go under "Quality", at the end.
-const QUALITY: [GuidedStepId; 3] = [
+const QUALITY: [GuidedStepId; 4] = [
     GuidedStepId::ReadQuality,
     GuidedStepId::Quality,
     GuidedStepId::ReferenceGenes,
+    // A Western blot's loading control (section 6).
+    GuidedStepId::Normalise,
 ];
 
-/// The Guides this report is for: Bulk RNA-seq and ATAC-seq, in R, and
-/// RT-qPCR (`docs/design/western-qpcr-plan.md`, section 15).
+/// The Guides this report is for: Bulk RNA-seq and ATAC-seq, in R,
+/// RT-qPCR and Western blot (`docs/design/western-qpcr-plan.md`,
+/// sections 9 and 15).
 pub(crate) fn applies(analysis: &GuidedAnalysis) -> bool {
     analysis.language == GuidedLanguage::R
         && matches!(
             analysis.kind,
-            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::Rtqpcr
+            GuidedKind::BulkRnaseq
+                | GuidedKind::BulkAtacseq
+                | GuidedKind::Rtqpcr
+                | GuidedKind::WesternBlot
         )
 }
 
@@ -666,11 +672,17 @@ fn number(value: f64) -> String {
 /// Vehicle".
 fn subtitle(analysis: &GuidedAnalysis) -> String {
     let mut parts = vec![analysis.kind.label().to_owned()];
-    // RT-qPCR: the groups with their samples, each against the reference.
-    if let Some(qpcr) = &analysis.qpcr {
-        let factor = qpcr.samples.group_factor.as_deref().unwrap_or("group");
+    // RT-qPCR and Western blot: the groups with their samples, each
+    // against the reference.
+    let samples = analysis
+        .qpcr
+        .as_deref()
+        .map(|q| &q.samples)
+        .or_else(|| analysis.blots.as_deref().map(|b| &b.samples));
+    if let Some(samples) = samples {
+        let factor = samples.group_factor.as_deref().unwrap_or("group");
         let mut groups: Vec<(String, usize)> = Vec::new();
-        for row in qpcr.samples.rows.iter().filter(|r| r.keep) {
+        for row in samples.rows.iter().filter(|r| r.keep) {
             let group = row.factors.get(factor).cloned().unwrap_or_default();
             match groups.iter_mut().find(|(g, _)| *g == group) {
                 Some((_, n)) => *n += 1,
@@ -1053,9 +1065,14 @@ fn table_files(analysis: &GuidedAnalysis) -> HashMap<String, String> {
                 files.entry(name.clone()).or_insert_with(|| file.clone());
             }
             QuickRequest::QpcrCompare { settings, .. } => {
-                files
-                    .entry(settings.output.clone())
-                    .or_insert_with(|| sandhill_proto::QPCR_FOLD_CHANGES.to_string());
+                files.entry(settings.output.clone()).or_insert_with(|| {
+                    if settings.blots {
+                        sandhill_proto::BLOTS_COMPARE
+                    } else {
+                        sandhill_proto::QPCR_FOLD_CHANGES
+                    }
+                    .to_string()
+                });
             }
             QuickRequest::Differential { settings, .. } => {
                 let directory = settings.directory.trim_end_matches('/');
@@ -1127,7 +1144,18 @@ fn moved_value(value: &mut Value, outputs: &HashSet<String>, into: &str) {
 /// The whole analysis again: the done steps' recorded requests in order,
 /// writing into `results-again/`.
 fn whole_analysis(analysis: &GuidedAnalysis, outputs: &HashSet<String>) -> String {
-    let mut out = String::from(if analysis.kind == GuidedKind::Rtqpcr {
+    let mut out = String::from(if analysis.kind == GuidedKind::WesternBlot {
+        "# The analysis again, every step R ran as the Guide ran it: Normalise's\n\
+         # figures and Compare groups' tests and figures, from results/blots/.\n\
+         # Sandhill worked those tables out itself from the imager's pictures\n\
+         # (results/blots/bands.tsv): each band divided by its lane's loading\n\
+         # control, the lanes of one sample averaged on the log2 scale.\n\
+         # It writes into results-again/ and never into results/; compare the two\n\
+         # to check the analysis. Run it in R from the project folder:\n\
+         #   source(\"scripts/00-whole-analysis.R\")\n\n\
+         source(\".sandhill/quick.R\")\n\
+         dir.create(\"results-again\", showWarnings = FALSE)\n"
+    } else if analysis.kind == GuidedKind::Rtqpcr {
         "# The analysis again, every step R ran as the Guide ran it: Compare groups'\n\
          # tests and the figures, from results/qpcr/samples.tsv. Sandhill worked that\n\
          # table out itself from the wells (results/qpcr/wells.tsv): each sample's\n\
@@ -1289,6 +1317,8 @@ fn plot_function(plot: &str) -> Option<(&'static str, bool)> {
         "qpcr_stability" => ("qpcr_stability_plot", true),
         "qpcr_by_group" => ("qpcr_targets_plot", true),
         "qpcr_fold_changes" => ("qpcr_fold_changes_plot", true),
+        "blot_loading" => ("blot_loading_plot", true),
+        "blot_housekeeping" => ("blot_housekeeping_plot", true),
         _ => return None,
     })
 }
@@ -1352,6 +1382,13 @@ fn figure_script(
                     }
                     if let Some(tests) = value["tests"].as_str() {
                         args.push(("tests".into(), r_string(files.get(tests)?)));
+                    }
+                    // A Western blot's measure, and the fixed point.
+                    if let Some(measure) = value["measure"].as_str() {
+                        args.push(("measure".into(), r_string(measure)));
+                    }
+                    if value["fixed"].as_bool() == Some(true) {
+                        args.push(("fixed".into(), "TRUE".into()));
                     }
                     continue;
                 }

@@ -110,16 +110,32 @@ most_changed_signal_plot <- function(table, ..., file) sandhill_draw("signal_top
 # the tests' p-values (`tests`, the fold changes' file), every fold change.
 qpcr_reference_genes_plot <- function(table, ..., file) sandhill_draw("qpcr_reference_cq", table, list(...), file)
 qpcr_stability_plot <- function(table, ..., file) sandhill_draw("qpcr_stability", table, list(...), file)
-qpcr_targets_plot <- function(table, reference = NULL, tests = NULL, ..., file) {
+qpcr_targets_plot <- function(table, reference = NULL, tests = NULL, measure = NULL, fixed = FALSE, ..., file) {
   args <- list(...)
   args$qpcr <- Filter(Negate(is.null), list(reference = reference,
-                                            tests = if (!is.null(tests)) sandhill_table(tests)))
+                                            tests = if (!is.null(tests)) sandhill_table(tests),
+                                            measure = measure, fixed = if (isTRUE(fixed)) TRUE))
   sandhill_draw("qpcr_by_group", table, args, file)
 }
 qpcr_fold_changes_plot <- function(table, reference = NULL, ..., file) {
   args <- list(...)
   args$qpcr <- Filter(Negate(is.null), list(reference = reference))
   sandhill_draw("qpcr_fold_changes", table, args, file)
+}
+
+# A Western blot's Normalise, from results/blots/loading.tsv: the loading
+# control in each lane, and the housekeeping protein against total
+# protein. Its Compare groups' figures are RT-qPCR's, with the blot's
+# `measure` ("Band ÷ total protein").
+blot_loading_plot <- function(table, reference = NULL, ..., file) {
+  args <- list(...)
+  args$qpcr <- Filter(Negate(is.null), list(reference = reference))
+  sandhill_draw("blot_loading", table, args, file)
+}
+blot_housekeeping_plot <- function(table, reference = NULL, ..., file) {
+  args <- list(...)
+  args$qpcr <- Filter(Negate(is.null), list(reference = reference))
+  sandhill_draw("blot_housekeeping", table, args, file)
 }
 
 # Motifs against the genome, from the table its step saved

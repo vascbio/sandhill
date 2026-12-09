@@ -699,7 +699,7 @@ fn compute(
                     "{}{} holds less than half the average {}: dividing only helps while the bands stay in range, so check {}.",
                     on(membrane),
                     capital(&lanes_words(&low)),
-                    control_word.to_lowercase(),
+                    average_of(&control_word),
                     if low.len() == 1 { "its bands" } else { "their bands" }
                 ));
             }
@@ -708,7 +708,7 @@ fn compute(
                     "{}{} holds more than twice the average {}: dividing only helps while the bands stay in range, so check {}.",
                     on(membrane),
                     capital(&lanes_words(&high)),
-                    control_word.to_lowercase(),
+                    average_of(&control_word),
                     if high.len() == 1 { "its bands" } else { "their bands" }
                 ));
             }
@@ -889,6 +889,15 @@ fn compute(
         blocks,
         several,
         checks,
+    }
+}
+
+/// "total protein", "GAPDH": the control as the middle of a sentence says it.
+fn average_of(control: &str) -> String {
+    if control == "Total protein" {
+        "total protein".into()
+    } else {
+        control.to_string()
     }
 }
 

@@ -9,6 +9,7 @@ mod figure;
 mod names;
 mod normalise;
 mod record;
+pub(crate) mod report;
 #[cfg(test)]
 mod tests;
 

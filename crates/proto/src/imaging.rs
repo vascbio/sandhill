@@ -558,6 +558,10 @@ pub enum ImageGroupTest {
     TwoWay,
     RankSum,
     MixedModel,
+    /// A Western blot's fixed point (section 7 of the western-qpcr plan):
+    /// each blot divided by its reference lanes, each group's log ratios
+    /// tested against 0.
+    Fixed,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

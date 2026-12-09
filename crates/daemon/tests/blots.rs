@@ -623,6 +623,37 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
     assert_eq!(figure.splits, [2]);
     assert_eq!(figure.strips.len(), 2);
 
+    // The report, written from the record before Compare groups ran: the
+    // pictures' methods, Normalise's, the blot for a figure, the uncropped
+    // blots and what journals ask; the slides and scripts beside it.
+    let written: GuidedReportWritten = client
+        .call(Call::GuidedReport {
+            project: project.clone(),
+            render: false,
+        })
+        .await
+        .unwrap();
+    let report = fs::read_to_string(Path::new(&project).join(&written.file)).unwrap();
+    for part in [
+        "A Western blot analysis made with Sandhill",
+        "Western blots were imaged and saved as three 16-bit grey pictures of one membrane (the files name their software: tifffile.py).",
+        "Each band's volume was divided by the GAPDH band in its own lane",
+        "In the blot for a figure each strip was shown with one linear range applied to every pixel, with no gamma: PSA ",
+        "## The blot for a figure",
+        "![The blot for a figure](results/figures/blot/blot-figure.png)",
+        "A line divides lanes that didn't sit side by side on the gel.",
+        "## The uncropped blots",
+        "(results/figures/uncropped/originals.tsv)",
+        "## What journals ask, and where it is",
+        "| Loading controls on the same blot (Nature) | Yes: total protein and GAPDH, on the same membrane as the bands. |",
+        "| Whether the signal was linear with the amount loaded (JBC) | Not measured: no dilution series was loaded. |",
+        "| Splices marked with a line; no splicing between blots (Nature, JBC) | 1 dividing line drawn; strips never join membranes. |",
+        "| Antibodies with their catalogue, lot and RRID (JBC, EMBO) | Missing for GAPDH and PSA",
+    ] {
+        assert!(report.contains(part), "{part}\n\n{report}");
+    }
+    assert!(written.scripts.is_some(), "{written:?}");
+
     let profile: BlotProfile = client
         .call(Call::ReadBlotProfile {
             project: project.clone(),

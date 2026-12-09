@@ -701,6 +701,10 @@ pub(in super::super) fn compare(
         ImageGroupTest::MixedModel => format!(
             "A mixed model used field values with a random intercept for the sample, followed by Dunnett's comparisons of each group with {control}."
         ),
+        // A Western blot's choice; the image Guide never offers it.
+        ImageGroupTest::Fixed => format!(
+            "Each experiment was divided by its {control} sample, and each group's log ratios were tested against 0 with a one-sample t-test."
+        ),
     };
     if has_cells {
         save_figures(

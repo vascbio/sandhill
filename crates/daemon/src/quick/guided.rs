@@ -1073,7 +1073,8 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     analysis.report_file = Some(file.clone());
     let methods = (analysis.language == GuidedLanguage::Python
         || analysis.kind == GuidedKind::BulkAtacseq
-        || analysis.kind == GuidedKind::Rtqpcr)
+        || analysis.kind == GuidedKind::Rtqpcr
+        || analysis.kind == GuidedKind::WesternBlot)
         .then(|| report_methods(&analysis, &completed_steps(&analysis)).join("\n\n"))
         .filter(|text| !text.is_empty())
         .or_else(|| super::reads::summary::quick_methods(&analysis, &completed_steps(&analysis)));
@@ -1567,6 +1568,11 @@ pub(crate) fn report_text_in(
     if analysis.kind == GuidedKind::Rtqpcr {
         super::qpcr::report::sections(analysis, &mut out);
     }
+    // Western blot: the warnings that stay, the blot for a figure, the
+    // uncropped blots and what journals ask.
+    if analysis.kind == GuidedKind::WesternBlot {
+        super::blots::report::sections(analysis, &mut out);
+    }
     let methods = methods_with(analysis, &done, compared);
     if !methods.is_empty() {
         out.push_str(&format!("## Methods\n\n{}\n\n", methods.join("\n\n")));
@@ -1651,7 +1657,10 @@ fn placed_step(
         code(out, lines);
     }
     // RT-qPCR's tables are tab-separated.
-    let tsv = |file: &str| analysis.kind == GuidedKind::Rtqpcr && file.ends_with(".tsv");
+    let tsv = |file: &str| {
+        matches!(analysis.kind, GuidedKind::Rtqpcr | GuidedKind::WesternBlot)
+            && file.ends_with(".tsv")
+    };
     let tables = step.outputs.iter().filter(|file| {
         (file.ends_with(".csv") || tsv(file))
             && !file.ends_with("_normalized.csv")
@@ -1828,6 +1837,10 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
     // RT-qPCR: the plates' paragraph, from the record.
     if analysis.kind == GuidedKind::Rtqpcr {
         methods.extend(super::qpcr::report::methods(analysis));
+    }
+    // A Western blot: the pictures' paragraph, from the record.
+    if analysis.kind == GuidedKind::WesternBlot {
+        methods.extend(super::blots::report::methods(analysis));
     }
     methods.extend(super::reads::summary::methods(analysis, done));
     if analysis.language == GuidedLanguage::Python {
@@ -2123,6 +2136,11 @@ pub(super) fn explanation(
     let atac = kind == GuidedKind::BulkAtacseq;
     if kind == GuidedKind::Rtqpcr
         && let Some(text) = super::qpcr::report::explanation(id)
+    {
+        return text;
+    }
+    if kind == GuidedKind::WesternBlot
+        && let Some(text) = super::blots::report::explanation(id)
     {
         return text;
     }

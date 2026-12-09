@@ -4825,3 +4825,210 @@ async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
     client.shutdown(&session).await.unwrap();
     daemon.kill().await.unwrap();
 }
+
+/// A Western blot's Normalise figure and Compare groups in a real R
+/// session (`docs/design/western-qpcr-plan.md`, phase 4): the loading
+/// figure saved under Normalise's name, the blots' tests written to
+/// `results/blots/compare.tsv` by the daemon's path, and the proteins'
+/// figure with each blot on one scale. Packages as RT-qPCR's test: never
+/// Juanjose's; skips without IRkernel, ggplot2 or emmeans.
+#[tokio::test]
+async fn a_western_blot_normalises_and_compares_in_a_real_r_session() {
+    use sandhill_proto::{
+        BLOTS_COMPARE, BLOTS_LOADING, BLOTS_SAMPLES, GUIDED_RECORD, GuidedAnalysis, GuidedKind,
+        GuidedLanguage, GuidedStep, ImageComparison, QpcrCompareSettings, QpcrPlotSettings,
+        QuickPlot, QuickRequest, QuickResult, QuickSettings,
+    };
+    let dir = common::tempdir().unwrap();
+    let Some(found) = TestR::find(dir.path(), "Western blot's Compare groups").await else {
+        return;
+    };
+    let empty = dir.path().join("no-user-library");
+    fs::create_dir(&empty).unwrap();
+    let r = TestR {
+        user_libs: empty.clone().into_os_string(),
+        site_libs: Some(empty.into_os_string()),
+        ..found
+    };
+    let missing = r
+        .missing(&["IRkernel", "ggplot2", "emmeans", "jsonlite"])
+        .await;
+    if !missing.is_empty() {
+        eprintln!(
+            "skipping Western blot's Compare groups: R lacks {}",
+            missing.join(", ")
+        );
+        return;
+    }
+    let project = dir.path().join("project");
+    fs::create_dir_all(project.join(".sandhill")).unwrap();
+    fs::create_dir_all(project.join("results/blots")).unwrap();
+    let analysis = GuidedAnalysis {
+        version: 1,
+        kind: GuidedKind::WesternBlot,
+        language: GuidedLanguage::R,
+        name: "Made-up blots".into(),
+        inputs: Vec::new(),
+        reads: None,
+        imaging: None,
+        qpcr: None,
+        blots: Some(Box::default()),
+        geo_symbol_package: None,
+        steps: GuidedKind::WesternBlot
+            .steps()
+            .iter()
+            .map(|id| GuidedStep::new(*id))
+            .collect(),
+        report_file: None,
+        report_sha256: None,
+        design: None,
+        figure_colours: None,
+    };
+    fs::write(
+        project.join(GUIDED_RECORD),
+        serde_json::to_string(&analysis).unwrap(),
+    )
+    .unwrap();
+    // Two blots, each one experiment, with its own level: PSA 8 times
+    // higher with R1881 on both. No species.
+    let mut table =
+        String::from("sample\tgroup\tblock\tblot\ttarget\trelative_log2\tlanes\tdivided_by\n");
+    let mut loading = String::from(
+        "membrane\tlane\tsample\tgroup\ttotal\ttotal_share\thousekeeping\thousekeeping_volume\thousekeeping_share\thousekeeping_saturated\tflattened\n",
+    );
+    for (i, (sample, group, blot, value)) in [
+        ("V1", "Vehicle", 1, -5.0),
+        ("R1", "R1881", 1, -2.0),
+        ("V2", "Vehicle", 1, -5.1),
+        ("R2", "R1881", 1, -2.1),
+        ("V3", "Vehicle", 2, -2.0),
+        ("R3", "R1881", 2, 1.1),
+        ("V4", "Vehicle", 2, -1.9),
+        ("R4", "R1881", 2, 0.9),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        table.push_str(&format!(
+            "{sample}\t{group}\t{}\tblot {blot}\tPSA\t{value}\t1\ttotal protein\n",
+            i / 2 + 1
+        ));
+        loading.push_str(&format!(
+            "{blot}\t{}\t{sample}\t{group}\t{}\t{}\t\t\t\tfalse\tfalse\n",
+            i % 4 + 1,
+            40000 + i * 500,
+            1.0 + (i as f64 - 3.5) * 0.02
+        ));
+    }
+    fs::write(project.join(BLOTS_SAMPLES), table).unwrap();
+    fs::write(project.join(BLOTS_LOADING), loading).unwrap();
+    let (mut daemon, client) = r.start(dir.path()).await;
+    let folder = project.to_str().unwrap().to_string();
+    client.trust_folder(&folder).await.unwrap();
+    let session = client.start_session("ir", Some(&folder)).await.unwrap().id;
+    let run = |request: QuickRequest, step: GuidedStepId| {
+        client.call::<QuickResult>(Call::QuickRun {
+            session: session.clone(),
+            project: folder.clone(),
+            request,
+            guided_step: Some(step),
+        })
+    };
+    let levels = vec!["Vehicle".to_string(), "R1881".to_string()];
+    let settings = |measure: bool, tests: Option<&str>| {
+        Box::new(QuickSettings {
+            group_levels: levels.clone(),
+            groups: vec![
+                ("V1".into(), "Vehicle".into()),
+                ("R1".into(), "R1881".into()),
+            ],
+            qpcr: Some(Box::new(QpcrPlotSettings {
+                reference: Some("Vehicle".into()),
+                tests: tests.map(str::to_owned),
+                measure: measure.then(|| "Band ÷ total protein".to_string()),
+                ..QpcrPlotSettings::default()
+            })),
+            ..QuickSettings::default()
+        })
+    };
+    run(
+        QuickRequest::Load {
+            file: BLOTS_LOADING.into(),
+            sheet: None,
+            name: "blot_loading".into(),
+        },
+        GuidedStepId::Normalise,
+    )
+    .await
+    .unwrap();
+    let drawn = run(
+        QuickRequest::Plot {
+            plot: QuickPlot::BlotLoading,
+            table: "blot_loading".into(),
+            settings: settings(false, None),
+            output: None,
+        },
+        GuidedStepId::Normalise,
+    )
+    .await
+    .unwrap();
+    assert!(drawn.problem.is_none(), "{:?}", drawn.problem);
+    let figure = drawn.figures.first().expect("the loading figure");
+    assert_eq!(figure.file, "results/figures/normalise-loading.png");
+    assert_png(&project, &figure.file);
+    run(
+        QuickRequest::Load {
+            file: BLOTS_SAMPLES.into(),
+            sheet: None,
+            name: "blot_samples".into(),
+        },
+        GuidedStepId::CompareGroups,
+    )
+    .await
+    .unwrap();
+    let compared = run(
+        QuickRequest::QpcrCompare {
+            table: "blot_samples".into(),
+            settings: Box::new(QpcrCompareSettings {
+                output: "blot_compare".into(),
+                file: String::new(),
+                comparison: ImageComparison {
+                    reference: Some("Vehicle".into()),
+                    test: sandhill_proto::ImageGroupTest::Blocked,
+                    ..ImageComparison::default()
+                },
+                group_levels: levels.clone(),
+                blots: true,
+            }),
+        },
+        GuidedStepId::CompareGroups,
+    )
+    .await
+    .unwrap();
+    assert!(
+        compared
+            .sentence
+            .as_deref()
+            .is_some_and(|s| s.starts_with("PSA is 7.9 times Vehicle with R1881 (95% interval 6.8 to 9.0, p < 0.0001). 4 experiments in each group")),
+        "{:?}",
+        compared.sentence
+    );
+    assert_eq!(compared.facts["rows"][0]["test"], "Blocked ANOVA, Dunnett");
+    assert!(project.join(BLOTS_COMPARE).is_file());
+    assert!(project.join("results/blots/prism/PSA.csv").is_file());
+    let drawn = run(
+        QuickRequest::Plot {
+            plot: QuickPlot::QpcrByGroup,
+            table: "blot_samples".into(),
+            settings: settings(true, Some("blot_compare")),
+            output: None,
+        },
+        GuidedStepId::CompareGroups,
+    )
+    .await
+    .unwrap();
+    assert!(drawn.problem.is_none(), "{:?}", drawn.problem);
+    assert_png(&project, &drawn.figures[0].file);
+    client.shutdown(&session).await.unwrap();
+    daemon.kill().await.unwrap();
+}
