@@ -345,7 +345,11 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 bail!("Choose the samples' table and a name for the fold changes.");
             }
             let mut settings = settings.clone();
-            settings.file = full(sandhill_proto::QPCR_FOLD_CHANGES)?;
+            settings.file = full(if settings.blots {
+                sandhill_proto::BLOTS_COMPARE
+            } else {
+                sandhill_proto::QPCR_FOLD_CHANGES
+            })?;
             QuickRequest::QpcrCompare {
                 table: table.clone(),
                 settings,
@@ -1045,7 +1049,12 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
     }
     // RT-qPCR's fold changes are written where the analysis keeps them.
     if let QuickRequest::QpcrCompare { settings, .. } = &mut request {
-        settings.file = sandhill_proto::QPCR_FOLD_CHANGES.into();
+        settings.file = if settings.blots {
+            sandhill_proto::BLOTS_COMPARE
+        } else {
+            sandhill_proto::QPCR_FOLD_CHANGES
+        }
+        .into();
         return Ok(request);
     }
     if let QuickRequest::Enrich { settings, .. } = &mut request
@@ -1305,6 +1314,18 @@ pub(crate) fn figure_target(
                 _ => return Ok(None),
             };
             ("reference-genes", Some(info))
+        }
+        // Western blot (western-qpcr-plan, section 6).
+        (Step::Normalise, QuickRequest::Plot { plot, .. }) => {
+            let info = match plot {
+                Plot::BlotLoading => ("loading", "The loading control in each lane"),
+                Plot::BlotHousekeeping => (
+                    "housekeeping-against-total",
+                    "The housekeeping protein against total protein",
+                ),
+                _ => return Ok(None),
+            };
+            ("normalise", Some(info))
         }
         (Step::CompareGroups, QuickRequest::Plot { plot, .. }) => {
             let info = match plot {
@@ -2326,6 +2347,8 @@ pub fn sentence(plot: QuickPlot, settings: &QuickSettings, facts: &Value) -> Opt
         | QuickPlot::QpcrStability
         | QuickPlot::QpcrByGroup
         | QuickPlot::QpcrFoldChanges => return None,
+        // Western blot's Normalise: its checks say what they show.
+        QuickPlot::BlotLoading | QuickPlot::BlotHousekeeping => return None,
         QuickPlot::EnrichmentDot
         | QuickPlot::EnrichmentBar
         | QuickPlot::GseaVolcano

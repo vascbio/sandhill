@@ -919,6 +919,13 @@ pub enum QuickPlot {
     QpcrByGroup,
     /// Compare groups: every fold change with its interval.
     QpcrFoldChanges,
+    // Western blot's Normalise (section 6), drawn by
+    // `assets/quick/blots.R` from `results/blots/loading.tsv`.
+    /// The loading control in each lane, as a share of its membrane's
+    /// average lane, by group.
+    BlotLoading,
+    /// The housekeeping protein against total protein, lane by lane.
+    BlotHousekeeping,
 }
 
 /// Everything a template reads. Column names refer to `table`; the app

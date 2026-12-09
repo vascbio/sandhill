@@ -177,6 +177,10 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
         QuickPlot::QpcrFoldChanges => &[O::Colours, O::TextSize, O::Title],
         QuickPlot::QpcrReferenceCq => &[O::Colours, O::TextSize],
         QuickPlot::QpcrStability => &[O::TextSize],
+        // Western blot's Normalise (western-qpcr-plan, section 6).
+        QuickPlot::BlotLoading | QuickPlot::BlotHousekeeping => {
+            &[O::Colours, O::TextSize, O::Title]
+        }
         _ => return None,
     })
 }
@@ -321,6 +325,8 @@ pub fn shows_groups(plot: QuickPlot) -> bool {
             | QuickPlot::QpcrReferenceCq
             | QuickPlot::QpcrByGroup
             | QuickPlot::QpcrFoldChanges
+            | QuickPlot::BlotLoading
+            | QuickPlot::BlotHousekeeping
     )
 }
 

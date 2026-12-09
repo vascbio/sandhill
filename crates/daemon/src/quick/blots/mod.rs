@@ -5,7 +5,9 @@
 //! imager's own pictures, the lanes and the bands. Every coordinate is in
 //! the original picture's pixels; the pictures shown are for looking only.
 
+mod figure;
 mod names;
+mod normalise;
 mod record;
 #[cfg(test)]
 mod tests;
@@ -26,6 +28,8 @@ use serde_json::Value;
 
 use super::guided;
 
+pub(crate) use figure::make_figure;
+pub(crate) use normalise::save_normalise;
 pub(crate) use record::{
     add_pictures, find_lanes, measure_bands, read_profile, read_project, save_blots, save_lanes,
     save_samples,

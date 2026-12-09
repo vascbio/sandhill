@@ -18,6 +18,21 @@ pub const BLOTS_LANES: &str = "results/blots/lanes.tsv";
 pub const BLOTS_BANDS: &str = "results/blots/bands.tsv";
 /// Your samples' table.
 pub const BLOTS_SAMPLE_GROUPS: &str = "results/blots/sample-groups.tsv";
+/// Normalise: one row for each lane and protein, its band, its loading
+/// control and the two divided.
+pub const BLOTS_NORMALISED: &str = "results/blots/normalised.tsv";
+/// Normalise: one row for each lane, its loading control's numbers, for
+/// the step's two figures.
+pub const BLOTS_LOADING: &str = "results/blots/loading.tsv";
+/// One value for each sample and protein (log2), what Compare groups
+/// tests; lanes of one sample are averaged first.
+pub const BLOTS_SAMPLES: &str = "results/blots/samples.tsv";
+/// Compare groups' fold changes.
+pub const BLOTS_COMPARE: &str = "results/blots/compare.tsv";
+/// The blot for a figure: `blot-figure.png`, `.pdf` and `.tif`.
+pub const BLOTS_FIGURE_DIR: &str = "results/figures/blot";
+/// The uncropped blots: one PDF and the list of original files.
+pub const BLOTS_UNCROPPED_DIR: &str = "results/figures/uncropped";
 /// Each lane's profile and background, for the Bands step's chart.
 pub const BLOTS_PROFILES: &str = ".sandhill/blots/profiles.json";
 
@@ -356,6 +371,253 @@ pub struct GuidedBlots {
     pub radius: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub band_checks: Vec<GuidedCheck>,
+    /// Normalise (phase 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normalise: Option<BlotNormalise>,
+    /// The blot for a figure and the uncropped blots (phase 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figure: Option<BlotFigure>,
+}
+
+/// What each band is divided by (question 8).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BlotDivide {
+    /// A stain of everything in the lane.
+    #[default]
+    Total,
+    /// One housekeeping protein, by its name.
+    Protein(String),
+    /// Nothing: each band as measured.
+    Nothing,
+}
+
+impl BlotDivide {
+    /// "total protein", "GAPDH", "nothing".
+    pub fn label(&self) -> String {
+        match self {
+            Self::Total => "total protein".into(),
+            Self::Protein(p) => p.clone(),
+            Self::Nothing => "nothing".into(),
+        }
+    }
+}
+
+/// How Normalise's table shows each protein.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BlotShow {
+    /// The reference group's samples average 1.
+    #[default]
+    FoldOfReference,
+    /// Band ÷ loading control, as it is.
+    AsMeasured,
+}
+
+/// One lane and protein after Normalise.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlotNormalised {
+    pub membrane: u32,
+    pub lane: u32,
+    pub sample: String,
+    pub group: String,
+    pub protein: String,
+    pub picture: String,
+    pub band: u32,
+    pub volume: f64,
+    /// What it was divided by: total protein, a housekeeping protein, or
+    /// its own total for a modified protein (phospho-AKT ÷ AKT).
+    pub divided_by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loading: Option<f64>,
+    /// Band ÷ loading control; none when either is missing or not above
+    /// its background.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ratio: Option<f64>,
+    /// The ratio as a fold of the reference group's samples.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fold: Option<f64>,
+    #[serde(default)]
+    pub saturated: bool,
+    #[serde(default)]
+    pub faint: bool,
+}
+
+/// One lane's loading control, for Normalise's figures.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlotLaneLoading {
+    pub membrane: u32,
+    pub lane: u32,
+    pub sample: String,
+    pub group: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<f64>,
+    /// Its share of the membrane's average lane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_share: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub housekeeping: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub housekeeping_share: Option<f64>,
+    #[serde(default)]
+    pub housekeeping_saturated: bool,
+    /// It stops rising where total protein still does.
+    #[serde(default)]
+    pub flattened: bool,
+}
+
+/// Normalise's answer (section 6).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlotNormalise {
+    pub divide: BlotDivide,
+    /// Sandhill's choice and why, in plain words.
+    pub suggested: BlotDivide,
+    #[serde(default)]
+    pub why: String,
+    #[serde(default)]
+    pub show: BlotShow,
+    /// The loading controls measured: total protein first, then the
+    /// housekeeping proteins.
+    #[serde(default)]
+    pub offered: Vec<BlotDivide>,
+    /// The group every other is measured against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// The proteins compared, in the table's order.
+    #[serde(default)]
+    pub proteins: Vec<String>,
+    pub rows: Vec<BlotNormalised>,
+    pub lanes: Vec<BlotLaneLoading>,
+    /// What Compare groups takes out between blots: `experiment` (Your
+    /// samples) or `membrane`, when there is more than one blot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocks: Option<String>,
+    /// More than one membrane holds samples.
+    #[serde(default)]
+    pub several: bool,
+    pub checks: Vec<GuidedCheck>,
+}
+
+/// The blot for a figure's choices (section 8; Options…).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlotFigureOptions {
+    /// The membrane cut from, when there are several: the first by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub membrane: Option<u32>,
+    /// The lanes shown, in their order; empty: every sample lane as on the
+    /// gel. A lane left out or moved draws a dividing line that stays.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lanes: Vec<u32>,
+    /// The proteins' strips from the top; empty: proteins of interest,
+    /// then the loading control.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proteins: Vec<String>,
+    /// A taller cut that takes in a marker band above and below.
+    #[serde(default)]
+    pub markers: bool,
+}
+
+/// One strip of the blot for a figure: where it was cut and its one
+/// linear display range, for the methods.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlotStrip {
+    pub protein: String,
+    pub picture: String,
+    pub top: f64,
+    pub bottom: f64,
+    pub low: f64,
+    pub high: f64,
+}
+
+/// What the blot for a figure and the uncropped blots wrote.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlotFigure {
+    #[serde(default)]
+    pub options: BlotFigureOptions,
+    pub membrane: u32,
+    /// `results/figures/blot/blot-figure.png` and its PDF and TIFF.
+    pub png: String,
+    pub pdf: String,
+    pub tiff: String,
+    pub strips: Vec<BlotStrip>,
+    /// A dividing line stands before each of these positions in the
+    /// figure (lanes that didn't sit side by side on the gel).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub splits: Vec<u32>,
+    /// One PDF with every whole picture, its lanes and the cuts boxed.
+    pub uncropped: String,
+    /// The original files with their SHA-256.
+    pub originals: String,
+}
+
+/// The proteins a picture's "shows" names, top to bottom: "HSP90, PTEN"
+/// names its two bands (phase 4, for pictures that hold two proteins).
+pub fn blot_protein_names(text: &str) -> Vec<String> {
+    text.split([',', ';'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Each band asked on a picture with its name, in the band numbers' order:
+/// the bands from the top take the picture's names in turn; with one name,
+/// or past the names, a band is the picture's name and its number.
+pub fn blot_band_names(blots: &GuidedBlots, picture: &str) -> Vec<(u32, String)> {
+    let Some(p) = blots.pictures.iter().find(|p| p.id == picture) else {
+        return Vec::new();
+    };
+    let shown = p.protein.clone().unwrap_or_else(|| {
+        let file = p.file.rsplit('/').next().unwrap_or(&p.file);
+        file.rsplit_once('.')
+            .map_or(file, |(stem, _)| stem)
+            .to_string()
+    });
+    let names = blot_protein_names(&shown);
+    // The rows each band was asked at, else measured at.
+    let mut rows: Vec<(u32, f64)> = Vec::new();
+    for a in blots.asks.iter().filter(|a| a.picture == picture) {
+        if !rows.iter().any(|(b, _)| *b == a.band) {
+            rows.push((a.band, a.row));
+        }
+    }
+    for b in blots.bands.iter().filter(|b| b.picture == picture) {
+        if !rows.iter().any(|(x, _)| *x == b.band) {
+            rows.push((b.band, b.peak));
+        }
+    }
+    rows.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+    let many = rows.len() > 1;
+    let mut out: Vec<(u32, String)> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, (band, _))| {
+            let name = if names.len() > 1 && i < names.len() {
+                names[i].clone()
+            } else if many {
+                format!("{shown} {}", band + 1)
+            } else {
+                shown.clone()
+            };
+            (*band, name)
+        })
+        .collect();
+    out.sort_by_key(|(band, _)| *band);
+    out
+}
+
+/// A housekeeping protein by its name ("β-actin", "Hsp90", "GAPDH").
+pub fn blot_housekeeping(name: &str) -> bool {
+    let squeezed: String = name
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_uppercase()
+        .replace('Β', "B");
+    ["GAPDH", "ACTIN", "TUBULIN", "HSP90", "VINCULIN", "LAMINB1"]
+        .iter()
+        .any(|h| squeezed.contains(h))
+        || BLOT_HOUSEKEEPING.contains(&squeezed.as_str())
 }
 
 /// The housekeeping proteins named on blots, guessed from a picture's

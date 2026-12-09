@@ -2293,6 +2293,28 @@ pub enum Call {
         picture: String,
         lane: u32,
     },
+    /// Normalise: what each band is divided by and how its table shows
+    /// it (none: as it was, else Sandhill's), and Continue (`confirm`),
+    /// which writes the samples' table Compare groups tests. Returns
+    /// [GuidedBlots].
+    SaveBlotNormalise {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        divide: Option<BlotDivide>,
+        #[serde(default)]
+        show: Option<BlotShow>,
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// The blot for a figure and the uncropped blots, cut from the
+    /// imager's own pictures (section 8). Returns [GuidedBlots].
+    MakeBlotFigure {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        options: BlotFigureOptions,
+    },
     FindImages {
         folder: String,
     },

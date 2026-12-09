@@ -4774,6 +4774,7 @@ async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
                 ..ImageComparison::default()
             },
             group_levels: levels.clone(),
+            blots: false,
         }),
     })
     .await
@@ -4807,6 +4808,7 @@ async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
             qpcr: Some(Box::new(QpcrPlotSettings {
                 reference: Some("Vehicle".into()),
                 tests: Some("qpcr_fold_changes".into()),
+                ..QpcrPlotSettings::default()
             })),
             ..QuickSettings::default()
         }),

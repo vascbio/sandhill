@@ -110,7 +110,7 @@ struct TotalRow {
 
 // ---- The record ----------------------------------------------------------------
 
-fn read_analysis(project: &Path) -> Result<GuidedAnalysis> {
+pub(super) fn read_analysis(project: &Path) -> Result<GuidedAnalysis> {
     let analysis = guided::read(project)?;
     ensure!(
         analysis.kind == GuidedKind::WesternBlot && analysis.blots.is_some(),
@@ -119,11 +119,11 @@ fn read_analysis(project: &Path) -> Result<GuidedAnalysis> {
     Ok(analysis)
 }
 
-fn blots_mut(analysis: &mut GuidedAnalysis) -> &mut GuidedBlots {
+pub(super) fn blots_mut(analysis: &mut GuidedAnalysis) -> &mut GuidedBlots {
     analysis.blots.as_mut().expect("read Western blot analysis")
 }
 
-fn revision(analysis: &GuidedAnalysis, expected: u64) -> Result<()> {
+pub(super) fn revision(analysis: &GuidedAnalysis, expected: u64) -> Result<()> {
     ensure!(
         analysis
             .blots
@@ -134,7 +134,7 @@ fn revision(analysis: &GuidedAnalysis, expected: u64) -> Result<()> {
     Ok(())
 }
 
-fn index(analysis: &GuidedAnalysis, id: GuidedStepId) -> Result<usize> {
+pub(super) fn index(analysis: &GuidedAnalysis, id: GuidedStepId) -> Result<usize> {
     analysis
         .steps
         .iter()
@@ -142,7 +142,7 @@ fn index(analysis: &GuidedAnalysis, id: GuidedStepId) -> Result<usize> {
         .with_context(|| format!("This analysis has no {} step.", id.label()))
 }
 
-fn done(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+pub(super) fn done(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
     analysis
         .steps
         .iter()
@@ -150,7 +150,7 @@ fn done(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
         .is_some_and(|s| matches!(s.status, GuidedStatus::Done | GuidedStatus::Warning))
 }
 
-fn downstream(analysis: &mut GuidedAnalysis, at: usize) {
+pub(super) fn downstream(analysis: &mut GuidedAnalysis, at: usize) {
     for step in &mut analysis.steps[at + 1..] {
         if step.status != GuidedStatus::NotRun {
             step.status = GuidedStatus::OutOfDate;
@@ -158,13 +158,13 @@ fn downstream(analysis: &mut GuidedAnalysis, at: usize) {
     }
 }
 
-fn advance(project: &Path, mut analysis: GuidedAnalysis) -> Result<GuidedBlots> {
+pub(super) fn advance(project: &Path, mut analysis: GuidedAnalysis) -> Result<GuidedBlots> {
     blots_mut(&mut analysis).revision += 1;
     guided::save_record(project, &analysis)?;
     Ok(*analysis.blots.expect("read Western blot analysis"))
 }
 
-fn and_list(items: &[String]) -> String {
+pub(super) fn and_list(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
@@ -173,7 +173,7 @@ fn and_list(items: &[String]) -> String {
     }
 }
 
-fn thousands(n: u64) -> String {
+pub(super) fn thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -185,7 +185,7 @@ fn thousands(n: u64) -> String {
     out
 }
 
-fn number_word(n: usize) -> String {
+pub(super) fn number_word(n: usize) -> String {
     match n {
         1 => "one".into(),
         2 => "two".into(),
@@ -195,7 +195,7 @@ fn number_word(n: usize) -> String {
     }
 }
 
-fn check(outcome: GuidedOutcome, text: impl Into<String>) -> GuidedCheck {
+pub(super) fn check(outcome: GuidedOutcome, text: impl Into<String>) -> GuidedCheck {
     GuidedCheck {
         outcome,
         text: text.into(),
@@ -203,7 +203,7 @@ fn check(outcome: GuidedOutcome, text: impl Into<String>) -> GuidedCheck {
 }
 
 /// Lanes "5 to 7", "2 and 4", "3".
-fn lanes_words(lanes: &[u32]) -> String {
+pub(super) fn lanes_words(lanes: &[u32]) -> String {
     let mut sorted: Vec<u32> = lanes.iter().map(|l| l + 1).collect();
     sorted.sort_unstable();
     sorted.dedup();
@@ -222,7 +222,7 @@ fn lanes_words(lanes: &[u32]) -> String {
 
 // ---- Reading ---------------------------------------------------------------------
 
-fn picture_name(p: &BlotPicture) -> String {
+pub(super) fn picture_name(p: &BlotPicture) -> String {
     p.protein
         .clone()
         .unwrap_or_else(|| p.file.rsplit('/').next().unwrap_or(&p.file).to_string())
@@ -435,7 +435,7 @@ fn apply(blots: &mut GuidedBlots) {
 }
 
 /// Whether a picture's numbers are measured.
-fn measured(blots: &GuidedBlots, p: &BlotPicture) -> bool {
+pub(super) fn measured(blots: &GuidedBlots, p: &BlotPicture) -> bool {
     matches!(
         p.role,
         BlotRole::Interest | BlotRole::LoadingProtein | BlotRole::LoadingTotal
@@ -785,8 +785,13 @@ fn band_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
             ));
         }
         let asked: BTreeSet<u32> = bands.iter().map(|b| b.band).collect();
+        let names = sandhill_proto::blot_band_names(blots, &p.id);
         if !asked.is_empty() {
             for band in &asked {
+                let name = names
+                    .iter()
+                    .find(|(b, _)| b == band)
+                    .map_or_else(|| name.clone(), |(_, n)| n.clone());
                 let of: Vec<&&BlotBand> = bands.iter().filter(|b| b.band == *band).collect();
                 let kda = of.iter().filter_map(|b| b.kda).collect::<Vec<_>>();
                 let size = if kda.is_empty() {
@@ -838,7 +843,7 @@ fn band_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
 
 // ---- Tables ----------------------------------------------------------------------
 
-fn tsv(value: &str) -> String {
+pub(super) fn tsv(value: &str) -> String {
     value
         .chars()
         .map(|c| {
@@ -851,7 +856,12 @@ fn tsv(value: &str) -> String {
         .collect()
 }
 
-fn write_table(project: &Path, file: &str, headers: &[&str], rows: Vec<Vec<String>>) -> Result<()> {
+pub(super) fn write_table(
+    project: &Path,
+    file: &str,
+    headers: &[&str],
+    rows: Vec<Vec<String>>,
+) -> Result<()> {
     let mut text = headers.join("\t");
     text.push('\n');
     for row in rows {
@@ -865,7 +875,7 @@ fn write_table(project: &Path, file: &str, headers: &[&str], rows: Vec<Vec<Strin
     crate::files::write_atomic(&path, text.as_bytes())
 }
 
-fn num(x: f64) -> String {
+pub(super) fn num(x: f64) -> String {
     format!("{x}")
 }
 
@@ -962,13 +972,19 @@ fn write_bands(project: &Path, blots: &GuidedBlots) -> Result<()> {
             .map(picture_name)
             .unwrap_or_default()
     };
+    let band_name = |picture: &str, band: u32| -> String {
+        sandhill_proto::blot_band_names(blots, picture)
+            .into_iter()
+            .find(|(b, _)| *b == band)
+            .map_or_else(|| shows(picture), |(_, name)| name)
+    };
     let mut rows: Vec<Vec<String>> = blots
         .bands
         .iter()
         .map(|b| {
             vec![
                 b.picture.clone(),
-                shows(&b.picture),
+                band_name(&b.picture, b.band),
                 (b.band + 1).to_string(),
                 (b.lane + 1).to_string(),
                 sample(&b.picture, b.lane),
@@ -1879,11 +1895,11 @@ pub(crate) fn measure_bands(
     write_bands(project, blots)?;
     let checks = blots.band_checks.clone();
     let proteins: BTreeSet<String> = blots
-        .bands
+        .pictures
         .iter()
-        .filter_map(|b| blots.pictures.iter().find(|p| p.id == b.picture))
         .filter(|p| p.role != BlotRole::LoadingTotal)
-        .map(picture_name)
+        .flat_map(|p| sandhill_proto::blot_band_names(blots, &p.id))
+        .map(|(_, name)| name)
         .collect();
     let total = blots
         .pictures

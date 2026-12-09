@@ -612,6 +612,12 @@ pub struct QpcrCompareSettings {
     /// The groups in Your samples' order, the reference group's first.
     #[serde(default)]
     pub group_levels: Vec<String>,
+    /// A Western blot's samples (`results/blots/samples.tsv`): the same
+    /// tests in a blot's words, written to `results/blots/compare.tsv`,
+    /// with blocks that need every group on every blot and the fixed
+    /// point (section 7).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blots: bool,
 }
 
 /// What RT-qPCR's figures need beside their table.
@@ -623,6 +629,14 @@ pub struct QpcrPlotSettings {
     /// The fold changes' R name, for the p-values over each target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tests: Option<String>,
+    /// A Western blot's measure, "Band ÷ total protein": the axis says
+    /// it, and each blot is shown divided by its own average (section 7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<String>,
+    /// The fixed point: each blot divided by its control lanes, so the
+    /// reference group is 1 with no spread.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
 }
 
 /// The RT-qPCR record in `.sandhill/analysis.json`.

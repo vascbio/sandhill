@@ -439,6 +439,122 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
     assert!(bands_tsv.starts_with("picture\tshows\tband\tlane\tsample\tvolume\t"));
     assert_eq!(bands_tsv.lines().count(), 1 + 8 + 8 + 8);
 
+    // Normalise: total protein is suggested, since GAPDH ran out of range
+    // in lane 7; each PSA band is divided by its lane's total protein,
+    // and Vehicle's samples average 1.
+    let blots: GuidedBlots = client
+        .call(Call::SaveBlotNormalise {
+            project: project.clone(),
+            revision: blots.revision,
+            divide: None,
+            show: None,
+            confirm: false,
+        })
+        .await
+        .unwrap();
+    let n = blots.normalise.clone().unwrap();
+    assert_eq!(n.divide, BlotDivide::Total);
+    assert_eq!(n.suggested, BlotDivide::Total);
+    assert_eq!(n.why, "Suggested: GAPDH ran out of range in 1 lane.");
+    assert_eq!(
+        n.offered,
+        [BlotDivide::Total, BlotDivide::Protein("GAPDH".into())]
+    );
+    assert_eq!(n.proteins, ["PSA"]);
+    assert_eq!(n.reference.as_deref(), Some("Vehicle"));
+    assert_eq!(n.blocks.as_deref(), Some("experiment"));
+    assert!(!n.several);
+    assert_eq!(n.rows.len(), 8);
+    // PSA 1, 2, 3, 4 (twice) over total protein 1, 1.1, 0.9, 1, 1.05,
+    // 0.95, 1, 1.
+    let want = [
+        1.0,
+        2.0 / 1.1,
+        3.0 / 0.9,
+        4.0,
+        1.0 / 1.05,
+        2.0 / 0.95,
+        3.0,
+        4.0,
+    ];
+    let base = n.rows[0].ratio.unwrap();
+    for (row, want) in n.rows.iter().zip(want) {
+        let got = row.ratio.unwrap() / base;
+        assert!(
+            (got - want).abs() / want < 0.03,
+            "{row:?}: {got} against {want}"
+        );
+    }
+    let vehicle: f64 = want[..4].iter().map(|x: &f64| x.log2()).sum::<f64>() / 4.0;
+    let fold = n.rows[7].fold.unwrap();
+    let expected = 2f64.powf(4f64.log2() - vehicle);
+    assert!(
+        (fold - expected).abs() / expected < 0.03,
+        "{fold} against {expected}"
+    );
+    assert!(
+        n.checks[0]
+            .text
+            .starts_with("GAPDH holds pixels at the camera's top value in lane 7 (open circles)"),
+        "{:?}",
+        n.checks
+    );
+    assert!(n.checks.iter().any(|c| c.outcome == GuidedOutcome::Pass
+        && c.text == "Total protein differs by 10% at most between lanes: that is the unevenness dividing by it takes out."));
+    assert!(n.checks.iter().any(|c| c.text.starts_with(
+        "Total protein doesn't follow the groups: the two groups' lanes average within"
+    )));
+    let lane7 = n.lanes.iter().find(|l| l.lane == 6).unwrap();
+    assert!(lane7.housekeeping_saturated);
+    let samples_tsv = fs::read_to_string(Path::new(&project).join(BLOTS_SAMPLES)).unwrap();
+    let mut lines = samples_tsv.lines();
+    assert_eq!(
+        lines.next(),
+        Some("sample\tgroup\tblock\tblot\ttarget\trelative_log2\tlanes\tdivided_by")
+    );
+    let first: Vec<&str> = lines.next().unwrap().split('\t').collect();
+    assert_eq!(first[..5], ["Veh_1", "Vehicle", "1", "blot 1", "PSA"]);
+    assert_eq!(first[6..], ["1", "total protein"]);
+    assert_eq!(samples_tsv.lines().count(), 9);
+    let normalised = fs::read_to_string(Path::new(&project).join(BLOTS_NORMALISED)).unwrap();
+    assert!(normalised.starts_with("membrane\tlane\tsample\tgroup\texperiment\tprotein\t"));
+    let loading = fs::read_to_string(Path::new(&project).join(BLOTS_LOADING)).unwrap();
+    assert_eq!(loading.lines().count(), 9);
+    let analysis = read(&client, &project).await;
+    let step = analysis
+        .steps
+        .iter()
+        .find(|s| s.id == GuidedStepId::Normalise)
+        .unwrap();
+    assert_eq!(step.status, GuidedStatus::NotRun);
+    assert_eq!(
+        step.sentence.as_deref(),
+        Some("Normalised to total protein. 1 warning says why not GAPDH.")
+    );
+    // GAPDH chosen: its own saturated lane is said plainly, and lane 7
+    // reads high; Continue settles the step with its warning.
+    let blots: GuidedBlots = client
+        .call(Call::SaveBlotNormalise {
+            project: project.clone(),
+            revision: blots.revision,
+            divide: Some(BlotDivide::Protein("GAPDH".into())),
+            show: Some(BlotShow::AsMeasured),
+            confirm: true,
+        })
+        .await
+        .unwrap();
+    let n = blots.normalise.clone().unwrap();
+    assert_eq!(n.divide, BlotDivide::Protein("GAPDH".into()));
+    assert_eq!(n.show, BlotShow::AsMeasured);
+    assert!(n.checks[0].text.starts_with(
+        "GAPDH holds pixels at the camera's top value in lane 7: it stops rising there"
+    ));
+    let analysis = read(&client, &project).await;
+    assert_eq!(
+        status(&analysis, GuidedStepId::Normalise),
+        GuidedStatus::Warning
+    );
+
     let profile: BlotProfile = client
         .call(Call::ReadBlotProfile {
             project: project.clone(),

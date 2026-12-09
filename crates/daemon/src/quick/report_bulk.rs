@@ -1780,6 +1780,7 @@ mod tests {
                 qpcr: Some(Box::new(QpcrPlotSettings {
                     reference: Some("Vehicle".into()),
                     tests: tests.map(str::to_owned),
+                    ..QpcrPlotSettings::default()
                 })),
                 ..QuickSettings::default()
             })
@@ -1838,6 +1839,7 @@ mod tests {
                                     ..ImageComparison::default()
                                 },
                                 group_levels: levels.clone(),
+                                blots: false,
                             }),
                         },
                         QuickRequest::Plot {

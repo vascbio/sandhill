@@ -144,6 +144,34 @@ impl Daemon {
                 })
                 .await
             }
+            Call::SaveBlotNormalise {
+                project,
+                revision,
+                divide,
+                show,
+                confirm,
+            } => {
+                let project = self.reads_project(&project, "even out the loading").await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(blots::save_normalise(
+                        &project, revision, divide, show, confirm,
+                    )?)?)
+                })
+                .await
+            }
+            Call::MakeBlotFigure {
+                project,
+                revision,
+                options,
+            } => {
+                let project = self.reads_project(&project, "make the blot figure").await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(blots::make_figure(
+                        &project, revision, options,
+                    )?)?)
+                })
+                .await
+            }
             _ => unreachable!("not a Western blot call"),
         }
     }

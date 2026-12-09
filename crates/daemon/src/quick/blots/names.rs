@@ -49,7 +49,7 @@ pub(crate) fn exposure(file: &str) -> Option<f64> {
             };
             let factor = match unit.as_str() {
                 "s" | "sec" | "secs" | "second" | "seconds" => 1.0,
-                "min" | "mins" | "minute" | "minutes" | "m" => 60.0,
+                "min" | "mins" | "minute" | "minutes" | "m" | "mt" | "mts" => 60.0,
                 "ms" => 0.001,
                 _ => continue,
             };
