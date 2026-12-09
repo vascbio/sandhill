@@ -508,6 +508,7 @@ mod tests {
             reads: None,
             imaging: None,
             qpcr: None,
+            blots: None,
             geo_symbol_package: None,
             steps: vec![changed, report],
             report_file: None,

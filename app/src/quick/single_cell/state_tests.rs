@@ -36,6 +36,7 @@ fn analysis() -> impl Strategy<Value = GuidedAnalysis> {
             inputs: Vec::new(),
             imaging: None,
             qpcr: None,
+            blots: None,
             geo_symbol_package: None,
             steps: GuidedKind::SingleCell
                 .steps_in(language)

@@ -457,6 +457,7 @@ fn the_header_and_lines_name_every_reference_as_single_cell_does() {
         }),
         imaging: None,
         qpcr: None,
+        blots: None,
         geo_symbol_package: None,
         steps: Vec::new(),
         report_file: None,

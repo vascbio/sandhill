@@ -434,6 +434,7 @@ fn fibroblast_analysis(
         inputs: Vec::new(),
         imaging: None,
         qpcr: None,
+        blots: None,
         geo_symbol_package: None,
         steps: Vec::new(),
         report_file: None,

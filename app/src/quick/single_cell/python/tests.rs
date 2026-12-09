@@ -460,6 +460,7 @@ fn analysis(steps: Vec<GuidedStep>) -> GuidedAnalysis {
         inputs: Vec::new(),
         imaging: None,
         qpcr: None,
+        blots: None,
         geo_symbol_package: None,
         steps,
         report_file: None,

@@ -73,6 +73,12 @@ impl Workbench {
                 {
                     self.qpcr_open(&analysis);
                 }
+                if let Some(analysis) = self
+                    .guided_analysis()
+                    .filter(crate::quick::guided::blots::is_blots)
+                {
+                    self.blots_open(&analysis);
+                }
                 self.sc_fill_names();
                 if python {
                     self.py_check_references(None);

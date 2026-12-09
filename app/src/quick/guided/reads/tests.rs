@@ -947,6 +947,7 @@ fn counted_analysis(counts: Option<&str>, input: &str) -> sandhill_proto::Guided
         }),
         imaging: None,
         qpcr: None,
+        blots: None,
         geo_symbol_package: None,
         steps: Vec::new(),
         report_file: None,

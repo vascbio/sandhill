@@ -14,6 +14,7 @@
 //! `docs/design/ui/single-cell-python/screens-page.html`): each language
 //! with what it needs on this Mac, and how the two differ.
 
+pub mod blots;
 pub mod geo;
 pub mod images;
 pub mod plan;
@@ -54,6 +55,9 @@ pub enum Stage {
     /// Your plates: the folder of a PCR machine's exports and the device
     /// that holds it.
     Plates,
+    /// Your blots: the folder of an imager's pictures and the device that
+    /// holds it.
+    Blots,
     /// R or Python, for a single-cell analysis.
     Language,
     /// The experiment's inputs and an optional sample sheet.
@@ -73,6 +77,7 @@ impl Stage {
             "reads" => Stage::Reads,
             "images" => Stage::Images,
             "plates" => Stage::Plates,
+            "blots" => Stage::Blots,
             "language" => Stage::Language,
             "files" => Stage::Files,
             "place" => Stage::Place,
@@ -111,6 +116,8 @@ pub struct Setup {
     pub images: Signal<images::ImagesStart>,
     /// Your plates, for RT-qPCR.
     pub plates: Signal<qpcr::PlatesStart>,
+    /// Your blots, for a Western blot.
+    pub blots: Signal<blots::BlotsStart>,
     /// "What kind of data?" shows the second pill, Images, blots and
     /// qPCR; it opens on the pill last used (Q1016).
     pub bench: Signal<bool>,
@@ -161,6 +168,7 @@ pub fn setup() -> Setup {
                 reads: signal(reads::ReadsStart::default()),
                 images: signal(images::ImagesStart::default()),
                 plates: signal(qpcr::PlatesStart::default()),
+                blots: signal(blots::BlotsStart::default()),
                 bench: signal(false),
                 planning: signal(false),
                 plan_host: signal(LOCAL.to_string()),
@@ -178,6 +186,7 @@ impl Setup {
             GuidedKind::BulkAtacseq
             | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
+            | GuidedKind::WesternBlot
             | GuidedKind::Rtqpcr => Vec::new(),
         }
     }
@@ -189,6 +198,7 @@ impl Setup {
             GuidedKind::BulkAtacseq
             | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
+            | GuidedKind::WesternBlot
             | GuidedKind::Rtqpcr => false,
         }
     }
@@ -226,6 +236,8 @@ impl Setup {
                 Stage::Images
             } else if kind == GuidedKind::Rtqpcr {
                 Stage::Plates
+            } else if kind == GuidedKind::WesternBlot {
+                Stage::Blots
             } else {
                 Stage::From
             });
@@ -285,6 +297,10 @@ impl Setup {
         self.kind.get() == GuidedKind::Rtqpcr
     }
 
+    pub(super) fn blots(&self) -> bool {
+        self.kind.get() == GuidedKind::WesternBlot
+    }
+
     /// The language the analysis is made in: a single-cell analysis's
     /// choice, else R.
     pub fn language_made(&self) -> GuidedLanguage {
@@ -294,6 +310,7 @@ impl Setup {
             | GuidedKind::BulkAtacseq
             | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
+            | GuidedKind::WesternBlot
             | GuidedKind::Rtqpcr => GuidedLanguage::R,
         }
     }
@@ -306,6 +323,7 @@ impl Setup {
             | GuidedKind::BulkAtacseq
             | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
+            | GuidedKind::WesternBlot
             | GuidedKind::Rtqpcr => Stage::From,
         }
     }
@@ -414,6 +432,12 @@ impl Setup {
                     ..qpcr::PlatesStart::default()
                 }
             });
+            self.blots.update(|r| {
+                *r = blots::BlotsStart {
+                    generation: r.generation + 1,
+                    ..blots::BlotsStart::default()
+                }
+            });
         });
     }
 }
@@ -473,6 +497,7 @@ fn place_for(kind: GuidedKind, first: &str) -> (Option<String>, String) {
         | GuidedKind::BulkAtacseq
         | GuidedKind::ChipCut
         | GuidedKind::Immunofluorescence
+        | GuidedKind::WesternBlot
         | GuidedKind::Rtqpcr => {
             let name = base_name(first);
             (
@@ -684,6 +709,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
             "chip" => GuidedKind::ChipCut,
             "imaging" => GuidedKind::Immunofluorescence,
             "rtqpcr" => GuidedKind::Rtqpcr,
+            "western-blot" => GuidedKind::WesternBlot,
             _ => return Err(format!("no kind {arg:?}")),
         }),
         "analysis-method" => s.choose_method(match arg {
@@ -750,6 +776,19 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
             _ => return Err(format!("analysis-pill sequencing|bench, not {arg:?}")),
         }),
         "analysis-plates-on" => qpcr::choose_host(arg.to_string()),
+        "analysis-blots-on" => blots::choose_host(arg.to_string()),
+        "analysis-blots-folder" => blots::take_folder(w, arg.to_string()),
+        "analysis-blots-state" => {
+            let r = s.blots.get_untracked();
+            return Ok(format!(
+                ": stage {:?}, host {}, folder {:?}, looking {}, found {:?}",
+                s.stage.get_untracked(),
+                r.host,
+                r.folder,
+                r.looking,
+                r.found_lines(),
+            ));
+        }
         "analysis-plates-folder" => qpcr::take_folder(w, arg.to_string()),
         "analysis-plates-state" => {
             let r = s.plates.get_untracked();
@@ -780,6 +819,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         }
         "analysis-continue" if s.stage.get_untracked() == Stage::Images => images::to_place(),
         "analysis-continue" if s.stage.get_untracked() == Stage::Plates => qpcr::to_place(),
+        "analysis-continue" if s.stage.get_untracked() == Stage::Blots => blots::to_place(),
         "analysis-continue" if s.stage.get_untracked() == Stage::Reads => reads::to_place(),
         "analysis-continue" => s.to_place(),
         "analysis-name" => s.name.set(arg.to_string()),
@@ -789,6 +829,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
             images::create(w)
         }
         "analysis-create" if s.kind.get_untracked() == GuidedKind::Rtqpcr => qpcr::create(w),
+        "analysis-create" if s.kind.get_untracked() == GuidedKind::WesternBlot => blots::create(w),
         "analysis-create" if s.from_fastq.get_untracked() => reads::create(w),
         "analysis-create" => w.analysis_create(),
         "analysis-geo" => geo::start(w),
@@ -950,9 +991,11 @@ pub fn page(w: &Welcome) -> AnyElement {
             Stage::Reads => reads::reads_page(w, page),
             Stage::Images => images::images_page(w, page),
             Stage::Plates => qpcr::plates_page(w, page),
+            Stage::Blots => blots::blots_page(w, page),
             Stage::Files => files(w, page),
             Stage::Place if s.imaging() => images::place_page(w, page),
             Stage::Place if s.qpcr() => qpcr::place_page(w, page),
+            Stage::Place if s.blots() => blots::place_page(w, page),
             Stage::Place if s.from_fastq.get() => reads::place_page(w, page),
             Stage::Place => place(w, page),
         }
@@ -986,6 +1029,11 @@ fn kinds(mut page: View, choose: impl Fn(GuidedKind) + Clone + 'static) -> View 
                     GuidedKind::Immunofluorescence,
                     "analysis-immunofluorescence",
                     images::KIND_LINE,
+                ),
+                (
+                    GuidedKind::WesternBlot,
+                    "analysis-western-blot",
+                    blots::KIND_LINE,
                 ),
                 (GuidedKind::Rtqpcr, "analysis-rtqpcr", qpcr::KIND_LINE),
             ]
@@ -1682,9 +1730,11 @@ mod tests {
         let row = |name| text.iter().position(|s| *s == name).unwrap();
         assert!(row("What kind of data?") < row(SEQUENCING));
         assert!(row(BENCH) < row("Immunofluorescence images"));
-        assert!(row("Immunofluorescence images") < row("RT-qPCR"));
+        assert!(row("Immunofluorescence images") < row("Western blot"));
+        assert!(row("Western blot") < row("RT-qPCR"));
         assert!(!text.contains(&"Bulk RNA-seq"));
         assert!(text.contains(&images::KIND_LINE));
+        assert!(text.contains(&blots::KIND_LINE));
         assert!(text.contains(&qpcr::KIND_LINE));
         app.press("id:analysis-immunofluorescence").unwrap();
         app.wait_for_within("text:Images · R · FASTQ false", limit)
@@ -1703,6 +1753,22 @@ mod tests {
         app.wait_for_within("id:analysis-rtqpcr", limit).unwrap();
         app.press("id:analysis-rtqpcr").unwrap();
         app.wait_for_within("text:Plates · R · FASTQ false", limit)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_western_blot_asks_for_the_blots_in_r() {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtacKind>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.), px(500.));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        app.wait_for_within("id:analysis-atac", limit).unwrap();
+        app.press(&format!("text:{BENCH}")).unwrap();
+        app.wait_for_within("id:analysis-western-blot", limit)
+            .unwrap();
+        app.press("id:analysis-western-blot").unwrap();
+        app.wait_for_within("text:Blots · R · FASTQ false", limit)
             .unwrap();
     }
 

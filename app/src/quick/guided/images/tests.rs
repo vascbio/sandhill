@@ -156,6 +156,7 @@ fn analysis(imaging: &GuidedImaging, confirmed: bool) -> GuidedAnalysis {
         reads: None,
         imaging: Some(Box::new(imaging.clone())),
         qpcr: None,
+        blots: None,
         geo_symbol_package: None,
         steps,
         report_file: None,

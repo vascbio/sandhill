@@ -41,6 +41,7 @@ fn analysis() -> impl Strategy<Value = GuidedAnalysis> {
             inputs: Vec::new(),
             imaging: None,
             qpcr: None,
+            blots: None,
             geo_symbol_package: None,
             steps: kind
                 .steps_in(language)
@@ -233,6 +234,7 @@ figure_colours: None,
             inputs: Vec::new(),
             imaging: None,
             qpcr: None,
+            blots: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()

@@ -60,6 +60,8 @@ pub struct Guide {
     pub images: Signal<crate::quick::guided::images::ImagesGuide>,
     /// The RT-qPCR steps: the record, the answers being made.
     pub qpcr: Signal<crate::quick::guided::qpcr::QpcrGuide>,
+    /// The Western blot steps: the record, the answers being made.
+    pub blots: Signal<crate::quick::guided::blots::BlotsGuide>,
     /// Experiment design: the answers being typed and their suggestions.
     pub design: Signal<crate::quick::guided::design::DesignGuide>,
     /// A group's name as typed in Experiment design.
@@ -95,6 +97,7 @@ impl Guide {
             reads_cells_loaded: signal(String::new()),
             images: signal(Default::default()),
             qpcr: signal(Default::default()),
+            blots: signal(Default::default()),
             design: signal(Default::default()),
             design_text: signal(String::new()),
             design_name: signal(String::new()),
@@ -384,6 +387,10 @@ fn header(wb: &Workbench) -> View {
     let (facts, files) = wb
         .with_quick(|q| {
             if let Some(analysis) = &q.analysis
+                && let Some(chips) = crate::quick::guided::blots::header_chips(analysis)
+            {
+                (crate::quick::guided::view::header_facts(q, analysis), chips)
+            } else if let Some(analysis) = &q.analysis
                 && let Some(chips) = crate::quick::guided::images::header_chips(analysis)
             {
                 (crate::quick::guided::view::header_facts(q, analysis), chips)

@@ -112,6 +112,7 @@ fn analysis(qpcr: &GuidedQpcr) -> GuidedAnalysis {
         reads: None,
         imaging: None,
         qpcr: Some(Box::new(qpcr.clone())),
+        blots: None,
         geo_symbol_package: None,
         steps: GuidedKind::Rtqpcr
             .steps()

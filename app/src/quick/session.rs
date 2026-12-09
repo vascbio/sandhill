@@ -1906,6 +1906,9 @@ fn no_r_yet(analysis: &GuidedAnalysis) -> bool {
     }
     match analysis.kind {
         sandhill_proto::GuidedKind::Immunofluorescence => true,
+        // A Western blot's steps so far run on the daemon (phase 3); its
+        // R comes with Compare groups.
+        sandhill_proto::GuidedKind::WesternBlot => true,
         // RT-qPCR's first four steps run on the daemon; its R starts once
         // Replicates and blanks is done (western-qpcr-plan.md, phase 2).
         sandhill_proto::GuidedKind::Rtqpcr => !analysis.steps.iter().any(|s| {

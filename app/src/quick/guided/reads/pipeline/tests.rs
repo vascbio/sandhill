@@ -1106,6 +1106,7 @@ fn which_way_count_the_reads_shows() {
         }),
         imaging: None,
         qpcr: None,
+        blots: None,
         geo_symbol_package: None,
         steps: Vec::new(),
         report_file: None,

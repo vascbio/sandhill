@@ -35,6 +35,7 @@ fn analysis() -> GuidedAnalysis {
         inputs: Vec::new(),
         imaging: None,
         qpcr: None,
+        blots: None,
         geo_symbol_package: None,
         steps: kind
             .steps_in(GuidedLanguage::R)

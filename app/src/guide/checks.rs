@@ -22,6 +22,13 @@
 //!   `py-use-scsa CLUSTER` and `py-use-ai CLUSTER` (each suggestion's Use),
 //!   `py-database-cancel` and `py-database-download` (the review's Cancel
 //!   and Download);
+//! - a Western blot's (`quick::guided::blots`): `continue` as each step's
+//!   Continue; `blots-names A\tB…` (Paste the Loading Order…'s names),
+//!   `blots-sizes 250,150…` (the marker's sizes), `blots-holds N
+//!   sample|marker|empty|not-used`, `blots-confirm` (Confirm the Lanes and
+//!   Samples), `blots-picture NAME` (a picture's pill), `blots-click LANE
+//!   ROW` (a click on the picture, in its pixels, lanes from 1) and
+//!   `blots-lane N` (a lane's column, its profile shown);
 //! - ATAC-seq Pathways' Change…: `atac-regions every|promoters` (its
 //!   Regions pills);
 //! - Compare conditions' Change… (`change` opens and closes it), its
@@ -217,6 +224,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             | GuidedStepId::ReferenceGenes => {
                 return Err("a Python analysis has no RT-qPCR steps".into());
             }
+            GuidedStepId::Blots | GuidedStepId::Lanes | GuidedStepId::Bands => {
+                return Err("a Python analysis has no Western blot steps".into());
+            }
         },
         "run" => {
             let single_cell = wb
@@ -253,6 +263,11 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                     _,
                 ) => {
                     return Err("RT-qPCR's steps have no Run: their own buttons save.".into());
+                }
+                (GuidedStepId::Blots | GuidedStepId::Lanes | GuidedStepId::Bands, _) => {
+                    return Err(
+                        "A Western blot's steps have no Run: their own buttons save.".into(),
+                    );
                 }
                 (GuidedStepId::Samples, _) => return Err("Your samples has no Run".into()),
                 (GuidedStepId::Design, _) => wb.design_make_sheet(),
@@ -315,6 +330,73 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
         "sc-name" => {
             let (cluster, name) = arg.split_once(' ').ok_or("sc-name CLUSTER NAME")?;
             wb.sc_type_name(cluster, name.trim())?;
+        }
+        "continue"
+            if wb
+                .guided_analysis()
+                .is_some_and(|a| crate::quick::guided::blots::is_blots(&a)) =>
+        {
+            match open()? {
+                GuidedStepId::Blots => wb.blots_continue(),
+                GuidedStepId::Lanes => {
+                    wb.update_quick(|q| q.step_open = Some(GuidedStepId::Samples))
+                }
+                GuidedStepId::Samples => wb.blots_save_samples(),
+                GuidedStepId::Bands => wb.blots_continue_bands(),
+                other => return Err(format!("{} comes in a later phase", other.label())),
+            }
+        }
+        "blots-names" => {
+            wb.blots_ask(Some(crate::quick::guided::blots::Asking::Paste));
+            if let Some((_, field)) = wb.guide.blots.with_untracked(|g| g.asking) {
+                field.set(arg.replace("\\t", "\t"));
+            }
+            wb.blots_answer();
+        }
+        "blots-sizes" => {
+            wb.blots_ask(Some(crate::quick::guided::blots::Asking::Sizes));
+            if let Some((_, field)) = wb.guide.blots.with_untracked(|g| g.asking) {
+                field.set(arg.to_string());
+            }
+            wb.blots_answer();
+        }
+        "blots-holds" => {
+            let (n, holds) = arg.split_once(' ').ok_or("blots-holds N HOLDS")?;
+            let n: usize = n.parse().map_err(|_| format!("no lane {n:?}"))?;
+            let holds = match holds.trim() {
+                "sample" => sandhill_proto::BlotLaneHolds::Sample,
+                "marker" => sandhill_proto::BlotLaneHolds::Marker,
+                "empty" => sandhill_proto::BlotLaneHolds::Empty,
+                "not-used" => sandhill_proto::BlotLaneHolds::NotUsed,
+                other => return Err(format!("no holds {other:?}")),
+            };
+            wb.blots_holds(n.saturating_sub(1), holds);
+        }
+        "blots-confirm" => wb.blots_confirm_lanes(),
+        "blots-picture" => {
+            let id = wb
+                .guide
+                .blots
+                .with_untracked(|g| {
+                    g.blots.as_ref().and_then(|b| {
+                        b.pictures
+                            .iter()
+                            .find(|p| p.protein.as_deref() == Some(arg))
+                            .map(|p| p.id.clone())
+                    })
+                })
+                .ok_or(format!("no picture shows {arg:?}"))?;
+            wb.blots_show_picture(id);
+        }
+        "blots-click" => {
+            let (lane, row) = arg.split_once(' ').ok_or("blots-click LANE ROW")?;
+            let lane: u32 = lane.parse().map_err(|_| format!("no lane {lane:?}"))?;
+            let row: f64 = row.trim().parse().map_err(|_| format!("no row {row:?}"))?;
+            wb.blots_click(lane.saturating_sub(1), row);
+        }
+        "blots-lane" => {
+            let n: u32 = arg.parse().map_err(|_| format!("no lane {arg:?}"))?;
+            wb.blots_select_lane(n.saturating_sub(1));
         }
         "continue" => {
             let id = open()?;

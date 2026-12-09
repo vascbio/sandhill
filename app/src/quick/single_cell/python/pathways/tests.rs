@@ -177,6 +177,7 @@ fn analysis_with(compare: Option<GuidedStep>, organism: &str) -> GuidedAnalysis 
         inputs: Vec::new(),
         imaging: None,
         qpcr: None,
+        blots: None,
         geo_symbol_package: None,
         steps,
         report_file: None,

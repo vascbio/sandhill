@@ -7,6 +7,7 @@
 //! Guide draws it (`view`). Ported from `app/src/quick/guided.rs`.
 
 pub mod atac_steps;
+pub mod blots;
 pub mod design;
 pub mod figure_options;
 pub mod images;
@@ -241,7 +242,7 @@ pub fn step_summary(step: &GuidedStep, samples: Option<String>, purpose: &str) -
 /// The step the Guide opens: the one asked for, else the first applicable
 /// step that has not finished.
 pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Option<GuidedStepId> {
-    let applies = |id| images::skipped(analysis, id).is_none();
+    let applies = |id| images::skipped(analysis, id).is_none() && !blots::later(analysis, id);
     // Experiment design in an analysis made from data opens only when
     // pressed: the Guide opens where it did before the step (Q844).
     asked
@@ -264,6 +265,12 @@ pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Opti
         .or_else(|| {
             step(analysis, GuidedStepId::WellChecks)
                 .filter(|_| qpcr::is_qpcr(analysis))
+                .map(|s| s.id)
+        })
+        // A Western blot with Bands done: Bands, until Normalise comes.
+        .or_else(|| {
+            step(analysis, GuidedStepId::Bands)
+                .filter(|_| blots::is_blots(analysis))
                 .map(|s| s.id)
         })
         .or_else(|| analysis.steps.last().map(|step| step.id))
@@ -902,6 +909,7 @@ mod tests {
             inputs: Vec::new(),
             imaging: None,
             qpcr: None,
+            blots: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()
@@ -1033,6 +1041,7 @@ mod tests {
             inputs: Vec::new(),
             imaging: None,
             qpcr: None,
+            blots: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()
@@ -1152,6 +1161,7 @@ mod tests {
             inputs: Vec::new(),
             imaging: None,
             qpcr: None,
+            blots: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()

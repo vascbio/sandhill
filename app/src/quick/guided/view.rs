@@ -157,7 +157,10 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
         | GuidedStepId::Plates
         | GuidedStepId::Targets
         | GuidedStepId::WellChecks
-        | GuidedStepId::ReferenceGenes => "",
+        | GuidedStepId::ReferenceGenes
+        | GuidedStepId::Blots
+        | GuidedStepId::Lanes
+        | GuidedStepId::Bands => "",
         GuidedStepId::NearbyGenes => "the gene nearest each region",
         GuidedStepId::Motifs => "the DNA words in the changed regions",
         GuidedStepId::ReadQuality if single_cell => "how the cells were found",
@@ -199,7 +202,10 @@ pub(crate) fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
         | GuidedStepId::Plates
         | GuidedStepId::Targets
         | GuidedStepId::WellChecks
-        | GuidedStepId::ReferenceGenes => "",
+        | GuidedStepId::ReferenceGenes
+        | GuidedStepId::Blots
+        | GuidedStepId::Lanes
+        | GuidedStepId::Bands => "",
         GuidedStepId::Samples if single_cell => {
             "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions."
         }
@@ -684,6 +690,14 @@ impl Workbench {
 
 /// The header's facts: the kind, the organism, how many samples.
 pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
+    // "Western blot · 1 membrane, 4 pictures".
+    if let Some(blots) = analysis.blots.as_deref() {
+        return format!(
+            "{} · {}",
+            analysis.kind.label(),
+            super::blots::pages::summary_rail(blots)
+        );
+    }
     // "RT-qPCR · 6 plates, 183 wells, from a Bio-Rad CFX".
     if let Some(qpcr) = analysis.qpcr.as_deref() {
         return format!(
@@ -933,6 +947,27 @@ fn frame(s: &Shown) -> View {
             rows.push(super::design::view::faint_row(
                 ix,
                 step.id.label_in(s.analysis.kind),
+            ));
+            continue;
+        }
+        // A Western blot: its later steps faint until the next phase, the
+        // others with their own lines.
+        if super::blots::later(&s.analysis, step.id) {
+            rows.push(super::blots::guide::faint_row(ix, step));
+            continue;
+        }
+        if super::blots::is_blots(&s.analysis)
+            && let Some((status, summary)) = super::blots::guide::rail_line(s, step)
+        {
+            let mut drawn = step.clone();
+            drawn.status = status;
+            rows.push(step_row(
+                s,
+                ix,
+                &drawn,
+                open == Some(step.id),
+                narrow,
+                summary,
             ));
             continue;
         }
@@ -1474,6 +1509,11 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     }
     if super::qpcr::is_qpcr(&s.analysis)
         && let Some(page) = super::qpcr::guide::body(s, step)
+    {
+        return page;
+    }
+    if super::blots::is_blots(&s.analysis)
+        && let Some(page) = super::blots::guide::body(s, step)
     {
         return page;
     }
@@ -2738,7 +2778,10 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
         | Step::Plates
         | Step::Targets
         | Step::WellChecks
-        | Step::ReferenceGenes => (&[], &[]),
+        | Step::ReferenceGenes
+        | Step::Blots
+        | Step::Lanes
+        | Step::Bands => (&[], &[]),
     }
 }
 
@@ -3218,6 +3261,11 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     {
         return footer;
     }
+    if super::blots::is_blots(&s.analysis)
+        && let Some(footer) = super::blots::guide::footer(s, step)
+    {
+        return footer;
+    }
     if step.id == GuidedStepId::Design {
         return super::design::view::footer(s, step);
     }
@@ -3463,7 +3511,10 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
         | Step::Plates
         | Step::Targets
         | Step::WellChecks
-        | Step::ReferenceGenes => return None,
+        | Step::ReferenceGenes
+        | Step::Blots
+        | Step::Lanes
+        | Step::Bands => return None,
         Step::NearbyGenes => ("Find Nearby Genes", Workbench::guided_run_nearby, false),
         Step::Motifs => ("Find Motifs", Workbench::guided_run_motifs, false),
         // Python's runs: Run is off while Change… is open or a choice
