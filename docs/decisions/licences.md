@@ -81,7 +81,12 @@ are in `look.md`.
   the daemon and the app, whose notices carry nf-core/rnaseq's MIT
   licence (`notices/nf-core-rnaseq-MIT.txt`). nf-core's name and logo
   are not drawn. nf-metro (MIT), which laid nf-core's map out, is a tool
-  used to make maps and is not shipped.
+  used to make maps and is not shipped. The Bulk ATAC-seq map (phase 3,
+  2026-12-09) is Sandhill's own, written from nf-core/atacseq's step
+  names and laid out by nf-metro 2.1.0 from its published container on
+  the lab server; the same folder's `NOTICE` says how, and both programs'
+  notices carry nf-core/atacseq's MIT licence
+  (`notices/nf-core-atacseq-MIT.txt`).
 - Bulk ATAC-seq (Juanjose, 2026-11-29) uses nf-core/atacseq (MIT), fetched
   by Nextflow with the tools' images after review. Sandhill ships two human
   reference files from ENCODE (GRCh38 problem regions and gene starts) and

@@ -31,6 +31,17 @@ and the app carry this file (compiled in) and draw the run pages' map
 from it; notices/nf-core-rnaseq-MIT.txt puts this licence in both
 programs' notices.
 
+nf-core-atacseq.json (2026-12-09, phase 3) is Sandhill's own map of
+nf-core/atacseq 2.2.0dev (commit 73155d2b59d37f521e3f00228d559031d2e7847f,
+https://github.com/nf-core/atacseq), which ships none:
+tools/metro-map/nf-core-atacseq/metro_map.mmd was written for Sandhill
+from the release's steps, laid out by nf-metro 2.1.0 (its published
+container, run once on the lab server) into metro_map.svg beside it, and
+converted by tools/metro-map/convert.py. Each station's steps are the
+release's process names; nf-core/atacseq is under the MIT licence, whose
+notice is in notices/nf-core-atacseq-MIT.txt and in both programs'
+notices. Nothing of nf-core's name or logo is drawn.
+
 ----------------------------------------------------------------------
 
 MIT License
