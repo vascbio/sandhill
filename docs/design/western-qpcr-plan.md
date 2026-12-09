@@ -2987,3 +2987,19 @@ On one page for Juanjose, in Chinese, with the drawings in light and dark:
 The gates once built: the linear range (waiting on LI-COR's cell line,
 Q1143, or Juanjose's own series) and a plate layout written by Experiment
 design read back well for well.
+
+### Juanjose's answers to phase 5's screens (2026-12-09)
+
+Every recommendation:
+
+1. (Q1158) The dilution series on the gel is ticked by default: 5 lanes of
+   a pooled lysate, 40 to 2.5 µg, on the first gel.
+2. (Q1159) The loading order puts each experiment's groups side by side,
+   in a fixed order, as drawn.
+3. (Q1160) The plate layout is written as a printable PDF and a plain
+   table; CFX Maestro's own setup file waits for his CFX export (Q1047).
+4. (Q1161) Calibrating between plates is automatic when 2 or more samples
+   are on both plates, shown, and can be switched off.
+5. (Q1162) The linear range goes inside Normalise.
+6. (Q1163) The RDES table is written whenever the export has the curves.
+7. (Q1164) Phase 5's screens are approved as drawn; phase 5 is built next.
