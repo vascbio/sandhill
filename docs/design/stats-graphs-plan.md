@@ -1405,3 +1405,22 @@ own commit:
    both stay in phase 1, with Return, Tab and the arrows bound by
    Sandhill in the cell's text box and a text box waiting in the active
    cell (Q1087).
+
+## Juanjose's answers to phase 0 (2026-12-09)
+
+Asked on one page as Q1097, Q1098 and Q1084–Q1087. He took every
+recommendation:
+1. (Q1097) Dunnett's p is Sandhill's own exact calculation: the same p on
+   every run, nothing to install.
+2. (Q1098) Tukey's with unequal groups is Tukey–Kramer, R's own `ptukey`.
+3. (Q1084) Phase 1 installs nothing; the statistics kit (emmeans,
+   multcomp, mvtnorm, survival, nlme) comes in phase 2, when two factors,
+   repeated measures and mixed models need it.
+4. (Q1085) Phase 2's gate against `compare.R` allows 0.001 in a Dunnett's
+   p and 0.002 in its interval, the old random method's own error.
+5. (Q1087) New Table… in phase 1 takes typing and pasting; Sandhill handles
+   Return, Tab and the arrows in the grid, with a text box always waiting
+   in the active cell, as in Excel.
+6. (Q1086) The "groups don't vary alike" warning uses a limit set by the
+   table's number of groups and group sizes, so a false alarm comes 1 time
+   in 20 when the groups truly vary alike.
