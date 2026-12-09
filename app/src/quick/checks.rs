@@ -25,7 +25,10 @@
 //!   as ⌘V pastes it (`\t` between cells, `\n` between rows).
 //!   `quick measure-one-row sample|experiment|repeat`: what one row is,
 //!   answered. `quick measure-state`: the picked cell, whether the
-//!   grid has the keyboard, and what its text box holds. `quick measure-result`:
+//!   grid has the keyboard, and what its text box holds. `quick
+//!   measure-panel choose|options|methods`, `quick measure-pairs` (Change…
+//!   on chosen pairs, one ticked), `quick measure-rename NAME` and `quick
+//!   measure-import PATH`: the rest of phase 1's screens. `quick measure-result`:
 //!   the drawings' PSA table pasted into a new table and its result shown
 //!   as R returns it (made up: `quick::measure::made_up`; no figure).
 //!
@@ -236,6 +239,51 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             wb.measure_one_row(sandhill_proto::OneRowIs::Experiment);
             wb.measure_set_values("PSA in the medium".into(), "ng/mL".into());
             wb.measure_show_reply(&psa_reply())?;
+            Ok(String::new())
+        }
+        // The rest of phase 1's screens, for pictures: a panel opened on
+        // the shown result, chosen pairs with one ticked, a rename, and a
+        // file added as a table of measurements.
+        "measure-panel" | "measure-pairs" => {
+            use crate::quick::measure::{ChooseDraft, OptionsDraft, Panel};
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let spec = ui
+                .outcome
+                .with_untracked(|o| o.as_ref().map(|o| o.spec.clone()))
+                .ok_or("no result is shown")?;
+            let choose = |compare, pairs| {
+                Panel::Choose(ChooseDraft {
+                    compare,
+                    compare_as: spec.compare_as,
+                    test: spec.test,
+                    pairs,
+                    correction: spec.correction.clone(),
+                })
+            };
+            let panel = match (cmd, rest) {
+                ("measure-pairs", _) => {
+                    let g = &spec.groups;
+                    let pair = [g.first().cloned().unwrap_or_default(), g.get(1).cloned().unwrap_or_default()];
+                    choose(sandhill_proto::CompareWith::Pairs, vec![pair])
+                }
+                (_, "choose") => choose(spec.compare, spec.pairs.clone()),
+                (_, "options") => Panel::Options(Box::new(OptionsDraft {
+                    options: spec.options.clone(),
+                    before: spec.options.clone(),
+                })),
+                (_, "methods") => Panel::Methods,
+                _ => return Err("measure-panel choose|options|methods".into()),
+            };
+            ui.names_made.update(|n| *n += 1);
+            ui.panel.set(panel);
+            Ok(String::new())
+        }
+        "measure-rename" => {
+            wb.measure_rename(rest.to_string());
+            Ok(String::new())
+        }
+        "measure-import" => {
+            wb.measure_add_files(vec![rest.to_string()]);
             Ok(String::new())
         }
         "measure-state" => {

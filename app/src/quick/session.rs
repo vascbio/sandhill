@@ -1712,6 +1712,14 @@ impl Workbench {
                     .unwrap_or(base)
                     .to_owned();
             }
+            // A session begun with New Table… has no file read in: its
+            // first table typed in Sandhill names it, not its folder's id.
+            if quick.card.scratch
+                && let Some(first) = quick.card.tables.first()
+            {
+                let base = crate::panes::files::names::base_name(&first.file);
+                return quick_table_stem(base).unwrap_or(base).to_owned();
+            }
             project.as_deref().map(session_name).unwrap_or_default()
         })
         .unwrap_or_default()

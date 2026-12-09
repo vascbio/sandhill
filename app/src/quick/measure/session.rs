@@ -676,6 +676,21 @@ impl Workbench {
 
     /// Writes the table's file as the grid shows it now.
     async fn measure_write(&self, file: &str, grid: &Grid) -> anyhow::Result<()> {
+        // Only a table typed in Sandhill is written; one read from its
+        // file is never written over (it is the person's own).
+        let typed = self
+            .with_quick_untracked(|q| {
+                q.card
+                    .tables
+                    .iter()
+                    .find(|t| t.file == file)
+                    .and_then(|t| t.measure.as_ref())
+                    .is_none_or(|m| m.typed)
+            })
+            .unwrap_or(false);
+        if !typed {
+            return Ok(());
+        }
         let daemon = self
             .daemon()
             .ok_or_else(|| anyhow::anyhow!("not connected"))?;

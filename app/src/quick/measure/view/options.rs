@@ -285,12 +285,13 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             .child(crate::quick::guided::images::view::swatch(colour))
             .child(t(g.clone()));
     }
+    // Each track as wide as its choices, not the column.
     let pills = |choices: Vec<Choice>| {
         let mut row = track();
         for (label, on, act) in choices {
             row = row.child(pill(&label, on, move || act()));
         }
-        row
+        view().items_start().child(row)
     };
     let kind = |k: &'static str| act(Rc::new(move |o| o.kind = k.to_string()));
     let bar = |b: &'static str| act(Rc::new(move |o| o.bar = b.to_string()));

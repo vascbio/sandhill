@@ -343,11 +343,10 @@ pub fn waiting_footer(w: &Waiting) -> String {
         Waiting::Unnamed(col) => format!("Name the group over column {col}."),
         Waiting::SameName(name) => format!("Two groups are named {name}: give each its own name."),
         Waiting::OneGroup => "Compare Groups needs numbers in two groups or more.".into(),
-        Waiting::Marks(n) => format!(
-            "{} not numbers yet. Compare Groups waits for {}.",
-            plural(*n, "cell is", "cells are"),
-            if *n == 1 { "it" } else { "them" }
-        ),
+        Waiting::Marks(1) => "1 cell is not a number yet. Compare Groups waits for it.".into(),
+        Waiting::Marks(n) => {
+            format!("{n} cells are not numbers yet. Compare Groups waits for them.")
+        }
         Waiting::OneRow => "Waiting for one answer: what one row is.".into(),
         Waiting::Repeats(n) => {
             format!("Can’t test: each group is one sample measured {n} times.")
@@ -1004,12 +1003,20 @@ pub fn choices(
                 "Dunnett’s test"
             }
         );
-        reasons.push(format!(
-            "{} groups, so one test of all {} first (ANOVA), not {} t-tests.",
-            number_word_cap(k),
-            number_word(k),
-            number_word(m)
-        ));
+        reasons.push(if chosen && m <= 1 {
+            format!(
+                "{} groups, so one test of all {} first (ANOVA).",
+                number_word_cap(k),
+                number_word(k)
+            )
+        } else {
+            format!(
+                "{} groups, so one test of all {} first (ANOVA), not {} t-tests.",
+                number_word_cap(k),
+                number_word(k),
+                number_word(m)
+            )
+        });
         reasons.push(if matched {
             "One row is one experiment, so each group is compared inside its experiment (the block).".to_string()
         } else {
@@ -1181,9 +1188,13 @@ pub fn choices(
                 test: None,
                 correction: None,
                 title: "Tukey’s test (Tukey–Kramer when the groups differ in size)".into(),
-                detail: format!(
-                    "For every pair with every other; you asked for each group with {control}. Pick Every pair above to use it."
-                ),
+                detail: if chosen {
+                    "For every pair with every other; you chose pairs. Pick Every pair above to use it.".to_string()
+                } else {
+                    format!(
+                        "For every pair with every other; you asked for each group with {control}. Pick Every pair above to use it."
+                    )
+                },
             }
         });
         if !matched {
