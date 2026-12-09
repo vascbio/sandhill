@@ -132,26 +132,28 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
     };
     let optional = |value: &Option<String>| value.as_deref().map_or("NULL".to_string(), r);
     let table = &spec.table;
+    // `\x20`: a line ending in `\` swallows the next line's leading
+    // spaces, so each argument's indent starts with an escaped space.
     format!(
         "# Compare groups, as Sandhill ran it on {date}. Change the arguments and run again;\n\
 # it writes into results/redrawn/, never over what Sandhill saved.\n\
 source(\"scripts/sandhill-stats.R\")\n\
 compare_groups(\n\
-  table = {table},\n\
-  groups = {groups},\n\
-  row_names = {row_names},\n\
-  one_row_is = {one_row},       # or \"sample\", \"experiment\", \"repeat\"\n\
-  compare_with = {compare_with},        # or \"every pair\", or a list of pairs\n\
-  compare_as = {compare_as},      # or \"differences\", \"ratios\"\n\
-  test = {test},             # NULL: the test the design suggests\n\
-  left_out = {left_out},\n\
-  values_name = {values_name}, unit = {unit},\n\
-  # How it looks (Options… in Sandhill).\n\
-  kind = {kind}, bar = {bar}, marks = {marks}, colours = {colours},\n\
-  text_size = {text_size}, axis = {axis}, axis_name = {axis_name}, title = {title},\n\
-  caption = {caption}, join = {join},\n\
-  output = \"results/redrawn\",\n\
-  file = {file}, width_mm = 89, height_mm = 70\n\
+\x20 table = {table},\n\
+\x20 groups = {groups},\n\
+\x20 row_names = {row_names},\n\
+\x20 one_row_is = {one_row},       # or \"sample\", \"experiment\", \"repeat\"\n\
+\x20 compare_with = {compare_with},        # or \"every pair\", or a list of pairs\n\
+\x20 compare_as = {compare_as},      # or \"differences\", \"ratios\"\n\
+\x20 test = {test},             # NULL: the test the design suggests\n\
+\x20 left_out = {left_out},\n\
+\x20 values_name = {values_name}, unit = {unit},\n\
+\x20 # How it looks (Options… in Sandhill).\n\
+\x20 kind = {kind}, bar = {bar}, marks = {marks}, colours = {colours},\n\
+\x20 text_size = {text_size}, axis = {axis}, axis_name = {axis_name}, title = {title},\n\
+\x20 caption = {caption}, join = {join},\n\
+\x20 output = \"results/redrawn\",\n\
+\x20 file = {file}, width_mm = 89, height_mm = 70\n\
 )\n",
         table = r(table),
         groups = vector(&spec.groups),
@@ -207,6 +209,9 @@ mod tests {
             sandhill: None,
         };
         let script = compare_script(&spec, "psa-elisa", "2026-12-09");
+        // Each argument is indented two spaces inside compare_groups().
+        assert!(script.contains("compare_groups(\n  table = "), "{script}");
+        assert!(script.contains("\n  file = "), "{script}");
         for want in [
             "source(\"scripts/sandhill-stats.R\")",
             "table = \"tables/psa-elisa.tsv\"",
