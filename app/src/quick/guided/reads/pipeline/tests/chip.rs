@@ -502,3 +502,86 @@ fn the_four_new_failures_read_as_drawn_with_their_ways_forward() {
         ));
     }
 }
+
+#[component]
+fn ChipPrepared() -> impl IntoElement {
+    let mut state = chip_state(&[PipelineSampleStage::Aligning; 8]);
+    state.setup = vec![
+        sandhill_proto::PipelineSetupLine {
+            step: sandhill_proto::PipelineSetupStep::GettingImages,
+            state: sandhill_proto::PipelineStepState::Running,
+            bytes: Some(5_600_000_000),
+            total_bytes: Some(7_500_000_000),
+        },
+        sandhill_proto::PipelineSetupLine {
+            step: sandhill_proto::PipelineSetupStep::PreparingReference,
+            state: sandhill_proto::PipelineStepState::Done,
+            bytes: None,
+            total_bytes: None,
+        },
+    ];
+    drawing_chip(
+        "chip-prepared",
+        PipelineGuide {
+            state: Some(state),
+            ..Default::default()
+        },
+    )
+}
+
+#[test]
+fn chipseqs_prepared_reference_has_no_gene_starts() {
+    let mut app = headless::<ChipPrepared>(3000.);
+    app.wait_for_within("id:chip-prepared >> id:pipeline-rows", LIMIT)
+        .unwrap();
+    all(
+        &app,
+        "chip-prepared",
+        &[
+            "Reference prepared: the annotation and ENCODE’s problem regions cut to the genome’s own sequences.",
+        ],
+    );
+    assert!(!has(
+        &app,
+        &format!(
+            "id:chip-prepared >> {}",
+            crate::quick::guided::reads::tests::text_contains("gene starts")
+        )
+    ));
+}
+
+#[test]
+fn images_still_coming_are_not_setting_up_once_samples_run() {
+    use PipelineSampleStage as S;
+    let images = sandhill_proto::PipelineSetupLine {
+        step: sandhill_proto::PipelineSetupStep::GettingImages,
+        state: sandhill_proto::PipelineStepState::Running,
+        bytes: Some(3_964_137_503),
+        total_bytes: Some(7_470_444_575),
+    };
+    let mut waiting = chip_state(&[S::Waiting; 8]);
+    waiting.setup = vec![images.clone()];
+    assert_eq!(
+        super::super::atac::footer_running(&waiting),
+        "Setting up: the tools’ images"
+    );
+    let mut running = chip_state(&[
+        S::Done,
+        S::Aligning,
+        S::Aligning,
+        S::Aligning,
+        S::Done,
+        S::Aligning,
+        S::Aligning,
+        S::Aligning,
+    ]);
+    running.setup = vec![images];
+    assert_eq!(
+        super::super::atac::footer_running(&running),
+        "Finding peaks: 1 of 4 samples done"
+    );
+    assert_eq!(
+        super::super::atac::rail_line(&running).as_deref(),
+        Some("1 of 4 samples done")
+    );
+}

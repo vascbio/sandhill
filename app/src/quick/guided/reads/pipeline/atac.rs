@@ -292,6 +292,8 @@ pub(super) fn setup_line(
         (S::InstallingNextflow, T::Done) => "sandhill-nextflow: ready.".into(),
         (S::FetchingPipeline, T::Done) => format!("{release}: fetched, with its plugin."),
         (S::FetchingPipeline, _) => format!("Fetching {release} and its plugin"),
+        // ChIP-seq has no gene starts: its review's line, as run.
+        (S::PreparingReference, T::Done) if page.chip() => "Reference prepared: the annotation and ENCODE’s problem regions cut to the genome’s own sequences.".into(),
         (S::PreparingReference, T::Done) => "Reference prepared: the annotation filtered to the genome’s own sequences, the problem regions and the gene starts.".into(),
         (S::PreparingReference, _) => "Preparing the reference for BWA".into(),
         (S::BuildingBwaIndex, T::Done) => "BWA index: built.".into(),
@@ -375,13 +377,22 @@ fn setting_up(state: &PipelineRunState) -> Option<&'static str> {
             .iter()
             .any(|line| line.step == step && line.state == PipelineStepState::Running)
     };
+    // Nextflow fetches each tool's image when its step first runs, so
+    // once the samples are under way the images come step by step: the
+    // run is no longer setting up, and the images' own line keeps the
+    // count (seen on ENCODE's CTCF run, 2026-12-08).
+    let samples_started = state
+        .samples
+        .iter()
+        .any(|row| row.stage != PipelineSampleStage::Waiting);
     match state.stage {
         PipelineStage::InstallingNextflow => Some("making sandhill-nextflow"),
         PipelineStage::DownloadingGenome => Some("the reference"),
         PipelineStage::WaitingForBwaIndex => Some("waiting for the BWA index"),
         _ => match (active(S::GettingImages), active(S::BuildingBwaIndex)) {
             (true, true) => Some("the tools’ images and the BWA index"),
-            (true, false) => Some("the tools’ images"),
+            (true, false) if !samples_started => Some("the tools’ images"),
+            (true, false) => None,
             (false, true) => Some("the BWA index"),
             _ if active(S::FetchingPipeline) || state.stage == PipelineStage::Starting => {
                 Some("the pipeline")
