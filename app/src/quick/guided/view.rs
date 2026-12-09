@@ -908,7 +908,7 @@ fn frame(s: &Shown) -> View {
                 ));
             } else {
                 let summary = super::design::view::rail(step)
-                    .unwrap_or_else(|| super::design::PURPOSE.into());
+                    .unwrap_or_else(|| super::design::purpose(&s.analysis).into());
                 rows.push(step_row(
                     s,
                     ix,

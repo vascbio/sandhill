@@ -68,6 +68,11 @@ pub struct Guide {
     pub design_text: Signal<String>,
     /// Continue on…'s name for the analysis on the reads' device.
     pub design_name: Signal<String>,
+    /// A bench plan's typed answers (phase 5 of western-qpcr-plan.md):
+    /// the protein, and the genes of interest and reference genes.
+    pub design_protein: Signal<String>,
+    pub design_genes: Signal<String>,
+    pub design_references: Signal<String>,
     /// The open step's page, scrolled by the check aid's `guide scroll Y`.
     pub page: ElementRef,
 }
@@ -101,6 +106,9 @@ impl Guide {
             design: signal(Default::default()),
             design_text: signal(String::new()),
             design_name: signal(String::new()),
+            design_protein: signal(String::new()),
+            design_genes: signal(String::new()),
+            design_references: signal(String::new()),
             page: element_ref(),
         }
     }

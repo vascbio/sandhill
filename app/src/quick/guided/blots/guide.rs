@@ -43,6 +43,12 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
         return Some((step.status, "Out of date: continue it again".into()));
     }
     let done = crate::quick::guided::finished(step.status);
+    if step.id == GuidedStepId::Blots && s.analysis.waits_for_bench_data() {
+        return Some((
+            step.status,
+            crate::quick::guided::design::bench::WAITING_BLOTS.into(),
+        ));
+    }
     let line = match (step.id, done) {
         (GuidedStepId::Blots, false) => s
             .analysis
@@ -62,8 +68,13 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
 
 /// The open step's page; the Report's is the Guide's own.
 pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
-    if step.id == GuidedStepId::Report {
+    // Experiment design is the Guide's own page (phase 5).
+    if matches!(step.id, GuidedStepId::Report | GuidedStepId::Design) {
         return None;
+    }
+    // A plan waits for its data on every later step.
+    if s.analysis.waits_for_bench_data() {
+        return Some(crate::quick::guided::design::bench::waiting_body(s, step));
     }
     let d = Do(Some(s.wb.clone()));
     // Normalise shows its figures before its Continue: read them as soon
@@ -91,8 +102,11 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
 /// Normalise's and Compare groups' while R runs or says what went wrong
 /// (the spinner, the time and Stop, or the error).
 pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
-    if step.id == GuidedStepId::Report {
+    if matches!(step.id, GuidedStepId::Report | GuidedStepId::Design) {
         return None;
+    }
+    if s.analysis.waits_for_bench_data() {
+        return Some(crate::quick::guided::design::bench::waiting_footer(s));
     }
     if matches!(
         step.id,

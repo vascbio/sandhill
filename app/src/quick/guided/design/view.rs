@@ -34,7 +34,7 @@ pub fn rail(step: &GuidedStep) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-fn title(name: &str) -> Text {
+pub(super) fn title(name: &str) -> Text {
     text(name.to_string())
         .text_size(move || px(look::title()))
         .line_height(look::title_line())
@@ -42,7 +42,7 @@ fn title(name: &str) -> Text {
 }
 
 /// A question's row: its label, then its pills (and a line beside them).
-fn question(label: &str, pills: View) -> View {
+pub(super) fn question(label: &str, pills: View) -> View {
     question_w(label, FACT_LABEL, pills)
 }
 
@@ -61,7 +61,7 @@ fn question_w(label: &str, width: f32, pills: View) -> View {
         .child(pills.flex_1().min_w(px(0.0)))
 }
 
-fn pills() -> View {
+pub(super) fn pills() -> View {
     view()
         .flex_row()
         .flex_wrap()
@@ -70,7 +70,7 @@ fn pills() -> View {
 }
 
 /// One pill per choice, picked when it is the answer.
-fn choices<T: Copy + PartialEq + serde::Serialize + 'static>(
+pub(super) fn choices<T: Copy + PartialEq + serde::Serialize + 'static>(
     wb: &Workbench,
     id: &str,
     all: &[T],
@@ -111,6 +111,9 @@ pub fn body(s: &Shown, step: &GuidedStep) -> View {
             p.muted,
         ));
     };
+    if answers.bench() {
+        return super::bench::body(s, step, &d, &answers);
+    }
     let atac = answers.atac();
     body = body.child(prose(if atac { EXPLANATION_ATAC } else { EXPLANATION }));
     if let Some(error) = &d.error {
@@ -202,7 +205,12 @@ fn atac_samples_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
 }
 
 /// Organism: Human, Mouse and Other… as in Your reads, with `said` below.
-fn organism_question(wb: &Workbench, d: &DesignGuide, a: &DesignAnswers, said: &str) -> View {
+pub(super) fn organism_question(
+    wb: &Workbench,
+    d: &DesignGuide,
+    a: &DesignAnswers,
+    said: &str,
+) -> View {
     let p = gp();
     let other = d.other_organism
         || a.organism
@@ -243,7 +251,7 @@ fn organism_question(wb: &Workbench, d: &DesignGuide, a: &DesignAnswers, said: &
                 |a, v| a.organism = Some(v),
             )
         }))
-        .child(line(said.to_string(), p.muted))
+        .children((!said.is_empty()).then(|| line(said.to_string(), p.muted)))
 }
 
 fn samples_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
@@ -402,7 +410,8 @@ fn find_section(wb: &Workbench, a: &DesignAnswers) -> View {
         ))
 }
 
-fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
+/// The groups' table, with + Group: the bench asks only this.
+pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
     let p = gp();
     let wb = &s.wb;
     let names = design_sample_names(&a.groups, a.paired);
@@ -526,6 +535,13 @@ fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
         })
         .test_id("design-add-group")
     };
+    table.child(row().child(add))
+}
+
+fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
+    let p = gp();
+    let wb = &s.wb;
+    let table = groups_table(s, d, a);
     let paired = {
         let wb = wb.clone();
         pills()
@@ -560,7 +576,7 @@ fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
         } else {
             "Groups and batches"
         }))
-        .child(question("Groups", table.child(row().child(add))))
+        .child(question("Groups", table))
         .children((!a.atac()).then(|| question("", paired)))
         .child(question("Collected", collected));
     if in_batches {
@@ -692,7 +708,7 @@ fn suggestion_row(s: &Shown, item: &DesignSuggestion, extra: Option<View>) -> Vi
         .child(right)
 }
 
-fn suggestions(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
+pub(super) fn suggestions(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
     let p = gp();
     let mut section = column()
         .gap(px(look::GAP_6))
@@ -775,8 +791,13 @@ fn suggestions(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
     section = section.child(
         line(
             format!(
-                "Sandhill’s suggestions, from sources checked on {}. Your facility’s own advice comes first.",
-                long_date(&advice.rules_checked)
+                "Sandhill’s suggestions, from sources checked on {}. {}",
+                long_date(&advice.rules_checked),
+                if a.bench() {
+                    "Your lab’s own way comes first."
+                } else {
+                    "Your facility’s own advice comes first."
+                }
             ),
             p.muted,
         )
@@ -994,6 +1015,9 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> View {
             ],
         );
     };
+    if answers.bench() {
+        return super::bench::footer(s, step, &d, answers);
+    }
     let complete = answers.complete();
     let made = d.made.clone().filter(|_| step.status == GuidedStatus::Done);
     if d.making {

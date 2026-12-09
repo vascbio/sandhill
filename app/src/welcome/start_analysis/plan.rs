@@ -2,9 +2,12 @@
 //! Q840; `docs/design/done/experiment-design-plan.md`, section 1; drawn in
 //! `docs/design/ui/experiment-design/experiment-design-page.html`,
 //! section 1A): "An experiment I'm planning" on the first page, then
-//! "What will you sequence?" (Bulk RNA-seq or Bulk ATAC-seq), then Name and
-//! place with "Keep it on:", a connected server first for ATAC-seq. Create
-//! makes an analysis with no data yet, opening on Experiment design.
+//! "What will you plan?" with two pills, Sequencing (Bulk RNA-seq or Bulk
+//! ATAC-seq) and Blots and qPCR (Western blot or RT-qPCR, phase 5 of
+//! `docs/design/western-qpcr-plan.md`, drawing `plan-start`), then Name
+//! and place with "Keep it on:", a connected server first for ATAC-seq
+//! and This Mac only for the bench. Create makes an analysis with no data
+//! yet, opening on Experiment design.
 
 use nsh_core::prelude::*;
 use sandhill_link::LOCAL;
@@ -19,6 +22,15 @@ pub const PLAN_TITLE: &str = "An experiment I’m planning";
 pub const PLAN_LINE: &str = "Before sequencing: Sandhill suggests how to prepare the samples and what to ask the sequencing facility for.";
 const BULK_PLAN_LINE: &str = "Genes across samples: mRNA, all RNA or small RNA.";
 const ATAC_PLAN_LINE: &str = "Open chromatin across samples. Its peaks are found on a server, so the analysis continues there.";
+const WESTERN_PLAN_LINE: &str = "Before the gel: Sandhill suggests the loading control, a dilution series and how many experiments, and writes the loading order that Lanes reads back.";
+const QPCR_PLAN_LINE: &str = "Before the plates: Sandhill suggests the reference genes, the blanks and how to spread the genes over plates, and writes the plate layout that Your plates reads back.";
+/// The pills over the kinds a plan can be for.
+pub const PLAN_SEQUENCING: &str = "Sequencing";
+pub const PLAN_BENCH: &str = "Blots and qPCR";
+/// Where a bench plan's data comes (they run on This Mac, Q1016).
+const BLOTS_LATER: &str = "The imager’s pictures come to this Mac later: Your blots asks for them.";
+const QPCR_LATER: &str =
+    "The PCR machine’s exports come to this Mac later: Your plates asks for them.";
 /// Single-cell and images aren't planned (section 7).
 const LATER_LINE: &str = "Planning for single-cell RNA-seq and microscope images comes later.";
 const PLACE_LINE: &str = "Sandhill makes a folder for the analysis, with your plan in design/, links to the reads in data/ once they come, the results in results/ and the report.";
@@ -60,6 +72,11 @@ pub fn choose(kind: GuidedKind) {
     batch(|| {
         s.kind.set(kind);
         s.language.set(sandhill_proto::GuidedLanguage::R);
+        // Western blot and RT-qPCR run on This Mac.
+        if kind.bench() && s.plan_host.get_untracked() != LOCAL {
+            s.plan_host.set(LOCAL.to_string());
+            s.parent.set(None);
+        }
         if let Some(server) = server
             && s.plan_host.get_untracked() == LOCAL
         {
@@ -100,19 +117,45 @@ pub fn choose_host(host: String) {
 
 pub fn plan_page(page: View) -> View {
     let p = wp();
-    page.child(heading("What will you sequence?"))
-        .child(choice(
-            "analysis-plan-bulk",
-            GuidedKind::BulkRnaseq.label(),
-            BULK_PLAN_LINE,
-            || choose(GuidedKind::BulkRnaseq),
-        ))
-        .child(choice(
-            "analysis-plan-atac",
-            GuidedKind::BulkAtacseq.label(),
-            ATAC_PLAN_LINE,
-            || choose(GuidedKind::BulkAtacseq),
-        ))
+    let s = setup();
+    page.child(heading("What will you plan?"))
+        .child(dynamic(move || {
+            let bench = s.bench.get();
+            let pills = widgets::choice_tabs(
+                &[PLAN_SEQUENCING, PLAN_BENCH],
+                Some(usize::from(bench)),
+                move |i| setup().bench.set(i == 1),
+            )
+            .test_id("analysis-plan-pills");
+            let list = view().gap(px(look::GAP_8)).child(row().child(pills));
+            if bench {
+                list.child(choice(
+                    "analysis-plan-western-blot",
+                    GuidedKind::WesternBlot.label(),
+                    WESTERN_PLAN_LINE,
+                    || choose(GuidedKind::WesternBlot),
+                ))
+                .child(choice(
+                    "analysis-plan-rtqpcr",
+                    GuidedKind::Rtqpcr.label(),
+                    QPCR_PLAN_LINE,
+                    || choose(GuidedKind::Rtqpcr),
+                ))
+            } else {
+                list.child(choice(
+                    "analysis-plan-bulk",
+                    GuidedKind::BulkRnaseq.label(),
+                    BULK_PLAN_LINE,
+                    || choose(GuidedKind::BulkRnaseq),
+                ))
+                .child(choice(
+                    "analysis-plan-atac",
+                    GuidedKind::BulkAtacseq.label(),
+                    ATAC_PLAN_LINE,
+                    || choose(GuidedKind::BulkAtacseq),
+                ))
+            }
+        }))
         .child(widgets::small(LATER_LINE, p.muted))
         .child(row().child(back(Stage::Question)))
 }
@@ -123,10 +166,11 @@ pub fn place_page(w: &Welcome, page: View) -> View {
     // Drawn again as devices connect or go.
     w.machines.with(|_| ());
     let host = s.plan_host.get();
+    let bench = s.kind.get().bench();
     let hosts: Vec<String> = w
         .hosts()
         .into_iter()
-        .filter(|h| h == LOCAL || w.daemon(h).is_some())
+        .filter(|h| h == LOCAL || (!bench && w.daemon(h).is_some()))
         .collect();
     let connected = w.daemon(&host).is_some();
     let creating = s.creating.get();
@@ -165,13 +209,13 @@ pub fn place_page(w: &Welcome, page: View) -> View {
                     move || super::choose_parent_on(&change_w, setup().plan_host.get_untracked()),
                 )),
         )
-        .child(muted(
-            match (s.kind.get() == GuidedKind::BulkAtacseq, host == LOCAL) {
-                (false, _) => READS_LATER,
-                (true, false) => ATAC_ON_SERVER,
-                (true, true) => ATAC_ON_MAC,
-            },
-        ))
+        .child(muted(match s.kind.get() {
+            GuidedKind::WesternBlot => BLOTS_LATER,
+            GuidedKind::Rtqpcr => QPCR_LATER,
+            GuidedKind::BulkAtacseq if host == LOCAL => ATAC_ON_MAC,
+            GuidedKind::BulkAtacseq => ATAC_ON_SERVER,
+            _ => READS_LATER,
+        }))
         .child(row().child(back(Stage::Plan)).child(button(
             if creating { "Creating…" } else { "Create" },
             "analysis-create",

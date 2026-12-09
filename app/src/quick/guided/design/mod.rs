@@ -7,6 +7,7 @@
 //! from its rules; this module only keeps the answers being typed and
 //! draws what the daemon returns.
 
+pub mod bench;
 pub mod view;
 
 use sandhill_proto::{
@@ -18,6 +19,18 @@ use crate::workbench::Workbench;
 
 /// The rail's line before it is answered.
 pub const PURPOSE: &str = "before sequencing: samples, library and reads";
+/// Western blot's and RT-qPCR's, as drawn (phase 5).
+pub const PURPOSE_BLOTS: &str = "before the experiment: samples, gel and loading";
+pub const PURPOSE_QPCR: &str = "before the experiment: genes, plates and wells";
+
+/// The step's rail line before it is answered, for the analysis's kind.
+pub fn purpose(analysis: &GuidedAnalysis) -> &'static str {
+    match analysis.kind {
+        sandhill_proto::GuidedKind::WesternBlot => PURPOSE_BLOTS,
+        sandhill_proto::GuidedKind::Rtqpcr => PURPOSE_QPCR,
+        _ => PURPOSE,
+    }
+}
 /// What the page says first.
 pub const EXPLANATION: &str = "Answer a few questions about your samples and what you want to find. Sandhill suggests how to prepare them and what to ask the sequencing facility for, with the reason and the source of each suggestion. Your facility’s advice comes first.";
 /// Bulk ATAC-seq's first line, as drawn.
@@ -63,6 +76,8 @@ pub struct DesignGuide {
     /// the reads' device.
     pub continuing: bool,
     pub continue_parent: Option<String>,
+    /// RT-qPCR's plate layout: the plate shown.
+    pub plate: usize,
 }
 
 /// The devices Count on: offers for a plan's reads: This Mac first, then
@@ -103,10 +118,11 @@ pub fn design(analysis: &GuidedAnalysis) -> Option<&GuidedDesign> {
 /// The skipped step's rail line: an analysis made from data, not filled in.
 pub fn skipped(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&'static str> {
     (id == GuidedStepId::Design && design(analysis).is_some_and(GuidedDesign::skipped)).then_some(
-        if analysis.reads.is_some() {
-            "Skipped: started from the reads"
-        } else {
-            "Skipped: started from a count table"
+        match analysis.kind {
+            sandhill_proto::GuidedKind::WesternBlot => "Skipped: started from the pictures",
+            sandhill_proto::GuidedKind::Rtqpcr => "Skipped: started from the export",
+            _ if analysis.reads.is_some() => "Skipped: started from the reads",
+            _ => "Skipped: started from a count table",
         },
     )
 }
@@ -128,7 +144,11 @@ pub fn small_rna_plan(analysis: &GuidedAnalysis) -> bool {
 
 /// The page's line for the skipped step.
 pub fn skipped_page(analysis: &GuidedAnalysis) -> &'static str {
-    if analysis.reads.is_some() {
+    if analysis.kind == sandhill_proto::GuidedKind::WesternBlot {
+        "You started from the pictures, so this step was skipped. Fill it in to add the plan to the report."
+    } else if analysis.kind == sandhill_proto::GuidedKind::Rtqpcr {
+        "You started from the export, so this step was skipped. Fill it in to add the plan to the report."
+    } else if analysis.reads.is_some() {
         "You started from the reads, so this step was skipped. Fill it in to have Sandhill check the reads against your plan and add the plan to the report."
     } else {
         "You started from a count table, so this step was skipped. Fill it in to add the plan to the report."
@@ -163,6 +183,21 @@ impl Workbench {
         if self.guide.design.with_untracked(|d| *d == fresh) {
             return;
         }
+        // A bench plan's typed answers, as saved.
+        let typed = answers.as_ref();
+        let joined = |list: Option<&Vec<String>>| list.map(|l| l.join(", ")).unwrap_or_default();
+        self.guide.design_protein.set(
+            typed
+                .and_then(|a| a.blot.as_ref())
+                .map(|b| b.protein.clone())
+                .unwrap_or_default(),
+        );
+        self.guide.design_genes.set(joined(
+            typed.and_then(|a| a.qpcr.as_ref()).map(|q| &q.genes),
+        ));
+        self.guide.design_references.set(joined(
+            typed.and_then(|a| a.qpcr.as_ref()).map(|q| &q.references),
+        ));
         self.guide.design.set(fresh);
         let (Some(answers), Some(daemon)) = (answers, self.daemon()) else {
             return;
@@ -249,6 +284,19 @@ impl Workbench {
             wb.guide.design.update(|d| d.saving = false);
             wb.design_reread(&daemon, &project).await;
         });
+    }
+
+    /// The record read back, then `step` opened (a plan's data came).
+    pub(super) async fn design_reread_open(
+        &self,
+        daemon: &crate::daemon::Daemon,
+        project: &str,
+        step: GuidedStepId,
+    ) {
+        self.design_reread(daemon, project).await;
+        if self.project_path().as_deref() == Some(project) {
+            self.update_quick(|q| q.step_open = Some(step));
+        }
     }
 
     async fn design_reread(&self, daemon: &crate::daemon::Daemon, project: &str) {
@@ -996,5 +1044,7 @@ pub fn check(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, Str
     Ok(None)
 }
 
+#[cfg(test)]
+mod bench_tests;
 #[cfg(test)]
 mod tests;

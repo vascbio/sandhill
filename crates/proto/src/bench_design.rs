@@ -94,12 +94,36 @@ pub enum BlotImager {
     Fluorescence,
 }
 
+impl BlotImager {
+    pub const ALL: [Self; 3] = [Self::Film, Self::Camera, Self::Fluorescence];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Film => "Film",
+            Self::Camera => "Camera",
+            Self::Fluorescence => "Fluorescence",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BlotControl {
     TotalProtein,
     Housekeeping,
     NotDecided,
+}
+
+impl BlotControl {
+    pub const ALL: [Self; 3] = [Self::TotalProtein, Self::Housekeeping, Self::NotDecided];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TotalProtein => "Total-protein stain",
+            Self::Housekeeping => "A housekeeping protein",
+            Self::NotDecided => "Not decided",
+        }
+    }
 }
 
 /// RT-qPCR's own answers.
@@ -145,6 +169,17 @@ pub enum QpcrChemistry {
     Probes,
 }
 
+impl QpcrChemistry {
+    pub const ALL: [Self; 2] = [Self::Dye, Self::Probes];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dye => "A dye (SYBR Green)",
+            Self::Probes => "Probes (TaqMan)",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum QpcrPlanEfficiency {
@@ -153,6 +188,30 @@ pub enum QpcrPlanEfficiency {
     /// Measured before: typed into Targets.
     Measured,
     NotMeasured,
+}
+
+impl QpcrPlanEfficiency {
+    pub const ALL: [Self; 3] = [Self::Measure, Self::Measured, Self::NotMeasured];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Measure => "Measure it",
+            Self::Measured => "Measured before",
+            Self::NotMeasured => "Not measured",
+        }
+    }
+}
+
+/// Gene names as typed: split at commas, semicolons and spaces.
+pub fn gene_list(typed: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for gene in typed.split(|c: char| c == ',' || c == ';' || c.is_whitespace()) {
+        let gene = gene.trim();
+        if !gene.is_empty() && !out.iter().any(|g| g == gene) {
+            out.push(gene.to_string());
+        }
+    }
+    out
 }
 
 /// What a planned lane holds.
