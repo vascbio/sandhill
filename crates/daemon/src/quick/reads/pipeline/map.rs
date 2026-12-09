@@ -253,6 +253,10 @@ pub(crate) fn route<'a>(map: &'a MetroMap, samples: &[SheetSample]) -> Vec<(&'a 
         .collect()
 }
 
+/// A station's tasks by sample ("" for the study's), each with whether it
+/// is the station's own pictured step.
+type Units<'a> = BTreeMap<String, Vec<(&'a Task, bool)>>;
+
 fn finished(task: &Task) -> bool {
     matches!(task.state, TaskState::Completed | TaskState::Cached)
 }
@@ -271,7 +275,9 @@ pub(crate) fn stations(
     sample_for_tag: impl Fn(&str) -> Option<String>,
 ) -> PipelineMap {
     // Each station's tasks, by sample ("" for the study's).
-    let mut at: BTreeMap<&str, BTreeMap<String, Vec<&Task>>> = BTreeMap::new();
+    // Each task with whether it is the station's own pictured step (one of
+    // its patterns), not a helper beside it.
+    let mut at: BTreeMap<&str, Units> = BTreeMap::new();
     let mut unplaced: BTreeMap<String, PipelineStepState> = BTreeMap::new();
     for task in progress.tasks.values() {
         match place(map, &task.process) {
@@ -281,11 +287,16 @@ pub(crate) fn stations(
                     .as_deref()
                     .and_then(&sample_for_tag)
                     .unwrap_or_default();
+                let own = map.stations.iter().find(|s| s.id == id).is_some_and(|s| {
+                    s.steps
+                        .iter()
+                        .any(|e| matches(&map.scope, &task.process, e))
+                });
                 at.entry(id)
                     .or_default()
                     .entry(unit)
                     .or_default()
-                    .push(task);
+                    .push((task, own));
             }
             Some(Place::Reference) => {}
             None => {
@@ -316,7 +327,11 @@ pub(crate) fn stations(
         } else {
             samples.len()
         } as u32;
-        let mut station = fold(id, part, total, &units, running);
+        let pictured = map
+            .stations
+            .iter()
+            .any(|s| s.id == id && !s.steps.is_empty());
+        let mut station = fold(id, part, total, &units, running, pictured);
         if id == "multiqc_final" {
             multiqc = Some((station.state, station.done));
         }
@@ -346,13 +361,18 @@ pub(crate) fn stations(
     }
 }
 
-/// One station's state from its tasks by sample.
+/// One station's state from its tasks by sample. A sample is done here
+/// once every task seen is finished and, where the station has steps of
+/// its own (`pictured`), one of them is: a helper that runs before the
+/// pictured step (the small sample taken to tell the strandedness) does
+/// not make the station done.
 fn fold(
     id: &str,
     part: Route,
     total: u32,
-    units: &BTreeMap<String, Vec<&Task>>,
+    units: &Units,
     running: bool,
+    pictured: bool,
 ) -> PipelineStation {
     let mut station = PipelineStation {
         id: id.to_owned(),
@@ -365,7 +385,9 @@ fn fold(
         failed: Vec::new(),
         retrying: false,
     };
-    for (unit, tasks) in units {
+    for (unit, seen) in units {
+        let tasks: Vec<&Task> = seen.iter().map(|(t, _)| *t).collect();
+        let own_done = !pictured || seen.iter().any(|(t, own)| *own && finished(t));
         if tasks.iter().any(|t| failed_for_good(t)) {
             station.failed.push(if unit.is_empty() {
                 "the study".to_owned()
@@ -389,9 +411,10 @@ fn fold(
         if busy {
             station.running += 1;
             station.retrying |= tasks.iter().any(|t| t.retried);
-        } else if tasks
-            .iter()
-            .all(|t| finished(t) || (t.retried && t.state == TaskState::Failed))
+        } else if own_done
+            && tasks
+                .iter()
+                .all(|t| finished(t) || (t.retried && t.state == TaskState::Failed))
             && tasks.iter().any(|t| finished(t))
         {
             station.done += 1;

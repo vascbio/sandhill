@@ -318,6 +318,48 @@ fn a_station_is_done_when_its_helpers_are() {
     assert_eq!(station(&m, "star").state, State::Done);
 }
 
+/// Seen in the real run: the small sample for the strandedness was taken
+/// for every sample long before Salmon guessed it (Salmon waited for its
+/// index), and the station must not look done meanwhile.
+#[test]
+fn a_helper_before_the_pictured_step_doesnt_make_a_station_done() {
+    let samples = [sample("A", 1), sample("B", 1)];
+    let subsample = "FASTQ_QC_TRIM_FILTER_SETSTRANDEDNESS:FASTQ_SUBSAMPLE_FQ_SALMON:FQ_SUBSAMPLE";
+    let guess = "FASTQ_QC_TRIM_FILTER_SETSTRANDEDNESS:FASTQ_SUBSAMPLE_FQ_SALMON:SALMON_QUANT";
+    let m = fold_run(
+        &samples,
+        vec![
+            task(subsample, "A", TaskState::Completed),
+            task(subsample, "B", TaskState::Completed),
+        ],
+        true,
+    );
+    let strand = station(&m, "infer_strandedness");
+    assert_eq!((strand.state, strand.done), (State::Waiting, 0));
+    let m = fold_run(
+        &samples,
+        vec![
+            task(subsample, "A", TaskState::Completed),
+            task(subsample, "B", TaskState::Completed),
+            task(guess, "A", TaskState::Completed),
+        ],
+        true,
+    );
+    let strand = station(&m, "infer_strandedness");
+    assert_eq!((strand.state, strand.done), (State::PartDone, 1));
+    // The file mark has no step of its own: its file check makes it done.
+    let lint = "FASTQ_QC_TRIM_FILTER_SETSTRANDEDNESS:FQ_LINT";
+    let m = fold_run(
+        &samples,
+        vec![
+            task(lint, "A", TaskState::Completed),
+            task(lint, "B", TaskState::Completed),
+        ],
+        true,
+    );
+    assert_eq!(station(&m, "fastq_in").state, State::Done);
+}
+
 #[test]
 fn failed_wins_and_is_named() {
     let samples = [sample("A", 1), sample("B", 1)];
