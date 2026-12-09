@@ -975,3 +975,125 @@ fn a_changed_table_without_r_says_the_result_is_out_of_date() {
     has(&texts, "Out of date: run it again.");
     has(&texts, "Compare groups");
 }
+
+// ---- Several measures (Q1129–Q1132) --------------------------------------------
+
+/// The drawing's table of three cytokines read from its file, its facts
+/// followed, and (when `answered`) one row told one sample of an
+/// experiment.
+fn cytokines(answered: bool) -> (Grid, MeasureFacts) {
+    let rows: Vec<Vec<String>> = super::made_up::CYTOKINES
+        .lines()
+        .map(|l| l.split('\t').map(str::to_string).collect())
+        .collect();
+    let grid = super::session::grid_of_cells(&rows);
+    let mut f = MeasureFacts::new(Vec::new(), true, false);
+    spec::follow(&mut f, &Grid::new(0, 0), &grid);
+    f.values_name = Some(Known::told("In the medium".into()));
+    f.unit = Some("pg/mL".into());
+    f.compare_as = sandhill_proto::CompareAs::Ratios;
+    if answered {
+        f.one_row_is = Some(Known::told(OneRowIs::Experiment));
+    }
+    (grid, f)
+}
+
+fn read_in(f: MeasureFacts) -> PageData {
+    let mut d = data(f);
+    d.name = "cytokines.csv".into();
+    d.file = "cytokines.csv".into();
+    d.editable = false;
+    d
+}
+
+#[test]
+fn a_table_of_several_measures_shows_as_drawn() {
+    let (grid, f) = cytokines(false);
+    assert!(f.several.is_some());
+    let texts = texts(Drawn::new(read_in(f), grid));
+    for want in [
+        "Your numbers",
+        "36 numbers read from its file: 12 rows, each one sample, a column saying its group and one saying its experiment, and 3 columns of numbers, each a measure. The file stays where it is: Edit a Copy to change a number.",
+        "Experiment",
+        "Group",
+        "IL-6",
+        "What is one row?",
+        "A separate sample each time, nothing shared",
+        "The column Experiment is left out: the 12 samples share nothing.",
+        "One sample of an experiment that has every group",
+        "The column Experiment says which: the test compares the groups inside each of the 4 experiments.",
+        "Sandhill guesses the second because the column is named Experiment and each holds every group once.",
+        "What one row is decides the test, and only you know it. Answer it under the table.",
+        "36 numbers read, none missing, none turned into a date or text.",
+        "Three measures, each a column of its own: each is compared on its own, and its figure is a panel of one figure.",
+        "Every group has 4 values in each measure, one in each experiment.",
+        "Edit a Copy",
+    ] {
+        has(&texts, want);
+    }
+    // The columns of words are never cells waiting to be numbers.
+    assert!(
+        !texts.iter().any(|t| t.contains("is not a number")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn several_measures_results_show_a_panel_each_and_one_table() {
+    let (grid, f) = cytokines(true);
+    let spec = spec::compare_spec("cytokines.csv", &f, &grid, "0.1.0").unwrap();
+    assert_eq!(spec.measures.len(), 3);
+    let outcome = Outcome::from_reply(spec, 1, &super::made_up::cytokines_reply()).unwrap();
+    let mut s = Drawn::new(read_in(f.clone()), grid.clone());
+    s.outcome = Some(outcome.clone());
+    let texts = texts(s);
+    for want in [
+        "Compare groups",
+        "Each group with Vehicle, inside each experiment, for each of the 3 measures. Compared as ratios.",
+        "Measure",
+        "Ratio",
+        "p (Dunnett’s)",
+        "p, 3 measures (Holm’s)",
+        "IL-6",
+        "TNF",
+        "IL-1β",
+        "LPS + Dex with Vehicle",
+        "1.21 times",
+        "0.34",
+        "6 comparisons with Vehicle across 3 measures.",
+        "Three measures, each compared on its own, the same way: as ratios, inside each of the 4 experiments.",
+    ] {
+        has(&texts, want);
+    }
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("IL-6: LPS is 113 times Vehicle")),
+        "{texts:?}"
+    );
+    // Options…: each panel keeps its own axis, so no ends to type.
+    let mut s = Drawn::new(read_in(f.clone()), grid.clone());
+    let options = outcome.spec.options.clone();
+    s.panel = Panel::Options(Box::new(OptionsDraft {
+        options: options.clone(),
+        before: options,
+    }));
+    s.outcome = Some(outcome.clone());
+    let shown = super::tests::texts(s);
+    assert!(!shown.iter().any(|t| t == "From, to"), "{shown:?}");
+    has(&shown, "Names");
+    // Change…: the same test for each, then Holm's across the measures.
+    let mut s = Drawn::new(read_in(f), grid);
+    s.panel = Panel::Choose(ChooseDraft {
+        compare: outcome.spec.compare,
+        compare_as: outcome.spec.compare_as,
+        test: None,
+        pairs: Vec::new(),
+        correction: None,
+    });
+    s.outcome = Some(outcome);
+    has(
+        &super::tests::texts(s),
+        "Three measures, each tested alike; every p is then adjusted across all their comparisons with Holm’s (Benjamini and Hochberg’s from ten measures).",
+    );
+}

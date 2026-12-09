@@ -53,3 +53,129 @@ pub fn psa_reply() -> QuickResult {
         ..QuickResult::default()
     }
 }
+
+/// The approved drawing's table of several measures (`p1b-measures-table`):
+/// IL-6, TNF and IL-1β in the medium of THP-1 cells, a human monocyte
+/// line, given vehicle, LPS, or LPS with dexamethasone, in four
+/// experiments (made up; `tests/fixtures/stats-several-measures.json`).
+pub const CYTOKINES: &str = "Experiment\tGroup\tIL-6\tTNF\tIL-1β\nExp 1\tVehicle\t27.6\t5.2\t5.2\nExp 1\tLPS\t2189.7\t389.5\t199.9\nExp 1\tLPS + Dex\t25.2\t148.4\t150.2\nExp 2\tVehicle\t16.6\t19.4\t3.5\nExp 2\tLPS\t3137.8\t1282.2\t119.5\nExp 2\tLPS + Dex\t28\t251.1\t219\nExp 3\tVehicle\t36.4\t23.3\t5.2\nExp 3\tLPS\t4188.6\t781.2\t159.6\nExp 3\tLPS + Dex\t45.7\t677.1\t63\nExp 4\tVehicle\t20.9\t35.2\t10.5\nExp 4\tLPS\t1951.1\t856\t74\nExp 4\tLPS + Dex\t23.2\t259.9\t133\n";
+
+/// Its result as `stats.R` returns it, with the known answers' numbers.
+pub fn cytokines_reply() -> QuickResult {
+    QuickResult {
+        sentence: None,
+        facts: json!({
+            "can_test": true,
+            "why": "",
+            "test": "ANOVA with the experiment as a block, then Dunnett's test, for each measure; Holm's across the measures",
+            "overall": "Among the 3 groups: IL-6 F(2, 6) = 763, p < 0.0001; TNF F(2, 6) = 83.3, p < 0.0001; IL-1β F(2, 6) = 43.9, p = 0.0003.",
+            "comparisons": [
+                            {
+                                            "measure": "IL-6",
+                                            "comparison": "LPS - Vehicle",
+                                            "group": "LPS",
+                                            "against": "Vehicle",
+                                            "estimate": 112.6609,
+                                            "ci_low": 76.132,
+                                            "ci_high": 166.7168,
+                                            "p": 7.211172303733804e-08,
+                                            "p_adjusted": 7.211172303733804e-08,
+                                            "p_across": 4.3267033822402823e-07,
+                                            "test": "t",
+                                            "correction": "dunnett",
+                                            "sentence": "LPS is 113 times Vehicle (95% interval 76.1 to 167, p < 0.0001)."
+                            },
+                            {
+                                            "measure": "IL-6",
+                                            "comparison": "LPS + Dex - Vehicle",
+                                            "group": "LPS + Dex",
+                                            "against": "Vehicle",
+                                            "estimate": 1.2104,
+                                            "ci_low": 0.8179,
+                                            "ci_high": 1.7911,
+                                            "p": 0.3402718753386881,
+                                            "p_adjusted": 0.3402718753386881,
+                                            "p_across": 0.3402718753386881,
+                                            "test": "t",
+                                            "correction": "dunnett",
+                                            "sentence": "LPS + Dex is 1.21 times Vehicle (95% interval 0.818 to 1.79, p = 0.34): by this test it cannot be told from Vehicle."
+                            },
+                            {
+                                            "measure": "TNF",
+                                            "comparison": "LPS - Vehicle",
+                                            "group": "LPS",
+                                            "against": "Vehicle",
+                                            "estimate": 44.8228,
+                                            "ci_low": 18.677,
+                                            "ci_high": 107.5701,
+                                            "p": 3.0085440879679126e-05,
+                                            "p_adjusted": 3.0085440879679126e-05,
+                                            "p_across": 0.00015042720439839563,
+                                            "test": "t",
+                                            "correction": "dunnett",
+                                            "sentence": "LPS is 44.8 times Vehicle (95% interval 18.7 to 108, p = 0.0002)."
+                            },
+                            {
+                                            "measure": "TNF",
+                                            "comparison": "LPS + Dex - Vehicle",
+                                            "group": "LPS + Dex",
+                                            "against": "Vehicle",
+                                            "estimate": 16.7787,
+                                            "ci_low": 6.9914,
+                                            "ci_high": 40.2672,
+                                            "p": 0.00016668604893821382,
+                                            "p_adjusted": 0.00016668604893821382,
+                                            "p_across": 0.0006667441957528553,
+                                            "test": "t",
+                                            "correction": "dunnett",
+                                            "sentence": "LPS + Dex is 16.8 times Vehicle (95% interval 6.99 to 40.3, p = 0.0007)."
+                            },
+                            {
+                                            "measure": "IL-1β",
+                                            "comparison": "LPS - Vehicle",
+                                            "group": "LPS",
+                                            "against": "Vehicle",
+                                            "estimate": 23.0832,
+                                            "ci_low": 7.6336,
+                                            "ci_high": 69.8011,
+                                            "p": 0.0003395539302724071,
+                                            "p_adjusted": 0.0003395539302724071,
+                                            "p_across": 0.0010186617908172213,
+                                            "test": "t",
+                                            "correction": "dunnett",
+                                            "sentence": "LPS is 23.1 times Vehicle (95% interval 7.63 to 69.8, p = 0.001)."
+                            },
+                            {
+                                            "measure": "IL-1β",
+                                            "comparison": "LPS + Dex - Vehicle",
+                                            "group": "LPS + Dex",
+                                            "against": "Vehicle",
+                                            "estimate": 22.9488,
+                                            "ci_low": 7.5892,
+                                            "ci_high": 69.3949,
+                                            "p": 0.0003430772337360555,
+                                            "p_adjusted": 0.0003430772337360555,
+                                            "p_across": 0.0010186617908172213,
+                                            "test": "t",
+                                            "correction": "dunnett",
+                                            "sentence": "LPS + Dex is 22.9 times Vehicle (95% interval 7.59 to 69.4, p = 0.001)."
+                            }
+            ],
+            "checks": [],
+            "groups": [
+                {"measure": "IL-6", "group": "Vehicle", "n": 4},
+                {"measure": "IL-6", "group": "LPS", "n": 4},
+                {"measure": "IL-6", "group": "LPS + Dex", "n": 4}
+            ],
+            "left_out_blocks": [],
+            "methods": "IL-6, TNF and IL-1β (In the medium) were measured in 4 independent experiments, each with every group. Values were compared as ratios (log2). Groups were compared with Vehicle by ANOVA with the experiment as a block, then Dunnett's test (two-sided; its p-values and intervals worked out exactly, by numerical integration). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2; ggplot2 4.0.5. Each of the 3 measures was compared alike, and the p-values of all 6 comparisons were adjusted across the measures with Holm's method."
+        }),
+        figures: vec![sandhill_proto::GuidedFigure {
+            file: "results/figures/cytokines-by-group.png".into(),
+            label: "In the medium by group".into(),
+            plot: None,
+            table: None,
+        }],
+        ..QuickResult::default()
+    }
+}

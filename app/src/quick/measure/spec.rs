@@ -40,12 +40,18 @@ pub fn figure_file(stem: &str) -> String {
 
 /// The figure's name under it: "PSA in the medium by group".
 pub fn figure_label(facts: &MeasureFacts) -> String {
+    // Several measures without a name for their values: the measures'.
+    let several = facts
+        .several
+        .as_ref()
+        .map(|s| s.measures.join(", "))
+        .filter(|_| facts.values_name.is_none());
     format!(
         "{} by group",
-        facts
+        several.as_deref().unwrap_or_else(|| facts
             .values_name
             .as_ref()
-            .map_or("Values", |v| v.value.as_str())
+            .map_or("Values", |v| v.value.as_str()))
     )
 }
 
@@ -237,6 +243,15 @@ pub fn open_marks(facts: &MeasureFacts, grid: &Grid) -> usize {
             !group.is_empty() && left_out(facts, grid, pos.row - 1, group).is_none()
         })
         .count()
+}
+
+/// The groups' names as the test sees them: the columns' in groups side
+/// by side, the group column's values in a table of several measures.
+pub fn group_names(facts: &MeasureFacts, grid: &Grid) -> Vec<String> {
+    match &facts.several {
+        Some(s) => super::several::groups(grid, s),
+        None => Used::of(facts, grid).names(),
+    }
 }
 
 /// The control the card names, else Sandhill's guess.

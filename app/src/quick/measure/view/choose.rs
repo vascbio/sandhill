@@ -45,8 +45,7 @@ pub(super) fn body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View {
     let nd = d.clone();
     let notes = view().child(dynamic(move || {
         let (k, control) = ui.grid.with(|g| {
-            let used = Used::of(&nd.facts, g);
-            let names = used.names();
+            let names = spec::group_names(&nd.facts, g);
             (names.len(), spec::control(&nd.facts, &names).unwrap_or_default())
         });
         let one_row = nd
@@ -82,6 +81,19 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .copied()
         .unwrap_or(OneRowIs::Sample);
     let (names, values, rows, sizes, gap) = ui.grid.with(|g| {
+        // Several measures: the first measure stands for all (the same
+        // test runs on each).
+        if let Some(s) = &d.facts.several {
+            let names = crate::quick::measure::several::groups(g, s);
+            let v = crate::quick::measure::several::values(g, s, &d.facts, &s.measures[0]);
+            let n = |i: usize| {
+                names
+                    .get(i)
+                    .map_or(0, |name| v.iter().filter(|(_, vg, _)| vg == name).count())
+            };
+            let rows = crate::quick::measure::several::blocks(g, s).len().max(n(0));
+            return (names.clone(), v.len(), rows, (n(0), n(1)), false);
+        }
         let used = Used::of(&d.facts, g);
         let n: Vec<usize> = used.groups.iter().map(|(_, _, v)| v.len()).collect();
         (
@@ -96,7 +108,7 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         )
     });
     let control = spec::control(&d.facts, &names).unwrap_or_default();
-    let c = words::choices(
+    let mut c = words::choices(
         names.len(),
         one_row,
         draft.compare,
@@ -108,6 +120,14 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         sizes,
         gap,
     );
+    if let Some(s) = &d.facts.several {
+        let n = s.measures.len();
+        c.reasons.push(format!(
+            "{} measures, each tested alike; every p is then adjusted across all their comparisons with {} (Benjamini and Hochberg’s from ten measures).",
+            words::number_word_cap(n),
+            if n >= 10 { "Benjamini and Hochberg’s" } else { "Holm’s" }
+        ));
+    }
     let label = |s: &str| line(s.to_string(), p.muted).w(px(140.0)).flex_none();
     let compare_track = track()
         .child(pill(

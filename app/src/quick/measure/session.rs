@@ -276,7 +276,9 @@ impl Workbench {
             one_row: Rc::new(move |answer| one.measure_one_row(answer)),
             compare: w(|wb| wb.measure_run(false, None)),
             leave_out: Rc::new(move |pos, reason| leave.measure_leave_out(pos, reason)),
-            put_back: Rc::new(move |row, group| back.measure_put_back(&row, &group)),
+            put_back: Rc::new(move |row, group, measure| {
+                back.measure_put_back(&row, &group, measure)
+            }),
             use_test: Rc::new(move |draft| test.measure_use_test(draft)),
             compare_ratios: w(|wb| {
                 wb.measure_edit(|m| m.compare_as = CompareAs::Ratios);
@@ -982,6 +984,27 @@ impl Workbench {
         let Some((_, ui)) = self.measure_ui() else {
             return;
         };
+        // Several measures: by the cell's line and measure (Q1129).
+        let several = self
+            .with_quick_untracked(|q| {
+                crate::quick::view::shown_table(q).and_then(|t| t.measure.as_ref()?.several.clone())
+            })
+            .flatten();
+        if let Some(s) = several {
+            let Some(left) = ui
+                .grid
+                .with_untracked(|g| super::several::leave_out_at(g, &s, pos, reason))
+            else {
+                return;
+            };
+            self.measure_edit(|m| {
+                m.left_out
+                    .retain(|l| !(l.row == left.row && l.measure == left.measure));
+                m.left_out.push(left);
+            });
+            self.measure_schedule();
+            return;
+        }
         let Some((row, group)) = ui.grid.with_untracked(|g| {
             (pos.row >= 1 && pos.col >= 1 && pos.col <= g.cols())
                 .then(|| (g.row_name(pos.row - 1), g.groups[pos.col - 1].clone()))
@@ -1001,8 +1024,11 @@ impl Workbench {
     }
 
     /// Put Back: a value left out is used again.
-    pub fn measure_put_back(&self, row: &str, group: &str) {
-        self.measure_edit(|m| m.left_out.retain(|l| !(l.row == row && l.group == group)));
+    pub fn measure_put_back(&self, row: &str, group: &str, measure: Option<String>) {
+        self.measure_edit(|m| {
+            m.left_out
+                .retain(|l| !(l.row == row && l.group == group && l.measure == measure))
+        });
         self.measure_schedule();
     }
 

@@ -66,10 +66,16 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
         q,
         Item::Kind,
         "Table",
-        table
-            .kind
-            .usable()
-            .map(|_| (kind_label(kind).to_string(), table.kind.from)),
+        table.kind.usable().map(|_| {
+            // Several measures say so (`p1b-measures-table`).
+            match table.measure.as_ref().and_then(|m| m.several.as_ref()) {
+                Some(_) => (
+                    "Measurements by group, a column for each measure".to_string(),
+                    QuickFrom::Found,
+                ),
+                None => (kind_label(kind).to_string(), table.kind.from),
+            }
+        }),
     ));
     let column = |known: &Option<Known<String>>| {
         known
@@ -699,6 +705,7 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
     use crate::quick::measure::words;
     let groups = m.groups.value.clone();
     let known = !groups.is_empty();
+    let several = m.several.as_ref();
     let mut card = card.child(fact_said(
         wb,
         q,
@@ -707,10 +714,25 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
         known.then(|| {
             (
                 groups.join(", "),
-                "found in the table: the columns".to_string(),
+                match several {
+                    Some(s) => format!("found in the table: the column {}", s.group_column),
+                    None => "found in the table: the columns".to_string(),
+                },
             )
         }),
     ));
+    if let Some(s) = several {
+        card = card.child(fact_said(
+            wb,
+            q,
+            Item::Groups,
+            "Measures",
+            Some((
+                s.measures.join(", "),
+                "found in the table: the columns of numbers".to_string(),
+            )),
+        ));
+    }
     let one_row = m
         .one_row_is
         .as_ref()

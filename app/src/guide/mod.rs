@@ -496,6 +496,27 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
         .as_ref()
         .and_then(sandhill_proto::Known::usable)
         .is_some_and(|k| *k == sandhill_proto::OneRowIs::Experiment);
+    // Several measures: "3 measures, 3 groups, 4 experiments" (`p1b`).
+    if let Some(s) = &m.several {
+        let measures =
+            crate::quick::measure::words::plural(s.measures.len(), "measure", "measures");
+        let blocks = q
+            .measure
+            .as_ref()
+            .filter(|(name, _)| *name == table.name)
+            .map_or(0, |(_, ui)| {
+                ui.grid
+                    .with_untracked(|g| crate::quick::measure::several::blocks(g, s).len())
+            });
+        let rows = if experiments && blocks > 0 {
+            crate::quick::measure::words::plural(blocks, "experiment", "experiments")
+        } else {
+            crate::quick::measure::words::plural(rows, "row", "rows")
+        };
+        return Some(format!(
+            "Explore a Table · measurements by group · {measures}, {groups} groups, {rows} · on {device}"
+        ));
+    }
     let rows = crate::quick::measure::words::plural(
         rows,
         if experiments { "experiment" } else { "row" },

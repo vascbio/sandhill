@@ -28,7 +28,8 @@
 //!   grid has the keyboard, and what its text box holds. `quick
 //!   measure-panel choose|options|methods`, `quick measure-pairs` (Change…
 //!   on chosen pairs, one ticked), `quick measure-rename NAME` and `quick
-//!   measure-import PATH`: the rest of phase 1's screens. `quick measure-result`:
+//!   measure-import PATH`: the rest of phase 1's screens. `quick
+//!   measure-result-several`: the drawing's three cytokines and their result. `quick measure-result`:
 //!   the drawings' PSA table pasted into a new table and its result shown
 //!   as R returns it (made up: `quick::measure::made_up`; no figure).
 //!
@@ -284,6 +285,22 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }
         "measure-import" => {
             wb.measure_add_files(vec![rest.to_string()]);
+            Ok(String::new())
+        }
+        "measure-result-several" => {
+            // The drawing's three cytokines pasted into a new table, told
+            // one sample of an experiment, compared as ratios, and their
+            // result as stats.R returns it (made up; no figure).
+            use crate::quick::measure::made_up::{CYTOKINES, cytokines_reply};
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            ui.grid.update(|g| {
+                g.paste(CYTOKINES);
+            });
+            wb.measure_changed();
+            wb.measure_one_row(sandhill_proto::OneRowIs::Experiment);
+            wb.measure_set_values("In the medium".into(), "pg/mL".into());
+            wb.measure_set_compare_as(sandhill_proto::CompareAs::Ratios);
+            wb.measure_show_reply(&cytokines_reply())?;
             Ok(String::new())
         }
         "measure-state" => {

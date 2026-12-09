@@ -315,32 +315,43 @@ fn cell_view(
     pos: Pos,
 ) -> View {
     let p = gp();
-    let (text, mark, active, gap, out) = ui.grid.with(|g| {
-        let cell = g.cell(pos);
-        let group = g
-            .groups
-            .get(pos.col.wrapping_sub(1))
-            .cloned()
-            .unwrap_or_default();
-        let out = pos.row > 0
-            && pos.col > 0
-            && pos.row <= g.rows()
-            && left_out(facts, g, pos.row - 1, &group).is_some();
-        let gap = matched
-            && pos.row > 0
-            && pos.col > 0
-            && pos.row <= g.rows()
-            && pos.col <= g.cols()
-            && cell.is_none_or(|c| c.is_empty())
-            && g.cells[pos.row - 1].iter().any(|c| c.number().is_some());
-        (
-            g.text(pos).to_string(),
-            cell.and_then(|c| c.mark.clone()),
-            g.active == pos,
-            gap,
-            out,
-        )
-    });
+    let (text, mark, active, gap, out) =
+        ui.grid.with(|g| {
+            let cell = g.cell(pos);
+            let group = g
+                .groups
+                .get(pos.col.wrapping_sub(1))
+                .cloned()
+                .unwrap_or_default();
+            // Several measures: a value is left out by its line and measure,
+            // and the columns of words are words, never marked.
+            let out = pos.row > 0
+                && pos.col > 0
+                && pos.row <= g.rows()
+                && match &facts.several {
+                    Some(_) => crate::quick::measure::several::left_out(facts, pos.row - 1, &group)
+                        .is_some(),
+                    None => left_out(facts, g, pos.row - 1, &group).is_some(),
+                };
+            let words_col = facts.several.as_ref().is_some_and(|s| {
+                crate::quick::measure::several::label_cols(g, s).contains(&pos.col)
+            });
+            let gap = facts.several.is_none()
+                && matched
+                && pos.row > 0
+                && pos.col > 0
+                && pos.row <= g.rows()
+                && pos.col <= g.cols()
+                && cell.is_none_or(|c| c.is_empty())
+                && g.cells[pos.row - 1].iter().any(|c| c.number().is_some());
+            (
+                g.text(pos).to_string(),
+                cell.and_then(|c| c.mark.clone()).filter(|_| !words_col),
+                g.active == pos,
+                gap,
+                out,
+            )
+        });
     let value = pos.col > 0 && pos.row > 0;
     let end = value && mark.is_none();
     let mut said = t(text)
@@ -596,7 +607,18 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
             let groups = head_moves.ui.grid.with(|g| g.cols());
             match head.column as usize {
                 0 => view().size_full().bg(p.ink(look::ROW_HOVER)),
-                1 => view().size_full(),
+                // The name over the rows' names, when the table has one
+                // (Experiment, in a table of several measures).
+                1 => view()
+                    .size_full()
+                    .flex_row()
+                    .items_center()
+                    .px(px(look::GAP_6))
+                    .child(
+                        t(head_moves.ui.grid.with(|g| g.names_head.clone()))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .number_of_lines(1),
+                    ),
                 c if c == groups + 2 => {
                     let active = head_moves
                         .ui
@@ -622,11 +644,14 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                         .ui
                         .grid
                         .with(|g| (g.text(pos).to_string(), g.active == pos));
-                    let dot = view()
-                        .size(px(8.0))
-                        .rounded_full()
-                        .flex_none()
-                        .bg(group_colour(&head_facts, &name, c - 2));
+                    // A column is a group's only in groups side by side.
+                    let dot = head_facts.several.is_none().then(|| {
+                        view()
+                            .size(px(8.0))
+                            .rounded_full()
+                            .flex_none()
+                            .bg(group_colour(&head_facts, &name, c - 2))
+                    });
                     let mut h = view()
                         .relative()
                         .flex_row()

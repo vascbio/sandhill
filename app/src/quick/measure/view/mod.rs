@@ -17,6 +17,7 @@ mod methods;
 pub use methods::{script, script_file};
 mod new_table;
 mod options;
+mod several;
 
 use std::rc::Rc;
 
@@ -50,7 +51,7 @@ pub struct Actions {
     /// Leave Out…'s cell and reason.
     pub leave_out: Rc<dyn Fn(Pos, String)>,
     /// A value left out put back: its row and group.
-    pub put_back: Rc<dyn Fn(String, String)>,
+    pub put_back: Rc<dyn Fn(String, String, Option<String>)>,
     /// Use This Test.
     pub use_test: Rc<dyn Fn(ChooseDraft)>,
     /// The spread warning's Compare Ratios.
@@ -85,7 +86,7 @@ impl Actions {
             one_row: Rc::new(|_| {}),
             compare: nothing.clone(),
             leave_out: Rc::new(|_, _| {}),
-            put_back: Rc::new(|_, _| {}),
+            put_back: Rc::new(|_, _, _| {}),
             use_test: Rc::new(|_| {}),
             compare_ratios: nothing.clone(),
             redraw: Rc::new(|_| {}),
@@ -342,8 +343,11 @@ pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
 }
 
 fn body(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    let several = d.facts.several.is_some();
     match l {
         Layout::New => new_table::body(d, a, ui),
+        Layout::Numbers if several => several::numbers_body(d, a, ui),
+        Layout::Result if several => several::result_body(d, a, ui),
         Layout::Numbers => numbers_body(d, a, ui),
         Layout::Result => result_body(d, a, ui),
         Layout::Choose => choose::body(d, a, ui),
@@ -422,7 +426,15 @@ pub fn leave_out_target(facts: &MeasureFacts, ui: MeasureUi) -> Option<Pos> {
                 && pos.row <= g.rows()
                 && pos.col <= g.cols()
                 && !g.text(pos).is_empty()
-                && spec::left_out(facts, g, pos.row - 1, &g.groups[pos.col - 1]).is_none()
+                && match &facts.several {
+                    // Only a measure's cell, by its line and measure.
+                    Some(s) => {
+                        s.measures.contains(&g.groups[pos.col - 1])
+                            && super::several::left_out(facts, pos.row - 1, &g.groups[pos.col - 1])
+                                .is_none()
+                    }
+                    None => spec::left_out(facts, g, pos.row - 1, &g.groups[pos.col - 1]).is_none(),
+                }
         };
         if usable(active) {
             return Some(active);
@@ -612,7 +624,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     // Values left out, each with Put Back.
     for l in &facts.left_out {
         let back = a.put_back.clone();
-        let (row, group) = (l.row.clone(), l.group.clone());
+        let (row, group, measure) = (l.row.clone(), l.group.clone(), l.measure.clone());
         oks.push(
             view()
                 .gap(px(look::GAP_2))
@@ -624,7 +636,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                     view()
                         .pl(px(look::GAP_12 + look::GAP_4))
                         .child(small_button("Put Back", Kind::Plain, true, move || {
-                            back(row.clone(), group.clone())
+                            back(row.clone(), group.clone(), measure.clone())
                         })),
                 ),
         );
@@ -723,6 +735,11 @@ fn dimmed(ui: MeasureUi) -> bool {
 
 /// The figure's box (`measure-figure`): the picture, or what it waits for.
 fn figure_cell(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    figure_cell_wide(d, a, ui, figures::FIGURE_MAX_WIDTH * 0.75)
+}
+
+/// [`figure_cell`] `width` points wide.
+fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) -> View {
     let p = gp();
     let open = a.open_figure.clone();
     let label = spec::figure_label(&d.facts);
@@ -730,7 +747,7 @@ fn figure_cell(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     view()
         .gap(px(look::GAP_4))
         .items_center()
-        .w(px(figures::FIGURE_MAX_WIDTH * 0.75))
+        .w(px(width))
         .flex_none()
         .child(dynamic(move || {
             let frame = figures::frame()
@@ -973,7 +990,7 @@ fn open_choose(ui: MeasureUi) {
 /// differences were compared, and they are alike as ratios: what Compare
 /// Ratios offers (`p1-results`).
 pub fn ratios_alike(facts: &MeasureFacts, ui: MeasureUi, outcome: &Outcome) -> Option<Vec<f64>> {
-    if outcome.spec.compare_as != CompareAs::Differences {
+    if outcome.spec.compare_as != CompareAs::Differences || facts.several.is_some() {
         return None;
     }
     let limit = outcome.result.spread.as_ref()?.sd_limit;
@@ -1015,6 +1032,10 @@ pub fn result_warnings(
             )
         })
         .collect();
+    // Several measures: the engine's checks say which measure.
+    if facts.several.is_some() {
+        return out;
+    }
     let used = ui.grid.with(|g| Used::of(facts, g));
     for far in ui.grid.with(|g| words::far_values(&used, g)) {
         out.push(("far".into(), far, words::warning_short("far", outcome)));
@@ -1150,7 +1171,11 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             );
         }
         let used = Used::of(&d.facts, &grid);
-        let gaps = used.gaps(&grid);
+        let gaps = if d.facts.several.is_some() {
+            Vec::new()
+        } else {
+            used.gaps(&grid)
+        };
         if d.told() == Some(OneRowIs::Experiment)
             && let Some((r, _)) = gaps.first()
         {
@@ -1215,11 +1240,20 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             }),
         );
     }
-    footer_bar(
-        Some(mark),
-        words::result_footer(&outcome.spec, &outcome, &warnings),
-        buttons,
-    )
+    let said = if d.facts.several.is_some() {
+        let base = several::result_footer(&outcome);
+        if warnings.is_empty() {
+            base
+        } else {
+            format!(
+                "{base} {}.",
+                words::plural(warnings.len(), "warning", "warnings")
+            )
+        }
+    } else {
+        words::result_footer(&outcome.spec, &outcome, &warnings)
+    };
+    footer_bar(Some(mark), said, buttons)
 }
 
 /// A number as Options… shows it in a field: no trailing zeros.

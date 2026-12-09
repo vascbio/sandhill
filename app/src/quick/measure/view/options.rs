@@ -18,7 +18,7 @@ use crate::icons::icon;
 use crate::look;
 use crate::quick::guided::reads::view::footer_bar;
 use crate::quick::guided::view::{bold, column, t};
-use crate::quick::measure::spec::{self, Used};
+use crate::quick::measure::spec;
 use crate::quick::measure::{MeasureUi, OptionsDraft, Panel, words};
 use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::{Kind, checkbox};
@@ -240,7 +240,7 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
 fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
     let draft = draft(ui)?;
     let o = draft.options.clone();
-    let groups = ui.grid.with(|g| Used::of(&d.facts, g).names());
+    let groups = ui.grid.with(|g| spec::group_names(&d.facts, g));
     let matched = d
         .facts
         .one_row_is
@@ -427,7 +427,7 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         }
         Some(row)
     }));
-    let (oa, nd, na) = (a.clone(), d.clone(), a.clone());
+    let (oa, nd, na, od) = (a.clone(), d.clone(), a.clone(), d.clone());
     let ca = a.clone();
     let caption = view().child(dynamic(move || {
         let o = draft(ui)?.options;
@@ -449,34 +449,46 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 .w(px(200.0))
                 .test_id("measure-axis-name"),
         ))
-        .child(option_row(
-            "From, to",
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_6))
-                .child(
-                    field(ui.axis_from, "Automatic")
-                        .w(px(97.0))
-                        .test_id("measure-axis-from"),
-                )
-                .child(
-                    field(ui.axis_to, "Automatic")
-                        .w(px(97.0))
-                        .test_id("measure-axis-to"),
-                ),
-        ))
+        // Several measures keep each panel's own axis: no ends to type.
+        .child(d.facts.several.is_none().then(|| {
+            option_row(
+                "From, to",
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_6))
+                    .child(
+                        field(ui.axis_from, "Automatic")
+                            .w(px(97.0))
+                            .test_id("measure-axis-from"),
+                    )
+                    .child(
+                        field(ui.axis_to, "Automatic")
+                            .w(px(97.0))
+                            .test_id("measure-axis-to"),
+                    ),
+            )
+        }))
         .child(group("Groups"))
         .child(view().child(dynamic(move || {
             let o = draft(ui)?.options;
             let a = oa.clone();
+            // With several measures, the order is the first measure's mean.
+            let by = match od.facts.several.as_ref() {
+                Some(s) => format!("By {}’s mean", s.measures[0]),
+                None => "By the mean".into(),
+            };
+            let (lowest, highest) = (
+                format!("{by}, lowest first"),
+                format!("{by}, highest first"),
+            );
             let order = |key: &'static str| -> Rc<dyn Fn()> {
                 let a = a.clone();
                 Rc::new(move || change(ui, &a, |o| o.order = key.to_string()))
             };
             let now = match o.order.as_str() {
-                "mean_up" => "By the mean, lowest first",
-                "mean_down" => "By the mean, highest first",
+                "mean_up" => lowest.as_str(),
+                "mean_down" => highest.as_str(),
                 _ => "As in the table",
             };
             Some(option_row(
@@ -491,16 +503,8 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                             now == "As in the table",
                             order("table"),
                         ),
-                        (
-                            "By the mean, lowest first".into(),
-                            o.order == "mean_up",
-                            order("mean_up"),
-                        ),
-                        (
-                            "By the mean, highest first".into(),
-                            o.order == "mean_down",
-                            order("mean_down"),
-                        ),
+                        (lowest.clone(), o.order == "mean_up", order("mean_up")),
+                        (highest.clone(), o.order == "mean_down", order("mean_down")),
                     ],
                 ),
             ))
@@ -534,7 +538,7 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
 fn names(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
     ui.names_made.get();
     let (groups, now) = untracked(|| {
-        let groups = ui.grid.with(|g| Used::of(&d.facts, g).names());
+        let groups = ui.grid.with(|g| spec::group_names(&d.facts, g));
         (groups, draft(ui).map(|d| d.options))
     });
     let now = now?;
