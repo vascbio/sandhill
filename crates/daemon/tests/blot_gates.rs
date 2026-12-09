@@ -394,8 +394,8 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
 
     // The EGFR and pEGFR blots once more with The whole band (Q1141), the
     // person's choice for a broad band; and whether Bands' warning of a
-    // second peak joined in every lane (the lanes not faint) would have
-    // shown as they were first measured.
+    // second peak joined on one side in most lanes (more than half of
+    // those not faint, Q1156) shows as they were first measured.
     let lanes_of = |node: &Value, key: &str| -> Vec<u64> {
         node[key]
             .as_array()
@@ -426,19 +426,18 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
         let first = &b["profile"];
         let faint = lanes_of(first, "faint");
         let solid: Vec<u64> = (1..=13).filter(|l| !faint.contains(l)).collect();
-        let (below, above) = (
-            lanes_of(first, "joined_below"),
-            lanes_of(first, "joined_above"),
-        );
-        let warned = solid.len() >= 2
-            && (solid.iter().all(|l| below.contains(l)) || solid.iter().all(|l| above.contains(l)));
+        let joined = |key: &str| {
+            let on = lanes_of(first, key);
+            solid.iter().filter(|l| on.contains(l)).count()
+        };
+        let (below, above) = (joined("joined_below"), joined("joined_above"));
+        let warned = solid.len() >= 2 && 2 * below.max(above) > solid.len();
         eprintln!(
-            "Starost, the whole band: {} {}: {}; as first measured, a second peak joined below the box in {} lanes and above it in {}, so the warning {}",
+            "Starost, the whole band: {} {}: {}; as first measured, a second peak joined below the box in {below} and above it in {above} of the {} lanes that aren't faint, so the warning {}",
             b["day"].as_str().unwrap(),
             b["protein"].as_str().unwrap(),
             line.join("; "),
-            below.len(),
-            above.len(),
+            solid.len(),
             if warned { "shows" } else { "doesn't show" }
         );
     }

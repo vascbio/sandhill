@@ -2875,3 +2875,36 @@ folder and the folder deleted afterwards):
   one on the same side in 3 to 12 of the 13 lanes, never in all of them,
   so a person would have had to choose The whole band without the hint.
   Nothing was changed for this (no tuning on these pictures).
+
+### The second-peak warning on most lanes (2026-12-09)
+
+Juanjose answered (Q1156): the warning shows when most lanes have a
+joined second peak, not only when every lane does ("多数泳道就提醒").
+"Most" is more than half of the band's lanes that aren't faint (at
+least two of them), with the second peak on the same side. The warning
+now says how many: "AR: in 7 of the 9 lanes a second peak sits just
+below the box, joined to it by a shallow dip. …" ("in every lane" when
+it is all of them, "that aren't faint" when some are).
+
+- **Built:** the rule in the record (`joined_lanes`), with a unit test
+  of its edges: every lane; 3 of 5; 2 of 5 and 2 of 4 not; faint lanes
+  left out of the count; one lane that isn't faint, never. The planted
+  doublet's test still sees it in every lane. The gate counts the same
+  way.
+- **Starost's six EGFR and pEGFR blots, as first measured** (nothing
+  else changed; his download copied into a temporary folder, deleted
+  afterwards). The warning now shows on 4 of the 6:
+
+| Experiment | Protein | Joined below, above (of the lanes that aren't faint) | The warning |
+|---|---|---|---|
+| 13 April | pEGFR | 0, 10 of 12 | **shows** |
+| | EGFR | 1, 4 of 13 | doesn't show |
+| 30 June | pEGFR | 0, 9 of 12 | **shows** |
+| | EGFR | 10, 0 of 13 | **shows** |
+| 12 September | pEGFR (ImageJ's copy) | 3, 0 of 12 | doesn't show |
+| | EGFR | 12, 5 of 13 | **shows** |
+
+  It stays quiet on 13 April's EGFR, whose joined peaks sit on both
+  sides and in few lanes (1 below, 4 above), though The whole band helped
+  it most (r 0.368 to 0.811); and on 12 September's pEGFR, ImageJ's
+  clipped copy, where the whole band made the median worse.

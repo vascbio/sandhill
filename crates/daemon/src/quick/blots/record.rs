@@ -840,21 +840,9 @@ fn band_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
                     "{name}: one band in each of the {} sample lanes{size}.",
                     of.len()
                 ));
-                // A second peak joined to the box in every lane (Q1141):
-                // a doublet, or two proteins; the person says which.
-                let solid: Vec<&&&BlotBand> = of.iter().filter(|b| !b.faint).collect();
-                let side = if solid.len() < 2 {
-                    None
-                } else if solid.iter().all(|b| b.joined_below) {
-                    Some("below")
-                } else if solid.iter().all(|b| b.joined_above) {
-                    Some("above")
-                } else {
-                    None
-                };
-                if let Some(side) = side {
+                if let Some(lanes) = joined_lanes(&of) {
                     warnings.push(format!(
-                        "{name}: in every lane a second peak sits just {side} the box, joined to it by a shallow dip. If both are {name}, as a doublet is, choose The whole band under the profile."
+                        "{name}: {lanes}, joined to it by a shallow dip. If both are {name}, as a doublet is, choose The whole band under the profile."
                     ));
                 }
             }
@@ -892,6 +880,32 @@ fn band_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
         .map(|t| check(GuidedOutcome::Warning, t))
         .chain(passes.into_iter().map(|t| check(GuidedOutcome::Pass, t)))
         .collect()
+}
+
+/// A second peak joined to the box, on the same side, in most of a band's
+/// lanes: more than half of those that aren't faint, at least two of them
+/// (Q1141; Juanjose, 2026-12-09, Q1156). A doublet, or two proteins; the
+/// person says which. Says where and in how many lanes.
+fn joined_lanes(of: &[&&BlotBand]) -> Option<String> {
+    let solid: Vec<&&&BlotBand> = of.iter().filter(|b| !b.faint).collect();
+    let below = solid.iter().filter(|b| b.joined_below).count();
+    let above = solid.iter().filter(|b| b.joined_above).count();
+    let (side, n) = if below >= above {
+        ("below", below)
+    } else {
+        ("above", above)
+    };
+    let m = solid.len();
+    if m < 2 || 2 * n <= m {
+        return None;
+    }
+    let lanes = match (n == m, m == of.len()) {
+        (true, true) => "in every lane".to_string(),
+        (true, false) => "in every lane that isn't faint".to_string(),
+        (false, true) => format!("in {n} of the {m} lanes"),
+        (false, false) => format!("in {n} of the {m} lanes that aren't faint"),
+    };
+    Some(format!("{lanes} a second peak sits just {side} the box"))
 }
 
 // ---- Tables ----------------------------------------------------------------------
@@ -2037,6 +2051,52 @@ mod tests {
         assert_eq!(lanes_words(&[4, 5, 6]), "lanes 5 to 7");
         assert_eq!(lanes_words(&[1, 3]), "lanes 2 and 4");
         assert_eq!(lanes_words(&[0]), "lane 1");
+    }
+
+    /// A band in each of `n` lanes, joined below in those `joined` says,
+    /// faint in those `faint` says.
+    fn lanes_of(n: u32, joined: &[u32], faint: &[u32]) -> Vec<BlotBand> {
+        (0..n)
+            .map(|lane| {
+                serde_json::from_value(serde_json::json!({
+                    "picture": "data/blot1_AR.tif", "band": 0, "lane": lane,
+                    "top": 140.0, "bottom": 160.0, "peak": 150.0,
+                    "volume": 1000.0, "raw": 1200.0, "background": 200.0,
+                    "pixels": 400, "saturated": 0,
+                    "faint": faint.contains(&lane),
+                    "joined_below": joined.contains(&lane),
+                }))
+                .unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_second_peak_in_most_lanes_is_said_with_how_many() {
+        let said = |n, joined: &[u32], faint: &[u32]| {
+            let bands = lanes_of(n, joined, faint);
+            let of: Vec<&BlotBand> = bands.iter().collect();
+            joined_lanes(&of.iter().collect::<Vec<_>>())
+        };
+        assert_eq!(
+            said(5, &[0, 1, 2, 3, 4], &[]).as_deref(),
+            Some("in every lane a second peak sits just below the box")
+        );
+        assert_eq!(
+            said(5, &[0, 2, 4], &[]).as_deref(),
+            Some("in 3 of the 5 lanes a second peak sits just below the box")
+        );
+        assert_eq!(said(5, &[0, 2], &[]), None, "two of five isn't most");
+        assert_eq!(said(4, &[0, 1], &[]), None, "half isn't more than half");
+        assert_eq!(
+            said(5, &[1, 2, 3, 4], &[0]).as_deref(),
+            Some("in every lane that isn't faint a second peak sits just below the box")
+        );
+        assert_eq!(
+            said(6, &[1, 2, 3], &[0]).as_deref(),
+            Some("in 3 of the 5 lanes that aren't faint a second peak sits just below the box")
+        );
+        assert_eq!(said(2, &[1], &[0]), None, "one lane that isn't faint");
     }
 
     #[test]

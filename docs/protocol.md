@@ -3217,8 +3217,9 @@ until the person answers). `picture_checks`, `lane_checks` and
 (`below_noise`: under three times the lane's noise; `below_tenth`: under
 a tenth of the same band in its strongest lane; Q1046, settled by
 Q1140), and `joined_above` or `joined_below` when a second peak beside
-its box is joined to it by a dip above a tenth of its height (in every
-lane, Bands then points at the whole band, Q1141). The tables keep
+its box is joined to it by a dip above a tenth of its height (in more
+than half of the lanes that aren't faint, on one side, Bands then points
+at the whole band; Q1141, Q1156). The tables keep
 every digit; the app shows the numbers in thousands.
 
 A picture's `protein` may name its bands from the top, separated by
