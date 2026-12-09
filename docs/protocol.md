@@ -3049,6 +3049,36 @@ Find run. The server default is the processor. Area-only jobs use
 the existing reader environment.
 
 
+### RT-qPCR
+
+The `rtqpcr` Guide runs on the daemon that holds the exports, with no R
+or job in phase 1 (`docs/design/western-qpcr-plan.md`). Its step IDs, in
+order, are `plates`, `targets`, `samples`, `well-checks`, then
+`reference-genes`, `compare-groups` and `report`, which phase 2 builds.
+Use `guided_read` for the current `GuidedAnalysis` and its `qpcr` object.
+A save takes the current `qpcr.revision` and returns the updated
+`GuidedQpcr` with its new revision; reload after a stale-revision error.
+The person's changes to the plates are kept in `qpcr.edits` and applied
+on top of what the readers read, keyed by plate and well: every save of
+the plates sends the whole `QpcrEdits`.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `find_qpcr` | `folder` | `QpcrFound`: the exports with their layout and CFX's melt peaks file, and the files set aside with why |
+| `create_qpcr` | `parent`, `name`, `folder` | Trusted project path with the exports read and linked in `data/` |
+| `read_qpcr` | `project` | `GuidedQpcr`, the exports read again with the person's changes |
+| `save_qpcr_plates` | `project`, `revision`, `edits`, optional `confirm` (default false) | `GuidedQpcr`; with `confirm`, refused while `waiting` is not empty |
+| `save_qpcr_targets` | `project`, `revision`, `targets` (each target's kind and efficiency) | `GuidedQpcr` |
+| `save_qpcr_samples` | `project`, `revision`, `samples` (`ImageSamples`) | `GuidedQpcr` |
+| `save_qpcr_wells` | `project`, `revision`, `left_out` (each with its reason), optional `confirm` | `GuidedQpcr` |
+
+`GuidedQpcr.waiting` says in plain words what Continue on Your plates
+still waits for (a swap, a table's columns, a replicate question, a
+plate's target). `plate_checks` and `checks.checks` are the steps' notes,
+warnings first. Every Cq keeps the number the file holds; the app shows
+it rounded half up (`qpcr_half_up`), and `results/qpcr/wells.tsv` keeps
+every digit.
+
 ## Windows and agents' edits
 
 A project window tells the daemon where the user is with `set_focus`:
