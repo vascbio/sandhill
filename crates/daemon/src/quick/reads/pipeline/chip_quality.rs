@@ -633,20 +633,49 @@ pub(crate) fn assess(quality: &mut AtacQuality, target: ChipTarget) {
     // A control's RSC well above 1 is not what input DNA or IgG shows:
     // said on its own (K562's paired-end input on ENCODE's H3K27me3,
     // 2026-12-09: 15.37, its 25-base second reads read poorly).
+    // Several are named in one note, and for paired-end reads RSC is only
+    // a rough guide (LNCaP's four 2×38 inputs, 7.66 to 11.94; Juanjose,
+    // 2026-12-09, Q1170).
     const UNUSUAL_RSC: f64 = 1.5;
-    for &c in &controls {
-        let row = &quality.samples[c];
-        if let Some(value) = row.rsc.filter(|v| *v >= UNUSUAL_RSC) {
-            let kind = if row.control == Some(sandhill_proto::ChipControlKind::Igg) {
-                "IgG"
-            } else {
-                "input DNA"
-            };
-            notes.push(format!(
-                "{}’s RSC, {value:.2}, is unusual for {kind}, which should show no piling up: look at its curve in the strand cross-correlation.",
-                row.sample
-            ));
+    let unusual: Vec<&AtacQualitySample> = controls
+        .iter()
+        .map(|&c| &quality.samples[c])
+        .filter(|row| row.rsc.is_some_and(|v| v >= UNUSUAL_RSC))
+        .collect();
+    if !unusual.is_empty() {
+        let kind = if unusual
+            .iter()
+            .all(|row| row.control == Some(sandhill_proto::ChipControlKind::Igg))
+        {
+            "IgG"
+        } else if unusual
+            .iter()
+            .all(|row| row.control == Some(sandhill_proto::ChipControlKind::InputDna))
+        {
+            "input DNA"
+        } else {
+            "a control"
+        };
+        let mut note = if let [one] = unusual.as_slice() {
+            format!(
+                "{}’s RSC, {:.2}, is unusual for {kind}, which should show no piling up: look at its curve in the strand cross-correlation.",
+                one.sample,
+                one.rsc.unwrap_or_default()
+            )
+        } else {
+            let values: Vec<f64> = unusual.iter().filter_map(|row| row.rsc).collect();
+            let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+            let high = values.iter().copied().fold(0.0, f64::max);
+            let names: Vec<&str> = unusual.iter().map(|row| row.sample.as_str()).collect();
+            format!(
+                "{} have RSC of {low:.2} to {high:.2}, unusual for {kind}, which should show no piling up: look at their curves in the strand cross-correlation.",
+                listed(&names)
+            )
+        };
+        if unusual.iter().any(|row| row.paired) {
+            note.push_str(" For paired-end reads, RSC is only a rough guide.");
         }
+        notes.push(note);
     }
     let rsc: Vec<f64> = controls
         .iter()
@@ -824,6 +853,33 @@ mod tests {
                 .any(|n| n.starts_with("K562_input_3’s RSC, 15.37, is unusual for input DNA"))
         );
         assert!(!q.advisories.iter().any(|n| n.contains("15.37 are as")));
+    }
+
+    #[test]
+    fn controls_with_an_unusual_rsc_are_named_in_one_note() {
+        // LNCaP's four paired-end inputs (Q1170).
+        let paired = |name: &str, rsc: f64| AtacQualitySample {
+            paired: true,
+            ..control(name, 40.0, rsc)
+        };
+        let mut q = quality(vec![
+            row("R1881_AR_rep1", 61.7, 1.34, 2.92, 88_239),
+            paired("R1881_input_rep1", 11.94),
+            paired("R1881_input_rep2", 9.45),
+            paired("Vehicle_input_rep1", 10.30),
+            paired("Vehicle_input_rep2", 7.66),
+        ]);
+        assess(&mut q, ChipTarget::Factor);
+        let notes: Vec<&String> = q
+            .advisories
+            .iter()
+            .filter(|n| n.contains("unusual for"))
+            .collect();
+        assert_eq!(notes.len(), 1, "{:?}", q.advisories);
+        assert_eq!(
+            notes[0],
+            "R1881_input_rep1, R1881_input_rep2, Vehicle_input_rep1 and Vehicle_input_rep2 have RSC of 7.66 to 11.94, unusual for input DNA, which should show no piling up: look at their curves in the strand cross-correlation. For paired-end reads, RSC is only a rough guide."
+        );
     }
 
     #[test]
