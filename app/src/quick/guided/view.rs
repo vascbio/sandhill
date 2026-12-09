@@ -2243,14 +2243,19 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             else {
                 continue;
             };
+            let words = s.analysis.kind.region_words();
             let label = if settings.choices.method.is_gsea() {
-                "Gene sets"
+                "Gene sets".to_owned()
             } else if side == 0 {
-                if atac { "Opened terms" } else { "Higher terms" }
+                if atac {
+                    format!("{} terms", words.up_title())
+                } else {
+                    "Higher terms".to_owned()
+                }
             } else if atac {
-                "Closed terms"
+                format!("{} terms", words.down_title())
             } else {
-                "Lower terms"
+                "Lower terms".to_owned()
             };
             let (wb, name, file) = (s.wb.clone(), table.name.clone(), table.file.clone());
             group = group.child(result_table(

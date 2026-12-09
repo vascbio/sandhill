@@ -42,6 +42,7 @@
 //! On a real session (Explore a Table opened on a real table), each doing
 //! what its button does: `quick make PLOT` (`volcano`, `pca`…), `quick
 //! group FACTOR SAMPLE LEVEL|-`, `quick comparison HIGHER LOWER`, `quick
+//! reference FACTOR LEVEL` (Levels…' reference), `quick
 //! organism human|mouse`, `quick de-method deseq2|edger|limma`, `quick
 //! de-first FACTOR`, `quick analyze` (Find Changed Genes), `quick
 //! enrich-method M`, `quick enrich-sets S`, `quick enrich` (Find Enriched
@@ -506,6 +507,23 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         "comparison" => {
             let (higher, lower) = rest.split_once(' ').ok_or("expected HIGHER LOWER")?;
             wb.quick_edit(Edit::Comparison(higher.into(), lower.trim().into()));
+            Ok(String::new())
+        }
+        "reference" => {
+            // `reference FACTOR LEVEL`: Levels…' reference, the first level.
+            let (factor, level) = rest.split_once(' ').ok_or("expected FACTOR LEVEL")?;
+            let index = wb
+                .with_quick_untracked(|q| {
+                    super::factors(&q.card)
+                        .iter()
+                        .find(|f| f.name == factor)?
+                        .levels
+                        .iter()
+                        .position(|l| l == level.trim())
+                })
+                .flatten()
+                .ok_or_else(|| format!("no level {level} of {factor}"))?;
+            wb.quick_edit(Edit::ReferenceLevel(factor.into(), index));
             Ok(String::new())
         }
         "organism" => {

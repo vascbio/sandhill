@@ -260,7 +260,8 @@ fn list(wb: &Workbench, tab: &SignalTab) -> View {
         .child(table(wb, tab))
 }
 
-/// "Changed regions", All | Opened | Closed, the order, "3 of 24,316"
+/// "Changed regions", All | Opened | Closed (Gained | Lost for ChIP-seq),
+/// the order, "3 of 24,316"
 /// and ↑ ↓.
 fn header(wb: &Workbench, tab: &SignalTab) -> View {
     let p = palette();
@@ -347,7 +348,12 @@ fn header(wb: &Workbench, tab: &SignalTab) -> View {
                 None => format!(
                     "{} {}",
                     place::grouped(u64::from(head.total)),
-                    if head.total == 1 { "region" } else { "regions" }
+                    match (head.total == 1, head.words.chip) {
+                        (true, false) => "region",
+                        (false, false) => "regions",
+                        (true, true) => "peak",
+                        (false, true) => "peaks",
+                    }
                 ),
             };
             Some(
