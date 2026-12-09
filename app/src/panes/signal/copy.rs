@@ -1084,6 +1084,7 @@ mod tests {
             group: group.into(),
             sample: sample.map(str::to_owned),
             bytes: 300_000_000,
+            control: None,
         };
         let d = SignalDescription {
             tracks: vec![
