@@ -1479,11 +1479,26 @@ pub fn failed_line(state: &PipelineRunState) -> String {
             .any(|s| s.stage != PipelineSampleStage::Waiting)
         || state.reused_steps > 0;
     if any {
-        format!(
-            "The pipeline stopped. {} of {} samples are done.",
-            state.completed_samples,
-            state.samples.len()
-        )
+        // ChIP-seq counts its samples, not their controls (drawn as
+        // `failures`, approved on 2026-12-08).
+        let control = |s: &&PipelineSampleProgress| {
+            s.atac
+                .as_ref()
+                .is_some_and(|atac| atac.sample.assignment.is_control())
+        };
+        let (done, all) = if state.samples.iter().any(|s| control(&s)) {
+            let samples: Vec<_> = state.samples.iter().filter(|s| !control(s)).collect();
+            (
+                samples
+                    .iter()
+                    .filter(|s| s.stage == PipelineSampleStage::Done)
+                    .count(),
+                samples.len(),
+            )
+        } else {
+            (state.completed_samples, state.samples.len())
+        };
+        format!("The pipeline stopped. {done} of {all} samples are done.")
     } else {
         "The pipeline stopped before its first step.".into()
     }

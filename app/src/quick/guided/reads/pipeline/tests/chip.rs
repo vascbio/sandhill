@@ -374,3 +374,131 @@ fn the_review_and_the_done_page_read_as_drawn() {
         ],
     );
 }
+
+fn stopped_with(f: sandhill_proto::PipelineFailure) -> PipelineGuide {
+    use PipelineSampleStage as S;
+    let mut state = chip_state(&[
+        S::Done,
+        S::Done,
+        S::Done,
+        S::Failed,
+        S::Done,
+        S::Done,
+        S::Done,
+        S::Done,
+    ]);
+    state.stage = PipelineStage::Stopped;
+    state.can_continue = true;
+    state.failures = vec![f];
+    PipelineGuide {
+        state: Some(state),
+        ..Default::default()
+    }
+}
+
+#[component]
+fn ChipFailures() -> impl IntoElement {
+    use sandhill_proto::PipelineAction as A;
+    view()
+        .child(drawing_chip(
+            "chip-fail-model",
+            stopped_with(failure(
+                PipelineFailureKind::FragmentLength,
+                Some("GM12878_CTCF_2"),
+                None,
+                "MACS3 couldn't find enough clear peaks in GM12878_CTCF_2 to measure its fragment length. Its antibody may have pulled down little.",
+                "Continue with 200 Bases tells MACS3 that this sample's fragments are 200 bases long, nf-core's length for its tracks, and finds its peaks again; the other samples and the finished steps are kept. Or leave the sample out.",
+                &[A::ContinueWithFragmentLength, A::LeaveOut, A::ShowStepLog],
+            )),
+        ))
+        .child(drawing_chip(
+            "chip-fail-nopeaks",
+            stopped_with(failure(
+                PipelineFailureKind::NoPeaks,
+                Some("K562_CTCF_2"),
+                None,
+                "No peaks were found in K562_CTCF_2 against its control, K562_input_2. Its antibody may have pulled down little.",
+                "Look at Read quality or leave this sample out and Continue Finding Peaks.",
+                &[A::LeaveOut, A::ShowLog],
+            )),
+        ))
+        .child(drawing_chip(
+            "chip-fail-control",
+            stopped_with(failure(
+                PipelineFailureKind::DamagedFastq,
+                Some("K562_input_2"),
+                None,
+                "ENCFF222INB.fastq.gz, the reads of K562_input_2, ends in the middle of a read. It was probably not copied completely.",
+                "K562_CTCF_2 needs it as its control. Replace the file and Continue Finding Peaks, or choose another control for K562_CTCF_2 in Your reads.",
+                &[A::ChooseControl, A::Continue, A::ShowLog],
+            )),
+        ))
+        .child(drawing_chip(
+            "chip-fail-short",
+            stopped_with(failure(
+                PipelineFailureKind::NoReadsAligned,
+                Some("GM12878_CTCF_2"),
+                None,
+                "No reads of GM12878_CTCF_2 were left after aligning: its reads are 25 bases long, and BWA can't place reads shorter than about 30 bases.",
+                "Leave this sample out and Continue Finding Peaks.",
+                &[A::LeaveOut, A::ShowStepLog],
+            )),
+        ))
+}
+
+#[test]
+fn the_four_new_failures_read_as_drawn_with_their_ways_forward() {
+    let mut app = headless::<ChipFailures>(7000.);
+    app.wait_for_within(
+        "id:chip-fail-model >> id:chip-continue-with-fragment",
+        LIMIT,
+    )
+    .unwrap();
+    all(
+        &app,
+        "chip-fail-model",
+        &[
+            "The pipeline stopped. 3 of 4 samples are done.",
+            "MACS3 couldn’t find enough clear peaks in GM12878_CTCF_2 to measure its fragment length.",
+            "Continue with 200 Bases tells MACS3",
+            "Leave Out a Sample…",
+            "MACS3 couldn’t measure GM12878_CTCF_2’s fragment length.",
+        ],
+    );
+    all(
+        &app,
+        "chip-fail-nopeaks",
+        &[
+            "No peaks were found in K562_CTCF_2 against its control, K562_input_2.",
+            "Look at Read quality or leave this sample out and Continue Finding Peaks.",
+            "No peaks were found in K562_CTCF_2.",
+        ],
+    );
+    all(
+        &app,
+        "chip-fail-control",
+        &[
+            "ENCFF222INB.fastq.gz, the reads of K562_input_2, ends in the middle of a read.",
+            "or choose another control for K562_CTCF_2 in Your reads.",
+            "Choose Another Control…",
+            "K562_input_2’s reads end in the middle of a read.",
+        ],
+    );
+    assert!(!has(&app, "id:chip-fail-control >> id:pipeline-leave-out"));
+    all(
+        &app,
+        "chip-fail-short",
+        &[
+            "No reads of GM12878_CTCF_2 were left after aligning: its reads are 25 bases long",
+            "Leave this sample out and Continue Finding Peaks.",
+            "No reads of GM12878_CTCF_2 were left after aligning.",
+        ],
+    );
+    // Only the fragment length's failure continues straight away.
+    for id in ["chip-fail-nopeaks", "chip-fail-short"] {
+        assert!(!has(
+            &app,
+            &format!("id:{id} >> id:chip-continue-with-fragment")
+        ));
+    }
+}

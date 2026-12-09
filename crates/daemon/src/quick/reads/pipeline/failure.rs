@@ -1021,6 +1021,15 @@ fn control_words(work: &Work, issue: &mut PipelineFailure) {
         [] => String::new(),
     };
     let verb = if served.len() == 1 { "needs" } else { "need" };
+    // "ENCFF222INB.fastq.gz, the reads of K562_input_2, ends in the middle
+    // of a read." (drawn as `fail-control`, approved on 2026-12-08).
+    if !issue.message.contains(control.as_str()) {
+        issue.message = issue.message.replacen(
+            " ends in the middle of a read",
+            &format!(", the reads of {control}, ends in the middle of a read"),
+            1,
+        );
+    }
     issue.advice = format!(
         "{names} {verb} it as {} control. Replace the file and Continue Finding Peaks, or choose another control for {names} in Your reads.",
         if served.len() == 1 { "its" } else { "their" }

@@ -517,6 +517,9 @@ pub(super) fn failure(
         (K::NoReadsAligned, Some(sample)) => {
             format!("No reads of {sample} were left after aligning.")
         }
+        (K::DamagedFastq, Some(sample)) if f.actions.contains(&PipelineAction::ChooseControl) => {
+            format!("{sample}’s reads end in the middle of a read.")
+        }
         (K::Tools, _) => "Nextflow couldn’t load the pinned pipeline.".into(),
         (K::StepFailed, _) => f
             .message
