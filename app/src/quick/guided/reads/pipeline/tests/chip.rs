@@ -198,7 +198,7 @@ fn the_review_says_samples_against_controls_and_sharp_or_wide_peaks() {
     );
     assert!(
         sharp.contains(
-            "defaults and sharp peaks: Trim Galore trims each sample’s and each control’s reads"
+            "defaults and sharp peaks, without its profile figures: Trim Galore trims each sample’s and each control’s reads"
         ),
         "{sharp}"
     );
@@ -345,7 +345,7 @@ fn the_review_and_the_done_page_read_as_drawn() {
         &app,
         "chip-review",
         &[
-            "nf-core/chipseq 2.2.0dev with nf-core’s defaults and sharp peaks: Trim Galore trims each sample’s and each control’s reads",
+            "nf-core/chipseq 2.2.0dev with nf-core’s defaults and sharp peaks, without its profile figures: Trim Galore trims each sample’s and each control’s reads",
             "the images of its tools Bulk ATAC-seq didn’t already fetch",
             "for the 2 samples and 2 controls",
             "The BWA index Bulk ATAC-seq built is used, so nothing is built.",

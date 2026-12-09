@@ -303,6 +303,10 @@ pub(crate) fn chip_params(atac: &sandhill_proto::AtacReview) -> String {
     if atac.chip.as_ref().is_none_or(|chip| chip.target.narrow()) {
         text.push_str("narrow_peak: true\n");
     }
+    // deepTools' profile and heatmap over every gene took about two of
+    // CTCF's three hours and up to 48 GB; Sandhill shows neither, and
+    // Read quality needs only the fingerprint (Juanjose, 2026-12-09, Q1107).
+    text.push_str("skip_plot_profile: true\n");
     text
 }
 
@@ -459,6 +463,42 @@ pub(crate) fn script(inputs: &Inputs) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn chip_review(target: sandhill_proto::ChipTarget) -> sandhill_proto::AtacReview {
+        sandhill_proto::AtacReview {
+            samples: Vec::new(),
+            bwa_index: sandhill_proto::PipelineBwaIndex {
+                state: sandhill_proto::PipelineStarIndexState::Kept,
+                folder: "/refs/human-50/bwa-0.7.19".into(),
+                version: "0.7.19".into(),
+                bytes: None,
+                built_on: None,
+                built_by: None,
+                build_bytes: 0,
+                build_seconds: 0,
+                builder: None,
+                builder_started_at: None,
+            },
+            reference_files: Vec::new(),
+            read_length: Some(38),
+            macs_gsize: Some(2_913_022_398),
+            mito_name: None,
+            warnings: Vec::new(),
+            chip: Some(sandhill_proto::ChipChoice {
+                method: sandhill_proto::ChipMethod::ChipSeq,
+                antibody: "AR".into(),
+                target,
+            }),
+        }
+    }
+
+    #[test]
+    fn chipseq_skips_deeptools_profiles_and_keeps_the_fingerprint() {
+        let params = chip_params(&chip_review(sandhill_proto::ChipTarget::Factor));
+        assert!(params.contains("skip_plot_profile: true\n"), "{params}");
+        assert!(!params.contains("skip_plot_fingerprint"), "{params}");
+        assert!(params.contains("narrow_peak: true\n"), "{params}");
+    }
     use crate::quick::reads::pipeline::PIN;
     use crate::quick::reads::pipeline::nf_core::RNASEQ;
 

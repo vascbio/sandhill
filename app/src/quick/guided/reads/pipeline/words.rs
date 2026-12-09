@@ -63,8 +63,10 @@ pub fn explanation(
 pub fn peaks_word(chip: Option<ChipTarget>) -> &'static str {
     match chip {
         None => "narrow peaks",
-        Some(target) if target.narrow() => "sharp peaks",
-        Some(_) => "wide peaks",
+        // ChIP-seq leaves out deepTools' profile figures, which Sandhill
+        // doesn't show (Juanjose, 2026-12-09, Q1107).
+        Some(target) if target.narrow() => "sharp peaks, without its profile figures",
+        Some(_) => "wide peaks, without its profile figures",
     }
 }
 
