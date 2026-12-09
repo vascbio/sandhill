@@ -112,6 +112,11 @@ pub(super) fn sample_numbers(
             .filter(|(m, t)| *t > 0 && m <= t)
             .map(|(m, t)| m as f64 / t as f64);
     }
+    // The pinned release publishes only the filtered library's flagstat;
+    // the duplicate-marked one, before filtering, is in MultiQC's data.
+    if out.alignment.is_none() {
+        out.alignment = multiqc_alignment(project, narrow, &id);
+    }
     if let Ok(text) = fs::read_to_string(stats.join(format!("{id}.mLb.clN.sorted.bam.flagstat"))) {
         out.usable_fragments = if sample.paired {
             flagstat(&text, "read1")
@@ -119,24 +124,35 @@ pub(super) fn sample_numbers(
             flagstat(&text, "primary mapped").or_else(|| flagstat(&text, "mapped"))
         };
     }
-    out.not_duplicates = fs::read_to_string(bam.join(format!(
-        "picard_metrics/{id}.mLb.mkD.sorted.MarkDuplicates.metrics.txt"
-    )))
-    .ok()
+    // The pinned release's names first, then the longer ones of other
+    // releases (the readers were first written to the latter; ENCODE's
+    // CTCF run, 2026-12-08, found the former).
+    let first = |names: [String; 2]| {
+        names
+            .iter()
+            .find_map(|name| fs::read_to_string(bam.join(name)).ok())
+    };
+    out.not_duplicates = first([
+        format!("picard_metrics/{id}.mLb.mkD.sorted.metrics.txt"),
+        format!("picard_metrics/{id}.mLb.mkD.sorted.MarkDuplicates.metrics.txt"),
+    ])
     .and_then(|text| not_duplicates(&text));
-    let spp = bam.join("phantompeakqualtools");
-    if let Some(found) = fs::read_to_string(spp.join(format!("{id}.mLb.clN.spp.out")))
-        .ok()
-        .and_then(|text| readers::spp(&text))
+    if let Some(found) = first([
+        format!("phantompeakqualtools/{id}.spp.out"),
+        format!("phantompeakqualtools/{id}.mLb.clN.spp.out"),
+    ])
+    .and_then(|text| readers::spp(&text))
     {
         out.nsc = Some(found.nsc);
         out.rsc = Some(found.rsc);
         out.fragment_length = found.fragment;
     }
-    out.cross_correlation =
-        fs::read_to_string(spp.join(format!("{id}.mLb.clN.spp_correlation_mqc.tsv")))
-            .map(|text| readers::correlation(&text))
-            .unwrap_or_default();
+    out.cross_correlation = first([
+        format!("phantompeakqualtools/{id}.spp_correlation_mqc.tsv"),
+        format!("phantompeakqualtools/{id}.mLb.clN.spp_correlation_mqc.tsv"),
+    ])
+    .map(|text| readers::correlation(&text))
+    .unwrap_or_default();
     if !row.assignment.is_control() {
         out.peaks = count_lines(&project.join(sample_peak(&id, narrow)));
     }
@@ -182,6 +198,35 @@ fn fingerprints(project: &Path, samples: &mut [AtacQualitySample], active: &[She
 }
 
 /// Measures every sample and control, judges them and saves the report.
+/// Measures again a finished run's samples whose saved measurement lacks
+/// numbers its files hold (one saved by an older Sandhill whose readers
+/// looked for other names), keeping the hand-over's reads in peaks.
+pub(super) fn remeasure(project: &Path, work: &Work, saved: &AtacQuality) -> Result<AtacQuality> {
+    let in_peaks: BTreeMap<String, InPeaks> = saved
+        .samples
+        .iter()
+        .filter_map(|row| {
+            Some((
+                row.sample.clone(),
+                InPeaks {
+                    assigned: row.fragments_assigned?,
+                    total: row.fragments_counted?,
+                },
+            ))
+        })
+        .collect();
+    measure(project, work, &work.active_samples(), &in_peaks)
+}
+
+/// Whether a saved measurement misses what every sample's files give:
+/// the cross-correlation and the share aligned.
+pub(super) fn stale(saved: &AtacQuality) -> bool {
+    saved
+        .samples
+        .iter()
+        .any(|row| row.control.is_none() && row.nsc.is_none() && row.alignment.is_none())
+}
+
 pub(super) fn measure(
     project: &Path,
     work: &Work,
@@ -235,12 +280,39 @@ pub(crate) fn multiqc_for_view(project: &Path) -> Option<String> {
     multiqc_report(project, true).or_else(|| multiqc_report(project, false))
 }
 
+/// MultiQC's report, named `multiqc_report.html` or, with the title
+/// Sandhill gives it, `<title>_multiqc_report.html`.
 fn multiqc_report(project: &Path, narrow: bool) -> Option<String> {
-    let path = format!(
-        "{PIPELINE_RESULTS}/multiqc/{}/multiqc_report.html",
-        peak_folder(narrow)
-    );
-    project.join(&path).is_file().then_some(path)
+    let folder = format!("{PIPELINE_RESULTS}/multiqc/{}", peak_folder(narrow));
+    let plain = format!("{folder}/multiqc_report.html");
+    if project.join(&plain).is_file() {
+        return Some(plain);
+    }
+    let mut titled = fs::read_dir(project.join(&folder))
+        .ok()?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name().into_string().ok()?;
+            (name.ends_with("_multiqc_report.html") && entry.path().is_file())
+                .then(|| format!("{folder}/{name}"))
+        });
+    let path = titled.next()?;
+    titled.next().is_none().then_some(path)
+}
+
+/// The share of reads aligned before filtering, from MultiQC's first
+/// samtools flagstat section (the duplicate-marked library).
+fn multiqc_alignment(project: &Path, narrow: bool, id: &str) -> Option<f64> {
+    let report = multiqc_report(project, narrow)?;
+    let data = format!("{}_data", report.strip_suffix(".html")?);
+    let text = fs::read_to_string(
+        project
+            .join(data)
+            .join("multiqc_samtools_flagstat_samtools-1.yaml"),
+    )
+    .ok()?;
+    let (mapped, total) = readers::multiqc_flagstat(&text, id)?;
+    (total > 0 && mapped <= total).then(|| mapped as f64 / total as f64)
 }
 
 fn save(project: &Path, quality: &AtacQuality) -> Result<()> {
@@ -710,6 +782,29 @@ mod tests {
             figures: Vec::new(),
             figure_notes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_measurement_without_cross_correlation_or_alignment_is_stale() {
+        let mut empty = row("K562_CTCF_rep1", 15.0, 2.0, 1.5, 50_000);
+        empty.nsc = None;
+        empty.alignment = None;
+        assert!(stale(&quality(vec![
+            empty,
+            control("K562_input_rep1", 20.0, 0.4)
+        ])));
+        assert!(!stale(&quality(vec![row(
+            "K562_CTCF_rep1",
+            15.0,
+            2.0,
+            1.5,
+            50_000
+        )])));
+        // A control has neither by design, and doesn't make it stale.
+        let mut input = control("K562_input_rep1", 20.0, 0.4);
+        input.nsc = None;
+        input.alignment = None;
+        assert!(!stale(&quality(vec![input])));
     }
 
     #[test]

@@ -553,13 +553,21 @@ pub(crate) fn state(
         Vec::new()
     };
     let missing_samples = if counts {
-        work.samples
-            .iter()
-            .filter(|s| !work.leave_out.contains_key(&s.name))
-            .map(|s| s.name.clone())
-            .filter(|name| !present.contains(name))
-            .filter(|name| !left_out_at_finish.iter().any(|row| &row.sample == name))
-            .collect()
+        missing(
+            work.samples
+                .iter()
+                .filter(|s| !work.leave_out.contains_key(&s.name))
+                .filter(|s| !left_out_at_finish.iter().any(|row| row.sample == s.name))
+                .map(|s| {
+                    (
+                        s.name.as_str(),
+                        s.atac
+                            .as_ref()
+                            .is_some_and(|row| row.assignment.is_control()),
+                    )
+                }),
+            &present,
+        )
     } else {
         Vec::new()
     };
@@ -818,8 +826,32 @@ pub(crate) fn notice(
     })
 }
 
+/// The samples kept that the hand-over has no counts for. A ChIP-seq
+/// control is never one: it has no column of counts by design (seen on
+/// ENCODE's CTCF run, 2026-12-08, where the four inputs were named
+/// missing).
+fn missing<'a>(kept: impl Iterator<Item = (&'a str, bool)>, present: &[String]) -> Vec<String> {
+    kept.filter(|(name, control)| !control && !present.iter().any(|p| p == name))
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_chipseq_control_is_never_missing_from_the_counts() {
+        let present = vec!["K562_CTCF_rep1".to_owned()];
+        let kept = [
+            ("K562_CTCF_rep1", false),
+            ("K562_CTCF_rep2", false),
+            ("K562_input_rep1", true),
+        ];
+        assert_eq!(
+            super::missing(kept.into_iter(), &present),
+            ["K562_CTCF_rep2"]
+        );
+    }
+
     use proptest::prelude::*;
 
     use super::*;

@@ -535,6 +535,15 @@ pub(crate) fn for_view(project: &Path) -> Option<AtacQuality> {
     if let Ok(analysis) = crate::quick::guided::read(project)
         && analysis.kind == sandhill_proto::GuidedKind::ChipCut
     {
+        // A measurement saved before the readers knew the pinned names is
+        // measured again from the run's small files, once, and saved.
+        if super::chip_quality::stale(&report)
+            && let Ok(work) = super::work(project)
+            && let Ok(_lock) = super::try_lock(project)
+            && let Ok(fresh) = super::chip_quality::remeasure(project, &work, &report)
+        {
+            report = fresh;
+        }
         super::chip_quality::assess(&mut report, analysis.chip_target());
         report.multiqc_report = super::chip_quality::multiqc_for_view(project);
         return Some(report);

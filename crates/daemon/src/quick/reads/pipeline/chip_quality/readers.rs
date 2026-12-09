@@ -44,7 +44,12 @@ pub(crate) fn correlation(text: &str) -> Vec<(i32, f64)> {
         .lines()
         .filter(|line| !line.starts_with('#'))
         .filter_map(|line| {
-            let (shift, value) = line.split_once(',')?;
+            // MultiQC's file: "shift value", a space between (the pinned
+            // nf-core/chipseq on ENCODE's CTCF, 2026-12-08); commas too.
+            let line = line.trim();
+            let (shift, value) = line
+                .split_once(',')
+                .or_else(|| line.split_once(char::is_whitespace))?;
             let shift = shift.trim().parse::<f64>().ok()?;
             let value = value.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
             (shift.is_finite() && shift.fract() == 0.0).then_some((shift as i32, value))
@@ -53,6 +58,27 @@ pub(crate) fn correlation(text: &str) -> Vec<(i32, f64)> {
     rows.sort_by_key(|row| row.0);
     rows.dedup_by_key(|row| row.0);
     rows
+}
+
+/// One sample's mapped and total reads from MultiQC's samtools flagstat
+/// data (`ID:` then indented `mapped_passed:` and `total_passed:`).
+pub(crate) fn multiqc_flagstat(text: &str, id: &str) -> Option<(u64, u64)> {
+    let mut lines = text
+        .lines()
+        .skip_while(|line| line.trim_end() != format!("{id}:"))
+        .skip(1)
+        .take_while(|line| line.starts_with(' '));
+    let (mut mapped, mut total) = (None, None);
+    // Only the two fields: others may be `.nan` (no paired reads).
+    let number = |value: &str| value.trim().parse::<f64>().ok().filter(|v| *v >= 0.0);
+    for line in lines.by_ref() {
+        match line.trim().split_once(':') {
+            Some(("mapped_passed", value)) => mapped = number(value).map(|v| v as u64),
+            Some(("total_passed", value)) => total = number(value).map(|v| v as u64),
+            _ => {}
+        }
+    }
+    mapped.zip(total)
 }
 
 /// One BAM file's fingerprint: its label and the curve as `points` pairs of
@@ -147,6 +173,27 @@ mod tests {
     fn the_correlation_skips_multiqc_header_lines_and_sorts_by_shift() {
         let text = "#id: 'strand_shift_correlation'\n#plot_type: 'linegraph'\n10,0.21\n-5,0.20\n0,0.205\nx,1\n";
         assert_eq!(correlation(text), vec![(-5, 0.20), (0, 0.205), (10, 0.21)]);
+        // The pinned release writes "shift value", a space between
+        // (ENCODE's CTCF run, 2026-12-08).
+        let real = "#id: 'strand_shift_correlation'\n#description: \"generated using run_spp.R\n#              <a href='x'>y</a>.\"\n1495 0.0425549556655091\n1500 0.0425577619667439\n";
+        assert_eq!(
+            correlation(real),
+            vec![(1495, 0.0425549556655091), (1500, 0.0425577619667439)]
+        );
+    }
+
+    #[test]
+    fn multiqcs_flagstat_data_gives_one_samples_mapped_and_total_reads() {
+        let text = "GM12878_REP1:\n  mapped_failed_pct: .nan\n  mapped_passed: 7431783\n  properly paired_passed_pct: .nan\n  total_passed: 12420905\nGM12878_REP2:\n  mapped_passed: 17360759.0\n  total_passed: 23711782.0\n";
+        assert_eq!(
+            multiqc_flagstat(text, "GM12878_REP1"),
+            Some((7_431_783, 12_420_905))
+        );
+        assert_eq!(
+            multiqc_flagstat(text, "GM12878_REP2"),
+            Some((17_360_759, 23_711_782))
+        );
+        assert_eq!(multiqc_flagstat(text, "GM12878_REP"), None);
     }
 
     #[test]
