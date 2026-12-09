@@ -3164,6 +3164,51 @@ figures are `plot` requests: `qpcr_reference_cq`, `qpcr_stability`,
 (`reference`, and `tests`, the fold changes' R name, for the p-values)
 and the figure options (`bars` for the targets by group).
 
+### Western blot
+
+The `western-blot` Guide runs on the daemon that holds the pictures
+(`docs/design/western-qpcr-plan.md`, phase 3). Its step IDs, in order,
+are `blots`, `lanes`, `samples`, `bands`, `normalise`, `compare-groups`
+and `report`; the first four are worked out by the daemon with the calls
+below, reading the pictures with sandhill-imaging's Python (a call says
+to make it when it is missing). The last three come with the next
+phases.
+Use `guided_read` for the current `GuidedAnalysis` and its `blots`
+object. A save takes the current `blots.revision` and returns the
+updated `GuidedBlots` with its new revision; reload after a
+stale-revision error. Every coordinate is in the picture's own pixels
+(after Straighten…'s turn); a lane's edge on row `y` is its `left` or
+`right` plus `slant × y`. Bands, fixes and lanes are named by the lane's
+place on its membrane, counted from 0.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `find_blots` | `folder` | `BlotFound`: the pictures, and the files set aside with why (an imager's own file with how to export it, ImageJ's plots, a second copy of a picture by its SHA-256) |
+| `create_blots` | `parent`, `name`, `folder` | Trusted project path with the pictures linked in `data/`; `read_blots` reads them |
+| `read_blots` | `project` | `GuidedBlots`, every picture read again: its facts, the pictures shown (`display`, dark bands on light, and `display_saved`, under `.sandhill/blots/display/`), a figure's copy set aside when the imager's own pictures are there, and the person's answers applied. Writes `results/blots/pictures.tsv` |
+| `add_blot_pictures` | `project`, `revision`, `folder` | `GuidedBlots` with that folder's pictures linked beside the others (one already there by SHA-256 skipped; a name taken goes under the folder's own name) and every picture read again |
+| `save_blots` | `project`, `revision`, `edits` (`BlotEdits`: each picture's protein, role and membrane, `only_picture`, the antibodies), optional `confirm` | `GuidedBlots`; with `confirm`, each membrane's lanes found, refused when no picture is measured |
+| `find_blot_lanes` | `project`, `revision`, `membrane`, optional `count` and `ends` (How Many Lanes?: that many even lanes between the two), optional `turn` (degrees, at most 20) | `GuidedBlots` with the membrane's lanes found again on its total-protein picture (else its pictures together), the names typed for lanes still there kept; its bands and hand fixes dropped |
+| `save_blot_lanes` | `project`, `revision`, `membrane`, `lanes` (each `left`, `right`, `holds`: `sample`, `marker`, `empty` or `not-used`, and `sample`), optional `marker_sizes` (kDa from the top), optional `confirm` | `GuidedBlots`; with `confirm` (refused while a sample lane has no name) Lanes and Your samples are done, one experiment counted as one sample. A moved edge or a changed `holds` drops the membrane's bands; a lane added or taken away drops its fixes too. Writes `results/blots/lanes.tsv` |
+| `save_blot_samples` | `project`, `revision`, `samples` (`ImageSamples`) | `GuidedBlots`; writes `results/blots/sample-groups.tsv` |
+| `measure_blot_bands` | `project`, `revision`, `asks` (each `picture`, `band`, `lane`, `row`: a click), `fixes` (each `picture`, `band`, `lane`, `top`, `bottom`), `background` (`under-profile` or `around-box`), optional `confirm` | `GuidedBlots` with each band asked for measured in every sample lane, and each total-protein picture's whole lanes. Writes `results/blots/bands.tsv` and each lane's profile |
+| `read_blot_profile` | `project`, `picture`, `lane` | `BlotProfile`: the lane's brightness from the top of the picture to the bottom and the background under it, every `step` rows, and the ball's `radius` |
+
+`GuidedBlots.pictures` holds each picture's size, stored and real bit
+depth, colour (`grey`, `grey stored as colour` or `colour`), the
+brightest pixel, the top value and how many pixels sit on it (65,535,
+4,095 or 255; float16's 65,504 and infinities; 0 on a dark-band 8-bit
+copy), `display_copy` with why when it was saved for a figure, and what
+was guessed from its name (`protein`, `role`, `exposure`; `guessed`
+until the person answers). `picture_checks`, `lane_checks` and
+`band_checks` are the steps' notes, warnings first. Each band keeps its
+`volume` (its light above the background, added up over the box), `raw`,
+`background`, `pixels`, its size from the marker (`kda`), the
+`saturated` pixels in it, and `faint` with which part of the trial rule
+(`below_noise`: under three times the lane's noise; `below_tenth`: under
+a tenth of the same band in its strongest lane, Q1046). The tables keep
+every digit; the app shows the numbers in thousands.
+
 ## Windows and agents' edits
 
 A project window tells the daemon where the user is with `set_focus`:
