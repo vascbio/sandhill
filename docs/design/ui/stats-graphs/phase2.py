@@ -543,6 +543,8 @@ def two_way_table():
          + opt(False, 'A separate culture each time, nothing shared', 'The 18 values share nothing: each repeat is its own culture.')
          + opt(True, 'One experiment, with every cell line and treatment in it',
                'Exp 1 to Exp 3 say which: the test compares inside each of the 3 experiments (a block), so a good day and a bad day do not count as noise.')
+         + opt(False, 'The same person or culture in every row of its column',
+               'Each repeat follows one subject down the rows (Before, Day 2, Day 7…): compared inside each subject, a mixed model with the subject as a grouping.')
          + opt(False, 'Repeats of one culture', 'Wells of the same culture: averaged first, and one culture in each place cannot be tested.')
          + '<div class="brow"><span class="mu">Sandhill guesses the second because the repeats are named Exp 1 to Exp 3 under every treatment.</span>'
          + '<span class="grow"></span>' + btn('That Is Right', 'pri') + '</div></div>')
@@ -923,8 +925,9 @@ def repeats_inside():
                   'Wells show how steady the measuring is; experiments show whether the effect comes back.')
               + chk('ok', 'Each experiment has every group, so the groups are compared inside each experiment.')
               + chk('ok', '2 comparisons, both with Vehicle. Dunnett’s test keeps the chance of a false alarm at 5% across the two.'))
-    notes = wq.notes_col(0, checks, 'the faint dots inside each experiment: wells agree with each other far more than experiments do. Change… offers every well with '
-                         'the experiment as a grouping (a mixed model): the same answer here, since every experiment has 3 wells in each group.')
+    notes = wq.notes_col(0, checks, 'the faint dots inside each experiment: wells agree with each other far more than experiments do. Change… offers every well, '
+                         'with each experiment’s culture as a grouping inside its experiment (a mixed model): the same answer here, since every experiment has '
+                         '3 wells in each group.')
     facts = (fact('Table', 'Measurements by group', 'you said') + fact('Groups', 'Vehicle, R1881, R1881 + Enza', 'found in the table: the columns')
              + fact('One row is', 'A well; the names say which experiment', 'you said') + fact('Compare with', 'Vehicle', 'found in the table: its name')
              + fact('Values', 'Luciferase, thousand light units', 'you said') + fact('Compare as', 'Ratios', 'you said'))
@@ -990,8 +993,8 @@ def drawings():
          'Rows whose names repeat (3 wells in each of 3 experiments): what one row is gains a fourth answer, a repeat inside an experiment, guessed from '
          'the names and waiting as always.'),
         ('p2-repeats-inside', 'Repeats inside samples: the result', repeats_inside(),
-         'The wells are averaged, then the experiments compared inside each; the figure shows each well faint behind its experiment. Every well with the '
-         'experiment as a grouping (a mixed model) is behind Change….'),
+         'The wells are averaged, then the experiments compared inside each; the figure shows each well faint behind its experiment. Every well, with each '
+         'experiment’s culture as a grouping inside its experiment (a mixed model), is behind Change….'),
     ]
 
 

@@ -70,7 +70,7 @@
   </gx-question>
 
   <h2>5. 两样东西都变</h2>
-  <p>New Table… 里第二种表格现在可以选了：每一行是一个细胞系，每一列是一种处理，每种处理下面并排放几次重复。例子：LNCaP 和 PC-3（PC-3 没有雄激素受体）各加三种处理，做了 3 次实验，数第 5 天的活细胞。What we know 写出两样东西各是什么；“每个重复是什么”照样要你确认（和“一行是什么”一样）。结果先看“相互作用”（处理的效果在两个细胞系里是不是一样），然后在每个细胞系里面，每种处理和 Vehicle 比（Dunnett），两个细胞系之间再用 Holm 调整。</p>
+  <p>New Table… 里第二种表格现在可以选了：每一行是一个细胞系，每一列是一种处理，每种处理下面并排放几次重复。例子：LNCaP 和 PC-3（PC-3 没有雄激素受体）各加三种处理，做了 3 次实验，数第 5 天的活细胞。What we know 写出两样东西各是什么；“每个重复是什么”照样要你确认（和“一行是什么”一样），有四个答案：每次单独的培养；一次实验里有所有的格子（区组）；同一个人或同一份培养沿着这一列往下测好几次（比如每一列是一个人，每一行是术前、第 2 天、第 7 天，用混合模型，人当作一个分组）；或者同一份培养的重复。结果先看“相互作用”（处理的效果在两个细胞系里是不是一样），然后在每个细胞系里面，每种处理和 Vehicle 比（Dunnett），两个细胞系之间再用 Holm 调整。</p>
   <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-two-way-table-dark.png" alt="两样东西都变的表，深色"><img class="lt" src="p2-two-way-table-light.png" alt="两样东西都变的表，浅色"><figcaption>上面一排是三种处理，每种下面并排 Exp 1 到 Exp 3；下面问每个重复是什么。</figcaption></figure></gx-wide>
   <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-two-way-results-dark.png" alt="两样东西都变的结果，深色"><img class="lt" src="p2-two-way-results-light.png" alt="两样东西都变的结果，浅色"><figcaption>先说相互作用；图按细胞系分组，每组三种颜色；下面是双因素 ANOVA 表和比较表。</figcaption></figure></gx-wide>
   <gx-question tag="Q1151" title="两样东西都变的时候，默认比较哪些？">
@@ -90,7 +90,7 @@
   </gx-question>
 
   <h2>7. 一个样本里的重复</h2>
-  <p>例子：雄激素反应的荧光素酶，3 次实验，每次每组 3 个孔。行的名字重复（Exp 1 三行、Exp 2 三行……），Sandhill 就猜每一行是某次实验里的一个孔，“一行是什么”多了第四个答案，照样要你确认。按计划第 3 节：先把每次实验的 3 个孔平均，再在每次实验里面比；图上每个孔是淡的小点，每次实验是大点。Change… 里也可以选“每个孔都用，实验当作一个分组”（混合模型）。这里按计划做，没有要你定的。</p>
+  <p>例子：雄激素反应的荧光素酶，3 次实验，每次每组 3 个孔。行的名字重复（Exp 1 三行、Exp 2 三行……），Sandhill 就猜每一行是某次实验里的一个孔，“一行是什么”多了第四个答案，照样要你确认。按计划第 3 节：先把每次实验的 3 个孔平均，再在每次实验里面比；图上每个孔是淡的小点，每次实验是大点。Change… 里也可以选“每个孔都用，每次实验里每组的那一份培养当作一个分组”（混合模型；只把实验当作分组的话，等于把孔当成样本来数，是不对的）。这里按计划做，没有要你定的。</p>
   <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-repeats-question-dark.png" alt="样本里的重复：问题，深色"><img class="lt" src="p2-repeats-question-light.png" alt="样本里的重复：问题，浅色"><figcaption>“一行是什么”的第四个答案：某次实验里的一个孔，名字说明是哪次实验。</figcaption></figure></gx-wide>
   <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-repeats-inside-dark.png" alt="样本里的重复：结果，深色"><img class="lt" src="p2-repeats-inside-light.png" alt="样本里的重复：结果，浅色"><figcaption>检验用 3 次实验的平均值，不是 9 个孔；表还在右边，行的名字重复。</figcaption></figure></gx-wide>
 

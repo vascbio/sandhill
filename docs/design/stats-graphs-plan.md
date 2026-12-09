@@ -1851,7 +1851,11 @@ made up, on human cells or people, and every number is worked out in
   experiments, viable cells after 5 days. The layout card now picked; a
   row for each cell line, a column for each treatment with its repeats
   side by side; What we know names Rows and Columns; "What is each
-  repeat?" waits as always. The result: the interplay first, the
+  repeat?" waits as always, with four answers: a separate culture, one
+  experiment holding every place (a block), the same person or culture
+  followed down the rows of its column (the same subjects over time, a
+  mixed model with the subject as a grouping), or repeats of one
+  culture. The result: the interplay first, the
   two-way ANOVA with the experiment as a block, then each treatment with
   Vehicle inside each cell line (Dunnett's), Holm's across the cell lines
   (Q1151); grouped dots with a bracket for each comparison.
@@ -1866,8 +1870,10 @@ made up, on human cells or people, and every number is worked out in
   wells in each of 3 experiments) give what one row is a fourth answer, a
   well of an experiment, guessed and waiting; the wells are averaged,
   then the experiments compared inside each; the figure shows each well
-  faint behind its experiment; every well with the experiment as a
-  grouping (a mixed model) is behind Change….
+  faint behind its experiment; every well, with each experiment's
+  culture as a grouping inside its experiment (a mixed model), is behind
+  Change…. (A model grouped by the experiment alone would count the
+  wells as samples.)
 
 Not drawn: survival and nlme join the Statistics kit already on main
 (not a second kit, Q1084); the plot window's Save… and the other
