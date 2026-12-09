@@ -682,7 +682,8 @@ def bands_action(request):
     turn = request.get("turn", 0.0)
     slant = request.get("slant", 0.0)
     lanes = request["lanes"]
-    measured = [i for i, lane in enumerate(lanes) if lane.get("holds", "sample") == "sample"]
+    # A dilution series' lanes are measured too, for the linear range.
+    measured = [i for i, lane in enumerate(lanes) if lane.get("holds", "sample") in ("sample", "series")]
     background = request.get("background", "profile")
     out_bands, totals, profiles_out, notes = [], [], {}, []
     for item in request["pictures"]:
@@ -772,7 +773,7 @@ def total_protein(values, lanes, slant, ends, picture):
     t, b = (int(ends[0]), int(ends[1])) if ends else (int(h * 0.02), int(h * 0.98) - 1)
     inside = np.zeros((h, w), bool)
     for lane in lanes:
-        if lane.get("holds", "sample") in ("sample", "marker"):
+        if lane.get("holds", "sample") in ("sample", "marker", "series"):
             for y in range(t, b + 1):
                 a, c = lane_columns([lane["left"], lane["right"]], slant, y, w)
                 inside[y, a:c] = True
@@ -781,7 +782,7 @@ def total_protein(values, lanes, slant, ends, picture):
     ground = float(np.median(ground_pixels)) if ground_pixels.size else 0.0
     out = []
     for i, lane in enumerate(lanes):
-        if lane.get("holds", "sample") != "sample":
+        if lane.get("holds", "sample") not in ("sample", "series"):
             continue
         total = 0.0
         pixels = 0

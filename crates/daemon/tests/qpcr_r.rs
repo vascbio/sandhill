@@ -422,3 +422,40 @@ stopifnot(h$facts$control == "GAPDH", identical(as.integer(unlist(h$facts$flatte
     );
     run_r(dir.path(), &code, "blots figures");
 }
+
+/// Phase 5 (Q1162): Normalise's third figure, each antibody against the
+/// amount loaded in the dilution series, from the table the daemon writes:
+/// PSA in step over the whole series, GAPDH topping out above 10 µg.
+#[test]
+fn the_linear_range_is_drawn_from_the_series() {
+    let dir = common::tempdir().unwrap();
+    let mut table = String::from(
+        "protein\tpicture\tmembrane\tlane\tload_ug\tsignal\tin_range\trange_low\trange_high\tr2\tsamples_ug\n",
+    );
+    for (lane, load) in [(11, 40.0), (12, 20.0), (13, 10.0), (14, 5.0), (15, 2.5)] {
+        table.push_str(&format!(
+            "PSA\tp1\t1\t{lane}\t{load}\t{}\tyes\t2.5\t40\t0.999\t20\n",
+            1000.0 * load
+        ));
+        let gapdh = if load <= 10.0 { 900.0 * load } else { 9000.0 + 60.0 * (load - 10.0) };
+        table.push_str(&format!(
+            "GAPDH\tp2\t1\t{lane}\t{load}\t{gapdh}\t{}\t2.5\t10\t0.999\t20\n",
+            if load <= 10.0 { "yes" } else { "no" }
+        ));
+    }
+    std::fs::write(dir.path().join("linear-range.tsv"), table).unwrap();
+    let code = format!(
+        "{BLOT_LOAD}{}",
+        r##"
+invisible(q(list(action = "load", file = "linear-range.tsv", name = "blot_linear_range")))
+fig <- function(name) list(figure_directory = file.path(getwd(), "figures"), figure_prefix = "f", figure_name = name,
+                           figure_label = name, figure_relative = "results/figures", figure_quiet = TRUE)
+dir.create("figures")
+r <- q(c(list(action = "plot", plot = "blot_linear", table = "blot_linear_range", settings = list()), fig("linear")))
+stopifnot(is.null(r$problem), file.exists(file.path("figures", "f-linear.png")))
+stopifnot(identical(unlist(r$facts$proteins), c("PSA", "GAPDH")))
+stopifnot(identical(unlist(r$facts$ranges), c("in range 2.5 to 40 \u00b5g", "in range 2.5 to 10 \u00b5g")))
+"##
+    );
+    run_r(dir.path(), &code, "the linear range");
+}

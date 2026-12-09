@@ -698,6 +698,7 @@ fn normalised() -> GuidedBlots {
         lanes: Vec::new(),
         blocks: Some("experiment".into()),
         several: false,
+        linear: Vec::new(),
         checks: vec![
             GuidedCheck {
                 outcome: GuidedOutcome::Warning,

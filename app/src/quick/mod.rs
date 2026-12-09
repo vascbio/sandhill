@@ -525,6 +525,7 @@ pub fn plot_label(plot: QuickPlot) -> &'static str {
         QuickPlot::QpcrFoldChanges => "Every fold change with its interval",
         QuickPlot::BlotLoading => "The loading control in each lane",
         QuickPlot::BlotHousekeeping => "The housekeeping protein against total protein",
+        QuickPlot::BlotLinear => "Each antibody against the amount loaded",
     }
 }
 
@@ -685,7 +686,7 @@ pub fn missing(table: &QuickCardTable, plot: QuickPlot, show_gene: &str) -> Vec<
         | QuickPlot::QpcrByGroup
         | QuickPlot::QpcrFoldChanges => need(false, "an RT-qPCR analysis's tables"),
         // Drawn from a Western blot analysis's own tables, only in its Guide.
-        QuickPlot::BlotLoading | QuickPlot::BlotHousekeeping => {
+        QuickPlot::BlotLoading | QuickPlot::BlotHousekeeping | QuickPlot::BlotLinear => {
             need(false, "a Western blot analysis's tables")
         }
     }

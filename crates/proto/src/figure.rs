@@ -181,6 +181,7 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
         QuickPlot::BlotLoading | QuickPlot::BlotHousekeeping => {
             &[O::Colours, O::TextSize, O::Title]
         }
+        QuickPlot::BlotLinear => &[O::TextSize, O::Title],
         _ => return None,
     })
 }
@@ -327,6 +328,7 @@ pub fn shows_groups(plot: QuickPlot) -> bool {
             | QuickPlot::QpcrFoldChanges
             | QuickPlot::BlotLoading
             | QuickPlot::BlotHousekeeping
+            | QuickPlot::BlotLinear
     )
 }
 

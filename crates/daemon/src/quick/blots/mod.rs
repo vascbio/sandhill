@@ -6,6 +6,7 @@
 //! the original picture's pixels; the pictures shown are for looking only.
 
 mod figure;
+mod linear;
 mod names;
 mod normalise;
 mod plan;

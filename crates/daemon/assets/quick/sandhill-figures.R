@@ -137,6 +137,10 @@ blot_housekeeping_plot <- function(table, reference = NULL, ..., file) {
   args$qpcr <- Filter(Negate(is.null), list(reference = reference))
   sandhill_draw("blot_housekeeping", table, args, file)
 }
+# Its linear range (phase 5), from results/blots/linear-range.tsv.
+blot_linear_plot <- function(table, ..., file) {
+  sandhill_draw("blot_linear", table, list(...), file)
+}
 
 # Motifs against the genome, from the table its step saved
 motifs_genome_plot <- function(table, ..., file) {

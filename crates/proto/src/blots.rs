@@ -24,6 +24,11 @@ pub const BLOTS_NORMALISED: &str = "results/blots/normalised.tsv";
 /// Normalise: one row for each lane, its loading control's numbers, for
 /// the step's two figures.
 pub const BLOTS_LOADING: &str = "results/blots/loading.tsv";
+/// Normalise's linear range (phase 5, Q1162): each antibody's signal in
+/// each step of the dilution series, and the range it follows.
+pub const BLOTS_LINEAR: &str = "results/blots/linear-range.tsv";
+/// The log–log fit a run of series steps must reach to count as linear.
+pub const BLOT_LINEAR_R2: f64 = 0.98;
 /// One value for each sample and protein (log2), what Compare groups
 /// tests; lanes of one sample are averaged first.
 pub const BLOTS_SAMPLES: &str = "results/blots/samples.tsv";
@@ -518,7 +523,34 @@ pub struct BlotNormalise {
     /// More than one membrane holds samples.
     #[serde(default)]
     pub several: bool,
+    /// Each antibody's linear range from the dilution series (phase 5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linear: Vec<BlotLinear>,
     pub checks: Vec<GuidedCheck>,
+}
+
+/// One antibody's signal along the dilution series, and the run of loads
+/// over which it follows the amount loaded (Q1162).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlotLinear {
+    /// The protein, or "Total protein" for the stain.
+    pub protein: String,
+    pub picture: String,
+    pub membrane: u32,
+    /// Each series lane: (lane, µg loaded, signal); a lane with no band
+    /// above its background has no signal.
+    pub points: Vec<(u32, f64, Option<f64>)>,
+    /// The range in µg, when 3 or more steps follow the amount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub high: Option<f64>,
+    /// The log–log fit over the range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r2: Option<f64>,
+    /// The samples' load on the membrane, µg.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub samples_ug: Option<f64>,
 }
 
 /// The blot for a figure's choices (section 8; Options…).

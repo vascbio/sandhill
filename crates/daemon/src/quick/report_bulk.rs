@@ -1329,6 +1329,7 @@ fn plot_function(plot: &str) -> Option<(&'static str, bool)> {
         "qpcr_fold_changes" => ("qpcr_fold_changes_plot", true),
         "blot_loading" => ("blot_loading_plot", true),
         "blot_housekeeping" => ("blot_housekeeping_plot", true),
+        "blot_linear" => ("blot_linear_plot", true),
         _ => return None,
     })
 }

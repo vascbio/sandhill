@@ -127,11 +127,82 @@ sandhill_blots <- function(env) local({
     list(facts = list(control = what, flattened = I(flat$lane)))
   }
 
-  plots <- c("blot_loading", "blot_housekeeping")
+  # Phase 5 (Q1162): each antibody's signal against the amount loaded in
+  # the dilution series, from results/blots/linear-range.tsv, on log-log
+  # axes: the steps inside its linear range filled, the others open, the
+  # line through the range, and the samples' load dashed.
+  linear_table <- function(tab) {
+    for (name in c("protein", "load_ug", "signal", "in_range")) {
+      if (!name %in% names(tab)) fail(paste0("The linear range table has no column named '", name, "'."))
+    }
+    tab$protein <- as.character(tab$protein)
+    tab$load_ug <- numbers(tab$load_ug)
+    tab$signal <- numbers(tab$signal)
+    tab$in_range <- tolower(as.character(tab$in_range)) == "yes"
+    for (name in c("range_low", "range_high", "samples_ug")) {
+      tab[[name]] <- if (name %in% names(tab)) numbers(tab[[name]]) else NA_real_
+    }
+    tab
+  }
+  amount <- function(x) ifelse(x == round(x), sprintf("%d", as.integer(round(x))), format(x, trim = TRUE))
+  linear <- function(tab, s, render) {
+    tab <- linear_table(tab)
+    shown <- tab[is.finite(tab$load_ug) & is.finite(tab$signal) & tab$signal > 0, , drop = FALSE]
+    if (!nrow(shown)) skip_figure("No step of the dilution series had a band.")
+    proteins <- unique(shown$protein)
+    shown$protein <- factor(shown$protein, levels = proteins)
+    # Each protein as a share of its strongest step, so they share an axis.
+    shown$share <- shown$signal / stats::ave(shown$signal, shown$protein, FUN = max)
+    fits <- do.call(rbind, lapply(split(shown, shown$protein), function(d) {
+      d <- d[d$in_range, , drop = FALSE]
+      if (nrow(d) < 2L) return(NULL)
+      fit <- stats::lm(log10(share) ~ log10(load_ug), data = d)
+      x <- range(d$load_ug)
+      data.frame(protein = d$protein[1L], load_ug = x,
+                 share = 10^stats::predict(fit, newdata = data.frame(load_ug = x)))
+    }))
+    ranges <- do.call(rbind, lapply(split(tab, factor(tab$protein, levels = proteins)), function(d) {
+      label <- if (is.finite(d$range_low[1L]) && is.finite(d$range_high[1L])) {
+        sprintf("in range %s to %s \u00b5g", amount(d$range_low[1L]), amount(d$range_high[1L]))
+      } else "no range found"
+      data.frame(protein = d$protein[1L], label = label, samples = d$samples_ug[1L])
+    }))
+    ranges$protein <- factor(ranges$protein, levels = proteins)
+    loads <- sort(unique(shown$load_ug))
+    p <- ggplot2::ggplot(shown, ggplot2::aes(x = load_ug, y = share))
+    if (!is.null(fits) && nrow(fits)) {
+      fits$protein <- factor(as.character(fits$protein), levels = proteins)
+      p <- p + ggplot2::geom_line(data = fits, colour = "grey35", linewidth = 0.6)
+    }
+    samples <- ranges[is.finite(ranges$samples), , drop = FALSE]
+    if (nrow(samples)) {
+      p <- p + ggplot2::geom_vline(data = samples, ggplot2::aes(xintercept = samples),
+                                   linetype = "dashed", colour = "grey45")
+    }
+    p <- p +
+      ggplot2::geom_point(data = shown[shown$in_range, , drop = FALSE], shape = 21, size = 3,
+                          fill = "grey20", colour = "grey20") +
+      ggplot2::geom_point(data = shown[!shown$in_range, , drop = FALSE], shape = 21, size = 3,
+                          fill = NA, colour = "grey20", stroke = 0.9) +
+      ggplot2::geom_text(data = ranges, ggplot2::aes(x = -Inf, y = Inf, label = label),
+                         hjust = -0.05, vjust = 1.5, size = 3.2, inherit.aes = FALSE) +
+      ggplot2::scale_x_log10(breaks = loads, labels = amount(loads)) +
+      ggplot2::scale_y_log10() +
+      ggplot2::facet_wrap(~protein, nrow = 1L) +
+      ggplot2::labs(x = "Amount loaded (\u00b5g); dashed: the samples' load",
+                    y = "Signal, share of the strongest step")
+    p <- titled(p, s)
+    width <- as.integer(max(1600L, min(3600L, 700L * length(proteins) + 300L)))
+    render(p + plot_theme(legend = "none", s = s), width = width, height = 1200L)
+    list(facts = list(proteins = I(proteins), ranges = I(ranges$label)))
+  }
+
+  plots <- c("blot_loading", "blot_housekeeping", "blot_linear")
   plot <- function(name, tab, s, render) {
     switch(name,
            blot_loading = loading(tab, s, render),
-           blot_housekeeping = housekeeping(tab, s, render))
+           blot_housekeeping = housekeeping(tab, s, render),
+           blot_linear = linear(tab, s, render))
   }
   list(plots = plots, plot = plot)
 }, envir = new.env(parent = env))

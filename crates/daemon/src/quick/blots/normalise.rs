@@ -13,9 +13,10 @@ use std::path::Path;
 
 use anyhow::{Result, ensure};
 use sandhill_proto::{
-    BLOTS_LOADING, BLOTS_NORMALISED, BLOTS_SAMPLES, BlotDivide, BlotLaneHolds, BlotLaneLoading,
-    BlotNormalise, BlotNormalised, BlotRole, BlotShow, GuidedBlots, GuidedCheck, GuidedOutcome,
-    GuidedStatus, GuidedStepId, blot_band_names, blot_housekeeping,
+    BLOT_LINEAR_R2, BLOTS_LINEAR, BLOTS_LOADING, BLOTS_NORMALISED, BLOTS_SAMPLES, BlotDivide,
+    BlotLaneHolds, BlotLaneLoading, BlotLinear, BlotNormalise, BlotNormalised, BlotRole, BlotShow,
+    GuidedBlots, GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStepId, blot_band_names,
+    blot_housekeeping,
 };
 
 use super::record::{
@@ -873,10 +874,21 @@ fn compute(
             }
         }
     }
-    passes.push(
-        "No dilution series was loaded, so the linear range wasn't measured; the report says so."
-            .into(),
-    );
+    // Phase 5 (Q1162): each antibody's linear range from the series.
+    let linear = linear_ranges(blots, &kept);
+    if linear.is_empty() {
+        passes.push(
+            "No dilution series was loaded, so the linear range wasn't measured; the report says so."
+                .into(),
+        );
+    }
+    for l in &linear {
+        let (outcome, text) = linear_words(l);
+        match outcome {
+            GuidedOutcome::Pass => passes.push(text),
+            _ => warnings.push(text),
+        }
+    }
     if blots.edits.only_picture {
         warnings.push(sandhill_proto::BLOT_DISPLAY_WARNING.into());
     }
@@ -897,7 +909,161 @@ fn compute(
         lanes,
         blocks,
         several,
+        linear,
         checks,
+    }
+}
+
+/// "2.5", "40": µg as written.
+fn ug(x: f64) -> String {
+    crate::quick::design::bench_amount(x)
+}
+
+/// Each measured antibody's signal along its membrane's dilution series,
+/// and total protein's, with the run of loads that follows the amount.
+fn linear_ranges(blots: &GuidedBlots, kept: &[Measure]) -> Vec<BlotLinear> {
+    let mut out = Vec::new();
+    let lanes = |membrane: u32| -> (Vec<(u32, f64)>, Option<f64>) {
+        let Some(m) = blots.membranes.iter().find(|m| m.membrane == membrane) else {
+            return (Vec::new(), None);
+        };
+        let series: Vec<(u32, f64)> = m
+            .lanes
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.holds == BlotLaneHolds::Series)
+            .filter_map(|(i, l)| l.load_ug.map(|u| (i as u32, u)))
+            .collect();
+        let loads: Vec<f64> = m
+            .lanes
+            .iter()
+            .filter(|l| l.holds == BlotLaneHolds::Sample)
+            .filter_map(|l| l.load_ug)
+            .collect();
+        (series, median(&loads))
+    };
+    let finish = |protein: String,
+                  picture: String,
+                  membrane: u32,
+                  points: Vec<(u32, f64, Option<f64>)>,
+                  samples: Option<f64>| {
+        let pairs: Vec<(f64, f64)> = points
+            .iter()
+            .filter_map(|&(_, u, s)| s.map(|s| (u, s)))
+            .collect();
+        let found = super::linear::range(&pairs);
+        BlotLinear {
+            protein,
+            picture,
+            membrane,
+            points,
+            low: found.map(|f| f.0),
+            high: found.map(|f| f.1),
+            r2: found.map(|f| f.2),
+            samples_ug: samples,
+        }
+    };
+    for m in kept {
+        let (series, samples) = lanes(m.membrane);
+        if series.len() < super::linear::FEWEST {
+            continue;
+        }
+        let points = series
+            .iter()
+            .map(|&(lane, u)| {
+                let signal = blots
+                    .bands
+                    .iter()
+                    .find(|b| b.picture == m.picture && b.band == m.band && b.lane == lane)
+                    .map(|b| b.volume)
+                    .filter(|v| *v > 0.0);
+                (lane, u, signal)
+            })
+            .collect();
+        out.push(finish(
+            m.name.clone(),
+            m.picture.clone(),
+            m.membrane,
+            points,
+            samples,
+        ));
+    }
+    for p in blots
+        .pictures
+        .iter()
+        .filter(|p| p.role == BlotRole::LoadingTotal && measured(blots, p))
+    {
+        let (series, samples) = lanes(p.membrane);
+        if series.len() < super::linear::FEWEST {
+            continue;
+        }
+        let points = series
+            .iter()
+            .map(|&(lane, u)| {
+                let signal = blots
+                    .totals
+                    .iter()
+                    .find(|t| t.picture == p.id && t.lane == lane)
+                    .map(|t| t.volume)
+                    .filter(|v| *v > 0.0);
+                (lane, u, signal)
+            })
+            .collect();
+        out.push(finish(
+            "Total protein".into(),
+            p.id.clone(),
+            p.membrane,
+            points,
+            samples,
+        ));
+    }
+    out
+}
+
+/// One antibody's range in words, and whether the samples sit inside it.
+fn linear_words(l: &BlotLinear) -> (GuidedOutcome, String) {
+    let at = l
+        .samples_ug
+        .map(|u| format!("the samples’ {} µg", ug(u)))
+        .unwrap_or_else(|| "the samples’ load".into());
+    match (l.low, l.high, l.r2) {
+        (Some(low), Some(high), Some(r2)) => {
+            let follows = format!(
+                "{} follows the amount loaded from {} to {} µg (log–log R² {})",
+                l.protein,
+                ug(low),
+                ug(high),
+                sandhill_proto::qpcr_half_up(r2, 2)
+            );
+            match l.samples_ug {
+                Some(u) if u > high * 1.0001 => (
+                    GuidedOutcome::Warning,
+                    format!(
+                        "{follows}; {at} is above it, so differences between the samples look smaller than they are."
+                    ),
+                ),
+                Some(u) if u < low * 0.9999 => (
+                    GuidedOutcome::Warning,
+                    format!(
+                        "{follows}; {at} is below it, where its bands are too faint to follow."
+                    ),
+                ),
+                Some(_) => (
+                    GuidedOutcome::Pass,
+                    format!("{follows}; {at} is inside it."),
+                ),
+                None => (GuidedOutcome::Pass, format!("{follows}.")),
+            }
+        }
+        _ => (
+            GuidedOutcome::Warning,
+            format!(
+                "{}: no {} neighbouring steps of the series follow the amount loaded (log–log R² {} or more), so its range wasn’t found and its differences can’t be trusted.",
+                l.protein,
+                number_word(super::linear::FEWEST),
+                sandhill_proto::qpcr_half_up(BLOT_LINEAR_R2, 2)
+            ),
+        ),
     }
 }
 
@@ -937,7 +1103,60 @@ fn opt(x: Option<f64>) -> String {
 
 /// The three tables: each lane and protein, each lane's loading control,
 /// and each sample and protein for Compare groups.
+/// `results/blots/linear-range.tsv`: each antibody's signal in each step
+/// of the series, whether the step is inside its range, and the range.
+fn write_linear(project: &Path, n: &BlotNormalise) -> Result<()> {
+    let path = project.join(BLOTS_LINEAR);
+    if n.linear.is_empty() {
+        let _ = std::fs::remove_file(path);
+        return Ok(());
+    }
+    let opt = |x: Option<f64>| x.map(ug).unwrap_or_default();
+    let mut rows = Vec::new();
+    for l in &n.linear {
+        for &(lane, load, signal) in &l.points {
+            let inside = match (l.low, l.high, signal) {
+                (Some(low), Some(high), Some(_)) => load >= low && load <= high,
+                _ => false,
+            };
+            rows.push(vec![
+                l.protein.clone(),
+                l.picture.clone(),
+                l.membrane.to_string(),
+                (lane + 1).to_string(),
+                ug(load),
+                signal.map(|s| format!("{s}")).unwrap_or_default(),
+                if inside { "yes" } else { "no" }.into(),
+                opt(l.low),
+                opt(l.high),
+                l.r2.map(|r| sandhill_proto::qpcr_half_up(r, 3))
+                    .unwrap_or_default(),
+                opt(l.samples_ug),
+            ]);
+        }
+    }
+    write_table(
+        project,
+        BLOTS_LINEAR,
+        &[
+            "protein",
+            "picture",
+            "membrane",
+            "lane",
+            "load_ug",
+            "signal",
+            "in_range",
+            "range_low",
+            "range_high",
+            "r2",
+            "samples_ug",
+        ],
+        rows,
+    )
+}
+
 fn write_tables(project: &Path, blots: &GuidedBlots, n: &BlotNormalise) -> Result<()> {
+    write_linear(project, n)?;
     let experiment = |r: &BlotNormalised| {
         lane_of(blots, r.membrane, r.lane)
             .and_then(|l| l.experiment)
@@ -1159,8 +1378,46 @@ fn methods(blots: &GuidedBlots, n: &BlotNormalise) -> String {
     if n.several {
         out.push_str(" With more than one blot, each blot's own level was taken out in the tests (the experiment as a block); for the figures each blot was divided by its own average.");
     }
-    out.push_str(" The linear range was not measured: no dilution series was loaded.");
+    out.push_str(&linear_methods(n));
     out
+}
+
+/// The report's sentence on the linear range (Q1162).
+fn linear_methods(n: &BlotNormalise) -> String {
+    if n.linear.is_empty() {
+        return " The linear range was not measured: no dilution series was loaded.".into();
+    }
+    let loads: BTreeSet<String> = n
+        .linear
+        .iter()
+        .flat_map(|l| l.points.iter().map(|p| ug(p.1)))
+        .collect();
+    let most = n
+        .linear
+        .iter()
+        .flat_map(|l| l.points.iter().map(|p| p.1))
+        .fold(f64::MIN, f64::max);
+    let least = n
+        .linear
+        .iter()
+        .flat_map(|l| l.points.iter().map(|p| p.1))
+        .fold(f64::MAX, f64::min);
+    let each: Vec<String> = n
+        .linear
+        .iter()
+        .map(|l| match (l.low, l.high) {
+            (Some(low), Some(high)) => format!("{} {} to {} µg", l.protein, ug(low), ug(high)),
+            _ => format!("{} no range found", l.protein),
+        })
+        .collect();
+    format!(
+        " A dilution series of a pooled lysate ({} steps, {} to {} µg) was run on the membrane; each antibody's linear range was taken as the longest run of neighbouring loads whose log-log fit reached R² {} (three steps at least): {}.",
+        loads.len(),
+        ug(most),
+        ug(least),
+        sandhill_proto::qpcr_half_up(BLOT_LINEAR_R2, 2),
+        and_list(&each)
+    )
 }
 
 /// Normalise saved with this choice (none: as it was, else Sandhill's);
@@ -1211,6 +1468,11 @@ pub(crate) fn save_normalise(
         if !step.outputs.iter().any(|o| o == file) {
             step.outputs.push(file.into());
         }
+    }
+    let linear = project.join(BLOTS_LINEAR).is_file();
+    step.outputs.retain(|o| o != BLOTS_LINEAR);
+    if linear {
+        step.outputs.push(BLOTS_LINEAR.into());
     }
     if confirm {
         step.status = if checks.iter().any(|c| c.outcome == GuidedOutcome::Warning) {

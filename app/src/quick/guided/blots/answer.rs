@@ -20,6 +20,8 @@ use crate::workbench::Workbench;
 
 /// The R names the steps' tables are read in under.
 pub const LOADING: &str = "blot_loading";
+/// Normalise's linear range table (phase 5).
+pub const LINEAR: &str = "blot_linear_range";
 pub const SAMPLES: &str = "blot_samples";
 pub const COMPARE: &str = "blot_compare";
 
@@ -181,6 +183,25 @@ pub fn normalise_requests(analysis: &GuidedAnalysis) -> Vec<QuickRequest> {
         out.push(QuickRequest::Plot {
             plot: QuickPlot::BlotHousekeeping,
             table: LOADING.into(),
+            settings: settings(),
+            output: None,
+        });
+    }
+    // Phase 5 (Q1162): the linear range, when a dilution series was run.
+    let series = analysis
+        .blots
+        .as_deref()
+        .and_then(|b| b.normalise.as_ref())
+        .is_some_and(|n| !n.linear.is_empty());
+    if series {
+        out.push(QuickRequest::Load {
+            file: sandhill_proto::BLOTS_LINEAR.into(),
+            sheet: None,
+            name: LINEAR.into(),
+        });
+        out.push(QuickRequest::Plot {
+            plot: QuickPlot::BlotLinear,
+            table: LINEAR.into(),
             settings: settings(),
             output: None,
         });

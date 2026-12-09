@@ -1325,6 +1325,7 @@ pub(crate) fn figure_target(
                     "housekeeping-against-total",
                     "The housekeeping protein against total protein",
                 ),
+                Plot::BlotLinear => ("linear-range", "Each antibody against the amount loaded"),
                 _ => return Ok(None),
             };
             ("normalise", Some(info))
@@ -2353,7 +2354,9 @@ pub fn sentence(plot: QuickPlot, settings: &QuickSettings, facts: &Value) -> Opt
         | QuickPlot::QpcrByGroup
         | QuickPlot::QpcrFoldChanges => return None,
         // Western blot's Normalise: its checks say what they show.
-        QuickPlot::BlotLoading | QuickPlot::BlotHousekeeping => return None,
+        QuickPlot::BlotLoading | QuickPlot::BlotHousekeeping | QuickPlot::BlotLinear => {
+            return None;
+        }
         QuickPlot::EnrichmentDot
         | QuickPlot::EnrichmentBar
         | QuickPlot::GseaVolcano

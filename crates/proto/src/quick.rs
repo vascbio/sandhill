@@ -926,6 +926,9 @@ pub enum QuickPlot {
     BlotLoading,
     /// The housekeeping protein against total protein, lane by lane.
     BlotHousekeeping,
+    /// Each antibody against the amount loaded in the dilution series
+    /// (phase 5, Q1162), from `results/blots/linear-range.tsv`.
+    BlotLinear,
 }
 
 /// Everything a template reads. Column names refer to `table`; the app
