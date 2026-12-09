@@ -679,7 +679,7 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
             ),
     );
     lines.push(muted(if page.is_atac() {
-        atac::work_review(page.input_bytes)
+        atac::work_review(page.input_bytes, page.chip())
     } else {
         words::WORK_FOLDER_REVIEW.into()
     }));

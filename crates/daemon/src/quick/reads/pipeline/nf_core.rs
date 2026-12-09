@@ -553,8 +553,10 @@ pub(crate) static CHIPSEQ: Pipeline = Pipeline {
         minimum_memory_bytes: 32_000_000_000,
         typical_free_bytes: 150_000_000_000,
         firm_minimum: false,
-        results_room: (1, 4_000_000_000),
-        work_room: (5, 1_000_000_000),
+        // Measured on ENCODE's CTCF (2026-12-08): the results 6.1 times the
+        // reads, the work folder 9.6 times, deepTools' matrices among them.
+        results_room: (7, 4_000_000_000),
+        work_room: (10, 1_000_000_000),
         filtered_annotation: true,
         estimate: chip::estimate,
     },

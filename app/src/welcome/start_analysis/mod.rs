@@ -178,9 +178,7 @@ impl Setup {
             GuidedKind::BulkAtacseq
             | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
-            | GuidedKind::Rtqpcr => {
-                Vec::new()
-            }
+            | GuidedKind::Rtqpcr => Vec::new(),
         }
     }
 

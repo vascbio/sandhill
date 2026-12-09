@@ -792,10 +792,12 @@ pub(super) fn handover(
     body
 }
 
-pub(super) fn work_review(bytes: u64) -> String {
+pub(super) fn work_review(bytes: u64, chip: bool) -> String {
+    // ChIP-seq's, measured on ENCODE's CTCF (2026-12-08): 9.6 times.
+    let times = if chip { 10 } else { 5 };
     format!(
-        "Nextflow’s working files, about 5 times the reads: {} here. They stay until you delete them, so Continue Finding Peaks can reuse finished steps.",
-        decimal_size(bytes.saturating_mul(5))
+        "Nextflow’s working files, about {times} times the reads: {} here. They stay until you delete them, so Continue Finding Peaks can reuse finished steps.",
+        decimal_size(bytes.saturating_mul(times))
     )
 }
 
