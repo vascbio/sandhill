@@ -74,7 +74,7 @@ pub fn state_has_counts(state: &ReadsRunState) -> bool {
 /// The step that makes the counts: Count the reads, or for ATAC-seq Find
 /// the peaks, whose hand-over makes the region counts the `counts` input.
 pub fn count_step(analysis: &GuidedAnalysis) -> GuidedStepId {
-    if analysis.kind == GuidedKind::BulkAtacseq {
+    if analysis.kind.peaks() {
         GuidedStepId::FindPeaks
     } else {
         GuidedStepId::CountReads

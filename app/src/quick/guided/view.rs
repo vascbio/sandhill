@@ -1313,12 +1313,12 @@ fn own_running(s: &Shown) -> Option<GuidedStepId> {
             .images
             .with(|g| g.running.as_ref().and_then(|r| r.work.step()));
     }
-    if !reads::is_reads(&s.analysis) && s.analysis.kind != GuidedKind::BulkAtacseq {
+    if !reads::is_reads(&s.analysis) && !s.analysis.kind.peaks() {
         return None;
     }
     s.wb.guide.reads.with(|r| {
         if r.pipeline.running() {
-            Some(if s.analysis.kind == GuidedKind::BulkAtacseq {
+            Some(if s.analysis.kind.peaks() {
                 GuidedStepId::FindPeaks
             } else {
                 GuidedStepId::CountReads
@@ -1491,11 +1491,11 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     let single_cell = s.single_cell();
     let busy = s.busy();
     match step.id {
-        GuidedStepId::Reads if s.analysis.kind == GuidedKind::BulkAtacseq => {
+        GuidedStepId::Reads if s.analysis.kind.peaks() => {
             return atac_inputs(s, false);
         }
         GuidedStepId::FindPeaks => return atac_peaks(s, false),
-        GuidedStepId::ReadQuality if s.analysis.kind == GuidedKind::BulkAtacseq => {
+        GuidedStepId::ReadQuality if s.analysis.kind.peaks() => {
             return atac_quality(s, false);
         }
         GuidedStepId::Reads => return reads_page_body(s),
@@ -3228,11 +3228,11 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
         return reads::view::footer_bar(None, planned_footer(step.id).into(), Vec::new());
     }
     match step.id {
-        GuidedStepId::Reads if s.analysis.kind == GuidedKind::BulkAtacseq => {
+        GuidedStepId::Reads if s.analysis.kind.peaks() => {
             return atac_inputs(s, true);
         }
         GuidedStepId::FindPeaks => return atac_peaks(s, true),
-        GuidedStepId::ReadQuality if s.analysis.kind == GuidedKind::BulkAtacseq => {
+        GuidedStepId::ReadQuality if s.analysis.kind.peaks() => {
             return atac_quality(s, true);
         }
         GuidedStepId::Reads => return reads_page_footer(s),

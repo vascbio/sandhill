@@ -1916,7 +1916,9 @@ fn no_r_yet(analysis: &GuidedAnalysis) -> bool {
                     | sandhill_proto::GuidedStepId::CompareGroups
             ) && s.status != sandhill_proto::GuidedStatus::NotRun
         }),
-        sandhill_proto::GuidedKind::BulkAtacseq => !super::guided::reads::counted(analysis),
+        sandhill_proto::GuidedKind::BulkAtacseq | sandhill_proto::GuidedKind::ChipCut => {
+            !super::guided::reads::counted(analysis)
+        }
         _ => false,
     }
 }

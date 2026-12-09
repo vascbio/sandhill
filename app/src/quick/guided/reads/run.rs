@@ -65,7 +65,7 @@ impl Workbench {
                 ..ReadsGuide::default()
             });
         }
-        if analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq {
+        if analysis.kind.peaks() {
             self.atac_open(&analysis);
             return;
         }

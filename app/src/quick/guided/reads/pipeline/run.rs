@@ -46,7 +46,7 @@ impl Workbench {
             project: project.clone(),
         });
         let counted_in_record = analysis.reads_counts() == Some(PIPELINE_COUNTS);
-        let atac = analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq;
+        let atac = analysis.kind.peaks();
         let atac_finished = analysis
             .reads
             .as_ref()
