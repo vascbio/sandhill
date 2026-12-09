@@ -1494,3 +1494,118 @@ approved the eight drawings:
 5. (Q1104) TIFF starts at 600 dots per inch; PNG stays at 300.
 6. (Q1105) Approved: phase 1 is built from these eight drawings and the
    answers above.
+
+## Phase 1: groups, as built (2026-12-09)
+
+Built from the eight approved drawings and the answers above, with
+nothing installed (Q1084). Each part is a commit of its own.
+
+### What was built
+
+- **The engine** (`crates/daemon/assets/quick/stats.R`), now in the
+  session's templates beside `quick.R`:
+  - Friedman's test followed by the rank sums within each experiment
+    with Holm's (Q1103); the exact limit for the spread warning for any
+    group sizes (Q1086); a matched table tests its complete experiments
+    and says which was left out and why (Q1102); repeats of one sample
+    alone cannot be tested; a cell that isn't a number stops the test
+    unless it is left out with a reason (Q1101).
+  - `sandhill_compare$run`: reads the table (typed TSV, CSV or Excel),
+    tests, draws the figure with ggplot2 (every value, the mean, the
+    bar, one bracket for each comparison, plain text), writes
+    `results/stats/<table>/values.tsv` and `comparisons.tsv`, and says
+    the sentence and the methods. `compare_groups()` with named
+    arguments runs the same outside Sandhill.
+- **The daemon:** `QuickRequest::CompareGroups` (a live rerun runs
+  quietly and isn't added to `steps.R`); `QuickTableKind::Measurements`
+  and the table's facts on the card (`MeasureFacts`); the script writer
+  (`quick::compare_script`, with `stats.R` copied beside it as
+  `scripts/sandhill-stats.R`); `Call::QuickFigureExport`, which draws a
+  Compare Groups figure again for Save; the folder mirror copies
+  `tables/` and `scripts/` to a kept session.
+- **The paste reader** (`quick::paste`): Excel's clipboard text (tabs,
+  CR LF, quoted line breaks), decimal commas only when the whole paste
+  agrees, and a reason for every cell it won't take as a number (a
+  limit, not determined, a date Excel made, several numbers, an
+  ambiguous comma). A dot is a decimal point unless the paste agrees on
+  commas, so whole numbers with dots between thousands (`12.500`) read
+  as decimals.
+- **Save, for every figure drawn again** (Q1076, Q1104): TIFF after PDF
+  (R draws a PNG; the daemon writes an LZW TIFF with its resolution
+  tagged, so it works in an R without TIFF support, as Homebrew's here
+  is), widths by a journal's columns (89, 120 and 183 mm) or typed, mm
+  beside px, in and cm, TIFF starting at 600 dpi and PNG at 300.
+- **The app** (`app/src/quick/measure/`): New Table…; the grid with a
+  text box always waiting in the picked cell, Return down, Tab right,
+  the arrows, Escape, a double press to change part of a cell, ⌘V
+  through the paste reader, ⌘Z a whole paste at once, ⇧⌘Z again,
+  Backspace to empty; marked cells and Leave Out… with a reason; What we
+  know's measurement facts with the question of what one row is; the
+  result page with the figure (opening in the plot window, whose Save
+  draws it again), the grid beside it, the comparisons and the warnings
+  first; the reruns half a second after typing stops, an older result
+  never replacing a newer one; Change…, Options… and Script and
+  Methods….
+
+### Checks
+
+- **Known answers:** 28 cells of Hartley's table added before the code.
+  The exact limit agrees with 4 to 6 million simulated draws everywhere,
+  and with the printed table in 23 cells; in five the printed value is
+  off (3 groups on 6 df, 4 on 3, 5 on 3, 5 on 8, 4 on 8), and their
+  tolerances were changed in commits of their own that say why. All
+  answers pass (`stats_engine.rs`).
+- **Compare Groups in real R** (`compare_groups_r.rs`, with an isolated
+  test R): the drawings' PSA table gives the drawings' numbers (24.4
+  ng/mL, p < 0.0001; F(2, 8) = 54.6; SD ratio 7.1 against a limit of
+  3.9); the gap, repeats, an "n.d." cell stopped, and the same cell left
+  out with a reason; Friedman's rank sums equal PMCMRplus's
+  `frdManyOneDemsarTest` with Holm's (0.00313 and 0.114); the generated
+  script, run outside Sandhill with `stats.R` alone, gives the same
+  `comparisons.tsv`.
+- **Property tests of the paste reader:** a table written back as Excel
+  writes it reads the same; nothing that isn't a number becomes one;
+  numbers with dot or comma decimals read back the same. 23 tests, no
+  counterexample at 10,000 cases.
+- **Without a window:** 44 app tests for the grid, the guesses, the
+  request and every page's words, and typing into the grid with nsh's
+  headless driver (Return, Tab, Escape, ⌘V, ⌘Z, Leave Out…, Change…,
+  Options… keeping the keyboard). The plot window's widths and
+  resolutions in every unit; TIFF's pixels, tags and LZW.
+
+### Proposals used, with the value used
+
+- The control names (Vehicle, Control, Ctrl, Untreated, WT, DMSO, Mock,
+  siCtrl, 0): one constant, `CONTROL_NAMES` in
+  `app/src/quick/measure/guess.rs`.
+- No limit of 2,000 typed cells was built: the grid makes only the
+  cells in view, so nothing needs it yet.
+- Benjamini and Hochberg from ten measures and a cloud past 200 dots
+  wait for what uses them (several measures in one table; large
+  groups).
+
+### Not built yet, or different from the drawings
+
+- **The Welcome door** ("a table someone gave me" gains New Table…): an
+  Explore session can't start without a table yet; New Table… is in a
+  session's facts column.
+- **A table read in** can't yet be told it is "Measurements by group"
+  (the Table fact's choices), and the grid's Import… is off; the new
+  table's drop line says "Or add a file with Add Table…".
+- **Several measures in one table, as panels** (section 4) and
+  **Chosen pairs…** (shown, greyed) come later.
+- **Options…** leaves out the dot size, "line at", leaving out marks
+  above 0.05, the axis's ends, and the groups' order and names.
+- **The "Coming from a Guide" note** keeps the drawn words about Explore
+  This Table, which phase 2 builds.
+- A table becoming ready by typing (not by an answer) has its first
+  result worked out live, so `steps.R` gets its line from the next run
+  that isn't live.
+- A typed table keeps the name `table-<n>`; there is no way to rename it
+  yet.
+
+### Juanjose on a table of his lab's
+
+Waiting for Juanjose: a table of his own lab's measurements (human data),
+typed or pasted into New Table…, compared and saved for a paper. Mouse is
+his to test.

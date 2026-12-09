@@ -161,10 +161,12 @@ are in `look.md`.
   (Dunnett's exact distribution, Games–Howell, Dunnett's T3, Dunn's, and
   the rank sums after Friedman's test), checked against published
   answers; Tukey's is R's own `ptukey` (Juanjose, 2026-12-09, Q1097,
-  Q1098). Phase 1 installs nothing (Q1084). A "statistics" kit (emmeans
-  and multcomp, GPL-2 or GPL-3 and GPL-2, with mvtnorm, survival and
-  nlme) comes with phase 2, for two factors, repeated measures and mixed
-  models, offered on the R and Python page and in Explore's Getting
+  Q1098). Phase 1 installs nothing (Q1084). Sandhill's own install
+  list has a "Statistics" kit (emmeans and multcomp, GPL-2 or GPL-3 and
+  GPL-2, with mvtnorm), added for the Guides' Compare groups on
+  2026-12-09; phase 2 extends that kit with survival and nlme for two
+  factors, repeated measures and mixed models, rather than making a
+  second one, offered on the R and Python page and in Explore's Getting
   Ready, installed by the rules already settled. Sandhill's own R (conda-forge's `r-base`) is
   built without R's recommended packages, so the kit names survival
   (LGPL >= 2) and nlme (GPL >= 2) itself (found in phase 0,
