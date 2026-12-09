@@ -427,6 +427,11 @@ impl Daemon {
                     .await?
             }
             Call::QuickCard { project } => self.quick_card(project).await?,
+            Call::QuickRenameTable { project, from, to } => {
+                let root = std::path::PathBuf::from(crate::projects::normalize(&project)?);
+                blocking(move || crate::quick::folder::rename_table(&root, &from, &to)).await?;
+                Value::Null
+            }
             Call::SaveQuickCard { project, card } => self.save_quick_card(project, card).await?,
             Call::QuickRun {
                 session,

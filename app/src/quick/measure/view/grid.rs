@@ -202,7 +202,7 @@ fn bind_keys(moves: &Moves) {
     effect(move || {
         // While an input method composes, its keys (Return ends the
         // composition) are its own.
-        if !ui.keyboard.get() || ui.composing.get() {
+        if !ui.keyboard.get() || ui.composing.get() || ui.renaming.get() {
             return;
         }
         let part = ui.part.get();
@@ -396,7 +396,7 @@ fn bar(name: &str, moves: &Moves, editable: bool) -> View {
         .h(move || px(look::row()))
         .border_b(px(look::HAIRLINE))
         .border_b_color(p.line)
-        .child(t(name.to_string()).font_weight(FontWeight::SEMIBOLD))
+        .child(table_name(name, moves, editable))
         .child(
             t(if editable {
                 "typed in Sandhill"
@@ -422,6 +422,66 @@ fn bar(name: &str, moves: &Moves, editable: bool) -> View {
         );
     }
     bar
+}
+
+/// The table's name in the bar: a typed table's is pressed to rename it
+/// in place (Return keeps, Escape puts it back), saying why a name won't
+/// do.
+fn table_name(name: &str, moves: &Moves, editable: bool) -> View {
+    let name = name.to_string();
+    if !editable {
+        return view().child(t(name).font_weight(FontWeight::SEMIBOLD));
+    }
+    let ui = moves.ui;
+    let rename = moves.a.rename.clone();
+    view().child(dynamic(move || {
+        if !ui.renaming.get() {
+            let name = name.clone();
+            return Some(
+                view()
+                    .on_press({
+                        let name = name.clone();
+                        move || {
+                            ui.new_name.set(name.clone());
+                            ui.name_problem.set(None);
+                            ui.renaming.set(true);
+                        }
+                    })
+                    .tooltip(look::tip("Rename"))
+                    .test_id("measure-table-name")
+                    .child(t(name).font_weight(FontWeight::SEMIBOLD)),
+            );
+        }
+        // Made once while renaming: its text changing doesn't make it
+        // again, so it keeps the keyboard.
+        let rename = rename.clone();
+        Some(untracked(|| {
+            let field = crate::welcome::widgets::on_escape(
+                crate::quick::view::field(ui.new_name, "")
+                    .auto_focus(true)
+                    .w(px(180.0))
+                    .label("New name for the table")
+                    .test_id("measure-rename-field")
+                    .on_submit(move |_: &str| {
+                        rename(ui.new_name.get_untracked().trim().to_string())
+                    }),
+                move || {
+                    ui.renaming.set(false);
+                    ui.name_problem.set(None);
+                },
+            );
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(field)
+                .child(dynamic(move || {
+                    ui.name_problem
+                        .get()
+                        .map(|problem| t(problem).text_color(gp().warn).number_of_lines(1))
+                }))
+        }))
+    }))
 }
 
 /// The grid: the bar, then the table with its spare column and row.

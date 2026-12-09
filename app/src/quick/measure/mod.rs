@@ -189,6 +189,10 @@ pub struct MeasureUi {
     /// The axis's ends as typed; empty: automatic.
     pub axis_from: Signal<String>,
     pub axis_to: Signal<String>,
+    /// The grid bar's name is being changed, to what, and why not yet.
+    pub renaming: Signal<bool>,
+    pub new_name: Signal<String>,
+    pub name_problem: Signal<Option<String>>,
     /// Bumped when Options… opens or is reset, so the groups' name fields
     /// are made again from the options.
     pub names_made: Signal<u64>,
@@ -231,6 +235,9 @@ impl MeasureUi {
             axis_from: signal(String::new()),
             axis_to: signal(String::new()),
             names_made: signal(0),
+            renaming: signal(false),
+            new_name: signal(String::new()),
+            name_problem: signal(None),
             settle: signal(0),
             composing: signal(false),
             synced: signal(grid_copy),

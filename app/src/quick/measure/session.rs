@@ -275,6 +275,10 @@ impl Workbench {
             // paper's size and format (Q1076).
             open_figure: w(Workbench::measure_open_figure),
             import: None,
+            rename: {
+                let wb = wb.clone();
+                Rc::new(move |name| wb.measure_rename(name))
+            },
         }
     }
 
@@ -298,6 +302,95 @@ impl Workbench {
         if changed {
             self.quick_save_card();
         }
+    }
+
+    /// Renames the shown typed table to `new` (`tables/<new>.tsv`): the
+    /// daemon moves its file and keeps `steps.R` running; the card follows
+    /// here, and the result is worked out again under the new name.
+    pub fn measure_rename(&self, new: String) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some((name, ui)) = self.measure_ui() else {
+            return;
+        };
+        let Some(Some(table)) =
+            self.with_quick_untracked(|q| q.card.tables.iter().find(|t| t.name == name).cloned())
+        else {
+            return;
+        };
+        let to = format!("{TABLES}/{new}.tsv");
+        if to == table.file {
+            ui.renaming.set(false);
+            return;
+        }
+        if sandhill_daemon::quick::folder::typed_table_name(&to).is_none() {
+            ui.name_problem.set(Some(
+                "A name starts with a letter or digit, then letters, digits, spaces, - _ or ."
+                    .into(),
+            ));
+            return;
+        }
+        let taken = self
+            .with_quick_untracked(|q| {
+                q.card
+                    .tables
+                    .iter()
+                    .any(|t| t.name != name && t.file.eq_ignore_ascii_case(&to))
+            })
+            .unwrap_or(false);
+        if taken {
+            ui.name_problem.set(Some(format!(
+                "This session already has a table called {new}."
+            )));
+            return;
+        }
+        let renamed = daemon.call::<Value>(Call::QuickRenameTable {
+            project: project.clone(),
+            from: table.file.clone(),
+            to: to.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let renamed = renamed.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            if let Err(err) = renamed {
+                ui.name_problem.set(Some(format!("{err:#}")));
+                return;
+            }
+            wb.update_quick(|q| {
+                let others: Vec<String> = q
+                    .card
+                    .tables
+                    .iter()
+                    .filter(|t| t.name != name)
+                    .map(|t| t.name.clone())
+                    .chain(q.tables.iter().map(|t| t.name.clone()))
+                    .collect();
+                let variable = crate::quick::variable_name(&to, None, &others);
+                if let Some(t) = q.card.tables.iter_mut().find(|t| t.name == name) {
+                    t.file = to.clone();
+                    t.name = variable.clone();
+                }
+                for at in [&mut q.shown, &mut q.viewing] {
+                    if at.as_deref() == Some(name.as_str()) {
+                        *at = Some(variable.clone());
+                    }
+                }
+                if let Some((n, _)) = &mut q.measure
+                    && *n == name
+                {
+                    *n = variable;
+                }
+            });
+            ui.renaming.set(false);
+            ui.name_problem.set(None);
+            wb.quick_save_card();
+            // The figure, the results and the script follow the new name.
+            wb.measure_run(true, None);
+        });
     }
 
     /// Notes in table `name`'s facts that a result of it is in `steps.R`.

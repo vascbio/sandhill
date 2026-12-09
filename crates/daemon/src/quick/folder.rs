@@ -382,6 +382,75 @@ pub fn mirror(scratch: &Path) -> Result<()> {
     )
 }
 
+/// A typed table's name as its file gives it (`tables/<name>.tsv`), when
+/// it is one Sandhill makes: a letter or digit first, then letters,
+/// digits, spaces, `-`, `_` or `.`, at most 60.
+pub fn typed_table_name(file: &str) -> Option<&str> {
+    let name = file.strip_prefix("tables/")?.strip_suffix(".tsv")?;
+    let mut chars = name.chars();
+    let first_ok = chars.next().is_some_and(char::is_alphanumeric);
+    (first_ok
+        && name.chars().count() <= 60
+        && !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.')))
+    .then_some(name)
+}
+
+/// Renames the typed table `from` to `to` (both `tables/<name>.tsv`) in
+/// `folder`: the file moves; `steps.R`'s lines that read it name the new
+/// file, so the session still runs from the top, with a line saying so;
+/// and a kept session's copy of the old file goes, the rest copied again.
+pub fn rename_table(folder: &Path, from: &str, to: &str) -> Result<()> {
+    let (Some(_), Some(new)) = (typed_table_name(from), typed_table_name(to)) else {
+        bail!(
+            "A table's name starts with a letter or digit and holds only letters, digits, spaces, - _ and ."
+        );
+    };
+    if from == to {
+        return Ok(());
+    }
+    let source = folder.join(from);
+    if !source.is_file() {
+        bail!("{from} isn't in this session.");
+    }
+    // Names that differ only in case are one file on a Mac.
+    let taken = fs::read_dir(folder.join("tables"))?
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .any(|n| n.eq_ignore_ascii_case(&format!("{new}.tsv")) && format!("tables/{n}") != from);
+    if taken {
+        bail!("This session already has a table called {new}.");
+    }
+    fs::rename(&source, folder.join(to)).context("cannot rename the table")?;
+    let steps = folder.join("steps.R");
+    if steps.is_file() {
+        let text = fs::read_to_string(&steps)?;
+        let renamed = text.replace(
+            &format!("\"table\":\"{from}\""),
+            &format!("\"table\":\"{to}\""),
+        );
+        let mut renamed = renamed;
+        if !renamed.ends_with('\n') {
+            renamed.push('\n');
+        }
+        renamed.push_str(&format!(
+            "# {from} was renamed {to} on {}: the lines above name the new file.\n",
+            super::design::today()
+        ));
+        fs::write(&steps, renamed).context("cannot write steps.R")?;
+    }
+    let card = card(folder)?;
+    if let Some(kept) = kept_folder(&card) {
+        let old = kept.join(from);
+        if fs::symlink_metadata(&old).is_ok_and(|m| m.is_file()) {
+            fs::remove_file(&old)?;
+        }
+    }
+    mirror(folder)
+}
+
 /// Deletes a session in `explore` that wasn't kept (or was, and is done).
 pub fn discard(explore: &Path, folder: &Path) -> Result<()> {
     let explore = fs::canonicalize(explore).context("no explore folder")?;
@@ -587,6 +656,77 @@ mod tests {
             "\tA\tB\n1\t5.2\t39\n"
         );
         assert!(kept.join("scripts/table-1-compare.R").is_file());
+    }
+
+    /// Renaming a typed table moves its file, keeps steps.R running from
+    /// the top, and takes the old copy out of a kept session.
+    #[test]
+    fn renaming_a_typed_table_moves_it_and_keeps_steps_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let de = table(dir.path(), "de.csv");
+        let session = start(&dir.path().join("explore"), &[de]).unwrap();
+        let kept = keep(&session, dir.path().to_str().unwrap(), "Kept").unwrap();
+        fs::create_dir(session.join("tables")).unwrap();
+        fs::write(session.join("tables/table-1.tsv"), "\tA\tB\n1\t5.2\t39\n").unwrap();
+        fs::write(session.join("tables/table-2.tsv"), "\tA\n").unwrap();
+        let line = r#"sandhill_quick(jsonlite::fromJSON('{"action":"compare_groups","spec":{"table":"tables/table-1.tsv","groups":["A","B"]}}', simplifyVector = FALSE))"#;
+        fs::write(
+            session.join("steps.R"),
+            format!("source(\".sandhill/quick.R\")\n{line}\n"),
+        )
+        .unwrap();
+        mirror(&session).unwrap();
+        assert!(kept.join("tables/table-1.tsv").is_file());
+
+        rename_table(&session, "tables/table-1.tsv", "tables/psa elisa.tsv").unwrap();
+        assert!(!session.join("tables/table-1.tsv").exists());
+        assert_eq!(
+            fs::read_to_string(session.join("tables/psa elisa.tsv")).unwrap(),
+            "\tA\tB\n1\t5.2\t39\n"
+        );
+        let steps = fs::read_to_string(session.join("steps.R")).unwrap();
+        assert!(
+            steps.contains(r#""table":"tables/psa elisa.tsv""#),
+            "{steps}"
+        );
+        assert!(!steps.contains("table-1.tsv\""), "{steps}");
+        assert!(
+            steps
+                .trim_end()
+                .ends_with("the lines above name the new file."),
+            "{steps}"
+        );
+        assert!(!kept.join("tables/table-1.tsv").exists());
+        assert!(kept.join("tables/psa elisa.tsv").is_file());
+
+        // Names Sandhill won't make, and one the session has (in any case).
+        for bad in [
+            "tables/../x.tsv",
+            "tables/.hidden.tsv",
+            "tables/a/b.tsv",
+            "tables/x.csv",
+            "elsewhere/x.tsv",
+        ] {
+            assert!(
+                rename_table(&session, "tables/table-2.tsv", bad).is_err(),
+                "{bad}"
+            );
+        }
+        assert!(rename_table(&session, "tables/table-2.tsv", "tables/PSA Elisa.tsv").is_err());
+        assert!(session.join("tables/table-2.tsv").is_file());
+    }
+
+    proptest::proptest! {
+        /// A name Sandhill accepts never leaves tables/ or hides itself.
+        #[test]
+        fn an_accepted_table_name_stays_in_tables(name in "\\PC{0,70}") {
+            let file = format!("tables/{name}.tsv");
+            if let Some(stem) = typed_table_name(&file) {
+                proptest::prop_assert!(!stem.contains('/') && !stem.contains(".."));
+                proptest::prop_assert!(!stem.starts_with('.') && !stem.starts_with(' '));
+                proptest::prop_assert!(stem.chars().count() <= 60);
+            }
+        }
     }
 
     #[test]

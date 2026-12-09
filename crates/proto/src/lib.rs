@@ -1425,6 +1425,15 @@ pub enum Call {
     QuickCard {
         project: String,
     },
+    /// Renames a table typed in Sandhill, `tables/<from>.tsv` to
+    /// `tables/<to>.tsv` (statistics phase 1): the file moves, `steps.R`'s
+    /// lines name the new file so it still runs, and a kept session's old
+    /// copy goes. The card is the app's to change.
+    QuickRenameTable {
+        project: String,
+        from: String,
+        to: String,
+    },
     /// Saves the session's card.
     SaveQuickCard {
         project: String,

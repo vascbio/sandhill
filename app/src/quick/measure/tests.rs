@@ -162,6 +162,7 @@ fn Shown() -> impl IntoElement {
     a.redraw = std::rc::Rc::new(move |o: sandhill_proto::GroupFigureOptions| {
         call(format!("redraw {} {:?}", o.kind, o.axis_name))
     });
+    a.rename = std::rc::Rc::new(move |name: String| call(format!("rename {name}")));
     a.keep_options = std::rc::Rc::new(move |o: sandhill_proto::GroupFigureOptions| {
         call(format!("keep {} {:?}", o.kind, o.axis_name));
         *KEPT.lock().unwrap() = Some(o);
@@ -564,6 +565,27 @@ fn a_narrow_page_puts_the_comparisons_under_the_figure_before_the_grid() {
             "{middle} points: {texts:?}"
         );
     }
+}
+
+#[test]
+fn a_typed_tables_name_is_changed_in_the_grids_bar() {
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    look_at(s, |app| {
+        app.press("id:measure-table-name").unwrap();
+        app.wait_for_within("id:measure-rename-field", Duration::from_secs(5))
+            .unwrap();
+        app.press_key("mod+a").unwrap();
+        app.type_text("id:measure-rename-field", "PSA ELISA 2026")
+            .unwrap();
+        app.press_key("enter").unwrap();
+    });
+    let calls = calls();
+    assert!(
+        calls.contains(&"rename PSA ELISA 2026".to_string()),
+        "{calls:?}"
+    );
 }
 
 #[test]

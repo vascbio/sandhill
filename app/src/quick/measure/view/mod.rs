@@ -69,6 +69,8 @@ pub struct Actions {
     pub open_figure: Act,
     /// The grid's Import…, when it does something.
     pub import: Option<Act>,
+    /// The table's name changed in the grid's bar.
+    pub rename: Rc<dyn Fn(String)>,
 }
 
 impl Actions {
@@ -91,6 +93,7 @@ impl Actions {
             copy: Rc::new(|_| {}),
             open_figure: nothing,
             import: None,
+            rename: Rc::new(|_| {}),
         }
     }
 }
