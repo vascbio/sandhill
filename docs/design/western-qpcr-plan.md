@@ -1648,9 +1648,10 @@ lab's instruments, and approved the plan:
 ## Phase 0: the measured trial (2026-12-08)
 
 Phase 0 of section 20, done on 2026-12-08 with no screen and no app
-or daemon code. The public files were fetched into one temporary folder,
-read as untrusted data and deleted afterwards. The throwaway readers and
-sums lived in that folder too; nothing of them is in the repository.
+or daemon code. The public files were fetched into one temporary folder
+and read as untrusted data. The throwaway readers and sums were kept in a
+second temporary folder, and the throwaway Python and R in a third. All
+three were deleted afterwards, and nothing of them is in the repository.
 Python was a throwaway environment with the same pins as
 `sandhill-imaging`'s first part (tifffile 2026.11.26, imagecodecs
 2026.11.11, numpy 2.5.5, scipy 1.18.1), since the real environment was
@@ -1689,7 +1690,7 @@ Line by line:
 - **The names were not what the columns say.** This lab typed the
   sample ("siLUC-rep5") into `Target` and the well's number ("Sample 1",
   "Sample 2", "Sample 3") into `Sample`; the gene is only in the file's
-  name. The folders on the repository are also swapped (the "PTEN" folder
+  name. The folders on OSF, where the authors shared them, are also swapped (the "PTEN" folder
   holds the PTENP1 plates). One plate carries three extra wells of one
   sample measured with another primer (their melt is β-actin's, 89.5 °C),
   under the same names as that sample's PTENP1 wells. Only a person can
@@ -1724,8 +1725,9 @@ StepOnePlus, three `.xls`; Zenodo 11484200 [D3]: three `.xls`):
   4`) of one workbook. Sheets are plates.
 - The machine's own flags arrive as columns: `HIGHSD`, `MTP` (more than
   one melt peak), `AMPNC` (a blank that amplified), `NOAMP`, `EXPFAIL`,
-  `NOISE`, `THOLDFAIL`, `OUTLIERRG`. Two plates' wells are rounded to
-  three decimals while the machine's `Ct Mean` keeps full precision.
+  `NOISE`, `THOLDFAIL`, `OUTLIERRG`. The four plates of the true ViiA 7
+  workbook round every well to three decimals, while the machine's `Ct
+  Mean` keeps full precision; the QuantStudio 6 files don't round.
 - The machine's `Endogenous Control` was set to a gene being knocked down
   on two of Wang's plates: the footer is not to be trusted for which gene
   is the reference.
@@ -1753,7 +1755,7 @@ keeping: a decimal-comma export separates its columns with `;`.
 | **Livak's Table 1** | **Pass.** Every printed number reproduced from the 24 values: brain 30.49 ± 0.15 and 23.63 ± 0.09, kidney 27.03 ± 0.06 and 22.66 ± 0.08, ΔCt 6.86 ± 0.17 and 4.37 ± 0.10, ΔΔCt −2.50 ± 0.10, kidney 5.6 times brain (5.3 to 6.0), and the "calibrator as exactly 1" variant (−2.50 ± 0.20, 4.9 to 6.5). Four of the means are exact halves (30.485, 23.625, 27.025, 4.365): the paper rounds them up, while a computer's ordinary formatting rounds them down and shows 30.48. The difference −2.50 comes from the unrounded means (−2.495); from the printed ones it is −2.49. |
 | **geNorm** | **Pass.** On the bone-marrow samples, all 54 values of M that the NormqPCR 1.60.0 vignette prints, step by step from ten genes to the last pair, equal Sandhill-style R to three decimals (largest difference 0.00000005), in the same order; the last pair RPL13A and UBC at 0.3492712. The whole ranking of all ten genes, not only the first pair, is the vignette's in all five sample sets. V was worked out too, but the vignette prints no V to check it against. |
 | **Kerwin, every well read** | **Pass.** 453 wells, Cq equal across the three Cq files of each plate; 67 of 75 β-actin values and every 36B4, PTEN and PTENP1 value equal the authors' own table to its two decimals. |
-| **Kerwin, the six means** | **Pass from the authors' table; 2 of 12 numbers miss from the machine's files alone.** Worked from the authors' Cq table, their way, all six are the paper's to the third decimal; Sandhill's way (log scale, 100%, β-actin) gives 0.299, 0.875, 0.308 and 0.805, 0.311, 0.459 against 0.298, 0.883, 0.317 and 0.797, 0.287, 0.453 (within 0.4 to 8.3%). From the CFX files, siPTENP1 is 15.4% off for PTEN the authors' way and 20.6% off for PTENP1 Sandhill's way, and every other number is within 7.4%. The cause is not the reader: **8 of the authors' 75 β-actin values are not in the β-actin file deposited** (off by up to 1.2 cycles, from a run that was not shared). The authors also removed one failed well (Cq 38.27 among 14.07 and 15.58) by hand. |
+| **Kerwin, the six means** | **Pass from the authors' table; fail from the machine's files as written** (2 of 12 numbers miss). Worked from the authors' Cq table, their way, all six are the paper's to the third decimal; Sandhill's way (log scale, 100%, β-actin) gives 0.299, 0.875, 0.308 and 0.805, 0.311, 0.459 against 0.298, 0.883, 0.317 and 0.797, 0.287, 0.453 (within 0.4 to 8.3%). From the CFX files, siPTENP1 is 15.4% off for PTEN the authors' way and 20.6% off for PTENP1 Sandhill's way; the other two siPTENP1 numbers are 10.4% (PTEN, Sandhill's way) and 14.4% (PTENP1, the authors' way) off, and the remaining eight are within 7.4%. The cause is not the reader: **8 of the authors' 75 β-actin values are not in the β-actin file deposited** (off by up to 1.2 cycles, from a run that was not shared). The authors also removed one failed well (Cq 38.27 among 14.07 and 15.58) by hand. |
 | **Kerwin, efficiency from standards** | **Not run:** no plate carries standards. |
 | **Wang, every well read** | **Pass.** 189 sample wells equal the authors' table to eight decimals; 27 blanks read as no Cq. |
 | **Wang, the knockdown** | **Pass.** 81.0% Sandhill's way (three ceRNAs, both cell lines), 78.5% the authors' way; the paper says 81%. |
@@ -1785,8 +1787,8 @@ What each picture really is (48 TIFFs and 15 JPEGs):
 | LI-COR Odyssey [D9] | **8-bit grey stored as colour** (the three colours equal), saved by IrfanView, brightest value 225: a display range was applied. Not LI-COR's floating-point or 16-bit file. | set aside |
 | SMA fibroblasts [D10] | 8-bit grey stored as colour, **with a transparency layer**, dark bands on light. The "total protein" picture is a photograph of the whole membrane with pen marks on it. | set aside |
 
-**No public human blot from a LI-COR Odyssey in its own format was
-found.** The Odyssey reader (16-bit floating point, values above 65,504
+**Four searches of Zenodo for public LI-COR Odyssey blots found none from
+human samples in LI-COR's own format.** The Odyssey reader (16-bit floating point, values above 65,504
 stored as infinity) has been tried only on a file written for the trial.
 
 **tifffile against R's `tiff`:**
@@ -1835,9 +1837,15 @@ difference is that of each lane's share of the blot.
   or more in 13 of 16 rows and at least 0.946 in all. Nothing here argues
   against question 7's answer (under the profile).
 - **On the 8-bit display copies the numbers are rough, as section 3
-  says.** Every control-lane band of the SMA blots has pixels at the
-  darkest value (161 to 2,535 in a band), the copy's own saturation. The
-  median differences are 18 to 35%.
+  says.** All eight SMN control-lane bands, and NQO1's lanes 3, 4, 7
+  and 8, have pixels at the darkest value (161 to 2,535 in a band), the
+  copy's own saturation. The median differences are 18 to 35%.
+- **The measurer was tuned on these answers.** It was changed three times
+  while its numbers were being compared with the authors': where the
+  c-Myc click lands, following the band from lane to lane, and the height
+  of the box. So the table shows that the method *can* match the authors,
+  not that it does without help. Juanjose's own blot is the first test
+  that was not seen beforehand.
 - **Hand steps:**
   - 4 of 7 blots needed one on the lanes: 1 lane marked Not used, and 3
     used the "how many lanes" route.
@@ -1851,8 +1859,19 @@ difference is that of each lane's share of the blot.
     zero-hour c-Myc lanes.
   - Adding "or under a tenth of the same band in its strongest lane"
     flags all 8. Neither rule flags any 24-hour or tet-free band.
-  - **The gate passes with the second rule, not with the plan's mark
-    alone.**
+  - **The gate fails as written (6 of 8).** The second rule was made up
+    after seeing these lanes: it is a proposal to try on other blots, not
+    a pass.
+
+| Gate (section 19) | Result |
+|---|---|
+| **Reading** | **Pass.** All 48 TIFFs open with the size and bit depth their tags state, in tifffile and in R's `tiff`, with equal pixel sums and equal counts at the top value; the 15 JPEGs are set aside as display copies. |
+| **Kerwin's ratios** | **Not run** (below). |
+| **Kerwin's exposures** | **Not run** (below). |
+| **Starost's correlation** | **Not run:** not fetched. As a stand-in, Lewis's 16-bit blots reach r 0.946 to 0.999 and medians of 1.7 to 11.5% with both backgrounds, after the tuning said above; the SMA display copies reach r 0.86 to 0.99, with medians of 18 to 35%. |
+| **Lewis's faint band** | **Fail as written:** 6 of the 8 zero-hour lanes flagged. |
+| **The linear range** | **Not run:** LI-COR's study was not fetched. |
+| **Made-up pictures** | **Not run:** the tests write them in phase 3. |
 
 **Not run:**
 - **Kerwin's ratios and exposures.** The pictures are 8-bit colour copies,
@@ -1864,6 +1883,10 @@ difference is that of each lane's share of the blot.
 - **The made-up pictures**: the tests write them in phase 3.
 
 ### Changes the plan needs
+
+Two gates fail as written: Kerwin's six means from the machine's files,
+and Lewis's faint band. By section 19's rule, building stops there, so
+**phase 1 waits for Juanjose's word** on the changes below.
 
 For RT-qPCR (phases 1 and 2):
 1. **Never take the target from the Target column alone.** Your plates
@@ -1912,7 +1935,8 @@ For Western blot (phases 3 and 4):
 9. **Bands that lean:** Bands follows a band from lane to lane, not along
    one row.
 10. **The faint mark** becomes "under three times the noise, or under a
-    tenth of the same band in its strongest lane" (**proposal**).
+    tenth of the same band in its strongest lane" (**proposal**, to be
+    tried on other blots first, since it was found on these).
 11. **Test data:** [D9] and [D10] join section 19's table, and Starost,
     Radziwon and Pillai-Kastoori are marked "needs a hand download". The
     linear-range gate waits for Pillai-Kastoori's zips or Juanjose's own
@@ -1937,7 +1961,9 @@ For Western blot (phases 3 and 4):
 
 - Downloads at their peak: 348 MB, all in one temporary folder.
 - The throwaway Python and R: 406 MB.
-- Both were deleted when the trial ended.
+- The throwaway scripts, with a small Rust program built only to check
+  that the daemon's `calamine` opens the CFX files: 100 MB.
+- About 0.85 GB in all, deleted when the trial ended.
 
 ### Test data added for phase 0
 
