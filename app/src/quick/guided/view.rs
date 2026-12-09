@@ -3856,6 +3856,7 @@ fn reads_page_parts(
 }
 
 fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
+    let two = wb.clone();
     let (organism, reference, tick, menu, done, cancel, sheet, confirm, next, fix) = (
         wb.clone(),
         wb.clone(),
@@ -3879,6 +3880,7 @@ fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
         confirm: std::rc::Rc::new(move |name| confirm.reads_confirm(name)),
         next: std::rc::Rc::new(move || next.reads_continue_from_reads()),
         fix: std::rc::Rc::new(move |action| fix.reads_fix(action)),
+        two_samples: std::rc::Rc::new(move || two.reads_read_as_two()),
     }
 }
 

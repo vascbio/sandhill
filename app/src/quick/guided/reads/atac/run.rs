@@ -513,6 +513,59 @@ impl Workbench {
         self.chip_suggest(super::read_as_two(&selection, &split), choice, false);
     }
 
+    /// Bulk ATAC-seq's Read As Two Samples: the split samples' groups and
+    /// replicates guessed again, to confirm (Q1172).
+    pub(crate) fn atac_read_as_two(&self, split: &[String]) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some(selection) = self
+            .guide
+            .reads
+            .with_untracked(|r| r.atac.draft.as_ref().map(|d| d.selection.clone()))
+        else {
+            return;
+        };
+        let selection = super::read_as_two(&selection, split);
+        self.guide.reads.update(|guide| {
+            guide.saving = true;
+            guide.save_error = None;
+            guide.ends_differ.clear();
+        });
+        let groups = daemon.call::<Vec<AtacAssignment>>(Call::SuggestAtacGroups {
+            samples: selection.samples.clone(),
+            sample_sheet: None,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let groups = groups.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let draft = groups.map(|assignments| {
+                wb.in_window(|| {
+                    let mut draft = Draft::new(
+                        selection,
+                        AtacReadGroups {
+                            assignments,
+                            needs_confirmation: true,
+                            chip: None,
+                        },
+                    );
+                    draft.edited = true;
+                    draft
+                })
+            });
+            wb.guide.reads.update(|guide| {
+                guide.saving = false;
+                match draft {
+                    Ok(draft) => guide.atac.draft = Some(draft),
+                    Err(err) => guide.save_error = Some(format!("{err:#}")),
+                }
+            });
+        });
+    }
+
     /// "This analysis is about": another antibody's samples ticked, the
     /// rest unticked, guessed again.
     pub(crate) fn chip_about(&self, antibody: String) {

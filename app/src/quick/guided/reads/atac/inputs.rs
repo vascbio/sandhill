@@ -163,6 +163,12 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, edited: &Act, confirm: &Act) -
             samples.is_empty(),
         ))
         .child(assigned)
+        .children(crate::quick::guided::reads::view::ends_lines(
+            &page.guide.ends_differ,
+            selection,
+            editable,
+            &a.two_samples,
+        ))
         .child(bold(words::summary(
             &selection.samples,
             &words::common_folder(selection).unwrap_or_default(),

@@ -1570,6 +1570,12 @@ pub enum Call {
         #[serde(default)]
         antibody: Option<String>,
     },
+    /// The samples whose files named `_1` and `_2` differ in read length or
+    /// size, so may be two samples (Q1109, Q1172), each with the sentence
+    /// Your reads says. Returns `[[sample, sentence]]`.
+    ReadsEndsDiffer {
+        samples: Vec<ReadsSample>,
+    },
     /// Makes and trusts an ATAC analysis with its suggested or confirmed groups.
     CreateAtacReads {
         parent: String,

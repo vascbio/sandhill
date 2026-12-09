@@ -245,6 +245,10 @@ pub fn unexplained(unmatched: &[String], planned_missing: &[String]) -> Vec<Stri
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReadsGuide {
     pub single_cell: bool,
+    /// Bulk RNA-seq's and ATAC-seq's samples whose `_1` and `_2` files may
+    /// be two samples, each with its sentence (Q1172; ChIP-seq has its own
+    /// in its draft).
+    pub ends_differ: Vec<(String, String)>,
     pub(crate) atac: atac::AtacGuide,
     pub(crate) reference_picker: Option<references::Picker>,
     pub(crate) reference_transfer: Option<reference_send::Transfer>,

@@ -903,3 +903,64 @@ fn the_group_named_as_the_control_is_the_reference() {
     super::reference_first(&mut cells);
     assert_eq!(cells, ["K562", "GM12878"]);
 }
+
+/// Bulk ATAC-seq's Your reads says files named `_1` and `_2` whose ends
+/// differ, with Read as Two Samples (Q1172).
+#[component]
+fn AtacEnds() -> impl IntoElement {
+    let names = &NAMES;
+    let selection = ReadsSelection {
+        organism: ReadsOrganism::Human,
+        reference: None,
+        samples: names.iter().copied().map(|n| sample(n, 1)).collect(),
+        sample_sheet: None,
+    };
+    let draft = Draft::new(
+        selection,
+        AtacReadGroups {
+            assignments: groups(names, false),
+            needs_confirmation: true,
+            chip: None,
+        },
+    );
+    let guide = ReadsGuide {
+        state: Some(ReadsRunState::default()),
+        ends_differ: vec![(
+            names[0].to_owned(),
+            format!(
+                "{}’s files may be two samples, not the two ends of the same reads.",
+                names[0]
+            ),
+        )],
+        ..Default::default()
+    };
+    let page = inputs::Page {
+        draft: &draft,
+        guide: &guide,
+        fixed: false,
+        name: signal(String::new()),
+    };
+    let actions = crate::quick::guided::reads::tests::reads_actions();
+    let nothing: Act = Rc::new(|| {});
+    view()
+        .test_id("atac-ends")
+        .child(inputs::body(&page, &actions, &nothing, &nothing))
+}
+
+#[test]
+fn bulk_atacseq_offers_to_read_differing_ends_as_two_samples() {
+    let mut app = app::<AtacEnds>(2400.);
+    app.wait_for_within("id:atac-ends >> id:atac-reads", LIMIT)
+        .unwrap();
+    has(
+        &app,
+        "atac-ends",
+        "files may be two samples, not the two ends of the same reads.",
+    );
+    has(
+        &app,
+        "atac-ends",
+        "If they are the two ends of the same reads, leave them as they are.",
+    );
+    app.press("id:atac-ends >> id:reads-two-samples").unwrap();
+}

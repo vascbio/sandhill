@@ -87,6 +87,7 @@ pub(super) fn reads_actions() -> ReadsActions {
         confirm: Rc::new(|_| {}),
         next: Rc::new(|| {}),
         fix: Rc::new(|_| {}),
+        two_samples: Rc::new(|| {}),
     }
 }
 
@@ -1162,3 +1163,33 @@ mod phase2;
 
 /// FASTQ phase 3: other organisms, your own files, sending a reference.
 mod phase3;
+
+/// Files named `_1` and `_2` whose ends differ, in Bulk RNA-seq's Your
+/// reads (Q1172): said, with Read as Two Samples.
+#[component]
+fn EndsDiffer() -> impl IntoElement {
+    let selection = run42();
+    let first = selection.samples[0].name.clone();
+    let guide = ReadsGuide {
+        ends_differ: vec![(
+            first.clone(),
+            format!(
+                "{first}’s files may be two samples, not the two ends of the same reads: {first}_1.fastq.gz’s reads are 50 bases long and {first}_2.fastq.gz’s 100. The two ends of the same reads are as long and as many."
+            ),
+        )],
+        ..Default::default()
+    };
+    reads_drawing("ends", &selection, &guide, false)
+}
+
+#[test]
+fn bulk_rnaseq_offers_to_read_differing_ends_as_two_samples() {
+    let mut app = headless::<EndsDiffer>(3000.0);
+    app.wait_for_within("id:ends >> text:Your reads", LIMIT)
+        .unwrap();
+    assert!(has(
+        &app,
+        "id:ends >> text:If they are the two ends of the same reads, leave them as they are."
+    ));
+    app.press("id:ends >> id:reads-two-samples").unwrap();
+}

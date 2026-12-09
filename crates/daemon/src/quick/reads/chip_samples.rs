@@ -416,7 +416,7 @@ const ENDS_SIZE_RATIO: f64 = 1.5;
 /// in read length, or in size with reads as long, so in number of reads:
 /// likely two replicates (as ENCODE's CTCF files named so), said with an
 /// offer to read them as two samples (Juanjose, 2026-12-09, Q1109).
-pub(super) fn ends_differ(samples: &[ReadsSample]) -> Vec<(String, String)> {
+pub(crate) fn ends_differ(samples: &[ReadsSample]) -> Vec<(String, String)> {
     let file_name = |path: &str| {
         Path::new(path).file_name().map_or_else(
             || path.to_owned(),

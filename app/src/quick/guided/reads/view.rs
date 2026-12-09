@@ -252,10 +252,57 @@ pub struct ReadsActions {
     pub next: Act,
     /// The quick check's answers: Don't Count, Go On, Change Files….
     pub(crate) fix: Rc<dyn Fn(cells::Fix)>,
+    /// Read the flagged `_1` and `_2` files as two samples each (Q1172).
+    pub two_samples: Act,
+}
+
+/// Samples whose files named `_1` and `_2` may be two samples: each
+/// sentence, and Read as Two Samples while the samples can change (Q1109,
+/// Q1172).
+pub(crate) fn ends_lines(
+    ends: &[(String, String)],
+    selection: &ReadsSelection,
+    editable: bool,
+    two_samples: &Act,
+) -> Option<View> {
+    let p = gp();
+    let shown: Vec<&(String, String)> = ends
+        .iter()
+        .filter(|(name, _)| selection.samples.iter().any(|s| s.name == *name))
+        .collect();
+    if shown.is_empty() {
+        return None;
+    }
+    let mut lines = view().gap(px(look::GAP_6));
+    for (_, text) in &shown {
+        lines = lines.child(mark_line(GuidedOutcome::Warning, text.clone(), true));
+    }
+    Some(
+        lines.child(
+            row()
+                .child(
+                    small_button(
+                        if shown.len() == 1 {
+                            "Read as Two Samples"
+                        } else {
+                            "Read Each as Two Samples"
+                        },
+                        Kind::Plain,
+                        editable,
+                        act(two_samples),
+                    )
+                    .test_id("reads-two-samples"),
+                )
+                .child(line(
+                    "If they are the two ends of the same reads, leave them as they are.",
+                    p.muted,
+                )),
+        ),
+    )
 }
 
 /// The checks above the table.
-fn reads_checks(page: &ReadsPage, matching: Option<&Matching>) -> View {
+fn reads_checks(page: &ReadsPage, matching: Option<&Matching>, a: &ReadsActions) -> View {
     let p = gp();
     let samples = &page.selection.samples;
     let mut list = view().gap(px(look::GAP_4));
@@ -264,6 +311,12 @@ fn reads_checks(page: &ReadsPage, matching: Option<&Matching>) -> View {
     } else {
         words::pairs_check(samples)
     }));
+    list = list.children(ends_lines(
+        &page.reads.ends_differ,
+        page.selection,
+        !page.fixed && !page.reads.saving,
+        &a.two_samples,
+    ));
     match (&page.reads.sheet, matching) {
         (Some(Err(err)), _) => {
             list = list.child(mark_line(GuidedOutcome::Fail, err.clone(), true));
@@ -821,7 +874,7 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
     if page.fixed {
         body = body.child(muted("The samples are fixed after counting starts."));
     }
-    body = body.child(reads_checks(page, matching.as_ref()));
+    body = body.child(reads_checks(page, matching.as_ref(), a));
     if let Some(state) = state {
         body = body.child(super::check::reads_lines(
             state,

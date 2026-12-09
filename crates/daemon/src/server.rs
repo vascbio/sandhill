@@ -556,6 +556,14 @@ impl Daemon {
                 })
                 .await?
             }
+            Call::ReadsEndsDiffer { samples } => {
+                blocking(move || {
+                    Ok(serde_json::to_value(
+                        crate::quick::reads::chip_samples::ends_differ(&samples),
+                    )?)
+                })
+                .await?
+            }
             Call::SuggestChipReads {
                 samples,
                 sample_sheet,

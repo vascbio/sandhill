@@ -65,6 +65,9 @@ impl Workbench {
                 ..ReadsGuide::default()
             });
         }
+        if !single_cell && analysis.kind != sandhill_proto::GuidedKind::ChipCut {
+            self.reads_check_ends(&selection);
+        }
         if analysis.kind.peaks() {
             self.atac_open(&analysis);
             return;
@@ -577,6 +580,49 @@ impl Workbench {
     // ---- Your reads -----------------------------------------------------
 
     /// Saves Your reads' changed selection, before counting starts.
+    /// Bulk RNA-seq's and ATAC-seq's files named `_1` and `_2` whose ends
+    /// differ (Q1172), asked of the daemon that reads them.
+    pub(crate) fn reads_check_ends(&self, selection: &ReadsSelection) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let call = daemon.call::<Vec<(String, String)>>(Call::ReadsEndsDiffer {
+            samples: selection.samples.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let ends = call.await.unwrap_or_default();
+            if wb.project_path().as_deref() == Some(&project) {
+                wb.reads_update(|r| r.ends_differ = ends);
+            }
+        });
+    }
+
+    /// Read As Two Samples: each flagged sample's `_1` and `_2` files as
+    /// two single-end samples. Bulk RNA-seq saves the samples; a peaks
+    /// Guide guesses their groups again, to confirm.
+    pub fn reads_read_as_two(&self) {
+        let split: Vec<String> = self
+            .guide
+            .reads
+            .with_untracked(|r| r.ends_differ.iter().map(|(n, _)| n.clone()).collect());
+        if split.is_empty() {
+            return;
+        }
+        if self.guide.reads.with_untracked(|r| r.atac.draft.is_some()) {
+            self.atac_read_as_two(&split);
+            return;
+        }
+        let Some(selection) = self
+            .reads_analysis()
+            .and_then(|a| a.reads.map(|r| r.selection))
+        else {
+            return;
+        };
+        self.reads_update(|r| r.ends_differ.clear());
+        self.reads_save(super::atac::read_as_two(&selection, &split));
+    }
+
     pub fn reads_save(&self, selection: ReadsSelection) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
