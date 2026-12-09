@@ -371,6 +371,29 @@ pub struct AtacReview {
     pub chip: Option<ChipChoice>,
 }
 
+impl AtacReview {
+    /// A wide mark whose every group has two or more replicates keeps only
+    /// the peaks two replicates of a group share (nf-core's
+    /// `min_reps_consensus: 2`; Juanjose, 2026-12-09, Q1167).
+    pub fn replicated_peaks(&self) -> bool {
+        self.chip.as_ref().is_some_and(|chip| !chip.target.narrow())
+            && every_group_replicated(&self.samples)
+    }
+}
+
+/// Every group of `samples` (controls aside) has two or more replicates.
+pub fn every_group_replicated(samples: &[AtacSample]) -> bool {
+    let mut groups: std::collections::BTreeMap<&str, std::collections::BTreeSet<u32>> =
+        std::collections::BTreeMap::new();
+    for sample in samples.iter().filter(|s| !s.assignment.is_control()) {
+        groups
+            .entry(sample.assignment.group.as_str())
+            .or_default()
+            .insert(sample.assignment.replicate);
+    }
+    !groups.is_empty() && groups.values().all(|replicates| replicates.len() >= 2)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AtacKeptFile {
     /// Project-relative path. HTML reports can open in the Viewer.

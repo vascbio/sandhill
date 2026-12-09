@@ -298,6 +298,8 @@ pub(super) fn hand_over(project: &Path, work: &Work, bwa_index: Option<String>) 
         .collect();
     let peaks_kind = if narrow {
         "narrow"
+    } else if review.replicated_peaks() {
+        "broad (a p-value cut-off of 0.01, as ENCODE's; the merged peaks those two replicates of a group share)"
     } else {
         "broad (a p-value cut-off of 0.01, as ENCODE's)"
     };

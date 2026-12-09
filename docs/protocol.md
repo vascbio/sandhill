@@ -2178,7 +2178,10 @@ phase ends at Read quality. The pinned pipeline is nf-core/chipseq
   annotation, both cut to the genome's own sequences. The BWA index is
   shared with Bulk ATAC-seq, named `bwa-0.7.19`, and ATAC-seq's earlier
   `bwa-0.7.19-atacseq-2.2.0dev` is found too. `narrow_peak` is set unless
-  the antibody is against a wide mark.
+  the antibody is against a wide mark; a wide mark has `macs_pvalue:
+  0.01` (Q1110) and, when every group has two or more replicates,
+  `min_reps_consensus: 2` (Q1167). `skip_plot_profile: true` always
+  (Q1107).
 - **Progress and failures.** Controls are rows of `samples`, their
   `atac.sample.assignment` naming their kind. New failure kinds are
   `fragment_length` (MACS3 couldn't measure a single-end sample's

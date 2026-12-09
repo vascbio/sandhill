@@ -608,6 +608,8 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
         };
         let macs = if chip.target.narrow() {
             "sharp peaks, MACS3’s narrow peaks"
+        } else if atac.replicated_peaks() {
+            "wide peaks, MACS3’s broad peaks at ENCODE’s looser cut-off, p below 0.01, keeping the peaks two replicates of a group share"
         } else {
             "wide peaks, MACS3’s broad peaks at ENCODE’s looser cut-off, p below 0.01"
         };

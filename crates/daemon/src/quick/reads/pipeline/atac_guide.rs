@@ -265,10 +265,16 @@ pub(crate) fn chip_methods(
         "usable reads"
     };
     text.push_str(&format!(
-        ", and MACS3 found each sample's {macs} against its control ({}), with an effective genome size of {}. The samples' peaks were merged into {} peaks, counted with featureCounts in each sample; the controls were not counted. Samples were compared by their own size ({unit}), with no spike-in.",
+        ", and MACS3 found each sample's {macs} against its control ({}), with an effective genome size of {}. The samples' peaks were merged into {} peaks{}, counted with featureCounts in each sample; the controls were not counted. Samples were compared by their own size ({unit}), with no spike-in.",
         controls.join("; "),
         crate::quick::run::thousands(atac.macs_gsize),
         crate::quick::run::thousands(atac.outputs.region_count as u64),
+        // Q1167: a wide mark keeps the peaks two replicates of a group share.
+        if !chip.target.narrow() && sandhill_proto::every_group_replicated(&atac.samples) {
+            ", keeping those two replicates of a group share"
+        } else {
+            ""
+        },
     ));
     text.push_str(&format!(
         " Read quality was judged by ENCODE's ChIP-seq standards: {unit}, the share of not-duplicates, reads in peaks, and the strand cross-correlation's NSC and RSC from phantompeakqualtools",

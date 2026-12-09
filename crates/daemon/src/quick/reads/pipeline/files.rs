@@ -307,6 +307,13 @@ pub(crate) fn chip_params(atac: &sandhill_proto::AtacReview) -> String {
         // MACS3's default, GM12878's H3K27me3 gave 18 and 912 wide peaks
         // against ENCODE's 16,450 (Juanjose, 2026-12-09, Q1110).
         text.push_str("macs_pvalue: 0.01\n");
+        // At that cut-off weak libraries give peaks over a tenth of the
+        // genome; the merged peaks keep those two replicates of a group
+        // share (GM12878's 631,376 became 90,003, still 93.1% of ENCODE's;
+        // Juanjose, 2026-12-09, Q1167).
+        if atac.replicated_peaks() {
+            text.push_str("min_reps_consensus: 2\n");
+        }
     }
     // deepTools' profile and heatmap over every gene took about two of
     // CTCF's three hours and up to 48 GB; Sandhill shows neither, and
@@ -497,6 +504,41 @@ mod tests {
         }
     }
 
+    /// GM12878's two H3K27me3 replicates with their inputs (Q1167).
+    fn replicated(target: sandhill_proto::ChipTarget, replicates: &[u32]) -> String {
+        let mut review = chip_review(target);
+        for (n, &replicate) in replicates.iter().enumerate() {
+            for control in [false, true] {
+                review.samples.push(sandhill_proto::AtacSample {
+                    assignment: sandhill_proto::AtacAssignment {
+                        sample: format!("GM12878_{}_{n}", if control { "input" } else { "K27" }),
+                        group: if control {
+                            String::new()
+                        } else {
+                            "GM12878".into()
+                        },
+                        replicate: if control { 0 } else { replicate },
+                        antibody: (!control).then(|| "H3K27me3".into()),
+                        control: (!control).then(|| format!("GM12878_input_{n}")),
+                        control_kind: control.then_some(sandhill_proto::ChipControlKind::InputDna),
+                    },
+                    pipeline_group: "GM12878".into(),
+                    pipeline_replicate: replicate,
+                });
+            }
+        }
+        chip_params(&review)
+    }
+
+    #[test]
+    fn a_wide_mark_keeps_the_peaks_two_replicates_share() {
+        use sandhill_proto::ChipTarget::{BroadMark, Factor};
+        assert!(replicated(BroadMark, &[1, 2]).contains("min_reps_consensus: 2\n"));
+        // One replicate: its peaks would never pass, so every peak is kept.
+        assert!(!replicated(BroadMark, &[1]).contains("min_reps_consensus"));
+        assert!(!replicated(Factor, &[1, 2]).contains("min_reps_consensus"));
+    }
+
     #[test]
     fn chipseq_skips_deeptools_profiles_and_keeps_the_fingerprint() {
         let params = chip_params(&chip_review(sandhill_proto::ChipTarget::Factor));
@@ -511,6 +553,8 @@ mod tests {
         let params = chip_params(&chip_review(sandhill_proto::ChipTarget::BroadMark));
         assert!(params.contains("macs_pvalue: 0.01\n"), "{params}");
         assert!(!params.contains("narrow_peak"), "{params}");
+        // No replicates in this review: every peak is kept.
+        assert!(!params.contains("min_reps_consensus"), "{params}");
         let sharp = chip_params(&chip_review(sandhill_proto::ChipTarget::SharpMark));
         assert!(!sharp.contains("macs_pvalue"), "{sharp}");
     }
