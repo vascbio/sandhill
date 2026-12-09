@@ -1624,6 +1624,15 @@ nothing installed (Q1084). Each part is a commit of its own.
 - A typed table keeps the name `table-<n>`; there is no way to rename it
   yet.
 
+### Juanjose's answers to phase 1's report (2026-12-09)
+
+1. (Q1125) The rest of phase 1 is finished before phase 2 starts: the
+   list above, the capsule round the chosen option that the drawings
+   show (in light too), and a typed table's first result in `steps.R`.
+2. (Q1126) When the window is too narrow for the grid beside the figure,
+   the comparisons table goes straight under the figure and the typed
+   grid after it, so the result is seen without scrolling.
+
 ### Juanjose on a table of his lab's
 
 Waiting for Juanjose: a table of his lab's measurements, typed or pasted
