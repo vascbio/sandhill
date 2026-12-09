@@ -827,11 +827,15 @@ fn track(tab: &SignalTab, row: Row, at: usize, h: f64, drawn: Memo<Drawn>) -> Vi
     let colour = row.colour;
     let bold = row.group_row;
     let faint = row.faint;
+    // Room on the right for the scale's numbers: a long name (ENCODE's
+    // GM12878_CTCF_rep1 in Every sample) ends in "…" before them.
     let name = view()
         .flex_row()
         .items_center()
         .gap(px(look::GAP_6))
         .mt(px(look::GAP_4))
+        .pr(px(look::GAP_12 * 2.0))
+        .min_w(px(0.0))
         .child(
             look::dot(colour)
                 .flex_none()
@@ -846,7 +850,10 @@ fn track(tab: &SignalTab, row: Row, at: usize, h: f64, drawn: Memo<Drawn>) -> Vi
                     FontWeight::NORMAL
                 })
                 .text_color(if faint { p.muted } else { p.text })
-                .number_of_lines(1),
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .min_w(px(0.0))
+                .flex_shrink(1.0),
         );
     let under = row.under.clone().filter(|_| h >= 40.0).map(|said| {
         text(said)
