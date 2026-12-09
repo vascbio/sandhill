@@ -1,5 +1,6 @@
-//! New table (`new-table`): the five layouts, Groups side by side picked
-//! (the only one in phase 1), and the empty grid with three groups.
+//! New table (`new-table`): the five layouts, Groups side by side picked,
+//! Two things varied a press away (phase 2), and the empty grid with
+//! three groups.
 
 use std::rc::Rc;
 
@@ -23,7 +24,7 @@ const LAYOUTS: [(&str, &str, bool); 5] = [
     (
         "Two things varied",
         "Rows are one thing (the cell line), columns the other (the drug), with repeats side by side.",
-        false,
+        true,
     ),
     (
         "X and Y",
@@ -43,8 +44,10 @@ const LAYOUTS: [(&str, &str, bool); 5] = [
 ];
 
 /// A layout's card: a small table drawn in lines, its name and what it
-/// holds. Only Groups side by side can be picked now.
-fn layout_card(name: &str, detail: &str, on: bool) -> View {
+/// holds. Groups side by side is picked; Two things varied lays the grid
+/// out for itself when pressed.
+fn layout_card(name: &str, detail: &str, offered: bool, a: &Actions) -> View {
+    let on = name == "Groups side by side";
     let p = gp();
     let mini = {
         let mut m = view().gap(px(1.0)).w(px(56.0));
@@ -75,9 +78,12 @@ fn layout_card(name: &str, detail: &str, on: bool) -> View {
         .child(line(detail.to_string(), p.muted));
     if on {
         card.test_id("measure-layout-groups")
+    } else if offered {
+        let pick = a.two_way_layout.clone();
+        card.on_press(move || pick())
+            .test_id("measure-layout-two-way")
     } else {
-        card.opacity(0.6)
-            .tip("Comes later: Groups side by side comes first.")
+        card.opacity(0.6).tip("Comes later.")
     }
 }
 
@@ -95,8 +101,8 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .items_stretch()
         .gap(px(look::GAP_8))
         .max_w(px(800.0));
-    for (name, detail, on) in LAYOUTS {
-        cards = cards.child(layout_card(name, detail, on));
+    for (name, detail, offered) in LAYOUTS {
+        cards = cards.child(layout_card(name, detail, offered, a));
     }
     let results = column()
         .gap(px(look::GAP_8))

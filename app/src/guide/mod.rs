@@ -480,7 +480,7 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
     let m = table
         .measure
         .as_ref()
-        .filter(|m| m.typed || m.several.is_some())?;
+        .filter(|m| m.typed || m.several.is_some() || m.two_way.is_some())?;
     let device = if host == sandhill_link::LOCAL {
         "This Mac".to_string()
     } else {
@@ -500,6 +500,36 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
         .as_ref()
         .and_then(sandhill_proto::Known::usable)
         .is_some_and(|k| *k == sandhill_proto::OneRowIs::Experiment);
+    // Two things varied: "2 cell lines, 3 treatments, 3 experiments".
+    if let Some(t) = &m.two_way {
+        let (rows, reps) = q
+            .measure
+            .as_ref()
+            .filter(|(name, _)| *name == table.name)
+            .map_or((0, 0), |(_, ui)| {
+                ui.grid.with_untracked(|g| {
+                    (
+                        crate::quick::measure::two_way::rows(g).len(),
+                        crate::quick::measure::two_way::repeats(g).len(),
+                    )
+                })
+            });
+        let w = crate::quick::measure::words::plural;
+        let lp = crate::quick::measure::words::lower_plural;
+        let reps_said = match crate::quick::measure::two_way::repeat_is(m) {
+            Some(sandhill_proto::RepeatIs::Experiment) => w(reps, "experiment", "experiments"),
+            _ => w(reps, "repeat", "repeats"),
+        };
+        return Some(format!(
+            "Explore a Table · two things varied · {}, {}, {reps_said} · on {device}",
+            w(rows, &t.row_name.to_lowercase(), &lp(&t.row_name)),
+            w(
+                m.groups.value.len(),
+                &t.column_name.to_lowercase(),
+                &lp(&t.column_name)
+            ),
+        ));
+    }
     // Several measures: "3 measures, 3 groups, 4 experiments" (`p1b`).
     if let Some(s) = &m.several {
         let measures =

@@ -289,6 +289,7 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                     test: spec.test,
                     pairs,
                     correction: spec.correction.clone(),
+                    inside: None,
                 })
             };
             let panel = match (cmd, rest) {
@@ -331,6 +332,34 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             wb.measure_set_values("In the medium".into(), "pg/mL".into());
             wb.measure_set_compare_as(sandhill_proto::CompareAs::Ratios);
             wb.measure_show_reply(&cytokines_reply())?;
+            Ok(String::new())
+        }
+        // Phase 2's drawings, pasted into a new table (`rest`: the table's
+        // name) and answered, with the engine's reply (made up; no figure).
+        "measure-result-phase2" => {
+            use crate::quick::measure::made_up::{
+                CRP, LUCIFERASE, VIABLE, gap_reply, two_way_reply, wells_reply,
+            };
+            use sandhill_proto::{CompareAs, OneRowIs, RepeatIs};
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let (text, reply, values) = match rest {
+                "two-way" => (VIABLE, two_way_reply(), ("Viable cells after 5 days", "thousands")),
+                "wells" => (LUCIFERASE, wells_reply(), ("Luciferase", "thousand light units")),
+                "gap" => (CRP, gap_reply(), ("CRP in the blood", "mg/L")),
+                _ => return Err("two-way, wells or gap".into()),
+            };
+            ui.grid.update(|g| {
+                g.paste(text);
+            });
+            wb.measure_changed();
+            match rest {
+                "two-way" => wb.measure_each_repeat(RepeatIs::Experiment),
+                "wells" => wb.measure_one_row(OneRowIs::Well),
+                _ => wb.measure_one_row(OneRowIs::Experiment),
+            }
+            wb.measure_set_values(values.0.into(), values.1.into());
+            wb.measure_set_compare_as(CompareAs::Ratios);
+            wb.measure_show_reply(&reply)?;
             Ok(String::new())
         }
         "measure-state" => {

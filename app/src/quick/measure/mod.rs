@@ -23,6 +23,7 @@ pub mod made_up;
 mod session;
 pub mod several;
 pub mod spec;
+pub mod two_way;
 pub mod view;
 pub mod words;
 
@@ -115,6 +116,8 @@ pub struct ChooseDraft {
     pub pairs: Vec<[String; 2]>,
     /// The chosen pairs' adjustment; none: Holm's.
     pub correction: Option<String>,
+    /// Two things varied: what is compared (Q1151).
+    pub inside: Option<sandhill_proto::Inside>,
 }
 
 /// Options… as changed so far, and the options before (Cancel).

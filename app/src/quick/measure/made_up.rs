@@ -179,3 +179,44 @@ pub fn cytokines_reply() -> QuickResult {
         ..QuickResult::default()
     }
 }
+
+// ---- Phase 2 (Q1146–Q1153) -----------------------------------------------------
+
+/// The approved drawing's two things varied (`p2-two-way-table`): LNCaP
+/// and PC-3 cells (PC-3 has no androgen receptor) under three
+/// treatments in 3 experiments, viable cells after 5 days (thousands),
+/// made up; the repeats' names in the first row.
+pub const VIABLE: &str = "Treatment\tVehicle\tVehicle\tVehicle\tR1881\tR1881\tR1881\tR1881 + Enza\tR1881 + Enza\tR1881 + Enza\nCell line\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\nLNCaP\t52.2\t56.4\t36.8\t98.1\t127.1\t82.1\t61.4\t73.2\t39.5\nPC-3\t197.7\t265.6\t164.7\t182.9\t270.2\t144.7\t166.7\t248.6\t147.4\n";
+
+/// The approved drawing's wells (`p2-repeats-question`): an
+/// androgen-responsive luciferase, 3 wells in each group of each of 3
+/// experiments (thousand light units), made up.
+pub const LUCIFERASE: &str = "\tVehicle\tR1881\tR1881 + Enza\nExp 1\t9.8\t104.8\t28.6\nExp 1\t9.1\t126.8\t28.0\nExp 1\t8.7\t135.3\t30.4\nExp 2\t9.1\t97.2\t24.1\nExp 2\t8.8\t84.1\t23.4\nExp 2\t10.1\t111.5\t24.2\nExp 3\t7.0\t82.6\t13.7\nExp 3\t7.9\t92.9\t14.7\nExp 3\t7.8\t97.5\t12.3\n";
+
+/// The approved drawing's same people again (`p2-same-people`): CRP in the
+/// blood of 6 people before knee surgery and on days 2 and 7 (mg/L),
+/// Person 4's day 7 missing, made up.
+pub const CRP: &str = "\tBefore\tDay 2\tDay 7\nPerson 1\t1.9\t97.2\t20.4\nPerson 2\t3.5\t92.9\t15.8\nPerson 3\t3.8\t80.6\t17.7\nPerson 4\t6.7\t308.2\t\nPerson 5\t0.8\t38.7\t6.1\nPerson 6\t4.8\t141.5\t22.7\n";
+
+/// A reply as `stats.R` gave it (`made_up_replies/`, worked out by the
+/// engine in R 4.6.2 from the tables above; no figure).
+fn engine_reply(json: &str) -> QuickResult {
+    let v: serde_json::Value = serde_json::from_str(json).expect("a made-up reply");
+    QuickResult {
+        sentence: v["sentence"].as_str().map(String::from),
+        facts: v["facts"].clone(),
+        ..QuickResult::default()
+    }
+}
+
+pub fn two_way_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/two-way.json"))
+}
+
+pub fn wells_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/wells.json"))
+}
+
+pub fn gap_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/gap.json"))
+}

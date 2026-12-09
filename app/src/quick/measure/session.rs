@@ -274,6 +274,11 @@ impl Workbench {
             changed: w(Workbench::measure_changed),
             typed: w(Workbench::measure_schedule),
             one_row: Rc::new(move |answer| one.measure_one_row(answer)),
+            each_repeat: {
+                let wb = self.clone();
+                Rc::new(move |answer| wb.measure_each_repeat(answer))
+            },
+            two_way_layout: w(Workbench::measure_two_way_layout),
             compare: w(|wb| wb.measure_run(false, None)),
             leave_out: Rc::new(move |pos, reason| leave.measure_leave_out(pos, reason)),
             put_back: Rc::new(move |row, group, measure| {
@@ -601,6 +606,49 @@ impl Workbench {
             }
         });
         self.measure_settled(false);
+    }
+
+    /// Two things varied: what each repeat is, answered (or the guess
+    /// confirmed).
+    pub fn measure_each_repeat(&self, answer: sandhill_proto::RepeatIs) {
+        self.measure_edit(|m| {
+            if let Some(t) = m.two_way.as_mut() {
+                t.repeat_is = Some(Known::told(answer));
+            }
+        });
+        self.measure_settled(false);
+    }
+
+    /// New Table…'s Two things varied, picked on an empty table
+    /// (`p2-two-way-table`): two column levels of three repeats each, the
+    /// repeats' names in the first row, two rows to type into.
+    pub fn measure_two_way_layout(&self) {
+        let Some((_, ui)) = self.measure_ui() else {
+            return;
+        };
+        if !ui.grid.with_untracked(Grid::no_values) {
+            return;
+        }
+        ui.grid.update(|g| {
+            let mut start = Grid::new(6, 3);
+            start.names_head = "Columns".into();
+            start.groups = [
+                "Group A", "Group A", "Group A", "Group B", "Group B", "Group B",
+            ]
+            .map(String::from)
+            .to_vec();
+            start.names[0] = "Rows".into();
+            for (c, rep) in ["Exp 1", "Exp 2", "Exp 3", "Exp 1", "Exp 2", "Exp 3"]
+                .into_iter()
+                .enumerate()
+            {
+                start.cells[0][c].text = rep.into();
+            }
+            start.active = super::grid::Pos::new(2, 0);
+            *g = start;
+        });
+        self.measure_edit(|m| m.two_way = Some(sandhill_proto::TwoWay::default()));
+        self.measure_changed();
     }
 
     /// The grid changed (kept): What we know follows; the file and the
@@ -974,6 +1022,9 @@ impl Workbench {
             m.test = draft.test;
             m.pairs = draft.pairs.clone();
             m.correction = draft.correction.clone();
+            if let (Some(inside), Some(t)) = (draft.inside, m.two_way.as_mut()) {
+                t.inside = inside;
+            }
         });
         self.measure_run(false, None);
     }

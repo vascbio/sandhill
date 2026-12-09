@@ -43,6 +43,18 @@ pub fn figure_file(stem: &str) -> String {
 /// the values' or measures' while it keeps New Table…'s own name
 /// ("table-2"); one measure, the values'.
 pub fn figure_name(file: &str, facts: &MeasureFacts) -> String {
+    // Two things varied: "Viable cells by cell line and treatment".
+    if let Some(t) = &facts.two_way {
+        let values = facts
+            .values_name
+            .as_ref()
+            .map_or("Values", |v| v.value.as_str());
+        return format!(
+            "{values} by {} and {}",
+            t.row_name.to_lowercase(),
+            t.column_name.to_lowercase()
+        );
+    }
     if facts.several.is_some() {
         let base = crate::panes::files::names::base_name(file);
         let stem = base.rsplit_once('.').map_or(base, |(stem, _)| stem);
@@ -187,6 +199,8 @@ pub enum Waiting {
     Marks(usize),
     /// What one row is has not been answered.
     OneRow,
+    /// Two things varied: what each repeat is has not been answered.
+    EachRepeat,
     /// Each group is one sample measured this many times.
     Repeats(usize),
     /// Two experiments share a name.
@@ -201,6 +215,9 @@ pub enum Waiting {
 pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     if let Some(s) = &facts.several {
         return super::several::waiting(facts, grid, s);
+    }
+    if facts.two_way.is_some() {
+        return super::two_way::waiting(facts, grid);
     }
     if grid.no_values() {
         return Some(Waiting::Empty);
@@ -267,6 +284,9 @@ pub fn open_marks(facts: &MeasureFacts, grid: &Grid) -> usize {
     if let Some(s) = &facts.several {
         return super::several::open_marks(grid, s, facts);
     }
+    if facts.two_way.is_some() {
+        return super::two_way::open_marks(grid, facts);
+    }
     grid.marks()
         .iter()
         .filter(|(pos, _, _)| {
@@ -281,6 +301,7 @@ pub fn open_marks(facts: &MeasureFacts, grid: &Grid) -> usize {
 pub fn group_names(facts: &MeasureFacts, grid: &Grid) -> Vec<String> {
     match &facts.several {
         Some(s) => super::several::groups(grid, s),
+        None if facts.two_way.is_some() => super::two_way::groups(grid),
         None => Used::of(facts, grid).names(),
     }
 }
@@ -306,6 +327,9 @@ pub fn compare_spec(
 ) -> Option<CompareSpec> {
     if let Some(s) = &facts.several {
         return super::several::compare_spec(file, facts, grid, s, sandhill);
+    }
+    if facts.two_way.is_some() {
+        return super::two_way::compare_spec(file, facts, grid, sandhill);
     }
     if waiting(facts, grid).is_some() {
         return None;
@@ -379,7 +403,16 @@ pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
             facts.several = Some(shape.clone());
             facts.row_names = true;
         }
+        facts.two_way = None;
         super::several::follow(facts, grid, &shape);
+        return *facts != was;
+    }
+    // Two things varied (phase 2): the repeats' names in the first row,
+    // each column level's repeats side by side; or picked in New Table….
+    if facts.two_way.is_some() || super::two_way::shape(grid) {
+        let was = facts.clone();
+        facts.several = None;
+        super::two_way::follow(facts, grid);
         return *facts != was;
     }
     let was = facts.clone();

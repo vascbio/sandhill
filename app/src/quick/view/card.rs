@@ -68,12 +68,15 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
         "Table",
         table.kind.usable().map(|_| {
             // Several measures say so (`p1b-measures-table`).
-            match table.measure.as_ref().and_then(|m| m.several.as_ref()) {
-                Some(_) => (
+            match table.measure.as_ref() {
+                Some(m) if m.several.is_some() => (
                     "Measurements by group, a column for each measure".to_string(),
                     QuickFrom::Found,
                 ),
-                None => (kind_label(kind).to_string(), table.kind.from),
+                Some(m) if m.two_way.is_some() => {
+                    ("Two things varied".to_string(), QuickFrom::Found)
+                }
+                _ => (kind_label(kind).to_string(), table.kind.from),
             }
         }),
     ));
@@ -706,6 +709,68 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
     let groups = m.groups.value.clone();
     let known = !groups.is_empty();
     let several = m.several.as_ref();
+    // Two things varied (`p2-two-way-table`): the rows' and the columns'
+    // things, and what each repeat is.
+    if let Some(tw) = m.two_way.as_ref() {
+        let mut card = card
+            .child(fact_said(
+                wb,
+                q,
+                Item::Groups,
+                "Rows",
+                Some((
+                    format!("{}: {}", tw.row_name, tw.rows.join(", ")),
+                    "found in the table: the rows’ names".into(),
+                )),
+            ))
+            .child(fact_said(
+                wb,
+                q,
+                Item::Groups,
+                "Columns",
+                known.then(|| {
+                    (
+                        format!("{}: {}", tw.column_name, groups.join(", ")),
+                        "found in the table: the names over the columns".into(),
+                    )
+                }),
+            ))
+            .child(fact(
+                wb,
+                q,
+                Item::OneRow,
+                "Each repeat is",
+                tw.repeat_is
+                    .as_ref()
+                    .map(|k| (k.value.label().to_string(), k.from)),
+            ));
+        if known && let Some(control) = crate::quick::measure::spec::control(m, &groups) {
+            card = card.child(fact_said(
+                wb,
+                q,
+                Item::Control,
+                "Compare with",
+                Some((control, words::control_from(m, &groups).to_string())),
+            ));
+        }
+        card = card.child(fact(
+            wb,
+            q,
+            Item::Measured,
+            "Values",
+            words::values_label(m).map(|v| (v, QuickFrom::Told)),
+        ));
+        if m.compare_as == sandhill_proto::CompareAs::Ratios {
+            card = card.child(fact(
+                wb,
+                q,
+                Item::CompareAs,
+                "Compare as",
+                Some(("Ratios".to_string(), QuickFrom::Told)),
+            ));
+        }
+        return card;
+    }
     let mut card = card.child(fact_said(
         wb,
         q,
@@ -796,6 +861,28 @@ fn measure_choices(wb: &Workbench, q: &Quick, table: &QuickCardTable, item: Item
         row
     };
     match item {
+        Item::OneRow if m.two_way.is_some() => {
+            use sandhill_proto::RepeatIs;
+            let now = crate::quick::measure::two_way::repeat_is(m);
+            pills(
+                [
+                    RepeatIs::Sample,
+                    RepeatIs::Experiment,
+                    RepeatIs::Subject,
+                    RepeatIs::Repeat,
+                ]
+                .into_iter()
+                .map(|answer| {
+                    let wb = wb.clone();
+                    (
+                        answer.label().to_string(),
+                        now == Some(answer),
+                        Rc::new(move || wb.measure_each_repeat(answer)) as Rc<dyn Fn()>,
+                    )
+                })
+                .collect(),
+            )
+        }
         Item::OneRow => {
             let now = m.one_row_is.as_ref().map(|k| k.value);
             pills(

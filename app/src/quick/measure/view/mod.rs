@@ -18,6 +18,7 @@ pub use methods::{script, script_file};
 mod new_table;
 mod options;
 mod several;
+mod two_way;
 
 use std::rc::Rc;
 
@@ -46,6 +47,10 @@ pub struct Actions {
     pub typed: Act,
     /// What one row is, answered (or the guess confirmed).
     pub one_row: Rc<dyn Fn(OneRowIs)>,
+    /// Two things varied: what each repeat is, answered.
+    pub each_repeat: Rc<dyn Fn(sandhill_proto::RepeatIs)>,
+    /// New Table…'s Two things varied, picked on an empty table.
+    pub two_way_layout: Act,
     /// Compare Groups.
     pub compare: Act,
     /// Leave Out…'s cell and reason.
@@ -84,6 +89,8 @@ impl Actions {
             changed: nothing.clone(),
             typed: nothing.clone(),
             one_row: Rc::new(|_| {}),
+            each_repeat: Rc::new(|_| {}),
+            two_way_layout: nothing.clone(),
             compare: nothing.clone(),
             leave_out: Rc::new(|_, _| {}),
             put_back: Rc::new(|_, _, _| {}),
@@ -347,10 +354,13 @@ pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
 
 fn body(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let several = d.facts.several.is_some();
+    let two = d.facts.two_way.is_some();
     match l {
         Layout::New => new_table::body(d, a, ui),
         Layout::Numbers if several => several::numbers_body(d, a, ui),
         Layout::Result if several => several::result_body(d, a, ui),
+        Layout::Numbers if two => two_way::numbers_body(d, a, ui),
+        Layout::Result if two => two_way::result_body(d, a, ui),
         Layout::Numbers => numbers_body(d, a, ui),
         Layout::Result => result_body(d, a, ui),
         Layout::Choose => choose::body(d, a, ui),
@@ -1005,6 +1015,7 @@ fn open_choose(ui: MeasureUi) {
         test: spec.test,
         pairs: spec.pairs.clone(),
         correction: spec.correction.clone(),
+        inside: spec.inside,
     }));
 }
 
@@ -1054,8 +1065,9 @@ pub fn result_warnings(
             )
         })
         .collect();
-    // Several measures: the engine's checks say which measure.
-    if facts.several.is_some() {
+    // Several measures and two things varied: the engine's checks say
+    // where.
+    if facts.several.is_some() || facts.two_way.is_some() {
         return out;
     }
     let used = ui.grid.with(|g| Used::of(facts, g));
@@ -1193,7 +1205,7 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             );
         }
         let used = Used::of(&d.facts, &grid);
-        let gaps = if d.facts.several.is_some() {
+        let gaps = if d.facts.several.is_some() || d.facts.two_way.is_some() {
             Vec::new()
         } else {
             used.gaps(&grid)
@@ -1261,7 +1273,17 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             }),
         );
     }
-    let said = if d.facts.several.is_some() {
+    let said = if let Some(t) = d.facts.two_way.as_ref() {
+        let base = two_way::result_footer(&outcome, t);
+        if warnings.is_empty() {
+            base
+        } else {
+            format!(
+                "{base} {}.",
+                words::plural(warnings.len(), "warning", "warnings")
+            )
+        }
+    } else if d.facts.several.is_some() {
         let base = several::result_footer(&outcome);
         if warnings.is_empty() {
             base

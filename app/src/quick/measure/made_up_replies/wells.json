@@ -1,0 +1,102 @@
+{
+  "sentence": "R1881 is 11.9 times Vehicle (95% interval 7.5 to 18.8, p = 0.0001). R1881 + Enza is 2.44 times Vehicle (95% interval 1.54 to 3.86, p = 0.005).",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "test": "the wells averaged, then ANOVA with the experiment as a block, then Dunnett's test",
+    "overall": "Among the 3 groups: F(2, 4) = 163, p = 0.0001.",
+    "comparisons": [
+      {
+        "comparison": "R1881 - Vehicle",
+        "group": "R1881",
+        "against": "Vehicle",
+        "estimate": 11.8685087286,
+        "se": 0.20006003454,
+        "ci_low": 7.4995167908,
+        "ci_high": 18.7827433915,
+        "statistic": 17.8399787629,
+        "df": 4,
+        "p": 5.8013775148e-05,
+        "p_adjusted": 0.00010054894341,
+        "test": "t",
+        "correction": "dunnett",
+        "sentence": "R1881 is 11.9 times Vehicle (95% interval 7.5 to 18.8, p = 0.0001)."
+      },
+      {
+        "comparison": "R1881 + Enza - Vehicle",
+        "group": "R1881 + Enza",
+        "against": "Vehicle",
+        "estimate": 2.436949983,
+        "se": 0.20006003454,
+        "ci_low": 1.5398688861,
+        "ci_high": 3.8566434281,
+        "statistic": 6.4234550587,
+        "df": 4,
+        "p": 0.0030197606912,
+        "p_adjusted": 0.0051965620674,
+        "test": "t",
+        "correction": "dunnett",
+        "sentence": "R1881 + Enza is 2.44 times Vehicle (95% interval 1.54 to 3.86, p = 0.005)."
+      }
+    ],
+    "groups": [
+      {
+        "group": "Vehicle",
+        "n": 3,
+        "mean": 3.1145613914,
+        "sd": 0.16911020107,
+        "sem": 0.09763582011,
+        "ci_low": 2.6944683635,
+        "ci_high": 3.5346544193,
+        "median": 3.2016338612,
+        "q1": 3.0606458764,
+        "q3": 3.2120131413,
+        "min": 2.9196578917,
+        "max": 3.2223924213,
+        "geometric_mean": 3.1114346662
+      },
+      {
+        "group": "R1881",
+        "n": 3,
+        "mean": 6.6836281588,
+        "sd": 0.22286984942,
+        "sem": 0.12867396756,
+        "ci_low": 6.1299887611,
+        "ci_high": 7.2372675566,
+        "median": 6.6088092427,
+        "q1": 6.5583019414,
+        "q3": 6.7715449182,
+        "min": 6.5077946402,
+        "max": 6.9342805936,
+        "geometric_mean": 6.6811746183
+      },
+      {
+        "group": "R1881 + Enza",
+        "n": 3,
+        "mean": 4.3996380323,
+        "sd": 0.56956844276,
+        "sem": 0.32884049375,
+        "ci_low": 2.9847515842,
+        "ci_high": 5.8145244804,
+        "median": 4.5789387131,
+        "q1": 4.1704665509,
+        "q3": 4.7184598541,
+        "min": 3.7619943887,
+        "max": 4.8579809951,
+        "geometric_mean": 4.3740082235
+      }
+    ],
+    "checks": [],
+    "spread": {
+      "largest": "R1881 + Enza",
+      "smallest": "Vehicle",
+      "sd_ratio": 3.3680312551,
+      "sd_limit": 9.3535324843,
+      "sds": [0.16911020107, 0.22286984942, 0.56956844276],
+      "alike": true
+    },
+    "left_out_blocks": [],
+    "left_out": [],
+    "methods": "Luciferase was measured in 3 independent experiments, 27 wells in all, each experiment's wells averaged. Values were compared as ratios (log2). Groups were compared with Vehicle by the wells averaged, then ANOVA with the experiment as a block, then Dunnett's test (two-sided; its p-values and intervals worked out exactly, by numerical integration). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2."
+  }
+}

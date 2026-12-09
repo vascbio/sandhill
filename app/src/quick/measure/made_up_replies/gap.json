@@ -1,0 +1,108 @@
+{
+  "sentence": "Day 2 is 35.2 times Before (95% interval 24.8 to 49.7, p < 0.0001). Day 7 is 6.15 times Before (95% interval 4.24 to 8.92, p < 0.0001).",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "test": "a mixed model with each experiment's own level, then Dunnett's test",
+    "overall": "Among the 3 groups: F(2, 9) = 361, p < 0.0001.",
+    "comparisons": [
+      {
+        "comparison": "Day 2 - Before",
+        "group": "Day 2",
+        "against": "Before",
+        "estimate": 35.1601699141,
+        "se": 0.19113150738,
+        "ci_low": 24.8491240439,
+        "ci_high": 49.7497435404,
+        "statistic": 26.8708713059,
+        "df": 9,
+        "p": 6.6271176573e-10,
+        "p_adjusted": 1.2674654342e-09,
+        "test": "t",
+        "correction": "dunnett",
+        "sentence": "Day 2 is 35.2 times Before (95% interval 24.8 to 49.7, p < 0.0001)."
+      },
+      {
+        "comparison": "Day 7 - Before",
+        "group": "Day 7",
+        "against": "Before",
+        "estimate": 6.1534374609,
+        "se": 0.20471419576,
+        "ci_low": 4.2429277571,
+        "ci_high": 8.9242133623,
+        "statistic": 12.8051332768,
+        "df": 9,
+        "p": 4.4202188698e-07,
+        "p_adjusted": 8.4331687597e-07,
+        "test": "t",
+        "correction": "dunnett",
+        "sentence": "Day 7 is 6.15 times Before (95% interval 4.24 to 8.92, p < 0.0001)."
+      }
+    ],
+    "groups": [
+      {
+        "group": "Before",
+        "n": 6,
+        "mean": 1.5574368609,
+        "sd": 1.0986542296,
+        "sem": 0.44852371106,
+        "ci_low": 0.40446995645,
+        "ci_high": 2.7104037654,
+        "median": 1.8666771703,
+        "q1": 1.1463382944,
+        "q3": 2.178775659,
+        "min": -0.32192809489,
+        "max": 2.7441610956,
+        "geometric_mean": null
+      },
+      {
+        "group": "Day 2",
+        "n": 6,
+        "mean": 6.6933069983,
+        "sd": 0.98576305867,
+        "sem": 0.4024360835,
+        "ci_low": 5.658812112,
+        "ci_high": 7.7278018845,
+        "median": 6.5702455501,
+        "q1": 6.3839326231,
+        "q3": 7.0092147843,
+        "min": 5.2742616613,
+        "max": 8.2677230516,
+        "geometric_mean": 6.6330280278
+      },
+      {
+        "group": "Day 7",
+        "n": 5,
+        "mean": 3.9182913981,
+        "sd": 0.75846416411,
+        "sem": 0.33919548589,
+        "ci_low": 2.9765337516,
+        "ci_high": 4.8600490446,
+        "median": 4.1456774552,
+        "q1": 3.9818526533,
+        "q3": 4.3504972471,
+        "min": 2.6088092427,
+        "max": 4.5046203924,
+        "geometric_mean": 3.8482566029
+      }
+    ],
+    "checks": [
+      {
+        "kind": "gap_mixed",
+        "level": "ok",
+        "text": "Person 4 has no value for Day 7. The mixed model uses every value there is, so Person 4's other values still count: 17 values from 6 experiments."
+      }
+    ],
+    "spread": {
+      "largest": "Before",
+      "smallest": "Day 7",
+      "sd_ratio": 1.4485249028,
+      "sd_limit": 3.5011762686,
+      "sds": [1.0986542296, 0.98576305867, 0.75846416411],
+      "alike": true
+    },
+    "left_out_blocks": [],
+    "left_out": [],
+    "methods": "CRP in the blood was measured in 6 independent experiments. Values were compared as ratios (log2). Groups were compared with Before by a mixed model with each experiment's own level, then Dunnett's test (two-sided; its p-values and intervals worked out exactly, by numerical integration). The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own. Person 4 has no value for Day 7; the mixed model used every other value. Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2."
+  }
+}

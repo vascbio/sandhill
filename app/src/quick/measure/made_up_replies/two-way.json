@@ -1,0 +1,223 @@
+{
+  "sentence": "The treatment works differently in the cell lines (interplay F(2, 10) = 40.7, p < 0.0001). In LNCaP: R1881 is 2.11 times Vehicle (95% interval 1.79 to 2.5, p < 0.0001). R1881 + Enza is 1.18 times Vehicle (95% interval 0.999 to 1.39, p = 0.16): by this test it cannot be told from Vehicle. In PC-3: R1881 is 0.939 times Vehicle (95% interval 0.795 to 1.11, p = 0.54): by this test it cannot be told from Vehicle. R1881 + Enza is 0.891 times Vehicle (95% interval 0.754 to 1.05, p = 0.35): by this test it cannot be told from Vehicle.",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "test": "Two-way ANOVA with the experiment as a block, then Dunnett's test inside each cell line; Holm's across the cell lines",
+    "overall": "Interplay F(2, 10) = 40.7, p < 0.0001; Treatment F(2, 10) = 35, p < 0.0001; Cell line F(1, 10) = 862, p < 0.0001; Experiment F(2, 10) = 64.2, p < 0.0001",
+    "anova": [
+      {
+        "term": "interplay",
+        "statistic": 40.7069583712,
+        "df1": 2,
+        "df2": 10,
+        "p": 1.5665289091e-05
+      },
+      {
+        "term": "columns",
+        "statistic": 34.9879530144,
+        "df1": 2,
+        "df2": 10,
+        "p": 3.0563575279e-05
+      },
+      {
+        "term": "rows",
+        "statistic": 862.1513505285,
+        "df1": 1,
+        "df2": 10,
+        "p": 4.9003435471e-11
+      },
+      {
+        "term": "block",
+        "statistic": 64.1546075472,
+        "df1": 2,
+        "df2": 10,
+        "p": 1.9758065302e-06
+      }
+    ],
+    "comparisons": [
+      {
+        "row": "LNCaP",
+        "comparison": "R1881 - Vehicle",
+        "group": "R1881",
+        "against": "Vehicle",
+        "estimate": 2.1140735687,
+        "se": 0.093253363554,
+        "ci_low": 1.790694643,
+        "ci_high": 2.4958510214,
+        "statistic": 11.5816260293,
+        "df": 10,
+        "p": 4.0758394847e-07,
+        "p_adjusted": 7.7840260371e-07,
+        "test": "t",
+        "correction": "dunnett",
+        "p_across": 3.1136104148e-06,
+        "sentence": "R1881 is 2.11 times Vehicle (95% interval 1.79 to 2.5, p < 0.0001)."
+      },
+      {
+        "row": "LNCaP",
+        "comparison": "R1881 + Enza - Vehicle",
+        "group": "R1881 + Enza",
+        "against": "Vehicle",
+        "estimate": 1.1789436313,
+        "se": 0.093253363554,
+        "ci_low": 0.99860670711,
+        "ci_high": 1.3918473368,
+        "statistic": 2.546768626,
+        "df": 10,
+        "p": 0.029024338548,
+        "p_adjusted": 0.051836335626,
+        "test": "t",
+        "correction": "dunnett",
+        "p_across": 0.15550900688,
+        "sentence": "R1881 + Enza is 1.18 times Vehicle (95% interval 0.999 to 1.39, p = 0.16): by this test it cannot be told from Vehicle."
+      },
+      {
+        "row": "PC-3",
+        "comparison": "R1881 - Vehicle",
+        "group": "R1881",
+        "against": "Vehicle",
+        "estimate": 0.93859826561,
+        "se": 0.093253363554,
+        "ci_low": 0.79502573188,
+        "ci_high": 1.1080983532,
+        "statistic": -0.9803431953,
+        "df": 10,
+        "p": 0.35003860359,
+        "p_adjusted": 0.53669730041,
+        "test": "t",
+        "correction": "dunnett",
+        "p_across": 0.53669730041,
+        "sentence": "R1881 is 0.939 times Vehicle (95% interval 0.795 to 1.11, p = 0.54): by this test it cannot be told from Vehicle."
+      },
+      {
+        "row": "PC-3",
+        "comparison": "R1881 + Enza - Vehicle",
+        "group": "R1881 + Enza",
+        "against": "Vehicle",
+        "estimate": 0.89057115153,
+        "se": 0.093253363554,
+        "ci_low": 0.75434507763,
+        "ci_high": 1.0513980928,
+        "statistic": -1.7929349625,
+        "df": 10,
+        "p": 0.10323290597,
+        "p_adjusted": 0.17612089369,
+        "test": "t",
+        "correction": "dunnett",
+        "p_across": 0.35224178737,
+        "sentence": "R1881 + Enza is 0.891 times Vehicle (95% interval 0.754 to 1.05, p = 0.35): by this test it cannot be told from Vehicle."
+      }
+    ],
+    "groups": [
+      {
+        "row": "LNCaP",
+        "group": "Vehicle",
+        "n": 3,
+        "mean": 5.5750783401,
+        "sd": 0.32819469148,
+        "sem": 0.18948329347,
+        "ci_low": 4.7597975302,
+        "ci_high": 6.39035915,
+        "median": 5.7059779017,
+        "q1": 5.4538058814,
+        "q3": 5.7618005796,
+        "min": 5.2016338612,
+        "max": 5.8176232575,
+        "geometric_mean": 5.5685033598
+      },
+      {
+        "row": "LNCaP",
+        "group": "R1881",
+        "n": 3,
+        "mean": 6.6551039228,
+        "sd": 0.31705191444,
+        "sem": 0.18305000815,
+        "ci_low": 5.8675033055,
+        "ci_high": 7.44270454,
+        "median": 6.6161812313,
+        "q1": 6.4877457741,
+        "q3": 6.8030007257,
+        "min": 6.3593103169,
+        "max": 6.9898202201,
+        "geometric_mean": 6.6500943271
+      },
+      {
+        "row": "LNCaP",
+        "group": "R1881 + Enza",
+        "n": 3,
+        "mean": 5.8125730807,
+        "sd": 0.45850965238,
+        "sem": 0.26472067123,
+        "ci_low": 4.673571962,
+        "ci_high": 6.9515741994,
+        "median": 5.9401667505,
+        "q1": 5.6219737493,
+        "q3": 6.0669692469,
+        "min": 5.3037807482,
+        "max": 6.1937717434,
+        "geometric_mean": 5.8002466935
+      },
+      {
+        "row": "PC-3",
+        "group": "Vehicle",
+        "n": 3,
+        "mean": 7.681325714,
+        "sd": 0.34788335272,
+        "sem": 0.20085054734,
+        "ci_low": 6.8171355583,
+        "ci_high": 8.5455158698,
+        "median": 7.6271690608,
+        "q1": 7.4954329028,
+        "q3": 7.8401401987,
+        "min": 7.3636967448,
+        "max": 8.0531113365,
+        "geometric_mean": 7.6761064785
+      },
+      {
+        "row": "PC-3",
+        "group": "R1881",
+        "n": 3,
+        "mean": 7.5899054136,
+        "sd": 0.45513905814,
+        "sem": 0.26277465774,
+        "ci_low": 6.4592773152,
+        "ci_high": 8.7205335121,
+        "median": 7.5149112649,
+        "q1": 7.3459161883,
+        "q3": 7.7963975646,
+        "min": 7.1769211116,
+        "max": 8.0778838644,
+        "geometric_mean": 7.580884469
+      },
+      {
+        "row": "PC-3",
+        "group": "R1881 + Enza",
+        "n": 3,
+        "mean": 7.5141284982,
+        "sd": 0.39425020989,
+        "sem": 0.22762046481,
+        "ci_low": 6.5347566839,
+        "ci_high": 8.4935003124,
+        "median": 7.3811102941,
+        "q1": 7.2923515042,
+        "q3": 7.6693963901,
+        "min": 7.2035927142,
+        "max": 7.9576824862,
+        "geometric_mean": 7.5073353703
+      }
+    ],
+    "checks": [
+      {
+        "kind": "interplay",
+        "level": "ok",
+        "text": "The interplay first. It asks whether the columns differ alike in every row; here they do not, so each row is compared on its own."
+      }
+    ],
+    "spread": null,
+    "left_out_blocks": [],
+    "left_out": [],
+    "methods": "Viable cells after 5 days was measured in 2 cell lines and 3 treatment groups, in 3 independent experiments, each with every place. Values were compared as ratios (log2) by two-way ANOVA with the experiment as a block, then Dunnett's test inside each cell line; Holm's across the cell lines (two-sided; Dunnett's p-values and intervals worked out exactly, by numerical integration). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2.",
+    "two_way": true
+  }
+}

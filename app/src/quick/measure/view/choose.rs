@@ -33,7 +33,10 @@ fn set(ui: MeasureUi, change: impl Fn(&mut ChooseDraft)) {
     });
 }
 
-pub(super) fn body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View {
+pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    if d.facts.two_way.is_some() {
+        return super::two_way::choose_body(d, a, ui);
+    }
     let head = column()
         .gap(px(look::GAP_4))
         .child(title("Compare groups: the test"))

@@ -118,6 +118,16 @@ pub fn typographic(text: &str) -> String {
 }
 
 /// "Exp 1", "Exp 1 and Exp 2", "Exp 1 to Exp 5".
+/// A thing's name as a plural in a sentence: "Cell line" → "cell lines".
+pub fn lower_plural(name: &str) -> String {
+    let lower = name.trim().to_lowercase();
+    if lower.ends_with('s') {
+        lower
+    } else {
+        format!("{lower}s")
+    }
+}
+
 pub fn span(names: &[String]) -> String {
     match names {
         [] => String::new(),
@@ -348,6 +358,7 @@ pub fn waiting_footer(w: &Waiting) -> String {
             format!("{n} cells are not numbers yet. Compare Groups waits for them.")
         }
         Waiting::OneRow => "Waiting for one answer: what one row is.".into(),
+        Waiting::EachRepeat => "Waiting for one answer: what each repeat is.".into(),
         Waiting::Repeats(n) => {
             format!("Can’t test: each group is one sample measured {n} times.")
         }

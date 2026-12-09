@@ -508,6 +508,7 @@ fn change_offers_the_tests_that_fit_and_says_why_others_do_not() {
         test: None,
         pairs: Vec::new(),
         correction: None,
+        inside: None,
     });
     s.outcome = Some(outcome);
     let texts = texts(s);
@@ -1151,6 +1152,7 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
         test: None,
         pairs: Vec::new(),
         correction: None,
+        inside: None,
     });
     s.outcome = Some(outcome);
     has(
@@ -1165,5 +1167,114 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
     assert!(
         shown.iter().any(|t| t.contains("Holm S (1979)")),
         "{shown:?}"
+    );
+}
+
+// ---- Phase 2: two things varied, wells, a gap (Q1146–Q1153) ------------------
+
+fn pasted(text: &str) -> (Grid, MeasureFacts) {
+    let mut grid = Grid::new(3, 5);
+    grid.paste(text);
+    let mut f = MeasureFacts::new(Vec::new(), true, true);
+    spec::follow(&mut f, &Grid::new(3, 5), &grid);
+    (grid, f)
+}
+
+#[test]
+fn two_things_varied_shows_its_table_and_asks_what_each_repeat_is() {
+    let (grid, f) = pasted(super::made_up::VIABLE);
+    assert!(f.two_way.is_some(), "{f:?}");
+    let texts = texts(Drawn::new(data(f.clone()), grid.clone()));
+    for want in [
+        "Your numbers",
+        "Two things varied",
+        "18 numbers: 2 cell lines in the rows, 3 treatments in the columns, each with 3 repeats side by side. Name the two things in What we know: they label the figure and the methods.",
+        "What is each repeat?",
+        "A separate culture each time, nothing shared",
+        "One experiment, with every row and column in it",
+        "Exp 1 to Exp 3 say which: the test compares inside each of the 3 experiments (a block), so a good day and a bad day do not count as noise.",
+        "The same person or culture in every row of its column",
+        "Repeats of one culture",
+        "Sandhill guesses the second because the repeats are named Exp 1 to Exp 3 under every treatment.",
+        "What each repeat is decides the test, and only you know it. Answer it under the table.",
+        "Waiting for one answer: what each repeat is.",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn two_things_varied_answers_with_the_interplay_first() {
+    let (grid, mut f) = pasted(super::made_up::VIABLE);
+    f.two_way.as_mut().unwrap().repeat_is = Some(Known::told(sandhill_proto::RepeatIs::Experiment));
+    f.compare_as = sandhill_proto::CompareAs::Ratios;
+    f.values_name = Some(Known::told("Viable cells after 5 days".into()));
+    let spec = spec::compare_spec("tables/viable-cells.tsv", &f, &grid, "0.1.0").unwrap();
+    let outcome = Outcome::from_reply(spec, 1, &super::made_up::two_way_reply()).unwrap();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    let texts = texts(s);
+    for want in [
+        "Compare groups",
+        "Each treatment with Vehicle inside each cell line, inside each experiment. Compared as ratios.",
+        "Two-way ANOVA",
+        "Interplay: the treatment’s effect depends on the cell line",
+        "Cell line",
+        "p, 2 cell lines (Holm’s)",
+        "LNCaP",
+        "PC-3",
+        "4 comparisons with Vehicle, 2 in each cell line.",
+    ] {
+        has(&texts, want);
+    }
+    assert!(
+        texts.iter().any(|t| t.starts_with(
+            "The treatment works differently in the cell lines (interplay F(2, 10) = 40.7"
+        )),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn wells_and_a_gap_show_their_results_as_the_engine_gave_them() {
+    let (grid, mut f) = pasted(super::made_up::LUCIFERASE);
+    f.one_row_is = Some(Known::told(OneRowIs::Well));
+    f.compare_as = sandhill_proto::CompareAs::Ratios;
+    let spec = spec::compare_spec("tables/luciferase.tsv", &f, &grid, "0.1.0").unwrap();
+    let outcome = Outcome::from_reply(spec, 1, &super::made_up::wells_reply()).unwrap();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    let wells = texts(s);
+    has(
+        &wells,
+        "Each experiment has every group, so the groups are compared inside each experiment.",
+    );
+    assert!(
+        wells
+            .iter()
+            .any(|t| t.starts_with("the wells averaged, then ANOVA")),
+        "{wells:?}"
+    );
+
+    let (grid, mut f) = pasted(super::made_up::CRP);
+    f.one_row_is = Some(Known::told(OneRowIs::Experiment));
+    f.compare_as = sandhill_proto::CompareAs::Ratios;
+    let spec = spec::compare_spec("tables/crp.tsv", &f, &grid, "0.1.0").unwrap();
+    let outcome = Outcome::from_reply(spec, 1, &super::made_up::gap_reply()).unwrap();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    let gap = texts(s);
+    has(
+        &gap,
+        "Person 4 has no value for Day 7. The mixed model uses every value there is, so Person 4's other values still count: 17 values from 6 experiments.",
+    );
+    has(
+        &gap,
+        "With every value there, the mixed model gives the same answer as the ANOVA with the experiment as a block.",
+    );
+    assert!(
+        gap.iter()
+            .any(|t| t.starts_with("a mixed model with each experiment")),
+        "{gap:?}"
     );
 }

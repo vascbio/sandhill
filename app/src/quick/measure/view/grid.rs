@@ -333,12 +333,18 @@ fn cell_view(
                 && match &facts.several {
                     Some(_) => crate::quick::measure::several::left_out(facts, pos.row - 1, &group)
                         .is_some(),
+                    None if facts.two_way.is_some() => {
+                        crate::quick::measure::two_way::left_out(facts, g, pos).is_some()
+                    }
                     None => left_out(facts, g, pos.row - 1, &group).is_some(),
                 };
+            // Two things varied: the first row holds the repeats' names,
+            // words under the column levels (`p2-two-way-table`).
             let words_col = facts.several.as_ref().is_some_and(|s| {
                 crate::quick::measure::several::label_cols(g, s).contains(&pos.col)
-            });
+            }) || (facts.two_way.is_some() && pos.row == 1);
             let gap = facts.several.is_none()
+                && facts.two_way.is_none()
                 && matched
                 && pos.row > 0
                 && pos.col > 0
@@ -367,8 +373,11 @@ fn cell_view(
     if end {
         said = said.text_right();
     }
+    let repeats_row = facts.two_way.is_some() && pos.row == 1;
     said = if out {
         said.line_through().text_color(p.muted)
+    } else if repeats_row {
+        said.text_color(p.muted)
     } else if mark.is_some() {
         said.text_color(p.warn)
     } else if pos.col == 0 {
@@ -385,6 +394,9 @@ fn cell_view(
         .child(said);
     if gap {
         cell = cell.bg(p.ink(look::ROW_HOVER));
+    }
+    if repeats_row {
+        cell = cell.bg(p.ink(look::ROW_HOVER / 2.0));
     }
     if mark.is_some() && !out {
         cell = cell.border_1().border_color(p.warn);
@@ -644,7 +656,23 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                 }
                 c => {
                     let pos = Pos::new(0, c - 1);
-                    let (name, active, words) = head_moves.ui.grid.with(|g| {
+                    let (name, active, words, two) = head_moves.ui.grid.with(|g| {
+                        // Two things varied: a column level's name over its
+                        // first repeat only, with its colour (`p2-two-way-table`).
+                        let two = head_facts.two_way.as_ref().map(|_| {
+                            let cols = crate::quick::measure::two_way::columns(g);
+                            let level = cols
+                                .get(pos.col - 1)
+                                .map(|(l, _)| l.clone())
+                                .unwrap_or_default();
+                            let first = pos.col < 2
+                                || cols.get(pos.col - 2).is_none_or(|(l, _)| *l != level);
+                            let ix = crate::quick::measure::two_way::groups(g)
+                                .iter()
+                                .position(|x| *x == level)
+                                .unwrap_or(0);
+                            (level, first, ix)
+                        });
                         (
                             g.text(pos).to_string(),
                             g.active == pos,
@@ -652,15 +680,22 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                             head_facts.several.as_ref().is_some_and(|s| {
                                 crate::quick::measure::several::label_cols(g, s).contains(&pos.col)
                             }),
+                            two,
                         )
                     });
-                    // A column is a group's only in groups side by side.
-                    let dot = head_facts.several.is_none().then(|| {
+                    let (name, dot_at) = match &two {
+                        Some((level, true, ix)) => (level.clone(), Some(*ix)),
+                        Some((_, false, _)) => (String::new(), None),
+                        None => (name, (head_facts.several.is_none()).then_some(c - 2)),
+                    };
+                    // A column is a group's only in groups side by side, or
+                    // over a column level's first repeat.
+                    let dot = dot_at.map(|ix| {
                         view()
                             .size(px(8.0))
                             .rounded_full()
                             .flex_none()
-                            .bg(group_colour(&head_facts, &name, c - 2))
+                            .bg(group_colour(&head_facts, &name, ix))
                     });
                     let mut h = view().relative().flex_row().items_center();
                     h = if words {
