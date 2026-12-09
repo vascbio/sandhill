@@ -182,6 +182,12 @@ pub struct MeasureUi {
     pub axis_name: Signal<String>,
     pub title: Signal<String>,
     pub text_size: Signal<String>,
+    /// The axis's ends as typed; empty: automatic.
+    pub axis_from: Signal<String>,
+    pub axis_to: Signal<String>,
+    /// Bumped when Options… opens or is reset, so the groups' name fields
+    /// are made again from the options.
+    pub names_made: Signal<u64>,
     /// Bumped by each change, so that only the last waits out the delay.
     pub settle: Signal<u64>,
     /// An input method is composing in the box (Chinese, Japanese):
@@ -218,6 +224,9 @@ impl MeasureUi {
             axis_name: signal(String::new()),
             title: signal(String::new()),
             text_size: signal(String::new()),
+            axis_from: signal(String::new()),
+            axis_to: signal(String::new()),
+            names_made: signal(0),
             settle: signal(0),
             composing: signal(false),
             synced: signal(grid_copy),

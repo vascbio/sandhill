@@ -1,8 +1,9 @@
 //! Options… (`graph-options`), in the result's place as the Guides open
 //! it (Q831): the figure, drawn again half a second after each change,
-//! and its options (colours for every figure of the session, the kind,
-//! the bar, the marks, the axis, the text). Keep, Cancel and Reset to
-//! Sandhill's. The table and the test are not touched.
+//! and its options (colours for every figure of the session, the kind and
+//! the dots' size, the line and the bar, the marks, the axis and its
+//! ends, the groups' order and names, the text). Keep, Cancel and Reset
+//! to Sandhill's. The table and the test are not touched.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -27,6 +28,20 @@ type Choice = (String, bool, Rc<dyn Fn()>);
 
 /// A label's width in the options' columns.
 const LABEL: f32 = 96.0;
+
+/// Which end of the axis a field holds.
+#[derive(Clone, Copy)]
+enum AxisEnd {
+    From,
+    To,
+}
+
+/// The tests that rank the values: their figures draw the median with
+/// the quartiles unless Line at says otherwise (section 4).
+fn ranks(test: Option<sandhill_proto::GroupTest>) -> bool {
+    use sandhill_proto::GroupTest::*;
+    matches!(test, Some(Kruskal | Friedman | MannWhitney | Wilcoxon))
+}
 
 fn draft(ui: MeasureUi) -> Option<OptionsDraft> {
     ui.panel.with(|p| match p {
@@ -152,6 +167,35 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             untracked(|| change(ui, &fa, |o| o.text_size = size));
         }
     });
+    for (text, end) in [(ui.axis_from, AxisEnd::From), (ui.axis_to, AxisEnd::To)] {
+        let fa = a.clone();
+        effect(move || {
+            let typed = text.get();
+            // Empty is automatic; anything else waits until it is a number.
+            let value = match typed.trim() {
+                "" => Some(None),
+                t => t
+                    .replace(',', ".")
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .map(Some),
+            };
+            let Some(value) = value else { return };
+            let now = draft(ui).map(|d| match end {
+                AxisEnd::From => d.options.axis_from,
+                AxisEnd::To => d.options.axis_to,
+            });
+            if now.is_some_and(|now| now != value) {
+                untracked(|| {
+                    change(ui, &fa, |o| match end {
+                        AxisEnd::From => o.axis_from = value,
+                        AxisEnd::To => o.axis_to = value,
+                    })
+                });
+            }
+        });
+    }
     let label = spec::figure_label(&d.facts);
     let figure = column()
         .gap(px(look::GAP_6))
@@ -284,19 +328,61 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             move |on| change(ui, &join, |o| o.join = on),
         ));
     }
+    let dot = |size: &'static str| act(Rc::new(move |o| o.dot_size = size.to_string()));
+    let dot_label = match o.dot_size.as_str() {
+        "small" => "Small",
+        "large" => "Large",
+        _ => "Medium",
+    };
+    left = left.child(option_row(
+        "Dot size",
+        dropdown(
+            dot_label,
+            110.0,
+            "measure-dot-size",
+            vec![
+                ("Small".into(), o.dot_size == "small", dot("small")),
+                ("Medium".into(), dot_label == "Medium", dot("medium")),
+                ("Large".into(), o.dot_size == "large", dot("large")),
+            ],
+        ),
+    ));
+    // The line: as asked, or the median for a rank test and the mean
+    // otherwise; the median's bar is always the quartiles.
+    let test = ui.outcome.with(|o| o.as_ref().and_then(|o| o.spec.test));
+    let median = o.line_at.as_deref().map_or(ranks(test), |l| l == "median");
+    let line_at = |l: &'static str| act(Rc::new(move |o| o.line_at = Some(l.to_string())));
+    let bars: Vec<Choice> = if median {
+        vec![("The quartiles".into(), true, Rc::new(|| {}))]
+    } else {
+        vec![
+            ("95% interval of the mean".into(), o.bar == "ci", bar("ci")),
+            ("SD".into(), o.bar == "sd", bar("sd")),
+            ("SEM".into(), o.bar == "sem", bar("sem")),
+        ]
+    };
+    let marks_above = a.clone();
     left = left
         .child(group("Middle and spread"))
         .child(option_row(
+            "Line at",
+            dropdown(
+                if median { "The median" } else { "The mean" },
+                190.0,
+                "measure-line-at",
+                vec![
+                    ("The mean".into(), !median, line_at("mean")),
+                    ("The median".into(), median, line_at("median")),
+                ],
+            ),
+        ))
+        .child(option_row(
             "Bar shows",
             dropdown(
-                bar_label,
+                if median { "The quartiles" } else { bar_label },
                 190.0,
                 "measure-bar",
-                vec![
-                    ("95% interval of the mean".into(), o.bar == "ci", bar("ci")),
-                    ("SD".into(), o.bar == "sd", bar("sd")),
-                    ("SEM".into(), o.bar == "sem", bar("sem")),
-                ],
+                bars,
             ),
         ))
         .child(group("Marks over the groups"))
@@ -304,7 +390,12 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             ("p-values".into(), o.marks == "p", marks("p")),
             ("Stars".into(), o.marks == "stars", marks("stars")),
             ("None".into(), o.marks == "none", marks("none")),
-        ]));
+        ]))
+        .child(checkbox(
+            o.significant_only,
+            "Leave out those above 0.05",
+            move |on| change(ui, &marks_above, |o| o.significant_only = on),
+        ));
     Some(left)
 }
 
@@ -335,6 +426,7 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         }
         Some(row)
     }));
+    let (oa, nd, na) = (a.clone(), d.clone(), a.clone());
     let ca = a.clone();
     let caption = view().child(dynamic(move || {
         let o = draft(ui)?.options;
@@ -356,6 +448,63 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 .w(px(200.0))
                 .test_id("measure-axis-name"),
         ))
+        .child(option_row(
+            "From, to",
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(
+                    field(ui.axis_from, "Automatic")
+                        .w(px(97.0))
+                        .test_id("measure-axis-from"),
+                )
+                .child(
+                    field(ui.axis_to, "Automatic")
+                        .w(px(97.0))
+                        .test_id("measure-axis-to"),
+                ),
+        ))
+        .child(group("Groups"))
+        .child(view().child(dynamic(move || {
+            let o = draft(ui)?.options;
+            let a = oa.clone();
+            let order = |key: &'static str| -> Rc<dyn Fn()> {
+                let a = a.clone();
+                Rc::new(move || change(ui, &a, |o| o.order = key.to_string()))
+            };
+            let now = match o.order.as_str() {
+                "mean_up" => "By the mean, lowest first",
+                "mean_down" => "By the mean, highest first",
+                _ => "As in the table",
+            };
+            Some(option_row(
+                "Order",
+                dropdown(
+                    now,
+                    200.0,
+                    "measure-order",
+                    vec![
+                        (
+                            "As in the table".into(),
+                            now == "As in the table",
+                            order("table"),
+                        ),
+                        (
+                            "By the mean, lowest first".into(),
+                            o.order == "mean_up",
+                            order("mean_up"),
+                        ),
+                        (
+                            "By the mean, highest first".into(),
+                            o.order == "mean_down",
+                            order("mean_down"),
+                        ),
+                    ],
+                ),
+            ))
+        })))
+        .child(view().child(dynamic(move || names(&nd, &na, ui))))
         .child(group("Text"))
         .child(option_row(
             "Size",
@@ -375,6 +524,55 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .gap(px(look::GAP_12))
         .child(left)
         .child(right)
+}
+
+/// The names the figure shows for the groups: a field for each, its
+/// swatch beside it, empty for the table's own name. Made again when
+/// Options… opens or is reset; the table, the test and the words keep
+/// the table's names.
+fn names(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
+    ui.names_made.get();
+    let (groups, now) = untracked(|| {
+        let groups = ui.grid.with(|g| Used::of(&d.facts, g).names());
+        (groups, draft(ui).map(|d| d.options))
+    });
+    let now = now?;
+    let mut col = column().gap(px(look::GAP_4));
+    for (i, g) in groups.iter().enumerate() {
+        let text = signal(now.names.get(g).cloned().unwrap_or_default());
+        let (group, fa) = (g.clone(), a.clone());
+        effect(move || {
+            let typed = text.get().trim().to_string();
+            let name = (!typed.is_empty() && typed != group).then_some(typed);
+            if draft(ui).is_some_and(|d| d.options.names.get(&group) != name.as_ref()) {
+                untracked(|| {
+                    change(ui, &fa, |o| match &name {
+                        Some(n) => {
+                            o.names.insert(group.clone(), n.clone());
+                        }
+                        None => {
+                            o.names.remove(&group);
+                        }
+                    })
+                });
+            }
+        });
+        let colour = super::grid::group_colour(&d.facts_with(&now), g, i);
+        col = col.child(option_row(
+            if i == 0 { "Names" } else { "" },
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(crate::quick::guided::images::view::swatch(colour))
+                .child(
+                    field(text, g)
+                        .w(px(180.0))
+                        .test_id(&format!("measure-name-{i}")),
+                ),
+        ));
+    }
+    Some(col)
 }
 
 /// The axis's name when none is typed: the values' name and unit.
@@ -416,7 +614,10 @@ pub(super) fn footer(a: &Actions, ui: MeasureUi) -> View {
                 ui.axis_name.set(String::new());
                 ui.title.set(String::new());
                 ui.text_size.set("13".into());
+                ui.axis_from.set(String::new());
+                ui.axis_to.set(String::new());
                 change(ui, &reset, |o| *o = GroupFigureOptions::default());
+                ui.names_made.update(|n| *n += 1);
             })
             .test_id("measure-options-reset"),
             small_button("Cancel", Kind::Plain, true, move || {

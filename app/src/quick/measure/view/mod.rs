@@ -756,6 +756,13 @@ fn figure_cell(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                             .set(current.axis_name.clone().unwrap_or_default());
                         options.title.set(current.title.clone().unwrap_or_default());
                         options.text_size.set(format!("{}", current.text_size));
+                        options
+                            .axis_from
+                            .set(current.axis_from.map(number_text).unwrap_or_default());
+                        options
+                            .axis_to
+                            .set(current.axis_to.map(number_text).unwrap_or_default());
+                        options.names_made.update(|n| *n += 1);
                         options.panel.set(Panel::Options(Box::new(OptionsDraft {
                             options: current.clone(),
                             before: current,
@@ -1182,4 +1189,9 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         words::result_footer(&outcome.spec, &outcome, &warnings),
         buttons,
     )
+}
+
+/// A number as Options… shows it in a field: no trailing zeros.
+pub(super) fn number_text(v: f64) -> String {
+    format!("{v}")
 }

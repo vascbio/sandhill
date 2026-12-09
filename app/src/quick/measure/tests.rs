@@ -160,10 +160,14 @@ fn Shown() -> impl IntoElement {
         call(format!("redraw {} {:?}", o.kind, o.axis_name))
     });
     a.keep_options = std::rc::Rc::new(move |o: sandhill_proto::GroupFigureOptions| {
-        call(format!("keep {} {:?}", o.kind, o.axis_name))
+        call(format!("keep {} {:?}", o.kind, o.axis_name));
+        *KEPT.lock().unwrap() = Some(o);
     });
     view().size_full().child(page(s.d.clone(), a, ui))
 }
+
+/// The options Keep kept last.
+static KEPT: Mutex<Option<sandhill_proto::GroupFigureOptions>> = Mutex::new(None);
 
 /// The drawing, read with `look`.
 fn look_at<T>(s: Drawn, look: impl FnOnce(&mut nsh_testing::Headless) -> T) -> T {
@@ -502,18 +506,28 @@ fn options_offer_the_figures_choices() {
         "Box",
         "Violin",
         "Join each experiment’s dots",
+        "Dot size",
+        "Medium",
         "Middle and spread",
+        "Line at",
+        "The mean",
         "Bar shows",
         "95% interval of the mean",
         "Marks over the groups",
         "p-values",
         "Stars",
         "None",
+        "Leave out those above 0.05",
         "Axis",
         "Scale",
         "Doubling",
         "Tenfold",
         "Even",
+        "From, to",
+        "Groups",
+        "Order",
+        "As in the table",
+        "Names",
         "Text",
         "points",
         "Caption",
@@ -726,6 +740,54 @@ fn options_draw_again_as_they_change_and_keep_what_was_typed() {
             Some("keep bars Some(\"PSA (ng/mL)\")")
         );
     });
+}
+
+#[test]
+fn a_rank_tests_figure_shows_the_median_and_the_quartiles() {
+    let (grid, f, mut outcome) = answered();
+    outcome.spec.test = Some(sandhill_proto::GroupTest::Friedman);
+    let mut s = Drawn::new(data(f), grid);
+    let options = outcome.spec.options.clone();
+    s.panel = Panel::Options(Box::new(OptionsDraft {
+        options: options.clone(),
+        before: options,
+    }));
+    s.outcome = Some(outcome);
+    let texts = texts(s);
+    has(&texts, "The median");
+    has(&texts, "The quartiles");
+    assert!(
+        !texts.iter().any(|t| t == "95% interval of the mean"),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn typed_names_ends_and_the_marks_box_reach_the_kept_options() {
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    *KEPT.lock().unwrap() = None;
+    look_at(s, |app| {
+        app.press("id:measure-options").unwrap();
+        app.wait_for_within("text:Names", Duration::from_secs(5))
+            .unwrap();
+        app.type_text("id:measure-name-1", "Androgen").unwrap();
+        app.type_text("id:measure-axis-from", "0").unwrap();
+        // While the text isn't a number, the last number stays.
+        app.type_text("id:measure-axis-to", "40x").unwrap();
+        app.press("text:Leave out those above 0.05").unwrap();
+        app.press("id:measure-options-keep").unwrap();
+    });
+    let kept = KEPT.lock().unwrap().clone().expect("Keep kept the options");
+    assert_eq!(
+        kept.names.get("R1881").map(String::as_str),
+        Some("Androgen")
+    );
+    assert_eq!(kept.names.len(), 1);
+    assert_eq!(kept.axis_from, Some(0.0));
+    assert_eq!(kept.axis_to, Some(40.0));
+    assert!(kept.significant_only);
 }
 
 #[test]
