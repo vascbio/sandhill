@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>统计作图第 2 阶段：Guide 换到同一个引擎上，加上“两样东西都变”，8 个问题</title>
+<style>
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 统计作图 · 第 2 阶段</span>
+    <h1>第 2 阶段要改的画面：9 张图和 8 个问题</h1>
+    <p class="gx-lede">你在 Q1139 说开始第 2 阶段。按计划，先把要改的画面画出来给你看，你批准了再做。这一阶段做四件事：图像 Guide 和 RT-qPCR Guide 的 Compare groups 换到 Explore a Table 用的同一个统计引擎上（Western blot 用的是 RT-qPCR 的代码，一起换）；新的表格“两样东西都变”（比如细胞系 × 处理）；同一批人测好几次；一个样本里的重复（比如每次实验 3 个孔）。下面 9 张图、7 个要你定的问题（Q1146 到 Q1152），最后一个问题是要不要按图开始做（Q1153）。例子都是编出来的人的细胞或病人的数据。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>9</b> 张图，浅色和深色</span>
+      <span class="gx-chip"><b>8</b> 个问题</span>
+      <span class="gx-chip">Statistics 工具包加 <b>survival 和 nlme</b></span>
+    </div>
+  </header>
+
+  <div class="gx-callout"><b>不用画的三件事：</b>① Sandhill 已经有一个 Statistics 工具包（emmeans、multcomp、mvtnorm），把 survival 和 nlme 加进去，不另建第二个（Q1084）。② 图窗口的 Save… 和其他 Guide 的 PDF，在 R 有 Cairo 的时候改用 Cairo 来写，IL-1β 的 β 这类希腊字母不会再丢（上一轮在统计页面已经这样改了）。③ 把关：图像和 RT-qPCR Guide 换到引擎上以前，先用它们自己的测试数据，把新旧两套的结果一个数一个数地对；只有 Dunnett 的 p 允许差 0.001、区间允许差 0.002（Q1085，旧方法本身的随机误差）。问题 2 到 4 是我读代码时发现的、把关管不到的地方，要你来定。</div>
+
+  <h2>1. 图像 Guide 的 Compare groups，换到引擎上</h2>
+  <p>例子：LNCaP 细胞长在盖玻片上，分 Vehicle、R1881、R1881 加 enzalutamide 三组，每组 4 张盖玻片，每张拍 6 个视野；测 Ki-67 阳性细胞的比例和细胞核里的 AR。变化：每个比较有自己的括号（以前三组以上只有一条从第一组到最后一组的括号，标的却是总的 ANOVA 的 p，这是 Q1078 找到的问题之一）；图用这个项目的颜色，图下面有 Options…，在图窗口里可以 Save 成论文要的大小；句子和说明和 Explore a Table 用一样的话；多了 Explore This Table。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-image-compare-dark.png" alt="图像 Guide 的 Compare groups，深色"><img class="lt" src="p2-image-compare-light.png" alt="图像 Guide 的 Compare groups，浅色"><figcaption>每张盖玻片一个大点，它的 6 个视野是后面的淡点；每个比较一条括号；比较表最后一列是两个测量之间 Holm 调整后的 p。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1146" title="图像 Guide 图上的竖线（误差条）表示什么？">
+    <p>现在图像 Guide 的图画的是平均值 ± 标准差（SD）；你在 Q1070 给统计页面、RT-qPCR 和 Western blot 定的是平均值的 95% 区间。换到引擎上，就要选一个。</p>
+    <gx-choice value="95% interval" recommended>A. 和其他所有图一样，用平均值的 95% 区间；SD 和 SEM 在 Options… 里点一下就能换<small>同一个项目里所有图的竖线意思一样；图下面那行字总是写明是什么。</small></gx-choice>
+    <gx-choice value="keep SD">B. 图像 Guide 保留 SD，其他的用 95% 区间<small>图像 Guide 的老图不变；代价是同一个项目里两种竖线。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1147" title="几个测量之间的 Holm 调整，按哪种算？">
+    <p>图像 Guide 现在把“R1881 对 Vehicle”在各个测量之间单独调整一次，“Enza 对 Vehicle”再单独调整一次。引擎、RT-qPCR 和统计页面是把所有比较放在一起调整，管得更严。图里的例子：Ki-67 的 R1881 那一行，一起调整是 p = 0.0004，分开调整是 p = 0.0001。原始的 p 和区间两种算法都一样，只有最后这一列不同。</p>
+    <gx-choice value="all together" recommended>A. 都按一种算：所有比较放在一起调整，和 RT-qPCR、统计页面一样<small>一个规则；图像 Guide 这一列的数会变大一些，报告和方法里写明。</small></gx-choice>
+    <gx-choice value="keep per comparison">B. 图像 Guide 保留现在的分开算法<small>它的数不变；代价是引擎里要留两种算法，不同 Guide 说法不一样。</small></gx-choice>
+  </gx-question>
+
+  <h2>2. 图像 Guide 的 Change…，Q1078 的四个问题真正修好</h2>
+  <p>选“Every pair”就真的跑 Tukey 检验；三组以上也可以选秩检验（Kruskal–Wallis，然后 Dunn 检验加 Holm）；每个比较一条括号；混合模型（每个视野都用，盖玻片当作一个分组）改用 Statistics 工具包里的 nlme，没装的时候这里写明，右边有 Get the Statistics Kit…。只属于图像的设置（一张盖玻片至少几个视野、多少个细胞）放在最下面 For images 里。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-image-choose-dark.png" alt="图像 Guide 的 Change…，深色"><img class="lt" src="p2-image-choose-light.png" alt="图像 Guide 的 Change…，浅色"><figcaption>和统计页面的 Change… 一样的检验和说法；混合模型标着“Needs the Statistics kit”。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1148" title="图像 Guide 的混合模型换成 nlme，算法跟着改吗？">
+    <p>它现在用 lme4，按大样本的近似算 p（最大似然、正态近似）。换到 nlme 有两种做法。这个检验平时不用，在 Change… 里才选得到；把关管不到它。</p>
+    <gx-choice value="REML small samples" recommended>A. 改用 nlme 自己的做法（REML，自由度按小样本算）<small>样本少的时候更稳当，p 会稍大一点；统计页面、同一批人测好几次、样本里的重复都用这一种。</small></gx-choice>
+    <gx-choice value="same as lme4">B. 在 nlme 里照 lme4 原来的方式算，让数保持不变<small>数不变；代价是引擎里有两种混合模型。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. RT-qPCR 的 Compare groups，换到引擎上</h2>
+  <p>画面基本不变。Dunnett 的 p 改成精确算出来的，每次跑都一样（以前用随机数，第四位小数会动）；比较表最后两列叫“p (Dunnett’s)”和“p, 3 targets (Holm’s)”；多了 Explore This Table；Change… 里有和统计页面一样的检验。图上和表里的 p 与以前最多差 0.001。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-qpcr-compare-dark.png" alt="RT-qPCR 的 Compare groups，深色"><img class="lt" src="p2-qpcr-compare-light.png" alt="RT-qPCR 的 Compare groups，浅色"><figcaption>批准过的 RT-qPCR 画面，加上 Explore This Table 和引擎的列名。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1149" title="Western blot 的 Compare groups 跟着一起换吗？">
+    <p>Western blot 的 Compare groups 用的就是 RT-qPCR 的代码（qpcr.R），所以 RT-qPCR 一换它就跟着换，画面也同样多一个 Explore This Table。只有一处不同：Western blot 的一张膜上，同一组可以有好几个样本，这种“不整齐的区组”用不上精确的 Dunnett 算法，要继续用现在的方法（固定随机种子的多元 t），数和今天一模一样。另一个 Western blot 线程正在改 qpcr.R 和 blots 的把关，等它们进了 main 我再动。</p>
+    <gx-choice value="move together" recommended>A. 一起换：Western blot 和 RT-qPCR 用同一个引擎，不整齐的区组保留现在的算法；等 Western blot 线程的改动进 main 以后再做<small>一份代码，Western blot 也有 Explore This Table 和一样的检验。</small></gx-choice>
+    <gx-choice value="later">B. 先不换 Western blot，等它自己的计划里再换<small>代价是 qpcr.R 要留一份旧的比较代码给 Western blot 用。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. Explore This Table 打开以后</h2>
+  <p>在 Guide 的 Compare groups 里按 Explore This Table：Guide 把每个样本一行、每个靶基因一列的表写进它自己的 results 文件夹，然后在一个新的 Explore a Table 里打开这张表。What we know 已经填好，每一项写着“from the RT-qPCR Guide”，颜色也是 Guide 项目的颜色。一开始的结果和 Guide 一模一样；在这里换检验、换图都不会动 Guide 自己的结果。Save Session… 会把这个 session 存在 Guide 的项目文件夹里，放在它的结果旁边。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-explore-from-guide-dark.png" alt="从 Guide 打开的 Explore a Table，深色"><img class="lt" src="p2-explore-from-guide-light.png" alt="从 Guide 打开的 Explore a Table，浅色"><figcaption>上面一条说从哪个 Guide 来、表在哪里、不会动 Guide 的结果；右边有 Open the Guide。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1150" title="Explore This Table 打开在哪里，存在哪里？">
+    <p>选一个。</p>
+    <gx-choice value="new session in the project" recommended>A. 打开一个新的 Explore a Table，读 Guide 写出来的表；保存时存在 Guide 的项目文件夹里<small>Guide 的结果不会被动到；以后打开 Guide 的项目，这个 session 也在旁边。</small></gx-choice>
+    <gx-choice value="anywhere">B. 打开一个新的 Explore a Table，保存时像普通的 session 一样自己选地方<small>和 Guide 分开；代价是以后不一定找得到它是从哪个 Guide 来的。</small></gx-choice>
+  </gx-question>
+
+  <h2>5. 两样东西都变</h2>
+  <p>New Table… 里第二种表格现在可以选了：每一行是一个细胞系，每一列是一种处理，每种处理下面并排放几次重复。例子：LNCaP 和 PC-3（PC-3 没有雄激素受体）各加三种处理，做了 3 次实验，数第 5 天的活细胞。What we know 写出两样东西各是什么；“每个重复是什么”照样要你确认（和“一行是什么”一样）。结果先看“相互作用”（处理的效果在两个细胞系里是不是一样），然后在每个细胞系里面，每种处理和 Vehicle 比（Dunnett），两个细胞系之间再用 Holm 调整。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-two-way-table-dark.png" alt="两样东西都变的表，深色"><img class="lt" src="p2-two-way-table-light.png" alt="两样东西都变的表，浅色"><figcaption>上面一排是三种处理，每种下面并排 Exp 1 到 Exp 3；下面问每个重复是什么。</figcaption></figure></gx-wide>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-two-way-results-dark.png" alt="两样东西都变的结果，深色"><img class="lt" src="p2-two-way-results-light.png" alt="两样东西都变的结果，浅色"><figcaption>先说相互作用；图按细胞系分组，每组三种颜色；下面是双因素 ANOVA 表和比较表。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1151" title="两样东西都变的时候，默认比较哪些？">
+    <p>选一个。其他的都放在 Change… 里。</p>
+    <gx-choice value="inside each row" recommended>A. 在每一行（每个细胞系）里面，每种处理和对照比（Dunnett），行之间再用 Holm<small>最常问的问题：“这个处理在这个细胞系里有没有用”；和几个测量的做法一样。</small></gx-choice>
+    <gx-choice value="every cell">B. 每个格子和每个格子都比（Tukey）<small>什么都比；比较很多，每个比较的把握都会变小。</small></gx-choice>
+    <gx-choice value="main effects">C. 只给两样东西各自总的效果，不比单个格子<small>没有相互作用的时候够用；有相互作用（像这个例子）时会把“很有用”和“没用”混在一起。</small></gx-choice>
+  </gx-question>
+
+  <h2>6. 同一批人测好几次，少了一个数</h2>
+  <p>例子：6 个人膝关节手术前、术后第 2 天和第 7 天测血里的 CRP，第 4 个人第 7 天没有测。第 1 阶段没有装任何包，只能把第 4 个人整个去掉（Q1102）。有了 Statistics 工具包里的 nlme，混合模型可以把所有测到的数都用上（第 4 个人的另外两个数照样算），右边写明。数都齐的时候，混合模型的结果和“以人为区组的 ANOVA”完全一样，所以只有缺数的时候才看得出差别。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-same-people-dark.png" alt="同一批人测好几次，深色"><img class="lt" src="p2-same-people-light.png" alt="同一批人测好几次，浅色"><figcaption>灰线连着同一个人；第 4 个人的线停在第 2 天，表里那一格是空的。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1152" title="配对的表少了一个数，装了 Statistics 工具包以后怎么办？">
+    <p>这会改你在 Q1102 的回答（那时第 1 阶段什么都不装）。</p>
+    <gx-choice value="mixed model when installed" recommended>A. 装了工具包就用混合模型，所有的数都用上；没装就照第 1 阶段：只检验完整的实验，写明去掉了谁，并提示可以装工具包<small>不浪费测到的数；装不装都能出结果。</small></gx-choice>
+    <gx-choice value="keep Q1102">B. 一直照 Q1102：只检验完整的实验，混合模型放在 Change… 里自己选<small>和第 1 阶段一样；代价是少用了一些测到的数。</small></gx-choice>
+  </gx-question>
+
+  <h2>7. 一个样本里的重复</h2>
+  <p>例子：雄激素反应的荧光素酶，3 次实验，每次每组 3 个孔。行的名字重复（Exp 1 三行、Exp 2 三行……），Sandhill 就猜每一行是某次实验里的一个孔，“一行是什么”多了第四个答案，照样要你确认。按计划第 3 节：先把每次实验的 3 个孔平均，再在每次实验里面比；图上每个孔是淡的小点，每次实验是大点。Change… 里也可以选“每个孔都用，实验当作一个分组”（混合模型）。这里按计划做，没有要你定的。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-repeats-question-dark.png" alt="样本里的重复：问题，深色"><img class="lt" src="p2-repeats-question-light.png" alt="样本里的重复：问题，浅色"><figcaption>“一行是什么”的第四个答案：某次实验里的一个孔，名字说明是哪次实验。</figcaption></figure></gx-wide>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p2-repeats-inside-dark.png" alt="样本里的重复：结果，深色"><img class="lt" src="p2-repeats-inside-light.png" alt="样本里的重复：结果，浅色"><figcaption>检验用 3 次实验的平均值，不是 9 个孔；表还在右边，行的名字重复。</figcaption></figure></gx-wide>
+
+  <h2>8. 做完以后怎么检查</h2>
+  <ul class="pts">
+    <li>把关：图像 Guide 用它自己的测试数据，新引擎和 compare.R 的结果一个数一个数地对；RT-qPCR 和 Western blot 用它们的测试数据和 qpcr.R 对。Dunnett 的 p 差不超过 0.001、区间差不超过 0.002（Q1085），其他的数一样。对上了才去掉旧代码。</li>
+    <li>先写好标准答案再写引擎：双因素 ANOVA 用计划第 7 节的纺织机数据（warpbreaks，不是生物）；同一批人测好几次用 10 个人测 3 次自尊分数的公开数据（datarium）；混合模型和 R 自己的 nlme 对。</li>
+    <li>真 R 里跑每一种新的表，脚本在 Sandhill 外面重跑，比较表一模一样。</li>
+    <li>不开窗口的 App 测试，和每个改过的画面的截图（浅色和深色）。</li>
+  </ul>
+
+  <gx-question tag="Q1153" title="按这 9 张图做第 2 阶段吗？">
+    <p>选一个。选 B 的话，请在备注里写哪里要改。</p>
+    <gx-choice value="approve" recommended>A. 批准：按这 9 张图和上面的回答开始做</gx-choice>
+    <gx-choice value="change first">B. 先改一些地方再做</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

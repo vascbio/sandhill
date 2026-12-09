@@ -157,7 +157,10 @@ like PR and CI.
   built the same day, waiting for Juanjose's test on a table of his
   lab's; the rest of phase 1 (Q1125, Q1126) built the same day, and
   several measures in one table, drawn, approved (Q1129–Q1132, every
-  recommendation) and built the same day.
+  recommendation) and built the same day; phase 2 (the Guides on the
+  engine, two things varied, the same subjects again, repeats inside
+  samples) started on 2026-12-09 (Q1139), its screens drawn and asked as
+  Q1146–Q1153.
   Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;

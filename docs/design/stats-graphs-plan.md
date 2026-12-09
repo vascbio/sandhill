@@ -1811,3 +1811,91 @@ Juanjose said to start phase 2 now (Q1139, 2026-12-09), with phase 1
 merged. As section 9 asks, its changed screens are drawn in light and
 dark and shown before anything is built; the build waits for his
 answers.
+
+### The changed screens (2026-12-09)
+
+Drawn in light and dark ([`phase2-drawings.html`](ui/stats-graphs/phase2-drawings.html),
+made by `ui/stats-graphs/phase2.py`; pictures `p2-*-light.png` and
+`p2-*-dark.png`) and asked on
+[`phase-2-page.html`](ui/stats-graphs/phase-2-page.html) in Chinese
+(Q1146 to Q1153). Nothing is built until Q1153 says so. Every study is
+made up, on human cells or people, and every number is worked out in
+`phase2.py`.
+
+- **`p2-image-compare`: the image Guide's Compare groups on the engine.**
+  LNCaP cells on coverslips, 4 a group, 6 fields each, Ki-67-positive
+  cells and AR in the nucleus. A bracket for each comparison (never the
+  overall ANOVA, Q1078), the project's colours and Options… under each
+  figure, the engine's sentences and column names, Holm's across every
+  comparison of both measures (Q1147), and Explore This Table beside the
+  files. The bar is the mean's 95% interval (Q1146).
+- **`p2-image-choose`: its Change…, with Q1078's four fixed.** Every pair
+  runs Tukey's; three groups or more can take Kruskal–Wallis then Dunn's
+  with Holm's (the smallest p with 4 coverslips a group, 0.003, said);
+  the mixed model is worked out with nlme and marked "Needs the
+  Statistics kit" until it is installed (Q1148); the image-only settings
+  stay, under For images.
+- **`p2-qpcr-compare`: RT-qPCR's Compare groups on the engine.** The
+  approved screen, with Dunnett's p worked out exactly, the engine's
+  column names (p (Dunnett's), p, 3 targets (Holm's)) and Explore This
+  Table. Western blot's Compare groups is the same code (Q1149).
+- **`p2-explore-from-guide`: Explore This Table, opened** (section 6,
+  Q1150). The Guide writes its samples as a table of several measures
+  (one row a sample, one column a target) into its results folder; a new
+  Explore session reads it, with What we know filled "from the RT-qPCR
+  Guide", the Guide's colours, a band saying the Guide's own result is
+  not touched, and Open the Guide. The same numbers as the Guide until
+  something is changed.
+- **`p2-two-way-table` and `p2-two-way-results`: two things varied.**
+  LNCaP and PC-3 (no androgen receptor) under the three treatments, 3
+  experiments, viable cells after 5 days. The layout card now picked; a
+  row for each cell line, a column for each treatment with its repeats
+  side by side; What we know names Rows and Columns; "What is each
+  repeat?" waits as always. The result: the interplay first, the
+  two-way ANOVA with the experiment as a block, then each treatment with
+  Vehicle inside each cell line (Dunnett's), Holm's across the cell lines
+  (Q1151); grouped dots with a bracket for each comparison.
+- **`p2-same-people`: the same people again, one value missing.** CRP of
+  6 people before knee surgery and on days 2 and 7, Person 4's day 7
+  missing: with the Statistics kit, a mixed model (each person's own
+  level, REML, nlme's degrees of freedom) keeps every value, replacing
+  phase 1's leaving the person out (Q1152). With every value there it
+  gives the blocked ANOVA's answer.
+- **`p2-repeats-question` and `p2-repeats-inside`: repeats inside
+  samples** (section 3's rule, no question). Rows whose names repeat (3
+  wells in each of 3 experiments) give what one row is a fourth answer, a
+  well of an experiment, guessed and waiting; the wells are averaged,
+  then the experiments compared inside each; the figure shows each well
+  faint behind its experiment; every well with the experiment as a
+  grouping (a mixed model) is behind Change….
+
+Not drawn: survival and nlme join the Statistics kit already on main
+(not a second kit, Q1084); the plot window's Save… and the other
+Guides' PDFs use Cairo's PDF when R has it, so Greek letters are kept;
+the gate.
+
+### What reading the code found (2026-12-09)
+
+Four things decide what the gate (Q1073, Q1085) can promise:
+
+1. **The image Guide's Holm's** adjusts each comparison across the
+   measures on its own (`ave(..., interaction(test, comparison))` in
+   `compare.R`): R1881 against Vehicle across the measures, then
+   enzalutamide against Vehicle. The engine, RT-qPCR and Explore adjust
+   every comparison together. The raw p and the intervals agree; the
+   adjusted p does not (in `p2-image-compare`, 0.0004 together against
+   0.0001 apart). Q1147.
+2. **The image Guide's mixed model** (behind Change…) runs on lme4 by
+   maximum likelihood with a normal approximation; nlme by REML with its
+   own degrees of freedom gives slightly larger p. The gate cannot cover
+   it either way. Q1148.
+3. **The image Guide's two-way ANOVA** (`group*second`, comparisons of
+   the groups averaged over the second factor) already runs, so it is
+   under the gate; its Dunnett's needs the general case when the cells
+   are uneven.
+4. **Western blot's blocks** may hold several samples of a group on one
+   blot. The exact Dunnett's (correlations λi·λj) holds for one-way
+   designs and complete blocks, not for those; there the engine keeps
+   today's seeded multivariate t, so its numbers stay as they are.
+   RT-qPCR's blocks hold one sample a group, so its Dunnett's becomes
+   exact. Q1149.
