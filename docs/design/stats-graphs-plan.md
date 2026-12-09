@@ -2160,3 +2160,26 @@ Each has a recommended choice, first.
 
 - **A (recommended): approve,** with the answers above.
 - B: change some first (say where).
+
+### Juanjose's answers to phase 3's screens (2026-12-09)
+
+Asked on `phase-3-page.html` as Q1174–Q1180. He took every
+recommendation and approved the six drawings:
+1. (Q1174) A curve whose end is not reached is fitted anyway, with a
+   warning saying how wide the guess is and Change… offering "Bottom fixed
+   at 0" and "Top fixed at 100"; Sandhill never fixes an end by itself.
+2. (Q1175) Two curves are compared from the experiments: each
+   experiment's IC50s, their ratio with its interval and p, paired when an
+   experiment held both.
+3. (Q1176) Two measures of the same people or samples give both: the
+   line's slope with its interval and band, and Pearson's r with its
+   interval; Spearman's in Change….
+4. (Q1177) A standard curve's line is suggested from the standards: four
+   numbers when they make an S on the tenfold axis, a straight line when
+   they lie on one, saying why.
+5. (Q1178) A sample outside the standards is not read off; it is said as
+   below the lowest or above the highest (dilute more), never as 0.
+6. (Q1179) Each standard is read back from the curve, with a warning when
+   one is outside 80 to 120% of what it is (75 to 125% at the lowest).
+7. (Q1180) Approved: phase 3 is built from the six drawings and these
+   answers.

@@ -1706,3 +1706,18 @@ test chosen from the design, a figure with its marks).
   matched table with a gap then uses the mixed model and every value
   counts; without the kit it tests only the complete experiments, as
   Q1102 said, and offers the kit. Changed on 2026-12-09.
+- Phase 3's screens, X and Y (Juanjose, 2026-12-09, Q1173–Q1180, as drawn
+  in `docs/design/ui/stats-graphs/p3-*.png`): a curve whose end is not
+  reached is fitted anyway, with a warning saying how wide the guess is
+  and Change… offering the bottom fixed at 0 or the top at 100; Sandhill
+  never fixes an end by itself (Q1174). Two curves are compared from the
+  experiments: each experiment's IC50s, their ratio with its interval
+  and p, paired when an experiment held both (Q1175). Two measures of
+  the same people or samples give the line (slope, interval, band) and
+  Pearson's r with its interval together, Spearman's in Change… (Q1176).
+  A standard curve's line is suggested from the standards: four numbers
+  for an S on the tenfold axis, a straight line when they lie on one
+  (Q1177). A sample outside the standards is not read off; it is said as
+  below or above, never 0 (Q1178). Each standard is read back from the
+  curve, with a warning outside 80 to 120% of what it is (75 to 125% at
+  the lowest) (Q1179).
