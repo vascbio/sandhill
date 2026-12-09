@@ -24,6 +24,7 @@ pub mod outputs;
 pub(crate) mod plan;
 pub(crate) mod quality;
 pub mod run;
+mod scratch;
 mod state;
 pub(crate) mod storage;
 

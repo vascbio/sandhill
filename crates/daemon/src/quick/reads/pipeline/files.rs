@@ -437,7 +437,7 @@ pub(crate) fn script(inputs: &Inputs) -> String {
                         inputs.container.profile()
                     )
                 },
-                |images| quote(&images.join(format!(".{}-scratch", inputs.container.profile()))),
+                |images| quote(&super::scratch::folder(images, inputs.container)),
             );
             let _ = write!(
                 text,

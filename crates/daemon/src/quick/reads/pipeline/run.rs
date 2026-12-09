@@ -323,8 +323,13 @@ pub fn worker(project: &Path, record: &Path, resume: bool) -> Result<()> {
     }
     let _lock = try_lock(project)?;
     let mut work = work(project)?;
+    let scratch = super::scratch::hold(work.images.as_deref(), work.container.kind);
     let result = prepare_and_run(project, record, &mut work, resume, &STOP);
     finish(project, &work, result.as_ref().err(), &STOP);
+    // Apptainer's leftover layers, however the run ended (Q1108).
+    if let Some(scratch) = scratch {
+        scratch.clear();
+    }
     save_notice(project);
     if STOP.load(Ordering::Relaxed) {
         // The job host reports the same stopped exit as for other jobs.

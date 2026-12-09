@@ -1840,7 +1840,9 @@ it), `options`, `device_cores`, `memory_bytes`, `minimum_cores` (16),
   `images_folder` (null with Docker), `fetched` and `scratch_bytes`:
   Apptainer's cache and working files while it converts Docker-address
   images, kept beside the images and counted on their disk (1.6 times
-  the images not yet there; 0 with Docker).
+  the images not yet there; 0 with Docker). The run clears them when it
+  ends, unless another run sharing the images folder still holds it
+  (`.in-use` beside them); that run clears them when it ends.
 - `reference` has `reference` (organism, release, genome, origin),
   `folder` (the release folder), `files` (genome FASTA and GTF, with
   `ready`), `download_bytes`, `copy_bytes`, `gencode` and `star_index`:
