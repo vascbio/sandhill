@@ -56,16 +56,24 @@ const EXPERIMENT: &[&str] = &[
 
 /// A Cq column named for its gene: `Cq_36B4`, `Ct GAPDH`, `GAPDH Cq`.
 pub(crate) fn cq_target(name: &str) -> Option<String> {
+    const WORDS: [&str; 4] = ["cq", "ct", "cт", "cp"];
     let name = name.trim();
     let lower = name.to_lowercase();
     let seps = [' ', '_', '-', '.', ':', '('];
-    for word in ["cq", "ct", "cт", "cp"] {
+    // A gene, never a number, nor another Cq word: "Cp-CT" could be either
+    // end, so it names no gene for sure and the person chooses.
+    let gene = |rest: &str| {
+        !rest.is_empty()
+            && !rest.bytes().all(|b| b.is_ascii_digit())
+            && !WORDS.contains(&rest.to_lowercase().as_str())
+    };
+    for word in WORDS {
         if let Some(rest) = lower.strip_prefix(word)
             && rest.starts_with(seps)
         {
             let rest = name[name.len() - rest.len()..]
                 .trim_matches(|c: char| seps.contains(&c) || c == ')');
-            if !rest.is_empty() && !rest.bytes().all(|b| b.is_ascii_digit()) {
+            if gene(rest) {
                 return Some(rest.to_string());
             }
         }
@@ -73,7 +81,7 @@ pub(crate) fn cq_target(name: &str) -> Option<String> {
             && rest.ends_with(seps)
         {
             let rest = name[..rest.len()].trim_matches(|c: char| seps.contains(&c));
-            if !rest.is_empty() && !rest.bytes().all(|b| b.is_ascii_digit()) {
+            if gene(rest) {
                 return Some(rest.to_string());
             }
         }

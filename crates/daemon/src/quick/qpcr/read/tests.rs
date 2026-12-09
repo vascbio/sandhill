@@ -927,7 +927,9 @@ proptest! {
     }
 
     /// A Cq column named for its gene gives that gene, whatever its case;
-    /// a Cq column with only a number after it gives none.
+    /// a Cq column with only a number after it gives none. A gene named
+    /// like a Cq word makes the column ambiguous (see
+    /// `a_column_of_two_cq_words_names_no_gene`).
     #[test]
     fn a_cq_column_named_for_its_gene_gives_the_gene(
         word in "(Cq|CT|Ct|cq|Cp)",
@@ -935,10 +937,20 @@ proptest! {
         gene in "[A-Za-z][A-Za-z0-9]{1,7}",
         n in 0u32..100,
     ) {
+        prop_assume!(!["cq", "ct", "cp"].contains(&gene.to_lowercase().as_str()));
         prop_assert_eq!(table::cq_target(&format!("{word}{sep}{gene}")), Some(gene.clone()));
         prop_assert_eq!(table::cq_target(&format!("{gene}{sep}{word}")), Some(gene));
         prop_assert_eq!(table::cq_target(&format!("{word}{sep}{n}")), None);
     }
+}
+
+/// The property test's counterexample (2026-12-09): "Cp-CT" could be gene
+/// CT's Cp or gene Cp's Ct, so it names no gene and the person chooses.
+#[test]
+fn a_column_of_two_cq_words_names_no_gene() {
+    assert_eq!(table::cq_target("Cp-CT"), None);
+    assert_eq!(table::cq_target("Ct_Cq"), None);
+    assert_eq!(table::cq_target("Cq_CP3"), Some("CP3".into()));
 }
 
 #[test]
