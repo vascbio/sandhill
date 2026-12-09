@@ -588,6 +588,80 @@
    ]
   },
   {
+   "id": "chosen-pairs-holm-recovery",
+   "what": "one-way ANOVA, then two chosen pairs with Holm's",
+   "phase": 1,
+   "source": "Worked out on 2026-12-09 in a temporary R 4.6.2 with nothing but R's own stats, independent of the engine: pairwise.t.test(value, group, pool.sd = TRUE, p.adjust.method = \"none\") for the two chosen pairs, then p.adjust() (Holm's, Bonferroni's) or 1 - (1 - p)^2 (Šídák's); the differences and their 95% intervals from the pooled SD of lm(value ~ group), on 37 degrees of freedom. The intervals are each pair's own, not adjusted.",
+   "data_about": "minutes to recover after surgery by blanket, b0 the standard; multcomp's recovery",
+   "licence": "multcomp, GPL-2",
+   "data": {
+    "value": [15, 13, 12, 16, 16, 17, 13, 13, 16, 17, 17, 19, 17, 15, 13, 12, 16, 10, 17, 12, 13, 16, 9, 5, 8, 9, 14, 16, 16, 12, 7, 12, 13, 13, 9, 16, 13, 18, 13, 12, 13],
+    "group": ["b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b1", "b1", "b1", "b2", "b2", "b2", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3"]
+   },
+   "design": {
+    "groups": ["b0", "b1", "b2", "b3"],
+    "compare": "pairs",
+    "pairs": [["b0", "b1"], ["b2", "b3"]],
+    "correction": "holm"
+   },
+   "answers": [
+    {"row": "b1 - b0", "field": "estimate", "printed": "-2.13333333333333", "tolerance": 5e-10},
+    {"row": "b3 - b2", "field": "estimate", "printed": "5.8", "tolerance": 5e-10},
+    {"row": "b1 - b0", "field": "ci_low", "printed": "-5.38291408018853", "tolerance": 5e-10},
+    {"row": "b1 - b0", "field": "ci_high", "printed": "1.11624741352186", "tolerance": 5e-10},
+    {"row": "b3 - b2", "field": "ci_low", "printed": "2.48052780041394", "tolerance": 5e-10},
+    {"row": "b3 - b2", "field": "ci_high", "printed": "9.11947219958605", "tolerance": 5e-10},
+    {"row": "b1 - b0", "field": "p", "printed": "0.191598729487478", "tolerance": 5e-10},
+    {"row": "b3 - b2", "field": "p", "printed": "0.00109899671640672", "tolerance": 5e-13},
+    {"row": "b1 - b0", "field": "p_adjusted", "printed": "0.191598729487478", "tolerance": 5e-10},
+    {"row": "b3 - b2", "field": "p_adjusted", "printed": "0.00219799343281343", "tolerance": 5e-13}
+   ]
+  },
+  {
+   "id": "chosen-pairs-bonferroni-recovery",
+   "what": "two chosen pairs with Bonferroni's",
+   "phase": 1,
+   "source": "Worked out on 2026-12-09 in a temporary R 4.6.2 with nothing but R's own stats, independent of the engine: pairwise.t.test(value, group, pool.sd = TRUE, p.adjust.method = \"none\") for the two chosen pairs, then p.adjust() (Holm's, Bonferroni's) or 1 - (1 - p)^2 (Šídák's); the differences and their 95% intervals from the pooled SD of lm(value ~ group), on 37 degrees of freedom. The intervals are each pair's own, not adjusted.",
+   "data_about": "minutes to recover after surgery by blanket, b0 the standard; multcomp's recovery",
+   "licence": "multcomp, GPL-2",
+   "data": {
+    "value": [15, 13, 12, 16, 16, 17, 13, 13, 16, 17, 17, 19, 17, 15, 13, 12, 16, 10, 17, 12, 13, 16, 9, 5, 8, 9, 14, 16, 16, 12, 7, 12, 13, 13, 9, 16, 13, 18, 13, 12, 13],
+    "group": ["b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b1", "b1", "b1", "b2", "b2", "b2", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3"]
+   },
+   "design": {
+    "groups": ["b0", "b1", "b2", "b3"],
+    "compare": "pairs",
+    "pairs": [["b0", "b1"], ["b2", "b3"]],
+    "correction": "bonferroni"
+   },
+   "answers": [
+    {"row": "b1 - b0", "field": "p_adjusted", "printed": "0.383197458974955", "tolerance": 5e-10},
+    {"row": "b3 - b2", "field": "p_adjusted", "printed": "0.00219799343281343", "tolerance": 5e-13}
+   ]
+  },
+  {
+   "id": "chosen-pairs-sidak-recovery",
+   "what": "two chosen pairs with Šídák's",
+   "phase": 1,
+   "source": "Worked out on 2026-12-09 in a temporary R 4.6.2 with nothing but R's own stats, independent of the engine: pairwise.t.test(value, group, pool.sd = TRUE, p.adjust.method = \"none\") for the two chosen pairs, then p.adjust() (Holm's, Bonferroni's) or 1 - (1 - p)^2 (Šídák's); the differences and their 95% intervals from the pooled SD of lm(value ~ group), on 37 degrees of freedom. The intervals are each pair's own, not adjusted.",
+   "data_about": "minutes to recover after surgery by blanket, b0 the standard; multcomp's recovery",
+   "licence": "multcomp, GPL-2",
+   "data": {
+    "value": [15, 13, 12, 16, 16, 17, 13, 13, 16, 17, 17, 19, 17, 15, 13, 12, 16, 10, 17, 12, 13, 16, 9, 5, 8, 9, 14, 16, 16, 12, 7, 12, 13, 13, 9, 16, 13, 18, 13, 12, 13],
+    "group": ["b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b0", "b1", "b1", "b1", "b2", "b2", "b2", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3", "b3"]
+   },
+   "design": {
+    "groups": ["b0", "b1", "b2", "b3"],
+    "compare": "pairs",
+    "pairs": [["b0", "b1"], ["b2", "b3"]],
+    "correction": "sidak"
+   },
+   "answers": [
+    {"row": "b1 - b0", "field": "p_adjusted", "printed": "0.34648738583374", "tolerance": 5e-10},
+    {"row": "b3 - b2", "field": "p_adjusted", "printed": "0.0021967856390307", "tolerance": 5e-13}
+   ]
+  },
+  {
    "id": "spread-limit-hartley",
    "what": "the limit for the warning that groups do not vary alike (Q1086): the largest of k sample variances over the smallest, each on df degrees of freedom, at 95%",
    "phase": 1,
