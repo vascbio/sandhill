@@ -1097,6 +1097,31 @@ fn a_table_of_several_measures_shows_as_drawn() {
     );
 }
 
+/// A table a Guide's Explore This Table opened (Q1150) says where it came
+/// from, that the Guide's own result is not touched, and opens the Guide.
+#[test]
+fn a_table_from_a_guide_says_so_and_opens_the_guide() {
+    let (grid, mut f) = cytokines(true);
+    f.from_guide = Some(sandhill_proto::FromGuide {
+        guide: "image".into(),
+        project: "Prostate IF".into(),
+        folder: "/projects/prostate-if".into(),
+    });
+    let mut d = read_in(f);
+    d.file = "explore.tsv".into();
+    let shown = texts(Drawn::new(d, grid));
+    for want in [
+        "From Prostate IF · Compare groups",
+        "The Guide’s samples, one column for each measure, read from explore.tsv. What you change here stays here: the Guide’s own result is not touched.",
+        "Open the Guide",
+        "Your numbers",
+    ] {
+        has(&shown, want);
+    }
+    let (grid, f) = cytokines(true);
+    lacks(&texts(Drawn::new(read_in(f), grid)), "Open the Guide");
+}
+
 #[test]
 fn several_measures_results_show_a_panel_each_and_one_table() {
     let (grid, f) = cytokines(true);

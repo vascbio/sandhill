@@ -72,6 +72,22 @@ thread_local! {
     /// first table yet.
     static PENDING_NEW_TABLE: RefCell<std::collections::HashSet<String>> =
         RefCell::new(std::collections::HashSet::new());
+    /// Sessions started by a Guide's Explore This Table (Q1150): their
+    /// folder → the table's file name and the design the Guide filled in.
+    static PENDING_GUIDE: RefCell<HashMap<String, (String, sandhill_proto::MeasureFacts)>> =
+        RefCell::new(HashMap::new());
+}
+
+/// The design a Guide's Explore This Table left for `folder`'s session,
+/// taken once: the table's file name and its facts.
+pub fn take_pending_guide(folder: &str) -> Option<(String, sandhill_proto::MeasureFacts)> {
+    PENDING_GUIDE.with(|p| p.borrow_mut().remove(folder))
+}
+
+/// Holds the design a Guide's Explore This Table filled in, until the
+/// session's project opens (`Workbench::explore_from_guide`).
+pub fn hold_guide(folder: String, file: String, facts: sandhill_proto::MeasureFacts) {
+    PENDING_GUIDE.with(|p| p.borrow_mut().insert(folder, (file, facts)));
 }
 
 /// Whether `folder`'s session was started by New Table…, taken once.

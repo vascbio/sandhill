@@ -61,25 +61,44 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
             p.warn,
         ));
     }
-    card = card.child(fact(
-        wb,
-        q,
-        Item::Kind,
-        "Table",
-        table.kind.usable().map(|_| {
-            // Several measures say so (`p1b-measures-table`).
-            match table.measure.as_ref() {
-                Some(m) if m.several.is_some() => (
-                    "Measurements by group, a column for each measure".to_string(),
-                    QuickFrom::Found,
-                ),
-                Some(m) if m.two_way.is_some() => {
-                    ("Two things varied".to_string(), QuickFrom::Found)
+    // A table a Guide's Explore This Table opened says so (Q1150).
+    let guide = table
+        .measure
+        .as_ref()
+        .and_then(|m| m.from_guide.as_ref())
+        .filter(|_| table.measure.as_ref().is_some_and(|m| m.several.is_some()));
+    if let Some(g) = guide {
+        card = card.child(fact_said(
+            wb,
+            q,
+            Item::Kind,
+            "Table",
+            Some((
+                "Measurements by group, a column for each measure".to_string(),
+                format!("from the {} Guide", g.guide),
+            )),
+        ));
+    } else {
+        card = card.child(fact(
+            wb,
+            q,
+            Item::Kind,
+            "Table",
+            table.kind.usable().map(|_| {
+                // Several measures say so (`p1b-measures-table`).
+                match table.measure.as_ref() {
+                    Some(m) if m.several.is_some() => (
+                        "Measurements by group, a column for each measure".to_string(),
+                        QuickFrom::Found,
+                    ),
+                    Some(m) if m.two_way.is_some() => {
+                        ("Two things varied".to_string(), QuickFrom::Found)
+                    }
+                    _ => (kind_label(kind).to_string(), table.kind.from),
                 }
-                _ => (kind_label(kind).to_string(), table.kind.from),
-            }
-        }),
-    ));
+            }),
+        ));
+    }
     let column = |known: &Option<Known<String>>| {
         known
             .as_ref()
@@ -709,6 +728,74 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
     let groups = m.groups.value.clone();
     let known = !groups.is_empty();
     let several = m.several.as_ref();
+    // Opened by a Guide's Explore This Table (`p2-explore-from-guide`,
+    // Q1150): the design is the Guide's, and each fact says so.
+    if let (Some(g), Some(s)) = (m.from_guide.as_ref(), several) {
+        let from = format!("from the {} Guide", g.guide);
+        let mut card = card
+            .child(fact_said(
+                wb,
+                q,
+                Item::Groups,
+                "Groups",
+                known.then(|| (groups.join(", "), from.clone())),
+            ))
+            .child(fact_said(
+                wb,
+                q,
+                Item::Groups,
+                "Measures",
+                Some((s.measures.join(", "), from.clone())),
+            ))
+            .child(fact_said(
+                wb,
+                q,
+                Item::OneRow,
+                "One row is",
+                m.one_row_is.as_ref().map(|k| {
+                    (
+                        match (k.value, s.block_column.as_ref()) {
+                            (sandhill_proto::OneRowIs::Experiment, Some(b)) => {
+                                format!("One sample; {b} says which experiment")
+                            }
+                            _ => "A separate sample each time".to_string(),
+                        },
+                        from.clone(),
+                    )
+                }),
+            ));
+        if known && let Some(control) = crate::quick::measure::spec::control(m, &groups) {
+            card = card.child(fact_said(
+                wb,
+                q,
+                Item::Control,
+                "Compare with",
+                Some((control, from.clone())),
+            ));
+        }
+        card = card.child(fact_said(
+            wb,
+            q,
+            Item::Measured,
+            "Values",
+            words::values_label(m).map(|v| (v, from.clone())),
+        ));
+        return card.child(fact_said(
+            wb,
+            q,
+            Item::CompareAs,
+            "Compare as",
+            Some((
+                match m.compare_as {
+                    sandhill_proto::CompareAs::Ratios => "Ratios".to_string(),
+                    sandhill_proto::CompareAs::Differences => {
+                        "Differences, as measured".to_string()
+                    }
+                },
+                from,
+            )),
+        ));
+    }
     // Two things varied (`p2-two-way-table`): the rows' and the columns'
     // things, and what each repeat is.
     if let Some(tw) = m.two_way.as_ref() {

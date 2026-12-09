@@ -1035,8 +1035,8 @@ fn plan() -> super::super::facts::ComparisonPlan {
             {"id": "brightness_1", "label": "CD31 brightness of CD31+ cells", "selected": false, "requires_confirmation": true,
              "reason": "CD31’s detector gain followed the groups (640 V in N, 700 V in T), so its brightness can’t be compared."},
         ],
-        "r_packages": ["ggplot2", "PubOmixR", "emmeans", "multcomp"],
-        "mixed_model_packages": ["lme4"],
+        "r_packages": ["ggplot2", "PubOmixR"],
+        "mixed_model_packages": ["nlme"],
     }))
     .unwrap()
 }
@@ -1059,7 +1059,7 @@ fn compare_groups_unticks_brightness_and_asks_to_test_anyway() {
         "CD31+ cells, share of cells",
         "CD31 brightness of CD31+ cells",
         "Test Anyway…",
-        "Runs in this analysis’s R with ggplot2, PubOmixR, emmeans and multcomp.",
+        "Runs in this analysis’s R with ggplot2 and PubOmixR.",
         "What this step makes",
         "Compares 1 measure in 0 samples.",
         "Compare Groups",
@@ -1119,12 +1119,11 @@ fn change_sets_the_adjustment_and_says_so() {
     assert_eq!(plan().defaults.min_cells, 100);
 }
 
-/// Three groups: the words say what `compare.R` runs (question 1078):
-/// Dunnett's against the first group in the samples' order, never
-/// Tukey's; no rank test, which can't run for three; and the bracket's p
-/// is the overall test's.
+/// Three groups on the engine (phase 2, question 1078): Dunnett's against
+/// the first group in the samples' order, or every pair as Tukey's; the
+/// rank test is Kruskal–Wallis then Dunn's; the mixed model is nlme's.
 #[test]
-fn three_groups_say_dunnett_and_offer_no_rank_test() {
+fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
     let mut i = imaging();
     i.samples = sandhill_proto::ImageSamples {
         unit: Some(sandhill_proto::ImageSampleUnit::Person),
@@ -1149,7 +1148,7 @@ fn three_groups_say_dunnett_and_offer_no_rank_test() {
         table: None,
     };
     let texts = draw_with(
-        i,
+        i.clone(),
         compared_ready(),
         GuidedStepId::CompareGroups,
         |g: &mut ImagesGuide| {
@@ -1161,14 +1160,48 @@ fn three_groups_say_dunnett_and_offer_no_rank_test() {
     for want in [
         "Compares 3 groups (Enzalutamide, R1881, Vehicle) in 4 samples. A one-way ANOVA runs, then Dunnett’s test of each group against Vehicle, the first in Your samples.",
         "One-way ANOVA, then Dunnett’s",
-        "A rank test runs only for two groups here. Every field: a mixed model with the sample as a group, which needs lme4.",
-        "Holm’s adjustment across the 1 measure ticked. Every measure is also in the tables, ticked or not. Every field with the sample as a group is in Change….",
+        "Rank test (Kruskal–Wallis)",
+        "Rank test: Kruskal–Wallis then Dunn’s test (Friedman’s for pairs), each with Holm’s; with few samples it can’t reach small p-values. Every field: a mixed model with the sample as a group, worked out with nlme from the Statistics kit.",
+        "Each group with Vehicle",
+        "Every pair (Tukey’s)",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
-    for gone in ["Rank test", "Tukey", "Kruskal"] {
-        assert!(!texts.iter().any(|t| t.contains(gone)), "{gone}: {texts:?}");
-    }
+    assert!(!texts.iter().any(|t| t.contains("lme4")), "{texts:?}");
+    // Every pair chosen: the words say Tukey's.
+    let texts = draw_with(
+        i.clone(),
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            g.cells.every_pair = true;
+        },
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("then Tukey’s test of every pair")),
+        "{texts:?}"
+    );
+    // The rank test with three groups: Kruskal–Wallis, then Dunn's.
+    let texts = draw_with(
+        i,
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            g.cells.test = sandhill_proto::ImageGroupTest::RankSum;
+        },
+    );
+    assert!(
+        texts.iter().any(|t| t.contains(
+            "The Kruskal–Wallis test runs, then each group against Vehicle by Dunn’s test with Holm’s adjustment."
+        )),
+        "{texts:?}"
+    );
 }
 
 /// Save for QuPath starts with cells ticked only once cells were found, and
@@ -1333,6 +1366,51 @@ fn compared_groups_show_each_result_with_its_bleed_through() {
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+}
+
+/// Phase 2 on the engine: each measure's comparisons read as one line
+/// (the overall test stays in Comparisons), no note about the bracket's p,
+/// and Explore This Table once the samples' table was written (Q1150).
+#[test]
+fn compared_three_groups_read_one_line_a_measure_and_explore() {
+    let i = imaging();
+    let mut a = compared_ready();
+    let s = step(&mut a, GuidedStepId::CompareGroups);
+    s.status = GuidedStatus::Done;
+    s.facts = json!({
+        "tests": [
+            {"label": "CD31+ cells", "test": "One-way ANOVA", "comparison": "", "p_value": 0.002,
+             "sentence": "CD31+ cells: the groups differ (one-way ANOVA p = 0.002).", "measure": "positive_1"},
+            {"label": "CD31+ cells", "test": "Dunnett's", "comparison": "B vs A", "p_value": 0.01, "p_holm": 0.02,
+             "sentence": "CD31+ cells: B is 6 percentage points above A (95% interval 2 to 10; p = 0.02).", "measure": "positive_1"},
+            {"label": "CD31+ cells", "test": "Dunnett's", "comparison": "C vs A", "p_value": 0.4, "p_holm": 0.4,
+             "sentence": "CD31+ cells: C is 1 percentage point above A (95% interval -3 to 5; p = 0.4).", "measure": "positive_1"},
+        ],
+        "samples_table": "results/tables/image-compare-1/samples.csv",
+        "explore_table": "results/tables/image-compare-1/explore.tsv",
+        "selected_measures": ["positive_1"],
+        "comparison": {"test": "automatic", "adjustment": "holm", "min_fields": 2, "min_cells": 100},
+    });
+    let texts = draw(i, a, GuidedStepId::CompareGroups);
+    assert!(
+        texts.iter().any(|t| t
+            == "B is 6 percentage points above A (95% interval 2 to 10; p = 0.02). C is 1 percentage point above A (95% interval -3 to 5; p = 0.4)."),
+        "{texts:?}"
+    );
+    assert_eq!(
+        texts.iter().filter(|t| *t == "CD31+ cells:").count(),
+        1,
+        "{texts:?}"
+    );
+    assert!(
+        !texts.iter().any(|t| t.contains("the groups differ")),
+        "{texts:?}"
+    );
+    assert!(
+        !texts.iter().any(|t| t.contains("over its bracket")),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|t| t == "Explore This Table"), "{texts:?}");
 }
 
 #[test]

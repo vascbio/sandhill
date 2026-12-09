@@ -608,6 +608,33 @@ impl Workbench {
         self.measure_settled(false);
     }
 
+    /// A Guide's Explore This Table (phase 2, Q1150): a new Explore session
+    /// reads the table the Guide wrote (`table`, its full path), its design
+    /// filled in from the Guide; the Guide's own result is not touched.
+    pub fn explore_from_guide(&self, table: String, facts: MeasureFacts) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let started = daemon.call::<String>(Call::QuickStart {
+            tables: vec![table.clone()],
+            new_table: false,
+        });
+        let file = table.rsplit('/').next().unwrap_or(&table).to_string();
+        let wb = self.clone();
+        self.task(async move {
+            match started.await {
+                Ok(folder) => {
+                    let folder = std::fs::canonicalize(&folder)
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .unwrap_or(folder);
+                    crate::quick::welcome::hold_guide(folder.clone(), file, facts);
+                    crate::shell::open_project(sandhill_link::LOCAL, &folder);
+                }
+                Err(err) => wb.quick_fail(&format!("Explore This Table couldn't start: {err:#}")),
+            }
+        });
+    }
+
     /// Two things varied: what each repeat is, answered (or the guess
     /// confirmed).
     pub fn measure_each_repeat(&self, answer: sandhill_proto::RepeatIs) {

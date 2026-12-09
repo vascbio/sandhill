@@ -380,6 +380,21 @@ impl Workbench {
             if crate::quick::welcome::take_pending_new_table(&project) {
                 wb.quick_new_table();
             }
+            // A session a Guide's Explore This Table started: its table is
+            // measurements by group with the Guide's design (Q1150).
+            if let Some((file, facts)) = crate::quick::welcome::take_pending_guide(&project) {
+                wb.update_quick(|q| {
+                    if let Some(t) = q.card.tables.iter_mut().find(|t| t.file.ends_with(&file)) {
+                        t.kind = sandhill_proto::Known::told(
+                            sandhill_proto::QuickTableKind::Measurements,
+                        );
+                        t.question = None;
+                        t.measure = Some(facts);
+                        q.shown = Some(t.name.clone());
+                    }
+                });
+                wb.quick_save_card();
+            }
             // A guided analysis's record, and where its linked inputs are.
             if let Some(analysis) = analysis {
                 let atac = analysis.as_ref().is_ok_and(no_r_yet);

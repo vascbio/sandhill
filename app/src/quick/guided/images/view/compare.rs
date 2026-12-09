@@ -138,9 +138,23 @@ fn control_group(page: &Page) -> Option<String> {
 
 /// "Dunnett’s test of each group against Vehicle".
 fn dunnett_words(page: &Page) -> String {
+    if page.g.cells.every_pair {
+        return "Tukey’s test of every pair".to_string();
+    }
     match control_group(page) {
         Some(g) => format!("Dunnett’s test of each group against {g}, the first in Your samples"),
         None => "Dunnett’s test of each group against the first in Your samples".to_string(),
+    }
+}
+
+/// "each group against Vehicle", or "every pair".
+fn against_words(page: &Page) -> String {
+    if page.g.cells.every_pair {
+        return "every pair".to_string();
+    }
+    match control_group(page) {
+        Some(g) => format!("each group against {g}"),
+        None => "each group against the first".to_string(),
     }
 }
 
@@ -166,14 +180,18 @@ pub fn test_sentence(page: &Page, test: ImageGroupTest) -> String {
             "Wilcoxon’s signed-rank test runs on the pairs.".to_string()
         }
         (ImageGroupTest::RankSum, 2, None) => "The Mann–Whitney test runs.".to_string(),
-        // The daemon refuses a rank test for more than two groups, and
-        // `compare.R` has no Kruskal–Wallis yet (question 1078).
-        (ImageGroupTest::RankSum, _, _) => {
-            "A rank test runs only for two groups here: choose the ANOVA in Change… to compare these."
-                .to_string()
-        }
+        // Three groups or more (Q1078, the engine): Kruskal–Wallis, or
+        // Friedman's with pairs, then each pair with Holm's.
+        (ImageGroupTest::RankSum, _, Some(f)) => format!(
+            "Friedman’s test runs, then {} by the ranks inside each {f}, with Holm’s adjustment.",
+            against_words(page)
+        ),
+        (ImageGroupTest::RankSum, _, None) => format!(
+            "The Kruskal–Wallis test runs, then {} by Dunn’s test with Holm’s adjustment.",
+            against_words(page)
+        ),
         (ImageGroupTest::MixedModel, _, _) => {
-            "Every field is kept, with the sample as a group: a mixed model.".to_string()
+            "Every field is kept, with the sample as a group: a mixed model, worked out with nlme from the Statistics kit.".to_string()
         }
         (_, 2, Some(f)) => format!(
             "Each {}’s samples are a pair ({f}, from Your samples), so the paired t-test runs.",
@@ -533,9 +551,15 @@ fn change(page: &Page, a: &Actions) -> View {
         (_, true) => "Blocked ANOVA, then Dunnett’s",
         _ => "One-way ANOVA, then Dunnett’s",
     };
-    // A rank test runs only for two groups today (question 1078): it
-    // isn't offered once there are three or more.
+    // The engine (phase 2, Q1078): a rank test for any number of groups,
+    // and every pair as Tukey's.
     let two = names.len() < 3;
+    let control = control_group(page).unwrap_or_else(|| "the first group".into());
+    let every = |on: bool| {
+        a.cells
+            .act(move |wb| wb.guide.images.update(|g| g.cells.every_pair = on))
+    };
+    let (each_with, every_pair) = (every(false), every(true));
     let pick = |t: ImageGroupTest| {
         a.cells
             .act(move |wb| wb.guide.images.update(|g| g.cells.test = t))
@@ -596,9 +620,11 @@ fn change(page: &Page, a: &Actions) -> View {
             row()
                 .child(t("Test").w(px(160.0)).flex_none())
                 .child(pill(auto, c.test == ImageGroupTest::Automatic, move || pa()))
-                .children(two.then(|| {
-                    pill("Rank test", c.test == ImageGroupTest::RankSum, move || pr())
-                }))
+                .child(pill(
+                    if two { "Rank test" } else { "Rank test (Kruskal–Wallis)" },
+                    c.test == ImageGroupTest::RankSum,
+                    move || pr(),
+                ))
                 .child(pill(
                     "Every field, sample as a group",
                     c.test == ImageGroupTest::MixedModel,
@@ -609,15 +635,25 @@ fn change(page: &Page, a: &Actions) -> View {
             row().child(view().w(px(160.0)).flex_none()).child(
                 line(
                     if two {
-                        "Rank test: Wilcoxon’s for pairs, Mann–Whitney for two unpaired groups; with few samples it can’t reach small p-values. Every field: a mixed model with the sample as a group, which needs lme4."
+                        "Rank test: Wilcoxon’s for pairs, Mann–Whitney for two unpaired groups; with few samples it can’t reach small p-values. Every field: a mixed model with the sample as a group, worked out with nlme from the Statistics kit."
                     } else {
-                        "A rank test runs only for two groups here. Every field: a mixed model with the sample as a group, which needs lme4."
+                        "Rank test: Kruskal–Wallis then Dunn’s test (Friedman’s for pairs), each with Holm’s; with few samples it can’t reach small p-values. Every field: a mixed model with the sample as a group, worked out with nlme from the Statistics kit."
                     },
                     p.muted,
                 )
                 .max_w(px(540.0)),
             ),
         )
+        .children((!two).then(|| {
+            row()
+                .child(t("Compare").w(px(160.0)).flex_none())
+                .child(pill(
+                    &format!("Each group with {control}"),
+                    !c.every_pair,
+                    move || each_with(),
+                ))
+                .child(pill("Every pair (Tukey’s)", c.every_pair, move || every_pair()))
+        }))
         .child(
             row()
                 .child(t("Adjust across measures").w(px(160.0)).flex_none())
@@ -697,7 +733,26 @@ fn results(
     head: View,
 ) -> View {
     let mut res = column().gap(px(look::GAP_8));
+    // One line for each measure (the engine's words, phase 2): its
+    // comparisons' sentences together, the overall test left to the
+    // comparisons table; a test without comparisons keeps its own.
+    let mut lines: Vec<TestRow> = Vec::new();
     for test in &done.tests {
+        let comparison = !test.comparison.trim().is_empty() && test.test != "Two-way ANOVA";
+        if let Some(last) = lines.iter_mut().find(|l| l.label == test.label) {
+            if comparison {
+                if last.comparison.is_empty() {
+                    *last = test.clone();
+                } else {
+                    last.sentence = format!("{} {}", sentence(last), sentence(test));
+                    last.label = test.label.clone();
+                }
+            }
+            continue;
+        }
+        lines.push(test.clone());
+    }
+    for test in &lines {
         // A long name (a region's measure) on its own line, so its
         // sentence keeps the width.
         let head = bold(format!("{}:", test.label));
@@ -741,21 +796,46 @@ fn results(
             .map(|f| a.cells.figure(GuidedStepId::CompareGroups, f))
             .collect();
         if !plots.is_empty() {
+            // The engine draws a bracket for each comparison (Q1078).
             res = res.child(plot_grid(plots));
-            // `compare.R` draws one bracket from the first group to the
-            // last with the overall test's p (question 1078); a figure of
-            // two regions within samples carries the paired test's.
-            if groups(page).1.len() >= 3 {
-                let against = control_group(page).unwrap_or_else(|| "the first group".to_string());
-                res = res.child(
-                    muted(format!(
-                        "Where a figure shows three groups or more, the p over its bracket is the overall test’s (does any group differ?), not a comparison of the first group with the last. Each group against {against} is in the sentences above and in Comparisons."
-                    ))
-                    .max_w(px(WIDE))
-                    .test_id("compare-bracket-note"),
-                );
-            }
         }
+    }
+    // Explore This Table (Q1150): the samples in a new Explore session,
+    // the design filled in from this Guide; this step's result stays.
+    if let Some(table) = done.explore_table.clone() {
+        let paired = page.imaging.samples.batch_factor.is_some();
+        let control = control_group(page);
+        let explore = a.cells.act(move |wb| {
+            let Some(project) = wb.project_path() else {
+                return;
+            };
+            let name = project.rsplit('/').next().unwrap_or(&project).to_string();
+            let mut facts = sandhill_proto::MeasureFacts::new(Vec::new(), true, false);
+            facts.one_row_is = Some(sandhill_proto::Known::told(if paired {
+                sandhill_proto::OneRowIs::Experiment
+            } else {
+                sandhill_proto::OneRowIs::Sample
+            }));
+            facts.control = control.clone().map(sandhill_proto::Known::told);
+            facts.from_guide = Some(sandhill_proto::FromGuide {
+                guide: "image".into(),
+                project: name,
+                folder: project.clone(),
+            });
+            wb.explore_from_guide(format!("{project}/{table}"), facts);
+        });
+        res = res.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .max_w(px(WIDE))
+                .child(small_button("Explore This Table", Kind::Plain, true, move || explore()).test_id("compare-explore"))
+                .child(muted(format!(
+                    "Opens these {} in Explore a Table, with the groups and the test filled in, to try another test or figure. This step’s result stays as it is.",
+                    words::n(groups(page).0, "sample", "samples")
+                ))),
+        );
     }
     for (label, file) in [
         ("Per sample", &done.samples_table),

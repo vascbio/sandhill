@@ -178,10 +178,51 @@ fn one_row_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     q
 }
 
+/// A table opened from a Guide (`p2-explore-from-guide`, Q1150): where it
+/// came from, that the Guide's own result is not touched, and Open the Guide.
+fn guide_band(d: &PageData) -> Option<View> {
+    let g = d.facts.from_guide.as_ref()?;
+    let p = gp();
+    let folder = g.folder.clone();
+    Some(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_12))
+            .p(px(look::GAP_6))
+            .rounded(px(look::CONTROL_RADIUS))
+            .border(px(look::HAIRLINE))
+            .border_color(p.line)
+            .bg(p.ink(look::ROW_HOVER / 2.0))
+            .max_w(px(1000.0))
+            .test_id("measure-from-guide")
+            .child(
+                column()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(bold(format!("From {} · Compare groups", g.project)))
+                    .child(line(
+                        format!(
+                            "The Guide’s samples, one column for each measure, read from {}. What you change here stays here: the Guide’s own result is not touched.",
+                            d.file
+                        ),
+                        p.muted,
+                    )),
+            )
+            .child(
+                small_button("Open the Guide", Kind::Plain, true, move || {
+                    crate::shell::open_project(sandhill_link::LOCAL, &folder)
+                })
+                .test_id("measure-open-guide"),
+            ),
+    )
+}
+
 pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let pd = d.clone();
     let head = column()
         .gap(px(look::GAP_4))
+        .children(guide_band(d))
         .child(title("Your numbers"))
         .child(dynamic(move || {
             let s = several(&pd);
@@ -446,6 +487,7 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
     let p = gp();
     let head = column()
         .gap(px(look::GAP_4))
+        .children(guide_band(d))
         .child(title("Compare groups"))
         .child(dynamic(move || {
             let outcome = ui.outcome.get()?;

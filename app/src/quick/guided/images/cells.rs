@@ -163,6 +163,9 @@ pub struct CellsGuide {
     /// Test Anyway…, asked in the measure's row.
     pub anyway_asked: Option<String>,
     pub test: ImageGroupTest,
+    /// Every pair of groups compared (Tukey's, Q1078), not each with the
+    /// control.
+    pub every_pair: bool,
     pub compare_change: bool,
     /// Holm's adjustment across the measures, or none.
     pub adjustment: ImageMeasureAdjustment,
@@ -217,6 +220,7 @@ impl Default for CellsGuide {
             within_regions: Vec::new(),
             anyway_asked: None,
             test: ImageGroupTest::Automatic,
+            every_pair: false,
             compare_change: false,
             adjustment: ImageMeasureAdjustment::Holm,
             min_fields: 2,

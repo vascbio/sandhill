@@ -267,6 +267,16 @@ pub struct SeveralMeasures {
     pub block_column: Option<String>,
 }
 
+/// A table opened from a Guide's Compare groups (Explore This Table).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct FromGuide {
+    /// The Guide's name as said: "RT-qPCR", "image", "Western blot".
+    pub guide: String,
+    /// The Guide's project's name and folder.
+    pub project: String,
+    pub folder: String,
+}
+
 /// What What we know holds for a measurements table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MeasureFacts {
@@ -277,6 +287,10 @@ pub struct MeasureFacts {
     /// what each repeat is; none for groups side by side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub two_way: Option<TwoWay>,
+    /// Opened by a Guide's Explore This Table (phase 2, Q1150): which Guide,
+    /// its project, and where its folder is; the design came from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_guide: Option<FromGuide>,
     /// A result of this table is in `steps.R` (its first is added even
     /// when it was worked out live, Q1125).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -327,6 +341,7 @@ impl MeasureFacts {
         Self {
             several: None,
             two_way: None,
+            from_guide: None,
             recorded: false,
             groups: Known::found(groups),
             row_names,

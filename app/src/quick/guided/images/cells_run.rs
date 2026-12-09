@@ -1012,6 +1012,36 @@ impl Workbench {
                 .imaging
                 .as_ref()
                 .and_then(|i| i.samples.batch_factor.clone());
+            // Every pair asked for: each later group with each earlier one,
+            // which the engine runs as Tukey's (Q1078).
+            let pairs = if g.cells.every_pair {
+                let names: Vec<String> = g
+                    .imaging
+                    .as_ref()
+                    .and_then(|i| {
+                        let f = i.samples.group_factor.as_ref()?;
+                        let mut v: Vec<String> = i
+                            .samples
+                            .rows
+                            .iter()
+                            .filter(|r| r.keep && r.usable_fields > 0)
+                            .filter_map(|r| r.factors.get(f).cloned())
+                            .collect();
+                        let mut seen = std::collections::HashSet::new();
+                        v.retain(|x| seen.insert(x.clone()));
+                        Some(v)
+                    })
+                    .unwrap_or_default();
+                let mut out = Vec::new();
+                for j in 1..names.len() {
+                    for i in 0..j {
+                        out.push([names[i].clone(), names[j].clone()]);
+                    }
+                }
+                out
+            } else {
+                Vec::new()
+            };
             (
                 ImageComparison {
                     test: g.cells.test,
@@ -1023,6 +1053,7 @@ impl Workbench {
                     min_cells: g.cells.min_cells,
                     region_pairs,
                     within_regions,
+                    pairs,
                     ..ImageComparison::default()
                 },
                 g.allow_node,

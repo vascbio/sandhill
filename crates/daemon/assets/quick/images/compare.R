@@ -177,7 +177,7 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
     paired_rows <- test %in% c("paired", "blocked") || (test == "rank_sum" && any(nzchar(valid$pair)))
     reference <- if (is.null(config$reference) || !config$reference %in% ordered_groups) ordered_groups[1L] else config$reference
     every <- length(config$pairs) && length(config$pairs) >= k * (k - 1L) / 2L
-    design <- list(groups = ordered_groups, control = reference,
+    engine_design <- list(groups = ordered_groups, control = reference,
                    compare = if (every) "every pair" else if (length(config$pairs)) "pairs" else "control",
                    pairs = config$pairs, one_row_is = if (paired_rows) "experiment" else "sample",
                    test = switch(test,
@@ -203,13 +203,13 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
           sandhill_stats$two_way(list(value = valid$value, row = as.character(valid$second), group = as.character(valid$group),
                                       rep = valid$sample),
                                  list(groups = ordered_groups, rows = unique(as.character(valid$second)), control = reference,
-                                      repeat_is = "sample", inside = "marginal", compare = design$compare, pairs = config$pairs))
+                                      repeat_is = "sample", inside = "marginal", compare = engine_design$compare, pairs = config$pairs))
         } else if (test == "mixed_model") {
           f2 <- f[is.finite(f$value), , drop = FALSE]
-          sandhill_stats$compare_groups(list(value = f2$value, group = as.character(f2$group), sample = f2$sample), design)
+          sandhill_stats$compare_groups(list(value = f2$value, group = as.character(f2$group), sample = f2$sample), engine_design)
         } else {
           sandhill_stats$compare_groups(list(value = valid$value, group = as.character(valid$group),
-                                             block = if (paired_rows) valid$pair else NULL, sample = valid$sample), design)
+                                             block = if (paired_rows) valid$pair else NULL, sample = valid$sample), engine_design)
         }
       }, error = function(e) {
         warn(paste0(label, ": ", conditionMessage(e)))
@@ -395,6 +395,23 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   marked <- nzchar(tests$acquisition_warning)
   tests$sentence[marked] <- paste(tests$sentence[marked], tests$acquisition_warning[marked])
   write.csv(sample_table, file.path(s$output,"samples.csv"), row.names = FALSE, na = "")
+  # Explore This Table (phase 2, Q1150): the samples as a table of several
+  # measures, one row a sample, a column for each measure compared (shares
+  # in %), the experiment's column when the samples are matched.
+  main_keys <- names(samples)[!grepl("^region_", names(samples))]
+  if (length(main_keys)) {
+    base <- design[!duplicated(design$sample), , drop = FALSE]
+    wide <- data.frame(Sample = base$sample, stringsAsFactors = FALSE)
+    if (!is.null(base$pair) && any(nzchar(base$pair))) wide$Experiment <- base$pair
+    wide$Group <- base$group
+    for (k in main_keys) {
+      r <- samples[[k]]
+      v <- r$value[match(base$sample, r$sample)]
+      wide[[s$labels[[k]] %||% k]] <- if (is_share(k)) 100 * v else v
+    }
+    wide <- wide[base$group %in% groups_whole, , drop = FALSE]
+    utils::write.table(wide, file.path(s$output, "explore.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+  }
   write.csv(tests, file.path(s$output,"comparisons.csv"), row.names = FALSE, na = "")
   dir.create(file.path(s$output,"prism"))
   for (id in names(samples)) {
@@ -409,5 +426,6 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
   versions <- sapply(c("ggplot2", "ggsci", "PubOmixR", "nlme", "mvtnorm"), function(pkg)
     if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else "absent")
   list(figures = I(figures), positive_figures = I(positive_figures), area_figures = I(area_figures), warnings = I(notes), tests = tests,
+       explore_table = if (file.exists(file.path(s$output, "explore.tsv"))) file.path(s$output, "explore.tsv") else NULL,
        versions = as.list(c(R = as.character(getRversion()), versions)), measures = I(measured))
 }
