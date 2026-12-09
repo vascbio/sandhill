@@ -512,6 +512,12 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
                 ui.grid
                     .with_untracked(|g| crate::quick::measure::several::blocks(g, s).len())
             });
+        // The experiment's column counts its experiments while one row is
+        // still Sandhill's guess, as drawn.
+        let experiments = m
+            .one_row_is
+            .as_ref()
+            .is_some_and(|k| k.value == sandhill_proto::OneRowIs::Experiment);
         let rows = if experiments && blocks > 0 {
             crate::quick::measure::words::plural(blocks, "experiment", "experiments")
         } else {
