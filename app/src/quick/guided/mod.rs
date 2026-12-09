@@ -724,11 +724,25 @@ pub fn left_out(quick: &Quick) -> Vec<String> {
 
 /// The guided sample checks, as the card has them now.
 pub fn quick_sample_checks(quick: &Quick) -> Vec<GuidedCheck> {
-    sample_checks(
+    let mut checks = sample_checks(
         counts_table(quick),
         super::factors(&quick.card),
         &left_out(quick),
-    )
+    );
+    if quick.analysis.as_ref().is_some_and(|a| a.kind.peaks()) {
+        said_as_regions(&mut checks);
+    }
+    checks
+}
+
+/// A peaks Guide's step is Find changed regions.
+fn said_as_regions(checks: &mut [GuidedCheck]) {
+    for check in checks {
+        check.text = check
+            .text
+            .replace("Finding changed genes", "Finding changed regions")
+            .replace("find changed genes", "find changed regions");
+    }
 }
 
 /// The Guides whose Report makes slides and scripts beside report.qmd and
@@ -1416,6 +1430,28 @@ mod tests {
                 false
             ),
             "Changed: adjusted p below 0.1 and more than 1.5-fold (|log2 fold change| above 0.585)."
+        );
+    }
+
+    #[test]
+    fn a_peaks_guide_says_find_changed_regions_in_its_sample_checks() {
+        let one = QuickFactor {
+            name: "Group".into(),
+            levels: vec!["GM12878".into()],
+            assignments: ["c1", "c2", "c3", "t1", "t2", "t3"]
+                .map(|s| (s.to_owned(), "GM12878".to_owned()))
+                .to_vec(),
+        };
+        let mut checks = sample_checks(Some(&counts(QuickValues::Counts)), &[one], &[]);
+        super::said_as_regions(&mut checks);
+        assert!(
+            checks.iter().any(|c| c.text
+                == "Finding changed regions needs at least two groups in Group to compare."),
+            "{checks:?}"
+        );
+        assert!(
+            checks.iter().all(|c| !c.text.contains("genes")),
+            "{checks:?}"
         );
     }
 }
