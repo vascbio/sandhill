@@ -1128,3 +1128,31 @@ kit)?
   fix now, the real one once.
 - B: fix all four now in `compare.R`, apart from this plan.
 - C: leave them until phase 2.
+
+## Juanjose's answers (2026-12-08)
+
+Asked on one page as Q1065–Q1078. He took every recommendation:
+1. (Q1065) In Explore a Table, with New Table… to type or paste.
+2. (Q1066) After groups: two things varied, and the same subjects again.
+3. (Q1067) Sandhill always asks what one row is, once for each table,
+   before the first test; its guess is marked and waits.
+4. (Q1068) The test is chosen from the design, as the Guides do; rank
+   tests behind Change…; the checks warn in words.
+5. (Q1069) The p-value over the brackets, with stars as a choice in
+   Options….
+6. (Q1070) The bar is the mean's 95% interval when nothing is chosen.
+7. (Q1071) A changed number is worked out again by itself.
+8. (Q1072) R's own tests, with emmeans and multcomp, and three short tests
+   in Sandhill's own R (Games–Howell, Dunnett's T3, Dunn's).
+9. (Q1073) One engine for this and for every Guide's Compare groups; the
+   image and RT-qPCR Guides move onto it in phase 2, behind a gate that
+   their numbers do not change.
+10. (Q1074) The Guides' table laid out for Prism stays, with Explore This
+    Table beside it.
+11. (Q1075) Prism's own files are not read at first.
+12. (Q1076) TIFF and the named widths in Save, for every figure Sandhill
+    draws.
+13. (Q1077) Phase 0 now, beside RT-qPCR phase 2, which finishes on
+    `compare.R` as planned.
+14. (Q1078) The image Guide's four mismatches are fixed with the engine in
+    phase 2; until then only the screen's words change, to say what runs.

@@ -138,7 +138,8 @@ like PR and CI.
   data, the way GraphPad Prism is used (a small table typed or pasted,
   a test chosen from the design, a figure with its marks), in Explore a
   Table and on one engine with the Guides' Compare groups; written on
-  2026-12-08, waiting for Juanjose's answers (Q1065–Q1078). Drawings in
+  2026-12-08 and approved by Juanjose the same day (Q1065–Q1078, every
+  recommendation); built in phases, phase 0 a measured trial. Drawings in
   `docs/design/ui/stats-graphs/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
