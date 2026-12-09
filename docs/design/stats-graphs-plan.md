@@ -1579,11 +1579,19 @@ nothing installed (Q1084). Each part is a commit of its own.
 - **Pictures of the built screens** (a debug app with the check aid,
   light and dark, without R): New Table…; the drawings' table pasted,
   with its four cells marked and the one-row question; repeats of one
-  sample, with "Nothing can be tested"; and typing with the keys (a
-  value kept by an arrow and by Return, one dropped by Escape). The
-  result page, Change…, Options… and Script and Methods… need the
-  session's R and were not pictured in the app; their words are tested
-  without a window, and the same request ran in real R above.
+  sample, with "Nothing can be tested"; typing with the keys (a value
+  kept by an arrow and by Return, one dropped by Escape); and, from the
+  drawings' result as `stats.R` returns it (`quick measure-result`), the
+  result page, Change…, Options… and Script and Methods…. Without R no
+  figure is drawn, so its place says "Drawing the figure…"; the figure
+  itself is checked in real R above. The pictures found two faults,
+  fixed: Compare Ratios stretched across the notes column, and the
+  script lost its indent (a Rust line continuation swallowed the
+  spaces, in the saved file too).
+- **At the width of this Mac's screen** the window can't be as wide as
+  the drawings' (1,890 points), so the grid sits under the figure, not
+  beside it, and the comparisons table is below the window's bottom
+  edge until the page is scrolled.
 
 ### Proposals used, with the value used
 
