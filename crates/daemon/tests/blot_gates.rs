@@ -7,9 +7,11 @@
 //!   [D10]);
 //! - `starost/`, `radziwon/`, `pillai-kastoori/`: downloaded by hand
 //!   (Q1048): Starost [D4] <https://doi.org/10.5061/dryad.jsxksn0pr> (one
-//!   figure's zip), Radziwon [D6] <https://doi.org/10.5061/dryad.95x69p8z0>,
-//!   Pillai-Kastoori [D7] <https://doi.org/10.17632/vwcy56z5jh.1> (only the
-//!   zips shown to be human), each unzipped there;
+//!   figure's zip: `Figure_1.zip` unzipped there, so `starost/Figure 1/`),
+//!   Radziwon [D6] <https://doi.org/10.5061/dryad.95x69p8z0>
+//!   (`Uncropped_Western_blots.zip` unzipped there), Pillai-Kastoori [D7]
+//!   <https://doi.org/10.17632/vwcy56z5jh.1> (only archives shown to be
+//!   human: on 2026-12-09 none was, since no file names its cells);
 //! - `juanjose-odyssey/`: Juanjose's own Odyssey pictures, when he brings
 //!   them (Q1047).
 //!
@@ -198,6 +200,363 @@ fn lewis_zero_hour_c_myc_is_faint_by_the_trial_rule() {
             .all(|g| (90..=125).contains(&g.as_i64().unwrap())),
         "{result}"
     );
+}
+
+const STAROST: &str = include_str!("blot_gates/starost.py");
+const RADZIWON: &str = include_str!("blot_gates/radziwon.py");
+
+/// One protein of one experiment in Starost's sheet for Figure 1E-F: the
+/// experiment's day (Excel's day number), and each lane's group with its
+/// value after the authors took their background off.
+struct SheetBlot {
+    day: u32,
+    protein: String,
+    lanes: Vec<(String, f64)>,
+}
+
+/// Reads the authors' sheet: a day number in column A starts an
+/// experiment; a protein's name in A with "bkgd" in B below it starts a
+/// block, whose lanes follow (group in B, value in D, the value with the
+/// background taken off in F).
+fn starost_sheet(path: &Path) -> Vec<SheetBlot> {
+    use calamine::{Data, DataType, Reader, open_workbook_auto};
+    let mut book = open_workbook_auto(path).unwrap();
+    let range = book.worksheet_range_at(0).unwrap().unwrap();
+    let number = |d: &Data| match d {
+        Data::DateTime(t) => Some(t.as_f64()),
+        other => other.as_f64(),
+    };
+    let at = |r: u32, c: u32| range.get_value((r, c));
+    let text = |r: u32, c: u32| at(r, c).map(|d| d.to_string()).unwrap_or_default();
+    let end = range.end().map(|(r, _)| r).unwrap_or(0);
+    let mut out = Vec::new();
+    let mut day = None;
+    let mut r = 6;
+    while r <= end {
+        if let Some(n) = at(r, 0).and_then(number)
+            && (40000.0..60000.0).contains(&n)
+        {
+            day = Some(n as u32);
+        }
+        let protein = text(r, 0);
+        if let Some(d) = day
+            && !protein.trim().is_empty()
+            && text(r + 1, 1) == "bkgd"
+        {
+            let mut lanes = Vec::new();
+            let mut k = r + 2;
+            while !text(k, 1).trim().is_empty() && at(k, 3).and_then(number).is_some() {
+                lanes.push((text(k, 1), at(k, 5).and_then(number).unwrap()));
+                k += 1;
+            }
+            out.push(SheetBlot {
+                day: d,
+                protein: protein.trim().to_string(),
+                lanes,
+            });
+            r = k;
+        }
+        r += 1;
+    }
+    out
+}
+
+fn pearson(a: &[f64], b: &[f64]) -> f64 {
+    let n = a.len() as f64;
+    let (ma, mb) = (a.iter().sum::<f64>() / n, b.iter().sum::<f64>() / n);
+    let cov: f64 = a.iter().zip(b).map(|(x, y)| (x - ma) * (y - mb)).sum();
+    let va: f64 = a.iter().map(|x| (x - ma).powi(2)).sum();
+    let vb: f64 = b.iter().map(|y| (y - mb).powi(2)).sum();
+    cov / (va * vb).sqrt()
+}
+
+/// The median difference of each lane's share of the blot (phase 0's
+/// measure), over the lanes where the authors' share isn't zero.
+fn median_share_difference(ours: &[f64], theirs: &[f64]) -> f64 {
+    let (so, st) = (ours.iter().sum::<f64>(), theirs.iter().sum::<f64>());
+    let mut d: Vec<f64> = ours
+        .iter()
+        .zip(theirs)
+        .filter(|(_, t)| **t > 0.0)
+        .map(|(o, t)| ((o / so) / (t / st) - 1.0).abs())
+        .collect();
+    d.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let m = d.len();
+    if m % 2 == 1 {
+        d[m / 2]
+    } else {
+        (d[m / 2 - 1] + d[m / 2]) / 2.0
+    }
+}
+
+/// Starost's correlation (section 19, phase 4; Q1136): on each of the 14
+/// ChemiDoc blots of Figure 1E-F, Sandhill's lane values against the
+/// authors' (their sheet read here), under the profile and around the
+/// box; the gate asks r ≥ 0.95 and a median difference ≤ 15% on each blot.
+/// Told, not asserted, as Kerwin's: what is asserted is what Sandhill
+/// must do, 13 lanes and 13 bands on every blot. Also told: the paper's
+/// answer (each phospho protein ÷ its total, against the EGF MedGC lane,
+/// by group over the three experiments), and the trial faint mark
+/// (Q1046) by what each lane held.
+#[test]
+fn starost_lanes_are_told_against_the_authors_sheet() {
+    let Some((root, python)) = gates() else {
+        return;
+    };
+    let folder = root.join("starost");
+    let sheet_path = folder
+        .join("Figure 1/Figure 1E-F HeLa EGF wort siG3 siM18A")
+        .join("Fig 1E-F HeLa EGF wort siG3 siM18A.xlsx");
+    if !sheet_path.is_file() {
+        eprintln!("skipping Starost's correlation: no starost/Figure 1/Figure 1E-F …/");
+        return;
+    }
+    let sheet = starost_sheet(&sheet_path);
+    assert_eq!(
+        sheet.len(),
+        14,
+        "five proteins on days 1 and 3, four on day 2"
+    );
+    assert!(sheet.iter().all(|b| b.lanes.len() == 13));
+    // Excel's day numbers of the three experiments, and their folders.
+    let days = [
+        (45395, "Blots JB 13-apr-24"),
+        (45473, "Blots JB 30-jun-24"),
+        (45547, "Blots JB 12-Sep-24"),
+    ];
+    let result = gate(&python, STAROST, &folder);
+    let blots = result["blots"].as_array().unwrap();
+    assert_eq!(blots.len(), 14);
+    let volumes = |b: &Value, background: &str| -> Vec<f64> {
+        b[background]["volumes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect()
+    };
+    let authors = |b: &Value| -> &SheetBlot {
+        let day = days
+            .iter()
+            .find(|(_, f)| *f == b["day"].as_str().unwrap())
+            .unwrap()
+            .0;
+        sheet
+            .iter()
+            .find(|s| s.day == day && s.protein == b["protein"].as_str().unwrap())
+            .unwrap()
+    };
+    let mut passes = [0, 0];
+    let mut by_hand = 0;
+    for b in blots {
+        assert_eq!(b["lanes"], 13, "{b}");
+        let theirs: Vec<f64> = authors(b).lanes.iter().map(|l| l.1).collect();
+        let mut line = Vec::new();
+        for (i, background) in ["profile", "box"].iter().enumerate() {
+            let ours = volumes(b, background);
+            assert_eq!(ours.len(), 13, "a band in every lane: {b}");
+            let (r, med) = (
+                pearson(&ours, &theirs),
+                median_share_difference(&ours, &theirs),
+            );
+            if r >= 0.95 && med <= 0.15 {
+                passes[i] += 1;
+            }
+            line.push(format!(
+                "{background}: r {r:.3}, {:.1}%{}",
+                med * 100.0,
+                if r >= 0.95 && med <= 0.15 {
+                    " (pass)"
+                } else {
+                    ""
+                }
+            ));
+        }
+        by_hand += usize::from(b["hand"].as_bool().unwrap());
+        eprintln!(
+            "Starost: {} {} ({}; Sandhill found {} lanes{}): {}",
+            b["day"].as_str().unwrap(),
+            b["protein"].as_str().unwrap(),
+            b["file"].as_str().unwrap(),
+            b["found"],
+            if b["hand"].as_bool().unwrap() {
+                ", 13 counted by hand"
+            } else {
+                ""
+            },
+            line.join("; ")
+        );
+    }
+    eprintln!(
+        "Starost's gate: {} of 14 blots pass under the profile, {} around the box; lanes counted by hand on {by_hand} of 14",
+        passes[0], passes[1]
+    );
+
+    // The paper's answer: phospho ÷ total in each lane, against the lane
+    // of EGF MedGC (lane 2), by group over the three days.
+    for (phospho, total) in [("pEGFR Y1068", "Total EGFR"), ("pAKT S473", "Total AKT")] {
+        let mut groups: Vec<(String, [Vec<f64>; 3])> = Vec::new();
+        for (_, day) in days {
+            let find = |p: &str| {
+                blots
+                    .iter()
+                    .find(|b| b["day"] == day && b["protein"] == p)
+                    .unwrap()
+            };
+            let (pb, tb) = (find(phospho), find(total));
+            let (pa, ta) = (authors(pb), authors(tb));
+            let mut values = [Vec::new(), Vec::new(), Vec::new()];
+            for (i, background) in ["profile", "box"].iter().enumerate() {
+                let (p, t) = (volumes(pb, background), volumes(tb, background));
+                let ratio: Vec<f64> = p.iter().zip(&t).map(|(p, t)| p / t).collect();
+                values[i] = ratio.iter().map(|r| r / ratio[1]).collect();
+            }
+            let ratio: Vec<f64> = pa
+                .lanes
+                .iter()
+                .zip(&ta.lanes)
+                .map(|(p, t)| p.1 / t.1)
+                .collect();
+            values[2] = ratio.iter().map(|r| r / ratio[1]).collect();
+            for (lane, (group, _)) in pa.lanes.iter().enumerate() {
+                let at = match groups.iter().position(|g| g.0 == *group) {
+                    Some(at) => at,
+                    None => {
+                        groups.push((group.clone(), Default::default()));
+                        groups.len() - 1
+                    }
+                };
+                for (k, v) in values.iter().enumerate() {
+                    groups[at].1[k].push(v[lane]);
+                }
+            }
+        }
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        for (group, v) in &groups {
+            eprintln!(
+                "Starost: {phospho} ÷ {total}, {group}: {:.3} under the profile, {:.3} around the box, the authors {:.3}",
+                mean(&v[0]),
+                mean(&v[1]),
+                mean(&v[2])
+            );
+        }
+    }
+
+    // The trial faint mark by what each lane held: no EGF (the phospho
+    // proteins), wortmannin (pAKT), and the rest.
+    for background in ["profile", "box"] {
+        let mut tally: Vec<(&str, [usize; 4])> = vec![
+            ("starved, a phospho protein", [0; 4]),
+            ("wortmannin, pAKT", [0; 4]),
+            ("every other lane", [0; 4]),
+        ];
+        for b in blots {
+            let protein = b["protein"].as_str().unwrap();
+            let lanes_of = |key: &str| -> Vec<u64> {
+                b[background][key]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_u64().unwrap())
+                    .collect()
+            };
+            let (noise, tenth) = (lanes_of("below_noise"), lanes_of("below_tenth"));
+            for (i, (group, _)) in authors(b).lanes.iter().enumerate() {
+                let lane = i as u64 + 1;
+                let kind = if protein.starts_with('p') && group.starts_with("starve") {
+                    0
+                } else if protein.starts_with("pAKT") && group.contains("Wort") {
+                    1
+                } else {
+                    2
+                };
+                let (n, t) = (noise.contains(&lane), tenth.contains(&lane));
+                let c = &mut tally[kind].1;
+                c[0] += 1;
+                c[1] += usize::from(n);
+                c[2] += usize::from(t);
+                c[3] += usize::from(n || t);
+            }
+        }
+        for (kind, c) in &tally {
+            eprintln!(
+                "Starost: faint mark ({background}), {kind}: {} lanes, {} under three times the noise, {} under a tenth, {} either",
+                c[0], c[1], c[2], c[3]
+            );
+        }
+    }
+}
+
+/// The trial faint mark (Q1046) on Radziwon's blots, against what a person
+/// sees in each lane before measuring (radziwon.py): told by half of the
+/// rule; asserted, under the profile, that no clear band is marked and
+/// every empty lane is.
+#[test]
+fn radziwon_faint_marks_are_told_against_what_a_person_sees() {
+    let Some((root, python)) = gates() else {
+        return;
+    };
+    let folder = root.join("radziwon");
+    if !folder.join("Uncropped Western blots").is_dir() {
+        eprintln!("skipping Radziwon's faint marks: no radziwon/Uncropped Western blots/");
+        return;
+    }
+    let result = gate(&python, RADZIWON, &folder);
+    let blots = result["blots"].as_array().unwrap();
+    assert_eq!(blots.len(), 5);
+    for background in ["profile", "box"] {
+        // P, F, A: lanes, under the noise, under a tenth, either.
+        let mut tally = [[0usize; 4]; 3];
+        for b in blots {
+            let eye = b["eye"].as_str().unwrap();
+            let bands = b[background].as_array().unwrap();
+            assert_eq!(bands.len(), 6, "{b}");
+            let mut marks = Vec::new();
+            for (seen, band) in eye.chars().zip(bands) {
+                let (n, t) = (
+                    band["noise"].as_bool().unwrap(),
+                    band["tenth"].as_bool().unwrap(),
+                );
+                let k = "PFA".find(seen).unwrap();
+                tally[k][0] += 1;
+                tally[k][1] += usize::from(n);
+                tally[k][2] += usize::from(t);
+                tally[k][3] += usize::from(n || t);
+                marks.push(format!(
+                    "{seen}{}",
+                    match (n, t) {
+                        (true, true) => " (noise, tenth)",
+                        (true, false) => " (noise)",
+                        (false, true) => " (tenth)",
+                        _ => "",
+                    }
+                ));
+                if background == "profile" {
+                    match seen {
+                        'P' => assert!(!n && !t, "a clear band marked faint: {b}"),
+                        'A' => assert!(n || t, "an empty lane not marked: {b}"),
+                        _ => {}
+                    }
+                }
+            }
+            eprintln!(
+                "Radziwon: {} ({background}; Sandhill found {} lanes, 6 counted by hand): {}",
+                b["blot"].as_str().unwrap(),
+                b["found"],
+                marks.join(", ")
+            );
+        }
+        for (k, what) in ["a clear band", "faint but there", "nothing"]
+            .iter()
+            .enumerate()
+        {
+            let c = tally[k];
+            eprintln!(
+                "Radziwon: faint mark ({background}), {what}: {} lanes, {} under three times the noise, {} under a tenth, {} either",
+                c[0], c[1], c[2], c[3]
+            );
+        }
+    }
 }
 
 const KERWIN: &str = include_str!("blot_gates/kerwin.py");
