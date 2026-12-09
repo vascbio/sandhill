@@ -1,9 +1,12 @@
 //! Compare groups (drawn as `g-before`, `g-done`, `g-change`, `g-welch`,
 //! `g-anova`, `g-rmissing`; questions 515 and 516): each sample gives one
 //! value per measure, and the test compares those values. Welch's t-test
-//! for two unpaired groups, the paired t-test for pairs, one-way ANOVA for
-//! three or more, and a blocked ANOVA then Dunnett's when the groups are
-//! matched. Brightness measures whose settings followed the groups are
+//! for two unpaired groups, the paired t-test for pairs, and for three or
+//! more a one-way ANOVA (a blocked one when the groups are matched), then
+//! Dunnett's test of each group against the first in the samples' order.
+//! The words say what `compare.R` runs today (question 1078): the rank
+//! tests only for two groups, and the figure's one bracket carries the
+//! overall test's p. Brightness measures whose settings followed the groups are
 //! unticked, with Test Anyway… asked in their row. Every result carries
 //! its bleed-through warning (question 510).
 
@@ -121,6 +124,26 @@ fn groups(page: &Page) -> (usize, Vec<String>) {
     (kept.len(), names)
 }
 
+/// The group Dunnett's test compares the others with: `compare.R` takes
+/// the group of the first sample it is given, in the samples' order (the
+/// app names no other).
+fn control_group(page: &Page) -> Option<String> {
+    let s = &page.imaging.samples;
+    let g = s.group_factor.as_ref()?;
+    s.rows
+        .iter()
+        .filter(|r| r.keep && r.usable_fields > 0)
+        .find_map(|r| r.factors.get(g).cloned())
+}
+
+/// "Dunnett’s test of each group against Vehicle".
+fn dunnett_words(page: &Page) -> String {
+    match control_group(page) {
+        Some(g) => format!("Dunnett’s test of each group against {g}, the first in Your samples"),
+        None => "Dunnett’s test of each group against the first in Your samples".to_string(),
+    }
+}
+
 /// What the test will be, in words (question 515).
 pub fn test_sentence(page: &Page, test: ImageGroupTest) -> String {
     let (samples, names) = groups(page);
@@ -143,7 +166,12 @@ pub fn test_sentence(page: &Page, test: ImageGroupTest) -> String {
             "Wilcoxon’s signed-rank test runs on the pairs.".to_string()
         }
         (ImageGroupTest::RankSum, 2, None) => "The Mann–Whitney test runs.".to_string(),
-        (ImageGroupTest::RankSum, _, _) => "The Kruskal–Wallis test runs.".to_string(),
+        // The daemon refuses a rank test for more than two groups, and
+        // `compare.R` has no Kruskal–Wallis yet (question 1078).
+        (ImageGroupTest::RankSum, _, _) => {
+            "A rank test runs only for two groups here: choose the ANOVA in Change… to compare these."
+                .to_string()
+        }
         (ImageGroupTest::MixedModel, _, _) => {
             "Every field is kept, with the sample as a group: a mixed model.".to_string()
         }
@@ -156,10 +184,11 @@ pub fn test_sentence(page: &Page, test: ImageGroupTest) -> String {
                 .to_string()
         }
         (_, n, Some(f)) if n >= 3 => format!(
-            "The groups are matched by {f}, so an ANOVA with {f} as a block runs, then Dunnett’s test against the first group."
+            "The groups are matched by {f}, so an ANOVA with {f} as a block runs, then {}.",
+            dunnett_words(page)
         ),
         (_, n, None) if n >= 3 => {
-            "A one-way ANOVA runs, then Tukey’s test between the groups.".to_string()
+            format!("A one-way ANOVA runs, then {}.", dunnett_words(page))
         }
         _ => "Say which column is the group in Your samples.".to_string(),
     };
@@ -237,21 +266,39 @@ pub fn compare_body(page: &Page, a: &Actions) -> View {
         Some(Err(err)) => {
             let again = a.cells.act(|wb| wb.images_compare_plan());
             body.child(line(format!("The measures couldn’t be read: {err}"), p.err).max_w(px(WIDE)))
-                .child(small_button("Try Again", Kind::Plain, true, move || again()).test_id("compare-retry"))
+                .child(
+                    small_button("Try Again", Kind::Plain, true, move || again())
+                        .test_id("compare-retry"),
+                )
         }
         Some(Ok(plan)) => body
             .child(measures(page, a, plan))
             .child(muted(format!(
-                "{} across the {} ticked. Every measure is also in the tables, ticked or not. The rank tests and every field with the sample as a group are in Change….",
+                "{} across the {} ticked. Every measure is also in the tables, ticked or not. {}",
                 match c.adjustment {
                     ImageMeasureAdjustment::Holm => "Holm’s adjustment",
                     ImageMeasureAdjustment::None => "No adjustment",
                 },
-                words::n(c.measures.as_ref().map_or(0, Vec::len), "measure", "measures")
+                words::n(
+                    c.measures.as_ref().map_or(0, Vec::len),
+                    "measure",
+                    "measures"
+                ),
+                if groups(page).1.len() < 3 {
+                    "The rank tests and every field with the sample as a group are in Change…."
+                } else {
+                    "Every field with the sample as a group is in Change…."
+                }
             )))
             .child(muted(format!(
                 "Runs in this analysis’s R with {}.",
-                words::and_list(&plan.r_packages.iter().map(String::as_str).collect::<Vec<_>>())
+                words::and_list(
+                    &plan
+                        .r_packages
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                )
             )))
             .child(makes(MAKES)),
     }
@@ -484,8 +531,11 @@ fn change(page: &Page, a: &Actions) -> View {
         (2, true) => "Paired t-test",
         (2, false) => "Welch’s t-test",
         (_, true) => "Blocked ANOVA, then Dunnett’s",
-        _ => "One-way ANOVA",
+        _ => "One-way ANOVA, then Dunnett’s",
     };
+    // A rank test runs only for two groups today (question 1078): it
+    // isn't offered once there are three or more.
+    let two = names.len() < 3;
     let pick = |t: ImageGroupTest| {
         a.cells
             .act(move |wb| wb.guide.images.update(|g| g.cells.test = t))
@@ -546,7 +596,9 @@ fn change(page: &Page, a: &Actions) -> View {
             row()
                 .child(t("Test").w(px(160.0)).flex_none())
                 .child(pill(auto, c.test == ImageGroupTest::Automatic, move || pa()))
-                .child(pill("Rank test", c.test == ImageGroupTest::RankSum, move || pr()))
+                .children(two.then(|| {
+                    pill("Rank test", c.test == ImageGroupTest::RankSum, move || pr())
+                }))
                 .child(pill(
                     "Every field, sample as a group",
                     c.test == ImageGroupTest::MixedModel,
@@ -556,7 +608,11 @@ fn change(page: &Page, a: &Actions) -> View {
         .child(
             row().child(view().w(px(160.0)).flex_none()).child(
                 line(
-                    "Rank test: Wilcoxon’s for pairs, Mann–Whitney for two unpaired groups, Kruskal–Wallis for more; with few samples it can’t reach small p-values. Every field: a mixed model with the sample as a group, which needs lme4.",
+                    if two {
+                        "Rank test: Wilcoxon’s for pairs, Mann–Whitney for two unpaired groups; with few samples it can’t reach small p-values. Every field: a mixed model with the sample as a group, which needs lme4."
+                    } else {
+                        "A rank test runs only for two groups here. Every field: a mixed model with the sample as a group, which needs lme4."
+                    },
                     p.muted,
                 )
                 .max_w(px(540.0)),
@@ -686,6 +742,18 @@ fn results(
             .collect();
         if !plots.is_empty() {
             res = res.child(plot_grid(plots));
+            // `compare.R` draws one bracket from the first group to the
+            // last with the overall test's p (question 1078).
+            if groups(page).1.len() >= 3 {
+                let against = control_group(page).unwrap_or_else(|| "the first group".to_string());
+                res = res.child(
+                    muted(format!(
+                        "The p over each figure’s bracket is the overall test’s (does any group differ?), not a comparison of the first group with the last. Each group against {against} is in the sentences above and in Comparisons."
+                    ))
+                    .max_w(px(WIDE))
+                    .test_id("compare-bracket-note"),
+                );
+            }
         }
     }
     for (label, file) in [

@@ -522,6 +522,17 @@ pub(in super::super) fn compare(
     let options = comparison_options(&analysis)?;
     let mut comparison = comparison.clone();
     let rows = design(state, &mut comparison)?;
+    // Dunnett's compares each group with this one: the reference, or
+    // `compare.R`'s first group in the samples' order.
+    let control = comparison
+        .reference
+        .clone()
+        .or_else(|| {
+            rows.first()
+                .and_then(|r| r["group"].as_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "the first group".into());
     let no_fields: Vec<_> = state
         .samples
         .rows
@@ -669,19 +680,27 @@ pub(in super::super) fn compare(
         Some(ImageSampleUnit::IndependentExperiment) => "one independent experiment",
         None => "one biological sample",
     };
+    // What `compare.R` runs, in words (question 1078): Dunnett's against
+    // the first group, never Tukey's, since the app names no pairs; a rank
+    // test with pairs is Wilcoxon's signed-rank.
     let test = match comparison.test {
-        ImageGroupTest::Automatic => {
-            "Two groups were compared with Welch's t-test. More groups used one-way ANOVA with Dunnett's or Tukey's comparisons."
+        ImageGroupTest::Automatic => format!(
+            "Two groups were compared with Welch's t-test. More groups used one-way ANOVA, followed by Dunnett's comparisons of each group with {control}."
+        ),
+        ImageGroupTest::Paired => "Paired samples were compared with a paired t-test.".into(),
+        ImageGroupTest::Blocked => format!(
+            "ANOVA used the experiment as a block, followed by Dunnett’s comparisons of each group with {control}."
+        ),
+        ImageGroupTest::TwoWay => {
+            "The two sample factors were compared using two-way ANOVA.".into()
         }
-        ImageGroupTest::Paired => "Paired samples were compared with a paired t-test.",
-        ImageGroupTest::Blocked => {
-            "ANOVA used the experiment as a block, followed by Dunnett’s comparisons."
+        ImageGroupTest::RankSum if comparison.pair_factor.is_some() => {
+            "Paired samples were compared with Wilcoxon's signed-rank test.".into()
         }
-        ImageGroupTest::TwoWay => "The two sample factors were compared using two-way ANOVA.",
-        ImageGroupTest::RankSum => "Samples were compared with the Mann–Whitney test.",
-        ImageGroupTest::MixedModel => {
-            "A mixed model used field values with a random intercept for the sample."
-        }
+        ImageGroupTest::RankSum => "Samples were compared with the Mann–Whitney test.".into(),
+        ImageGroupTest::MixedModel => format!(
+            "A mixed model used field values with a random intercept for the sample, followed by Dunnett's comparisons of each group with {control}."
+        ),
     };
     if has_cells {
         save_figures(

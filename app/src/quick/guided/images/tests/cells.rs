@@ -1119,6 +1119,58 @@ fn change_sets_the_adjustment_and_says_so() {
     assert_eq!(plan().defaults.min_cells, 100);
 }
 
+/// Three groups: the words say what `compare.R` runs (question 1078):
+/// Dunnett's against the first group in the samples' order, never
+/// Tukey's; no rank test, which can't run for three; and the bracket's p
+/// is the overall test's.
+#[test]
+fn three_groups_say_dunnett_and_offer_no_rank_test() {
+    let mut i = imaging();
+    i.samples = sandhill_proto::ImageSamples {
+        unit: Some(sandhill_proto::ImageSampleUnit::Person),
+        group_factor: Some("treatment".into()),
+        batch_factor: None,
+        rows: [
+            ("P01", "Vehicle"),
+            ("P02", "R1881"),
+            ("P03", "Enzalutamide"),
+            ("P04", "Vehicle"),
+        ]
+        .iter()
+        .map(|(s, g)| sandhill_proto::ImageSample {
+            sample: s.to_string(),
+            fields: 2,
+            usable_fields: 2,
+            keep: true,
+            factors: std::collections::BTreeMap::from([("treatment".to_string(), g.to_string())]),
+        })
+        .collect(),
+        checks: Vec::new(),
+        table: None,
+    };
+    let texts = draw_with(
+        i,
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            g.cells.compare_change = true;
+        },
+    );
+    for want in [
+        "Compares 3 groups (Enzalutamide, R1881, Vehicle) in 4 samples. A one-way ANOVA runs, then Dunnett’s test of each group against Vehicle, the first in Your samples.",
+        "One-way ANOVA, then Dunnett’s",
+        "A rank test runs only for two groups here. Every field: a mixed model with the sample as a group, which needs lme4.",
+        "Holm’s adjustment across the 1 measure ticked. Every measure is also in the tables, ticked or not. Every field with the sample as a group is in Change….",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    for gone in ["Rank test", "Tukey", "Kruskal"] {
+        assert!(!texts.iter().any(|t| t.contains(gone)), "{gone}: {texts:?}");
+    }
+}
+
 /// Save for QuPath starts with cells ticked only once cells were found, and
 /// vessels once they were measured (4eb71875: cells were offered without
 /// any).
