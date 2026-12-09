@@ -1764,6 +1764,8 @@ Where the drawings were silent, chosen to match them:
 - Change… adds one line: "Three measures, each tested alike; every p is
   then adjusted across all their comparisons with Holm’s (Benjamini and
   Hochberg’s from ten measures)."
+- Script and Methods… adds Holm's paper (1979), or Benjamini and
+  Hochberg's (1995) from ten measures, to its references.
 
 ### Checks
 
