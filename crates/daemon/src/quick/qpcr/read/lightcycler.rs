@@ -75,6 +75,7 @@ pub(crate) fn read(sheets: &[Sheet], file: &str, file_name: &str) -> Result<Vec<
         wells,
         swap: None,
         needs_target: true,
+        target_guess: None,
         table: None,
         notes: sheet.notes.clone(),
     }])

@@ -332,6 +332,7 @@ fn plate(
         wells,
         swap,
         needs_target,
+        target_guess: None,
         table: None,
         notes: sheet.notes.clone(),
     })

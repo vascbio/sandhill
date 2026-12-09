@@ -635,6 +635,7 @@ mod tests {
             wells,
             swap: None,
             needs_target: false,
+            target_guess: None,
             table: None,
             notes: Vec::new(),
         }

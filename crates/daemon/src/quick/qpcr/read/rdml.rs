@@ -187,6 +187,7 @@ pub(crate) fn read(path: &Path, file: &str, file_name: &str) -> Result<Vec<QpcrP
                 wells,
                 swap: None,
                 needs_target: false,
+                target_guess: None,
                 table: None,
                 notes: Vec::new(),
             });

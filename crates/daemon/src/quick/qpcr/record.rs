@@ -180,7 +180,7 @@ fn apply(base: &Path, plates: &mut [QpcrPlate], edits: &QpcrEdits) -> Result<Cha
                     well.sample.clear();
                 }
             } else if let Some(typed) = typed
-                && (plate.needs_target || well.target.is_empty())
+                && well.target.is_empty()
             {
                 well.target = typed.to_string();
             }
@@ -275,6 +275,13 @@ fn one_spelling(plates: &mut [QpcrPlate], changed: &Changed) -> Vec<(String, Vec
 /// target, the targets, the samples and Replicates and blanks.
 fn rebuild(base: &Path, qpcr: &mut GuidedQpcr) -> Result<Changed> {
     let mut plates = read_plates(base, &qpcr.sources)?;
+    for plate in &mut plates {
+        plate.target_guess = plate
+            .swap
+            .as_ref()
+            .and_then(|s| s.target_guess.clone())
+            .or_else(|| read::target_from_name(file_name(&plate.file)));
+    }
     let changed = apply(base, &mut plates, &qpcr.edits)?;
     let merged = one_spelling(&mut plates, &changed);
     qpcr.plates = plates;
@@ -415,6 +422,21 @@ fn file_name(file: &str) -> &str {
         .unwrap_or(file)
 }
 
+/// The plate's target is typed once: a file without targets
+/// (LightCycler), or a table whose columns name none.
+pub(super) fn needs_target(qpcr: &GuidedQpcr, plate: &QpcrPlate) -> bool {
+    plate.needs_target
+        || plate.table.as_ref().is_some_and(|table| {
+            let answer = qpcr
+                .edits
+                .tables
+                .iter()
+                .find(|t| t.plate == plate.id)
+                .unwrap_or(&table.guess);
+            read::table_needs_target(answer)
+        })
+}
+
 /// What Your plates still needs answered before Continue (Q1052, Q1054,
 /// Q1055), in plain words; empty when it can go on.
 pub(super) fn waiting(qpcr: &GuidedQpcr) -> Vec<String> {
@@ -437,7 +459,7 @@ pub(super) fn waiting(qpcr: &GuidedQpcr) -> Vec<String> {
             .and_then(|a| a.target.as_deref())
             .is_some_and(|t| !t.trim().is_empty());
         let swapped = plate.swap.is_some() && answer(&plate.id).and_then(|a| a.swap) == Some(true);
-        if (swapped || plate.needs_target) && !typed {
+        if (swapped || needs_target(qpcr, plate)) && !typed {
             lines.push(format!(
                 "Type {}'s target.",
                 plate_name(&qpcr.plates, &plate.id)
@@ -1669,6 +1691,7 @@ mod tests {
             wells,
             swap: None,
             needs_target: false,
+            target_guess: None,
             table: None,
             notes: Vec::new(),
         }

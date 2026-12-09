@@ -102,6 +102,7 @@ pub(crate) fn read(
         wells,
         swap,
         needs_target,
+        target_guess: None,
         table: None,
         notes: sheet.notes.clone(),
     }])

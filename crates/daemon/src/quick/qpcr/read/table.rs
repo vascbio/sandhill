@@ -258,6 +258,7 @@ pub(crate) fn read(path: &Path, file: &str, file_name: &str) -> Result<Vec<QpcrP
             thresholds: Vec::new(),
             melt_file: None,
             needs_target: needs_target(&answer),
+            target_guess: None,
             wells,
             swap: None,
             table: Some(table),

@@ -310,6 +310,10 @@ pub struct QpcrPlate {
     /// once for the plate.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub needs_target: bool,
+    /// The target the file's name gives, for a plate whose target is typed
+    /// once; marked Guess until typed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_guess: Option<String>,
     /// A plain table: its columns and the guess.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<QpcrTable>,

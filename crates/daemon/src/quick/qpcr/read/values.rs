@@ -130,6 +130,8 @@ pub(crate) fn well_of_number(n: u32, size: u32) -> Option<String> {
 }
 
 /// The number of a well on a plate of `size`; none when it isn't on it.
+/// The tests hold it against [`well_of_number`]: one to one.
+#[cfg(test)]
 pub(crate) fn number_of_well(name: &str, size: u32) -> Option<u32> {
     let (rows, cols) = shape(size)?;
     let name = well_name(name)?;

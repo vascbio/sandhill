@@ -5,10 +5,6 @@
 //! (`super::record`), on top of what these return; nothing here guesses a
 //! Cq or drops a well.
 
-// Until `super::record` calls the readers (the commit that builds the
-// record): remove this then.
-#![cfg_attr(not(test), allow(dead_code))]
-
 mod applied;
 mod cfx;
 mod columns;
