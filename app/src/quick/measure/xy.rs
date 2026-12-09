@@ -723,8 +723,14 @@ pub struct Counts {
 pub fn counts(grid: &Grid, facts: &MeasureFacts) -> Option<Counts> {
     let x = facts.xy.as_ref()?;
     let shape = shape(grid, x.picked)?;
-    let xs = x_values(grid, &shape).len();
+    let all_x = x_values(grid, &shape);
     let rows = data_rows(grid).len();
+    // A standard curve's blank (X = 0) is not one of its standards.
+    let xs = if shape.kind == XyKind::Standard {
+        all_x.iter().filter(|x| **x > 0.0).count()
+    } else {
+        all_x.len()
+    };
     Some(Counts {
         xs,
         series: shape
@@ -735,7 +741,7 @@ pub fn counts(grid: &Grid, facts: &MeasureFacts) -> Option<Counts> {
             .collect(),
         reps: shape.series.iter().map(|s| s.cols.len()).max().unwrap_or(0),
         unknowns: if shape.kind == XyKind::Standard {
-            rows.saturating_sub(xs)
+            rows.saturating_sub(all_x.len())
         } else {
             0
         },

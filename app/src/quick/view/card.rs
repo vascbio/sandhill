@@ -980,7 +980,11 @@ fn xy_facts(
         Some(XIs::Standard) => "standards",
         Some(XIs::Measure) | None => "a measure",
     };
-    let named = if x.x_unit.is_empty() {
+    // "Minutes after actinomycin D" says its unit already.
+    let says_unit = ["minute", "hour", "day"]
+        .iter()
+        .any(|w| x.x_name.to_lowercase().contains(w));
+    let named = if x.x_unit.is_empty() || says_unit {
         x.x_name.clone()
     } else {
         format!("{}, {}", x.x_name, x.x_unit)

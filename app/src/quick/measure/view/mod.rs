@@ -1286,10 +1286,16 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             change_buttons(),
         );
     }
-    let warnings: Vec<(String, String)> = result_warnings(&d.facts, ui, &outcome)
-        .into_iter()
-        .map(|(kind, _, short)| (kind, short))
-        .collect();
+    // X and Y's warnings are the engine's checks alone (below); the
+    // groups' own (a far value, the spreads) do not apply to it.
+    let warnings: Vec<(String, String)> = if d.facts.xy.is_some() {
+        Vec::new()
+    } else {
+        result_warnings(&d.facts, ui, &outcome)
+            .into_iter()
+            .map(|(kind, _, short)| (kind, short))
+            .collect()
+    };
     let xy_warned = d.facts.xy.is_some() && outcome.result.checks.iter().any(|c| c.level == "warn");
     let mark = if warnings.is_empty() && !xy_warned {
         ("step.done", p.ok)

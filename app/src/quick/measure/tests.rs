@@ -1493,6 +1493,10 @@ fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
         has(&elisa, want);
     }
     lacks(&elisa, "Top");
+    // The blank (IL-6 = 0) is not one of the standards (`p3-standard-curve`).
+    let (grid, f) = pasted(m::IL6_ELISA);
+    let c = super::xy::counts(&grid, &f).unwrap();
+    assert_eq!((c.xs, c.unknowns), (8, 8));
 
     let myc = texts(xy_answered(
         m::MYC_ACTD,

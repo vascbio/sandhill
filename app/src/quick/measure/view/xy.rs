@@ -145,11 +145,11 @@ fn numbers_prose(x: &XyFacts, grid: &Grid, facts: &sandhill_proto::MeasureFacts)
                 .map_or("Y".to_string(), |v| v.value.clone())
         ),
         XyKind::Standard => {
-            let xs = model::x_values(grid, &shape).len();
+            let c = model::counts(grid, facts).unwrap_or_default();
             format!(
-                "{} with their concentration, {} without one: the samples, read off the standards' curve. Each has {} side by side.",
-                words::plural(xs, "standard", "standards"),
-                words::plural(rows - xs, "row", "rows"),
+                "{} with their concentration, {} without one: the samples, read off the standards’ curve. Each has {} side by side.",
+                words::plural(c.xs, "standard", "standards"),
+                words::plural(c.unknowns, "row", "rows"),
                 words::plural(shape.series[0].cols.len(), "well", "wells")
             )
         }
@@ -603,6 +603,7 @@ fn table(head: Vec<String>, rows: Vec<Vec<String>>, widths: &[f32], id: &str) ->
         let mut r = view()
             .flex_row()
             .items_center()
+            .gap(px(look::GAP_12))
             .px(px(look::GAP_6))
             .h(move || px(look::row()));
         for (i, c) in cells.into_iter().enumerate() {
@@ -782,12 +783,13 @@ fn params_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
             row
         })
         .collect();
-    let mut widths = vec![80.0];
+    // The names take what is left; each number sits right, under its
+    // heading.
+    let mut widths = vec![0.0];
     for _ in &series {
-        widths.push(130.0);
-        widths.push(130.0);
+        widths.push(140.0);
+        widths.push(140.0);
     }
-    widths[1] = 0.0;
     Some(table(head, rows, &widths, "measure-xy-params"))
 }
 
@@ -834,7 +836,7 @@ fn comparisons_table(outcome: &Outcome) -> Option<View> {
             ),
         ],
         rows,
-        &[90.0, 0.0, 140.0, 190.0],
+        &[0.0, 170.0, 140.0, 190.0],
         "measure-xy-comparisons",
     ))
 }
@@ -999,7 +1001,7 @@ fn unknowns_table(outcome: &Outcome, x: &XyFacts) -> Option<View> {
             format!("In the sample (× {})", num(dil)),
         ],
         rows,
-        &[110.0, 190.0, 110.0, 170.0, 0.0],
+        &[0.0, 190.0, 110.0, 170.0, 190.0],
         "measure-xy-unknowns",
     ))
 }
@@ -1462,6 +1464,7 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
     let suggested = ui
         .grid
         .with_untracked(|g| model::shape(g, x.picked).map(|s| model::suggest(g, &s, xi)));
+    let repeat = model::repeat_is(&d.facts);
     let head = column()
         .gap(px(look::GAP_4))
         .child(title(match kind {
@@ -1581,12 +1584,24 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             ],
             (_, XIs::Dose) => vec![
                 "X is a dose in tenfold steps, and Y falls from near its top towards a floor: a top, a bottom, the IC50 between them and how steeply it falls.".into(),
-                "Each repeat is one experiment, so a curve is fitted to each and the IC50s are put together on the log scale.".into(),
-                if series > 1 { "Every series in each experiment, so their IC50s are compared inside each experiment.".into() } else { "One series: its IC50 with its interval from the experiments.".into() },
+                match repeat {
+                    Some(XyRepeat::Wells) => "Each repeat is a well of one experiment, so the wells are averaged at each dose and one curve is fitted.".into(),
+                    Some(XyRepeat::Separate) => "Each repeat is a separate experiment, so a curve is fitted to each and the IC50s are put together on the log scale.".into(),
+                    _ => "Each repeat is one experiment, so a curve is fitted to each and the IC50s are put together on the log scale.".into(),
+                },
+                match (series > 1, repeat) {
+                    (false, _) => "One series: its IC50 with its interval from the experiments.".into(),
+                    (true, Some(XyRepeat::Experiment)) => "Every series in each experiment, so their IC50s are compared inside each experiment.".into(),
+                    (true, _) => "The series' experiments are separate, so their IC50s are compared as separate experiments.".into(),
+                },
             ],
             (_, XIs::Time) => vec![
                 "X is a time, so the curve is a decay or a rise, not dose and response.".into(),
-                "Each experiment fitted on its own; the half-life put together on the log scale.".into(),
+                if repeat == Some(XyRepeat::Wells) {
+                    "Each repeat is a well of one experiment: averaged at each time, one curve.".into()
+                } else {
+                    "Each experiment fitted on its own; the half-life put together on the log scale.".into()
+                },
             ],
             _ => vec!["X is another measure: a straight line.".into()],
         };
