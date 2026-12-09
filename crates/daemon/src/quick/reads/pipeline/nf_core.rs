@@ -93,6 +93,9 @@ pub(crate) struct Server {
 
 /// One pinned nf-core pipeline.
 pub(crate) struct Pipeline {
+    /// The metro map of the pipeline, where Sandhill has one
+    /// (`docs/design/metro-map-plan.md`): nf-core/rnaseq's for now.
+    pub metro: Option<&'static std::sync::LazyLock<super::map::MetroMap>>,
     pub name: PipelineName,
     /// The Guide that runs it.
     pub kind: GuidedKind,
@@ -343,6 +346,7 @@ fn atacseq_settings(inputs: &files::Inputs) -> Result<String> {
 
 /// nf-core/rnaseq 3.28.0: STAR and Salmon, a gene count table.
 pub(crate) static RNASEQ: Pipeline = Pipeline {
+    metro: Some(&super::map::RNASEQ_MAP),
     name: PipelineName::Rnaseq,
     kind: GuidedKind::BulkRnaseq,
     pin: &PIN,
@@ -416,6 +420,7 @@ pub(crate) static RNASEQ: Pipeline = Pipeline {
 /// nf-core/atacseq 2.2.0dev: BWA and MACS3 narrow peaks, the regions and
 /// their counts.
 pub(crate) static ATACSEQ: Pipeline = Pipeline {
+    metro: None,
     name: PipelineName::Atacseq,
     kind: GuidedKind::BulkAtacseq,
     pin: &ATAC_PIN,
@@ -491,6 +496,7 @@ pub(crate) static ATACSEQ: Pipeline = Pipeline {
 /// control, sharp or wide by what the antibody is against, the antibody's
 /// merged peaks and their counts (`docs/design/chip-cut-plan.md`).
 pub(crate) static CHIPSEQ: Pipeline = Pipeline {
+    metro: None,
     name: PipelineName::Chipseq,
     kind: GuidedKind::ChipCut,
     pin: &CHIP_PIN,

@@ -608,6 +608,102 @@ pub struct PipelineRunState {
     pub assignments_wait_for_counts: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub atac: Option<crate::AtacProgress>,
+    /// The metro map's stations (`docs/design/metro-map-plan.md`, phase
+    /// 1): only for a pipeline Sandhill has a map of, once it has started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<PipelineMap>,
+}
+
+/// The metro map of a run: each station's state, joined by its id to the
+/// map file the app carries, drawn only when `commit` is that file's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct PipelineMap {
+    /// `nf-core/rnaseq`.
+    pub pipeline: String,
+    /// `3.28.0`.
+    pub release: String,
+    /// The pinned commit the map file was made from.
+    pub commit: String,
+    /// nf-core's line this run takes: `star_salmon`.
+    pub line: String,
+    /// The stations this run stops at or passes, and any other a step of
+    /// the run landed on. A station not listed is not in this run.
+    pub stations: Vec<PipelineStation>,
+    /// Steps of the run with no place on the map (a newer release's step,
+    /// a setting nobody foresaw): the map leaves them out and says so.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unplaced: Vec<PipelineUnplaced>,
+}
+
+/// One station of the map in this run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineStation {
+    /// The map file's station id: `star`.
+    pub id: String,
+    pub route: PipelineStationRoute,
+    pub state: PipelineStationState,
+    /// Samples (or, for a station of the whole study, the one study) with
+    /// every task here finished, kept ones included.
+    pub done: u32,
+    /// Samples the station serves, or 1 for the study's.
+    pub total: u32,
+    /// Samples with a task of the station running now.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub running: u32,
+    /// Samples whose tasks here were all kept from an earlier attempt.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reused: u32,
+    /// Samples whose task here failed for good.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<String>,
+    /// A sample's task here is being tried again (out of memory).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retrying: bool,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// Whether the run stops at a station, passes it, or takes another line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineStationRoute {
+    /// On this run's line and run.
+    Stop,
+    /// On this run's line, skipped by its settings.
+    Pass,
+    /// On another line.
+    Off,
+}
+
+/// A station's look (`docs/design/metro-map-plan.md`, section 3), in the
+/// order that wins: failed, then running, done or part done, waiting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineStationState {
+    /// Another line's, or one this run's settings skip.
+    NotInRun,
+    /// On the route, no task yet.
+    Waiting,
+    /// A task runs now (or is being tried again).
+    Running,
+    /// Some samples done, none running here now.
+    PartDone,
+    /// Every sample's tasks finished.
+    Done,
+    /// Every sample's tasks were kept from an earlier attempt.
+    Reused,
+    /// A task failed for good.
+    Failed,
+}
+
+/// A step of the run the map has no place for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineUnplaced {
+    /// Its last part: `SAMTOOLS_NEWSTEP`.
+    pub name: String,
+    pub state: PipelineStepState,
 }
 
 /// Change… where the work folder goes, remembered per server.

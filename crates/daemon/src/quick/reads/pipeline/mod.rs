@@ -18,6 +18,7 @@ mod failure;
 pub(crate) mod files;
 mod handover;
 pub(crate) mod index;
+pub(crate) mod map;
 pub(crate) mod nf_core;
 pub mod outputs;
 pub(crate) mod plan;

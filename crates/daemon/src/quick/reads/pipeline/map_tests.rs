@@ -1,0 +1,609 @@
+//! The metro map's table and stations (`docs/design/metro-map-plan.md`,
+//! section 6): the test that fails when the pin moves, the fold's
+//! examples, and the property test of its rules.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use proptest::prelude::*;
+use sandhill_proto::{PipelineStationRoute as Route, PipelineStationState as State};
+
+use super::super::events::{Progress, Task, TaskState};
+use super::super::{PIN, SheetSample};
+use super::*;
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pipeline")
+}
+
+/// A recorded list: its commit (from its first line) and its names.
+fn list(file: &str) -> Option<(String, Vec<String>)> {
+    let text = std::fs::read_to_string(fixtures().join(file)).ok()?;
+    let commit = text
+        .lines()
+        .next()
+        .and_then(|l| {
+            l.split_whitespace()
+                .map(|w| w.trim_matches(|c: char| !c.is_ascii_hexdigit()))
+                .find(|w| w.len() == 40)
+        })
+        .unwrap_or_default()
+        .to_owned();
+    let names = text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .map(|l| l.trim().to_owned())
+        .collect();
+    Some((commit, names))
+}
+
+const PIN_STEPS: &str = "nf-core-rnaseq-3.28.0-steps.txt";
+const REAL_RUN: &str = "nf-core-rnaseq-3.28.0-default-run.txt";
+
+fn map() -> &'static MetroMap {
+    &RNASEQ_MAP
+}
+
+fn stops() -> Vec<&'static str> {
+    ROUTE
+        .iter()
+        .filter(|(_, stop)| *stop)
+        .map(|(id, _)| *id)
+        .filter(|id| {
+            map()
+                .stations
+                .iter()
+                .any(|s| s.id == *id && !s.steps.is_empty())
+        })
+        .collect()
+}
+
+// ---- The test that fails when the pin moves ---------------------------
+
+#[test]
+fn the_map_and_the_lists_are_of_the_pinned_commit() {
+    assert_eq!(
+        map().commit,
+        PIN.commit,
+        "the map file is of another commit"
+    );
+    assert_eq!(map().release, PIN.release);
+    assert_eq!(map().pipeline, PIN.name);
+    let (commit, names) = list(PIN_STEPS).expect("the pin's list of every step");
+    assert_eq!(commit, PIN.commit, "{PIN_STEPS} is of another commit");
+    assert_eq!(names.len(), 179);
+    if let Some((commit, _)) = list(REAL_RUN) {
+        assert_eq!(commit, PIN.commit, "{REAL_RUN} is of another commit");
+    }
+}
+
+#[test]
+fn every_step_the_pin_can_run_has_one_place() {
+    let (_, names) = list(PIN_STEPS).unwrap();
+    let nowhere: Vec<&String> = names.iter().filter(|n| place(map(), n).is_none()).collect();
+    assert!(nowhere.is_empty(), "steps with no place: {nowhere:#?}");
+    // A step nf-core's patterns put on several stations is placed on the
+    // one this run stops at.
+    for name in &names {
+        let candidates: Vec<&str> = map()
+            .stations
+            .iter()
+            .filter(|s| s.steps.iter().any(|e| matches(&map().scope, name, e)))
+            .map(|s| s.id.as_str())
+            .collect();
+        if candidates.len() > 1 {
+            let Some(Place::Station(id)) = place(map(), name) else {
+                panic!("{name}: no station");
+            };
+            assert!(stops().contains(&id), "{name} goes to {id}, not a stop");
+        }
+    }
+}
+
+#[test]
+fn every_rule_of_the_table_places_a_step_of_the_pin() {
+    let (_, names) = list(PIN_STEPS).unwrap();
+    let scope = &map().scope;
+    for (ending, _) in HELPERS {
+        assert!(
+            names.iter().any(|n| matches(scope, n, ending)),
+            "no step of the pin ends with {ending}"
+        );
+    }
+    for (tail, _) in EXACT {
+        assert!(
+            names.iter().any(|n| *n == format!("{scope}:{tail}")),
+            "no step of the pin is {tail}"
+        );
+    }
+    for (segment, _) in UNDER {
+        assert!(
+            names.iter().any(|n| n.split(':').any(|s| s == *segment)),
+            "no step of the pin runs in {segment}"
+        );
+    }
+    // Every station a rule names is on the map.
+    for (_, id) in HELPERS.iter().chain(EXACT).chain(UNDER) {
+        assert!(map().stations.iter().any(|s| s.id == *id), "{id}");
+    }
+    for (id, _) in ROUTE {
+        assert!(map().stations.iter().any(|s| s.id == *id), "{id}");
+    }
+}
+
+#[test]
+fn every_stop_of_the_route_has_steps_in_the_pin() {
+    let (_, names) = list(PIN_STEPS).unwrap();
+    for id in stops() {
+        assert!(
+            names
+                .iter()
+                .any(|n| place(map(), n) == Some(Place::Station(id))),
+            "{id} has no step of the pin"
+        );
+        // No pattern of a station the route stops at matches nothing.
+        let station = map().stations.iter().find(|s| s.id == id).unwrap();
+        assert!(
+            station
+                .steps
+                .iter()
+                .any(|e| names.iter().any(|n| matches(&map().scope, n, e))),
+            "{id}'s patterns match no step"
+        );
+    }
+}
+
+/// The steps one real default run had (`docs/design/metro-map-plan.md`,
+/// phase 1, on the lab server): each has its place, on a station the run
+/// stops at or in the reference's preparation, every stop has one, and the
+/// rows know each.
+#[test]
+fn the_real_runs_steps_fit_the_route() {
+    let Some((_, names)) = list(REAL_RUN) else {
+        eprintln!("skipped: {REAL_RUN} isn't recorded yet");
+        return;
+    };
+    let (_, pin) = list(PIN_STEPS).unwrap();
+    for name in &names {
+        assert!(pin.contains(name), "{name} is not a step of the pin");
+        match place(map(), name) {
+            Some(Place::Reference) => {}
+            Some(Place::Station(id)) => {
+                assert!(
+                    stops().contains(&id) || id == "fastq_in",
+                    "{name} ran at {id}, which the route passes"
+                );
+            }
+            None => panic!("{name} has no place"),
+        }
+        assert!(
+            super::super::state::classify(name).is_some(),
+            "the rows don't know {name}"
+        );
+    }
+    for id in stops() {
+        assert!(
+            names
+                .iter()
+                .any(|n| place(map(), n) == Some(Place::Station(id))),
+            "the route stops at {id}, but the real run had no step there"
+        );
+    }
+}
+
+// ---- The fold's examples ---------------------------------------------
+
+fn sample(name: &str, lanes: usize) -> SheetSample {
+    SheetSample {
+        name: name.into(),
+        paired: true,
+        lanes: (0..lanes)
+            .map(|i| {
+                [
+                    format!("{name}_{i}_R1.fq.gz"),
+                    format!("{name}_{i}_R2.fq.gz"),
+                ]
+            })
+            .collect(),
+        bytes: 1,
+        atac: None,
+    }
+}
+
+fn task(process: &str, tag: &str, state: TaskState) -> Task {
+    Task {
+        process: format!("NFCORE_RNASEQ:RNASEQ:{process}"),
+        tag: (!tag.is_empty()).then(|| tag.to_owned()),
+        state,
+        exit: None,
+        attempt: 1,
+        workdir: None,
+        retried: false,
+        submitted_at: 0,
+        ended_at: None,
+        realtime_ms: None,
+    }
+}
+
+fn progress(tasks: Vec<Task>) -> Progress {
+    let mut p = Progress::default();
+    for (i, t) in tasks.into_iter().enumerate() {
+        p.tasks.insert(format!("{i:04}"), t);
+    }
+    p
+}
+
+fn fold_run(
+    samples: &[SheetSample],
+    tasks: Vec<Task>,
+    running: bool,
+) -> sandhill_proto::PipelineMap {
+    let names: Vec<String> = samples.iter().map(|s| s.name.clone()).collect();
+    stations(map(), &progress(tasks), samples, running, move |tag| {
+        names.iter().find(|n| *n == tag).cloned()
+    })
+}
+
+fn station<'a>(
+    m: &'a sandhill_proto::PipelineMap,
+    id: &str,
+) -> &'a sandhill_proto::PipelineStation {
+    m.stations
+        .iter()
+        .find(|s| s.id == id)
+        .unwrap_or_else(|| panic!("{id} is not listed"))
+}
+
+const STAR: &str = "ALIGN_STAR:STAR_ALIGN";
+const SORT: &str = "ALIGN_STAR:BAM_SORT_STATS_SAMTOOLS:SAMTOOLS_SORT";
+
+#[test]
+fn a_station_fills_as_its_samples_finish() {
+    let samples = [sample("A", 1), sample("B", 1), sample("C", 1)];
+    let m = fold_run(
+        &samples,
+        vec![
+            task(STAR, "A", TaskState::Completed),
+            task(SORT, "A", TaskState::Completed),
+            task(STAR, "B", TaskState::Running),
+        ],
+        true,
+    );
+    let star = station(&m, "star");
+    assert_eq!(
+        (star.state, star.done, star.total, star.running),
+        (State::Running, 1, 3, 1)
+    );
+    // Stopped: nothing runs; the station is part done.
+    let m = fold_run(
+        &samples,
+        vec![
+            task(STAR, "A", TaskState::Completed),
+            task(STAR, "B", TaskState::Running),
+        ],
+        false,
+    );
+    assert_eq!(station(&m, "star").state, State::PartDone);
+    assert_eq!(station(&m, "star").running, 0);
+    // Waiting, and the steps this run skips.
+    assert_eq!(station(&m, "salmon_quant").state, State::Waiting);
+    assert_eq!(station(&m, "bbsplit").state, State::NotInRun);
+    assert_eq!(station(&m, "bbsplit").route, Route::Pass);
+    assert!(
+        m.stations.iter().all(|s| s.id != "hisat2_align"),
+        "another line's station is listed"
+    );
+}
+
+#[test]
+fn a_station_is_done_when_its_helpers_are() {
+    let samples = [sample("A", 1)];
+    let m = fold_run(
+        &samples,
+        vec![
+            task(STAR, "A", TaskState::Completed),
+            task(SORT, "A", TaskState::Running),
+        ],
+        true,
+    );
+    assert_eq!(station(&m, "star").state, State::Running);
+    let m = fold_run(
+        &samples,
+        vec![
+            task(STAR, "A", TaskState::Completed),
+            task(SORT, "A", TaskState::Completed),
+        ],
+        true,
+    );
+    assert_eq!(station(&m, "star").state, State::Done);
+}
+
+#[test]
+fn failed_wins_and_is_named() {
+    let samples = [sample("A", 1), sample("B", 1)];
+    let m = fold_run(
+        &samples,
+        vec![
+            task(STAR, "A", TaskState::Failed),
+            task(STAR, "B", TaskState::Running),
+        ],
+        true,
+    );
+    let star = station(&m, "star");
+    assert_eq!(star.state, State::Failed);
+    assert_eq!(star.failed, vec!["A".to_owned()]);
+}
+
+#[test]
+fn a_sample_tried_again_counts_as_running() {
+    let samples = [sample("A", 1)];
+    let mut first = task(STAR, "A", TaskState::Failed);
+    first.retried = true;
+    let m = fold_run(&samples, vec![first.clone()], true);
+    let star = station(&m, "star");
+    assert_eq!((star.state, star.retrying), (State::Running, true));
+    let mut second = task(STAR, "A", TaskState::Completed);
+    second.attempt = 2;
+    let m = fold_run(&samples, vec![first, second], true);
+    assert_eq!(station(&m, "star").state, State::Done);
+}
+
+#[test]
+fn steps_kept_from_an_earlier_attempt_are_reused() {
+    let samples = [sample("A", 1), sample("B", 1)];
+    let m = fold_run(
+        &samples,
+        vec![
+            task(STAR, "A", TaskState::Cached),
+            task(STAR, "B", TaskState::Cached),
+            task("QUANTIFY_BAM_SALMON:SALMON_QUANT", "A", TaskState::Cached),
+            task(
+                "QUANTIFY_BAM_SALMON:SALMON_QUANT",
+                "B",
+                TaskState::Completed,
+            ),
+        ],
+        true,
+    );
+    assert_eq!(station(&m, "star").state, State::Reused);
+    let salmon = station(&m, "salmon_quant");
+    assert_eq!((salmon.state, salmon.reused), (State::Done, 1));
+}
+
+#[test]
+fn cat_fastq_is_a_stop_only_when_a_sample_has_lanes() {
+    let one = [sample("A", 1), sample("B", 1)];
+    let m = fold_run(&one, vec![], true);
+    assert_eq!(station(&m, "cat_fastq").route, Route::Pass);
+    assert_eq!(station(&m, "cat_fastq").state, State::NotInRun);
+    let lanes = [sample("A", 2), sample("B", 1)];
+    let m = fold_run(&lanes, vec![], true);
+    let cat = station(&m, "cat_fastq");
+    assert_eq!(
+        (cat.route, cat.state, cat.total),
+        (Route::Stop, State::Waiting, 1)
+    );
+}
+
+#[test]
+fn study_stations_count_one_and_the_report_follows_multiqc() {
+    let samples = [sample("A", 1), sample("B", 1)];
+    let m = fold_run(
+        &samples,
+        vec![task("MULTIQC_RNASEQ:MULTIQC", "", TaskState::Completed)],
+        true,
+    );
+    let multiqc = station(&m, "multiqc_final");
+    assert_eq!(
+        (multiqc.state, multiqc.done, multiqc.total),
+        (State::Done, 1, 1)
+    );
+    assert_eq!(station(&m, "report_final").state, State::Done);
+    // Another line's MultiQC isn't listed: it is not in this run.
+    assert!(m.stations.iter().all(|s| s.id != "multiqc_bowtie2"));
+}
+
+#[test]
+fn reference_steps_have_no_station_and_unknown_steps_are_named() {
+    let samples = [sample("A", 1)];
+    let mut gunzip = task("X", "", TaskState::Running);
+    gunzip.process = "NFCORE_RNASEQ:PREPARE_GENOME_REFERENCES:GUNZIP_FASTA".into();
+    let m = fold_run(
+        &samples,
+        vec![gunzip, task("SAMTOOLS_NEWSTEP", "A", TaskState::Running)],
+        true,
+    );
+    assert!(m.stations.iter().all(|s| s.state != State::Running));
+    assert_eq!(m.unplaced.len(), 1);
+    assert_eq!(m.unplaced[0].name, "SAMTOOLS_NEWSTEP");
+}
+
+#[test]
+fn the_route_matches_the_drawings_line() {
+    let samples = [sample("A", 1)];
+    let m = fold_run(&samples, vec![], true);
+    assert_eq!(m.line, "star_salmon");
+    assert_eq!(m.commit, PIN.commit);
+    let listed: Vec<&str> = m.stations.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(listed.len(), ROUTE.len());
+}
+
+// ---- The property test --------------------------------------------------
+
+/// Names of steps a run can have: the route's, a helper, a reference step,
+/// another line's, and ones the table doesn't know.
+const NAMES: &[&str] = &[
+    STAR,
+    SORT,
+    "QUANTIFY_BAM_SALMON:SALMON_QUANT",
+    "BAM_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES",
+    "BAM_QC_RNASEQ:SAMTOOLS_SORT_QUALIMAP",
+    "BAM_QC_RNASEQ:QUALIMAP_RNASEQ",
+    "FASTQ_QC_TRIM_FILTER_SETSTRANDEDNESS:FQ_LINT",
+    "FASTQ_QC_TRIM_FILTER_SETSTRANDEDNESS:CAT_FASTQ",
+    "MULTIQC_RNASEQ:MULTIQC",
+    "FASTQ_ALIGN_HISAT2:HISAT2_ALIGN",
+    "SOMETHING_NEW",
+    "ANOTHER:UNKNOWN_STEP",
+];
+
+fn any_task() -> impl Strategy<Value = Task> {
+    (
+        0..NAMES.len(),
+        prop_oneof![Just(""), Just("A"), Just("B"), Just("C"), Just("Z")],
+        prop_oneof![
+            Just(TaskState::Running),
+            Just(TaskState::Completed),
+            Just(TaskState::Cached),
+            Just(TaskState::Failed),
+            Just(TaskState::Aborted),
+        ],
+        1u32..4,
+        any::<bool>(),
+    )
+        .prop_map(|(n, tag, state, attempt, retried)| {
+            let mut t = task(NAMES[n], tag, state);
+            t.attempt = attempt;
+            t.retried = retried;
+            t
+        })
+}
+
+fn rank(state: State) -> u8 {
+    match state {
+        State::Failed => 5,
+        State::Running => 4,
+        State::Done | State::Reused => 3,
+        State::PartDone => 2,
+        State::Waiting => 1,
+        State::NotInRun => 0,
+    }
+}
+
+proptest! {
+    /// For any mix of tasks and states: a station's state follows the
+    /// order (failed, then running, done, part done, waiting), its done
+    /// count never passes its total, and a step outside the table changes
+    /// no station.
+    #[test]
+    fn stations_follow_their_order(
+        tasks in proptest::collection::vec(any_task(), 0..40),
+        lanes in 1usize..3,
+        running in any::<bool>(),
+    ) {
+        let samples = [sample("A", lanes), sample("B", 1), sample("C", 1)];
+        let m = fold_run(&samples, tasks.clone(), running);
+        for s in &m.stations {
+            prop_assert!(s.done <= s.total, "{}: {} of {}", s.id, s.done, s.total);
+            prop_assert!(s.reused <= s.done, "{}", s.id);
+            prop_assert_eq!(s.state == State::Failed, !s.failed.is_empty(), "{}", s.id);
+            if s.state != State::Failed {
+                prop_assert_eq!(s.state == State::Running, s.running > 0, "{}", s.id);
+            }
+            if !running {
+                prop_assert_eq!(s.running, 0);
+            }
+            if s.state == State::PartDone {
+                prop_assert!(s.done > 0 && s.done < s.total);
+            }
+            let _ = rank(s.state);
+        }
+        let known: Vec<Task> = tasks
+            .iter()
+            .filter(|t| place(map(), &t.process).is_some())
+            .cloned()
+            .collect();
+        let without = fold_run(&samples, known, running);
+        prop_assert_eq!(&m.stations, &without.stations);
+    }
+}
+
+// ---- The rows' step table ----------------------------------------------
+
+#[test]
+fn the_rows_know_the_pins_new_names() {
+    use sandhill_proto::{PipelineSampleStage as Stage, PipelineStudyStep as Study};
+
+    use super::super::state::{Step, classify};
+    let full = |tail: &str| format!("NFCORE_RNASEQ:RNASEQ:{tail}");
+    assert_eq!(
+        classify(&full("BAM_QC_RNASEQ:SAMTOOLS_SORT_QUALIMAP")),
+        Some(Step::Sample(Stage::MeasuringQuality))
+    );
+    for name in ["SE_GENE_UNIFIED", "SE_TRANSCRIPT_UNIFIED"] {
+        assert_eq!(
+            classify(&full(&format!(
+                "QUANTIFY_BAM_SALMON:QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT:{name}"
+            ))),
+            Some(Step::Study(Study::AddingUpCounts))
+        );
+    }
+    assert_eq!(
+        classify(&full(
+            "QUANTIFY_BAM_SALMON:QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT:CUSTOM_TX2GENE"
+        )),
+        Some(Step::Study(Study::AddingUpCounts))
+    );
+    // Reference preparation stays the reference's.
+    assert_eq!(
+        classify("NFCORE_RNASEQ:PREPARE_GENOME_REFERENCES:GUNZIP_GTF"),
+        Some(Step::Setup(
+            sandhill_proto::PipelineSetupStep::PreparingReference
+        ))
+    );
+}
+
+/// Steps on the route's stations that a default run never runs, each with
+/// what it needs.
+const NOT_DEFAULT: &[&str] = &[
+    // `use_sentieon_star`, `use_parabricks_star`.
+    "SENTIEON_STAR_ALIGN",
+    "PARABRICKS_RNA_FQ2BAM",
+    // `trimmer = 'fastp'`.
+    "FASTQ_FASTQC_UMITOOLS_FASTP:FASTQC_RAW",
+    // `stringtie_ignore_gtf`.
+    "STRINGTIE_MERGE",
+    // `use_rustqc`.
+    "RUSTQC",
+    // Only for samples that failed a chosen check.
+    "SAMPLE_CHECK_FAILED",
+];
+
+#[test]
+fn the_rows_know_every_step_of_the_route_in_the_pin() {
+    let (_, names) = list(PIN_STEPS).unwrap();
+    let stops = stops();
+    let unknown: Vec<&String> = names
+        .iter()
+        .filter(|n| !NOT_DEFAULT.iter().any(|x| n.ends_with(&format!(":{x}"))))
+        .filter(|n| match place(map(), n) {
+            Some(Place::Station(id)) => stops.contains(&id),
+            Some(Place::Reference) => true,
+            None => true,
+        })
+        .filter(|n| super::super::state::classify(n).is_none())
+        .collect();
+    assert!(unknown.is_empty(), "the rows don't know: {unknown:#?}");
+}
+
+// ---- The playback fixtures ---------------------------------------------
+
+#[test]
+fn the_playback_fixtures_use_the_pins_names() {
+    let (_, pin) = list(PIN_STEPS).unwrap();
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    for entry in std::fs::read_dir(fixtures().join("playback")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "tsv") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for line in text.lines().filter(|l| !l.starts_with('#')) {
+            if let Some(process) = line.split('\t').nth(1) {
+                seen.insert(process.to_owned(), path.display().to_string());
+            }
+        }
+    }
+    let stale: Vec<(&String, &String)> = seen.iter().filter(|(p, _)| !pin.contains(p)).collect();
+    assert!(stale.is_empty(), "names the pin doesn't have: {stale:#?}");
+}

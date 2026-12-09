@@ -35,6 +35,10 @@ pub(crate) fn classify(process: &str) -> Option<Step> {
     let under = |part: &str| process.split(':').any(|segment| segment == part);
     Some(match name {
         "FQ_LINT" | "CAT_FASTQ" | "FQ_SUBSAMPLE" => Step::Sample(Stage::Checking),
+        // The reads checked again after trimming or filtering.
+        "FQ_LINT_AFTER_TRIMMING" | "FQ_LINT_AFTER_BBSPLIT" | "FQ_LINT_AFTER_RIBO_REMOVAL" => {
+            Step::Sample(Stage::Trimming)
+        }
         "SALMON_QUANT" if under("FASTQ_SUBSAMPLE_FQ_SALMON") => Step::Sample(Stage::Checking),
         "FASTQC" if under("FASTQ_FASTQC_UMITOOLS_TRIMGALORE") => Step::Sample(Stage::Checking),
         "TRIMGALORE" => Step::Sample(Stage::Trimming),
@@ -47,6 +51,7 @@ pub(crate) fn classify(process: &str) -> Option<Step> {
         }
         "SALMON_QUANT" => Step::Sample(Stage::Counting),
         "PICARD_MARKDUPLICATES"
+        | "SAMTOOLS_SORT_QUALIMAP"
         | "SAMTOOLS_SORT"
         | "SAMTOOLS_INDEX"
         | "SAMTOOLS_STATS"
@@ -63,9 +68,17 @@ pub(crate) fn classify(process: &str) -> Option<Step> {
         _ if name.starts_with("BEDTOOLS_GENOMECOV") || name.starts_with("RSEQC_") => {
             Step::Sample(Stage::MeasuringQuality)
         }
+        // nf-core/rnaseq 3.28.0 names the SummarizedExperiment step
+        // `SE_GENE_UNIFIED` and `SE_TRANSCRIPT_UNIFIED`, and makes the
+        // transcript-to-gene table after Salmon, with tximport.
         "TXIMETA_TXIMPORT"
         | "SUMMARIZEDEXPERIMENT_SUMMARIZEDEXPERIMENT"
-        | "SUMMARIZEDEXPERIMENT" => Step::Study(Study::AddingUpCounts),
+        | "SUMMARIZEDEXPERIMENT"
+        | "SE_GENE_UNIFIED"
+        | "SE_TRANSCRIPT_UNIFIED" => Step::Study(Study::AddingUpCounts),
+        "CUSTOM_TX2GENE" if under("QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT") => {
+            Step::Study(Study::AddingUpCounts)
+        }
         _ if name.starts_with("DESEQ2_QC") => Step::Study(Study::ComparingSamples),
         "MULTIQC" => Step::Study(Study::MakingReport),
         "STAR_GENOMEGENERATE" => Step::Setup(Setup::BuildingStarIndex),
@@ -80,6 +93,11 @@ pub(crate) fn classify(process: &str) -> Option<Step> {
         | "CUSTOM_TX2GENE"
         | "CUSTOM_CATADDITIONALFASTA" => Step::Setup(Setup::PreparingReference),
         _ if name.starts_with("GUNZIP") || name.starts_with("UNTAR") => {
+            Step::Setup(Setup::PreparingReference)
+        }
+        // nf-core/rnaseq 3.28.0 prepares the reference in two workflows
+        // of its own: whatever else they run is the reference's too.
+        _ if under("PREPARE_GENOME_REFERENCES") || under("PREPARE_GENOME_INDICES") => {
             Step::Setup(Setup::PreparingReference)
         }
         _ => return None,
@@ -680,6 +698,14 @@ pub(crate) fn state(
             group_tracks_skipped: work.skip_group_tracks,
             outputs: atac_record.map(|record| record.outputs.clone()),
         }),
+        map: pipeline
+            .metro
+            .filter(|_| progress.stage != PipelineStage::NotStarted)
+            .map(|metro| {
+                super::map::stations(metro, &progress, &active, running, |tag| {
+                    work.sample_for_tag(tag, &active, &all).map(str::to_owned)
+                })
+            }),
     })
 }
 
