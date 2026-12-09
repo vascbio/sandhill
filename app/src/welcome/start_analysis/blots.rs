@@ -410,7 +410,7 @@ mod tests {
     fn an_answer_for_an_earlier_folder_is_dropped() {
         let runtime = nsh_core::element::reactive::Runtime::default();
         let _entered = runtime.enter();
-        choose_host("lab-server".into());
+        choose_host("another-device".into());
         let generation = setup().blots.with_untracked(|r| r.generation);
         setup().blots.update(|r| {
             r.generation += 1;
