@@ -2236,6 +2236,62 @@ them" (see the questions below). The images the run fetched matched the
 pin's sizes but one, the converted bedtools image (57.2 MB, not 47.0),
 now corrected.
 
+**H3K27me3: Sandhill's wide peaks beside ENCODE's replicated peaks.**
+
+| Cell line | ENCODE's peaks | Overlapped by Sandhill's | Strongest quarter | Weakest quarter | Bases in common |
+|---|---:|---:|---:|---:|---:|
+| K562 (ENCFF509EWI) | 41,570 | 64.4% | 83.4% | 51.6% | 41.3% |
+| GM12878 (ENCFF807CVL) | 16,450 | 4.6% | 14.3% | 1.2% | 4.0% |
+
+K562 passes the line (half); GM12878 fails it by far: its two replicates
+gave 18 and 912 wide peaks at MACS3's default cut-off, from libraries
+with almost no enrichment (NSC 1.01 and 1.02; ENCODE's own 1.02 and
+1.03), where ENCODE calls looser, on pooled replicates (see the
+questions below). K562's replicates gave 12,210, 107,252 and 2,064 wide
+peaks; the merged H3K27me3 peaks, 116,695.
+
+**H3K27me3: Read quality beside ENCODE's own numbers.**
+
+| Replicate | Usable reads (Sandhill / ENCODE) | Not duplicates / NRF | NSC (Sandhill / ENCODE) | RSC (Sandhill / ENCODE) |
+|---|---:|---:|---:|---:|
+| GM12878_H3K27me3_rep1 | 8.3 M / 10.1 M | 0.98 / 0.98 | 1.01 / 1.02 | 1.19 / 0.97 |
+| GM12878_H3K27me3_rep2 | 6.0 M / 6.3 M | 0.96 / 0.96 | 1.02 / 1.03 | 1.40 / 1.01 |
+| K562_H3K27me3_rep1 | 7.7 M / 9.3 M | 0.96 / 0.95 | 1.02 / 1.02 | 1.49 / 1.14 |
+| K562_H3K27me3_rep2 | 5.9 M / 7.0 M | 0.78 / 0.72 | 1.14 / 1.16 | 3.13 / 2.59 |
+| K562_H3K27me3_rep3 | 67.1 M / 67.4 M | 0.97 / 0.92 | 1.01 / 1.02 | 0.99 / 0.71 |
+| K562_input_rep3 (paired-end) | 20.9 M pairs / 23.3 M | 0.99 / 0.98 | 1.05 | 15.37 |
+
+Not-duplicates is within 0.1 of ENCODE's NRF for every replicate. NSC
+and RSC fall on ENCODE's side of the lines for four of the five; K562's
+third replicate's RSC is 0.99 here and 0.71 at ENCODE, either side of
+0.8 (Sandhill's on all 67 million reads, ENCODE's on a 15-million
+subsample). Read quality said, unasked: four samples under 20 million
+usable reads, "ENCODE's earlier line for a wide mark; today it asks for
+45 million", with only K562's third reaching 45; GM12878's first
+replicate's 18 peaks, under a third of the median; low NSC and RSC as
+expected for a wide mark; the inputs' low RSC as input DNA should be.
+K562's third input is paired-end with 25-base second reads (ENCODE
+lists 36): its own name in nf-core's sheet (`K562_input_PE`) worked, it
+kept 20.9 million read pairs after filtering, and its RSC of 15.37 is
+now said as unusual (it was first counted among the "as input DNA
+should be").
+
+**Time, memory and room, H3K27me3.** 4 h 52 min first step to the
+hand-over (the review estimated 3 h 21 min), the first 2 hours beside
+CTCF's last. deepTools again took the most: its matrices 142 min, its
+heatmaps 137 min at 48.2 GB each, its profiles 132 min; HOMER 161 min
+waiting its turn; BWA 64 min, peaking at 22.8 GB (the review's "about
+6 GB" again too low); Picard's duplicate marking 25.8 GB. The work
+folder held 115.2 GB for 11.5 GB of reads (10.0 times) and the results
+53.8 GB (4.7 times): within the counts set from CTCF (10 and 7).
+
+**Peak room on the server.** The one temporary folder peaked at 302.2 GB
+with both analyses' work folders kept: the reads 14.9 GB; the reference,
+BWA index and images copied in 11.1 GB; ChIP-seq's prepared reference
+files 0.2 GB and the new images 5.1 GB beside them; Apptainer's scratch
+9.2 GB, still there at the end; CTCF 91.3 GB (work 55.9, results 35.5);
+H3K27me3 169.0 GB (work 115.2, results 53.8).
+
 ### Questions from phase 1's checks (unnumbered until asked)
 
 Each with a recommendation; none is built.
