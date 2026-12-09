@@ -1,0 +1,1130 @@
+# Statistics and graphs for bench data
+
+Juanjose asked on 2026-12-08: "能否加入像graphpad prism那样的统计作图功能" (can
+Sandhill do statistics and graphs the way GraphPad Prism does?), and then
+asked for a plan (Q1061). This is the plan, with drawings. **Status:
+waiting for Juanjose's answers** (Q1065 to Q1078, at the end). Nothing is
+built; this plan changes no code.
+
+What he means: type or paste a small table of measurements, pick a test,
+and get a figure fit for a paper with the significance marked on it.
+
+Drawings, light and dark, in [`ui/stats-graphs/`](ui/stats-graphs/):
+`drawings.html` (every mockup at its real size; `build.py` makes it), a
+picture of each as `-light.png` and `-dark.png`, and the page for
+Juanjose, [`stats-graphs-page.html`](ui/stats-graphs/stats-graphs-page.html).
+The data in the mockups is made up, on a human study (LNCaP cells given
+Vehicle, the androgen R1881, or R1881 with enzalutamide; PSA in the medium
+measured in five independent experiments). Every number shown is worked
+out from those made-up values, so the tables, sentences and figures agree.
+
+**Read** marks what was read on 2026-12-08, on the web or in Sandhill's
+code (section 12 lists every source and says what could not be opened).
+Numbers called **proposals** (cut-offs, defaults) are for Juanjose to
+approve before the phase that uses them ships, and phase 0 tries them
+first. Sandhill's design here is its own: the plan learns from what Prism
+and similar tools offer, and copies no tool's name, look, icons or
+wording.
+
+## Why
+
+A lab's sequencing sits beside dozens of small experiments: an ELISA, a
+count of colonies, tumour sizes over weeks, a dose series, a survival
+curve. Each is a few groups and a handful of values. Today those numbers
+go from Excel into Prism, a paid program (from 265 US dollars a year for
+one person, **read** [G12]) that the person must already know how to
+drive: which kind of table, which test, which correction.
+
+The ways this goes wrong are the ones the plan is built against:
+
+- **Wells counted as samples.** Three wells of one culture typed as three
+  values. Lazic found this in 12% of one journal issue's papers, with
+  another 36% suspected [J5]. "Sample size is where you randomise" [J6].
+- **A matched design tested as unmatched,** so the day-to-day differences
+  drown the effect; or the reverse.
+- **Several t-tests where one ANOVA and a correction belong.**
+- **A test picked by a normality test** run on five values, which cannot
+  tell anything at that size.
+- **Ratios tested as differences.** The drawing `results` shows it: a
+  group higher than control in all five experiments, p = 0.08.
+- **Bars that hide the data.** 85.6% of 703 papers used bar graphs, with a
+  median smallest group of 4 [J1]. JBC asks for scatter plots "whenever
+  possible" and does not generally allow bars of mean ± SEM [J3].
+- **A figure nobody can redo:** no record of the test, the correction, or
+  what the error bars are.
+
+Sandhill already answers most of these inside its Guides: the unit is the
+sample, every value is drawn, the test is named with its reason, and the
+methods are written. This plan gives the same to any table of numbers.
+
+## A few words used below
+
+- A **group** is a set of values that share a treatment. A **sample** is
+  one independent thing measured: an animal, a person, or an experiment
+  done on its own day. A **repeat** (a technical replicate) is the same
+  sample measured again: wells, fields, lanes.
+- **Matched** (paired): the values of different groups belong together,
+  because they come from one person or one experiment. A **block** is
+  what they share.
+- **A test** asks how often a difference this large would turn up if the
+  treatments did nothing; that share is the **p-value**. An **interval**
+  (95% confidence interval) is the range the true difference plausibly
+  lies in.
+- **ANOVA:** one test of whether any of three or more groups differs.
+  **Multiple comparisons:** asking several such questions at once, which
+  needs a **correction** so that the chance of any false alarm stays at
+  5%. Dunnett's is the correction for "each group with the control",
+  Tukey's for "every pair", Holm's for any chosen set.
+- **A rank test** (nonparametric) uses only the order of the values.
+- **A fit:** the curve of a given shape that runs closest to the points.
+  **IC50 / EC50:** the dose that gives half of the drug's effect.
+- **Survival curve** (Kaplan–Meier): the share of people still free of an
+  event over time. **Censored:** followed only so far, with no event yet.
+- **An engine:** here, the R code that runs the tests and draws the
+  figures, used from more than one place.
+- **A package:** an add-on to R. **A licence:** the terms a program may
+  be used under.
+
+## What exists today that this builds on
+
+Read in the code and the decision files on 2026-12-08.
+
+- **Explore a Table** (`docs/design/quick-tools-plan.md`,
+  `app/src/quick/view/`): a table dropped on Start an Analysis ("a table
+  someone gave me") opens as a project in the guided layout. Its Guide tab
+  has two columns: at the left, 320 points wide, the session's buttons
+  (Add Table…, Save Session…, Export…), its tables, and **What we know**:
+  one row for each fact, with where it came from ("found in the table",
+  "you said", "suggested") and "Still needed" when missing; at the right,
+  what can be made (Make Plots, Find Changed Genes, Find Enriched
+  Pathways), each button asleep with "Needs…" until its facts are known.
+  - It reads `.csv`, `.tsv`, `.txt` and Excel files; the files stay where
+    they are; nothing is written beside them until the person keeps the
+    session (`.sandhill/quick.json` holds the card; `steps.R` replays
+    every run; Export… writes a workbook and `methods.txt`).
+  - It recognises five kinds of table, all from sequencing
+    (`QuickTableKind`: results, counts, normalised expression, a sample
+    sheet, enrichment results). A table of bench measurements is "not
+    recognised" today.
+  - Its plots and analyses are **requests** to one R file
+    (`crates/daemon/assets/quick/quick.R`) run in the session's R, shown
+    in the Console; settings go in as data, never as code.
+- **Compare groups in the image Guide**
+  (`crates/daemon/assets/quick/images/compare.R`): one value per sample;
+  Welch's t-test; ANOVA with Dunnett's comparisons; the paired test; the
+  experiment as a block; a mixed model; Holm's adjustment across
+  measures; a plot that shows every field and every sample. It writes
+  `samples.csv`, `comparisons.csv` and a table "laid out for Prism".
+- **RT-qPCR's Compare groups** is being built now (phase 2 of
+  `western-qpcr-plan.md`). On 2026-12-08 its request (`QpcrCompare`), its
+  settings and its four plots were defined, and its numbers on the log
+  scale were worked out in the daemon; **the R that runs its tests and
+  draws its figures was not yet written** (read in the other thread's
+  folder, not changed). Its plan says "the image Guide's Compare groups,
+  as built".
+- **Figure options and the project's colours**
+  (`figure-options-plan.md`, `crates/proto/src/figure.rs`): Options…
+  under a figure, the figure drawn again as options change, Keep and
+  Cancel; one set of colours for a project (NPG for up to ten groups,
+  Colour-blind safe, Your own). Built for the Bulk RNA-seq and ATAC-seq
+  Guides only; the image Guide's figures take neither.
+- **The plot window's Save** draws a Guide figure again in R at any size
+  as PNG, SVG or PDF. Bulk Guides only.
+- **The report's slides and scripts** (`report-slides-plan.md`): one R
+  script for each figure with named arguments, a script for the whole
+  analysis, `methods.txt`. Bulk Guides only.
+- **Sandhill's own R:** an environment of its own (`sandhill-r`), made on
+  request and filled by named kits of packages; the "plots" kit already
+  holds patchwork, cowplot and ggpubr. PubOmixR, Juanjose's figure
+  package, is pinned to one commit (0.3.5) and gives the theme and the
+  NPG colours.
+- **Not there at all:** a table that can be typed into (the data explorer
+  and Explore's tables are read-only; nsh's table has no way to edit a
+  cell); any test outside the Guides; curves, survival or counts; TIFF.
+
+Four things in the image Guide's Compare groups do not match what its
+screen says. They were found while reading for this plan and are not
+changed by it (question Q1078):
+
+1. For three or more groups the screen offers a rank test and names
+   Kruskal–Wallis; the daemon refuses a rank test unless there are two
+   groups, and `compare.R` has no Kruskal–Wallis.
+2. The screen says "then Tukey's test"; the app never asks for pairs, so
+   Dunnett's test always runs, against the first group in the samples'
+   order.
+3. With three or more groups the figure's one bracket runs from the first
+   group to the last and carries the overall ANOVA's p, which reads as a
+   comparison of those two groups.
+4. emmeans, multcomp and lme4 are in no kit, so a person meets them only
+   as "Missing R packages" after pressing the button.
+
+## The short answer
+
+1. **It lives in Explore a Table** (question Q1065). A table of
+   measurements becomes a kind of table Explore understands; What we know
+   holds the design; **Compare Groups**, and later Fit a Curve, Compare
+   Survival and Test the Counts, are what can be made. **New Table…**
+   lets a person type or paste, which Explore cannot do today. A Guide's
+   Compare groups gets **Explore This Table**.
+2. **Five layouts to start from,** named for what they look like: Groups
+   side by side, Two things varied, X and Y, Time to an event, Counts.
+   Sandhill reads what it can from the table and always asks the one
+   thing it cannot know: **what one row is**.
+3. **The test follows the design, as in the Guides,** not a normality
+   test: two groups, Welch's t-test; more, ANOVA then Dunnett's or
+   Tukey's; matched rows, the paired test or a block; rank tests behind
+   Change…, each with when it fits. It runs at once, says the answer in a
+   sentence, and warns in plain words when what it assumes does not hold.
+4. **Every value is drawn:** dots with the mean and its interval, bars,
+   boxes or violins behind them, brackets with p-values or stars, the
+   project's colours, Options… as the Guides have them, and Save at a
+   journal's width as PDF, SVG, PNG or TIFF.
+5. **One engine for this and for every Guide's Compare groups,** grown
+   from `compare.R`. It fixes the four mismatches above in one place and
+   gives the bench Guides the figure options and scripts they lack.
+6. **Almost nothing new to install.** R's own tests, with emmeans and
+   multcomp (already asked for by the image Guide) and survival and nlme
+   (which come with R). A few small tests are Sandhill's own R, checked
+   against published answers.
+7. **Each result leaves an R script and a methods paragraph** naming the
+   test, the correction and the package versions.
+8. **Prism's own files are not read at first** (question Q1075): its
+   maker's terms restrict parsing them, and pasting from Prism works.
+9. **Six phases.** Phase 0 has no screen: it tries the engine against
+   answers written in advance, and measures the grid a person types into.
+   Then groups, the Guides and two things varied, curves, survival and
+   counts, and a page of panels.
+
+## 1. Where it lives
+
+Four places were weighed. Drawings `results`, `as-document` and
+`as-guide` show the same table in the first three.
+
+| | A. In Explore a Table (**recommended**) | B. A file of its own | C. A Guide | D. The Console |
+|---|---|---|---|---|
+| What it is | a new kind of table in Explore, with New Table… | a new kind of file (a "stats sheet") that opens as a tab in any project | a new row in Start an Analysis, with steps: Your numbers, Your samples, Compare groups, Report | R functions a person calls |
+| Built already and used again | the two columns, What we know, "Needs…", reading Excel and CSV, Keep and Recent, Export…, `steps.R`, `methods.txt`, the requests to R | the plot window, the requests to R | Your samples, the notes column, the report | the scripts |
+| New to build | the grid to type into; the facts and buttons for measurements | the grid; a file format; a new kind of tab; saving, history and versions for it | the grid; a kind of analysis; a step for each kind of table | nothing on screen |
+| Many small tables | one session holds several tables; a session costs nothing until kept | one file each | one project folder each, named before the first number is typed | — |
+| Beside other work | a session of its own, which can be kept inside any project's folder | inside any project, beside notebooks | a project of its own | inside any project |
+| Fits a bench scientist | yes: it is where "a table someone gave me" already goes | less: it sits with the code files | yes, but heavy for one small table | no: it needs R |
+
+**Why A.** Explore a Table was made for exactly this person and this
+moment: someone with a table and no wish to make a project. Its card
+already works the way a test should be chosen: each fact shown with where
+it came from, and a button that will not wake until the facts it needs
+are known. The engine fits too, since Explore's plots are requests to R,
+and RT-qPCR's Compare groups is being built as one of those requests. A
+costs the least and keeps one way of doing things.
+
+**What A lacks, and how the plan fills it.**
+
+- **Typing and pasting.** Explore reads files and edits nothing. New
+  Table… adds a grid (section 2). This is the one new piece of screen.
+- **Seeing the numbers, the answer and the figure together.** Explore
+  shows tables in the data explorer's tab. A small typed table also shows
+  in the Guide tab, beside its figure (drawing `results`).
+- **The Guide's manners.** The made thing is drawn as a Guide's step is:
+  a title, a sentence, the figures, the table, a notes column with
+  warnings first and What to look at, and a bar with Change….
+
+**The doors in.**
+
+- Start an Analysis ▸ "a table someone gave me" takes a dropped file as
+  today, and gains **New Table…**. Its line becomes "A table of numbers:
+  someone's results, or my own measurements" (**proposal**).
+- Start an Analysis ▸ Data from my own experiment ▸ Images, blots and
+  qPCR gains a last row, **Other measurements**, which opens the same
+  page. A person who measured something with no Guide looks there.
+- **Explore This Table** in Compare groups of the image, RT-qPCR and
+  Western blot Guides opens the step's per-sample table in Explore with
+  its groups, its matching and its test already filled in (section 6).
+- A `.csv` or `.xlsx` in any project: Open in Explore a Table from its
+  right-click menu (dropping it on Welcome does this today).
+
+**What a project keeps.** As Explore keeps a session today, with three
+additions:
+
+```
+PSA ELISA/
+  tables/psa-elisa.tsv        a table typed in Sandhill (new)
+  .sandhill/quick.json        What we know, each test's settings and each
+                              figure's options (the last two new)
+  results/stats/psa-elisa/    values.tsv, comparisons.tsv (new)
+  results/figures/            the figures, as the steps of a Guide save them
+  steps.R                     every run, to replay
+  scripts/                    one script for each result (new, section 5)
+  methods.txt                 on Export…
+```
+
+**B stays possible later** (question Q1065, choice D). If tables inside
+ordinary projects turn out to matter, a file of its own can be added on
+the same engine. **The Console gets nothing of its own:** the scripts run
+there, as any R does.
+
+## 2. Data tables
+
+### The layouts
+
+Five, each named for what it looks like (drawing `new-table`). A person
+picks one for a new table; for a pasted or dropped table Sandhill picks
+it and says so.
+
+| Layout | What it holds | Used for | Phase |
+|---|---|---|---|
+| **Groups side by side** | one column for each group; one row for each sample or experiment | two groups or more, matched or not | 1 |
+| **Two things varied** | rows are one thing (the cell line), columns the other (the drug), with repeats side by side | two factors and their interplay; the same subjects over time | 2 |
+| **X and Y** | a dose, a time or another measure in the first column, then one column for each experiment or series | a line, a correlation, a dose-response curve, a standard curve | 3 |
+| **Time to an event** | one row for each person: the time, whether the event happened, the group | survival curves | 4 |
+| **Counts** | how many fell in each box | responders by treatment, and the like | 4 |
+
+A sixth is read but never offered as a starting grid: **one row for each
+measurement** (a column of values and columns that say the group, the
+sample and so on). It is how the Guides write their tables and how R
+wants them, and it is what every layout becomes inside: one long table
+with a value and what it belongs to. The tests and the scripts only ever
+see that long table.
+
+### What Sandhill reads, and what it asks
+
+Shown in What we know, each with where it came from:
+
+- **Table:** which layout.
+- **Groups:** the names over the columns, or a column's values.
+- **One row is** (or, for X and Y, **One column is**): asked, always
+  (question Q1067, drawing `table`). Three answers:
+  - *A separate sample each time.* The groups share nothing.
+  - *One experiment (or person), with every group in it.* The rows are
+    matched, and the test compares inside each row.
+  - *Repeats of one sample.* Wells, fields, lanes. They are averaged
+    first and count as one value. A table that holds only repeats of one
+    sample in each group cannot be tested, and Sandhill says so: more
+    experiments are needed, not another test.
+
+  Sandhill guesses from the row names ("Exp 1", "Mouse 3", "well A1") and
+  from the shape, marks the guess **Guess**, and waits. This is the rule
+  RT-qPCR's plain tables follow (Q1055): only the person can say whether
+  columns are one sample's wells or separate experiments. Repeats and
+  samples together (three wells in each of four experiments) are a
+  column that names the sample; the figure then shows each repeat as a
+  small faint dot and each sample as a large one, as the image Guide's
+  does.
+- **Compare with:** the control group. The first column, unless a name
+  says otherwise (Vehicle, Control, Ctrl, Untreated, WT, DMSO, Mock,
+  siCtrl, 0: **proposal**).
+- **Values:** what was measured and its unit, typed once; it names the
+  axis.
+- **Compare as:** differences (as measured) or ratios (section 3).
+
+### Typing and pasting
+
+- **The grid** is Sandhill's own, in the Guide tab: cells typed into,
+  arrows, Tab and Return to move, a name over each column and before each
+  row, a spare column and row to grow into, ⌘Z to undo, and copy as the
+  data explorer copies. It is for small tables: up to 2,000 cells
+  (**proposal**; phase 0 measures typing and pasting at that size).
+  Larger tables come from a file and are not typed into.
+- **Pasting from Excel** arrives as text with tabs. The reader takes
+  decimal commas when the whole paste agrees on them, a `%` after a
+  number, thousands marks, and blanks as missing. What it will not guess
+  it marks in the cell and lists in the notes: text among numbers
+  ("n.d.", "<0.1", ">100"), a number Excel turned into a date, two
+  numbers in one cell. Nothing is turned into a number silently, as
+  RT-qPCR never turns "Undetermined" into a Cq.
+- **Importing a file** works as Explore's drop does today (`.xlsx`,
+  `.xls`, `.csv`, `.tsv`, `.txt`): the file stays where it is and is read
+  again when it changes. **Edit a Copy** makes it a table of Sandhill's
+  own in the session, which can be typed into.
+- **Leaving a value out** never deletes it: Leave Out… asks for a reason,
+  strikes the cell through, and the methods say which and why. Sandhill
+  points at a value far from the rest and never drops one itself, the
+  rule the qPCR wells follow (Q1045).
+- **No formulas in cells.** What people use formulas for is offered by
+  name: compare as ratios; divide each row by its control (which then
+  has no spread, and Sandhill says what that does to the test); per cent
+  of the largest. Each is recorded as a step, not written over the
+  numbers.
+
+### Prism's own files
+
+**Read** in GraphPad's guides and terms [G9, G10, G11]:
+
+- Prism 11 saves `.prism` by default and still opens and saves `.pzfx`
+  and `.pzf`. `.pzf` is binary. In `.pzfx` the data tables and notes are
+  plain XML, and results, graphs and layouts can be read only by Prism.
+  `.prism` "operates much like a zip file", with data as CSV and the
+  rest as JSON; no description of it is published.
+- GraphPad offers the XML description of `.pzfx` to download, with no
+  licence stated.
+- Its Terms of Service (in force from 10 June 2025, for purchases before
+  12 August 2026) say: "You may not permit any third party to parse any
+  proprietary elements of the Product, including, but not limited to,
+  proprietary file types such as .pzfx or .prism files, for any
+  commercial purpose." This binds the person who holds the Prism
+  licence. Sandhill is not commercial, and a lab reading its own numbers
+  is not an obvious commercial purpose; but the terms for purchases
+  after 12 August 2026 could not be found, and this is a reading by an
+  engineer, not by a lawyer.
+- Readers exist: the R package pzfx 0.3.1 (MIT; reads and writes
+  `.pzfx`), and two young readers of `.prism` (prsmfile 0.1.2 for Python,
+  MIT, "reverse-engineered from 75 public files"; prism2R, not on CRAN)
+  [R-pzfx, G13].
+
+**Recommended (question Q1075): not at first.** Copying a table in Prism
+and pasting it into Sandhill brings the numbers and the names, and Prism
+exports any table as text. If Juanjose's lab has many old `.pzfx` files,
+a later phase can read their data tables (numbers, names and repeats
+only; never results or graphs) with a reader of Sandhill's own in the
+daemon, where spreadsheets and XML are already read, after he has read
+the sentence above. `.prism` and `.pzf` are left out. Sandhill never
+writes a Prism file; the table "laid out for Prism" that the Guides write
+is a plain CSV and stays.
+
+## 3. Analyses
+
+### How a test is chosen
+
+From four facts in What we know, never from a normality test (question
+Q1068):
+
+| Groups | One row is | Asked for | Test (**the default**) | Behind Change… |
+|---|---|---|---|---|
+| 1 | — | against a number (1, 100, 0) | one-sample t-test | Wilcoxon signed-rank |
+| 2 | separate samples | — | **Welch's t-test** | Student's t-test; Mann–Whitney |
+| 2 | one experiment or person | — | **paired t-test** | Wilcoxon signed-rank; ratio paired t-test (as ratios) |
+| 3 or more | separate samples | each with the control | **one-way ANOVA, then Dunnett's** | Welch's ANOVA then Dunnett's T3; Kruskal–Wallis then Dunn's |
+| 3 or more | separate samples | every pair | **one-way ANOVA, then Tukey's** | Welch's ANOVA then Games–Howell; Kruskal–Wallis then Dunn's |
+| 3 or more | separate samples | chosen pairs | **one-way ANOVA, then the pairs with Holm's** | Bonferroni's, Šídák's |
+| 3 or more | one experiment or person | any of the three | **ANOVA with the experiment as a block,** then the same comparisons | Friedman's then ranks; a mixed model when a row lacks a group |
+| any | repeats inside samples | — | the samples' averages, tested as above | every repeat, with the sample as a grouping (a mixed model) |
+
+These are the image Guide's rules as Juanjose chose them (question 469,
+question 515), written out for every design.
+
+- **It runs at once.** As soon as the facts are known the default runs;
+  nothing is chosen from a list first. The sentence names the test, and
+  Change… shows why it was picked, what else fits with when to use each,
+  and what does not fit with the reason (drawing `choose`).
+- **Rank tests are never the default.** With 3 samples against 3,
+  Mann–Whitney's smallest two-sided p is 0.1; with 5 matched rows, two
+  groups compared by signed ranks cannot go below 0.0625. Change… says
+  so for the table at hand.
+- **Why not pick by a normality test.** With a handful of values such a
+  test almost never says no, whatever the truth, and choosing the test
+  by its verdict changes the error rates of what follows [J7]. Prism's
+  own checklist does not do it either: it offers three ways out
+  (transform, a rank test, or the t-test anyway) [G4].
+- **As ratios** (question in the card, not a test of its own): the values
+  are compared as doublings (log2) and the answer is said as "times the
+  control" with its interval turned back the same way. Sandhill suggests
+  it, never switches to it by itself, when every value is above zero and
+  the spread grows with the size of the values (drawing `results`), or
+  when the values are named as a fold, a ratio or a concentration.
+- **Across several measures** in one table (three cytokines, each a
+  column of its own): each is tested alike, and each p is also adjusted
+  across the measures with Holm's method, as the Guides do. Benjamini and
+  Hochberg's is the choice for ten measures or more (**proposal**).
+- **Two-sided, always.** 95% intervals; 0.05 is used only for the stars.
+
+### Everything it can do, and with what
+
+| Family | What | With | Phase |
+|---|---|---|---|
+| Describing | n, mean, SD, SEM, 95% interval, median, quartiles, smallest and largest, geometric mean (as ratios), for each group | R's stats | 1 |
+| Two groups | Welch's, Student's and paired t-tests; one-sample; Mann–Whitney; Wilcoxon signed-rank | `t.test`, `wilcox.test` | 1 |
+| Three or more | one-way ANOVA; Welch's ANOVA; the block; Kruskal–Wallis; Friedman's | `aov`, `oneway.test`, `kruskal.test`, `friedman.test` | 1 |
+| Comparisons | Dunnett's; Tukey's; Holm's, Bonferroni's, Šídák's; Games–Howell; Dunnett's T3; Dunn's | emmeans with multcomp and mvtnorm; `p.adjust`; Sandhill's own R for the last three | 1 |
+| Checks | spreads compared; values far from the rest; the shape of what is left over, drawn; Shapiro–Wilk from 8 in a group, as information | R's stats | 1 |
+| Two things varied | two-way ANOVA with the interplay; each level of one inside each level of the other | `lm`, emmeans | 2 |
+| The same subjects again | matched rows as a block; a mixed model when a subject lacks a value | `aov`, `nlme::lme` | 2 |
+| Repeats in samples | the samples' averages; or every repeat with the sample as a grouping | `nlme::lme` | 2 |
+| Two measures | Pearson's and Spearman's correlation with its interval; a straight line with slope, intercept, R² and its band | `cor.test`, `lm` | 3 |
+| Curves | dose and response with four numbers (top, bottom, IC50 or EC50, slope) or three; a saturating curve (Michaelis–Menten, binding); rise or decay to a plateau; two curves compared; a standard curve, and unknowns read off it | `nls` with Sandhill's own starting values | 3 |
+| Survival | Kaplan–Meier curves; the log-rank test; median survival; the hazard ratio with its interval | survival (`survfit`, `survdiff`, `coxph`) | 4 |
+| Counts | Fisher's exact test; chi-square; the odds ratio and the risk ratio with intervals | `fisher.test`, `chisq.test` | 4 |
+
+Notes on the choices:
+
+- **Dunnett's p must be the same every time.** emmeans and multcomp work
+  it out through mvtnorm, whose default method uses random numbers: "the
+  default procedure is stochastic" [R-multcomp], so the last digit can
+  move between runs. The engine uses mvtnorm's exact method for the few
+  comparisons a bench table has, or a fixed seed where it must, so the
+  same table always gives the same p. Phase 0 checks this.
+- **Unequal spreads with three or more groups:** Welch's ANOVA, then
+  Games–Howell for every pair or Dunnett's T3 against the control, which
+  is what Prism's guide recommends for fewer than 50 in a group [G5].
+- **Curves are fitted to each experiment, then put together** (drawing
+  `dose-response`): the unit is the experiment, so three experiments of
+  nine doses are 3 values of the IC50, not 27 points. One curve through
+  everything is behind Change… for a single experiment. The IC50 is said
+  as what it is: the dose halfway between top and bottom, not the dose
+  where the response is 50, unless that is asked for.
+- **Survival with three or more groups:** one log-rank test of all, then
+  the pairs with Holm's.
+- **Counts:** a two-by-two table gets Fisher's exact test; larger tables
+  chi-square, with a warning and Fisher's when a box expects fewer than
+  5. Sandhill asks what was counted: 400 cells from two cultures are not
+  400 samples.
+
+### What Sandhill says, and what it warns about
+
+In the Guides' manner: one sentence, then the checks in the notes column,
+warnings first, each saying what it found on this table and what to do.
+
+- **The sentence:** the difference (or the ratio) with its 95% interval,
+  the p-value, and when it matters a plain reading ("by this test it
+  cannot be told from Vehicle"). Never the bare word "significant".
+- **Why this test,** in Change…: one line for each fact that led to it.
+- **The numbers of samples:** with 2 in a group the test runs with a
+  caution that only a large difference can show; with 1 it does not run.
+- **Groups that do not vary alike:** the largest SD more than 3 times the
+  smallest (**proposal**) warns, and offers ratios when the spread grows
+  with the values, Welch's ANOVA otherwise.
+- **The shape.** Under 8 values in a group: "too few for a test of their
+  shape to tell anything; look at the dots". From 8: what is left over
+  after the group means is drawn, and Shapiro–Wilk's p is given as
+  information with what to try, never as a switch.
+- **A value far from the rest:** pointed at, with Leave Out… and its
+  reason; never removed. No outlier test decides.
+- **A control with no spread** (every control value exactly 1 or 100):
+  "each row was divided by its control. The control then has no spread
+  to test against: compare the ratios with 1 instead (a one-sample
+  test), or give the values before dividing." This is the Western blot
+  plan's fixed-point case.
+- **Matched rows with a gap:** which row lacks which group, and that the
+  mixed model is used instead.
+- **Many comparisons:** how many, and which correction covers them.
+- **A curve whose ends are not flat:** "the highest dose is still
+  falling: the bottom is a guess, and so is the IC50", with fixing the
+  bottom at 0 or the top at 100 as choices.
+- **Survival curves that cross,** and fewer than 10 events
+  (**proposal**).
+- **Per cent near 0 or 100,** and counts tested as measurements.
+
+## 4. Graphs
+
+| Table | Graphs | The default |
+|---|---|---|
+| Groups side by side | dots; bars, boxes or violins with the dots over them; matched dots joined by a line; repeats as small faint dots behind each sample's large one | dots, the mean a line, its interval a bar |
+| Two things varied | the same, grouped side by side; or lines across one of the two things | grouped dots |
+| X and Y | points with the fitted line or curve and its band; a tenfold axis for doses | points, the curve |
+| Time to an event | stepped curves with a tick at each censored person; the numbers still followed under the axis | curves with ticks |
+| Counts | bars of shares, stacked or side by side, the counts written in | stacked shares |
+
+- **Every value is drawn, always.** Bars, boxes and violins go behind the
+  dots, never instead of them, up to 200 values in a group
+  (**proposal**), after which the dots become a faint cloud.
+- **The line and the bar** (question Q1070): the mean with its 95%
+  interval, as the RT-qPCR and Western blot figures were approved
+  (Q1031). SD and SEM are one click away in Options…, and the median
+  with the quartiles for rank tests. The line under the figure always
+  says what they are and how many values each group has.
+- **The marks over the groups** (question Q1069): one bracket for each
+  comparison the test made, stacked so none crosses another, with the
+  p-value over it. Stars are a choice in Options…: `*` below 0.05, `**`
+  below 0.01, `***` below 0.001, `****` below 0.0001, "ns" otherwise,
+  with a line under the figure saying so. A bracket is drawn only for a
+  comparison that was tested; the overall ANOVA is never drawn as a
+  bracket. The brackets are Sandhill's own drawing in ggplot2, as the
+  image Guide's is today; ggpubr and ggsignif are not needed.
+- **Exact p-values,** as journals ask ("Give P values as exact values
+  whenever suitable" [J2]), written as the Guides write them: two
+  decimals, more when small, "< 0.0001" below that.
+- **Options…** (drawing `graph-options`) opens in the step's place, as in
+  the Guides (Q831): the kind of graph, the line and the bar, the marks,
+  the axis (its name, even or doubling or tenfold, its ends), the groups
+  (order and names), the text size, a title, and whether the line under
+  the figure is drawn. The figure is drawn again half a second after a
+  change; Keep, Cancel and Reset to Sandhill's as built.
+- **Colours are the project's** (Q832): Sandhill's (NPG for up to ten
+  groups), Colour-blind safe, or Your own, in every figure of the
+  session. A session of Explore has no Guide record, so its colours are
+  kept in its own card (`.sandhill/quick.json`); a table opened from a
+  Guide starts with that Guide's colours.
+- **No bold, anywhere** (Juanjose, 2026-12-07). PubOmixR's theme.
+- **Panels side by side,** two ways:
+  - *Several measures in one table* (three cytokines) are drawn as
+    panels of one figure, as RT-qPCR draws its targets. Phase 1.
+  - *A figure page* (phase 5): the kept figures of a session arranged in
+    a grid, lettered a, b, c, at a journal's width. Each panel is drawn
+    again at its final size, so the text is one size across the page.
+    patchwork (MIT) does the arranging and is in the plots kit already.
+- **Saving for a paper** (question Q1076) is the plot window's Save, as
+  for the Guides (Q835), with two additions for every figure Sandhill
+  draws:
+  - **TIFF** beside PNG, SVG and PDF, compressed without loss, at 300,
+    600 or 1,200 dots per inch. Journals still ask for it: eLife takes
+    TIFF at 300 dpi or more [J4]; JCB wants 300 dpi at least, 600 for
+    mixed figures and 1,000 for line art [J8].
+  - **Widths by name:** one column (89 mm), one and a half (120 mm) and
+    two columns (183 mm), Nature's own widths [J9], beside a typed size.
+    A note says what the text will measure at that size; Nature asks for
+    5 to 7 points [J9].
+
+  PDF and SVG keep the text as text, so a journal's staff can edit it.
+  Colours stay RGB, which Nature recommends and eLife asks for [J9, J4];
+  CMYK is left out.
+
+  Today only the Bulk Guides' figures are drawn again by Save; phase 1
+  opens that to Explore's figures and phase 2 to the bench Guides'.
+
+## 5. Reproducible
+
+- **`steps.R`** already holds every run of an Explore session as a line
+  that replays it. That stays.
+- **A script for each result,** written on Script and Methods… and on
+  Export…, in the report scripts' manner (`report-slides-plan.md`,
+  section 3): named arguments a person can read and change, calling the
+  engine's functions from `scripts/sandhill-stats.R`, a copy of the code
+  the app ran, so the two cannot drift.
+
+```r
+source("scripts/sandhill-stats.R")
+compare_groups(
+  table = "tables/psa-elisa.tsv",
+  groups = c("Vehicle", "R1881", "R1881 + Enza"),   # the columns
+  one_row_is = "experiment",        # or "sample", "repeat"
+  compare_with = "Vehicle",         # or "every pair", or a list of pairs
+  compare_as = "ratios",            # or "differences"
+  test = "anova with a block",      # what Sandhill ran; see README.txt for the others
+  comparisons = "dunnett",
+  left_out = NULL,
+  # How it looks (Options… in Sandhill). Change these and run again.
+  kind = "dots", line = "mean", bar = "95% interval", marks = "p",
+  colours = c(Vehicle = "#E64B35", R1881 = "#4DBBD5", `R1881 + Enza` = "#00A087"),
+  text_size = 13, axis = "doubling", axis_name = "PSA in the medium (ng/mL)",
+  file = "results/redrawn/psa-elisa-by-group.pdf", width_mm = 89, height_mm = 70
+)
+```
+
+  It writes into `results/redrawn/`, never over what Sandhill saved, and
+  runs outside Sandhill in any R that has the packages named below.
+- **A methods paragraph,** written by Sandhill from the record, never by
+  an AI, into the notes column's Methods box and `methods.txt`:
+
+  > PSA in the medium was measured in 5 independent experiments, each
+  > with every group. Values were compared as ratios (log2). Groups were
+  > compared with Vehicle by ANOVA with the experiment as a block,
+  > followed by Dunnett's test (two-sided). Figures show every
+  > experiment, the mean and its 95% confidence interval. No value was
+  > left out. R 4.6.2; emmeans 2.0.5; multcomp 1.4-32; mvtnorm 1.5-0;
+  > ggplot2; PubOmixR 0.3.5; Sandhill 0.1.0.
+
+  The versions are read from the R that ran it, as the Guides read
+  theirs. The references (R, and each package's own citation) follow.
+- **The numbers kept:** `results/stats/<table>/values.tsv` (the long
+  table the test saw, with what was left out and why) and
+  `comparisons.tsv` (one row for each comparison: the test, the
+  difference or ratio, its interval, p, the adjusted p, the sentence),
+  with every digit; the screen rounds, the files do not (Q1056).
+
+### The packages, and where they are installed
+
+**Nothing new ships inside Sandhill.** Versions and licences **read** on
+CRAN on 2026-12-08.
+
+| Package | Version | Licence | Used for | Installed |
+|---|---|---|---|---|
+| stats, graphics, grDevices | 4.6.2 | part of R (GPL-2 or GPL-3) | every test not named below; `nls`; TIFF | with R |
+| survival | 3.8-13 | LGPL (>= 2) | survival curves, log-rank, hazard ratio | comes with R (see below) |
+| nlme | 3.1-173 | GPL (>= 2) | mixed models | comes with R (see below) |
+| emmeans | 2.0.5 | GPL-2 or GPL-3 | means and comparisons from a fitted model | on request; the image Guide asks for it already |
+| multcomp, with mvtnorm | 1.4-32, 1.5-0 | GPL-2 | Dunnett's and Tukey's exact p | the same |
+| ggplot2, ggsci, PubOmixR | as Sandhill pins them | MIT, GPL-3, Juanjose's own | the figures | already asked for by every Guide |
+| patchwork | 1.3.2 | MIT | the figure page (phase 5) | in the plots kit already |
+| readxl | 1.6.0 | MIT | Excel files | already asked for by Explore |
+
+- **A kit of its own, "statistics":** emmeans, multcomp and mvtnorm (and
+  survival and nlme, if phase 0 finds that Sandhill's own R was made
+  without the packages that normally come with R). Kits are how
+  Sandhill's own R environment (`sandhill-r`) is filled; this one is
+  offered on the R and Python page and in Explore's Getting Ready, so a
+  person sees what will be installed before pressing Compare Groups,
+  instead of meeting "Missing R packages" after.
+- **Where:** into the R the session uses, by the rules already settled.
+  With Sandhill's own R, into that environment and nowhere else. With a
+  person's own R, Explore's review asks first and records what Sandhill
+  added so it can be taken out again (`explore-next-plan.md`, 1.2).
+  Sandhill never updates or removes a package the person already has.
+- **Checks and trials** for this plan never install into, change or
+  borrow from Juanjose's R libraries: they run in a temporary home with
+  an empty library, as the Guides' tests do.
+
+**Why Sandhill's own code for a few small tests, and not more packages**
+(question Q1072).
+
+| Left out | State (**read**) | Why |
+|---|---|---|
+| rstatix 1.1.0 (GPL-2), ggpubr 1.0.0 (GPL >= 2) | active | the popular pair for "test, then brackets". They would bring a second way of doing what `compare.R` does, their own table shapes and wording, and ggpubr's own look over PubOmixR's. What they add that base R lacks is three short tests |
+| PMCMRplus 1.9.13 (GPL >= 3) | active | every post-test there is; needs the gmp and mpfr system libraries, the heaviest install read |
+| dunn.test, FSA, DescTools | active | each holds Dunn's test; dunn.test's default is one-sided |
+| car 3.1-5, afex 1.5-1, lme4 2.1-0, lmerTest | active | other ways to the same ANOVA tables and mixed models; nlme comes with R |
+| drc 4.0-0 (GPL-2) | active (2026-09-29) | the usual dose-response package; brings car, gtools, multcomp, plotrix, sandwich and scales for what `nls` fits. It is the answer key in the checks |
+| survminer, ggsurvfit | active | survival figures; a stepped line and ticks are little to draw, and PubOmixR's theme is kept |
+| ggprism 1.0.7 (GPL >= 3) | active | imitates Prism's look, which this plan must not |
+
+Games–Howell, Dunnett's T3 and Dunn's test are a few lines each on R's
+own distributions. Writing them keeps every number explainable in the
+step, needs nothing installed, and the published answers and the
+packages above make them checkable (section 7). This is the choice
+RT-qPCR made for its arithmetic.
+
+All of these are under licences that sit with Sandhill's GPL-3.0-or-later
+as separately installed packages; none is copied into Sandhill. If a
+later step copied code from one, the file would keep its header and its
+notice would ship (`docs/decisions/licences.md`).
+
+## 6. Shared with the Guides
+
+**One engine, recommended** (question Q1073).
+
+**Today** there is one R file for one Guide, and a second Guide about to
+need the same:
+
+| | Image Guide | RT-qPCR phase 2 (being built) | This plan |
+|---|---|---|---|
+| Runs | a separate R, as a job | in the session's R, as a request | in the session's R, as a request |
+| Takes | every field, and a design | `samples.tsv`: one value per sample and target, a block | the table, and What we know |
+| Tests | `compare.R` | "the image Guide's, as built"; not yet written | section 3 |
+| Writes | `comparisons.csv` | `fold-changes.tsv`; columns not yet set | `comparisons.tsv` |
+| Figure options, colours | none | defined for its four plots | section 4 |
+| Drawn again by Save; scripts | no | to come | yes |
+
+**The engine:** `compare.R` grows into `assets/quick/stats.R`, loaded
+with `quick.R`:
+
+- **One input:** the long table (value, group, and what each value
+  belongs to) with a design: what the unit is, what is matched, the
+  control, the pairs, differences or ratios, the test when it is not the
+  default. The image Guide's `ImageComparison` becomes that design, with
+  the image-only parts (fewest fields, fewest cells, regions) left with
+  the image Guide.
+- **One set of tests and corrections** (section 3's table).
+- **One output:** `comparisons.tsv` with one set of columns; the sentence
+  and the warnings written in one place.
+- **One figure** of groups, taking the project's colours and a figure's
+  options, with one bracket for each comparison.
+- **Two ways to call it,** both kept: a request in the session's R
+  (Explore, RT-qPCR, Western blot), and the image Guide's separate R,
+  whose driver calls the same functions.
+
+**What that changes.**
+
+- **For a person:** every Guide's Compare groups offers the same tests
+  behind Change…, says its answer in the same words, and has **Explore
+  This Table**, which opens the step's per-sample table in Explore with
+  the design filled in, to try another test or make another figure
+  without touching the Guide's own result. The table "laid out for
+  Prism" stays for people who use Prism (question Q1074).
+- **For the image Guide:** the four mismatches listed above go
+  (Kruskal–Wallis exists; Tukey's runs when every pair is asked for; a
+  bracket for each comparison; the kit). Its figures take the project's
+  colours and Options…, and are drawn again by Save. Its numbers for the
+  tests it runs today must not change: phase 2's gate is that the engine
+  gives the same `comparisons.csv` as `compare.R` on the image Guide's
+  test data, digit for digit, before `compare.R` goes.
+- **For RT-qPCR:** its phase 2 needs Welch's test, ANOVA with Dunnett's
+  or Tukey's, the paired test and the block, on log2 values, said as a
+  fold with its interval. That is the engine's "as ratios" with nothing
+  added. Its R is not yet written, so there is a choice of order
+  (question Q1077): write it once, as the engine's first piece; or let
+  phase 2 finish on `compare.R` and move it in this plan's phase 2.
+- **For Western blot** (phases 3 and 4 of its plan): the same as
+  RT-qPCR, with the one-sample test for the fixed-point case.
+- **For Sandhill:** one place to fix a test, and the answers written in
+  advance (section 7) guard every Guide. The cost is that a change to
+  the engine can reach four places at once, which is what the gate and
+  the known answers are for.
+
+**Not shared:** Find changed genes (DESeq2, edgeR, limma) and single-cell's
+Compare conditions. Those are tests for thousands of genes at once, with
+methods of their own.
+
+## 7. Checks
+
+### Answers written in advance
+
+Before the engine is written, a file in the repository
+(`tests/fixtures/stats-known-answers.json`) holds each example's data,
+the call, and the published answer with how close the engine must come.
+The engine passes when it reproduces them. Every source below was
+**read** on 2026-12-08 and prints the numbers given. Real data is human;
+the rest is instruments, generated numbers or other non-living things.
+No mouse and no other species: R's best-known examples (ToothGrowth,
+PlantGrowth, chickwts, every set in drc) are left out for that reason.
+
+| What is checked | Data | The answer | Source |
+|---|---|---|---|
+| mean and SD, hard cases | NIST's Michelso (speed of light, 100 values) and NumAcc1 to 4 | mean 299.852400000000, SD 0.0790105478190518; NumAcc exact | [K1] |
+| one-way ANOVA | NIST's SiRstv (silicon resistivity, 5 instruments), AtmWtAg, SmLs01 | F = 1.18046237440255 (4, 20); 15.9467335677930 (1, 46); 21 exactly (8, 180) | [K1] |
+| a straight line | NIST's Norris; Anscombe's four sets | slope 1.00211681802045, R² 0.999993745883712; slopes 0.500 and intercepts 3.00, r = 0.816 | [K1, K2] |
+| a saturating curve | NIST's Misra1d (y = b1·b2·x / (1 + b2·x)) | b1 = 437.36970754, b2 = 3.0227324449E-04 | [K1] |
+| paired and one-sample t-tests | Student's sleep data (10 patients) | t = −4.0621, 9 df, p = 0.002833, difference −1.58 (−2.4598858 to −0.7001142); t = 3.413, 19 df, p = 0.002918 | [K2] |
+| Wilcoxon signed-rank | Hamilton depression scores, 9 patients | V = 40, two-sided p = 0.03906 | [K2] |
+| Mann–Whitney | permeability of human chorioamnion | W = 35, one-sided p = 0.1272 | [K2] |
+| Kruskal–Wallis, Dunn's with Holm's | mucociliary efficiency, three groups of people; ozone by month | 0.77143, 2 df, p = 0.68; 29.267, 4 df, p = 6.901e-06; Dunn's pairs 0.000099, 0.00032, 0.01036, 0.02428 | [K2, K3] |
+| Friedman's | baseball players' times to round first base, three ways | 11.143, 2 df, p = 0.003805 | [K2] |
+| two-way ANOVA, Tukey's | loom data (warpbreaks) | wool F = 3.339, tension F = 7.537; L against H 14.722, p = 0.0011218 | [K2] |
+| Tukey's intervals | NIST's handbook, 4 groups of 5 | F = 9.724; 0.29 to 4.47, 1.13 to 5.31 and four more | [K4] |
+| Dunnett's | minutes to recover after surgery, by blanket (multcomp's recovery) | b2 − b0 = −7.4667, p < 0.001; b1 − b0 = −2.1333, p = 0.2412 (one-sided) | [K5] |
+| Holm's, Bonferroni's | four p-values by hand; ozone by month | 0.01, 0.04, 0.03, 0.005 give 0.03, 0.06, 0.06, 0.02 | [K6, K2] |
+| repeated measures | self-esteem of 10 people at 3 times (datarium) | F(2, 18) = 55.469, p = 2.01e-08 | [K7] |
+| survival | Freireich's 6-MP trial (42 patients with leukaemia) | log-rank 16.8, p = 4e-05; hazard ratio 4.817 (2.147 to 10.81) | [K8] |
+| survival | lung cancer, 228 patients (survival's lung) | median 310 days (285 to 363); by sex 10.3, p = 0.001; hazard ratio 0.5880 | [K9] |
+| Fisher's exact | the lady tasting tea | one-sided p = 0.2429 (17/70), odds ratio 6.40832 | [K2] |
+| chi-square | party by gender (Agresti); smokers in four groups | 30.07, 2 df, p = 2.954e-07; 12.6, p = 0.005585 | [K2] |
+| dose and response | PC-3 (human prostate cancer cells) with thioguanine, from the NCI-60 screen | IC50 2.522415e-06 (2.031172e-06 to 3.161178e-06), a five-number fit | [K10] |
+
+Three gaps, said plainly:
+
+- **No published four-number dose-response fit on human data was
+  found.** The engine's four-number fit is checked against drc and nplr
+  on the PC-3 data in the checks' own R, and against a curve generated
+  from known numbers.
+- **Games–Howell and Dunnett's T3** have no printed example among what
+  was read; they are checked against rstatix and PMCMRplus in the
+  checks' own R, which never ship.
+- **No textbook's unpaired t-test on human data** could be opened;
+  Welch's test is checked on Student's sleep data against R itself.
+
+### The other checks
+
+- **Gate for the Guides** (phase 2): the engine against `compare.R` on
+  the image Guide's test data, digit for digit.
+- **Property tests,** by the rule for parsers
+  (`property-tests-plan.md`): the reader of pasted text (any table
+  written out and pasted back is the same table; nothing that is not a
+  number becomes one); recognising a layout (turning a table to the long
+  layout and back loses nothing); the brackets (none crosses another).
+- **With a real R,** as every daemon feature: each request on a made-up
+  table in a temporary home, skipped with a message when R or a package
+  is missing; the script a result writes runs outside Sandhill and gives
+  the same `comparisons.tsv`.
+- **On screen:** the "Needs…" text until a fact is known; the guess that
+  waits; a figure drawn again under Reduce Motion; light and dark.
+- **Juanjose's acceptance,** at the end of each phase, on human data
+  only: a table of his own lab's, and the public sets above. Mouse is
+  his to test.
+
+## 8. What is left out at first
+
+- **Tests:** three factors or more; a measure adjusted for another
+  (ANCOVA); regression on several measures at once; logistic regression;
+  Bayesian tests; tests that decide which values to drop; power and how
+  many samples to plan (that belongs to Experiment design); ROC curves;
+  agreement between two methods (Bland–Altman); meta-analysis.
+- **Curves:** an equation typed by the person; one fit across several
+  curves with shared numbers, beyond comparing two IC50s.
+- **Graphs:** pie charts, heat maps of small tables, three axes, a break
+  in an axis, arrows and text boxes drawn by hand, charts that stay
+  editable inside PowerPoint.
+- **Tables:** formulas in cells; more than 2,000 typed cells; a workbook
+  written back to Excel with its formulas.
+- **Files:** Prism's own (section 2).
+- **Python:** R only, as Explore a Table is.
+- **Servers:** it runs where the session is, which for these tables is
+  This Mac; a table on a server works as Explore does there today.
+- **The AI:** nothing here needs it. With an agent signed in, the AI
+  pane can fill a fact as "suggested", which takes a click before a test
+  uses it, as today.
+
+## 9. Phases
+
+Each ships on its own and ends with its check.
+
+| Phase | What | Its check |
+|---|---|---|
+| **0. A measured trial, no screen** | The engine's tests for groups, in R, against section 7's answers and against `compare.R`. Dunnett's p the same on every run. A grid of 2,000 cells in nsh: typing, pasting and undo, timed. A figure drawn again in the session's R, timed. Whether Sandhill's own R holds survival and nlme. | A report to Juanjose with the numbers, the proposals tried, and anything the plan must change |
+| **1. Groups** | New Table… and the grid; pasting; the layout and the facts; What is one row?; Compare Groups for two groups and more, matched or not, as differences or ratios; the checks; the figure with its brackets; Options…; Save with TIFF and the named widths; the script and the methods; the statistics kit | The known answers for phase 1's rows; property tests of the paste reader; Juanjose on a table of his lab's |
+| **2. The Guides, and two things varied** | The image and RT-qPCR Guides on the engine, with Explore This Table, the colours, Options… and Save; Two things varied; the same subjects again; repeats inside samples | The gate against `compare.R`; the two-way and repeated-measures answers |
+| **3. X and Y** | A line and a correlation; dose and response; the other curves; a standard curve with unknowns read off | Misra1d, Norris, Anscombe, PC-3 |
+| **4. Time to an event, and Counts** | Survival curves and tests; counts | Freireich, lung; tea, party |
+| **5. Panels, and what was left** | The figure page; Prism's `.pzfx` if question Q1075 says so; what phases 1 to 4 showed was missing | A page of four panels at 183 mm whose text is one size |
+
+Each phase's changed screens are drawn and shown before it is built, as
+RT-qPCR's were. Western blot's Compare groups joins the engine in its own
+plan's phase.
+
+## 10. Settled decisions this touches
+
+Written into `docs/decisions/` with the date once approved; none is
+changed by this plan as it stands.
+
+- `window.md`: Explore a Table gains New Table…, the measurement
+  layouts, their facts and buttons; a made thing drawn as a Guide's step
+  with its notes column; Start an Analysis gains Other measurements and
+  new words for "a table someone gave me".
+- `editor-and-kernels.md`: a table that can be typed into, in Explore
+  only (the data explorer stays read-only); the plot window's Save gains
+  TIFF and named widths, and draws Explore's and the bench Guides'
+  figures again; figure options reach those figures.
+- `files.md`: what a pasted table's reader takes and refuses; Prism's
+  files, whichever way Q1075 goes.
+- `licences.md`: the statistics kit and its licences.
+- The image Guide's Compare groups (question 469, question 515) keeps
+  its rules; its screen and its R are brought into line (Q1078).
+- `explore-next-plan.md` and `quick-tools-plan.md`: "Editing values in a
+  table" was not included there; it now is, for typed tables.
+
+## 11. Risks
+
+- **The grid.** nsh's table cannot edit a cell, so the grid is new work
+  in Sandhill, and a grid that feels wrong is worse than none. Phase 0
+  measures it before anything is promised; if it does not hold up,
+  phase 1 ships with pasting and files only, and typing follows.
+- **A wrong test, confidently said.** A guess about what one row is, or a
+  default that does not fit, reaches a paper. Hence the question that
+  waits, the reasons in Change…, and the answers written in advance.
+- **One engine, four callers.** A fix for one can break another. Hence
+  the gate and the fixtures.
+- **Random last digits.** Dunnett's p through mvtnorm can differ between
+  runs unless the engine pins the method (section 3).
+- **Scope.** Prism has 105 built-in curves and decades of tests. This
+  plan is the part a bench lab uses weekly; section 8 says what waits.
+- **Timing with RT-qPCR phase 2,** which is being built on `compare.R`
+  now (question Q1077).
+- **Prism's terms** may change again with its new owner (section 2).
+
+## 12. What was read, and what wasn't
+
+All on 2026-12-08. "In full" means the page was opened and read;
+"excerpt" means only a search result's lines were seen.
+
+**GraphPad Prism** (graphpad.com; guide pages are titled Prism 11 but
+some carry an older footer, so some text may be old)
+
+- [G1] Updates: Prism 11.2.0, 16 November 2026. In full.
+  https://www.graphpad.com/updates
+- [G2] The eight kinds of data table. In full.
+  https://graphpad.com/guides/prism/latest/user-guide/using_data_table_format.htm
+- [G3] Features (the list of tests and graphs). In full.
+  https://www.graphpad.com/features
+- [G4] Choosing a t test; the unpaired t test's checklist; choosing an
+  analysis. In full.
+  https://www.graphpad.com/guides/prism/latest/statistics/stat_choosing_a_t_test.htm ,
+  https://graphpad.com/guides/prism/11/statistics/stat_checklist_unpairedttest.htm
+- [G5] One-way ANOVA's choices and its multiple comparisons. In full.
+  https://graphpad.com/guides/prism/latest/statistics/stat_options_tab_1wayanova.htm
+- [G6] Repeated measures and the mixed model; normality tests; outliers;
+  survival's choices; contingency tables; dose-response with a variable
+  slope. In full (the hazard ratio and the equal-variance tests as
+  excerpts).
+- [G7] Stars and the decimals of p; brackets drawn from an analysis. In
+  full.
+  https://www.graphpad.com/guides/prism/11/statistics/extremely_significant_results.htm ,
+  https://www.graphpad.com/guides/prism/latest/user-guide/simple_pairwise_comparisons.htm
+- [G8] Export formats and options. In full.
+  https://graphpad.com/guides/prism/latest/user-guide/chosing_an_export_format.htm
+- [G9] `.pzf`, `.pzfx` and `.prism`. In full.
+  https://graphpad.com/guides/prism/latest/user-guide/pzf_vs__pzfx_file_format.htm ,
+  https://www.graphpad.com/guides/prism/10/user-guide/prism_file_format.htm
+- [G10] The XML description of `.pzfx`. The page, in full; no licence on
+  it.
+  https://www.graphpad.com/support/faq/prism-xml-style-sheet-and-schema-that-define-the-pzfx-format
+- [G11] Terms of Service, in force from 10 June 2025. The PDF, in full.
+  https://www.graphpad.com/docs/Prism-Terms.pdf . The terms for
+  purchases from 12 August 2026 (Dotmatics) were opened, but their
+  software schedule was **not found**.
+- [G12] Prices. In full. https://www.graphpad.com/how-to-buy/
+- [G13] Readers of Prism's files: pzfx for Python, prsmfile. In full;
+  prism2R as an excerpt (its page refused).
+  https://pypi.org/project/pzfx/ , https://pypi.org/project/prsmfile/
+
+**Other tools** (each tool's own page, in full): JASP 0.19.3 (AGPL-3.0),
+jamovi 2.7 (AGPL-3 with GPL-2+ parts), ggstatsplot 1.1.4 (MIT), DABEST
+(estimation plots), PlotsOfData (GPL-3.0), BoxPlotR. What they share and
+this plan takes: every value drawn; the answer as a size with its
+interval, not only a p; the R shown for what was clicked (jamovi's
+"syntax mode").
+
+**R packages:** each package's DESCRIPTION on CRAN, in full
+(`https://cran.r-project.org/web/packages/<name>/DESCRIPTION`), for
+every package named in section 5 and its "left out" table; [R-pzfx]
+pzfx 0.3.1; [R-multcomp] multcomp's and emmeans's reference manuals for
+how Dunnett's p is worked out.
+
+**Journals and papers**
+
+- [J1] Weissgerber and others, PLoS Biology 2015, 13:e1002128. In full.
+- [J2] Nature Portfolio's reporting summary (April 2023). The PDF, in
+  full. https://www.nature.com/documents/nr-reporting-summary-flat.pdf
+- [J3] JBC, collecting and presenting data. In full.
+  https://www.asbmb.org/journals/author-resources/collecting-and-presenting-data
+- [J4] eLife's instructions for authors. In full.
+- [J5] Lazic, BMC Neuroscience 2010, 11:5. Abstract.
+- [J6] Lazic and others, PLoS Biology 2018, 16:e2005282. In full.
+- [J7] Rochon, Gondan and Kieser, BMC Medical Research Methodology 2012,
+  12:81. Abstract: testing for normality first "seriously altered the
+  conditional Type I error rates", though the overall rates stayed
+  acceptable. It supports "not by a pre-test alone", not a ban.
+- [J8] JCB's figure guidelines. In full.
+  https://rupress.org/jcb/pages/fig-vid-guidelines
+- [J9] Nature's final artwork guide. The PDF, in full.
+  https://www.nature.com/documents/nature-final-artwork.pdf
+- Lord and others, Journal of Cell Biology 2020 (SuperPlots), and Ho and
+  others, Nature Methods 2019 (estimation plots): abstracts.
+- **Could not be opened:** Cell's, Science's and PNAS's own figure pages
+  (all refused), so their widths are not quoted; the text of Krzywinski
+  and Altman's "Error bars" (Nature Methods 2013).
+
+**The known answers**
+
+- [K1] NIST's Statistical Reference Datasets; the certified values are
+  in each file's heading. https://www.itl.nist.gov/div898/strd/
+- [K2] R's own saved example output (`datasets-Ex.Rout.save`,
+  `stats-Ex.Rout.save`). https://svn.r-project.org/R/trunk/tests/Examples/
+- [K3] DescTools's page for Dunn's test.
+  https://andrisignorell.github.io/DescTools/reference/DunnTest.html
+- [K4] NIST's handbook, sections 7.4.3.6 and 7.4.7.1.
+  https://www.itl.nist.gov/div898/handbook/prc/section4/prc436.htm
+- [K5] multcomp's saved demonstration output.
+  https://raw.githubusercontent.com/cran/multcomp/master/demo/Ch_Appl.Rout.save
+- [K6] The Holm–Bonferroni method, Wikipedia's worked example.
+- [K7] Datanovia's lesson on repeated measures ANOVA in R. Whether the
+  set is real or made up is not said there.
+- [K8] MASS's `gehan` and its saved output; G. Rodríguez's notes.
+  https://grodri.github.io/survival/gehan
+- [K9] E. Zabor, Survival analysis in R.
+  https://www.emilyzabor.com/survival-analysis-in-r.html
+- [K10] nplr's vignette.
+  https://cran.r-project.org/web/packages/nplr/vignettes/nplr.pdf
+
+**In Sandhill's code:** `app/src/quick/view/` (Explore's Guide and the
+card), `crates/proto/src/quick.rs`, `figure.rs`, `guided.rs`,
+`imaging.rs`, `crates/daemon/assets/quick/quick.R` and
+`images/compare.R`, `crates/daemon/src/quick/setup.rs`, `run.rs`,
+`report_bulk.rs`, `images/cells/statistics.rs`,
+`app/src/quick/guided/images/view/compare.rs`, `app/src/plot_window/`,
+and the RT-qPCR phase 2 work in its own folder (read, never changed).
+
+**Not done for this plan:** no R was run, nothing was installed, and no
+Mac app was built. The numbers in the drawings come from the small
+arithmetic in `ui/stats-graphs/build.py`, whose Dunnett's values were
+checked against the published table (2.67 for two comparisons and 8
+degrees of freedom; 2.57 for 10; 2.38 for 20).
+
+## Questions for Juanjose
+
+Each has a recommended choice, first. The page
+[`stats-graphs-page.html`](ui/stats-graphs/stats-graphs-page.html) asks
+the same questions in Chinese with the drawings.
+
+**Q1065. Where does statistics and graphs for bench data live?**
+
+- **A (recommended): in Explore a Table,** with New Table… to type or
+  paste. Why: it is where a table without a project already goes; its
+  card is the right place for the design; least to build.
+- B: a file of its own, a tab in any project. Why one might: tables
+  beside notebooks. Costs: a new file format and kind of tab.
+- C: a Guide with steps. Costs: a project folder for every small table.
+- D: A now, and B later if tables inside ordinary projects turn out to
+  matter.
+
+**Q1066. After groups, which kind of table comes next?**
+
+- **A (recommended): two things varied, and the same subjects again**
+  (two-way ANOVA, repeated measures). Why: the nearest to what is built,
+  and the commonest after one-way.
+- B: X and Y (dose-response, standard curves, a line).
+- C: survival curves and counts.
+
+**Q1067. Must Sandhill ask what one row is before the first test?**
+
+- **A (recommended): yes, always, once for each table;** its guess is
+  marked and waits. Why: it decides the test, and only the person knows
+  it; this is the commonest mistake.
+- B: use the guess and show it in What we know, to change afterwards.
+  One click fewer; a wrong guess can reach a figure unseen.
+
+**Q1068. How is the test chosen?**
+
+- **A (recommended): from the design, as the Guides do;** rank tests
+  behind Change…, each with when it fits; the checks warn in words.
+- B: Sandhill runs a normality test first and switches to a rank test
+  when it fails. What many people expect; with small groups the
+  normality test cannot tell, and rank tests on 3 or 4 values cannot
+  reach 0.05.
+
+**Q1069. What goes over the brackets?**
+
+- **A (recommended): the p-value, with stars as a choice in Options…**
+  Why: journals ask for exact p-values, and the Guides' figures do this.
+- B: stars, with p-values as the choice.
+
+**Q1070. What is the bar, when nothing is chosen?**
+
+- **A (recommended): the mean's 95% interval,** as the RT-qPCR and
+  Western blot figures (Q1031). It answers "how sure is the mean".
+- B: the SD. It answers "how much do samples differ"; JBC prefers it.
+  The image Guide's figure uses it today.
+- C: the SEM. The smallest bar and the commonest in old papers; JBC does
+  not generally allow it on bar graphs.
+
+Whichever is chosen, the other two stay one click away, and the line
+under the figure says which it is.
+
+**Q1071. When a number in the table changes, what happens to the result?**
+
+- **A (recommended): it is worked out again by itself,** half a second
+  after the last change, while R is running; otherwise it says "Out of
+  date: run it again".
+- B: only when a button is pressed.
+
+**Q1072. Which R packages?**
+
+- **A (recommended): R's own tests, with emmeans and multcomp, and three
+  short tests written in Sandhill's own R** (Games–Howell, Dunnett's T3,
+  Dunn's), checked against published answers. Almost nothing new to
+  install.
+- B: build on rstatix and ggpubr. Less to write; a second way of doing
+  what the Guides do, with its own look and more to install.
+
+**Q1073. One engine for this and for every Guide's Compare groups?**
+
+- **A (recommended): yes.** The image and RT-qPCR Guides move onto it in
+  phase 2, behind a gate that their numbers do not change.
+- B: keep them apart. Nothing in the Guides can break; every test and
+  fix is then written twice or three times.
+
+**Q1074. The Guides' table "laid out for Prism"?**
+
+- **A (recommended): keep it, and add Explore This Table** beside it.
+- B: replace it with Explore This Table.
+
+**Q1075. Prism's own files (`.pzfx`, `.prism`)?**
+
+- **A (recommended): not read at first.** Paste from Prism, or export
+  from it as text. Why: Prism's terms restrict parsing its files, and
+  pasting works.
+- B: read the data tables of `.pzfx` in phase 5 (numbers and names only),
+  after you have read the sentence from its terms in section 2.
+- C: B, and `.prism` too. Its layout is not published; any reader is a
+  guess that can break with each Prism release.
+
+Does your lab have many old Prism files? Roughly how many?
+
+**Q1076. TIFF and named widths in the plot window's Save?**
+
+- **A (recommended): for every figure Sandhill draws,** Guides included.
+- B: only for these figures.
+
+**Q1077. When is this built, given RT-qPCR phase 2 is being built now?**
+
+- **A (recommended): phase 0 now, beside it;** RT-qPCR phase 2 finishes
+  on `compare.R` as planned and moves onto the engine in this plan's
+  phase 2. Why: nothing waits on anything.
+- B: hold RT-qPCR phase 2's tests until the engine's first piece exists,
+  and write them once. Less written twice; RT-qPCR waits.
+- C: after Western blot, the whole of this plan.
+
+**Q1078. The four mismatches found in the image Guide's Compare groups**
+(a rank test offered for three groups that cannot run; Tukey's named but
+Dunnett's run; one bracket carrying the overall p; the packages in no
+kit)?
+
+- **A (recommended): fix them with the engine, in phase 2,** and until
+  then change only the screen's words so they say what runs. A small
+  fix now, the real one once.
+- B: fix all four now in `compare.R`, apart from this plan.
+- C: leave them until phase 2.

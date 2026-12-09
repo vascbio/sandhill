@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>统计作图（像 Prism 那样）：计划、图和 14 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each drawing is a
+     picture of the mockup in drawings.html, one for each theme. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  .tw { overflow-x: auto; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 待批准的计划</span>
+    <h1>统计作图（像 Prism 那样）：计划、图和 14 个问题</h1>
+    <p class="gx-lede">你问“能否加入像 GraphPad Prism 那样的统计作图功能”。能。计划写好了，在 <code>docs/design/stats-graphs-plan.md</code>。下面是主要界面的图、我的建议，和要你定的 14 个问题（Q1065 到 Q1078）。还没有写任何程序。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">放在 <b>Explore a Table</b> 里</span>
+      <span class="gx-chip"><b>5</b> 种表格</span>
+      <span class="gx-chip">和各个 Guide 共用<b>一套</b>统计程序</span>
+      <span class="gx-chip"><b>6</b> 个阶段</span>
+      <span class="gx-chip"><b>14</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>一句话：</b>输入或粘贴一张小表（几个组，每组几个数），Sandhill 读出这张表是什么、问清楚它没法知道的那一件事（“一行是什么”），自动选合适的检验，用一句大白话说出结果，画出每个数据点都看得见的图，图上标 p 值或星号，最后留下 R 脚本和方法学段落。Sandhill 的设计是自己的，不抄 Prism 的名字、外观和用词。图里的数据是编的（人的 LNCaP 细胞：Vehicle、R1881、R1881 加恩杂鲁胺，5 次独立实验测培养基里的 PSA）。</div>
+
+  <p>几个词。<b>组</b>：处理相同的一批数。<b>样本</b>：一个独立的测量对象，一只动物、一个人、或某一天单独做的一次实验。<b>复孔</b>（技术重复）：同一个样本再量几次，比如三个孔。<b>配对</b>：不同组的数是“一起的”，比如来自同一次实验。<b>检验</b>：算“如果处理根本没用，出现这么大差别的可能有多大”，这个可能性就是 <b>p 值</b>。<b>区间</b>（95% 置信区间）：真实差别大概落在的范围。<b>ANOVA</b>：三组以上时，先整体问一次“有没有哪组不一样”。<b>多重比较校正</b>：一次问好几个问题时，把“至少错报一次”的机会仍然压在 5%。</p>
+
+  <h2>1. 放在哪里</h2>
+  <p>我建议放进已经有的 <b>Explore a Table</b>（“别人给我的一张表”走的地方）。它左边的 What we know 卡片本来就是一条一条列出“这张表是什么”，缺什么就写 Still needed，按钮要等需要的信息齐了才能按，这正是选检验该有的方式。要新做的只有一样：能打字、能粘贴的表格。下面三张图是同一张表放在三个地方的样子。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:340px">
+    <section data-question="Q1065" data-choice="explore">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 放在 Explore a Table 里</h3>
+      <p class="how">左边是表的“已知信息”，右边是结果、图和提醒。一个会话可以放好几张表；不保存就什么都不留下。新写的程序最少。</p>
+      <figure class="gx-figure shot"><img class="dk" src="results-dark.png" alt="Explore a Table 里的结果，深色"><img class="lt" src="results-light.png" alt="Explore a Table 里的结果，浅色"></figure>
+    </section>
+    <section data-question="Q1065" data-choice="own file">
+      <h3>B. 一种新的文件</h3>
+      <p class="how">像笔记本一样是项目里的一个文件，开成一个标签页。好处：能和代码放在同一个项目里。代价：要新做一种文件格式和一种标签页，Explore 现成的东西都用不上。</p>
+      <figure class="gx-figure shot"><img class="dk" src="as-document-dark.png" alt="新文件，深色"><img class="lt" src="as-document-light.png" alt="新文件，浅色"></figure>
+    </section>
+    <section data-question="Q1065" data-choice="guide">
+      <h3>C. 一个新的 Guide</h3>
+      <p class="how">在 Start an Analysis 里多一行，分四步走。代价：每张小表都要先建一个项目文件夹、起名字，一个分析只能放一张表。</p>
+      <figure class="gx-figure shot"><img class="dk" src="as-guide-dark.png" alt="Guide，深色"><img class="lt" src="as-guide-light.png" alt="Guide，浅色"></figure>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1065" title="统计作图功能放在哪里？">
+    <p>选一个。不管选哪个，免疫荧光、RT-qPCR、Western blot 这几个 Guide 的 Compare groups 里都会多一个按钮 Explore This Table，把那一步的数据带过来接着分析。</p>
+    <gx-choice value="explore" recommended>A. 放在 Explore a Table 里，加一个 New Table…（打字或粘贴）</gx-choice>
+    <gx-choice value="own file">B. 做成一种新的文件，在任何项目里开成标签页</gx-choice>
+    <gx-choice value="guide">C. 做成一个新的 Guide</gx-choice>
+    <gx-choice value="explore then file">D. 先做 A，以后如果需要把表放在普通项目里，再加 B</gx-choice>
+  </gx-question>
+
+  <h2>2. 表格：五种起始布局</h2>
+  <p>新建表格时选一种最像自己数据的布局，每种配一张小图和一句话；从 Excel 粘贴或者拖文件进来时，Sandhill 自己认。里面打字、粘贴、撤销都行。不认识的东西（比如 “n.d.”、“&lt;0.1”、被 Excel 变成日期的数）会标出来，绝不悄悄当成数字。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="new-table-dark.png" alt="新表格，深色"><img class="lt" src="new-table-light.png" alt="新表格，浅色"><figcaption>五种布局：各组并排、两个因素、X 和 Y、到事件发生的时间（生存）、计数。也可以直接拖 .xlsx、.csv 文件进来。</figcaption></figure></gx-wide>
+  <div class="tw"><table class="cmp">
+    <tr><th>布局</th><th>用来做什么</th><th>阶段</th></tr>
+    <tr><td>各组并排</td><td>两组或多组的比较（t 检验、ANOVA、多重比较、秩检验），配对或不配对</td><td>1</td></tr>
+    <tr><td>两个因素</td><td>比如“细胞系 × 药物”；同一批对象随时间重复测量</td><td>2</td></tr>
+    <tr><td>X 和 Y</td><td>直线、相关、剂量反应曲线（IC50 / EC50）、标准曲线</td><td>3</td></tr>
+    <tr><td>到事件发生的时间</td><td>生存曲线（Kaplan–Meier）、log-rank 检验</td><td>4</td></tr>
+    <tr><td>计数</td><td>卡方检验、Fisher 精确检验</td><td>4</td></tr>
+  </table></div>
+  <gx-question tag="Q1066" title="做完“各组并排”以后，先做哪种表格？">
+    <p>选一个。第一阶段一定是“各组并排”，因为最常用，也和各个 Guide 已有的东西最近。</p>
+    <gx-choice value="two factors" recommended>A. 两个因素，以及同一批对象重复测量<small>双因素 ANOVA、重复测量。离已经做好的最近。</small></gx-choice>
+    <gx-choice value="xy">B. X 和 Y<small>剂量反应曲线、标准曲线、直线和相关。</small></gx-choice>
+    <gx-choice value="survival counts">C. 生存曲线和计数表</gx-choice>
+  </gx-question>
+
+  <h2>3. Sandhill 一定会问的一件事：一行是什么</h2>
+  <p>这是最常见的错误：把同一份培养物的三个孔当成三个样本。检验数的是“独立的样本”。所以粘贴完以后，Sandhill 根据行名和形状先猜（图里行名是 Exp 1 到 Exp 5，所以猜“每行是一次实验”），标上 Guess，等你确认，然后才做检验。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="table-dark.png" alt="粘贴后的表和一个问题，深色"><img class="lt" src="table-light.png" alt="粘贴后的表和一个问题，浅色"><figcaption>三个答案：每行是互不相干的样本；每行是一次实验（各组都在里面，也就是配对）；每行是同一个样本的重复（先取平均，只算一个数）。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1067" title="做第一次检验之前，Sandhill 要不要先问“一行是什么”？">
+    <p>选一个。</p>
+    <gx-choice value="always ask" recommended>A. 每张表都问一次，猜的答案要等你确认<small>它决定用哪种检验，而且只有你知道。</small></gx-choice>
+    <gx-choice value="use the guess">B. 直接用猜的，写在 What we know 里，错了再改<small>少点一下。代价：猜错了可能没人发现就进了图。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. 结果，以及检验是怎么选的</h2>
+  <p>信息齐了就马上算，不用先从一长串检验里挑。结果是一句大白话，一张每个点都看得见的图，一张表。右边一栏先写警告，再写通过的检查。图里这个例子是故意的：加了恩杂鲁胺那组在 5 次实验里每次都比 Vehicle 高，p 却是 0.08。原因是各组的波动差了 7 倍（这类数据是“按倍数”变的），Sandhill 看出来了，给一个按钮“Compare Ratios”（按倍数比较）。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="results-dark.png" alt="结果，深色"><img class="lt" src="results-light.png" alt="结果，浅色"><figcaption>句子、图、表，和右边的一条警告。灰线把同一次实验的点连起来。</figcaption></figure></gx-wide>
+  <p>点 Change… 能看到为什么选了这个检验、还有哪些也合适（各写一句什么时候用）、哪些不合适以及原因。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="choose-dark.png" alt="选检验，深色"><img class="lt" src="choose-light.png" alt="选检验，浅色"><figcaption>规则和各个 Guide 一样：两组用 Welch t 检验；三组以上用 ANOVA，再和对照比（Dunnett）或两两比（Tukey）；配对就用配对检验或把“实验”当区组；秩检验放在 Change… 里。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1068" title="检验怎么选？">
+    <p>选一个。B 是很多人习惯的做法，但每组只有 3 到 5 个数时，正态性检验几乎什么都查不出来；而 3 对 3 的秩检验 p 值最小也只有 0.1，永远到不了 0.05。</p>
+    <gx-choice value="by design" recommended>A. 按实验设计选，和各个 Guide 一样；秩检验放在 Change… 里；假设不成立时用文字提醒</gx-choice>
+    <gx-choice value="by normality test">B. 先做正态性检验，不通过就自动换成秩检验</gx-choice>
+  </gx-question>
+  <gx-question tag="Q1071" title="表里的数改了以后，结果怎么更新？">
+    <p>选一个。这种小表 R 算一次不到一秒。</p>
+    <gx-choice value="by itself" recommended>A. 自己重新算：最后一次改动半秒后更新；R 没在运行时写“Out of date: run it again”</gx-choice>
+    <gx-choice value="on a button">B. 按按钮才重新算</gx-choice>
+  </gx-question>
+
+  <h2>5. 图和它的选项</h2>
+  <p>每个数据点都画出来；柱子、箱线、小提琴只能垫在点的后面，不能代替点。图下面的 Options… 和 Guide 里的一样，在原地打开：图的种类、横线和误差线是什么、组上面标什么、坐标轴、各组的顺序和名字、字号。颜色是整个项目共用的一套（默认 NPG，可选色盲友好）。所有字都不加粗。发文章时用图窗口的 Save…，按期刊的宽度重新画一遍。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="graph-options-dark.png" alt="图的选项，深色"><img class="lt" src="graph-options-light.png" alt="图的选项，浅色"><figcaption>这是按倍数比较之后的图：纵轴每一格翻一倍，两个比较都是 p &lt; 0.0001。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1069" title="组上面的括号默认标什么？">
+    <p>选一个。另一种在 Options… 里点一下就换。星号的规则是：* 小于 0.05，** 小于 0.01，*** 小于 0.001，**** 小于 0.0001，图下面会写明。</p>
+    <gx-choice value="p-values" recommended>A. 默认标 p 值，星号可选<small>期刊要求写确切的 p 值；各个 Guide 的图现在也是这样。</small></gx-choice>
+    <gx-choice value="stars">B. 默认标星号，p 值可选</gx-choice>
+  </gx-question>
+  <gx-question tag="Q1070" title="误差线默认画什么？">
+    <p>选一个。不管选哪个，另外两种都只差一次点击，图下面那行字会写明画的是什么、每组几个数。</p>
+    <gx-choice value="95% interval" recommended>A. 均值的 95% 置信区间<small>回答“均值有多可靠”。RT-qPCR 和 Western blot 的图已经定成这样（Q1031）。</small></gx-choice>
+    <gx-choice value="SD">B. 标准差 SD<small>回答“样本之间差多少”。JBC 更推荐；免疫荧光的图现在用的是它。</small></gx-choice>
+    <gx-choice value="SEM">C. 标准误 SEM<small>线最短，老文章里最常见；JBC 一般不允许柱状图用它。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q1076" title="图窗口的 Save 里加 TIFF 格式和期刊宽度吗？">
+    <p>选一个。现在能存 PNG、SVG、PDF。要加的是 TIFF（300、600、1200 dpi），和三个有名字的宽度：单栏 89 mm、一栏半 120 mm、双栏 183 mm（Nature 的尺寸）。</p>
+    <gx-choice value="every figure" recommended>A. 加，Sandhill 画的所有图都能用，包括各个 Guide 的图</gx-choice>
+    <gx-choice value="these only">B. 只给这里的统计图加</gx-choice>
+  </gx-question>
+
+  <h2>6. 以后的阶段：曲线</h2>
+  <p>第 3 阶段的样子。一个要点：每次实验先各自拟合一条曲线，再把三次合起来，所以 3 次实验、每次 9 个剂量，算的是 3 个 IC50，不是 27 个点。Sandhill 还会检查两头是不是都平了，并说清楚这里的 IC50 指的是哪一种。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="dose-response-dark.png" alt="剂量反应曲线，深色"><img class="lt" src="dose-response-light.png" alt="剂量反应曲线，浅色"><figcaption>恩杂鲁胺 9 个剂量、3 次实验的细胞活力（编的数据）。</figcaption></figure></gx-wide>
+
+  <h2>7. 和各个 Guide 共用一套统计程序</h2>
+  <p>免疫荧光 Guide 的 Compare groups 已经有一份 R 程序（<code>compare.R</code>），RT-qPCR 的第 2 阶段正在做同样的事，这个功能是第三个。我建议合成一套：同样的检验、同样的句子、同样的图。好处是修一处、处处都对；各个 Guide 也能用上图的选项和脚本（现在只有 Bulk RNA-seq 和 ATAC-seq 有）。把 Guide 搬过来之前有一道关：它们现有的数字一位都不能变。</p>
+  <gx-question tag="Q1073" title="这个功能和各个 Guide 的 Compare groups 共用一套统计程序吗？">
+    <p>选一个。</p>
+    <gx-choice value="one engine" recommended>A. 共用一套；免疫荧光和 RT-qPCR 在第 2 阶段搬过来，先过“数字不变”这一关</gx-choice>
+    <gx-choice value="separate">B. 各做各的<small>Guide 不会被新程序影响。代价：每个检验、每次修正都要写两三遍。</small></gx-choice>
+  </gx-question>
+  <gx-question tag="Q1074" title="Guide 里那张“给 Prism 用”的表格怎么办？">
+    <p>选一个。各个 Guide 现在会另存一张按 Prism 的排法整理好的 CSV。</p>
+    <gx-choice value="keep and add" recommended>A. 留着，旁边加一个 Explore This Table 按钮</gx-choice>
+    <gx-choice value="replace">B. 换成 Explore This Table，不再存那张表</gx-choice>
+  </gx-question>
+  <p>读代码的时候发现免疫荧光 Guide 的 Compare groups 有四处“界面说的和实际跑的不一样”，这次没有改（这个任务不改程序）：</p>
+  <ul class="pts">
+    <li>三组以上时界面提供秩检验（说是 Kruskal–Wallis），但后台只允许两组，R 程序里也没有这个检验。</li>
+    <li>界面写“然后做 Tukey 检验”，实际永远跑的是 Dunnett（和样本顺序里的第一组比）。</li>
+    <li>三组以上时，图上只有一个括号，从第一组画到最后一组，标的却是整体 ANOVA 的 p 值，看起来像是这两组的比较。</li>
+    <li>需要的三个 R 包（emmeans、multcomp、lme4）不在任何安装清单里，用户只有按了按钮才会看到“缺包”。</li>
+  </ul>
+  <gx-question tag="Q1078" title="免疫荧光 Guide 的 Compare groups 这四处不一致，什么时候修？">
+    <p>选一个。</p>
+    <gx-choice value="with the engine" recommended>A. 第 2 阶段和共用程序一起修；现在先只改界面上的字，让它说的和实际跑的一致</gx-choice>
+    <gx-choice value="now">B. 现在就在 compare.R 里把四处都修好，和这个计划分开</gx-choice>
+    <gx-choice value="leave">C. 先不动，等第 2 阶段</gx-choice>
+  </gx-question>
+
+  <h2>8. 用哪些 R 包，装在哪里</h2>
+  <p>几乎不用新装东西。大部分检验是 R 自带的；Dunnett 和 Tukey 用 emmeans 和 multcomp（免疫荧光 Guide 已经在用）；生存分析和混合模型用的 survival、nlme 是随 R 一起来的。只有三个小检验（Games–Howell、Dunnett T3、Dunn）R 自带的没有，每个只有几行，我建议自己写，并用发表过的答案核对。这些包会做成一个叫“statistics”的安装包组，按按钮之前就能看到要装什么，装进 Sandhill 自己的 R 环境；用自己的 R 的人会先被问，并且记下 Sandhill 加了什么。测试时绝不碰你自己的 R 库。</p>
+  <gx-question tag="Q1072" title="用哪些 R 包？">
+    <p>选一个。</p>
+    <gx-choice value="lean" recommended>A. R 自带的检验，加 emmeans 和 multcomp，三个小检验自己写<small>几乎不用新装；每个数都说得清来历；和 RT-qPCR 的做法一致。</small></gx-choice>
+    <gx-choice value="rstatix ggpubr">B. 用 rstatix 和 ggpubr<small>要写的少。代价：多一套做法和外观，要装的更多。</small></gx-choice>
+  </gx-question>
+
+  <h2>9. Prism 自己的文件</h2>
+  <p>Prism 现在默认存 <code>.prism</code>，也还能存 <code>.pzfx</code>。<code>.pzfx</code> 里的数据表是公开的 XML，结果和图只有 Prism 自己读得了。但 GraphPad 的服务条款里有一句（2025 年 6 月 10 日起生效）：“You may not permit any third party to parse any proprietary elements of the Product, including … .pzfx or .prism files, for any commercial purpose.”，意思是不许让第三方为商业目的解析这些文件。Sandhill 不是商业软件，实验室读自己的数据也不像商业目的，但这是工程师的理解，不是律师的。在 Prism 里复制表格再粘贴到 Sandhill 就能把数和名字带过来，所以我建议一开始不读。</p>
+  <gx-question tag="Q1075" title="要不要读 Prism 自己的文件（.pzfx、.prism）？">
+    <p>选一个。也请在备注里写一下：你们实验室有很多旧的 Prism 文件吗，大概多少个？</p>
+    <gx-choice value="not at first" recommended>A. 一开始不读；从 Prism 里复制粘贴，或者导出成文本</gx-choice>
+    <gx-choice value="pzfx later">B. 第 5 阶段读 .pzfx 里的数据表（只读数和名字）<small>请先看上面那句条款。</small></gx-choice>
+    <gx-choice value="both">C. .pzfx 和 .prism 都读<small>.prism 的格式没有公开，只能靠猜，Prism 一升级就可能读坏。</small></gx-choice>
+  </gx-question>
+
+  <h2>10. 怎么检查，分几个阶段</h2>
+  <p>写程序之前，先把一批“已知答案”的例子存进仓库：NIST 的标准数据（均值、ANOVA、直线、曲线，精确到十几位），Student 1908 年的睡眠数据（配对 t 检验），Freireich 的白血病试验（生存分析），“女士品茶”（Fisher 检验），等等。程序算出来必须和发表的数字一致。凡是真实数据都只用人的，不用小鼠和别的物种；小鼠你自己测。</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>阶段</th><th>做什么</th></tr>
+    <tr><td>0</td><td>没有界面的试验：统计程序对已知答案；量一量能打字的表格够不够顺；写一份报告给你</td></tr>
+    <tr><td>1</td><td>各组并排：新建表格、粘贴、问“一行是什么”、比较各组、图和选项、存 TIFF、脚本和方法学段落</td></tr>
+    <tr><td>2</td><td>免疫荧光和 RT-qPCR 搬到共用程序上；两个因素；重复测量</td></tr>
+    <tr><td>3</td><td>X 和 Y：直线、相关、剂量反应、标准曲线</td></tr>
+    <tr><td>4</td><td>生存曲线；计数表</td></tr>
+    <tr><td>5</td><td>把几张图拼成一页（a、b、c，按期刊宽度）；前面漏掉的</td></tr>
+  </table></div>
+  <p>一开始不做的：三个因素以上的 ANOVA、多元回归、自己写公式的曲线、饼图、单元格里的公式、Python（只用 R）。</p>
+  <gx-question tag="Q1077" title="什么时候开始做？RT-qPCR 第 2 阶段现在正在做。">
+    <p>选一个。RT-qPCR 第 2 阶段的统计部分（R 程序）今天还没写。</p>
+    <gx-choice value="phase 0 now" recommended>A. 现在就做第 0 阶段，和 RT-qPCR 同时进行；RT-qPCR 按原计划做完，第 2 阶段再搬过来<small>谁也不用等谁。</small></gx-choice>
+    <gx-choice value="engine first">B. RT-qPCR 的统计部分先停一下，等共用程序的第一块写好，只写一遍<small>少写一遍；代价是 RT-qPCR 要等。</small></gx-choice>
+    <gx-choice value="after western">C. 等 Western blot 做完再做整个计划</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
