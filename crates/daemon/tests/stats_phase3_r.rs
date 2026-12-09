@@ -1,0 +1,267 @@
+//! Phase 3 of the statistics engine (`docs/design/stats-graphs-plan.md`):
+//! X and Y, run in a real R. A line and a correlation, dose and response
+//! and the other curves, and a standard curve with unknowns read off.
+//!
+//! The known answers (`tests/fixtures/stats-phase3-answers.json`) were
+//! written before the engine: NIST's Norris and Misra1d with their
+//! certified values, Anscombe's four sets, and PC-3 with thioguanine from
+//! nplr's NCI-60 example, with drc's least-squares fits recorded in the
+//! checks' own R (drc and nplr never ship). Skips with a message unless
+//! `SANDHILL_TEST_RSCRIPT` names an isolated R with jsonlite (ggplot2 for
+//! the figures).
+
+mod common;
+
+use std::path::Path;
+use std::process::Command;
+
+fn rscript() -> Option<std::path::PathBuf> {
+    let Some(r) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
+        eprintln!(
+            "skipping phase 3's engine: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
+        );
+        return None;
+    };
+    let r = std::path::PathBuf::from(r);
+    let ok = Command::new(&r)
+        .args([
+            "--vanilla",
+            "-e",
+            "quit(status = if (all(vapply(c('jsonlite', 'ggplot2'), requireNamespace, logical(1), quietly = TRUE))) 0 else 1)",
+        ])
+        .status()
+        .is_ok_and(|s| s.success());
+    if !ok {
+        eprintln!("skipping phase 3's engine: the test R lacks jsonlite or ggplot2");
+        return None;
+    }
+    Some(r)
+}
+
+/// Runs `code` after sourcing the engine in `folder`; it prints DONE.
+fn r_code(rscript: &Path, folder: &Path, code: &str) -> String {
+    std::fs::write(
+        folder.join("stats.R"),
+        sandhill_daemon::quick::compare_script::STATS_R,
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("test.R"),
+        format!("source('stats.R')\n{code}\ncat('DONE\\n')\n"),
+    )
+    .unwrap();
+    let out = Command::new(rscript)
+        .args(["--vanilla", "test.R"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        out.status.success() && stdout.contains("DONE"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    stdout
+}
+
+fn fixture() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/stats-phase3-answers.json")
+        .display()
+        .to_string()
+}
+
+#[test]
+fn x_and_y_meet_the_known_answers() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        r#"
+k <- jsonlite::fromJSON('{fixture}', simplifyVector = TRUE)
+xy <- sandhill_xy
+close <- function(a, b, rel) stopifnot(abs(a - b) <= rel * abs(b))
+# NIST's Norris: a straight line, certified to 15 digits.
+n <- k$norris; l <- xy$fit_line(n$x, n$y, as.character(seq_along(n$x)))
+stopifnot(abs(l$slope - n$slope) < n$tolerance, abs(l$intercept - n$intercept) < n$tolerance,
+          abs(l$r_squared - n$r_squared) < n$tolerance)
+# Anscombe's four sets: one line, one r; the second bends and the fourth
+# is one point alone, which the checks say.
+a <- k$anscombe$sets
+for (i in 1:4) {{
+  l <- xy$fit_line(a$x[[i]], a$y[[i]], as.character(1:11))
+  stopifnot(abs(l$intercept - k$anscombe$intercept) < k$anscombe$tolerance, abs(l$slope - k$anscombe$slope) < k$anscombe$tolerance,
+            abs(l$r - k$anscombe$r) < k$anscombe$tolerance)
+  if (i == 2L) stopifnot(l$bend_p < 0.05)
+  if (i == 4L) stopifnot(identical(l$loo_undefined, "8"))
+}}
+# NIST's Misra1d: a saturating curve, y = b1 b2 x / (1 + b2 x), is the
+# engine's top x / (half + x) with top = b1 and half = 1 / b2.
+m <- k$misra1d; f <- xy$fit_one("saturating", m$x, m$y)
+close(f$p$top, m$b1, m$relative_tolerance); close(1 / f$p$half, m$b2, m$relative_tolerance)
+# PC-3 with thioguanine: drc's four-number fit by least squares.
+pc <- k$pc3
+f4 <- xy$fit_one("dose4", pc$conc, pc$response)
+close(f4$p$bottom, pc$drc_ll4$c, pc$drc_relative_tolerance); close(f4$p$top, pc$drc_ll4$d, pc$drc_relative_tolerance)
+close(10^f4$p$lic, pc$drc_ll4$e, pc$drc_relative_tolerance); close(f4$p$slope, pc$drc_ll4$b, pc$drc_relative_tolerance)
+# The five-number fit is flat: no larger an error than drc's, its numbers
+# within 1%; nplr's weighted IC50 (where the response is 0.5) within 10%.
+f5 <- xy$fit_one("dose5", pc$conc, pc$response)
+stopifnot(f5$sse <= pc$drc_ll5_sse * (1 + 1e-9))
+close(10^f5$p$lic, pc$drc_ll5$e, pc$ll5_relative_tolerance); close(f5$p$slope, pc$drc_ll5$b, pc$ll5_relative_tolerance)
+close(f5$p$asym, pc$drc_ll5$f, pc$ll5_relative_tolerance)
+at_half <- 10^stats::uniroot(function(lx) xy$models$dose5$f(10^lx, f5$p) - 0.5, c(-9, -4), tol = 1e-12)$root
+close(at_half, pc$nplr_ic50_at_half, pc$nplr_relative_tolerance)
+# Curves made from known numbers come back exactly.
+kf <- k$known_four; f <- xy$fit_one("dose4", kf$conc, kf$response)
+close(f$p$bottom, kf$bottom, kf$relative_tolerance); close(f$p$top, kf$top, kf$relative_tolerance)
+close(10^f$p$lic, kf$ic50, kf$relative_tolerance); close(f$p$slope, kf$slope, kf$relative_tolerance)
+kd <- k$known_decay; f <- xy$fit_one("decay", kd$time, kd$response, list(top = 100))
+close(f$p$bottom, kd$floor, kd$relative_tolerance); close(log(2) / f$p$rate, kd$half_life, kd$relative_tolerance)
+"#,
+        fixture = fixture()
+    );
+    r_code(&rscript, dir.path(), &code);
+}
+
+/// Docetaxel on two cell lines, 3 experiments with both in each: a curve
+/// for each experiment, the IC50s put together on the log scale, the two
+/// compared inside each experiment (Q1175); an end the doses do not reach
+/// is fitted anyway and said to be a guess, never fixed by itself (Q1174).
+#[test]
+fn curves_are_fitted_to_each_experiment_and_compared() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+f4 <- function(x, b, t, e, s) b + (t - b) / (1 + (x / e)^s)
+doses <- c(0.1, 0.3, 1, 3, 10, 30, 100, 300)
+shift <- c(0.85, 1.12, 1.05)
+noise <- function(i, j) 2.5 * sin(i * 1.7 + j * 2.3)
+cols <- list()
+for (j in 1:3) cols[[paste("PC-3", j)]] <- round(f4(doses, 18, 100, 3 * shift[j], 1.2) + noise(seq_along(doses), j), 1)
+for (j in 1:3) cols[[paste("DU145", j)]] <- round(f4(doses, 10, 100, 40 * shift[j], 0.9) + noise(seq_along(doses), j + 3), 1)
+lines <- c(paste(c("", "PC-3", "", "", "DU145", "", ""), collapse = "\t"),
+           paste(c("Docetaxel (nM)", rep(c("Exp 1", "Exp 2", "Exp 3"), 2)), collapse = "\t"),
+           vapply(seq_along(doses), function(i) paste(c(doses[i], vapply(cols, function(v) v[i], 0)), collapse = "\t"), ""))
+writeLines(lines, "doc.tsv")
+s <- list(table = "doc.tsv", values_name = "Viability", unit = "%",
+          xy = list(kind = "curve", header_lines = 2L, x_column = 0L, model = "dose4", repeat_is = "experiment",
+                    x_name = "Docetaxel", x_unit = "nM",
+                    series = list(list(name = "PC-3", columns = 1:3, reps = c("Exp 1", "Exp 2", "Exp 3")),
+                                  list(name = "DU145", columns = 4:6, reps = c("Exp 1", "Exp 2", "Exp 3")))),
+          output = "out", figure = list(file = file.path(getwd(), "fig.png"), width = 6, height = 4.5, dpi = 100))
+r <- sandhill_compare$run(s)
+stopifnot(isTRUE(r$can_test), r$xy$kind == "curve", r$xy$n == 3L)
+# Each experiment's curve, then the IC50s together on the log scale.
+each <- function(nm) vapply(1:3, function(j) sandhill_xy$fit_one("dose4", doses, cols[[paste(nm, j)]])$p$lic, 0)
+pc <- each("PC-3"); du <- each("DU145")
+ic <- r$xy$params[r$xy$params$series == "PC-3" & r$xy$params$parameter == "ic50", ]
+stopifnot(abs(log10(ic$estimate) - mean(pc)) < 1e-6,
+          abs(log10(ic$high) - (mean(pc) + qt(0.975, 2) * sd(pc) / sqrt(3))) < 1e-6)
+# Compared inside each experiment: a paired t-test on the log IC50s.
+tt <- t.test(du, pc, paired = TRUE)
+c1 <- r$xy$comparisons[1L, ]
+stopifnot(c1$series == "DU145", c1$against == "PC-3", isTRUE(c1$paired), abs(log10(c1$ratio) - unname(tt$estimate)) < 1e-6,
+          abs(c1$p - tt$p.value) < 1e-9, abs(log10(c1$low) - tt$conf.int[1L]) < 1e-6)
+# DU145 does not reach its bottom by 300 nM: a guess, said, never fixed.
+stopifnot(identical(r$xy$guesses, "DU145"), any(grepl("DU145 is still falling at 300 nM, your highest dose: its bottom is a guess",
+          r$checks$text, fixed = TRUE)), any(grepl("PC-3's curve is flat at both ends", r$checks$text, fixed = TRUE)))
+stopifnot(startsWith(r$sentence, "DU145 needs"), grepl("is a guess: see the warning", r$sentence, fixed = TRUE))
+# Fixed at 0 when asked: the bottom is no longer a guess.
+s$xy$fix_bottom <- 0
+r0 <- sandhill_compare$run(s)
+b0 <- r0$xy$params[r0$xy$params$series == "DU145" & r0$xy$params$parameter == "bottom", ]
+stopifnot(b0$estimate == 0, isTRUE(b0$fixed), !"DU145" %in% r0$xy$guesses, grepl("The bottom was fixed at 0", r0$methods, fixed = TRUE))
+# Wells of one experiment: averaged at each dose, one curve, warned.
+s$xy$fix_bottom <- NULL; s$xy$repeat_is <- "wells"
+rw <- sandhill_compare$run(s)
+stopifnot(rw$xy$n == 1L, any(grepl("wells of one experiment", rw$checks$text, fixed = TRUE)))
+stopifnot(file.exists("fig.png"), file.exists("out/parameters.tsv"), file.exists("out/comparisons.tsv"))
+# A decay with its start fixed at 100: the half-life said.
+times <- c(0, 15, 30, 45, 60, 90, 120)
+d <- vapply(c(21, 24.5, 22.5), function(h) round(6 + 94 * exp(-log(2) / h * times) * (1 + 0.02 * sin(times)), 1), numeric(7))
+writeLines(c(paste(c("Minutes", "Exp 1", "Exp 2", "Exp 3"), collapse = "\t"), apply(cbind(times, d), 1, paste, collapse = "\t")), "myc.tsv")
+rd <- sandhill_compare$run(list(table = "myc.tsv", values_name = "MYC mRNA", unit = "%",
+  xy = list(kind = "curve", x_column = 0L, model = "decay", fix_top = 100, repeat_is = "experiment", x_name = "Minutes after actinomycin D",
+            x_unit = "min", series = list(list(name = "MYC", columns = 1:3, reps = c("Exp 1", "Exp 2", "Exp 3"))))))
+hl <- rd$xy$params[rd$xy$params$parameter == "half_life", ]
+stopifnot(abs(hl$estimate - 22.6) < 1, startsWith(rd$sentence, "MYC mRNA halves every"),
+          any(grepl("the start is 100 in every experiment and is not fitted", rd$checks$text, fixed = TRUE)))
+"#;
+    r_code(&rscript, dir.path(), code);
+}
+
+/// Two measures of the same people give the line and the correlation
+/// together (Q1176), checked against lm and cor.test.
+#[test]
+fn two_measures_give_the_line_and_the_correlation() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+g <- c(5.2, 5.4, 5.6, 5.8, 5.9, 6.0, 6.3, 6.9, 8.2, 8.8, 9.1, 9.4, 9.6, 10.2, 10.7, 11.0, 11.3, 11.9, 12.8, 13.2, 13.3, 14.3, 14.7, 15.0)
+a <- round((g + 2.59) / 1.59 + 0.35 * sin(seq_along(g) * 2.1), 1)
+writeLines(c("Sample\tGlucose (mmol/L)\tHbA1c (%)", sprintf("Person %d\t%s\t%s", seq_along(g), g, a)), "hb.tsv")
+r <- sandhill_compare$run(list(table = "hb.tsv", values_name = "HbA1c", unit = "%",
+  xy = list(kind = "line", x_column = 1L, names_column = 0L, x_name = "Mean glucose", x_unit = "mmol/L", row_word = "person", rows_word = "people",
+            series = list(list(name = "HbA1c", columns = 2L, reps = "HbA1c (%)")))))
+l <- r$xy$line
+f <- lm(a ~ g); ct <- cor.test(g, a)
+stopifnot(abs(l$slope - coef(f)[[2L]]) < 1e-12, abs(l$r - unname(ct$estimate)) < 1e-12, abs(l$r_low - ct$conf.int[1L]) < 1e-12,
+          abs(l$slope_low - confint(f)[2L, 1L]) < 1e-12, l$n == 24L)
+stopifnot(startsWith(r$sentence, "HbA1c rises"), grepl("percentage points", r$sentence, fixed = TRUE), grepl("24 people", r$sentence, fixed = TRUE))
+stopifnot(any(grepl("No one row moves the line", r$checks$text, fixed = TRUE)), any(grepl("Spearman", r$checks$text, fixed = TRUE)))
+"#;
+    r_code(&rscript, dir.path(), code);
+}
+
+/// An ELISA: the curve suggested from the standards (Q1177), samples
+/// outside the standards said and not read off (Q1178), each standard read
+/// back with the 80 to 120% check (Q1179); a BCA's standards on a line.
+#[test]
+fn a_standard_curve_reads_off_its_samples() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+f4 <- function(x) 0.048 + (3.2 - 0.048) / (1 + (x / 210)^-1.05)
+std <- c(400, 200, 100, 50, 25, 12.5, 6.25, 3.125)
+w <- function(a, k) round(a * (1 + 0.03 * c(sin(k), cos(k * 1.3))), 3)
+pat <- c(18, 42, 4, 130, 9, 260, 1200, 66) / 2
+rows <- c(vapply(seq_along(std), function(i) paste(c(sprintf("Standard %d", i), std[i], w(f4(std[i]), i)), collapse = "\t"), ""),
+          paste(c("Blank", 0, 0.048, 0.049), collapse = "\t"),
+          vapply(seq_along(pat), function(i) paste(c(sprintf("Patient %d", i), "", w(f4(pat[i]), i + 10)), collapse = "\t"), ""))
+writeLines(c("Sample\tIL-6 (pg/mL)\tWell 1\tWell 2", rows), "il6.tsv")
+s <- list(table = "il6.tsv", values_name = "Absorbance at 450 nm",
+          xy = list(kind = "standard", x_column = 1L, names_column = 0L, dilution = 2, x_name = "IL-6", x_unit = "pg/mL",
+                    series = list(list(name = "A450", columns = 2:3, reps = c("Well 1", "Well 2")))),
+          output = "out", figure = list(file = file.path(getwd(), "std.png"), width = 5, height = 4, dpi = 100))
+r <- sandhill_compare$run(s)
+u <- r$xy$unknowns
+stopifnot(r$xy$model == "standard4", r$xy$suggested == "standard4", nrow(u) == 8L)
+stopifnot(u$status[u$row == "Patient 3"] == "below", u$status[u$row == "Patient 7"] == "above",
+          is.na(u$plate[u$row == "Patient 7"]), sum(u$status == "inside") == 6L)
+# Read off and multiplied by the dilution: within 5% of what was made.
+inside <- u[u$status == "inside", ]
+made <- c(18, 42, 4, 130, 9, 260, 1200, 66)[match(inside$row, sprintf("Patient %d", 1:8))]
+stopifnot(all(abs(inside$sample / made - 1) < 0.05), all(abs(inside$sample - inside$plate * 2) < 1e-9))
+stopifnot(all(r$xy$standards$percent > 80 & r$xy$standards$percent < 120),
+          any(grepl("Each standard read back from the curve is", r$checks$text, fixed = TRUE)),
+          any(grepl("Patient 7 is above the highest standard", r$checks$text, fixed = TRUE)),
+          any(grepl("never as 0", r$checks$text, fixed = TRUE)))
+stopifnot(startsWith(r$sentence, "6 of the 8 samples are inside the standards"), file.exists("std.png"), file.exists("out/unknowns.tsv"))
+# A standard read back outside 80 to 120% is named.
+bad <- readLines("il6.tsv"); bad[4] <- sub("\t[0-9.]+\t[0-9.]+$", "\t1.40\t1.42", bad[4]); writeLines(bad, "bad.tsv")
+s$table <- "bad.tsv"; s$figure <- NULL; s$output <- NULL
+rb <- sandhill_compare$run(s)
+stopifnot(any(grepl("outside 80 to 120% of what", rb$checks$text, fixed = TRUE)))
+# A BCA: standards on a straight line, so the line is suggested.
+bca <- c(2000, 1500, 1000, 750, 500, 250, 125, 25, 0)
+ab <- function(x, k) round(0.095 + 0.00105 * x + 0.004 * sin(k), 3)
+writeLines(c("Sample\tBSA (ug/mL)\tWell 1\tWell 2",
+             vapply(seq_along(bca), function(i) paste(c(sprintf("S%d", i), bca[i], ab(bca[i], i), ab(bca[i], i + 9)), collapse = "\t"), ""),
+             paste(c("Lysate 1", "", ab(830, 20), ab(830, 21)), collapse = "\t")), "bca.tsv")
+rl <- sandhill_compare$run(list(table = "bca.tsv", values_name = "Absorbance at 562 nm",
+  xy = list(kind = "standard", x_column = 1L, names_column = 0L, x_name = "BSA", x_unit = "ug/mL",
+            series = list(list(name = "A562", columns = 2:3, reps = c("Well 1", "Well 2"))))))
+stopifnot(rl$xy$model == "standard_line", abs(rl$xy$unknowns$plate - 830) < 15)
+"#;
+    r_code(&rscript, dir.path(), code);
+}

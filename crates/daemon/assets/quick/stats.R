@@ -1432,6 +1432,8 @@ sandhill_compare <- local({
   }
 
   run <- function(s) {
+    # X and Y (phase 3): a line, a curve or a standard curve.
+    if (!is.null(s$xy)) return(sandhill_xy$run(s))
     if (!is.null(s$repeat_is)) return(run_two_way(s))
     if (length(unlist(s$measures))) return(run_measures(s))
     long <- read_table(s)
@@ -1474,8 +1476,683 @@ sandhill_compare <- local({
          methods = methods(s, res, long, k, ratios, versions), figures = figures, versions = as.list(versions))
   }
 
-  list(run = run, figure = figure, draw = draw, pval = pval, sentences = sentences, pword = pword)
+  list(run = run, figure = figure, draw = draw, pval = pval, sentences = sentences, pword = pword, read_cells = read_cells)
 })
+
+# X and Y (phase 3 of docs/design/stats-graphs-plan.md, Q1173–Q1180): a
+# line and a correlation, dose and response and the other curves, and a
+# standard curve with unknowns read off. Checked against the known answers
+# in tests/fixtures/stats-phase3-answers.json (NIST's Norris and Misra1d,
+# Anscombe's four sets, nplr's and drc's fits of PC-3 with thioguanine).
+#
+# Curves are fitted by R's own nls from starting values worked out from the
+# table. The unit is the experiment (section 3): a curve is fitted to each
+# experiment, then the experiments' numbers are put together, an IC50 or a
+# half-life on the log scale. An end the doses do not reach is fitted
+# anyway and said to be a guess (Q1174); two curves are compared from the
+# experiments, paired when an experiment held both (Q1175); two measures
+# give the line and the correlation together (Q1176); a standard curve's
+# line is suggested from the standards (Q1177), a sample outside them is
+# not read off (Q1178), and each standard is read back (Q1179).
+sandhill_xy <- local({
+  `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
+  NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
+  num <- function(x, d = 3L) if (!is.finite(x)) "NA" else
+    sub("^-", "−", format(signif(x, d), big.mark = ",", scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
+  pword <- function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", if (!is.finite(p)) "NA" else
+    if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p))
+  check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
+  plural <- function(n, one, many) sprintf("%d %s", n, if (n == 1L) one else many)
+
+  # ---- The curves ---------------------------------------------------------
+  # Each curve: its numbers, the curve itself, and whether X is taken on
+  # the log scale. Dose and response is drc's LL.4 (and LL.5), written with
+  # log10: slope = drc's b, lic = log10 of drc's e.
+  half_fall <- function(lx, p) p[["lic"]] + log10(2^(1 / (p[["asym"]] %||% 1)) - 1) / p[["slope"]]
+  models <- list(
+    dose4 = list(params = c("bottom", "top", "lic", "slope"), log_x = TRUE, words = "Dose and response, four numbers",
+                 f = function(x, p) p[["bottom"]] + (p[["top"]] - p[["bottom"]]) / (1 + 10^((log10(x) - p[["lic"]]) * p[["slope"]]))),
+    dose3 = list(params = c("bottom", "top", "lic"), fixed = c(slope = 1), log_x = TRUE, words = "Dose and response, three numbers",
+                 f = function(x, p) p[["bottom"]] + (p[["top"]] - p[["bottom"]]) / (1 + 10^((log10(x) - p[["lic"]]) * p[["slope"]]))),
+    dose5 = list(params = c("bottom", "top", "lic", "slope", "asym"), log_x = TRUE, words = "Dose and response, five numbers",
+                 f = function(x, p) p[["bottom"]] + (p[["top"]] - p[["bottom"]]) / (1 + 10^((log10(x) - p[["lic"]]) * p[["slope"]]))^p[["asym"]]),
+    line_log = list(params = c("intercept", "slope"), log_x = TRUE, words = "A straight line on the log of the dose",
+                    f = function(x, p) p[["intercept"]] + p[["slope"]] * log10(x)),
+    saturating = list(params = c("top", "half"), log_x = FALSE, words = "Rises to a plateau (Michaelis–Menten, binding)",
+                      f = function(x, p) p[["top"]] * x / (p[["half"]] + x)),
+    decay = list(params = c("bottom", "top", "rate"), log_x = FALSE, words = "Decay to a plateau",
+                 f = function(x, p) p[["bottom"]] + (p[["top"]] - p[["bottom"]]) * exp(-p[["rate"]] * x)),
+    rise = list(params = c("bottom", "top", "rate"), log_x = FALSE, words = "Rise to a plateau",
+                f = function(x, p) p[["bottom"]] + (p[["top"]] - p[["bottom"]]) * (1 - exp(-p[["rate"]] * x))),
+    line = list(params = c("intercept", "slope"), log_x = FALSE, words = "A straight line",
+                f = function(x, p) p[["intercept"]] + p[["slope"]] * x))
+  models$standard4 <- utils::modifyList(models$dose4, list(words = "Standard curve, four numbers"))
+  models$standard_line <- utils::modifyList(models$line, list(words = "Standard curve, a straight line"))
+
+  # Starting values from the table: the ends from the lowest and highest X,
+  # the middle where the values cross halfway, so a fit never fails for want
+  # of a guess (Q1072's spirit: nothing to install).
+  starts <- function(model, x, y) {
+    ux <- sort(unique(x))
+    my <- vapply(ux, function(v) mean(y[x == v]), numeric(1))
+    lo <- my[1L]
+    hi <- my[length(my)]
+    mid <- (lo + hi) / 2
+    cross <- function(xs) {
+      k <- which(diff(sign(my - mid)) != 0)[1L]
+      if (is.na(k)) return(stats::median(xs))
+      xs[k] + (mid - my[k]) / (my[k + 1L] - my[k]) * (xs[k + 1L] - xs[k])
+    }
+    switch(model,
+      dose4 = , dose3 = , dose5 = , standard4 = {
+        lx <- log10(ux)
+        c(bottom = hi, top = lo, lic = cross(lx), slope = if (hi < lo) 1 else -1, asym = 1)
+      },
+      line = , standard_line = , line_log = {
+        xx <- if (model == "line_log") log10(x) else x
+        b <- stats::coef(stats::lm(y ~ xx))
+        c(intercept = b[[1L]], slope = b[[2L]])
+      },
+      saturating = {
+        ok <- x > 0 & y > 0
+        b <- tryCatch(stats::coef(stats::lm(I(1 / y[ok]) ~ I(1 / x[ok]))), error = function(e) c(NA, NA))
+        if (all(is.finite(b)) && b[[1L]] > 0) c(top = 1 / b[[1L]], half = b[[2L]] / b[[1L]]) else c(top = max(y), half = stats::median(x))
+      },
+      decay = c(bottom = min(my), top = lo, rate = log(2) / max(cross(ux) - ux[1L], diff(range(ux)) / 20)),
+      rise = c(bottom = lo, top = max(my), rate = log(2) / max(cross(ux) - ux[1L], diff(range(ux)) / 20)))
+  }
+
+  # One curve fitted by least squares (nls; port, then Gauss-Newton from
+  # where an optimiser left it), with the free numbers' covariance.
+  fit_one <- function(model, x, y, fixed = list()) {
+    m <- models[[model]]
+    fixed <- c(as.list(m$fixed %||% numeric()), fixed)
+    fixed <- fixed[!vapply(fixed, is.null, logical(1))]
+    free <- setdiff(m$params, names(fixed))
+    st <- starts(model, x, y)[free]
+    d <- data.frame(x = x, y = y)
+    .f <- function(x, ...) m$f(x, c(list(...), fixed))
+    form <- stats::as.formula(paste0("y ~ .f(x, ", paste(sprintf("%s = %s", free, free), collapse = ", "), ")"))
+    environment(form) <- environment()
+    ctl <- stats::nls.control(maxiter = 1000L, tol = 1e-10, minFactor = 1e-12, warnOnly = FALSE, scaleOffset = 1)
+    attempt <- function(start, algorithm) tryCatch(suppressWarnings(stats::nls(form, d, start = as.list(start), algorithm = algorithm,
+                                                                               control = ctl)), error = function(e) NULL)
+    fit <- attempt(st, "port")
+    if (is.null(fit)) {
+      sse <- function(p) { names(p) <- free; sum((y - m$f(x, c(as.list(p), fixed)))^2) }
+      o <- stats::optim(st, sse, control = list(maxit = 5000L, reltol = 1e-14))
+      o <- stats::optim(o$par, sse, method = "BFGS", control = list(maxit = 1000L, reltol = 1e-14))
+      fit <- attempt(o$par, "default") %||% attempt(o$par, "port")
+      if (is.null(fit)) stop("the curve could not be fitted: its values may not follow this curve")
+    } else {
+      # Polish with Gauss-Newton, which keeps the last digits of a
+      # certified answer; keep port's when it will not.
+      polished <- attempt(stats::coef(fit), "default")
+      if (!is.null(polished) && sum(stats::resid(polished)^2) <= sum(stats::resid(fit)^2)) fit <- polished
+    }
+    est <- stats::coef(fit)
+    V <- tryCatch(stats::vcov(fit), error = function(e) matrix(NA_real_, length(free), length(free), dimnames = list(free, free)))
+    list(model = model, p = c(as.list(est), fixed), free = free, V = V, df = length(y) - length(free),
+         sse = sum(stats::resid(fit)^2), n = length(y), x = x, y = y)
+  }
+
+  # A number worked out from a fit, with its standard error (delta method),
+  # on the log scale for what is always above 0.
+  derived <- list(
+    ic50 = list(log = TRUE, f = function(p) 10^half_fall(NA, p), words = "IC50"),
+    top = list(log = FALSE, f = function(p) p[["top"]], words = "Top"),
+    bottom = list(log = FALSE, f = function(p) p[["bottom"]], words = "Bottom"),
+    slope = list(log = FALSE, f = function(p) p[["slope"]], words = "Slope"),
+    asym = list(log = FALSE, f = function(p) p[["asym"]], words = "Asymmetry"),
+    intercept = list(log = FALSE, f = function(p) p[["intercept"]], words = "Intercept"),
+    half_life = list(log = TRUE, f = function(p) log(2) / p[["rate"]], words = "Half-life"),
+    half = list(log = TRUE, f = function(p) p[["half"]], words = "Half-maximal X"))
+  shown <- function(model) switch(model,
+    dose4 = , standard4 = c("top", "bottom", "ic50", "slope"), dose3 = c("top", "bottom", "ic50"),
+    dose5 = c("top", "bottom", "ic50", "slope", "asym"), line_log = , line = , standard_line = c("slope", "intercept"),
+    saturating = c("top", "half"), decay = c("half_life", "bottom", "top"), rise = c("half_life", "top", "bottom"))
+  value_se <- function(fit, what) {
+    g <- derived[[what]]
+    f <- function(q) { p <- fit$p; p[fit$free] <- as.list(q); v <- g$f(p); if (g$log) log10(v) else v }
+    q <- unlist(fit$p[fit$free])
+    if (!what %in% c("ic50", "half_life") && !what %in% fit$free) return(c(est = f(q), se = 0))
+    grad <- vapply(seq_along(q), function(i) {
+      h <- 1e-6 * max(1, abs(q[[i]]))
+      a <- q; b <- q; a[[i]] <- a[[i]] + h; b[[i]] <- b[[i]] - h
+      (f(a) - f(b)) / (2 * h)
+    }, numeric(1))
+    c(est = f(q), se = sqrt(max(0, drop(t(grad) %*% fit$V[fit$free, fit$free, drop = FALSE] %*% grad))))
+  }
+
+  # How far a dose curve has gone towards an end at the doses given: 1 is
+  # all the way, 0.9 the least taken as reached.
+  reached <- function(p, x) {
+    lx <- log10(range(x[x > 0]))
+    z <- function(l) 1 / (1 + 10^((l - p[["lic"]]) * p[["slope"]]))^(p[["asym"]] %||% 1)
+    c(low_end = z(lx[1L]), high_end = 1 - z(lx[2L]))
+  }
+
+  # ---- Reading the table --------------------------------------------------
+  # X in one column; each series' columns (one series: its Y columns) with
+  # the repeats' names; a names column for the rows when there is one;
+  # a header of one line, or two (series over repeats, as two things varied
+  # writes it). Rows with no X are unknowns, read off a standard curve.
+  read_xy <- function(s) {
+    t <- sandhill_compare$read_cells(s)
+    xy <- s$xy
+    head2 <- isTRUE((xy$header_lines %||% 1L) == 2L)
+    body <- if (head2) t[-1L, , drop = FALSE] else t
+    xcol <- as.integer(xy$x_column %||% 0L) + 1L
+    ncol <- if (is.null(xy$names_column)) NULL else as.integer(xy$names_column) + 1L
+    xs_text <- trimws(body[[xcol]])
+    names_col <- if (is.null(ncol)) xs_text else trimws(body[[ncol]])
+    x <- suppressWarnings(as.numeric(xs_text))
+    bad <- which(nzchar(xs_text) & !is.finite(x))
+    if (length(bad)) stop(sprintf("Row %d: X “%s” is not a number.", bad[1L], xs_text[bad[1L]]))
+    out_key <- vapply(s$left_out, function(o) paste(o$row, o$group, sep = "\r"), "")
+    long <- do.call(rbind, lapply(xy$series, function(se) {
+      cols <- as.integer(unlist(se$columns)) + 1L
+      reps <- unlist(se$reps) %||% names(t)[cols]
+      do.call(rbind, lapply(seq_along(cols), function(j) {
+        cells <- trimws(body[[cols[j]]])
+        keep <- nzchar(cells) & (nzchar(names_col) | nzchar(xs_text))
+        value <- suppressWarnings(as.numeric(cells))
+        place <- paste(se$name, reps[j], sep = " · ")
+        bad <- which(keep & !is.finite(value) & !(paste(names_col, place, sep = "\r") %in% out_key))
+        if (length(bad)) stop(sprintf("%s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
+                                      names_col[bad[1L]], place, cells[bad[1L]]))
+        data.frame(row = names_col[keep], x = x[keep], series = rep(se$name, sum(keep)), rep = rep(reps[j], sum(keep)),
+                   value = value[keep], stringsAsFactors = FALSE)
+      }))
+    }))
+    long$used <- is.finite(long$value)
+    long$reason <- ""
+    for (o in s$left_out) {
+      at <- long$row == o$row & paste(long$series, long$rep, sep = " · ") == o$group
+      long$used[at] <- FALSE
+      long$reason[at] <- o$reason %||% ""
+    }
+    long
+  }
+
+  # ---- Curves for each series ---------------------------------------------
+  # Each experiment's curve, then the experiments put together: the mean
+  # and its t interval (on the log scale for an IC50 or a half-life). Wells
+  # of one experiment are averaged at each X; "one" fits every value at
+  # once. Both of those take the fit's own interval.
+  fit_series <- function(u, model, xy) {
+    fixed <- list(bottom = xy$fix_bottom, top = xy$fix_top)
+    each <- identical(xy$combine %||% "each", "each") && !identical(xy$repeat_is, "wells")
+    groups <- if (each) split(u, u$rep) else {
+      if (identical(xy$repeat_is, "wells")) list(all = stats::aggregate(value ~ x, data = u, FUN = mean)) else list(all = u)
+    }
+    fits <- lapply(groups, function(g) fit_one(model, g$x, g$value, fixed))
+    what <- shown(model)
+    rows <- do.call(rbind, lapply(what, function(w) {
+      g <- derived[[w]]
+      vals <- vapply(fits, function(f) value_se(f, w)[["est"]], numeric(1))
+      if (length(fits) > 1L) {
+        n <- length(vals)
+        h <- stats::qt(0.975, n - 1L) * stats::sd(vals) / sqrt(n)
+        est <- mean(vals); lo <- est - h; hi <- est + h
+      } else {
+        vs <- value_se(fits[[1L]], w)
+        h <- stats::qt(0.975, fits[[1L]]$df) * vs[["se"]]
+        est <- vs[["est"]]; lo <- est - h; hi <- est + h
+      }
+      back <- function(v) if (g$log) 10^v else v
+      fixed_here <- w %in% names(fixed[!vapply(fixed, is.null, logical(1))]) || (w == "slope" && model == "dose3")
+      data.frame(parameter = w, estimate = back(est), low = if (fixed_here) NA_real_ else back(lo),
+                 high = if (fixed_here) NA_real_ else back(hi), fixed = fixed_here,
+                 each = paste(vapply(vals, function(v) num(back(v)), ""), collapse = ", "), stringsAsFactors = FALSE)
+    }))
+    # The curve drawn: the experiments' numbers put together.
+    p <- fits[[1L]]$p
+    for (k in names(p)) {
+      v <- vapply(fits, function(f) f$p[[k]], numeric(1))
+      p[[k]] <- mean(v)
+    }
+    list(fits = fits, params = rows, curve = p, n = length(fits))
+  }
+
+  # Two curves or more: each against the first, from the experiments
+  # (Q1175): the IC50s' ratio (or a half-life's), paired by experiment when
+  # every experiment held both; Holm's across them.
+  compare_series <- function(per, xy, model) {
+    names_s <- names(per)
+    what <- intersect(c("ic50", "half_life", "half"), shown(model))[1L]
+    if (length(names_s) < 2L || is.na(what) || identical(xy$compare, "none")) return(data.frame())
+    first <- per[[1L]]
+    rows <- do.call(rbind, lapply(names_s[-1L], function(nm) {
+      b <- per[[nm]]
+      va <- vapply(first$fits, function(f) value_se(f, what)[["est"]], numeric(1))
+      vb <- vapply(b$fits, function(f) value_se(f, what)[["est"]], numeric(1))
+      paired <- identical(xy$repeat_is, "experiment") && setequal(names(va), names(vb)) && length(va) > 1L
+      tt <- if (length(va) > 1L && length(vb) > 1L) {
+        if (paired) stats::t.test(vb[names(va)], va, paired = TRUE) else stats::t.test(vb, va)
+      } else NULL
+      est <- if (is.null(tt)) mean(vb) - mean(va) else if (paired) unname(tt$estimate) else mean(vb) - mean(va)
+      data.frame(parameter = what, series = nm, against = names_s[1L], ratio = 10^est,
+                 low = if (is.null(tt)) NA_real_ else 10^tt$conf.int[1L], high = if (is.null(tt)) NA_real_ else 10^tt$conf.int[2L],
+                 p = if (is.null(tt)) NA_real_ else tt$p.value, paired = paired, n = min(length(va), length(vb)), stringsAsFactors = FALSE)
+    }))
+    rows$p_adjusted <- stats::p.adjust(rows$p, "holm")
+    rows
+  }
+
+  # ---- The line and the correlation (Q1176) --------------------------------
+  fit_line <- function(x, y, rows) {
+    f <- stats::lm(y ~ x)
+    co <- summary(f)$coefficients
+    ci <- stats::confint(f)
+    pear <- stats::cor.test(x, y, method = "pearson")
+    spear <- suppressWarnings(stats::cor.test(x, y, method = "spearman", exact = FALSE))
+    loo <- vapply(seq_along(x), function(i) {
+      if (length(unique(x[-i])) < 2L) return(NA_real_)
+      stats::coef(stats::lm(y[-i] ~ x[-i]))[[2L]]
+    }, numeric(1))
+    bend <- if (length(unique(x)) >= 4L) summary(stats::lm(y ~ x + I(x^2)))$coefficients[3L, 4L] else NA_real_
+    list(n = length(x), slope = co[2L, 1L], slope_low = ci[2L, 1L], slope_high = ci[2L, 2L], intercept = co[1L, 1L],
+         intercept_low = ci[1L, 1L], intercept_high = ci[1L, 2L], r_squared = summary(f)$r.squared,
+         r = unname(pear$estimate), r_low = pear$conf.int[1L], r_high = pear$conf.int[2L], p = pear$p.value,
+         spearman = unname(spear$estimate), spearman_p = spear$p.value, loo_low = min(loo, na.rm = TRUE),
+         loo_high = max(loo, na.rm = TRUE), loo_undefined = rows[is.na(loo)], bend_p = bend,
+         moves = rows[is.finite(loo) & (loo < ci[2L, 1L] | loo > ci[2L, 2L])], model = f)
+  }
+
+  # ---- The standard curve (Q1177-Q1179) ------------------------------------
+  # Suggested from the standards: a straight line when they lie on one
+  # (R^2 of 0.995 or more over their range), four numbers otherwise, when
+  # they span at least 30-fold (an S on the tenfold axis).
+  suggest_standard <- function(x, y) {
+    pos <- x > 0
+    r2 <- summary(stats::lm(y ~ x))$r.squared
+    span <- if (any(pos)) max(x[pos]) / min(x[pos]) else 1
+    if (r2 >= 0.995 || span < 30) list(model = "standard_line", why = sprintf(
+      "The standards lie on a straight line (R² %.3f), so the line is suggested.", r2)) else list(model = "standard4", why = sprintf(
+      "The standards make an S over a %s-fold range (a straight line explains only R² %.3f), so the four-number curve is suggested.",
+      num(span, 2L), r2))
+  }
+  read_back <- function(fit, y) {
+    p <- fit$p
+    if (fit$model == "standard_line") return((y - p[["intercept"]]) / p[["slope"]])
+    ratio <- (p[["top"]] - p[["bottom"]]) / (y - p[["bottom"]]) - 1
+    ifelse(ratio > 0, 10^(p[["lic"]] + log10(ratio) / p[["slope"]]), NA_real_)
+  }
+
+  # ---- Words ------------------------------------------------------------------
+  per_unit <- function(u) if (nzchar(u %||% "")) paste0(" ", u) else ""
+
+  run <- function(s) {
+    xy <- s$xy
+    long <- read_xy(s)
+    used <- long[long$used, , drop = FALSE]
+    kind <- xy$kind %||% "curve"
+    x_name <- xy$x_name %||% "X"
+    x_unit <- xy$x_unit %||% ""
+    y_name <- s$values_name %||% "Y"
+    y_unit <- s$unit %||% ""
+    checks <- check("", "", "")[0L, ]
+    versions <- c(R = as.character(getRversion()))
+    if (requireNamespace("ggplot2", quietly = TRUE)) versions <- c(versions, ggplot2 = as.character(utils::packageVersion("ggplot2")))
+    if (!is.null(s$sandhill)) versions <- c(versions, Sandhill = s$sandhill)
+    out <- list(can_test = TRUE, why = "", comparisons = data.frame(), groups = data.frame(), spread = NULL,
+                left_out_blocks = data.frame(), left_out = long[!long$used, c("row", "series", "rep", "reason")],
+                versions = as.list(versions), figures = list())
+    fail <- function(why) { out$can_test <- FALSE; out$why <- why; out$sentence <- why; out$checks <- check("xy", "warn", why)
+                            out$methods <- ""; out$test <- ""; out$xy <- list(kind = kind); out }
+
+    if (kind == "line") {
+      d <- stats::aggregate(value ~ row + x, data = used[is.finite(used$x), , drop = FALSE], FUN = mean)
+      d <- d[order(match(d$row, used$row)), , drop = FALSE]
+      if (nrow(d) < 3L) return(fail("A line needs at least 3 rows with both values."))
+      if (length(unique(d$x)) < 2L) return(fail("Every row has the same X: no line can be drawn through it."))
+      l <- fit_line(d$x, d$value, d$row)
+      t_unit <- if (nzchar(y_unit)) y_unit else ""
+      sentence <- sprintf("%s %s %s%s (95%% interval %s to %s) with each 1%s of %s, and the two go together %s: Pearson's r = %s (%s to %s, %s), %s.",
+        y_name, if (l$slope >= 0) "rises" else "falls", num(abs(l$slope), 2L), if (identical(t_unit, "%")) " percentage points" else per_unit(t_unit),
+        num(l$slope_low, 2L), num(l$slope_high, 2L), per_unit(x_unit), x_name,
+        if (abs(l$r) >= 0.7) "closely" else if (abs(l$r) >= 0.4) "loosely" else "hardly",
+        sprintf("%.2f", l$r), sprintf("%.2f", l$r_low), sprintf("%.2f", l$r_high), pword(l$p), plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"))
+      checks <- rbind(checks, check("rows", "ok", sprintf("%s, one row each: each counts once.", plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"))))
+      checks <- rbind(checks, if (is.finite(l$bend_p) && l$bend_p < 0.05) check("bend", "warn", sprintf(
+        "The dots bend away from the line (a curve fits better, p = %s): a straight line may not describe them; look at the dots before the slope.",
+        sprintf("%.3f", l$bend_p))) else check("bend", "ok", "The dots follow the line: what is left over shows no bend."))
+      checks <- rbind(checks, if (length(l$loo_undefined)) check("one", "warn", sprintf(
+        "Without %s every X is the same: that one row alone makes the line. Look at the dots (Anscombe's fourth set).",
+        paste(l$loo_undefined, collapse = ", "))) else if (length(l$moves)) check("one", "warn", sprintf(
+        "%s alone moves the line: left out, the slope leaves its 95%% interval. Check %s's values.", paste(l$moves, collapse = ", "),
+        if (length(l$moves) == 1L) "its" else "their")) else check("one", "ok", sprintf(
+        "No one row moves the line: left out in turn, the slope stays between %s and %s.", num(l$loo_low), num(l$loo_high))))
+      checks <- rbind(checks, check("spearman", "ok", sprintf(
+        "Spearman's ρ, from the ranks alone, %s (%.2f): it is in Change… for values with a few far from the rest.",
+        if (abs(l$spearman - l$r) < 0.1) "agrees" else "differs", l$spearman)))
+      out$test <- "A straight line, and Pearson's correlation"
+      out$sentence <- sentence
+      out$checks <- checks
+      out$xy <- list(kind = "line", model = "line", line = l[setdiff(names(l), c("model", "loo_undefined", "moves"))])
+      out$methods <- paste0(y_name, " and ", x_name, " were measured in ", plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"),
+        ". A straight line was fitted by least squares (R's lm), with 95% intervals for its slope and intercept, and Pearson's correlation ",
+        "with its 95% interval (Fisher's z); Spearman's rank correlation is given beside it. Each row was left out in turn to see whether ",
+        "one moved the line. ", paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+      if (!is.null(s$output)) {
+        dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
+        utils::write.table(long, file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
+        line_row <- as.data.frame(out$xy$line[!vapply(out$xy$line, is.null, logical(1))])
+        utils::write.table(line_row, file.path(s$output, "line.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
+      }
+      if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
+        sandhill_compare$draw(figure_line(d, l, s), s$figure)
+        out$figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% paste(y_name, "by", tolower(x_name))))
+      }
+      return(out)
+    }
+
+    if (kind == "standard") {
+      dil <- as.numeric(xy$dilution %||% 1)
+      wells <- stats::aggregate(value ~ row, data = used, FUN = function(v) c(mean = mean(v), cv = if (length(v) > 1L) stats::sd(v) / mean(v) * 100 else NA))
+      wells <- data.frame(row = wells$row, mean = wells$value[, "mean"], cv = wells$value[, "cv"], stringsAsFactors = FALSE)
+      wells$x <- vapply(wells$row, function(r) used$x[used$row == r][1L], numeric(1))
+      wells <- wells[order(match(wells$row, used$row)), , drop = FALSE]
+      std <- used[is.finite(used$x), , drop = FALSE]
+      unk <- wells[!is.finite(wells$x), , drop = FALSE]
+      stdm <- wells[is.finite(wells$x), , drop = FALSE]
+      if (length(unique(std$x[std$x > 0])) < 4L) return(fail("A standard curve needs at least 4 standards with a value above 0."))
+      sug <- suggest_standard(stdm$x, stdm$mean)
+      model <- xy$model %||% sug$model
+      on <- if (model == "standard4") std[std$x > 0, , drop = FALSE] else std
+      fit <- fit_one(model, on$x, on$value)
+      lowest <- min(std$x[std$x > 0]); highest <- max(std$x)
+      at <- function(v) models[[model]]$f(v, fit$p)
+      y_low <- at(lowest); y_high <- at(highest)
+      rising <- y_high > y_low
+      unk$plate <- read_back(fit, unk$mean)
+      unk$status <- ifelse((rising & unk$mean < y_low) | (!rising & unk$mean > y_low) | (is.finite(unk$plate) & unk$plate < lowest), "below",
+                    ifelse((rising & unk$mean > y_high) | (!rising & unk$mean < y_high) | (is.finite(unk$plate) & unk$plate > highest) |
+                             !is.finite(unk$plate), "above", "inside"))
+      unk$plate[unk$status != "inside"] <- NA_real_
+      unk$sample <- unk$plate * dil
+      backs <- stdm[stdm$x > 0, , drop = FALSE]
+      backs$read <- read_back(fit, backs$mean)
+      backs$percent <- backs$read / backs$x * 100
+      backs$limit_low <- ifelse(backs$x == lowest, 75, 80)
+      backs$limit_high <- ifelse(backs$x == lowest, 125, 120)
+      off <- backs[!is.finite(backs$percent) | backs$percent < backs$limit_low | backs$percent > backs$limit_high, , drop = FALSE]
+      inside <- sum(unk$status == "inside")
+      lo_rows <- unk$row[unk$status == "below"]
+      hi_rows <- unk$row[unk$status == "above"]
+      xu <- per_unit(x_unit)
+      sentence <- paste0(sprintf("%d of the %d samples %s inside the standards and read off the curve.", inside, nrow(unk), if (inside == 1L) "is" else "are"),
+        if (length(lo_rows)) sprintf(" %s %s below the lowest standard (under %s%s in the sample).", paste(lo_rows, collapse = ", "),
+                                     if (length(lo_rows) == 1L) "is" else "are", num(lowest * dil), xu) else "",
+        if (length(hi_rows)) sprintf(" %s %s above the highest: dilute %s more and run %s again.", paste(hi_rows, collapse = ", "),
+                                     if (length(hi_rows) == 1L) "is" else "are", if (length(hi_rows) == 1L) "it" else "them",
+                                     if (length(hi_rows) == 1L) "it" else "them") else "")
+      for (r in hi_rows) checks <- rbind(checks, check("above", "warn", sprintf(
+        "%s is above the highest standard (%s against %s at %s%s): its value is not read off. Dilute it more and run it again.",
+        r, sprintf("%.3f", unk$mean[unk$row == r]), sprintf("%.3f", y_high), num(highest), xu)))
+      for (r in lo_rows) checks <- rbind(checks, check("below", "warn", sprintf(
+        "%s is below the lowest standard: under %s%s on the plate, %s in the sample. It is said as that, never as 0.",
+        r, num(lowest), xu, num(lowest * dil))))
+      checks <- rbind(checks, if (nrow(off)) check("standards", "warn", sprintf(
+        "%s read back from the curve %s outside 80 to 120%% of what %s (75 to 125%% at the lowest): %s. The curve may not fit there.",
+        plural(nrow(off), "standard", "standards"), if (nrow(off) == 1L) "is" else "are", if (nrow(off) == 1L) "it is" else "they are",
+        paste(sprintf("%s%s at %.0f%%", vapply(off$x, num, ""), xu, off$percent), collapse = ", "))) else check("standards", "ok", sprintf(
+        "Each standard read back from the curve is %.0f to %.0f%% of what it is: inside 80 to 120%% (75 to 125%% at the lowest).",
+        min(backs$percent), max(backs$percent))))
+      cvs <- unk$cv[is.finite(unk$cv)]
+      if (length(cvs)) {
+        worst <- unk$row[which.max(unk$cv)]
+        checks <- rbind(checks, if (max(cvs) >= 15) check("cv", "warn", sprintf(
+          "%s's wells differ by %.0f%% (a warning from 15%%): one well may be off.", worst, max(cvs))) else check("cv", "ok", sprintf(
+          "Each sample's wells agree: they differ by at most %.0f%% (a warning from 15%%).", max(cvs))))
+      }
+      blank <- stdm$mean[stdm$x == 0]
+      if (length(blank)) checks <- rbind(checks, check("blank", "ok", sprintf(
+        "The blank (%s) is %s every standard%s.", sprintf("%.3f", blank[1L]), if (rising) "below" else "above",
+        if (model == "standard4") ", so the plate's background is low; it is not drawn on the tenfold axis, which has no 0" else "")))
+      checks <- rbind(checks, check("why", "ok", sug$why))
+      params <- fit_series(on, model, list(combine = "one"))$params
+      out$test <- models[[model]]$words
+      out$sentence <- sentence
+      out$checks <- checks
+      out$xy <- list(kind = "standard", model = model, suggested = sug$model, why = sug$why, params = params,
+                     unknowns = unk[, c("row", "mean", "cv", "status", "plate", "sample")],
+                     standards = backs[, c("row", "x", "mean", "read", "percent")], dilution = dil,
+                     lowest = lowest, highest = highest)
+      out$methods <- paste0(plural(length(unique(std$x[std$x > 0])), "standard", "standards"), " were fitted with ",
+        if (model == "standard4") "a four-number logistic curve on log10 of the concentration (R's nls)" else "a straight line (R's lm)",
+        "; each sample's wells were averaged, read off the curve and multiplied by its dilution (", num(dil), " times). Samples outside the ",
+        "standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). ",
+        paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+      if (!is.null(s$output)) {
+        dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
+        utils::write.table(long, file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
+        utils::write.table(out$xy$unknowns, file.path(s$output, "unknowns.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+        utils::write.table(out$xy$standards, file.path(s$output, "standards.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
+      }
+      if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
+        sandhill_compare$draw(figure_standard(std, unk, fit, model, s, c(y_low, y_high)), s$figure)
+        out$figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% "Standard curve"))
+      }
+      return(out)
+    }
+
+    # Curves.
+    model <- xy$model %||% "dose4"
+    series <- vapply(xy$series, function(se) se$name, "")
+    u <- used[is.finite(used$x) & (!models[[model]]$log_x | used$x > 0), , drop = FALSE]
+    if (length(unique(u$x)) < length(models[[model]]$params) + 1L)
+      return(fail(sprintf("%s needs at least %d values of X.", models[[model]]$words, length(models[[model]]$params) + 1L)))
+    per <- list()
+    for (nm in series) {
+      per[[nm]] <- tryCatch(fit_series(u[u$series == nm, , drop = FALSE], model, xy), error = function(e) {
+        checks <<- rbind(checks, check("fit", "warn", sprintf("%s: %s.", nm, conditionMessage(e))))
+        NULL
+      })
+    }
+    per <- per[!vapply(per, is.null, logical(1))]
+    if (!length(per)) return(fail("No curve could be fitted: its values may not follow this curve. Try another in Change…."))
+    params <- do.call(rbind, lapply(names(per), function(nm) cbind(series = nm, per[[nm]]$params, stringsAsFactors = FALSE)))
+    cmp <- compare_series(per, xy, model)
+    dose <- model %in% c("dose4", "dose3", "dose5")
+    guesses <- character()
+    if (dose) for (nm in names(per)) {
+      r <- reached(per[[nm]]$curve, u$x[u$series == nm])
+      falling <- per[[nm]]$curve$slope > 0
+      ends <- list(c("bottom", "high_end", "highest", "falling", "Fix its bottom at 0 in Change… if every cell dies at enough drug, or add higher doses."),
+                   c("top", "low_end", "lowest", "rising", "Fix its top at 100 in Change… if the lowest doses do nothing, or add lower doses."))
+      for (e in ends) {
+        if (!is.null(xy[[paste0("fix_", e[1L])]])) next
+        if (r[[e[2L]]] < 0.9) {
+          prow <- params[params$series == nm & params$parameter == e[1L], ]
+          verb <- if (e[1L] == "bottom") (if (falling) "falling" else "rising") else (if (falling) "falling" else "rising")
+          checks <- rbind(checks, check("end", "warn", sprintf(
+            "%s is still %s at %s%s, your %s dose: its %s is a guess (%s to %s%s), and so is its IC50. %s", nm, verb,
+            num(if (e[2L] == "high_end") max(u$x[u$series == nm]) else min(u$x[u$series == nm][u$x[u$series == nm] > 0])), per_unit(x_unit), e[3L], e[1L],
+            num(prow$low, 2L), num(prow$high, 2L), if (identical(y_unit, "%")) "%" else per_unit(y_unit), e[5L])))
+          guesses <- c(guesses, nm)
+        }
+      }
+    }
+    flat <- setdiff(names(per), guesses)
+    if (dose && length(flat)) checks <- rbind(checks, check("ends", "ok", sprintf(
+      "%s flat at both ends inside your doses, so %s top and bottom are measured, not guessed.",
+      if (length(flat) == 1L && length(per) > 1L) paste0(flat, "'s curve is") else if (length(flat) == 1L) "The curve is" else
+        paste(paste(flat, collapse = " and "), "are"), if (length(flat) == 1L) "its" else "their")))
+    n_each <- max(vapply(per, function(p) p$n, integer(1)))
+    each_word <- if (identical(xy$repeat_is, "wells")) "wells of one experiment" else "experiments"
+    if (identical(xy$combine %||% "each", "each") && !identical(xy$repeat_is, "wells") && n_each > 1L) {
+      checks <- rbind(checks, check("unit", "ok", sprintf(
+        "%d experiments, each fitted on its own: each %s comes from its %d curves%s, so n is %d.",
+        n_each, if (dose) "IC50" else if (model %in% c("decay", "rise")) "half-life" else "number", n_each,
+        if (dose || model %in% c("decay", "rise", "saturating")) " (on the log scale)" else "", n_each)))
+    } else if (identical(xy$repeat_is, "wells")) {
+      checks <- rbind(checks, check("unit", "warn", "The repeats are wells of one experiment: averaged at each X, one curve. Its interval says how well the curve fits, not whether it comes back in another experiment."))
+    }
+    if (nrow(cmp)) checks <- rbind(checks, check("compare", "ok", sprintf(
+      "%s: the %s compared %s.", if (all(cmp$paired)) sprintf("%d experiments, each with every series", n_each) else "Separate experiments for each series",
+      if (dose) "IC50s" else "values",
+      if (all(cmp$paired)) "inside each experiment (a paired test on their logarithms), so a more sensitive day counts once" else
+        "as separate experiments (Welch's test on their logarithms)")))
+    if (dose) checks <- rbind(checks, check("halfway", "ok",
+      "Each IC50 is where the curve is halfway between its own top and bottom, not where the response is 50."))
+    if (model %in% c("decay", "rise") && identical(xy$fix_top, 100)) checks <- rbind(checks, check("start", "ok",
+      "Each value is a per cent of its own time 0, so the start is 100 in every experiment and is not fitted."))
+    # The sentence.
+    pv <- function(nm, w) params[params$series == nm & params$parameter == w, , drop = FALSE]
+    xu <- per_unit(x_unit)
+    sentence <- if (nrow(cmp) && dose) {
+      c1 <- cmp[1L, ]
+      a <- pv(c1$against, "ic50"); b <- pv(c1$series, "ic50")
+      paste0(sprintf("%s needs %s times %s's %s for half its effect (95%% interval %s to %s, %d experiments, %s): IC50 %s%s against %s%s.",
+        c1$series, num(c1$ratio, 2L), c1$against, tolower(x_name), num(c1$low, 2L), num(c1$high, 2L), c1$n, pword(c1$p),
+        num(b$estimate, 2L), xu, num(a$estimate, 2L), xu),
+        if (length(guesses)) sprintf(" %s %s not reach %s bottom, so %s IC50 is a guess: see the warning.", paste(guesses, collapse = " and "),
+                                     if (length(guesses) == 1L) "does" else "do", if (length(guesses) == 1L) "its" else "their",
+                                     if (length(guesses) == 1L) "its" else "their") else "")
+    } else if (dose) {
+      nm <- names(per)[1L]
+      ic <- pv(nm, "ic50"); tp <- pv(nm, "top"); bt <- pv(nm, "bottom")
+      sprintf("Half of %s's effect is reached at %s%s (95%% interval %s to %s, %s): the IC50. %s %s from %s to %s.",
+        tolower(x_name), num(ic$estimate, 2L), xu, num(ic$low, 2L), num(ic$high, 2L), plural(per[[nm]]$n, "experiment", "experiments"),
+        y_name, if (tp$estimate > bt$estimate) "falls" else "rises", num(tp$estimate, 3L), num(bt$estimate, 3L))
+    } else if (model %in% c("decay", "rise")) {
+      nm <- names(per)[1L]
+      hl <- pv(nm, "half_life"); fl <- pv(nm, if (model == "decay") "bottom" else "top")
+      sprintf("%s %s every %s%s (95%% interval %s to %s, %s), %s %s of %s.", y_name, if (model == "decay") "halves" else
+        "goes halfway to its plateau", num(hl$estimate, 2L), xu, num(hl$low, 2L), num(hl$high, 2L), plural(per[[nm]]$n, "experiment", "experiments"),
+        if (model == "decay") "falling to" else "rising to",
+        if (model == "decay") "a floor" else "a plateau", paste0(num(fl$estimate, 2L), if (identical(y_unit, "%")) "%" else per_unit(y_unit)))
+    } else if (model == "saturating") {
+      nm <- names(per)[1L]
+      hf <- pv(nm, "half"); tp <- pv(nm, "top")
+      sprintf("%s reaches half its plateau (%s) at %s%s (95%% interval %s to %s).", y_name, num(tp$estimate), num(hf$estimate, 2L), xu,
+              num(hf$low, 2L), num(hf$high, 2L))
+    } else {
+      nm <- names(per)[1L]
+      sl <- pv(nm, "slope")
+      sprintf("%s changes %s for each tenfold of %s (95%% interval %s to %s).", y_name, num(sl$estimate), x_name, num(sl$low), num(sl$high))
+    }
+    out$test <- models[[model]]$words
+    out$sentence <- sentence
+    out$checks <- checks
+    curves <- lapply(names(per), function(nm) per[[nm]]$curve)
+    names(curves) <- names(per)
+    out$xy <- list(kind = "curve", model = model, params = params, comparisons = cmp, curves = curves,
+                   guesses = guesses, n = n_each)
+    out$methods <- paste0(y_name, " was measured at ", length(unique(u$x)), " values of ", x_name, " in ",
+      if (identical(xy$repeat_is, "wells")) "wells of one experiment, averaged at each value" else sprintf("%d independent experiments", n_each),
+      if (length(per) > 1L) sprintf(", for each of %s", paste(names(per), collapse = " and ")) else "", ". ",
+      models[[model]]$words, " was fitted by least squares (R's nls)",
+      if (identical(xy$combine %||% "each", "each") && !identical(xy$repeat_is, "wells") && n_each > 1L)
+        " to each experiment, and each number put together across the experiments as a mean with its 95% interval (an IC50 or a half-life on the log scale)"
+      else " with 95% intervals from the fit", ".",
+      if (!is.null(xy$fix_bottom)) sprintf(" The bottom was fixed at %s.", num(xy$fix_bottom)) else "",
+      if (!is.null(xy$fix_top)) sprintf(" The %s was fixed at %s.", if (model == "decay") "start" else "top", num(xy$fix_top)) else "",
+      if (nrow(cmp)) sprintf(" IC50s were compared %s, as ratios with 95%% intervals%s.", if (all(cmp$paired)) "inside each experiment (paired t-test on log10 IC50)" else
+        "between separate experiments (Welch's t-test on log10 IC50)", if (nrow(cmp) > 1L) ", with Holm's adjustment" else "") else "",
+      " ", paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+    if (!is.null(s$output)) {
+      dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
+      utils::write.table(long, file.path(s$output, "values.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
+      utils::write.table(params, file.path(s$output, "parameters.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+      if (nrow(cmp)) utils::write.table(cmp, file.path(s$output, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
+    }
+    if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
+      sandhill_compare$draw(figure_curves(u, per, model, s, params), s$figure)
+      out$figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% paste(y_name, "by", tolower(x_name))))
+    }
+    out
+  }
+
+  # ---- Figures ---------------------------------------------------------------
+  theme_of <- function(o) ggplot2::theme_classic(base_size = o$text_size %||% 13) +
+    ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
+                   plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
+                   legend.position = "top", legend.title = ggplot2::element_blank())
+  wrap <- function(s, text) paste(strwrap(text, width = max(floor((s$figure$width %||% 5) * 72 / ((s$options$text_size %||% 13) * 0.75 * 0.55)), 30L)),
+                                  collapse = "\n")
+  y_label <- function(s) s$options$axis_name %||% paste0(s$values_name %||% "Y", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else "")
+  x_label <- function(s) paste0(s$xy$x_name %||% "X", if (nzchar(s$xy$x_unit %||% "")) paste0(" (", s$xy$x_unit, ")") else "")
+  dot <- function(o) switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6)
+
+  figure_curves <- function(u, per, model, s, params) {
+    o <- s$options %||% list()
+    log_x <- models[[model]]$log_x
+    nms <- names(per)
+    colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(nms) - 1L) %% length(NPG) + 1L], nms)
+    rng <- range(u$x[if (log_x) u$x > 0 else TRUE])
+    grid <- if (log_x) 10^seq(log10(rng[1L]) - 0.15, log10(rng[2L]) + 0.15, length.out = 200L) else seq(rng[1L], rng[2L] * 1.03, length.out = 200L)
+    lines <- do.call(rbind, lapply(nms, function(nm) data.frame(x = grid, y = models[[model]]$f(grid, per[[nm]]$curve), series = nm)))
+    pts <- u
+    pts$series <- factor(pts$series, levels = nms)
+    lines$series <- factor(lines$series, levels = nms)
+    marks <- do.call(rbind, lapply(nms, function(nm) {
+      what <- intersect(c("ic50", "half_life", "half"), shown(model))[1L]
+      if (is.na(what)) return(NULL)
+      r <- params[params$series == nm & params$parameter == what, ]
+      p <- per[[nm]]$curve
+      data.frame(x = r$estimate, y = models[[model]]$f(r$estimate, p), series = factor(nm, levels = nms),
+                 label = sprintf("%s %s%s", if (what == "ic50") "IC50" else if (what == "half_life") "half-life" else "half", num(r$estimate, 2L),
+                                 per_unit(s$xy$x_unit)))
+    }))
+    p <- ggplot2::ggplot() +
+      ggplot2::geom_line(data = lines, ggplot2::aes(x = x, y = y, colour = series), linewidth = 0.7) +
+      ggplot2::geom_point(data = pts, ggplot2::aes(x = x, y = value, fill = series), shape = 21, size = dot(o), stroke = 0.4,
+                          position = ggplot2::position_jitter(width = 0, height = 0, seed = 1L)) +
+      ggplot2::scale_colour_manual(values = colours) + ggplot2::scale_fill_manual(values = colours)
+    if (!is.null(marks) && nrow(marks)) p <- p +
+      ggplot2::geom_segment(data = marks, ggplot2::aes(x = x, xend = x, y = -Inf, yend = y, colour = series), linetype = "dashed", linewidth = 0.4) +
+      ggplot2::geom_text(data = marks, ggplot2::aes(x = x, y = -Inf, label = label), hjust = -0.05, vjust = -0.6,
+                         size = (o$text_size %||% 13) * 0.65 / ggplot2::.pt)
+    if (log_x) p <- p + ggplot2::scale_x_log10(labels = function(v) format(v, scientific = FALSE, drop0trailing = TRUE, trim = TRUE))
+    n <- max(vapply(per, function(q) q$n, integer(1)))
+    cap <- sprintf("Dots: %s at each %s. %s: %s. Dashed: %s.", if (identical(s$xy$repeat_is, "wells")) "every well" else plural(n, "experiment", "experiments"),
+                   if (log_x) "dose" else "value", if (length(nms) > 1L) "Lines" else "Line",
+                   if (length(nms) > 1L) "each series' curve from its experiments" else "the curve from the experiments",
+                   if (model %in% c("decay", "rise")) "the half-life" else "the IC50")
+    p + ggplot2::labs(x = x_label(s), y = y_label(s), title = o$title, caption = if (isFALSE(o$caption)) NULL else wrap(s, cap)) +
+      theme_of(o) + (if (length(nms) < 2L) ggplot2::theme(legend.position = "none") else NULL)
+  }
+
+  figure_line <- function(d, l, s) {
+    o <- s$options %||% list()
+    grid <- data.frame(x = seq(min(d$x), max(d$x), length.out = 100L))
+    pr <- stats::predict(l$model, newdata = grid, interval = "confidence")
+    band <- data.frame(x = grid$x, fit = pr[, "fit"], low = pr[, "lwr"], high = pr[, "upr"])
+    col <- unlist(o$colours)[1L] %||% NPG[2L]
+    ggplot2::ggplot() +
+      ggplot2::geom_ribbon(data = band, ggplot2::aes(x = x, ymin = low, ymax = high), fill = col, alpha = 0.22) +
+      ggplot2::geom_line(data = band, ggplot2::aes(x = x, y = fit), linewidth = 0.7) +
+      ggplot2::geom_point(data = d, ggplot2::aes(x = x, y = value), shape = 21, fill = col, size = dot(o), stroke = 0.4) +
+      ggplot2::labs(x = x_label(s), y = y_label(s), title = o$title, caption = if (isFALSE(o$caption)) NULL else
+        wrap(s, sprintf("Dots: %s. Line: least squares. Band: the line's 95%% interval.", plural(nrow(d), s$xy$row_word %||% "row", s$xy$rows_word %||% "rows")))) +
+      theme_of(o)
+  }
+
+  figure_standard <- function(std, unk, fit, model, s, ends) {
+    o <- s$options %||% list()
+    log_x <- model == "standard4"
+    on <- if (log_x) std[std$x > 0, , drop = FALSE] else std
+    rng <- range(on$x)
+    grid <- if (log_x) 10^seq(log10(rng[1L]) - 0.2, log10(rng[2L]) + 0.2, length.out = 200L) else seq(rng[1L], rng[2L], length.out = 200L)
+    curve <- data.frame(x = grid, y = models[[model]]$f(grid, fit$p))
+    read <- unk[unk$status == "inside", , drop = FALSE]
+    p <- ggplot2::ggplot() +
+      ggplot2::geom_hline(yintercept = ends, linetype = "dashed", linewidth = 0.3, colour = "grey45") +
+      ggplot2::geom_line(data = curve, ggplot2::aes(x = x, y = y), linewidth = 0.7) +
+      ggplot2::geom_point(data = on, ggplot2::aes(x = x, y = value), shape = 21, fill = NPG[4L], size = dot(o), stroke = 0.4)
+    if (nrow(read)) p <- p + ggplot2::geom_point(data = read, ggplot2::aes(x = plate, y = mean), shape = 24, fill = NPG[3L], size = dot(o), stroke = 0.4)
+    if (log_x) p <- p + ggplot2::scale_x_log10(labels = function(v) format(v, scientific = FALSE, drop0trailing = TRUE, trim = TRUE))
+    p + ggplot2::labs(x = x_label(s), y = y_label(s), title = o$title, caption = if (isFALSE(o$caption)) NULL else
+      wrap(s, "Circles: standards, each well. Triangles: samples read off. Dashed: the lowest and highest standard.")) + theme_of(o)
+  }
+
+  list(run = run, fit_one = fit_one, fit_series = fit_series, fit_line = fit_line, value_se = value_se, read_back = read_back,
+       suggest_standard = suggest_standard, models = models, compare_series = compare_series, reached = reached)
+})
+
 
 # For scripts: Compare Groups with named arguments, as Script and
 # Methods… writes them (section 5). It writes into results/redrawn/ unless
