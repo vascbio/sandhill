@@ -2419,3 +2419,23 @@ approved drawings (`signal`, and the rail's words in `reads-ctcf`) show:
   mark), each sample's control, the problem-region list, own size with no
   spike-in, and Read quality's numbers for the samples; its citations add
   phantompeakqualtools and deepTools.
+
+### How phase 2's lines on LNCaP are measured (written before the run ended)
+
+All from Sandhill's own outputs, on GSE262744's vehicle and 10 nM R1881
+androgen receptor ChIP-seq (two samples and two input DNA each, the
+inputs' files named `_input_`, the samples' `_AR_`):
+- **Gained and lost:** the Signal's counts (`signal_changed`), which are
+  Find changed regions' table at its cut-offs: adjusted p below 0.05 and
+  log2 fold change above 1, more than 2-fold (`QuickCutoffs`' default).
+- **KLK3, TMPRSS2 and FKBP5:** the gained peaks' `nearest_gene` in that
+  table.
+- **The motif:** the most gained bin's first motif in Motifs' facts
+  (`opened`, its most significant first), and the first five rows of
+  Motifs against the genome (`genome.rows`); JASPAR's AR, or the near
+  identical NR3C1 (GR), NR3C2 or PGR (PR), or a row named for them.
+- **The Signal:** the 200 most gained peaks as the Signal lists them
+  (Gained, biggest change first); for each, every track's mean over the
+  peak (`signal_read`, one column); R1881 and Vehicle are each the mean
+  of their two samples, as the tab draws a group, and R1881's input the
+  mean of its two inputs. A peak counts when R1881 is above both.
