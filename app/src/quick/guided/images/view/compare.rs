@@ -1198,6 +1198,11 @@ fn results(
         let paired = page.imaging.samples.batch_factor.is_some();
         let control = control_group(page);
         let colours = done.explore_colours.clone();
+        // The Guide's own choices from Change… and Options…, so Explore
+        // opens with the same test and figure (every field, the mixed
+        // model, needs the fields and stays in the Guide).
+        let engine = page.g.cells.engine.clone();
+        let figure = page.g.cells.figure.clone();
         let unit = match page.imaging.samples.unit {
             Some(sandhill_proto::ImageSampleUnit::Person) => "person",
             Some(sandhill_proto::ImageSampleUnit::Animal) => "animal",
@@ -1219,7 +1224,19 @@ fn results(
             facts.values_name = Some(sandhill_proto::Known::told(format!(
                 "Per {unit}, its fields pooled"
             )));
-            facts.options.colours = colours.clone();
+            facts.compare = engine.compare;
+            if engine.compare == sandhill_proto::CompareWith::Pairs {
+                facts.pairs = engine.pairs.clone();
+            }
+            facts.test = engine.test;
+            facts.correction = engine.correction.clone();
+            facts.compare_as = engine.compare_as;
+            if let Some(f) = &figure {
+                facts.options = f.clone();
+            }
+            if facts.options.colours.is_empty() {
+                facts.options.colours = colours.clone();
+            }
             facts.from_guide = Some(sandhill_proto::FromGuide {
                 guide: "image".into(),
                 project: name,

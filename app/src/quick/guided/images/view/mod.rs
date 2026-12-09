@@ -939,6 +939,23 @@ pub fn explore_this_table(
     let file = facts["explore_file"].as_str()?.to_string();
     let reference = facts["reference"].as_str().map(str::to_string);
     let blocks = facts["blocks_used"].as_bool().unwrap_or(false);
+    // Chosen pairs ran as Tukey's: Explore asks the same (the fixed point
+    // needs the blots and stays in the Guide).
+    let rows = facts["rows"].as_array().cloned().unwrap_or_default();
+    let tukey = rows
+        .iter()
+        .any(|r| r["test"].as_str().is_some_and(|t| t.ends_with("Tukey")));
+    let mut pairs: Vec<[String; 2]> = Vec::new();
+    if tukey {
+        for r in &rows {
+            if let (Some(a), Some(b)) = (r["reference"].as_str(), r["group"].as_str()) {
+                let pair = [a.to_string(), b.to_string()];
+                if !pairs.contains(&pair) {
+                    pairs.push(pair);
+                }
+            }
+        }
+    }
     // The colours the Guide's figures used, the project's over them.
     let colours: std::collections::BTreeMap<String, String> = facts["explore_colours"]
         .as_object()
@@ -966,6 +983,11 @@ pub fn explore_this_table(
             reference.as_deref().unwrap_or("the reference group")
         )));
         f.compare_as = sandhill_proto::CompareAs::Ratios;
+        if tukey {
+            f.compare = sandhill_proto::CompareWith::Pairs;
+            f.pairs = pairs.clone();
+            f.correction = Some("tukey".into());
+        }
         f.options.colours = colours.clone();
         if let Some(own) = wb.guided_analysis().and_then(|a| a.figure_colours) {
             for (g, c) in own.groups {

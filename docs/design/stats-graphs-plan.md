@@ -2037,6 +2037,15 @@ commit of its own.
   Draw Again compares the groups again, so the numbers stay the same.
 - **Save** is the plot window's Save… (TIFF and the journals' widths,
   as every figure), not a button on the Guide's page.
+- **Explore This Table** opens with the Guide's own choices (the
+  comparisons, a test picked from the list, ratios, the figure's
+  options, Tukey's for RT-qPCR's chosen pairs), so the numbers match;
+  every field (the mixed model) and a blot's fixed point need what the
+  pooled table no longer has, so Explore starts from the design's own
+  test there.
+- **RT-qPCR's and Western blot's Change…** still offer their own choices
+  (the reference, matched samples, the comparisons); Explore's other
+  tests are reached through Explore This Table.
 - **Western blot's page** (not drawn in phase 2) keeps its one p column,
   Holm's across the proteins, and gains Explore This Table.
 - **The image and RT-qPCR Guides' pages were not pictured in the test
