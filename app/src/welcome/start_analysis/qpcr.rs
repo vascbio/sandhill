@@ -405,6 +405,7 @@ mod tests {
             layout,
             melt: melt
                 .then(|| relative.replace("Quantification Cq Results", "Melt Curve Peak Results")),
+            curves: None,
         }
     }
 

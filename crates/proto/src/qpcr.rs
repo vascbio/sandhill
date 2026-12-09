@@ -76,6 +76,23 @@ pub struct QpcrCandidate {
     /// the folder: the plate's melt peaks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub melt: Option<String>,
+    /// CFX's Quantification Amplification Results beside it, relative to
+    /// the folder: the plate's raw curves (phase 5, Q1163).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curves: Option<String>,
+}
+
+/// One plate's raw curves as written for RDES (Q1163), or why not.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrRawCurves {
+    pub plate: String,
+    /// `results/qpcr/raw-curves.rdes.tsv`; none: the export had no curves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    pub wells: usize,
+    pub cycles: usize,
+    /// What the values are, in the methods' words.
+    pub values: String,
 }
 
 /// A file found but not read, with why in plain words.
@@ -730,6 +747,10 @@ pub struct GuidedQpcr {
     /// Wells where the export and the plan differ, marked on the plate.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plan_differs: Vec<QpcrPlanDiffers>,
+    /// Each plate's raw curves as RDES tables (Q1163), when Your plates
+    /// was last continued or saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub raw_curves: Vec<QpcrRawCurves>,
 }
 
 /// The warning that stays with one reference gene, in Reference genes,

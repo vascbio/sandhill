@@ -437,7 +437,11 @@ fn the_linear_range_is_drawn_from_the_series() {
             "PSA\tp1\t1\t{lane}\t{load}\t{}\tyes\t2.5\t40\t0.999\t20\n",
             1000.0 * load
         ));
-        let gapdh = if load <= 10.0 { 900.0 * load } else { 9000.0 + 60.0 * (load - 10.0) };
+        let gapdh = if load <= 10.0 {
+            900.0 * load
+        } else {
+            9000.0 + 60.0 * (load - 10.0)
+        };
         table.push_str(&format!(
             "GAPDH\tp2\t1\t{lane}\t{load}\t{gapdh}\t{}\t2.5\t10\t0.999\t20\n",
             if load <= 10.0 { "yes" } else { "no" }

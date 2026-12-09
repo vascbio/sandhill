@@ -384,6 +384,23 @@ fn stepone_text(cq_heading: &str) -> String {
     .join("\r\n")
 }
 
+/// Phase 5 (Q1163): a StepOne text export's raw curves, from its
+/// "[Amplification Data]" section: Rn for each well and cycle.
+#[test]
+fn stepone_text_keeps_its_raw_curves() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = format!(
+        "{}\r\nA1\t2\tPTEN\t0.52\t0.03\r\nA2\t1\tPTEN\t0.61\t0.0\r\n",
+        stepone_text("Ct")
+    );
+    let path = write(dir.path(), "plate2.txt", text.as_bytes());
+    let curves = super::curves::read_applied(&path).unwrap();
+    assert_eq!(curves.values, super::curves::CurveValues::AppliedRn);
+    assert_eq!(curves.wells["A1"], [0.5, 0.52]);
+    assert_eq!(curves.wells["A2"], [0.61]);
+    assert_eq!(curves.cycles(), 2);
+}
+
 #[test]
 fn stepone_text_with_the_cyrillic_ct_flags_omit_and_melt() {
     let dir = tempfile::tempdir().unwrap();

@@ -8,6 +8,7 @@
 mod applied;
 mod cfx;
 mod columns;
+pub(crate) mod curves;
 mod lightcycler;
 mod rdml;
 mod swap;

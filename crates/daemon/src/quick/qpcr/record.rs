@@ -56,6 +56,16 @@ fn visit(root: &Path, folder: &Path, depth: usize, found: &mut QpcrFound) -> Res
             .context("A file name isn't valid UTF-8.")?
             .to_string();
         if let Some(layout) = read::sniff(&path) {
+            // A CFX's raw curves are a file of their own beside it.
+            let curves = (layout == QpcrLayout::Cfx)
+                .then(|| read::curves::cfx_partner(&path))
+                .flatten()
+                .and_then(|c| {
+                    c.strip_prefix(root)
+                        .ok()
+                        .and_then(Path::to_str)
+                        .map(str::to_owned)
+                });
             let melt = (layout == QpcrLayout::Cfx)
                 .then(|| read::cfx_melt_partner(&path))
                 .flatten()
@@ -71,6 +81,7 @@ fn visit(root: &Path, folder: &Path, depth: usize, found: &mut QpcrFound) -> Res
                 bytes: entry.metadata()?.len(),
                 layout,
                 melt,
+                curves,
             });
         } else if let Some(reason) = read::aside_reason(&path) {
             found.aside.push(QpcrAside {
@@ -110,7 +121,9 @@ fn link_exports(root: &Path, sources: &[QpcrCandidate], data: &Path) -> Result<V
     let mut inputs = Vec::new();
     let mut linked = HashSet::new();
     for export in sources {
-        let files = std::iter::once(export.relative.clone()).chain(export.melt.clone());
+        let files = std::iter::once(export.relative.clone())
+            .chain(export.melt.clone())
+            .chain(export.curves.clone());
         for relative in files {
             if !linked.insert(relative.clone()) {
                 continue;
@@ -1275,6 +1288,9 @@ pub(crate) fn save_plates(
         );
     }
     write_wells(project, qpcr, &changed)?;
+    // Phase 5 (Q1163): the raw curves as RDES, whenever the export has them.
+    write_rdes(project, qpcr)?;
+    qpcr.plate_checks.extend(rdes_checks(qpcr));
     let warned = qpcr
         .plate_checks
         .iter()
@@ -1282,11 +1298,17 @@ pub(crate) fn save_plates(
     let checks = qpcr.plate_checks.clone();
     let summary = plates_summary(qpcr);
     let tied = !qpcr.calibration.is_empty();
+    let curves: Vec<String> = qpcr
+        .raw_curves
+        .iter()
+        .filter_map(|c| c.file.clone())
+        .collect();
     let step = &mut analysis.steps[at];
     step.outputs = vec![QPCR_WELLS.into()];
     if tied {
         step.outputs.push(QPCR_CALIBRATION.into());
     }
+    step.outputs.extend(curves);
     step.checks = checks;
     step.sentence = Some(summary);
     if confirm {
@@ -1713,6 +1735,197 @@ fn write_calibration(project: &Path, qpcr: &GuidedQpcr) -> Result<()> {
         ],
         rows,
     )
+}
+
+/// RDES 1.0's sample types (rdml.org/rdes.html).
+fn rdes_sample_type(role: QpcrRole) -> &'static str {
+    match role {
+        QpcrRole::Ntc => "ntc",
+        QpcrRole::NoRt => "nrt",
+        QpcrRole::Standard => "std",
+        QpcrRole::Positive => "pos",
+        QpcrRole::Negative => "ntp",
+        QpcrRole::Sample | QpcrRole::NotUsed => "unkn",
+    }
+}
+
+/// The raw curves file for plate `i` of `n`: one table for one plate,
+/// else one for each, as RDES keeps one run to a table.
+fn rdes_file(i: usize, n: usize) -> String {
+    if n == 1 {
+        "results/qpcr/raw-curves.rdes.tsv".into()
+    } else {
+        format!("results/qpcr/raw-curves-plate-{}.rdes.tsv", i + 1)
+    }
+}
+
+/// Each plate's raw curves as an RDES 1.0 table (Q1163): one row a well,
+/// its sample, type, target, dye and Cq, then its fluorescence at each
+/// cycle as the export holds it. Plates whose export has no curves are
+/// recorded with none, for the report to say how to export them.
+fn write_rdes(project: &Path, qpcr: &mut GuidedQpcr) -> Result<()> {
+    let base = data(project);
+    let references: HashSet<&str> = qpcr
+        .targets
+        .iter()
+        .filter(|t| t.kind == QpcrTargetKind::Reference)
+        .map(|t| t.target.as_str())
+        .collect();
+    let n = qpcr.plates.len();
+    let mut written = Vec::new();
+    for (i, plate) in qpcr.plates.iter().enumerate() {
+        let relative = plate.file.strip_prefix("data/").unwrap_or(&plate.file);
+        let source = qpcr.sources.iter().find(|s| s.relative == relative);
+        let curves = match plate.layout {
+            QpcrLayout::Cfx => source
+                .and_then(|s| s.curves.as_deref())
+                .and_then(|c| read::curves::read_cfx(&base.join(c))),
+            QpcrLayout::AppliedBiosystems | QpcrLayout::QuantStudio2 => {
+                read::curves::read_applied(&base.join(relative))
+            }
+            _ => None,
+        };
+        let file = rdes_file(i, n);
+        let path = project.join(&file);
+        let Some(curves) = curves else {
+            let _ = fs::remove_file(&path);
+            written.push(QpcrRawCurves {
+                plate: plate.id.clone(),
+                file: None,
+                wells: 0,
+                cycles: 0,
+                values: String::new(),
+            });
+            continue;
+        };
+        let cycles = curves.cycles();
+        let mut text = String::from("Well\tSample\tSample Type\tTarget\tTarget Type\tDye\tCq");
+        for c in 1..=cycles {
+            text.push_str(&format!("\t{c}"));
+        }
+        text.push('\n');
+        let mut wells = 0;
+        for w in plate.wells.iter().filter(|w| w.role != QpcrRole::NotUsed) {
+            let Some(values) = curves.wells.get(&w.well) else {
+                continue;
+            };
+            let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+            let row = [
+                w.well.clone(),
+                clean(&w.sample),
+                rdes_sample_type(w.role).to_string(),
+                clean(&w.target),
+                if references.contains(w.target.as_str()) {
+                    "ref"
+                } else {
+                    "toi"
+                }
+                .to_string(),
+                clean(curves.dye.as_deref().unwrap_or_default()),
+                w.cq.map(|c| format!("{c}")).unwrap_or_default(),
+            ];
+            text.push_str(&row.join("\t"));
+            for c in 0..cycles {
+                text.push('\t');
+                if let Some(v) = values.get(c).filter(|v| v.is_finite()) {
+                    text.push_str(&format!("{v}"));
+                }
+            }
+            text.push('\n');
+            wells += 1;
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        crate::files::write_atomic(&path, text.as_bytes())
+            .with_context(|| format!("cannot write {file}"))?;
+        written.push(QpcrRawCurves {
+            plate: plate.id.clone(),
+            file: Some(file),
+            wells,
+            cycles,
+            values: match curves.values {
+                read::curves::CurveValues::CfxRfu => {
+                    "the RFU as CFX Maestro's Amplification Results hold them, after its own baseline setting".into()
+                }
+                read::curves::CurveValues::AppliedRn => {
+                    "Rn, the reporter over the passive reference, before any baseline is taken off".into()
+                }
+            },
+        });
+    }
+    // Tables of plates no longer there, or named for another count, go.
+    let kept: HashSet<String> = written.iter().filter_map(|c| c.file.clone()).collect();
+    for name in std::iter::once(rdes_file(0, 1)).chain((0..n + 8).map(|i| rdes_file(i, 2))) {
+        if !kept.contains(&name) {
+            let _ = fs::remove_file(project.join(&name));
+        }
+    }
+    qpcr.raw_curves = written;
+    Ok(())
+}
+
+/// What Your plates says of the raw curves: where they are kept, and
+/// for plates without them, how to export them from that machine.
+fn rdes_checks(qpcr: &GuidedQpcr) -> Vec<GuidedCheck> {
+    let mut out = Vec::new();
+    let kept: Vec<&QpcrRawCurves> = qpcr
+        .raw_curves
+        .iter()
+        .filter(|c| c.file.is_some())
+        .collect();
+    if !kept.is_empty() {
+        let wells: usize = kept.iter().map(|c| c.wells).sum();
+        let cycles = kept.iter().map(|c| c.cycles).max().unwrap_or(0);
+        out.push(GuidedCheck {
+            outcome: GuidedOutcome::Pass,
+            text: format!(
+                "The raw curves of {wells} wells, {cycles} cycles each, are kept as {}: each row with its well’s sample, target, type and Cq.",
+                if kept.len() == 1 {
+                    "an RDES table".to_string()
+                } else {
+                    format!("{} RDES tables, one for each plate", kept.len())
+                }
+            ),
+        });
+    }
+    let mut by_kind: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+    for c in qpcr.raw_curves.iter().filter(|c| c.file.is_none()) {
+        let layout = qpcr
+            .plates
+            .iter()
+            .find(|p| p.id == c.plate)
+            .map(|p| p.layout);
+        let how = match layout {
+            Some(QpcrLayout::Cfx) => {
+                "In CFX Maestro, Export, All Data Sheets writes them beside the Cq Results; then Read Again."
+            }
+            Some(QpcrLayout::AppliedBiosystems | QpcrLayout::QuantStudio2) => {
+                "Export the results again with the Amplification Data included; then Read Again."
+            }
+            _ => "Sandhill doesn’t read the curves of this kind of export yet.",
+        };
+        by_kind
+            .entry(how)
+            .or_default()
+            .push(plate_name(&qpcr.plates, &c.plate));
+    }
+    for (how, plates) in by_kind {
+        out.push(GuidedCheck {
+            outcome: GuidedOutcome::Pass,
+            text: format!(
+                "{} {} no raw curves in {}, so they aren’t kept. {how}",
+                plates.join(", "),
+                if plates.len() == 1 { "has" } else { "have" },
+                if plates.len() == 1 {
+                    "its export"
+                } else {
+                    "their exports"
+                }
+            ),
+        });
+    }
+    out
 }
 
 fn write_wells(project: &Path, qpcr: &GuidedQpcr, changed: &Changed) -> Result<()> {

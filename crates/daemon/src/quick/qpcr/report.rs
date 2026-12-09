@@ -199,11 +199,46 @@ pub(crate) fn methods(analysis: &GuidedAnalysis) -> Option<String> {
         " Amplification efficiency: {}.",
         efficiency_words(qpcr)
     ));
+    text.push_str(&curves_words(qpcr));
     text.push_str(&format!(
         " One sample was {}; the statistics use one value for each sample.",
         unit_words(qpcr.samples.unit)
     ));
     Some(text)
+}
+
+/// Where the raw curves are, as RDES tables (phase 5, Q1163), or that
+/// the exports didn't hold them.
+fn curves_words(qpcr: &sandhill_proto::GuidedQpcr) -> String {
+    let kept: Vec<&sandhill_proto::QpcrRawCurves> = qpcr
+        .raw_curves
+        .iter()
+        .filter(|c| c.file.is_some())
+        .collect();
+    let missing = qpcr.raw_curves.len() - kept.len();
+    let mut out = String::new();
+    if let Some(first) = kept.first() {
+        let files: Vec<String> = kept
+            .iter()
+            .filter_map(|c| c.file.as_deref())
+            .map(|f| f.rsplit('/').next().unwrap_or(f).to_string())
+            .collect();
+        out.push_str(&format!(
+            " The raw fluorescence of each well, cycle by cycle, is kept in RDES 1.0 {} ({}), as {}; Sandhill did not fit the curves again.",
+            if files.len() == 1 { "table" } else { "tables" },
+            and_list(&files),
+            first.values
+        ));
+    }
+    if missing > 0 {
+        out.push_str(&format!(
+            " The {} of {} {} held no amplification curves, so the raw fluorescence was not kept.",
+            if missing == 1 { "export" } else { "exports" },
+            missing,
+            if missing == 1 { "plate" } else { "plates" }
+        ));
+    }
+    out
 }
 
 fn row(out: &mut String, item: &str, value: &str) {

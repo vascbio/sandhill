@@ -689,3 +689,123 @@ async fn a_gene_on_two_plates_is_calibrated_by_the_samples_on_both() {
         "{table}"
     );
 }
+
+/// Phase 5 (Q1163): a CFX export with its Amplification Results beside it
+/// keeps each well's raw curve as an RDES 1.0 table when Your plates
+/// continues; a plate whose export has no curves says how to export them.
+#[tokio::test]
+async fn the_raw_curves_are_kept_as_an_rdes_table() {
+    let root = common::tempdir().unwrap();
+    let exports = root.path().join("exports");
+    fs::create_dir(&exports).unwrap();
+    named_plate(
+        &exports,
+        "plate1",
+        &[("Veh_1", 28.0), ("R1881_1", 23.1)],
+        [("KLK3", 0.0), ("GAPDH", 0.0)],
+    );
+    // Its curves: 40 cycles for every well the Cq Results name.
+    let cq = fs::read_to_string(exports.join("plate1 -  Quantification Cq Results.csv")).unwrap();
+    let wells: Vec<String> = cq
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').nth(1).unwrap().to_string())
+        .collect();
+    let mut amp = String::from(",Cycle");
+    for w in &wells {
+        amp.push_str(&format!(
+            ",{}",
+            w.replace("A0", "A")
+                .replace("B0", "B")
+                .replace("C0", "C")
+                .replace("D0", "D")
+                .replace("E0", "E")
+                .replace("F0", "F")
+                .replace("G0", "G")
+        ));
+    }
+    amp.push('\n');
+    for cycle in 1..=40 {
+        amp.push_str(&format!(",{cycle}"));
+        for (i, _) in wells.iter().enumerate() {
+            amp.push_str(&format!(
+                ",{:.2}",
+                100.0 + f64::from(cycle) * (1.0 + i as f64 * 0.01)
+            ));
+        }
+        amp.push('\n');
+    }
+    fs::write(
+        exports.join("plate1 -  Quantification Amplification Results_SYBR.csv"),
+        amp,
+    )
+    .unwrap();
+    named_plate(
+        &exports,
+        "plate2",
+        &[("Veh_2", 28.1), ("R1881_2", 23.2)],
+        [("KLK3", 0.0), ("GAPDH", 0.0)],
+    );
+    let (client, _child) = daemon(root.path()).await;
+    let parent = root.path().join("analyses");
+    fs::create_dir(&parent).unwrap();
+    let project: String = client
+        .call(Call::CreateQpcr {
+            parent: parent.to_string_lossy().into_owned(),
+            name: "Curves".into(),
+            folder: exports.to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap();
+    let analysis = read(&client, &project).await;
+    assert_eq!(analysis.inputs.len(), 3, "the curves file is linked too");
+    let qpcr: GuidedQpcr = client
+        .call(Call::ReadQpcr {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    let qpcr: GuidedQpcr = client
+        .call(Call::SaveQpcrPlates {
+            project: project.clone(),
+            revision: qpcr.revision,
+            edits: qpcr.edits.clone(),
+            confirm: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(qpcr.raw_curves.len(), 2);
+    let kept = qpcr.raw_curves.iter().find(|c| c.file.is_some()).unwrap();
+    assert_eq!((kept.wells, kept.cycles), (14, 40), "{kept:?}");
+    let table =
+        fs::read_to_string(Path::new(&project).join(kept.file.as_deref().unwrap())).unwrap();
+    let mut lines = table.lines();
+    let header = lines.next().unwrap();
+    assert!(
+        header.starts_with("Well\tSample\tSample Type\tTarget\tTarget Type\tDye\tCq\t1\t2\t3\t")
+    );
+    assert!(header.ends_with("\t40"));
+    let first: Vec<&str> = lines.next().unwrap().split('\t').collect();
+    assert_eq!(
+        &first[..7],
+        ["A1", "Veh_1", "unkn", "KLK3", "toi", "SYBR", "28"]
+    );
+    assert_eq!(first.len(), 47);
+    assert!(
+        table
+            .lines()
+            .any(|l| l.starts_with("G1\t\tntc\tKLK3\ttoi\tSYBR\t\t")),
+        "{table}"
+    );
+    assert!(
+        table.lines().any(|l| l.contains("\tGAPDH\tref\t")),
+        "{table}"
+    );
+    let said = |words: &str| qpcr.plate_checks.iter().any(|c| c.text.contains(words));
+    assert!(
+        said("The raw curves of 14 wells, 40 cycles each, are kept as an RDES table"),
+        "{:?}",
+        qpcr.plate_checks
+    );
+    assert!(said("has no raw curves in its export"));
+}
