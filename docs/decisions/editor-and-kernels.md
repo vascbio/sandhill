@@ -442,6 +442,9 @@ by sentence); where an older plan differs, this wins.
   text; colours stay RGB. Explore's figures (the plan's phase 1) and the
   bench Guides' (phase 2) are drawn again by Save, and take Options… and
   the project's colours as the Bulk Guides' do.
+  TIFF starts at 600 dots per inch and PNG at 300 (Juanjose,
+  2026-12-09, Q1104); each format keeps its own resolution unless the
+  person typed one.
 
 ## Completion, documentation and Help
 - Code completion (Juanjose,

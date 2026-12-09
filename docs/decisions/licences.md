@@ -157,12 +157,15 @@ are in `look.md`.
 
 - Statistics and graphs (Juanjose, 2026-12-08, Q1072,
   `docs/design/stats-graphs-plan.md`): nothing new ships inside
-  Sandhill. The tests are R's own, with emmeans and multcomp (GPL-2 or
-  GPL-3, and GPL-2), and a few short tests in Sandhill's own R
-  (Games–Howell, Dunnett's T3, Dunn's), checked against published
-  answers. A "statistics" kit offers what the session's R lacks, on the
-  R and Python page and in Explore's Getting Ready, installed by the
-  rules already settled. Sandhill's own R (conda-forge's `r-base`) is
+  Sandhill. The tests are R's own, and short tests in Sandhill's own R
+  (Dunnett's exact distribution, Games–Howell, Dunnett's T3, Dunn's, and
+  the rank sums after Friedman's test), checked against published
+  answers; Tukey's is R's own `ptukey` (Juanjose, 2026-12-09, Q1097,
+  Q1098). Phase 1 installs nothing (Q1084). A "statistics" kit (emmeans
+  and multcomp, GPL-2 or GPL-3 and GPL-2, with mvtnorm, survival and
+  nlme) comes with phase 2, for two factors, repeated measures and mixed
+  models, offered on the R and Python page and in Explore's Getting
+  Ready, installed by the rules already settled. Sandhill's own R (conda-forge's `r-base`) is
   built without R's recommended packages, so the kit names survival
   (LGPL >= 2) and nlme (GPL >= 2) itself (found in phase 0,
   2026-12-09). rstatix, ggpubr, PMCMRplus, DescTools and drc are only

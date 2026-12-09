@@ -1624,7 +1624,31 @@ test chosen from the design, a figure with its marks).
   figure's one bracket carries the overall test's p, and the page says
   so; the methods say the same. The real fixes come with the engine in
   phase 2. Changed on 2026-12-09.
-- The plan's numbers marked "proposal" (2,000 typed cells, the warning
-  when one SD is more than 3 times another, the control names, Benjamini
-  and Hochberg from ten measures, a cloud past 200 dots) are tried in
-  phase 0 and asked before the phase that uses them.
+- The plan's numbers marked "proposal" (2,000 typed cells, the control
+  names, Benjamini and Hochberg from ten measures, a cloud past 200
+  dots) are tried in phase 0 and asked before the phase that uses them.
+- Phase 0's answers (Juanjose, 2026-12-09, Q1097, Q1098, Q1084–Q1087):
+  Dunnett's p is Sandhill's own exact calculation, the same on every
+  run, and Tukey's with unequal groups is Tukey–Kramer, R's own `ptukey`;
+  phase 1 installs nothing, the statistics kit coming with phase 2;
+  phase 2's gate against `compare.R` allows 0.001 in a Dunnett's p and
+  0.002 in its interval; the warning that groups do not vary alike uses
+  a limit set by the number of groups and their sizes, so that it comes
+  1 time in 20 when they truly vary alike (it replaces the proposed 3
+  times); New Table… takes typing and pasting, with a text box always
+  waiting in the active cell, as in Excel.
+- Phase 1's screens (Juanjose, 2026-12-09, Q1100–Q1105, as drawn in
+  `docs/design/ui/stats-graphs/p1-*.png`): in the grid Return keeps a
+  value and moves down, Tab moves right, the arrows move, Escape puts
+  back what was there, a double-click changes part of a cell, ⌘V pastes
+  from the cell picked and ⌘Z undoes a change, a whole paste at once
+  (Q1100); no test runs while a cell cannot be read, until each is a
+  number or left out with a reason (Q1101); a matched table where an
+  experiment lacks a group tests only the complete experiments and says
+  which was left out and why (Q1102); after Friedman's test each group
+  is compared with the control by the rank sums within each experiment,
+  with Holm's adjustment (Q1103); a result changing while a number is
+  typed dims and is worked out again half a second after the typing
+  stops; "repeats of one sample" with nothing else says nothing can be
+  tested and why; Change… shows the mixed model as not fitting until
+  the statistics kit comes.
