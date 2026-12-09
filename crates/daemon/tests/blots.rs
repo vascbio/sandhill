@@ -490,6 +490,38 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
         GuidedStatus::OutOfDate
     );
 
+    // A lane taken away: the hand fix named a lane by its place, so it
+    // goes, and the bands measured on the old lanes wait for Find the
+    // Bands Again.
+    let mut fewer = blots.membranes[0].lanes.clone();
+    fewer.remove(0);
+    let blots: GuidedBlots = client
+        .call(Call::SaveBlotLanes {
+            project: project.clone(),
+            revision: blots.revision,
+            membrane: 1,
+            lanes: fewer,
+            marker_sizes: Vec::new(),
+            confirm: false,
+        })
+        .await
+        .unwrap();
+    assert!(blots.fixes.is_empty());
+    assert!(blots.bands.is_empty() && blots.totals.is_empty());
+    assert_eq!(blots.asks.len(), 2);
+    assert!(
+        blots
+            .band_checks
+            .iter()
+            .any(|c| c.outcome == GuidedOutcome::Warning
+                && c.text.starts_with("The lanes changed after")
+                && c.text.contains("Find the Bands Again")),
+        "{:?}",
+        blots.band_checks
+    );
+    let bands_tsv = fs::read_to_string(Path::new(&project).join(BLOTS_BANDS)).unwrap();
+    assert_eq!(bands_tsv.lines().count(), 1);
+
     // Straighten…: the pictures shown are turned as the measurer turns
     // them, so the lanes drawn on them line up.
     let blots: GuidedBlots = client

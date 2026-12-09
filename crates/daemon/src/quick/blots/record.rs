@@ -807,6 +807,22 @@ fn band_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
             ));
         }
     }
+    let unmeasured: Vec<String> = blots
+        .pictures
+        .iter()
+        .filter(|p| {
+            blots.asks.iter().any(|a| a.picture == p.id)
+                && !blots.bands.iter().any(|b| b.picture == p.id)
+        })
+        .map(picture_name)
+        .collect();
+    if !unmeasured.is_empty() {
+        warnings.push(format!(
+            "The lanes changed after {} was measured: Find the Bands Again to measure {} on the new lanes.",
+            and_list(&unmeasured),
+            if unmeasured.len() == 1 { "it" } else { "them" }
+        ));
+    }
     if !blots.bands.is_empty() && !blots.bands.iter().any(|b| b.faint) {
         passes.push("Every band stands at least 3 times above its background.".into());
     }
@@ -1286,6 +1302,26 @@ pub(crate) fn add_pictures(project: &Path, expected: u64, folder: &Path) -> Resu
     advance(project, analysis)
 }
 
+/// The membrane's lanes changed: its bands and total protein were
+/// measured on the old ones, so they go until Find the Bands Again; when
+/// the lanes are new (found again, or one added or taken away) the hand
+/// fixes go too, as each names a lane by its place. The bands asked for
+/// stay: their lane is only where the search starts.
+fn lanes_changed(blots: &mut GuidedBlots, membrane: u32, new_lanes: bool) {
+    let on: BTreeSet<String> = blots
+        .pictures
+        .iter()
+        .filter(|p| p.membrane == membrane)
+        .map(|p| p.id.clone())
+        .collect();
+    blots.bands.retain(|b| !on.contains(&b.picture));
+    blots.totals.retain(|t| !on.contains(&t.picture));
+    if new_lanes {
+        blots.fixes.retain(|f| !on.contains(&f.picture));
+    }
+    blots.band_checks = band_checks(blots);
+}
+
 /// Lanes for every membrane that has none yet.
 fn lanes_where_missing(project: &Path, blots: &mut GuidedBlots) -> Result<()> {
     let membranes: BTreeSet<u32> = blots
@@ -1444,6 +1480,8 @@ pub(crate) fn find_lanes(
     blots.membranes.push(found);
     blots.membranes.sort_by_key(|m| m.membrane);
     turned_displays(project, blots)?;
+    lanes_changed(blots, membrane, true);
+    write_bands(project, blots)?;
     update_samples(blots);
     blots.lane_checks = lane_checks(blots);
     write_lanes(project, blots)?;
@@ -1497,11 +1535,19 @@ pub(crate) fn save_lanes(
         .iter_mut()
         .find(|m| m.membrane == membrane)
         .context("No such membrane.")?;
-    let moved = m.lanes.len() != lanes.len()
+    let counted = m.lanes.len() != lanes.len();
+    let moved = counted
         || m.lanes
             .iter()
             .zip(&lanes)
             .any(|(a, b)| (a.left - b.left).abs() > 0.5 || (a.right - b.right).abs() > 0.5);
+    // The bands were measured on these lanes: an edge or what a lane holds
+    // changed (a name alone doesn't).
+    let measured_on = counted
+        || m.lanes
+            .iter()
+            .zip(&lanes)
+            .any(|(a, b)| a.left != b.left || a.right != b.right || a.holds != b.holds);
     let changed = m.lanes != lanes || m.marker_sizes != marker_sizes;
     if moved {
         m.by_hand = true;
@@ -1518,6 +1564,10 @@ pub(crate) fn save_lanes(
         m.confirmed = true;
     } else if changed {
         m.confirmed = false;
+    }
+    if measured_on {
+        lanes_changed(blots, membrane, counted);
+        write_bands(project, blots)?;
     }
     update_samples(blots);
     blots.lane_checks = lane_checks(blots);

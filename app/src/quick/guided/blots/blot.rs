@@ -1601,7 +1601,11 @@ pub fn bands_footer(page: &Page, d: &Do) -> View {
     let b = page.blots;
     if b.bands.is_empty() {
         return crate::quick::guided::images::view::plain_bar(
-            "Click a band to measure it.".into(),
+            if page.g.asks.is_empty() {
+                "Click a band to measure it.".into()
+            } else {
+                "The lanes changed: Find the Bands Again to measure them on the new lanes.".into()
+            },
             vec![button(
                 "Continue",
                 Kind::Primary,
