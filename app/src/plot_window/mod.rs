@@ -523,6 +523,42 @@ impl PlotWindow {
         self.open_drawn(wb, item, "this figure is a saved PNG");
     }
 
+    /// Explore's Compare Groups figure (statistics and graphs, phase 1):
+    /// shown as it was drawn (`base64`, a PNG); its Save
+    /// draws `request` again at the size, resolution and format picked,
+    /// TIFF and the journal widths included (Q1076).
+    pub(crate) fn open_compare_png(
+        &self,
+        wb: &Workbench,
+        file: &str,
+        base64: String,
+        title: String,
+        request: sandhill_proto::QuickRequest,
+    ) {
+        // Drawn at the request's own size (5 by 4 inches on the page).
+        let size = match &request {
+            sandhill_proto::QuickRequest::CompareGroups { spec, .. } => spec
+                .figure
+                .as_ref()
+                .map_or((5.0, 4.0), |f| (f.width, f.height)),
+            _ => (5.0, 4.0),
+        };
+        self.open_guide_png(
+            wb,
+            file,
+            base64,
+            None,
+            save::GuideFigure {
+                step: sandhill_proto::GuidedStepId::CompareGroups,
+                title,
+                file: file.to_string(),
+                note: "Drawn again by Compare Groups with this figure's options.".into(),
+                size,
+                explore: Some(Box::new(request)),
+            },
+        );
+    }
+
     /// A Guide figure (`docs/design/figure-options-plan.md`, phase 4): shown
     /// as its step saved it; its Save draws it again with the step's code
     /// and the figure's options.

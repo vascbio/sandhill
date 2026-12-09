@@ -1,0 +1,266 @@
+//! Tables of measurements by group in Explore a Table: statistics and
+//! graphs, phase 1 (`docs/design/stats-graphs-plan.md`; the drawings
+//! `docs/design/ui/stats-graphs/table`, `results`, `choose`,
+//! `graph-options`, `new-table` and phase 1's `p1-*`). A table typed or
+//! pasted in New Table… lives in the session's `tables/`; What we know
+//! holds its design; Compare Groups runs `stats.R` in the session's R,
+//! again by itself half a second after a number changes (Q1071).
+//!
+//! - `grid`: the table as typed, its undo list and its marks;
+//! - `guess`: what one row is and the control, guessed and marked;
+//! - `spec`: the card kept in step with the grid, whether Compare Groups
+//!   waits, and its request;
+//! - `live`: the revisions, so an older result never replaces a newer one;
+//! - `words`: every sentence shown;
+//! - `view`: the pages, pure functions of plain data and an actions
+//!   bundle, and the grid;
+//! - `session`: the workbench's side (files, runs, the card).
+
+pub mod grid;
+pub mod guess;
+pub mod live;
+mod session;
+pub mod spec;
+pub mod view;
+pub mod words;
+
+#[cfg(test)]
+mod tests;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    CompareAs, CompareSpec, CompareWith, GroupFigureOptions, GroupResult, GroupTest, LeftOutBlock,
+    QuickResult,
+};
+use serde::Deserialize;
+
+use grid::{Grid, Pos};
+use live::Live;
+
+/// How many groups and empty rows New Table… starts with.
+pub const NEW_GROUPS: usize = 3;
+pub const NEW_ROWS: usize = 5;
+/// The folder typed tables are kept in, inside the session.
+pub const TABLES: &str = "tables";
+/// How long after the last change the result is worked out again (Q1071).
+pub const LIVE_DELAY_MS: u64 = 500;
+
+/// One group as the test saw it (`facts.groups`): how many values, their
+/// mean and SD (on the doubling scale when compared as ratios).
+#[derive(Debug, Clone, PartialEq, Deserialize, Default)]
+pub struct GroupStats {
+    #[serde(default)]
+    pub group: String,
+    #[serde(default, deserialize_with = "count")]
+    pub n: usize,
+    #[serde(default)]
+    pub mean: Option<f64>,
+    #[serde(default)]
+    pub sd: Option<f64>,
+}
+
+fn count<'de, D: serde::Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+    let v = Option::<f64>::deserialize(d)?;
+    Ok(v.map_or(0, |v| v.max(0.0) as usize))
+}
+
+/// A Compare Groups result as the page shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outcome {
+    /// The table's revision it was worked out from.
+    pub revision: u64,
+    /// What was asked.
+    pub spec: CompareSpec,
+    pub result: GroupResult,
+    pub sentence: String,
+    pub groups: Vec<GroupStats>,
+    pub left_out_blocks: Vec<LeftOutBlock>,
+    /// The figure (`results/figures/…png`), when drawn.
+    pub figure: Option<String>,
+}
+
+impl Outcome {
+    /// A reply of `QuickRequest::CompareGroups`.
+    pub fn from_reply(
+        spec: CompareSpec,
+        revision: u64,
+        reply: &QuickResult,
+    ) -> anyhow::Result<Self> {
+        let facts = &reply.facts;
+        let result: GroupResult = serde_json::from_value(facts.clone())?;
+        let groups = serde_json::from_value(facts["groups"].clone()).unwrap_or_default();
+        let left_out_blocks =
+            serde_json::from_value(facts["left_out_blocks"].clone()).unwrap_or_default();
+        Ok(Outcome {
+            revision,
+            spec,
+            sentence: reply.sentence.clone().unwrap_or_default(),
+            result,
+            groups,
+            left_out_blocks,
+            figure: reply.figures.first().map(|f| f.file.clone()),
+        })
+    }
+}
+
+/// Change…'s choices before Use This Test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChooseDraft {
+    pub compare: CompareWith,
+    pub compare_as: CompareAs,
+    pub test: Option<GroupTest>,
+}
+
+/// Options… as changed so far, and the options before (Cancel).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OptionsDraft {
+    pub options: GroupFigureOptions,
+    pub before: GroupFigureOptions,
+}
+
+/// What takes the result's place: Change…, Options… or Script and
+/// Methods…, each in the step's place as the Guides open them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Panel {
+    #[default]
+    None,
+    Choose(ChooseDraft),
+    Options(Box<OptionsDraft>),
+    Methods,
+}
+
+/// Which page shows: what the body is built from, so it is built again
+/// only when this changes (not as a number is typed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// New table: nothing typed yet.
+    New,
+    /// Your numbers: what waits, or the first result not back yet.
+    Numbers,
+    /// Compare groups: the result beside the table.
+    Result,
+    Choose,
+    Options,
+    Methods,
+}
+
+/// A typed table's screen state, kept in signals so that typing, moving
+/// and results change only what shows them (the grid keeps its text box
+/// and the keyboard while a result comes back).
+#[derive(Clone, Copy)]
+pub struct MeasureUi {
+    pub grid: Signal<Grid>,
+    /// What the waiting text box holds: empty until something is typed.
+    pub typed: Signal<String>,
+    /// Part of a cell is being changed (after a double-click): the arrows
+    /// move the caret, not the cell.
+    pub part: Signal<bool>,
+    /// Made again when the box's text is taken back or kept.
+    pub box_made: Signal<u64>,
+    /// The keyboard is in the grid.
+    pub keyboard: Signal<bool>,
+    /// A box made next takes the keyboard.
+    pub wants_focus: Signal<bool>,
+    pub outcome: Signal<Option<Outcome>>,
+    /// The figure's picture, as a `data:` URL.
+    pub figure: Signal<Option<String>>,
+    pub live: Signal<Live>,
+    /// A Compare Groups run asked for is out.
+    pub running: Signal<bool>,
+    pub error: Signal<Option<String>>,
+    pub panel: Signal<Panel>,
+    /// Leave Out… asked for this cell; its reason.
+    pub leaving: Signal<Option<Pos>>,
+    pub reason: Signal<String>,
+    /// What Save to Project wrote, for the footer.
+    pub saved: Signal<Option<String>>,
+    /// The card's Values form.
+    pub values_name: Signal<String>,
+    pub unit: Signal<String>,
+    /// Options…'s typed fields.
+    pub axis_name: Signal<String>,
+    pub title: Signal<String>,
+    pub text_size: Signal<String>,
+    /// Bumped by each change, so that only the last waits out the delay.
+    pub settle: Signal<u64>,
+    /// An input method is composing in the box (Chinese, Japanese):
+    /// the box shows it and the grid's keys wait for it.
+    pub composing: Signal<bool>,
+    /// The grid as What we know last followed it.
+    pub synced: Signal<Grid>,
+    /// Options… changed: only the last change draws again.
+    pub redraws: Signal<u64>,
+}
+
+impl MeasureUi {
+    /// A screen state for `grid`, owned by the current owner.
+    pub fn new(grid: Grid) -> Self {
+        let grid_copy = grid.clone();
+        MeasureUi {
+            grid: signal(grid),
+            typed: signal(String::new()),
+            part: signal(false),
+            box_made: signal(0),
+            keyboard: signal(false),
+            wants_focus: signal(false),
+            outcome: signal(None),
+            figure: signal(None),
+            live: signal(Live::default()),
+            running: signal(false),
+            error: signal(None),
+            panel: signal(Panel::None),
+            leaving: signal(None),
+            reason: signal(String::new()),
+            saved: signal(None),
+            values_name: signal(String::new()),
+            unit: signal(String::new()),
+            axis_name: signal(String::new()),
+            title: signal(String::new()),
+            text_size: signal(String::new()),
+            settle: signal(0),
+            composing: signal(false),
+            synced: signal(grid_copy),
+            redraws: signal(0),
+        }
+    }
+
+    /// The box holds something typed (or part of a cell is open).
+    pub fn typing(&self) -> bool {
+        self.part.get() || self.composing.get() || self.typed.with(|t| !t.is_empty())
+    }
+
+    /// The grid as the result should see it: with what is being typed in
+    /// the picked cell, before Return keeps it (Q1071).
+    pub fn effective(&self) -> Grid {
+        let mut grid = self.grid.get_untracked();
+        let (part, typed) = (self.part.get_untracked(), self.typed.get_untracked());
+        if part || !typed.is_empty() {
+            let at = grid.active;
+            grid.set(at, &typed);
+        }
+        grid
+    }
+
+    /// Keeps what the box holds in the picked cell: false when nothing
+    /// changed. The box empties and waits again.
+    pub fn keep(&self) -> bool {
+        let (part, typed) = (self.part.get_untracked(), self.typed.get_untracked());
+        let mut changed = false;
+        if part || !typed.is_empty() {
+            self.grid.update(|g| changed = g.enter(&typed));
+        }
+        self.clear_box();
+        changed
+    }
+
+    /// Drops what was typed: the cell shows what it held.
+    pub fn clear_box(&self) {
+        if self.part.get_untracked() {
+            self.part.set(false);
+        }
+        if !self.typed.with_untracked(String::is_empty) {
+            self.typed.set(String::new());
+        }
+        self.box_made.update(|n| *n += 1);
+    }
+}

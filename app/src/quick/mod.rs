@@ -22,6 +22,7 @@ pub mod archive;
 pub mod checks;
 pub mod differential;
 pub mod guided;
+pub mod measure;
 pub mod pathways;
 pub mod samples;
 mod session;
@@ -85,6 +86,12 @@ pub enum Item {
     Groups,
     Comparison,
     Cutoffs,
+    /// A table of measurements: what one row is, the control, what was
+    /// measured and its unit, differences or ratios.
+    OneRow,
+    Control,
+    Measured,
+    CompareAs,
 }
 
 /// A change to the card.
@@ -319,6 +326,9 @@ pub struct Quick {
     /// A figure saved from the Signal whose Remove is being asked in its
     /// row (`guided::signal_figures`).
     pub removing_figure: Option<String>,
+    /// The typed table open in the Guide, with its grid and result
+    /// (`measure`).
+    pub measure: Option<(String, measure::MeasureUi)>,
 }
 
 #[derive(Clone)]

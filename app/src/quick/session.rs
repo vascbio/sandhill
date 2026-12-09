@@ -588,6 +588,14 @@ impl Workbench {
                 marks: false,
             })
         });
+        // Tables typed in Sandhill (New Table…) live in `tables/`.
+        let typed = relinked.is_none().then(|| {
+            daemon.call::<Vec<DirEntry>>(Call::ListDir {
+                path: format!("{project}/{}", super::measure::TABLES),
+                sizes: false,
+                marks: false,
+            })
+        });
         let results = (matches!(mode, TableLoad::All)
             && known.iter().any(|t| t.file.starts_with("results/")))
         .then(|| {
@@ -624,6 +632,17 @@ impl Workbench {
                             .map(|e| format!("data/{}", e.name)),
                     ),
                     Err(err) => problems.push(format!("The data folder can't be read: {err:#}")),
+                }
+            }
+            if let Some(typed) = typed {
+                // No `tables/` folder yet is no problem.
+                if let Ok(entries) = typed.await {
+                    files.extend(
+                        entries
+                            .into_iter()
+                            .filter(|e| e.kind == EntryKind::File && is_table(&e.name))
+                            .map(|e| format!("{}/{}", super::measure::TABLES, e.name)),
+                    );
                 }
             }
             // GEO's source files stay in the project but aren't Explore
@@ -915,6 +934,10 @@ impl Workbench {
         if relinked {
             self.side.variables.refresh(self);
         }
+        // A typed table's result, worked out again in the new R.
+        if matches!(mode, TableLoad::All) {
+            self.measure_again();
+        }
         // A run that waited for R to start again goes first.
         if matches!(mode, TableLoad::All) && self.guided_resume() {
             return;
@@ -1038,9 +1061,21 @@ impl Workbench {
         untracked(|| self.guide_active())
     }
 
-    /// Shows a table (or a made one) in the Data Explorer.
+    /// Shows a table (or a made one) in the Data Explorer; a table typed in
+    /// Sandhill shows in the Guide instead, its grid there.
     pub fn quick_show(&self, session: String, name: String) {
         self.update_quick(|quick| select_source(quick, &name));
+        let typed = self
+            .with_quick_untracked(|q| {
+                q.card
+                    .tables
+                    .iter()
+                    .any(|t| t.name == name && t.measure.as_ref().is_some_and(|m| m.typed))
+            })
+            .unwrap_or(false);
+        if typed {
+            return;
+        }
         self.side.data.open(self, session, vec![name]);
     }
 
@@ -1053,8 +1088,21 @@ impl Workbench {
         self.side.data.open(self, session, vec![name]);
     }
 
-    /// The Guide's table capsules pick the table shown.
+    /// The Guide's table capsules pick the table shown. A table typed in
+    /// Sandhill shows in the Guide, its grid there.
     pub fn quick_pick(&self, name: String) {
+        let typed = self
+            .with_quick_untracked(|q| {
+                q.card
+                    .tables
+                    .iter()
+                    .any(|t| t.name == name && t.measure.as_ref().is_some_and(|m| m.typed))
+            })
+            .unwrap_or(false);
+        if typed {
+            self.update_quick(|quick| select_source(quick, &name));
+            return;
+        }
         let Some(Some(session)) = self.with_quick_untracked(|q| q.loaded_in.clone()) else {
             return;
         };
@@ -1443,11 +1491,21 @@ impl Workbench {
             readme: readme(&quick.card, &name),
             sheets,
         };
+        // A typed table's Compare Groups adds its methods paragraph
+        // (Script and Methods… says so).
+        let mut methods_text = methods(&quick.card);
+        if let Some((_, ui)) = &quick.measure
+            && let Some(outcome) = ui.outcome.get_untracked()
+        {
+            methods_text.push_str("\n\n");
+            methods_text.push_str(&super::measure::words::typographic(&outcome.result.methods));
+            methods_text.push('\n');
+        }
         // methods.txt first, so the workbook's run copies both to a kept
         // folder.
         let methods_written = daemon.call::<Value>(Call::WriteFile {
             path: format!("{project}/results/methods.txt"),
-            text: methods(&quick.card),
+            text: methods_text,
             expected_mtime_ms: None,
             base64: false,
             create: false,

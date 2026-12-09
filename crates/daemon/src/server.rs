@@ -456,6 +456,15 @@ impl Daemon {
                 self.guided_figure_export(session, project, step, figure, export)
                     .await?
             }
+            Call::QuickFigureExport {
+                session,
+                project,
+                request,
+                export,
+            } => {
+                self.quick_figure_export(session, project, request, export)
+                    .await?
+            }
             Call::GuidedFigureKeep {
                 project,
                 step,

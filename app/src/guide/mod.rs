@@ -418,6 +418,8 @@ fn header(wb: &Workbench) -> View {
                 )
             } else if q.record == GuideRecord::Analysis {
                 ("Guide".to_string(), Vec::new())
+            } else if let Some(facts) = measure_header(q, &wb.host) {
+                (facts, Vec::new())
             } else {
                 let (facts, files) = explored_header(q);
                 (facts, files.into_iter().map(|f| ("table", f)).collect())
@@ -468,6 +470,40 @@ fn header(wb: &Workbench) -> View {
                 .flex_shrink(1.0)
                 .child(chips),
         )
+}
+
+/// A typed table's header (the drawings' "Explore a Table · measurements
+/// by group · 3 groups, 5 rows · on This Mac").
+fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
+    let table = crate::quick::view::shown_table(q)?;
+    let m = table.measure.as_ref().filter(|m| m.typed)?;
+    let device = if host == sandhill_link::LOCAL {
+        "This Mac".to_string()
+    } else {
+        host.to_string()
+    };
+    let rows = q
+        .measure
+        .as_ref()
+        .filter(|(name, _)| *name == table.name)
+        .map_or(0, |(_, ui)| ui.grid.with_untracked(|g| g.used_rows().len()));
+    let groups = m.groups.value.len();
+    if groups == 0 {
+        return Some(format!("Explore a Table · a new table · on {device}"));
+    }
+    let experiments = m
+        .one_row_is
+        .as_ref()
+        .and_then(sandhill_proto::Known::usable)
+        .is_some_and(|k| *k == sandhill_proto::OneRowIs::Experiment);
+    let rows = crate::quick::measure::words::plural(
+        rows,
+        if experiments { "experiment" } else { "row" },
+        if experiments { "experiments" } else { "rows" },
+    );
+    Some(format!(
+        "Explore a Table · measurements by group · {groups} groups, {rows} · on {device}"
+    ))
 }
 
 /// An explored table's header: "Explore a table · 2 files" and the files

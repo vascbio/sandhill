@@ -313,6 +313,7 @@ impl Workbench {
                 file: file.to_string(),
                 note,
                 size: (f64::from(w) / dpi, f64::from(h) / dpi),
+                explore: None,
             })
         })
         .flatten()

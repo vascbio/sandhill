@@ -111,6 +111,38 @@ fn padded(body: View) -> View {
 fn body(wb: &Workbench, q: &Quick, narrow: bool) -> AnyElement {
     let p = gp();
     let facts = facts_column(wb, q);
+    // A table typed in Sandhill: its page (the grid, Compare Groups and
+    // the notes, with its footer) in place of what can be made.
+    let width = wb.layout.window.get_untracked().0;
+    let editor = wb.layout.widths(width).1;
+    let beside =
+        crate::quick::guided::view::notes_beside(editor - GUIDE_FACTS - 2.0 * look::PANE_PAD_X);
+    if let Some(page) = wb.measure_page(q, beside && !narrow) {
+        if narrow {
+            return view()
+                .flex_1()
+                .min_h(px(0.0))
+                .child(scroll().max_h(percentage(0.4)).child(padded(facts)))
+                .child(page)
+                .into_element();
+        }
+        return view()
+            .flex_row()
+            .flex_1()
+            .min_h(px(0.0))
+            .items_stretch()
+            .child(
+                scroll()
+                    .flex_shrink_0()
+                    .w(px(GUIDE_FACTS))
+                    .bg(p.chrome)
+                    .border_r(px(1.0))
+                    .border_r_color(p.glass_edge)
+                    .child(padded(facts)),
+            )
+            .child(page)
+            .into_element();
+    }
     let make = make_column(wb, q);
     if narrow {
         return scroll_column()
@@ -141,15 +173,31 @@ fn body(wb: &Workbench, q: &Quick, narrow: bool) -> AnyElement {
 fn facts_column(wb: &Workbench, q: &Quick) -> View {
     let p = gp();
     let ready = q.loaded_in.is_some() && q.busy.is_none();
-    let mut actions = view().flex_row().flex_wrap().gap(px(look::GAP_8)).child({
-        let wb = wb.clone();
-        small_button(
-            "Add Table…",
-            Kind::Plain,
-            q.busy.is_none() && q.archive_picker.is_none(),
-            move || wb.quick_choose_tables(),
-        )
-    });
+    let mut actions = view()
+        .flex_row()
+        .flex_wrap()
+        .gap(px(look::GAP_8))
+        .child({
+            // A table typed or pasted in Sandhill (statistics and graphs,
+            // phase 1).
+            let wb = wb.clone();
+            small_button(
+                "New Table…",
+                Kind::Plain,
+                q.busy.is_none() && q.archive_picker.is_none(),
+                move || wb.quick_new_table(),
+            )
+            .test_id("quick-new-table")
+        })
+        .child({
+            let wb = wb.clone();
+            small_button(
+                "Add Table…",
+                Kind::Plain,
+                q.busy.is_none() && q.archive_picker.is_none(),
+                move || wb.quick_choose_tables(),
+            )
+        });
     match (wb.quick_unkept(), wb.quick_folder()) {
         (true, _) => {
             let wb = wb.clone();
@@ -316,11 +364,17 @@ fn guide_tables(wb: &Workbench, q: &Quick) -> Option<View> {
     let mut tables = view().items_start().min_w(px(0.0)).gap(px(look::GAP_2));
     let mut any = false;
     for table in &q.card.tables {
-        if !q.tables.iter().any(|t| t.name == table.name) {
+        let typed = table.measure.as_ref().is_some_and(|m| m.typed);
+        if !typed && !q.tables.iter().any(|t| t.name == table.name) {
             continue;
         }
         any = true;
         let file = crate::panes::files::names::base_name(&table.file);
+        let file = if typed {
+            file.trim_end_matches(".tsv")
+        } else {
+            file
+        };
         let label = match &table.sheet {
             Some(sheet) => format!("{file} · {sheet}"),
             None => file.to_string(),

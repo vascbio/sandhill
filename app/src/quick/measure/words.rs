@@ -1,0 +1,1227 @@
+//! Every sentence the pages of a table of measurements show, from plain
+//! data (the words of `docs/design/ui/stats-graphs/build.py` and
+//! `phase1.py`, which Juanjose approved).
+
+use sandhill_daemon::quick::paste::{Bound, Reason};
+use sandhill_proto::{
+    CompareAs, CompareSpec, CompareWith, GroupComparison, GroupTest, MeasureFacts, OneRowIs,
+};
+
+use super::Outcome;
+use super::grid::{Grid, Mark, Pos};
+use super::guess::{self, ControlWhy};
+use super::spec::{Used, Waiting};
+
+/// A number in words up to ten ("three groups"), else in digits.
+pub fn number_word(n: usize) -> String {
+    const WORDS: [&str; 11] = [
+        "no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    ];
+    WORDS
+        .get(n)
+        .map_or_else(|| n.to_string(), |w| (*w).to_string())
+}
+
+/// [`number_word`] starting a sentence.
+pub fn number_word_cap(n: usize) -> String {
+    let w = number_word(n);
+    let mut c = w.chars();
+    match c.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + c.as_str(),
+        None => w,
+    }
+}
+
+/// `1 value`, `2 values`.
+pub fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// A number as the Guides write it: three significant digits, a real
+/// minus, thousands marked (`24.4`, `−0.7`, `1,250`).
+pub fn num(x: f64) -> String {
+    sig(x, 3)
+}
+
+/// A number to `digits` significant digits, as [`num`] writes it.
+pub fn sig(x: f64, digits: i32) -> String {
+    if !x.is_finite() {
+        return "NA".into();
+    }
+    if x == 0.0 {
+        return "0".into();
+    }
+    let magnitude = x.abs().log10().floor() as i32;
+    let decimals = (digits - 1 - magnitude).max(0) as usize;
+    let scale = 10f64.powi(digits - 1 - magnitude);
+    let rounded = (x * scale).round() / scale;
+    let mut text = format!("{:.*}", decimals, rounded.abs());
+    if text.contains('.') {
+        text = text.trim_end_matches('0').trim_end_matches('.').to_string();
+    }
+    let (whole, frac) = match text.split_once('.') {
+        Some((w, f)) => (w.to_string(), Some(f.to_string())),
+        None => (text.clone(), None),
+    };
+    let mut grouped = String::new();
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    let body = match frac {
+        Some(f) => format!("{grouped}.{f}"),
+        None => grouped,
+    };
+    if rounded < 0.0 {
+        format!("−{body}")
+    } else {
+        body
+    }
+}
+
+/// A p-value as the Guides write it: two decimals, more when small,
+/// "< 0.0001" below that.
+pub fn p_value(p: f64) -> String {
+    if !p.is_finite() {
+        "NA".into()
+    } else if p < 1e-4 {
+        "< 0.0001".into()
+    } else if p < 0.001 {
+        format!("{p:.4}")
+    } else if p < 0.01 {
+        format!("{p:.3}")
+    } else {
+        format!("{p:.2}")
+    }
+}
+
+/// "p < 0.0001" or "p = 0.08".
+pub fn p_words(p: f64) -> String {
+    if p.is_finite() && p < 1e-4 {
+        "p < 0.0001".into()
+    } else {
+        format!("p = {}", p_value(p))
+    }
+}
+
+/// R's words as the screen writes them: curly apostrophes and the
+/// en dashes of two people's names.
+pub fn typographic(text: &str) -> String {
+    text.replace('\'', "’")
+        .replace("Kruskal-Wallis", "Kruskal–Wallis")
+        .replace("Mann-Whitney", "Mann–Whitney")
+        .replace("Games-Howell", "Games–Howell")
+        .replace("Tukey-Kramer", "Tukey–Kramer")
+        .replace("Hodges-Lehmann", "Hodges–Lehmann")
+}
+
+/// "Exp 1", "Exp 1 and Exp 2", "Exp 1 to Exp 5".
+pub fn span(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [a, .., z] => format!("{a} to {z}"),
+    }
+}
+
+/// "a, b and c".
+pub fn list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// A cell named as the notes name it: "Exp 2, Vehicle".
+pub fn cell_name(grid: &Grid, pos: Pos) -> String {
+    let group = grid
+        .groups
+        .get(pos.col.wrapping_sub(1))
+        .cloned()
+        .unwrap_or_default();
+    format!("{}, {group}", grid.row_name(pos.row - 1))
+}
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// What a marked cell's note says, with what to do (`p1-paste`).
+pub fn mark_note(at: &str, text: &str, mark: &Mark) -> String {
+    let not = format!("{at}: “{text}” is not a number.");
+    match mark {
+        Mark::Text => format!("{not} Type one, or Leave Out… with the reason."),
+        Mark::Reason(Reason::NotDetermined) => {
+            format!("{not} Type one, or Leave Out… with the reason.")
+        }
+        Mark::Reason(Reason::Limit { bound, .. }) => {
+            let side = match bound {
+                Bound::Below | Bound::AtMost => "below",
+                Bound::Above | Bound::AtLeast => "above",
+            };
+            format!(
+                "{not} It may mean {side} what the kit can measure. Type the value to use, or Leave Out… with the reason."
+            )
+        }
+        Mark::Reason(Reason::Date { day, month }) => match (day, month) {
+            (Some(d), Some(m)) if (1..=12).contains(m) => format!(
+                "{at}: Excel turned this into a date ({d} {}). If it was {d}.{m}, type {d}.{m}.",
+                MONTHS[usize::from(*m) - 1]
+            ),
+            _ => format!("{at}: Excel turned this into a date. Type the number it was."),
+        },
+        Mark::Reason(Reason::SeveralNumbers(values)) => {
+            let shown: Vec<String> = values.iter().map(|v| num_as_written(*v)).collect();
+            format!(
+                "{at}: {} numbers in one cell ({}). If they are repeats of one sample, type their mean; if they are {} experiments, give each a row.",
+                number_word(values.len()),
+                list(&shown),
+                number_word(values.len())
+            )
+        }
+        Mark::Reason(Reason::DecimalMark {
+            with_comma,
+            with_point: Some(point),
+        }) => format!(
+            "{at}: “{text}” could be {} or {}. Type the number it is.",
+            num_as_written(*point),
+            num_as_written(*with_comma)
+        ),
+        Mark::Reason(Reason::DecimalMark { with_comma, .. }) => format!(
+            "{at}: “{text}” has a comma for decimals where the rest of the table has a dot. If it is {}, type {}.",
+            num_as_written(*with_comma),
+            num_as_written(*with_comma)
+        ),
+    }
+}
+
+/// A number as typed, without rounding: 30.2, 1250, 1.25.
+fn num_as_written(v: f64) -> String {
+    format!("{v}")
+}
+
+/// Who the control is and why, for the notes.
+pub fn control_note(facts: &MeasureFacts, groups: &[String], with_change: bool) -> Option<String> {
+    let control = super::spec::control(facts, groups)?;
+    let told = facts
+        .control
+        .as_ref()
+        .is_some_and(|c| c.from == sandhill_proto::QuickFrom::Told && c.value == control);
+    let why = if told {
+        "you said so".to_string()
+    } else {
+        match guess::control(groups) {
+            Some((_, ControlWhy::Named)) => "its name says so".into(),
+            _ => "it is the first column".into(),
+        }
+    };
+    let verb = if told { "is" } else { "is taken as" };
+    Some(format!(
+        "{control} {verb} the group the others are compared with: {why}.{}",
+        if with_change && !told {
+            " Change it in What we know."
+        } else {
+            ""
+        }
+    ))
+}
+
+/// What the card says the control's origin is: "found in the table: the
+/// first column", "found in the table: its name", "you said".
+pub fn control_from(facts: &MeasureFacts, groups: &[String]) -> &'static str {
+    match &facts.control {
+        Some(c) if c.from == sandhill_proto::QuickFrom::Told => "you said",
+        _ => match guess::control(groups) {
+            Some((_, ControlWhy::Named)) => "found in the table: its name",
+            _ => "found in the table: the first column",
+        },
+    }
+}
+
+/// The first line of Your numbers.
+pub fn numbers_prose(facts: &MeasureFacts, grid: &Grid, marks: usize) -> String {
+    let used = Used::of(facts, grid);
+    let k = used.groups.len();
+    let rows = grid.used_rows();
+    let names: Vec<String> = rows
+        .iter()
+        .filter(|&&r| !grid.names[r].is_empty())
+        .map(|&r| grid.names[r].clone())
+        .collect();
+    let pasted = if grid.pasted {
+        " pasted from Excel"
+    } else {
+        ""
+    };
+    let columns = format!("{} with a name over each", plural(k, "column", "columns"));
+    let row_words = if names.len() == rows.len() && !rows.is_empty() {
+        if guess::one_row(&grid.names) == OneRowIs::Repeat {
+            format!(
+                "{} named {}",
+                plural(rows.len(), "row", "rows"),
+                span(&names)
+            )
+        } else {
+            format!(
+                "{} with a name before each",
+                plural(rows.len(), "row", "rows")
+            )
+        }
+    } else {
+        plural(rows.len(), "row", "rows")
+    };
+    if marks > 0 {
+        let numbers = grid.numbers();
+        return format!(
+            "{} cells{pasted}: {columns}, {row_words}. {numbers} {} numbers; {marks} {} not, and Sandhill does not guess what they mean. Each is marked here and said in the notes.",
+            grid.filled(),
+            if numbers == 1 { "is" } else { "are" },
+            if marks == 1 { "is" } else { "are" },
+        );
+    }
+    let experiments = facts
+        .one_row_is
+        .as_ref()
+        .is_some_and(|k| k.usable() == Some(&OneRowIs::Experiment));
+    let gaps = used.gaps(grid);
+    if experiments && !gaps.is_empty() {
+        let said: Vec<String> = gaps
+            .iter()
+            .map(|(r, lacks)| format!("{} has none for {}", grid.row_name(*r), list(lacks)))
+            .collect();
+        return format!("{} numbers: {}.", used.count(), said.join("; "));
+    }
+    let tail = if guess::one_row(&grid.names) == OneRowIs::Repeat {
+        ""
+    } else {
+        " Click a cell to change it; every change can be undone."
+    };
+    format!(
+        "{}{pasted}: {columns}, {row_words}.{tail}",
+        plural(grid.numbers(), "number", "numbers")
+    )
+}
+
+/// How many values each group has: "Every group has 5 values" or "The
+/// groups have 5, 4 and 5 values".
+pub fn sizes(used: &Used) -> String {
+    let n: Vec<usize> = used.groups.iter().map(|(_, _, v)| v.len()).collect();
+    match n.first() {
+        Some(&first) if n.iter().all(|&x| x == first) => {
+            format!("Every group has {}", plural(first, "value", "values"))
+        }
+        _ => format!(
+            "The groups have {} values",
+            list(&n.iter().map(usize::to_string).collect::<Vec<_>>())
+        ),
+    }
+}
+
+/// The footer's line while Compare Groups waits.
+pub fn waiting_footer(w: &Waiting) -> String {
+    match w {
+        Waiting::Empty => "Nothing to test yet: the table is empty.".into(),
+        Waiting::Unnamed(col) => format!("Name the group over column {col}."),
+        Waiting::SameName(name) => format!("Two groups are named {name}: give each its own name."),
+        Waiting::OneGroup => "Compare Groups needs numbers in two groups or more.".into(),
+        Waiting::Marks(n) => format!(
+            "{} not numbers yet. Compare Groups waits for {}.",
+            plural(*n, "cell is", "cells are"),
+            if *n == 1 { "it" } else { "them" }
+        ),
+        Waiting::OneRow => "Waiting for one answer: what one row is.".into(),
+        Waiting::Repeats(n) => {
+            format!("Can’t test: each group is one sample measured {n} times.")
+        }
+        Waiting::SameRow(name) => {
+            format!("Two rows are named {name}: give each experiment its own name.")
+        }
+        Waiting::NotPositive(row, group, v) => format!(
+            "Ratios need every value above zero: {row}, {group} is {}.",
+            num(*v)
+        ),
+        Waiting::Few(group) => {
+            format!("{group} has fewer than two values: a group needs two to be tested.")
+        }
+    }
+}
+
+/// The question "What is one row?": each answer's words, for a table of
+/// `values` values in `rows` rows, `picked` the answer picked or guessed.
+pub fn one_row_answer(
+    answer: OneRowIs,
+    groups: &[String],
+    values: usize,
+    rows: usize,
+    picked: bool,
+    told: bool,
+) -> (&'static str, String) {
+    match answer {
+        OneRowIs::Sample => (
+            "A separate sample each time",
+            format!(
+                "Row 1 of {} has nothing to do with row 1 of {}: different animals, people or cultures. {}.",
+                groups.first().map_or("one group", String::as_str),
+                groups.get(1).map_or("another", String::as_str),
+                plural(values, "sample", "samples")
+            ),
+        ),
+        OneRowIs::Experiment => (
+            "One experiment, with every group in it",
+            format!(
+                "Each row was done together on one day, or comes from one person.{} {}.",
+                if picked && !told {
+                    " The test then compares the groups inside each row."
+                } else {
+                    ""
+                },
+                plural(rows, "experiment", "experiments")
+            ),
+        ),
+        OneRowIs::Repeat => (
+            "Repeats of one sample",
+            if picked && told {
+                "The rows are wells or fields of the same culture. They are averaged first and count as one value.".into()
+            } else {
+                "The rows are wells or fields of the same culture. They are averaged first and count as one value; more experiments are needed before any test.".into()
+            },
+        ),
+    }
+}
+
+/// Why Sandhill guessed what it did, under the question.
+pub fn one_row_why(guess: OneRowIs, names: &[String]) -> String {
+    let named: Vec<String> = names.iter().filter(|n| !n.is_empty()).cloned().collect();
+    match guess {
+        OneRowIs::Experiment => format!(
+            "Sandhill guesses the second because the rows are named {}.",
+            span(&named)
+        ),
+        OneRowIs::Repeat => format!(
+            "Sandhill guesses the third because the rows are named {}.",
+            span(&named)
+        ),
+        OneRowIs::Sample => {
+            "Sandhill guesses the first because nothing in the rows’ names says otherwise.".into()
+        }
+    }
+}
+
+/// The stop under the question when the rows are only repeats.
+pub fn repeats_stop(n: usize) -> (&'static str, String) {
+    (
+        "Nothing can be tested",
+        format!(
+            "Each group is then one sample measured {n} times: there is no second sample to tell a difference between groups from a difference between cultures. More experiments are needed (other days, other cultures), each as a row of its own, not another test."
+        ),
+    )
+}
+
+/// The warning that the rows are repeats only.
+pub fn repeats_warning(n: usize, names: &[String]) -> String {
+    format!(
+        "Each group is one sample: its {n} {} are averaged into one value, and one value in a group cannot be tested.",
+        guess::repeats_word(names)
+    )
+}
+
+/// What to look at when the rows are repeats only.
+pub fn repeats_look(names: &[String], guessed: bool) -> String {
+    let named: Vec<String> = names.iter().filter(|n| !n.is_empty()).cloned().collect();
+    let word = guess::repeats_word(names);
+    if guessed {
+        format!(
+            "the rows’ names. Sandhill guessed repeats because they are named {}. If the {word} came from different days or cultures, they are experiments: pick the second answer.",
+            span(&named)
+        )
+    } else {
+        format!(
+            "the rows’ names. If the {word} came from different days or cultures, they are experiments: pick the second answer."
+        )
+    }
+}
+
+/// The gap's box and warning (`p1-gap`): the row, what it lacks, and how
+/// many experiments are tested of how many.
+pub fn gap_box(row: &str, lacks: &[String], tested: usize) -> (String, String) {
+    (
+        format!("{row} lacks {}", list(lacks)),
+        format!(
+            "The test compares the groups inside each experiment, so it uses the {tested} experiments that have every group. {row} still shows in the figure, and the methods say it was left out of the test and why."
+        ),
+    )
+}
+
+pub fn gap_warning(row: &str, lacks: &[String], tested: usize, all: usize) -> String {
+    format!(
+        "{row} has no value for {}, so {tested} experiments are tested, not {all}. Type the value if it exists.",
+        list(lacks)
+    )
+}
+
+/// The value's name and unit, as the card shows them.
+pub fn values_label(facts: &MeasureFacts) -> Option<String> {
+    let name = facts.values_name.as_ref()?.value.clone();
+    Some(match facts.unit.as_deref().filter(|u| !u.is_empty()) {
+        Some(unit) => format!("{name}, {unit}"),
+        None => name,
+    })
+}
+
+// ---- The result ---------------------------------------------------------------
+
+/// The result's first line: what is compared, and what a group is.
+pub fn result_prose(spec: &CompareSpec, outcome: &Outcome) -> String {
+    let what = match spec.compare {
+        CompareWith::Control => format!(
+            "Each group with {}",
+            spec.control
+                .as_deref()
+                .or(spec.groups.first().map(String::as_str))
+                .unwrap_or("the first")
+        ),
+        CompareWith::EveryPair => "Every pair of groups".into(),
+        CompareWith::Pairs => "The chosen pairs".into(),
+    };
+    let n: Vec<usize> = outcome.groups.iter().map(|g| g.n).collect();
+    let size = match n.first() {
+        Some(&first) if n.iter().all(|&x| x == first) => {
+            format!("a group is {}", plural(first, "value", "values"))
+        }
+        _ => format!(
+            "the groups have {} values",
+            list(&n.iter().map(usize::to_string).collect::<Vec<_>>())
+        ),
+    };
+    match spec.one_row_is {
+        OneRowIs::Experiment => {
+            format!("{what}, inside each experiment. One row is one experiment, so {size}.")
+        }
+        OneRowIs::Sample => format!("{what}. One row is a separate sample, so {size}."),
+        OneRowIs::Repeat => {
+            format!("{what}. The repeats of each sample are averaged first, so {size}.")
+        }
+    }
+}
+
+/// The test line's word after the test's name.
+pub fn values_as(spec: &CompareSpec) -> &'static str {
+    match spec.compare_as {
+        CompareAs::Differences => "on the values as measured",
+        CompareAs::Ratios => "on the values as ratios (doublings)",
+    }
+}
+
+/// A correction's name in the comparisons table's p column.
+pub fn correction_short(correction: &str) -> Option<&'static str> {
+    Some(match correction {
+        "dunnett" => "Dunnett’s",
+        "tukey" => "Tukey’s",
+        "holm" => "Holm’s",
+        "bonferroni" => "Bonferroni’s",
+        "sidak" => "Šidák’s",
+        "games_howell" => "Games–Howell",
+        "dunnett_t3" => "Dunnett’s T3",
+        _ => return None,
+    })
+}
+
+/// A correction's name starting a sentence.
+fn correction_long(correction: &str) -> Option<&'static str> {
+    Some(match correction {
+        "dunnett" => "Dunnett’s test",
+        "tukey" => "Tukey’s test",
+        "holm" => "Holm’s adjustment",
+        "bonferroni" => "Bonferroni’s adjustment",
+        "sidak" => "Šidák’s adjustment",
+        "games_howell" => "The Games–Howell test",
+        "dunnett_t3" => "Dunnett’s T3 test",
+        _ => return None,
+    })
+}
+
+/// The comparisons table's headers.
+pub fn comparison_headers(spec: &CompareSpec, outcome: &Outcome) -> [String; 4] {
+    let ranks = outcome
+        .result
+        .comparisons
+        .iter()
+        .any(|c| matches!(c.test.as_str(), "Dunn's z" | "rank sums within experiments"));
+    let estimate = if ranks {
+        "Difference in mean rank".to_string()
+    } else if spec.compare_as == CompareAs::Ratios {
+        "Ratio".to_string()
+    } else {
+        match spec.unit.as_deref().filter(|u| !u.is_empty()) {
+            Some(unit) => format!("Difference ({unit})"),
+            None => "Difference".to_string(),
+        }
+    };
+    let p = outcome
+        .result
+        .comparisons
+        .first()
+        .and_then(|c| correction_short(&c.correction))
+        .map_or("p".to_string(), |c| format!("p ({c})"));
+    ["Comparison".into(), estimate, "95% interval".into(), p]
+}
+
+/// One row of the comparisons table.
+pub fn comparison_row(spec: &CompareSpec, c: &GroupComparison) -> [String; 4] {
+    let ratios = spec.compare_as == CompareAs::Ratios;
+    let estimate = match c.estimate {
+        Some(e) if ratios => format!("{} times", num(e)),
+        Some(e) if e > 0.0 => format!("+{}", num(e)),
+        Some(e) => num(e),
+        None => "—".into(),
+    };
+    let interval = match (c.ci_low, c.ci_high) {
+        (Some(lo), Some(hi)) => format!("{} to {}", num(lo), num(hi)),
+        _ => "—".into(),
+    };
+    let p = c.p_adjusted.or(c.p).map_or("—".into(), p_value);
+    [
+        format!("{} with {}", c.group, c.against),
+        estimate,
+        interval,
+        p,
+    ]
+}
+
+/// The line over the comparisons: the overall test, "Among the three groups…".
+pub fn overall(outcome: &Outcome) -> String {
+    let k = outcome.groups.len();
+    typographic(&outcome.result.overall).replace(
+        &format!("Among the {k} groups:"),
+        &format!("Among the {} groups:", number_word(k)),
+    )
+}
+
+/// A warning's text as the notes show it: the spread warning written out
+/// with the unit and, when every value is above zero, what ratios would
+/// do (`p1-results`); the others as R says them.
+pub fn warning_text(
+    kind: &str,
+    text: &str,
+    spec: &CompareSpec,
+    outcome: &Outcome,
+    ratios_alike: Option<&[f64]>,
+) -> String {
+    match (kind, &outcome.result.spread) {
+        ("spread", Some(s)) => {
+            let sd = |g: &str| {
+                outcome
+                    .groups
+                    .iter()
+                    .find(|x| x.group == g)
+                    .and_then(|x| x.sd)
+                    .unwrap_or(f64::NAN)
+            };
+            let unit = match (spec.compare_as, spec.unit.as_deref()) {
+                (CompareAs::Ratios, _) => " doublings".to_string(),
+                (_, Some(u)) if !u.is_empty() => format!(" {u}"),
+                _ => String::new(),
+            };
+            let n: Vec<usize> = outcome
+                .groups
+                .iter()
+                .filter(|g| g.sd.is_some_and(|sd| sd > 0.0))
+                .map(|g| g.n)
+                .collect();
+            let who = match n.first() {
+                Some(&first) if n.iter().all(|&x| x == first) => {
+                    format!("{} groups of {first}", number_word_cap(n.len()))
+                }
+                _ => "Groups of these sizes".into(),
+            };
+            let mut out = format!(
+                "The groups do not vary alike: {}’s values spread {:.1} times wider than {}’s (SD {} against {}{unit}). {who} that truly vary alike spread more than {:.1} times apart only 1 time in 20, and this test assumes one spread for all.",
+                s.largest,
+                s.sd_ratio,
+                s.smallest,
+                sig(sd(&s.largest), 2),
+                sig(sd(&s.smallest), 2),
+                s.sd_limit
+            );
+            if let Some(doublings) = ratios_alike {
+                let each: Vec<String> = doublings.iter().map(|d| format!("{d:.2}")).collect();
+                out.push_str(&format!(
+                    " Values that differ by multiplying do this: as ratios the {} spreads are alike ({} doublings).",
+                    number_word(each.len()),
+                    list(&each)
+                ));
+            }
+            out
+        }
+        ("gap", _) => typographic(text).replace(": so ", ", so "),
+        _ => typographic(text),
+    }
+}
+
+/// A warning's few words for the footer.
+pub fn warning_short(kind: &str, outcome: &Outcome) -> String {
+    match kind {
+        "spread" => "the groups do not vary alike".into(),
+        "gap" => {
+            let tested = outcome.groups.first().map_or(0, |g| g.n);
+            match outcome.left_out_blocks.as_slice() {
+                [one] => format!(
+                    "{} lacks a value, so {tested} experiments are tested",
+                    one.block
+                ),
+                _ => format!("some experiments lack a value, so {tested} are tested"),
+            }
+        }
+        "two" => "a group has only two values".into(),
+        "flat" => "a group has no spread".into(),
+        "far" => "a value is far from the rest".into(),
+        _ => "see the notes".into(),
+    }
+}
+
+/// The footer of a result: the comparisons, then the warnings in short.
+pub fn result_footer(
+    spec: &CompareSpec,
+    outcome: &Outcome,
+    warnings: &[(String, String)],
+) -> String {
+    let m = outcome.result.comparisons.len();
+    let what = match (spec.compare, outcome.result.comparisons.as_slice()) {
+        (_, [one]) => format!("1 comparison: {} with {}.", one.group, one.against),
+        (CompareWith::Control, _) => format!(
+            "{} with {}.",
+            plural(m, "comparison", "comparisons"),
+            spec.control.as_deref().unwrap_or("the control")
+        ),
+        (CompareWith::EveryPair, _) => {
+            format!("{}: every pair.", plural(m, "comparison", "comparisons"))
+        }
+        (CompareWith::Pairs, _) => format!(
+            "{}: the chosen pairs.",
+            plural(m, "comparison", "comparisons")
+        ),
+    };
+    if warnings.is_empty() {
+        return what;
+    }
+    let shorts: Vec<String> = warnings.iter().map(|(_, short)| short.clone()).collect();
+    format!(
+        "{what} {}: {}.",
+        plural(warnings.len(), "warning", "warnings"),
+        shorts.join("; ")
+    )
+}
+
+/// The checks that passed, in the notes under the warnings (`p1-results`).
+pub fn result_ok_lines(spec: &CompareSpec, outcome: &Outcome, left_out: &[String]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let n_most = outcome.groups.iter().map(|g| g.n).max().unwrap_or(0);
+    match spec.one_row_is {
+        OneRowIs::Experiment => {
+            let tested = outcome.groups.first().map_or(0, |g| g.n);
+            lines.push(if outcome.left_out_blocks.is_empty() {
+                format!(
+                    "{tested} experiments, every group in each: the test compares the groups inside each experiment, so a high day and a low day do not count as noise."
+                )
+            } else {
+                format!(
+                    "{tested} experiments with every group: the test compares the groups inside each experiment, so a high day and a low day do not count as noise."
+                )
+            });
+        }
+        OneRowIs::Sample | OneRowIs::Repeat => {
+            let total: usize = outcome.groups.iter().map(|g| g.n).sum();
+            lines.push(format!(
+                "{total} values, each a separate sample: the groups share nothing, so each counts once."
+            ));
+        }
+    }
+    let m = outcome.result.comparisons.len();
+    let correction = outcome
+        .result
+        .comparisons
+        .first()
+        .and_then(|c| correction_long(&c.correction));
+    match (m, correction) {
+        (1, _) => lines.push(format!(
+            "1 comparison: {}, so no correction is needed.",
+            outcome
+                .result
+                .comparisons
+                .first()
+                .map_or(String::new(), |c| format!("{} with {}", c.group, c.against))
+        )),
+        (m, Some(correction)) if m > 1 => {
+            let whom = match spec.compare {
+                CompareWith::Control => format!(
+                    "{} with {}",
+                    if m == 2 { "both" } else { "all" },
+                    spec.control.as_deref().unwrap_or("the control")
+                ),
+                CompareWith::EveryPair => "every pair".into(),
+                CompareWith::Pairs => "the chosen pairs".into(),
+            };
+            lines.push(format!(
+                "{m} comparisons, {whom}. {correction} keeps the chance of any false alarm at 5% across the {}.",
+                number_word(m)
+            ));
+        }
+        _ => {}
+    }
+    if n_most < 8 {
+        lines.push(format!(
+            "{n_most} values in a group are too few for a test of their shape to tell anything; the dots show no value far from the rest."
+        ));
+    } else {
+        lines.push(format!(
+            "{n_most} values in a group: look at the dots for their shape. Sandhill does not pick the test by a test of shape."
+        ));
+    }
+    lines.push(match left_out {
+        [] => "No value left out.".into(),
+        list_ => format!(
+            "{} left out: {}.",
+            plural(list_.len(), "value", "values"),
+            list_.join("; ")
+        ),
+    });
+    lines
+}
+
+/// What to look at in a result.
+pub fn result_look(spec: &CompareSpec, outcome: &Outcome, grid: &Grid, warned: bool) -> String {
+    if spec.one_row_is == OneRowIs::Experiment && spec.options.join {
+        // A comparison every experiment agrees on that the test does not.
+        for c in &outcome.result.comparisons {
+            let p = c.p_adjusted.or(c.p).unwrap_or(0.0);
+            if p < 0.05 {
+                continue;
+            }
+            let (Some(gc), Some(ac)) = (
+                grid.groups.iter().position(|g| *g == c.group),
+                grid.groups.iter().position(|g| *g == c.against),
+            ) else {
+                continue;
+            };
+            let pairs: Vec<(f64, f64)> = (0..grid.rows())
+                .filter_map(|r| Some((grid.cells[r][gc].number()?, grid.cells[r][ac].number()?)))
+                .collect();
+            if pairs.len() < 2 {
+                continue;
+            }
+            let above = pairs.iter().all(|(g, a)| g > a);
+            let below = pairs.iter().all(|(g, a)| g < a);
+            if above || below {
+                return format!(
+                    "the grey lines. Each joins one experiment: {} is {} {} in all {}, yet p is {}. When every experiment agrees and the test does not, {}",
+                    c.group,
+                    if above { "above" } else { "below" },
+                    c.against,
+                    number_word(pairs.len()),
+                    p_value(p),
+                    if warned {
+                        "look at the warning above."
+                    } else {
+                        "the experiments are too few, or vary too much, for the test to tell."
+                    }
+                );
+            }
+        }
+        return "the grey lines. Each joins one experiment: lines that run the same way in every experiment are what this test looks for.".into();
+    }
+    let bar = match spec.options.bar.as_str() {
+        "sd" => "the SD",
+        "sem" => "the SEM",
+        _ => "its 95% interval",
+    };
+    format!("the dots. Each is one value; the line is the mean and the bar {bar}.")
+}
+
+/// A value far from the rest of its group, for the notes: more than 3.5
+/// times the group's median distance (scaled as an SD) from its median.
+/// Pointed at, never left out by Sandhill.
+pub fn far_values(used: &Used, grid: &Grid) -> Vec<String> {
+    let median = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        let n = v.len();
+        if n % 2 == 1 {
+            v[n / 2]
+        } else {
+            (v[n / 2 - 1] + v[n / 2]) / 2.0
+        }
+    };
+    let mut out = Vec::new();
+    for (_, g, values) in &used.groups {
+        if values.len() < 4 {
+            continue;
+        }
+        let m = median(values.iter().map(|(_, v)| *v).collect());
+        let mad = 1.4826 * median(values.iter().map(|(_, v)| (v - m).abs()).collect());
+        if mad <= 0.0 {
+            continue;
+        }
+        for (r, v) in values {
+            if (v - m).abs() > 3.5 * mad {
+                out.push(format!(
+                    "{}, {g} ({}) is far from the rest of its group. Check it in the table; a value is left out only with a reason (Leave Out…).",
+                    grid.row_name(*r),
+                    num(*v)
+                ));
+            }
+        }
+    }
+    out
+}
+
+// ---- Change… -----------------------------------------------------------------
+
+/// A test offered in Change…: what it is called and when to use it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Offer {
+    /// The test chosen with it (none: the design's own).
+    pub test: Option<GroupTest>,
+    pub title: String,
+    pub detail: String,
+}
+
+/// The normal distribution's upper tail.
+fn upper_tail(z: f64) -> f64 {
+    // Abramowitz and Stegun 7.1.26 for erfc, to about 1e-7.
+    let x = z / std::f64::consts::SQRT_2;
+    let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
+    let poly = t
+        * (0.254_829_592
+            + t * (-0.284_496_736
+                + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429))));
+    let erfc = poly * (-x * x).exp();
+    let erfc = if x >= 0.0 { erfc } else { 2.0 - erfc };
+    erfc / 2.0
+}
+
+/// The smallest p Friedman's rank sums can give a comparison with
+/// `blocks` experiments and `k` groups, after Holm's for `m` comparisons.
+pub fn friedman_smallest(blocks: usize, k: usize, m: usize) -> f64 {
+    if blocks == 0 || k < 2 {
+        return 1.0;
+    }
+    let se = ((k * (k + 1)) as f64 / (6.0 * blocks as f64)).sqrt();
+    let z = (k - 1) as f64 / se;
+    (2.0 * upper_tail(z) * m.max(1) as f64).min(1.0)
+}
+
+/// The smallest two-sided p of Mann–Whitney's test, `a` against `b` values.
+pub fn mann_whitney_smallest(a: usize, b: usize) -> f64 {
+    let mut ways = 1f64;
+    for i in 0..a.min(b) {
+        ways = ways * (a + b - i) as f64 / (i + 1) as f64;
+    }
+    (2.0 / ways).min(1.0)
+}
+
+/// What Change… shows for a design: the suggested test's name and its
+/// reasons, the other tests that fit, and those that do not with why.
+pub struct Choices {
+    pub suggested: String,
+    pub reasons: Vec<String>,
+    pub fit: Vec<Offer>,
+    pub misfit: Vec<Offer>,
+}
+
+/// Change…'s tests for `k` groups of the table, the rows' design, the
+/// comparisons and the scale asked for (`p1-choose`).
+#[allow(clippy::too_many_arguments)]
+pub fn choices(
+    k: usize,
+    one_row: OneRowIs,
+    compare: CompareWith,
+    compare_as: CompareAs,
+    control: &str,
+    values: usize,
+    rows: usize,
+    sizes: (usize, usize),
+    gap: bool,
+) -> Choices {
+    let matched = one_row == OneRowIs::Experiment;
+    let every = compare == CompareWith::EveryPair;
+    let m = if every {
+        k * (k - 1) / 2
+    } else {
+        k.saturating_sub(1)
+    };
+    let mut reasons = Vec::new();
+    let suggested;
+    if k == 2 {
+        suggested = if matched {
+            "The paired t-test"
+        } else {
+            "Welch’s t-test"
+        }
+        .to_string();
+        reasons.push("Two groups, so one t-test.".to_string());
+        reasons.push(if matched {
+            "One row is one experiment, so each group is compared inside its experiment (the pairs).".to_string()
+        } else {
+            "One row is a separate sample, so the two groups share nothing. Welch’s t-test does not assume they spread alike.".to_string()
+        });
+    } else {
+        suggested = format!(
+            "{}, then {}",
+            if matched {
+                "ANOVA with the experiment as a block"
+            } else {
+                "One-way ANOVA"
+            },
+            if every {
+                "Tukey’s test"
+            } else {
+                "Dunnett’s test"
+            }
+        );
+        reasons.push(format!(
+            "{} groups, so one test of all {} first (ANOVA), not {} t-tests.",
+            number_word_cap(k),
+            number_word(k),
+            number_word(m)
+        ));
+        reasons.push(if matched {
+            "One row is one experiment, so each group is compared inside its experiment (the block).".to_string()
+        } else {
+            "One row is a separate sample, so the groups share nothing.".to_string()
+        });
+        reasons.push(if every {
+            "Every pair: Tukey’s test (Tukey–Kramer when the groups differ in size), made for comparing every pair.".to_string()
+        } else {
+            format!(
+                "Each group with {control}: Dunnett’s test, made for comparing with one control. Its p is worked out exactly: the same on every run."
+            )
+        });
+    }
+    reasons.push(match compare_as {
+        CompareAs::Ratios => format!(
+            "As ratios: the values are compared as doublings (log2), and the answer is said as “times {control}”."
+        ),
+        CompareAs::Differences => {
+            "As measured: the answer is said as how much higher or lower a group is.".to_string()
+        }
+    });
+    let whom = if every {
+        "every pair".to_string()
+    } else {
+        format!("each group with {control}")
+    };
+    let mut fit = Vec::new();
+    let mut misfit = Vec::new();
+    if k == 2 {
+        if matched {
+            fit.push(Offer {
+                test: Some(GroupTest::Wilcoxon),
+                title: "Wilcoxon’s signed-rank test".into(),
+                detail: format!(
+                    "Uses only the signs and the order of the differences inside each experiment. It sees less: with {} the smallest p it can give is {}.",
+                    plural(rows, "experiment", "experiments"),
+                    p_value((2.0f64).powi(1 - rows as i32).min(1.0))
+                ),
+            });
+        } else {
+            fit.push(Offer {
+                test: Some(GroupTest::Student),
+                title: "Student’s t-test".into(),
+                detail: "Assumes the two groups spread alike. For groups measured the same way whose spreads are alike.".into(),
+            });
+            fit.push(Offer {
+                test: Some(GroupTest::MannWhitney),
+                title: "The Mann–Whitney test".into(),
+                detail: format!(
+                    "Uses only the order of the values. For values with a few far from the rest. It sees less: with {} against {} the smallest p it can give is {}.",
+                    sizes.0,
+                    sizes.1,
+                    p_value(mann_whitney_smallest(sizes.0, sizes.1))
+                ),
+            });
+        }
+        misfit.push(Offer {
+            test: None,
+            title: "ANOVA, Kruskal–Wallis, Friedman’s test".into(),
+            detail: "For three groups or more; this table has two.".into(),
+        });
+    } else {
+        if matched {
+            fit.push(Offer {
+                test: Some(GroupTest::Friedman),
+                title: format!("Friedman’s test, then {whom} by the ranks inside each experiment"),
+                detail: format!(
+                    "Uses only the order of the values inside each experiment. For values with a few far from the rest. It sees less: with {} the smallest p it can give a comparison is {}.",
+                    plural(rows, "experiment", "experiments"),
+                    format_small(friedman_smallest(rows, k, m))
+                ),
+            });
+            fit.push(Offer {
+                test: Some(GroupTest::Anova),
+                title: format!(
+                    "One-way ANOVA, then {}, without the experiments",
+                    if every { "Tukey’s test" } else { "Dunnett’s test" }
+                ),
+                detail: format!(
+                    "Treats the {values} values as {values} separate samples. A high day and a low day then count as noise, and real differences are harder to see."
+                ),
+            });
+        } else {
+            fit.push(Offer {
+                test: Some(GroupTest::WelchAnova),
+                title: format!(
+                    "Welch’s ANOVA, then {}",
+                    if every {
+                        "the Games–Howell test"
+                    } else {
+                        "Dunnett’s T3 test"
+                    }
+                ),
+                detail: "Does not assume the groups spread alike. For groups whose spreads differ."
+                    .into(),
+            });
+            fit.push(Offer {
+                test: Some(GroupTest::Kruskal),
+                title: format!("The Kruskal–Wallis test, then {whom} by Dunn’s test"),
+                detail: "Uses only the order of the values. For values with a few far from the rest. It sees less with few values in a group.".into(),
+            });
+        }
+        misfit.push(Offer {
+            test: None,
+            title: "Welch’s t-test, the paired t-test, Mann–Whitney".into(),
+            detail: format!("For two groups; this table has {}.", number_word(k)),
+        });
+        misfit.push(if every {
+            Offer {
+                test: None,
+                title: "Dunnett’s test".into(),
+                detail: format!(
+                    "For each group with one control; you asked for every pair. Pick Each group with {control} above to use it."
+                ),
+            }
+        } else {
+            Offer {
+                test: None,
+                title: "Tukey’s test (Tukey–Kramer when the groups differ in size)".into(),
+                detail: format!(
+                    "For every pair with every other; you asked for each group with {control}. Pick Every pair above to use it."
+                ),
+            }
+        });
+        if !matched {
+            misfit.push(Offer {
+                test: None,
+                title: "Friedman’s test".into(),
+                detail: "For one experiment in each row, with every group in it; here each row is a separate sample.".into(),
+            });
+        }
+    }
+    if matched {
+        misfit.push(Offer {
+            test: None,
+            title: "Every value with the experiment as a grouping (a mixed model)".into(),
+            detail: if gap {
+                "For when an experiment lacks a group. It needs R packages Sandhill does not install yet; until then the experiments with every group are tested.".into()
+            } else {
+                "For when an experiment lacks a group. It needs R packages Sandhill does not install yet; here every experiment has every group, so it would give the same answer as the suggested test.".into()
+            },
+        });
+    }
+    Choices {
+        suggested,
+        reasons,
+        fit,
+        misfit,
+    }
+}
+
+/// A small p for the words: one significant digit below 0.01 (0.003).
+fn format_small(p: f64) -> String {
+    if (0.0001..0.01).contains(&p) {
+        let digits = (-p.log10()).ceil() as usize;
+        format!("{p:.digits$}")
+    } else {
+        p_value(p)
+    }
+}
+
+/// How Sandhill chose, in Change…'s notes.
+pub fn how_chosen(k: usize, one_row: OneRowIs, control: &str) -> String {
+    format!(
+        "From four facts in What we know: how many groups ({k}), what one row is ({}), which group the others are compared with ({control}), and whether differences or ratios are asked for.",
+        match one_row {
+            OneRowIs::Experiment => "one experiment",
+            OneRowIs::Sample => "a separate sample",
+            OneRowIs::Repeat => "repeats of one sample",
+        }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_and_p_values_are_written_as_the_guides_write_them() {
+        assert_eq!(num(24.43), "24.4");
+        assert_eq!(num(-0.7), "−0.7");
+        assert_eq!(num(-0.712), "−0.712");
+        assert_eq!(num(0.4612), "0.461");
+        assert_eq!(num(1250.0), "1,250");
+        assert_eq!(num(7.0), "7");
+        assert_eq!(p_value(0.07699), "0.08");
+        assert_eq!(p_value(1.585e-5), "< 0.0001");
+        assert_eq!(p_value(0.0031), "0.003");
+        assert_eq!(p_words(0.0004), "p = 0.0004");
+        assert_eq!(number_word(3), "three");
+        assert_eq!(number_word(12), "12");
+        assert_eq!(span(&["Exp 1".into(), "Exp 5".into()]), "Exp 1 and Exp 5");
+    }
+
+    #[test]
+    fn friedmans_smallest_p_with_five_experiments_is_0_003() {
+        // Q1103: three groups, five experiments, two comparisons with Holm's.
+        assert_eq!(format_small(friedman_smallest(5, 3, 2)), "0.003");
+        assert!((mann_whitney_smallest(3, 3) - 0.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn marked_cells_say_what_to_do() {
+        let at = "Exp 2, Vehicle";
+        let limit = Mark::Reason(Reason::Limit {
+            bound: Bound::Below,
+            value: 0.5,
+        });
+        assert_eq!(
+            mark_note(at, "<0.5", &limit),
+            "Exp 2, Vehicle: “<0.5” is not a number. It may mean below what the kit can measure. Type the value to use, or Leave Out… with the reason."
+        );
+        let date = Mark::Reason(Reason::Date {
+            day: Some(10),
+            month: Some(3),
+        });
+        assert_eq!(
+            mark_note("Exp 4, R1881 + Enza", "10-Mar", &date),
+            "Exp 4, R1881 + Enza: Excel turned this into a date (10 March). If it was 10.3, type 10.3."
+        );
+        let two = Mark::Reason(Reason::SeveralNumbers(vec![30.2, 29.8]));
+        assert_eq!(
+            mark_note("Exp 5, R1881", "30.2 / 29.8", &two),
+            "Exp 5, R1881: two numbers in one cell (30.2 and 29.8). If they are repeats of one sample, type their mean; if they are two experiments, give each a row."
+        );
+    }
+}

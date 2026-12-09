@@ -480,11 +480,14 @@ sandhill_compare <- local({
     groups <- unlist(s$groups) %||% (if (isTRUE(s$row_names)) names(t)[-1L] else names(t))
     missing <- setdiff(groups, names(t))
     if (length(missing)) stop(sprintf("The table has no column %s.", paste(missing, collapse = ", ")))
+    # A cell left out with a reason may hold text ("n.d."): it is kept,
+    # marked unused, and never read as a number (Q1101).
+    out_rows <- function(g) unlist(lapply(s$left_out, function(o) if (identical(o$group, g)) o$row))
     long <- do.call(rbind, lapply(groups, function(g) {
       cells <- trimws(t[[g]])
       keep <- nzchar(cells)
       value <- suppressWarnings(as.numeric(cells[keep]))
-      bad <- which(!is.finite(value))
+      bad <- which(!is.finite(value) & !(names_col[keep] %in% out_rows(g)))
       if (length(bad)) stop(sprintf("%s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
                                     names_col[keep][bad[1L]], g, cells[keep][bad[1L]]))
       data.frame(row = names_col[keep], group = rep(g, sum(keep)), value = value, stringsAsFactors = FALSE)

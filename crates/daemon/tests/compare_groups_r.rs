@@ -158,6 +158,15 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
     friedman.test = Some(GroupTest::Friedman);
     friedman.figure = None;
     friedman.output = Some("results/stats/psa-friedman".into());
+    // The "n.d." left out with a reason (Q1101): the test runs without it.
+    let mut left_out = spec("tables/nd.tsv");
+    left_out.figure = None;
+    left_out.output = Some("results/stats/nd-left-out".into());
+    left_out.left_out = vec![sandhill_proto::LeftOut {
+        row: "Exp 3".into(),
+        group: "R1881 + Enza".into(),
+        reason: "below what the kit measures".into(),
+    }];
     let replies = run(
         rscript,
         folder,
@@ -167,6 +176,7 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
             request(repeats),
             request(spec("tables/nd.tsv")),
             request(friedman),
+            request(left_out),
         ],
     );
 
@@ -264,6 +274,24 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
     assert!(
         nd.contains("Exp 3, R1881 + Enza: “n.d.” is not a number"),
         "{nd}"
+    );
+    // Left out with a reason, it is kept in values.tsv, unused, and named
+    // in the methods; Exp 3 then lacks a group and is left out of the
+    // matched test.
+    let kept: GroupResult = serde_json::from_value(replies[5]["facts"].clone()).unwrap();
+    assert!(kept.can_test, "{:?}", replies[5]);
+    assert!(
+        kept.methods
+            .contains("Exp 3, R1881 + Enza (below what the kit measures)"),
+        "{}",
+        kept.methods
+    );
+    assert_eq!(replies[5]["facts"]["left_out_blocks"][0]["block"], "Exp 3");
+    let values =
+        std::fs::read_to_string(folder.join("results/stats/nd-left-out/values.tsv")).unwrap();
+    assert!(
+        values.contains("Exp 3\tR1881 + Enza\tNA\tFALSE\tbelow what the kit measures"),
+        "{values}"
     );
 
     // Q1103: Friedman's, then the rank sums within each experiment with

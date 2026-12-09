@@ -1,0 +1,232 @@
+//! Change… (`p1-choose`): what is compared and as what, the test
+//! Sandhill suggests with why, the other tests that fit with when to use
+//! each, and those that do not fit with why. Nothing changes until Use
+//! This Test.
+
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{CompareAs, CompareWith, Known, OneRowIs};
+
+use super::{Actions, PageData, choice, note, prose, tag, title};
+use crate::look;
+use crate::quick::guided::reads::view::footer_bar;
+use crate::quick::guided::view::{beside_notes, bold, column, t};
+use crate::quick::measure::spec::{self, Used};
+use crate::quick::measure::{ChooseDraft, MeasureUi, Panel, words};
+use crate::quick::view::{gp, line, pill, small_button};
+use crate::welcome::widgets::{Kind, Tip as _};
+
+/// The draft in Change…, if it is open.
+fn draft(ui: MeasureUi) -> Option<ChooseDraft> {
+    ui.panel.with(|p| match p {
+        Panel::Choose(d) => Some(*d),
+        _ => None,
+    })
+}
+
+fn set(ui: MeasureUi, change: impl Fn(&mut ChooseDraft)) {
+    ui.panel.update(|p| {
+        if let Panel::Choose(d) = p {
+            change(d);
+        }
+    });
+}
+
+pub(super) fn body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View {
+    let head = column()
+        .gap(px(look::GAP_4))
+        .child(title("Compare groups: the test"))
+        .child(prose(
+            "Sandhill picks the test from what the table is. Change an answer and the suggestion follows; the other tests that fit are under it, each with when to use it.",
+        ));
+    let bd = d.clone();
+    let results = view().child(dynamic(move || choices(&bd, ui)));
+    let nd = d.clone();
+    let notes = view().child(dynamic(move || {
+        let (k, control) = ui.grid.with(|g| {
+            let used = Used::of(&nd.facts, g);
+            let names = used.names();
+            (names.len(), spec::control(&nd.facts, &names).unwrap_or_default())
+        });
+        let one_row = nd
+            .facts
+            .one_row_is
+            .as_ref()
+            .and_then(Known::usable)
+            .copied()
+            .unwrap_or(OneRowIs::Sample);
+        column()
+            .gap(px(look::GAP_8))
+            .child(note("How Sandhill chose", words::how_chosen(k, one_row, &control)))
+            .child(note(
+                "Nothing to install",
+                "Every test here is R’s own or Sandhill’s, run in this session’s R.",
+            ))
+            .child(note(
+                "The words",
+                "ANOVA: one test of whether any group differs. Block: something that makes values go up and down together, such as the day. p: how often a difference this large would turn up if the treatments did nothing.",
+            ))
+    }));
+    beside_notes(d.beside, head, results, notes)
+}
+
+fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
+    let p = gp();
+    let draft = draft(ui)?;
+    let one_row = d
+        .facts
+        .one_row_is
+        .as_ref()
+        .and_then(Known::usable)
+        .copied()
+        .unwrap_or(OneRowIs::Sample);
+    let (names, values, rows, sizes, gap) = ui.grid.with(|g| {
+        let used = Used::of(&d.facts, g);
+        let n: Vec<usize> = used.groups.iter().map(|(_, _, v)| v.len()).collect();
+        (
+            used.names(),
+            used.count(),
+            used.complete_rows(g),
+            (
+                n.first().copied().unwrap_or(0),
+                n.get(1).copied().unwrap_or(0),
+            ),
+            !used.gaps(g).is_empty(),
+        )
+    });
+    let control = spec::control(&d.facts, &names).unwrap_or_default();
+    let c = words::choices(
+        names.len(),
+        one_row,
+        draft.compare,
+        draft.compare_as,
+        &control,
+        values,
+        rows,
+        sizes,
+        gap,
+    );
+    let label = |s: &str| line(s.to_string(), p.muted).w(px(140.0)).flex_none();
+    let compare = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .child(label("Compare"))
+        .child(pill(
+            &format!("Each group with {control}"),
+            draft.compare == CompareWith::Control,
+            move || set(ui, |d| d.compare = CompareWith::Control),
+        ))
+        .child(pill(
+            "Every pair",
+            draft.compare == CompareWith::EveryPair,
+            move || set(ui, |d| d.compare = CompareWith::EveryPair),
+        ))
+        .child(
+            view()
+                .px(px(look::GAP_8))
+                .child(t("Chosen pairs…").text_color(p.faint))
+                .tip("Choosing pairs comes later."),
+        );
+    let compare_as = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .child(label("As"))
+        .child(pill(
+            "Differences, as measured",
+            draft.compare_as == CompareAs::Differences,
+            move || set(ui, |d| d.compare_as = CompareAs::Differences),
+        ))
+        .child(pill(
+            "Ratios",
+            draft.compare_as == CompareAs::Ratios,
+            move || set(ui, |d| d.compare_as = CompareAs::Ratios),
+        ))
+        .child(
+            t("Ratios: “how many times higher”. For amounts, concentrations and intensities.")
+                .text_color(p.muted),
+        );
+    let suggested_on = draft.test.is_none();
+    let mut reasons = view().gap(px(look::GAP_2));
+    for r in &c.reasons {
+        reasons = reasons.child(
+            view()
+                .flex_row()
+                .gap(px(look::GAP_6))
+                .child(t("•").text_color(p.muted))
+                .child(t(r.clone()).flex_1().min_w(px(0.0)).text_color(p.muted)),
+        );
+    }
+    let suggested = view()
+        .gap(px(look::GAP_4))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border(px(if suggested_on { 1.0 } else { look::HAIRLINE }))
+        .border_color(if suggested_on { p.text } else { p.line })
+        .max_w(px(760.0))
+        .test_id("measure-suggested")
+        .on_press(move || set(ui, |d| d.test = None))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(bold(c.suggested.clone()))
+                .child(tag("Suggested")),
+        )
+        .child(reasons);
+    let mut col = view()
+        .gap(px(look::GAP_8))
+        .pt(px(look::GAP_6))
+        .child(compare)
+        .child(compare_as)
+        .child(suggested)
+        .child(bold("Other tests that fit this table"));
+    for (i, offer) in c.fit.iter().enumerate() {
+        let test = offer.test;
+        col = col.child(choice(
+            draft.test.is_some() && draft.test == test,
+            &offer.title,
+            &offer.detail,
+            Some(Rc::new(move || set(ui, |d| d.test = test))),
+            &format!("measure-fit-{i}"),
+        ));
+    }
+    col = col.child(bold("Tests that do not fit, and why"));
+    for (i, offer) in c.misfit.iter().enumerate() {
+        col = col.child(choice(
+            false,
+            &offer.title,
+            &offer.detail,
+            None,
+            &format!("measure-misfit-{i}"),
+        ));
+    }
+    Some(col)
+}
+
+pub(super) fn footer(a: &Actions, ui: MeasureUi) -> View {
+    let use_test = a.use_test.clone();
+    let escape = ui;
+    on_key("escape", move |_| escape.panel.set(Panel::None));
+    footer_bar(
+        None,
+        "Nothing changes until you choose.".into(),
+        vec![
+            small_button("Cancel", Kind::Plain, true, move || {
+                ui.panel.set(Panel::None)
+            })
+            .test_id("measure-choose-cancel"),
+            small_button("Use This Test", Kind::Primary, true, move || {
+                if let Some(d) = draft(ui) {
+                    ui.panel.set(Panel::None);
+                    use_test(d);
+                }
+            })
+            .test_id("measure-use-test"),
+        ],
+    )
+}

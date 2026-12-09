@@ -1,0 +1,809 @@
+//! The pages of a table of measurements, drawn without a window, and the
+//! grid typed into with nsh's headless driver. The data is the drawings'
+//! made-up human study: PSA in the medium of LNCaP cells given Vehicle,
+//! R1881, or R1881 with enzalutamide, in five experiments.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{CompareSpec, Known, MeasureFacts, OneRowIs, QuickFrom, QuickResult};
+use serde_json::json;
+
+use super::grid::{Grid, Pos};
+use super::view::{Actions, PageData, page};
+use super::{ChooseDraft, MeasureUi, OptionsDraft, Outcome, Panel, spec};
+
+const PSA: &str = "\tVehicle\tR1881\tR1881 + Enza\r\n\
+Exp 1\t5.2\t39.0\t12.4\r\n\
+Exp 2\t2.3\t17.8\t5.9\r\n\
+Exp 3\t3.3\t30.3\t9.0\r\n\
+Exp 4\t3.1\t22.9\t10.0\r\n\
+Exp 5\t4.4\t30.2\t10.1\r\n";
+
+fn grid_of(text: &str) -> Grid {
+    let mut g = Grid::new(3, 5);
+    g.paste(text);
+    g
+}
+
+/// The facts What we know holds for `grid`, with what one row is as
+/// given (a guess when `told` is false).
+fn facts(grid: &Grid, one_row: Option<(OneRowIs, bool)>) -> MeasureFacts {
+    let mut f = MeasureFacts::new(Vec::new(), true, true);
+    spec::follow(&mut f, &Grid::new(3, 5), grid);
+    if let Some((answer, told)) = one_row {
+        f.one_row_is = Some(Known {
+            value: answer,
+            from: if told {
+                QuickFrom::Told
+            } else {
+                QuickFrom::Suggested
+            },
+        });
+    }
+    f.values_name = Some(Known::told("PSA in the medium".into()));
+    f.unit = Some("ng/mL".into());
+    f
+}
+
+fn data(facts: MeasureFacts) -> PageData {
+    PageData {
+        name: "psa-elisa".into(),
+        file: "tables/psa-elisa.tsv".into(),
+        facts,
+        r_ready: true,
+        asking: false,
+        beside: true,
+        editable: true,
+    }
+}
+
+/// The drawings' result, as `stats.R` returns it (checked against it in
+/// `crates/daemon/tests/compare_groups_r.rs`).
+fn psa_outcome(spec: CompareSpec) -> Outcome {
+    let reply = QuickResult {
+        sentence: Some("R1881 is 24.4 ng/mL above Vehicle (95% interval 17.9 to 30.9, p < 0.0001). R1881 + Enza is 5.82 ng/mL above Vehicle (95% interval −0.69 to 12.3, p = 0.08): by this test it cannot be told from Vehicle.".into()),
+        facts: json!({
+            "can_test": true,
+            "why": "",
+            "test": "ANOVA with the experiment as a block, then Dunnett's test",
+            "overall": "Among the 3 groups: F(2, 8) = 54.6, p < 0.0001.",
+            "comparisons": [
+                {"comparison": "R1881 - Vehicle", "group": "R1881", "against": "Vehicle",
+                 "estimate": 24.38, "ci_low": 17.9, "ci_high": 30.9, "p": 1.2e-5,
+                 "p_adjusted": 1.585e-5, "test": "t", "correction": "dunnett"},
+                {"comparison": "R1881 + Enza - Vehicle", "group": "R1881 + Enza", "against": "Vehicle",
+                 "estimate": 5.82, "ci_low": -0.69, "ci_high": 12.3, "p": 0.05,
+                 "p_adjusted": 0.07699, "test": "t", "correction": "dunnett"}
+            ],
+            "checks": [
+                {"kind": "spread", "level": "warn", "text": "The groups do not vary alike: R1881's values spread 7.1 times wider than Vehicle's (SD 8.1 against 1.1). 3 groups of 5 that truly vary alike spread more than 3.9 times apart only 1 time in 20, and this test assumes one spread for all."}
+            ],
+            "spread": {"largest": "R1881", "smallest": "Vehicle", "sd_ratio": 7.08, "sd_limit": 3.93, "alike": false},
+            "groups": [
+                {"group": "Vehicle", "n": 5, "mean": 3.66, "sd": 1.1415},
+                {"group": "R1881", "n": 5, "mean": 28.04, "sd": 8.08},
+                {"group": "R1881 + Enza", "n": 5, "mean": 9.48, "sd": 2.36}
+            ],
+            "left_out_blocks": [],
+            "methods": "PSA in the medium was measured in 5 independent experiments, each with every group. Values were compared as measured. Groups were compared with Vehicle by ANOVA with the experiment as a block, then Dunnett's test (two-sided; its p-values and intervals worked out exactly, by numerical integration). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+        }),
+        figures: vec![sandhill_proto::GuidedFigure {
+            file: "results/figures/psa-elisa-by-group.png".into(),
+            label: "PSA in the medium by group".into(),
+            plot: None,
+            table: None,
+        }],
+        ..QuickResult::default()
+    };
+    Outcome::from_reply(spec, 1, &reply).unwrap()
+}
+
+/// The table told one experiment per row, and its result.
+fn answered() -> (Grid, MeasureFacts, Outcome) {
+    let grid = grid_of(PSA);
+    let f = facts(&grid, Some((OneRowIs::Experiment, true)));
+    let spec = spec::compare_spec("tables/psa-elisa.tsv", &f, &grid, "0.1.0").unwrap();
+    let outcome = psa_outcome(spec);
+    (grid, f, outcome)
+}
+
+// ---- Drawn without a window --------------------------------------------------
+
+/// What a drawing shows.
+#[derive(Clone)]
+struct Drawn {
+    d: PageData,
+    grid: Grid,
+    outcome: Option<Outcome>,
+    panel: Panel,
+    keyboard: bool,
+    /// Typed in the picked cell, not kept yet.
+    typed: String,
+    /// The first box takes the keyboard (the interactive test).
+    focus: bool,
+    /// The table changed since the result was worked out.
+    behind: bool,
+}
+
+impl Drawn {
+    fn new(d: PageData, grid: Grid) -> Self {
+        Drawn {
+            d,
+            grid,
+            outcome: None,
+            panel: Panel::None,
+            keyboard: false,
+            typed: String::new(),
+            focus: false,
+            behind: false,
+        }
+    }
+}
+
+// The engine draws on its own thread: the state goes through a lock, and
+// the drawings take turns.
+static STATE: Mutex<Option<Drawn>> = Mutex::new(None);
+static TURN: Mutex<()> = Mutex::new(());
+/// The grid and the box's text as they are after each change (the
+/// interactive test reads them).
+static NOW: Mutex<Option<(Grid, String, usize)>> = Mutex::new(None);
+/// What the buttons asked for, in order.
+static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+#[component]
+fn Shown() -> impl IntoElement {
+    let s = STATE.lock().unwrap().clone().unwrap();
+    let ui = MeasureUi::new(s.grid.clone());
+    if let Some(o) = &s.outcome {
+        let revision = o.revision;
+        ui.live.update(|l| {
+            l.revision = revision;
+            l.sent = revision;
+            l.shown = revision;
+        });
+        ui.outcome.set(Some(o.clone()));
+    }
+    if s.behind {
+        ui.live.update(|l| {
+            l.change();
+        });
+    }
+    ui.panel.set(s.panel.clone());
+    ui.keyboard.set(s.keyboard);
+    ui.wants_focus.set(s.focus);
+    if !s.typed.is_empty() {
+        ui.typed.set(s.typed.clone());
+    }
+    *NOW.lock().unwrap() = None;
+    effect(move || {
+        let grid = ui.grid.get();
+        let typed = ui.typed.get();
+        let mut now = NOW.lock().unwrap();
+        let changes = now.as_ref().map_or(0, |n| n.2);
+        *now = Some((grid, typed, changes));
+    });
+    let mut a = Actions::none();
+    a.changed = std::rc::Rc::new(move || {
+        if let Some(now) = NOW.lock().unwrap().as_mut() {
+            now.2 += 1;
+        }
+    });
+    CALLS.lock().unwrap().clear();
+    let call = |s: String| CALLS.lock().unwrap().push(s);
+    a.compare = std::rc::Rc::new(move || call("compare".into()));
+    a.leave_out = std::rc::Rc::new(move |pos: Pos, reason: String| {
+        call(format!("leave out {},{}: {reason}", pos.row, pos.col))
+    });
+    a.one_row = std::rc::Rc::new(move |answer: OneRowIs| call(format!("one row {answer:?}")));
+    a.use_test =
+        std::rc::Rc::new(move |d: ChooseDraft| call(format!("use {:?} {:?}", d.compare, d.test)));
+    a.redraw = std::rc::Rc::new(move |o: sandhill_proto::GroupFigureOptions| {
+        call(format!("redraw {} {:?}", o.kind, o.axis_name))
+    });
+    a.keep_options = std::rc::Rc::new(move |o: sandhill_proto::GroupFigureOptions| {
+        call(format!("keep {} {:?}", o.kind, o.axis_name))
+    });
+    view().size_full().child(page(s.d.clone(), a, ui))
+}
+
+/// The drawing, read with `look`.
+fn look_at<T>(s: Drawn, look: impl FnOnce(&mut nsh_testing::Headless) -> T) -> T {
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(s);
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1500.), px(1100.));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for_within("id:guided-footer", Duration::from_secs(5))
+        .unwrap();
+    look(&mut app)
+}
+
+fn texts(s: Drawn) -> Vec<String> {
+    look_at(s, |app| {
+        app.screen()
+            .texts()
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    })
+}
+
+fn has(texts: &[String], want: &str) {
+    assert!(
+        texts.iter().any(|t| t == want),
+        "missing {want:?} in {texts:#?}"
+    );
+}
+
+fn lacks(texts: &[String], unwanted: &str) {
+    assert!(
+        !texts.iter().any(|t| t == unwanted),
+        "{unwanted:?} should not show"
+    );
+}
+
+/// Whether the button `id` takes a click.
+fn enabled(s: Drawn, id: &str) -> bool {
+    look_at(s, |app| app.screen().enabled(&format!("id:{id}")).unwrap())
+}
+
+#[test]
+fn a_new_table_offers_the_layouts_and_waits_for_numbers() {
+    let grid = Grid::new(3, 5);
+    let f = MeasureFacts::new(Vec::new(), true, true);
+    let texts = texts(Drawn::new(data(f.clone()), grid.clone()));
+    for want in [
+        "New table",
+        "Groups side by side",
+        "Two things varied",
+        "X and Y",
+        "Time to an event",
+        "Counts",
+        "Name the groups in the top row. A row’s name (an experiment, a person) is optional.",
+        "Group 1",
+        "Group 2",
+        "Group 3",
+        "typed in Sandhill",
+        "Paste",
+        "Which layout?",
+        "What one row is matters most",
+        "Nothing to test yet: the table is empty.",
+        "Compare Groups",
+    ] {
+        has(&texts, want);
+    }
+    assert!(!enabled(Drawn::new(data(f), grid), "measure-compare"));
+}
+
+#[test]
+fn what_one_row_is_is_asked_with_sandhills_guess() {
+    let grid = grid_of(PSA);
+    let f = facts(&grid, None);
+    assert_eq!(
+        f.one_row_is,
+        Some(Known {
+            value: OneRowIs::Experiment,
+            from: QuickFrom::Suggested
+        })
+    );
+    let texts = texts(Drawn::new(data(f.clone()), grid.clone()));
+    for want in [
+        "Your numbers",
+        "15 numbers pasted from Excel: 3 columns with a name over each, 5 rows with a name before each. Click a cell to change it; every change can be undone.",
+        "What is one row?",
+        "Guess",
+        "A separate sample each time",
+        "Row 1 of Vehicle has nothing to do with row 1 of R1881: different animals, people or cultures. 15 samples.",
+        "One experiment, with every group in it",
+        "Each row was done together on one day, or comes from one person. The test then compares the groups inside each row. 5 experiments.",
+        "Repeats of one sample",
+        "Sandhill guesses the second because the rows are named Exp 1 to Exp 5.",
+        "That Is Right",
+        "1 warning",
+        "What one row is decides the test, and only you know it. Answer it under the table.",
+        "15 numbers read, none missing, none turned into a date or text.",
+        "Every group has 5 values. With 2 in a group a test runs with a caution; with 1 it does not.",
+        "Vehicle is taken as the group the others are compared with: it is the first column. Change it in What we know.",
+        "the names over the columns and before the rows. Sandhill took the top row as group names and the first column as row names because neither holds numbers.",
+        "Waiting for one answer: what one row is.",
+        "Vehicle",
+        "Exp 4",
+        "22.9",
+    ] {
+        has(&texts, want);
+    }
+    assert!(!enabled(Drawn::new(data(f), grid), "measure-compare"));
+}
+
+#[test]
+fn a_paste_with_marks_waits_and_says_what_to_do() {
+    let pasted = PSA
+        .replace("Exp 2\t2.3", "Exp 2\t<0.5")
+        .replace("Exp 3\t3.3\t30.3\t9.0", "Exp 3\t3.3\t30.3\tn.d.")
+        .replace("Exp 4\t3.1\t22.9\t10.0", "Exp 4\t3.1\t22.9\t10-Mar")
+        .replace("Exp 5\t4.4\t30.2", "Exp 5\t4.4\t30.2 / 29.8");
+    let grid = grid_of(&pasted);
+    let f = facts(&grid, Some((OneRowIs::Experiment, true)));
+    let texts = texts(Drawn::new(data(f.clone()), grid.clone()));
+    for want in [
+        "15 cells pasted from Excel: 3 columns with a name over each, 5 rows with a name before each. 11 are numbers; 4 are not, and Sandhill does not guess what they mean. Each is marked here and said in the notes.",
+        "4 warnings",
+        "Exp 2, Vehicle: “<0.5” is not a number. It may mean below what the kit can measure. Type the value to use, or Leave Out… with the reason.",
+        "Exp 3, R1881 + Enza: “n.d.” is not a number. Type one, or Leave Out… with the reason.",
+        "Exp 4, R1881 + Enza: Excel turned this into a date (10 March). If it was 10.3, type 10.3.",
+        "Exp 5, R1881: two numbers in one cell (30.2 and 29.8). If they are repeats of one sample, type their mean; if they are two experiments, give each a row.",
+        "The other 11 read as numbers, with a dot for decimals throughout.",
+        "Every group has a name over its column; the rows are named Exp 1 to Exp 5.",
+        "the marked cells. Nothing is turned into a number by itself: a value left out stays in the table, struck through, and the methods say which and why.",
+        "4 cells are not numbers yet. Compare Groups waits for them.",
+        "Leave Out…",
+        "<0.5",
+        "n.d.",
+        "10-Mar",
+        "30.2 / 29.8",
+    ] {
+        has(&texts, want);
+    }
+    assert!(!enabled(
+        Drawn::new(data(f.clone()), grid.clone()),
+        "measure-compare"
+    ));
+    assert!(enabled(Drawn::new(data(f), grid), "measure-leave-ask"));
+}
+
+#[test]
+fn repeats_of_one_sample_alone_cannot_be_tested() {
+    let grid = grid_of(
+        &PSA.replace("Exp 1", "Well A")
+            .replace("Exp 2", "Well B")
+            .replace("Exp 3", "Well C")
+            .replace("Exp 4", "Well D")
+            .replace("Exp 5", "Well E"),
+    );
+    let f = facts(&grid, Some((OneRowIs::Repeat, true)));
+    let texts = texts(Drawn::new(data(f.clone()), grid.clone()));
+    for want in [
+        "15 numbers pasted from Excel: 3 columns with a name over each, 5 rows named Well A to Well E.",
+        "What is one row?",
+        "The rows are wells or fields of the same culture. They are averaged first and count as one value.",
+        "Nothing can be tested",
+        "Each group is then one sample measured 5 times: there is no second sample to tell a difference between groups from a difference between cultures. More experiments are needed (other days, other cultures), each as a row of its own, not another test.",
+        "Each group is one sample: its 5 wells are averaged into one value, and one value in a group cannot be tested.",
+        "the rows’ names. Sandhill guessed repeats because they are named Well A to Well E. If the wells came from different days or cultures, they are experiments: pick the second answer.",
+        "Can’t test: each group is one sample measured 5 times.",
+    ] {
+        has(&texts, want);
+    }
+    lacks(&texts, "Guess");
+    assert!(!enabled(Drawn::new(data(f), grid), "measure-compare"));
+}
+
+#[test]
+fn an_experiment_lacking_a_group_is_said_and_the_rest_tested() {
+    let grid = grid_of(&PSA.replace("Exp 4\t3.1\t22.9\t10.0", "Exp 4\t3.1\t22.9\t"));
+    let f = facts(&grid, Some((OneRowIs::Experiment, true)));
+    let texts = texts(Drawn::new(data(f.clone()), grid.clone()));
+    for want in [
+        "14 numbers: Exp 4 has none for R1881 + Enza.",
+        "Exp 4 lacks R1881 + Enza",
+        "The test compares the groups inside each experiment, so it uses the 4 experiments that have every group. Exp 4 still shows in the figure, and the methods say it was left out of the test and why.",
+        "1 warning",
+        "Exp 4 has no value for R1881 + Enza, so 4 experiments are tested, not 5. Type the value if it exists.",
+        "Every other experiment has every group.",
+        "Vehicle is taken as the group the others are compared with: it is the first column.",
+        "Exp 4’s row. A test that keeps every value of an experiment with a gap (a mixed model) needs R packages Sandhill does not install yet.",
+        "1 warning: Exp 4 lacks a value, so 4 experiments are tested.",
+    ] {
+        has(&texts, want);
+    }
+    assert!(enabled(Drawn::new(data(f), grid), "measure-compare"));
+}
+
+#[test]
+fn the_result_shows_the_spread_warning_by_the_groups_sizes() {
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    let texts = texts(s);
+    for want in [
+        "Compare groups",
+        "Each group with Vehicle, inside each experiment. One row is one experiment, so a group is 5 values.",
+        "Test",
+        "ANOVA with the experiment as a block, then Dunnett’s test",
+        "on the values as measured",
+        "Change…",
+        "PSA in the medium by group",
+        "Options…",
+        "Among the three groups: F(2, 8) = 54.6, p < 0.0001.",
+        "Comparison",
+        "Difference (ng/mL)",
+        "95% interval",
+        "p (Dunnett’s)",
+        "R1881 with Vehicle",
+        "+24.4",
+        "17.9 to 30.9",
+        "< 0.0001",
+        "R1881 + Enza with Vehicle",
+        "+5.82",
+        "−0.69 to 12.3",
+        "0.08",
+        "1 warning",
+        "The groups do not vary alike: R1881’s values spread 7.1 times wider than Vehicle’s (SD 8.1 against 1.1 ng/mL). Three groups of 5 that truly vary alike spread more than 3.9 times apart only 1 time in 20, and this test assumes one spread for all. Values that differ by multiplying do this: as ratios the three spreads are alike (0.46, 0.43 and 0.40 doublings).",
+        "Compare Ratios",
+        "5 experiments, every group in each: the test compares the groups inside each experiment, so a high day and a low day do not count as noise.",
+        "2 comparisons, both with Vehicle. Dunnett’s test keeps the chance of any false alarm at 5% across the two.",
+        "5 values in a group are too few for a test of their shape to tell anything; the dots show no value far from the rest.",
+        "No value left out.",
+        "What to look at",
+        "the grey lines. Each joins one experiment: R1881 + Enza is above Vehicle in all five, yet p is 0.08. When every experiment agrees and the test does not, look at the warning above.",
+        "2 comparisons with Vehicle. 1 warning: the groups do not vary alike.",
+        "Script and Methods…",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn typing_a_number_dims_the_result_and_says_it_follows() {
+    let (mut grid, f, outcome) = answered();
+    grid.go(Pos::new(4, 2));
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    s.typed = "23.4".into();
+    s.keyboard = true;
+    let texts = texts(s);
+    for want in [
+        "Exp 4’s R1881 is being changed: the result is worked out again half a second after you stop typing.",
+        "Changing a number: the result follows when you stop typing.",
+        "Type to replace what is in a cell.",
+        "Return",
+        "keeps it and goes down,",
+        "⌘Z",
+        "undoes a change, a whole paste at once.",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn change_offers_the_tests_that_fit_and_says_why_others_do_not() {
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    s.panel = Panel::Choose(ChooseDraft {
+        compare: outcome.spec.compare,
+        compare_as: sandhill_proto::CompareAs::Ratios,
+        test: None,
+    });
+    s.outcome = Some(outcome);
+    let texts = texts(s);
+    for want in [
+        "Compare groups: the test",
+        "Sandhill picks the test from what the table is. Change an answer and the suggestion follows; the other tests that fit are under it, each with when to use it.",
+        "Compare",
+        "Each group with Vehicle",
+        "Every pair",
+        "Chosen pairs…",
+        "Differences, as measured",
+        "Ratios",
+        "Ratios: “how many times higher”. For amounts, concentrations and intensities.",
+        "ANOVA with the experiment as a block, then Dunnett’s test",
+        "Suggested",
+        "Three groups, so one test of all three first (ANOVA), not two t-tests.",
+        "One row is one experiment, so each group is compared inside its experiment (the block).",
+        "Each group with Vehicle: Dunnett’s test, made for comparing with one control. Its p is worked out exactly: the same on every run.",
+        "As ratios: the values are compared as doublings (log2), and the answer is said as “times Vehicle”.",
+        "Other tests that fit this table",
+        "Friedman’s test, then each group with Vehicle by the ranks inside each experiment",
+        "Uses only the order of the values inside each experiment. For values with a few far from the rest. It sees less: with 5 experiments the smallest p it can give a comparison is 0.003.",
+        "One-way ANOVA, then Dunnett’s test, without the experiments",
+        "Treats the 15 values as 15 separate samples. A high day and a low day then count as noise, and real differences are harder to see.",
+        "Tests that do not fit, and why",
+        "Welch’s t-test, the paired t-test, Mann–Whitney",
+        "For two groups; this table has three.",
+        "Tukey’s test (Tukey–Kramer when the groups differ in size)",
+        "For every pair with every other; you asked for each group with Vehicle. Pick Every pair above to use it.",
+        "Every value with the experiment as a grouping (a mixed model)",
+        "For when an experiment lacks a group. It needs R packages Sandhill does not install yet; here every experiment has every group, so it would give the same answer as the suggested test.",
+        "How Sandhill chose",
+        "From four facts in What we know: how many groups (3), what one row is (one experiment), which group the others are compared with (Vehicle), and whether differences or ratios are asked for.",
+        "Nothing to install",
+        "Nothing changes until you choose.",
+        "Cancel",
+        "Use This Test",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn options_offer_the_figures_choices() {
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    let options = outcome.spec.options.clone();
+    s.panel = Panel::Options(Box::new(OptionsDraft {
+        options: options.clone(),
+        before: options,
+    }));
+    s.outcome = Some(outcome);
+    let texts = texts(s);
+    for want in [
+        "Graph options · PSA in the medium by group",
+        "Colours",
+        "For every figure in this project",
+        "Sandhill’s",
+        "Vehicle",
+        "Kind",
+        "Dots",
+        "Bars",
+        "Box",
+        "Violin",
+        "Join each experiment’s dots",
+        "Middle and spread",
+        "Bar shows",
+        "95% interval of the mean",
+        "Marks over the groups",
+        "p-values",
+        "Stars",
+        "None",
+        "Axis",
+        "Scale",
+        "Doubling",
+        "Tenfold",
+        "Even",
+        "Text",
+        "points",
+        "Caption",
+        "What the dots, line and bar are",
+        "Drawn again as you change an option. The table and the test are not touched.",
+        "Reset to Sandhill’s",
+        "Keep",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn script_and_methods_give_the_paragraph_and_the_script() {
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    s.panel = Panel::Methods;
+    s.outcome = Some(outcome);
+    let texts = texts(s);
+    for want in [
+        "Script and methods · Compare groups",
+        "Methods",
+        "PSA in the medium was measured in 5 independent experiments, each with every group. Values were compared as measured. Groups were compared with Vehicle by ANOVA with the experiment as a block, then Dunnett’s test (two-sided; its p-values and intervals worked out exactly, by numerical integration). Figures show every value, the mean and its 95% confidence interval. No value was left out. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0.",
+        "Written by Sandhill from what ran, never by an AI. It also goes to methods.txt on Export….",
+        "Script",
+        "scripts/psa-elisa-compare.R",
+        "Copy",
+        "Save to Project",
+        "scripts/sandhill-stats.R is a copy of the code Sandhill ran, saved beside it, so the two cannot drift.",
+        "What it needs",
+        "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same comparisons.tsv.",
+        "References",
+        "Nothing here changes the result.",
+        "Done",
+    ] {
+        has(&texts, want);
+    }
+    let script = texts
+        .iter()
+        .find(|t| t.contains("compare_groups("))
+        .expect("the script shows");
+    assert!(
+        script.contains("table = \"tables/psa-elisa.tsv\""),
+        "{script}"
+    );
+    assert!(script.contains("one_row_is = \"experiment\""), "{script}");
+}
+
+// ---- Typed into ----------------------------------------------------------------
+
+/// The grid and the box's text now, and the changes heard.
+fn now() -> (Grid, String, usize) {
+    NOW.lock().unwrap().clone().expect("the grid is drawn")
+}
+
+#[test]
+fn typing_return_tab_paste_and_undo_in_the_grid() {
+    let grid = Grid::new(3, 5);
+    let mut s = Drawn::new(data(MeasureFacts::new(Vec::new(), true, true)), grid);
+    s.focus = true;
+    look_at(s, |app| {
+        // The box waits in the first cell: typing goes straight in.
+        app.type_text("id:measure-cell-box", "5.2").unwrap();
+        assert_eq!(now().1, "5.2");
+        app.press_key("enter").unwrap();
+        let (g, typed, changes) = now();
+        assert_eq!(g.text(Pos::new(1, 1)), "5.2");
+        assert_eq!(g.active, Pos::new(2, 1), "Return keeps it and goes down");
+        assert!(typed.is_empty());
+        assert_eq!(changes, 1);
+        // The page is Your numbers now; the box went down with the cell.
+        app.wait_for_within("text:Your numbers", Duration::from_secs(5))
+            .unwrap();
+        app.type_text("id:measure-cell-box", "2.3").unwrap();
+        app.press_key("tab").unwrap();
+        let (g, _, _) = now();
+        assert_eq!(g.text(Pos::new(2, 1)), "2.3");
+        assert_eq!(g.active, Pos::new(2, 2), "Tab keeps it and goes right");
+        // Escape puts back what was there.
+        app.type_text("id:measure-cell-box", "9").unwrap();
+        app.press_key("escape").unwrap();
+        let (g, typed, _) = now();
+        assert!(typed.is_empty());
+        assert_eq!(g.text(Pos::new(2, 2)), "");
+        // The arrows move.
+        app.press_key("up").unwrap();
+        assert_eq!(now().0.active, Pos::new(1, 2));
+        app.press_key("left").unwrap();
+        assert_eq!(now().0.active, Pos::new(1, 1));
+        // ⌘Z undoes the last change.
+        app.press_key("mod+z").unwrap();
+        let (g, _, _) = now();
+        assert_eq!(g.text(Pos::new(2, 1)), "");
+        assert_eq!(g.text(Pos::new(1, 1)), "5.2");
+    });
+}
+
+#[test]
+fn a_paste_spreads_from_the_picked_cell_and_undoes_at_once() {
+    let grid = Grid::new(3, 5);
+    let mut s = Drawn::new(data(MeasureFacts::new(Vec::new(), true, true)), grid);
+    s.focus = true;
+    look_at(s, |app| {
+        app.type_text("id:measure-cell-box", "").unwrap();
+        app.set_clipboard(Some(PSA.to_string()));
+        app.press_key("mod+v").unwrap();
+        app.wait_for_within("text:R1881 + Enza", Duration::from_secs(5))
+            .unwrap();
+        let (g, _, changes) = now();
+        assert_eq!(g.groups, ["Vehicle", "R1881", "R1881 + Enza"]);
+        assert_eq!(g.text(Pos::new(4, 2)), "22.9");
+        assert_eq!(g.numbers(), 15);
+        assert_eq!(changes, 1, "a whole paste is one change");
+        app.press_key("mod+z").unwrap();
+        let (g, _, _) = now();
+        assert!(g.no_values(), "one undo takes the whole paste");
+        assert_eq!(g.groups, ["Group 1", "Group 2", "Group 3"]);
+    });
+}
+
+fn calls() -> Vec<String> {
+    CALLS.lock().unwrap().clone()
+}
+
+#[test]
+fn leave_out_asks_a_reason_for_the_cell_picked() {
+    let mut grid = grid_of(&PSA.replace("Exp 3\t3.3\t30.3\t9.0", "Exp 3\t3.3\t30.3\tn.d."));
+    grid.go(Pos::new(3, 3));
+    let f = facts(&grid, Some((OneRowIs::Experiment, true)));
+    look_at(Drawn::new(data(f), grid), |app| {
+        app.press("id:measure-leave-ask").unwrap();
+        app.wait_for_within(
+            "text:Leave out Exp 3, R1881 + Enza?",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert!(
+            !app.screen().enabled("id:measure-leave-out").unwrap(),
+            "a reason first"
+        );
+        app.type_text("id:measure-leave-reason", "below what the kit measures")
+            .unwrap();
+        app.press("id:measure-leave-out").unwrap();
+        assert_eq!(calls(), ["leave out 3,3: below what the kit measures"]);
+    });
+}
+
+#[test]
+fn the_answers_and_compare_groups_reach_the_session() {
+    // What one row is: That Is Right confirms the guess.
+    let grid = grid_of(PSA);
+    let f = facts(&grid, None);
+    look_at(Drawn::new(data(f), grid), |app| {
+        app.press("id:measure-that-is-right").unwrap();
+        app.press("id:measure-one-row-repeat").unwrap();
+        assert_eq!(calls(), ["one row Experiment", "one row Repeat"]);
+    });
+    // A gap waits for nothing: Compare Groups runs the complete experiments.
+    let grid = grid_of(&PSA.replace("Exp 4\t3.1\t22.9\t10.0", "Exp 4\t3.1\t22.9\t"));
+    let f = facts(&grid, Some((OneRowIs::Experiment, true)));
+    look_at(Drawn::new(data(f), grid), |app| {
+        app.press("id:measure-compare").unwrap();
+        assert_eq!(calls(), ["compare"]);
+    });
+    // Change…: Every pair, then Use This Test.
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    look_at(s, |app| {
+        app.press("id:measure-change").unwrap();
+        app.wait_for_within("text:Compare groups: the test", Duration::from_secs(5))
+            .unwrap();
+        app.press("text:Every pair").unwrap();
+        app.wait_for_within(
+            "text:ANOVA with the experiment as a block, then Tukey’s test",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        app.press("id:measure-fit-0").unwrap();
+        app.press("id:measure-use-test").unwrap();
+        assert_eq!(calls(), ["use EveryPair Some(Friedman)"]);
+    });
+}
+
+#[test]
+fn options_draw_again_as_they_change_and_keep_what_was_typed() {
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    look_at(s, |app| {
+        app.press("id:measure-options").unwrap();
+        app.wait_for_within(
+            "text:Graph options · PSA in the medium by group",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        app.press("text:Bars").unwrap();
+        // The field keeps the keyboard while its text changes the options.
+        app.type_text("id:measure-axis-name", "PSA (ng/mL)")
+            .unwrap();
+        app.press("id:measure-options-keep").unwrap();
+        let calls = calls();
+        assert_eq!(calls.first().map(String::as_str), Some("redraw bars None"));
+        assert!(
+            calls.contains(&"redraw bars Some(\"PSA (ng/mL)\")".to_string()),
+            "{calls:?}"
+        );
+        assert_eq!(
+            calls.last().map(String::as_str),
+            Some("keep bars Some(\"PSA (ng/mL)\")")
+        );
+    });
+}
+
+#[test]
+fn the_picked_cell_stays_in_view_past_the_grids_edge() {
+    let grid = Grid::new(3, 5);
+    let mut s = Drawn::new(data(MeasureFacts::new(Vec::new(), true, true)), grid);
+    s.focus = true;
+    look_at(s, |app| {
+        app.type_text("id:measure-cell-box", "").unwrap();
+        let column: String = (1..=20).map(|n| format!("{n}.5\r\n")).collect();
+        app.set_clipboard(Some(column));
+        app.press_key("mod+v").unwrap();
+        assert_eq!(now().0.rows(), 20);
+        for _ in 0..17 {
+            app.press_key("down").unwrap();
+        }
+        assert_eq!(now().0.active, Pos::new(18, 1));
+        // Row 18 is past the rows shown at first: its box is there.
+        app.type_text("id:measure-cell-box", "99").unwrap();
+        app.press_key("enter").unwrap();
+        let (g, _, _) = now();
+        assert_eq!(g.text(Pos::new(18, 1)), "99");
+        assert_eq!(g.active, Pos::new(19, 1));
+    });
+}
+
+#[test]
+fn a_changed_table_without_r_says_the_result_is_out_of_date() {
+    let (grid, f, outcome) = answered();
+    let mut d = data(f);
+    d.r_ready = false;
+    let mut s = Drawn::new(d, grid);
+    s.outcome = Some(outcome);
+    s.behind = true;
+    let texts = texts(s);
+    has(&texts, "Out of date: run it again.");
+    has(&texts, "Compare groups");
+}

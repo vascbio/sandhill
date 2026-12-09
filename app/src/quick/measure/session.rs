@@ -1,0 +1,723 @@
+//! A typed table's work on the workbench: New Table…, the table's file
+//! (`tables/<nae>.tsv`), What we know kept in step with the grid, and
+//! Compare Groups run in the session's R: at once when what one row is is
+//! answered, quietly again half a second after a number changes (Q1071),
+//! with the newest result only ever shown.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::time::Duration;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    Call, CompareAs, FileText, GroupFigureOptions, Known, LeftOut, MeasureFacts, OneRowIs,
+    QuickCardTable, QuickRequest, QuickResult, QuickTableKind,
+};
+use serde_json::Value;
+
+use super::grid::{Grid, Pos};
+use super::view::{self, Actions, PageData};
+use super::{ChooseDraft, LIVE_DELAY_MS, MeasureUi, NEW_GROUPS, NEW_ROWS, Outcome, TABLES, spec};
+use crate::quick::Quick;
+use crate::workbench::Workbench;
+
+thread_local! {
+    /// Typed tables whose file is being read for the grid.
+    static OPENING: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+}
+
+/// A typed table's entry on the card: told it is measurements by group.
+fn typed_table(name: String, file: String, facts: MeasureFacts) -> QuickCardTable {
+    QuickCardTable {
+        name,
+        file,
+        sheet: None,
+        kind: Known::told(QuickTableKind::Measurements),
+        measure: Some(facts),
+        gene: None,
+        gene_ids: None,
+        fc: None,
+        padj: None,
+        mean: None,
+        mean_log: false,
+        samples: None,
+        values: None,
+        term: None,
+        count: None,
+        ratio: None,
+        labels: None,
+        differential: None,
+        dates: 0,
+        question: None,
+    }
+}
+
+/// The screen state of the table `name`, when it is open.
+fn ui_of(q: &Quick, name: &str) -> Option<MeasureUi> {
+    q.measure
+        .as_ref()
+        .filter(|(table, _)| table == name)
+        .map(|(_, ui)| *ui)
+}
+
+impl Workbench {
+    /// The shown table's screen state.
+    pub fn measure_ui(&self) -> Option<(String, MeasureUi)> {
+        self.with_quick_untracked(|q| {
+            let shown = q.shown.clone()?;
+            ui_of(q, &shown).map(|ui| (shown, ui))
+        })
+        .flatten()
+    }
+
+    /// The shown typed table's card entry and screen state.
+    fn measure_shown(&self) -> Option<(QuickCardTable, MeasureUi)> {
+        self.with_quick_untracked(|q| {
+            let table = crate::quick::view::shown_table(q)?;
+            let ui = ui_of(q, &table.name)?;
+            Some((table, ui))
+        })
+        .flatten()
+    }
+
+    /// New Table…: `tables/table-<n>.tsv` with three groups and five empty
+    /// rows, told it is a table of measurements by group, shown with the
+    /// first cell waiting for typing.
+    pub fn quick_new_table(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some((files, names)) = self.with_quick_untracked(|q| {
+            (
+                q.card
+                    .tables
+                    .iter()
+                    .map(|t| t.file.clone())
+                    .collect::<Vec<_>>(),
+                q.card
+                    .tables
+                    .iter()
+                    .map(|t| t.name.clone())
+                    .chain(q.tables.iter().map(|t| t.name.clone()))
+                    .collect::<Vec<_>>(),
+            )
+        }) else {
+            return;
+        };
+        let mut n = 1;
+        while files.contains(&format!("{TABLES}/table-{n}.tsv")) {
+            n += 1;
+        }
+        let file = format!("{TABLES}/table-{n}.tsv");
+        let name = crate::quick::variable_name(&file, None, &names);
+        let grid = Grid::new(NEW_GROUPS, NEW_ROWS);
+        let written = daemon.call::<Value>(Call::WriteFile {
+            path: format!("{project}/{file}"),
+            text: grid.tsv(),
+            expected_mtime_ms: None,
+            base64: false,
+            create: true,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            if let Err(err) = written.await {
+                wb.quick_fail(&format!("The new table couldn't be made: {err:#}"));
+                return;
+            }
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let ui = wb.in_window(|| MeasureUi::new(grid.clone()));
+            ui.wants_focus.set(true);
+            // No group holds a value yet: What we know says Groups are still
+            // needed (`new-table`) until one does.
+            let facts = MeasureFacts::new(Vec::new(), true, true);
+            let table = typed_table(name.clone(), file, facts);
+            wb.update_quick(|q| {
+                q.card.tables.push(table);
+                q.shown = Some(name.clone());
+                q.viewing = Some(name.clone());
+                q.open = None;
+                q.sentence = None;
+                q.error = None;
+                q.measure = Some((name, ui));
+                q.made = true;
+            });
+            wb.quick_save_card();
+        });
+    }
+
+    /// Opens the typed table `name`'s grid from its file, once.
+    pub fn measure_open(&self, name: String) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some(Some(table)) = self.with_quick_untracked(|q| {
+            if ui_of(q, &name).is_some() {
+                return None;
+            }
+            q.card.tables.iter().find(|t| t.name == name).cloned()
+        }) else {
+            return;
+        };
+        if !OPENING.with(|o| o.borrow_mut().insert(name.clone())) {
+            return;
+        }
+        let read = daemon.call::<FileText>(Call::ReadFile {
+            path: format!("{project}/{}", table.file),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let read = read.await;
+            OPENING.with(|o| o.borrow_mut().remove(&name));
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let grid = match read {
+                Ok(file) => Grid::from_tsv(&file.text),
+                Err(err) => {
+                    wb.quick_fail(&format!("{} can't be read: {err:#}", table.file));
+                    return;
+                }
+            };
+            let ui = wb.in_window(|| MeasureUi::new(grid));
+            wb.update_quick(|q| q.measure = Some((name, ui)));
+            // A table answered before it was closed shows its result
+            // again, quietly: it is in steps.R already.
+            wb.measure_again();
+        });
+    }
+
+    /// The page of the shown typed table, or None when it is not one.
+    pub fn measure_page(&self, q: &Quick, beside: bool) -> Option<View> {
+        let table = crate::quick::view::shown_table(q)?;
+        let facts = table.measure.clone()?;
+        if !facts.typed {
+            return None;
+        }
+        let Some(ui) = ui_of(q, &table.name) else {
+            let wb = self.clone();
+            let name = table.name.clone();
+            self.task(async move { wb.measure_open(name) });
+            return Some(
+                view()
+                    .px(px(crate::look::PANE_PAD_X))
+                    .py(px(crate::look::PANE_PAD_Y))
+                    .child(crate::quick::view::line(
+                        "Reading the table…",
+                        crate::quick::view::gp().muted,
+                    )),
+            );
+        };
+        let d = PageData {
+            name: crate::panes::files::names::base_name(&table.file)
+                .trim_end_matches(".tsv")
+                .to_string(),
+            file: table.file.clone(),
+            facts,
+            r_ready: q.loaded_in.is_some(),
+            asking: q.open == Some(crate::quick::Item::OneRow),
+            beside,
+            editable: true,
+        };
+        Some(view::page(d, self.measure_actions(), ui))
+    }
+
+    /// What the page's buttons do here.
+    fn measure_actions(&self) -> Actions {
+        let wb = self.clone();
+        let w = |f: fn(&Workbench)| -> Rc<dyn Fn()> {
+            let wb = wb.clone();
+            Rc::new(move || f(&wb))
+        };
+        let (one, leave, back, test, redraw, keep, cancel) = (
+            wb.clone(),
+            wb.clone(),
+            wb.clone(),
+            wb.clone(),
+            wb.clone(),
+            wb.clone(),
+            wb.clone(),
+        );
+        Actions {
+            changed: w(Workbench::measure_changed),
+            typed: w(Workbench::measure_schedule),
+            one_row: Rc::new(move |answer| one.measure_one_row(answer)),
+            compare: w(|wb| wb.measure_run(false, None)),
+            leave_out: Rc::new(move |pos, reason| leave.measure_leave_out(pos, reason)),
+            put_back: Rc::new(move |row, group| back.measure_put_back(&row, &group)),
+            use_test: Rc::new(move |draft| test.measure_use_test(draft)),
+            compare_ratios: w(|wb| {
+                wb.measure_edit(|m| m.compare_as = CompareAs::Ratios);
+                wb.measure_run(false, None);
+            }),
+            redraw: Rc::new(move |options| redraw.measure_redraw(options)),
+            keep_options: Rc::new(move |options| {
+                keep.measure_drop_redraws();
+                keep.measure_edit(|m| m.options = options.clone());
+                keep.measure_run(false, None);
+            }),
+            // The figure as it was, drawn again.
+            cancel_options: Rc::new(move |before| {
+                cancel.measure_drop_redraws();
+                if let Some((_, ui)) = cancel.measure_ui() {
+                    ui.live.update(|l| {
+                        l.change();
+                    });
+                }
+                cancel.measure_run(true, Some(before));
+            }),
+            save_script: w(Workbench::measure_save_script),
+            copy: Rc::new(|text| drop(set_clipboard(text))),
+            // The figure in the plot window, whose Save draws it again at a
+            // paper's size and format (Q1076).
+            open_figure: w(Workbench::measure_open_figure),
+            import: None,
+        }
+    }
+
+    /// Changes the shown table's facts and keeps the card.
+    pub fn measure_edit(&self, change: impl FnOnce(&mut MeasureFacts)) {
+        let mut changed = false;
+        self.update_quick(|q| {
+            let Some(shown) = q.shown.clone() else { return };
+            if let Some(m) = q
+                .card
+                .tables
+                .iter_mut()
+                .find(|t| t.name == shown)
+                .and_then(|t| t.measure.as_mut())
+            {
+                let before = m.clone();
+                change(m);
+                changed = *m != before;
+            }
+        });
+        if changed {
+            self.quick_save_card();
+        }
+    }
+
+    /// What one row is, answered: it runs at once when nothing else waits.
+    pub fn measure_one_row(&self, answer: OneRowIs) {
+        self.measure_edit(|m| m.one_row_is = Some(Known::told(answer)));
+        self.update_quick(|q| {
+            if q.open == Some(crate::quick::Item::OneRow) {
+                q.open = None;
+            }
+        });
+        self.measure_settled(false);
+    }
+
+    /// The grid changed (kept): What we know follows; the file and the
+    /// result follow half a second later.
+    pub fn measure_changed(&self) {
+        let Some((table, ui)) = self.measure_shown() else {
+            return;
+        };
+        let (before, grid) = (ui.synced.get_untracked(), ui.grid.get_untracked());
+        ui.synced.set(grid.clone());
+        let made = self.with_quick_untracked(|q| q.made).unwrap_or(true);
+        if let Some(mut facts) = table.measure.clone()
+            && (spec::follow(&mut facts, &before, &grid) || !made)
+        {
+            let name = table.name.clone();
+            self.update_quick(|q| {
+                if let Some(t) = q.card.tables.iter_mut().find(|t| t.name == name) {
+                    t.measure = Some(facts);
+                }
+                q.made = true;
+            });
+            self.quick_save_card();
+        }
+        self.measure_schedule();
+    }
+
+    /// A change: the newest is written and worked out again half a
+    /// second after the last one (Q1071).
+    pub fn measure_schedule(&self) {
+        let Some((name, ui)) = self.measure_ui() else {
+            return;
+        };
+        ui.live.update(|l| {
+            l.change();
+        });
+        let mut n = 0;
+        ui.settle.update(|s| {
+            *s += 1;
+            n = *s;
+        });
+        let wb = self.clone();
+        self.task(async move {
+            timer(Duration::from_millis(LIVE_DELAY_MS)).await;
+            // The table it was typed in, even if another is shown now.
+            if ui.settle.get_untracked() == n {
+                // Worked out again quietly (Q1071): only an answer or a
+                // press is kept in steps.R.
+                wb.measure_run_on(&name, ui, true, None);
+            }
+        });
+    }
+
+    /// After the last change: the file is written; the result is worked
+    /// out again when nothing waits and R runs (the first time at once
+    /// and kept in steps.R, after that quietly).
+    fn measure_settled(&self, live: bool) {
+        let Some((_, ui)) = self.measure_ui() else {
+            return;
+        };
+        let first = ui.outcome.with_untracked(Option::is_none);
+        self.measure_run(live && !first, None);
+    }
+
+    /// Works the shown table's result out again quietly: when it opens,
+    /// and when the session's R starts after it did.
+    pub fn measure_again(&self) {
+        let Some((_, ui)) = self.measure_ui() else {
+            return;
+        };
+        ui.live.update(|l| {
+            l.change();
+        });
+        self.measure_run(true, None);
+    }
+
+    /// Writes the table's file as the grid shows it now.
+    async fn measure_write(&self, file: &str, grid: &Grid) -> anyhow::Result<()> {
+        let daemon = self
+            .daemon()
+            .ok_or_else(|| anyhow::anyhow!("not connected"))?;
+        let project = self
+            .project_path()
+            .ok_or_else(|| anyhow::anyhow!("no project"))?;
+        daemon
+            .call::<Value>(Call::WriteFile {
+                path: format!("{project}/{file}"),
+                text: grid.tsv(),
+                expected_mtime_ms: None,
+                base64: false,
+                create: false,
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Writes the file, then runs Compare Groups when nothing waits:
+    /// `live` quietly (not kept in steps.R), `options` to draw the figure
+    /// with options not kept yet (Options…).
+    pub fn measure_run(&self, live: bool, options: Option<GroupFigureOptions>) {
+        if let Some((name, ui)) = self.measure_ui() {
+            self.measure_run_on(&name, ui, live, options);
+        }
+    }
+
+    /// [`Self::measure_run`] for the table `name` and its screen state.
+    fn measure_run_on(
+        &self,
+        name: &str,
+        ui: MeasureUi,
+        live: bool,
+        options: Option<GroupFigureOptions>,
+    ) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some(Some(table)) =
+            self.with_quick_untracked(|q| q.card.tables.iter().find(|t| t.name == name).cloned())
+        else {
+            return;
+        };
+        let Some(mut facts) = table.measure.clone() else {
+            return;
+        };
+        if let Some(options) = options {
+            facts.options = options;
+        }
+        let session = self.with_quick_untracked(|q| q.loaded_in.clone()).flatten();
+        let kept = self
+            .with_quick_untracked(|q| q.card.kept.is_some())
+            .unwrap_or(false);
+        let grid = ui.effective();
+        let spec = spec::compare_spec(&table.file, &facts, &grid, env!("CARGO_PKG_VERSION"));
+        // An explicit run is a revision of its own; a quiet one sends the
+        // newest unless a run is out (it is sent when that one is back).
+        let revision = match (&spec, &session) {
+            (Some(_), Some(_)) => {
+                let mut sent = None;
+                ui.live.update(|l| {
+                    if !live {
+                        l.change();
+                        l.out = false;
+                    }
+                    sent = l.send();
+                });
+                sent
+            }
+            _ => None,
+        };
+        if !live && revision.is_some() {
+            ui.running.set(true);
+            ui.error.set(None);
+        }
+        let wb = self.clone();
+        let file = table.file.clone();
+        self.task(async move {
+            if let Err(err) = wb.measure_write(&file, &grid).await {
+                ui.error
+                    .set(Some(format!("The table couldn't be saved: {err:#}")));
+                ui.running.set(false);
+                return;
+            }
+            if kept {
+                // A kept session's typed tables follow it there.
+                wb.quick_save_card();
+            }
+            let (Some(spec), Some(session), Some(revision)) = (spec, session, revision) else {
+                return;
+            };
+            let reply = daemon
+                .call::<QuickResult>(Call::QuickRun {
+                    session,
+                    project: project.clone(),
+                    request: QuickRequest::CompareGroups {
+                        spec: Box::new(spec.clone()),
+                        live,
+                    },
+                    guided_step: None,
+                })
+                .await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            if !live {
+                ui.running.set(false);
+            }
+            match reply.and_then(|r| Outcome::from_reply(spec, revision, &r)) {
+                Ok(outcome) => {
+                    let mut shown = false;
+                    ui.live.update(|l| shown = l.back(revision));
+                    if shown {
+                        if outcome.result.can_test {
+                            ui.error.set(None);
+                            let figure = outcome.figure.clone();
+                            ui.outcome.set(Some(outcome));
+                            wb.measure_figure(ui, figure);
+                        } else {
+                            ui.error
+                                .set(Some(super::words::typographic(&outcome.result.why)));
+                        }
+                    }
+                }
+                Err(err) => {
+                    ui.live.update(|l| l.failed());
+                    ui.error.set(Some(format!("{err:#}")));
+                }
+            }
+            if !live {
+                wb.update_quick(|q| q.made = true);
+            }
+            // A change while the run was out is sent now.
+            if ui.live.with_untracked(|l| l.revision > l.sent) {
+                wb.measure_run_on(&table.name, ui, true, None);
+            }
+        });
+    }
+
+    /// Opens the shown table's figure in the plot window: as drawn, its
+    /// Save drawing the same request again (TIFF and the journal widths
+    /// included).
+    pub fn measure_open_figure(&self) {
+        let Some((name, ui)) = self.measure_ui() else {
+            return;
+        };
+        let Some(url) = ui.figure.get_untracked() else {
+            return;
+        };
+        let Some(Some(table)) =
+            self.with_quick_untracked(|q| q.card.tables.iter().find(|t| t.name == name).cloned())
+        else {
+            return;
+        };
+        let Some(facts) = table.measure.clone() else {
+            return;
+        };
+        let grid = ui.effective();
+        let Some(spec) = spec::compare_spec(&table.file, &facts, &grid, env!("CARGO_PKG_VERSION"))
+        else {
+            return;
+        };
+        let Some(figure) = spec.figure.clone() else {
+            return;
+        };
+        let base64 = url
+            .strip_prefix("data:image/png;base64,")
+            .unwrap_or(&url)
+            .to_string();
+        let title = if figure.label.is_empty() {
+            "Compare groups".to_string()
+        } else {
+            format!("{} · Compare groups", figure.label)
+        };
+        self.plot_window.open_compare_png(
+            self,
+            &figure.file,
+            base64,
+            title,
+            QuickRequest::CompareGroups {
+                spec: Box::new(spec),
+                live: false,
+            },
+        );
+    }
+
+    /// Reads the figure the result drew, for the page.
+    fn measure_figure(&self, ui: MeasureUi, file: Option<String>) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some(path) = file.and_then(|f| crate::guide::figures::figure_path(&project, &f)) else {
+            return;
+        };
+        self.task(async move {
+            if let Ok(url) = crate::guide::figures::read_picture(&daemon, path).await {
+                ui.figure.set(Some(url));
+            }
+        });
+    }
+
+    /// Options… changed: the figure is drawn again quietly half a second
+    /// after the last change.
+    pub fn measure_redraw(&self, options: GroupFigureOptions) {
+        let Some((name, ui)) = self.measure_ui() else {
+            return;
+        };
+        let mut n = 0;
+        ui.redraws.update(|r| {
+            *r += 1;
+            n = *r;
+        });
+        ui.live.update(|l| {
+            l.change();
+        });
+        let wb = self.clone();
+        self.task(async move {
+            timer(Duration::from_millis(LIVE_DELAY_MS)).await;
+            if ui.redraws.get_untracked() == n {
+                wb.measure_run_on(&name, ui, true, Some(options));
+            }
+        });
+    }
+
+    /// A redraw Options… still waits to send is dropped (Keep or Cancel).
+    fn measure_drop_redraws(&self) {
+        if let Some((_, ui)) = self.measure_ui() {
+            ui.redraws.update(|r| *r += 1);
+        }
+    }
+
+    /// Use This Test: Change…'s choices kept, and run.
+    pub fn measure_use_test(&self, draft: ChooseDraft) {
+        self.measure_edit(|m| {
+            m.compare = draft.compare;
+            m.compare_as = draft.compare_as;
+            m.test = draft.test;
+        });
+        self.measure_run(false, None);
+    }
+
+    /// Leave Out…: the value stays in the table, struck through, with its
+    /// reason for the methods.
+    pub fn measure_leave_out(&self, pos: Pos, reason: String) {
+        let Some((_, ui)) = self.measure_ui() else {
+            return;
+        };
+        let Some((row, group)) = ui.grid.with_untracked(|g| {
+            (pos.row >= 1 && pos.col >= 1 && pos.col <= g.cols())
+                .then(|| (g.row_name(pos.row - 1), g.groups[pos.col - 1].clone()))
+        }) else {
+            return;
+        };
+        self.measure_edit(|m| {
+            m.left_out.retain(|l| !(l.row == row && l.group == group));
+            m.left_out.push(LeftOut { row, group, reason });
+        });
+        self.measure_schedule();
+    }
+
+    /// Put Back: a value left out is used again.
+    pub fn measure_put_back(&self, row: &str, group: &str) {
+        self.measure_edit(|m| m.left_out.retain(|l| !(l.row == row && l.group == group)));
+        self.measure_schedule();
+    }
+
+    /// Save to Project: the script and the engine beside it.
+    pub fn measure_save_script(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some((_, ui)) = self.measure_ui() else {
+            return;
+        };
+        let Some(outcome) = ui.outcome.get_untracked() else {
+            return;
+        };
+        let file = view::script_file(&outcome);
+        let script = view::script(&outcome);
+        let write = |path: String, text: String| {
+            daemon.call::<Value>(Call::WriteFile {
+                path,
+                text,
+                expected_mtime_ms: None,
+                base64: false,
+                create: false,
+            })
+        };
+        let script = write(format!("{project}/{file}"), script);
+        let engine = write(
+            format!("{project}/scripts/sandhill-stats.R"),
+            sandhill_daemon::quick::compare_script::STATS_R.to_string(),
+        );
+        let wb = self.clone();
+        self.task(async move {
+            match (script.await, engine.await) {
+                (Ok(_), Ok(_)) => {
+                    ui.saved
+                        .set(Some(format!("Saved {file} and scripts/sandhill-stats.R.")));
+                    wb.update_quick(|q| q.made = true);
+                    wb.quick_save_card();
+                }
+                (Err(err), _) | (_, Err(err)) => {
+                    ui.saved
+                        .set(Some(format!("The script couldn't be saved: {err:#}")));
+                }
+            }
+        });
+    }
+
+    /// The card's Values: what was measured, and its unit.
+    pub fn measure_set_values(&self, name: String, unit: String) {
+        let name = name.trim().to_string();
+        let unit = unit.trim().to_string();
+        self.measure_edit(|m| {
+            m.values_name = (!name.is_empty()).then(|| Known::told(name));
+            m.unit = (!unit.is_empty()).then_some(unit);
+        });
+        self.update_quick(|q| q.open = None);
+        self.measure_settled(true);
+    }
+
+    /// The card's Compare with.
+    pub fn measure_set_control(&self, group: String) {
+        self.measure_edit(|m| m.control = Some(Known::told(group)));
+        self.update_quick(|q| q.open = None);
+        self.measure_settled(true);
+    }
+
+    /// The card's Compare as.
+    pub fn measure_set_compare_as(&self, compare_as: CompareAs) {
+        self.measure_edit(|m| m.compare_as = compare_as);
+        self.update_quick(|q| q.open = None);
+        self.measure_settled(false);
+    }
+}

@@ -1,0 +1,1181 @@
+//! The pages of a table of measurements, in the Guide tab's right part
+//! (the drawings `new-table`, `table`, `results` and phase 1's `p1-*`):
+//! New table, Your numbers (what waits, the question what one row is, a
+//! gap), Compare groups (the result beside the grid), Change…, Options…
+//! and Script and Methods…, each with the notes column and the footer.
+//!
+//! Pure: each page is drawn from plain data ([`PageData`]), the table's
+//! screen state ([`MeasureUi`]) and what its buttons do ([`Actions`]), so
+//! tests draw them without a window. The body is made again only when
+//! the page changes ([`Layout`]); what a typed number changes is drawn by
+//! the parts that show it, so the grid keeps its text box and the
+//! keyboard while a result comes back.
+
+mod choose;
+pub mod grid;
+mod methods;
+pub use methods::{script, script_file};
+mod new_table;
+mod options;
+
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{CompareAs, GroupFigureOptions, Known, MeasureFacts, OneRowIs, QuickFrom};
+
+use super::grid::Pos;
+use super::spec::{self, Used, Waiting};
+use super::{ChooseDraft, Layout, MeasureUi, OptionsDraft, Outcome, Panel, words};
+use crate::guide::figures;
+use crate::icons::icon;
+use crate::look;
+use crate::quick::guided::reads::view::{SPINNER, footer_bar};
+use crate::quick::guided::view::{beside_notes, bold, column, row, t};
+use crate::quick::view::{field, gp, line, small_button};
+use crate::welcome::widgets::Kind;
+
+pub type Act = Rc<dyn Fn()>;
+
+/// What the pages' buttons, keys and fields do.
+#[derive(Clone)]
+pub struct Actions {
+    /// The grid changed (a value kept, a paste, an undo).
+    pub changed: Act,
+    /// The text box's text changed.
+    pub typed: Act,
+    /// What one row is, answered (or the guess confirmed).
+    pub one_row: Rc<dyn Fn(OneRowIs)>,
+    /// Compare Groups.
+    pub compare: Act,
+    /// Leave Out…'s cell and reason.
+    pub leave_out: Rc<dyn Fn(Pos, String)>,
+    /// A value left out put back: its row and group.
+    pub put_back: Rc<dyn Fn(String, String)>,
+    /// Use This Test.
+    pub use_test: Rc<dyn Fn(ChooseDraft)>,
+    /// The spread warning's Compare Ratios.
+    pub compare_ratios: Act,
+    /// Options… changed: the figure drawn again with these.
+    pub redraw: Rc<dyn Fn(GroupFigureOptions)>,
+    /// Options…'s Keep.
+    pub keep_options: Rc<dyn Fn(GroupFigureOptions)>,
+    /// Options…'s Cancel: the options as they were.
+    pub cancel_options: Rc<dyn Fn(GroupFigureOptions)>,
+    /// Script and Methods…'s Save to Project.
+    pub save_script: Act,
+    /// Copy (the methods or the script).
+    pub copy: Rc<dyn Fn(String)>,
+    /// A press on the figure (opened in the plot window by the caller).
+    pub open_figure: Act,
+    /// The grid's Import…, when it does something.
+    pub import: Option<Act>,
+}
+
+impl Actions {
+    /// Buttons that do nothing: for drawings.
+    pub fn none() -> Self {
+        let nothing: Act = Rc::new(|| {});
+        Actions {
+            changed: nothing.clone(),
+            typed: nothing.clone(),
+            one_row: Rc::new(|_| {}),
+            compare: nothing.clone(),
+            leave_out: Rc::new(|_, _| {}),
+            put_back: Rc::new(|_, _| {}),
+            use_test: Rc::new(|_| {}),
+            compare_ratios: nothing.clone(),
+            redraw: Rc::new(|_| {}),
+            keep_options: Rc::new(|_| {}),
+            cancel_options: Rc::new(|_| {}),
+            save_script: nothing.clone(),
+            copy: Rc::new(|_| {}),
+            open_figure: nothing,
+            import: None,
+        }
+    }
+}
+
+/// What a page is drawn from.
+#[derive(Clone)]
+pub struct PageData {
+    /// The table's name in the grid's bar.
+    pub name: String,
+    /// Its file in the session (`tables/<name>.tsv`).
+    pub file: String,
+    pub facts: MeasureFacts,
+    /// The session's R runs.
+    pub r_ready: bool,
+    /// What one row is is open on the card.
+    pub asking: bool,
+    /// The notes sit beside the page (else under it).
+    pub beside: bool,
+    /// Typed in Sandhill: the grid takes typing.
+    pub editable: bool,
+}
+
+impl PageData {
+    fn one_row(&self) -> Option<&Known<OneRowIs>> {
+        self.facts.one_row_is.as_ref()
+    }
+
+    fn told(&self) -> Option<OneRowIs> {
+        self.one_row().and_then(Known::usable).copied()
+    }
+}
+
+/// Which page shows now.
+pub fn layout(d: &PageData, ui: MeasureUi) -> Layout {
+    let shown = ui.outcome.with(Option::is_some);
+    match ui.panel.with(|p| match p {
+        Panel::Choose(_) => Some(Layout::Choose),
+        Panel::Options(_) => Some(Layout::Options),
+        Panel::Methods => Some(Layout::Methods),
+        Panel::None => None,
+    }) {
+        Some(panel) if shown => return panel,
+        _ => {}
+    }
+    if ui.grid.with(|g| g.no_values()) {
+        return Layout::New;
+    }
+    let waits = ui.grid.with(|g| spec::waiting(&d.facts, g).is_some());
+    if waits || !shown {
+        Layout::Numbers
+    } else {
+        Layout::Result
+    }
+}
+
+/// A page's title.
+fn title(s: &str) -> Text {
+    text(s.to_string())
+        .text_size(move || px(look::title()))
+        .line_height(look::title_line())
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// A muted line as wide as the reading measure.
+fn prose(s: impl Into<String>) -> Text {
+    line(s, gp().muted)
+        .w_full()
+        .max_w(|| px(look::reading_measure()))
+}
+
+/// A check in the notes: a warning or one that passed.
+fn check(text: impl Into<String>, warn: bool) -> View {
+    let p = gp();
+    let (name, colour) = if warn {
+        ("warning", p.warn)
+    } else {
+        ("step.done", p.ok)
+    };
+    view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_4))
+        .child(
+            view()
+                .mt(px(look::GAP_2))
+                .child(icon(name, look::icon_small, colour)),
+        )
+        .child(t(text.into()).flex_1().min_w(px(0.0)))
+}
+
+/// A note with a heading (What to look at, How Sandhill chose).
+fn note(heading: &str, body: impl Into<String>) -> View {
+    view()
+        .gap(px(look::GAP_2))
+        .max_w(px(480.0))
+        .child(bold(heading.to_string()))
+        .child(line(body, gp().muted))
+}
+
+/// The notes column: the warnings under their count, then the checks
+/// that passed, then What to look at.
+fn notes(warnings: Vec<View>, oks: Vec<View>, look_at: Option<String>) -> View {
+    let mut col = column().gap(px(look::GAP_6));
+    let n = warnings.len();
+    if n > 0 {
+        col = col.child(bold(words::plural(n, "warning", "warnings")));
+    }
+    for w in warnings {
+        col = col.child(w);
+    }
+    for ok in oks {
+        col = col.child(ok);
+    }
+    if let Some(look_at) = look_at {
+        col = col.child(
+            view()
+                .pt(px(look::GAP_6))
+                .child(note("What to look at", look_at)),
+        );
+    }
+    col
+}
+
+/// The small capsule beside a guess ("Guess", "Suggested").
+fn tag(s: &str) -> View {
+    let p = gp();
+    view()
+        .px(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .bg(p.ink(look::ROW_HOVER))
+        .child(
+            text(s.to_string())
+                .text_size(move || px(look::caption()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.muted),
+        )
+}
+
+/// A round choice.
+fn radio(on: bool, usable: bool) -> View {
+    let p = gp();
+    let r = view()
+        .size(move || px(look::icon()))
+        .flex_shrink_0()
+        .rounded_full()
+        .border_1()
+        .border_color(if on { p.accent } else { p.ink(40.0) })
+        .items_center()
+        .justify_center()
+        .role(AccessibilityRole::Radio)
+        .child(on.then(|| view().size(px(6.0)).rounded_full().bg(p.accent)));
+    if usable { r } else { r.opacity(0.5) }
+}
+
+/// A choice with its title and when to use it; `pick` when it can be
+/// chosen (else greyed).
+fn choice(on: bool, title: &str, detail: &str, pick: Option<Act>, id: &str) -> View {
+    let p = gp();
+    let usable = pick.is_some();
+    let mut row = view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_8))
+        .px(px(look::GAP_6))
+        .py(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .test_id(id)
+        .child(view().mt(px(look::GAP_2)).child(radio(on, usable)))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_2))
+                .child(
+                    t(title.to_string())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if usable { p.text } else { p.faint }),
+                )
+                .child(line(
+                    detail.to_string(),
+                    if usable { p.muted } else { p.faint },
+                )),
+        );
+    if on {
+        row = row.bg(p.ink(look::ROW_HOVER));
+    }
+    match pick {
+        Some(pick) => row
+            .role(AccessibilityRole::Radio)
+            .on_press(move || pick())
+            .hover(move |s| s.bg(p.ink(look::ROW_HOVER))),
+        None => row.disabled(true),
+    }
+}
+
+/// A box that stops: a warn edge, a heading, what to do.
+fn stop(heading: String, body: String) -> View {
+    let p = gp();
+    view()
+        .gap(px(look::GAP_2))
+        .px(px(look::GAP_8))
+        .py(px(look::GAP_6))
+        .rounded(px(look::CONTROL_RADIUS))
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
+        .border_l(px(2.0))
+        .border_l_color(p.warn)
+        .max_w(px(640.0))
+        .child(bold(heading))
+        .child(line(body, p.muted))
+}
+
+/// The page: its body (made again only when the page changes), then the
+/// footer.
+pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
+    let d = Rc::new(d);
+    let ld = d.clone();
+    let now = computed(move || layout(&ld, ui));
+    let (bd, ba) = (d.clone(), a.clone());
+    let (fd, fa) = (d, a);
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .min_w(px(0.0))
+        .child(
+            scroll().flex_1().min_h(px(0.0)).child(
+                view()
+                    .px(px(look::PANE_PAD_X))
+                    .py(px(look::PANE_PAD_Y))
+                    .child(dynamic(move || {
+                        let l = now.get();
+                        untracked(|| body(l, &bd, &ba, ui))
+                    })),
+            ),
+        )
+        .child(dynamic(move || {
+            let l = now.get();
+            footer(l, &fd, &fa, ui)
+        }))
+}
+
+fn body(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    match l {
+        Layout::New => new_table::body(d, a, ui),
+        Layout::Numbers => numbers_body(d, a, ui),
+        Layout::Result => result_body(d, a, ui),
+        Layout::Choose => choose::body(d, a, ui),
+        Layout::Options => options::body(d, a, ui),
+        Layout::Methods => methods::body(d, a, ui),
+    }
+}
+
+// ---- Your numbers --------------------------------------------------------------
+
+/// The grid with what goes under it: the keys while the keyboard is in
+/// it, and Leave Out… when asked.
+fn grid_column(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    let la = a.clone();
+    column()
+        .gap(px(look::GAP_6))
+        .min_w(px(0.0))
+        .child(grid::grid(&d.name, &d.facts, a, ui, d.editable))
+        .child(dynamic(move || ui.keyboard.get().then(grid::keys_line)))
+        .child(dynamic(move || leaving(ui, &la)))
+}
+
+/// Leave Out…, asked for one cell: the reason, Cancel, Leave Out.
+fn leaving(ui: MeasureUi, a: &Actions) -> Option<View> {
+    let p = gp();
+    let pos = ui.leaving.get()?;
+    let at = ui.grid.with_untracked(|g| words::cell_name(g, pos));
+    let keep = a.clone();
+    let escape = ui;
+    on_key("escape", move |_| escape.leaving.set(None));
+    Some(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(look::GAP_6))
+            .px(px(look::GAP_8))
+            .py(px(look::GAP_4))
+            .rounded(px(look::CONTROL_RADIUS))
+            .bg(p.ink(look::ROW_HOVER))
+            .max_w(px(640.0))
+            .child(t(format!("Leave out {at}?")))
+            .child(
+                field(ui.reason, "Why, for the methods")
+                    .w(px(220.0))
+                    .auto_focus(true)
+                    .test_id("measure-leave-reason"),
+            )
+            .child(small_button("Cancel", Kind::Plain, true, move || {
+                ui.leaving.set(None)
+            }))
+            // Only the button follows the reason as it is typed: the field
+            // keeps the keyboard.
+            .child(dynamic(move || {
+                let has_reason = !ui.reason.with(|r| r.trim().is_empty());
+                let keep = keep.clone();
+                small_button("Leave Out", Kind::Primary, has_reason, move || {
+                    let reason = ui.reason.get_untracked().trim().to_string();
+                    ui.leaving.set(None);
+                    ui.reason.set(String::new());
+                    (keep.leave_out)(pos, reason);
+                })
+                .test_id("measure-leave-out")
+            })),
+    )
+}
+
+/// The cell Leave Out… asks about: the picked one when it holds a value
+/// not left out, else the first cell that is not a number.
+pub fn leave_out_target(facts: &MeasureFacts, ui: MeasureUi) -> Option<Pos> {
+    ui.grid.with_untracked(|g| {
+        let active = g.active;
+        let usable = |pos: Pos| {
+            pos.row >= 1
+                && pos.col >= 1
+                && pos.row <= g.rows()
+                && pos.col <= g.cols()
+                && !g.text(pos).is_empty()
+                && spec::left_out(facts, g, pos.row - 1, &g.groups[pos.col - 1]).is_none()
+        };
+        if usable(active) {
+            return Some(active);
+        }
+        g.marks()
+            .into_iter()
+            .map(|(pos, _, _)| pos)
+            .find(|pos| usable(*pos))
+    })
+}
+
+/// "What is one row?" with its three answers (`table`, `p1-repeats`).
+fn one_row_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    let p = gp();
+    let known = d.one_row().cloned();
+    let guessed = known
+        .as_ref()
+        .is_some_and(|k| k.from == QuickFrom::Suggested);
+    let picked = known.as_ref().map(|k| k.value);
+    let told = !guessed && picked.is_some();
+    let (groups, values, rows, names) = ui.grid.with_untracked(|g| {
+        let used = Used::of(&d.facts, g);
+        (
+            used.names(),
+            used.count(),
+            g.used_rows().len(),
+            g.names.clone(),
+        )
+    });
+    let mut q = view()
+        .gap(px(look::GAP_6))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
+        .bg(p.chrome)
+        .max_w(px(640.0))
+        .test_id("measure-one-row")
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(bold("What is one row?"))
+                .child(guessed.then(|| tag("Guess"))),
+        );
+    for answer in [OneRowIs::Sample, OneRowIs::Experiment, OneRowIs::Repeat] {
+        let on = picked == Some(answer);
+        let (title, detail) = words::one_row_answer(answer, &groups, values, rows, on, told);
+        let pick = a.one_row.clone();
+        q = q.child(choice(
+            on,
+            title,
+            &detail,
+            Some(Rc::new(move || pick(answer))),
+            &format!("measure-one-row-{answer:?}").to_lowercase(),
+        ));
+    }
+    if told && picked == Some(OneRowIs::Repeat) {
+        let n = Used::of(&d.facts, &ui.grid.get_untracked()).most();
+        let (heading, body) = words::repeats_stop(n);
+        q = q.child(stop(heading.into(), body));
+    }
+    if guessed && let Some(guess) = picked {
+        let confirm = a.one_row.clone();
+        q = q.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(
+                    line(words::one_row_why(guess, &names), p.muted)
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
+                .child(
+                    small_button("That Is Right", Kind::Primary, true, move || confirm(guess))
+                        .test_id("measure-that-is-right"),
+                ),
+        );
+    }
+    q
+}
+
+/// The question shows until it is answered, while its fact is open on
+/// the card, and while the answer is repeats alone.
+fn asks_one_row(d: &PageData) -> bool {
+    d.asking
+        || d.one_row()
+            .is_none_or(|k| k.from == QuickFrom::Suggested || k.value == OneRowIs::Repeat)
+}
+
+fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    let pd = d.clone();
+    let head = column()
+        .gap(px(look::GAP_4))
+        .child(title("Your numbers"))
+        .child(dynamic(move || {
+            let marks = ui.grid.with(|g| spec::open_marks(&pd.facts, g));
+            prose(ui.grid.with(|g| words::numbers_prose(&pd.facts, g, marks)))
+        }));
+    let gd = d.clone();
+    let mut results = column()
+        .gap(px(look::GAP_8))
+        .pt(px(look::GAP_6))
+        .child(grid_column(d, a, ui));
+    if asks_one_row(d) && !ui.grid.with_untracked(|g| g.no_values()) {
+        results = results.child(one_row_box(d, a, ui));
+    }
+    results = results.child(dynamic(move || {
+        if gd.told() != Some(OneRowIs::Experiment) {
+            return None;
+        }
+        ui.grid.with(|g| {
+            if spec::open_marks(&gd.facts, g) > 0 {
+                return None;
+            }
+            let used = Used::of(&gd.facts, g);
+            let gaps = used.gaps(g);
+            let (r, lacks) = gaps.first()?;
+            let (heading, body) = words::gap_box(&g.row_name(*r), lacks, used.complete_rows(g));
+            Some(stop(heading, body))
+        })
+    }));
+    let nd = d.clone();
+    let na = a.clone();
+    let notes_view = view().child(dynamic(move || numbers_notes(&nd, &na, ui)));
+    beside_notes(d.beside, head, results, notes_view)
+}
+
+/// Your numbers' notes: what waits, the marked cells with what to do,
+/// the gaps, the values left out, then what passed.
+fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    let facts = &d.facts;
+    let grid = ui.grid.get();
+    let used = Used::of(facts, &grid);
+    let waiting = spec::waiting(facts, &grid);
+    let mut warnings = Vec::new();
+    let mut oks = Vec::new();
+    let marks = grid.marks();
+    let open: Vec<_> = marks
+        .iter()
+        .filter(|(pos, _, _)| {
+            let group = &grid.groups[pos.col - 1];
+            spec::left_out(facts, &grid, pos.row - 1, group).is_none()
+        })
+        .collect();
+    if waiting == Some(Waiting::OneRow) {
+        warnings.push(check(
+            "What one row is decides the test, and only you know it. Answer it under the table.",
+            true,
+        ));
+    }
+    for (pos, text, mark) in &open {
+        warnings.push(check(
+            words::mark_note(&words::cell_name(&grid, *pos), text, mark),
+            true,
+        ));
+    }
+    let told = d.told();
+    if told == Some(OneRowIs::Experiment) && open.is_empty() {
+        let complete = used.complete_rows(&grid);
+        let all = grid.used_rows().len();
+        for (r, lacks) in used.gaps(&grid) {
+            warnings.push(check(
+                words::gap_warning(&grid.row_name(r), &lacks, complete, all),
+                true,
+            ));
+        }
+    }
+    let mut look_at = None;
+    if let Some(Waiting::Repeats(n)) = &waiting {
+        warnings.push(check(words::repeats_warning(*n, &grid.names), true));
+        let guessed = super::guess::one_row(&grid.names) == OneRowIs::Repeat;
+        look_at = Some(words::repeats_look(&grid.names, guessed));
+    }
+    if let Some(
+        w @ (Waiting::Unnamed(_)
+        | Waiting::SameName(_)
+        | Waiting::SameRow(_)
+        | Waiting::NotPositive(..)
+        | Waiting::Few(_)),
+    ) = &waiting
+    {
+        warnings.push(check(words::waiting_footer(w), true));
+    }
+    // Values left out, each with Put Back.
+    for l in &facts.left_out {
+        let back = a.put_back.clone();
+        let (row, group) = (l.row.clone(), l.group.clone());
+        oks.push(
+            view()
+                .gap(px(look::GAP_2))
+                .child(check(
+                    format!("{}, {} is left out: {}.", l.row, l.group, l.reason),
+                    false,
+                ))
+                .child(
+                    view()
+                        .pl(px(look::GAP_12 + look::GAP_4))
+                        .child(small_button("Put Back", Kind::Plain, true, move || {
+                            back(row.clone(), group.clone())
+                        })),
+                ),
+        );
+    }
+    let numbers = grid.numbers();
+    if !open.is_empty() {
+        let mark = match grid.decimals {
+            sandhill_daemon::quick::paste::Decimals::Comma => {
+                ", with a comma for decimals throughout"
+            }
+            sandhill_daemon::quick::paste::Decimals::Point => {
+                ", with a dot for decimals throughout"
+            }
+            _ => "",
+        };
+        oks.push(check(
+            format!("The other {numbers} read as numbers{mark}."),
+            false,
+        ));
+        let names: Vec<String> = grid
+            .used_rows()
+            .iter()
+            .map(|&r| grid.names[r].clone())
+            .filter(|n| !n.is_empty())
+            .collect();
+        if grid.unnamed_group().is_none() && !names.is_empty() {
+            oks.push(check(
+                format!(
+                    "Every group has a name over its column; the rows are named {}.",
+                    words::span(&names)
+                ),
+                false,
+            ));
+        }
+        look_at = Some("the marked cells. Nothing is turned into a number by itself: a value left out stays in the table, struck through, and the methods say which and why.".into());
+    } else if told == Some(OneRowIs::Experiment) && !used.gaps(&grid).is_empty() {
+        oks.push(check("Every other experiment has every group.", false));
+        if let Some(c) = words::control_note(facts, &used.names(), false) {
+            oks.push(check(c, false));
+        }
+        let first = used.gaps(&grid)[0].0;
+        look_at = Some(format!(
+            "{}’s row. A test that keeps every value of an experiment with a gap (a mixed model) needs R packages Sandhill does not install yet.",
+            grid.row_name(first)
+        ));
+    } else if waiting != Some(Waiting::Repeats(used.most())) {
+        let missing = grid
+            .used_rows()
+            .iter()
+            .map(|&r| {
+                used.groups
+                    .iter()
+                    .filter(|(c, _, _)| grid.cells[r][*c].is_empty())
+                    .count()
+            })
+            .sum::<usize>();
+        oks.push(check(
+            if missing == 0 {
+                format!(
+                    "{} read, none missing, none turned into a date or text.",
+                    words::plural(numbers, "number", "numbers")
+                )
+            } else {
+                format!(
+                    "{} read, {missing} missing; none turned into a date or text.",
+                    words::plural(numbers, "number", "numbers")
+                )
+            },
+            false,
+        ));
+        if used.groups.len() >= 2 {
+            oks.push(check(
+                format!(
+                    "{}. With 2 in a group a test runs with a caution; with 1 it does not.",
+                    words::sizes(&used)
+                ),
+                false,
+            ));
+        }
+        if let Some(c) = words::control_note(facts, &used.names(), true) {
+            oks.push(check(c, false));
+        }
+        if look_at.is_none() {
+            look_at = Some("the names over the columns and before the rows. Sandhill took the top row as group names and the first column as row names because neither holds numbers.".into());
+        }
+    }
+    notes(warnings, oks, look_at)
+}
+
+// ---- Compare groups ------------------------------------------------------------
+
+/// The result dims while a number changes or a newer result is coming.
+fn dimmed(ui: MeasureUi) -> bool {
+    ui.typing() || ui.live.with(|l| l.behind())
+}
+
+/// The figure's box (`measure-figure`): the picture, or what it waits for.
+fn figure_cell(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    let p = gp();
+    let open = a.open_figure.clone();
+    let label = spec::figure_label(&d.facts);
+    let options = ui;
+    view()
+        .gap(px(look::GAP_4))
+        .items_center()
+        .w(px(figures::FIGURE_MAX_WIDTH * 0.75))
+        .flex_none()
+        .child(dynamic(move || {
+            let frame = figures::frame()
+                .test_id("measure-figure")
+                .opacity(if dimmed(ui) { 0.45 } else { 1.0 })
+                .on_press({
+                    let open = open.clone();
+                    move || open()
+                });
+            match ui.figure.get() {
+                Some(url) => {
+                    frame.child(image(url).w_full().h_full().object_fit(ResizeMode::Contain))
+                }
+                None => frame.child(line("Drawing the figure…", p.muted)),
+            }
+        }))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(t(label))
+                .child(
+                    small_button("Options…", Kind::Plain, true, move || {
+                        let current = options.outcome.with_untracked(|o| {
+                            o.as_ref()
+                                .map(|o| o.spec.options.clone())
+                                .unwrap_or_default()
+                        });
+                        options
+                            .axis_name
+                            .set(current.axis_name.clone().unwrap_or_default());
+                        options.title.set(current.title.clone().unwrap_or_default());
+                        options.text_size.set(format!("{}", current.text_size));
+                        options.panel.set(Panel::Options(Box::new(OptionsDraft {
+                            options: current.clone(),
+                            before: current,
+                        })));
+                    })
+                    .test_id("measure-options"),
+                ),
+        )
+}
+
+/// The comparisons as a table.
+fn comparisons_table(outcome: &Outcome) -> View {
+    let p = gp();
+    let headers = words::comparison_headers(&outcome.spec, outcome);
+    let cell = |s: String, first: bool, head: bool| {
+        let mut x = t(s).number_of_lines(1);
+        if head {
+            x = x.font_weight(FontWeight::SEMIBOLD);
+        }
+        if first {
+            view().flex_1().min_w(px(0.0)).child(x)
+        } else {
+            view()
+                .w(px(150.0))
+                .flex_none()
+                .items_end()
+                .child(x.tabular_nums())
+        }
+    };
+    let row_of = |cells: [String; 4], head: bool| {
+        let [a, b, c, d] = cells;
+        let mut r = view()
+            .flex_row()
+            .items_center()
+            .px(px(look::GAP_6))
+            .h(move || px(look::row()))
+            .child(cell(a, true, head))
+            .child(cell(b, false, head))
+            .child(cell(c, false, head))
+            .child(cell(d, false, head));
+        if head {
+            r = r.bg(p.ink(look::ROW_HOVER));
+        } else {
+            r = r.border_t(px(look::HAIRLINE)).border_t_color(p.line);
+        }
+        r
+    };
+    let mut table = view()
+        .w_full()
+        .rounded(px(look::CONTROL_RADIUS))
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
+        .overflow_hidden()
+        .test_id("measure-comparisons")
+        .child(row_of(headers, true));
+    for c in &outcome.result.comparisons {
+        table = table.child(row_of(words::comparison_row(&outcome.spec, c), false));
+    }
+    table
+}
+
+fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    let p = gp();
+    let change = ui;
+    let r_ready = d.r_ready;
+    let head = column()
+        .gap(px(look::GAP_4))
+        .child(title("Compare groups"))
+        .child(dynamic(move || {
+            let outcome = ui.outcome.get()?;
+            let dim = dimmed(ui);
+            let typing = ui.typing();
+            let behind = ui.live.with(|l| l.behind());
+            let mut col = column()
+                .gap(px(look::GAP_4))
+                .child(prose(words::result_prose(&outcome.spec, &outcome)))
+                .child(
+                    t(words::typographic(&outcome.sentence))
+                        .text_color(if dim { p.muted } else { p.text })
+                        .w_full()
+                        .max_w(|| px(look::reading_measure()))
+                        .test_id("measure-sentence"),
+                );
+            if typing {
+                let at = ui.grid.with(|g| {
+                    let pos = g.active;
+                    if pos.row == 0 || pos.col == 0 {
+                        "A name".to_string()
+                    } else {
+                        format!(
+                            "{}’s {}",
+                            g.row_name(pos.row - 1),
+                            g.groups.get(pos.col - 1).cloned().unwrap_or_default()
+                        )
+                    }
+                });
+                col = col.child(busy_line(format!(
+                    "{at} is being changed: the result is worked out again half a second after you stop typing."
+                )));
+            } else if behind && !r_ready {
+                // Q1071: without R the result waits, and says so.
+                col = col.child(check("Out of date: run it again.", true));
+            } else if behind {
+                col = col.child(busy_line("Working the result out again…".to_string()));
+            }
+            Some(
+                col.child(
+                    row()
+                        .gap(px(look::GAP_8))
+                        .child(t("Test").text_color(p.muted))
+                        .child(bold(words::typographic(&outcome.result.test)))
+                        .child(t(words::values_as(&outcome.spec)).text_color(p.muted))
+                        .child(
+                            small_button("Change…", Kind::Plain, true, move || {
+                                open_choose(change)
+                            })
+                            .test_id("measure-change-test"),
+                        ),
+                ),
+            )
+        }));
+    let results = column()
+        .gap(px(look::GAP_8))
+        .pt(px(look::GAP_6))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_start()
+                .gap(px(look::GAP_12))
+                .child(figure_cell(d, a, ui))
+                .child(grid_column(d, a, ui)),
+        )
+        .child(dynamic(move || {
+            let outcome = ui.outcome.get()?;
+            let dim = dimmed(ui);
+            Some(
+                column()
+                    .gap(px(look::GAP_6))
+                    .opacity(if dim { 0.45 } else { 1.0 })
+                    .child(prose(words::overall(&outcome)))
+                    .child(comparisons_table(&outcome)),
+            )
+        }));
+    let (nd, na) = (d.clone(), a.clone());
+    let notes_view = view().child(dynamic(move || result_notes(&nd, &na, ui)));
+    beside_notes(d.beside, head, results, notes_view)
+}
+
+/// A line with the working spinner.
+fn busy_line(s: String) -> View {
+    let p = gp();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .child(look::motion::spinner(look::icon_small))
+        .child(t(s).text_color(p.muted))
+}
+
+/// Opens Change… on the card's choices.
+fn open_choose(ui: MeasureUi) {
+    let Some(spec) = ui
+        .outcome
+        .with_untracked(|o| o.as_ref().map(|o| o.spec.clone()))
+    else {
+        return;
+    };
+    ui.panel.set(Panel::Choose(ChooseDraft {
+        compare: spec.compare,
+        compare_as: spec.compare_as,
+        test: spec.test,
+    }));
+}
+
+/// The spreads on the doubling scale, when every value is above zero and
+/// differences were compared, and they are alike as ratios: what Compare
+/// Ratios offers (`p1-results`).
+pub fn ratios_alike(facts: &MeasureFacts, ui: MeasureUi, outcome: &Outcome) -> Option<Vec<f64>> {
+    if outcome.spec.compare_as != CompareAs::Differences {
+        return None;
+    }
+    let limit = outcome.result.spread.as_ref()?.sd_limit;
+    let used = ui.grid.with(|g| Used::of(facts, g));
+    let mut sds = Vec::new();
+    for (_, _, values) in &used.groups {
+        if values.iter().any(|(_, v)| *v <= 0.0) || values.len() < 2 {
+            return None;
+        }
+        let logs: Vec<f64> = values.iter().map(|(_, v)| v.log2()).collect();
+        let mean = logs.iter().sum::<f64>() / logs.len() as f64;
+        let var = logs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (logs.len() - 1) as f64;
+        sds.push(var.sqrt());
+    }
+    let (lo, hi) = sds
+        .iter()
+        .fold((f64::MAX, 0f64), |(lo, hi), s| (lo.min(*s), hi.max(*s)));
+    (lo > 0.0 && hi / lo <= limit).then_some(sds)
+}
+
+/// The warnings of a result: R's checks (the spread one written out),
+/// then any value far from the rest. Each with its short words.
+pub fn result_warnings(
+    facts: &MeasureFacts,
+    ui: MeasureUi,
+    outcome: &Outcome,
+) -> Vec<(String, String, String)> {
+    let alike = ratios_alike(facts, ui, outcome);
+    let mut out: Vec<(String, String, String)> = outcome
+        .result
+        .checks
+        .iter()
+        .filter(|c| c.level == "warn")
+        .map(|c| {
+            (
+                c.kind.clone(),
+                words::warning_text(&c.kind, &c.text, &outcome.spec, outcome, alike.as_deref()),
+                words::warning_short(&c.kind, outcome),
+            )
+        })
+        .collect();
+    let used = ui.grid.with(|g| Used::of(facts, g));
+    for far in ui.grid.with(|g| words::far_values(&used, g)) {
+        out.push(("far".into(), far, words::warning_short("far", outcome)));
+    }
+    out
+}
+
+fn result_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
+    let outcome = ui.outcome.get()?;
+    let facts = &d.facts;
+    let alike = ratios_alike(facts, ui, &outcome);
+    let warnings: Vec<View> = result_warnings(facts, ui, &outcome)
+        .into_iter()
+        .map(|(kind, text, _)| {
+            let mut w = view().gap(px(look::GAP_4)).child(check(text, true));
+            if kind == "spread" && alike.is_some() {
+                let ratios = a.compare_ratios.clone();
+                w = w.child(
+                    view().pl(px(look::GAP_12 + look::GAP_4)).child(
+                        small_button("Compare Ratios", Kind::Plain, true, move || ratios())
+                            .test_id("measure-compare-ratios"),
+                    ),
+                );
+            }
+            w
+        })
+        .collect();
+    let left: Vec<String> = facts
+        .left_out
+        .iter()
+        .filter(|l| outcome.spec.groups.contains(&l.group))
+        .map(|l| format!("{}, {} ({})", l.row, l.group, l.reason))
+        .collect();
+    let oks = words::result_ok_lines(&outcome.spec, &outcome, &left)
+        .into_iter()
+        .map(|s| check(s, false))
+        .collect();
+    let warned = !warnings.is_empty();
+    let look_at = ui
+        .grid
+        .with(|g| words::result_look(&outcome.spec, &outcome, g, warned));
+    Some(notes(warnings, oks, Some(look_at)))
+}
+
+// ---- The footer ----------------------------------------------------------------
+
+fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
+    let p = gp();
+    let compare_button = |on: bool, primary: bool| {
+        let compare = a.compare.clone();
+        small_button(
+            "Compare Groups",
+            if primary { Kind::Primary } else { Kind::Plain },
+            on,
+            move || compare(),
+        )
+        .test_id("measure-compare")
+    };
+    let change_buttons = || {
+        let methods = ui;
+        vec![
+            small_button("Change…", Kind::Plain, true, move || open_choose(ui))
+                .test_id("measure-change"),
+            small_button("Script and Methods…", Kind::Plain, true, move || {
+                methods.saved.set(None);
+                methods.panel.set(Panel::Methods)
+            })
+            .test_id("measure-methods"),
+        ]
+    };
+    match l {
+        Layout::Choose => return choose::footer(a, ui),
+        Layout::Options => return options::footer(a, ui),
+        Layout::Methods => return methods::footer(ui),
+        Layout::New => {
+            return footer_bar(
+                None,
+                words::waiting_footer(&Waiting::Empty),
+                vec![compare_button(false, false)],
+            );
+        }
+        _ => {}
+    }
+    if let Some(error) = ui.error.get() {
+        return footer_bar(
+            Some(("step.failed", p.err)),
+            error,
+            vec![compare_button(d.r_ready, false)],
+        );
+    }
+    if ui.running.get() {
+        return footer_bar(
+            Some((SPINNER, p.busy)),
+            "Comparing the groups…".into(),
+            vec![compare_button(false, false)],
+        );
+    }
+    let grid = ui.grid.get();
+    let waiting = spec::waiting(&d.facts, &grid);
+    let outcome = ui.outcome.get();
+    if let Some(w) = waiting {
+        let mut buttons = Vec::new();
+        if matches!(w, Waiting::Marks(_)) {
+            let (ask, facts) = (ui, d.facts.clone());
+            buttons.push(
+                small_button("Leave Out…", Kind::Plain, true, move || {
+                    if let Some(pos) = leave_out_target(&facts, ask) {
+                        ask.reason.set(String::new());
+                        ask.leaving.set(Some(pos));
+                    }
+                })
+                .test_id("measure-leave-ask"),
+            );
+        }
+        buttons.push(compare_button(false, false));
+        let mark = match w {
+            Waiting::Empty | Waiting::OneGroup => None,
+            _ => Some(("warning", p.warn)),
+        };
+        return footer_bar(mark, words::waiting_footer(&w), buttons);
+    }
+    let Some(outcome) = outcome else {
+        // Ready, the first result not back yet.
+        if !d.r_ready {
+            return footer_bar(
+                None,
+                "R isn’t running yet: Compare Groups waits for it.".into(),
+                vec![compare_button(false, false)],
+            );
+        }
+        let used = Used::of(&d.facts, &grid);
+        let gaps = used.gaps(&grid);
+        if d.told() == Some(OneRowIs::Experiment)
+            && let Some((r, _)) = gaps.first()
+        {
+            return footer_bar(
+                Some(("warning", p.warn)),
+                format!(
+                    "1 warning: {} lacks a value, so {} experiments are tested.",
+                    grid.row_name(*r),
+                    used.complete_rows(&grid)
+                ),
+                vec![compare_button(true, true)],
+            );
+        }
+        return footer_bar(
+            Some(("step.done", p.ok)),
+            "Ready to compare the groups.".into(),
+            vec![compare_button(true, true)],
+        );
+    };
+    if ui.typing() {
+        return footer_bar(
+            None,
+            "Changing a number: the result follows when you stop typing.".into(),
+            change_buttons(),
+        );
+    }
+    if ui.live.with(|l| l.behind()) {
+        if !d.r_ready {
+            let mut buttons = change_buttons();
+            buttons.insert(0, compare_button(false, false));
+            return footer_bar(
+                Some(("warning", p.warn)),
+                "Out of date: run it again.".into(),
+                buttons,
+            );
+        }
+        return footer_bar(
+            Some((SPINNER, p.busy)),
+            "Working the result out again…".into(),
+            change_buttons(),
+        );
+    }
+    let warnings: Vec<(String, String)> = result_warnings(&d.facts, ui, &outcome)
+        .into_iter()
+        .map(|(kind, _, short)| (kind, short))
+        .collect();
+    let mark = if warnings.is_empty() {
+        ("step.done", p.ok)
+    } else {
+        ("warning", p.warn)
+    };
+    let mut buttons = change_buttons();
+    if warnings.iter().any(|(k, _)| k == "far") {
+        let (ask, facts) = (ui, d.facts.clone());
+        buttons.insert(
+            0,
+            small_button("Leave Out…", Kind::Plain, true, move || {
+                if let Some(pos) = leave_out_target(&facts, ask) {
+                    ask.reason.set(String::new());
+                    ask.leaving.set(Some(pos));
+                }
+            }),
+        );
+    }
+    footer_bar(
+        Some(mark),
+        words::result_footer(&outcome.spec, &outcome, &warnings),
+        buttons,
+    )
+}

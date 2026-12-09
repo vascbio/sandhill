@@ -1462,6 +1462,17 @@ pub enum Call {
         figure: String,
         export: FigureExport,
     },
+    /// The plot window's Save on Explore's Compare Groups figure
+    /// (statistics and graphs, phase 1): `request` (a
+    /// [`QuickRequest::CompareGroups`]) drawn again quietly in `session`'s R
+    /// at `export`'s size and format, its tables left alone, and written to
+    /// its `file`. Returns [`QuickResult`] with the file as its figure.
+    QuickFigureExport {
+        session: String,
+        project: String,
+        request: QuickRequest,
+        export: FigureExport,
+    },
     /// Keep: moves `request`'s preview into `results/figures/`, under the
     /// figure's own name. Returns that file, relative to the project.
     GuidedFigureKeep {

@@ -272,6 +272,9 @@ pub(crate) struct GuideFigure {
     pub note: String,
     /// The step's picture, in inches at the resolution it was drawn at.
     pub size: (f64, f64),
+    /// Explore's Compare Groups figure: drawn again by this request
+    /// (`Call::QuickFigureExport`) rather than by a Guide's step.
+    pub explore: Option<Box<sandhill_proto::QuickRequest>>,
 }
 
 #[derive(Clone)]
@@ -652,22 +655,31 @@ impl Save {
                 }
                 if let (Some(guide), Some((width, height, dpi))) = (&guide, size) {
                     anyhow::ensure!(!session.is_empty(), "R isn't ready yet.");
-                    // Drawn again by its step, with its options.
-                    let result = daemon
-                        .call::<QuickResult>(Call::GuidedFigureExport {
+                    let export = FigureExport {
+                        file: path.clone(),
+                        format: format.clone(),
+                        width,
+                        height,
+                        dpi,
+                    };
+                    // Explore's Compare Groups figure is drawn again by its
+                    // request; a Guide's by its step, with its options.
+                    let call = match &guide.explore {
+                        Some(request) => Call::QuickFigureExport {
+                            session: session.clone(),
+                            project: project.clone(),
+                            request: request.as_ref().clone(),
+                            export,
+                        },
+                        None => Call::GuidedFigureExport {
                             session: session.clone(),
                             project: project.clone(),
                             step: guide.step,
                             figure: guide.file.clone(),
-                            export: FigureExport {
-                                file: path.clone(),
-                                format: format.clone(),
-                                width,
-                                height,
-                                dpi,
-                            },
-                        })
-                        .await?;
+                            export,
+                        },
+                    };
+                    let result = daemon.call::<QuickResult>(call).await?;
                     if result.figures.is_empty() {
                         anyhow::bail!(
                             "{}",

@@ -1,0 +1,656 @@
+//! The grid a table is typed or pasted into (`p1-typing`, `p1-paste`): on
+//! nsh's DataTable, so only the cells in view are made. A text box always
+//! waits in the picked cell, empty and out of the way, so typing replaces
+//! the cell's value at once, as in Excel (Q1087); a double-click opens the
+//! cell's text in it to change part of it. While the box has the keyboard
+//! the table's own keys are off (`When::NotEditing`), so Sandhill binds
+//! Return (keep, go down: Q1100), Tab, the arrows, Escape, ⌘V (the paste
+//! reader, from the picked cell) and ⌘Z (Sandhill's undo list, a whole
+//! paste at once) itself, while the keyboard is in the grid.
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use nsh_base::{
+    DataTable, DataTableAlign, DataTableApi, DataTableCell, DataTableColumn, DataTableColumnPress,
+    DataTableHeaderCell, DataTablePress, DataTableRows, data_table,
+};
+use nsh_core::keymap::{OverFocused, When};
+use nsh_core::prelude::*;
+use sandhill_proto::{MeasureFacts, OneRowIs};
+
+use super::super::MeasureUi;
+use super::super::grid::{Grid, Pos};
+use super::super::spec::{Used, left_out};
+use super::Actions;
+use crate::icons::icon;
+use crate::look;
+use crate::quick::guided::view::t;
+use crate::quick::view::{gp, small_button};
+use crate::welcome::widgets::Kind;
+
+/// The columns' widths: the row numbers, the rows' names, a group, the
+/// spare column.
+const NUMBER_W: f32 = 30.0;
+const NAME_W: f32 = 80.0;
+const GROUP_W: f32 = 98.0;
+const SPARE_W: f32 = 44.0;
+/// The most rows shown before the grid scrolls.
+const MOST_ROWS: usize = 14;
+/// How long the keyboard may be away while the picked cell's box is made
+/// again before a box no longer takes it back.
+const FOCUS_GRACE_MS: u64 = 150;
+
+/// The grid's columns: the row numbers, the names, one per group, the spare.
+fn columns(groups: usize) -> Vec<DataTableColumn> {
+    let column = |key: String, width: f32, align: DataTableAlign| {
+        let mut c = DataTableColumn::default();
+        c.key = key.into();
+        c.title = Some("".into());
+        c.width = Some(px(width));
+        c.align = align;
+        c.resizable = Some(false);
+        c.movable = Some(false);
+        c
+    };
+    let mut cols = vec![
+        column("n".into(), NUMBER_W, DataTableAlign::Center),
+        column("name".into(), NAME_W, DataTableAlign::Start),
+    ];
+    for g in 0..groups {
+        cols.push(column(format!("g{g}"), GROUP_W, DataTableAlign::End));
+    }
+    cols.push(column("add".into(), SPARE_W, DataTableAlign::Center));
+    cols
+}
+
+/// The grid's place for a table column (`def`) and data row: the row
+/// numbers and the names are column 0, the groups from 1.
+fn pos_of(row: Option<u32>, def: u32) -> Pos {
+    let col = def.saturating_sub(1) as usize;
+    match row {
+        Some(r) => Pos::new(r as usize + 1, col),
+        None => Pos::new(0, col),
+    }
+}
+
+/// The group colours shown over the columns: the card's, else Sandhill's.
+pub fn group_colour(facts: &MeasureFacts, group: &str, index: usize) -> AdaptiveColor {
+    let code = facts
+        .options
+        .colours
+        .get(group)
+        .and_then(|c| sandhill_proto::parse_colour(c))
+        .map(|c| c.as_u32())
+        .unwrap_or_else(|| {
+            sandhill_proto::parse_colour(
+                sandhill_proto::NPG_GROUPS[index % sandhill_proto::NPG_GROUPS.len()],
+            )
+            .map_or(0x888888, |c| c.as_u32())
+        });
+    look::both(code, code)
+}
+
+/// What the grid's keys and presses do to the screen state, then tell the
+/// session (`changed` after a kept change, `typed` as the box changes).
+#[derive(Clone)]
+struct Moves {
+    ui: MeasureUi,
+    a: Actions,
+}
+
+impl Moves {
+    /// Keeps what the box holds, then moves by `rows` and `cols`.
+    fn keep_and_step(&self, rows: isize, cols: isize) {
+        let changed = self.ui.keep();
+        self.ui.wants_focus.set(true);
+        self.ui.grid.update(|g| g.step(rows, cols));
+        if changed {
+            (self.a.changed)();
+        }
+    }
+
+    /// Picks `pos`: what was typed is kept first; two clicks open the
+    /// cell's text to change part of it.
+    fn pick(&self, pos: Pos, clicks: u32) {
+        self.ui.wants_focus.set(true);
+        let here = self.ui.grid.with_untracked(|g| g.active == pos);
+        if !here {
+            let changed = self.ui.keep();
+            self.ui.grid.update(|g| g.go(pos));
+            if changed {
+                (self.a.changed)();
+            }
+        }
+        if clicks >= 2 && pos != Pos::new(0, 0) {
+            self.part();
+        }
+    }
+
+    /// Opens the picked cell's text in the box, the caret at its end.
+    fn part(&self) {
+        let text = self
+            .ui
+            .grid
+            .with_untracked(|g| g.text(g.active).to_string());
+        self.ui.typed.set(text);
+        self.ui.part.set(true);
+        self.ui.box_made.update(|n| *n += 1);
+    }
+
+    fn escape(&self) {
+        let typing =
+            self.ui.part.get_untracked() || !self.ui.typed.with_untracked(String::is_empty);
+        self.ui.clear_box();
+        if typing {
+            (self.a.typed)();
+        }
+    }
+
+    /// Spreads `text` from the picked cell: one change.
+    fn paste(&self, text: &str) {
+        self.ui.clear_box();
+        let mut changed = false;
+        self.ui.grid.update(|g| changed = g.paste(text));
+        self.ui.wants_focus.set(true);
+        if changed {
+            (self.a.changed)();
+        }
+    }
+
+    /// Reads the clipboard, then spreads it.
+    fn paste_clipboard(&self) {
+        let moves = self.clone();
+        spawn(async move {
+            let text = clipboard_string().await;
+            moves.paste(&text);
+        });
+    }
+
+    fn undo(&self, back: bool) {
+        self.ui.clear_box();
+        let mut changed = false;
+        self.ui
+            .grid
+            .update(|g| changed = if back { g.undo() } else { g.redo() });
+        self.ui.wants_focus.set(true);
+        if changed {
+            (self.a.changed)();
+        }
+    }
+
+    /// Empties the picked cell.
+    fn clear_cell(&self) {
+        let mut changed = false;
+        self.ui.grid.update(|g| changed = g.enter(""));
+        if changed {
+            (self.a.changed)();
+        }
+    }
+}
+
+/// Sandhill's keys for the grid, while the keyboard is in it.
+fn bind_keys(moves: &Moves) {
+    let ui = moves.ui;
+    let typing = computed(move || ui.part.get() || ui.typed.with(|t| !t.is_empty()));
+    let moves = moves.clone();
+    effect(move || {
+        // While an input method composes, its keys (Return ends the
+        // composition) are its own.
+        if !ui.keyboard.get() || ui.composing.get() {
+            return;
+        }
+        let part = ui.part.get();
+        let typing = typing.get();
+        let once = KeyOptions {
+            when: When::Always,
+            repeat: false,
+            over_focused: OverFocused::Always,
+            ..Default::default()
+        };
+        let held = KeyOptions {
+            repeat: true,
+            ..once
+        };
+        let bind = |key: &str, options: KeyOptions, act: Rc<dyn Fn()>| {
+            on_key_with(key, options, move |_| act());
+        };
+        let m = moves.clone();
+        let step = move |rows: isize, cols: isize| -> Rc<dyn Fn()> {
+            let m = m.clone();
+            Rc::new(move || m.keep_and_step(rows, cols))
+        };
+        bind("enter", once, step(1, 0));
+        bind("shift+enter", once, step(-1, 0));
+        bind("tab", held, step(0, 1));
+        bind("shift+tab", held, step(0, -1));
+        let m = moves.clone();
+        bind("escape", once, Rc::new(move || m.escape()));
+        if !part {
+            bind("up", held, step(-1, 0));
+            bind("down", held, step(1, 0));
+            bind("left", held, step(0, -1));
+            bind("right", held, step(0, 1));
+            let m = moves.clone();
+            bind("mod+v", once, Rc::new(move || m.paste_clipboard()));
+        }
+        if typing {
+            let m = moves.clone();
+            bind("mod+z", once, Rc::new(move || m.escape()));
+        } else {
+            for key in ["backspace", "delete"] {
+                let m = moves.clone();
+                bind(key, held, Rc::new(move || m.clear_cell()));
+            }
+            let (u, r) = (moves.clone(), moves.clone());
+            bind("mod+z", held, Rc::new(move || u.undo(true)));
+            bind("shift+mod+z", held, Rc::new(move || r.undo(false)));
+        }
+    });
+}
+
+/// The text box waiting in the picked cell: empty and one point wide
+/// until something is typed, so a press reaches the cell under it; then
+/// over the cell with what is typed. Part of a cell opens with its text.
+fn waiting_box(ui: MeasureUi, a: &Actions) -> nsh_core::element::Input {
+    let p = gp();
+    // Made again when the box is emptied or opened (tracked here only).
+    ui.box_made.get();
+    let part = ui.part.get();
+    let typed = a.typed.clone();
+    let typing =
+        computed(move || ui.part.get() || ui.composing.get() || ui.typed.with(|t| !t.is_empty()));
+    let initial = ui.typed.get_untracked();
+    let mut field = nsh_core::element::input()
+        .default_value(initial.clone())
+        .on_change(move |text: &str| {
+            ui.typed.set(text.to_string());
+            typed();
+        })
+        .on_composition_change(move |c: &Composition| {
+            if ui.composing.get_untracked() != c.composing {
+                ui.composing.set(c.composing);
+            }
+        })
+        .auto_correct(false)
+        .auto_capitalize(AutoCapitalize::None)
+        .auto_focus(ui.wants_focus.get_untracked())
+        .caret(move || typing.get())
+        .text_size(move || px(look::label()))
+        .text_color(p.text)
+        .absolute()
+        .top_0()
+        .left_0()
+        .h_full()
+        .w(move || {
+            if typing.get() {
+                Length::from(percentage(1.0))
+            } else {
+                Length::from(px(1.0))
+            }
+        })
+        .px(px(look::GAP_6))
+        .bg(move || if typing.get() { p.bg } else { look::clear() })
+        .test_id("measure-cell-box");
+    if part {
+        let n = initial.encode_utf16().count() as u32;
+        field = field.selected_range((n, n));
+    }
+    field
+}
+
+/// One cell: its text, marked, struck through or picked; the box in the
+/// picked one.
+fn cell_view(
+    ui: MeasureUi,
+    a: &Actions,
+    facts: &MeasureFacts,
+    matched: bool,
+    editable: bool,
+    pos: Pos,
+) -> View {
+    let p = gp();
+    let (text, mark, active, gap, out) = ui.grid.with(|g| {
+        let cell = g.cell(pos);
+        let group = g
+            .groups
+            .get(pos.col.wrapping_sub(1))
+            .cloned()
+            .unwrap_or_default();
+        let out = pos.row > 0
+            && pos.col > 0
+            && pos.row <= g.rows()
+            && left_out(facts, g, pos.row - 1, &group).is_some();
+        let gap = matched
+            && pos.row > 0
+            && pos.col > 0
+            && pos.row <= g.rows()
+            && pos.col <= g.cols()
+            && cell.is_none_or(|c| c.is_empty())
+            && g.cells[pos.row - 1].iter().any(|c| c.number().is_some());
+        (
+            g.text(pos).to_string(),
+            cell.and_then(|c| c.mark.clone()),
+            g.active == pos,
+            gap,
+            out,
+        )
+    });
+    let value = pos.col > 0 && pos.row > 0;
+    let end = value && mark.is_none();
+    let mut said = t(text)
+        .number_of_lines(1)
+        .text_size(move || px(look::label()))
+        .tabular_nums()
+        .min_w(px(0.0))
+        .flex_1();
+    if end {
+        said = said.text_right();
+    }
+    said = if out {
+        said.line_through().text_color(p.muted)
+    } else if mark.is_some() {
+        said.text_color(p.warn)
+    } else if pos.col == 0 {
+        said.text_color(p.text)
+    } else {
+        said
+    };
+    let mut cell = view()
+        .relative()
+        .flex_row()
+        .items_center()
+        .size_full()
+        .px(px(look::GAP_6))
+        .child(said);
+    if gap {
+        cell = cell.bg(p.ink(look::ROW_HOVER));
+    }
+    if mark.is_some() && !out {
+        cell = cell.border_1().border_color(p.warn);
+    }
+    if active {
+        cell = cell.border_2().border_color(p.accent);
+        if editable {
+            cell = cell.child(waiting_box(ui, a));
+        }
+    }
+    cell.test_id(&format!("measure-cell-{}-{}", pos.row, pos.col))
+}
+
+/// The bar over the grid: the table's name, where it is from, Paste and
+/// Import….
+fn bar(name: &str, moves: &Moves, editable: bool) -> View {
+    let p = gp();
+    let paste = moves.clone();
+    let mut bar = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .px(px(look::GAP_8))
+        .h(move || px(look::row()))
+        .border_b(px(look::HAIRLINE))
+        .border_b_color(p.line)
+        .child(t(name.to_string()).font_weight(FontWeight::SEMIBOLD))
+        .child(
+            t(if editable {
+                "typed in Sandhill"
+            } else {
+                "read from its file"
+            })
+            .text_color(p.muted),
+        )
+        .child(view().flex_1());
+    if editable {
+        bar = bar.child(
+            small_button("Paste", Kind::Plain, true, move || paste.paste_clipboard())
+                .test_id("measure-paste"),
+        );
+        let import = moves.a.import.clone();
+        bar = bar.child(
+            small_button("Import…", Kind::Plain, import.is_some(), move || {
+                if let Some(import) = &import {
+                    import();
+                }
+            })
+            .test_id("measure-import"),
+        );
+    }
+    bar
+}
+
+/// The grid: the bar, then the table with its spare column and row.
+/// `editable` for a table typed in Sandhill.
+pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editable: bool) -> View {
+    let p = gp();
+    let moves = Moves { ui, a: a.clone() };
+    let matched = facts
+        .one_row_is
+        .as_ref()
+        .and_then(|k| k.usable())
+        .is_some_and(|k| *k == OneRowIs::Experiment);
+    let facts = Rc::new(facts.clone());
+    let cols = computed(move || ui.grid.with(Grid::cols));
+    let rows = computed(move || ui.grid.with(Grid::rows));
+    let box_ref = element_ref();
+    if editable {
+        box_ref.on_focus_in(move || {
+            ui.keyboard.set(true);
+            ui.wants_focus.set(true);
+        });
+        let left = moves.clone();
+        box_ref.on_focus_out(move || {
+            ui.keyboard.set(false);
+            // The picked cell's box is made again as it moves (or scrolls
+            // into view): it takes the keyboard back unless the keyboard
+            // went elsewhere for good.
+            set_timeout(Duration::from_millis(FOCUS_GRACE_MS), move || {
+                if !ui.keyboard.get_untracked() {
+                    ui.wants_focus.set(false);
+                }
+            });
+            if left.ui.keep() {
+                (left.a.changed)();
+            }
+        });
+        bind_keys(&moves);
+    }
+    let (cell_moves, head_moves, cell_facts, head_facts) =
+        (moves.clone(), moves.clone(), facts.clone(), facts.clone());
+    let (press, column_press) = (moves.clone(), moves.clone());
+    let row_h = look::row();
+    // The picked cell is kept in view, so its box is made and keeps the
+    // keyboard as Return, Tab and the arrows move past the edges.
+    let table_ref = component_ref::<DataTable>();
+    effect(move || {
+        let (active, groups) = ui.grid.with(|g| (g.active, g.cols()));
+        let Some(api) = table_ref.api::<DataTableApi>() else {
+            return;
+        };
+        if active.row >= 1 {
+            api.scroll_to_row(active.row as u32 - 1, Some(false));
+        }
+        let key = match active.col {
+            0 => "name".to_string(),
+            c if c > groups => "add".to_string(),
+            c => format!("g{}", c - 1),
+        };
+        api.scroll_to_column(key, Some(false));
+    });
+    let table = data_table()
+        .component_ref(&table_ref)
+        .test_id("measure-grid")
+        .columns(move || columns(cols.get()))
+        .row_count(move || Some(rows.get() as u32 + 1))
+        .data(move || DataTableRows::new(rows.get() + 1))
+        .row_height(move || px(look::row()))
+        .header_height(move || Some(px(look::row())))
+        .font_family(|| Some(SharedString::from(look::UI_FONT)))
+        .font_size(move || px(look::label()))
+        .row_selectable(false)
+        .column_selectable(false)
+        .cell_selectable(false)
+        .row_header(Some(false))
+        .movable_columns(false)
+        .resizable_columns(false)
+        .scrollbar(false)
+        .render_cell(move |cell: &DataTableCell| {
+            let p = gp();
+            if cell.column == 0 {
+                return view()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .bg(p.ink(look::ROW_HOVER))
+                    .child(
+                        t((cell.row + 1).to_string())
+                            .text_size(move || px(look::label()))
+                            .text_color(p.muted)
+                            .tabular_nums(),
+                    );
+            }
+            let pos = pos_of(Some(cell.row), cell.column);
+            cell_view(
+                cell_moves.ui,
+                &cell_moves.a,
+                &cell_facts,
+                matched,
+                editable,
+                pos,
+            )
+        })
+        .render_header_cell(move |head: &DataTableHeaderCell| {
+            let p = gp();
+            let groups = head_moves.ui.grid.with(|g| g.cols());
+            match head.column as usize {
+                0 => view().size_full().bg(p.ink(look::ROW_HOVER)),
+                1 => view().size_full(),
+                c if c == groups + 2 => {
+                    let active = head_moves
+                        .ui
+                        .grid
+                        .with(|g| g.active == Pos::new(0, groups + 1));
+                    let mut add = view()
+                        .relative()
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .child(icon("add", look::icon_small, p.muted));
+                    if active {
+                        add = add.border_2().border_color(p.accent);
+                        if editable {
+                            add = add.child(waiting_box(head_moves.ui, &head_moves.a));
+                        }
+                    }
+                    add.test_id("measure-add-group")
+                }
+                c => {
+                    let pos = Pos::new(0, c - 1);
+                    let (name, active) = head_moves
+                        .ui
+                        .grid
+                        .with(|g| (g.text(pos).to_string(), g.active == pos));
+                    let dot = view()
+                        .size(px(8.0))
+                        .rounded_full()
+                        .flex_none()
+                        .bg(group_colour(&head_facts, &name, c - 2));
+                    let mut h = view()
+                        .relative()
+                        .flex_row()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(look::GAP_4))
+                        .size_full()
+                        .px(px(look::GAP_6))
+                        .child(dot)
+                        .child(
+                            t(name)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .number_of_lines(1)
+                                .min_w(px(0.0)),
+                        );
+                    if active {
+                        h = h.border_2().border_color(p.accent);
+                        if editable {
+                            h = h.child(waiting_box(head_moves.ui, &head_moves.a));
+                        }
+                    }
+                    h.test_id(&format!("measure-cell-0-{}", c - 1))
+                }
+            }
+        })
+        .on_row_press(move |pressed: &DataTablePress| {
+            if !editable {
+                return;
+            }
+            if let Some(column) = pressed.column {
+                press.pick(pos_of(Some(pressed.row), column), pressed.clicks);
+            }
+        })
+        .on_column_press(move |pressed: &DataTableColumnPress| {
+            if editable && pressed.column >= 2 {
+                column_press.pick(pos_of(None, pressed.column), pressed.clicks);
+            }
+        })
+        .accessibility_label(Some(SharedString::from("Your numbers")));
+    let width = NUMBER_W + NAME_W + SPARE_W;
+    view()
+        .element_ref(&box_ref)
+        .flex_none()
+        .items_start()
+        .rounded(px(look::CONTROL_RADIUS))
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
+        .overflow_hidden()
+        .w(move || px(width + GROUP_W * cols.get() as f32 + 1.0))
+        .child(bar(&facts_name(name), &moves, editable))
+        .child(
+            view()
+                .w_full()
+                .h(move || px(row_h * (rows.get().min(MOST_ROWS) + 2) as f32))
+                .child(table.size_full()),
+        )
+}
+
+fn facts_name(name: &str) -> String {
+    name.to_string()
+}
+
+/// The keys under the grid, said once (`p1-typing`, `p1-paste`).
+pub fn keys_line() -> View {
+    let p = gp();
+    let key = |k: &str| {
+        t(k.to_string())
+            .px(px(look::GAP_4))
+            .rounded(px(look::CODE_RADIUS))
+            .bg(p.ink(look::ROW_HOVER))
+            .text_color(p.text)
+    };
+    let words = |w: &str| t(w.to_string()).text_color(p.muted);
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_2))
+        .max_w(px(640.0))
+        .child(words("Type to replace what is in a cell."))
+        .child(key("Return"))
+        .child(words("keeps it and goes down,"))
+        .child(key("Tab"))
+        .child(words("goes right, the arrows move,"))
+        .child(key("Esc"))
+        .child(words(
+            "puts back what was there. Double-click a cell to change part of it.",
+        ))
+        .child(key("⌘V"))
+        .child(words("pastes from the cell picked;"))
+        .child(key("⌘Z"))
+        .child(words("undoes a change, a whole paste at once."))
+}
+
+/// How many values the table holds now, for tests.
+#[allow(dead_code)]
+pub(crate) fn used(facts: &MeasureFacts, grid: &Grid) -> usize {
+    Used::of(facts, grid).count()
+}

@@ -253,6 +253,95 @@ impl Daemon {
         })?)
     }
 
+    /// The plot window's Save on Explore's Compare Groups figure: its
+    /// request drawn again quietly at the export's size and format into a
+    /// folder of its own (`.sandhill/export/compare`), so the session's
+    /// results and tables are left as they were, then written to the
+    /// export's file (a TIFF from the PNG R draws).
+    pub(super) async fn quick_figure_export(
+        &self,
+        session: String,
+        project: String,
+        request: QuickRequest,
+        export: FigureExport,
+    ) -> Result<Value> {
+        let root = self.figure_session(&session, &project).await?;
+        let QuickRequest::CompareGroups { spec, .. } = request else {
+            bail!("Only Compare Groups' figures are drawn again here.");
+        };
+        ensure!(
+            matches!(export.format.as_str(), "png" | "svg" | "pdf" | "tiff"),
+            "Save a figure as PNG, SVG, PDF or TIFF."
+        );
+        let mut spec = *spec;
+        spec.figure = None;
+        spec.output = Some(".sandhill/export/compare/stats".into());
+        let request = QuickRequest::CompareGroups {
+            spec: Box::new(spec),
+            live: true,
+        };
+        let drawn_format = if export.format == "tiff" {
+            "png"
+        } else {
+            export.format.as_str()
+        };
+        let drawn = root.join(format!(".sandhill/export/compare/figure.{drawn_format}"));
+        let mut resolved = run::resolve(&root, &request)?;
+        if let QuickRequest::CompareGroups { spec, .. } = &mut resolved {
+            spec.figure = Some(sandhill_proto::CompareFigure {
+                file: drawn.to_string_lossy().into_owned(),
+                format: drawn_format.into(),
+                width: export.width,
+                height: export.height,
+                dpi: export.dpi,
+                label: String::new(),
+                relative: String::new(),
+            });
+        }
+        {
+            let (drawn, folder) = (drawn.clone(), root.join(".sandhill/export/compare"));
+            blocking(move || {
+                std::fs::create_dir_all(&folder)?;
+                let _ = std::fs::remove_file(&drawn);
+                Ok(())
+            })
+            .await?;
+        }
+        self.quietly_for(
+            &session,
+            "set up exploring tables",
+            Duration::from_secs(60),
+            |_| Some(run::define_code()),
+        )
+        .await?;
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let code = run::visible_code(&resolved, &token, &root, None)?;
+        let stdout = self.run_quietly(&session, code).await?;
+        let reply = run::reply(&stdout, &token)?;
+        if let Some(problem) = reply["problem"]["message"].as_str() {
+            bail!("{problem}");
+        }
+        if reply["facts"]["can_test"] == false {
+            bail!(
+                "{}",
+                reply["facts"]["why"]
+                    .as_str()
+                    .unwrap_or("There is nothing to draw.")
+            );
+        }
+        let file = export.file.clone();
+        blocking(move || figure_options::copy_drawn(&drawn, &export)).await?;
+        Ok(serde_json::to_value(QuickResult {
+            figures: vec![GuidedFigure {
+                file,
+                label: String::new(),
+                plot: None,
+                table: None,
+            }],
+            ..QuickResult::default()
+        })?)
+    }
+
     pub(super) async fn guided_figure_keep(
         &self,
         project: String,

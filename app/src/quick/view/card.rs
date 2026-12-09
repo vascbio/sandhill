@@ -3,6 +3,8 @@
 //! `render_choices` in `app/src/view/quick.rs`), gene symbols, the
 //! cutoffs, and the AI's suggestions.
 
+use std::rc::Rc;
+
 use nsh_core::prelude::*;
 use sandhill_proto::{
     GuidedAnalysis, Known, QuickCardTable, QuickColumn, QuickColumnKind, QuickCutoffs, QuickFrom,
@@ -176,7 +178,13 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
                 .child(fact(wb, q, Item::Count, "Gene count", column(&table.count)))
                 .child(fact(wb, q, Item::Ratio, "Gene ratio", column(&table.ratio)));
         }
-        QuickTableKind::SampleSheet | QuickTableKind::Measurements | QuickTableKind::Unknown => {}
+        QuickTableKind::Measurements => {
+            if let Some(m) = &table.measure {
+                card = measure_facts(wb, q, m, card);
+            }
+            return card;
+        }
+        QuickTableKind::SampleSheet | QuickTableKind::Unknown => {}
     }
     // No Quick Plot needs the organism: it shows once known, or when gene
     // symbols need it.
@@ -283,14 +291,34 @@ fn fact(
     label: &'static str,
     value: Option<(String, QuickFrom)>,
 ) -> View {
+    // Cutoffs nobody changed are Sandhill's defaults.
+    let default_cutoffs = item == Item::Cutoffs && q.card.cutoffs == QuickCutoffs::default();
+    let value = value.map(|(value, from)| {
+        let said = if default_cutoffs {
+            "default"
+        } else {
+            from_label(from)
+        };
+        (value, said.to_string())
+    });
+    fact_said(wb, q, item, label, value)
+}
+
+/// One fact with where it came from in words of its own ("found in the
+/// table: the first column").
+fn fact_said(
+    wb: &Workbench,
+    q: &Quick,
+    item: Item,
+    label: &'static str,
+    value: Option<(String, String)>,
+) -> View {
     let p = gp();
     let open = q.open == Some(item);
     let (value, from) = match value {
         Some((value, from)) => (value, Some(from)),
         None => ("Still needed".to_string(), None),
     };
-    // Cutoffs nobody changed are Sandhill's defaults.
-    let default_cutoffs = item == Item::Cutoffs && q.card.cutoffs == QuickCutoffs::default();
     let toggle = wb.clone();
     let row = view()
         .flex_row()
@@ -309,13 +337,9 @@ fn fact(
                 .min_w(px(0.0))
                 .child(line(value, if from.is_some() { p.text } else { p.warn }))
                 .child(from.map(|from| {
-                    text(if default_cutoffs {
-                        "default"
-                    } else {
-                        from_label(from)
-                    })
-                    .text_size(move || px(look::caption()))
-                    .text_color(p.faint)
+                    text(from)
+                        .text_size(move || px(look::caption()))
+                        .text_color(p.faint)
                 })),
         )
         .child(icon(
@@ -355,6 +379,10 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
         row
     };
     let body: View = match item {
+        Item::Kind if table.measure.as_ref().is_some_and(|m| m.typed) => view().child(line(
+            "Typed in Sandhill: one column for each group, one row for each sample or experiment.",
+            p.muted,
+        )),
         Item::Kind => pills(
             [
                 QuickTableKind::Results,
@@ -446,7 +474,14 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 ),
             ])
         }
+        Item::Groups if table.measure.is_some() => view().child(line(
+            "The groups are the names over the table's columns: type there to rename one.",
+            p.muted,
+        )),
         Item::Groups => crate::quick::samples::view::sample_factors(wb, q, &table),
+        Item::OneRow | Item::Control | Item::Measured | Item::CompareAs => {
+            measure_choices(wb, q, &table, item)
+        }
         Item::Comparison => {
             let names =
                 colour_factor(&q.card, &table, None).map_or(&[][..], |f| f.levels.as_slice());
@@ -648,6 +683,166 @@ pub(crate) fn suggestions(wb: &Workbench, q: &Quick) -> Option<View> {
                 crate::agents::quick::quick_accept(&all, None)
             })),
     )
+}
+
+// ---- A table of measurements ----------------------------------------------------
+
+/// A choice under a fact: its words, whether it is picked, what it does.
+type Choice = (String, bool, Rc<dyn Fn()>);
+
+/// What we know for a table of measurements (`table`, `p1-*`): its groups
+/// (the columns), what one row is (asked always, a guess marked), the
+/// group the others are compared with, what was measured and its unit,
+/// and ratios when chosen.
+fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, card: View) -> View {
+    use crate::quick::measure::words;
+    let groups = m.groups.value.clone();
+    let known = !groups.is_empty();
+    let mut card = card.child(fact_said(
+        wb,
+        q,
+        Item::Groups,
+        "Groups",
+        known.then(|| {
+            (
+                groups.join(", "),
+                "found in the table: the columns".to_string(),
+            )
+        }),
+    ));
+    let one_row = m
+        .one_row_is
+        .as_ref()
+        .map(|k| (k.value.label().to_string(), k.from));
+    card = card.child(fact(wb, q, Item::OneRow, "One row is", one_row));
+    if known && let Some(control) = crate::quick::measure::spec::control(m, &groups) {
+        card = card.child(fact_said(
+            wb,
+            q,
+            Item::Control,
+            "Compare with",
+            Some((control, words::control_from(m, &groups).to_string())),
+        ));
+    }
+    card = card.child(fact(
+        wb,
+        q,
+        Item::Measured,
+        "Values",
+        words::values_label(m).map(|v| (v, QuickFrom::Told)),
+    ));
+    if m.compare_as == sandhill_proto::CompareAs::Ratios {
+        card = card.child(fact(
+            wb,
+            q,
+            Item::CompareAs,
+            "Compare as",
+            Some(("Ratios".to_string(), QuickFrom::Told)),
+        ));
+    }
+    card
+}
+
+/// The choices under a measurements fact.
+fn measure_choices(wb: &Workbench, q: &Quick, table: &QuickCardTable, item: Item) -> View {
+    use sandhill_proto::{CompareAs, OneRowIs};
+    let p = gp();
+    let Some(m) = &table.measure else {
+        return view();
+    };
+    let pills = |choices: Vec<Choice>| {
+        let mut row = view().flex_row().flex_wrap().gap(px(look::GAP_4));
+        for (label, picked, act) in choices {
+            row = row.child(pill(&label, picked, move || act()));
+        }
+        row
+    };
+    match item {
+        Item::OneRow => {
+            let now = m.one_row_is.as_ref().map(|k| k.value);
+            pills(
+                [OneRowIs::Sample, OneRowIs::Experiment, OneRowIs::Repeat]
+                    .into_iter()
+                    .map(|answer| {
+                        let wb = wb.clone();
+                        (
+                            answer.label().to_string(),
+                            now == Some(answer),
+                            Rc::new(move || wb.measure_one_row(answer)) as Rc<dyn Fn()>,
+                        )
+                    })
+                    .collect(),
+            )
+        }
+        Item::Control => {
+            let now = crate::quick::measure::spec::control(m, &m.groups.value);
+            pills(
+                m.groups
+                    .value
+                    .iter()
+                    .map(|g| {
+                        let (wb, g2) = (wb.clone(), g.clone());
+                        (
+                            g.clone(),
+                            now.as_deref() == Some(g.as_str()),
+                            Rc::new(move || wb.measure_set_control(g2.clone())) as Rc<dyn Fn()>,
+                        )
+                    })
+                    .collect(),
+            )
+        }
+        Item::CompareAs => pills(
+            [
+                ("Differences, as measured", CompareAs::Differences),
+                ("Ratios", CompareAs::Ratios),
+            ]
+            .into_iter()
+            .map(|(label, as_)| {
+                let wb = wb.clone();
+                (
+                    label.to_string(),
+                    m.compare_as == as_,
+                    Rc::new(move || wb.measure_set_compare_as(as_)) as Rc<dyn Fn()>,
+                )
+            })
+            .collect(),
+        ),
+        Item::Measured => {
+            let Some((_, ui)) = q.measure.as_ref().filter(|(name, _)| *name == table.name) else {
+                return view();
+            };
+            let ui = *ui;
+            if ui.values_name.with_untracked(String::is_empty) {
+                ui.values_name.set(
+                    m.values_name
+                        .as_ref()
+                        .map(|v| v.value.clone())
+                        .unwrap_or_default(),
+                );
+                ui.unit.set(m.unit.clone().unwrap_or_default());
+            }
+            let save = wb.clone();
+            view()
+                .gap(px(look::GAP_4))
+                .items_start()
+                .child(line(
+                    "What was measured, and its unit: they name the axis.",
+                    p.muted,
+                ))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(look::GAP_4))
+                        .child(field(ui.values_name, "What was measured").flex_1())
+                        .child(field(ui.unit, "Unit").w(px(GUIDE_NUMBER_FIELD))),
+                )
+                .child(small_button("Save", Kind::Plain, true, move || {
+                    save.measure_set_values(ui.values_name.get_untracked(), ui.unit.get_untracked())
+                }))
+        }
+        _ => view(),
+    }
 }
 
 #[cfg(test)]

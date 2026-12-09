@@ -337,7 +337,9 @@ pub fn mirror(scratch: &Path) -> Result<()> {
         &kept.join("results"),
         fs::symlink_metadata(&results)?.file_type(),
     )?;
-    for name in ["data", "steps.R"] {
+    // Tables typed in New Table… and scripts saved from Script and
+    // Methods… change after the session is kept, too.
+    for name in ["data", "tables", "scripts", "steps.R"] {
         copy_if_present(&scratch.join(name), &kept.join(name))?;
     }
     let kept_storage = kept.join(".sandhill");
@@ -524,6 +526,26 @@ mod tests {
             fs::read_link(kept.join(&names[0])).unwrap(),
             Path::new(&more)
         );
+    }
+
+    /// A table typed after the session was kept, and a script saved, reach
+    /// the kept folder (statistics and graphs, phase 1).
+    #[test]
+    fn mirror_copies_typed_tables_and_saved_scripts() {
+        let dir = tempfile::tempdir().unwrap();
+        let de = table(dir.path(), "de.csv");
+        let session = start(&dir.path().join("explore"), &[de]).unwrap();
+        let kept = keep(&session, dir.path().to_str().unwrap(), "Kept").unwrap();
+        fs::create_dir(session.join("tables")).unwrap();
+        fs::write(session.join("tables/table-1.tsv"), "\tA\tB\n1\t5.2\t39\n").unwrap();
+        fs::create_dir(session.join("scripts")).unwrap();
+        fs::write(session.join("scripts/table-1-compare.R"), "# script\n").unwrap();
+        mirror(&session).unwrap();
+        assert_eq!(
+            fs::read_to_string(kept.join("tables/table-1.tsv")).unwrap(),
+            "\tA\tB\n1\t5.2\t39\n"
+        );
+        assert!(kept.join("scripts/table-1-compare.R").is_file());
     }
 
     #[test]
