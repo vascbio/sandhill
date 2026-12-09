@@ -297,6 +297,7 @@ pub(super) fn create_qpcr(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_project(
     kind: GuidedKind,
     language: GuidedLanguage,

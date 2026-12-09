@@ -408,10 +408,14 @@ pub struct QpcrStandardFit {
     pub slope: f64,
     pub intercept: f64,
     pub r2: f64,
-    /// 100 × (10^(−1/slope) − 1), with its 95% interval.
+    /// 100 × (10^(−1/slope) − 1), with its 95% interval; an end is none
+    /// when the slope's interval reaches zero or the fit has one degree of
+    /// freedom too few.
     pub efficiency: f64,
-    pub low: f64,
-    pub high: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub high: Option<f64>,
     /// Wells fitted, and dilution steps.
     pub wells: u32,
     pub steps: u32,
@@ -583,9 +587,93 @@ pub fn qpcr_reference_guess(target: &str) -> bool {
         )
 }
 
+/// `x` with `places` decimals, rounded half away from zero on its
+/// shortest decimal form, as papers print a Cq (phase 0's change 4):
+/// 30.485 is 30.49 and −2.495 is −2.50, where `format!("{:.2}")` rounds the
+/// binary value just under the half down. Tables written to files keep
+/// every digit; only what is shown is rounded (Q1056).
+pub fn qpcr_half_up(x: f64, places: usize) -> String {
+    if !x.is_finite() {
+        return x.to_string();
+    }
+    // Display is the shortest form that reads back to `x`, never with an
+    // exponent.
+    let text = format!("{}", x.abs());
+    let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
+    let mut digits: Vec<u8> = whole
+        .bytes()
+        .chain(fraction.bytes().chain(std::iter::repeat(b'0')).take(places))
+        .map(|b| b - b'0')
+        .collect();
+    if fraction
+        .as_bytes()
+        .get(places)
+        .is_some_and(|&next| next >= b'5')
+    {
+        let mut at = digits.len();
+        loop {
+            if at == 0 {
+                digits.insert(0, 1);
+                break;
+            }
+            at -= 1;
+            if digits[at] == 9 {
+                digits[at] = 0;
+            } else {
+                digits[at] += 1;
+                break;
+            }
+        }
+    }
+    let whole_len = digits.len() - places;
+    let mut out = String::with_capacity(digits.len() + 2);
+    if x < 0.0 && digits.iter().any(|&d| d != 0) {
+        out.push('-');
+    }
+    out.extend(digits[..whole_len].iter().map(|&d| char::from(b'0' + d)));
+    if places > 0 {
+        out.push('.');
+        out.extend(digits[whole_len..].iter().map(|&d| char::from(b'0' + d)));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn exact_halves_round_up_as_papers_print_them() {
+        // Livak and Schmittgen's Table 1 (phase 0): the computer's own
+        // formatting shows 30.48.
+        assert_eq!(format!("{:.2}", 30.485_f64), "30.48");
+        assert_eq!(qpcr_half_up(30.485, 2), "30.49");
+        assert_eq!(qpcr_half_up(23.625, 2), "23.63");
+        assert_eq!(qpcr_half_up(27.025, 2), "27.03");
+        assert_eq!(qpcr_half_up(4.365, 2), "4.37");
+        assert_eq!(qpcr_half_up(-2.495, 2), "-2.50");
+        assert_eq!(qpcr_half_up(9.995, 2), "10.00");
+        assert_eq!(qpcr_half_up(0.004, 2), "0.00");
+        assert_eq!(qpcr_half_up(-0.004, 2), "0.00");
+        assert_eq!(qpcr_half_up(21.84121322631836, 2), "21.84");
+        assert_eq!(qpcr_half_up(36.41, 1), "36.4");
+        assert_eq!(qpcr_half_up(12.0, 0), "12");
+    }
+
+    proptest! {
+        /// Whatever the value, the shown number is within half a unit of
+        /// the last place, and a value already at that many places shows
+        /// as itself.
+        #[test]
+        fn half_up_is_within_half_a_place(cents in -1_000_000i64..1_000_000, extra in 0u32..10) {
+            let x = cents as f64 / 100.0 + f64::from(extra) / 1000.0;
+            let shown: f64 = qpcr_half_up(x, 2).parse().unwrap();
+            prop_assert!((shown - x).abs() <= 0.005 + 1e-9, "{x} shown {shown}");
+            let exact = cents as f64 / 100.0;
+            prop_assert_eq!(qpcr_half_up(exact, 2).parse::<f64>().unwrap(), exact);
+        }
+    }
 
     #[test]
     fn reference_genes_are_guessed_from_their_usual_names() {
