@@ -280,3 +280,109 @@ fn a_quick_count_failure_marks_its_station() {
         State::Failed
     );
 }
+
+// ---- The sections' titles on screen ------------------------------------------
+
+/// The room the title test's page gives its map, in points (its bits).
+static WIDTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The section titles' widths, as the page measured them.
+static WIDTHS: std::sync::Mutex<Vec<(String, f32)>> = std::sync::Mutex::new(Vec::new());
+
+/// The page's map at `width` points of room: the Post-processing title
+/// ends inside the map, whatever the width (it ran past the right edge at
+/// 1,512 points, phase 2's pictures).
+fn titles_fit_at(width: f32) {
+    use std::sync::{Arc, Mutex};
+
+    use nsh_core::MountItem;
+    use nsh_core::canvas::CanvasOp;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+
+    #[component]
+    fn Page() -> impl IntoElement {
+        let width = f32::from_bits(WIDTH.load(std::sync::atomic::Ordering::SeqCst));
+        // The titles' widths, measured here, where the text is measured.
+        let font = format!("600 {}px -apple-system", look::small());
+        *WIDTHS.lock().unwrap() = RNASEQ
+            .sections
+            .iter()
+            .map(|sec| {
+                (
+                    sec.label.clone(),
+                    nsh_core::element::measure_text(&font, &sec.label).0,
+                )
+            })
+            .collect();
+        let run = MapRun::pipeline(&map(&[("star", State::Running, 5, 8)]), false).unwrap();
+        view().w(px(width)).child(section(run, None))
+    }
+
+    WIDTH.store(width.to_bits(), std::sync::atomic::Ordering::SeqCst);
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<Page>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(width + 20.0), px(900.0));
+    let mut app = Headless::start(config).unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = seen.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Canvas { drawing, .. } = item {
+                let mut size = 0.0;
+                for op in &drawing.ops {
+                    match op {
+                        CanvasOp::Font(font) => size = font.size.0,
+                        CanvasOp::FillText { text, x, .. } => {
+                            record
+                                .lock()
+                                .unwrap()
+                                .push((text.to_string(), x.get(|_| 0.0), size));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    });
+    app.wait_for_within("id:pipeline-map", std::time::Duration::from_secs(10))
+        .unwrap();
+    app.wait_until("the map drawn", std::time::Duration::from_secs(10), |_| {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|(t, ..)| t == "Post-processing")
+    })
+    .unwrap();
+    let (_, map_width, _) = RNASEQ.fit(f64::from(width));
+    for sec in &RNASEQ.sections {
+        let x = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|(t, ..)| *t == sec.label)
+            .map(|(_, x, _)| *x)
+            .unwrap_or_else(|| panic!("{} not drawn", sec.label));
+        let wide = WIDTHS
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(t, _)| *t == sec.label)
+            .map(|(_, w)| *w)
+            .expect("measured");
+        let end = x + wide;
+        assert!(
+            f64::from(end) <= map_width - PAD + 0.5,
+            "{} ends at {end} in a map {map_width} wide at {width}",
+            sec.label
+        );
+    }
+}
+
+#[test]
+fn the_sections_titles_end_inside_the_map_at_the_pages_widths() {
+    // The 1,512-point window's column (1,100, the widest), and narrower.
+    for width in [1100.0, 860.0, 700.0] {
+        titles_fit_at(width);
+    }
+}

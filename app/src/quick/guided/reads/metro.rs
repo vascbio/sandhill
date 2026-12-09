@@ -465,6 +465,8 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
     // Sections: dashed where this run stops at none of its stations.
     let section_font = format!("600 {small}px -apple-system");
     paint = paint.font(&section_font);
+    // The map's right edge: a title that would run past it ends there.
+    let (right, _) = data.at(frame, data.crop().2, 0.0);
     for sec in &data.sections {
         let used = data
             .stations
@@ -493,7 +495,11 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
             .fill_color(if used { muted } else { faint })
             .text_align(CanvasTextAlign::Left)
             .text_baseline(CanvasTextBaseline::Bottom)
-            .fill_text(&sec.label, x + 2.0, y - 3.0);
+            .fill_text(
+                &sec.label,
+                title_x(&section_font, &sec.label, x, right),
+                y - 3.0,
+            );
     }
     // The lines, in the map's units under one transform.
     let (ox, oy) = data.at(frame, 0.0, 0.0);
@@ -665,6 +671,14 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
         }
     }
     paint
+}
+
+/// Where a section's title starts: at its box, or further left so that it
+/// ends at the map's right edge (`right`), as "Post-processing" would run
+/// past it at the page's widths.
+pub(crate) fn title_x(font: &str, label: &str, x: f32, right: f32) -> f32 {
+    let width = nsh_core::element::measure_text(font, label).0;
+    (x + 2.0).min(right - width - 2.0)
 }
 
 /// A section not on this run's route: dashed.
