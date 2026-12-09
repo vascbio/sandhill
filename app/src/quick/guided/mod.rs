@@ -685,7 +685,7 @@ fn changed_request(
                 settings,
                 quick.de.normalise,
                 atac_steps::nearby_ran(analysis),
-                analysis.kind,
+                analysis,
             );
         }
     }

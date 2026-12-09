@@ -1120,6 +1120,10 @@ pub struct QuickDeSettings {
     /// (`RegionWords`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chip: bool,
+    /// ChIP-seq from paired-end reads: normalised by usable fragments, as
+    /// Read quality says them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fragments: bool,
     pub design: QuickDeDesign,
     /// A reduced formula selects an omnibus test instead of a single contrast test.
     #[serde(default, skip_serializing_if = "Option::is_none")]

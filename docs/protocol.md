@@ -2221,9 +2221,9 @@ phase ends at Read quality. The pinned pipeline is nf-core/chipseq
 - **The steps after Read quality** (phase 2) are Bulk ATAC-seq's on the
   same hand-over, with Motifs only when the antibody is against a
   transcription factor: `save_atac_reads` reshapes the steps when the
-  target changes. A paired-end analysis's Quality check also carries
-  `fragments: true`, so its chart and line say usable fragments, as Read
-  quality does. Their requests carry `chip: true` (`QuickSettings`,
+  target changes. A paired-end analysis's Quality check and Find changed
+  regions also carry `fragments: true`, so the chart, the lines and the
+  normalising say usable fragments, as Read quality does. Their requests carry `chip: true` (`QuickSettings`,
   `QuickDeSettings`, `QuickEnrichRegions`, `AtacNearbySettings`,
   `AtacMotifSettings`; left out when false), and R says peaks, gained and
   lost, usable reads and merged peaks in its sentences, figures and

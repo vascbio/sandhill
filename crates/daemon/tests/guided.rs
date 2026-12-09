@@ -838,6 +838,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             table: "counts".into(),
             settings: Box::new(QuickDeSettings {
                 chip: false,
+                fragments: false,
                 method: QuickDeMethod::Deseq2,
                 design: QuickDeDesign {
                     formula: "~ group".into(),
@@ -4367,6 +4368,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         table: "region_counts".into(),
         settings: Box::new(QuickDeSettings {
             chip: false,
+            fragments: false,
             method: QuickDeMethod::Deseq2,
             design: QuickDeDesign {
                 formula: "~ Group".into(),

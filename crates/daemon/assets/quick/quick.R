@@ -836,7 +836,7 @@ sandhill_quick <- local({
                  if (!is.null(model$combined)) paste0(model$combined$name, " combined ", model$combined$first, " and ", model$combined$second, "."),
                  if (isTRUE(s$shrink) && s$method == "deseq2") "Displayed log2 fold changes were shrunk with apeglm.",
                  if (identical(fitted$size_factors, "poscounts")) "DESeq2 estimated size factors from positive counts.",
-                 if (isTRUE(fitted$libraries)) paste0("Counts were normalised by each sample's ", region_words(s$chip)$unit,
+                 if (isTRUE(fitted$libraries)) paste0("Counts were normalised by each sample's ", region_words(s$chip, s$fragments)$unit,
                                                       ", the whole library (DiffBind's default)."),
                  if (identical(s$normalise, "regions")) paste0("Counts were normalised by the counts in the ",
                                                                region_words(s$chip)$consensus, " (Reads in regions)."),

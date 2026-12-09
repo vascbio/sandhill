@@ -470,9 +470,12 @@ pub(crate) fn changed_settings(
     settings: &mut sandhill_proto::QuickDeSettings,
     normalise: QuickNormalise,
     nearby: bool,
-    kind: GuidedKind,
+    analysis: &GuidedAnalysis,
 ) {
-    settings.chip = chip(kind);
+    settings.chip = chip(analysis.kind);
+    // Paired-end ChIP-seq is normalised by usable fragments, as Read
+    // quality counts them.
+    settings.fragments = settings.chip && paired_reads(analysis);
     settings.library_sizes = Some(ATAC_LIBRARY_SIZES.into());
     settings.normalise = Some(normalise);
     if nearby {
@@ -697,20 +700,7 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
                 ));
         }
         GuidedStepId::Changed => {
-            body = body.child(t(match (s.q.de.normalise, chip(s.analysis.kind)) {
-                (QuickNormalise::Library, false) => {
-                    "Normalised by each sample’s usable fragments, DiffBind’s default."
-                }
-                (QuickNormalise::Library, true) => {
-                    "Normalised by each sample’s usable reads, DiffBind’s default. Controls aren’t counted: each sample’s peaks were found against its own."
-                }
-                (QuickNormalise::Regions, false) => {
-                    "Normalised by the counts in the regions (Reads in regions)."
-                }
-                (QuickNormalise::Regions, true) => {
-                    "Normalised by the counts in the peaks (Reads in regions)."
-                }
-            }));
+            body = body.child(t(normalise_line(s.q.de.normalise, &s.analysis)));
         }
         GuidedStepId::Motifs => {
             let w = s.analysis.kind.region_words();
@@ -779,6 +769,28 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
         _ => return None,
     }
     Some(body)
+}
+
+/// Find changed regions' normalising line: ChIP-seq's paired-end reads
+/// are usable fragments, as Read quality says them.
+fn normalise_line(normalise: QuickNormalise, analysis: &GuidedAnalysis) -> &'static str {
+    match (normalise, chip(analysis.kind), paired_reads(analysis)) {
+        (QuickNormalise::Library, false, _) => {
+            "Normalised by each sample’s usable fragments, DiffBind’s default."
+        }
+        (QuickNormalise::Library, true, false) => {
+            "Normalised by each sample’s usable reads, DiffBind’s default. Controls aren’t counted: each sample’s peaks were found against its own."
+        }
+        (QuickNormalise::Library, true, true) => {
+            "Normalised by each sample’s usable fragments, DiffBind’s default. Controls aren’t counted: each sample’s peaks were found against its own."
+        }
+        (QuickNormalise::Regions, false, _) => {
+            "Normalised by the counts in the regions (Reads in regions)."
+        }
+        (QuickNormalise::Regions, true, _) => {
+            "Normalised by the counts in the peaks (Reads in regions)."
+        }
+    }
 }
 
 /// The numbers opened, closed and in all, in the project's colours
@@ -1249,6 +1261,33 @@ mod tests {
         .unwrap()
     }
 
+    /// Paired-end ChIP-seq is normalised by usable fragments, in the step's
+    /// line and its request (as Read quality says them).
+    #[test]
+    fn paired_end_chipseq_is_normalised_by_usable_fragments() {
+        let paired = with_reads("chip-cut", true);
+        assert!(
+            normalise_line(QuickNormalise::Library, &paired)
+                .starts_with("Normalised by each sample’s usable fragments")
+        );
+        let single = with_reads("chip-cut", false);
+        assert!(
+            normalise_line(QuickNormalise::Library, &single)
+                .starts_with("Normalised by each sample’s usable reads")
+        );
+        let mut changed: QuickDeSettings = serde_json::from_value(serde_json::json!({
+            "method": "deseq2",
+            "design": {"formula": "~ Group", "factors": []},
+            "gene": "region_id", "samples": [], "outputs": [],
+            "normalized": "normalized", "directory": "results"
+        }))
+        .unwrap();
+        changed_settings(&mut changed, QuickNormalise::Library, true, &paired);
+        assert!(changed.chip && changed.fragments);
+        changed_settings(&mut changed, QuickNormalise::Library, true, &single);
+        assert!(changed.chip && !changed.fragments);
+    }
+
     #[test]
     fn chipseq_requests_carry_the_chip_words_and_atacs_stay_the_same() {
         let mut chip = QuickSettings::default();
@@ -1293,7 +1332,7 @@ mod tests {
             &mut changed,
             QuickNormalise::Regions,
             false,
-            GuidedKind::BulkAtacseq,
+            &with_reads("bulk-atacseq", true),
         );
         assert_eq!(changed.normalise, Some(QuickNormalise::Regions));
         assert_eq!(changed.annotation_file, None, "no nearest genes yet");
@@ -1302,8 +1341,9 @@ mod tests {
             &mut changed,
             QuickNormalise::Library,
             true,
-            GuidedKind::BulkAtacseq,
+            &with_reads("bulk-atacseq", true),
         );
+        assert!(!changed.fragments);
         assert_eq!(changed.annotation_file.as_deref(), Some(NEARBY_FILE));
         assert_eq!(changed.label.as_deref(), Some(NEAREST_GENE));
 

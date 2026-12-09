@@ -3373,6 +3373,7 @@ async fn check_r_steps(client: &Client, folder: &str, r: &RKernel) {
     let diff = run(QuickRequest::Differential {
         table: "counts".into(),
         settings: Box::new(QuickDeSettings {
+            fragments: false,
             chip: false,
             method: QuickDeMethod::Deseq2,
             design: QuickDeDesign {
@@ -3592,6 +3593,7 @@ async fn check_author_r_steps(client: &Client, folder: &str, r: &RKernel) {
     let diff = run(QuickRequest::Differential {
         table: "counts".into(),
         settings: Box::new(QuickDeSettings {
+            fragments: false,
             chip: false,
             method: QuickDeMethod::Deseq2,
             design: QuickDeDesign {

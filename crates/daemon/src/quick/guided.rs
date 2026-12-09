@@ -2161,7 +2161,7 @@ fn chip_explanation(id: GuidedStepId) -> Option<&'static str> {
             "Each merged peak is given the gene whose start is nearest, its distance from that start, and where it falls: at a promoter (within 3 kb of a gene start), in a UTR, exon or intron, just downstream of a gene, or between genes. Where the peaks fall says what the protein does: a factor at enhancers sits mostly in introns and between genes. A peak's nearest gene is a guess at the gene it acts on, not proof."
         }
         GuidedStepId::Changed => {
-            "This step tests every merged peak for a difference in signal between the groups compared, and adjusts the p-values for testing many peaks at once. Counts are normalised by each sample's usable reads, DiffBind's default, with no spike-in. The MA plot comes first: when the treatment brings the protein to the DNA or takes it away, as androgen brings its receptor, a whole cloud of peaks lifted above or below zero can be the result itself, which normalising by the counts in the peaks would hide. In the volcano plot each dot is a peak: further right it gained signal, further left it lost signal, higher up means stronger evidence; labels are the peaks' nearest genes."
+            "This step tests every merged peak for a difference in signal between the groups compared, and adjusts the p-values for testing many peaks at once. Counts are normalised by each sample's usable reads (fragments, for paired-end reads), DiffBind's default, with no spike-in. The MA plot comes first: when the treatment brings the protein to the DNA or takes it away, as androgen brings its receptor, a whole cloud of peaks lifted above or below zero can be the result itself, which normalising by the counts in the peaks would hide. In the volcano plot each dot is a peak: further right it gained signal, further left it lost signal, higher up means stronger evidence; labels are the peaks' nearest genes."
         }
         GuidedStepId::Motifs => {
             "Motifs are the short DNA words transcription factors bind. The changed peaks are split into bins by fold change, the lost peaks in two and the gained in three, and the 200 bases around each peak's summit are searched for JASPAR 2024's core vertebrate motifs. monaLisa's test, which follows HOMER's, asks which motifs are more common in a bin than in the other bins, correcting for GC content. In the heatmap a darker cell means a smaller adjusted p-value. The second figure asks another question: which motifs are more common in all peaks than in the rest of the genome, where the antibody's own protein, or its family, should come first. It reads 20,000 peaks against random stretches of the genome with the same GC content, two dots a row: the share of genome stretches with the motif (grey) and the share of peaks (black). Factors of one family bind nearly the same word, so a motif points to a family more than to one factor."
@@ -3552,6 +3552,7 @@ mod tests {
             table: "counts".into(),
             settings: Box::new(QuickDeSettings {
                 chip: false,
+                fragments: false,
                 method: QuickDeMethod::Deseq2,
                 design: QuickDeDesign {
                     formula: "~ group".into(),

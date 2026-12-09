@@ -244,6 +244,7 @@ fn settings(reduced: Option<&str>) -> QuickDeSettings {
         .collect();
     QuickDeSettings {
         chip: false,
+        fragments: false,
         method: QuickDeMethod::Deseq2,
         design: QuickDeDesign {
             formula: "~ condition".into(),

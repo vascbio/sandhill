@@ -648,6 +648,7 @@ pub(super) fn check_guide(project: &Path) {
                 table: "counts".into(),
                 settings: Box::new(QuickDeSettings {
                     chip: false,
+                    fragments: false,
                     method: QuickDeMethod::Deseq2,
                     design: QuickDeDesign {
                         formula: "~ condition".into(),

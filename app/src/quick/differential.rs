@@ -772,6 +772,7 @@ impl DeForm {
             settings: Box::new(QuickDeSettings {
                 method: self.method,
                 chip: false,
+                fragments: false,
                 design,
                 reduced,
                 batch,
