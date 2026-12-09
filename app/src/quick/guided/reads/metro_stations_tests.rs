@@ -1,0 +1,318 @@
+//! A metro map's stations on screen (`docs/design/metro-map-plan.md`,
+//! phase 2): a press opens the station's popup with a row for each sample,
+//! Log opens that step's log, the popup outlasts the map drawn again with a
+//! new state, Escape closes it; Open the Map on the legend line and on the
+//! narrow window's line.
+
+use std::rc::Rc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+use sandhill_proto::{
+    PipelineMap, PipelineStationDetail, PipelineStationRow, PipelineStationRowState as Row,
+    PipelineStationState as State,
+};
+
+use super::super::tests::map;
+use super::super::{MapRun, section};
+use super::*;
+
+const LIMIT: Duration = Duration::from_secs(10);
+
+static LOGGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static OPENED: AtomicU32 = AtomicU32::new(0);
+
+fn star_map() -> PipelineMap {
+    map(&[
+        ("fastq_in", State::Done, 8, 8),
+        ("fastqc_raw", State::Done, 8, 8),
+        ("trimgalore", State::Done, 8, 8),
+        ("infer_strandedness", State::Done, 8, 8),
+        ("star", State::Running, 5, 8),
+    ])
+}
+
+fn row(sample: &str, state: Row, seconds: Option<u64>, log: Option<&str>) -> PipelineStationRow {
+    PipelineStationRow {
+        sample: sample.into(),
+        state,
+        seconds,
+        log: log.map(str::to_owned),
+    }
+}
+
+/// STAR's samples, as the background program sends them.
+fn star_rows() -> PipelineStationDetail {
+    PipelineStationDetail {
+        id: "star".into(),
+        rows: vec![
+            row(
+                "Control_1",
+                Row::Done,
+                Some(848),
+                Some("/work/a1/.command.log"),
+            ),
+            row(
+                "Control_2",
+                Row::Done,
+                Some(801),
+                Some("/work/b2/.command.log"),
+            ),
+            row(
+                "Control_3",
+                Row::Done,
+                Some(940),
+                Some("/work/c3/.command.log"),
+            ),
+            row(
+                "Control_4",
+                Row::Done,
+                Some(775),
+                Some("/work/d4/.command.log"),
+            ),
+            row(
+                "TGFb_1",
+                Row::Done,
+                Some(872),
+                Some("/work/e5/.command.log"),
+            ),
+            row(
+                "TGFb_2",
+                Row::Running,
+                Some(552),
+                Some("/work/f6/.command.log"),
+            ),
+            row(
+                "TGFb_3",
+                Row::TryingAgain,
+                Some(243),
+                Some("/work/g7/.command.log"),
+            ),
+            row("TGFb_4", Row::Waiting, None, None),
+        ],
+        logs_gone: false,
+    }
+}
+
+#[component]
+fn PageMap() -> impl IntoElement {
+    let ui = MapUi::new();
+    let run = signal(MapRun::pipeline(&star_map(), true).expect("the map is drawn"));
+    let acts = MapActs {
+        ui,
+        open: Some(Rc::new(|| {
+            OPENED.fetch_add(1, Ordering::SeqCst);
+        })),
+        ask: Rc::new(move |id: String| {
+            if id == "star" {
+                ui.detail.set(Some(Ok(star_rows())));
+            }
+        }),
+        log: Rc::new(move |path: String| {
+            LOGGED.lock().unwrap().push(path);
+            // The run moves on while the popup is open: the page's map is
+            // drawn again with the new state.
+            run.update(|r| {
+                if let Some(star) = r.stations.iter_mut().find(|s| s.id == "star") {
+                    star.done = 6;
+                }
+            });
+        }),
+    };
+    let run_of: Rc<dyn Fn() -> Option<MapRun>> = Rc::new(move || Some(run.get()));
+    let page = acts.clone();
+    view()
+        .w(px(1100.0))
+        .p(px(10.0))
+        .test_id("page")
+        .child(dynamic(move || {
+            Some(section(run.get(), Some(page.clone())))
+        }))
+        .child(popup(run_of, acts, Where::Page))
+}
+
+#[component]
+fn NarrowMap() -> impl IntoElement {
+    let acts = MapActs {
+        ui: MapUi::new(),
+        open: Some(Rc::new(|| {
+            OPENED.fetch_add(100, Ordering::SeqCst);
+        })),
+        ask: Rc::new(|_| {}),
+        log: Rc::new(|_| {}),
+    };
+    let run = MapRun::pipeline(&star_map(), false).expect("the map is drawn");
+    view()
+        .w(px(500.0))
+        .test_id("narrow")
+        .child(section(run, Some(acts)))
+}
+
+fn headless<C: Component>(width: f32, height: f32) -> Headless
+where
+    C::Props: Default,
+{
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(width), px(height));
+    Headless::start(config).unwrap()
+}
+
+fn has(app: &Headless, query: &str) -> bool {
+    app.screen().matches(query).unwrap()
+}
+
+#[test]
+fn a_station_pressed_opens_its_popup_with_each_samples_row_and_log() {
+    let mut app = headless::<PageMap>(1120.0, 1000.0);
+    app.wait_for_within("id:page >> id:station-star", LIMIT)
+        .unwrap();
+    // The pointer resting on it gives its name and count.
+    app.hover("id:station-star").unwrap();
+    app.wait_for_within("text:STAR · 5 of 8 done · 1 running", LIMIT)
+        .unwrap();
+    app.press("id:station-star").unwrap();
+    app.wait_for_within("id:station-popup", LIMIT).unwrap();
+    // Its name, what it does and its count.
+    assert!(has(&app, "id:station-popup >> text:STAR"));
+    assert!(has(
+        &app,
+        "id:station-popup >> text:Aligns each sample's reads to the genome. 5 of 8 samples done, 1 running."
+    ));
+    // A row for each sample: its state and time, and Log while it has one.
+    for (ix, sample, state, time) in [
+        (0, "Control_1", "Done", "14m 08s"),
+        (1, "Control_2", "Done", "13m 21s"),
+        (5, "TGFb_2", "Running", "9m 12s"),
+        (6, "TGFb_3", "Trying again with more memory", "4m 03s"),
+        (7, "TGFb_4", "Waiting", ""),
+    ] {
+        let at = format!("id:station-row-{ix}");
+        assert!(has(&app, &format!("{at} >> text:{sample}")), "{sample}");
+        assert!(
+            has(&app, &format!("{at} >> text:{state}")),
+            "{sample}: {state}"
+        );
+        if !time.is_empty() {
+            assert!(
+                has(&app, &format!("{at} >> text:{time}")),
+                "{sample}: {time}"
+            );
+        }
+    }
+    assert!(has(&app, "id:station-log-0"));
+    assert!(
+        !has(&app, "id:station-log-7"),
+        "a waiting sample has no Log"
+    );
+    // Log opens that step's own log.
+    app.press("id:station-log-0").unwrap();
+    app.wait_until("the log asked for", LIMIT, |_| {
+        LOGGED.lock().unwrap().as_slice() == ["/work/a1/.command.log"]
+    })
+    .unwrap();
+    // The map drawn again with the new state keeps the popup and its rows.
+    app.wait_for_within(
+        "id:station-popup >> text:Aligns each sample's reads to the genome. 6 of 8 samples done, 1 running.",
+        LIMIT,
+    )
+    .unwrap();
+    assert!(has(&app, "id:station-row-0 >> text:Control_1"));
+    // Escape closes it.
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:station-popup", LIMIT).unwrap();
+    // A step these settings skip says so, with no rows.
+    app.press("id:station-bbsplit").unwrap();
+    app.wait_for_within(
+        "id:station-popup >> text:Not in this run: its settings skip this step.",
+        LIMIT,
+    )
+    .unwrap();
+    assert!(!has(&app, "id:station-row-0"));
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:station-popup", LIMIT).unwrap();
+    // Open the Map on the legend line.
+    let before = OPENED.load(Ordering::SeqCst);
+    app.press("id:metro-legend >> id:open-the-map").unwrap();
+    app.wait_until("the tab asked for", LIMIT, |_| {
+        OPENED.load(Ordering::SeqCst) == before + 1
+    })
+    .unwrap();
+}
+
+#[test]
+fn the_narrow_windows_line_has_open_the_map() {
+    let mut app = headless::<NarrowMap>(520.0, 400.0);
+    app.wait_for_within("id:pipeline-map-narrow >> id:open-the-map", LIMIT)
+        .unwrap();
+    assert!(has(
+        &app,
+        "id:pipeline-map-narrow >> text:The map needs a wider window to be read here."
+    ));
+    let before = OPENED.load(Ordering::SeqCst);
+    app.press("id:pipeline-map-narrow >> id:open-the-map")
+        .unwrap();
+    app.wait_until("the tab asked for", LIMIT, |_| {
+        OPENED.load(Ordering::SeqCst) >= before + 100
+    })
+    .unwrap();
+}
+
+#[test]
+fn the_hover_box_says_a_stations_name_and_count() {
+    let run = MapRun::pipeline(&star_map(), true).expect("the map is drawn");
+    assert_eq!(hover_words(&run, "star"), "STAR · 5 of 8 done · 1 running");
+    assert_eq!(
+        hover_words(&run, "trimgalore"),
+        "Trim Galore! · 8 of 8 done"
+    );
+    assert_eq!(hover_words(&run, "salmon_quant"), "Salmon · waiting");
+    assert_eq!(hover_words(&run, "bbsplit"), "BBSplit · not in this run");
+    assert_eq!(
+        hover_words(&run, "hisat2_align"),
+        "HISAT2 · not in this run"
+    );
+    let failed = MapRun::pipeline(&map(&[("star", State::Failed, 3, 8)]), false).unwrap();
+    assert_eq!(hover_words(&failed, "star"), "STAR · failed for A");
+    let mut retry = star_map();
+    retry
+        .stations
+        .iter_mut()
+        .find(|s| s.id == "star")
+        .unwrap()
+        .retrying = true;
+    let retry = MapRun::pipeline(&retry, true).unwrap();
+    assert_eq!(
+        hover_words(&retry, "star"),
+        "STAR · 5 of 8 done · 1 running · trying again with more memory"
+    );
+}
+
+#[test]
+fn every_station_has_a_name_and_what_it_does() {
+    for data in [&*super::super::RNASEQ, &*super::super::QUICK] {
+        for st in &data.stations {
+            let (name, does) = words_of(&st.id);
+            assert_ne!(name, "This step", "{} has no name", st.id);
+            assert!(does.ends_with('.'), "{}: {does:?}", st.id);
+        }
+    }
+}
+
+#[test]
+fn every_row_state_has_words() {
+    for state in [
+        Row::Waiting,
+        Row::Running,
+        Row::TryingAgain,
+        Row::Done,
+        Row::Reused,
+        Row::Failed,
+        Row::Stopped,
+    ] {
+        assert!(!row_words(state).is_empty());
+    }
+}

@@ -125,6 +125,7 @@ impl Workbench {
                 || (self.open_file.with(Option::is_none)
                     && !self.git.diff_shown.get()
                     && !self.signal.inner().shown.get()
+                    && !self.pipeline_map.shown.get()
                     && self.history.file.with(Option::is_none)
                     && !self.side.data.shown()))
     }
@@ -139,6 +140,7 @@ impl Workbench {
             self.guide.selected.set(true);
             self.git.diff_shown.set(false);
             self.signal.inner().shown.set(false);
+            self.pipeline_map.shown.set(false);
             self.side.data.document();
         });
     }

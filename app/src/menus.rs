@@ -127,6 +127,8 @@ fn set_menus(wb: &Workbench) {
                             crate::panes::git::diff::close(&close);
                         } else if close.signal.inner().shown.get_untracked() {
                             close.close_signal();
+                        } else if close.pipeline_map.shown.get_untracked() {
+                            close.close_pipeline_map();
                         } else if !close.side.data.close_active() {
                             close.close_file();
                         }

@@ -722,6 +722,12 @@
       "group": "plots",
       "label": "Signal"
     },
+    "pipeline.map": {
+      "file": "system/pipeline-map.svg",
+      "kind": "system",
+      "group": "plots",
+      "label": "Pipeline map"
+    },
     "zoom": {
       "file": "system/zoom.svg",
       "kind": "system",

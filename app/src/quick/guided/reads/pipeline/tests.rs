@@ -48,6 +48,7 @@ pub(in crate::quick::guided::reads) fn actions() -> PipelineActions {
         start_again: nothing.clone(),
         log: nothing.clone(),
         step_log: Rc::new(|_| {}),
+        map: None,
         ask_delete: Rc::new(|_| {}),
         cancel_ask: nothing.clone(),
         delete: nothing.clone(),

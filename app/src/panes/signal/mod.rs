@@ -1315,6 +1315,7 @@ impl Workbench {
             l.reveal(Panel::Editor);
             self.guide.selected.set(false);
             self.git.diff_shown.set(false);
+            self.pipeline_map.shown.set(false);
             self.side.data.document();
             tab.0.open.set(true);
             tab.0.shown.set(true);

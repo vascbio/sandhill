@@ -10,8 +10,8 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, FileText, GuidedAnalysis, PIPELINE_COUNTS, PipelineDeleteKind, PipelineDeletePlan,
-    PipelineOptions, PipelinePlan, PipelineRunState, PipelineSampleStage, PipelineWorkFolders,
-    ReadsQuality, TerminalInfo,
+    PipelineOptions, PipelinePlan, PipelineRunState, PipelineSampleStage, PipelineStationDetail,
+    PipelineWorkFolders, ReadsQuality, TerminalInfo,
 };
 
 use super::{Asking, PipelineGuide, Way, words};
@@ -471,6 +471,10 @@ impl Workbench {
                         g.deleting_since = None;
                     }
                 });
+                // A station's popup open on the map: its rows again too.
+                if let Some((_, station)) = wb.pipeline_map.ui.popup.get_untracked() {
+                    wb.pipeline_station(station, false);
+                }
                 if !busy {
                     wb.pipeline_update(|g| {
                         g.following = false;
@@ -571,6 +575,40 @@ impl Workbench {
                     &file.text,
                 ),
                 Err(err) => wb.pipeline_update(|g| g.action_error = Some(format!("{err:#}"))),
+            }
+        });
+    }
+
+    /// A metro map station's samples, for its popup
+    /// (`docs/design/metro-map-plan.md`, phase 2): `fresh` (a station just
+    /// pressed) empties the rows until the answer; asked again as the run
+    /// is followed, the rows stay until the new ones come.
+    pub fn pipeline_station(&self, station: String, fresh: bool) {
+        let ui = self.pipeline_map.ui;
+        if fresh {
+            ui.detail.set(None);
+        }
+        if let Some(made_up) = crate::quick::checks::station_detail(&station) {
+            ui.detail.set(Some(Ok(made_up)));
+            return;
+        }
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let ask = daemon.call::<PipelineStationDetail>(Call::PipelineStation {
+            project,
+            station: station.clone(),
+        });
+        self.task(async move {
+            let answer = ask
+                .await
+                .map_err(|err| format!("This step's samples couldn't be read: {err:#}"));
+            if ui
+                .popup
+                .get_untracked()
+                .is_some_and(|(_, open)| open == station)
+            {
+                ui.detail.set(Some(answer));
             }
         });
     }

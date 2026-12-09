@@ -122,6 +122,9 @@ pub struct PipelineActions {
     pub log: Act,
     /// Show the Step's Log, with the log's path.
     pub step_log: Rc<dyn Fn(String)>,
+    /// The metro map's popup and tab (`docs/design/metro-map-plan.md`,
+    /// phase 2): none where there is no workbench.
+    pub(crate) map: Option<crate::quick::guided::reads::metro::MapActs>,
     /// Delete the Alignments… or Delete the Work Folder…: asks in the row.
     pub ask_delete: Rc<dyn Fn(PipelineDeleteKind)>,
     /// Cancel in a row's question.
@@ -849,7 +852,7 @@ pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
                     .then(|| makes(page.is_atac(), page.chip)),
                 );
         }
-        Phase::Running => body = running(page, body),
+        Phase::Running => body = running(page, a, body),
         Phase::Stopped => body = stopped(page, a, body),
         Phase::Done => body = done(page, a, body),
     }
@@ -876,7 +879,7 @@ fn reference_line(page: &PipelinePage, state: &PipelineRunState) -> Option<View>
     )))
 }
 
-fn running(page: &PipelinePage, mut body: View) -> View {
+fn running(page: &PipelinePage, a: &PipelineActions, mut body: View) -> View {
     let state = page.guide.state.as_ref().expect("a state while running");
     let star_built_here = state
         .setup
@@ -960,13 +963,17 @@ fn running(page: &PipelinePage, mut body: View) -> View {
         state.stage,
         PipelineStage::Running | PipelineStage::HandingOver
     ) {
-        body = body.children(pipeline_map(state, true));
+        body = body.children(pipeline_map(state, true, a.map.clone()));
     }
     body.child(rows(state, false, page.is_atac()))
 }
 
 /// The run's metro map, when the daemon sends one this app can draw.
-fn pipeline_map(state: &PipelineRunState, running: bool) -> Option<View> {
+fn pipeline_map(
+    state: &PipelineRunState,
+    running: bool,
+    acts: Option<crate::quick::guided::reads::metro::MapActs>,
+) -> Option<View> {
     let map = state.map.as_ref()?;
     // Before Nextflow's first step there is nothing to map.
     let started = map.stations.iter().any(|s| {
@@ -978,11 +985,11 @@ fn pipeline_map(state: &PipelineRunState, running: bool) -> Option<View> {
     }) || running;
     started
         .then(|| crate::quick::guided::reads::metro::MapRun::pipeline(map, running))?
-        .map(crate::quick::guided::reads::metro::section)
+        .map(|run| crate::quick::guided::reads::metro::section(run, acts))
 }
 
 /// A row per sample with its state and numbers, then the study's rows.
-pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
+pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
     // ChIP-seq: each sample's control in its own column, and the
     // controls under the samples (drawn as `running`, approved on
     // 2026-12-08).
@@ -1528,7 +1535,7 @@ fn stopped(page: &PipelinePage, a: &PipelineActions, mut body: View) -> View {
     }
     // Stopped or failed: the map stays, under the failure's lines.
     body.children(work_after_stop(page, a))
-        .children(pipeline_map(state, false))
+        .children(pipeline_map(state, false, a.map.clone()))
         .child(rows(state, true, page.is_atac()))
 }
 
@@ -1570,7 +1577,8 @@ fn done(page: &PipelinePage, a: &PipelineActions, body: View) -> View {
             "Gene counts",
             small_button("Open Table", Kind::Plain, true, move || open())
                 .test_id("pipeline-open-gene_counts"),
-        ));
+        ))
+        .children(show_the_map(state, a));
     // A sample nf-core left out of the counts for aligning too little.
     for f in state
         .failures
@@ -1635,6 +1643,22 @@ fn done(page: &PipelinePage, a: &PipelineActions, body: View) -> View {
     notes = notes.child(look_at_note(words::NEXT_STEP_NOTE));
     let body = beside_notes(page.wide, body, results, notes);
     body.children(kept(page, a))
+}
+
+/// A finished run's "Show the Map" line, which opens the map's tab with the
+/// finished run (`docs/design/metro-map-plan.md`, section 3).
+fn show_the_map(state: &PipelineRunState, a: &PipelineActions) -> Option<View> {
+    let open = a.map.as_ref()?.open.clone()?;
+    let map = state.map.as_ref()?;
+    crate::quick::guided::reads::metro::MapRun::pipeline(map, false)?;
+    Some(
+        line_button(
+            "Each step of the run, on the pipeline's map.".into(),
+            small_button("Show the Map", Kind::Plain, true, move || open())
+                .test_id("pipeline-show-the-map"),
+        )
+        .test_id("pipeline-show-the-map-line"),
+    )
 }
 
 /// A row of "Files the run kept": its picture, its words, its button.

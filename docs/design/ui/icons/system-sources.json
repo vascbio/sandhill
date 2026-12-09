@@ -84,6 +84,7 @@
   "cellmap": {"library": "lucide", "path": "icons/chart-scatter.svg", "note": "A scatter chart: the cell map's button in Variables (Juanjose, 2026-12-04; docs/design/cell-map-plan.md)."},
   "fit": {"library": "lucide", "path": "icons/scan.svg", "note": "Four corners: the cell map's Fit, every cell in view again."},
   "signal": {"library": "sandhill", "path": "icons/signal-wave.svg", "note": "The Signal tab's mark: the wave of the bigWig file icon drawn as a line (Juanjose, 2026-12-07; docs/design/done/genome-browser-plan.md, section 5)."},
+  "pipeline.map": {"library": "sandhill", "path": "icons/pipeline-map.svg", "note": "The Pipeline map tab's mark: two metro lines with their stations, as the drawing `tab` draws it (2026-12-09; docs/design/metro-map-plan.md, section 3)."},
   "help": {"library": "lucide", "path": "icons/circle-question-mark.svg"},
   "git": {"library": "lucide", "path": "icons/git-graph.svg", "note": "Generic commit graph represents Git controls, not the Git brand logo."},
   "git.branch": {"library": "lucide", "path": "icons/git-branch.svg"},

@@ -42,7 +42,9 @@ const ROUTE: &[(&str, bool)] = &[
     ("report_final", true),
 ];
 
-fn map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
+/// A run's map with these stations' states; the others of the route
+/// waiting, or passed and not in this run (8 samples).
+pub(crate) fn map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
     PipelineMap {
         pipeline: "nf-core/rnaseq".into(),
         release: "3.28.0".into(),
@@ -133,11 +135,11 @@ fn a_dot_travels_from_the_stop_before_through_the_stations_passed() {
 fn a_dots_points_run_evenly_from_one_station_to_the_next() {
     let run = MapRun::pipeline(&map(&[]), true).unwrap();
     let (s, ..) = RNASEQ.fit(800.0);
-    let points = dot_points(&run, "star", s, 48);
+    let points = dot_points(&run, "star", Frame::at_scale(s), 48);
     assert_eq!(points.len(), 48);
     let at = |id: &str| {
         let st = RNASEQ.stations.iter().find(|st| st.id == id).unwrap();
-        RNASEQ.at(s, st.x, st.y)
+        RNASEQ.at(Frame::at_scale(s), st.x, st.y)
     };
     let close = |a: (f32, f32), b: (f32, f32), within: f32| {
         (a.0 - b.0).abs() <= within && (a.1 - b.1).abs() <= within

@@ -240,6 +240,8 @@ pub struct Workbench {
     pub git: crate::panes::git::Git,
     /// The Signal tab of a Bulk ATAC-seq analysis (`panes/signal`).
     pub signal: crate::panes::signal::SignalTab,
+    /// The full pipeline's metro map in its own tab (`panes/pipeline_map`).
+    pub pipeline_map: crate::panes::pipeline_map::MapTab,
     pub packages: crate::panes::packages::Packages,
     /// The missing-packages bar, installs under errors and the lock's note
     /// (`missing_packages.rs`, `locked.rs`).
@@ -447,6 +449,7 @@ impl Workbench {
             viewer: crate::panes::viewer::Viewer::new(),
             git: crate::panes::git::Git::new(),
             signal: crate::panes::signal::SignalTab::new(),
+            pipeline_map: crate::panes::pipeline_map::MapTab::new(),
             packages: crate::panes::packages::Packages::new(),
             missing: crate::missing_packages::Missing::new(),
             imports: crate::panes::import::Imports::new(),
@@ -563,6 +566,7 @@ impl Workbench {
         crate::agents::watch_focus(self);
         self.watch_guide();
         self.watch_signal();
+        self.watch_pipeline_map();
         crate::missing_packages::watch(self);
         let live = self.clone();
         effect(move || live.agents.refresh_start(&live));
@@ -1415,6 +1419,7 @@ impl Workbench {
             || self.git.diff_shown.get_untracked()
             || self.guide.selected.get_untracked()
             || self.signal.inner().shown.get_untracked()
+            || self.pipeline_map.shown.get_untracked()
         {
             return None;
         }

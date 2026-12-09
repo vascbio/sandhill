@@ -15,6 +15,12 @@
 //!   `resumed` show it (made up; `docs/design/metro-map-plan.md`, phase 1);
 //! - `quick guided-pipeline-file PATH`: the same page with a state a real
 //!   run's background program sent (its reply, as saved);
+//! - `quick guided-station-file PATH`: the metro map's station popups
+//!   answered from PATH, a JSON object of station id to its samples
+//!   (`PipelineStationDetail`), made by hand to match such a state; `quick
+//!   guided-station ID [tab]`: that station's popup opened on the page's
+//!   map (or the tab's); `quick guided-map open|close|in|out|fit`: the
+//!   map's own tab and its zoom;
 //! - `quick guide [off]`: the Guide tab picked (or the Guide closed);
 //! - `quick pick NAME`: the table the card describes;
 //! - `quick open ITEM`: a fact opened (kind, gene, fc, padj, values,
@@ -233,6 +239,39 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             reads.pipeline.continued = continued;
             wb.guide.reads.set(reads);
             wb.quick.set(Some(quick));
+            Ok(String::new())
+        }
+        "guided-station-file" => {
+            let text = std::fs::read_to_string(rest.trim()).map_err(|e| e.to_string())?;
+            let made_up: std::collections::BTreeMap<String, sandhill_proto::PipelineStationDetail> =
+                serde_json::from_str(&text).map_err(|e| e.to_string())?;
+            STATIONS.with(|s| *s.borrow_mut() = made_up);
+            Ok(String::new())
+        }
+        "guided-station" => {
+            let mut words = rest.split_whitespace();
+            let id = words.next().unwrap_or_default().to_owned();
+            let place = if words.next() == Some("tab") {
+                crate::quick::guided::reads::metro::Where::Tab
+            } else {
+                crate::quick::guided::reads::metro::Where::Page
+            };
+            wb.pipeline_map.ui.popup.set(Some((place, id.clone())));
+            wb.pipeline_station(id, true);
+            Ok(String::new())
+        }
+        "guided-map" => {
+            match rest.trim() {
+                "open" => wb.show_pipeline_map(),
+                "close" => wb.close_pipeline_map(),
+                "in" => press_zoom(wb, 1.25),
+                "out" => press_zoom(wb, 0.8),
+                "fit" => {
+                    wb.pipeline_map.zoom.set(1.0);
+                    wb.pipeline_map.pan.set((0.0, 0.0));
+                }
+                other => return Err(format!("guided-map {other}?")),
+            }
             Ok(String::new())
         }
         "guided-pipeline" => {
@@ -671,6 +710,24 @@ fn fibroblast_analysis(
     };
     analysis.add_missing_steps();
     analysis
+}
+
+thread_local! {
+    /// The station popups' made-up answers (`quick guided-station-file`).
+    static STATIONS: std::cell::RefCell<
+        std::collections::BTreeMap<String, sandhill_proto::PipelineStationDetail>,
+    > = std::cell::RefCell::default();
+}
+
+/// A station's made-up samples, when the check aid gave some.
+pub fn station_detail(id: &str) -> Option<sandhill_proto::PipelineStationDetail> {
+    STATIONS.with(|s| s.borrow().get(id).cloned())
+}
+
+/// The tab's zoom, as − and + change it (about the middle).
+fn press_zoom(wb: &Workbench, by: f64) {
+    let zoom = wb.pipeline_map.zoom.get_untracked();
+    wb.pipeline_map.zoom.set((zoom * by).clamp(0.5, 8.0));
 }
 
 /// `quick guided-running`: the analysis while Find changed genes runs

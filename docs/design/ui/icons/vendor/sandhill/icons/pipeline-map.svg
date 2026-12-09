@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Drawn for Sandhill in Lucide's stroke style (2026-12-09, docs/design/metro-map-plan.md, section 3, drawing `tab`): two metro lines with their stations, the Pipeline map tab's mark. -->
+  <circle cx="5" cy="6" r="2" />
+  <path d="M7 6h3c1.6 0 2.4.6 3.2 2l1.6 2.8c.8 1.4 1.6 2.2 2.2 2.2" />
+  <circle cx="19" cy="13" r="2" />
+  <circle cx="5" cy="18" r="2" />
+  <path d="M7 18h6" />
+</svg>

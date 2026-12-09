@@ -406,6 +406,7 @@ pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
         // The Signal of a Bulk ATAC-seq analysis, beside the Guide
         // (`panes/signal`).
         .child(crate::panes::signal::tab(wb, picked))
+        .child(crate::panes::pipeline_map::tab(wb, picked))
         .child(document_tab(wb, picked))
         // A Git diff's tab, after the document's (`panes/git/diff.rs`).
         .child(crate::panes::git::diff::tab(wb, picked))
@@ -424,6 +425,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
     let diff_shown = wb.git.diff_shown;
     let guide = wb.guide;
     let signal_shown = wb.signal.inner().shown;
+    let map_shown = wb.pipeline_map.shown;
     let p = palette();
     // One ref per file, kept by this lasting scope, so the pill outside the
     // rebuilt tabs slides from one to the next (Juanjose, 2026-11-26).
@@ -448,7 +450,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
             .and_then(|p| hidden_wb.images_hidden_names(&p))
     });
     let front = computed(move || {
-        if diff_shown.get() || guide.selected.get() || signal_shown.get() {
+        if diff_shown.get() || guide.selected.get() || signal_shown.get() || map_shown.get() {
             return None;
         }
         open.get().filter(|rel| tabs.with(|t| t.contains(rel)))
@@ -488,7 +490,8 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                 let front = shown.as_deref() == Some(rel.as_str())
                     && !diff_shown.get()
                     && !guide.selected.get()
-                    && !signal_shown.get();
+                    && !signal_shown.get()
+                    && !map_shown.get();
                 let unsaved = is_dirty(&rel);
                 let (show, close) = (wb.clone(), wb.clone());
                 let (show_rel, close_rel) = (rel.clone(), rel.clone());
@@ -535,6 +538,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                         diff_shown.set(false);
                         guide.selected.set(false);
                         signal_shown.set(false);
+                        map_shown.set(false);
                         show.open_file(show_rel.clone());
                     });
                 if trailing {
@@ -1338,6 +1342,7 @@ fn middle_column(wb: &Workbench) -> View {
     let l = wb.layout;
     let diff_shown = wb.git.diff_shown;
     let signal_shown = wb.signal.inner().shown;
+    let map_shown = wb.pipeline_map.shown;
     let guide_wb = wb.clone();
     let guide_shown = computed(move || guide_wb.guide_active());
     let console = signal(Tab::Console(ConsoleTab::default()));
@@ -1363,6 +1368,7 @@ fn middle_column(wb: &Workbench) -> View {
                             || diff_shown.get()
                             || guide_shown.get()
                             || signal_shown.get()
+                            || map_shown.get()
                     },
                     |s| s.hidden(),
                 )
@@ -1372,6 +1378,9 @@ fn middle_column(wb: &Workbench) -> View {
         .child(crate::guide::view_in_editor(wb).on_mouse_up(in_use(l, Panel::Editor)))
         // The Signal takes the document's place while its tab is picked.
         .child(crate::panes::signal::view_in_editor(wb).on_mouse_up(in_use(l, Panel::Editor)))
+        // The pipeline's map, and the popups of its stations.
+        .child(crate::panes::pipeline_map::view_in_editor(wb).on_mouse_up(in_use(l, Panel::Editor)))
+        .child(crate::panes::pipeline_map::popups(wb))
         // A Git diff takes the document's place while its tab is picked.
         .child(
             crate::panes::git::diff::view_in_editor(wb)

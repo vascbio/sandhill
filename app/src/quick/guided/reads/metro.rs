@@ -25,6 +25,7 @@
 //! the map is drawn only when the file's commit is the state's.
 
 use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin};
@@ -38,6 +39,12 @@ use sandhill_proto::{
 use serde::Deserialize;
 
 use crate::look::{self, motion, palette};
+use crate::quick::view::small_button;
+use crate::welcome::widgets::Kind;
+
+#[path = "metro_stations.rs"]
+pub(crate) mod stations;
+pub(crate) use stations::{MapActs, MapUi, Where};
 
 /// A map's places, in its own units.
 #[derive(Debug, Deserialize)]
@@ -192,6 +199,20 @@ pub(crate) struct MapRun {
     pub test_id: &'static str,
 }
 
+/// Two runs are the same map when every part is: the map is not drawn
+/// again for a state that changed nothing of it.
+impl PartialEq for MapRun {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.data, other.data)
+            && self.line == other.line
+            && self.stations == other.stations
+            && self.caption == other.caption
+            && self.unplaced == other.unplaced
+            && self.running == other.running
+            && self.test_id == other.test_id
+    }
+}
+
 impl MapRun {
     /// The full pipeline's map, when the daemon's stations are of the map
     /// file this app carries.
@@ -211,7 +232,7 @@ impl MapRun {
         })
     }
 
-    fn look(&self, id: &str) -> Option<&PipelineStation> {
+    pub(crate) fn look(&self, id: &str) -> Option<&PipelineStation> {
         self.stations.iter().find(|s| s.id == id)
     }
 
@@ -285,11 +306,39 @@ impl MapData {
         ((s), (x1 - x0) * s + 2.0 * PAD, (y1 - y0) * s + 2.0 * PAD)
     }
 
-    fn at(&self, s: f64, x: f64, y: f64) -> (f32, f32) {
+    /// A place in map units, in points in `frame`.
+    pub(crate) fn at(&self, frame: Frame, x: f64, y: f64) -> (f32, f32) {
         let (x0, y0, ..) = self.crop();
-        (((x - x0) * s + PAD) as f32, ((y - y0) * s + PAD) as f32)
+        (
+            ((x - x0) * frame.s + PAD + frame.x) as f32,
+            ((y - y0) * frame.s + PAD + frame.y) as f32,
+        )
+    }
+
+    /// The drawn part's size in map units.
+    pub(crate) fn extent(&self) -> (f64, f64) {
+        let (x0, y0, x1, y1) = self.crop();
+        (x1 - x0, y1 - y0)
     }
 }
+
+/// Where a map is drawn: points per map unit, and how far its corner is
+/// moved, in points (the tab's zoom and drag; none on the page).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Frame {
+    pub s: f64,
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Frame {
+    pub(crate) fn at_scale(s: f64) -> Self {
+        Frame { s, x: 0.0, y: 0.0 }
+    }
+}
+
+/// The margin around a map in its box, in points.
+pub(crate) const MAP_PAD: f64 = PAD;
 
 /// A path's points in map units, its curves in short straight steps.
 fn flatten(d: &str) -> Vec<(f64, f64)> {
@@ -338,7 +387,7 @@ fn flatten(d: &str) -> Vec<(f64, f64)> {
 
 /// The stretch into a working station as `n` points spread evenly along it,
 /// in the map's points.
-fn dot_points(run: &MapRun, id: &str, s: f64, n: usize) -> Vec<(f32, f32)> {
+fn dot_points(run: &MapRun, id: &str, frame: Frame, n: usize) -> Vec<(f32, f32)> {
     let mut pts: Vec<(f64, f64)> = Vec::new();
     for st in run.stretches_into(id) {
         for q in flatten(&st.d) {
@@ -365,7 +414,7 @@ fn dot_points(run: &MapRun, id: &str, s: f64, n: usize) -> Vec<(f32, f32)> {
             }
             let f = ((want - length[at]) / (length[at + 1] - length[at]).max(1e-9)).clamp(0.0, 1.0);
             run.data.at(
-                s,
+                frame,
                 pts[at].0 + (pts[at + 1].0 - pts[at].0) * f,
                 pts[at].1 + (pts[at + 1].1 - pts[at].1) * f,
             )
@@ -395,11 +444,12 @@ fn name_rank(state: State) -> u8 {
     }
 }
 
-/// The map on its canvas, `width` points across.
-fn draw(run: &MapRun, width: f64) -> Painter {
+/// The map on its canvas in `frame`; with `every_name` (the tab) the
+/// stations this run doesn't take are named too, faintly.
+pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
     let p = palette();
     let data = run.data;
-    let (s, ..) = data.fit(width);
+    let s = frame.s;
     let text = now(p.text);
     let muted = now(p.muted);
     let faint = muted.alpha(0.35);
@@ -420,7 +470,7 @@ fn draw(run: &MapRun, width: f64) -> Painter {
             .stations
             .iter()
             .any(|st| st.section == sec.id && run.route(&st.id) == Route::Stop);
-        let (x, y) = data.at(s, sec.x, sec.y);
+        let (x, y) = data.at(frame, sec.x, sec.y);
         let rect = bounds(
             point(px(x), px(y)),
             size(px((sec.w * s) as f32), px((sec.h * s) as f32)),
@@ -446,7 +496,7 @@ fn draw(run: &MapRun, width: f64) -> Painter {
             .fill_text(&sec.label, x + 2.0, y - 3.0);
     }
     // The lines, in the map's units under one transform.
-    let (ox, oy) = data.at(s, 0.0, 0.0);
+    let (ox, oy) = data.at(frame, 0.0, 0.0);
     paint = paint
         .save()
         .transform([s as f32, 0.0, 0.0, s as f32, ox, oy])
@@ -485,7 +535,7 @@ fn draw(run: &MapRun, width: f64) -> Painter {
     paint = paint.restore();
     // Stations.
     for st in &data.stations {
-        let (cx, cy) = data.at(s, st.x, st.y);
+        let (cx, cy) = data.at(frame, st.x, st.y);
         let state = run.state(&st.id);
         let look = run.look(&st.id);
         let w = ((st.w * s) as f32).max(6.0);
@@ -561,7 +611,7 @@ fn draw(run: &MapRun, width: f64) -> Painter {
         .iter()
         .filter(|st| st.name.is_some())
         .map(|st| (st, run.state(&st.id)))
-        .filter(|(_, state)| *state != State::NotInRun)
+        .filter(|(_, state)| every_name || *state != State::NotInRun)
         .collect();
     named.sort_by_key(|(_, state)| name_rank(*state));
     let mut placed: Vec<(f32, f32, f32, f32)> = Vec::new();
@@ -579,7 +629,7 @@ fn draw(run: &MapRun, width: f64) -> Painter {
             nsh_core::element::measure_text(&font, &count).0
         };
         let tw = name_w + count_w;
-        let (x, y) = data.at(s, name.x, name.y);
+        let (x, y) = data.at(frame, name.x, name.y);
         let x0 = match name.anchor.as_str() {
             "middle" => x - tw / 2.0,
             "end" => x - tw,
@@ -601,6 +651,7 @@ fn draw(run: &MapRun, width: f64) -> Painter {
         let colour = match state {
             State::Failed => err,
             State::Waiting => muted,
+            State::NotInRun => faint,
             _ => text,
         };
         paint = paint
@@ -709,7 +760,7 @@ fn legend(run: &MapRun) -> Vec<(State, &'static str)> {
 }
 
 /// A small station in the legend.
-fn legend_mark(state: State) -> View {
+pub(crate) fn legend_mark(state: State) -> View {
     let p = palette();
     let base = view()
         .w(px(6.0))
@@ -736,8 +787,15 @@ fn legend_mark(state: State) -> View {
     }
 }
 
-/// The line under the map: the states, the pipeline and its route.
-fn legend_line(run: &MapRun) -> View {
+/// Open the Map: the map's own tab.
+fn open_button(open: &Rc<dyn Fn()>) -> View {
+    let open = open.clone();
+    small_button("Open the Map", Kind::Plain, true, move || open()).test_id("open-the-map")
+}
+
+/// The line under the map: the states, the pipeline and its route, and
+/// Open the Map.
+fn legend_line(run: &MapRun, open: Option<&Rc<dyn Fn()>>) -> View {
     let p = palette();
     let mut row = view()
         .flex_row()
@@ -763,18 +821,73 @@ fn legend_line(run: &MapRun) -> View {
                 ),
         );
     }
-    row.child(view().flex_1()).child(
-        text(run.caption.clone())
-            .text_size(move || px(look::small()))
-            .number_of_lines(1)
-            .text_overflow(nsh_core::EllipsizeMode::Tail)
-            .min_w(px(0.0)),
-    )
+    row.child(view().flex_1())
+        .child(
+            text(run.caption.clone())
+                .text_size(move || px(look::small()))
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .min_w(px(0.0)),
+        )
+        .children(open.map(open_button))
+}
+
+/// Every state, with what it means: the tab's legend, in the corner where
+/// nf-core's own sits.
+pub(crate) fn legend_list() -> View {
+    let p = palette();
+    let mut list = view().gap(px(look::GAP_4)).test_id("metro-legend-list");
+    for (state, said, means) in [
+        (State::Done, "Done", "every sample has finished this step"),
+        (
+            State::Running,
+            "Running",
+            "the fill is the share of samples done; a dot travels in",
+        ),
+        (
+            State::Reused,
+            "Reused",
+            "kept from the run before; not run again",
+        ),
+        (State::Waiting, "Waiting", "not started yet"),
+        (State::Failed, "Failed", "a sample's step failed here"),
+        (
+            State::NotInRun,
+            "Not in this run",
+            "other routes and steps these settings skip",
+        ),
+    ] {
+        list = list.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(legend_mark(state))
+                .child(
+                    text(said)
+                        .text_size(move || px(look::small()))
+                        .font_weight(FontWeight::MEDIUM)
+                        .number_of_lines(1)
+                        .w(px(104.0)),
+                )
+                .child(
+                    text(means)
+                        .text_size(move || px(look::small()))
+                        .text_color(p.muted)
+                        .number_of_lines(1),
+                ),
+        );
+    }
+    list
 }
 
 /// The dots: one into each working station, while the run works and the
 /// window is seen (shown, not minimized, the app not out of sight).
-fn dots(run: MapRun, s: f64, window: desktop::WindowRef) -> impl Fn() -> Option<View> {
+pub(crate) fn dots(
+    run: MapRun,
+    frame: Frame,
+    window: desktop::WindowRef,
+) -> impl Fn() -> Option<View> {
     move || {
         let seen = nsh_core::element::lifecycle() != Lifecycle::Background
             && window.state().is_none_or(|w| w.visible);
@@ -788,7 +901,7 @@ fn dots(run: MapRun, s: f64, window: desktop::WindowRef) -> impl Fn() -> Option<
             .size_full()
             .pointer_events(PointerEvents::None);
         for st in run.stations.iter().filter(|st| st.state == State::Running) {
-            let points = dot_points(&run, &st.id, s, 48);
+            let points = dot_points(&run, &st.id, frame, 48);
             if points.len() >= 2 {
                 layer = layer.child(motion::travelling_dot(&points));
             }
@@ -819,10 +932,12 @@ fn spoken(run: &MapRun) -> String {
 
 /// The map's part of a run page: its heading and fold, the map in its box
 /// with the legend line, or the narrow window's line; and the steps with
-/// no place, if any.
-pub(crate) fn section(run: MapRun) -> View {
+/// no place, if any. With `acts` (the full pipeline's map) a station
+/// pressed opens its popup, and Open the Map opens the map's tab.
+pub(crate) fn section(run: MapRun, acts: Option<MapActs>) -> View {
     let p = palette();
     let folded = signal(folded_saved());
+    let fold_ui = acts.as_ref().map(|a| a.ui);
     let heading = view()
         .flex_row()
         .items_center()
@@ -832,6 +947,9 @@ pub(crate) fn section(run: MapRun) -> View {
             let now = !folded.get_untracked();
             folded.set(now);
             crate::settings::save_side_preference(FOLD_KEY, now.into());
+            if let Some(ui) = fold_ui {
+                ui.close();
+            }
         })
         .child(look::chevron_button(move || !folded.get()))
         .child(
@@ -842,75 +960,85 @@ pub(crate) fn section(run: MapRun) -> View {
     let room = signal(ROOM.with(Cell::get));
     let window = desktop::current_window();
     let shown = run.clone();
-    let body =
-        dynamic(move || {
-            if folded.get() {
-                return None;
-            }
-            let width = room.get();
-            let run = shown.clone();
-            if width <= 0.0 {
-                return Some(view());
-            }
-            if width < run.data.narrow_below {
-                return Some(view().test_id(&format!("{}-narrow", run.test_id)).child(
-                    text("The map needs a wider window to be read here.").text_color(p.muted),
-                ));
-            }
-            let (s, w, h) = run.data.fit(width);
-            let drawn = run.clone();
-            let label = spoken(&run);
-            let map_box = view()
-                .relative()
-                .flex_none()
-                .w(px(w as f32))
-                .rounded(px(look::CONTROL_RADIUS))
-                .border_1()
-                .border_color(p.line)
-                .bg(p.panel)
-                .overflow_hidden()
-                .test_id(run.test_id)
-                .child(
-                    view()
-                        .relative()
-                        .w_full()
-                        .h(px(h as f32))
-                        .child(
-                            canvas(move || draw(&drawn, w))
-                                .absolute()
-                                .top(px(0.0))
-                                .left(px(0.0))
-                                .size_full()
-                                .accessible(true)
-                                .label(label),
-                        )
-                        .child(dynamic(dots(run.clone(), s, window.clone()))),
-                )
-                .child(legend_line(&run));
-            let unplaced = (!run.unplaced.is_empty()).then(|| {
-                let (n, list) = (
-                    run.unplaced.len(),
-                    run.unplaced
-                        .iter()
-                        .map(|(name, state)| format!("{name} · {}", step_said(*state)))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                );
-                text(if n == 1 {
-                    format!("1 step isn't on the map: {list}")
-                } else {
-                    format!("{n} steps aren't on the map: {list}")
-                })
-                .text_size(move || px(look::small()))
-                .text_color(p.muted)
-            });
-            Some(
+    let body = dynamic(move || {
+        if folded.get() {
+            return None;
+        }
+        let width = room.get();
+        let run = shown.clone();
+        if width <= 0.0 {
+            return Some(view());
+        }
+        let open = acts.as_ref().and_then(|a| a.open.clone());
+        if width < run.data.narrow_below {
+            return Some(
                 view()
-                    .gap(px(look::GAP_4))
-                    .child(map_box)
-                    .children(unplaced),
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_8))
+                    .test_id(&format!("{}-narrow", run.test_id))
+                    .child(
+                        text("The map needs a wider window to be read here.").text_color(p.muted),
+                    )
+                    .children(open.as_ref().map(open_button)),
+            );
+        }
+        let (s, w, h) = run.data.fit(width);
+        let frame = Frame::at_scale(s);
+        let drawn = run.clone();
+        let label = spoken(&run);
+        let map_box = view()
+            .relative()
+            .flex_none()
+            .w(px(w as f32))
+            .rounded(px(look::CONTROL_RADIUS))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.panel)
+            .overflow_hidden()
+            .test_id(run.test_id)
+            .child(
+                view()
+                    .relative()
+                    .w_full()
+                    .h(px(h as f32))
+                    .child(
+                        canvas(move || draw(&drawn, frame, false))
+                            .absolute()
+                            .top(px(0.0))
+                            .left(px(0.0))
+                            .size_full()
+                            .accessible(true)
+                            .label(label),
+                    )
+                    .child(dynamic(dots(run.clone(), frame, window.clone())))
+                    .child(stations::hit_layer(&run, frame, acts.as_ref(), Where::Page)),
             )
+            .child(legend_line(&run, open.as_ref()));
+        let unplaced = (!run.unplaced.is_empty()).then(|| {
+            let (n, list) = (
+                run.unplaced.len(),
+                run.unplaced
+                    .iter()
+                    .map(|(name, state)| format!("{name} · {}", step_said(*state)))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            text(if n == 1 {
+                format!("1 step isn't on the map: {list}")
+            } else {
+                format!("{n} steps aren't on the map: {list}")
+            })
+            .text_size(move || px(look::small()))
+            .text_color(p.muted)
         });
+        Some(
+            view()
+                .gap(px(look::GAP_4))
+                .child(map_box)
+                .children(unplaced),
+        )
+    });
     view()
         .w_full()
         .gap(px(look::GAP_4))
@@ -1054,4 +1182,4 @@ fn finish(mut st: PipelineStation) -> PipelineStation {
 
 #[cfg(test)]
 #[path = "metro_tests.rs"]
-mod tests;
+pub(crate) mod tests;

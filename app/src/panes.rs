@@ -12,6 +12,7 @@ pub mod git;
 pub mod import;
 pub mod kernels;
 pub mod packages;
+pub mod pipeline_map;
 pub mod side;
 pub mod signal;
 pub mod viewer;

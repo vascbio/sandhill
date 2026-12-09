@@ -1195,6 +1195,18 @@
     "note": "The Signal tab's mark: the wave of the bigWig file icon drawn as a line (Juanjose, 2026-12-07; docs/design/done/genome-browser-plan.md, section 5)."
    }
   },
+  "pipeline.map": {
+   "file": "system/pipeline-map.svg",
+   "kind": "system",
+   "group": "plots",
+   "label": "Pipeline map",
+   "paint": "stroke",
+   "source": {
+    "library": "sandhill",
+    "path": "icons/pipeline-map.svg",
+    "note": "The Pipeline map tab's mark: two metro lines with their stations, as the drawing `tab` draws it (2026-12-09; docs/design/metro-map-plan.md, section 3)."
+   }
+  },
   "zoom": {
    "file": "system/zoom.svg",
    "kind": "system",

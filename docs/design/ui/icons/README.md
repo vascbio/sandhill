@@ -41,6 +41,9 @@ chart for its button in Variables (`cellmap`) and its four corners for Fit
 The Signal tab (2026-12-07, `../../done/genome-browser-plan.md`) takes the wave
 of the bigWig file icon, drawn for Sandhill as a line in Lucide's stroke
 (`signal`).
+The Pipeline map tab (2026-12-09, `../../metro-map-plan.md`) takes the
+drawing `tab`'s mark, two metro lines with their stations, drawn for
+Sandhill in Lucide's stroke (`pipeline.map`).
 Sandhill's crane and macOS app icon remain separate in
 [`../brand/`](../brand/README.md). Code is in SF Mono and the interface in
 the system font (2026-11-18).

@@ -604,6 +604,7 @@ pub fn undo(wb: &Workbench, doc: &Doc) -> bool {
         !wb.guide_active()
             && !wb.git.diff_shown.get()
             && !wb.signal_shown()
+            && !wb.pipeline_map.shown.get()
             && wb.layout.visible(crate::layout::Panel::Editor)
     });
     if !shown {

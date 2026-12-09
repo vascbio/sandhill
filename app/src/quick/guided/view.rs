@@ -4235,6 +4235,7 @@ fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
         start_again: w(Workbench::guide_start_an_analysis),
         log: w(Workbench::pipeline_show_log),
         step_log: std::rc::Rc::new(move |path| step_log.pipeline_step_log(path)),
+        map: Some(wb.map_acts(true)),
         ask_delete: std::rc::Rc::new(move |kind| ask.pipeline_ask_delete(kind)),
         cancel_ask: w(Workbench::pipeline_cancel_ask),
         delete: w(Workbench::pipeline_delete),
