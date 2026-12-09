@@ -2495,3 +2495,9 @@ Light and Dark:
    experiments above them, as built.
 3. (Q1135) Phase 4's screens are approved as built; the Mac app is built
    next (Q1124).
+4. (Q1136) Kerwin's ratios gate, missed on his ImageJ display copies
+   (siPTENP1 0.576 against 0.65; siPTEN 0.195 against 0.41; both 0.048
+   against 0.17), is recorded as it is, with its reasons, and nothing is
+   tuned on those pictures. Whether Western blot's numbers are right is
+   judged on Starost's imager originals and the authors' Excel sheet,
+   once Juanjose has downloaded them.
