@@ -354,7 +354,9 @@ pub fn review_head(device: &Device, plan: &PipelinePlan, samples: usize) -> Stri
 /// STAR's memory for a human genome, from nf-core's pages (the plan's
 /// section 2); other organisms say none.
 const STAR_HUMAN_MEMORY: u64 = 38_000_000_000;
-const BWA_HUMAN_MEMORY: u64 = 6_000_000_000;
+/// BWA with its sort on the human genome: 21.7 and 22.8 GB at most on
+/// ENCODE's CTCF and H3K27me3 (measured, Juanjose, 2026-12-09, Q1111).
+const BWA_HUMAN_MEMORY: u64 = 22_000_000_000;
 
 fn check(ok: bool, text: impl Into<String>) -> Check {
     Check {
@@ -391,7 +393,7 @@ pub fn server_checks(plan: &PipelinePlan) -> Vec<Check> {
                 && plan.reference.reference.origin == ReadsReferenceOrigin::Gencode;
             let star = if plan.atac.is_some() && human {
                 format!(
-                    "; BWA needs about {} for the human genome",
+                    "; BWA uses up to about {} for the human genome",
                     threshold(BWA_HUMAN_MEMORY)
                 )
             } else if human {

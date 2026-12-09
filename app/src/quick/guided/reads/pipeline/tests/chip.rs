@@ -223,6 +223,18 @@ fn the_review_says_samples_against_controls_and_sharp_or_wide_peaks() {
 }
 
 #[test]
+fn the_review_says_bwa_uses_up_to_about_22_gb() {
+    let checks = super::super::words::server_checks(&chip_plan(ChipTarget::Factor));
+    assert!(
+        checks.iter().any(|check| check
+            .text
+            .ends_with("; BWA uses up to about 22 GB for the human genome.")),
+        "{:?}",
+        checks.iter().map(|check| &check.text).collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn apptainers_room_beside_the_images_is_said_on_its_own() {
     let mut plan = chip_plan(ChipTarget::Factor);
     plan.pipeline.image_download_bytes = 5_600_000_000;
