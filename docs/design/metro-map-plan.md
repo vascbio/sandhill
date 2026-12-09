@@ -875,7 +875,7 @@ once the screen is unlocked.
 | The SVG against the `.mmd` | The same 6 lines, 43 stations, names and steps. The SVG's 197 pieces of line trace into 164 stretches, exactly the `.mmd`'s connections (three hidden helper points of the HISAT2 line passed through); every stretch starts and ends within a point of its two stations |
 | nf-core's own picture against the map file | All 39 stations, and 479 of 492 points along the stretches, are within a point of where the map file puts them. The other 13 are where nf-core draws one line over another at a crossing |
 | Sandhill's drawing against the map file | Along this run's line, 81 of 81 points within a point at 1,100 and 1,500 points wide, Light and Dark; at 800, 78 and 79 of 81, the rest covered by a name, a dot or a station drawn on top |
-| Sandhill's map over nf-core's picture | Every station and stretch lies on nf-core's (pictures `overlay-1500-light`, `-dark`); only the names' and section titles' text differ, as planned |
+| Sandhill's map over nf-core's picture | Seen by eye: every station and stretch lies on nf-core's (pictures `overlay-1500-light`, `-dark`); only the names' and section titles' text differ, as planned. Sandhill's stations were compared by eye only; they are drawn from the same numbers as the line checked above |
 | The map's height | 277 points at 800 wide, 377 at 1,100, 510 at 1,500, with an 8-point margin (the plan said 262 and 361, without it) |
 | Eight dots for ten minutes, under 2% of one core, the window at 60 frames a second | **Not measured** (below) |
 | Nothing drawn while the window is hidden | **Not measured** (below) |
@@ -896,9 +896,12 @@ drawn again only when the run's state, the width or the appearance
 changes (9 times for the six pictures: three widths, Light and Dark).
 The dots are a second canvas above it: all of them follow one animated
 value going from 0 to 1 every 1.6 seconds; each dot's place is that
-value looked up along its stretch, so the platform moves the dots on
-its own and redraws only the small squares they cover. Sandhill's code
-draws nothing for each frame.
+value looked up along its stretch. nsh says the platform then moves the
+dots on its own and redraws only the small squares they cover, with
+nothing drawn by Sandhill's code for each frame; that is what the cost
+check will show. Not seen yet: the dots stood in different places in
+pictures taken seconds apart, so their clock ran, but no frame reached
+the locked screen.
 
 ### nf-core's SVG through nsh's `svg`
 
@@ -954,8 +957,10 @@ What could be checked from the release's source instead:
   `…:PREPARE_GENOME_INDICES:…`), and RSeQC, Qualimap and tximport
   without the subworkflow they sit in (`BAM_QC_RNASEQ`,
   `QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT`). The rows read only a name's
-  last part, so nothing shows wrong today; the map reads whole endings,
-  so phase 1 remakes these fixtures from the pin's names.
+  last part, so nothing shows wrong today. The map's rule allows
+  missing middle parts, so RSeQC's and Qualimap's old names would still
+  match, but tximport's and the reference steps' would not; phase 1
+  remakes these fixtures from the pin's names.
 - **Section 6's possible gap in today's rows is real in the source**:
   `SAMTOOLS_SORT_QUALIMAP` (once per sample, on the default route),
   `SE_GENE_UNIFIED` and `SE_TRANSCRIPT_UNIFIED` (the study's
@@ -971,8 +976,12 @@ What could be checked from the release's source instead:
 ### What the plan changes
 
 - **Phase 1 waits for the cost check** (Q1120): its page is not built
-  until eight dots are measured under 2% of one core at 60 frames a
-  second, with nothing drawn while hidden.
+  until it passes, which needs both readings: eight dots under 2% of
+  one core above the map with no dots, **and** nsh's monitor showing
+  about 60 frames a second with the dots on (0 frames with the dots on
+  means the dots never moved, and the check is void, not passed); while
+  the window is hidden, 0 frames and the CPU back to the no-dots
+  reading.
 - **Section 6, the check:** until a real default run is recorded
   (Q1119), the test checks the pin's list of every step: each name
   has one place, and every stop has at least one name. The real run's
