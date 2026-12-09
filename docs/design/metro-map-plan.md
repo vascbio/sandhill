@@ -1298,7 +1298,8 @@ fixtures against the pin's list.
   "Sandhill's quick count", from the quick count's own state; a sample's
   failure marks fastp (damaged, mismatched or short reads), MultiQC, or
   Salmon (the rest). It had no drawing: Q1096 was answered in words, so
-  its pictures are below for Juanjose to see.
+  its pictures are below for Juanjose to see. Juanjose looked at them on
+  2026-12-09 and kept it as built (Q1165).
 
 **The check aid**: `quick guided-pipeline running|stopped|failed|continued|unplaced|nomap`
 (the drawings' states, made up), `quick guided-pipeline-file PATH` (a
@@ -1319,7 +1320,8 @@ from nf-core/rnaseq's own).
 - **The FASTQ and HTML pages show no word** at the page's sizes: at 800
   to 1,100 points the word would be under 5 points high. It shows when
   the page is drawn larger (the quick count's map).
-- **The quick count's map** had no drawing (above).
+- **The quick count's map** had no drawing (above); Juanjose kept it as
+  built (Q1165).
 
 ### What the dots cost on the page, and when they stop
 
