@@ -4,7 +4,9 @@ Juanjose asked on 2026-12-08: "添加western blotting 以及realtime qpcr的分�
 (add Western blot and real-time qPCR analysis). This is the plan, with
 drawings. **Status: approved on 2026-12-08** (Q1016 to Q1034, answers at
 the end); phase 0, a measured trial, was done the same day, and its report
-is the last section. No app or daemon code is written yet.
+follows them. Phase 1's changed screens were drawn the same day and wait
+for Juanjose (Q1052 to Q1056, the last section). No app or daemon code is
+written yet.
 
 Drawings, light and dark, in [`ui/western-qpcr/`](ui/western-qpcr/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), a
@@ -1991,3 +1993,37 @@ Asked on one page as Q1043–Q1051:
    at phase 3's end.
 7. (Q1049–Q1051) Phase 1 (RT-qPCR: the plates and their checks) starts
    now, on Claude.
+
+## Phase 1's changed screens (2026-12-08)
+
+Drawn before phase 1 is built, as section 20 asks, for the screens that
+phase 0's answers change. `ui/western-qpcr/build.py` makes them beside
+the approved drawings, which stay as they were; the page for Juanjose,
+in Chinese, is
+[`phase1-screens-page.html`](ui/western-qpcr/phase1-screens-page.html).
+The made-up study is the approved one, on a Bio-Rad CFX: six plates, one
+target each, as Kerwin's were. Every number is shown rounded half up
+(change 4); the tables written to files keep every digit.
+
+| Drawing | What it shows |
+|---|---|
+| `plates-swap` | Your plates on six CFX exports whose Target column holds the samples and Sample column the well's place in its group (change 1, Q1044): one box asks Swap Sample and Target or Keep Them as Read, with each plate's target typed once, guessed from the file's name and marked Guess; the CFX's replicate groups in `Content` agree |
+| `plates-another` | After the swap: three wells on plate 1 that melt 2 °C from the plate's target and give one sample three wells too many, selected, and These Wells Are Another Target… with its name typed |
+| `table-targets` | The plain table's column chooser on a wide table (change 3): Laid out as One row per well, One column per target or One column per replicate; each column's role and target; the first wells as Sandhill reads them; no plate drawn without a well column |
+| `table-replicates` | One column per replicate: the step asks whether the columns are one sample's wells measured again or separate experiments, since that decides what one sample is, and waits for the answer |
+| `replicates-far` | Replicates and blanks with change 5 (Q1045): a well 9.7 cycles or more from both partners, which differ by 1.51 themselves, suggested for leaving out; the two left keep section 12's warning for two wells that disagree |
+
+Questions on the page, waiting for Juanjose:
+
+1. (Q1052) Does Continue wait until Sample and Target are swapped or kept
+   as read? Recommended: yes.
+2. (Q1053) How are wells of another target pointed at? Recommended: by
+   both clues, more wells than the other samples and a melt peak more
+   than 1 °C from the target's median, with the target named (marked
+   Guess) when the peak matches another plate's target.
+3. (Q1054) Is a table's layout guessed from its headings and marked
+   Guess, or always chosen by the person? Recommended: guessed.
+4. (Q1055) With one Cq column per replicate, is the person always asked
+   whether the columns are wells or experiments, or is it guessed from
+   the headings? Recommended: always asked.
+5. (Q1056) Are the screens approved, and phase 1 built?

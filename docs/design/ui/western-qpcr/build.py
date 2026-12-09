@@ -24,6 +24,12 @@ R1881 (an androgen) or R1881 with enzalutamide ("Enza"), three independent
 experiments. The numbers in the tables, the sentences and the figures are
 worked out here from the made-up wells and bands, so they agree with each
 other; the blots are drawn, not photographed.
+
+RT-qPCR phase 1's screens (2026-12-08), drawn after Juanjose's answers to
+phase 0, follow the approved ones: plates-swap, plates-another,
+table-targets, table-replicates and replicates-far, on a copy of the same
+made-up wells. Make only their pictures with
+  /usr/bin/python3 -I build.py --png plates-swap plates-another table-targets table-replicates replicates-far
 """
 
 import math
@@ -32,6 +38,7 @@ import random
 import re
 import subprocess
 import sys
+from decimal import ROUND_HALF_UP, Decimal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UI = os.path.join(HERE, '..')
@@ -230,6 +237,11 @@ def t_q(df):
         else:
             hi = mid
     return (lo + hi) / 2
+
+
+def hu(x, nd=2):
+    """x shown with nd decimals, rounded half up as papers print them (phase 0's change 4): 30.485 is 30.49."""
+    return str(Decimal(repr(float(x))).quantize(Decimal(1).scaleb(-nd), rounding=ROUND_HALF_UP))
 
 
 def mean(v):
@@ -1135,7 +1147,8 @@ def plates():
     return guide('plates', Q_PROJECT, Q_FACTS, [], rows_, main, notes, ft)
 
 
-def fig_spread():
+def fig_spread(wells=WELLS):
+    """wells: (target, sample) -> Cq of its wells. A spread above the axis sits on its top, marked with a triangle and its value."""
     x0, y0, x1, y1 = 58, 16, 466, 296
     out = [frame(x0, y0, x1, y1), ylab('Spread of a sample’s 3 wells (SD, cycles)', x0, y0, y1)]
     lo, hi = 0, .8
@@ -1152,10 +1165,14 @@ def fig_spread():
     for i, t in enumerate(TARGETS):
         cx = x0 + (i + .5) * bw
         for s, g, _ in SAMPLES:
-            v = sd(WELLS[(t, s)])
+            v = sd(wells[(t, s)])
             allsd.append(v)
             x = cx + rnd.uniform(-.28, .28) * bw
             big = v > .3
+            if v > hi:
+                out.append(f'<path d="M{x:.1f},{y0 + 2} l5,9 h-10 z" fill="{NPG[g]}" stroke="#000" stroke-width="1"/>'
+                           f'<text x="{x + 9:.1f}" y="{y0 + 11}" font-size="10.5" fill="#000">{s}: {hu(v, 1)}</text>')
+                continue
             out.append(f'<circle cx="{x:.1f}" cy="{yy(v):.1f}" r="{4.2 if big else 3.2}" fill="{NPG[g]}" stroke="#000" stroke-width="{1 if big else .6}"/>')
             if big:
                 out.append(f'<text x="{x + 8:.1f}" y="{yy(v) + 4:.1f}" font-size="10.5" fill="#000">{s}</text>')
@@ -1167,7 +1184,7 @@ def fig_spread():
     return fig_frame(''.join(out)), sorted(allsd)[len(allsd) // 2]
 
 
-def fig_melt():
+def fig_melt(blank='G5'):
     x0, y0, x1, y1 = 58, 16, 466, 296
     out = [frame(x0, y0, x1, y1), ylab('Change in fluorescence (−dF/dT)', x0, y0, y1, 36),
            f'<text x="{(x0 + x1) / 2}" y="{y1 + 34}" font-size="12" fill="#000" text-anchor="middle">Temperature (°C)</text>']
@@ -1188,7 +1205,7 @@ def fig_melt():
             out.append(f'<polyline points="{pts}" fill="none" stroke="{NPG[g]}" stroke-width="1" stroke-opacity=".8"/>')
     pts = ' '.join(f'{xx(tl + i * .25):.1f},{yy(.16 * math.exp(-.5 * ((tl + i * .25 - 74.5) / 1.5) ** 2) + .02):.1f}' for i in range(121))
     out.append(f'<polyline points="{pts}" fill="none" stroke="#000" stroke-width="1.4" stroke-dasharray="5 3"/>')
-    out.append(f'<text x="{xx(74.5):.1f}" y="{yy(.16) - 8:.1f}" font-size="10.5" fill="#000" text-anchor="middle">blank G5: 74.5 °C</text>')
+    out.append(f'<text x="{xx(74.5):.1f}" y="{yy(.16) - 8:.1f}" font-size="10.5" fill="#000" text-anchor="middle">blank {blank}: 74.5 °C</text>')
     out.append(f'<text x="{xx(81.9) + 30:.1f}" y="{yy(.9):.1f}" font-size="10.5" fill="#000">27 sample wells: 81.9 °C</text>')
     return fig_frame(''.join(out))
 
@@ -1438,6 +1455,258 @@ def start_seven():
     return wel_window('start-seven', body, 808)
 
 
+# ---------------------------------------------------------------- RT-qPCR, phase 1: the screens phase 0 changed
+#
+# Drawn on 2026-12-08 after Juanjose's answers to phase 0 (Q1043 to Q1051): a Bio-Rad CFX export whose Sample and
+# Target columns were typed the other way round (as in phase 0's Kerwin files), three wells of another target among
+# them, the plain table's column chooser taking wide tables, and Replicates and blanks with the rule for a well far
+# from both of its partners. Six plates, one target each, as Kerwin's were. The wells are a copy of their own, so the
+# approved drawings above keep every number they had; every number shown here is rounded half up.
+
+CSS += r'''
+  /* ---- RT-qPCR phase 1 (2026-12-08): a question asked in the step, and a button that can't be pressed yet ---- */
+  .ask { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; border: .5px solid var(--hair); border-radius: 12px; max-width: 860px; }
+  .ask .h { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .ask > span:not(.h) { color: var(--gmu); }
+  .btn.dis { opacity: .5; }
+'''
+
+P1_WELLS = make_wells()  # the same made-up wells, in a copy of their own
+P1_FAR = ('FKBP5', 'Enza_3')  # plate 3, A9 to C9: C9 far from both partners, which themselves differ by 1.51 (Kerwin's 38.27 beside 14.07 and 15.58)
+P1_WELLS[P1_FAR] = [P1_WELLS[P1_FAR][0], round(P1_WELLS[P1_FAR][0] + 1.51, 2), 36.41]
+P1_EXTRA = [24.93, 24.81, 25.06]  # plate 1, D5 to D7: R1881_2 measured with another primer pair (KLK2), under the same names
+P1_MELT = {'KLK3': 82.6, 'KLK2': 84.6}
+P1_FACTS = 'RT-qPCR · human · 6 plates, 9 samples, 6 targets · on This Mac'
+P1_WHERE = 'in /Volumes/Lab/qPCR/2026-11-18 LNCaP R1881'
+P1_NPG = ['#E64B35', '#4DBBD5', '#00A087', '#3C5488', '#F39B7F', '#8491B4', '#91D1C2', '#DC0000', '#7E6148']
+
+
+def p1_file(t):
+    return f'{t} - Quantification Cq Results.xlsx'
+
+
+def p1_used(pi):
+    return '33 of 96' if pi == 0 else '30 of 96'
+
+
+def tint(hexc, a):
+    r, g, b = (int(hexc[i:i + 2], 16) for i in (1, 3, 5))
+    return f'rgba({r},{g},{b},{a})'
+
+
+def p1_plate(pi, swapped, sel=()):
+    """Plate pi (one target) as the CFX file has it: rows A to C the 3 wells of each sample, columns 1 to 9 the samples,
+    D1 to D3 the blanks, and on plate 1 three more wells, D5 to D7. Before the swap each well's sample is the Sample
+    column (Sample 1 to 3) and its colour the Target column's name; after it, the sample and the plate's one target."""
+    t = TARGETS[pi]
+    out = ['<div class="plate" style="grid-template-columns:22px repeat(12, 1fr)"><span></span>'
+           + ''.join(f'<span class="hd">{c}</span>' for c in range(1, 13))]
+    for r, row in enumerate('ABCDEFGH'):
+        out.append(f'<span class="hd">{row}</span>')
+        for c in range(12):
+            cls, top, val, style = 'empty', '', '', ''
+            if r < 3 and c < 9:
+                top, val = (SNAMES[c] if swapped else f'Sample {r + 1}'), hu(P1_WELLS[(t, SNAMES[c])][r])
+                cls, style = ('t0', '') if swapped else ('', f'background:{tint(P1_NPG[c], .22)}')
+            elif r == 3 and c < 3:
+                cls, top = 'blank' + (' t0' if swapped else ''), 'NTC'
+                val = '37.92' if (pi == 1 and c == 1) else '–'
+            elif pi == 0 and r == 3 and 4 <= c <= 6:
+                k = c - 4
+                top, val = ('R1881_2' if swapped else f'Sample {k + 1}'), hu(P1_EXTRA[k])
+                cls, style = ('t0', '') if swapped else ('', f'background:{tint(P1_NPG[4], .22)}')
+            if (r, c) in sel:
+                cls += ' sel'
+            st = f' style="{style}"' if style else ''
+            inner = f'<span class="s">{top}</span><b>{val}</b>' if top else ''
+            out.append(f'<span class="well {cls}"{st}>{inner}</span>')
+    out.append('</div>')
+    return ''.join(out)
+
+
+def p1_pills(on=0):
+    plates = ''.join(f'<span class="pill{" on" if i == on else ""}">Plate {i + 1}</span>' for i in range(6))
+    return (f'<div class="frow"><span class="pills">{plates}</span><span class="mu">Colour by</span><span class="pills"><span class="pill on">Target</span>'
+            f'<span class="pill">Sample</span><span class="pill">Group</span></span><span class="grow"></span>{btn("Paste a Layout…")}</div>')
+
+
+P1_HEAD = ('<div class="gtitle">Your plates</div>'
+           '<div class="prose line1">Check that Sandhill read each plate as the machine exported it: which well holds which sample and which target. Select wells to change '
+           'them. Nothing is worked out until the plates are right.</div>'
+           f'<span class="mu line1">{LINKED}</span>'
+           f'<div style="font-weight:600">6 plates, 183 wells in use, from a Bio-Rad CFX, {P1_WHERE}</div>')
+P1_BLANKS = '<span>Dashed: a blank. NTC has water in place of the sample.</span><span>–: no Cq</span>'
+
+
+def plates_swap():
+    rows = [(p1_file(t), 'CFX, Cq Results', p1_used(i), '9 sample names', field(t, style='min-width:76px') + '<span class="tagg">Guess</span>')
+            for i, t in enumerate(TARGETS)]
+    tb = table(['File', 'Read as', 'Wells in use', 'The Target column holds', 'Target on this plate'], rows, [None, 132, 90, 172, 176],
+               align=['', '', 'r', '', ''])
+    ask = ('<div class="ask">'
+           f'<span class="h"><span class="warn">{ic("warning", "s12")}</span>Sample and Target look the wrong way round on all 6 plates</span>'
+           '<span class="line1">The Target column holds 9 names, Veh_1 to Enza_3, and the Sample column only Sample 1, Sample 2 and Sample 3. Swap them, and each plate’s '
+           'wells take the target in its row below, guessed from the file’s name.</span>'
+           f'<div class="brow">{btn("Keep Them as Read")}{btn("Swap Sample and Target", "pri")}<span class="mu">Kept in the record; Undo the Swap puts them back.</span></div>'
+           '</div>')
+    legend = f'<div class="lg"><span>Coloured by the Target column, which holds 9 names.</span>{P1_BLANKS}</div>'
+    main = P1_HEAD + ask + tb + p1_pills() + p1_plate(0, False) + legend
+    checks = (chk('warn', 'Sample and Target look the wrong way round on all 6 plates. Until they are swapped or kept as read, each plate holds only Sample 1, Sample 2 '
+                  'and Sample 3, and no sample can be told from another.')
+              + chk('ok', 'All 6 files are Bio-Rad CFX exports. The Cq of each well was read from their Quantification Cq Results.')
+              + chk('ok', 'The CFX numbered 9 replicate groups in Content (Unkn-1 to Unkn-9), and each holds one of the 9 names in the Target column: one more sign '
+                    'that those names are the samples.')
+              + chk('ok', 'Each plate has 3 NTC wells.')
+              + chk('ok', 'Each plate’s melt peaks are in its Melt Curve Peak Results; Replicates and blanks checks them.'))
+    cards = (scard('Each plate’s target', '<span class="mu">These files name their gene only in the file’s name, so Sandhill guessed each plate’s target from there. '
+                   'A file or a folder can be named wrongly: check each one against your notebook.</span>')
+             + scard('The machine’s own numbers', '<span class="mu">Sandhill uses the Cq the CFX worked out, with each plate’s threshold, and says so in the methods. '
+                     'It doesn’t fit the curves again.</span>'))
+    notes = notes_col(1, checks, 'each well’s sample should be a name you gave a tube, not its place in a group; each plate’s target should be the gene whose '
+                      'primers went on that plate.', cards)
+    ft = foot('warn', 'Swap Sample and Target, or keep them as read, to continue.', [btn('Add Plates…'), btn('Continue', 'pri dis')])
+    rows_ = rail_rows(Q_RAIL, Q_LATER, ['now'], ['6 plates, 183 wells, from a Bio-Rad CFX'])
+    return guide('plates-swap', Q_PROJECT, P1_FACTS, [], rows_, main, notes, ft, h=1000)
+
+
+def plates_another():
+    rows = [(p1_file(t), 'CFX, Cq Results', p1_used(i), t, '9, and NTC') for i, t in enumerate(TARGETS)]
+    tb = table(['File', 'Read as', 'Wells in use', 'Target', 'Samples'], rows, [None, 132, 90, 172, 176], align=['', '', 'r', '', ''])
+    done = (f'<div class="brow"><span class="ok">{ic("step.done", "s12")}</span><span>Sample and Target swapped on all 6 plates, with each plate’s target as typed.</span>'
+            f'{btn("Undo the Swap")}</div>')
+    legend = f'<div class="lg"><span><i class="sq" style="background:rgba(60,84,136,.55)"></i>KLK3</span>{P1_BLANKS}</div>'
+    pick = (f'<div class="frow"><b>D5–D7</b><span class="mu">3 wells</span><span class="mu">Sample</span>{field("R1881_2")}<span class="mu">Target</span>'
+            f'{field("KLK3", dd=True)}<span class="mu">Holds</span>{field("Sample", dd=True)}<span class="mu">Cq</span>'
+            f'<span>{", ".join(hu(x) for x in P1_EXTRA)}</span><span class="grow"></span>{btn("These Wells Are Another Target…")}</div>')
+    other = (f'<div class="frow"><span>Which target do D5, D6 and D7 hold?</span>{field("KLK2", style="min-width:120px")}{btn("Cancel")}{btn("Change 3 Wells")}'
+             '<span class="mu">A target new to this analysis: Targets asks whether it is used. The Cq stays the machine’s.</span></div>')
+    main = P1_HEAD + done + tb + p1_pills() + p1_plate(0, True, {(3, 4), (3, 5), (3, 6)}) + legend + pick + other
+    checks = (chk('warn', f'Plate 1: R1881_2 has 6 wells of KLK3, and every other sample 3. Three of them, D5, D6 and D7, melt at {P1_MELT["KLK2"]} °C, while KLK3’s '
+                  f'other 27 wells melt at {P1_MELT["KLK3"]} °C, and no other plate’s target melts there. They may hold another target; they are selected below, to say which.')
+              + chk('ok', 'Sample and Target swapped on all 6 plates, with each plate’s target as typed.')
+              + chk('ok', 'Each target has 3 NTC wells.')
+              + chk('ok', 'Each target’s 9 samples are all on one plate.'))
+    cards = scard('Wells of another target', '<span class="mu">Select the wells, then These Wells Are Another Target… under the plate, and type its name. '
+                  'The change is kept in the record and listed in the report; Undo puts the wells back.</span>')
+    notes = notes_col(1, checks, 'the plate should look the way you pipetted it: one target on each plate, the blanks where you put them, and no well that should be '
+                      'empty holding a number.', cards)
+    ft = foot('warn', '1 warning: look at it, then continue.', [btn('Add Plates…'), btn('Continue', 'pri')])
+    rows_ = rail_rows(Q_RAIL, Q_LATER, ['now'], ['6 plates, 183 wells, from a Bio-Rad CFX'])
+    return guide('plates-another', Q_PROJECT, P1_FACTS, [], rows_, main, notes, ft, h=1000)
+
+
+def table_columns(kind):
+    """The plain-table column chooser on a wide table: one Cq column for each target (Kerwin's own table), or one for each
+    replicate (Wang's), where only the person can say whether those columns are wells or experiments."""
+    lay = ['One row per well', 'One column per target', 'One column per replicate']
+    on = 1 if kind == 'target' else 2
+    laid = ('<div class="frow"><span>Laid out as</span><span class="pills">'
+            + ''.join(f'<span class="pill{" on" if i == on else ""}">{n}</span>' for i, n in enumerate(lay))
+            + '</span><span class="tagg">Guess</span></div>')
+    guess = '<span class="tagg">Guess</span>'
+    if kind == 'target':
+        name, lines, ncol = 'LNCaP_R1881_Cq.csv', 28, 8
+        rows = [('Sample', 'Veh_1, Veh_1, Veh_1', field('The sample', dd=True) + guess, ('–', 'mu'))]
+        rows += [(t, ', '.join(hu(x) for x in P1_WELLS[(t, 'Veh_1')]), field('Cq', dd=True) + guess, field(t)) for t in TARGETS]
+        rows += [('Notes', 'pipetted again, –, –', field('Not used', dd=True) + guess, ('–', 'mu'))]
+        tb = table(['Column in the file', 'First values', 'It holds', 'Target'], rows, [150, 190, 190, None], align=['', '', '', ''])
+        first = [(f'line {ln + 2}', 'Veh_1', t, hu(P1_WELLS[(t, 'Veh_1')][ln])) for ln in range(2) for t in TARGETS[:3]]
+        after = ('<div style="font-weight:600">Read as 162 wells: 9 samples in 3 rows each, 6 targets</div>'
+                 '<span class="mu line1">Rows with the same sample are its wells, measured again. The table has no well column, so there is no plate to draw: '
+                 'each well is named by its line in the file. The first wells, as Sandhill reads them:</span>'
+                 + '<div style="max-width:520px">' + table(['Well', 'Sample', 'Target', 'Cq'], first, [110, 130, 150, None], align=['', '', '', 'r']) + '</div>')
+        ask = ''
+        checks = (chk('warn', 'How the table is laid out, and what each column holds, are guesses from its headings: 6 of them are names of genes. Check them, then '
+                      'Confirm.')
+                  + chk('warn', 'This table has no blanks (NTC or No-RT), so nothing shows whether a target’s wells were contaminated. The report will say the '
+                        'blanks weren’t given.')
+                  + chk('ok', f'Read as a comma-separated table: {lines} lines with an old Mac’s line ends (a lone CR), and a point before the decimals.')
+                  + chk('ok', 'Every sample has 3 rows, and every row a Cq for all 6 targets.'))
+        cards = (scard('What one row is', '<span class="mu">Rows with the same sample are one sample’s wells, measured again, and are averaged into one value. Give '
+                       'each experiment its own name (Veh_1, Veh_2) and a sample’s wells the same one; otherwise experiments are averaged together, or wells '
+                       'are counted as samples.</span>')
+                 + scard('Columns', '<span class="mu">Once confirmed, Sandhill checks the table as it checks a plate.</span>' + btn('Confirm the Columns', 'pri')))
+        n_warn, ft = 2, foot('warn', 'Confirm the columns to continue.', [btn('Add Plates…'), btn('Continue', 'pri')])
+        facts, summary = 'RT-qPCR · human · 1 table, 9 samples, 6 targets · on This Mac', '1 table, 9 samples, 6 targets'
+        look = 'the first values of each column should be what you typed or copied: Cq values between about 15 and 35 under each gene, and sample names under Sample.'
+    else:
+        name, lines, ncol = 'qPCR_by_experiment.csv', 19, 5
+        first = TARGETS[:3]
+        rows = [('Group', 'Vehicle, Vehicle, Vehicle', field('The group', dd=True) + guess),
+                ('Gene', ', '.join(first), field('The target', dd=True) + guess)]
+        rows += [(f'Exp {r}', ', '.join(hu(mean(P1_WELLS[(t, f'Veh_{r}')])) for t in first), field('Cq', dd=True) + guess) for r in (1, 2, 3)]
+        tb = table(['Column in the file', 'First values', 'It holds'], rows, [150, 190, None], align=['', '', ''])
+        ask = ('<div class="ask">'
+               f'<span class="h"><span class="warn">{ic("warning", "s12")}</span>What are Exp 1, Exp 2 and Exp 3?</span>'
+               '<span class="line1">Sandhill can’t tell from the table, and the answer decides what one sample is.</span>'
+               f'<div class="brow">{btn("Repeat Wells of One Sample")}{btn("Separate Experiments")}</div></div>')
+        after = '<span class="mu line1">Read as 18 rows: 3 groups, 6 targets and 3 Cq columns. The samples wait for your answer above.</span>'
+        checks = (chk('warn', 'Say what Exp 1, Exp 2 and Exp 3 are: one sample’s wells measured again, or separate experiments. It decides how many samples each group '
+                      'has.')
+                  + chk('warn', 'This table has no blanks (NTC or No-RT), so nothing shows whether a target’s wells were contaminated. The report will say the '
+                        'blanks weren’t given.')
+                  + chk('ok', f'Read as a comma-separated table: {lines} lines, the first starting with a byte-order mark.')
+                  + chk('ok', 'Every group has a Cq for all 6 targets in all 3 columns.'))
+        cards = (scard('Repeat wells of one sample', '<span class="mu">Each group is one sample, its 3 wells averaged for each gene: Vehicle, R1881 and Enza, 1 sample '
+                       'each. A group with one sample can’t be tested.</span>')
+                 + scard('Separate experiments', '<span class="mu">Each value is a sample of its own: Vehicle in experiment 1, and so on. 9 samples, 3 in each group, '
+                         'matched by experiment. Each is already one value, so Replicates and blanks has no wells to compare.</span>'))
+        n_warn, ft = 2, foot('warn', 'Say what the Cq columns are to continue.', [btn('Add Plates…'), btn('Continue', 'pri dis')])
+        facts, summary = 'RT-qPCR · human · 1 table, 3 groups, 6 targets · on This Mac', '1 table, 3 groups, 6 targets'
+        look = 'the first values of each column should be what you typed or copied: Cq values between about 15 and 35 under each Exp, and the genes under Gene.'
+    main = ('<div class="gtitle">Your plates</div>'
+            '<div class="prose line1">This file is a table, not a machine’s export. Say how it is laid out and what each column holds; Sandhill then checks it as it '
+            'checks a plate.</div>'
+            f'<span class="mu line1">{LINKED}</span>'
+            f'<div style="font-weight:600">1 table, {P1_WHERE}</div>'
+            f'<span class="mu">{name} · {lines} lines · {ncol} columns</span>'
+            + laid + f'<div style="max-width:800px">{tb}</div>' + ask + after)
+    notes = notes_col(n_warn, checks, look, cards)
+    rows_ = rail_rows(Q_RAIL, Q_LATER, ['now'], [summary])
+    return guide(f'table-{kind}s', Q_PROJECT, facts, [], rows_, main, notes, ft)
+
+
+def replicates_far():
+    fig, med = fig_spread(P1_WELLS)
+    w = P1_WELLS[('KLK3', 'R1881_2')]
+    gap = w[1] - mean([w[0], w[2]])
+    f = P1_WELLS[P1_FAR]
+    near = min(abs(f[2] - f[0]), abs(f[2] - f[1]))
+    apart = abs(f[1] - f[0])
+    last = max(max(P1_WELLS[('TMPRSS2', s)]) for s in SNAMES)
+    leave = f'{cbx(False)} <span>Leave out</span><span class="tagg">Suggested</span>'
+    rows = [('Plate 3', 'C9', 'Enza_3', 'FKBP5', hu(f[2]), f'its partners: {hu(f[0])} and {hu(f[1])}', f'{hu(near, 1)} cycles or more from both', leave),
+            ('Plate 1', 'B5', 'R1881_2', 'KLK3', hu(w[1]), f'its partners: {hu(w[0])} and {hu(w[2])}', f'{hu(gap, 1)} cycles after its two partners', leave),
+            ('Plate 2', 'D2', 'NTC', 'TMPRSS2', '37.92', f'the latest sample: {hu(last)}', f'{hu(37.92 - last, 1)} cycles after the samples', ('Not a sample', 'mu'))]
+    tb = table(['Plate', 'Well', 'Holds', 'Target', 'Cq', 'Beside it', 'Why it is listed', 'In the results'], rows, [58, 42, 72, 80, 50, 196, None, 156],
+               align=['', '', '', '', 'r', '', '', ''])
+    main = ('<div class="gtitle">Replicates and blanks</div>'
+            '<div class="prose line1">Before anything is worked out: do each sample’s 3 wells agree, are the blanks empty, and does each target give one product?</div>'
+            f'<span class="line1">162 sample wells and 18 blanks. 2 wells are far from their partners; 17 of 18 blanks have no Cq, and the one that has comes up '
+            f'{hu(37.92 - last, 1)} cycles after the samples; each target melts at one temperature.</span>'
+            + tiles([(hu(med), 'Median spread of 3 wells', False), ('2', 'Wells far from their partners', True), ('1 of 18', 'Blanks with a Cq', True),
+                     ('0', 'Wells with two melt peaks', False)])
+            + f'<div class="grid" style="max-width:860px">{cell(fig, "How well each sample’s 3 wells agree", 418)}{cell(fig_melt("D2"), "Melt curves · TMPRSS2", 418)}</div>'
+            + tb)
+    checks = (chk('warn', f'Plate 3, C9 (Enza_3, FKBP5) is {hu(f[2])}: {hu(near, 1)} cycles or more from both of its partners, which differ by {hu(apart)} '
+                  'themselves. A well more than 3 cycles from both of the others is suggested for leaving out even then: tick it, and the reason goes into the '
+                  f'report. The two left still differ by {hu(apart)} cycles, so Sandhill can’t tell which is right: Enza_3 keeps both, with a warning carried to '
+                  'the results.')
+              + chk('warn', f'Plate 1, B5 (R1881_2, KLK3) is {hu(gap, 1)} cycles from its two partners, which agree within {hu(abs(w[0] - w[2]))}. One well out of three that '
+                    'far off is usually a pipetting slip. Leaving it out is suggested, not done: tick it, and the reason goes into the report.')
+              + chk('warn', f'TMPRSS2’s blank D2 comes up at cycle 37.9, {hu(37.92 - last, 1)} cycles after the latest sample, and melts at 74.5 °C, not 81.9: primers '
+                    'sticking to each other, not sample. It can’t change the result.')
+              + chk('ok', 'The other 17 blanks have no Cq.')
+              + chk('ok', 'No sample well but C9 is later than cycle 35.')
+              + chk('ok', 'Each target melts at one temperature in every sample well, within 0.4 °C.'))
+    notes = notes_col(3, checks, 'one well far from its two partners is usually a slip, and so is one more than 3 cycles from both, even when the other two disagree; '
+                      'leaving it out won’t mend those two. A blank that comes up within 5 cycles of the samples means the target’s wells can’t be trusted.')
+    ft = foot('warn', '3 warnings: look at them, then continue.', [btn('Leave Out a Well…'), btn('Continue', 'pri')])
+    rows_ = rail_rows(Q_RAIL, Q_LATER, ['ok', 'ok', 'ok', 'onwarn'],
+                      ['6 plates, 183 wells, from a Bio-Rad CFX', '3 genes of interest, 3 reference genes; KLK2 not used', '3 groups, 3 samples each', '3 warnings'])
+    return guide('replicates-far', Q_PROJECT, P1_FACTS, ['wells.tsv'], rows_, main, notes, ft)
+
+
 # ---------------------------------------------------------------- the file
 
 
@@ -1467,6 +1736,21 @@ def drawings():
          'What kind of data? with two pills. Images, blots and qPCR holds the three kinds that start from a bench instrument; Sequencing holds the four that start from reads.'),
         ('start-seven', 'Start an Analysis: one list of seven', start_seven(),
          'The same page with every kind in one list: seven rows, more than Welcome’s height shows without scrolling.'),
+        ('plates-swap', 'RT-qPCR phase 1 · Your plates: Sample and Target the wrong way round', plates_swap(),
+         'Six Bio-Rad CFX exports, one target each, whose Target column holds the samples and Sample column the well’s place in its group. One action '
+         'swaps them; each plate’s target is typed once, guessed from the file’s name.'),
+        ('plates-another', 'RT-qPCR phase 1 · Your plates: three wells of another target', plates_another(),
+         'After the swap: three wells on plate 1 melt apart from the plate’s target, and the sample has three wells too many. They are selected, and '
+         'the person says which target they hold.'),
+        ('table-targets', 'RT-qPCR phase 1 · Your plates: a table with one Cq column for each target', table_columns('target'),
+         'A plain table, not a machine’s export, with one row for each well and one Cq column for each gene. The layout and the columns are guessed '
+         'from the headings and confirmed.'),
+        ('table-replicates', 'RT-qPCR phase 1 · Your plates: a table with one Cq column for each replicate', table_columns('replicate'),
+         'A plain table with one Cq column for each replicate. Only the person can say whether those columns are one sample’s wells or separate '
+         'experiments, and the step waits for the answer.'),
+        ('replicates-far', 'RT-qPCR phase 1 · Replicates and blanks: a well far from both of its partners', replicates_far(),
+         'C9 is more than 3 cycles from both of its partners, which themselves differ by 1.51: leaving it out is suggested, and the two left keep '
+         'their warning. B5 and the blank are as before.'),
     ]
 
 

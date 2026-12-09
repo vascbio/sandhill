@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>RT-qPCR 第 1 阶段：第 0 阶段改动的界面和 5 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each drawing is a
+     picture of the mockup in drawings.html (build.py), one for each theme. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · RT-qPCR 第 1 阶段 · 先画图</span>
+    <h1>RT-qPCR 第 1 阶段：第 0 阶段改动的界面和 5 个问题</h1>
+    <p class="gx-lede">你对第 0 阶段的回答（Q1043 到 Q1051）改了 RT-qPCR 的三处界面。下面是新画的 5 张图、4 个还没定的小问题，最后问你能不能按这些图开始做第 1 阶段。还没有写任何程序。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>5</b> 张新图，浅色和深色</span>
+      <span class="gx-chip"><b>4</b> 个小问题</span>
+      <span class="gx-chip"><b>1</b> 个批准问题</span>
+      <span class="gx-chip">原来批准的 <b>11</b> 张图不变</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>已经定了的，图里照做：</b>样本和基因写反时一键对调，每块板的基因只填一次（Q1044）；几个孔可以标成另一个基因（Q1044）；一个孔离另外两个都超过 3 个循环就建议去掉，还是你自己勾（Q1045）；宽表格、按文件真实样子读、数字四舍五入（Q1043）。下面只问这些回答没说到的细节。图里的数据是编的：人的 LNCaP 细胞，Vehicle、R1881、R1881 加恩杂鲁胺（Enza），每组 3 个样本。</div>
+
+  <h2>1. 样本和基因写反了</h2>
+  <p>你们实验室用 Bio-Rad CFX。第 0 阶段 Kerwin 的 CFX 文件里，样本名（siLUC-rep5）填在了 <b>Target</b>（基因）一栏，<b>Sample</b> 一栏只有 Sample 1、Sample 2、Sample 3（孔在重复组里的位置），基因只写在文件名里。Sandhill 看出这个样子后，在 Your plates 最上面问一次：<b>Swap Sample and Target</b>（对调），或 <b>Keep Them as Read</b>（保持原样）。对调时每块板的基因只填一次，先按文件名猜，标 Guess，可以改；对调记在记录里，<b>Undo the Swap</b> 可以撤回。</p>
+  <gx-wide><section data-question="Q1052" data-choice="waits">
+    <h3>A. 先回答，Continue 才能点（图里的样子）</h3>
+    <figure class="gx-figure shot"><img class="dk" src="plates-swap-dark.png" alt="Your plates：样本和基因写反，深色"><img class="lt" src="plates-swap-light.png" alt="Your plates：样本和基因写反，浅色"><figcaption>6 个 CFX 导出文件，每块板一个基因。板上每个孔只写着 Sample 1、2、3，按 Target 一栏上色就有 9 种颜色：那 9 个名字其实是样本。右下角的 Continue 是灰的。</figcaption></figure>
+  </section></gx-wide>
+  <gx-question tag="Q1052" title="样本和基因写反时，Continue 要不要等你回答？">
+    <p>选一个。</p>
+    <gx-choice value="waits" recommended>A. 等：先对调或保持原样，Continue 才能点<small>不回答的话，每块板只有 Sample 1、2、3 三个“样本”，后面算出来的都不对。</small></gx-choice>
+    <gx-choice value="warning only">B. 不等：只在右边列一条警告，Continue 照样能点<small>少点一下。代价：没看警告就往下走，后面的步骤会把 Sample 1、2、3 当成三个样本。</small></gx-choice>
+  </gx-question>
+
+  <h2>2. 几个孔其实是另一个基因</h2>
+  <p>Kerwin 的一块板上，有 3 个孔是同一个样本换了另一对引物测的，名字却和这块板的基因一样；只有熔解温度（89.5 °C，是 β-actin 的）露了馅。图里是对调之后：第 1 块板上 R1881_2 有 6 个 KLK3 孔，别的样本都是 3 个；多出来的 D5、D6、D7 在 84.6 °C 熔解，KLK3 其余 27 个孔在 82.6 °C，别的板上的基因也都不在 84.6 °C。Sandhill 把它们选中，你在板下面点 <b>These Wells Are Another Target…</b>，填上基因名（这里是 KLK2），再点 Change 3 Wells。Cq 不改；改动记在记录里，写进报告，可以撤回。</p>
+  <gx-wide><section data-question="Q1053" data-choice="both clues">
+    <h3>A. 孔数加熔解温度，两条线索一起看（图里的样子）</h3>
+    <figure class="gx-figure shot"><img class="dk" src="plates-another-dark.png" alt="Your plates：另一个基因的三个孔，深色"><img class="lt" src="plates-another-light.png" alt="Your plates：另一个基因的三个孔，浅色"><figcaption>对调以后的第 1 块板。D5 到 D7 被选中，板下面一行问“D5、D6、D7 是哪个基因？”，填了 KLK2。</figcaption></figure>
+  </section></gx-wide>
+  <gx-question tag="Q1053" title="怎么指出“可能是另一个基因”的孔？">
+    <p>选一个。A 里说的 1 °C，和 Replicates and blanks 查熔解曲线用的是同一个数。</p>
+    <gx-choice value="both clues" recommended>A. 两条线索一起：某个样本的孔比别的样本多，而且多出来的孔熔解温度离这个基因的中位数超过 1 °C<small>温度正好和别的板上某个基因对得上时（像 Kerwin 的 β-actin），先把那个基因名填上，标 Guess。</small></gx-choice>
+    <gx-choice value="count only">B. 只看孔数多出来<small>没有熔解文件的板也能用。代价：只能说“多了”，说不出是哪几个孔、是什么基因。</small></gx-choice>
+    <gx-choice value="none">C. 不主动指出，你自己看出来再改<small>代价：像 Kerwin 那样的三个孔很容易混进去，被当成同一个基因一起平均。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. 宽表格：一列一个基因，或一列一次重复</h2>
+  <p>两个实验室自己整理的 CSV 都是“宽”的：一行一个样本，Cq 分在好几列里。Kerwin 的是一列一个基因；Wang 的是一列一次重复。原来的列选择只认“一行一个孔”，这两种都读不了。现在 <b>Laid out as</b> 有三种：One row per well、One column per target、One column per replicate。每一列“装的是什么”用下拉框选；下面列出 Sandhill 读出来的头几个孔，你一眼能看出读得对不对。</p>
+  <gx-wide><section data-question="Q1054" data-choice="guess">
+    <h3>A. 按表头先猜，标 Guess，你确认（图里的样子）</h3>
+    <figure class="gx-figure shot"><img class="dk" src="table-targets-dark.png" alt="列选择：一列一个基因，深色"><img class="lt" src="table-targets-light.png" alt="列选择：一列一个基因，浅色"><figcaption>表头里 6 个是基因名，所以猜“一列一个基因”。同一个样本的几行就是它的几个孔。表里没有孔的位置，所以没有板的图。</figcaption></figure>
+  </section></gx-wide>
+  <gx-question tag="Q1054" title="表格是哪种排法，Sandhill 先猜还是等你选？">
+    <p>选一个。不管哪种，确认之前都不会往下算。</p>
+    <gx-choice value="guess" recommended>A. 按表头先猜，标 Guess，你点 Confirm the Columns<small>表头是基因名就猜一列一个基因；是 Rep、Exp、Ct 1 这样的编号就猜一列一次重复。大多数表一次就对。</small></gx-choice>
+    <gx-choice value="ask">B. 不猜，三种都不选，等你选<small>代价：每张表都要从头选一遍。</small></gx-choice>
+  </gx-question>
+
+  <p>“一列一次重复”有一个 Sandhill 从表里看不出来的问题：这几列是<b>同一个样本重复测的孔</b>（技术重复），还是<b>几次独立的实验</b>（生物学重复）？前者先平均成一个数，图里每组就只剩 1 个样本，没法检验；后者每个数就是一个样本，每组 3 个，按实验配对。选错了，要么把孔当成样本，检验看起来比实际可靠；要么把三次实验平均掉，什么都检验不了。</p>
+  <gx-wide><section data-question="Q1055" data-choice="always ask">
+    <h3>A. 不猜，每次都问（图里的样子）</h3>
+    <figure class="gx-figure shot"><img class="dk" src="table-replicates-dark.png" alt="列选择：一列一次重复，深色"><img class="lt" src="table-replicates-light.png" alt="列选择：一列一次重复，浅色"><figcaption>表头 Exp 1、Exp 2、Exp 3。表下面问“这三列是什么”，两个按钮；右边说明两种回答各会得到什么。回答之前 Continue 是灰的。</figcaption></figure>
+  </section></gx-wide>
+  <gx-question tag="Q1055" title="一列一次重复时，这几列是孔还是实验，Sandhill 要不要猜？">
+    <p>选一个。</p>
+    <gx-choice value="always ask" recommended>A. 不猜，每次都问：Repeat Wells of One Sample 还是 Separate Experiments<small>这个回答决定“一个样本”是什么，猜错了检验就错了。</small></gx-choice>
+    <gx-choice value="guess from headings">B. 按表头猜：Rep、Well、Ct 猜是孔，Exp、Bio、Experiment 猜是实验，标 Guess<small>少点一下。代价：各实验室的叫法不一样，猜错了不容易发现。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. 一个孔离另外两个都很远（已定，只给你看）</h2>
+  <p>Kerwin 有一个失败的孔：38.27，旁边两个是 14.07 和 15.58。原来的规则要求另外两个孔相差不超过 0.3 个循环，它们差 1.5，所以抓不到。按你定的新规则：一个孔离另外两个<b>都</b>超过 3 个循环，就建议去掉，不管另外两个是否一致；还是要你自己勾，理由写进报告。</p>
+  <p>图里第 3 块板的 C9 是 36.41，离另外两个孔（25.20 和 26.71）都在 9.7 个循环以上，所以列在最上面，建议去掉。去掉以后剩下的两个还差 1.51 个循环，Sandhill 分不清哪个对，两个都留下，带着警告进入结果：这是计划第 12 节原有的规则。B5 和空白孔 D2 跟原来批准的图一样。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="replicates-far-dark.png" alt="Replicates and blanks：离两个都很远的孔，深色"><img class="lt" src="replicates-far-light.png" alt="Replicates and blanks：离两个都很远的孔，浅色"><figcaption>左边的图里 Enza_3 的 FKBP5 跑出了上边，用三角形标在顶上（标准差 6.1）。表里第一行是 C9。</figcaption></figure></gx-wide>
+  <ul class="pts">
+    <li><b>数字四舍五入，0.5 进位</b>，和论文里印的一样：30.485 显示成 30.49。存进文件的数不取整。</li>
+    <li><b>界面上看不见的改动：</b>照第 0 阶段看到的样子读文件。CFX 的 Content 里的重复组编号（Unkn-1）；Applied Biosystems 的 Well Position、一个工作表一块板、西里尔字母的 Cт；用分号分列、小数点是逗号的文本；UTF-16 编码；只有 CR 的换行。</li>
+  </ul>
+
+  <h2>5. 开始做第 1 阶段</h2>
+  <p>批准以后，第 1 阶段做这些（计划第 20 节）：</p>
+  <ul class="pts">
+    <li>RT-qPCR 出现在 Start an Analysis（Images, blots and qPCR 那个按钮下面）。</li>
+    <li><b>Your plates：</b>每种仪器的读取器（先做 CFX）、板的图、改孔、Paste a Layout…，加上上面的对调、另一个基因和宽表格。</li>
+    <li><b>Targets：</b>哪些是目的基因、哪些是内参基因；扩增效率（没测就按 100% 并一直带着警告，有标准曲线就拟合）。</li>
+    <li><b>Your samples</b>，和别的 Guide 一样。</li>
+    <li><b>Replicates and blanks：</b>第 12 节的每一项检查，加上新规则，和 Leave Out a Well…。</li>
+    <li><b>检查：</b>测试自己写的假文件、读取器的性质测试、不开窗口的 app 测试；再用 Kerwin、Wang 和 ViiA 7 的公开文件过三个读取关卡（下载到一个临时文件夹，查完按路径删掉）。你自己的 CFX 文件来了再加进关卡，那里会留好位置。</li>
+  </ul>
+  <gx-question tag="Q1056" title="这 5 张图可以吗？可以就开始做 RT-qPCR 第 1 阶段">
+    <p>选一个。要改的话请在备注里写改哪里。</p>
+    <gx-choice value="approve" recommended>批准：按这些图和上面的回答开始做第 1 阶段</gx-choice>
+    <gx-choice value="approve with changes">批准，但有要改的地方<small>请在备注里写。</small></gx-choice>
+    <gx-choice value="not yet">先不要做</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
