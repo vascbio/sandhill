@@ -1197,3 +1197,10 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
 pub(super) fn number_text(v: f64) -> String {
     format!("{v}")
 }
+
+/// A row of choices as the drawings show them: one faint track, the
+/// picked choice raised on it (`docs/decisions/look.md`, tabs and
+/// capsules), so it shows in light as in dark.
+pub(super) fn track() -> View {
+    look::capsule(look::tab_track()).gap(px(1.0)).flex_none()
+}

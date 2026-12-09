@@ -8,7 +8,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_proto::{CompareAs, CompareWith, Known, OneRowIs};
 
-use super::{Actions, PageData, choice, note, prose, tag, title};
+use super::{Actions, PageData, choice, note, prose, tag, title, track};
 use crate::look;
 use crate::quick::guided::reads::view::footer_bar;
 use crate::quick::guided::view::{beside_notes, bold, column, t};
@@ -109,11 +109,7 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         gap,
     );
     let label = |s: &str| line(s.to_string(), p.muted).w(px(140.0)).flex_none();
-    let compare = view()
-        .flex_row()
-        .items_center()
-        .gap(px(look::GAP_6))
-        .child(label("Compare"))
+    let compare_track = track()
         .child(pill(
             &format!("Each group with {control}"),
             draft.compare == CompareWith::Control,
@@ -137,6 +133,12 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
                 .child(t("Chosen pairs…").text_color(p.faint))
                 .tip("With two groups there is one pair.")
         });
+    let compare = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .child(label("Compare"))
+        .child(compare_track);
     // The pairs to choose from, each later group with an earlier one.
     let pairs = (draft.compare == CompareWith::Pairs).then(|| {
         let mut row = view()
@@ -168,16 +170,19 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .items_center()
         .gap(px(look::GAP_6))
         .child(label("As"))
-        .child(pill(
-            "Differences, as measured",
-            draft.compare_as == CompareAs::Differences,
-            move || set(ui, |d| d.compare_as = CompareAs::Differences),
-        ))
-        .child(pill(
-            "Ratios",
-            draft.compare_as == CompareAs::Ratios,
-            move || set(ui, |d| d.compare_as = CompareAs::Ratios),
-        ))
+        .child(
+            track()
+                .child(pill(
+                    "Differences, as measured",
+                    draft.compare_as == CompareAs::Differences,
+                    move || set(ui, |d| d.compare_as = CompareAs::Differences),
+                ))
+                .child(pill(
+                    "Ratios",
+                    draft.compare_as == CompareAs::Ratios,
+                    move || set(ui, |d| d.compare_as = CompareAs::Ratios),
+                )),
+        )
         .child(
             t("Ratios: “how many times higher”. For amounts, concentrations and intensities.")
                 .text_color(p.muted),

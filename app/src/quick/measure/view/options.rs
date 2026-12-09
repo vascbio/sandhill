@@ -12,7 +12,7 @@ use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
 use sandhill_proto::{GroupFigureOptions, Known, NPG_GROUPS, OKABE_ITO_GROUPS, OneRowIs};
 
-use super::{Actions, PageData, title};
+use super::{Actions, PageData, title, track};
 use crate::guide::figures;
 use crate::icons::icon;
 use crate::look;
@@ -286,7 +286,7 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
             .child(t(g.clone()));
     }
     let pills = |choices: Vec<Choice>| {
-        let mut row = view().flex_row().flex_wrap().gap(px(look::GAP_4));
+        let mut row = track();
         for (label, on, act) in choices {
             row = row.child(pill(&label, on, move || act()));
         }
@@ -413,7 +413,7 @@ fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             .axis
             .clone()
             .unwrap_or_else(|| if ratios { "doubling" } else { "even" }.into());
-        let mut row = view().flex_row().flex_wrap().gap(px(look::GAP_4));
+        let mut row = track();
         for (label, key) in [
             ("Doubling", "doubling"),
             ("Tenfold", "tenfold"),
