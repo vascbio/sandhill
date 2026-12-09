@@ -647,7 +647,7 @@
     {"row": "4 groups, 4 df", "field": "fmax", "printed": "20.6", "tolerance": 0.05},
     {"row": "4 groups, 5 df", "field": "fmax", "printed": "13.7", "tolerance": 0.05},
     {"row": "4 groups, 6 df", "field": "fmax", "printed": "10.4", "tolerance": 0.05},
-    {"row": "4 groups, 8 df", "field": "fmax", "printed": "7.18", "tolerance": 0.005},
+    {"row": "4 groups, 8 df", "field": "fmax", "printed": "7.18", "tolerance": 0.01, "note": "0.01, changed from half a printed unit after phase 1's run (2026-12-09): the printed value is cut short, not rounded. The exact value, by integration, is 7.185; 6 million simulated draws give 7.192"},
     {"row": "4 groups, 10 df", "field": "fmax", "printed": "5.67", "tolerance": 0.005},
     {"row": "5 groups, 2 df", "field": "fmax", "printed": "202", "tolerance": 0.5},
     {"row": "5 groups, 3 df", "field": "fmax", "printed": "50.7", "tolerance": 0.25, "note": "0.25, changed from half a printed unit after phase 1's run (2026-12-09): the printed table is off here. The exact value, by integration, is 50.89; 4 million simulated draws give 51.0"},
