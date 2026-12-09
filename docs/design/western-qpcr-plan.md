@@ -2470,3 +2470,19 @@ exposures. Why it fails:
   Pillai-Kastoori gates (their downloads);
 - the exposure rule across copies of one blot cropped differently, as
   Kerwin's are: only pictures of one membrane share a frame.
+
+### Questions from phase 4
+
+On one page for Juanjose, in Chinese, with the test window's pictures in
+Light and Dark:
+[`phase4-questions-page.html`](ui/western-qpcr/phase4-questions-page.html).
+
+1. (Q1133) Two proteins on one picture: name its bands from the top in
+   Your blots' "shows" ("HSP90, PTEN"), as built; or name each band in
+   Bands; or one protein per picture. Recommended: as built.
+2. (Q1134) The blot for a figure's header: each group's name over its
+   lane with the experiments above, as built; or the drawing's +/− row
+   for each treatment, once Your samples records treatments.
+   Recommended: as built.
+3. (Q1135) Are phase 4's screens approved as built, so the Mac app is
+   made (Q1124)?

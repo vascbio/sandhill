@@ -683,3 +683,66 @@ pub const BLOT_WELL_COUNTS: [u32; 6] = [10, 12, 15, 17, 20, 26];
 /// The warning that stays on every number measured on a picture saved for
 /// display (section 3).
 pub const BLOT_DISPLAY_WARNING: &str = "Measured on a picture saved for display. Its brightness was changed, so these numbers are rough.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(id: &str, protein: &str) -> BlotPicture {
+        BlotPicture {
+            id: id.into(),
+            file: id.into(),
+            page: 0,
+            sha256: String::new(),
+            width: 10,
+            height: 10,
+            stored_bits: 16,
+            real_bits: None,
+            float: false,
+            colour: "grey".into(),
+            alpha: false,
+            compression: String::new(),
+            software: String::new(),
+            brightest: 0.0,
+            top: None,
+            saturated: 0,
+            dark_bands: false,
+            display_copy: None,
+            exposure: None,
+            protein: Some(protein.into()),
+            guessed: false,
+            role: BlotRole::Interest,
+            membrane: 1,
+            display: None,
+            display_saved: None,
+            display_scale: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_pictures_bands_take_its_names_from_the_top() {
+        let ask = |band: u32, row: f64| BlotAsk {
+            picture: "data/r1.tif".into(),
+            band,
+            lane: 2,
+            row,
+        };
+        let mut blots = GuidedBlots {
+            pictures: vec![picture("data/r1.tif", "HSP90, PTEN")],
+            // PTEN clicked first, lower down: names follow the rows.
+            asks: vec![ask(0, 520.0), ask(1, 300.0)],
+            ..GuidedBlots::default()
+        };
+        assert_eq!(
+            blot_band_names(&blots, "data/r1.tif"),
+            [(0, "PTEN".to_string()), (1, "HSP90".to_string())]
+        );
+        // One name and two bands: the name and each band's number.
+        blots.pictures[0].protein = Some("c-Myc".into());
+        assert_eq!(
+            blot_band_names(&blots, "data/r1.tif"),
+            [(0, "c-Myc 1".to_string()), (1, "c-Myc 2".to_string())]
+        );
+        assert_eq!(blot_protein_names(" HSP90 ; PTEN,, "), ["HSP90", "PTEN"]);
+    }
+}

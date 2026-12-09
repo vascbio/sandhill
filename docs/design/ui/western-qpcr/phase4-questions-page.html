@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Western blot 第 4 阶段：已经做好，3 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each picture is the
+     test window (a debug build) in Light and Dark, with made-up blots. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · Western blot 第 4 阶段 · 已经做好</span>
+    <h1>Western blot 第 4 阶段：已经做好，3 个问题</h1>
+    <p class="gx-lede">Normalise、Compare groups（和 RT-qPCR 用同一套检验）、拼图用的 blot、未裁剪的原图和 Report 都做好了。做的时候有一处图纸上没有的地方：一张图里有两个蛋白。我按推荐的办法做了，下面请你定。图里的数据是编的。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>3</b> 个问题</span>
+      <span class="gx-chip">图：浅色和深色</span>
+      <span class="gx-chip">没有做 Mac app（Q1124）</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="warn"><b>Kerwin 的比值没有过：</b>他的图是 ImageJ 存的 8 位彩色副本，每张裁得不一样；Sandhill 只在 16 张里的 4 张上自己找到了泳道；60 秒的图看着已经过曝，但副本里没有像素在最暗值上，所以“最长的不过曝的曝光”选中了它们。用每个重复的中间曝光，siPTENP1 是 0.576（论文 0.65，差 0.07 以内），siPTEN 0.195（论文 0.41）、两个一起 0.048（论文 0.17）没有过。Starost、Radziwon、Pillai-Kastoori 还没下载，等文件到了再跑。</div>
+
+  <h2>1. 一张图里有两个蛋白</h2>
+  <p>Kerwin 和 Lewis 的每张图里都有两个蛋白：上面是 HSP90（或 β-actin），下面是 PTEN（或 c-Myc）。图纸上一张图只写一个蛋白，没法说“上面那条是上样对照，下面那条是要比较的蛋白”。现在的做法：在 Your blots 的 <b>Shows</b> 里从上到下用逗号写 <b>HSP90, PTEN</b>，在 Bands 里分别点两条带，它们就按从上到下的位置各叫 HSP90 和 PTEN；HSP90 是常见的管家蛋白名字，Normalise 就把它当成可以选的上样对照。</p>
+  <figure class="gx-figure shot"><img class="dk" src="phase4-two-proteins-blots-dark.png" alt="Your blots：Shows 写 HSP90, PTEN，深色"><img class="lt" src="phase4-two-proteins-blots-light.png" alt="Your blots：Shows 写 HSP90, PTEN，浅色"><figcaption>Your blots：一张图写了“HSP90, PTEN”，另一张是总蛋白。</figcaption></figure>
+  <figure class="gx-figure shot"><img class="dk" src="phase4-two-proteins-bands-dark.png" alt="Bands：同一张图上两条带，深色"><img class="lt" src="phase4-two-proteins-bands-light.png" alt="Bands：同一张图上两条带，浅色"><figcaption>Bands：同一张图上两个框，下面的表里分别叫 HSP90 和 PTEN。</figcaption></figure>
+  <figure class="gx-figure shot"><img class="dk" src="phase4-two-proteins-normalise-dark.png" alt="Normalise：HSP90 可以选作上样对照，深色"><img class="lt" src="phase4-two-proteins-normalise-light.png" alt="Normalise：HSP90 可以选作上样对照，浅色"><figcaption>Normalise：可以除以 Total protein、HSP90 或不除；表里是 PTEN。</figcaption></figure>
+  <gx-question tag="Q1133" title="一张图里有两个蛋白时，怎么给每条带起名？">
+    <p>这决定 Kerwin、Lewis 这样的图能不能直接用。</p>
+    <gx-choice value="comma list" recommended>A. 在 Your blots 的 Shows 里从上到下用逗号写（现在的做法）<small>一处写完；名字是管家蛋白的那条自动可以当上样对照。代价：顺序要按从上到下写对。</small></gx-choice>
+    <gx-choice value="name in bands">B. 在 Bands 里给每条点出来的带单独起名<small>点哪条就在哪条旁边写名字，不用记顺序。代价：Bands 要多一个名字框，Your blots 里那张图只能写“两个蛋白”。</small></gx-choice>
+    <gx-choice value="one protein per picture">C. 不支持：一张图只当一个蛋白<small>同一张图要加两次，各写一个蛋白。代价：两次的泳道要分别确认，容易对不上。</small></gx-choice>
+  </gx-question>
+
+  <h2>2. 拼图上面的标签</h2>
+  <p>图纸上拼图（The blot for a figure）上面是每种处理一行 +/−（R1881 −/+、Enzalutamide −/+）。Your samples 现在只记“组”和“实验”，没有记每组用了哪些处理，所以现在每条泳道上写组名，最上面写 Experiment 1、2、3。</p>
+  <figure class="gx-figure shot"><img class="dk" src="phase4-compare-dark.png" alt="Compare groups：拼图和每个蛋白按组，深色"><img class="lt" src="phase4-compare-light.png" alt="Compare groups：拼图和每个蛋白按组，浅色"><figcaption>Compare groups：左边是从原图裁出的拼图，右边是每个蛋白按组的图，下面是倍数、95% 区间和 p。</figcaption></figure>
+  <gx-question tag="Q1134" title="拼图上面写组名，还是每种处理一行 +/−？">
+    <gx-choice value="group names" recommended>A. 写组名，上面写实验（现在的做法）<small>不用多填东西。以后 Your samples 记了处理，再加 +/− 也不难。</small></gx-choice>
+    <gx-choice value="plus minus rows">B. 照图纸，每种处理一行 +/−<small>需要先在 Your samples 里给每组填用了哪些处理，下一步再做。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. 第 4 阶段的界面</h2>
+  <figure class="gx-figure shot"><img class="dk" src="phase4-normalise-dark.png" alt="Normalise，深色"><img class="lt" src="phase4-normalise-light.png" alt="Normalise，浅色"><figcaption>Normalise：GAPDH 在第 5 到 7 道过曝，所以建议总蛋白；左图每道的总蛋白，右图 GAPDH 对总蛋白。</figcaption></figure>
+  <ul class="pts">
+    <li>和图纸不一样的小地方：Normalise 的表一次显示一个蛋白（上面有“Table of”按钮）；Normalise 的 Change… 选“谁算 1”的那组；Compare groups 的 Change… 可以选独立样本、每个膜或实验一组（block）、或 fixed point。</li>
+    <li>Report 用的是 Bulk 和 RT-qPCR 那一套：方法、各期刊要求的对照表、未裁剪的原图和它们的 SHA-256、幻灯片和脚本。</li>
+  </ul>
+  <gx-question tag="Q1135" title="第 4 阶段这样可以吗？">
+    <gx-choice value="approve" recommended>可以，按这样做 Mac app</gx-choice>
+    <gx-choice value="approve with changes">可以，但有要改的地方<small>请在备注里写。</small></gx-choice>
+    <gx-choice value="not yet">先不要</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

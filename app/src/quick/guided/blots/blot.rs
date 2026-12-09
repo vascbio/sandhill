@@ -1118,20 +1118,12 @@ fn table_rows<'a>(page: &'a Page, m: &BlotMembrane) -> Vec<(String, &'a BlotPict
         .iter()
         .filter(|p| p.membrane == m.membrane && measured(b, p) && p.role != BlotRole::LoadingTotal)
     {
-        let asked: std::collections::BTreeSet<u32> = b
-            .bands
-            .iter()
-            .filter(|x| x.picture == p.id)
-            .map(|x| x.band)
-            .collect();
-        let many = asked.len() > 1;
-        for band in asked {
-            let name = if many {
-                format!("{} {}", shows(p), band + 1)
-            } else {
-                shows(p)
-            };
-            rows.push((name, p, Some(band)));
+        // Each band by its own name: "HSP90, PTEN" names a picture's
+        // bands from the top.
+        for (band, name) in sandhill_proto::blot_band_names(b, &p.id) {
+            if b.bands.iter().any(|x| x.picture == p.id && x.band == band) {
+                rows.push((name, p, Some(band)));
+            }
         }
     }
     for p in b
@@ -1401,14 +1393,13 @@ fn profile_view(page: &Page, d: &Do, m: &BlotMembrane, p: &BlotPicture) -> Optio
         .flex_none()
         .test_id("blots-profile")
         .child(chart);
-    let name = shows(p);
+    let names = sandhill_proto::blot_band_names(page.blots, &p.id);
     for &(band, t0, b0) in &boxes {
         if let Some(b) = bands.iter().find(|b| b.band == band) {
-            let label = if bands.len() > 1 {
-                format!("{name} {}", band + 1)
-            } else {
-                name.clone()
-            };
+            let label = names
+                .iter()
+                .find(|(x, _)| *x == band)
+                .map_or_else(|| shows(p), |(_, n)| n.clone());
             area = area.child(
                 line(label, pal.muted)
                     .absolute()
@@ -1466,6 +1457,10 @@ fn profile_view(page: &Page, d: &Do, m: &BlotMembrane, p: &BlotPicture) -> Optio
         );
     }
     let said = bands.first().map(|b| {
+        let name = names
+            .iter()
+            .find(|(x, _)| *x == b.band)
+            .map_or_else(|| shows(p), |(_, n)| n.clone());
         let share = if b.raw.abs() > 0.0 {
             (100.0 * b.background / b.raw).round()
         } else {
