@@ -1,0 +1,226 @@
+//! The script Script and Methods… writes for a Compare Groups result
+//! (`docs/design/stats-graphs-plan.md`, section 5, drawn as `p1-methods`):
+//! `compare_groups()` from `stats.R` with named arguments a person can
+//! read and change. It runs outside Sandhill with `scripts/sandhill-stats.R`
+//! (a copy of [`STATS_R`]) beside it, and writes into `results/redrawn/`.
+
+use sandhill_proto::{CompareAs, CompareSpec, CompareWith, GroupTest, OneRowIs};
+
+/// The statistics engine as Sandhill runs it, copied beside each script as
+/// `scripts/sandhill-stats.R` so the two cannot drift.
+pub const STATS_R: &str = include_str!("../../assets/quick/stats.R");
+
+/// An R string in double quotes.
+fn r(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A name for R's `c(name = value)`: backticks when it isn't a plain name.
+fn r_name(name: &str) -> String {
+    let plain = name
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+    if plain {
+        name.to_string()
+    } else {
+        format!("`{}`", name.replace('`', "\\`"))
+    }
+}
+
+fn vector(items: &[String]) -> String {
+    format!(
+        "c({})",
+        items.iter().map(|s| r(s)).collect::<Vec<_>>().join(", ")
+    )
+}
+
+/// The script for `spec` (as the app keeps it, paths relative to the
+/// project), dated `date`, drawing its figure to `results/redrawn/<stem>`.
+pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
+    let one_row = match spec.one_row_is {
+        OneRowIs::Sample => "sample",
+        OneRowIs::Experiment => "experiment",
+        OneRowIs::Repeat => "repeat",
+    };
+    let compare_with = match spec.compare {
+        CompareWith::Control => r(spec
+            .control
+            .as_deref()
+            .or(spec.groups.first().map(String::as_str))
+            .unwrap_or("")),
+        CompareWith::EveryPair => r("every pair"),
+        CompareWith::Pairs => format!(
+            "list({})",
+            spec.pairs
+                .iter()
+                .map(|[a, b]| vector(&[a.clone(), b.clone()]))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
+    let compare_as = match spec.compare_as {
+        CompareAs::Differences => "differences",
+        CompareAs::Ratios => "ratios",
+    };
+    let test = match spec.test {
+        None => "NULL".to_string(),
+        Some(test) => r(match test {
+            GroupTest::Anova => "anova",
+            GroupTest::WelchAnova => "welch_anova",
+            GroupTest::Kruskal => "kruskal",
+            GroupTest::Friedman => "friedman",
+            GroupTest::Student => "student",
+            GroupTest::MannWhitney => "mann_whitney",
+            GroupTest::Wilcoxon => "wilcoxon",
+        }),
+    };
+    let left_out = if spec.left_out.is_empty() {
+        "NULL".to_string()
+    } else {
+        format!(
+            "list(\n    {}\n  )",
+            spec.left_out
+                .iter()
+                .map(|l| format!(
+                    "list(row = {}, group = {}, reason = {})",
+                    r(&l.row),
+                    r(&l.group),
+                    r(&l.reason)
+                ))
+                .collect::<Vec<_>>()
+                .join(",\n    ")
+        )
+    };
+    let o = &spec.options;
+    let bar = match o.bar.as_str() {
+        "sd" => "SD",
+        "sem" => "SEM",
+        _ => "95% interval",
+    };
+    let axis = o.axis.clone().unwrap_or_else(|| {
+        if spec.compare_as == CompareAs::Ratios {
+            "doubling".into()
+        } else {
+            "even".into()
+        }
+    });
+    let colours = if o.colours.is_empty() {
+        "NULL".to_string()
+    } else {
+        format!(
+            "c({})",
+            o.colours
+                .iter()
+                .map(|(group, colour)| format!("{} = {}", r_name(group), r(colour)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let optional = |value: &Option<String>| value.as_deref().map_or("NULL".to_string(), r);
+    let table = &spec.table;
+    format!(
+        "# Compare groups, as Sandhill ran it on {date}. Change the arguments and run again;\n\
+# it writes into results/redrawn/, never over what Sandhill saved.\n\
+source(\"scripts/sandhill-stats.R\")\n\
+compare_groups(\n\
+  table = {table},\n\
+  groups = {groups},\n\
+  row_names = {row_names},\n\
+  one_row_is = {one_row},       # or \"sample\", \"experiment\", \"repeat\"\n\
+  compare_with = {compare_with},        # or \"every pair\", or a list of pairs\n\
+  compare_as = {compare_as},      # or \"differences\", \"ratios\"\n\
+  test = {test},             # NULL: the test the design suggests\n\
+  left_out = {left_out},\n\
+  values_name = {values_name}, unit = {unit},\n\
+  # How it looks (Options… in Sandhill).\n\
+  kind = {kind}, bar = {bar}, marks = {marks}, colours = {colours},\n\
+  text_size = {text_size}, axis = {axis}, axis_name = {axis_name}, title = {title},\n\
+  caption = {caption}, join = {join},\n\
+  output = \"results/redrawn\",\n\
+  file = {file}, width_mm = 89, height_mm = 70\n\
+)\n",
+        table = r(table),
+        groups = vector(&spec.groups),
+        row_names = if spec.row_names { "TRUE" } else { "FALSE" },
+        one_row = r(one_row),
+        compare_as = r(compare_as),
+        values_name = optional(&spec.values_name),
+        unit = optional(&spec.unit),
+        kind = r(&o.kind),
+        bar = r(bar),
+        marks = r(&o.marks),
+        text_size = o.text_size,
+        axis = r(&axis),
+        axis_name = optional(&o.axis_name),
+        title = optional(&o.title),
+        caption = if o.caption { "TRUE" } else { "FALSE" },
+        join = if o.join { "TRUE" } else { "FALSE" },
+        file = r(&format!("results/redrawn/{stem}-by-group.pdf")),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sandhill_proto::{GroupFigureOptions, LeftOut};
+
+    #[test]
+    fn the_script_names_every_choice_and_quotes_odd_names() {
+        let mut options = GroupFigureOptions::default();
+        options
+            .colours
+            .insert("R1881 + Enza".into(), "#00A087".into());
+        let spec = CompareSpec {
+            table: "tables/psa-elisa.tsv".into(),
+            groups: vec!["Vehicle".into(), "R1881 + Enza".into()],
+            row_names: true,
+            one_row_is: OneRowIs::Experiment,
+            compare: CompareWith::Control,
+            control: Some("Vehicle".into()),
+            pairs: Vec::new(),
+            compare_as: CompareAs::Ratios,
+            test: Some(GroupTest::Friedman),
+            left_out: vec![LeftOut {
+                row: "Exp 2".into(),
+                group: "Vehicle".into(),
+                reason: "below the kit's \"range\"".into(),
+            }],
+            values_name: Some("PSA in the medium".into()),
+            unit: Some("ng/mL".into()),
+            options,
+            output: None,
+            figure: None,
+            sandhill: None,
+        };
+        let script = compare_script(&spec, "psa-elisa", "2026-12-09");
+        for want in [
+            "source(\"scripts/sandhill-stats.R\")",
+            "table = \"tables/psa-elisa.tsv\"",
+            "groups = c(\"Vehicle\", \"R1881 + Enza\")",
+            "one_row_is = \"experiment\"",
+            "compare_with = \"Vehicle\"",
+            "compare_as = \"ratios\"",
+            "test = \"friedman\"",
+            "list(row = \"Exp 2\", group = \"Vehicle\", reason = \"below the kit's \\\"range\\\"\")",
+            "colours = c(`R1881 + Enza` = \"#00A087\")",
+            "axis = \"doubling\"",
+            "file = \"results/redrawn/psa-elisa-by-group.pdf\"",
+        ] {
+            assert!(script.contains(want), "{want}\n{script}");
+        }
+    }
+}

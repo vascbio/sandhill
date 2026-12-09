@@ -22,8 +22,6 @@ use sandhill_proto::{
 };
 use serde_json::Value;
 
-const STATS: &str = include_str!("../assets/quick/stats.R");
-
 const PSA: &str = "\tVehicle\tR1881\tR1881 + Enza
 Exp 1\t5.2\t39.0\t12.4
 Exp 2\t2.3\t17.8\t5.9
@@ -285,21 +283,18 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
     // The script outside Sandhill: stats.R alone, named arguments, the
     // same comparisons.
     std::fs::create_dir_all(folder.join("scripts")).unwrap();
-    std::fs::write(folder.join("scripts/sandhill-stats.R"), STATS).unwrap();
+    std::fs::write(
+        folder.join("scripts/sandhill-stats.R"),
+        sandhill_daemon::quick::compare_script::STATS_R,
+    )
+    .unwrap();
     std::fs::write(
         folder.join("scripts/psa-compare.R"),
-        r#"source("scripts/sandhill-stats.R")
-compare_groups(
-  table = "tables/psa.tsv",
-  groups = c("Vehicle", "R1881", "R1881 + Enza"),
-  one_row_is = "experiment",
-  compare_with = "Vehicle",
-  compare_as = "differences",
-  values_name = "PSA in the medium", unit = "ng/mL",
-  output = "results/redrawn",
-  file = "results/redrawn/psa-by-group.pdf", width_mm = 89, height_mm = 70
-)
-"#,
+        sandhill_daemon::quick::compare_script::compare_script(
+            &spec("tables/psa.tsv"),
+            "psa",
+            "2026-12-09",
+        ),
     )
     .unwrap();
     let out = Command::new(rscript)

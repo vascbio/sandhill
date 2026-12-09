@@ -5,6 +5,7 @@
 pub(crate) mod archive;
 pub(crate) mod blots;
 mod cell_ranger;
+pub mod compare_script;
 pub mod design;
 mod download;
 pub(crate) mod env_actions;
