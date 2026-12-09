@@ -1143,12 +1143,14 @@ index (tool, folder, version, receipt, build step, files, room and time,
 whether a kept one serves other commits, and its page lines), the
 server's lines and the estimate, the job's title and its words, what it
 hands over when it ends and what a failed run still reads, and where its
-alignments are. nf-core/rnaseq and nf-core/atacseq are the two records.
+alignments are. nf-core/rnaseq, nf-core/atacseq and nf-core/chipseq are
+the three records.
 Why it is made this way:
 - *Ask the record, not the pipeline's name.* The runner used to ask "is
   this ATAC-seq?" in more than a hundred places. A third and fourth
   pipeline would have turned each into a four-way choice; now each is a
-  field, so nf-core/chipseq and nf-core/cutandrun are two more records.
+  field, so nf-core/chipseq (built in ChIP-seq's phase 1, 2026-12-08)
+  and nf-core/cutandrun are two more records.
 - *Two kinds of hand-over stay.* A gene count table and peaks with their
   regions set different pages and records (`PipelineRunState`'s STAR
   fields against its `atac` part), so `HandOver::{Counts, Peaks}` is the

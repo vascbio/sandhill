@@ -2302,7 +2302,8 @@ Each with a recommendation; none is built.
   fingerprint. Recommended: pass `skip_plot_profile: true`, a change to
   nf-core's defaults the review then names. Or keep them.
 - **Apptainer's layer cache (Q1009).** Beside the images it keeps the
-  layers it converted them from: 7.6 GB after CTCF, staying. Recommended:
+  layers it converted them from: 7.6 GB after CTCF and 9.2 GB after both
+  runs, staying. Recommended:
   the run script removes the cache when Nextflow ends, as the images
   are what is kept; the review's line stays "while it converts them".
   Or keep it and count it in Sandhill's Files with Remove.

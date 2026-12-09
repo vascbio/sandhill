@@ -86,7 +86,7 @@ Responses can arrive out of order; match them by `id`.
 | `delete_path` | `path`, `trash?` | `{path, trashed_to?}` |
 | `read_bytes` | `path`, `offset?`, `limit?` | `{path, offset, data, size, mtime_ms}`: up to 4 MiB of the file, `data` in base64; `limit: 0` returns metadata without content |
 | `signal_read` | `tracks`, `chromosome`, `start`, `end`, `columns` | `{chromosome, start, end, columns, tracks: [{path, size, mtime_ms, level, mean, max, error?}]}`: bigWig tracks' signal over a window, one mean and one highest value a column (see below) |
-| `signal_describe` | `project` | `{tracks: [{path, group, sample?, bytes}], chromosomes: [{name, length}], regions?, genes: {annotation, ready, error?}, genome, left_out, groups_skipped}`: what the Signal tab of an ATAC-seq analysis draws (see below) |
+| `signal_describe` | `project` | `{tracks: [{path, group, sample?, bytes, control?}], chromosomes: [{name, length}], regions?, genes: {annotation, ready, error?}, genome, left_out, groups_skipped}`: what the Signal tab of an ATAC-seq analysis draws (see below) |
 | `signal_genes` | `project`, `chromosome`, `start`, `end`, `coding_only?` | `{genes: [{name, id, kind, start, end, strand, exons, coding?}], more}`: the reference's genes in a window, one transcript each |
 | `signal_find_gene` | `project`, `text` | `[{name, id, chromosome, start, end, strand}]`: the genes the Signal's field finds |
 | `signal_regions` | `path`, `chromosome`, `start`, `end`, `columns` | `{regions: [[start, end]], total}`: a BED file's regions in a window, neighbours closer than a column joined |
@@ -1837,7 +1837,10 @@ it), `options`, `device_cores`, `memory_bytes`, `minimum_cores` (16),
   `plugins`, `star_version`, `salmon_version`, `settings` ("nf-core's
   default settings"), `images` (`steps`, `tools`, `bytes`, `ready`),
   `image_bytes` (7.36 GB measured), `image_download_bytes`,
-  `images_folder` (null with Docker) and `fetched`.
+  `images_folder` (null with Docker), `fetched` and `scratch_bytes`:
+  Apptainer's cache and working files while it converts Docker-address
+  images, kept beside the images and counted on their disk (1.6 times
+  the images not yet there; 0 with Docker).
 - `reference` has `reference` (organism, release, genome, origin),
   `folder` (the release folder), `files` (genome FASTA and GTF, with
   `ready`), `download_bytes`, `copy_bytes`, `gencode` and `star_index`:
@@ -2145,6 +2148,60 @@ checks, study notes, the TSV path, and two report paths. Fractions are
   ataqv opens at
   `results/pipeline/bwa/merged_library/ataqv/narrow_peak/html/index.html`.
   Open the ataqv page with its relative assets in the same folder.
+
+### Find the peaks for ChIP-seq (nf-core/chipseq)
+
+The `chip-cut` Guide (`docs/design/chip-cut-plan.md`) uses the calls and
+records of Bulk ATAC-seq above, with the differences below. Its first
+phase ends at Read quality. The pinned pipeline is nf-core/chipseq
+2.2.0dev at `fa365ecb616c651435211a39d9c4815468e9021f`, with BWA 0.7.19;
+`plan_pipeline` takes `pipeline: "nf-core/chipseq"`.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `suggest_chip_reads` | `samples`, optional `sample_sheet`, `method` (`chip-seq`, `cut-run`, `cut-tag`), optional `antibody` | `ChipSuggestion`: `assignments`, the `antibodies` found, the `choice` (`method`, `antibody`, `target`: `factor`, `sharp-mark` or `broad-mark`), `unticked` (each name with its reason: another antibody, a control no kept sample uses, reads shorter than 30 bases), `read_lengths` (the longest of each file's first 200 reads), `nothing_guessed` |
+| `create_atac_reads`, `save_atac_reads` | as above, with `chip` (the `choice`) | as above; the kind is `chip-cut`; a method not built yet (CUT&RUN, CUT&Tag) is refused |
+| `continue_pipeline_with_fragment_length` | `project`, `sample` | `PipelineRunState`: Continue with 200 Bases, MACS3 told this one sample's fragment length |
+
+- **Assignments.** A sample's `AtacAssignment` adds `antibody` and
+  `control` (the control's name); a control has `control_kind`
+  (`input-dna` or `igg`) and no group, replicate or control. Replicates
+  are numbered for each group and antibody apart. A sheet may name
+  `antibody`, `control` and `control_replicate` columns, as nf-core's
+  does; a row with the antibody column present and empty is a control.
+  nf-core's sheet gets a control of other read ends than its
+  replicates' its own name (`_PE`).
+- **Review.** `atac` carries `chip` and no mitochondrial chromosome or
+  gene starts; the reference files are ENCODE's problem regions and the
+  annotation, both cut to the genome's own sequences. The BWA index is
+  shared with Bulk ATAC-seq, named `bwa-0.7.19`, and ATAC-seq's earlier
+  `bwa-0.7.19-atacseq-2.2.0dev` is found too. `narrow_peak` is set unless
+  the antibody is against a wide mark.
+- **Progress and failures.** Controls are rows of `samples`, their
+  `atac.sample.assignment` naming their kind. New failure kinds are
+  `fragment_length` (MACS3 couldn't measure a single-end sample's
+  fragment length; the action `continue_with_fragment_length`) and
+  `no_reads_aligned` (no read of a sample left after BWA); a damaged
+  control's `damaged_fastq` carries `choose_control` in place of leave
+  out. `missing_samples` never names a control.
+- **Hand-over.** The merged peaks of the antibody become
+  `results/peaks/regions.bed` and their counts, for the samples only,
+  the counts input; a wide peak's thick interval is its middle. Kept
+  tracks and `AtacKeptFile`s of a control carry `control` and the group
+  it serves.
+- **Read quality.** `atac_quality` adds, per row, `control`, `against`
+  (the sample's control), `read_length`, `not_duplicates` (Picard's,
+  standing in for ENCODE's NRF), `nsc`, `rsc`, `fragment_length`,
+  `cross_correlation` (shift, value) and `fingerprint` (share of bins,
+  share of reads). The share aligned comes from MultiQC's samtools data
+  when the flagstat before filtering isn't published. A measurement saved
+  without the cross-correlation and alignment is measured again once.
+  MultiQC is under `results/pipeline/multiqc/narrow_peak/` or
+  `broad_peak/`, named `multiqc_report.html` or with the analysis's
+  title in front.
+- **The Signal and Copy the Tracks** take a ChIP-seq analysis: a control's
+  track has `control`; `signal_changed` answers `ran: false` until Find
+  changed regions comes to ChIP-seq.
 
 ### Immunofluorescence images
 
