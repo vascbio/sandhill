@@ -2533,3 +2533,22 @@ Time and room:
   ChIP-seq's Your reads only, while the reads finder is shared.
   Recommended: Bulk RNA-seq's and ATAC-seq's Your reads say it too. Or
   only ChIP-seq.
+
+### Juanjose's answers on phase 2's checks (2026-12-09)
+
+Every recommendation taken:
+- (Q1167) A wide mark keeps only peaks found in two replicates of a
+  group (`min_reps_consensus: 2`).
+- (Q1168) Find changed regions' advice for ChIP-seq says that a whole
+  cloud of peaks gaining can be the result itself, as with androgen.
+- (Q1169) ChIP-seq's time estimate is recalculated from the measured
+  runs.
+- (Q1170) One note names all the inputs with an unusual RSC, saying RSC
+  is only a rough guide for paired-end reads.
+- (Q1171) The reference group is guessed from names like Vehicle,
+  Control, DMSO or Mock; the person can still change it.
+- (Q1172) The `_1`/`_2` warning comes to Bulk RNA-seq's and Bulk
+  ATAC-seq's Your reads too.
+
+Also asked: the Quality check's chart says usable fragments for
+paired-end reads, as Read quality and the methods do.
