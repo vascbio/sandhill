@@ -1162,3 +1162,51 @@ Juanjose is away (Q1120).
 Open once it has run: whether the window server's share counts against
 the 2% (Core Animation costs the app nothing and the window server the
 most), and what the spinner's own cost means for that budget.
+
+### The second cost check, 2026-12-09: two ways pass
+
+Run as Q1144 said, with Juanjose away (11:05 to 11:38): the screen
+unlocked, the display kept awake, the "Metro map trial" window checked
+to be the front window on the U28H75x, the map 1,100 points wide, the
+made-up run with eight stations working, Glass off, the release build of
+the trial branch (`8a0a043d`). Each way read for 3 minutes; CPU as a
+share of one core, above the map shown with no dots (the app 0.35%, the
+window server 2.8%); frames from nsh's monitor in a second run.
+
+| Way | The app | Window server | Frames a second | Under 2% and smooth |
+| --- | --- | --- | --- | --- |
+| One working spinner (yardstick) | 3.61% | +40.4% | 59.1 | (over) |
+| Canvas, 60 a second | 10.10% | +33.4% | 59.1 of 60 | Fails |
+| Canvas, 30 a second | 5.21% | +18.3% | 28.8 of 30 | Fails |
+| Canvas, 20 a second | 3.44% | +11.6% | 19.3 of 20 | Fails |
+| **nsh views, 30 a second** | **1.57%** | +19.9% | 28.9 of 30 | **Passes** |
+| **Core Animation layers** | **0%** | +36.4% | the system's own | **Passes** |
+
+Every way's dots were seen moving (two pictures of the window a quarter
+second apart differ).
+
+**The stop passes.** With the canvas at 30 a second: hidden 0.28%,
+minimized 0.32%, covered 0.43% (no dots 0.35%), and 0 frames while
+covered.
+
+What the numbers say:
+- **For the app, Core Animation is cheapest** (nothing per frame), then
+  nsh views at 30 a second. The canvas costs too much at every rate.
+- **The window server's cost follows the frame rate, not the way**: about
+  +35 to +40% at 60 frames a second (the spinner, the canvas, Core
+  Animation), about +18 to +20% at 30, about +12% at 20. It redraws the
+  window's picture whenever anything in it moves. So counted with the
+  window server, nothing passes 2%, Sandhill's own spinner least of all.
+- **nsh views at 30 a second cost the least in all** (the app 1.6% and
+  the window server +20%: about half of what the spinner costs) and look
+  smooth (28.9 frames of 30). Core Animation costs the app nothing but
+  the window server about twice as much, as it moves at 60. Core
+  Animation can be asked for 30 frames a second too
+  (`preferredFrameRateRange`); that was not tried.
+- **The spinner** already costs the app 3.6% and the window server +40%.
+- The nsh views read 2.7 to 2.8% in the 15-second dry runs and 1.57% over
+  3 minutes; the 3-minute reading is the measurement, the dry runs'
+  are rough.
+
+Phase 1 is not started. What to build the dots with, and whether the
+window server's share counts against the 2%, are Juanjose's to decide.
