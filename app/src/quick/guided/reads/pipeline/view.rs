@@ -955,7 +955,30 @@ fn running(page: &PipelinePage, mut body: View) -> View {
     } else if state.stage != PipelineStage::WaitingForStarIndex {
         body = body.children(reference_line(page, state));
     }
+    // The metro map, from the moment Nextflow runs (docs/design/metro-map-plan.md).
+    if matches!(
+        state.stage,
+        PipelineStage::Running | PipelineStage::HandingOver
+    ) {
+        body = body.children(pipeline_map(state, true));
+    }
     body.child(rows(state, false, page.is_atac()))
+}
+
+/// The run's metro map, when the daemon sends one this app can draw.
+fn pipeline_map(state: &PipelineRunState, running: bool) -> Option<View> {
+    let map = state.map.as_ref()?;
+    // Before Nextflow's first step there is nothing to map.
+    let started = map.stations.iter().any(|s| {
+        !matches!(
+            s.state,
+            sandhill_proto::PipelineStationState::Waiting
+                | sandhill_proto::PipelineStationState::NotInRun
+        )
+    }) || running;
+    started
+        .then(|| crate::quick::guided::reads::metro::MapRun::pipeline(map, running))?
+        .map(crate::quick::guided::reads::metro::section)
 }
 
 /// A row per sample with its state and numbers, then the study's rows.
@@ -1503,7 +1526,9 @@ fn stopped(page: &PipelinePage, a: &PipelineActions, mut body: View) -> View {
         };
         body = body.child(ask_row(q, detail, "Leave Out", false, a, &a.leave_out));
     }
+    // Stopped or failed: the map stays, under the failure's lines.
     body.children(work_after_stop(page, a))
+        .children(pipeline_map(state, false))
         .child(rows(state, true, page.is_atac()))
 }
 

@@ -1888,6 +1888,10 @@ fn running(page: &CountPage, a: &CountActions, mut body: View) -> View {
             if let Some((clean, said)) = super::check::quick_line(state) {
                 body = body.child(if clean { ok_line(said) } else { muted(said) });
             }
+            // The quick count's small map, as the full pipeline's (Q1096).
+            if !state.single_cell {
+                body = body.child(super::metro::section(super::metro::quick(state)));
+            }
             body = body.child(sample_rows(&state.samples, page.paired, false, None));
             body = sample_failures(page, a, body, state, Some(false));
         }
@@ -2044,6 +2048,15 @@ fn stopped(page: &CountPage, a: &CountActions, mut body: View) -> View {
             &a.fix,
             on,
         ));
+    }
+    // Stopped or failed after counting began: the map stays.
+    if !state.single_cell
+        && state
+            .samples
+            .iter()
+            .any(|s| s.stage != sandhill_proto::ReadsSampleStage::Waiting)
+    {
+        body = body.child(super::metro::section(super::metro::quick(state)));
     }
     body.child(sample_rows(&state.samples, page.paired, false, None))
 }

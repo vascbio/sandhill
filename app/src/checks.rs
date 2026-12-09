@@ -60,7 +60,9 @@
 //!   locked screen included), without their shadows; `shot-layers NAME`:
 //!   drawn from their layers (no shadows either);
 //! - `wait MS`: wait before the next command; `theme light|dark`: the
-//!   windows in Light or Dark at once (not saved);
+//!   windows in Light or Dark at once (not saved); `reduce-motion on|off`:
+//!   what Reduce Motion stills stands still, for pictures (views drawn
+//!   after it);
 //! - `pick PATH|PATH…`: the next file or folder chooser answers with
 //!   these paths instead of showing the Mac's open panel;
 //! - `latency`: log the daemon-to-screen times measured so far;
@@ -394,6 +396,8 @@ async fn run(dir: &std::path::Path, line: &str) {
             timer(Duration::from_millis(ms)).await;
         }
         // Light or Dark at once, not saved: each state pictured in both.
+        "reduce-motion" => crate::look::motion::CHECK_STILL
+            .store(arg == "on", std::sync::atomic::Ordering::Relaxed),
         "theme" => set_color_scheme(match arg.as_str() {
             "dark" => Appearance::Dark,
             "light" => Appearance::Light,

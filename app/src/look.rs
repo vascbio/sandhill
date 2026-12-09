@@ -1013,6 +1013,12 @@ pub const LINE_A: (f32, f32) = (0.29, 0.60);
 /// one pixel on others (Juanjose, 2026-12-08, Q964; it was 1 point).
 pub const HAIRLINE: f32 = 0.5;
 
+/// The metro map's line of a run's route: the green nf-core gives STAR
+/// and Salmon, as drawn (Juanjose, 2026-12-09, Q1091;
+/// `docs/design/metro-map-plan.md`). The routes a run doesn't take are
+/// grey: on a progress map colour means this run.
+pub const METRO_LINE: AdaptiveColor = AdaptiveColor::rgb(0x2DB572, 0x34C57E);
+
 /// Sandhill's palette: Kit's Default Light and Dark values, with the glass
 /// alphas of `app/src/look.rs`; the line is the Apple theme's (pick 5).
 #[derive(Clone, Copy, Debug)]

@@ -3,7 +3,8 @@
 //! The picked tab's pill slides to the new tab; Sandhill's menus and
 //! popups open with a short fade and a slight grow; cards fade and rise;
 //! notices slide up; the agent's steps fold and unfold smoothly. Numbers
-//! don't count up, nothing loops but a working spinner, menus the Mac
+//! don't count up, nothing loops but a working spinner and the metro map's
+//! travelling dot (Juanjose, 2026-12-09, Q1092), menus the Mac
 //! draws itself are left alone, and with the Mac's Reduce Motion on
 //! everything lands where it ends at once.
 //!
@@ -46,10 +47,15 @@ pub fn spring() -> Spring {
     Spring::new(140.0)
 }
 
-/// Whether things move now: not with the Mac's Reduce Motion (read live).
+/// Whether things move now: not with the Mac's Reduce Motion (read live),
+/// nor while the check aid pictures it (`reduce-motion on`).
 pub fn moves() -> bool {
-    !reduce_motion()
+    !reduce_motion() && !CHECK_STILL.load(std::sync::atomic::Ordering::Relaxed)
 }
+
+/// The check aid's stand-in for Reduce Motion, for pictures of what stands
+/// still (`reduce-motion on|off` in `src/checks.rs`); off otherwise.
+pub static CHECK_STILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// How the picked tab's pill moves to the new tab (`View::follow`'s
 /// transition): on the soft spring, or at once with Reduce Motion.
@@ -243,6 +249,130 @@ pub fn spinner(size: impl Fn() -> f32 + Copy + 'static) -> View {
     let m = motion();
     m.value(MotionChannel::Rotate).set(from);
     drop(m.play(spin(from)));
+    ring.bind_motion(&m)
+}
+
+// ---- The metro map's travelling dot -------------------------------------------
+
+/// A dot's trip along its stretch into a working station (Juanjose,
+/// 2026-12-09, Q1092: the one loop beside the spinner;
+/// `docs/design/metro-map-plan.md`).
+pub const DOT_TRIP_MS: u128 = 1600;
+/// The dot asks for this many frames a second: Sandhill's own share stays
+/// under 2% of one core with eight dots (Q1154, phase 0's second cost
+/// check: 1.6%).
+pub const DOT_FRAMES: f32 = 30.0;
+/// Where a dot stands still with Reduce Motion: this share of its trip.
+pub const DOT_STILL_AT: f32 = 0.6;
+/// The dot's size, in points.
+pub const DOT_SIZE: f32 = 7.5;
+
+/// Where in its trip every dot is now, 0 to 1, on the one clock the
+/// spinners turn on: a dot drawn again (the page rebuilt by a new state)
+/// goes on where it was.
+pub fn dot_phase() -> f32 {
+    (clock().elapsed().as_millis() % DOT_TRIP_MS) as f32 / DOT_TRIP_MS as f32
+}
+
+/// The point `share` (0 to 1) of the way along `points`, which are spread
+/// evenly along the stretch.
+pub fn along(points: &[(f32, f32)], share: f32) -> (f32, f32) {
+    let n = points.len();
+    if n < 2 {
+        return points.first().copied().unwrap_or_default();
+    }
+    let at = share.clamp(0.0, 1.0) * (n - 1) as f32;
+    let i = (at.floor() as usize).min(n - 2);
+    let f = at - i as f32;
+    let (a, b) = (points[i], points[i + 1]);
+    (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f)
+}
+
+/// The keyframes of one trip along `values` (spread evenly along the
+/// stretch), starting `phase` of the way in: on to the end, back to the
+/// start at once, and on to where it began.
+pub fn trip_frames(values: &[f32], phase: f32) -> Vec<nsh_core::animation::Keyframe> {
+    use nsh_core::animation::Keyframe;
+    let n = values.len();
+    if n < 2 {
+        return values.iter().map(|v| Keyframe::at(0.0, *v)).collect();
+    }
+    let value_at = |share: f32| {
+        let at = share * (n - 1) as f32;
+        let i = (at.floor() as usize).min(n - 2);
+        values[i] + (values[i + 1] - values[i]) * (at - i as f32)
+    };
+    let share = |k: usize| k as f32 / (n - 1) as f32;
+    let phase = phase.clamp(0.0, 0.999);
+    let mut frames = vec![Keyframe::at(0.0, value_at(phase))];
+    frames.extend(
+        (0..n)
+            .filter(|k| share(*k) > phase)
+            .map(|k| Keyframe::at(share(k) - phase, values[k])),
+    );
+    if phase > 0.0 {
+        let back = (1.0 - phase + 0.0005).min(1.0);
+        frames.push(Keyframe::at(back, values[0]));
+        frames.extend(
+            (1..n)
+                .filter(|k| share(*k) < phase)
+                .map(|k| Keyframe::at(share(k) + 1.0 - phase, values[k])),
+        );
+        frames.push(Keyframe::at(1.0, value_at(phase)));
+    }
+    frames
+}
+
+/// The travelling dot (Q1092, Q1154): a small ring in the busy colour,
+/// white inside, going along `points` (in its layer's points, spread
+/// evenly along the stretch) once every [`DOT_TRIP_MS`], on the one clock,
+/// asking for [`DOT_FRAMES`] frames a second. With Reduce Motion it stands
+/// still [`DOT_STILL_AT`] of the way along.
+pub fn travelling_dot(points: &[(f32, f32)]) -> View {
+    let p = super::palette();
+    let half = DOT_SIZE / 2.0;
+    let ring = view()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .size(px(DOT_SIZE))
+        .rounded_full()
+        .bg(p.busy)
+        .items_center()
+        .justify_center()
+        .pointer_events(PointerEvents::None)
+        .test_id("metro-dot")
+        .child(
+            view()
+                .size(px(DOT_SIZE - 3.5))
+                .rounded_full()
+                .bg(AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF)),
+        );
+    let m = motion();
+    if !moves() {
+        let (x, y) = along(points, DOT_STILL_AT);
+        m.value(MotionChannel::TranslateX).set(x - half);
+        m.value(MotionChannel::TranslateY).set(y - half);
+        return ring.bind_motion(&m);
+    }
+    let xs: Vec<f32> = points.iter().map(|q| q.0 - half).collect();
+    let ys: Vec<f32> = points.iter().map(|q| q.1 - half).collect();
+    let phase = dot_phase();
+    let (x, y) = along(points, phase);
+    m.value(MotionChannel::TranslateX).set(x - half);
+    m.value(MotionChannel::TranslateY).set(y - half);
+    drop(
+        m.play(
+            MotionSpec::new(
+                KeyframeTiming::new(DOT_TRIP_MS as f32)
+                    .easing(Easing::Linear)
+                    .infinite()
+                    .frame_rate(DOT_FRAMES),
+            )
+            .track(MotionChannel::TranslateX, trip_frames(&xs, phase))
+            .track(MotionChannel::TranslateY, trip_frames(&ys, phase)),
+        ),
+    );
     ring.bind_motion(&m)
 }
 

@@ -23,6 +23,7 @@ pub(crate) mod cells;
 pub mod check;
 pub mod compare;
 pub mod failures;
+pub(crate) mod metro;
 pub mod pipeline;
 pub mod quality;
 pub(crate) mod reference_send;

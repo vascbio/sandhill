@@ -9,6 +9,12 @@
 //!   changed genes runs again 1m 12s in, or while the quick count counts
 //!   sample 5 of 8, to picture the running indicators (nothing runs;
 //!   Juanjose, 2026-12-07, Q925–Q927);
+//! - `quick guided-pipeline running|stopped|failed|continued|unplaced`: the
+//!   same analysis while the full pipeline runs (nf-core/rnaseq on
+//!   lab-server), with its metro map as the drawings `run`, `failed` and
+//!   `resumed` show it (made up; `docs/design/metro-map-plan.md`, phase 1);
+//! - `quick guided-pipeline-file PATH`: the same page with a state a real
+//!   run's background program sent (its reply, as saved);
 //! - `quick guide [off]`: the Guide tab picked (or the Guide closed);
 //! - `quick pick NAME`: the table the card describes;
 //! - `quick open ITEM`: a fact opened (kind, gene, fc, padj, values,
@@ -205,6 +211,29 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }
         "guided-counting" => {
             let (quick, reads) = wb.in_window(guided_counting_session);
+            wb.guide.reads.set(reads);
+            wb.quick.set(Some(quick));
+            Ok(String::new())
+        }
+        "guided-pipeline-file" => {
+            // A state a real run's daemon sent (its reply as saved), shown
+            // on the made-up analysis's page.
+            let text = std::fs::read_to_string(rest.trim()).map_err(|e| e.to_string())?;
+            let reply: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+            let state: sandhill_proto::PipelineRunState =
+                serde_json::from_value(reply.get("result").cloned().unwrap_or(reply))
+                    .map_err(|e| e.to_string())?;
+            let continued = state.reused_steps > 0;
+            let (quick, mut reads) = wb.in_window(|| guided_pipeline_session("running"));
+            reads.pipeline.state = Some(state);
+            reads.pipeline.continued = continued;
+            wb.guide.reads.set(reads);
+            wb.quick.set(Some(quick));
+            Ok(String::new())
+        }
+        "guided-pipeline" => {
+            let kind = rest.trim().to_owned();
+            let (quick, reads) = wb.in_window(move || guided_pipeline_session(&kind));
             wb.guide.reads.set(reads);
             wb.quick.set(Some(quick));
             Ok(String::new())
@@ -679,5 +708,229 @@ pub fn guided_counting_session() -> (Quick, crate::quick::guided::reads::ReadsGu
         state: Some(state),
         ..Default::default()
     };
+    (quick, guide)
+}
+
+/// `quick guided-pipeline KIND`: the fibroblast analysis while the full
+/// pipeline runs, its metro map as drawn (made up, nothing runs).
+pub fn guided_pipeline_session(kind: &str) -> (Quick, crate::quick::guided::reads::ReadsGuide) {
+    use sandhill_proto::{
+        PipelineFailure, PipelineFailureKind, PipelineMap, PipelineRunState,
+        PipelineSampleProgress, PipelineSampleStage as Stage, PipelineSetupLine, PipelineSetupStep,
+        PipelineStage, PipelineStation, PipelineStationRoute as Route,
+        PipelineStationState as State, PipelineStepState, PipelineStudyRow, PipelineStudyStep,
+        PipelineUnplaced,
+    };
+    let (quick, mut guide) = guided_counting_session();
+    let running = matches!(kind, "running" | "continued" | "unplaced" | "");
+    // The route of a default run, as Sandhill's table has it.
+    const ROUTE: &[(&str, bool)] = &[
+        ("fastq_in", true),
+        ("cat_fastq", false),
+        ("fastqc_raw", true),
+        ("umi_tools_extract", false),
+        ("trimgalore", true),
+        ("fastqc_trimmed", false),
+        ("bbsplit", false),
+        ("ribodetector", false),
+        ("fastqc_filtered", false),
+        ("infer_strandedness", true),
+        ("star", true),
+        ("umi_tools_dedup", false),
+        ("salmon_quant", true),
+        ("tximport_ga", true),
+        ("summarized_exp_ga", true),
+        ("picard", true),
+        ("bedtools", true),
+        ("bedgraph", true),
+        ("stringtie", true),
+        ("rseqc", true),
+        ("preseq", false),
+        ("qualimap", true),
+        ("dupradar", true),
+        ("featurecounts", true),
+        ("deseq2_pca", true),
+        ("kraken2", false),
+        ("multiqc_final", true),
+        ("report_final", true),
+    ];
+    // Each station's done and running samples, as the drawing `run`.
+    let at = |id: &str| -> (u32, u32) {
+        match id {
+            "fastq_in" | "fastqc_raw" | "trimgalore" | "infer_strandedness" => (8, 0),
+            "star" => (5, 2),
+            "salmon_quant" => (4, 1),
+            "picard" => (3, 1),
+            "bedtools" | "stringtie" => (3, 0),
+            "bedgraph" | "rseqc" => (2, 1),
+            "qualimap" | "dupradar" | "featurecounts" => (2, 0),
+            _ => (0, 0),
+        }
+    };
+    let study = [
+        "tximport_ga",
+        "summarized_exp_ga",
+        "deseq2_pca",
+        "multiqc_final",
+        "report_final",
+    ];
+    let stations = ROUTE
+        .iter()
+        .map(|(id, stop)| {
+            let total = if study.contains(id) { 1 } else { 8 };
+            let (mut done, mut busy) = at(id);
+            if !running {
+                busy = 0;
+            }
+            let mut failed = Vec::new();
+            let mut reused = 0;
+            if kind == "failed" && *id == "star" {
+                failed.push("tgfb_3".to_owned());
+                busy = 0;
+            }
+            if kind == "continued" && done == total {
+                reused = done;
+            }
+            if kind == "continued" && *id == "star" {
+                done = 5;
+                reused = 4;
+            }
+            let state = if !*stop {
+                State::NotInRun
+            } else if !failed.is_empty() {
+                State::Failed
+            } else if busy > 0 {
+                State::Running
+            } else if done >= total && reused >= done {
+                State::Reused
+            } else if done >= total {
+                State::Done
+            } else if done > 0 {
+                State::PartDone
+            } else {
+                State::Waiting
+            };
+            PipelineStation {
+                id: (*id).into(),
+                route: if *stop { Route::Stop } else { Route::Pass },
+                state,
+                done,
+                total,
+                running: busy,
+                reused,
+                failed,
+                retrying: false,
+            }
+        })
+        .collect();
+    let map = PipelineMap {
+        pipeline: "nf-core/rnaseq".into(),
+        release: "3.28.0".into(),
+        commit: crate::quick::guided::reads::metro::RNASEQ.commit.clone(),
+        line: "star_salmon".into(),
+        stations,
+        unplaced: if kind == "unplaced" {
+            vec![PipelineUnplaced {
+                name: "SAMTOOLS_NEWSTEP".into(),
+                state: PipelineStepState::Running,
+            }]
+        } else {
+            Vec::new()
+        },
+    };
+    let stages = [
+        Stage::Done,
+        Stage::Done,
+        Stage::MeasuringQuality,
+        Stage::Counting,
+        Stage::MeasuringQuality,
+        Stage::Aligning,
+        if kind == "failed" {
+            Stage::Failed
+        } else {
+            Stage::Aligning
+        },
+        Stage::Waiting,
+    ];
+    let samples = FIBROBLASTS
+        .iter()
+        .zip(stages)
+        .map(|(name, stage)| PipelineSampleProgress {
+            name: (*name).into(),
+            stage,
+            retrying: false,
+            paired: true,
+            reads: (stage == Stage::Done).then_some(31_200_000),
+            percent_aligned: (stage == Stage::Done).then_some(91.4),
+            reused_steps: 0,
+            message: None,
+            atac: None,
+        })
+        .collect();
+    let done = PipelineStepState::Done;
+    let state = PipelineRunState {
+        stage: match kind {
+            "stopped" => PipelineStage::Stopped,
+            "failed" => PipelineStage::Failed,
+            _ => PipelineStage::Running,
+        },
+        terminal: Some("made-up-pipeline".into()),
+        terminal_running: running,
+        started_at: Some(1),
+        elapsed_seconds: 72 * 60,
+        estimated_remaining_seconds: running.then_some(100 * 60),
+        completed_samples: 2,
+        samples,
+        study: [
+            PipelineStudyStep::AddingUpCounts,
+            PipelineStudyStep::ComparingSamples,
+            PipelineStudyStep::MakingReport,
+        ]
+        .into_iter()
+        .map(|step| PipelineStudyRow {
+            step,
+            state: PipelineStepState::Waiting,
+        })
+        .collect(),
+        setup: vec![
+            PipelineSetupLine {
+                step: PipelineSetupStep::InstallingNextflow,
+                state: done,
+                bytes: None,
+                total_bytes: None,
+            },
+            PipelineSetupLine {
+                step: PipelineSetupStep::PreparingReference,
+                state: done,
+                bytes: None,
+                total_bytes: None,
+            },
+        ],
+        failures: if kind == "failed" {
+            vec![PipelineFailure {
+                kind: PipelineFailureKind::Memory,
+                sample: Some("tgfb_3".into()),
+                step: Some("STAR_ALIGN".into()),
+                tool: Some("STAR".into()),
+                message: "STAR ran out of memory aligning tgfb_3.".into(),
+                advice: String::new(),
+                actions: Vec::new(),
+                step_log: None,
+                file: None,
+                reason: None,
+                image: None,
+            }]
+        } else {
+            Vec::new()
+        },
+        can_continue: !running,
+        reused_steps: if kind == "continued" { 78 } else { 0 },
+        map: Some(map),
+        ..Default::default()
+    };
+    guide.state = None;
+    guide.way = Some(crate::quick::guided::reads::pipeline::Way::Pipeline);
+    guide.pipeline.state = Some(state);
+    guide.pipeline.continued = kind == "continued";
     (quick, guide)
 }
