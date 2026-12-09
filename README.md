@@ -1,10 +1,11 @@
 # Sandhill
 
 A fast, light editor for R and Python bioinformatics on Apple silicon Macs.
-Work in notebooks and scripts, follow a guided RNA-seq analysis, or use Claude
-Code and Codex with your live R and Python sessions. Open a project on
-your Mac or on a Linux server over SSH. Work on the server carries on when
-your Mac disconnects.
+Work in notebooks and scripts, follow a guided analysis of sequencing reads,
+microscope images, Western blots or qPCR plates, or use Claude Code and
+Codex with your live R and Python sessions. Open a project on your Mac or
+on a Linux server over SSH. Work on the server carries on when your Mac
+disconnects.
 
 > **Early preview.** Sandhill is at version 0.1.0. Expect rough edges.
 > [Report a problem](https://github.com/vascbio/sandhill/issues/new/choose)
@@ -33,6 +34,11 @@ server can keep working while your Mac is asleep or offline.
 variables, tables and plots you have in memory. They can run code in the
 same R and Python sessions you use.
 
+**Guides from the bench to the sequencer.** Guided analyses take you
+from your own files to figures and a report with your methods, one step
+at a time. They cover RNA-seq, ATAC-seq and ChIP-seq reads, microscope
+images, Western blots and RT-qPCR.
+
 ### Measured against Positron
 
 These measurements used the previous Sandhill interface and Positron on
@@ -49,42 +55,129 @@ Positron also runs on Windows and Linux and supports many VS Code extensions.
 
 ## Start an analysis
 
-Open **Start an Analysis** in Welcome and choose what you have. In an
-RNA-seq project, the **Guide** tab takes you through each step. It saves
-tables and plots in the project and can write a report with your methods.
-An AI account is optional.
+Sandhill opens on Welcome. Choose **Start an Analysis** and say what you
+have: an experiment you are planning, data from your own experiment, a
+table, a project folder or a study in GEO. For your own data, the
+**Guide** tab takes you through each step. It saves tables and figures in
+the project, shows which step is running and for how long, and writes a
+report with your methods. Sandhill asks before installing tools or
+downloading a reference. An AI account is optional.
 
-- **Bulk RNA-seq.** Start with a gene count table or count reads from
-  FASTQ files on your Mac or a connected Linux server. Sandhill uses Salmon
-  to make a gene count table. It asks before installing tools or downloading
-  a reference. The Guide uses the counts to check sample quality, find
-  genes that differ between groups, and look for enriched pathways.
+**Before sequencing.** Choose **An experiment I’m planning** for Bulk
+RNA-seq or ATAC-seq. **Experiment design** suggests how to prepare the
+samples and what to ask the sequencing facility for, each suggestion with
+its source, and writes the facility's sheet. When the reads arrive, the
+Guide compares them with the plan.
+
+**Sequencing**
+
+- **Bulk RNA-seq.** Start with a gene count table or with FASTQ files on
+  your Mac or a connected Linux server. The quick count uses Salmon. On a
+  server, the full pipeline, nf-core/rnaseq, also keeps the alignments. A
+  metro map on the run page shows each step as it runs. For the full
+  pipeline it opens in its own **Pipeline map** tab, where each station
+  shows its samples' state, time and log. The Guide uses the counts to
+  check sample quality, find genes that differ between groups, and look
+  for enriched pathways.
 - **Single-cell RNA-seq.** Start with filtered 10x data from Cell Ranger,
-  one output per sample. Choose R with Seurat and scop or Python with
-  OmicVerse. The Guide checks cell quality, finds clusters and marker genes,
-  and helps you name the clusters. It can compare conditions when you
-  have enough samples.
+  one output per sample, or count reads from a 10x Chromium 3′ library's
+  FASTQ files. Choose R with Seurat and scop or Python with OmicVerse. The
+  Guide checks cell quality, finds clusters and marker genes, and helps
+  you name the clusters. It can compare conditions when you have enough
+  samples.
+- **Bulk ATAC-seq.** Start with FASTQ files on a Linux server, where
+  nf-core/atacseq finds the peaks. The Guide then checks read quality,
+  finds regions that open or close between groups, names the genes near
+  them and looks for enriched pathways. **Motifs** finds the factors
+  whose DNA motifs mark the regions that changed most, and those more
+  common in the open regions than in the rest of the genome.
+- **ChIP-seq.** Start with FASTQ files for each sample and its input
+  control on a Linux server, where nf-core/chipseq finds the peaks. The
+  Guide finds peaks gained and lost between groups, and looks for motifs
+  when the antibody is for a transcription factor.
+- **The Signal tab.** In the ATAC-seq and ChIP-seq Guides, see the
+  coverage tracks with the genes below them, step through the changed
+  regions, save a view as a figure, and copy the tracks to your Mac.
+
+**Images, blots and qPCR**
+
+- **Immunofluorescence images.** Start with the microscope's own files
+  (Zeiss `.czi`, Leica `.lif`, Nikon `.nd2`, Olympus `.oir`, OME-TIFF or
+  TIFF). Sandhill shows them in its own image view and checks every
+  picture before anything is measured, correcting uneven light and
+  bleed-through. It finds the cells with InstanSeg, or Cellpose if you
+  ask, lets you check and fix them, and measures positive cells and
+  positive areas, including vessels. Regions can be drawn in QuPath and
+  brought back.
+- **Western blot.** Start with the imager's own pictures (Bio-Rad,
+  iBright, Amersham, Azure, LI-COR or a film scan). Sandhill finds the
+  lanes and bands, evens out the loading with total protein or a
+  housekeeping protein, and compares the groups. It cuts the blot for a
+  figure and keeps the uncropped blots that journals ask for.
+- **RT-qPCR.** Start with the machine's export (Bio-Rad CFX, Applied
+  Biosystems and QuantStudio, LightCycler, RDML or a plain table).
+  Sandhill checks the replicates, the blanks and the melt curves, checks
+  that the reference genes are steady, and works out the fold changes.
+  The report includes the MIQE checklist.
+
+**Tables**
+
 - **A study in GEO.** Enter the study's GSE number from the Gene Expression
   Omnibus. Sandhill looks for bulk counts or filtered 10x files it can use
   to set up the analysis.
 - **A table someone gave you.** Open it in **Explore a Table** to look
   through it and make plots. With gene counts and sample groups, you can
   also compare gene expression and look for enriched pathways.
+- **Your own measurements.** Choose **New Table…** in Explore a Table, or
+  **Other measurements** under Images, blots and qPCR, to type numbers
+  from any assay or paste them from Excel. **Compare Groups** picks the test
+  from how the experiment was done: two groups or more, two things varied,
+  the same subjects measured again, repeats inside each sample, or several
+  measures in one table. It says the answer in a sentence, draws every
+  value, and writes an R script and a methods paragraph. The image,
+  Western blot and RT-qPCR Guides compare their groups the same way, and
+  **Explore This Table** opens their numbers here.
+
+**Figures and the report**
+
+- **Figure options.** In the Bulk RNA-seq and ATAC-seq Guides,
+  **Options…** changes a figure's labels, text size, axes and title. One
+  set of colours serves the whole project, with a colour-blind safe
+  choice.
+- **Slides and scripts.** In the Bulk RNA-seq, ATAC-seq, ChIP-seq,
+  Western blot and RT-qPCR Guides, **Write the Report** also makes
+  PowerPoint slides of the figures the steps saved, a methods slide for
+  each step, and the R script behind each figure, ready for a paper or a
+  grant.
 
 ## What's in it
 
-- **Welcome.** **Start** has **Recent**, **Start an Analysis** and **R and
-  Python**. **Devices** lists this Mac and your servers. **Settings** has
-  **General**, **Agents**, **Resources and Storage** and **Trusted Folders**.
+- **Welcome.** Sandhill opens here. **Start** has **Recent**, **Start an
+  Analysis** and **R and Python**. **Devices** lists this Mac and your
+  servers. **Settings** has **General**, **Agents**, **Resources and
+  Storage** and **Trusted Folders**.
 - **Notebooks and scripts.** Run R and Python scripts, Jupyter notebooks
   (`.ipynb`), Quarto documents (`.qmd`) and R Markdown (`.Rmd`). Notebook
-  outputs appear under the cell and come back when you reopen the file.
-  Quarto and R Markdown keep them in a folder beside the document, such as
-  `.analysis.qmd.out/`.
-- **Familiar panes.** Use the Console, Variables, Plots, Help, Packages,
-  Files, Git, Jobs, Terminal and Viewer. The Data Explorer lets you sort,
-  filter and inspect column statistics in a live R or Python session.
-  The Viewer shows HTML widgets, Shiny apps and Quarto previews.
+  outputs appear under the cell. A Quarto or R Markdown document opens as
+  one page, exactly as the file is, with each chunk's results under it.
+  Outputs come back when you reopen the file. Quarto and R Markdown keep
+  them in a folder beside the document, such as `.analysis.qmd.out/`. In
+  R, completion offers templates whose blanks you fill in with Tab.
+- **Familiar panes.** The left column has Files, Variables, Git and
+  Packages. The middle has your documents, with the Console, Terminal and
+  Jobs below them. The right column has the AI, the Viewer and Help. The
+  Console shows how long a run has taken. The Data Explorer lets you sort,
+  filter, inspect column statistics and copy a block of cells in a live R
+  or Python session. The Viewer shows HTML widgets, Shiny apps and Quarto
+  previews.
+- **Plots.** A plot stays where it was drawn: under its Console run,
+  notebook cell or Quarto chunk, in the AI's reply, or in its Guide step.
+  Open it in the plot window to zoom in and save it as PNG, SVG, PDF or
+  TIFF, at any size or at a journal's column width.
+- **Cell map.** A Seurat object, AnnData or SingleCellExperiment in
+  Variables gets a map button. It opens the object's UMAP in a tab, drawn
+  by your Mac's graphics chip. Colour the cells by any column, zoom and
+  pan, and see the cell under the pointer. The map follows each run.
 - **Projects.** Open each analysis folder as a project in one shared
   window. Switch devices and projects in the title bar. Find pinned,
   running and recently opened projects under **Recent** in Welcome.
@@ -128,11 +221,12 @@ page shows what is ready and helps install what is missing.
 
 **What Sandhill connects to.** Sandhill sends no analytics, crash reports
 or update checks. It goes online only for what you ask. Sandhill uses SSH for servers. It can
-download packages, public studies from GEO and analysis references. It
-also loads images linked in documents, fetches skills you choose to install
-and reaches the connectors you add. When you use Claude Code or Codex,
-your messages and the data the agent reads can go to Anthropic or OpenAI
-under your account.
+download packages, public studies from GEO, analysis references, nf-core
+pipelines with their containers, and the tools that find cells in
+microscope images. It also loads images linked in documents, fetches
+skills you choose to install and reaches the connectors you add. When
+you use Claude Code or Codex, your messages and the data the agent reads
+can go to Anthropic or OpenAI under your account.
 
 ## Work on a server
 
@@ -148,6 +242,10 @@ SSH destination you use in Terminal. Then open a folder on the server.
   with R needs glibc, which Ubuntu provides.
 - **Your tools.** Sessions use the same search path as your login shell,
   so Sandhill can find conda and your other tools.
+- **Pipelines.** The nf-core pipelines need Apptainer, Singularity or
+  Docker on the server. Sandhill installs no container system. When the
+  server can't download a pipeline's reference or the tools for finding
+  cells, Sandhill can download them on your Mac and send them.
 - **After a dropped connection.** Choose **Connect** from the device menu
   in your project window. Work keeps running on the server, where
   Sandhill saves the session's output for when you return.
@@ -183,7 +281,8 @@ with running work, choose **Stop All and Quit**. Move the app to the Trash.
 
 ## Agents
 
-Open the AI pane from the toolbar or press ⌘I. Sandhill runs Claude Code
+The AI is the first tab in the right column. Show or hide that column
+with its button in the title bar or press ⌘I. Sandhill runs Claude Code
 and Codex in your project folder, on the Mac or server where the project
 lives. Install them and sign in with your own account under **Welcome →
 Settings → Agents**.
