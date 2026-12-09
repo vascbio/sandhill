@@ -1,0 +1,354 @@
+{
+ "about": "Known answers for phase 2 of docs/design/stats-graphs-plan.md (two things varied, the same subjects again), written before the engine. Each case's data is laid out as the app writes it.",
+ "cases": [
+  {
+   "id": "warpbreaks-main-effects",
+   "what": "two-way ANOVA of breaks by wool and tension, without the interplay; Tukey's on tension",
+   "source": "R's own datasets-Ex.Rout.save (warpbreaks: summary(fm1 <- aov(breaks ~ wool + tension)), TukeyHSD(fm1, \"tension\")) [K2], every digit printed by R 4.6.2",
+   "licence": "R's datasets package (part of R); looms, not living",
+   "rows": [
+    "A",
+    "B"
+   ],
+   "columns": [
+    "L",
+    "M",
+    "H"
+   ],
+   "row_name": "Wool",
+   "column_name": "Tension",
+   "cells": {
+    "A|L": [
+     26.0,
+     30.0,
+     54.0,
+     25.0,
+     70.0,
+     52.0,
+     51.0,
+     26.0,
+     67.0
+    ],
+    "A|M": [
+     18.0,
+     21.0,
+     29.0,
+     17.0,
+     12.0,
+     18.0,
+     35.0,
+     30.0,
+     36.0
+    ],
+    "A|H": [
+     36.0,
+     21.0,
+     24.0,
+     18.0,
+     10.0,
+     43.0,
+     28.0,
+     15.0,
+     26.0
+    ],
+    "B|L": [
+     27.0,
+     14.0,
+     29.0,
+     19.0,
+     29.0,
+     31.0,
+     41.0,
+     20.0,
+     44.0
+    ],
+    "B|M": [
+     42.0,
+     26.0,
+     19.0,
+     16.0,
+     39.0,
+     28.0,
+     21.0,
+     39.0,
+     29.0
+    ],
+    "B|H": [
+     20.0,
+     21.0,
+     24.0,
+     17.0,
+     13.0,
+     15.0,
+     15.0,
+     16.0,
+     28.0
+    ]
+   },
+   "design": {
+    "repeat_is": "sample",
+    "compare": "every pair",
+    "inside": "main",
+    "control": "L"
+   },
+   "anova": [
+    {
+     "term": "rows",
+     "F": 3.339,
+     "df1": 1,
+     "df2": 50,
+     "p": 0.07361,
+     "tol_F": 0.0005,
+     "tol_p": 5e-05
+    },
+    {
+     "term": "columns",
+     "F": 7.537,
+     "df1": 2,
+     "df2": 50,
+     "p": 0.00138,
+     "tol_F": 0.0005,
+     "tol_p": 5e-06
+    }
+   ],
+   "answers": [
+    {
+     "comparison": "M - L",
+     "estimate": -10.0,
+     "ci_low": -19.35342,
+     "ci_high": -0.6465793,
+     "p_adjusted": 0.0336262
+    },
+    {
+     "comparison": "H - L",
+     "estimate": -14.722222,
+     "ci_low": -24.07564,
+     "ci_high": -5.3688015,
+     "p_adjusted": 0.0011218
+    },
+    {
+     "comparison": "H - M",
+     "estimate": -4.722222,
+     "ci_low": -14.07564,
+     "ci_high": 4.6311985,
+     "p_adjusted": 0.447421
+    }
+   ],
+   "tolerance": {
+    "estimate": 1e-06,
+    "ci": 1e-05,
+    "p": 1e-07
+   }
+  },
+  {
+   "id": "warpbreaks-interplay",
+   "what": "two-way ANOVA with the interplay of wool and tension",
+   "source": "R 4.6.2's anova(lm(breaks ~ wool * tension, warpbreaks)), the answer R itself prints",
+   "licence": "R's datasets package (part of R); looms, not living",
+   "rows": [
+    "A",
+    "B"
+   ],
+   "columns": [
+    "L",
+    "M",
+    "H"
+   ],
+   "row_name": "Wool",
+   "column_name": "Tension",
+   "cells": {
+    "A|L": [
+     26.0,
+     30.0,
+     54.0,
+     25.0,
+     70.0,
+     52.0,
+     51.0,
+     26.0,
+     67.0
+    ],
+    "A|M": [
+     18.0,
+     21.0,
+     29.0,
+     17.0,
+     12.0,
+     18.0,
+     35.0,
+     30.0,
+     36.0
+    ],
+    "A|H": [
+     36.0,
+     21.0,
+     24.0,
+     18.0,
+     10.0,
+     43.0,
+     28.0,
+     15.0,
+     26.0
+    ],
+    "B|L": [
+     27.0,
+     14.0,
+     29.0,
+     19.0,
+     29.0,
+     31.0,
+     41.0,
+     20.0,
+     44.0
+    ],
+    "B|M": [
+     42.0,
+     26.0,
+     19.0,
+     16.0,
+     39.0,
+     28.0,
+     21.0,
+     39.0,
+     29.0
+    ],
+    "B|H": [
+     20.0,
+     21.0,
+     24.0,
+     17.0,
+     13.0,
+     15.0,
+     15.0,
+     16.0,
+     28.0
+    ]
+   },
+   "design": {
+    "repeat_is": "sample",
+    "compare": "control",
+    "inside": "rows",
+    "control": "L"
+   },
+   "anova": [
+    {
+     "term": "rows",
+     "F": 3.7653,
+     "df1": 1,
+     "df2": 48,
+     "p": 0.058213,
+     "tol_F": 5e-05,
+     "tol_p": 5e-08
+    },
+    {
+     "term": "columns",
+     "F": 8.498,
+     "df1": 2,
+     "df2": 48,
+     "p": 0.0006926,
+     "tol_F": 5e-05,
+     "tol_p": 5e-08
+    },
+    {
+     "term": "interplay",
+     "F": 4.1891,
+     "df1": 2,
+     "df2": 48,
+     "p": 0.0210442,
+     "tol_F": 5e-05,
+     "tol_p": 5e-08
+    }
+   ],
+   "answers": [],
+   "tolerance": {}
+  },
+  {
+   "id": "self-esteem",
+   "what": "the same 10 people at 3 times: ANOVA with the person as a block (repeated measures)",
+   "source": "Datanovia's lesson on repeated measures ANOVA in R [K7]; the data from datarium 0.2.0's selfesteem",
+   "licence": "datarium: GPL-2; 10 people",
+   "groups": [
+    "t1",
+    "t2",
+    "t3"
+   ],
+   "rows": [
+    [
+     "Person 1",
+     4.00502682557691,
+     5.18228617520674,
+     7.10783108765787
+    ],
+    [
+     "Person 2",
+     2.55812365956779,
+     6.91291524645931,
+     6.3084338519435
+    ],
+    [
+     "Person 3",
+     3.24424111994249,
+     4.44343356419163,
+     9.77841039343927
+    ],
+    [
+     "Person 4",
+     3.41953812412941,
+     4.71169619018798,
+     8.34712372026001
+    ],
+    [
+     "Person 5",
+     2.87124304712625,
+     3.9084286826334,
+     6.45728686601983
+    ],
+    [
+     "Person 6",
+     2.04586801267893,
+     5.3405486886065,
+     6.65322361788377
+    ],
+    [
+     "Person 7",
+     3.52599173827536,
+     5.5806949755317,
+     6.8401568358726
+    ],
+    [
+     "Person 8",
+     3.17942480898715,
+     4.37023376379545,
+     7.81862287781727
+    ],
+    [
+     "Person 9",
+     3.5079636349364,
+     4.39980775254609,
+     8.47122851528955
+    ],
+    [
+     "Person 10",
+     3.04379849559788,
+     4.48937567637393,
+     8.58109994437722
+    ]
+   ],
+   "design": {
+    "one_row_is": "experiment",
+    "compare": "control",
+    "control": "t1"
+   },
+   "overall": {
+    "F": 55.469,
+    "df1": 2,
+    "df2": 18,
+    "p": 2.01e-08,
+    "tol_F": 0.0005,
+    "tol_p": 5e-11
+   },
+   "answers": [],
+   "tolerance": {}
+  }
+ ]
+}
