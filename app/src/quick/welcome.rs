@@ -68,6 +68,53 @@ thread_local! {
     /// archive's counts files (`open_quick`'s `counts`).
     static PENDING_COUNTS: RefCell<HashMap<String, QuickArchiveCounts>> =
         RefCell::new(HashMap::new());
+    /// Sessions started by New Table… whose project hasn't typed its
+    /// first table yet.
+    static PENDING_NEW_TABLE: RefCell<std::collections::HashSet<String>> =
+        RefCell::new(std::collections::HashSet::new());
+}
+
+/// Whether `folder`'s session was started by New Table…, taken once.
+pub fn take_pending_new_table(folder: &str) -> bool {
+    PENDING_NEW_TABLE.with(|p| p.borrow_mut().remove(folder))
+}
+
+/// Welcome's New Table… (statistics phase 1, section 1's doors): a
+/// session with no table, opened in the main window, which types its
+/// first table as the session's own New Table… does.
+pub fn new_table(w: &Welcome) {
+    let e = w.explore;
+    if e.opening.get_untracked() {
+        return;
+    }
+    let Some(daemon) = w.daemon(LOCAL) else {
+        w.problem.set(Some(
+            "This Mac isn't connected yet. Try again in a moment.".into(),
+        ));
+        return;
+    };
+    w.clear_problem();
+    e.opening.set(true);
+    let generation = w.problem_generation();
+    let started = daemon.call::<String>(Call::QuickStart {
+        tables: Vec::new(),
+        new_table: true,
+    });
+    let w = w.clone();
+    e.task(async move {
+        let started = started.await;
+        e.opening.set(false);
+        match started {
+            Ok(folder) => {
+                let folder = std::fs::canonicalize(&folder)
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or(folder);
+                PENDING_NEW_TABLE.with(|p| p.borrow_mut().insert(folder.clone()));
+                crate::shell::open_project(LOCAL, &folder);
+            }
+            Err(err) => w.report(generation, format!("{err:#}")),
+        }
+    });
 }
 
 /// The counts waiting for `folder`'s session, taken once.
@@ -181,7 +228,10 @@ type Started = std::pin::Pin<
 >;
 
 fn futures_start(daemon: &crate::daemon::Daemon, tables: Vec<String>) -> Started {
-    let started = daemon.call::<String>(Call::QuickStart { tables });
+    let started = daemon.call::<String>(Call::QuickStart {
+        tables,
+        new_table: false,
+    });
     Box::pin(async move { started.await.map(|folder| (folder, None)) })
 }
 
@@ -240,7 +290,7 @@ pub fn page(w: &Welcome) -> AnyElement {
     let back = w.clone();
     let (title, line) = (
         "Explore a Table",
-        "Look at a table of results, counts or enrichment terms and make the usual plots, without setting up a project.",
+        "Look at a table of results, counts or enrichment terms and make the usual plots, or type your own measurements and compare groups, without setting up a project.",
     );
     let mut page = view()
         .w_full()
@@ -266,6 +316,13 @@ pub fn page(w: &Welcome) -> AnyElement {
                     "Dot and bar plots of the most significant terms.",
                 ),
             ],
+        ))
+        .child(widgets::settings_group(
+            "Compare Groups",
+            vec![offer_row(
+                "From your own measurements",
+                "Type or paste a small table with New Table…: Sandhill asks what one row is, picks the test, draws every value and writes the methods.",
+            )],
         ))
         .child(widgets::settings_group(
             "Find Changed Genes",
@@ -353,7 +410,7 @@ fn drop_area(w: &Welcome) -> AnyElement {
             .into_element();
         }
         let opening = e.opening.get();
-        let (drop, choose) = (w.clone(), w.clone());
+        let (drop, choose, new) = (w.clone(), w.clone(), w.clone());
         let hovered = signal(false);
         view()
             .w_full()
@@ -392,11 +449,22 @@ fn drop_area(w: &Welcome) -> AnyElement {
                 "CSV, TSV, text and Excel, including gzip, ZIP and TAR",
                 p.muted,
             ))
-            .child(widgets::enabled(
-                widgets::button("Choose a File…", None, Kind::Plain, Size::Row)
-                    .on_press(move || choose_tables(&choose)),
-                !opening,
-            ))
+            .child(
+                view()
+                    .flex_row()
+                    .gap(px(look::GAP_8))
+                    .child(widgets::enabled(
+                        widgets::button("Choose a File…", None, Kind::Plain, Size::Row)
+                            .on_press(move || choose_tables(&choose)),
+                        !opening,
+                    ))
+                    .child(widgets::enabled(
+                        widgets::button("New Table…", None, Kind::Plain, Size::Row)
+                            .test_id("explore-new-table")
+                            .on_press(move || new_table(&new)),
+                        !opening,
+                    )),
+            )
             .into_element()
     })
     .into_element()

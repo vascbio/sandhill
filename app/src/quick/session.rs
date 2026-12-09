@@ -376,6 +376,10 @@ impl Workbench {
                 }
                 quick.card_read = true;
             });
+            // A session Welcome's New Table… started types its first table.
+            if crate::quick::welcome::take_pending_new_table(&project) {
+                wb.quick_new_table();
+            }
             // A guided analysis's record, and where its linked inputs are.
             if let Some(analysis) = analysis {
                 let atac = analysis.as_ref().is_ok_and(no_r_yet);

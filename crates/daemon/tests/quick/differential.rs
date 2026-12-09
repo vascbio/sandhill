@@ -67,6 +67,7 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
                 .into_iter()
                 .map(|p| p.to_string_lossy().into_owned())
                 .collect(),
+            new_table: false,
         })
         .await
         .unwrap();

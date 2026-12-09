@@ -553,11 +553,15 @@ impl Daemon {
         self.state.root().join("explore")
     }
 
-    pub(super) async fn quick_start(&self, tables: Vec<String>) -> Result<Value> {
+    pub(super) async fn quick_start(&self, tables: Vec<String>, new_table: bool) -> Result<Value> {
         let journal = self.journal.clone();
         let explore = self.explore_dir();
         let made = blocking(move || {
-            let made = folder::start(&explore, &tables)?;
+            let made = if new_table && tables.is_empty() {
+                folder::start_empty(&explore)?
+            } else {
+                folder::start(&explore, &tables)?
+            };
             // Sandhill's own storage, holding only links to tables.
             projects::trust::trust(&journal, &explore.to_string_lossy())?;
             Ok(made)

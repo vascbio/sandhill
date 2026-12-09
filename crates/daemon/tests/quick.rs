@@ -85,6 +85,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
     let folder: String = client
         .call(Call::QuickStart {
             tables: vec![table.to_string_lossy().into_owned()],
+            new_table: false,
         })
         .await
         .unwrap();
@@ -515,6 +516,7 @@ async fn only_explore_tools_reach_the_registered_explore_window() {
     let folder: String = client
         .call(Call::QuickStart {
             tables: vec![source.to_string_lossy().into_owned()],
+            new_table: false,
         })
         .await
         .unwrap();

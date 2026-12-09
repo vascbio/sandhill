@@ -22,6 +22,7 @@ pub mod qpcr;
 pub mod reads;
 
 use std::path::Path;
+use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use sandhill_link::LOCAL;
@@ -982,8 +983,12 @@ pub fn page(w: &Welcome) -> AnyElement {
             Stage::Plan => plan::plan_page(page),
             Stage::Place if s.planning.get() => plan::place_page(w, page),
             Stage::Kind => {
-                let w = w.clone();
-                kinds(page, move |kind| w.analysis_choose_kind(kind))
+                let (w, other) = (w.clone(), w.clone());
+                // Other measurements opens Explore a Table (not when
+                // planning an experiment, which is for sequencing).
+                let other = (!s.planning.get_untracked())
+                    .then(|| Rc::new(move || other.show_page(Page::Explore)) as Rc<dyn Fn()>);
+                kinds(page, move |kind| w.analysis_choose_kind(kind), other)
             }
             Stage::Method => method_page(page),
             Stage::Language => language(w, page),
@@ -1012,7 +1017,11 @@ pub fn page(w: &Welcome) -> AnyElement {
 pub const SEQUENCING: &str = "Sequencing";
 pub const BENCH: &str = "Images, blots and qPCR";
 
-fn kinds(mut page: View, choose: impl Fn(GuidedKind) + Clone + 'static) -> View {
+fn kinds(
+    mut page: View,
+    choose: impl Fn(GuidedKind) + Clone + 'static,
+    other: Option<Rc<dyn Fn()>>,
+) -> View {
     let s = setup();
     page = page.child(heading("What kind of data?"));
     page = page.child(dynamic(move || {
@@ -1052,6 +1061,16 @@ fn kinds(mut page: View, choose: impl Fn(GuidedKind) + Clone + 'static) -> View 
         for &(kind, id, description) in rows {
             let choose = choose.clone();
             list = list.child(choice(id, kind.label(), description, move || choose(kind)));
+        }
+        // A measurement with no Guide of its own: Explore a Table's New
+        // Table… (statistics plan, section 1).
+        if bench && let Some(other) = other.clone() {
+            list = list.child(choice(
+                "analysis-other-measurements",
+                "Other measurements",
+                "Numbers from any assay, typed or pasted: compare groups and draw every value.",
+                move || other(),
+            ));
         }
         list
     }));
@@ -1129,7 +1148,7 @@ fn question(w: &Welcome, page: View) -> View {
         .child(choice(
             "analysis-a-table",
             "A table someone gave me",
-            "Results, counts or enrichment terms: look at it and make the usual plots.",
+            "A table of numbers: someone’s results, or my own measurements.",
             explore_a_table(w),
         ));
     page.child(choice(
@@ -1682,7 +1701,7 @@ mod tests {
     fn AtacKind() -> impl IntoElement {
         let s = setup();
         view()
-            .child(kinds(view(), move |kind| s.choose_kind(kind)))
+            .child(kinds(view(), move |kind| s.choose_kind(kind), None))
             .child(dynamic(move || {
                 text(format!(
                     "{:?} · {:?} · FASTQ {}",

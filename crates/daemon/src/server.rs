@@ -406,7 +406,7 @@ impl Daemon {
                 self.quick_install_agent(kind, command).await?
             }
             Call::QuickAddIpykernel { prefix } => self.quick_add_ipykernel(prefix).await?,
-            Call::QuickStart { tables } => self.quick_start(tables).await?,
+            Call::QuickStart { tables, new_table } => self.quick_start(tables, new_table).await?,
             Call::QuickKeep {
                 project,
                 parent,

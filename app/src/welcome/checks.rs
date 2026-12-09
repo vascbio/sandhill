@@ -71,6 +71,7 @@
 //!   Otherwise none presses Install,
 //!   Run, Remove, Finish It, Undo It or Open Terminal Here;
 //! - `explore-choose`: Explore a Table's Choose Tables… (after `pick`);
+//! - `explore-new-table`: Explore a Table's New Table… (statistics phase 1);
 //! - `analysis-…`: Start an Analysis's choices (`start_analysis::check`),
 //!   with "Work in R or Python?" (`analysis-language r|python`,
 //!   `analysis-compare`) and `analysis-state`;
@@ -335,6 +336,10 @@ pub async fn run(line: &str) -> Result<String, String> {
         "resources-select" => w.resources.toggle_category(arg),
         "resources-ask" => w.resources.ask(&w, arg)?,
         "resources-cancel" => w.resources.cancel_question(),
+        "explore-new-table" => {
+            w.show_page(Page::from_name("explore").ok_or("no Explore a Table page")?);
+            crate::quick::welcome::new_table(&w);
+        }
         "explore-choose" => {
             w.show_page(Page::from_name("explore").ok_or("no Explore a Table page")?);
             crate::quick::welcome::choose_tables(&w);

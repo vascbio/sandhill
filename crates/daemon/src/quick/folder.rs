@@ -50,6 +50,33 @@ pub fn start(explore: &Path, tables: &[String]) -> Result<PathBuf> {
     Ok(folder)
 }
 
+/// A session with no table yet, for Welcome's New Table…: the app types
+/// the first one into it as the session's own New Table… does.
+pub fn start_empty(explore: &Path) -> Result<PathBuf> {
+    fs::create_dir_all(explore).context("cannot make Sandhill's explore folder")?;
+    prune(explore);
+    let folder = explore.join(uuid::Uuid::new_v4().simple().to_string());
+    let made = (|| {
+        fs::create_dir(&folder)?;
+        fs::create_dir(folder.join("results"))?;
+        fs::create_dir(folder.join(".sandhill"))?;
+        save_card(
+            &folder,
+            &QuickCard {
+                scratch: true,
+                ..QuickCard::default()
+            },
+        )
+    })();
+    match made {
+        Ok(()) => Ok(folder),
+        Err(err) => {
+            let _ = fs::remove_dir_all(&folder);
+            Err(err)
+        }
+    }
+}
+
 pub(crate) fn open_archives(
     explore: &Path,
     folder: Option<PathBuf>,
@@ -526,6 +553,20 @@ mod tests {
             fs::read_link(kept.join(&names[0])).unwrap(),
             Path::new(&more)
         );
+    }
+
+    /// Welcome's New Table… starts a session with no table yet, which the
+    /// app then types its first into.
+    #[test]
+    fn a_session_for_a_new_table_starts_with_no_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = start_empty(&dir.path().join("explore")).unwrap();
+        let card = card(&session).unwrap();
+        assert!(card.scratch);
+        assert!(card.tables.is_empty());
+        assert!(session.join("results").is_dir());
+        // An ordinary start still wants a table.
+        assert!(start(&dir.path().join("explore"), &[]).is_err());
     }
 
     /// A table typed after the session was kept, and a script saved, reach

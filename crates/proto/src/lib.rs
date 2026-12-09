@@ -1382,9 +1382,12 @@ pub enum Call {
     /// Starts an Explore a Table session in Sandhill's own storage, with
     /// links to `tables` (absolute paths), which stay where they are.
     /// Nothing is made beside the tables (Juanjose, 2026-11-19). Returns the
-    /// session folder's path.
+    /// session folder's path. With `new_table` it may start with no table,
+    /// for Welcome's New Table… (statistics phase 1), which types one.
     QuickStart {
         tables: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        new_table: bool,
     },
     /// Keeps a session the user agreed to keep: makes `parent/name` with
     /// links to the tables and copies of the results, `steps.R` and the
