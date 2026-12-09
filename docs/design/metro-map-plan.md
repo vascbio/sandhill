@@ -1,0 +1,805 @@
+# A metro map of the pipeline as the run's progress
+
+Written on 2026-12-09 for Juanjose. Status: **waiting for Juanjose's
+answers** (Q1090–Q1096, at the end). Nothing is built; this plan changed
+no app or daemon code.
+
+Drawings, light and dark, in [`ui/metro-map/`](ui/metro-map/):
+`drawings.html` (every mockup at its real size; `build.py` makes it), the
+pictures `run`, `run-wide`, `failed`, `resumed`, `tab`, `atac`, `states`,
+`picture` and `narrow`, each as `-light.png` and `-dark.png`, and the page
+for Juanjose, [`metro-map-page.html`](ui/metro-map/metro-map-page.html)
+(Chinese, with a map whose dots move). Every run in them is made up: a
+human Bulk RNA-seq analysis of lung fibroblasts, control and TGF-β, four
+samples each, and a human Bulk ATAC-seq analysis of LNCaP cells, Vehicle
+and R1881.
+
+**Read** marks what was read on 2026-12-09, on the web or in Sandhill's
+code (sources at the end). Nothing here was run: no pipeline, no Nextflow,
+no build. Sizes and times not marked read are **estimates** until phase 0
+measures them.
+
+## What Juanjose asked
+
+> 能否用下面的动图显示分析进度
+
+Can Sandhill show an analysis's progress with nf-core's animated metro
+map, `docs/images/nf-core-rnaseq_metro_map_animated.svg` of
+nf-core/rnaseq? He then asked for a plan (Q1081).
+
+**Words used below.**
+- **Metro map:** nf-core's picture of a pipeline as an underground map.
+  Each tool is a **station**; each way through the pipeline (STAR then
+  Salmon, HISAT2, Salmon alone…) is a coloured **line**; the stations sit
+  in boxes named **sections** (Pre-processing, Genome alignment…).
+- **Route:** the line a run takes. Sandhill's Bulk RNA-seq runs take one:
+  STAR then Salmon, nf-core's default.
+- **Step** (Nextflow says *process*): one tool run by the pipeline. A step
+  runs once for each sample, or once for the whole study. One such run is
+  a **task**.
+- **Full name:** a step's name with the path to it, as Nextflow prints it:
+  `NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:STAR_ALIGN`.
+- **Manifest:** a list written inside the map's file that says where each
+  station is and which steps belong to it.
+- **nf-metro:** the program nf-core's map was drawn with.
+- **Pin:** the exact release of a pipeline that Sandhill runs
+  (nf-core/rnaseq 3.28.0).
+- **Daemon:** Sandhill's background program (`sandhilld`). It runs where
+  the analysis is: on the server for a pipeline.
+
+## In short
+
+1. **Yes, and nf-core's file was made for it.** The map carries a list of
+   its 43 stations with their places and the steps that belong to each,
+   and the tool that drew it documents that list for programs "that
+   already own the task state", which is Sandhill's case (**read**).
+   Sandhill already records every task's full name and state on the
+   server; it only never sends them to the window (section 1).
+2. **The map goes on the run page, between the top line and the rows, and
+   opens large in its own tab.** The rows stay: they hold each sample's
+   state and numbers (section 2, drawings `run`, `tab`).
+3. **Sandhill draws the map itself** from nf-core's stations and lines,
+   in its own colours, and does not show nf-core's picture. That is what
+   lets the routes a run doesn't take go grey, the map read in Light and
+   Dark, the names stay readable when it is small, and a station answer
+   a click (section 5, drawing `picture` for the other way).
+4. **A station fills as its samples finish; a dot travels into each
+   station that is working now.** Grey for the routes and steps this run
+   doesn't use, red with a ring for a failure, paler green for steps
+   kept from an earlier run (section 3, drawing `states`).
+5. **The moving dot needs Juanjose's yes:** the settled motion rule says
+   nothing loops but the working spinner (question Q1092).
+6. **nf-core's list covers the tools it pictures, not every step.** Of
+   the 179 steps the pinned release can run, 67 match a station and 112
+   don't (reference preparation, sorting and indexing, small helper
+   steps). Sandhill adds its own short table for those, and a check that
+   fails when the pin moves and a step is left without a place
+   (section 6).
+7. **Only nf-core/rnaseq ships such a map.** nf-core/atacseq and
+   nf-core/chipseq ship a grey picture drawn by hand with no list in it,
+   and nf-core/cutandrun ships no metro map (**read**). I recommend
+   Sandhill writes the three maps itself with nf-core's own tool, so one
+   piece of drawing code serves every pipeline (section 7, drawing
+   `atac`).
+8. **Built in phases, Bulk RNA-seq first,** phase 0 a measured trial
+   (section 10).
+
+---
+
+## 1. What exists today
+
+### nf-core's file (**read**, checked)
+
+The coordinator's findings hold, with four additions.
+
+- **The file.** `docs/images/nf-core-rnaseq_metro_map_animated.svg` is in
+  nf-core/rnaseq at the pinned commit
+  (`f24c6c0e9469d04975d87c3a8bf9020800978782`, release 3.28.0): 248 KB,
+  2,028 by 708 units. The release's `nextflow.config` names it as the
+  pipeline's diagram (`manifest.diagram`), added by nf-core's PR 1915
+  "wire up process names for nf-metro serve live-progress tracking".
+- **The manifest.** A JSON block in `<metadata id="diagram-manifest">`:
+  43 stations (`nodes`), each with its centre, width, height, label,
+  section and lines; 6 lines (`groups`); 5 sections (`regions`); and
+  patterns on 39 stations, matched without regard to case against the
+  step's full name (`"match": {"target": "fqProcessName", "type":
+  "regex", "flags": "i"}`). The four stations without patterns are the
+  file marks at the ends (the FASTQ files and the three reports).
+- **Its own animation** is CSS: 27 dots that loop along the lines for
+  ever, unrelated to any run. Its colours are CSS `light-dark()` pairs
+  behind `var()` names.
+- **Addition 1: the tool.** The map is made by **nf-metro**
+  (`seqeralabs/nf-metro`, MIT, Copyright (c) 2025 Jonathan Manning;
+  newest release 3.3.0 of 2026-12-03; a Python program, 3.11 or later).
+  It lays a map out from a short text file (`assets/metro_map.mmd` in the
+  release: the stations, the lines between them and the steps of each
+  station) and writes the SVG. The pinned release's pictures say
+  "created with nf-metro v2.1.0".
+- **Addition 2: the manifest is a documented, stable format.** nf-metro's
+  "Data manifest" page calls it stable since its version 1.0, says
+  readers must ignore fields they don't know, and names Sandhill's case:
+  "A consumer that already owns authoritative task state, such as a
+  platform that tracks a run's tasks directly, needs only layer 1: the
+  manifest and this state vocabulary. It needs neither the weblog server
+  nor the plugin." The same page defines the states (`pending`, `queued`,
+  `running`, `done`, `failed`), their order when several hold (failed,
+  then running, queued, done, pending), and a count of tasks done out of
+  tasks seen.
+- **Addition 3: the manifest has no lines.** It lists the stations, not
+  what joins them. The lines are the SVG's 197 `<path>` pieces (straight
+  runs and simple curves: only `M`, `L` and `Q`), each tagged with its
+  line (`data-line-id`). Each piece starts and ends at a station or at a
+  section's edge, so the pieces can be joined into the stretch from one
+  station to the next; the drawings in this plan are made that way.
+- **Addition 4: nf-core's own live view isn't for Sandhill.** nf-metro
+  has `nf-metro serve`: a small web server that Nextflow posts its events
+  to (`-with-weblog`), and a web page that lights the stations up. It
+  would mean a Python program and an open port on the server, a web view
+  in Sandhill, and a second record of the run beside Sandhill's own. It
+  has no state for a step reused from an earlier run.
+
+### What Sandhill knows about a run (**read**)
+
+- **Every task's full name and state, on the server.** The pipeline's
+  worker reads Nextflow's plain log lines and its trace file and writes
+  each as an event into the analysis's progress file
+  (`.sandhill/pipeline/progress.tsv`): a step handed out (`Submitted
+  process > NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:STAR_ALIGN (KO_2)`), a step
+  reused (`Cached process > …`), a retry, and each finished row of the
+  trace (COMPLETED, CACHED, FAILED, ABORTED) with its sample, its
+  attempt, its time and its work folder
+  (`crates/daemon/src/quick/reads/pipeline/events.rs`: `read_log_line`,
+  `TraceReader`, `read_progress`). So for each task the daemon holds
+  `process` (the full name), `tag` (the sample), and one of Running,
+  Completed, Cached, Failed, Aborted, with `retried`.
+- **"Waiting" is the absence of a task.** Nextflow writes nothing for a
+  step that hasn't been handed out, so a waiting station is one with no
+  task yet. Nextflow also doesn't say "queued" apart from "running" in
+  those lines; Sandhill treats handed out as running, as today.
+- **The window gets only the folded rows.** The daemon folds the tasks
+  into what the page shows (`state.rs`): a stage for each sample
+  (Checking, Trimming, Aligning, Counting, Measuring quality…), the
+  study's three or four rows and the setting-up lines, sent as
+  `PipelineRunState` (`crates/proto/src/pipeline.rs`). No step name or
+  station reaches the app. **The map needs one new list in that
+  message**: each station's state and counts.
+- **The state is rebuilt from the progress file** on every ask, so the
+  page is right after a reconnect, an app restart or a daemon restart.
+  The map gets the same for free.
+- **One record for each pinned pipeline**
+  (`crates/daemon/src/quick/reads/pipeline/nf_core.rs`): nf-core/rnaseq
+  3.28.0 and nf-core/atacseq 2.2.0dev here, and nf-core/chipseq 2.2.0dev
+  in the ChIP-seq phase being built now. Each has its step table
+  (`classify`), which says which row a step belongs to. The map's table
+  sits beside it.
+- **Pipelines run on servers only.** The full pipeline and Find the peaks
+  need an Intel or AMD Linux server (`needs_linux`); on this Mac, Count
+  the reads is the quick count, Sandhill's own script with fastp and
+  Salmon, with no Nextflow and no nf-core map.
+
+### The run page today (**read**)
+
+`app/src/quick/guided/reads/pipeline/view.rs`, `running`: the title, the
+explanation, the top line ("2 of 8 samples done · 2 aligning · 1h 12m so
+far · about 1h 40m left") with the thin bar of the samples done, the
+setting-up lines while they matter or the reference's line, then the
+rows: one for each sample and the study's. The footer has the spinner,
+the line, Show Log and Stop. All of it is settled
+(`docs/decisions/window.md`; Q925–Q927 in
+`docs/design/done/running-indicator-plan.md`).
+
+### What nsh can draw (**read**)
+
+- **`svg`**: a still picture of an SVG file or text, drawn through resvg
+  (the spinner is one, turned by a Rotate motion). resvg plays no CSS
+  animation and no `offset-path`, so nf-core's dots would not move. I
+  did not try whether resvg accepts the file's `light-dark()` colours;
+  nf-metro's own notes say some readers "abort outright" on them and
+  offer `--mode light`, `--mode dark` and `--no-chrome-css` for those.
+- **`canvas`**: Sandhill's own drawing, with the web canvas's operations:
+  lines, curves, rounded boxes, text, clipping, dashes, and
+  `stroke_svg`, which strokes an SVG path's text as it is. It tells
+  whether a point is on a shape (`path_contains`, `stroke_contains`), so
+  a station can be clicked. Its numbers can be animated values, which
+  the canvas follows natively. The Signal tab and the microscope image
+  view are drawn this way.
+
+---
+
+## 2. Where the map sits
+
+**On the run page, and large in its own tab** (question Q1090).
+
+**On the page** (drawings `run`, `run-wide`):
+
+- Under the top line, its bar and the setting-up or reference line, and
+  above the rows. A heading "Map" with a chevron folds it away; Sandhill
+  remembers the choice.
+- As wide as the column, up to 1,100 points. At 1512 with the AI shown
+  that is 800 points wide and 262 high; with the AI hidden, 1,100 by 361.
+- A line under the map: the legend (Done, Running, Waiting, and Reused or
+  Failed when the run has them, Not in this run), the pipeline and the
+  route ("nf-core/rnaseq 3.28.0 · STAR and Salmon"), and Open the Map.
+- **It replaces nothing.** The top line and its bar (Q927), the rows and
+  the footer stay as settled. The rows hold what the map can't: each
+  sample's own state, its read pairs and share aligned, and a failure's
+  reason. They are also the map in words for VoiceOver.
+- **While setting up** (installing Nextflow, the genome download, waiting
+  for or building the index) the setting-up lines say what is happening,
+  as today; the map shows from the moment Nextflow starts, all waiting.
+- **Stopped or failed** (drawing `failed`): the map stays, under the
+  failure's lines, with the failed station red.
+- **Finished:** the page shows what the run made, as today, and no map; a
+  "Show the Map" line opens the tab with the finished run.
+
+**In its own tab** (drawing `tab`): a tab "Pipeline map" beside the
+Guide, as the Signal tab is. Every station's name, Sandhill's legend in
+the bottom-left corner where nf-core's own sits, − + and Fit, drag to
+move. The top line's words stand in its bar. Under the map, the same
+rows.
+
+**How it fits Q925–Q927.**
+- The **one working spinner** stays where it is: the step list, the
+  footer, a running row. No spinner is drawn on the map.
+- The **step list's line and time** and the **footer** don't change.
+- The **thin bar** stays the page's count of samples done. The map is not
+  a second bar: it never shows a percentage, only which stations have
+  work done, working or waiting.
+- New motion: the travelling dot (section 3, question Q1092).
+
+## 3. Each station's look
+
+Drawing `states` shows each, enlarged. Sandhill's colours for states are
+used as everywhere: ok green for done, the busy colour for working now,
+red for failed, grey for not yet.
+
+| State | When | Look |
+| --- | --- | --- |
+| Waiting | on this run's route, no task yet | hollow, grey outline; the line into it faint |
+| Running | a task of it is running now | busy-colour outline; inside, a green fill as high as the share of samples done; **a dot travels along the stretch of line that leads into it** |
+| Part done | some samples done, none running here now | green outline, the same fill |
+| Done | every sample's task finished | filled green; the line into it solid |
+| Reused | every task was kept from an earlier run | filled paler green |
+| Failed | a task failed for good (not one being tried again) | filled red, a red ring around it, its name always shown, in red |
+| Not in this run | a station of another route, or one this run's settings skip | faint grey outline; its line grey |
+
+- **The fill is the count.** A station stands for one task per sample, so
+  STAR with 5 of 8 samples done is five-eighths full. Its name carries
+  the count while it is part done: "STAR 5/8". A station of the whole
+  study (tximport, MultiQC) is empty or full.
+- **A sample being tried again** (out of memory, nf-core's retry) counts
+  as running; the station's popup says "Trying again with more memory",
+  the rows' words.
+- **Failed wins**, then running, then part done, done, waiting, the order
+  nf-metro's page gives.
+- **This run's line** keeps nf-core's colour for it (green for STAR and
+  Salmon). It is faint where nothing has finished yet and solid behind
+  finished work.
+- **The routes this run doesn't take** (HISAT2, Bowtie2, RSEM, the two
+  pseudo-aligners) are thin grey lines, their stations faint outlines,
+  their sections dashed boxes. They are not in nf-core's colours: on a
+  progress map colour means this run.
+- **Steps on this run's line that its settings skip.** nf-core's map
+  draws every station of a line, used or not. With nf-core's defaults,
+  which Sandhill runs, these are skipped (**read** in the release's
+  `nextflow.config`): UMI-tools Extract and Dedup (`with_umi = false`),
+  fastp (`trimmer = 'trimgalore'`), BBSplit (`skip_bbsplit = true`),
+  SortMeRNA, RiboDetector and Bowtie2 (`remove_ribo_rna = false`), the
+  two FastQC stations after them, Preseq (`skip_preseq = true`), and
+  Kraken2 and Sylph (`contaminant_screening = null`). The line passes
+  through them in colour; the station itself is drawn as "Not in this
+  run". Where the line splits around skipped stations, one branch stays
+  in colour and the others go grey.
+- **The stopped run**: nothing travels; a station that was running shows
+  as part done or waiting.
+
+**The dot.** One dot for each running station, on the stretch from the
+station before it on this run's route, taking 1.6 seconds and starting
+again, all on the one clock the spinners use. At most as many dots as
+stations working at once: 6 in the drawing, rarely more than 10. It is
+drawn on its own thin layer above the map, so the map itself is not drawn
+again for each frame.
+
+**Clicking a station** (drawing `tab`, question Q1095):
+- The pointer over it shows its name and count in the settled hover box:
+  "STAR · 5 of 8 done · 2 running".
+- A click opens a popup at the station: its name, one plain line on what
+  it does ("Aligns each sample's reads to the genome"), then a row for
+  each sample: its state and time, and **Log**, which opens that task's
+  own log in the Viewer, the file Show the Step's Log opens today. A
+  waiting sample has no Log. After the work folder is deleted the popup
+  says the steps' logs went with it.
+- Escape or a click elsewhere closes it. On the page and in the tab
+  alike.
+
+## 4. Reduce Motion, Light and Dark, small windows
+
+- **Reduce Motion.** No dot moves. A running station keeps its outline
+  and its fill, and its dot stands still part of the way along its
+  stretch, as the spinner stands still. Nothing else on the map moves in
+  any case.
+- **Light and Dark.** Sandhill draws the map with its own palette
+  (`look::palette`): the panel behind, the hairline for the sections,
+  the text and muted colours for names, ok, busy and err for states.
+  The lines' colours get a Light and a Dark value each, as the Signal
+  tab's group colours have. nf-core's `light-dark()` colours aren't
+  used.
+- **Colour-blind readers.** No state is told by colour alone: waiting is
+  hollow, done is full, running has the dot and a different outline,
+  failed has the ring and its name. The lines of a map with two (ATAC-seq)
+  differ in place as well as colour.
+- **Names when the map is small.** At 800 points a station is 24 points
+  from the next, so not every name fits at the small text size
+  (`look::small()`). Names are placed in order: failed stations, then
+  running, part done, done, waiting; a name that would cover one already
+  placed is left out, and the pointer still gives it. Stations that
+  aren't in this run are named only in the tab. Stations are never
+  drawn smaller than 6 by 8 points.
+- **Small windows** (drawing `narrow`). When the column leaves the map
+  under 640 points, the page shows one line instead, "The map needs a
+  wider window to be read here." with Open the Map, and keeps its rows.
+  The tab can always be scrolled and zoomed.
+- **Text size.** The names follow General's Interface size, as all text
+  does; the map's shapes follow the column's width.
+
+## 5. How the map is drawn
+
+**Recommended: Sandhill draws the whole map on nsh's canvas, from data
+made from nf-core's file** (question Q1091).
+
+- **A small converter, run when a pin moves, not in the app.** It reads
+  the release's SVG and its `metro_map.mmd` and writes one compact file
+  for Sandhill: the stations with their places and sizes, the pieces of
+  line with their line and the two stations they join, the sections, the
+  names and where they stand, and each station's steps. The app and the
+  daemon carry that file; they never read an SVG and never run a regular
+  expression engine for it. nf-core's patterns all have one shape (the
+  pipeline's prefix, anything, then a fixed ending), so the converter
+  writes each as its prefix and ending and stops if one is of another
+  shape. The file names the pipeline, its release and its commit.
+- **The app draws it**: the sections, the grey routes, this run's lines,
+  the stations by state, the names, and the dots on their own layer.
+  `stroke_svg` strokes nf-core's path text as it is.
+- **What is left out**: nf-core's logo and its legend (the lines' names
+  matter less when only one is in colour). The legend line names the
+  pipeline and release, so the source is said.
+
+**The other way: nf-core's picture, with marks on top** (drawing
+`picture`). The release ships the map as a light and a dark PNG; Sandhill
+would show the one for the appearance and draw a ring on each station
+from the manifest's places.
+- For: about a third of the work; it is nf-core's map to the pixel, with
+  its logo.
+- Against, all visible in the drawing:
+  - Every route stays in full colour, so the run's own route doesn't
+    stand out, and a ring is the only sign of state.
+  - Its text is part of the picture: at 800 points the names are 5 points
+    high, and they can't follow the Interface size.
+  - The steps this run skips look the same as the ones it runs.
+  - A picture has no stretch of line to send a dot along; the dot would
+    need the SVG's paths anyway.
+  - Sandhill's own maps for the other pipelines (section 7) would need
+    pictures made in two appearances each.
+
+**Why not nf-core's SVG as a still picture under Sandhill's marks.** The
+same as the picture, plus the open question of its `light-dark()`
+colours in resvg. Phase 0 tries it once, to know.
+
+## 6. Which steps belong to which station
+
+### What I found (**read**; the release's source, not a run)
+
+I listed every step the pinned release can run by reading its source
+(`main.nf`, the workflows and subworkflows and what each includes and
+calls, all routes and all switches at once), then tried nf-core's 39
+stations' patterns on the list.
+
+- **179 steps; 67 match a station; 112 match none.**
+- **The 112 are of three kinds:**
+  - 39 prepare the reference (`PREPARE_GENOME_REFERENCES:…` and
+    `PREPARE_GENOME_INDICES:…`: unpacking, the STAR and Salmon indexes,
+    the filtered annotation).
+  - 46 are sorting, indexing and counting an alignment after an
+    aligner, after Picard or after UMI-tools
+    (`…:ALIGN_STAR:BAM_SORT_STATS_SAMTOOLS:SAMTOOLS_SORT`…).
+  - The other 27 are helpers beside a pictured tool: the file check
+    (`FQ_LINT`), the small sample taken to tell the strandedness
+    (`FQ_SUBSAMPLE`, its `SALMON_INDEX`), `UCSC_BEDCLIP` before
+    bedGraphToBigWig, `SAMTOOLS_SORT_QUALIMAP` before Qualimap,
+    `CUSTOM_TX2GENE` before tximport, `CUSTOM_MULTIQCCUSTOMBIOTYPE`
+    after featureCounts, `STRINGTIE_MERGE`, `BRACKEN`, `RUSTQC`,
+    `SAMPLE_CHECK_FAILED`.
+- **One step matches three stations**: MultiQC
+  (`…:MULTIQC_RNASEQ:MULTIQC`), which the map draws once for each family
+  of routes. nf-metro's page leaves that to the reader: "How to resolve
+  that is a consumer-side policy decision".
+- **One pattern matches no step** (`ALIGN_BOWTIE2:BOWTIE2_ALIGN_PE`, on a
+  route Sandhill doesn't run).
+- The reading takes no switch into account, so it lists a few steps that
+  can't happen together. It is a list of every name that can appear, not
+  of what one run does.
+
+**A possible gap in today's rows, found on the way** (to check apart from
+this plan): the pinned source names two steps that Sandhill's step table
+for the rows (`state.rs`, `classify`) and its tests don't:
+`SAMTOOLS_SORT_QUALIMAP` (once per sample, on the default route) and
+`SE_GENE_UNIFIED` / `SE_TRANSCRIPT_UNIFIED` (the study's
+SummarizedExperiment step, under its new name). I read this in the
+source only; no run was looked at.
+
+### Sandhill's table
+
+Beside each pipeline's record, a short table written by hand and
+reviewed, in the map file's own terms:
+
+1. **The route**: which line this run takes (`star_salmon`), and for
+   each of its stations whether the run **stops** there or **passes**
+   (the settings skip it). Where a line splits, which branch the run
+   takes.
+2. **Helper steps**: each joins the station it serves. Sorting and
+   indexing after STAR count with STAR; `UCSC_BEDCLIP` with
+   bedGraphToBigWig; `SAMTOOLS_SORT_QUALIMAP` with Qualimap;
+   `FQ_SUBSAMPLE` with Infer Strand.; `CUSTOM_TX2GENE` with tximport;
+   the file check lights the FASTQ mark at the line's start. A station is
+   done when its helpers are done too.
+3. **A step on several stations** goes to the one on this run's route
+   (MultiQC to the last station of the STAR and Salmon line).
+4. **Reference preparation** has no station on nf-core's map. It stays
+   where it is today: the setting-up lines above the map ("Preparing the
+   reference", "Building the STAR index", with the download's size).
+   Question Q1094 offers a station for it instead.
+
+### The check
+
+- **A recorded list for each pin**: `tests/fixtures/pipeline/` gets, for
+  each pinned release, every step name it can run (made by the same
+  reading as above, a script kept with the converter) and the names one
+  real default run had (from the trace file of a real run on the lab
+  server, human data; phase 0 records it). Both name the commit they
+  were made from.
+- **A test that fails when a pin moves**: the lists' commit must be the
+  pin's; every recorded name must have exactly one place (a station, or
+  reference preparation); every station the route stops at must have at
+  least one name of the real run; no pattern of a station on Sandhill's
+  route may match nothing. Moving a pin without making the lists again
+  fails the test, and making them again shows every new or renamed
+  step.
+- **A property test** (the rule of `docs/design/property-tests-plan.md`):
+  for any mix of tasks and states, a station's state follows the order
+  above, its done count never passes its total, and a name outside the
+  table changes no station.
+- **A step with no place at run time** (a later Sandhill with an older
+  list, a setting nobody foresaw) never breaks the page: the rows count
+  it as today, the map leaves it out, and a muted line under the map
+  says "1 step isn't on the map: NAME · running". The daemon's rule for
+  unknown steps reports it in test builds.
+
+### How the states travel
+
+- The daemon folds the tasks into stations (the table above) and adds to
+  `PipelineRunState` an optional list: for each station its id, its
+  state, tasks done, tasks seen, tasks reused, and the samples failed;
+  with the map's pipeline and commit. About 2 KB for 43 stations.
+- The app joins it to its own copy of the map by station id, and draws
+  the map only when the commit is its own; otherwise it shows the rows
+  alone. An older daemon sends no list: rows alone.
+- The popup's per-sample rows and each task's log path come from a
+  second ask, made when a station is clicked.
+
+## 7. The other pipelines
+
+**Read:** at their pinned commits nf-core/atacseq (`73155d2b…`) and
+nf-core/chipseq (`fa365ecb…`) ship `docs/images/…_metro_map_grey.svg`
+and `.png`: drawn by hand in Inkscape (1.2.1), with no manifest, no
+`.mmd` file and no step names; the picture is marked CC0. Their `dev`
+branches have nothing newer. nf-core/cutandrun ships no metro map, only
+`cutandrun-flow-diagram-v3.0.png`.
+
+**nf-metro** (**read**): MIT; its input is a short text file of stations
+and lines, with `%%metro process:` lines that give each station its
+steps; its output carries the same manifest for any map; it can check a
+map against a pipeline's own graph (`nf-metro check-mapping --dag`,
+from `nextflow … -preview -with-dag`). It can turn Nextflow's graph into
+a first draft, with the warning that "for complex pipelines such as
+those in nf-core, it is unlikely to produce a good diagram, and you need
+to hand-write or heavily edit" the file.
+
+**Three ways** (question Q1093):
+
+- **A. Only where nf-core ships one.** Bulk RNA-seq gets the map; Find
+  the peaks and the ChIP-seq, CUT&RUN and CUT&Tag runs keep their rows
+  until nf-core draws theirs. Nothing says when that will be.
+- **B (recommended). Sandhill writes the missing maps for nf-metro.** One
+  `.mmd` file for each of nf-core/atacseq, nf-core/chipseq and
+  nf-core/cutandrun, written from the pipeline's own steps and Sandhill's
+  step table, following the order of nf-core's grey picture where there
+  is one, and laid out by nf-metro. The result goes through the same
+  converter and the same drawing code as nf-core's own. Each file is a
+  day or two of writing and checking. They could be offered to nf-core
+  afterwards, if Juanjose wants.
+  - nf-metro runs **only when a map is made or a pin moves**, by the
+    developer, on the lab server in the container nf-metro publishes or
+    in the checks on GitHub; never in Sandhill, never on a user's
+    machine, and nothing is installed on this Mac. Its version is
+    written in the map file.
+  - Drawing `atac` shows how a Find the peaks run would look. That map
+    is placed by hand in the drawings' script, not laid out by nf-metro:
+    the samples' line in green and the groups' line (merged replicates)
+    in blue, the three aligners Sandhill doesn't use in grey.
+- **C. Sandhill places every map by hand** in its own format, without
+  nf-metro. No outside tool at all, but placing 20 to 40 stations and
+  their curves by hand is the slow part, and each map would look a
+  little different from nf-core's.
+
+**Later pipelines** (single-cell with nf-core/scrnaseq, should it come)
+follow the same rule: nf-core's map when the release ships one with a
+manifest, Sandhill's own `.mmd` when not.
+
+## 8. Servers, this Mac, and runs continued
+
+- **On a server.** Every nf-core run. The daemon there folds the
+  progress file into stations with each ask for the state, as it folds
+  the rows. One message, about 2 KB more.
+- **Connection lost.** The page keeps its last state under the settled
+  notice, and the dots stop: nothing is known to be running. On
+  reconnect the state is read again and the map is right at once, with
+  no replay.
+- **On this Mac.** No nf-core pipeline runs here, so there is no nf-core
+  map to show. The quick count keeps its rows and its bar. Question
+  Q1096 offers a small map of Sandhill's own for it (fastp, Salmon,
+  tximport, MultiQC); I don't recommend it now.
+- **A run continued** (Continue Counting, Nextflow's `-resume`; drawing
+  `resumed`). Nextflow prints "Cached process" for every task it keeps,
+  in the first minute. Those stations turn to Reused (paler green) at
+  once, the failed station becomes waiting and then running, and the
+  sub-line says "Continued: 78 finished steps were reused." as today. A
+  station with some tasks reused and some run now is drawn as done or
+  part done; its popup says which samples were reused. The failed mark
+  of the attempt before is gone, as the rows' is: the progress file
+  starts each attempt afresh.
+- **Before Nextflow's first line** (the first 30 to 60 seconds): every
+  station waiting, and the top line says the pipeline is starting.
+
+## 9. The licence and the notice
+
+- **nf-core/rnaseq is MIT** ("Copyright (c) The nf-core/rnaseq team";
+  **read** in the release's `LICENSE`). Today Sandhill ships nothing of
+  it: Nextflow fetches it (`docs/decisions/licences.md`, 2026-11-27).
+  With this plan Sandhill **ships a file made from two of its files**
+  (`docs/images/nf-core-rnaseq_metro_map_animated.svg` and
+  `assets/metro_map.mmd`): the stations' places, the lines' paths, the
+  names and the step patterns. MIT asks that its copyright and
+  permission notice go with copies and "substantial portions". So:
+  - `notices/nf-core-rnaseq-MIT.txt`, added to the app's notices by
+    `notices/make.sh` (as `libdeflate-MIT.txt` is);
+  - a `NOTICE` beside the map file in the daemon's assets: the source,
+    the release and commit, the two files, and what was changed
+    (converted; the logo and the legend left out; colours, marks and
+    text are Sandhill's);
+  - a new dated line in `docs/decisions/licences.md`, replacing "Sandhill
+    ships none of them" for the map.
+- **nf-core's name and logo are not shipped or drawn.** The legend names
+  the pipeline in words, as the page's explanation already does.
+- **nf-metro is MIT** (Copyright (c) 2025 Jonathan Manning). It is a tool
+  used to make maps, never shipped. The `NOTICE` credits it and names
+  the version that laid each map out.
+- **Sandhill's own `.mmd` files** (section 7, B) are Sandhill's, under
+  its licence. They copy no file of nf-core/atacseq, nf-core/chipseq or
+  nf-core/cutandrun; tool names and their order are facts.
+- **The drawings folder** already holds nf-core's two pictures, made
+  smaller, and map data in `drawings.html`; its `NOTICE` carries the MIT
+  text.
+
+## 10. Phases, each with its check
+
+**Phase 0: a measured trial** (no change to what people see).
+- The converter, run on the pinned rnaseq map; the map file.
+- The two recorded lists: every step of the pin, and the steps of one
+  real default run on the lab server (human data, an analysis already
+  counted there).
+- The map drawn on nsh's canvas in the check aid, from the recorded run
+  replayed, in Light and Dark at 800, 1,100 and 1,500 points.
+- **Checks:** the drawn map beside nf-core's own picture, station by
+  station (every station and stretch within a point of its place); the
+  route's stop and pass table against the real run's names (the
+  defaults read in section 3 are confirmed or corrected); every name of
+  the real run has a place; a page with eight dots moving for ten
+  minutes costs under 2% of one core and leaves the rest of the window
+  at 60 frames a second, and nothing is drawn while the window is
+  hidden; nf-core's SVG through nsh's `svg`, tried once, with what it
+  does with the colours written down.
+- If the canvas can't do it at that cost, the plan comes back to
+  Juanjose with the numbers before anything else is built.
+
+**Phase 1: the map on the Bulk RNA-seq run page.**
+- The daemon's station list in the state; the table; the test that
+  fails when the pin moves; the property test.
+- The page: the map, its legend line, the fold, running, stopped,
+  failed and continued, Reduce Motion, the narrow window's line.
+- The notices and `docs/decisions/` (window, look, licences).
+- **Checks:** the tests; pictures from the check aid of each state in
+  Light and Dark; one real run on the lab server watched from start to
+  end, with a stop and a Continue Counting (human data, only if Juanjose
+  asks for the run).
+
+**Phase 2: the tab and the stations' popup.**
+- Open the Map, the tab with zoom and drag, the hover box, the popup
+  with each sample's state, time and Log; Show the Map on a finished
+  run.
+- **Checks:** screen tests for the click, the popup's rows and a log
+  opening; the tab at 1512 and 2560.
+
+**Phase 3: Find the peaks (Bulk ATAC-seq).**
+- Sandhill's `.mmd` for nf-core/atacseq, laid out by nf-metro and checked
+  with `check-mapping` against the pipeline's own graph; its table (two
+  lines: the samples and the groups); its lists and tests.
+- **Checks:** as phase 1, on one real ATAC-seq run (human data).
+
+**Phase 4: ChIP-seq, CUT&RUN and CUT&Tag,** each when its Guide's phase
+is built (`docs/design/chip-cut-plan.md`), the same way.
+
+## 11. What this changes in settled decisions
+
+Each would be written, dated, in its file once Juanjose has answered.
+
+- `docs/decisions/look.md`, Motion: "nothing loops but a working
+  spinner" gains the map's dot, on the spinner's clock and still under
+  Reduce Motion (Q1092), or stays as it is.
+- `docs/decisions/window.md`, the full pipeline's page "While it runs":
+  the map between the setting-up lines and the rows, its fold and its
+  tab (Q1090). The top line, the bar, the rows and the footer are
+  unchanged.
+- `docs/decisions/licences.md`: the map file made from nf-core/rnaseq's
+  files, with its notice (section 9).
+
+## 12. Questions for Juanjose
+
+Each has the choice I recommend first, and why. A note with any answer
+is welcome.
+
+### Q1090. Where does the map go?
+
+- **A (recommended): on the run page, above the rows, and large in its
+  own tab.** You see it without doing anything, and one click makes it
+  big enough to read every name. The rows stay, with each sample's
+  numbers. Drawings `run`, `run-wide`, `tab`.
+- **B: only in its own tab.** The run page stays as it is today, with a
+  Show the Map button. Nothing new on the page, but you have to ask for
+  the map each time.
+- **C: on the run page instead of the rows.** More room for the map, but
+  the page loses each sample's state, its read pairs and share aligned,
+  and a failure's reason, which the map can't show.
+
+### Q1091. Who draws the map?
+
+- **A (recommended): Sandhill draws it, from nf-core's stations and
+  lines.** The routes your run doesn't take go grey, names stay
+  readable when the map is small, it follows Light and Dark, and a
+  station can be clicked. It looks like nf-core's map in Sandhill's
+  colours, without nf-core's logo. More work. Drawing `run`.
+- **B: nf-core's own picture, with a ring on each station.** Exactly
+  nf-core's map, logo and all, for about a third of the work. But every
+  route stays in full colour, the names are tiny at the page's size,
+  skipped steps look like used ones, and no dot can travel. Drawing
+  `picture`.
+
+### Q1092. May a dot travel on the map?
+
+The settled rule (2026-11-26) is that nothing in Sandhill loops except
+the working spinner. A travelling dot is a second thing that loops.
+
+- **A (recommended): yes, one dot into each station that is working
+  now.** It is what the picture you sent does, and it is the clearest
+  sign of where the work is. The dots move on the spinners' clock and
+  stand still with Reduce Motion. The rule gains this one exception.
+- **B: no moving dot.** A running station has the busy colour's outline
+  only, and the spinner stays in the rows. The rule stays as it is, and
+  the map is a still picture that changes as steps finish.
+- **C: dots on every line all the time,** as nf-core's own animation.
+  I don't recommend it: it would move whether or not anything is
+  running.
+
+### Q1093. The pipelines nf-core has drawn no such map for
+
+nf-core/atacseq and nf-core/chipseq ship only a grey picture drawn by
+hand; nf-core/cutandrun ships none.
+
+- **A (recommended): Sandhill writes their maps with nf-core's own
+  tool** (nf-metro), a day or two each, so Find the peaks and the
+  ChIP-seq and CUT&RUN runs get the same map, drawn by the same code.
+  The tool is used only when a map is made, never inside Sandhill.
+  Drawing `atac`.
+- **B: only where nf-core ships one.** Bulk RNA-seq alone has a map
+  until nf-core draws the others; nobody knows when.
+- **C: Sandhill places each map by hand,** with no outside tool. Slower
+  to make, and each would look a little different.
+
+### Q1094. The steps nf-core's map doesn't show
+
+nf-core's map shows the tools, not the preparation of the reference
+(unpacking, building the STAR index) or small helper steps.
+
+- **A (recommended): helpers join the station they serve; the reference
+  stays in the setting-up lines above the map,** as today. The map stays
+  nf-core's map, and "Building the STAR index" keeps its own line with
+  its time.
+- **B: add a "Reference" station of Sandhill's own at the start of the
+  line.** Everything is on the map, but the map is no longer just
+  nf-core's, and a first station that takes an hour once and nothing
+  afterwards reads oddly.
+- **C: show only what nf-core's list names.** Simplest, but a station
+  would look done while its sorting and indexing still run.
+
+### Q1095. What does a click on a station do?
+
+- **A (recommended): a small popup at the station** with each sample's
+  state and time, and Log for that sample's step. The answer is where
+  you clicked. Drawing `tab`.
+- **B: it scrolls to the rows** and marks the samples at that station.
+  Less to build, but the rows don't say which step of "Measuring
+  quality" a sample is in, and there is no way to a log.
+- **C: nothing; the pointer over a station shows its name and count
+  only.**
+
+### Q1096. The quick count on this Mac
+
+The quick count is Sandhill's own short script, not an nf-core pipeline,
+so nf-core has no map of it.
+
+- **A (recommended): no map for the quick count.** It has four steps a
+  sample, and its rows and bar already say them.
+- **B: a small map of Sandhill's own** (fastp, Salmon, tximport,
+  MultiQC), so both ways of counting look alike. A day's work, for
+  little new information.
+
+## Drawings
+
+In `docs/design/ui/metro-map/`, each as `-light.png` and `-dark.png`, at
+Interface size 14, Glass off:
+
+- `run`: Count the reads while nf-core/rnaseq runs, at 1512 with the AI
+  shown (the map 800 points wide).
+- `run-wide`: the same with the AI hidden (the map 1,100 points wide).
+- `failed`: the run stopped, STAR failed for one sample.
+- `resumed`: after Continue Counting: the steps kept from the run before.
+- `tab`: the map in its own tab at 1512, STAR clicked.
+- `atac`: Find the peaks with a map placed by hand for the drawing.
+- `states`: each station's look, enlarged.
+- `picture`: nf-core's own picture with rings on it (Q1091's B).
+- `narrow`: the line shown when the map has under 640 points of room.
+
+`drawings.html` is their source; open it with `#run-light` (or any
+drawing's name and `-light` or `-dark`) to see one alone. `live-map.html`
+is the map alone with dots that move. `build.py` makes both from
+nf-core's SVG, which is not kept in the repository: download it from the
+pinned commit and pass its path (the script prints whether it is the
+pinned file, by its SHA-256). `NOTICE` carries nf-core/rnaseq's licence.
+
+## Sources
+
+Read on the web on 2026-12-09:
+
+- nf-core/rnaseq at commit `f24c6c0e9469d04975d87c3a8bf9020800978782`
+  (release 3.28.0): `docs/images/nf-core-rnaseq_metro_map_animated.svg`
+  and the folder's list, `assets/metro_map.mmd`, `docs/dev/metro_map.md`,
+  `nextflow.config`, `CHANGELOG.md`, `LICENSE`, and `main.nf`,
+  `workflows/` and `subworkflows/` for the steps' names.
+  <https://github.com/nf-core/rnaseq/tree/f24c6c0e9469d04975d87c3a8bf9020800978782>
+- nf-metro: its `README.md`, `LICENSE`, `docs/manifest.md`,
+  `docs/live.mdx`, `docs/nextflow.mdx`, `docs/light-dark.mdx` and its
+  release list, on the `main` branch.
+  <https://github.com/seqeralabs/nf-metro>
+- nf-core/atacseq at `73155d2b59d37f521e3f00228d559031d2e7847f` and its
+  `dev` branch; nf-core/chipseq at
+  `fa365ecb616c651435211a39d9c4815468e9021f` (its `dev` branch's head);
+  nf-core/cutandrun's `master` and `dev` branches: the lists of
+  `docs/images/`, and nf-core/atacseq's grey map.
+
+Read in Sandhill: `crates/daemon/src/quick/reads/pipeline/` (`events.rs`,
+`state.rs`, `nf_core.rs`, `atac.rs`, the pins in
+`crates/daemon/assets/quick/`), `crates/proto/src/pipeline.rs`,
+`app/src/quick/guided/reads/pipeline/` (`view.rs`, `words.rs`),
+`app/src/look.rs` and `app/src/look/motion.rs`, nsh-core 0.8.1's canvas
+and `svg`, `docs/decisions/` (look, window, licences),
+`docs/design/done/running-indicator-plan.md`, and the ChIP-seq phase's
+pipeline record in its own worktree (read only).

@@ -142,6 +142,10 @@ like PR and CI.
   2026-12-08 and approved by Juanjose the same day (Q1065–Q1078, every
   recommendation); built in phases, phase 0 a measured trial. Drawings in
   `docs/design/ui/stats-graphs/`.
+- `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
+  run's progress, from nf-core's own map, on the run page and in a tab;
+  written on 2026-12-09, waiting for Juanjose's answers (Q1090–Q1096).
+  Drawings in `docs/design/ui/metro-map/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>地铁线路图：用 nf-core 的图显示流程跑到哪了</title>
+<style>
+  /* The page's own bits; the kit paints the rest. Each drawing is a
+     picture of the mockup in drawings.html, one for each theme. The
+     moving map is the mockup itself (build.py puts it in). */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  .tw { overflow-x: auto; }
+{{CSS}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">{{SYMBOLS}}</svg>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 待批准的计划</span>
+    <h1>地铁线路图：用 nf-core 的图显示流程跑到哪了</h1>
+    <p class="gx-lede">你问：“能否用下面的动图显示分析进度。” 能，而且 nf-core 这张图本来就为这个留了数据。下面是它在 Sandhill 里的样子、我的建议，和 7 个要你定的问题。还没有写任何程序。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">建议：<b>Sandhill 自己画</b></span>
+      <span class="gx-chip">先做 <b>Bulk RNA-seq</b></span>
+      <span class="gx-chip"><b>5</b> 个阶段，先做测量</span>
+      <span class="gx-chip"><b>7</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>建议：</b>图放在运行页面上（顶上那行字和样本表格之间），点一下可以放大到单独的标签页；图由 Sandhill 自己画，用 nf-core 图里的车站位置和线路；这次运行不走的线路变灰；车站随样本完成一格一格填满；正在跑的车站有一个小圆点沿着线开进去。</div>
+
+  <p>几个词。<b>车站</b>：流程里的一个工具（STAR、Salmon……）。<b>线路</b>：走完流程的一种走法，Sandhill 的 Bulk RNA-seq 只走一条：先 STAR 再 Salmon，nf-core 的默认走法。<b>步骤</b>：流程运行的一个工具，每个样本跑一次，或者整个研究跑一次。<b>nf-metro</b>：nf-core 画这张图用的程序。</p>
+
+  <h2>1. 会动的样子</h2>
+  <p>这是按建议画出来的图（示意数据：人的肺成纤维细胞，对照和 TGF-β 各 4 个样本，8 个里做完了 2 个）。绿色是这次运行走的线路，灰色是不走的线路和默认设置跳过的步骤。圆点只在正在跑的那一段上走。</p>
+  <gx-wide><figure class="gx-figure"><div class="gx-frame">{{LIVE_MAP}}</div>
+    <figcaption>车站里的绿色有多高，就是做完了几分之几的样本。线路和车站位置来自 nf-core/rnaseq 3.28.0 自己的图。</figcaption></figure></gx-wide>
+
+  <h2>2. 图放在哪</h2>
+  <gx-wide><div class="gx-options" style="--gx-option-min:340px">
+    <section data-question="Q1090" data-choice="page-and-tab">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 运行页面上，表格上面；还能放大到单独的标签页</h3>
+      <p class="how">不用做任何事就能看到；点“Open the Map”放大，每个车站的名字都看得清。样本表格留着，里面有每个样本的读数和比对率。</p>
+      <figure class="gx-figure shot"><img class="dk" src="run-dark.png" alt="运行页面上的图，深色"><img class="lt" src="run-light.png" alt="运行页面上的图，浅色"></figure>
+    </section>
+    <section data-question="Q1090" data-choice="tab-only">
+      <h3>B. 只在单独的标签页里</h3>
+      <p class="how">运行页面和现在一样，多一个“Show the Map”按钮。页面上没有新东西，但每次都要自己点开。</p>
+      <figure class="gx-figure shot"><img class="dk" src="tab-dark.png" alt="单独的标签页，深色"><img class="lt" src="tab-light.png" alt="单独的标签页，浅色"></figure>
+    </section>
+    <section data-question="Q1090" data-choice="replace-rows">
+      <h3>C. 在运行页面上，取代样本表格</h3>
+      <p class="how">图可以更大，但页面上就没有每个样本的状态、读数、比对率和失败原因了，这些图上显示不了。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1090" title="地铁图放在哪？">
+    <p>三种位置只能选一种。A 里的标签页就是 B 的那一张图。</p>
+    <gx-choice value="page-and-tab" recommended>A. 运行页面上，还能放大到标签页<small>一眼能看到，要细看再放大；表格不动。</small></gx-choice>
+    <gx-choice value="tab-only">B. 只在单独的标签页里</gx-choice>
+    <gx-choice value="replace-rows">C. 取代样本表格</gx-choice>
+  </gx-question>
+
+  <h2>3. 谁来画这张图</h2>
+  <gx-wide><div class="gx-options" style="--gx-option-min:340px">
+    <section data-question="Q1091" data-choice="sandhill-draws">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. Sandhill 自己画，用 nf-core 的车站和线路</h3>
+      <p class="how">不走的线路变灰，图小的时候名字仍然看得清，跟着浅色深色变，车站可以点。样子是 nf-core 的图换成 Sandhill 的颜色，不带 nf-core 的标志。工作量更大。</p>
+      <figure class="gx-figure shot"><img class="dk" src="run-wide-dark.png" alt="Sandhill 自己画的图，深色"><img class="lt" src="run-wide-light.png" alt="Sandhill 自己画的图，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>样子</small><b>Sandhill 的</b></div><div class="gx-stat"><small>工作量</small><b>较大</b></div></div>
+    </section>
+    <section data-question="Q1091" data-choice="nf-core-picture">
+      <h3>B. 用 nf-core 自己的图片，在车站上画圈</h3>
+      <p class="how">和 nf-core 的图一模一样，连标志都在，工作量约三分之一。但六条线路全是彩色，页面上名字只有 5 点高，跳过的步骤和用到的步骤看起来一样，圆点也没有线可走。</p>
+      <figure class="gx-figure shot"><img class="dk" src="picture-dark.png" alt="nf-core 的图片加圈，深色"><img class="lt" src="picture-light.png" alt="nf-core 的图片加圈，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>样子</small><b>nf-core 的</b></div><div class="gx-stat"><small>工作量</small><b>约三分之一</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1091" title="谁来画这张图？">
+    <p>两种画法只能选一种。</p>
+    <gx-choice value="sandhill-draws" recommended>A. Sandhill 自己画<small>灰掉不走的线路、名字清楚、可以点。</small></gx-choice>
+    <gx-choice value="nf-core-picture">B. nf-core 的图片加圈</gx-choice>
+  </gx-question>
+
+  <h2>4. 圆点能不能动</h2>
+  <p>已经定下的规矩（2026-11-26）是：Sandhill 里除了“正在工作”的转圈，没有别的东西循环地动。会走的圆点是第二样循环动的东西，所以要你点头。</p>
+  <div class="gx-options">
+    <section data-question="Q1092" data-choice="dot-on-running">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 可以：每个正在跑的车站有一个圆点开进去</h3>
+      <p class="how">就是你发来的那张动图的做法，也最清楚地说明工作在哪。圆点和转圈用同一个节拍；打开 Mac 的“减弱动态效果”时圆点停住不动。规矩加这一条例外。上面第 1 节就是这个样子。</p>
+    </section>
+    <section data-question="Q1092" data-choice="no-dot">
+      <h3>B. 不要会动的圆点</h3>
+      <p class="how">正在跑的车站只有青色的边，转圈留在表格里。规矩不变，图是一张静止的图，步骤做完时才变。</p>
+    </section>
+    <section data-question="Q1092" data-choice="dots-everywhere">
+      <h3>C. 像 nf-core 原图那样，所有线路上一直有圆点</h3>
+      <p class="how">不建议：不管有没有东西在跑它都在动，看不出进度。</p>
+    </section>
+  </div>
+  <gx-question tag="Q1092" title="图上的圆点能不能动？">
+    <p>三种只能选一种。</p>
+    <gx-choice value="dot-on-running" recommended>A. 可以，只在正在跑的那一段<small>规矩加一条例外。</small></gx-choice>
+    <gx-choice value="no-dot">B. 不要会动的圆点</gx-choice>
+    <gx-choice value="dots-everywhere">C. 所有线路上一直有圆点</gx-choice>
+  </gx-question>
+
+  <h2>5. 每个车站的样子</h2>
+  <figure class="gx-figure shot"><img class="dk" src="states-dark.png" alt="车站的各种状态，深色"><img class="lt" src="states-light.png" alt="车站的各种状态，浅色"></figure>
+  <ul class="pts">
+    <li><b>Waiting（等待）</b>：空心。<b>Running（正在跑）</b>：青色的边，里面的绿色是做完的样本占多少，有圆点开进来。<b>Done（做完）</b>：全绿。</li>
+    <li><b>Reused（沿用）</b>：上一次运行留下、这次没有重跑的步骤，绿色浅一些。<b>Failed（失败）</b>：红色加一圈红环，名字一直显示。</li>
+    <li><b>Not in this run（这次不走）</b>：别的线路，和默认设置跳过的步骤（UMI-tools、fastp、BBSplit、去核糖体 RNA 的三个工具、Preseq、Kraken2 和 Sylph），都是灰色。</li>
+    <li>不只靠颜色区分：空心、填满、圆点、红环各不相同，色觉不同的人也能分清。</li>
+  </ul>
+  <div class="gx-grid" style="--gx-grid-min:340px">
+    <div class="gx-card"><h3>有一个样本失败</h3><figure class="gx-figure shot"><img class="dk" src="failed-dark.png" alt="STAR 失败，深色"><img class="lt" src="failed-light.png" alt="STAR 失败，浅色"></figure><p class="how">STAR 在一个样本上内存不够，流程停了：这个车站变红。</p></div>
+    <div class="gx-card"><h3>按 Continue Counting 接着跑</h3><figure class="gx-figure shot"><img class="dk" src="resumed-dark.png" alt="接着跑，深色"><img class="lt" src="resumed-light.png" alt="接着跑，浅色"></figure><p class="how">上次做完的步骤一开始就显示为沿用，只有 STAR 为那一个样本重跑。</p></div>
+  </div>
+
+  <h2>6. nf-core 没有画这种图的流程</h2>
+  <p>只有 nf-core/rnaseq 带这种有数据的图。nf-core/atacseq 和 nf-core/chipseq 只有一张手画的灰色图，里面没有数据；nf-core/cutandrun 没有地铁图。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:340px">
+    <section data-question="Q1093" data-choice="write-with-nf-metro">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. Sandhill 用 nf-core 的工具（nf-metro）自己写这几张图</h3>
+      <p class="how">每张一两天。Find the peaks、ChIP-seq、CUT&amp;RUN 都有同样的图，用同一套画图程序。这个工具只在做图的时候用，不装进 Sandhill。下面是 ATAC-seq 的样子（这张示意图是手摆的）。</p>
+      <figure class="gx-figure shot"><img class="dk" src="atac-dark.png" alt="ATAC-seq 的图，深色"><img class="lt" src="atac-light.png" alt="ATAC-seq 的图，浅色"></figure>
+    </section>
+    <section data-question="Q1093" data-choice="only-nf-core">
+      <h3>B. 只在 nf-core 带图的流程里显示</h3>
+      <p class="how">只有 Bulk RNA-seq 有图，其他流程等 nf-core 画，不知道要等多久。</p>
+    </section>
+    <section data-question="Q1093" data-choice="by-hand">
+      <h3>C. Sandhill 手工摆每一张图</h3>
+      <p class="how">完全不用外面的工具，但更慢，每张图的样子也会和 nf-core 的略有不同。</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1093" title="nf-core 没画图的流程（ATAC-seq、ChIP-seq、CUT&RUN）怎么办？">
+    <p>三种只能选一种。</p>
+    <gx-choice value="write-with-nf-metro" recommended>A. 用 nf-metro 自己写<small>每个流程都有图，一套程序。</small></gx-choice>
+    <gx-choice value="only-nf-core">B. 只在 nf-core 带图的流程里显示</gx-choice>
+    <gx-choice value="by-hand">C. 手工摆</gx-choice>
+  </gx-question>
+
+  <h2>7. nf-core 图上没有的步骤</h2>
+  <p>我读了固定版本（3.28.0）的源码：它一共可能运行 179 个步骤，其中 67 个对得上图上的车站，112 个对不上：39 个是准备参考基因组（解压、建 STAR 索引），46 个是比对之后的排序、建索引和统计，27 个是工具旁边的小步骤。</p>
+  <div class="gx-options">
+    <section data-question="Q1094" data-choice="helpers-join">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 小步骤并入它服务的车站；参考基因组留在图上面的那几行字里</h3>
+      <p class="how">图还是 nf-core 的图。“Building the STAR index” 继续有自己的一行和时间，和现在一样。</p>
+    </section>
+    <section data-question="Q1094" data-choice="reference-station">
+      <h3>B. 在线路开头加一个 Sandhill 自己的 “Reference” 车站</h3>
+      <p class="how">所有东西都在图上，但图就不只是 nf-core 的了；而且这个车站第一次要一个小时，以后几乎不花时间，看起来别扭。</p>
+    </section>
+    <section data-question="Q1094" data-choice="nf-core-only">
+      <h3>C. 只显示 nf-core 清单里的步骤</h3>
+      <p class="how">最简单，但车站会在排序和建索引还没完时就显示做完。</p>
+    </section>
+  </div>
+  <gx-question tag="Q1094" title="图上没有的步骤（准备参考基因组、排序、小步骤）放哪？">
+    <p>三种只能选一种。</p>
+    <gx-choice value="helpers-join" recommended>A. 小步骤并入车站，参考基因组留在上面<small>图保持是 nf-core 的图。</small></gx-choice>
+    <gx-choice value="reference-station">B. 加一个 Reference 车站</gx-choice>
+    <gx-choice value="nf-core-only">C. 只显示 nf-core 清单里的</gx-choice>
+  </gx-question>
+
+  <h2>8. 点一个车站</h2>
+  <div class="gx-options">
+    <section data-question="Q1095" data-choice="popup">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 在车站旁边弹出一个小窗</h3>
+      <p class="how">每个样本在这一步的状态和用时，还有 “Log” 按钮打开这个样本这一步自己的日志。第 2 节 B 的图里点开的就是 STAR。</p>
+    </section>
+    <section data-question="Q1095" data-choice="scroll-to-rows">
+      <h3>B. 滚到下面的表格，标出在这个车站的样本</h3>
+      <p class="how">做起来少，但表格不说样本在 “Measuring quality” 的哪一步，也打不开日志。</p>
+    </section>
+    <section data-question="Q1095" data-choice="hover-only">
+      <h3>C. 点了没反应，鼠标停在上面只显示名字和数目</h3>
+      <p class="how">最省事。</p>
+    </section>
+  </div>
+  <gx-question tag="Q1095" title="点一个车站，打开什么？">
+    <p>三种只能选一种。</p>
+    <gx-choice value="popup" recommended>A. 车站旁边的小窗，带每个样本的日志<small>答案就在你点的地方。</small></gx-choice>
+    <gx-choice value="scroll-to-rows">B. 滚到表格</gx-choice>
+    <gx-choice value="hover-only">C. 只有鼠标悬停的提示</gx-choice>
+  </gx-question>
+
+  <h2>9. 这台 Mac 上的快速计数</h2>
+  <p>nf-core 的流程只在服务器上跑。这台 Mac 上的快速计数是 Sandhill 自己的短脚本，nf-core 没有它的图。</p>
+  <div class="gx-options">
+    <section data-question="Q1096" data-choice="no-map">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 快速计数不画图</h3>
+      <p class="how">每个样本只有四步，现在的表格和进度条已经说清楚了。</p>
+    </section>
+    <section data-question="Q1096" data-choice="small-map">
+      <h3>B. Sandhill 自己画一张小图（fastp、Salmon、tximport、MultiQC）</h3>
+      <p class="how">两种计数方式看起来一样。一天的工作，新信息很少。</p>
+    </section>
+  </div>
+  <gx-question tag="Q1096" title="这台 Mac 上的快速计数要不要也画一张图？">
+    <p>两种只能选一种。</p>
+    <gx-choice value="no-map" recommended>A. 不画<small>它的表格已经够了。</small></gx-choice>
+    <gx-choice value="small-map">B. 画一张 Sandhill 自己的小图</gx-choice>
+  </gx-question>
+
+  <h2>我查到的事实</h2>
+  <div class="tw"><table class="cmp">
+    <tr><th>问题</th><th>查到的</th></tr>
+    <tr><td>这张图里有什么</td><td>文件里有一份清单：43 个车站，每个的位置、大小，6 条线路，5 个分区；39 个车站带着对应步骤的全名。画图工具 nf-metro 的文档说，这份清单就是给“自己已经掌握任务状态的程序”用的，Sandhill 正是这样。</td></tr>
+    <tr><td>Sandhill 已经知道什么</td><td>服务器上的后台程序记下了每个任务的全名和状态（正在跑、做完、沿用、失败）。只是现在只把汇总后的表格发给窗口，没有发步骤。所以要在那条消息里加一张“每个车站的状态”的表，大约 2 KB。</td></tr>
+    <tr><td>原图的动画</td><td>是固定的循环动画，和真实进度无关；Sandhill 画静态 SVG 的部件也放不了它。所以圆点由 Sandhill 自己画。</td></tr>
+    <tr><td>换版本时怎么不出错</td><td>每个固定版本存两份名单（它能运行的所有步骤，和一次真实运行用到的步骤）。有一项测试：版本一换而名单没重做，或者有步骤没有归属，测试就失败。运行时遇到名单外的步骤，图下面会写一行说明，不会出错。</td></tr>
+    <tr><td>许可</td><td>nf-core/rnaseq 是 MIT。Sandhill 会带上一个由它的两个文件转成的小文件，所以要带上它的版权和许可声明。不带、不画 nf-core 的标志。nf-metro 也是 MIT，只在做图时用，不随 Sandhill 发布。</td></tr>
+    <tr><td>顺便发现</td><td>固定版本的源码里有两个步骤名（SAMTOOLS_SORT_QUALIMAP 和 SE_GENE_UNIFIED），Sandhill 现在给表格用的步骤表里没有。我只读了源码，没有看过真实运行，值得另外查一下。</td></tr>
+  </table></div>
+
+  <h2>窗口很窄的时候</h2>
+  <figure class="gx-figure shot"><img class="dk" src="narrow-dark.png" alt="窄窗口，深色"><img class="lt" src="narrow-light.png" alt="窄窗口，浅色"></figure>
+  <p>图的位置不到 640 点宽时，页面只显示一行字和 “Open the Map” 按钮，表格照旧。</p>
+
+  <h2>分阶段做</h2>
+  <ol class="pts">
+    <li><b>阶段 0，先测量。</b>把 nf-core 的图转成 Sandhill 的数据，在服务器上记下一次真实运行的步骤名（人的数据），用 Sandhill 的画布画出来，和 nf-core 的图逐个车站对比；测 8 个圆点一起动时的开销（目标：不到一个核心的 2%）。不过关就带着数字回来问你。</li>
+    <li><b>阶段 1。</b>Bulk RNA-seq 运行页面上的图：运行、停止、失败、接着跑，减弱动态效果，窄窗口。</li>
+    <li><b>阶段 2。</b>单独的标签页和点车站的小窗。</li>
+    <li><b>阶段 3。</b>Find the peaks（Bulk ATAC-seq）的图。</li>
+    <li><b>阶段 4。</b>ChIP-seq、CUT&amp;RUN、CUT&amp;Tag，各自的向导做到那一步时一起做。</li>
+  </ol>
+  <p>完整的计划（英文）在 <code>docs/design/metro-map-plan.md</code>，图都在 <code>docs/design/ui/metro-map/</code>。</p>
+</gx-questions>
+</body>
+</html>
