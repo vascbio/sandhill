@@ -1,0 +1,161 @@
+{
+  "sentence": "DU145 needs 13 times PC-3's docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.004): IC50 36 nM against 2.9 nM. DU145 does not reach its bottom, so its IC50 is a guess: see the warning.",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "comparisons": [],
+    "groups": [],
+    "spread": null,
+    "left_out_blocks": [],
+    "left_out": [],
+    "versions": {
+      "R": "4.6.2",
+      "ggplot2": "4.0.5",
+      "Sandhill": "0.1.0"
+    },
+    "test": "Dose and response, four numbers",
+    "checks": [
+      {
+        "kind": "end",
+        "level": "warn",
+        "text": "DU145 is still falling at 300 nM, your highest dose: its bottom is a guess (−5.8 to 32%), and so is its IC50. Fix its bottom at 0 in Change… if every cell dies at enough drug, or add higher doses."
+      },
+      {
+        "kind": "ends",
+        "level": "ok",
+        "text": "PC-3's curve is flat at both ends inside your doses, so its top and bottom are measured, not guessed."
+      },
+      {
+        "kind": "unit",
+        "level": "ok",
+        "text": "3 experiments, each fitted on its own: each IC50 comes from its 3 curves (on the log scale), so n is 3."
+      },
+      {
+        "kind": "compare",
+        "level": "ok",
+        "text": "3 experiments, each with every series: the IC50s compared inside each experiment (a paired test on their logarithms), so a more sensitive day counts once."
+      },
+      {
+        "kind": "halfway",
+        "level": "ok",
+        "text": "Each IC50 is where the curve is halfway between its own top and bottom, not where the response is 50."
+      }
+    ],
+    "xy": {
+      "kind": "curve",
+      "model": "dose4",
+      "params": [
+        {
+          "series": "PC-3",
+          "parameter": "top",
+          "estimate": 98.319191569597,
+          "low": 90.3448201988371,
+          "high": 106.293562940357,
+          "fixed": false,
+          "each": "98.9, 101, 94.8"
+        },
+        {
+          "series": "PC-3",
+          "parameter": "bottom",
+          "estimate": 19.3036661508083,
+          "low": 15.3161293564929,
+          "high": 23.2912029451236,
+          "fixed": false,
+          "each": "20, 20.4, 17.5"
+        },
+        {
+          "series": "PC-3",
+          "parameter": "ic50",
+          "estimate": 2.89409394413463,
+          "low": 1.7250437459139,
+          "high": 4.85540136435173,
+          "fixed": false,
+          "each": "2.3, 3.04, 3.46"
+        },
+        {
+          "series": "PC-3",
+          "parameter": "slope",
+          "estimate": 1.30790559009486,
+          "low": 0.982278651405378,
+          "high": 1.63353252878435,
+          "fixed": false,
+          "each": "1.39, 1.38, 1.16"
+        },
+        {
+          "series": "DU145",
+          "parameter": "top",
+          "estimate": 99.208805880387,
+          "low": 96.838942111416,
+          "high": 101.578669649358,
+          "fixed": false,
+          "each": "99.9, 99.6, 98.1"
+        },
+        {
+          "series": "DU145",
+          "parameter": "bottom",
+          "estimate": 13.1582904509561,
+          "low": -5.8357169203597,
+          "high": 32.1522978222719,
+          "fixed": false,
+          "each": "7.9, 21.9, 9.64"
+        },
+        {
+          "series": "DU145",
+          "parameter": "ic50",
+          "estimate": 36.2956368234092,
+          "low": 22.5263017900807,
+          "high": 58.4815592321021,
+          "fixed": false,
+          "each": "38.1, 29.4, 42.7"
+        },
+        {
+          "series": "DU145",
+          "parameter": "slope",
+          "estimate": 1.0283100160688,
+          "low": 0.916586124739547,
+          "high": 1.14003390739806,
+          "fixed": false,
+          "each": "0.996, 1.08, 1.01"
+        }
+      ],
+      "comparisons": [
+        {
+          "parameter": "ic50",
+          "series": "DU145",
+          "against": "PC-3",
+          "ratio": 12.541278038665,
+          "difference": null,
+          "low": 6.40329167534649,
+          "high": 24.5629377541343,
+          "p": 0.00379452804263837,
+          "paired": true,
+          "n": 3,
+          "p_adjusted": 0.00379452804263837
+        }
+      ],
+      "curves": {
+        "PC-3": {
+          "bottom": 19.3036661508083,
+          "top": 98.319191569597,
+          "lic": 0.461512624487609,
+          "slope": 1.30790559009486
+        },
+        "DU145": {
+          "bottom": 13.1582904509561,
+          "top": 99.208805880387,
+          "lic": 1.55985442069981,
+          "slope": 1.0283100160688
+        }
+      },
+      "guesses": ["DU145"],
+      "n": 3
+    },
+    "methods": "Viability was measured at 8 values of Docetaxel in 3 independent experiments, for each of PC-3 and DU145. Dose and response, four numbers was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (an IC50 or a half-life on the log scale). IC50s were compared inside each experiment (paired t-test on log10 IC50), as ratios with 95% intervals. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+  },
+  "figures": [
+    {
+      "file": "results/figures/docetaxel-fit.png",
+      "label": "Viability by docetaxel"
+    }
+  ]
+}

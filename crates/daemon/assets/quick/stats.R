@@ -1503,6 +1503,17 @@ sandhill_xy <- local({
     if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p))
   check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
   plural <- function(n, one, many) sprintf("%d %s", n, if (n == 1L) one else many)
+  # Two significant digits, keeping a last 0 (0.70), as the drawings say.
+  sig2 <- function(x) {
+    if (!is.finite(x)) return("NA")
+    v <- signif(x, 2L)
+    out <- if (abs(v) >= 10) format(round(v), big.mark = ",", trim = TRUE, scientific = FALSE) else
+      sub("\\.$", "", formatC(v, digits = 2L, format = "fg", flag = "#"))
+    sub("^-", "−", out)
+  }
+  # A unit after a number: "%" for a per cent ("98%"), else a space first.
+  unit_after <- function(u) if (startsWith(u %||% "", "%")) "%" else if (nzchar(u %||% "")) paste0(" ", u) else ""
+  lower_first <- function(x) if (nzchar(x %||% "") && !grepl("^[A-Z]{2}", x)) paste0(tolower(substr(x, 1L, 1L)), substr(x, 2L, nchar(x))) else x
 
   # ---- The curves ---------------------------------------------------------
   # Each curve: its numbers, the curve itself, and whether X is taken on
@@ -1717,25 +1728,31 @@ sandhill_xy <- local({
 
   # Two curves or more: each against the first, from the experiments
   # (Q1175): the IC50s' ratio (or a half-life's), paired by experiment when
-  # every experiment held both; Holm's across them.
+  # every experiment held both; "all" adds the other numbers as
+  # differences (top, bottom, slope); Holm's across them.
   compare_series <- function(per, xy, model) {
     names_s <- names(per)
     what <- intersect(c("ic50", "half_life", "half"), shown(model))[1L]
     if (length(names_s) < 2L || is.na(what) || identical(xy$compare, "none")) return(data.frame())
     first <- per[[1L]]
-    rows <- do.call(rbind, lapply(names_s[-1L], function(nm) {
+    fixed <- c(if (!is.null(xy$fix_bottom)) "bottom", if (!is.null(xy$fix_top)) "top")
+    params <- c(what, if (identical(xy$compare, "all")) setdiff(shown(model), c(what, fixed)) else character())
+    rows <- do.call(rbind, lapply(names_s[-1L], function(nm) do.call(rbind, lapply(params, function(w) {
       b <- per[[nm]]
-      va <- vapply(first$fits, function(f) value_se(f, what)[["est"]], numeric(1))
-      vb <- vapply(b$fits, function(f) value_se(f, what)[["est"]], numeric(1))
+      log_scale <- derived[[w]]$log
+      va <- vapply(first$fits, function(f) value_se(f, w)[["est"]], numeric(1))
+      vb <- vapply(b$fits, function(f) value_se(f, w)[["est"]], numeric(1))
       paired <- identical(xy$repeat_is, "experiment") && setequal(names(va), names(vb)) && length(va) > 1L
       tt <- if (length(va) > 1L && length(vb) > 1L) {
         if (paired) stats::t.test(vb[names(va)], va, paired = TRUE) else stats::t.test(vb, va)
       } else NULL
       est <- if (is.null(tt)) mean(vb) - mean(va) else if (paired) unname(tt$estimate) else mean(vb) - mean(va)
-      data.frame(parameter = what, series = nm, against = names_s[1L], ratio = 10^est,
-                 low = if (is.null(tt)) NA_real_ else 10^tt$conf.int[1L], high = if (is.null(tt)) NA_real_ else 10^tt$conf.int[2L],
+      back <- function(v) if (log_scale) 10^v else v
+      data.frame(parameter = w, series = nm, against = names_s[1L], ratio = if (log_scale) 10^est else NA_real_,
+                 difference = if (log_scale) NA_real_ else est,
+                 low = if (is.null(tt)) NA_real_ else back(tt$conf.int[1L]), high = if (is.null(tt)) NA_real_ else back(tt$conf.int[2L]),
                  p = if (is.null(tt)) NA_real_ else tt$p.value, paired = paired, n = min(length(va), length(vb)), stringsAsFactors = FALSE)
-    }))
+    }))))
     rows$p_adjusted <- stats::p.adjust(rows$p, "holm")
     rows
   }
@@ -1809,11 +1826,15 @@ sandhill_xy <- local({
       if (length(unique(d$x)) < 2L) return(fail("Every row has the same X: no line can be drawn through it."))
       l <- fit_line(d$x, d$value, d$row)
       t_unit <- if (nzchar(y_unit)) y_unit else ""
-      sentence <- sprintf("%s %s %s%s (95%% interval %s to %s) with each 1%s of %s, and the two go together %s: Pearson's r = %s (%s to %s, %s), %s.",
-        y_name, if (l$slope >= 0) "rises" else "falls", num(abs(l$slope), 2L), if (identical(t_unit, "%")) " percentage points" else per_unit(t_unit),
-        num(l$slope_low, 2L), num(l$slope_high, 2L), per_unit(x_unit), x_name,
-        if (abs(l$r) >= 0.7) "closely" else if (abs(l$r) >= 0.4) "loosely" else "hardly",
-        sprintf("%.2f", l$r), sprintf("%.2f", l$r_low), sprintf("%.2f", l$r_high), pword(l$p), plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"))
+      spearman <- identical(xy$correlation, "spearman")
+      rho <- if (spearman) l$spearman else l$r
+      said_r <- if (spearman) sprintf("Spearman's ρ = %.2f (%s)", l$spearman, pword(l$spearman_p)) else
+        sprintf("Pearson's r = %.2f (%.2f to %.2f, %s)", l$r, l$r_low, l$r_high, pword(l$p))
+      sentence <- sprintf("%s %s %s%s (95%% interval %s to %s) with each 1%s of %s, and the two go together %s: %s, %s.",
+        y_name, if (l$slope >= 0) "rises" else "falls", sig2(abs(l$slope)), if (identical(t_unit, "%")) " percentage points" else per_unit(t_unit),
+        sig2(l$slope_low), sig2(l$slope_high), per_unit(x_unit), lower_first(x_name),
+        if (abs(rho) >= 0.7) "closely" else if (abs(rho) >= 0.4) "loosely" else "hardly",
+        said_r, plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"))
       checks <- rbind(checks, check("rows", "ok", sprintf("%s, one row each: each counts once.", plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"))))
       checks <- rbind(checks, if (is.finite(l$bend_p) && l$bend_p < 0.05) check("bend", "warn", sprintf(
         "The dots bend away from the line (a curve fits better, p = %s): a straight line may not describe them; look at the dots before the slope.",
@@ -1824,13 +1845,16 @@ sandhill_xy <- local({
         "%s alone moves the line: left out, the slope leaves its 95%% interval. Check %s's values.", paste(l$moves, collapse = ", "),
         if (length(l$moves) == 1L) "its" else "their")) else check("one", "ok", sprintf(
         "No one row moves the line: left out in turn, the slope stays between %s and %s.", num(l$loo_low), num(l$loo_high))))
-      checks <- rbind(checks, check("spearman", "ok", sprintf(
+      checks <- rbind(checks, if (spearman) check("spearman", "ok", sprintf(
+        "Spearman's ρ uses only the ranks: a few values far from the rest weigh no more than the others. Pearson's r here is %.2f.", l$r))
+        else check("spearman", "ok", sprintf(
         "Spearman's ρ, from the ranks alone, %s (%.2f): it is in Change… for values with a few far from the rest.",
         if (abs(l$spearman - l$r) < 0.1) "agrees" else "differs", l$spearman)))
-      out$test <- "A straight line, and Pearson's correlation"
+      out$test <- if (spearman) "A straight line, and Spearman's correlation" else "A straight line, and Pearson's correlation"
       out$sentence <- sentence
       out$checks <- checks
-      out$xy <- list(kind = "line", model = "line", line = l[setdiff(names(l), c("model", "loo_undefined", "moves"))])
+      out$xy <- list(kind = "line", model = "line", correlation = if (spearman) "spearman" else "pearson",
+                     line = l[setdiff(names(l), c("model", "loo_undefined", "moves"))])
       out$methods <- paste0(y_name, " and ", x_name, " were measured in ", plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"),
         ". A straight line was fitted by least squares (R's lm), with 95% intervals for its slope and intercept, and Pearson's correlation ",
         "with its 95% interval (Fisher's z); Spearman's rank correlation is given beside it. Each row was left out in turn to see whether ",
@@ -1970,7 +1994,7 @@ sandhill_xy <- local({
           checks <- rbind(checks, check("end", "warn", sprintf(
             "%s is still %s at %s%s, your %s dose: its %s is a guess (%s to %s%s), and so is its IC50. %s", nm, verb,
             num(if (e[2L] == "high_end") max(u$x[u$series == nm]) else min(u$x[u$series == nm][u$x[u$series == nm] > 0])), per_unit(x_unit), e[3L], e[1L],
-            num(prow$low, 2L), num(prow$high, 2L), if (identical(y_unit, "%")) "%" else per_unit(y_unit), e[5L])))
+            sig2(prow$low), sig2(prow$high), unit_after(y_unit), e[5L])))
           guesses <- c(guesses, nm)
         }
       }
@@ -2006,24 +2030,24 @@ sandhill_xy <- local({
       c1 <- cmp[1L, ]
       a <- pv(c1$against, "ic50"); b <- pv(c1$series, "ic50")
       paste0(sprintf("%s needs %s times %s's %s for half its effect (95%% interval %s to %s, %d experiments, %s): IC50 %s%s against %s%s.",
-        c1$series, num(c1$ratio, 2L), c1$against, tolower(x_name), num(c1$low, 2L), num(c1$high, 2L), c1$n, pword(c1$p),
-        num(b$estimate, 2L), xu, num(a$estimate, 2L), xu),
+        c1$series, sig2(c1$ratio), c1$against, lower_first(x_name), sig2(c1$low), sig2(c1$high), c1$n, pword(c1$p),
+        sig2(b$estimate), xu, sig2(a$estimate), xu),
         if (length(guesses)) sprintf(" %s %s not reach %s bottom, so %s IC50 is a guess: see the warning.", paste(guesses, collapse = " and "),
                                      if (length(guesses) == 1L) "does" else "do", if (length(guesses) == 1L) "its" else "their",
                                      if (length(guesses) == 1L) "its" else "their") else "")
     } else if (dose) {
       nm <- names(per)[1L]
       ic <- pv(nm, "ic50"); tp <- pv(nm, "top"); bt <- pv(nm, "bottom")
-      sprintf("Half of %s's effect is reached at %s%s (95%% interval %s to %s, %s): the IC50. %s %s from %s to %s.",
-        tolower(x_name), num(ic$estimate, 2L), xu, num(ic$low, 2L), num(ic$high, 2L), plural(per[[nm]]$n, "experiment", "experiments"),
-        y_name, if (tp$estimate > bt$estimate) "falls" else "rises", num(tp$estimate, 3L), num(bt$estimate, 3L))
+      sprintf("Half of %s's effect is reached at %s%s (95%% interval %s to %s, %s): the IC50. %s %s from %s%s to %s%s.",
+        lower_first(x_name), sig2(ic$estimate), xu, sig2(ic$low), sig2(ic$high), plural(per[[nm]]$n, "experiment", "experiments"),
+        y_name, if (tp$estimate > bt$estimate) "falls" else "rises", sig2(tp$estimate), unit_after(y_unit), sig2(bt$estimate), unit_after(y_unit))
     } else if (model %in% c("decay", "rise")) {
       nm <- names(per)[1L]
       hl <- pv(nm, "half_life"); fl <- pv(nm, if (model == "decay") "bottom" else "top")
       sprintf("%s %s every %s%s (95%% interval %s to %s, %s), %s %s of %s.", y_name, if (model == "decay") "halves" else
-        "goes halfway to its plateau", num(hl$estimate, 2L), xu, num(hl$low, 2L), num(hl$high, 2L), plural(per[[nm]]$n, "experiment", "experiments"),
+        "goes halfway to its plateau", sig2(hl$estimate), xu, sig2(hl$low), sig2(hl$high), plural(per[[nm]]$n, "experiment", "experiments"),
         if (model == "decay") "falling to" else "rising to",
-        if (model == "decay") "a floor" else "a plateau", paste0(num(fl$estimate, 2L), if (identical(y_unit, "%")) "%" else per_unit(y_unit)))
+        if (model == "decay") "a floor" else "a plateau", paste0(sig2(fl$estimate), unit_after(y_unit)))
     } else if (model == "saturating") {
       nm <- names(per)[1L]
       hf <- pv(nm, "half"); tp <- pv(nm, "top")
@@ -2191,14 +2215,14 @@ compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_
 # results/redrawn/ unless told otherwise, never over what Sandhill saved.
 fit_xy <- function(table, kind = "curve", x_column = 0, names_column = NULL, header_lines = 1, series = NULL,
                    each_repeat_is = "experiment", curve = NULL, bottom_fixed_at = NULL, top_fixed_at = NULL, fit = "each",
-                   compare = "ic50", dilution = NULL, x_name = NULL, x_unit = NULL, row_word = NULL, rows_word = NULL,
+                   compare = "ic50", correlation = "pearson", dilution = NULL, x_name = NULL, x_unit = NULL, row_word = NULL, rows_word = NULL,
                    values_name = NULL, unit = NULL, left_out = NULL, colours = NULL, text_size = 13, title = NULL,
                    axis_name = NULL, caption = TRUE, dot_size = "medium", output = "results/redrawn", file = NULL,
                    width_mm = 120, height_mm = 90, dpi = 600) {
   s <- list(table = table, values_name = values_name, unit = unit, left_out = left_out, output = output,
             xy = list(kind = kind, x_column = x_column, names_column = names_column, header_lines = header_lines, series = series,
                       repeat_is = each_repeat_is, model = curve, fix_bottom = bottom_fixed_at, fix_top = top_fixed_at,
-                      combine = fit, compare = compare, dilution = dilution, x_name = x_name, x_unit = x_unit,
+                      combine = fit, compare = compare, correlation = correlation, dilution = dilution, x_name = x_name, x_unit = x_unit,
                       row_word = row_word, rows_word = rows_word),
             options = list(colours = colours, text_size = text_size, title = title, axis_name = axis_name, caption = caption,
                            dot_size = dot_size))

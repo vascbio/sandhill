@@ -1,0 +1,95 @@
+{
+  "sentence": "Half of enzalutamide's effect is reached at 2.3 µM (95% interval 1.3 to 3.9, 3 experiments): the IC50. Viability falls from 98% to 26%.",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "comparisons": [],
+    "groups": [],
+    "spread": null,
+    "left_out_blocks": [],
+    "left_out": [],
+    "versions": {
+      "R": "4.6.2",
+      "ggplot2": "4.0.5",
+      "Sandhill": "0.1.0"
+    },
+    "test": "Dose and response, four numbers",
+    "checks": [
+      {
+        "kind": "ends",
+        "level": "ok",
+        "text": "The curve is flat at both ends inside your doses, so its top and bottom are measured, not guessed."
+      },
+      {
+        "kind": "unit",
+        "level": "ok",
+        "text": "3 experiments, each fitted on its own: each IC50 comes from its 3 curves (on the log scale), so n is 3."
+      },
+      {
+        "kind": "halfway",
+        "level": "ok",
+        "text": "Each IC50 is where the curve is halfway between its own top and bottom, not where the response is 50."
+      }
+    ],
+    "xy": {
+      "kind": "curve",
+      "model": "dose4",
+      "params": [
+        {
+          "series": "Viability",
+          "parameter": "top",
+          "estimate": 98.1728699479639,
+          "low": 92.9785574362609,
+          "high": 103.367182459667,
+          "fixed": false,
+          "each": "95.9, 98.5, 100"
+        },
+        {
+          "series": "Viability",
+          "parameter": "bottom",
+          "estimate": 25.9051096670202,
+          "low": 22.8545122373588,
+          "high": 28.9557070966815,
+          "fixed": false,
+          "each": "26.2, 24.6, 26.9"
+        },
+        {
+          "series": "Viability",
+          "parameter": "ic50",
+          "estimate": 2.29614976605894,
+          "low": 1.34348765554832,
+          "high": 3.92434104355112,
+          "fixed": false,
+          "each": "2.29, 2.85, 1.85"
+        },
+        {
+          "series": "Viability",
+          "parameter": "slope",
+          "estimate": 1.36077557964808,
+          "low": 0.920002301682229,
+          "high": 1.80154885761394,
+          "fixed": false,
+          "each": "1.51, 1.4, 1.17"
+        }
+      ],
+      "comparisons": [],
+      "curves": {
+        "Viability": {
+          "bottom": 25.9051096670202,
+          "top": 98.1728699479639,
+          "lic": 0.361000211448816,
+          "slope": 1.36077557964808
+        }
+      },
+      "guesses": [],
+      "n": 3
+    },
+    "methods": "Viability was measured at 9 values of Enzalutamide in 3 independent experiments. Dose and response, four numbers was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (an IC50 or a half-life on the log scale). R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+  },
+  "figures": [
+    {
+      "file": "results/figures/enza-dose-fit.png",
+      "label": "Viability by enzalutamide"
+    }
+  ]
+}

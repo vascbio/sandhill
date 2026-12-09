@@ -1,0 +1,80 @@
+{
+  "sentence": "MYC mRNA halves every 22 min (95% interval 20 to 25, 3 experiments), falling to a floor of 6.1%.",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "comparisons": [],
+    "groups": [],
+    "spread": null,
+    "left_out_blocks": [],
+    "left_out": [],
+    "versions": {
+      "R": "4.6.2",
+      "ggplot2": "4.0.5",
+      "Sandhill": "0.1.0"
+    },
+    "test": "Decay to a plateau",
+    "checks": [
+      {
+        "kind": "unit",
+        "level": "ok",
+        "text": "3 experiments, each fitted on its own: each half-life comes from its 3 curves (on the log scale), so n is 3."
+      },
+      {
+        "kind": "start",
+        "level": "ok",
+        "text": "Each value is a per cent of its own time 0, so the start is 100 in every experiment and is not fitted."
+      }
+    ],
+    "xy": {
+      "kind": "curve",
+      "model": "decay",
+      "params": [
+        {
+          "series": "MYC mRNA",
+          "parameter": "half_life",
+          "estimate": 22.4162662924773,
+          "low": 20.1828630209649,
+          "high": 24.8968143901733,
+          "fixed": false,
+          "each": "21.4, 23.2, 22.7"
+        },
+        {
+          "series": "MYC mRNA",
+          "parameter": "bottom",
+          "estimate": 6.12394734159162,
+          "low": 4.99969404799763,
+          "high": 7.24820063518561,
+          "fixed": false,
+          "each": "5.97, 6.63, 5.77"
+        },
+        {
+          "series": "MYC mRNA",
+          "parameter": "top",
+          "estimate": 100,
+          "low": null,
+          "high": null,
+          "fixed": true,
+          "each": "100, 100, 100"
+        }
+      ],
+      "comparisons": [],
+      "curves": {
+        "MYC mRNA": {
+          "bottom": 6.12394734159162,
+          "rate": 0.0309401163315892,
+          "top": 100
+        }
+      },
+      "guesses": [],
+      "n": 3
+    },
+    "methods": "MYC mRNA was measured at 7 values of Minutes after actinomycin D in 3 independent experiments. Decay to a plateau was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (an IC50 or a half-life on the log scale). The start was fixed at 100. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+  },
+  "figures": [
+    {
+      "file": "results/figures/myc-actd-fit.png",
+      "label": "MYC mRNA by minutes after actinomycin d"
+    }
+  ]
+}

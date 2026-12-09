@@ -171,6 +171,14 @@ s$xy$fix_bottom <- 0
 r0 <- sandhill_compare$run(s)
 b0 <- r0$xy$params[r0$xy$params$series == "DU145" & r0$xy$params$parameter == "bottom", ]
 stopifnot(b0$estimate == 0, isTRUE(b0$fixed), !"DU145" %in% r0$xy$guesses, grepl("The bottom was fixed at 0", r0$methods, fixed = TRUE))
+# Every number compared: top, bottom and slope as differences beside the IC50s.
+s$xy$fix_bottom <- NULL; s$xy$compare <- "all"
+ra <- sandhill_compare$run(s)
+stopifnot(setequal(ra$xy$comparisons$parameter, c("ic50", "top", "bottom", "slope")),
+          all(is.finite(ra$xy$comparisons$difference[ra$xy$comparisons$parameter != "ic50"])),
+          abs(ra$xy$comparisons$p_adjusted[1L] - min(1, 4 * ra$xy$comparisons$p[1L])) < 1e-12 ||
+            ra$xy$comparisons$p[1L] != min(ra$xy$comparisons$p))
+s$xy$compare <- NULL
 # Wells of one experiment: averaged at each dose, one curve, warned.
 s$xy$fix_bottom <- NULL; s$xy$repeat_is <- "wells"
 rw <- sandhill_compare$run(s)
@@ -209,6 +217,12 @@ stopifnot(abs(l$slope - coef(f)[[2L]]) < 1e-12, abs(l$r - unname(ct$estimate)) <
           abs(l$slope_low - confint(f)[2L, 1L]) < 1e-12, l$n == 24L)
 stopifnot(startsWith(r$sentence, "HbA1c rises"), grepl("percentage points", r$sentence, fixed = TRUE), grepl("24 people", r$sentence, fixed = TRUE))
 stopifnot(any(grepl("No one row moves the line", r$checks$text, fixed = TRUE)), any(grepl("Spearman", r$checks$text, fixed = TRUE)))
+# Spearman's asked for in Change…: the sentence says ρ.
+rs <- sandhill_compare$run(list(table = "hb.tsv", values_name = "HbA1c", unit = "%",
+  xy = list(kind = "line", x_column = 1L, names_column = 0L, correlation = "spearman", x_name = "Mean glucose", x_unit = "mmol/L",
+            series = list(list(name = "HbA1c", columns = 2L, reps = "HbA1c (%)")))))
+st <- suppressWarnings(cor.test(g, a, method = "spearman", exact = FALSE))
+stopifnot(grepl(sprintf("Spearman's ρ = %.2f", unname(st$estimate)), rs$sentence, fixed = TRUE), rs$xy$correlation == "spearman")
 "#;
     r_code(&rscript, dir.path(), code);
 }

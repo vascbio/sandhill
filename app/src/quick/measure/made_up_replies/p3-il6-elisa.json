@@ -1,0 +1,224 @@
+{
+  "sentence": "6 of the 8 samples are inside the standards and read off the curve. Patient 3 is below the lowest standard (under 6.25 pg/mL in the sample). Patient 7 is above the highest: dilute it more and run it again.",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "comparisons": [],
+    "groups": [],
+    "spread": null,
+    "left_out_blocks": [],
+    "left_out": [],
+    "versions": {
+      "R": "4.6.2",
+      "ggplot2": "4.0.5",
+      "Sandhill": "0.1.0"
+    },
+    "test": "Standard curve, four numbers",
+    "checks": [
+      {
+        "kind": "above",
+        "level": "warn",
+        "text": "Patient 7 is above the highest standard (2.418 against 2.153 at 400 pg/mL): its value is not read off. Dilute it more and run it again."
+      },
+      {
+        "kind": "below",
+        "level": "warn",
+        "text": "Patient 3 is below the lowest standard: under 3.12 pg/mL on the plate, 6.25 in the sample. It is said as that, never as 0."
+      },
+      {
+        "kind": "standards",
+        "level": "ok",
+        "text": "Each standard read back from the curve is 95 to 113% of what it is: inside 80 to 120% (75 to 125% at the lowest)."
+      },
+      {
+        "kind": "cv",
+        "level": "ok",
+        "text": "Each sample's wells agree: they differ by at most 9% (a warning from 15%)."
+      },
+      {
+        "kind": "blank",
+        "level": "ok",
+        "text": "The blank (0.048) is below every standard, so the plate's background is low; it is not drawn on the tenfold axis, which has no 0."
+      },
+      {
+        "kind": "why",
+        "level": "ok",
+        "text": "The standards make an S over a 130-fold range (a straight line explains only R² 0.931), so the four-number curve is suggested."
+      }
+    ],
+    "xy": {
+      "kind": "standard",
+      "model": "standard4",
+      "suggested": "standard4",
+      "why": "The standards make an S over a 130-fold range (a straight line explains only R² 0.931), so the four-number curve is suggested.",
+      "params": [
+        {
+          "parameter": "top",
+          "estimate": 0.0305625191015551,
+          "low": -0.0128771054595436,
+          "high": 0.0740021436626537,
+          "fixed": false,
+          "each": "0.0306"
+        },
+        {
+          "parameter": "bottom",
+          "estimate": 3.43263935637583,
+          "low": 2.91798779997241,
+          "high": 3.94729091277926,
+          "fixed": false,
+          "each": "3.43"
+        },
+        {
+          "parameter": "ic50",
+          "estimate": 238.938433201944,
+          "low": 175.098720039236,
+          "high": 326.053639045488,
+          "fixed": false,
+          "each": "239"
+        },
+        {
+          "parameter": "slope",
+          "estimate": 0.98120750882204,
+          "low": 0.853758157381345,
+          "high": 1.10865686026273,
+          "fixed": false,
+          "each": "0.981"
+        }
+      ],
+      "unknowns": [
+        {
+          "row": "Patient 1",
+          "mean": 0.161,
+          "cv": 2.63518055100577,
+          "status": "inside",
+          "plate": 8.9561593555757,
+          "sample": 17.9123187111514
+        },
+        {
+          "row": "Patient 2",
+          "mean": 0.3115,
+          "cv": 1.13500285904743,
+          "status": "inside",
+          "plate": 20.5378411686488,
+          "sample": 41.0756823372975
+        },
+        {
+          "row": "Patient 3",
+          "mean": 0.072,
+          "cv": 7.85674201318385,
+          "status": "below",
+          "plate": null,
+          "sample": null
+        },
+        {
+          "row": "Patient 4",
+          "mean": 0.77,
+          "cv": 1.10198459405696,
+          "status": "inside",
+          "plate": 64.7468305722991,
+          "sample": 129.493661144598
+        },
+        {
+          "row": "Patient 5",
+          "mean": 0.1,
+          "cv": 1.4142135623731,
+          "status": "inside",
+          "plate": 4.62266818936002,
+          "sample": 9.24533637872005
+        },
+        {
+          "row": "Patient 6",
+          "mean": 1.259,
+          "cv": 4.94244612743575,
+          "status": "inside",
+          "plate": 133.568778430622,
+          "sample": 267.137556861245
+        },
+        {
+          "row": "Patient 7",
+          "mean": 2.4185,
+          "cv": 2.01738134802033,
+          "status": "above",
+          "plate": null,
+          "sample": null
+        },
+        {
+          "row": "Patient 8",
+          "mean": 0.4365,
+          "cv": 8.90970743763119,
+          "status": "inside",
+          "plate": 31.1570901057906,
+          "sample": 62.3141802115812
+        }
+      ],
+      "standards": [
+        {
+          "row": "Standard 1",
+          "x": 400,
+          "mean": 2.1545,
+          "read": 400.934894947934,
+          "percent": 100.233723736983
+        },
+        {
+          "row": "Standard 2",
+          "x": 200,
+          "mean": 1.578,
+          "read": 198.670499795262,
+          "percent": 99.3352498976309
+        },
+        {
+          "row": "Standard 3",
+          "x": 100,
+          "mean": 1.05,
+          "read": 100.58352381814,
+          "percent": 100.58352381814
+        },
+        {
+          "row": "Standard 4",
+          "x": 50,
+          "mean": 0.637,
+          "read": 50.3360970373565,
+          "percent": 100.672194074713
+        },
+        {
+          "row": "Standard 5",
+          "x": 25,
+          "mean": 0.365,
+          "read": 24.9667872617423,
+          "percent": 99.8671490469692
+        },
+        {
+          "row": "Standard 6",
+          "x": 12.5,
+          "mean": 0.2005,
+          "read": 11.8736796232848,
+          "percent": 94.9894369862787
+        },
+        {
+          "row": "Standard 7",
+          "x": 6.25,
+          "mean": 0.1225,
+          "read": 6.19618542038679,
+          "percent": 99.1389667261886
+        },
+        {
+          "row": "Standard 8",
+          "x": 3.125,
+          "mean": 0.084,
+          "read": 3.52246183657403,
+          "percent": 112.718778770369
+        }
+      ],
+      "dilution": 2,
+      "lowest": 3.125,
+      "highest": 400
+    },
+    "methods": "8 standards were fitted with a four-number logistic curve on log10 of the concentration (R's nls); each sample's wells were averaged, read off the curve and multiplied by its dilution (2 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+  },
+  "figures": [
+    {
+      "file": "results/figures/il6-elisa-fit.png",
+      "label": "Standard curve"
+    }
+  ]
+}

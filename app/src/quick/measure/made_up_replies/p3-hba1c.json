@@ -1,0 +1,71 @@
+{
+  "sentence": "HbA1c rises 0.64 percentage points (95% interval 0.57 to 0.70) with each 1 mmol/L of mean glucose, and the two go together closely: Pearson's r = 0.98 (0.95 to 0.99, p < 0.0001), 24 people.",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "comparisons": [],
+    "groups": [],
+    "spread": null,
+    "left_out_blocks": [],
+    "left_out": [],
+    "versions": {
+      "R": "4.6.2",
+      "ggplot2": "4.0.5",
+      "Sandhill": "0.1.0"
+    },
+    "test": "A straight line, and Pearson's correlation",
+    "checks": [
+      {
+        "kind": "rows",
+        "level": "ok",
+        "text": "24 people, one row each: each counts once."
+      },
+      {
+        "kind": "bend",
+        "level": "ok",
+        "text": "The dots follow the line: what is left over shows no bend."
+      },
+      {
+        "kind": "one",
+        "level": "ok",
+        "text": "No one row moves the line: left out in turn, the slope stays between 0.61 and 0.651."
+      },
+      {
+        "kind": "spearman",
+        "level": "ok",
+        "text": "Spearman's ρ, from the ranks alone, agrees (0.97): it is in Change… for values with a few far from the rest."
+      }
+    ],
+    "xy": {
+      "kind": "line",
+      "model": "line",
+      "correlation": "pearson",
+      "line": {
+        "n": 24,
+        "slope": 0.635655339805825,
+        "slope_low": 0.57363091458001,
+        "slope_high": 0.69767976503164,
+        "intercept": 1.55245590614887,
+        "intercept_low": 0.944724669362995,
+        "intercept_high": 2.16018714293475,
+        "r_squared": 0.953560382491692,
+        "r": 0.976504164093371,
+        "r_low": 0.945594804589563,
+        "r_high": 0.989943678675322,
+        "p": 3.72407888879569e-16,
+        "spearman": 0.973890431636023,
+        "spearman_p": 1.17396988396149e-15,
+        "loo_low": 0.609961518739847,
+        "loo_high": 0.65139494354564,
+        "bend_p": 0.615321750832649
+      }
+    },
+    "methods": "HbA1c and Mean glucose were measured in 24 people. A straight line was fitted by least squares (R's lm), with 95% intervals for its slope and intercept, and Pearson's correlation with its 95% interval (Fisher's z); Spearman's rank correlation is given beside it. Each row was left out in turn to see whether one moved the line. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+  },
+  "figures": [
+    {
+      "file": "results/figures/hba1c-fit.png",
+      "label": "HbA1c by mean glucose"
+    }
+  ]
+}

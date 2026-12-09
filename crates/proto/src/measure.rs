@@ -549,9 +549,14 @@ pub struct XySpec {
     /// through every value).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub combine: Option<String>,
-    /// `ic50` (the default) or `none`.
+    /// `ic50` (the default), `all` (the other numbers too, as
+    /// differences) or `none`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compare: Option<String>,
+    /// A line's correlation: `pearson` (the default) or `spearman`
+    /// (Change…, Q1176).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation: Option<String>,
     /// A standard curve's samples' dilution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dilution: Option<f64>,
@@ -596,7 +601,11 @@ pub struct XyComparison {
     pub parameter: String,
     pub series: String,
     pub against: String,
+    /// An IC50's or a half-life's ratio; another number's difference.
+    #[serde(default)]
     pub ratio: Option<f64>,
+    #[serde(default)]
+    pub difference: Option<f64>,
     #[serde(default)]
     pub low: Option<f64>,
     #[serde(default)]
@@ -667,6 +676,8 @@ pub struct XyStandard {
 pub struct XyResult {
     pub kind: String,
     pub model: Option<CurveModel>,
+    /// A line's correlation as said: `pearson` or `spearman`.
+    pub correlation: Option<String>,
     /// A standard curve: the line the standards suggested, and why.
     pub suggested: Option<CurveModel>,
     pub why: Option<String>,

@@ -344,6 +344,7 @@ fit_xy(\n\
 \x20 curve = {curve},  # NULL: the curve the table suggests\n\
 \x20 bottom_fixed_at = {bottom}, top_fixed_at = {top},\n\
 \x20 fit = {fit},             # or \"one\": one curve through every value\n\
+\x20 compare = {compare}, correlation = {correlation},  # or \"all\", \"none\"; \"pearson\", \"spearman\"\n\
 \x20 dilution = {dilution},\n\
 \x20 x_name = {x_name}, x_unit = {x_unit}, row_word = {row_word}, rows_word = {rows_word},\n\
 \x20 values_name = {values_name}, unit = {unit},\n\
@@ -365,6 +366,8 @@ fit_xy(\n\
         bottom = number(xy.fix_bottom),
         top = number(xy.fix_top),
         fit = r(xy.combine.as_deref().unwrap_or("each")),
+        compare = r(xy.compare.as_deref().unwrap_or("ic50")),
+        correlation = r(xy.correlation.as_deref().unwrap_or("pearson")),
         dilution = number(xy.dilution),
         x_name = optional(&xy.x_name),
         x_unit = optional(&xy.x_unit),
