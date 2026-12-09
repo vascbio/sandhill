@@ -59,7 +59,17 @@ impl InUse {
     /// the folder; that run clears them when it ends. Says how much it
     /// cleared in the run's log.
     pub(super) fn clear(self) {
-        if self.file.try_lock().is_err() {
+        // A program another thread starts may hold a copy of a finished
+        // run's lock for a moment, until it has started: ask a few times.
+        let mut free = false;
+        for _ in 0..10 {
+            if self.file.try_lock().is_ok() {
+                free = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        if !free {
             println!("Another run is using Apptainer's cache beside the images; it clears it.");
             return;
         }
