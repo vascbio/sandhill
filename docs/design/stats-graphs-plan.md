@@ -1270,6 +1270,12 @@ Q1082 to Q1087, asked on
     that, `compare.R` does not. The engine never touches them.
   - With groups named by numbers ("1", "2"), emmeans calls them "group2 -
     group1", and the filter for Tukey's pairs keeps nothing.
+- RT-qPCR's Compare groups, built the same day on `main`
+  (`assets/quick/qpcr.R`), asks emmeans for Dunnett's the same way
+  (`adjust = "mvt"`) with no seed at all: its Dunnett p can change in
+  the fourth decimal from one run to the next, and it draws on the
+  session's random numbers. Not changed here (RT-qPCR's own file); it
+  moves onto the engine in phase 2 with the same gate.
 
 ### `survival` and `nlme` in Sandhill's own R
 

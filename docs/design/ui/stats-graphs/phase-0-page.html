@@ -83,9 +83,10 @@
   <gx-question tag="Q1085" title="第 2 阶段搬家时，Dunnett 那几行允许差多少？">
     <p>选一个。别的检验仍然要求一位一位都一样。</p>
     <gx-choice value="small allowance" recommended>A. p 值差不超过 0.001，区间差不超过 0.002（正好是原来抽签方法自己的误差）<small>新程序给的是精确值。</small></gx-choice>
-    <gx-choice value="keep the old method">B. 免疫荧光 Guide 继续用原来的抽签方法，保证一位不差<small>代价：它的 Dunnett p 值以后还是每次跑可能不一样。</small></gx-choice>
+    <gx-choice value="keep the old method">B. 免疫荧光和 RT-qPCR 的 Guide 继续用原来的抽签方法，保证一位不差<small>代价：它们的 Dunnett p 值以后还是每次跑可能不一样。</small></gx-choice>
   </gx-question>
   <p>顺便发现 <code>compare.R</code> 还有两个小问题，第 2 阶段一起修（RT-qPCR 第 2 阶段正在用它，所以现在不动）：一是它在所有测量之前只设一次随机种子，所以一个测量的 Dunnett p 值取决于前面跑了几个测量；如果在你的 R 会话里跑，还会重置你自己的随机数。二是组名是数字（“1”“2”）时，emmeans 会把它们叫成 “group2 - group1”，Tukey 的配对就一个也找不到了。</p>
+  <p>今天刚做好的 RT-qPCR Compare groups（<code>qpcr.R</code>）也是用同样的抽签方法算 Dunnett，而且连随机种子都没设：同一张表跑两次，Dunnett 的 p 值第四位小数可能不一样，还会动到你 R 会话里的随机数。那是 RT-qPCR 自己的文件，这次没改；第 2 阶段它也搬到新程序上，用同样的允许误差。</p>
 
   <h2>5. 改一个数，图多久重画好（Q1071）</h2>
   <p>在一个已经开着的 R 里：改一个数、重新做检验、用 ggplot2 重新画图、写出 Guide 显示的 PNG，每张表做 30 次。</p>
