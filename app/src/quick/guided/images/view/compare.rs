@@ -743,12 +743,13 @@ fn results(
         if !plots.is_empty() {
             res = res.child(plot_grid(plots));
             // `compare.R` draws one bracket from the first group to the
-            // last with the overall test's p (question 1078).
+            // last with the overall test's p (question 1078); a figure of
+            // two regions within samples carries the paired test's.
             if groups(page).1.len() >= 3 {
                 let against = control_group(page).unwrap_or_else(|| "the first group".to_string());
                 res = res.child(
                     muted(format!(
-                        "The p over each figure’s bracket is the overall test’s (does any group differ?), not a comparison of the first group with the last. Each group against {against} is in the sentences above and in Comparisons."
+                        "Where a figure shows three groups or more, the p over its bracket is the overall test’s (does any group differ?), not a comparison of the first group with the last. Each group against {against} is in the sentences above and in Comparisons."
                     ))
                     .max_w(px(WIDE))
                     .test_id("compare-bracket-note"),

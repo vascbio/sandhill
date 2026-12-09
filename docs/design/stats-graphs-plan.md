@@ -1381,8 +1381,10 @@ own commit:
 - Change… offers no rank test for three groups or more, and says rank
   tests run only for two; a rank test chosen earlier says to choose the
   ANOVA.
-- Beside the figures, with three groups or more: the bracket's p is the
-  overall test's, not a comparison of the first group with the last.
+- Beside the figures, with three groups or more: where a figure shows
+  three groups or more, its bracket's p is the overall test's, not a
+  comparison of the first group with the last (a figure of two regions
+  within samples carries the paired test's p, a real comparison).
 - The methods name Dunnett's against that group, never Tukey's, and a
   rank test with pairs is Wilcoxon's signed-rank, not Mann–Whitney (the
   daemon's methods sentence, as the coordinator asked).
