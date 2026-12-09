@@ -977,7 +977,7 @@ impl Daemon {
             } => {
                 self.image_work(
                     &project,
-                    Work::Compare(revision, comparison),
+                    Work::Compare(revision, Box::new(comparison)),
                     allow_scheduler_node,
                 )
                 .await

@@ -510,7 +510,10 @@ pub(in super::super) fn compare(
 ) -> Result<()> {
     let _worker = worker_lock(project)?;
     let mut analysis = read(project)?;
-    can_run(&analysis, &Work::Compare(expected, comparison.clone()))?;
+    can_run(
+        &analysis,
+        &Work::Compare(expected, Box::new(comparison.clone())),
+    )?;
     let has_cells = ready(&analysis, POSITIVE);
     let positive = &analysis.steps[POSITIVE];
     let area = areas::ready(&analysis).then_some(&analysis.steps[areas::STEP].facts);

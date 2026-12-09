@@ -230,7 +230,7 @@ pub(crate) enum Work {
     Tissue(u64, sandhill_proto::ImageAreaSettings, Vec<String>),
     Find(u64, sandhill_proto::FindCellSettings, bool, bool),
     TryOtherFields(u64),
-    Compare(u64, sandhill_proto::ImageComparison),
+    Compare(u64, Box<sandhill_proto::ImageComparison>),
     Report(u64, Vec<String>, #[serde(default)] Option<u32>),
 }
 
