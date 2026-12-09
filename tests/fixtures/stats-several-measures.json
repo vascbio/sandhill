@@ -1,0 +1,588 @@
+{
+ "about": "Known answers for several measures in one table (statistics phase 1, Q1129-Q1132), written on 2026-12-09 before the engine does it, by docs/design/ui/stats-graphs/several_measures_answers.py: each measure compared as ratios (log2) inside each experiment, each group with the first, by the blocked ANOVA and Dunnett's test of build.py (Simpson's rule, so p to about 1e-4 and the intervals to about 1e-3), then adjusted across every comparison shown: Holm's for fewer than ten measures, Benjamini and Hochberg's from ten. The data is made up; the first table is the approved drawing's (p1b-measures-results).",
+ "cases": [
+  {
+   "id": "cytokines-holm",
+   "what": "three measures, Holm's across them (the drawing)",
+   "columns": [
+    "Experiment",
+    "Group",
+    "IL-6",
+    "TNF",
+    "IL-1β"
+   ],
+   "rows": [
+    [
+     "Exp 1",
+     "Vehicle",
+     27.6,
+     5.2,
+     5.2
+    ],
+    [
+     "Exp 1",
+     "LPS",
+     2189.7,
+     389.5,
+     199.9
+    ],
+    [
+     "Exp 1",
+     "LPS + Dex",
+     25.2,
+     148.4,
+     150.2
+    ],
+    [
+     "Exp 2",
+     "Vehicle",
+     16.6,
+     19.4,
+     3.5
+    ],
+    [
+     "Exp 2",
+     "LPS",
+     3137.8,
+     1282.2,
+     119.5
+    ],
+    [
+     "Exp 2",
+     "LPS + Dex",
+     28.0,
+     251.1,
+     219.0
+    ],
+    [
+     "Exp 3",
+     "Vehicle",
+     36.4,
+     23.3,
+     5.2
+    ],
+    [
+     "Exp 3",
+     "LPS",
+     4188.6,
+     781.2,
+     159.6
+    ],
+    [
+     "Exp 3",
+     "LPS + Dex",
+     45.7,
+     677.1,
+     63.0
+    ],
+    [
+     "Exp 4",
+     "Vehicle",
+     20.9,
+     35.2,
+     10.5
+    ],
+    [
+     "Exp 4",
+     "LPS",
+     1951.1,
+     856.0,
+     74.0
+    ],
+    [
+     "Exp 4",
+     "LPS + Dex",
+     23.2,
+     259.9,
+     133.0
+    ]
+   ],
+   "design": {
+    "group_column": "Group",
+    "block_column": "Experiment",
+    "measures": [
+     "IL-6",
+     "TNF",
+     "IL-1β"
+    ],
+    "groups": [
+     "Vehicle",
+     "LPS",
+     "LPS + Dex"
+    ],
+    "control": "Vehicle",
+    "one_row_is": "experiment",
+    "compare_as": "ratios"
+   },
+   "across": "holm",
+   "overall_f": {
+    "IL-6": 763.1433958008586,
+    "TNF": 83.33672090984756,
+    "IL-1β": 43.88751088928064
+   },
+   "answers": [
+    {
+     "measure": "IL-6",
+     "comparison": "LPS - Vehicle",
+     "ratio": 112.66093821496655,
+     "ci_low": 76.13201592394675,
+     "ci_high": 166.71681217736128,
+     "p_adjusted": 7.211172303733804e-08,
+     "p_across": 4.3267033822402823e-07
+    },
+    {
+     "measure": "IL-6",
+     "comparison": "LPS + Dex - Vehicle",
+     "ratio": 1.2103876375210594,
+     "ci_low": 0.8179343466683461,
+     "ci_high": 1.791144043566924,
+     "p_adjusted": 0.3402718753386881,
+     "p_across": 0.3402718753386881
+    },
+    {
+     "measure": "TNF",
+     "comparison": "LPS - Vehicle",
+     "ratio": 44.82279084547379,
+     "ci_low": 18.676961953739312,
+     "ci_high": 107.57009540166948,
+     "p_adjusted": 3.0085440879679126e-05,
+     "p_across": 0.00015042720439839563
+    },
+    {
+     "measure": "TNF",
+     "comparison": "LPS + Dex - Vehicle",
+     "ratio": 16.778727168015433,
+     "ci_low": 6.991435451432655,
+     "ci_high": 40.26722227994114,
+     "p_adjusted": 0.00016668604893821382,
+     "p_across": 0.0006667441957528553
+    },
+    {
+     "measure": "IL-1β",
+     "comparison": "LPS - Vehicle",
+     "ratio": 23.08316302897643,
+     "ci_low": 7.633581488835984,
+     "ci_high": 69.80110400361417,
+     "p_adjusted": 0.0003395539302724071,
+     "p_across": 0.0010186617908172213
+    },
+    {
+     "measure": "IL-1β",
+     "comparison": "LPS + Dex - Vehicle",
+     "ratio": 22.948830158730193,
+     "ci_low": 7.589157728090256,
+     "ci_high": 69.39489526023739,
+     "p_adjusted": 0.0003430772337360555,
+     "p_across": 0.0010186617908172213
+    }
+   ]
+  },
+  {
+   "id": "ten-measures-bh",
+   "what": "ten measures, Benjamini and Hochberg's across them",
+   "columns": [
+    "Experiment",
+    "Group",
+    "M1",
+    "M2",
+    "M3",
+    "M4",
+    "M5",
+    "M6",
+    "M7",
+    "M8",
+    "M9",
+    "M10"
+   ],
+   "rows": [
+    [
+     "Exp 1",
+     "Vehicle",
+     7.8,
+     19.8,
+     6.4,
+     15.1,
+     13.8,
+     15.4,
+     17.3,
+     4.7,
+     19.0,
+     8.1
+    ],
+    [
+     "Exp 1",
+     "A",
+     9.3,
+     27.3,
+     11.2,
+     60.3,
+     43.7,
+     55.3,
+     65.4,
+     63.2,
+     87.6,
+     36.8
+    ],
+    [
+     "Exp 1",
+     "B",
+     5.9,
+     20.0,
+     11.0,
+     17.5,
+     16.3,
+     49.0,
+     21.0,
+     24.8,
+     21.7,
+     14.0
+    ],
+    [
+     "Exp 2",
+     "Vehicle",
+     6.6,
+     10.7,
+     26.5,
+     11.1,
+     8.8,
+     14.4,
+     10.1,
+     10.3,
+     4.7,
+     14.7
+    ],
+    [
+     "Exp 2",
+     "A",
+     7.7,
+     14.8,
+     76.2,
+     50.3,
+     26.5,
+     55.9,
+     51.1,
+     62.1,
+     28.0,
+     85.7
+    ],
+    [
+     "Exp 2",
+     "B",
+     9.3,
+     13.1,
+     29.0,
+     12.8,
+     12.2,
+     12.2,
+     7.3,
+     18.8,
+     7.9,
+     10.7
+    ],
+    [
+     "Exp 3",
+     "Vehicle",
+     4.7,
+     13.4,
+     11.2,
+     17.6,
+     18.8,
+     35.4,
+     4.5,
+     25.4,
+     10.8,
+     11.2
+    ],
+    [
+     "Exp 3",
+     "A",
+     8.6,
+     24.1,
+     19.6,
+     42.7,
+     54.4,
+     87.5,
+     28.9,
+     113.5,
+     87.6,
+     129.6
+    ],
+    [
+     "Exp 3",
+     "B",
+     8.0,
+     15.0,
+     16.4,
+     11.6,
+     21.3,
+     41.6,
+     6.8,
+     43.8,
+     19.6,
+     11.3
+    ],
+    [
+     "Exp 4",
+     "Vehicle",
+     21.3,
+     7.2,
+     7.6,
+     14.5,
+     15.6,
+     8.0,
+     11.8,
+     17.1,
+     9.4,
+     3.8
+    ],
+    [
+     "Exp 4",
+     "A",
+     15.4,
+     6.1,
+     26.9,
+     57.7,
+     45.4,
+     40.2,
+     73.2,
+     41.3,
+     59.7,
+     77.3
+    ],
+    [
+     "Exp 4",
+     "B",
+     14.6,
+     7.2,
+     12.9,
+     11.2,
+     20.7,
+     18.6,
+     19.3,
+     11.0,
+     18.7,
+     8.4
+    ]
+   ],
+   "design": {
+    "group_column": "Group",
+    "block_column": "Experiment",
+    "measures": [
+     "M1",
+     "M2",
+     "M3",
+     "M4",
+     "M5",
+     "M6",
+     "M7",
+     "M8",
+     "M9",
+     "M10"
+    ],
+    "groups": [
+     "Vehicle",
+     "A",
+     "B"
+    ],
+    "control": "Vehicle",
+    "one_row_is": "experiment",
+    "compare_as": "ratios"
+   },
+   "across": "benjamini_hochberg",
+   "overall_f": {
+    "M1": 0.34288253224313614,
+    "M2": 2.4467199355532454,
+    "M3": 11.924939539233296,
+    "M4": 76.03256657642955,
+    "M5": 363.575018063701,
+    "M6": 12.918064163958984,
+    "M7": 62.98690175661304,
+    "M8": 13.803928015997155,
+    "M9": 156.67659038785948,
+    "M10": 29.8131019564972
+   },
+   "answers": [
+    {
+     "measure": "M1",
+     "comparison": "A - Vehicle",
+     "ratio": 1.1647137741243443,
+     "ci_low": 0.6826811140032114,
+     "ci_high": 1.987103711834326,
+     "p_adjusted": 0.6480263305707944,
+     "p_across": 0.7548699918578224
+    },
+    {
+     "measure": "M1",
+     "comparison": "B - Vehicle",
+     "ratio": 1.0560037266753013,
+     "ci_low": 0.6189622004429675,
+     "ci_high": 1.8016348493560008,
+     "p_adjusted": 0.9403261202869178,
+     "p_across": 0.9403261202869178
+    },
+    {
+     "measure": "M2",
+     "comparison": "A - Vehicle",
+     "ratio": 1.3056333786059906,
+     "ci_low": 0.9165922880885045,
+     "ci_high": 1.8598001984994808,
+     "p_adjusted": 0.12604381941314002,
+     "p_across": 0.21007303235523336
+    },
+    {
+     "measure": "M2",
+     "comparison": "B - Vehicle",
+     "ratio": 1.0847001395146525,
+     "ci_low": 0.7614907822203356,
+     "ci_high": 1.5450934143056607,
+     "p_adjusted": 0.7465840987851309,
+     "p_across": 0.7858779987211904
+    },
+    {
+     "measure": "M3",
+     "comparison": "A - Vehicle",
+     "ratio": 2.3628218082029724,
+     "ci_low": 1.4260674900638597,
+     "ci_high": 3.9149107151089724,
+     "p_adjusted": 0.00498618296685982,
+     "p_across": 0.011080406593021822
+    },
+    {
+     "measure": "M3",
+     "comparison": "B - Vehicle",
+     "ratio": 1.4704209936220434,
+     "ci_low": 0.8874641195675234,
+     "ci_high": 2.4363102133504673,
+     "p_adjusted": 0.12145943673769188,
+     "p_across": 0.21007303235523336
+    },
+    {
+     "measure": "M4",
+     "comparison": "A - Vehicle",
+     "ratio": 3.6356083927266183,
+     "ci_low": 2.537466634192345,
+     "ci_high": 5.208993965538897,
+     "p_adjusted": 9.020947942484092e-05,
+     "p_across": 0.00045413841833319424
+    },
+    {
+     "measure": "M4",
+     "comparison": "B - Vehicle",
+     "ratio": 0.9082091197205915,
+     "ci_low": 0.6338829954212547,
+     "ci_high": 1.3012556120005896,
+     "p_adjusted": 0.6793829926720403,
+     "p_across": 0.7548699918578224
+    },
+    {
+     "measure": "M5",
+     "comparison": "A - Vehicle",
+     "ratio": 2.9935358554081386,
+     "ci_low": 2.647200147416718,
+     "ci_high": 3.3851829928156425,
+     "p_adjusted": 4.34647049463166e-07,
+     "p_across": 8.69294098926332e-06
+    },
+    {
+     "measure": "M5",
+     "comparison": "B - Vehicle",
+     "ratio": 1.252602558551853,
+     "ci_low": 1.107683300890657,
+     "ci_high": 1.4164817402492653,
+     "p_adjusted": 0.0034712566163800362,
+     "p_across": 0.010573356215853313
+    },
+    {
+     "measure": "M6",
+     "comparison": "A - Vehicle",
+     "ratio": 3.627426704157438,
+     "ci_low": 1.7449194779530377,
+     "ci_high": 7.540877765586287,
+     "p_adjusted": 0.004229342486341325,
+     "p_across": 0.010573356215853313
+    },
+    {
+     "measure": "M6",
+     "comparison": "B - Vehicle",
+     "ratio": 1.6473900208697434,
+     "ci_low": 0.7924523828163101,
+     "ci_high": 3.4246775449349514,
+     "p_adjusted": 0.16553511961653145,
+     "p_across": 0.25466941479466376
+    },
+    {
+     "measure": "M7",
+     "comparison": "A - Vehicle",
+     "ratio": 5.2539555422931326,
+     "ci_low": 3.307642863003662,
+     "ci_high": 8.345534866882684,
+     "p_adjusted": 9.082768366663885e-05,
+     "p_across": 0.00045413841833319424
+    },
+    {
+     "measure": "M7",
+     "comparison": "B - Vehicle",
+     "ratio": 1.2134910976855444,
+     "ci_low": 0.7639568200126443,
+     "ci_high": 1.927544339662672,
+     "p_adjusted": 0.43162444129765365,
+     "p_across": 0.5754992550635383
+    },
+    {
+     "measure": "M8",
+     "comparison": "A - Vehicle",
+     "ratio": 5.438729013651396,
+     "ci_low": 2.131953804300917,
+     "ci_high": 13.874490725014981,
+     "p_adjusted": 0.0037026506710330365,
+     "p_across": 0.010573356215853313
+    },
+    {
+     "measure": "M8",
+     "comparison": "B - Vehicle",
+     "ratio": 1.807914358796367,
+     "ci_low": 0.708693131320115,
+     "ci_high": 4.612086930564141,
+     "p_adjusted": 0.1998115797472484,
+     "p_across": 0.28544511392464056
+    },
+    {
+     "measure": "M9",
+     "comparison": "A - Vehicle",
+     "ratio": 6.1331611598698865,
+     "ci_low": 4.5265129509626885,
+     "ci_high": 8.310075817840424,
+     "p_adjusted": 4.679762203974036e-06,
+     "p_across": 4.679762203974036e-05
+    },
+    {
+     "measure": "M9",
+     "comparison": "B - Vehicle",
+     "ratio": 1.6225398005930025,
+     "ci_low": 1.197497869270478,
+     "ci_high": 2.1984468382496543,
+     "p_adjusted": 0.0068796095824156245,
+     "p_across": 0.013759219164831249
+    },
+    {
+     "measure": "M10",
+     "comparison": "A - Vehicle",
+     "ratio": 8.885917786528132,
+     "ci_low": 3.6669061456919128,
+     "ci_high": 21.533012237497026,
+     "p_adjusted": 0.0007289631964222387,
+     "p_across": 0.002915852785688955
+    },
+    {
+     "measure": "M10",
+     "comparison": "B - Vehicle",
+     "ratio": 1.2942446919534196,
+     "ci_low": 0.5340893230126788,
+     "ci_high": 3.136309322195227,
+     "p_adjusted": 0.6374849978664188,
+     "p_across": 0.7548699918578224
+    }
+   ]
+  }
+ ]
+}
