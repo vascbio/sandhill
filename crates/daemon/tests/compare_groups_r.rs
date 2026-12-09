@@ -405,11 +405,7 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
 
     // A table read from its file (a CSV beside the session's own, as Add
     // Table… links one): the same comparisons as the typed table's.
-    std::fs::write(
-        folder.join("psa-read.csv"),
-        PSA.replace('\t', ",").replace("\n", "\n"),
-    )
-    .unwrap();
+    std::fs::write(folder.join("psa-read.csv"), PSA.replace('\t', ",")).unwrap();
     let mut read_in = spec("psa-read.csv");
     read_in.output = Some("results/stats/read".into());
     read_in.figure = None;
