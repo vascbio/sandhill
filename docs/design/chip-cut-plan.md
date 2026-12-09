@@ -2262,3 +2262,11 @@ Each with a recommendation; none is built.
   at 21.7 GB here, ATAC-seq's paired ones at 7.4 to 7.9 GB. Recommended:
   measure once more on the H3K27me3 run's numbers and say the larger,
   "up to about 22 GB". Or leave it.
+- **Wide marks with little signal.** On H3K27me3, MACS3's default
+  cut-off for each sample found 18 and 912 wide peaks in GM12878, where
+  ENCODE, calling looser on pooled replicates, has 16,450 (Sandhill's
+  overlap 4.6%; K562's deeper libraries 64.4%). The pinned release takes
+  `macs_pvalue` (ENCODE uses 0.01) in place of its q-value.
+  Recommended: for a wide mark, pass `macs_pvalue: 0.01`, said in the
+  review, and keep Read quality's warning on peaks under a third of the
+  median. Or keep nf-core's default.
