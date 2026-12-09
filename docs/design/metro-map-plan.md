@@ -1090,3 +1090,75 @@ none of them tried:
 - Sandhill stopping the dots' clock itself while the window is hidden,
   minimized or covered;
 - no moving dot (Q1092's B): the running station keeps its busy outline.
+
+### Second try: the power-saving ways, 2026-12-09 (Q1138)
+
+Juanjose chose (Q1138) to try the power-saving ways first and measure
+again. Built on the local trial branch `metro-map-trial-phase0`
+(`8a0a043d`, not pushed):
+
+- **The dots stop when the window isn't seen.** Twice a second the trial
+  asks macOS whether its window is seen (shown, not minimized, not
+  fully covered: the window's occlusion state); the dots' clock stops
+  when it isn't and starts again when it is. nsh says when a window is
+  shown or minimized but not when it is covered, so the trial asks
+  AppKit itself.
+- **The clock also stops when no dots are drawn.** The first check left
+  it running with the dots off, so its "no dots" 2.91% included a
+  running clock. With it stopped, no dots costs about 0.4%: the first
+  check's 7.21% understated the canvas dots' cost, which is about 10%.
+- **Three ways to move the dots**, chosen in the check aid:
+  - the canvas, as before, at the screen's rate, 30 or 20 frames a
+    second;
+  - small nsh views, moved through their stretch by nsh's animator, the
+    way the working spinner turns. nsh moves both on the app's main
+    thread for every frame, so this is not "moved by the system";
+  - Core Animation layers: the system moves them along their stretch,
+    with no work of the app's for each frame. It needs a small AppKit
+    view of Sandhill's own over the map (as the glass is one) and the
+    Core Animation crate nsh already uses.
+- **A yardstick:** Sandhill's own working spinner, the one loop the
+  motion rule allows, measured the same way.
+- **The window server's CPU** is now read beside the app's: moving
+  anything on screen also costs macOS's window server, and Core
+  Animation moves its work there.
+
+**Two dry runs**, the screen unlocked, each reading only 15 seconds
+long, so these numbers are rough (the full check reads 3 minutes each):
+
+| Way | The app, above no dots | Window server, above no dots | Frames a second |
+| --- | --- | --- | --- |
+| One working spinner (yardstick) | 4.4% | +46% | 56 |
+| Canvas, 60 a second | 9.9 to 10.1% | +35 to +39% | 59 of 60 |
+| Canvas, 30 a second | 5.2% | +17 to +20% | 28 to 30 of 30 |
+| Canvas, 20 a second | 3.5 to 6.4% | +11 to +17% | 19 to 20 of 20 |
+| nsh views, 30 a second | 2.7 to 2.8% | +19 to +23% | 28 to 29 of 30 |
+| Core Animation layers | 0% | +24 to +39% | the system's own |
+
+With the canvas at 30 a second: hidden 0.5%, minimized 0.6%, covered
+0.5% (no dots 0.45%), and 0 frames while covered. **The stop works.**
+
+Found on the way:
+- **A window of the same size doesn't count as covering it.** Windows
+  have round corners, so the corners of the one behind still show, and
+  macOS calls it seen. The check covers the trial window with a larger
+  one (the Welcome window, opaque with Glass off).
+- **The working spinner already costs about 4.4% of one core** in the
+  app, more than the 2% the dots must meet, and much of the window
+  server. Sandhill shows it wherever something runs.
+- **The window server's readings are large and vary a lot** between
+  the two dry runs; people using the Mac during them may account for
+  part of it. The full check, with Juanjose away, will tell.
+
+**Ready:** the full check (`app/metro-trial/measure.sh`, about 32
+minutes, `caffeinate -d -t 2100` inside it) measures each way for 3
+minutes, the spinner, and hidden, minimized and covered for a minute
+each, then the frames. Its pass rule is unchanged: a way passes when its
+dots cost the app under 2% of one core and they move smoothly (frames
+shown near what was asked); the stop passes when hidden, minimized and
+covered cost no more than no dots, with 0 frames. It waits for a time
+Juanjose is away (Q1120).
+
+Open once it has run: whether the window server's share counts against
+the 2% (Core Animation costs the app nothing and the window server the
+most), and what the spinner's own cost means for that budget.
