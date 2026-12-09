@@ -824,6 +824,7 @@ mod tests {
             file: "data/counts.csv".into(),
             sheet: None,
             kind: Known::found(QuickTableKind::Counts),
+            measure: None,
             gene: None,
             gene_ids: None,
             fc: None,

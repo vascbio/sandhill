@@ -31,11 +31,18 @@ for (case in fixture$cases) {
   design$groups <- unlist(design$groups)
   result <- if (!is.null(case$p_values)) {
     list(adjusted = sandhill_stats$adjust(unlist(case$p_values), design$correction))
+  } else if (!is.null(case$spread_limits)) {
+    # Hartley's table: each row "k groups, d df".
+    limits <- lapply(case$spread_limits, function(l) sandhill_stats$spread_limit(rep(l$df, l$groups)))
+    list(limits = stats::setNames(unlist(limits), vapply(case$spread_limits, function(l)
+      sprintf("%d groups, %d df", as.integer(l$groups), as.integer(l$df)), "")))
   } else sandhill_stats$compare_groups(lapply(case$data, unlist), design)
   for (a in case$answers) {
     field <- a$field
     got <- NA_real_
-    if (!is.null(result$adjusted)) {
+    if (!is.null(result$limits)) {
+      got <- result$limits[[a$row]]
+    } else if (!is.null(result$adjusted)) {
       got <- result$adjusted[as.integer(a$row)]
     } else if (a$row == "overall") {
       got <- result$overall[[field]][1L]

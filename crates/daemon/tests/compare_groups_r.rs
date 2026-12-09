@@ -1,0 +1,321 @@
+//! Compare Groups in real R (`docs/design/stats-graphs-plan.md`, phase 1;
+//! `assets/quick/stats.R` run through the templates as Explore runs them):
+//! the drawings' made-up PSA table on human cells, whose answers were
+//! worked out for the drawings; an experiment that lacks a group (Q1102);
+//! repeats of one sample; a cell that is not a number (Q1101); Friedman's
+//! test followed by the rank sums (Q1103); the spread warning by the
+//! groups' sizes (Q1086); and the script Sandhill writes, run outside
+//! Sandhill with `stats.R` alone, giving the same comparisons.
+//!
+//! Needs an isolated test Rscript in `SANDHILL_TEST_RSCRIPT` with jsonlite
+//! and ggplot2; skips with a message otherwise. The user's own R
+//! libraries are never read.
+
+mod common;
+
+use std::path::Path;
+use std::process::Command;
+
+use sandhill_proto::{
+    CompareAs, CompareFigure, CompareSpec, CompareWith, GroupFigureOptions, GroupResult, GroupTest,
+    OneRowIs, QuickRequest,
+};
+use serde_json::Value;
+
+const STATS: &str = include_str!("../assets/quick/stats.R");
+
+const PSA: &str = "\tVehicle\tR1881\tR1881 + Enza
+Exp 1\t5.2\t39.0\t12.4
+Exp 2\t2.3\t17.8\t5.9
+Exp 3\t3.3\t30.3\t9.0
+Exp 4\t3.1\t22.9\t10.0
+Exp 5\t4.4\t30.2\t10.1
+";
+
+fn spec(table: &str) -> CompareSpec {
+    CompareSpec {
+        table: table.into(),
+        groups: vec!["Vehicle".into(), "R1881".into(), "R1881 + Enza".into()],
+        row_names: true,
+        one_row_is: OneRowIs::Experiment,
+        compare: CompareWith::Control,
+        control: Some("Vehicle".into()),
+        pairs: Vec::new(),
+        compare_as: CompareAs::Differences,
+        test: None,
+        left_out: Vec::new(),
+        values_name: Some("PSA in the medium".into()),
+        unit: Some("ng/mL".into()),
+        options: GroupFigureOptions::default(),
+        output: None,
+        figure: Some(CompareFigure {
+            file: "results/figures/psa-by-group.png".into(),
+            format: "png".into(),
+            width: 5.0,
+            height: 4.0,
+            dpi: 100,
+            label: "PSA by group".into(),
+            relative: String::new(),
+        }),
+        sandhill: Some("0.1.0".into()),
+    }
+}
+
+/// Runs each request through the templates in `folder`, as Explore does
+/// once it has resolved the paths; the replies (or the error) in order.
+fn run(rscript: &Path, folder: &Path, requests: &[QuickRequest]) -> Vec<Value> {
+    std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
+    let resolved: Vec<Value> = requests
+        .iter()
+        .map(|r| {
+            serde_json::to_value(sandhill_daemon::quick::run::resolve(folder, r).unwrap()).unwrap()
+        })
+        .collect();
+    std::fs::write(
+        folder.join("requests.json"),
+        serde_json::to_string(&resolved).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("test.R"),
+        r#"source("quick.R")
+requests <- jsonlite::fromJSON("requests.json", simplifyVector = FALSE)
+out <- lapply(requests, function(r) tryCatch(sandhill_quick(r), error = function(e) list(error = conditionMessage(e))))
+writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", na = "null", digits = NA)), "replies.json")
+"#,
+    )
+    .unwrap();
+    let out = Command::new(rscript)
+        .args(["--vanilla", "test.R"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&std::fs::read(folder.join("replies.json")).unwrap()).unwrap()
+}
+
+fn has(rscript: &Path, packages: &[&str]) -> bool {
+    let check = format!(
+        "quit(status = if (all(vapply(c({}), requireNamespace, logical(1), quietly = TRUE))) 0 else 1)",
+        packages
+            .iter()
+            .map(|p| format!("'{p}'"))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    Command::new(rscript)
+        .args(["--vanilla", "-e", &check])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn near(got: f64, want: f64, tolerance: f64) -> bool {
+    (got - want).abs() <= tolerance
+}
+
+#[test]
+fn compare_groups_runs_the_drawings_table_and_its_cases() {
+    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
+        eprintln!(
+            "skipping Compare Groups: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
+        );
+        return;
+    };
+    let rscript = Path::new(&rscript);
+    if !has(rscript, &["jsonlite", "ggplot2"]) {
+        eprintln!("skipping Compare Groups: the test R lacks jsonlite or ggplot2");
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let folder = dir.path();
+    std::fs::create_dir_all(folder.join("tables")).unwrap();
+    std::fs::write(folder.join("tables/psa.tsv"), PSA).unwrap();
+    // Exp 4 lacks R1881 + Enza.
+    std::fs::write(
+        folder.join("tables/gap.tsv"),
+        PSA.replace("Exp 4\t3.1\t22.9\t10.0", "Exp 4\t3.1\t22.9\t"),
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("tables/nd.tsv"),
+        PSA.replace("Exp 3\t3.3\t30.3\t9.0", "Exp 3\t3.3\t30.3\tn.d."),
+    )
+    .unwrap();
+    let request = |spec: CompareSpec| QuickRequest::CompareGroups {
+        spec: Box::new(spec),
+        live: false,
+    };
+    let mut gap = spec("tables/gap.tsv");
+    gap.figure = None;
+    let mut repeats = spec("tables/psa.tsv");
+    repeats.one_row_is = OneRowIs::Repeat;
+    repeats.figure = None;
+    repeats.output = Some("results/stats/psa-repeats".into());
+    let mut friedman = spec("tables/psa.tsv");
+    friedman.test = Some(GroupTest::Friedman);
+    friedman.figure = None;
+    friedman.output = Some("results/stats/psa-friedman".into());
+    let replies = run(
+        rscript,
+        folder,
+        &[
+            request(spec("tables/psa.tsv")),
+            request(gap),
+            request(repeats),
+            request(spec("tables/nd.tsv")),
+            request(friedman),
+        ],
+    );
+
+    // The drawings' result (worked out for docs/design/ui/stats-graphs):
+    // ANOVA with the experiment as a block, then Dunnett's.
+    let psa = &replies[0];
+    let sentence = psa["sentence"].as_str().unwrap();
+    assert!(
+        sentence.starts_with(
+            "R1881 is 24.4 ng/mL above Vehicle (95% interval 17.9 to 30.9, p < 0.0001)."
+        ),
+        "{sentence}"
+    );
+    assert!(
+        sentence.contains("by this test it cannot be told from Vehicle"),
+        "{sentence}"
+    );
+    let facts: GroupResult = serde_json::from_value(psa["facts"].clone()).unwrap();
+    assert!(facts.can_test);
+    assert_eq!(
+        facts.overall,
+        "Among the 3 groups: F(2, 8) = 54.6, p < 0.0001."
+    );
+    let p: Vec<f64> = facts
+        .comparisons
+        .iter()
+        .map(|c| c.p_adjusted.unwrap())
+        .collect();
+    assert!(
+        near(p[0], 1.585e-5, 0.002e-5) && near(p[1], 0.07699, 0.0001),
+        "{p:?}"
+    );
+    let spread = facts.spread.clone().unwrap();
+    assert_eq!(
+        (
+            spread.largest.as_str(),
+            spread.smallest.as_str(),
+            spread.alike
+        ),
+        ("R1881", "Vehicle", false)
+    );
+    assert!(
+        near(spread.sd_ratio, 7.08, 0.01) && near(spread.sd_limit, 3.93, 0.01),
+        "{spread:?}"
+    );
+    assert!(facts.checks.iter().any(|c| c.kind == "spread"
+        && c.text.contains(
+            "3 groups of 5 that truly vary alike spread more than 3.9 times apart only 1 time in 20"
+        )));
+    assert!(
+        facts.methods.contains("followed by Dunnett") || facts.methods.contains("then Dunnett"),
+        "{}",
+        facts.methods
+    );
+    assert!(
+        facts.methods.contains("worked out exactly"),
+        "{}",
+        facts.methods
+    );
+    assert_eq!(
+        psa["figures"][0]["file"],
+        "results/figures/psa-by-group.png"
+    );
+    assert!(folder.join("results/figures/psa-by-group.png").is_file());
+    let comparisons =
+        std::fs::read_to_string(folder.join("results/stats/psa/comparisons.tsv")).unwrap();
+    assert!(comparisons.lines().count() == 3, "{comparisons}");
+    assert!(folder.join("results/stats/psa/values.tsv").is_file());
+
+    // Q1102: the complete experiments only, and why one was left out.
+    let gap = &replies[1];
+    let gap_facts: GroupResult = serde_json::from_value(gap["facts"].clone()).unwrap();
+    assert!(gap_facts.checks.iter().any(|c| c.kind == "gap"
+        && c.text.starts_with(
+            "Exp 4 has no value for R1881 + Enza: so 4 experiments are tested, not 5."
+        )));
+    assert_eq!(gap["facts"]["left_out_blocks"][0]["block"], "Exp 4");
+    assert!(
+        gap_facts
+            .methods
+            .contains("Exp 4 was left out of the test because it lacks R1881 + Enza")
+    );
+
+    // Repeats of one sample, with nothing naming the samples: no test.
+    let repeats: GroupResult = serde_json::from_value(replies[2]["facts"].clone()).unwrap();
+    assert!(!repeats.can_test);
+    assert!(
+        repeats.why.starts_with("Each group is one sample"),
+        "{}",
+        repeats.why
+    );
+
+    // Q1101: a cell that is not a number is never read as one.
+    let nd = replies[3]["error"].as_str().unwrap();
+    assert!(
+        nd.contains("Exp 3, R1881 + Enza: “n.d.” is not a number"),
+        "{nd}"
+    );
+
+    // Q1103: Friedman's, then the rank sums within each experiment with
+    // Holm's: R1881 ranks above Vehicle in all five, R1881 + Enza in the
+    // middle; z = 2 / sqrt(3 * 4 / (6 * 5)) and 1 / that.
+    let friedman: GroupResult = serde_json::from_value(replies[4]["facts"].clone()).unwrap();
+    let p: Vec<f64> = friedman
+        .comparisons
+        .iter()
+        .map(|c| c.p_adjusted.unwrap())
+        .collect();
+    assert!(
+        near(p[0], 0.0031308, 1e-6) && near(p[1], 0.1138463, 1e-6),
+        "{p:?}"
+    );
+
+    // The script outside Sandhill: stats.R alone, named arguments, the
+    // same comparisons.
+    std::fs::create_dir_all(folder.join("scripts")).unwrap();
+    std::fs::write(folder.join("scripts/sandhill-stats.R"), STATS).unwrap();
+    std::fs::write(
+        folder.join("scripts/psa-compare.R"),
+        r#"source("scripts/sandhill-stats.R")
+compare_groups(
+  table = "tables/psa.tsv",
+  groups = c("Vehicle", "R1881", "R1881 + Enza"),
+  one_row_is = "experiment",
+  compare_with = "Vehicle",
+  compare_as = "differences",
+  values_name = "PSA in the medium", unit = "ng/mL",
+  output = "results/redrawn",
+  file = "results/redrawn/psa-by-group.pdf", width_mm = 89, height_mm = 70
+)
+"#,
+    )
+    .unwrap();
+    let out = Command::new(rscript)
+        .args(["--vanilla", "scripts/psa-compare.R"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let again = std::fs::read_to_string(folder.join("results/redrawn/comparisons.tsv")).unwrap();
+    assert_eq!(
+        again, comparisons,
+        "the script's comparisons differ from Sandhill's"
+    );
+    assert!(folder.join("results/redrawn/psa-by-group.pdf").is_file());
+}

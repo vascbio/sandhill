@@ -428,6 +428,10 @@ pub enum QuickTableKind {
     SampleSheet,
     /// Enrichment results: one row per term (GO, KEGG, Reactome...).
     Enrichment,
+    /// Measurements by group: one column for each group, one row for each
+    /// sample or experiment, for Compare Groups (statistics and graphs,
+    /// phase 1). Typed in New Table… or chosen for a table read in.
+    Measurements,
     /// Not recognised.
     Unknown,
 }
@@ -612,6 +616,9 @@ pub struct QuickCardTable {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sheet: Option<String>,
     pub kind: Known<QuickTableKind>,
+    /// A measurements table's facts (statistics and graphs, phase 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<crate::MeasureFacts>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gene: Option<Known<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1347,6 +1354,19 @@ pub enum QuickRequest {
     QpcrCompare {
         table: String,
         settings: Box<crate::QpcrCompareSettings>,
+    },
+    /// Compare Groups on a table of measurements (statistics and graphs,
+    /// phase 1): `stats.R`'s `sandhill_compare$run` on `spec`, which reads
+    /// the table's file, tests, draws the figure into `spec.figure` and
+    /// writes `values.tsv` and `comparisons.tsv` into `spec.output`.
+    /// Returns the sentence and the facts as [`crate::GroupResult`] reads
+    /// them, with `facts.left_out_blocks` and `facts.groups`.
+    CompareGroups {
+        spec: Box<crate::CompareSpec>,
+        /// Worked out again by itself while a number is typed (Q1071):
+        /// run quietly and not added to `steps.R`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        live: bool,
     },
     /// Single-cell, "Your samples": reads each sample's matrix. Returns
     /// `facts.samples`: `[{sample, cells, genes, raw, mito_genes}]` (`raw`:

@@ -1105,7 +1105,15 @@ impl Daemon {
         let handle = self.live(&session)?;
         let mut events = handle.subscribe();
         let started = handle
-            .execute(code, None, false, Some("Sandhill".into()), None)
+            // Compare Groups worked out again while a number is typed runs
+            // quietly (Q1071).
+            .execute(
+                code,
+                None,
+                matches!(request, QuickRequest::CompareGroups { live: true, .. }),
+                Some("Sandhill".into()),
+                None,
+            )
             .await?;
         let finished = async {
             loop {
@@ -1195,8 +1203,12 @@ impl Daemon {
             }
             _ => None,
         };
+        // A live Compare Groups is not a step: the one the person ran is.
+        let live = matches!(request, QuickRequest::CompareGroups { live: true, .. });
         blocking(move || {
-            run::record_step(&root, &step)?;
+            if !live {
+                run::record_step(&root, &step)?;
+            }
             if let Some(package) = symbol_package {
                 guided::record_geo_symbol_package(&root, &step, &package)?;
             }

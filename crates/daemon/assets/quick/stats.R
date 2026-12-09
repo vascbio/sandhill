@@ -262,30 +262,107 @@ sandhill_stats <- local({
         test = if (paired) "paired t" else if (identical(test, "student")) "Student's t" else "Welch's t")
   }
 
+  # The limit for the warning that groups do not vary alike (Q1086): the
+  # largest of the groups' variances over the smallest, at `level`, when
+  # every group truly varies alike. Each variance is a chi-square on its
+  # degrees of freedom; summing over which group has the smallest gives the
+  # exact chance for any sizes (Hartley's maximum F ratio when they are
+  # equal). No random numbers.
+  spread_limit <- function(dfs, level = 0.95) {
+    dfs <- dfs[dfs > 0]
+    if (length(dfs) < 2L) return(NA_real_)
+    below <- function(x) sum(vapply(seq_along(dfs), function(j) {
+      others <- dfs[-j]
+      stats::integrate(function(v) {
+        out <- stats::dchisq(v * dfs[j], dfs[j]) * dfs[j]
+        for (d in others) out <- out * pmax(stats::pchisq(x * v * d, d) - stats::pchisq(v * d, d), 0)
+        out
+      }, 0, Inf, rel.tol = 1e-8, abs.tol = 0, subdivisions = 1000L, stop.on.error = FALSE)$value
+    }, numeric(1)))
+    stats::uniroot(function(x) below(x) - level, c(1, 1e7), tol = 1e-8)$root
+  }
+
+  # After Friedman's test, each group with the control (or each pair) by the
+  # rank sums within each experiment, adjusted (Holm's unless asked; Q1103).
+  # The estimate is the difference in mean ranks.
+  friedman_pairs <- function(d, groups, pairs, method) {
+    m <- with(d, tapply(value, list(block, factor(group, levels = groups)), mean))
+    r <- t(apply(m, 1L, rank))
+    b <- nrow(r)
+    k <- ncol(r)
+    mean_rank <- colMeans(r)
+    se <- sqrt(k * (k + 1) / (6 * b))
+    z <- vapply(pairs, function(p) (mean_rank[[p[1L]]] - mean_rank[[p[2L]]]) / se, numeric(1))
+    p <- 2 * stats::pnorm(-abs(z))
+    adjusted <- adjust(p, method)
+    do.call(rbind, lapply(seq_along(pairs), function(i) row(
+      pairs[[i]][1L], pairs[[i]][2L], estimate = mean_rank[[pairs[[i]][1L]]] - mean_rank[[pairs[[i]][2L]]],
+      statistic = z[i], p = p[i], adjusted = adjusted[i], test = "rank sums within experiments",
+      correction = method)))
+  }
+
+  check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
+
   compare_groups <- function(values, design) {
     alternative <- design$alternative %||% "two.sided"
     d <- data.frame(value = as.numeric(values$value), group = as.character(values$group),
                     stringsAsFactors = FALSE)
-    if (!is.null(values$block) && identical(design$one_row_is, "experiment")) d$block <- as.character(values$block)
+    matched_rows <- identical(design$one_row_is, "experiment") && !is.null(values$block)
+    if (matched_rows) d$block <- as.character(values$block)
     if (!is.null(values$sample)) d$sample <- as.character(values$sample)
-    warnings <- character()
-    # Repeats of one sample count as one value: their mean.
-    if (identical(design$one_row_is, "repeat") && !is.null(d$sample)) {
+    checks <- check("", "", "")[0L, ]
+    d <- d[is.finite(d$value), , drop = FALSE]
+    groups <- design$groups %||% unique(d$group)
+    d <- d[d$group %in% groups, , drop = FALSE]
+    k <- length(groups)
+    # Repeats of one sample count as one value: their mean. Without a
+    # column naming the samples, each group is one sample.
+    if (identical(design$one_row_is, "repeat")) {
+      if (is.null(d$sample)) {
+        reps <- table(factor(d$group, levels = groups))
+        why <- sprintf("Each group is one sample: its %s are averaged into one value, and one value in a group cannot be tested.",
+                       if (length(unique(reps)) == 1L) paste(reps[[1L]], "repeats") else "repeats")
+        return(list(can_test = FALSE, why = why, overall = overall_row("")[0L, ], comparisons = row("", "")[0L, ],
+                    groups = do.call(rbind, lapply(groups, function(g) cbind(group = g, describe(d$value[d$group == g])))),
+                    checks = check("repeats", "warn", why), left_out_blocks = data.frame(block = character(), lacks = character()),
+                    ratios = FALSE, spread = NULL))
+      }
       d <- stats::aggregate(value ~ group + sample, data = d, FUN = mean)
     }
-    d <- d[is.finite(d$value), , drop = FALSE]
+    # A matched table tests only the experiments with every group (Q1102).
+    left_out_blocks <- data.frame(block = character(), lacks = character(), stringsAsFactors = FALSE)
+    if (matched_rows) {
+      has <- table(factor(d$block, levels = unique(d$block)), factor(d$group, levels = groups))
+      gaps <- rownames(has)[apply(has == 0L, 1L, any)]
+      for (b in gaps) left_out_blocks <- rbind(left_out_blocks, data.frame(
+        block = b, lacks = paste(groups[has[b, ] == 0L], collapse = ", "), stringsAsFactors = FALSE))
+      if (length(gaps)) {
+        d <- d[!d$block %in% gaps, , drop = FALSE]
+        checks <- rbind(checks, check("gap", "warn", sprintf(
+          "%s: so %d %s tested, not %d. Type the value if it exists.",
+          paste(sprintf("%s has no value for %s", left_out_blocks$block, left_out_blocks$lacks), collapse = "; "),
+          length(unique(d$block)), if (length(unique(d$block)) == 1L) "experiment is" else "experiments are", nrow(has))))
+      }
+    }
     ratios <- identical(design$compare_as, "ratios")
     if (ratios) {
       if (any(d$value <= 0)) stop("Ratios need every value above zero.")
       d$value <- log2(d$value)
     }
-    groups <- design$groups %||% unique(d$group)
     described <- do.call(rbind, lapply(groups, function(g) cbind(group = g, describe(d$value[d$group == g]))))
-    k <- length(groups)
+    n <- described$n
     compare <- design$compare %||% "control"
     overall <- overall_row("")[0L, ]
     comparisons <- row("", "")[0L, ]
     test <- design$test %||% "default"
+    if (compare != "describe" && any(n < 2L)) {
+      few <- groups[n < 2L]
+      why <- sprintf("%s %s fewer than two values: a group needs two to be tested.", paste(few, collapse = ", "),
+                     if (length(few) == 1L) "has" else "have")
+      return(list(can_test = FALSE, why = why, overall = overall, comparisons = comparisons, groups = described,
+                  checks = rbind(checks, check("few", "warn", why)), left_out_blocks = left_out_blocks,
+                  ratios = ratios, spread = NULL))
+    }
     if (compare == "describe") {
     } else if (compare == "number") {
       mu <- design$number %||% 0
@@ -309,10 +386,11 @@ sandhill_stats <- local({
         overall <- overall_row("Kruskal-Wallis", unname(kw$statistic), unname(kw$parameter), NA, kw$p.value)
         comparisons <- dunn(d, groups, pairs, design$correction %||% "holm")
       } else if (test == "friedman") {
-        # The overall test only, for now; its pairs come with phase 1.
+        if (is.null(d$block)) stop("Friedman's test needs one experiment in each row.")
         m <- with(d, tapply(value, list(block, factor(group, levels = groups)), mean))
         fr <- stats::friedman.test(m)
         overall <- overall_row("Friedman", unname(fr$statistic), unname(fr$parameter), NA, fr$p.value)
+        comparisons <- friedman_pairs(d, groups, pairs, design$correction %||% "holm")
       } else if (test == "welch_anova") {
         w <- stats::oneway.test(value ~ group, data = d, var.equal = FALSE)
         overall <- overall_row("Welch's ANOVA", unname(w$statistic), unname(w$parameter[1L]),
@@ -329,18 +407,300 @@ sandhill_stats <- local({
     if (ratios && nrow(comparisons)) {
       for (col in c("estimate", "ci_low", "ci_high")) comparisons[[col]] <- 2^comparisons[[col]]
     }
-    # The checks of section 3, on this table (proposals marked).
-    n <- described$n
-    if (any(n == 1L)) warnings <- c(warnings, "A group has one value: it cannot be tested.")
-    if (any(n == 2L)) warnings <- c(warnings, "A group has two values: only a large difference can show.")
-    sds <- described$sd[is.finite(described$sd) & described$sd > 0]
-    if (length(sds) > 1L && max(sds) > 3 * min(sds))  # proposal: 3 times
-      warnings <- c(warnings, "The groups do not vary alike: the largest SD is more than 3 times the smallest.")
+    # The checks of section 3, on this table.
+    if (any(n == 2L)) checks <- rbind(checks, check("two", "warn", sprintf(
+      "%s %s only two values: only a large difference can show.", paste(groups[n == 2L], collapse = ", "),
+      if (sum(n == 2L) == 1L) "has" else "have")))
+    spread <- NULL
+    v <- described$sd^2
+    ok <- is.finite(v) & v > 0
+    if (sum(ok) > 1L) {
+      limit <- spread_limit(n[ok] - 1L)
+      hi <- which(ok)[which.max(v[ok])]
+      lo <- which(ok)[which.min(v[ok])]
+      spread <- list(largest = groups[hi], smallest = groups[lo], sd_ratio = sqrt(v[hi] / v[lo]),
+                     sd_limit = sqrt(limit), sds = stats::setNames(described$sd, groups), alike = v[hi] / v[lo] <= limit)
+      if (!spread$alike) {
+        sizes <- unique(n[ok])
+        size_words <- if (length(sizes) == 1L) sprintf("%d groups of %d", sum(ok), sizes) else sprintf("%d groups of these sizes", sum(ok))
+        sd_words <- function(x) format(signif(if (ratios) x else x, 2), trim = TRUE)
+        checks <- rbind(checks, check("spread", "warn", sprintf(
+          "The groups do not vary alike: %s's values spread %.1f times wider than %s's (SD %s against %s%s). %s that truly vary alike spread more than %.1f times apart only 1 time in 20, and this test assumes one spread for all.",
+          groups[hi], spread$sd_ratio, groups[lo], sd_words(described$sd[hi]), sd_words(described$sd[lo]),
+          if (ratios) " doublings" else "", size_words, spread$sd_limit)))
+      }
+    }
     if (any(is.finite(described$sd) & described$sd == 0 & n > 1L))
-      warnings <- c(warnings, "A group has no spread (every value the same).")
-    list(overall = overall, comparisons = comparisons, groups = described, warnings = warnings,
-         ratios = ratios, versions = c(R = as.character(getRversion())))
+      checks <- rbind(checks, check("flat", "warn", sprintf(
+        "%s has no spread: every value is the same. If each row was divided by its control, compare the ratios with 1 instead, or give the values before dividing.",
+        paste(groups[is.finite(described$sd) & described$sd == 0 & n > 1L], collapse = ", "))))
+    list(can_test = TRUE, why = "", overall = overall, comparisons = comparisons, groups = described, checks = checks,
+         left_out_blocks = left_out_blocks, ratios = ratios, spread = spread,
+         versions = c(R = as.character(getRversion())))
   }
+
   list(compare_groups = compare_groups, adjust = adjust, dunnett_p = dunnett_p,
-       dunnett_q = dunnett_q)
+       dunnett_q = dunnett_q, spread_limit = spread_limit)
 })
+
+# Compare Groups as one request (docs/design/stats-graphs-plan.md, phase 1):
+# a table of measurements by group, read from its file, tested, drawn, and
+# written as values.tsv and comparisons.tsv with a sentence and a methods
+# paragraph. It needs only R and, for the figure, ggplot2; the scripts
+# Sandhill writes call it outside Sandhill too (section 5).
+sandhill_compare <- local({
+  `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
+  NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
+
+  # A number as the Guides write it: three significant digits.
+  num <- function(x) if (!is.finite(x)) "NA" else
+    sub("^-", "−", format(signif(x, 3), big.mark = ",", scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
+  # p: two decimals, more when small, "< 0.0001" below that.
+  pval <- function(p) if (!is.finite(p)) "NA" else if (p < 1e-4) "< 0.0001" else
+    if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p)
+  pword <- function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p))
+  stars <- function(p) if (!is.finite(p)) "" else if (p < 1e-4) "****" else if (p < 1e-3) "***" else
+    if (p < 0.01) "**" else if (p < 0.05) "*" else "ns"
+
+  # The table as typed: one column for each group, the first column the
+  # rows' names when `row_names`. Every cell must be a number or empty:
+  # Sandhill never turns text into a number (Q1101).
+  read_table <- function(s) {
+    ext <- tolower(tools::file_ext(sub("\\.gz$", "", s$table)))
+    t <- if (ext %in% c("xlsx", "xls")) {
+      as.data.frame(readxl::read_excel(s$table, sheet = s$sheet %||% 1L, col_types = "text", .name_repair = "minimal"),
+                    check.names = FALSE, stringsAsFactors = FALSE)
+    } else {
+      utils::read.table(s$table, sep = if (ext == "csv") "," else "\t", header = TRUE, check.names = FALSE,
+                        colClasses = "character", na.strings = character(), quote = if (ext == "csv") "\"" else "",
+                        comment.char = "", strip.white = TRUE, fill = TRUE)
+    }
+    t[] <- lapply(t, function(x) ifelse(is.na(x), "", x))
+    names_col <- if (isTRUE(s$row_names)) t[[1L]] else as.character(seq_len(nrow(t)))
+    groups <- unlist(s$groups) %||% (if (isTRUE(s$row_names)) names(t)[-1L] else names(t))
+    missing <- setdiff(groups, names(t))
+    if (length(missing)) stop(sprintf("The table has no column %s.", paste(missing, collapse = ", ")))
+    long <- do.call(rbind, lapply(groups, function(g) {
+      cells <- trimws(t[[g]])
+      keep <- nzchar(cells)
+      value <- suppressWarnings(as.numeric(cells[keep]))
+      bad <- which(!is.finite(value))
+      if (length(bad)) stop(sprintf("%s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
+                                    names_col[keep][bad[1L]], g, cells[keep][bad[1L]]))
+      data.frame(row = names_col[keep], group = rep(g, sum(keep)), value = value, stringsAsFactors = FALSE)
+    }))
+    long$used <- TRUE
+    long$reason <- ""
+    for (out in s$left_out) {
+      at <- long$row == out$row & long$group == out$group
+      long$used[at] <- FALSE
+      long$reason[at] <- out$reason %||% ""
+    }
+    long
+  }
+
+  the_test <- function(s, k) {
+    test <- s$test %||% "default"
+    matched <- identical(s$one_row_is, "experiment")
+    compare <- s$compare %||% "control"
+    switch(test,
+      kruskal = "Kruskal-Wallis test, then Dunn's test with Holm's adjustment",
+      friedman = "Friedman's test, then the rank sums within each experiment with Holm's adjustment",
+      welch_anova = paste0("Welch's ANOVA, then ", if (compare == "every pair") "the Games-Howell test" else "Dunnett's T3 test"),
+      mann_whitney = "Mann-Whitney test", wilcoxon = "Wilcoxon signed-rank test", student = "Student's t-test",
+      if (k == 2L) (if (matched) "paired t-test" else "Welch's t-test") else paste0(
+        if (matched) "ANOVA with the experiment as a block" else "one-way ANOVA", ", then ",
+        switch(compare, "every pair" = "Tukey's test (Tukey-Kramer when the groups differ in size)",
+               pairs = "the chosen pairs with Holm's adjustment", "Dunnett's test")))
+  }
+
+  # One sentence for each comparison, in plain words.
+  sentences <- function(cmp, s, ratios) {
+    unit <- if (nzchar(s$unit %||% "")) paste0(" ", s$unit) else ""
+    vapply(seq_len(nrow(cmp)), function(i) {
+      r <- cmp[i, ]
+      p <- r$p_adjusted
+      size <- if (!is.finite(r$estimate)) "" else if (ratios) sprintf(" is %s times %s", num(r$estimate), r$against) else
+        if (r$test %in% c("Dunn's z", "rank sums within experiments")) sprintf(" differs from %s by %s in mean rank", r$against, num(r$estimate)) else
+        sprintf(" is %s%s %s %s", num(abs(r$estimate)), unit, if (r$estimate >= 0) "above" else "below", r$against)
+      interval <- if (is.finite(r$ci_low) && is.finite(r$ci_high)) sprintf("95%% interval %s to %s, ", num(r$ci_low), num(r$ci_high)) else ""
+      words <- if (nzchar(size)) paste0(r$group, size) else paste(r$group, "against", r$against)
+      tail <- if (is.finite(p) && p >= 0.05) sprintf(": by this test it cannot be told from %s", r$against) else ""
+      sprintf("%s (%s%s)%s.", words, interval, pword(p), tail)
+    }, character(1))
+  }
+
+  methods <- function(s, res, long, k, ratios, versions) {
+    rows <- if (identical(s$one_row_is, "experiment")) sprintf("in %d independent experiments, each with every group",
+                                                              length(unique(long$row[long$used])))
+      else if (identical(s$one_row_is, "repeat")) "as repeats of one sample in each group" else
+      sprintf("in %s separate samples", paste(table(factor(long$group[long$used], levels = unique(long$group))), collapse = ", "))
+    what <- s$values_name %||% "The values"
+    left <- long[!long$used, , drop = FALSE]
+    left_words <- if (nrow(left)) paste0(nrow(left), if (nrow(left) == 1L) " value was" else " values were", " left out: ",
+                                         paste(sprintf("%s, %s (%s)", left$row, left$group, left$reason), collapse = "; "), ".") else
+      "No value was left out."
+    gaps <- if (nrow(res$left_out_blocks)) paste0(" ", paste(sprintf("%s was left out of the test because it lacks %s; it shows in the figure.",
+                                                                 res$left_out_blocks$block, res$left_out_blocks$lacks), collapse = " ")) else ""
+    exact <- if (grepl("Dunnett's test$", the_test(s, k))) " (two-sided; its p-values and intervals worked out exactly, by numerical integration)" else " (two-sided)"
+    control <- if ((s$compare %||% "control") == "control") paste(" with", s$control %||% unlist(s$groups)[1L]) else ""
+    paste0(what, " was measured ", rows, ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
+           ". Groups were compared", control, " by ", the_test(s, k), exact, ". Figures show every value, the mean and its ",
+           switch(s$options$bar %||% "ci", sd = "SD", sem = "SEM", "95% confidence interval"), ". ", left_words, gaps, " ",
+           paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+  }
+
+  # The figure: every value, the mean as a line, the bar the options say,
+  # one bracket for each comparison with its p (or stars), the project's
+  # colours, plain text (no bold, 2026-12-07).
+  figure <- function(long, res, s) {
+    o <- s$options %||% list()
+    groups <- unlist(s$groups) %||% unique(long$group)
+    used <- long[long$used, , drop = FALSE]
+    ratios <- isTRUE(res$ratios)
+    scale <- o$axis %||% (if (ratios) "doubling" else "even")
+    tr <- switch(scale, doubling = log2, tenfold = log10, identity)
+    back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
+    used$x <- match(used$group, groups)
+    used$x <- used$x + stats::ave(seq_along(used$x), used$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.05)
+    stat <- do.call(rbind, lapply(seq_along(groups), function(i) {
+      v <- tr(used$value[used$group == groups[i]])
+      n <- length(v)
+      m <- mean(v)
+      sdv <- if (n > 1L) stats::sd(v) else 0
+      half <- switch(o$bar %||% "ci", sd = sdv, sem = sdv / sqrt(n), if (n > 1L) stats::qt(0.975, n - 1L) * sdv / sqrt(n) else 0)
+      data.frame(x = i, mean = back(m), low = back(m - half), high = back(m + half))
+    }))
+    colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(groups) - 1L) %% length(NPG) + 1L], groups)
+    p <- ggplot2::ggplot()
+    if (identical(s$one_row_is, "experiment") && !isFALSE(o$join))
+      p <- p + ggplot2::geom_line(data = used, ggplot2::aes(x = x, y = value, group = row), colour = "grey62", linewidth = 0.3)
+    kind <- o$kind %||% "dots"
+    if (kind == "bars")
+      p <- p + ggplot2::geom_col(data = stat, ggplot2::aes(x = x, y = mean, fill = groups[x]), alpha = 0.45, width = 0.6, colour = "black", linewidth = 0.3)
+    if (kind == "box")
+      p <- p + ggplot2::geom_boxplot(data = used, ggplot2::aes(x = match(group, groups), y = value, group = group), width = 0.5, outlier.shape = NA, fill = NA)
+    if (kind == "violin")
+      p <- p + ggplot2::geom_violin(data = used, ggplot2::aes(x = match(group, groups), y = value, group = group), width = 0.7, fill = NA)
+    p <- p +
+      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = low, ymax = high), width = 0.1, linewidth = 0.4) +
+      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = mean, ymax = mean), width = 0.36, linewidth = 0.7) +
+      ggplot2::geom_point(data = used, ggplot2::aes(x = x, y = value, fill = group), shape = 21, size = 2.6, stroke = 0.4) +
+      ggplot2::scale_fill_manual(values = colours, guide = "none")
+    cmp <- res$comparisons
+    marks <- o$marks %||% "p"
+    if (nrow(cmp) && marks != "none") {
+      top <- tr(max(c(used$value, stat$high)))
+      bottom <- tr(min(c(used$value, stat$low)))
+      step <- max(0.08 * (top - bottom), 1e-9)
+      lab <- if (marks == "stars") vapply(cmp$p_adjusted, stars, "") else vapply(cmp$p_adjusted, pword, "")
+      br <- data.frame(x = match(cmp$against, groups), xend = match(cmp$group, groups), y = back(top + step * seq_len(nrow(cmp))),
+                       label = lab)
+      tick <- function(y) back(tr(y) - step * 0.25)
+      p <- p + ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = xend, y = y, yend = y), linewidth = 0.3) +
+        ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = x, y = y, yend = tick(y)), linewidth = 0.3) +
+        ggplot2::geom_segment(data = br, ggplot2::aes(x = xend, xend = xend, y = y, yend = tick(y)), linewidth = 0.3) +
+        ggplot2::geom_text(data = br, ggplot2::aes(x = (x + xend) / 2, y = y, label = label), vjust = -0.4,
+                           size = (o$text_size %||% 13) * 0.8 / ggplot2::.pt)
+    }
+    each <- if (identical(s$one_row_is, "experiment")) "experiment" else "value"
+    caption <- sprintf("Dots: every %s%s. Line: the mean. Bar: %s.", each,
+                       if (identical(s$one_row_is, "experiment") && !isFALSE(o$join)) ", joined" else "",
+                       switch(o$bar %||% "ci", sd = "the SD", sem = "the SEM", "its 95% interval"))
+    p <- p + ggplot2::scale_x_continuous(breaks = seq_along(groups), labels = groups, expand = ggplot2::expansion(add = 0.5)) +
+      ggplot2::labs(x = NULL, y = o$axis_name %||% paste0(s$values_name %||% "Value", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else ""),
+                    title = o$title, caption = if (isFALSE(o$caption)) NULL else caption) +
+      ggplot2::theme_classic(base_size = o$text_size %||% 13) +
+      ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
+                     plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)))
+    if (scale != "even") p <- p + ggplot2::scale_y_continuous(transform = if (scale == "doubling") "log2" else "log10")
+    p
+  }
+
+  draw <- function(p, f) {
+    dir.create(dirname(f$file), recursive = TRUE, showWarnings = FALSE)
+    width <- f$width %||% 5
+    height <- f$height %||% 4
+    dpi <- f$dpi %||% 200
+    seed <- get0(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    on.exit(if (!is.null(seed)) assign(".Random.seed", seed, envir = .GlobalEnv))
+    switch(f$format %||% "png",
+      pdf = grDevices::pdf(f$file, width = width, height = height),
+      svg = grDevices::svg(f$file, width = width, height = height),
+      tiff = {
+        if (!capabilities("tiff")) stop("This R cannot write TIFF: save as PDF or PNG.")
+        grDevices::tiff(f$file, width = round(width * dpi), height = round(height * dpi), res = dpi, compression = "lzw",
+                        type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
+      },
+      grDevices::png(f$file, width = round(width * dpi), height = round(height * dpi), res = dpi,
+                     type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
+    device <- grDevices::dev.cur()
+    tryCatch(print(p), finally = grDevices::dev.off(device))
+    invisible(f$file)
+  }
+
+  run <- function(s) {
+    long <- read_table(s)
+    groups <- unlist(s$groups) %||% unique(long$group)
+    used <- long[long$used, , drop = FALSE]
+    design <- list(groups = groups, compare = s$compare %||% "control", control = s$control %||% groups[1L],
+                   pairs = s$pairs, one_row_is = s$one_row_is %||% "sample", compare_as = s$compare_as %||% "differences",
+                   test = s$test, correction = s$correction)
+    values <- list(value = used$value, group = used$group, block = used$row)
+    res <- sandhill_stats$compare_groups(values, design)
+    k <- length(groups)
+    ratios <- isTRUE(res$ratios)
+    cmp <- res$comparisons
+    versions <- c(R = as.character(getRversion()))
+    if (requireNamespace("ggplot2", quietly = TRUE)) versions <- c(versions, ggplot2 = as.character(utils::packageVersion("ggplot2")))
+    if (!is.null(s$sandhill)) versions <- c(versions, Sandhill = s$sandhill)
+    if (nrow(cmp)) cmp$sentence <- sentences(cmp, s, ratios)
+    out <- s$output
+    if (!is.null(out)) {
+      dir.create(out, recursive = TRUE, showWarnings = FALSE)
+      utils::write.table(long[, c("row", "group", "value", "used", "reason")], file.path(out, "values.tsv"), sep = "\t",
+                         row.names = FALSE, quote = FALSE)
+      utils::write.table(cmp, file.path(out, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
+    }
+    figures <- list()
+    if (res$can_test && !is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
+      draw(figure(long, res, s), s$figure)
+      figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% paste(s$values_name %||% "Values", "by group")))
+    }
+    sentence <- if (!res$can_test) res$why else paste(cmp$sentence, collapse = " ")
+    overall <- if (nrow(res$overall)) sprintf("Among the %d groups: %s%s, %s.", k,
+      if (res$overall$test == "Kruskal-Wallis") "Kruskal-Wallis chi-square" else if (res$overall$test == "Friedman") "Friedman chi-square" else "F",
+      if (is.finite(res$overall$df2)) sprintf("(%s, %s) = %s", num(res$overall$df1), num(res$overall$df2), num(res$overall$statistic)) else
+        sprintf("(%s) = %s", num(res$overall$df1), num(res$overall$statistic)), pword(res$overall$p)) else ""
+    list(can_test = res$can_test, why = res$why, test = the_test(s, k), sentence = sentence, overall = overall,
+         comparisons = cmp, groups = res$groups, checks = res$checks, spread = res$spread,
+         left_out_blocks = res$left_out_blocks, left_out = long[!long$used, c("row", "group", "reason")],
+         methods = methods(s, res, long, k, ratios, versions), figures = figures, versions = as.list(versions))
+  }
+
+  list(run = run, figure = figure, draw = draw, pval = pval)
+})
+
+# For scripts: Compare Groups with named arguments, as Script and
+# Methods… writes them (section 5). It writes into results/redrawn/ unless
+# told otherwise, never over what Sandhill saved.
+compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_with = NULL, compare_as = "differences",
+                           test = NULL, comparisons = NULL, left_out = NULL, row_names = TRUE, values_name = NULL, unit = NULL,
+                           kind = "dots", bar = "95% interval", marks = "p", colours = NULL, text_size = 13, axis = "even",
+                           axis_name = NULL, title = NULL, caption = TRUE, join = TRUE, output = "results/redrawn",
+                           file = NULL, width_mm = 89, height_mm = 70, dpi = 600) {
+  every <- identical(compare_with, "every pair")
+  s <- list(table = table, groups = groups, row_names = row_names, one_row_is = one_row_is,
+            compare = if (every) "every pair" else if (is.list(compare_with)) "pairs" else "control",
+            control = if (is.character(compare_with) && !every) compare_with else NULL,
+            pairs = if (is.list(compare_with)) compare_with else NULL, compare_as = compare_as,
+            test = if (identical(test, "default")) NULL else test, correction = comparisons, left_out = left_out,
+            values_name = values_name, unit = unit, output = output,
+            options = list(kind = kind, bar = switch(bar, "SD" = "sd", "SEM" = "sem", "ci"), marks = marks, colours = colours,
+                           text_size = text_size, axis = axis, axis_name = axis_name, title = title, caption = caption, join = join))
+  if (!is.null(file)) s$figure <- list(file = file, format = tolower(tools::file_ext(file)), width = width_mm / 25.4,
+                                       height = height_mm / 25.4, dpi = dpi)
+  result <- sandhill_compare$run(s)
+  if (!result$can_test) message(result$why) else message(result$sentence)
+  invisible(result)
+}

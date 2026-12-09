@@ -176,7 +176,7 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
                 .child(fact(wb, q, Item::Count, "Gene count", column(&table.count)))
                 .child(fact(wb, q, Item::Ratio, "Gene ratio", column(&table.ratio)));
         }
-        QuickTableKind::SampleSheet | QuickTableKind::Unknown => {}
+        QuickTableKind::SampleSheet | QuickTableKind::Measurements | QuickTableKind::Unknown => {}
     }
     // No Quick Plot needs the organism: it shows once known, or when gene
     // symbols need it.

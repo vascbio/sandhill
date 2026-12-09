@@ -23,11 +23,14 @@ use super::cell_ranger;
 use super::folder::inside;
 use super::{guided, scsa};
 
-/// The templates (`assets/quick/quick.R`, with RT-qPCR's `qpcr.R`).
+/// The templates (`assets/quick/quick.R`, with RT-qPCR's `qpcr.R` and the
+/// statistics engine's `stats.R`).
 pub const SCRIPT: &str = concat!(
     include_str!("../../assets/quick/combat_ref.R"),
     "\n",
     include_str!("../../assets/quick/qpcr.R"),
+    "\n",
+    include_str!("../../assets/quick/stats.R"),
     "\n",
     include_str!("../../assets/quick/quick.R"),
 );
@@ -107,6 +110,32 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
         |name: &str| -> Result<String> { Ok(inside(folder, name)?.to_string_lossy().into_owned()) };
     Ok(match request {
         QuickRequest::Sheets { file } => QuickRequest::Sheets { file: full(file)? },
+        QuickRequest::CompareGroups { spec, live } => {
+            let mut spec = spec.as_ref().clone();
+            let stem = Path::new(&spec.table)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(sandhill_proto::quick_table_stem)
+                .context("Choose a table of measurements.")?
+                .to_string();
+            spec.table = full(&spec.table)?;
+            spec.output = Some(full(
+                spec.output
+                    .as_deref()
+                    .unwrap_or(&format!("results/stats/{stem}")),
+            )?);
+            if let Some(figure) = &mut spec.figure {
+                if !figure_file(&figure.file) {
+                    bail!("Compare Groups draws its figure into results/figures/.");
+                }
+                figure.relative = figure.file.clone();
+                figure.file = full(&figure.file)?;
+            }
+            QuickRequest::CompareGroups {
+                spec: Box::new(spec),
+                live: *live,
+            }
+        }
         QuickRequest::Pairs { table, key, value } => {
             if !r_name(table) {
                 bail!("{table} can't be an R variable's name");
@@ -1752,7 +1781,7 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
                 enrich_sentence(&result.facts)
             };
         }
-        QuickRequest::QpcrCompare { .. } => {
+        QuickRequest::QpcrCompare { .. } | QuickRequest::CompareGroups { .. } => {
             result.sentence = reply["sentence"].as_str().map(str::to_owned);
         }
         QuickRequest::AtacNearby { settings, .. } => {

@@ -395,6 +395,7 @@ pub fn card_table(table: &QuickTable) -> QuickCardTable {
         file: table.file.clone(),
         sheet: table.sheet.clone(),
         kind: Known::found(r.kind),
+        measure: None,
         gene: found(&r.gene),
         gene_ids: r.gene_ids.map(Known::found),
         fc: found(&r.fc),
@@ -462,6 +463,7 @@ pub fn kind_label(kind: QuickTableKind) -> &'static str {
         QuickTableKind::Normalized => "Normalized expression",
         QuickTableKind::SampleSheet => "Sample sheet",
         QuickTableKind::Enrichment => "Enrichment results",
+        QuickTableKind::Measurements => "Measurements by group",
         QuickTableKind::Unknown => "Not recognised",
     }
 }
@@ -535,7 +537,8 @@ pub fn plots_for(kind: QuickTableKind) -> &'static [QuickPlot] {
             QuickPlot::GeneByGroup,
         ],
         QuickTableKind::Enrichment => &[QuickPlot::EnrichDot, QuickPlot::EnrichBar],
-        QuickTableKind::SampleSheet | QuickTableKind::Unknown => &[],
+        // Measurements are compared, not plotted from here (Compare Groups).
+        QuickTableKind::SampleSheet | QuickTableKind::Measurements | QuickTableKind::Unknown => &[],
     }
 }
 

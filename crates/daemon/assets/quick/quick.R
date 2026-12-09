@@ -5490,6 +5490,12 @@ sandhill_quick <- local({
     if (request$action == "atac_motifs") return(atac_motifs(request, render))
     if (request$action == "atac_motifs_genome_plot") return(atac_motifs_genome_plot(request, render))
     if (request$action == "qpcr_compare") return(qpcr$compare(request))
+    # Compare Groups on a table of measurements (stats.R; docs/design/stats-graphs-plan.md, phase 1).
+    if (request$action == "compare_groups") {
+      result <- sandhill_compare$run(request$spec)
+      return(list(sentence = result$sentence, facts = result[setdiff(names(result), c("sentence", "figures"))],
+                  figures = result$figures))
+    }
     if (request$action == "pairs") {
       tab <- get_table(request$table)
       key <- as.character(column(tab, request$key, "the samples"))

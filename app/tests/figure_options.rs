@@ -183,6 +183,7 @@ fn options_open_in_the_step_cancel_changes_nothing_and_keep_saves_the_figure() {
         file: results_file.clone(),
         sheet: None,
         kind: Known::told(QuickTableKind::Results),
+        measure: None,
         gene: told("gene_id"),
         gene_ids: None,
         fc: told("log2FoldChange"),

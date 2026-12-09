@@ -522,6 +522,7 @@ mod tests {
             file: format!("results/{name}.csv"),
             sheet: None,
             kind: Known::found(QuickTableKind::Results),
+            measure: None,
             gene: Some(Known::found("gene".into())),
             gene_ids: Some(Known::found(GeneIds::Ensembl)),
             fc: Some(Known::found("log2FoldChange".into())),
