@@ -3073,8 +3073,10 @@ thread's Compare groups (now on the shared engine) was left as it is.
   (Rn). When Your plates is saved or continued, each plate's curves are
   written as an RDES 1.0 table (Well, Sample, Sample Type, Target, Target
   Type, Dye, Cq, then a column a cycle); a plate without curves says how
-  to export them from its machine; the methods say where the curves are
-  and what the values are.
+  to export them from its machine, and Read Again links a CFX's curves
+  exported later; the methods say where the curves are and what the
+  values are, and the Report's page lists each table with Open (drawing
+  `report-rdes`), or how to export the curves.
 
 ### The gates
 
@@ -3097,15 +3099,16 @@ thread's Compare groups (now on the shared engine) was left as it is.
 - **RDES files:** one table for each plate when there are several
   (`raw-curves-plate-1.rdes.tsv`…), as RDES keeps one run to a table;
   `raw-curves.rdes.tsv` for one plate, as drawn. The columns are RDES's
-  own. They are written with Your plates, not at the Report, and the
-  Report's page has no "raw curves" section of its own: Your plates'
-  notes, its outputs and the methods carry them.
+  own. They are written with Your plates (and Read Again), not at the
+  Report; the Report's page lists them without the drawn preview of the
+  table's first rows.
 - **Wording kept to what was read:** the blanks' reason no longer says
   MIQE 2.0 calls No-RT desirable, the experiments' reason no longer says
   three is what most journals ask for (neither sentence was read word for
   word); the load cites Taylor and Posch 2014 and Janes 2015 (the drawing
-  said Taylor 2013); the melt curve cites MIQE 2.0's dye sentence (the
-  drawing said MIQE 2009); the picture's suggestion names the Odyssey as
+  said Taylor 2013); the melt curve cites MIQE 2.0's dye sentence, kept
+  as the words read from the publisher's page (the drawing said MIQE
+  2009); the picture's suggestion names the Odyssey as
   an example and its short form says "the imager's 16-bit file".
 - **The dilution series** is on the first gel only (Q1158); Butler and
   colleagues put one on each membrane, so a plan of two gels or more is
@@ -3130,6 +3133,13 @@ plates were warned about as having twice the wells (now counted plate by
 plate); a plan's line over the Guide said "0 tables, 0 wells"; the
 "Each sample from its own experiment" line wrapped under its tick; the
 notes' cards were wider than the column; the PDF was listed when none was
-made. Lanes from the plan and Normalise's linear range weren't pictured:
-this build folder has no sandhill-imaging and no test R (the R tests skip
-here with a message), so they rest on their tests.
+made. A last pass pictured the Report's raw curves and the sheets again.
+Lanes from the plan and Normalise's linear range weren't pictured, and a
+blot plan's Add the Pictures… wasn't tried: this build folder has no
+sandhill-imaging and no test R (the R tests, the new linear-range figure's
+among them, skip here with a message), so they rest on their tests
+without a picture or a real R run.
+
+The full runs: the workspace passed (89 suites); the app passed except
+`a_python_analysis_shows_its_later_steps_and_writes_its_report`, a known
+failure unrelated to this phase.
