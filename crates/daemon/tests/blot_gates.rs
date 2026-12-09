@@ -28,6 +28,7 @@ use serde_json::Value;
 const MEASURER: &str = include_str!("../assets/quick/blots/blots.py");
 const READING: &str = include_str!("blot_gates/reading.py");
 const LEWIS: &str = include_str!("blot_gates/lewis.py");
+const MADE_UP: &str = include_str!("blot_gates/made_up.py");
 const SETS: [&str; 8] = [
     "lewis",
     "kerwin",
@@ -81,6 +82,74 @@ fn gate(python: &Path, script: &str, folder: &Path) -> Value {
         String::from_utf8_lossy(&run.stderr)
     );
     serde_json::from_slice(&run.stdout).unwrap()
+}
+
+/// The made-up pictures' gate needs no download: only the test's picture
+/// Python.
+#[test]
+fn made_up_pictures_come_back_as_planted() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let modules = common::python_command(&python)
+        .args(["-c", "import numpy, scipy, tifffile; from PIL import Image"])
+        .output()
+        .unwrap();
+    if !modules.status.success() {
+        eprintln!(
+            "skipping the made-up blots: the test Python lacks NumPy, SciPy, tifffile or Pillow"
+        );
+        return;
+    }
+    let pictures = common::tempdir().unwrap();
+    let r = gate(&python, MADE_UP, pictures.path());
+    let f = |v: &Value| v.as_f64().unwrap();
+    // Every lane found; each band within 2% on the flat ground and 5% on
+    // the others, both backgrounds; each ratio within 2%; nothing faint.
+    for (kind, most) in [("flat", 0.02), ("sloped", 0.05), ("uneven", 0.05)] {
+        assert_eq!(r[kind]["lanes"], 10, "{kind}: {r}");
+        for background in ["profile", "box"] {
+            let m = &r[kind][background];
+            assert!(f(&m["band"]) <= most, "{kind} {background}: {m}");
+            assert!(f(&m["ratio"]) <= 0.02, "{kind} {background}: {m}");
+            assert_eq!(m["faint"], serde_json::json!([]), "{kind} {background}");
+        }
+    }
+    // Lanes at a slant with a marker: all found, the marker named, only
+    // the saturated band flagged, the others within 2%.
+    let slant = &r["slant"];
+    assert_eq!(slant["lanes"], 10, "{slant}");
+    assert!((f(&slant["slant"]) - 0.05).abs() < 0.015, "{slant}");
+    assert_eq!(slant["marker"], 0, "{slant}");
+    assert_eq!(slant["saturated"], serde_json::json!([4]), "{slant}");
+    assert!(f(&slant["band"]) <= 0.02, "{slant}");
+    // Bands that lean are followed lane to lane.
+    let lean = &r["lean"];
+    let peaks: Vec<i64> = lean["peaks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p.as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        peaks,
+        (0..10).map(|i| 250 + 9 * i).collect::<Vec<_>>(),
+        "{lean}"
+    );
+    assert!(f(&lean["band"]) <= 0.02, "{lean}");
+    // The trial faint rule: the three near the noise and the twentieth.
+    assert_eq!(r["faint"], serde_json::json!([0, 1, 2, 3]), "{r}");
+    // Float16's infinity and its top; a dark-band copy's 0; equal colours
+    // read as grey, the transparency layer dropped.
+    let read = &r["read"];
+    assert_eq!(read["licor"]["float"], true);
+    assert_eq!(read["licor"]["saturated"], 2);
+    assert_eq!(read["darkcopy"]["dark_bands"], true);
+    assert_eq!(read["darkcopy"]["top"], 0.0);
+    assert_eq!(read["darkcopy"]["saturated"], 400);
+    assert_eq!(read["equalrgba"]["colour"], "grey stored as colour");
+    assert_eq!(read["equalrgba"]["alpha"], true);
+    assert_eq!(read["equalrgba"]["saturated"], 400);
 }
 
 #[test]
