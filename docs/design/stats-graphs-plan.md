@@ -1718,6 +1718,74 @@ recommendation and approved the two drawings:
    lowest first, or highest first (as built).
 4. (Q1132) Approved: several measures is built from the two drawings.
 
+### Several measures, as built (2026-12-09)
+
+Built on local main from the two approved drawings, each part a commit
+of its own:
+
+- **The known answers first** (`tests/fixtures/stats-several-measures.json`,
+  written by `ui/stats-graphs/several_measures_answers.py` from the
+  drawing's own Python, apart from the engine): the three cytokines,
+  Holm's across their 6 comparisons, and a made-up table of ten
+  measures, Benjamini and Hochberg's across its 20.
+- **The engine** (`stats.R`): a table with a group column, an
+  experiment column (or none) and a column for each measure runs each
+  measure through the same test, then adjusts every comparison's p
+  across the measures; one `comparisons.tsv` with a measure column and
+  `p_across`; one figure, a panel for each measure on its own axis,
+  marked with the adjusted p; the methods end with the adjustment. A
+  cell that isn't a number stops the run, naming its experiment, group
+  and measure, until it is left out; a value is left out by its line
+  in the file and its measure. The script and `compare_groups()` carry
+  `measures`, `group_column` and `block_column`; its figure is 183 by
+  80 mm.
+- **Finding the table** in the app, read from a file or pasted (New
+  Table… stays one measure; a paste of that shape becomes several): a
+  column of words naming the group, one named Experiment, Donor or
+  Mouse (or the like) for the experiment, and every other column
+  numbers. What we know follows the columns, guesses one row as one
+  sample of an experiment when each experiment holds every group once,
+  and asks as before.
+- **The two pages as drawn:** Your numbers with the table as it is
+  (read in, no spare row or column; the first column's name shown),
+  What is one row? with the experiment's column, the marked cells,
+  Leave Out… and Put Back by line and measure; Compare groups with a
+  sentence for each measure, the wide figure, the overall line, one
+  comparisons table (Measure on each block's first row, p inside the
+  measure and p across the measures) and the footer. What we know says
+  Measurements by group, a column for each measure, the column Group,
+  a Measures fact and "One sample; Experiment says which experiment";
+  the header counts measures, groups and experiments.
+
+Where the drawings were silent, chosen to match them:
+- Options… leaves out From, to: each panel keeps its own axis.
+- The groups' order by the mean (Q1131) is by the first measure's
+  mean, and says so ("By IL-6’s mean, lowest first").
+- Change… adds one line: "Three measures, each tested alike; every p is
+  then adjusted across all their comparisons with Holm’s (Benjamini and
+  Hochberg’s from ten measures)."
+
+### Checks
+
+- The engine meets the known answers: every ratio to 1e-6 (relative),
+  the intervals to 1e-3 and the p to 1e-4 (the Python's numerical
+  integral), in both cases; every p across the measures equals R's own
+  `p.adjust` (Holm's, and Benjamini and Hochberg's) to 1e-12.
+- Each measure gives what the table of that measure alone gives; an
+  "n.d." stops the run, and left out, the methods name "Exp 1, LPS +
+  Dex, IL-6"; the script run outside Sandhill writes the same
+  `comparisons.tsv` (a temporary R library, deleted after).
+- Tests without a window: the table found read or pasted and never in
+  groups side by side; the facts; a cell waiting until left out; Edit a
+  Copy keeping the columns; both pages' words; Options… without From,
+  to; Change…'s line.
+- Pictures with the test app (light and dark, without R, the result
+  made up from the known answers): the CSV read in, a paste with its
+  result, Options… and Change…. They found a spare row and column on a
+  table read in, words placed like numbers, the Compare with fact and
+  note saying "the first column", and the wide figure squeezed into the
+  usual frame; all fixed.
+
 ### Juanjose on a table of his lab's
 
 Waiting for Juanjose: a table of his lab's measurements, typed or pasted
