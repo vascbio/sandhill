@@ -98,7 +98,7 @@
    },
    "answers": [
     {"row": "all", "field": "mean", "printed": "10000000.2", "tolerance": 0.0100000002, "note": "9 correct significant digits"},
-    {"row": "all", "field": "sd", "printed": "0.1", "tolerance": 1.0000000000000002e-10, "note": "9 correct significant digits"}
+    {"row": "all", "field": "sd", "printed": "0.1", "tolerance": 1e-09, "note": "8 correct digits, changed from 9 after phase 0's run (2026-12-09): 10000000.2 has no exact binary form, so the SD of the values as any program holds them is 0.10000000056; R's SD equals that to 2e-15"}
    ]
   },
   {
@@ -540,9 +540,9 @@
     {"row": "b1 - b0", "field": "p_adjusted", "printed": "0.2412", "tolerance": 0.0005, "note": "multcomp's p comes from random numbers: 0.0005 allows for that"},
     {"row": "b2 - b0", "field": "p_adjusted", "printed": "0.001", "below": true},
     {"row": "b3 - b0", "field": "p_adjusted", "printed": "0.0925", "tolerance": 0.0005},
-    {"row": "b1 - b0", "field": "ci_high", "printed": "1.3655", "tolerance": 0.0005},
-    {"row": "b2 - b0", "field": "ci_high", "printed": "-3.9678", "tolerance": 0.0005},
-    {"row": "b3 - b0", "field": "ci_high", "printed": "0.2636", "tolerance": 0.0005}
+    {"row": "b1 - b0", "field": "ci_high", "printed": "1.3655", "tolerance": 0.002, "note": "0.002, changed from 0.0005 after phase 0's run (2026-12-09): the demo's quantile (2.1816) came from mvtnorm's random method at its default error of 0.001; Dunnett's exact one-sided quantile here is 2.182684, as multcomp also finds with its error set to 1e-6 (2.18257)"},
+    {"row": "b2 - b0", "field": "ci_high", "printed": "-3.9678", "tolerance": 0.002, "note": "0.002, changed from 0.0005 after phase 0's run (2026-12-09): the demo's quantile (2.1816) came from mvtnorm's random method at its default error of 0.001; Dunnett's exact one-sided quantile here is 2.182684, as multcomp also finds with its error set to 1e-6 (2.18257)"},
+    {"row": "b3 - b0", "field": "ci_high", "printed": "0.2636", "tolerance": 0.002, "note": "0.002, changed from 0.0005 after phase 0's run (2026-12-09): the demo's quantile (2.1816) came from mvtnorm's random method at its default error of 0.001; Dunnett's exact one-sided quantile here is 2.182684, as multcomp also finds with its error set to 1e-6 (2.18257)"}
    ]
   },
   {
