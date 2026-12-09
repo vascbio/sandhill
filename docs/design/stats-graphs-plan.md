@@ -1805,6 +1805,10 @@ Where the drawings were silent, chosen to match them:
 Waiting for Juanjose: a table of his lab's measurements, typed or pasted
 into New Table…, compared and saved for a paper.
 
+Done on 2026-12-09 (Q1137), in the Mac app built from 843eaee4: Juanjose
+tried New Table… with a table of his lab's and reported nothing wrong.
+That build has phase 1 without several measures, which came later.
+
 ## Phase 2: the Guides, and two things varied
 
 Juanjose said to start phase 2 now (Q1139, 2026-12-09), with phase 1
