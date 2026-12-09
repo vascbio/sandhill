@@ -36,6 +36,7 @@ pub(crate) mod project_packages;
 pub mod python;
 pub(crate) mod python_report;
 pub(crate) mod python_run;
+pub(crate) mod qpcr;
 pub mod reads;
 pub mod recognise;
 pub mod record;

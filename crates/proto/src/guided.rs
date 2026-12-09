@@ -33,6 +33,10 @@ pub struct GuidedAnalysis {
     pub reads: Option<GuidedReads>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imaging: Option<Box<crate::GuidedImaging>>,
+    /// RT-qPCR: the plates, the person's changes, targets, samples and the
+    /// checks of the wells (`docs/design/western-qpcr-plan.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qpcr: Option<Box<crate::GuidedQpcr>>,
     /// The Bioconductor package that supplied symbols for downloaded GEO
     /// counts, if used. A downloaded GEO annotation is recorded in `inputs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -206,6 +210,10 @@ pub enum GuidedKind {
     /// Single-cell RNA-seq with Seurat from Cell Ranger output (phase 3,
     /// Juanjose, 2026-11-21; `docs/design/guided-analysis-plan.md`, section 4).
     SingleCell,
+    /// RT-qPCR from a real-time PCR machine's exports, on the device that
+    /// holds them (Juanjose, 2026-12-08, Q1016 to Q1034;
+    /// `docs/design/western-qpcr-plan.md`).
+    Rtqpcr,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -381,6 +389,16 @@ impl GuidedKind {
                 GuidedStepId::Pathways,
                 GuidedStepId::Report,
             ],
+            // Phase 1 builds the first four; the last three show faint.
+            Self::Rtqpcr => &[
+                GuidedStepId::Plates,
+                GuidedStepId::Targets,
+                GuidedStepId::Samples,
+                GuidedStepId::WellChecks,
+                GuidedStepId::ReferenceGenes,
+                GuidedStepId::CompareGroups,
+                GuidedStepId::Report,
+            ],
         }
     }
 
@@ -390,6 +408,7 @@ impl GuidedKind {
             Self::BulkAtacseq => "Bulk ATAC-seq",
             Self::Immunofluorescence => "Immunofluorescence images",
             Self::SingleCell => "Single-cell RNA-seq",
+            Self::Rtqpcr => "RT-qPCR",
         }
     }
 }
@@ -470,6 +489,8 @@ pub enum GuidedInputRole {
     /// One sample's filtered Cell Ranger matrix (never its BAM or raw
     /// matrix).
     CellRanger,
+    /// A real-time PCR machine's export, or CFX's melt peaks beside it.
+    PcrExport,
 }
 
 impl GuidedInputRole {
@@ -517,6 +538,7 @@ impl GuidedMissingInput {
                 format!("The image file isn't at {source} any more.")
             }
             GuidedInputRole::Fastq => format!("The read file isn't at {source} any more."),
+            GuidedInputRole::PcrExport => format!("The PCR export isn't at {source} any more."),
             GuidedInputRole::CellRanger => match &self.sample {
                 Some(sample) => format!("The matrix for {sample} isn't at {source} any more."),
                 None => format!("The Cell Ranger matrix isn't at {source} any more."),
@@ -574,6 +596,14 @@ pub enum GuidedStepId {
     Motifs,
     /// `report.qmd`, and `report.html` when rendered.
     Report,
+    /// RT-qPCR: the machine's exports, each plate's wells and what they hold.
+    Plates,
+    /// RT-qPCR: genes of interest and reference genes, and each efficiency.
+    Targets,
+    /// RT-qPCR: whether each sample's wells agree, the blanks and the melt.
+    WellChecks,
+    /// RT-qPCR: whether the reference genes are steady across the groups.
+    ReferenceGenes,
 }
 
 impl GuidedStepId {
@@ -604,6 +634,10 @@ impl GuidedStepId {
             Self::NearbyGenes => "Nearby genes",
             Self::Motifs => "Motifs",
             Self::Report => "Report",
+            Self::Plates => "Your plates",
+            Self::Targets => "Targets",
+            Self::WellChecks => "Replicates and blanks",
+            Self::ReferenceGenes => "Reference genes",
         }
     }
 

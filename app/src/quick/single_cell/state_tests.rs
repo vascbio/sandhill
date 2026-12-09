@@ -35,6 +35,7 @@ fn analysis() -> impl Strategy<Value = GuidedAnalysis> {
             name: "PBMC TP53".into(),
             inputs: Vec::new(),
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             steps: GuidedKind::SingleCell
                 .steps_in(language)

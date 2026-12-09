@@ -1373,6 +1373,7 @@ mod tests {
             inputs: Vec::new(),
             reads: None,
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             steps: vec![
                 GuidedStep::new(GuidedStepId::Samples),
@@ -1422,6 +1423,7 @@ mod tests {
             inputs: Vec::new(),
             reads: None,
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             steps: vec![
                 GuidedStep::new(GuidedStepId::Samples),

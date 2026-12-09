@@ -891,6 +891,7 @@ mod tests {
             name: "Treated vs control".into(),
             inputs: Vec::new(),
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()
@@ -1021,6 +1022,7 @@ mod tests {
             name: "Treated vs control".into(),
             inputs: Vec::new(),
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()
@@ -1139,6 +1141,7 @@ mod tests {
             name: "Treated vs control".into(),
             inputs: Vec::new(),
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()

@@ -48,6 +48,7 @@ mod package_calls;
 mod package_scan;
 mod pipeline_calls;
 mod project_package_calls;
+mod qpcr_calls;
 mod quick_calls;
 mod reads_calls;
 mod request_helpers;
@@ -660,6 +661,13 @@ impl Daemon {
             | Call::ReadImagePixel { .. }
             | Call::ImageDisplayStorage { .. }
             | Call::DeleteImageDisplays { .. }) => self.image_call(call).await?,
+            call @ (Call::FindQpcr { .. }
+            | Call::CreateQpcr { .. }
+            | Call::ReadQpcr { .. }
+            | Call::SaveQpcrPlates { .. }
+            | Call::SaveQpcrTargets { .. }
+            | Call::SaveQpcrSamples { .. }
+            | Call::SaveQpcrWells { .. }) => self.qpcr_call(call).await?,
             Call::PlanPipelineTools => self.plan_pipeline_tools().await?,
             Call::RunPipelineTools { review } => self.run_pipeline_tools(review).await?,
             Call::PipelineStorage => self.pipeline_storage().await?,

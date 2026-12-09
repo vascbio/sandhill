@@ -33,6 +33,7 @@ fn analysis(start: DesignStart, counts: bool) -> GuidedAnalysis {
         },
         reads: None,
         imaging: None,
+        qpcr: None,
         geo_symbol_package: None,
         steps: Vec::new(),
         report_file: None,

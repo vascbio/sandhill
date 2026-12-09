@@ -524,6 +524,7 @@ mod tests {
                 ),
             ],
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             steps: GuidedKind::SingleCell
                 .steps()

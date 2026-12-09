@@ -1,0 +1,608 @@
+//! The RT-qPCR Guide (`docs/design/western-qpcr-plan.md`, sections 10 to
+//! 12; phase 1 with phase 0's changes and the answers Q1043 to Q1056): the
+//! machine's exports read into one list of wells, the person's changes kept
+//! apart from what was read and applied on top of it, the targets, the
+//! samples, and the checks of the wells before anything is worked out.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{GuidedCheck, ImageSamples};
+
+/// Your plates' table of every well, as read and changed.
+pub const QPCR_WELLS: &str = "results/qpcr/wells.tsv";
+/// Your samples' table: each sample's factors.
+pub const QPCR_SAMPLE_GROUPS: &str = "results/qpcr/sample-groups.tsv";
+/// Replicates and blanks: every well listed, with why.
+pub const QPCR_WELL_CHECKS: &str = "results/qpcr/well-checks.tsv";
+
+/// How an export was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QpcrLayout {
+    /// Bio-Rad CFX Maestro or CFX Manager: Quantification Cq Results.
+    Cfx,
+    /// Applied Biosystems' Design & Analysis 1.x layout, shared by the
+    /// QuantStudio 1 to 5, 6 and 7 Flex, 7500, StepOne and ViiA 7.
+    AppliedBiosystems,
+    /// QuantStudio Design & Analysis 2.x (QuantStudio 6 and 7 Pro).
+    QuantStudio2,
+    /// Roche LightCycler 480: the Cp table saved as text.
+    LightCycler,
+    /// The open RDML format (a zipped XML).
+    Rdml,
+    /// A plain table, read with the person's columns.
+    Table,
+}
+
+impl QpcrLayout {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cfx => "CFX, Cq Results",
+            Self::AppliedBiosystems => "Applied Biosystems, Results",
+            Self::QuantStudio2 => "QuantStudio 2.x, Results",
+            Self::LightCycler => "LightCycler, Cp table",
+            Self::Rdml => "RDML",
+            Self::Table => "A table",
+        }
+    }
+}
+
+/// An export found in the folder, by its name and first bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QpcrCandidate {
+    /// Absolute path on the device that holds it.
+    pub source: String,
+    /// Relative to the folder chosen.
+    pub relative: String,
+    pub bytes: u64,
+    pub layout: QpcrLayout,
+    /// CFX's Melt Curve Peak Results beside a Cq Results file, relative to
+    /// the folder: the plate's melt peaks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub melt: Option<String>,
+}
+
+/// A file found but not read, with why in plain words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QpcrAside {
+    pub file: String,
+    pub reason: String,
+}
+
+/// What [`crate::Call::FindQpcr`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QpcrFound {
+    pub exports: Vec<QpcrCandidate>,
+    pub aside: Vec<QpcrAside>,
+}
+
+/// What a well holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QpcrRole {
+    #[default]
+    Sample,
+    /// No template: water in place of the sample.
+    Ntc,
+    /// RNA that was never copied into DNA.
+    NoRt,
+    /// A dilution step of a standard curve, with its amount.
+    Standard,
+    Positive,
+    Negative,
+    NotUsed,
+}
+
+impl QpcrRole {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sample => "Sample",
+            Self::Ntc => "NTC",
+            Self::NoRt => "No-RT",
+            Self::Standard => "Standard",
+            Self::Positive => "Positive control",
+            Self::Negative => "Negative control",
+            Self::NotUsed => "Not used",
+        }
+    }
+
+    /// A blank: a well that should give no Cq.
+    pub fn is_blank(self) -> bool {
+        matches!(self, Self::Ntc | Self::NoRt)
+    }
+}
+
+/// One well, as read and then as changed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrWell {
+    /// `A1` on a plate (never `A01`); `line 12` in a table without wells,
+    /// with the target after it in a table with a Cq column for each.
+    pub well: String,
+    pub sample: String,
+    pub target: String,
+    #[serde(default)]
+    pub role: QpcrRole,
+    /// A standard's amount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<f64>,
+    /// The machine's Cq, exactly as the file holds it; none when the file
+    /// has no number ("Undetermined", `N/A`, `NaN`, empty, `-1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cq: Option<f64>,
+    /// What the file wrote in place of a Cq.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub no_cq: String,
+    /// CFX's replicate group in Content (`Unkn-3` is 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
+    /// Omitted on the machine.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omitted: bool,
+    /// The machine's own flags that are set (`HIGHSD`, `MTP`, `AMPNC`…).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<String>,
+    /// Melt peaks in °C, in the file's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub melt: Vec<f64>,
+    /// The dye: CFX's Fluor, Applied Biosystems' Reporter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dye: Option<String>,
+    /// A wide table's column whose values are separate experiments
+    /// (Q1055): the experiment each value is from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experiment: Option<String>,
+}
+
+impl QpcrWell {
+    pub fn new(well: impl Into<String>) -> Self {
+        Self {
+            well: well.into(),
+            sample: String::new(),
+            target: String::new(),
+            role: QpcrRole::Sample,
+            quantity: None,
+            cq: None,
+            no_cq: String::new(),
+            group: None,
+            omitted: false,
+            flags: Vec::new(),
+            melt: Vec::new(),
+            dye: None,
+            experiment: None,
+        }
+    }
+}
+
+/// Sample names typed into Target and the well's place in its group into
+/// Sample (phase 0's Kerwin files; Q1044).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QpcrSwapSeen {
+    /// The Target column's names, which look like samples.
+    pub names: Vec<String>,
+    /// The Sample column's values (`Sample 1`, `Sample 2`…).
+    pub places: Vec<String>,
+    /// The plate's target guessed from the file's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_guess: Option<String>,
+    /// CFX numbered a replicate group in Content for each name.
+    #[serde(default)]
+    pub groups_agree: bool,
+}
+
+/// A column of a plain table, as found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QpcrTableColumn {
+    pub name: String,
+    /// The first values, as the file shows them.
+    pub first: Vec<String>,
+}
+
+/// How a plain table is laid out (phase 0's change 3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QpcrTableLayout {
+    /// One row for each well.
+    #[default]
+    Long,
+    /// One Cq column for each target.
+    PerTarget,
+    /// One Cq column for each replicate.
+    PerReplicate,
+}
+
+/// What a plain table's column holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QpcrColumnRole {
+    Sample,
+    /// Rows with the same group are one sample when the Cq columns are
+    /// one sample's wells, or are told apart by experiment.
+    Group,
+    Well,
+    Target,
+    /// A well's Cq; in a wide table, a target's or a replicate's.
+    Cq,
+    /// What the well holds (Task, Content).
+    Role,
+    Quantity,
+    #[default]
+    NotUsed,
+}
+
+/// One column's answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QpcrColumn {
+    pub name: String,
+    pub role: QpcrColumnRole,
+    /// A Cq column of a table with one for each target: its target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+}
+
+/// What a table's replicate columns are (Q1055: always asked).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QpcrReplicates {
+    /// One sample's wells, measured again.
+    Wells,
+    /// Separate experiments: each value is a sample of its own.
+    Experiments,
+}
+
+/// A table's layout and columns: Sandhill's guess, or the person's answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QpcrTableAnswer {
+    pub plate: String,
+    pub layout: QpcrTableLayout,
+    pub columns: Vec<QpcrColumn>,
+    /// Q1055's answer, for one Cq column per replicate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replicates: Option<QpcrReplicates>,
+    /// Confirm the Columns pressed (Q1054: a guess is confirmed).
+    #[serde(default)]
+    pub confirmed: bool,
+}
+
+/// A plain table, as found: its columns and Sandhill's guess.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QpcrTable {
+    pub columns: Vec<QpcrTableColumn>,
+    /// Lines in the file, the heading's included.
+    pub lines: u32,
+    /// How the text was read: "comma-separated", "an old Mac's line ends
+    /// (a lone CR)", "a byte-order mark", "a comma before the decimals".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    pub guess: QpcrTableAnswer,
+}
+
+/// One plate: an export, or one sheet of a workbook holding several.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrPlate {
+    /// The key the person's changes use: the file, and `#sheet` when the
+    /// workbook holds several plates.
+    pub id: String,
+    /// Relative to the project: `data/…`.
+    pub file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<String>,
+    pub layout: QpcrLayout,
+    /// 96 or 384; none for a table without wells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u32>,
+    /// The machine as the file names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub software: Option<String>,
+    /// Each target's threshold as the file gives it, in the file's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thresholds: Vec<(String, f64)>,
+    /// CFX's Melt Curve Peak Results, relative to the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub melt_file: Option<String>,
+    /// The wells as read, then the person's changes.
+    pub wells: Vec<QpcrWell>,
+    /// Sample and Target the wrong way round, as read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swap: Option<QpcrSwapSeen>,
+    /// The file has no target column (LightCycler): its target is typed
+    /// once for the plate.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_target: bool,
+    /// A plain table: its columns and the guess.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<QpcrTable>,
+    /// A line on how the file was read, when something was unusual.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+/// A plate's answers: the swap, and its one target.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QpcrPlateAnswer {
+    pub plate: String,
+    /// Swap Sample and Target (true) or Keep Them as Read (false).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swap: Option<bool>,
+    /// The plate's target, typed once: after the swap, or for a file
+    /// without targets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+}
+
+/// A change to some wells of one plate, keyed by their place: wells of
+/// another target can carry the same names as their neighbours.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrWellEdit {
+    pub plate: String,
+    pub wells: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<QpcrRole>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<f64>,
+    /// These Wells Are Another Target… (Q1044).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub another_target: bool,
+}
+
+/// The person's changes to the plates, applied in this order: each
+/// plate's swap and target, the tables' columns, then the wells.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct QpcrEdits {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plates: Vec<QpcrPlateAnswer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<QpcrTableAnswer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wells: Vec<QpcrWellEdit>,
+}
+
+/// Wells that may hold another target (Q1053): a sample with more wells
+/// of a target than the others, whose extra wells melt more than 1 °C
+/// from the target's median.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrOtherTarget {
+    pub plate: String,
+    pub wells: Vec<String>,
+    pub sample: String,
+    pub target: String,
+    /// The wells' median melt peak and the target's.
+    pub melt: f64,
+    pub target_melt: f64,
+    /// Another plate's target that melts within 1 °C of these wells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<String>,
+}
+
+/// A gene of interest, a reference gene, or not used.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QpcrTargetKind {
+    #[default]
+    Interest,
+    Reference,
+    NotUsed,
+}
+
+/// Where a target's efficiency comes from (Q1027).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "from", rename_all = "kebab-case")]
+pub enum QpcrEfficiency {
+    /// 100%: nothing measured, with a warning that stays.
+    #[default]
+    Assumed,
+    /// Fitted to the plates' standards.
+    Standards,
+    /// Typed in, with where it came from.
+    Typed { percent: f64, source: String },
+}
+
+/// The fit of a target's standards: Cq against log10 of the amount.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrStandardFit {
+    pub slope: f64,
+    pub intercept: f64,
+    pub r2: f64,
+    /// 100 × (10^(−1/slope) − 1), with its 95% interval.
+    pub efficiency: f64,
+    pub low: f64,
+    pub high: f64,
+    /// Wells fitted, and dilution steps.
+    pub wells: u32,
+    pub steps: u32,
+    /// The amounts' span in powers of ten.
+    pub logs: f64,
+}
+
+/// A target, as Targets shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrTarget {
+    pub target: String,
+    pub kind: QpcrTargetKind,
+    /// Still Sandhill's guess from the name.
+    #[serde(default)]
+    pub guessed: bool,
+    pub efficiency: QpcrEfficiency,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standards: Option<QpcrStandardFit>,
+    /// Sample wells and samples measured.
+    pub wells: u32,
+    pub samples: u32,
+}
+
+/// A target's kind and efficiency, as Targets saves them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrTargetChoice {
+    pub target: String,
+    pub kind: QpcrTargetKind,
+    pub efficiency: QpcrEfficiency,
+}
+
+/// A well left out, with the person's reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QpcrLeftOut {
+    pub plate: String,
+    pub well: String,
+    pub reason: String,
+}
+
+/// What a finding of Replicates and blanks is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QpcrFindingKind {
+    /// A sample's wells spread more than the setting (0.3 cycles).
+    Spread,
+    /// One of three wells far from the middle one while the other two agree.
+    OddOneOut,
+    /// A well more than 3 cycles from every other well of its sample
+    /// (Q1045), whatever the others do.
+    FarFromAll,
+    /// Two wells left, too far apart to tell which is right.
+    TwoDisagree,
+    /// A well later than cycle 35.
+    Late,
+    /// A sample well with no Cq: left out and counted.
+    NoCq,
+    /// No Cq in any well of a sample: not detected there.
+    NotDetected,
+    /// A blank within 5 cycles of the latest sample.
+    BlankNear,
+    /// A blank with a Cq, later than that.
+    BlankLate,
+    /// A second melt peak.
+    MeltPeaks,
+    /// A melt peak more than 1 °C from the target's median.
+    MeltOff,
+    /// One of the machine's own flags.
+    MachineFlag,
+}
+
+/// One thing Replicates and blanks found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrFinding {
+    pub kind: QpcrFindingKind,
+    pub plate: String,
+    /// The wells it is about; for a suggestion, the one to leave out first.
+    pub wells: Vec<String>,
+    pub sample: String,
+    pub target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cq: Option<f64>,
+    /// The Cq of the wells beside it: its partners, or the latest sample.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<f64>,
+    /// The number it is listed for: cycles apart, the spread, °C.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    /// Leaving the well out is suggested; the person ticks it (Q1029).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub suggest: bool,
+    pub warning: bool,
+    /// The finding in plain words.
+    pub text: String,
+}
+
+/// One sample's spread for one target, for the figure.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrSpread {
+    pub target: String,
+    pub sample: String,
+    pub sd: f64,
+    pub wells: u32,
+}
+
+/// What Replicates and blanks found.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct QpcrChecks {
+    pub sample_wells: u32,
+    pub blanks: u32,
+    /// Blanks with a Cq.
+    pub blanks_with_cq: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median_spread: Option<f64>,
+    pub findings: Vec<QpcrFinding>,
+    pub spreads: Vec<QpcrSpread>,
+    /// The checks in plain words, warnings first.
+    pub checks: Vec<GuidedCheck>,
+}
+
+/// The RT-qPCR record in `.sandhill/analysis.json`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GuidedQpcr {
+    pub revision: u64,
+    /// The exports linked in `data/`.
+    pub sources: Vec<QpcrCandidate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aside: Vec<QpcrAside>,
+    /// What was read, then the person's changes.
+    pub plates: Vec<QpcrPlate>,
+    #[serde(default)]
+    pub edits: QpcrEdits,
+    /// Your plates' checks in plain words, warnings first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plate_checks: Vec<GuidedCheck>,
+    /// Wells that may hold another target (Q1053).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_targets: Vec<QpcrOtherTarget>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<QpcrTarget>,
+    #[serde(default)]
+    pub samples: ImageSamples,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<QpcrLeftOut>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<QpcrChecks>,
+}
+
+/// The reference genes in common use, guessed from a target's name:
+/// the geNorm paper's ten and five more (section 11).
+pub const QPCR_REFERENCE_GENES: [&str; 15] = [
+    "ACTB", "B2M", "GAPDH", "HMBS", "HPRT1", "RPL13A", "SDHA", "TBP", "UBC", "YWHAZ", "18S",
+    "PPIA", "GUSB", "RPLP0", "PGK1",
+];
+
+/// A target's name looks like a reference gene in common use (`β-actin`,
+/// `beta-actin` and `36B4` included).
+pub fn qpcr_reference_guess(target: &str) -> bool {
+    let name: String = target
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_uppercase();
+    QPCR_REFERENCE_GENES
+        .iter()
+        .any(|gene| name == gene.replace('-', ""))
+        || matches!(
+            name.as_str(),
+            "ΒACTIN" | "BETAACTIN" | "BACTIN" | "ACTIN" | "36B4" | "RRN18S" | "18SRRNA" | "18SRNA"
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reference_genes_are_guessed_from_their_usual_names() {
+        for name in [
+            "GAPDH",
+            "Gapdh",
+            "ACTB",
+            "β-actin",
+            "beta-actin",
+            "36B4",
+            "18S",
+            "RPLP0",
+        ] {
+            assert!(qpcr_reference_guess(name), "{name}");
+        }
+        for name in ["KLK3", "PTEN", "PTENP1", "FKBP5", "TMPRSS2", ""] {
+            assert!(!qpcr_reference_guess(name), "{name}");
+        }
+    }
+}

@@ -57,6 +57,10 @@ pub fn create(
             return super::images::create(parent, name, &crate::files::resolve(folder)?, sheet);
         }
         (GuidedKind::Immunofluorescence, _) => bail!("Choose a folder of microscope images."),
+        (GuidedKind::Rtqpcr, [folder]) => {
+            return super::qpcr::create(parent, name, &crate::files::resolve(folder)?);
+        }
+        (GuidedKind::Rtqpcr, _) => bail!("Choose a folder of a PCR machine's exports."),
         (GuidedKind::BulkAtacseq, _) => bail!("Start bulk ATAC-seq from FASTQ files on a server."),
         (GuidedKind::SingleCell, []) => bail!("Choose at least one filtered Cell Ranger matrix."),
         (GuidedKind::SingleCell, paths) => paths
@@ -148,7 +152,7 @@ pub(super) fn create_prepared(
     name: &str,
     prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard, Option<GuidedReads>)>,
 ) -> Result<PathBuf> {
-    create_project(kind, language, parent, name, None, false, prepare)
+    create_project(kind, language, parent, name, None, None, false, prepare)
 }
 
 /// Makes an analysis from a plan, before sequencing: no inputs yet, the
@@ -172,30 +176,39 @@ pub fn create_plan_with(
         matches!(kind, GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq),
         "Only Bulk RNA-seq and Bulk ATAC-seq can be planned in Sandhill."
     );
-    let made = create_project(kind, GuidedLanguage::R, parent, name, None, true, |data| {
-        let design = data
-            .parent()
-            .context("Missing analysis folder.")?
-            .join(sandhill_proto::DESIGN_FOLDER);
-        fs::create_dir(&design)?;
-        for file in files {
-            let at = Path::new(&file.path);
-            anyhow::ensure!(
-                at.parent() == Some(Path::new(sandhill_proto::DESIGN_FOLDER))
-                    && at
-                        .file_name()
-                        .is_some_and(|n| !n.to_string_lossy().starts_with('.')),
-                "Only the plan's design/ files are copied: {}.",
-                file.path
-            );
-            use base64::Engine as _;
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(&file.base64)
-                .with_context(|| format!("{} didn't arrive whole.", file.path))?;
-            fs::write(design.join(at.file_name().context("No file name.")?), bytes)?;
-        }
-        Ok((Vec::new(), QuickCard::default(), None))
-    })?;
+    let made = create_project(
+        kind,
+        GuidedLanguage::R,
+        parent,
+        name,
+        None,
+        None,
+        true,
+        |data| {
+            let design = data
+                .parent()
+                .context("Missing analysis folder.")?
+                .join(sandhill_proto::DESIGN_FOLDER);
+            fs::create_dir(&design)?;
+            for file in files {
+                let at = Path::new(&file.path);
+                anyhow::ensure!(
+                    at.parent() == Some(Path::new(sandhill_proto::DESIGN_FOLDER))
+                        && at
+                            .file_name()
+                            .is_some_and(|n| !n.to_string_lossy().starts_with('.')),
+                    "Only the plan's design/ files are copied: {}.",
+                    file.path
+                );
+                use base64::Engine as _;
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(&file.base64)
+                    .with_context(|| format!("{} didn't arrive whole.", file.path))?;
+                fs::write(design.join(at.file_name().context("No file name.")?), bytes)?;
+            }
+            Ok((Vec::new(), QuickCard::default(), None))
+        },
+    )?;
     if let Some((design, step)) = copied {
         let _record = record_lock(&made)?;
         let mut analysis = read(&made)?;
@@ -256,11 +269,31 @@ pub(super) fn create_imaging(
         parent,
         name,
         Some(Box::new(imaging)),
+        None,
         false,
         |data| {
             let (inputs, card) = prepare(data)?;
             Ok((inputs, card, None))
         },
+    )
+}
+
+/// An RT-qPCR analysis around its linked exports and the plates read.
+pub(super) fn create_qpcr(
+    parent: &str,
+    name: &str,
+    qpcr: sandhill_proto::GuidedQpcr,
+    prepare: impl FnOnce(&Path) -> Result<Vec<GuidedInput>>,
+) -> Result<PathBuf> {
+    create_project(
+        GuidedKind::Rtqpcr,
+        GuidedLanguage::R,
+        parent,
+        name,
+        None,
+        Some(Box::new(qpcr)),
+        false,
+        |data| Ok((prepare(data)?, QuickCard::default(), None)),
     )
 }
 
@@ -270,6 +303,7 @@ fn create_project(
     parent: &str,
     name: &str,
     imaging: Option<Box<sandhill_proto::GuidedImaging>>,
+    qpcr: Option<Box<sandhill_proto::GuidedQpcr>>,
     planned: bool,
     prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard, Option<GuidedReads>)>,
 ) -> Result<PathBuf> {
@@ -298,6 +332,7 @@ fn create_project(
             inputs,
             reads,
             imaging,
+            qpcr,
             geo_symbol_package: None,
             figure_colours: None,
             steps: Vec::new(),
@@ -1321,6 +1356,7 @@ pub(crate) fn report_text_in(
                 GuidedInputRole::GeneAnnotation => "the GEO gene annotation",
                 GuidedInputRole::Fastq => "a FASTQ read file",
                 GuidedInputRole::MicroscopeImage => "a microscope image",
+                GuidedInputRole::PcrExport => "a PCR machine's export",
             };
             let sha = input.sha256.get(..12).unwrap_or(&input.sha256);
             format!("{role} `{}` (SHA-256 `{sha}`)", input.file)
@@ -2103,7 +2139,11 @@ pub(super) fn explanation(
         | GuidedStepId::PositiveCells
         | GuidedStepId::PositiveAreas
         | GuidedStepId::CompareGroups
-        | GuidedStepId::Report => "",
+        | GuidedStepId::Report
+        | GuidedStepId::Plates
+        | GuidedStepId::Targets
+        | GuidedStepId::WellChecks
+        | GuidedStepId::ReferenceGenes => "",
     }
 }
 
@@ -3044,6 +3084,7 @@ mod tests {
         GuidedAnalysis {
             reads: None,
             imaging: None,
+            qpcr: None,
             language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,

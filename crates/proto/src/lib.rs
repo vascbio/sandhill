@@ -24,6 +24,7 @@ mod install;
 mod packages;
 mod pipeline;
 mod projects;
+mod qpcr;
 mod quick;
 mod reads;
 #[cfg(test)]
@@ -52,6 +53,7 @@ pub use install::*;
 pub use packages::*;
 pub use pipeline::*;
 pub use projects::*;
+pub use qpcr::*;
 pub use quick::*;
 pub use reads::*;
 pub use sessions::*;
@@ -2091,6 +2093,54 @@ pub enum Call {
         vessel_channel: Option<u32>,
         #[serde(default)]
         allow_scheduler_node: bool,
+    },
+    /// RT-qPCR: the exports in a folder, by their names and first bytes.
+    /// Returns [QpcrFound].
+    FindQpcr {
+        folder: String,
+    },
+    /// Makes and trusts an RT-qPCR analysis: the exports linked into
+    /// `data/` and read. Returns the new project path.
+    CreateQpcr {
+        parent: String,
+        name: String,
+        folder: String,
+    },
+    /// Reads the exports again, with the person's changes. Returns
+    /// [GuidedQpcr].
+    ReadQpcr {
+        project: String,
+    },
+    /// Your plates: the person's changes, and Continue (`confirm`), which
+    /// waits for every swap, table and target to be answered (Q1052).
+    /// Returns [GuidedQpcr].
+    SaveQpcrPlates {
+        project: String,
+        revision: u64,
+        edits: QpcrEdits,
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// Targets: each one's kind and efficiency. Returns [GuidedQpcr].
+    SaveQpcrTargets {
+        project: String,
+        revision: u64,
+        targets: Vec<QpcrTargetChoice>,
+    },
+    /// Your samples. Returns [GuidedQpcr].
+    SaveQpcrSamples {
+        project: String,
+        revision: u64,
+        samples: ImageSamples,
+    },
+    /// Replicates and blanks: the wells left out with their reasons, and
+    /// Continue (`confirm`). Returns [GuidedQpcr].
+    SaveQpcrWells {
+        project: String,
+        revision: u64,
+        left_out: Vec<QpcrLeftOut>,
+        #[serde(default)]
+        confirm: bool,
     },
     FindImages {
         folder: String,

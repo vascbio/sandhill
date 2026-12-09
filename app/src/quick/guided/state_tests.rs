@@ -40,6 +40,7 @@ fn analysis() -> impl Strategy<Value = GuidedAnalysis> {
             name: "TP53 knockdown".into(),
             inputs: Vec::new(),
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             steps: kind
                 .steps_in(language)
@@ -231,6 +232,7 @@ figure_colours: None,
             name: "TP53 knockdown".into(),
             inputs: Vec::new(),
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()

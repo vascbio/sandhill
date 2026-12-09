@@ -207,6 +207,7 @@ mod tests {
             name: "Test".into(),
             inputs: Vec::new(),
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             steps: kind.steps().iter().copied().map(GuidedStep::new).collect(),
             report_file: None,

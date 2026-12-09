@@ -459,6 +459,7 @@ fn analysis(steps: Vec<GuidedStep>) -> GuidedAnalysis {
         name: "kang-pbmc".into(),
         inputs: Vec::new(),
         imaging: None,
+        qpcr: None,
         geo_symbol_package: None,
         steps,
         report_file: None,

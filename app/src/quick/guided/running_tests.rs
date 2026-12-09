@@ -34,6 +34,7 @@ fn analysis() -> GuidedAnalysis {
         name: "Lung fibroblasts, TGF-β".into(),
         inputs: Vec::new(),
         imaging: None,
+        qpcr: None,
         geo_symbol_package: None,
         steps: kind
             .steps_in(GuidedLanguage::R)

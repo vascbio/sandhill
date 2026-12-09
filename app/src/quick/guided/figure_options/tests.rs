@@ -72,6 +72,7 @@ fn analysis() -> GuidedAnalysis {
         inputs: Vec::new(),
         reads: None,
         imaging: None,
+        qpcr: None,
         geo_symbol_package: None,
         steps: vec![changed, report],
         report_file: None,

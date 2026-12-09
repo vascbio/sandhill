@@ -172,6 +172,7 @@ pub(crate) mod tests {
                 atac: None,
             }),
             imaging: None,
+            qpcr: None,
             geo_symbol_package: None,
             figure_colours: None,
             steps: Vec::new(),
