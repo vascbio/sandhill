@@ -562,6 +562,10 @@ pub struct GuidedQpcr {
     /// Your plates' checks in plain words, warnings first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plate_checks: Vec<GuidedCheck>,
+    /// What Continue on Your plates still waits for, in plain words
+    /// (Q1052, Q1054, Q1055): empty when it can go on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<String>,
     /// Wells that may hold another target (Q1053).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_targets: Vec<QpcrOtherTarget>,

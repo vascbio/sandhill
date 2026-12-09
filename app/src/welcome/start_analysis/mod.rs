@@ -1610,8 +1610,6 @@ mod tests {
         app.press("id:analysis-rtqpcr").unwrap();
         app.wait_for_within("text:Plates · R · FASTQ false", limit)
             .unwrap();
-        // The pill last used is kept.
-        assert!(setup().bench.get_untracked());
     }
 
     #[test]

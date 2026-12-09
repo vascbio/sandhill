@@ -11,6 +11,7 @@ pub mod design;
 pub mod figure_options;
 pub mod images;
 pub mod links;
+pub mod qpcr;
 pub mod reads;
 pub mod run;
 pub mod running;
@@ -240,7 +241,7 @@ pub fn step_summary(step: &GuidedStep, samples: Option<String>, purpose: &str) -
 /// The step the Guide opens: the one asked for, else the first applicable
 /// step that has not finished.
 pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Option<GuidedStepId> {
-    let applies = |id| images::skipped(analysis, id).is_none();
+    let applies = |id| images::skipped(analysis, id).is_none() && !qpcr::later(analysis, id);
     // Experiment design in an analysis made from data opens only when
     // pressed: the Guide opens where it did before the step (Q844).
     asked
@@ -257,6 +258,12 @@ pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Opti
         .or_else(|| {
             step(analysis, GuidedStepId::ImageQuality)
                 .filter(|_| images::is_images(analysis))
+                .map(|s| s.id)
+        })
+        // RT-qPCR with its phase 1 steps done: their last.
+        .or_else(|| {
+            step(analysis, GuidedStepId::WellChecks)
+                .filter(|_| qpcr::is_qpcr(analysis))
                 .map(|s| s.id)
         })
         .or_else(|| analysis.steps.last().map(|step| step.id))

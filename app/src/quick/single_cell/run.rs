@@ -67,6 +67,12 @@ impl Workbench {
                 {
                     self.images_open(&analysis);
                 }
+                if let Some(analysis) = self
+                    .guided_analysis()
+                    .filter(crate::quick::guided::qpcr::is_qpcr)
+                {
+                    self.qpcr_open(&analysis);
+                }
                 self.sc_fill_names();
                 if python {
                     self.py_check_references(None);

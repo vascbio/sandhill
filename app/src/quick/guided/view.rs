@@ -684,6 +684,14 @@ impl Workbench {
 
 /// The header's facts: the kind, the organism, how many samples.
 pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
+    // "RT-qPCR · 6 plates, 183 wells, from a Bio-Rad CFX".
+    if let Some(qpcr) = analysis.qpcr.as_deref() {
+        return format!(
+            "{} · {}",
+            analysis.kind.label(),
+            super::qpcr::pages::summary_rail(qpcr)
+        );
+    }
     // "Immunofluorescence images · 12 samples · 76 fields · DAPI, CD31, αSMA".
     if let Some(imaging) = analysis.imaging.as_deref() {
         return format!(
@@ -920,6 +928,26 @@ fn frame(s: &Shown) -> View {
                 step.id.label_in(s.analysis.kind),
             ));
             continue;
+        }
+        // RT-qPCR: phase 2's steps faint, the others with their lines.
+        if super::qpcr::is_qpcr(&s.analysis) {
+            if super::qpcr::later(&s.analysis, step.id) {
+                rows.push(super::qpcr::guide::faint_row(ix, step.id));
+                continue;
+            }
+            if let Some((status, summary)) = super::qpcr::guide::rail_line(s, step) {
+                let mut drawn = step.clone();
+                drawn.status = status;
+                rows.push(step_row(
+                    s,
+                    ix,
+                    &drawn,
+                    open == Some(step.id),
+                    narrow,
+                    summary,
+                ));
+                continue;
+            }
         }
         if imaging {
             if let Some(summary) = images::skipped(&s.analysis, step.id) {
@@ -1378,6 +1406,11 @@ pub(crate) fn input_problems(s: &Shown) -> Option<View> {
 fn step_body(s: &Shown, step: &GuidedStep) -> View {
     if images::is_images(&s.analysis)
         && let Some(page) = images::guide::body(s, step)
+    {
+        return page;
+    }
+    if super::qpcr::is_qpcr(&s.analysis)
+        && let Some(page) = super::qpcr::guide::body(s, step)
     {
         return page;
     }
@@ -3114,6 +3147,11 @@ pub(crate) fn footer_view(s: &Shown, step: &GuidedStep) -> View {
 fn footer(s: &Shown, step: &GuidedStep) -> View {
     if images::is_images(&s.analysis)
         && let Some(footer) = images::guide::footer(s, step)
+    {
+        return footer;
+    }
+    if super::qpcr::is_qpcr(&s.analysis)
+        && let Some(footer) = super::qpcr::guide::footer(s, step)
     {
         return footer;
     }

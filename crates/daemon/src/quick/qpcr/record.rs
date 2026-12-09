@@ -293,6 +293,7 @@ fn rebuild(base: &Path, qpcr: &mut GuidedQpcr) -> Result<Changed> {
     qpcr.plates = plates;
     qpcr.other_targets = other_targets(qpcr);
     qpcr.plate_checks = plate_checks(qpcr, &merged);
+    qpcr.waiting = waiting(qpcr);
     update_targets(qpcr);
     update_samples(qpcr);
     qpcr.checks = Some(checks::run(

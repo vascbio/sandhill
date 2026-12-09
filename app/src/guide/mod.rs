@@ -58,6 +58,8 @@ pub struct Guide {
     pub reads_cells_loaded: Signal<String>,
     /// The immunofluorescence steps: the review, the jobs, the drafts.
     pub images: Signal<crate::quick::guided::images::ImagesGuide>,
+    /// The RT-qPCR steps: the record, the answers being made.
+    pub qpcr: Signal<crate::quick::guided::qpcr::QpcrGuide>,
     /// Experiment design: the answers being typed and their suggestions.
     pub design: Signal<crate::quick::guided::design::DesignGuide>,
     /// A group's name as typed in Experiment design.
@@ -92,6 +94,7 @@ impl Guide {
             reads_cores: signal(String::new()),
             reads_cells_loaded: signal(String::new()),
             images: signal(Default::default()),
+            qpcr: signal(Default::default()),
             design: signal(Default::default()),
             design_text: signal(String::new()),
             design_name: signal(String::new()),
