@@ -433,6 +433,7 @@ async fn kerwin_pten_against_hsp90_is_measured_and_told_against_the_paper() {
             revision: blots.revision,
             divide: Some(BlotDivide::Protein("HSP90".into())),
             show: None,
+            reference: None,
             confirm: true,
         })
         .await

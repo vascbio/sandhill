@@ -4,16 +4,21 @@
 //! drawn in `docs/design/ui/western-qpcr/` as `blots`, `lanes` and
 //! `bands`): Your blots, Lanes, Your samples and Bands, worked by the
 //! background program on the device that holds the pictures, with
-//! sandhill-imaging's Python. Normalise, Compare groups and the Report
-//! come in the next phase: their rows stay faint.
+//! sandhill-imaging's Python. Phase 4, "The answer" (Q1123): Normalise,
+//! Compare groups (RT-qPCR's, in R) with the blot for a figure and the
+//! uncropped blots, and the Report.
 //!
 //! - `run`: the workbench's side: the record read, each change sent with
 //!   the latest revision, the pictures shown read through the device;
 //! - `pages`: Your blots and Your samples;
 //! - `blot`: the blot view (the picture, its lanes and boxes, dragged and
 //!   clicked), Lanes and Bands with the lane's profile;
+//! - `answer`, `answer_pages`: Normalise, Compare groups and the blot
+//!   figure (phase 4);
 //! - `guide`: the hooks into the Guide's frame (`quick::guided::view`).
 
+pub(crate) mod answer;
+pub(crate) mod answer_pages;
 pub(crate) mod blot;
 pub(crate) mod guide;
 pub(crate) mod pages;
@@ -26,8 +31,9 @@ use std::collections::BTreeMap;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    BlotAsk, BlotBackground, BlotEdits, BlotFix, BlotLaneHolds, BlotProfile, GuidedAnalysis,
-    GuidedBlots, GuidedKind, GuidedStepId, ImageSampleUnit,
+    BlotAsk, BlotBackground, BlotEdits, BlotFigure, BlotFigureOptions, BlotFix, BlotLaneHolds,
+    BlotProfile, GuidedAnalysis, GuidedBlots, GuidedKind, GuidedStepId, ImageComparison,
+    ImageSampleUnit,
 };
 
 pub use crate::quick::guided::qpcr::SampleRow;
@@ -36,13 +42,23 @@ pub fn is_blots(analysis: &GuidedAnalysis) -> bool {
     analysis.kind == GuidedKind::WesternBlot
 }
 
-/// The steps that come with the next phase: drawn faint, never opened.
-pub fn later(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
-    is_blots(analysis)
-        && matches!(
-            id,
-            GuidedStepId::Normalise | GuidedStepId::CompareGroups | GuidedStepId::Report
-        )
+/// The blot figure as the pictures shown keep it: its file, with what it
+/// shows, so a figure cut again is read again.
+pub fn figure_key(f: &BlotFigure) -> String {
+    let ranges: Vec<String> = f
+        .strips
+        .iter()
+        .map(|s| format!("{}:{}:{}:{}", s.protein, s.top, s.low, s.high))
+        .collect();
+    let mut hash: u64 = 1469598103934665603;
+    for b in ranges
+        .join("|")
+        .bytes()
+        .chain(format!("{:?}", f.splits).bytes())
+    {
+        hash = (hash ^ u64::from(b)).wrapping_mul(1099511628211);
+    }
+    format!("{}?{hash:x}", f.png)
 }
 
 /// The header's chips: the tables written so far (drawn in `lanes` and
@@ -55,6 +71,16 @@ pub fn header_chips(analysis: &GuidedAnalysis) -> Option<Vec<(&'static str, Stri
     }
     if !blots.bands.is_empty() {
         chips.push(("table", "bands.tsv".to_string()));
+    }
+    if blots.normalise.is_some() {
+        chips.push(("table", "normalised.tsv".to_string()));
+    }
+    let compared = analysis
+        .steps
+        .iter()
+        .any(|s| s.id == GuidedStepId::CompareGroups && crate::quick::guided::finished(s.status));
+    if compared {
+        chips.push(("table", "compare.tsv".to_string()));
     }
     Some(chips)
 }
@@ -176,6 +202,14 @@ pub struct BlotsGuide {
     pub large: bool,
     /// The blot view's width, as laid out.
     pub width: f32,
+    /// Normalise's table shows this protein.
+    pub table_protein: Option<String>,
+    /// Normalise's Change…, open.
+    pub normalise_change: bool,
+    /// Compare groups' Change…, as being chosen.
+    pub changing: Option<ImageComparison>,
+    /// The blot figure's Options…, as being chosen.
+    pub figure_options: Option<BlotFigureOptions>,
     /// sandhill-imaging isn't on the device: its review is offered.
     pub needs_tools: bool,
     /// The pictures are being read.

@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::*;
 
 use super::pages::{self, Page};
-use super::{BlotsGuide, LaneRow, SampleRow, blot};
+use super::{BlotsGuide, LaneRow, SampleRow, answer, answer_pages, blot};
 use crate::quick::guided::images::view::Do;
 
 #[test]
@@ -330,6 +330,22 @@ fn Shown() -> impl IntoElement {
             pages::samples_body(&page, &d),
             pages::samples_footer(&page, &d),
         ),
+        GuidedStepId::Normalise => {
+            let mut step = GuidedStep::new(GuidedStepId::Normalise);
+            step.sentence =
+                Some("Normalised to total protein. 1 warning says why not GAPDH.".into());
+            (
+                answer_pages::normalise_body(&page, &d, &step, None),
+                answer_pages::normalise_footer(&page, &d, &step),
+            )
+        }
+        GuidedStepId::CompareGroups => {
+            let step = compared_step();
+            (
+                answer_pages::compare_body(&page, &d, &step, Vec::new()),
+                answer_pages::compare_footer(&page, &d, &step),
+            )
+        }
         _ => (blot::bands_body(&page, &d), blot::bands_footer(&page, &d)),
     };
     view().child(body).child(footer)
@@ -512,7 +528,7 @@ fn a_figures_copy_alone_asks_for_the_tick() {
 }
 
 #[test]
-fn later_steps_stay_faint_and_bands_is_where_it_opens() {
+fn every_step_opens_and_normalise_follows_bands() {
     let mut analysis = GuidedAnalysis {
         version: 1,
         kind: GuidedKind::WesternBlot,
@@ -534,14 +550,8 @@ fn later_steps_stay_faint_and_bands_is_where_it_opens() {
         design: None,
         figure_colours: None,
     };
-    for id in [
-        GuidedStepId::Normalise,
-        GuidedStepId::CompareGroups,
-        GuidedStepId::Report,
-    ] {
-        assert!(super::later(&analysis, id));
-    }
-    assert!(!super::later(&analysis, GuidedStepId::Bands));
+    // Phase 4: every step opens; with Bands done the Guide opens on
+    // Normalise, and the Report opens when asked for.
     assert_eq!(
         crate::quick::guided::open_step(&analysis, None),
         Some(GuidedStepId::Blots)
@@ -554,15 +564,273 @@ fn later_steps_stay_faint_and_bands_is_where_it_opens() {
     }
     assert_eq!(
         crate::quick::guided::open_step(&analysis, None),
-        Some(GuidedStepId::Bands)
+        Some(GuidedStepId::Normalise)
     );
     assert_eq!(
         crate::quick::guided::open_step(&analysis, Some(GuidedStepId::Report)),
-        Some(GuidedStepId::Bands)
+        Some(GuidedStepId::Report)
     );
     assert_eq!(pages::summary_rail(&record()), "1 membrane, 4 pictures");
     assert_eq!(
         pages::step_line(&record()),
         "4 pictures of 1 membrane, 16-bit"
     );
+}
+
+/// The record with Normalise worked out as the drawing `normalise` shows
+/// it: total protein, GAPDH out of range in lanes 5 to 7, Vehicle's
+/// samples averaging 1.
+fn normalised() -> GuidedBlots {
+    let mut blots = record();
+    let totals = [
+        38498.0, 37587.0, 39212.0, 46692.0, 47209.0, 46892.0, 38581.0, 41530.0, 40424.0,
+    ];
+    let psa = [
+        183.0, 1350.0, 498.0, 219.0, 1486.0, 538.0, 164.0, 1345.0, 554.0,
+    ];
+    let rows: Vec<BlotNormalised> = NAMES
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let group = match n.split_once('_').unwrap().0 {
+                "Veh" => "Vehicle",
+                g => g,
+            };
+            let ratio = psa[i] / totals[i];
+            BlotNormalised {
+                membrane: 1,
+                lane: i as u32 + 1,
+                sample: (*n).into(),
+                group: group.into(),
+                protein: "PSA".into(),
+                picture: "data/blot1_PSA.tif".into(),
+                band: 0,
+                volume: psa[i] * 1000.0,
+                divided_by: "total protein".into(),
+                loading: Some(totals[i] * 1000.0),
+                ratio: Some(ratio),
+                fold: Some(ratio / (4.6 / 1000.0)),
+                saturated: false,
+                faint: false,
+            }
+        })
+        .collect();
+    blots.normalise = Some(BlotNormalise {
+        divide: BlotDivide::Total,
+        suggested: BlotDivide::Total,
+        why: "Suggested: GAPDH ran out of range in 3 lanes.".into(),
+        show: BlotShow::FoldOfReference,
+        offered: vec![BlotDivide::Total, BlotDivide::Protein("GAPDH".into())],
+        reference: Some("Vehicle".into()),
+        proteins: vec!["PSA".into(), "AR".into()],
+        rows,
+        lanes: Vec::new(),
+        blocks: Some("experiment".into()),
+        several: false,
+        checks: vec![
+            GuidedCheck {
+                outcome: GuidedOutcome::Warning,
+                text: "GAPDH holds pixels at the camera's top value in lanes 5 to 7 (open circles): it stops rising where total protein still does, so dividing by it would make those lanes look higher than they are.".into(),
+            },
+            GuidedCheck {
+                outcome: GuidedOutcome::Pass,
+                text: "Total protein differs by 23% at most between lanes: that is the unevenness dividing by it takes out.".into(),
+            },
+        ],
+    });
+    blots
+}
+
+/// Compare groups as the drawing `western-figure` shows it.
+fn compared_step() -> GuidedStep {
+    let mut step = GuidedStep::new(GuidedStepId::CompareGroups);
+    step.status = GuidedStatus::Done;
+    step.requests = vec![QuickRequest::Load {
+        file: BLOTS_SAMPLES.into(),
+        sheet: None,
+        name: "blot_samples".into(),
+    }];
+    step.sentence = Some("PSA is 7.3 times Vehicle with R1881 (95% interval 6.3 to 8.4, p < 0.0001). 3 experiments in each group; each group against Vehicle, on log2 values.".into());
+    step.facts = serde_json::json!({
+        "levels": ["Vehicle", "R1881", "Enza"],
+        "rows": [
+            {"target": "PSA", "comparison": "R1881 against Vehicle", "doublings": 2.87, "fold_change": 7.3,
+             "fold_low": 6.3, "fold_high": 8.4, "p": 0.00001, "p_adjusted": 0.00004},
+            {"target": "PSA", "comparison": "Enza against Vehicle", "doublings": 1.49, "fold_change": 2.8,
+             "fold_low": 2.4, "fold_high": 3.2, "p": 0.00002, "p_adjusted": 0.00006}
+        ]
+    });
+    step.checks = vec![GuidedCheck {
+        outcome: GuidedOutcome::Pass,
+        text: "Each group has 3 experiments; the tests use 3 values a group, not 9 lanes.".into(),
+    }];
+    step
+}
+
+#[test]
+fn normalise_reads_as_drawn() {
+    let texts = texts(
+        normalised(),
+        |_| {},
+        GuidedStepId::Normalise,
+        "id:blots-divide",
+    );
+    let has = |s: &str| texts.iter().any(|t| t.contains(s));
+    assert!(has("Normalise"));
+    assert!(has("Divide each band by its lane’s"));
+    for pill in [
+        "Total protein",
+        "GAPDH",
+        "Nothing",
+        "Fold of Vehicle",
+        "As measured",
+    ] {
+        assert!(has(pill), "{pill}");
+    }
+    assert!(has("Suggested: GAPDH ran out of range in 3 lanes."));
+    assert!(has(
+        "Vehicle’s samples average 1; each keeps its own value."
+    ));
+    // The table of PSA, the drawing's columns.
+    assert!(has("PSA ÷ total protein × 1,000"));
+    assert!(has("Fold of Vehicle"));
+    assert!(has("38,498"));
+    assert!(has("4.8"));
+    assert!(has("Table of"));
+    assert!(has("Why total protein"));
+    assert!(has(
+        "Normalised to total protein. 1 warning says why not GAPDH."
+    ));
+    assert!(has("Change…") && has("Continue"));
+}
+
+#[test]
+fn compare_groups_reads_as_drawn() {
+    let texts = texts(
+        normalised(),
+        |_| {},
+        GuidedStepId::CompareGroups,
+        "id:blots-figure",
+    );
+    let has = |s: &str| texts.iter().any(|t| t.contains(s));
+    assert!(has("Compare groups"));
+    assert!(has(
+        "PSA is 7.3 times Vehicle with R1881 (95% interval 6.3 to 8.4, p < 0.0001)"
+    ));
+    assert!(has("The blot for a figure"));
+    for heading in ["Protein", "Comparison", "Fold", "95% interval"] {
+        assert!(has(heading), "{heading}");
+    }
+    assert!(has("R1881 against Vehicle") && has("6.3 to 8.4") && has("< 0.0001"));
+    assert!(has("What the figure never does"));
+    assert!(has("1 protein compared across 3 groups."));
+}
+
+#[test]
+fn compare_groups_runs_rt_qpcrs_tests_in_a_blots_words() {
+    let mut analysis = GuidedAnalysis {
+        version: 1,
+        kind: GuidedKind::WesternBlot,
+        language: GuidedLanguage::R,
+        name: "LNCaP R1881 blots".into(),
+        inputs: Vec::new(),
+        reads: None,
+        imaging: None,
+        qpcr: None,
+        blots: Some(Box::new(normalised())),
+        geo_symbol_package: None,
+        steps: GuidedKind::WesternBlot
+            .steps()
+            .iter()
+            .map(|id| GuidedStep::new(*id))
+            .collect(),
+        report_file: None,
+        report_sha256: None,
+        design: None,
+        figure_colours: None,
+    };
+    // One blot: independent samples; several: each blot a block.
+    let c = answer::comparison(&analysis);
+    assert_eq!(c.test, ImageGroupTest::Automatic);
+    assert_eq!(c.reference.as_deref(), Some("Vehicle"));
+    let requests = answer::compare_requests(&analysis, c);
+    let QuickRequest::QpcrCompare { table, settings } = &requests[1] else {
+        panic!("{requests:?}")
+    };
+    assert_eq!(table, answer::SAMPLES);
+    assert!(settings.blots);
+    assert_eq!(settings.group_levels, ["Vehicle", "R1881", "Enza"]);
+    let QuickRequest::Plot { plot, settings, .. } = &requests[2] else {
+        panic!("{requests:?}")
+    };
+    assert_eq!(*plot, QuickPlot::QpcrByGroup);
+    let qpcr = settings.qpcr.as_deref().unwrap();
+    assert_eq!(qpcr.measure.as_deref(), Some("Band ÷ total protein"));
+    assert_eq!(qpcr.tests.as_deref(), Some(answer::COMPARE));
+    assert!(!qpcr.fixed);
+    analysis
+        .blots
+        .as_mut()
+        .unwrap()
+        .normalise
+        .as_mut()
+        .unwrap()
+        .several = true;
+    assert_eq!(answer::comparison(&analysis).test, ImageGroupTest::Blocked);
+    let fixed = answer::compare_requests(
+        &analysis,
+        ImageComparison {
+            test: ImageGroupTest::Fixed,
+            ..ImageComparison::default()
+        },
+    );
+    let QuickRequest::Plot { settings, .. } = &fixed[2] else {
+        panic!()
+    };
+    assert!(settings.qpcr.as_deref().unwrap().fixed);
+    // Normalise draws its housekeeping figure only with both controls.
+    assert_eq!(answer::normalise_requests(&analysis).len(), 2);
+    analysis
+        .blots
+        .as_mut()
+        .unwrap()
+        .normalise
+        .as_mut()
+        .unwrap()
+        .lanes = vec![BlotLaneLoading {
+        total: Some(40.0),
+        housekeeping: Some(4.0),
+        ..BlotLaneLoading::default()
+    }];
+    let requests = answer::normalise_requests(&analysis);
+    assert_eq!(requests.len(), 3);
+    assert!(matches!(
+        requests[2],
+        QuickRequest::Plot {
+            plot: QuickPlot::BlotHousekeeping,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_ratio_is_shown_in_tens_to_hundreds_and_the_figure_read_again_when_cut_again() {
+    assert_eq!(answer_pages::scale_for(&[0.0048, 0.0359, 0.0127]), 1000);
+    assert_eq!(answer_pages::scale_for(&[3.0, 12.0]), 1);
+    assert_eq!(answer_pages::ratio(4.75), "4.8");
+    assert_eq!(answer_pages::ratio(0.523), "0.52");
+    let mut figure = BlotFigure {
+        png: "results/figures/blot/blot-figure.png".into(),
+        strips: vec![BlotStrip {
+            protein: "PSA".into(),
+            low: 1.0,
+            high: 2.0,
+            ..BlotStrip::default()
+        }],
+        ..BlotFigure::default()
+    };
+    let first = super::figure_key(&figure);
+    assert!(first.starts_with("results/figures/blot/blot-figure.png?"));
+    figure.splits = vec![2];
+    assert_ne!(super::figure_key(&figure), first);
 }

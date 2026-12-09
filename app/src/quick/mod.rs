@@ -520,6 +520,8 @@ pub fn plot_label(plot: QuickPlot) -> &'static str {
         QuickPlot::QpcrStability => "How steady each reference gene is",
         QuickPlot::QpcrByGroup => "Each target, by group",
         QuickPlot::QpcrFoldChanges => "Every fold change with its interval",
+        QuickPlot::BlotLoading => "The loading control in each lane",
+        QuickPlot::BlotHousekeeping => "The housekeeping protein against total protein",
     }
 }
 
@@ -679,6 +681,10 @@ pub fn missing(table: &QuickCardTable, plot: QuickPlot, show_gene: &str) -> Vec<
         | QuickPlot::QpcrStability
         | QuickPlot::QpcrByGroup
         | QuickPlot::QpcrFoldChanges => need(false, "an RT-qPCR analysis's tables"),
+        // Drawn from a Western blot analysis's own tables, only in its Guide.
+        QuickPlot::BlotLoading | QuickPlot::BlotHousekeeping => {
+            need(false, "a Western blot analysis's tables")
+        }
     }
     needs
 }

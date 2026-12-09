@@ -448,6 +448,7 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
             revision: blots.revision,
             divide: None,
             show: None,
+            reference: None,
             confirm: false,
         })
         .await
@@ -539,6 +540,7 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
             revision: blots.revision,
             divide: Some(BlotDivide::Protein("GAPDH".into())),
             show: Some(BlotShow::AsMeasured),
+            reference: None,
             confirm: true,
         })
         .await

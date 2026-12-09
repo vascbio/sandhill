@@ -2304,6 +2304,9 @@ pub enum Call {
         divide: Option<BlotDivide>,
         #[serde(default)]
         show: Option<BlotShow>,
+        /// The group the folds are of (Change…); none: as it was.
+        #[serde(default)]
+        reference: Option<String>,
         #[serde(default)]
         confirm: bool,
     },

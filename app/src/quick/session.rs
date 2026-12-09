@@ -485,14 +485,19 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
-        // RT-qPCR reads no table into R when it starts: the machine's
-        // exports aren't tables, and each step reads what it uses.
+        // RT-qPCR and Western blot read no table into R when it starts:
+        // the machine's exports and the imager's pictures aren't tables,
+        // and each step reads what it uses.
         if matches!(mode, TableLoad::All)
             && self
                 .with_quick_untracked(|q| {
-                    q.analysis
-                        .as_ref()
-                        .is_some_and(|a| a.kind == sandhill_proto::GuidedKind::Rtqpcr)
+                    q.analysis.as_ref().is_some_and(|a| {
+                        matches!(
+                            a.kind,
+                            sandhill_proto::GuidedKind::Rtqpcr
+                                | sandhill_proto::GuidedKind::WesternBlot
+                        )
+                    })
                 })
                 .unwrap_or(false)
         {
@@ -1976,9 +1981,15 @@ fn no_r_yet(analysis: &GuidedAnalysis) -> bool {
     }
     match analysis.kind {
         sandhill_proto::GuidedKind::Immunofluorescence => true,
-        // A Western blot's steps so far run on the daemon (phase 3); its
-        // R comes with Compare groups.
-        sandhill_proto::GuidedKind::WesternBlot => true,
+        // A Western blot's first four steps run on the daemon; its R
+        // starts with Normalise's figures (western-qpcr-plan.md, phase 4).
+        sandhill_proto::GuidedKind::WesternBlot => !analysis.steps.iter().any(|s| {
+            matches!(
+                s.id,
+                sandhill_proto::GuidedStepId::Normalise
+                    | sandhill_proto::GuidedStepId::CompareGroups
+            ) && s.status != sandhill_proto::GuidedStatus::NotRun
+        }),
         // RT-qPCR's first four steps run on the daemon; its R starts once
         // Replicates and blanks is done (western-qpcr-plan.md, phase 2).
         sandhill_proto::GuidedKind::Rtqpcr => !analysis.steps.iter().any(|s| {

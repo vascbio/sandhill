@@ -950,12 +950,7 @@ fn frame(s: &Shown) -> View {
             ));
             continue;
         }
-        // A Western blot: its later steps faint until the next phase, the
-        // others with their own lines.
-        if super::blots::later(&s.analysis, step.id) {
-            rows.push(super::blots::guide::faint_row(ix, step));
-            continue;
-        }
+        // A Western blot: each step with its own line.
         if super::blots::is_blots(&s.analysis)
             && let Some((status, summary)) = super::blots::guide::rail_line(s, step)
         {

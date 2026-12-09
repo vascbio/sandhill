@@ -149,12 +149,13 @@ impl Daemon {
                 revision,
                 divide,
                 show,
+                reference,
                 confirm,
             } => {
                 let project = self.reads_project(&project, "even out the loading").await?;
                 blocking(move || {
                     Ok(serde_json::to_value(blots::save_normalise(
-                        &project, revision, divide, show, confirm,
+                        &project, revision, divide, show, reference, confirm,
                     )?)?)
                 })
                 .await

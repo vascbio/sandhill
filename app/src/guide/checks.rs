@@ -28,7 +28,10 @@
 //!   sample|marker|empty|not-used`, `blots-confirm` (Confirm the Lanes and
 //!   Samples), `blots-picture NAME` (a picture's pill), `blots-click LANE
 //!   ROW` (a click on the picture, in its pixels, lanes from 1) and
-//!   `blots-lane N` (a lane's column, its profile shown);
+//!   `blots-lane N` (a lane's column, its profile shown); `blots-divide
+//!   total|nothing|NAME` and `blots-show fold|measured` (Normalise's
+//!   pills), `blots-change` and `blots-figure-options` (Compare groups'
+//!   Change… and the blot figure's Options…);
 //! - ATAC-seq Pathways' Change…: `atac-regions every|promoters` (its
 //!   Regions pills);
 //! - Compare conditions' Change… (`change` opens and closes it), its
@@ -343,7 +346,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 }
                 GuidedStepId::Samples => wb.blots_save_samples(),
                 GuidedStepId::Bands => wb.blots_continue_bands(),
-                other => return Err(format!("{} comes in a later phase", other.label())),
+                GuidedStepId::Normalise => wb.blots_normalise(None, None, None, true),
+                GuidedStepId::CompareGroups => wb.blots_continue_compare(),
+                other => return Err(format!("{} has no Continue here", other.label())),
             }
         }
         "blots-names" => {
@@ -398,6 +403,26 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             let n: u32 = arg.parse().map_err(|_| format!("no lane {arg:?}"))?;
             wb.blots_select_lane(n.saturating_sub(1));
         }
+        // Normalise: `blots-divide total|nothing|NAME`, `blots-show
+        // fold|measured`; Compare groups: `blots-change` (Change…),
+        // `blots-figure-options` (the blot figure's Options…).
+        "blots-divide" => {
+            let divide = match arg.trim() {
+                "total" => sandhill_proto::BlotDivide::Total,
+                "nothing" => sandhill_proto::BlotDivide::Nothing,
+                name => sandhill_proto::BlotDivide::Protein(name.to_string()),
+            };
+            wb.blots_normalise(Some(divide), None, None, false);
+        }
+        "blots-show" => {
+            let show = match arg.trim() {
+                "measured" => sandhill_proto::BlotShow::AsMeasured,
+                _ => sandhill_proto::BlotShow::FoldOfReference,
+            };
+            wb.blots_normalise(None, Some(show), None, false);
+        }
+        "blots-change" => wb.blots_change_open(true),
+        "blots-figure-options" => wb.blots_figure_options(true),
         "continue" => {
             let id = open()?;
             let single_cell = wb

@@ -130,11 +130,15 @@ impl Workbench {
 
     /// Sends a change with the latest revision; the record is read again
     /// either way (a refused revision gets the latest).
-    fn blots_send(&self, call: impl FnOnce(String, u64) -> Call, then: Option<GuidedStepId>) {
+    pub(super) fn blots_send(
+        &self,
+        call: impl FnOnce(String, u64) -> Call,
+        then: Option<GuidedStepId>,
+    ) {
         self.blots_send_after(call, then, None::<fn(&Workbench)>);
     }
 
-    fn blots_send_after(
+    pub(super) fn blots_send_after(
         &self,
         call: impl FnOnce(String, u64) -> Call,
         then: Option<GuidedStepId>,
@@ -229,6 +233,13 @@ impl Workbench {
                 .flat_map(|b| &b.pictures)
                 .flat_map(|p| [p.display.clone(), p.display_saved.clone()])
                 .flatten()
+                // The blot for a figure, read again each time it is cut.
+                .chain(
+                    g.blots
+                        .iter()
+                        .filter_map(|b| b.figure.as_ref())
+                        .map(super::figure_key),
+                )
                 .filter(|file| !g.shown.contains_key(file))
                 .collect()
         });
@@ -241,7 +252,8 @@ impl Workbench {
             }
         });
         for file in wanted {
-            let path = format!("{}/{file}", project.trim_end_matches('/'));
+            let on_disk = file.split_once('?').map_or(file.as_str(), |(f, _)| f);
+            let path = format!("{}/{on_disk}", project.trim_end_matches('/'));
             let wb = self.clone();
             let daemon = daemon.clone();
             let project = project.clone();
@@ -928,13 +940,24 @@ impl Workbench {
         self.blots_measure(asks, fixes, false);
     }
 
-    /// Continue: the bands kept.
+    /// Continue: the bands kept, then Normalise worked out and opened.
     pub fn blots_continue_bands(&self) {
-        let (asks, fixes) = self
+        let (asks, fixes, background) = self
             .guide
             .blots
-            .with_untracked(|g| (g.asks.clone(), g.fixes.clone()));
-        self.blots_measure(asks, fixes, true);
+            .with_untracked(|g| (g.asks.clone(), g.fixes.clone(), g.background));
+        self.blots_send_after(
+            move |project, revision| Call::MeasureBlotBands {
+                project,
+                revision,
+                asks,
+                fixes,
+                background,
+                confirm: true,
+            },
+            None,
+            Some(|wb: &Workbench| wb.blots_open_normalise()),
+        );
     }
 
     /// The lane whose profile is shown.

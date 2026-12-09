@@ -1,20 +1,14 @@
 //! The Western blot steps inside the Guide's frame (`quick::guided::view`):
-//! the step list's lines (Normalise, Compare groups and the Report faint
-//! until the next phase), each step's page and footer, the header's facts.
+//! the step list's lines, each step's page and footer (the Report's is the
+//! Guide's own), the header's facts.
 
 use nsh_core::prelude::*;
 use sandhill_proto::{GuidedStatus, GuidedStep, GuidedStepId};
 
-use super::blot;
 use super::pages::{self, Page};
-use crate::look;
+use super::{answer_pages, blot};
 use crate::quick::guided::images::view::Do;
 use crate::quick::guided::view::Shown;
-use crate::quick::view::{gp, line};
-
-/// The faint rows' words, on pointing at them.
-pub const LATER: &str =
-    "Normalise, Compare groups and the Report come with the next phase of the Western blot Guide.";
 
 /// What each step is for, on its line before it runs.
 pub fn purpose(id: GuidedStepId) -> &'static str {
@@ -43,36 +37,6 @@ pub fn with_page<R>(s: &Shown, f: impl FnOnce(&Page) -> R) -> Option<R> {
     Some(f(&page))
 }
 
-/// A later step's row: faint, its number and name, never opened.
-pub fn faint_row(ix: usize, step: &GuidedStep) -> View {
-    let p = gp();
-    let faint = p.faint;
-    view()
-        .flex_row()
-        .items_start()
-        .gap(px(look::GAP_8))
-        .p(px(look::GAP_6))
-        .min_h(move || px(look::row()))
-        .test_id(&format!("guided-step-{}", ix + 1))
-        .tooltip(look::tip(LATER))
-        .child(
-            view().w(move || px(look::icon())).items_center().child(
-                view()
-                    .size(move || px(look::icon_small()))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(faint),
-            ),
-        )
-        .child(
-            view()
-                .gap(px(look::GAP_2))
-                .min_w(px(0.0))
-                .child(line(format!("{} {}", ix + 1, step.id.label()), p.muted))
-                .child(line(purpose(step.id), p.faint)),
-        )
-}
-
 /// A step's line in the step list, and how its mark shows.
 pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)> {
     if step.status == GuidedStatus::OutOfDate {
@@ -96,26 +60,43 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
     Some((step.status, line))
 }
 
-/// The open step's page.
+/// The open step's page; the Report's is the Guide's own.
 pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
+    if step.id == GuidedStepId::Report {
+        return None;
+    }
     let d = Do(Some(s.wb.clone()));
+    // A step's saved figures, each with Options… (figure-options-plan).
+    let figures = crate::quick::guided::view::step_figures(s, step, false);
+    let cells: Vec<View> = step
+        .figures
+        .iter()
+        .map(|f| crate::quick::guided::view::thumbnail(&s.wb, step.id, f))
+        .collect();
     with_page(s, |page| match step.id {
         GuidedStepId::Blots => pages::blots_body(page, &d),
         GuidedStepId::Lanes => blot::lanes_body(page, &d),
         GuidedStepId::Samples => pages::samples_body(page, &d),
         GuidedStepId::Bands => blot::bands_body(page, &d),
+        GuidedStepId::Normalise => answer_pages::normalise_body(page, &d, step, figures),
+        GuidedStepId::CompareGroups => answer_pages::compare_body(page, &d, step, cells),
         _ => view(),
     })
 }
 
-/// The open step's footer.
+/// The open step's footer; the Report's is the Guide's own.
 pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
+    if step.id == GuidedStepId::Report {
+        return None;
+    }
     let d = Do(Some(s.wb.clone()));
     with_page(s, |page| match step.id {
         GuidedStepId::Blots => pages::blots_footer(page, &d),
         GuidedStepId::Lanes => blot::lanes_footer(page, &d),
         GuidedStepId::Samples => pages::samples_footer(page, &d),
         GuidedStepId::Bands => blot::bands_footer(page, &d),
+        GuidedStepId::Normalise => answer_pages::normalise_footer(page, &d, step),
+        GuidedStepId::CompareGroups => answer_pages::compare_footer(page, &d, step),
         _ => view(),
     })
 }

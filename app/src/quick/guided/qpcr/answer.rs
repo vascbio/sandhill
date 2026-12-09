@@ -81,7 +81,11 @@ fn plot_settings(
         group_levels: levels.to_vec(),
         groups: pairs.to_vec(),
         group_name: Some("group".into()),
-        qpcr: Some(Box::new(QpcrPlotSettings { reference, tests })),
+        qpcr: Some(Box::new(QpcrPlotSettings {
+            reference,
+            tests,
+            ..QpcrPlotSettings::default()
+        })),
         ..QuickSettings::default()
     })
 }
@@ -145,6 +149,7 @@ pub fn compare_requests(
                 file: String::new(),
                 comparison,
                 group_levels: levels.clone(),
+                blots: false,
             }),
         },
         QuickRequest::Plot {

@@ -417,6 +417,7 @@ fn compute(
     blots: &GuidedBlots,
     divide: Option<BlotDivide>,
     show: Option<BlotShow>,
+    reference: Option<String>,
 ) -> BlotNormalise {
     let (kept, exposure_notes) = exposures(blots, measures(blots));
     let offered = offered(blots, &kept);
@@ -428,8 +429,8 @@ fn compute(
         .unwrap_or_else(|| suggested.clone());
     let show = show.or_else(|| earlier.map(|n| n.show)).unwrap_or_default();
     let groups = group_order(blots);
-    let reference = earlier
-        .and_then(|n| n.reference.clone())
+    let reference = reference
+        .or_else(|| earlier.and_then(|n| n.reference.clone()))
         .filter(|r| groups.contains(r))
         .or_else(|| crate::quick::qpcr::control_guess(&groups));
     let loading_names: BTreeSet<String> = kept
@@ -1158,6 +1159,7 @@ pub(crate) fn save_normalise(
     expected: u64,
     divide: Option<BlotDivide>,
     show: Option<BlotShow>,
+    reference: Option<String>,
     confirm: bool,
 ) -> Result<GuidedBlots> {
     let _guard = guided::record_lock(project)?;
@@ -1175,7 +1177,7 @@ pub(crate) fn save_normalise(
             "No band named {p} was measured."
         );
     }
-    let n = compute(blots, divide, show);
+    let n = compute(blots, divide, show, reference);
     ensure!(
         !n.proteins.is_empty(),
         "Measure a protein of interest in Bands first: only loading controls were measured."

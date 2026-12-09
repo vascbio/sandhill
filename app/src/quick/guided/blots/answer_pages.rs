@@ -1,0 +1,856 @@
+//! A Western blot's answer: the pages of Normalise and Compare groups
+//! (drawn in `docs/design/ui/western-qpcr/` as `normalise` and
+//! `western-figure`), made from plain values so they draw without a
+//! window. Every number the device or R worked out comes from the record.
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    BlotDivide, BlotFigureOptions, BlotLaneHolds, BlotShow, GuidedCheck, GuidedOutcome,
+    GuidedStatus, GuidedStep, ImageComparison, ImageGroupTest, NPG_GROUPS,
+};
+
+use super::pages::{Page, button, check_lines, notes_head, warnings};
+use super::thousands;
+use crate::look;
+use crate::quick::guided::images::view::{
+    Act, Do, Mark, bar, card, cell, cell_text, dropdown, muted, split,
+};
+use crate::quick::guided::qpcr::answer_pages::{fold, fold_rows, p_value};
+use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
+use crate::quick::guided::view::{
+    bold, column, look_at_note, plot_grid, prose, row, t, thumbnail_box,
+};
+use crate::quick::view::{gp, line, pill};
+use crate::welcome::widgets::Kind;
+
+pub const NORMALISE_EXPLAINED: &str = "No two lanes hold exactly the same amount of protein. Each band is divided by its own lane’s loading control, so that what is left is the protein and not the loading.";
+pub const WHY_TOTAL: &str = "It adds up everything in the lane, so one protein changing with the treatment can’t tilt it, and it stays in range where a strong housekeeping band runs out. Several journals now prefer it. A housekeeping protein stays a choice.";
+pub const WHY_PROTEIN: &str = "There is no total-protein picture, so one protein stands for how much went into each lane. It must not change with the treatment, and its band must stay in range: the checks above say whether it did.";
+pub const NORMALISE_LOOK: &str = "the left figure should be flat, and no group should sit above the others. In the right figure the dots should follow the dashed line: dots that flatten out are bands the camera or the antibody couldn’t follow.";
+pub const COMPARE_EXPLAINED: &str = "One value for each sample, compared between the groups. A sample is one experiment, not one lane: lanes of the same sample are averaged first.";
+pub const NEVER_DOES: &str = "Brighten one lane alone, hide a band, or join lanes from different gels without a line between them. A changed brightness is the same for the whole strip and is written in the methods.";
+pub const COMPARE_LOOK: &str = "the dots before the p-value: three experiments that agree are worth more than a small p. On this scale each step up is a doubling, so a band twice as strong and one half as strong sit as far from 1.";
+pub const FIGURE_SAVE: &str =
+    "TIFF, PNG or PDF at the pictures’ own resolution, with the labels and sizes.";
+pub const UNCROPPED: &str = "Each whole picture with its lanes, sizes and the cuts marked: what journals ask for beside a figure.";
+
+/// A tick with its words beside it.
+fn ticked(label: &str, on: bool, act: Act) -> View {
+    row()
+        .gap(px(look::GAP_4))
+        .items_center()
+        .child(tick(Some(on), true, label, move |_| act()))
+        .child(t(label.to_string()))
+}
+
+/// A group's colour: the project's NPG order, as the figures draw it.
+fn group_dot(levels: &[String], group: &str) -> View {
+    let at = levels.iter().position(|g| g == group).unwrap_or(0);
+    let code = sandhill_proto::parse_colour(NPG_GROUPS[at % NPG_GROUPS.len()])
+        .map_or(0x888888, |c| c.as_u32());
+    look::dot(look::both(code, code))
+}
+
+/// "1,000": the power of ten that shows a protein's smallest ratio as 1
+/// or more, as the drawing's "PSA ÷ total protein × 1,000".
+pub fn scale_for(ratios: &[f64]) -> u64 {
+    let smallest = ratios
+        .iter()
+        .copied()
+        .filter(|x| *x > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    if !smallest.is_finite() {
+        return 1;
+    }
+    let mut scale = 1u64;
+    while smallest * (scale as f64) < 1.0 && scale < 1_000_000_000 {
+        scale *= 10;
+    }
+    scale
+}
+
+/// A ratio as the table prints it: 4.8, 35.9, 0.52.
+pub fn ratio(x: f64) -> String {
+    if x >= 1.0 {
+        format!("{x:.1}")
+    } else {
+        format!("{x:.2}")
+    }
+}
+
+// ---- Normalise --------------------------------------------------------------
+
+pub fn normalise_body(page: &Page, d: &Do, step: &GuidedStep, figures: Option<View>) -> View {
+    let p = gp();
+    let head = column()
+        .gap(px(look::GAP_8))
+        .child(title("Normalise"))
+        .child(prose(NORMALISE_EXPLAINED));
+    let mut results = column().gap(px(look::GAP_8));
+    if let Some(error) = &page.g.error {
+        results = results.child(line(error.clone(), p.err).max_w(px(760.0)));
+    }
+    let Some(n) = page.blots.normalise.as_ref() else {
+        results = results.child(muted(
+            "Working out each band against its lane’s loading control…",
+        ));
+        return split(page.wide, head, results, column());
+    };
+    let reference = n
+        .reference
+        .clone()
+        .unwrap_or_else(|| "the reference".into());
+    // Divide each band by its lane's …
+    let mut divide = row()
+        .gap(px(look::GAP_6))
+        .items_center()
+        .test_id("blots-divide")
+        .child(t("Divide each band by its lane’s"));
+    let mut choices: Vec<BlotDivide> = n.offered.clone();
+    choices.push(BlotDivide::Nothing);
+    for choice in choices {
+        let label = match &choice {
+            BlotDivide::Total => "Total protein".to_string(),
+            BlotDivide::Protein(p) => p.clone(),
+            BlotDivide::Nothing => "Nothing".to_string(),
+        };
+        let on = n.divide == choice;
+        let act = d.act(move |wb| wb.blots_normalise(Some(choice.clone()), None, None, false));
+        divide = divide.child(pill(&label, on, move || act()));
+    }
+    divide = divide.child(muted(n.why.clone()));
+    results = results.child(divide);
+    // Show each protein as …
+    let mut show = row()
+        .gap(px(look::GAP_6))
+        .items_center()
+        .test_id("blots-show")
+        .child(t("Show each protein as"));
+    for (label, which) in [
+        (format!("Fold of {reference}"), BlotShow::FoldOfReference),
+        ("As measured".to_string(), BlotShow::AsMeasured),
+    ] {
+        let act = d.act(move |wb| wb.blots_normalise(None, Some(which), None, false));
+        show = show.child(pill(&label, n.show == which, move || act()));
+    }
+    show = show.child(muted(match n.show {
+        BlotShow::FoldOfReference => {
+            format!("{reference}’s samples average 1; each keeps its own value.")
+        }
+        BlotShow::AsMeasured => "Each band ÷ its loading control, as it is.".to_string(),
+    }));
+    results = results.child(show);
+    if page.g.normalise_change {
+        results = results.child(normalise_change(page, d, &reference));
+    }
+    if let Some(figures) = figures {
+        results = results.child(figures);
+    }
+    // The table, one protein at a time.
+    let protein = page
+        .g
+        .table_protein
+        .clone()
+        .filter(|p| n.proteins.contains(p))
+        .or_else(|| n.proteins.first().cloned())
+        .unwrap_or_default();
+    if n.proteins.len() > 1 {
+        let mut pills = row()
+            .gap(px(look::GAP_6))
+            .items_center()
+            .test_id("blots-table-protein")
+            .child(t("Table of"));
+        for name in &n.proteins {
+            let pick = name.clone();
+            let act = d.act(move |wb| {
+                let pick = pick.clone();
+                wb.blots_update(move |g| g.table_protein = Some(pick))
+            });
+            pills = pills.child(pill(name, *name == protein, move || act()));
+        }
+        results = results.child(pills);
+    }
+    let rows: Vec<_> = n.rows.iter().filter(|r| r.protein == protein).collect();
+    let control = match &n.divide {
+        BlotDivide::Total => "Total protein".to_string(),
+        BlotDivide::Protein(p) => p.clone(),
+        BlotDivide::Nothing => String::new(),
+    };
+    let divided_by = rows
+        .first()
+        .map(|r| r.divided_by.clone())
+        .unwrap_or_default();
+    let own_total = divided_by != n.divide.label() && !divided_by.is_empty();
+    let scale = scale_for(&rows.iter().filter_map(|r| r.ratio).collect::<Vec<_>>());
+    let levels = crate::quick::guided::blots::answer::groups_of(page.blots, n.reference.as_deref());
+    let several = n.several;
+    let ratio_head = if n.divide == BlotDivide::Nothing && !own_total {
+        format!("{protein}, in thousands")
+    } else {
+        let by = if own_total {
+            divided_by.clone()
+        } else {
+            n.divide.label()
+        };
+        if scale > 1 {
+            format!("{protein} ÷ {by} × {}", thousands(scale as i64))
+        } else {
+            format!("{protein} ÷ {by}")
+        }
+    };
+    let mut header = table_row(true, false);
+    if several {
+        header = header.child(cell(Some(80.0), bold("Membrane")));
+    }
+    header = header
+        .child(cell(Some(50.0), bold("Lane").text_right()))
+        .child(cell(Some(110.0), bold("Sample")))
+        .child(cell(Some(110.0), bold("Group")))
+        .child(cell(Some(80.0), bold(protein.clone()).text_right()));
+    if n.divide != BlotDivide::Nothing || own_total {
+        header = header.child(cell(
+            Some(110.0),
+            bold(if own_total {
+                divided_by.clone()
+            } else {
+                control.clone()
+            })
+            .text_right(),
+        ));
+    }
+    header = header.child(cell(None, bold(ratio_head).text_right()));
+    if n.show == BlotShow::FoldOfReference {
+        header = header.child(cell(
+            Some(110.0),
+            bold(format!("Fold of {reference}")).text_right(),
+        ));
+    }
+    let mut table = table_box().w_full().max_w(px(1100.0)).child(header);
+    for (i, r) in rows.iter().enumerate() {
+        let mut line_row = table_row(false, i % 2 == 1).test_id(&format!("blots-normalised-{i}"));
+        if several {
+            line_row = line_row.child(cell(Some(80.0), cell_text(r.membrane.to_string())));
+        }
+        line_row = line_row
+            .child(cell(
+                Some(50.0),
+                cell_text((r.lane + 1).to_string()).text_right(),
+            ))
+            .child(cell(Some(110.0), cell_text(r.sample.clone())))
+            .child(cell(
+                Some(110.0),
+                row()
+                    .gap(px(look::GAP_4))
+                    .items_center()
+                    .child(group_dot(&levels, &r.group))
+                    .child(cell_text(r.group.clone())),
+            ))
+            .child(cell(
+                Some(80.0),
+                cell_text(super::in_thousands(r.volume)).text_right(),
+            ));
+        if n.divide != BlotDivide::Nothing || own_total {
+            line_row = line_row.child(cell(
+                Some(110.0),
+                cell_text(r.loading.map_or_else(|| "–".into(), super::in_thousands)).text_right(),
+            ));
+        }
+        line_row = line_row.child(cell(
+            None,
+            cell_text(r.ratio.map_or_else(
+                || "–".into(),
+                |x| {
+                    if n.divide == BlotDivide::Nothing && !own_total {
+                        super::in_thousands(x)
+                    } else {
+                        ratio(x * scale as f64)
+                    }
+                },
+            ))
+            .text_right(),
+        ));
+        if n.show == BlotShow::FoldOfReference {
+            line_row = line_row.child(cell(
+                Some(110.0),
+                cell_text(r.fold.map_or_else(|| "–".into(), |f| format!("{f:.2}"))).text_right(),
+            ));
+        }
+        table = table.child(line_row);
+    }
+    let columns = if several { 80.0 } else { 0.0 }
+        + 50.0
+        + 110.0
+        + 110.0
+        + 80.0
+        + if n.divide != BlotDivide::Nothing || own_total {
+            110.0
+        } else {
+            0.0
+        }
+        + 220.0
+        + if n.show == BlotShow::FoldOfReference {
+            110.0
+        } else {
+            0.0
+        };
+    results = results.child(scrolling_table(table, columns));
+    // The notes: the checks, why this control, what to look at.
+    let mut notes = check_lines(
+        column().gap(px(look::GAP_6)).child(notes_head(&n.checks)),
+        &n.checks,
+    );
+    match &n.divide {
+        BlotDivide::Total => {
+            notes = notes.child(card("Why total protein", 460.0).child(muted(WHY_TOTAL)));
+        }
+        BlotDivide::Protein(p) => {
+            notes = notes.child(card(&format!("Why {p}"), 460.0).child(muted(WHY_PROTEIN)));
+        }
+        BlotDivide::Nothing => {}
+    }
+    let _ = step;
+    notes = notes.child(look_at_note(NORMALISE_LOOK));
+    split(page.wide, head, results, notes)
+}
+
+/// Normalise's Change…: the group the folds are of.
+fn normalise_change(page: &Page, d: &Do, reference: &str) -> View {
+    let levels = crate::quick::guided::blots::answer::groups_of(page.blots, Some(reference));
+    let items = levels
+        .iter()
+        .map(|g| {
+            let pick = g.clone();
+            (
+                g.clone(),
+                g == reference,
+                d.act(move |wb| {
+                    wb.blots_normalise_change(false);
+                    wb.blots_normalise(None, None, Some(pick.clone()), false);
+                }),
+            )
+        })
+        .collect();
+    let cancel = d.act(|wb| wb.blots_normalise_change(false));
+    look::on_escape({
+        let cancel = cancel.clone();
+        move || cancel()
+    });
+    card("Change the reference group", 520.0)
+        .test_id("blots-normalise-change")
+        .child(
+            row()
+                .gap(px(look::GAP_8))
+                .items_center()
+                .child(t("Folds of").w(px(90.0)))
+                .child(dropdown(
+                    reference,
+                    300.0,
+                    "blots-normalise-reference",
+                    items,
+                )),
+        )
+        .child(row().child(view().flex_1()).child(button(
+            "Cancel",
+            Kind::Plain,
+            true,
+            "blots-normalise-cancel",
+            cancel,
+        )))
+}
+
+pub fn normalise_footer(page: &Page, d: &Do, step: &GuidedStep) -> View {
+    let Some(n) = page.blots.normalise.as_ref() else {
+        return bar(Mark::Note, "Working out Normalise…".into(), Vec::new());
+    };
+    let w = warnings(&n.checks);
+    let sentence = step
+        .sentence
+        .clone()
+        .unwrap_or_else(|| "Normalised.".into());
+    bar(
+        if w == 0 { Mark::Ok } else { Mark::Warn },
+        sentence,
+        vec![
+            button(
+                "Change…",
+                Kind::Plain,
+                !page.g.normalise_change && !page.g.sending,
+                "blots-normalise-change-open",
+                d.act(|wb| wb.blots_normalise_change(true)),
+            ),
+            button(
+                "Continue",
+                Kind::Primary,
+                !page.g.sending,
+                "guided-continue",
+                d.act(|wb| wb.blots_normalise(None, None, None, true)),
+            ),
+        ],
+    )
+}
+
+// ---- Compare groups -------------------------------------------------------
+
+/// The blot for a figure, as drawn, with its Options….
+fn blot_figure(page: &Page, d: &Do) -> View {
+    let url = page
+        .blots
+        .figure
+        .as_ref()
+        .and_then(|f| page.g.shown.get(&super::figure_key(f)).cloned().flatten());
+    let waiting = if page.blots.figure.is_some() {
+        "Reading the figure…"
+    } else {
+        "The blot for a figure is cut once the groups are compared."
+    };
+    column()
+        .gap(px(look::GAP_4))
+        .w_full()
+        .test_id("blots-figure")
+        .child(thumbnail_box(url, waiting))
+        .child(
+            row()
+                .justify_center()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(t("The blot for a figure"))
+                .child(button(
+                    "Options…",
+                    Kind::Plain,
+                    page.blots.figure.is_some()
+                        && page.g.figure_options.is_none()
+                        && !page.g.sending,
+                    "blots-figure-options",
+                    d.act(|wb| wb.blots_figure_options(true)),
+                )),
+        )
+}
+
+/// The blot figure's Options…: the membrane, the proteins' strips, the
+/// lanes shown, the taller cut.
+fn figure_options(page: &Page, d: &Do, chosen: &BlotFigureOptions) -> View {
+    let b = page.blots;
+    let figure = b.figure.as_ref();
+    let membrane = chosen
+        .membrane
+        .or_else(|| figure.map(|f| f.membrane))
+        .unwrap_or(1);
+    let mut body = card("The blot for a figure", 640.0).test_id("blots-figure-card");
+    if b.membranes.len() > 1 {
+        let mut pills = row()
+            .gap(px(look::GAP_6))
+            .items_center()
+            .child(t("Membrane").w(px(110.0)));
+        for m in &b.membranes {
+            let pick = m.membrane;
+            let act = d.act(move |wb| {
+                wb.blots_figure_option(move |o, _| {
+                    o.membrane = Some(pick);
+                    o.lanes.clear();
+                    o.proteins.clear();
+                })
+            });
+            pills = pills.child(pill(
+                &m.membrane.to_string(),
+                m.membrane == membrane,
+                move || act(),
+            ));
+        }
+        body = body.child(pills);
+    }
+    // The proteins' strips: ticked ones shown, in this order.
+    let shown: Vec<String> = if chosen.proteins.is_empty() {
+        figure
+            .filter(|f| f.membrane == membrane)
+            .map(|f| f.strips.iter().map(|s| s.protein.clone()).collect())
+            .unwrap_or_default()
+    } else {
+        chosen.proteins.clone()
+    };
+    let all: Vec<String> = {
+        let mut out = shown.clone();
+        if let Some(n) = &b.normalise {
+            for p in n
+                .proteins
+                .iter()
+                .chain(n.offered.iter().filter_map(|d| match d {
+                    BlotDivide::Protein(p) => Some(p),
+                    _ => None,
+                }))
+            {
+                if !out.contains(p) {
+                    out.push(p.clone());
+                }
+            }
+            if n.offered.contains(&BlotDivide::Total) && !out.iter().any(|p| p == "Total protein") {
+                out.push("Total protein".into());
+            }
+        }
+        out
+    };
+    let mut strips = row()
+        .gap(px(look::GAP_8))
+        .items_center()
+        .flex_wrap()
+        .child(t("Strips").w(px(110.0)));
+    for name in all {
+        let on = shown.contains(&name);
+        let act = d.act({
+            let name = name.clone();
+            let shown = shown.clone();
+            move |wb| {
+                let mut next = shown.clone();
+                if next.contains(&name) {
+                    next.retain(|p| *p != name);
+                } else {
+                    next.push(name.clone());
+                }
+                wb.blots_figure_option(move |o, _| o.proteins = next)
+            }
+        });
+        strips = strips.child(ticked(&name, on, act));
+    }
+    body = body.child(strips);
+    // The lanes shown: a lane left out draws a dividing line.
+    if let Some(m) = b.membranes.iter().find(|m| m.membrane == membrane) {
+        let samples: Vec<u32> = m
+            .lanes
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.holds == BlotLaneHolds::Sample)
+            .map(|(i, _)| i as u32)
+            .collect();
+        let lanes = if chosen.lanes.is_empty() {
+            samples.clone()
+        } else {
+            chosen.lanes.clone()
+        };
+        let mut ticks = row()
+            .gap(px(look::GAP_8))
+            .items_center()
+            .flex_wrap()
+            .child(t("Lanes").w(px(110.0)));
+        for l in samples {
+            let name = format!("{} {}", l + 1, m.lanes[l as usize].sample);
+            let on = lanes.contains(&l);
+            let act = d.act({
+                let lanes = lanes.clone();
+                move |wb| {
+                    let mut next = lanes.clone();
+                    if next.contains(&l) {
+                        next.retain(|x| *x != l);
+                    } else {
+                        next.push(l);
+                        next.sort_unstable();
+                    }
+                    wb.blots_figure_option(move |o, _| o.lanes = next)
+                }
+            });
+            ticks = ticks.child(ticked(&name, on, act));
+        }
+        body = body.child(ticks).child(muted(
+            "A lane left out leaves a line between the lanes either side of it: it can’t be taken away, since they didn’t sit side by side on the gel.",
+        ));
+        if !m.marker_sizes.is_empty() {
+            let on = chosen.markers;
+            let act = d.act(move |wb| wb.blots_figure_option(move |o, _| o.markers = !on));
+            body = body.child(ticked(
+                "A taller cut, to a marker band above and below (as the Journal of Biological Chemistry asks)",
+                on,
+                act,
+            ));
+        }
+    }
+    let cancel = d.act(|wb| wb.blots_figure_options(false));
+    look::on_escape({
+        let cancel = cancel.clone();
+        move || cancel()
+    });
+    body.child(
+        row()
+            .gap(px(look::GAP_6))
+            .child(view().flex_1())
+            .child(button(
+                "Cancel",
+                Kind::Plain,
+                true,
+                "blots-figure-cancel",
+                cancel,
+            ))
+            .child(button(
+                "Cut Again",
+                Kind::Primary,
+                !page.g.sending,
+                "blots-figure-again",
+                d.act(|wb| wb.blots_redraw_figure()),
+            )),
+    )
+}
+
+/// Compare groups' Change…: the reference group, the tests, and the fixed
+/// point (section 7).
+fn change_panel(page: &Page, d: &Do, chosen: &ImageComparison) -> View {
+    let levels =
+        crate::quick::guided::blots::answer::groups_of(page.blots, chosen.reference.as_deref());
+    let reference = levels.first().cloned().unwrap_or_default();
+    let groups = levels
+        .iter()
+        .map(|g| {
+            let pick = g.clone();
+            (
+                g.clone(),
+                *g == reference,
+                d.act(move |wb| {
+                    let pick = pick.clone();
+                    wb.blots_change(move |c| {
+                        c.reference = Some(pick);
+                        c.pairs.clear();
+                    })
+                }),
+            )
+        })
+        .collect();
+    let blocked = page.blots.samples.batch_factor.is_some()
+        || page.blots.normalise.as_ref().is_some_and(|n| n.several);
+    let options = [
+        (
+            "Independent samples (Welch’s t-test or ANOVA)",
+            ImageGroupTest::Automatic,
+        ),
+        ("Each experiment or blot a block", ImageGroupTest::Blocked),
+        (
+            "Fixed point: each blot divided by its control lanes",
+            ImageGroupTest::Fixed,
+        ),
+    ];
+    let label = options
+        .iter()
+        .find(|(_, t)| *t == chosen.test)
+        .map_or(options[0].0, |(l, _)| *l);
+    let tests: Vec<(String, bool, Act)> = options
+        .into_iter()
+        .filter(|(_, test)| blocked || *test == ImageGroupTest::Automatic)
+        .map(|(label, test)| {
+            (
+                label.to_string(),
+                chosen.test == test,
+                d.act(move |wb| wb.blots_change(move |c| c.test = test)),
+            )
+        })
+        .collect();
+    let cancel = d.act(|wb| wb.blots_change_open(false));
+    look::on_escape({
+        let cancel = cancel.clone();
+        move || cancel()
+    });
+    let mut body = card("Change the comparison", 640.0)
+        .test_id("blots-change")
+        .child(
+            row()
+                .gap(px(look::GAP_8))
+                .items_center()
+                .child(t("Against").w(px(110.0)))
+                .child(dropdown(
+                    &reference,
+                    380.0,
+                    "blots-change-reference",
+                    groups,
+                )),
+        )
+        .child(
+            row()
+                .gap(px(look::GAP_8))
+                .items_center()
+                .child(t("Samples").w(px(110.0)))
+                .child(dropdown(label, 380.0, "blots-change-test", tests)),
+        );
+    if chosen.test == ImageGroupTest::Fixed {
+        body = body.child(muted(format!(
+            "{reference} becomes 1 on every blot, so it has no error bar, and each group is tested against 1. Its own spread is pushed into the other groups (Degasperi and colleagues): blocks are Sandhill’s choice."
+        )));
+    }
+    body.child(
+        row()
+            .gap(px(look::GAP_6))
+            .child(view().flex_1())
+            .child(button(
+                "Cancel",
+                Kind::Plain,
+                true,
+                "blots-change-cancel",
+                cancel,
+            ))
+            .child(button(
+                "Compare Again",
+                Kind::Primary,
+                !page.g.sending,
+                "blots-compare-again",
+                d.act(|wb| wb.blots_compare_again()),
+            )),
+    )
+}
+
+pub fn compare_body(page: &Page, d: &Do, step: &GuidedStep, figures: Vec<View>) -> View {
+    let p = gp();
+    let head = column()
+        .gap(px(look::GAP_8))
+        .child(title("Compare groups"))
+        .child(prose(COMPARE_EXPLAINED));
+    let mut results = column().gap(px(look::GAP_8));
+    if let Some(error) = &page.g.error {
+        results = results.child(line(error.clone(), p.err).max_w(px(760.0)));
+    }
+    let ran = !step.requests.is_empty();
+    if let Some(sentence) = step.sentence.clone().filter(|_| ran) {
+        results = results.child(t(sentence).max_w(px(960.0)));
+    }
+    if let Some(chosen) = page.g.changing.as_ref() {
+        results = results.child(change_panel(page, d, chosen));
+    }
+    if let Some(chosen) = page.g.figure_options.as_ref() {
+        results = results.child(figure_options(page, d, chosen));
+    }
+    let mut cells = vec![blot_figure(page, d)];
+    cells.extend(figures);
+    results = results.child(plot_grid(cells));
+    let rows = fold_rows(&step.facts);
+    if ran && !rows.is_empty() {
+        let mut table = table_box().w_full().max_w(px(1100.0)).child(
+            table_row(true, false)
+                .child(cell(Some(140.0), bold("Protein")))
+                .child(cell(None, bold("Comparison")))
+                .child(cell(Some(90.0), bold("Fold").text_right()))
+                .child(cell(Some(130.0), bold("95% interval").text_right()))
+                .child(cell(Some(100.0), bold("p").text_right())),
+        );
+        for (i, r) in rows.iter().enumerate() {
+            let shown_p = r.adjusted.or(r.p);
+            table = table.child(
+                table_row(false, i % 2 == 1)
+                    .test_id(&format!("blots-fold-{i}"))
+                    .child(cell(Some(140.0), cell_text(r.target.clone())))
+                    .child(cell(None, cell_text(r.comparison.clone())))
+                    .child(cell(
+                        Some(90.0),
+                        cell_text(r.fold.map_or_else(|| "–".into(), fold)).text_right(),
+                    ))
+                    .child(cell(
+                        Some(130.0),
+                        cell_text(match (r.low, r.high) {
+                            (Some(l), Some(h)) => format!("{} to {}", fold(l), fold(h)),
+                            _ => "–".into(),
+                        })
+                        .text_right(),
+                    ))
+                    .child(cell(
+                        Some(100.0),
+                        cell_text(shown_p.map_or_else(|| "–".into(), p_value)).text_right(),
+                    )),
+            );
+        }
+        results = results.child(table);
+    } else if !ran {
+        results = results.child(muted(
+            "Compare the groups: the tests and the figure run in R from each sample’s band ÷ loading control.",
+        ));
+    }
+    if let Some(f) = &page.blots.figure {
+        results = results
+            .child(
+                row()
+                    .gap(px(look::GAP_8))
+                    .items_center()
+                    .child(button(
+                        "Save the Blot Figure…",
+                        Kind::Plain,
+                        true,
+                        "blots-save-figure",
+                        d.act(|wb| wb.blots_save_figure()),
+                    ))
+                    .child(muted(FIGURE_SAVE)),
+            )
+            .child(
+                row()
+                    .gap(px(look::GAP_8))
+                    .items_center()
+                    .child(button(
+                        "Show the Uncropped Blots",
+                        Kind::Plain,
+                        true,
+                        "blots-uncropped",
+                        d.open_file(f.uncropped.clone()),
+                    ))
+                    .child(muted(UNCROPPED)),
+            );
+    }
+    let checks: Vec<GuidedCheck> = step.checks.clone();
+    let mut notes = column().gap(px(look::GAP_6));
+    if ran {
+        notes = check_lines(notes.child(notes_head(&checks)), &checks)
+            .child(card("What the figure never does", 460.0).child(muted(NEVER_DOES)))
+            .child(look_at_note(COMPARE_LOOK));
+    }
+    split(page.wide, head, results, notes)
+}
+
+pub fn compare_footer(page: &Page, d: &Do, step: &GuidedStep) -> View {
+    let ran = !step.requests.is_empty()
+        && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning);
+    if !ran {
+        return bar(
+            Mark::Note,
+            "The tests and figure run in R.".into(),
+            vec![button(
+                "Compare the Groups",
+                Kind::Primary,
+                page.blots.normalise.is_some() && !page.g.sending,
+                "guided-continue",
+                d.act(|wb| wb.blots_compare(None)),
+            )],
+        );
+    }
+    let rows = fold_rows(&step.facts);
+    let mut proteins: Vec<&str> = rows.iter().map(|r| r.target.as_str()).collect();
+    proteins.dedup();
+    let groups = step.facts["levels"].as_array().map_or(0, Vec::len);
+    let n = step
+        .checks
+        .iter()
+        .filter(|c| c.outcome != GuidedOutcome::Pass)
+        .count();
+    let mut message = format!(
+        "{} {} compared across {} groups.",
+        proteins.len(),
+        if proteins.len() == 1 {
+            "protein"
+        } else {
+            "proteins"
+        },
+        groups
+    );
+    match n {
+        0 => {}
+        1 => message.push_str(" 1 warning."),
+        n => message.push_str(&format!(" {n} warnings.")),
+    }
+    bar(
+        if n == 0 { Mark::Ok } else { Mark::Warn },
+        message,
+        vec![
+            button(
+                "Change…",
+                Kind::Plain,
+                page.g.changing.is_none() && !page.g.sending,
+                "blots-change-open",
+                d.act(|wb| wb.blots_change_open(true)),
+            ),
+            button(
+                "Continue",
+                Kind::Primary,
+                !page.g.sending,
+                "guided-continue",
+                d.act(|wb| wb.blots_continue_compare()),
+            ),
+        ],
+    )
+}
