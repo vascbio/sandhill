@@ -743,15 +743,12 @@ fn plate_checks(qpcr: &GuidedQpcr, merged: &[(String, Vec<String>)]) -> Vec<Guid
         };
         let per_plate = |sample: &str, n: usize| {
             let k = on(sample);
-            if n % k == 0 { n / k } else { n }
+            if n.is_multiple_of(k) { n / k } else { n }
         };
         let counts: Vec<usize> = samples.iter().map(|(s, n)| per_plate(s, *n)).collect();
         let usual = mode(&counts);
         usual_all.insert(usual);
-        for (sample, n) in samples
-            .iter()
-            .filter(|(s, n)| per_plate(s, **n) != usual)
-        {
+        for (sample, n) in samples.iter().filter(|(s, n)| per_plate(s, **n) != usual) {
             even = false;
             if !flagged.contains(&(*target, *sample)) {
                 warnings.push(warn(format!(

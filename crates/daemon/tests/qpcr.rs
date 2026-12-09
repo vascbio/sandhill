@@ -647,7 +647,10 @@ async fn a_gene_on_two_plates_is_calibrated_by_the_samples_on_both() {
     // The samples run on both plates have 3 wells on each, as the others:
     // no uneven count is warned about (the test window found it did).
     assert!(
-        !qpcr.plate_checks.iter().any(|c| c.text.contains("the other samples have")),
+        !qpcr
+            .plate_checks
+            .iter()
+            .any(|c| c.text.contains("the other samples have")),
         "{:?}",
         qpcr.plate_checks
     );
