@@ -2016,6 +2016,12 @@ commit of its own.
   directly; wells equal to averaging by hand; a two-way request and its
   script run outside Sandhill give the same comparisons; Explore's
   engine on RT-qPCR's table gives the Guide's numbers.
+- The full runs: the app's 1,087 tests and its other test programs
+  pass, but for the two known unrelated failures (the Console's and the
+  editor's completion); the root suite passes with the test R, but for
+  the image Guide's ANOVA test, which needs PubOmixR (not on CRAN, and
+  never borrowed from another R), whose new expectations were checked by
+  hand in R instead.
 - Pictures of the Explore pages in light and dark from the test app
   (two things varied, wells, the gap with the mixed model, a table
   opened from a Guide), made-up replies, no figure drawn.

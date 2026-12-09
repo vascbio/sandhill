@@ -176,7 +176,35 @@ pub fn test_sentence(page: &Page, test: ImageGroupTest) -> String {
         [a, b] => format!("{b} with {a}"),
         _ => format!("{} groups ({})", names.len(), names.join(", ")),
     };
+    // A test picked from Explore's list in Change… (phase 2).
+    let picked = page.g.cells.engine.test.and_then(|t| {
+        use sandhill_proto::GroupTest as G;
+        Some(match t {
+            G::WelchAnova => format!(
+                "Welch’s ANOVA runs, then {} by {}.",
+                against_words(page),
+                if page.g.cells.engine.compare == sandhill_proto::CompareWith::EveryPair {
+                    "the Games–Howell test"
+                } else {
+                    "Dunnett’s T3"
+                }
+            ),
+            G::Kruskal => format!(
+                "The Kruskal–Wallis test runs, then {} by Dunn’s test with Holm’s adjustment.",
+                against_words(page)
+            ),
+            G::Friedman => format!(
+                "Friedman’s test runs, then {} by the ranks inside each experiment, with Holm’s adjustment.",
+                against_words(page)
+            ),
+            G::Student => "Student’s t-test runs.".to_string(),
+            G::MannWhitney => "The Mann–Whitney test runs.".to_string(),
+            G::Wilcoxon => "Wilcoxon’s signed-rank test runs on the pairs.".to_string(),
+            G::Anova | G::Mixed => return None,
+        })
+    });
     let how = match (test, names.len(), paired.as_deref()) {
+        _ if picked.is_some() && test != ImageGroupTest::MixedModel => picked.clone().unwrap_or_default(),
         (ImageGroupTest::RankSum, 2, Some(_)) => {
             "Wilcoxon’s signed-rank test runs on the pairs.".to_string()
         }

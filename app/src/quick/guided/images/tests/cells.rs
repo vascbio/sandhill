@@ -1255,6 +1255,24 @@ fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
             .any(|t| t.contains("then Tukey’s test of every pair")),
         "{texts:?}"
     );
+    // Welch's ANOVA picked in Change…: the sentence says so.
+    let texts = draw_with(
+        i.clone(),
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            g.cells.engine.test = Some(sandhill_proto::GroupTest::WelchAnova);
+        },
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t
+                .contains("Welch’s ANOVA runs, then each group against Vehicle by Dunnett’s T3.")),
+        "{texts:?}"
+    );
     // The rank test with three groups: Kruskal–Wallis, then Dunn's.
     let texts = draw_with(
         i,
