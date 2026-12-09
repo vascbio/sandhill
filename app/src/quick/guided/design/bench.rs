@@ -87,11 +87,13 @@ pub fn body(s: &Shown, step: &GuidedStep, d: &DesignGuide, a: &DesignAnswers) ->
         })
         .child(suggestions(s, d, a));
     let layout = d.advice.as_ref().and_then(|x| x.layout.as_ref());
+    // The PDF is listed only when Quarto made it; the note says why not.
+    let pdf = d.made.as_ref().is_some_and(|m| m.pdf.is_some());
     if made && let Some(layout) = layout {
         results = results.child(if blots(a) {
-            loading_order(a, layout)
+            loading_order(a, layout, pdf)
         } else {
-            plate_layout(&s.wb, d, layout)
+            plate_layout(&s.wb, d, layout, pdf)
         });
     }
     split(s.notes_beside(), head, results, notes(s, a, layout, made))
@@ -118,22 +120,33 @@ fn samples_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
         .child(question("Groups", groups_table(s, d, a)));
     if let Some(plan) = &a.blot {
         let wb = wb.clone();
+        // The tick, then its line, which wraps beside it.
         section = section.child(question(
             "",
-            pills().gap(px(look::GAP_6)).child(
-                tick(
-                    Some(plan.own_experiments),
-                    true,
-                    "Each sample from its own experiment: cells grown and treated on another day",
-                    move |on| {
-                        wb.design_change(|a| {
-                            a.blot.get_or_insert_with(Default::default).own_experiments = on
-                        })
-                    },
+            row()
+                .gap(px(look::GAP_6))
+                .items_start()
+                .child(
+                    tick(
+                        Some(plan.own_experiments),
+                        true,
+                        "Each sample from its own experiment",
+                        move |on| {
+                            wb.design_change(|a| {
+                                a.blot.get_or_insert_with(Default::default).own_experiments = on
+                            })
+                        },
+                    )
+                    .test_id("design-own-experiments"),
                 )
-                .test_id("design-own-experiments"),
-            )
-            .child(t("Each sample from its own experiment: cells grown and treated on another day".to_string())),
+                .child(
+                    line(
+                        "Each sample from its own experiment: cells grown and treated on another day",
+                        gp().text,
+                    )
+                    .flex_1()
+                    .min_w(px(0.0)),
+                ),
         ));
     }
     section
@@ -328,10 +341,10 @@ fn written(name: &str) -> View {
     )
 }
 
-fn files(list: &[(&str, &str)]) -> View {
+fn files(list: &[(&str, &str)], pdf: bool) -> View {
     let p = gp();
     let mut out = column().gap(px(look::GAP_2)).test_id("design-files");
-    for (file, what) in list {
+    for (file, what) in list.iter().filter(|(f, _)| pdf || !f.ends_with(".pdf")) {
         out = out.child(
             row()
                 .gap(px(look::GAP_8))
@@ -345,7 +358,7 @@ fn files(list: &[(&str, &str)]) -> View {
 
 /// Each gel as a strip of lanes: lane, what it holds, sample and load;
 /// the series shaded.
-fn loading_order(a: &DesignAnswers, layout: &BenchLayout) -> View {
+fn loading_order(a: &DesignAnswers, layout: &BenchLayout, pdf: bool) -> View {
     let p = gp();
     let mut section = column()
         .gap(px(look::GAP_6))
@@ -423,25 +436,28 @@ fn loading_order(a: &DesignAnswers, layout: &BenchLayout) -> View {
             p.muted,
         ));
     }
-    section.child(files(&[
-        (
-            LOADING_ORDER_PDF,
-            "to print: each gel, its lanes, the loads, and a line for each antibody’s lot",
-        ),
-        (
-            LOADING_ORDER,
-            "lane, what it holds, sample, group, experiment and load: what Lanes reads back",
-        ),
-        (
-            BENCH_SAMPLES,
-            "the samples, groups and experiments, for Your samples",
-        ),
-    ]))
+    section.child(files(
+        &[
+            (
+                LOADING_ORDER_PDF,
+                "to print: each gel, its lanes, the loads, and a line for each antibody’s lot",
+            ),
+            (
+                LOADING_ORDER,
+                "lane, what it holds, sample, group, experiment and load: what Lanes reads back",
+            ),
+            (
+                BENCH_SAMPLES,
+                "the samples, groups and experiments, for Your samples",
+            ),
+        ],
+        pdf,
+    ))
 }
 
 /// The plates as pills over the one shown: each well's sample, its gene
 /// by colour, the blanks named.
-fn plate_layout(wb: &Workbench, d: &DesignGuide, layout: &BenchLayout) -> View {
+fn plate_layout(wb: &Workbench, d: &DesignGuide, layout: &BenchLayout, pdf: bool) -> View {
     let p = gp();
     let shown = d.plate.min(layout.plates.len().saturating_sub(1));
     let mut chooser = row().gap(px(look::GAP_2));
@@ -572,17 +588,20 @@ fn plate_layout(wb: &Workbench, d: &DesignGuide, layout: &BenchLayout) -> View {
                 p.muted,
             ));
     }
-    section.child(files(&[
-        (
-            PLATE_LAYOUT_PDF,
-            "to print and pipette from: each plate, its wells, and the master mixes to make",
-        ),
-        (
-            PLATE_LAYOUT,
-            "plate, well, sample, target and what it holds: what Your plates reads back",
-        ),
-        (BENCH_SAMPLES, "the samples and groups, for Your samples"),
-    ]))
+    section.child(files(
+        &[
+            (
+                PLATE_LAYOUT_PDF,
+                "to print and pipette from: each plate, its wells, and the master mixes to make",
+            ),
+            (
+                PLATE_LAYOUT,
+                "plate, well, sample, target and what it holds: what Your plates reads back",
+            ),
+            (BENCH_SAMPLES, "the samples and groups, for Your samples"),
+        ],
+        pdf,
+    ))
 }
 
 fn notes(s: &Shown, a: &DesignAnswers, layout: Option<&BenchLayout>, made: bool) -> View {
@@ -653,13 +672,14 @@ fn notes(s: &Shown, a: &DesignAnswers, layout: Option<&BenchLayout>, made: bool)
             )
         };
         card(heading, 300.0)
+            .w_full()
             .child(line(said.to_string(), p.muted))
             .child(
                 small_button(label, Kind::Plain, true, move || wb.design_add_data())
                     .test_id("design-add-data"),
             )
     } else {
-        card("Advice, not orders", 300.0).child(line(
+        card("Advice, not orders", 300.0).w_full().child(line(
             "Your lab’s own way comes first: change any answer and the suggestions follow. Every rule names its source, with the day it was checked.".to_string(),
             p.muted,
         ))

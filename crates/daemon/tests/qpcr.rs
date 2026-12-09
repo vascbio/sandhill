@@ -644,6 +644,13 @@ async fn a_gene_on_two_plates_is_calibrated_by_the_samples_on_both() {
         qpcr.plate_checks
     );
     assert!(said(&qpcr, "tied together by 2 samples on more than one"));
+    // The samples run on both plates have 3 wells on each, as the others:
+    // no uneven count is warned about (the test window found it did).
+    assert!(
+        !qpcr.plate_checks.iter().any(|c| c.text.contains("the other samples have")),
+        "{:?}",
+        qpcr.plate_checks
+    );
     // Your plates writes its tables when it is saved, as wells.tsv.
     let qpcr: GuidedQpcr = client
         .call(Call::SaveQpcrPlates {

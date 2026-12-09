@@ -733,10 +733,25 @@ fn plate_checks(qpcr: &GuidedQpcr, merged: &[(String, Vec<String>)]) -> Vec<Guid
     let mut even = true;
     let mut usual_all = BTreeSet::new();
     for (target, samples) in &wells_of {
-        let counts: Vec<usize> = samples.values().copied().collect();
+        // A sample run on more than one plate (to tie them, Q1161) has
+        // its wells on each: compare each plate's share.
+        let on = |sample: &str| {
+            plates_of
+                .get(target)
+                .and_then(|s| s.get(sample))
+                .map_or(1, |p| p.len().max(1))
+        };
+        let per_plate = |sample: &str, n: usize| {
+            let k = on(sample);
+            if n % k == 0 { n / k } else { n }
+        };
+        let counts: Vec<usize> = samples.iter().map(|(s, n)| per_plate(s, *n)).collect();
         let usual = mode(&counts);
         usual_all.insert(usual);
-        for (sample, n) in samples.iter().filter(|(_, n)| **n != usual) {
+        for (sample, n) in samples
+            .iter()
+            .filter(|(s, n)| per_plate(s, **n) != usual)
+        {
             even = false;
             if !flagged.contains(&(*target, *sample)) {
                 warnings.push(warn(format!(

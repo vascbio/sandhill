@@ -690,6 +690,27 @@ impl Workbench {
 
 /// The header's facts: the kind, the organism, how many samples.
 pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
+    // A bench plan waiting for its data (phase 5): "RT-qPCR · human · 9
+    // samples, 6 genes planned · on This Mac".
+    if analysis.waits_for_bench_data()
+        && let Some(answers) = super::design::design(analysis).and_then(|d| d.answers.as_ref())
+    {
+        let mut facts = analysis.kind.label().to_string();
+        if let Some(organism) = answers.organism {
+            facts.push_str(&format!(" · {}", organism.label().to_lowercase()));
+        }
+        let n = answers.total_samples();
+        let samples = format!("{n} {}", if n == 1 { "sample" } else { "samples" });
+        let planned = match answers.qpcr.as_ref().map(|q| q.targets().len()) {
+            Some(genes) if genes > 0 => format!(
+                "{samples}, {genes} {} planned",
+                if genes == 1 { "gene" } else { "genes" }
+            ),
+            _ => format!("{samples} planned"),
+        };
+        facts.push_str(&format!(" · {planned} · on This Mac"));
+        return facts;
+    }
     // "Western blot · 1 membrane, 4 pictures".
     if let Some(blots) = analysis.blots.as_deref() {
         return format!(
