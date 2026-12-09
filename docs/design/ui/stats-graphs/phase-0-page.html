@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>统计作图第 0 阶段：试验结果和 6 个问题</title>
+<style>
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  table.cmp td.n { font-variant-numeric: tabular-nums; }
+  .tw { overflow-x: auto; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 统计作图 · 第 0 阶段报告</span>
+    <h1>统计作图第 0 阶段：试验结果和 6 个问题</h1>
+    <p class="gx-lede">你批准了统计作图的计划（Q1065 到 Q1078）。第 0 阶段是“没有界面的试验”：先把统计程序的核心写出来，拿发表过的标准答案来对；量一量能打字的表格够不够顺；量一量改一个数以后图要多久重画。下面是结果，以及要你定的 6 个问题（Q1082 到 Q1087）。详细的数字在 <code>docs/design/stats-graphs-plan.md</code> 最后一节。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>123</b> 个标准答案全部对上</span>
+      <span class="gx-chip">同一张表，p 值<b>每次都一样</b></span>
+      <span class="gx-chip">改一个数，图 <b>0.2–0.4 秒</b>重画好</span>
+      <span class="gx-chip">2,000 个格子：粘贴 <b>15 毫秒</b></span>
+      <span class="gx-chip"><b>6</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>一句话：</b>统计程序算得对，而且比原来想的更简单：第 1 阶段（各组比较）只用 R 自带的东西，什么包都不用装。Dunnett 检验原来打算用的办法会让 p 值的最后几位每次跑都不一样，现在换成 Sandhill 自己的精确算法，每次都一样，也更快。能打字的表格也够顺：2,000 个格子粘贴只要 15 毫秒，所以第 1 阶段打字和粘贴都能做。</div>
+
+  <p>几个词。<b>标准答案</b>：教科书、R 自带的例子、美国标准局（NIST）发表的数字，程序算出来必须和它们一致。<b>随机数</b>：有些算法靠“抽签”来近似，所以同一张表每次算出来最后几位会不一样。<b>精确算法</b>：不抽签，一步步算出来，每次都一样。<b>R 包</b>：装在 R 里的附加程序。</p>
+
+  <h2>1. 统计程序对答案</h2>
+  <p>我先把 24 个例子、123 个标准答案存进仓库（<code>tests/fixtures/stats-known-answers.json</code>），然后才写程序，这样答案不可能是“照着程序抄的”。例子包括 Student 的睡眠数据（10 个病人，配对 t 检验）、汉密尔顿抑郁量表（9 个病人，Wilcoxon 检验）、胎膜通透性（Mann–Whitney）、呼吸道清除率和纽约臭氧（Kruskal–Wallis 和 Dunn 检验）、术后恢复时间（Dunnett 检验）、10 个人三个时间点的自尊评分（重复测量）、NIST 的标准数据（均值、标准差、ANOVA，精确到十几位）。只用人的数据或仪器数据，没有小鼠，没有别的物种。</p>
+  <ul class="pts">
+    <li><b>123 个全部对上。</b>NIST 的数据：均值完全一致，标准差对到 13.9 位，ANOVA 的 F 值对到 10 到 13 位。</li>
+    <li><b>有两处是“答案”本身的问题，不是程序的问题</b>，我在单独的一次提交里改了容差，写明了原因：
+      <ul class="pts">
+        <li>NIST 的 NumAcc4：10000000.2 这种数在电脑的二进制里存不精确，任何程序最多只能对到 8 位，不是 9 位。R 算的和“电脑里实际存的那些数”的标准差一致到 15 位。</li>
+        <li>multcomp 包示例里印出来的 Dunnett 区间：当年就是用“抽签”的方法算的，本身差了 0.0017。精确值是 2.182684，示例印的是 2.1816。</li>
+      </ul></li>
+    <li><b>没有印出答案的三个检验</b>（Games–Howell、Dunnett T3、Dunn 检验）和别的 R 包对照：Games–Howell 和 Dunn 检验完全一致。Dunnett T3 和 PMCMRplus 包最多差 0.011，原因是 PMCMRplus 把自由度四舍五入成整数；按整数算，我们和它一致到 0.00001。我们按 Dunnett 1980 年的原始定义，不取整。</li>
+  </ul>
+
+  <h2>2. Dunnett 检验：p 值每次都一样</h2>
+  <p>计划里原来写的是“用 mvtnorm 包的精确方法”。试了才发现，mvtnorm 对两边的 t 分布没有精确方法，只有“抽签”的方法。现在免疫荧光 Guide 的 Compare groups 就是这样算的。同一张表（术后恢复时间），换 20 次随机种子：</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>真实的 p 值</th><th>现在的方法，20 次里最小</th><th>最大</th></tr>
+    <tr><td class="n">0.000122</td><td class="n">0.00011</td><td class="n">0.00013</td></tr>
+    <tr><td class="n">0.18198</td><td class="n">0.18187</td><td class="n">0.18208</td></tr>
+  </table></div>
+  <p>把误差调小可以，但太慢：8 组比较时，算置信区间要 25 秒。所以我写了 Sandhill 自己的精确算法（“和对照组比”的比较有一个特殊结构，可以化成两个变量的积分，不用抽签）。它和 Dunnett 发表的表一致（2.67、2.57、2.38），和慢速的精确积分一致到 15 位；一个 p 值 5 到 17 毫秒，一个区间 0.1 到 0.3 秒。同一张表跑 20 次，结果一模一样，也不会动你 R 里的随机数。</p>
+  <p>Tukey 检验（每两组都比）也一样：用 R 自带的 <code>ptukey</code>，不抽签，结果和 R 的 <code>TukeyHSD</code> 一致。各组人数差很多时（比如 20、3、3、15），它比 multcomp 的“完全精确”版本的 p 值最多大 0.017，偏保守。R 和 Prism 都用这个版本。</p>
+
+  <gx-question tag="Q1082" title="Dunnett 检验用哪种算法？">
+    <p>选一个。这会改计划第 3 节，以及你在 Q1072 选的“R 自带的检验加 emmeans 和 multcomp”：第 1 阶段就不再需要 emmeans 和 multcomp 了。</p>
+    <gx-choice value="own exact" recommended>A. Sandhill 自己的精确算法<small>每次都一样，快，什么都不用装。和发表的表、慢速精确积分、multcomp 都对过。代价：Sandhill 自己多维护一个短程序（Games–Howell、T3、Dunn 之后的第 4 个）。</small></gx-choice>
+    <gx-choice value="multcomp seed">B. multcomp 加固定的随机种子<small>每次都一样，但最后一两位不准；误差调小以后区间要等好几秒到 25 秒；要装 multcomp 和 mvtnorm。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1083" title="各组人数不一样时，Tukey 检验用哪个版本？">
+    <p>选一个。人数一样时两个版本完全相同。</p>
+    <gx-choice value="tukey-kramer" recommended>A. Tukey–Kramer（R 的 TukeyHSD、Prism、NIST 手册都用这个）<small>不抽签，每次一样，偏保守一点。</small></gx-choice>
+    <gx-choice value="exact">B. multcomp 的完全精确版本<small>p 值略小（我们的例子里最多小 0.017），但要用抽签的方法，要装 multcomp。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. Sandhill 自己的 R 缺什么</h2>
+  <p>Sandhill 自己装的 R（conda-forge 的 r-base 4.6.2）是“不带推荐包”编译的，所以 <b>survival</b>（生存分析）和 <b>nlme</b>（混合模型）都没有。装 multcomp 会顺带装上 survival，但没有东西会带上 nlme。所以“统计”这套包必须自己列上这两个。好消息是第 1 阶段（各组比较）用的全是 R 本身就有的东西。</p>
+
+  <gx-question tag="Q1084" title="“统计”这套包什么时候装？">
+    <p>选一个。这套包是 emmeans、multcomp、mvtnorm、survival、nlme。</p>
+    <gx-choice value="with phase 2" recommended>A. 第 1 阶段什么都不装，第 2 阶段（两个因素、重复测量、混合模型）用到时再提供这套包<small>第 1 阶段打开就能用，不会出现“缺 R 包”。</small></gx-choice>
+    <gx-choice value="in phase 1">B. 第 1 阶段就提供，先装好<small>以后不用再装；代价是第一次比较之前要先装几个用不上的包。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. 和免疫荧光 Guide 现在的程序对比</h2>
+  <p>同样的 10 张表，分别交给新的统计程序和免疫荧光 Guide 现在用的 <code>compare.R</code>：Welch t 检验、配对 t 检验、Wilcoxon、Mann–Whitney、ANOVA、分块 ANOVA、Tukey 全都一致到小数点后 14 位。只有 Dunnett 不一样：<code>compare.R</code> 用抽签的方法，p 值最多差 0.00011，区间最多差 0.00093。新程序的数是精确的。</p>
+  <p>计划原来说，第 2 阶段把免疫荧光 Guide 搬到新程序上之前，要求“结果表一位一位都一样”。Dunnett 这几行做不到，因为原来的数本身就有抽签误差。</p>
+  <gx-question tag="Q1085" title="第 2 阶段搬家时，Dunnett 那几行允许差多少？">
+    <p>选一个。别的检验仍然要求一位一位都一样。</p>
+    <gx-choice value="small allowance" recommended>A. p 值差不超过 0.001，区间差不超过 0.002（正好是原来抽签方法自己的误差）<small>新程序给的是精确值。</small></gx-choice>
+    <gx-choice value="keep the old method">B. 免疫荧光 Guide 继续用原来的抽签方法，保证一位不差<small>代价：它的 Dunnett p 值以后还是每次跑可能不一样。</small></gx-choice>
+  </gx-question>
+  <p>顺便发现 <code>compare.R</code> 还有两个小问题，第 2 阶段一起修（RT-qPCR 第 2 阶段正在用它，所以现在不动）：一是它在所有测量之前只设一次随机种子，所以一个测量的 Dunnett p 值取决于前面跑了几个测量；如果在你的 R 会话里跑，还会重置你自己的随机数。二是组名是数字（“1”“2”）时，emmeans 会把它们叫成 “group2 - group1”，Tukey 的配对就一个也找不到了。</p>
+
+  <h2>5. 改一个数，图多久重画好（Q1071）</h2>
+  <p>在一个已经开着的 R 里：改一个数、重新做检验、用 ggplot2 重新画图、写出 Guide 显示的 PNG，每张表做 30 次。</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>表</th><th>检验</th><th>画图</th><th>写 PNG</th><th>一共（最慢一次）</th></tr>
+    <tr><td>3 组 × 5 次实验，配对，按比值，Dunnett</td><td class="n">0.06 秒</td><td class="n">0.07 秒</td><td class="n">0.09 秒</td><td class="n">0.22 秒（0.30）</td></tr>
+    <tr><td>6 组 × 8，每两组比，Tukey</td><td class="n">0.01 秒</td><td class="n">0.07 秒</td><td class="n">0.10 秒</td><td class="n">0.20 秒（0.27）</td></tr>
+    <tr><td>4 组 × 500（2,000 个数），Dunnett</td><td class="n">0.16 秒</td><td class="n">0.07 秒</td><td class="n">0.12 秒</td><td class="n">0.35 秒（0.42）</td></tr>
+  </table></div>
+  <p>加上你批准的“最后一次改动后等半秒”，新图大约在你停手后 0.7 到 0.9 秒出现。每次打开会话，第一次要多 0.8 秒左右（载入 ggplot2 和画第一张图）。这是在这台 Mac（M1 Ultra）上、同时还有别的编译在跑的时候量的。这里没有用 PubOmixR 的主题（它需要 Bioconductor 的 ComplexHeatmap），换成了 ggplot2 自带的简单主题。</p>
+
+  <h2>6. 能打字的表格（New Table…）</h2>
+  <p>我用 Sandhill 的界面库 nsh 做了一个一次性的试验表格（不提交进仓库）：100 行 × 20 列，一共 2,000 个格子。在格子里按 Return 开始输入，再按 Return 存下；⌘V 把从 Excel 复制的一块数从当前格子开始铺开；⌘Z 撤销整次修改。用 nsh 的“无窗口”测试方式跑，文字排版用 Mac 自己的 Core Text：</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>做什么</th><th>用时</th></tr>
+    <tr><td>打开有表格的窗口</td><td class="n">57 毫秒</td></tr>
+    <tr><td>输入一个数并存下（Return、数、Return），20 个数</td><td class="n">中位 33 毫秒，最慢 54 毫秒</td></tr>
+    <tr><td>正在输入时按一个键</td><td class="n">0.4 毫秒</td></tr>
+    <tr><td>粘贴 2,000 个格子（Excel 的格式：制表符、换行、空格、“n.d.”、引号里的换行、小数逗号）</td><td class="n">15 毫秒</td></tr>
+    <tr><td>撤销这次粘贴</td><td class="n">9 毫秒</td></tr>
+    <tr><td>换成 10,000 个格子（500 行）</td><td class="n">粘贴 18 毫秒，撤销 10 毫秒</td></tr>
+  </table></div>
+  <ul class="pts">
+    <li><b>速度没问题。</b>表格只画眼前看得见的格子，所以 2,000 个和 10,000 个一样快。“最多 2,000 个格子”这个提议，是限制手打的量，不是因为慢。</li>
+    <li><b>要注意的一点：</b>格子里的输入框正在输入时，nsh 的表格会把自己的方向键、Tab、Return 关掉，所以这几个键要由 Sandhill 自己在输入框里处理（存下这个数，再移到下一格）。</li>
+    <li><b>像 Excel 那样选中格子直接打字</b>：nsh 没有“任意字母”这种按键绑定，所以要在当前格子里一直放一个等着的输入框。试验里是先按 Return 再打字；第 1 阶段要把这个等着的输入框画出来、测一测。</li>
+    <li>粘贴、撤销都按 Sandhill 自己的方式做到了：⌘V 读剪贴板，从当前格子铺开；撤销一步撤回一整次粘贴。</li>
+    <li><b>没量到的：</b>在真屏幕上画出来的速度、在格子里用中文输入法、按住一个键不放的手感。这些放到第 1 阶段的屏幕检查里。</li>
+  </ul>
+
+  <gx-question tag="Q1087" title="第 1 阶段的 New Table… 做到什么程度？">
+    <p>选一个。计划的“风险”一节说过：如果表格不顺，第 1 阶段就先只做粘贴和读文件，打字以后再做。试验结果是顺的。</p>
+    <gx-choice value="typing and paste" recommended>A. 第 1 阶段打字和粘贴都做；Return、Tab、方向键由 Sandhill 在格子里处理，当前格子里一直有一个等着的输入框，可以直接打字<small>像 Excel 一样直接打字。</small></gx-choice>
+    <gx-choice value="return to type">B. 打字和粘贴都做，但要先按 Return（或双击）才能在格子里打字<small>做起来简单一点；和 Excel 的习惯不一样。</small></gx-choice>
+    <gx-choice value="paste first">C. 第 1 阶段只做粘贴和读文件，打字以后再做</gx-choice>
+  </gx-question>
+
+  <h2>7. “各组离散程度不一样”的提醒</h2>
+  <p>计划里提议：最大的标准差超过最小的 3 倍，就提醒“各组变化不一样”。试了才发现，实验室常见的小组（每组 3 到 5 个数）里，即使各组其实完全一样，也经常仅凭运气超过 3 倍：</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>几组 × 每组几个数</th><th>3 × 3</th><th>3 × 4</th><th>3 × 5</th><th>3 × 8</th><th>3 × 12</th></tr>
+    <tr><td>各组其实一样时，“3 倍”提醒误报的机会</td><td class="n">39%</td><td class="n">21%</td><td class="n">13%</td><td class="n">2.3%</td><td class="n">0.2%</td></tr>
+    <tr><td>各组一样时，20 次里只有 1 次会超过的倍数</td><td class="n">9.2 倍</td><td class="n">5.4 倍</td><td class="n">4.0 倍</td><td class="n">2.7 倍</td><td class="n">2.1 倍</td></tr>
+  </table></div>
+  <p>两组各 3 个数时误报 20%，四组各 3 个数时误报 55%。</p>
+  <gx-question tag="Q1086" title="“各组离散程度不一样”什么时候提醒？">
+    <p>选一个。不管选哪个，都只是提醒，从不自动换检验。</p>
+    <gx-choice value="by size" recommended>A. 按这张表的组数和每组人数算界线：超过“各组一样时 20 次里只有 1 次会超过”的倍数才提醒<small>3 组各 3 个数时界线是 9.2 倍，3 组各 8 个数时是 2.7 倍。误报固定在 5%。</small></gx-choice>
+    <gx-choice value="fixed 3x">B. 固定 3 倍<small>简单好懂；代价：小组时经常误报（3 组各 3 个数 39%）。</small></gx-choice>
+    <gx-choice value="never">C. 不提醒，只靠图上每个点都画出来，让人自己看</gx-choice>
+  </gx-question>
+
+  <h2>8. Q1078 已经改好</h2>
+  <p>免疫荧光 Guide 的 Compare groups 现在说的是程序真正做的事（单独一次提交，App 的检查都跑过）：</p>
+  <ul class="pts">
+    <li>三组以上：写“先做 one-way ANOVA，然后 Dunnett 检验，每组和 Vehicle 比（Your samples 里的第一组）”，会写出那一组的名字；不再说 Tukey。</li>
+    <li>三组以上时，Change… 里不再出现秩检验，并说明秩检验只能用于两组；以前选过秩检验的，会提示改选 ANOVA。</li>
+    <li>三组以上时，图旁边说明：括号上的 p 是整体检验的 p（有没有哪组不一样），不是第一组和最后一组的比较。</li>
+    <li>方法学段落也改了：写 Dunnett 和对照组的名字，不再写 “Dunnett 或 Tukey”；配对的秩检验写 Wilcoxon 符号秩检验，不再写 Mann–Whitney。</li>
+  </ul>
+  <p>真正的修正（加上 Kruskal–Wallis、需要时跑 Tukey、每个比较一个括号、把包放进套件）按计划在第 2 阶段和新程序一起做。</p>
+
+  <h2>9. 已经写进决定文件的</h2>
+  <p>你在 Q1065 到 Q1078 的回答写进了 <code>docs/decisions/</code>（window.md、editor-and-kernels.md、files.md、licences.md），都标了日期。计划里标着“提议”的数（2,000 个格子、3 倍提醒、对照组的名字、10 个测量以上用 Benjamini–Hochberg、超过 200 个点变成云）没有写成决定，等用到它们的那个阶段前再问你。</p>
+</gx-questions>
+</body>
+</html>

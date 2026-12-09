@@ -3,8 +3,9 @@
 Juanjose asked on 2026-12-08: "能否加入像graphpad prism那样的统计作图功能" (can
 Sandhill do statistics and graphs the way GraphPad Prism does?), and then
 asked for a plan (Q1061). This is the plan, with drawings. **Status:
-waiting for Juanjose's answers** (Q1065 to Q1078, at the end). Nothing is
-built; this plan changes no code.
+approved on 2026-12-08** (Q1065 to Q1078, every recommendation; his
+answers are near the end). Phase 0, the measured trial, was done on
+2026-12-09: its report is the last section, with questions of its own.
 
 What he means: type or paste a small table of measurements, pick a test,
 and get a figure fit for a paper with the significance marked on it.
@@ -1156,3 +1157,243 @@ Asked on one page as Q1065–Q1078. He took every recommendation:
     `compare.R` as planned.
 14. (Q1078) The image Guide's four mismatches are fixed with the engine in
     phase 2; until then only the screen's words change, to say what runs.
+
+## Phase 0: the measured trial (2026-12-09)
+
+Built and measured with no screen, as section 9 asks, plus two things
+the answers asked for now: the decisions written into `docs/decisions/`
+(section 10) and the image Guide's words (Q1078). Its open choices are
+Q1082 to Q1087, asked on
+[`phase-0-page.html`](ui/stats-graphs/phase-0-page.html) in Chinese.
+
+### What was made
+
+- **The known answers,** `tests/fixtures/stats-known-answers.json`: 24
+  cases and 123 answers for the tests for groups (section 7's rows for
+  phase 1, and the block), each with its data, its design, its source and
+  its licence, committed before any engine code. Four tolerances were
+  changed afterwards, in a commit of their own that says why (below).
+- **The engine's first piece,** `crates/daemon/assets/quick/stats.R`:
+  describing, the two-group tests, one-way and blocked ANOVA, Welch's
+  ANOVA, Kruskal–Wallis, Friedman's, Dunnett's, Tukey's, chosen pairs
+  with Holm's, Bonferroni's or Šidák's, Games–Howell, Dunnett's T3 and
+  Dunn's, as differences or as ratios. It is not loaded by `quick.R` yet;
+  phase 1 does that.
+- **Its test,** `crates/daemon/tests/stats_engine.rs`: every known answer,
+  ten of the same tables through `compare.R`, and twenty runs of one
+  table after other random numbers. It skips with a message unless
+  `SANDHILL_TEST_RSCRIPT` names an isolated R with jsonlite (and ggplot2,
+  emmeans and multcomp for the part with `compare.R`).
+- Everything ran in the Mac's R 4.6.2 with a temporary library (jsonlite,
+  ggplot2 4.0.5, emmeans 2.0.5, multcomp 1.4-32, mvtnorm 1.5-0, and
+  PMCMRplus 1.9.13 as an answer key), deleted afterwards. Juanjose's own
+  libraries were left out on purpose: Homebrew's R reads its
+  `site-library` unless told not to, which every check on this Mac must
+  remember.
+
+### The engine against the answers
+
+- **All 123 answers are met.** NIST's certified values: Michelson's mean
+  exactly and its SD to 13.9 digits; the silicon F to 13.1 digits, the
+  silver F to 10.2, SmLs01's exactly.
+- **Two tolerances were wrong, not the engine.**
+  - NumAcc4's SD: 10000000.2 has no exact binary form, so the SD of the
+    numbers as any program holds them is 0.10000000056, and R's SD equals
+    that to 2e-15. No program working in binary can give 9 digits; the
+    answer now asks for 8.
+  - multcomp's printed one-sided Dunnett limits: its quantile, 2.1816,
+    came from mvtnorm's random method at its default error. The exact
+    quantile is 2.182684 (multcomp finds 2.18257 with its error set to
+    1e-6), so the printed limits are off by up to 0.0017. A published
+    answer made with random numbers carries them.
+- **Without a printed answer,** checked in the trial's own R: Games–Howell
+  equals PMCMRplus to 4e-15; Dunn's with Holm's equals PMCMRplus and
+  DescTools' printed table; Tukey's equals R's `TukeyHSD` to 1e-15.
+- **Dunnett's T3** differs from PMCMRplus by up to 0.011 (the blanket
+  data, groups of 3). PMCMRplus rounds each pair's Welch degrees of
+  freedom to a whole number; with them rounded, the engine agrees to
+  1e-5. The engine keeps them as they are, as Dunnett (1980) defines the
+  test.
+- The rank tests also give the Hodges–Lehmann estimate and its interval,
+  as `compare.R` does.
+
+### Dunnett's p, the same every time (the plan changes here)
+
+- Section 3 counted on "mvtnorm's exact method for the few comparisons a
+  bench table has". There is none for a two-sided t: Miwa's method is
+  for the normal distribution only, TVPACK for one-sided regions of up to
+  three. mvtnorm's method for t uses random numbers.
+- **How much they move,** at mvtnorm's default error (0.001), as
+  `compare.R` uses it through emmeans: on the blanket data, over 20 seeds,
+  a p of 0.000122 came out between 0.00011 and 0.00013, and a p of
+  0.18198 between 0.18187 and 0.18208.
+- **A tighter error costs time:** the intervals for 8 comparisons took
+  2.7 s at 1e-4 and 25 s at 1e-5, and mvtnorm still warned at 1e-6. Too
+  slow for Q1071. mvtnorm 1.5-0's own `seed` makes a run repeatable and
+  puts the session's random numbers back, but keeps the wrong digits.
+- **What the engine does instead.** Comparisons with one control, in one
+  way or in complete blocks, have correlations λi·λj, so Dunnett's
+  distribution is an integral over two shared variables. The engine
+  takes the control's mean at 64 fixed Gauss–Hermite points and the
+  spread with R's `integrate`: no random numbers.
+  - It matches a slow double integration to 1e-15 and multcomp within
+    multcomp's own error.
+  - It matches Dunnett's printed table for two comparisons: 2.67, 2.57
+    and 2.38 at 8, 10 and 20 degrees of freedom (2.6728, 2.5683, 2.3787).
+  - It matches the blanket demonstration's one-sided p: 0.2412, below
+    0.001, and 0.0924 against a printed 0.0925 from the random method.
+  - A p takes 5 to 17 ms, an interval 0.08 to 0.32 s.
+- **Tukey's** is R's own studentized range (`ptukey`): Tukey–Kramer when
+  the groups differ in size, as R's `TukeyHSD` and NIST's handbook do;
+  no random numbers. multcomp's exact form gives p up to 0.017 smaller on
+  very uneven groups (20, 3, 3 and 15).
+- **So phase 1 needs nothing installed:** R's stats alone. emmeans and
+  multcomp earn their place with two factors and mixed models (phase 2).
+  Q1082 asks about Dunnett's, Q1083 about Tukey's, Q1084 about the kit.
+
+### Against `compare.R`
+
+- On ten tables (Welch's, paired, Wilcoxon's, Mann–Whitney's, one-way
+  and blocked ANOVA with Dunnett's, and Tukey's), the engine and
+  `compare.R` agree to 1e-14, except Dunnett's: `compare.R`'s random
+  method differs from the exact numbers by up to 0.00011 in p and
+  0.00093 in an interval.
+- Phase 2's gate, "the same `comparisons.csv`, digit for digit", cannot
+  hold for Dunnett's rows. Proposal (Q1085): 0.001 for their p, 0.002 for
+  their intervals, every other number digit for digit.
+- Two more things in `compare.R` for phase 2 (not changed now: RT-qPCR's
+  phase 2 is built on it):
+  - It sets the seed once, before all the measures, so one measure's
+    Dunnett p depends on how many measures ran before it. Run in the
+    session's R, as RT-qPCR's requests are, `set.seed` also resets the
+    person's own random numbers; `quick.R`'s figure writer guards against
+    that, `compare.R` does not. The engine never touches them.
+  - With groups named by numbers ("1", "2"), emmeans calls them "group2 -
+    group1", and the filter for Tukey's pairs keeps nothing.
+
+### `survival` and `nlme` in Sandhill's own R
+
+Neither is there. conda-forge's `r-base` 4.6.2 is built with
+`--with-recommended-packages=no`; the Core kit brings neither; multcomp
+brings survival (with MASS and Matrix) but nothing brings nlme. The kit
+names both (`licences.md`). conda-forge's mvtnorm is 1.4-1, without
+`pmvt`'s `seed` (CRAN has 1.5-0); the engine does not need it.
+
+### A figure drawn again (Q1071)
+
+In one warm R, the way Explore's requests run: a number changed, the
+test run again, the figure built with ggplot2 and written as the PNG the
+Guide shows (89 × 70 mm, 200 dots per inch, cairo), 30 times on each
+table.
+
+| Table | The test | Figure built | PNG | All (worst) | PDF and SVG, on saving |
+|---|---|---|---|---|---|
+| 3 groups × 5 experiments, matched, ratios, Dunnett's | 0.057 s | 0.073 s | 0.090 s | 0.22 s (0.30 s) | 0.17 s |
+| 6 groups × 8, every pair, Tukey's | 0.014 s | 0.074 s | 0.099 s | 0.20 s (0.27 s) | 0.18 s |
+| 4 groups × 500 (2,000 values), Dunnett's | 0.16 s | 0.070 s | 0.12 s | 0.35 s (0.42 s) | 0.21 s |
+
+- Once for each session: 0.47 s to load the engine and ggplot2, and
+  0.37 s for the first figure.
+- With Q1071's half second of waiting, a new figure shows about 0.7 to
+  0.9 s after the last keystroke. Measured on an M1 Ultra while other
+  builds were running; the kernel's own round trip is not included.
+- PubOmixR's theme was not used (it needs ComplexHeatmap from
+  Bioconductor); `theme_classic` stood in for it.
+
+### The grid for New Table…
+
+A throwaway trial (never committed): nsh's `DataTable`, 100 rows by 20
+columns (2,000 cells) in a window of 1,650 by 962 points, with one text
+box in the active cell, Return to start and end typing, ⌘V spreading
+Excel's text from the active cell, and ⌘Z undoing a whole change. Run
+on nsh's headless driver with the Mac's Core Text laying the text out,
+on the same busy M1 Ultra:
+
+| What | Time |
+|---|---|
+| Opening the window with the grid | 57 ms |
+| A value typed and entered (Return, the value, Return), 20 values | median 33 ms, worst 54 ms |
+| One keystroke in the open text box | 0.4 ms |
+| Pasting 2,000 cells (CR LF, tabs, blanks, "n.d.", a quoted line break, a decimal comma) | 15 ms |
+| Undoing that paste | 9 ms |
+| The same at 10,000 cells (500 rows) | paste 18 ms, undo 10 ms, a value 34 ms |
+
+What it shows for New Table… in phase 1:
+
+- **Speed is no concern.** The table makes only the cells in view, so
+  2,000 cells or 10,000 cost the same. The proposed limit of 2,000 is
+  about what a person types by hand, not about speed.
+- **While a cell's text box has the keyboard, nsh's table turns its own
+  keys off** (arrows, Tab, Return: `When::NotEditing`). Sandhill binds
+  Return, Tab and the arrows in the text box itself, to keep the value
+  and move, as the trial does for Return.
+- **Typing straight into a selected cell,** as in Excel, needs a text box
+  always waiting in the active cell: nsh has no binding for "any
+  letter". The trial started typing with Return. Phase 1 draws and
+  checks the waiting text box, with the arrows bound by Sandhill.
+- **Pasting:** ⌘V, bound while no text box edits, reads the clipboard
+  (nsh's `clipboard_string`) and spreads the rows and columns from the
+  active cell. Inside a text box a paste is the box's own; one with tabs
+  or line breaks can be spread the same way (`on_paste`).
+- **Undo** is Sandhill's own list of changes, one step for a whole paste;
+  inside a text box ⌘Z is the box's own.
+- **Excel's text** is Sandhill's to read (tabs, CR LF, quoted cells with
+  line breaks): the reader of section 2, with its property test.
+- **Not measured:** drawing on the real screen, Chinese input in a cell,
+  and the feel of a held key. They belong to phase 1's screen checks,
+  under Reduce Motion and in both themes.
+
+Section 11's fallback (paste and files only, typing later) is not
+needed. Q1087 asks to keep typing in phase 1.
+
+### The proposals tried
+
+- **The warning when groups do not vary alike** (the largest SD more
+  than 3 times the smallest): with the small groups of bench work it
+  fires by chance alone, when every group truly varies alike.
+
+  | Groups | 3 of 3 | 3 of 4 | 3 of 5 | 3 of 8 | 3 of 12 |
+  |---|---|---|---|---|---|
+  | How often 3× fires by chance | 39% | 21% | 13% | 2.3% | 0.2% |
+  | The ratio such groups pass 1 time in 20 | 9.2× | 5.4× | 4.0× | 2.7× | 2.1× |
+
+  For two groups of 3 it fires 20% of the time; for four groups of 3,
+  55%. None of the real tables among the known answers reaches 3× (the
+  highest, 2.8, is the mucociliary data). Proposal (Q1086): warn above
+  the ratio that groups of this size pass 1 time in 20.
+- **2,000 typed cells:** fast at 2,000 and at 10,000 (the grid above); a
+  limit on typing by hand, not on speed.
+
+### Q1078, done
+
+The image Guide's Compare groups now says what `compare.R` runs, in its
+own commit:
+
+- For three groups or more: "A one-way ANOVA runs, then Dunnett's test
+  of each group against Vehicle, the first in Your samples" (the group
+  named), and the same after a block; never Tukey's.
+- Change… offers no rank test for three groups or more, and says rank
+  tests run only for two; a rank test chosen earlier says to choose the
+  ANOVA.
+- Beside the figures, with three groups or more: the bracket's p is the
+  overall test's, not a comparison of the first group with the last.
+- The methods name Dunnett's against that group, never Tukey's, and a
+  rank test with pairs is Wilcoxon's signed-rank, not Mann–Whitney (the
+  daemon's methods sentence, as the coordinator asked).
+- A page test draws three groups and checks the words.
+
+### What the plan changes
+
+1. Section 3 and Q1072: Dunnett's is Sandhill's own exact calculation and
+   Tukey's is R's `ptukey`, so Sandhill's own code holds four short tests,
+   not three; multcomp and mvtnorm only for the designs phase 2 brings
+   (Q1082, Q1083).
+2. Section 5: phase 1 installs nothing; the kit (emmeans, multcomp,
+   mvtnorm, survival, nlme) comes with phase 2 (Q1084).
+3. Section 6: the gate's allowance for Dunnett's rows (Q1085), and
+   `compare.R`'s seed and numbered groups fixed with the engine.
+4. Section 3: the SD warning by the groups' sizes (Q1086).
+5. Section 2 and the risks: the grid holds up, so typing and pasting
+   both stay in phase 1, with Return, Tab and the arrows bound by
+   Sandhill in the cell's text box and a text box waiting in the active
+   cell (Q1087).
