@@ -54,7 +54,7 @@
     <tr><td class="n">0.18198</td><td class="n">0.18187</td><td class="n">0.18208</td></tr>
   </table></div>
   <p>把误差调小可以，但太慢：8 组比较时，算置信区间要 25 秒。所以我写了 Sandhill 自己的精确算法（“和对照组比”的比较有一个特殊结构，可以化成两个变量的积分，不用抽签）。它和 Dunnett 发表的表一致（2.67、2.57、2.38），和慢速的精确积分一致到 15 位；一个 p 值 5 到 17 毫秒，一个区间 0.1 到 0.3 秒。同一张表跑 20 次，结果一模一样，也不会动你 R 里的随机数。</p>
-  <p>Tukey 检验（每两组都比）也一样：用 R 自带的 <code>ptukey</code>，不抽签，结果和 R 的 <code>TukeyHSD</code> 一致。各组人数差很多时（比如 20、3、3、15），它比 multcomp 的“完全精确”版本的 p 值最多大 0.017，偏保守。R 和 Prism 都用这个版本。</p>
+  <p>Tukey 检验（每两组都比）也一样：用 R 自带的 <code>ptukey</code>，不抽签，结果和 R 的 <code>TukeyHSD</code> 一致。各组人数差很多时（比如 20、3、3、15），它比 multcomp 的“完全精确”版本的 p 值最多大 0.017，偏保守。R 的 TukeyHSD 和 NIST 的统计手册都用这个版本。</p>
 
   <gx-question tag="Q1082" title="Dunnett 检验用哪种算法？">
     <p>选一个。这会改计划第 3 节，以及你在 Q1072 选的“R 自带的检验加 emmeans 和 multcomp”：第 1 阶段就不再需要 emmeans 和 multcomp 了。</p>
@@ -64,7 +64,7 @@
 
   <gx-question tag="Q1083" title="各组人数不一样时，Tukey 检验用哪个版本？">
     <p>选一个。人数一样时两个版本完全相同。</p>
-    <gx-choice value="tukey-kramer" recommended>A. Tukey–Kramer（R 的 TukeyHSD、Prism、NIST 手册都用这个）<small>不抽签，每次一样，偏保守一点。</small></gx-choice>
+    <gx-choice value="tukey-kramer" recommended>A. Tukey–Kramer（R 的 TukeyHSD 和 NIST 手册都用这个）<small>不抽签，每次一样，偏保守一点。</small></gx-choice>
     <gx-choice value="exact">B. multcomp 的完全精确版本<small>p 值略小（我们的例子里最多小 0.017），但要用抽签的方法，要装 multcomp。</small></gx-choice>
   </gx-question>
 
