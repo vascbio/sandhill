@@ -157,6 +157,31 @@ cat("SENTENCE", r$sentence, "\n")
     assert!(out.contains("SENTENCE KLK3 is 32 times Vehicle"), "{out}");
 }
 
+/// Dunnett's p comes from a random method: each target has its own fixed
+/// seed, so the same table gives the same p whatever ran before, and the
+/// session's own random numbers are put back (stats-graphs-plan, phase 0).
+#[test]
+fn dunnetts_p_is_the_same_every_time_and_leaves_the_sessions_random_numbers() {
+    let dir = common::tempdir().unwrap();
+    std::fs::write(dir.path().join("samples.tsv"), SAMPLES).unwrap();
+    let code = format!(
+        "{LOAD}{}",
+        r#"
+set.seed(1); r1 <- compare()
+set.seed(99); before <- .Random.seed; r2 <- compare()
+stopifnot(identical(.Random.seed, before))
+d1 <- r1$facts$rows[r1$facts$rows$target == "TMPRSS2", ]
+d2 <- r2$facts$rows[r2$facts$rows$target == "TMPRSS2", ]
+stopifnot(all(d1$test == "ANOVA, Dunnett"), identical(d1$p, d2$p),
+          identical(d1$doublings_low, d2$doublings_low))
+rm(".Random.seed", envir = .GlobalEnv); r3 <- compare()
+stopifnot(!exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE),
+          identical(r3$facts$rows$p, r1$facts$rows$p))
+"#
+    );
+    run_r(dir.path(), &code, "qpcr Dunnett seed");
+}
+
 #[test]
 fn matched_samples_take_the_paired_test() {
     let dir = common::tempdir().unwrap();

@@ -2196,7 +2196,11 @@ off by default, `SANDHILL_QPCR_GATES`). **All pass.**
 - **The interval is the 95% interval of the mean**, never mean ± SD,
   and the reference group's samples keep their spread around 1.
 - **Dunnett's comparisons use emmeans alone** (its multivariate t);
-  multcomp isn't needed.
+  multcomp isn't needed. Its p comes from mvtnorm's random method, so
+  each target has a fixed seed made from its name, and the session's own
+  random numbers are put back: the same table always gives the same p
+  (2026-12-09, found by the statistics plan's phase 0; the exact method
+  comes with that plan's engine in its phase 2).
 - **The efficiency pills** in Compare groups say where each target's
   efficiency comes from; choosing another opens Targets, where it is
   changed.

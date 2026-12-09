@@ -30,6 +30,29 @@ sandhill_qpcr <- function(env) local({
     if (!is.null(reference) && reference %in% levels) levels <- c(reference, setdiff(levels, reference))
     levels
   }
+  # Dunnett's p (emmeans, adjust = "mvt") comes from mvtnorm's random
+  # method: a fixed seed for each target, made from its name, gives the same
+  # p for the same table every time, whatever ran before it; the session's
+  # own random numbers are put back afterwards
+  # (docs/design/stats-graphs-plan.md, phase 0).
+  qpcr_seed <- function(key) {
+    codes <- utf8ToInt(enc2utf8(key))
+    as.integer(sum(as.numeric(codes) * seq_along(codes)) %% 2147483647)
+  }
+  with_seed <- function(key, expr) {
+    had <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    old <- if (had) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    on.exit({
+      if (had) {
+        assign(".Random.seed", old, envir = .GlobalEnv)
+      } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+        rm(".Random.seed", envir = .GlobalEnv)
+      }
+    }, add = TRUE)
+    set.seed(qpcr_seed(key), kind = "Mersenne-Twister", normal.kind = "Inversion",
+             sample.kind = "Rejection")
+    expr
+  }
   qpcr_table <- function(tab) {
     for (name in c("sample", "group", "target", "relative_log2")) {
       if (!name %in% names(tab)) fail(paste0("The samples' table has no column named '", name, "'."))
@@ -107,7 +130,7 @@ sandhill_qpcr <- function(env) local({
         }
         next
       }
-      result <- tryCatch({
+      result <- with_seed(target, tryCatch({
         if (two) {
           lapply(wanted, function(p) {
             x <- value(p[1L]); y <- value(p[2L])
@@ -169,7 +192,7 @@ sandhill_qpcr <- function(env) local({
         warn(paste0(target, ": ", conditionMessage(e)))
         lapply(wanted, function(p) conclusion(target, p[1L], p[2L], n, "No test",
                                               mean(value(p[2L])) - mean(value(p[1L]))))
-      })
+      }))
       rows <- c(rows, result)
     }
     if (!length(rows)) fail("No target has values in two groups to compare.")
