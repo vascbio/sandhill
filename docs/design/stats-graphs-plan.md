@@ -1941,3 +1941,99 @@ recommendation and approved the nine drawings:
    answers. The parts that do not touch `qpcr.R` or the blots code come
    first; RT-qPCR and Western blot move after the Western blot thread's
    work is on main.
+
+## Phase 2, as built (2026-12-09)
+
+Built from the nine approved drawings and Q1146–Q1153; the parts away
+from `qpcr.R` and the blots code first, RT-qPCR and Western blot after
+the Western blot thread's work reached main (a8725ac2). Each part is a
+commit of its own.
+
+### What was built
+
+- **The Statistics kit** gains survival and nlme (Q1084: the same kit,
+  not a second); every Guide's PDFs and the plot window's Save… use
+  Cairo's PDF writer when R has it, so IL-1β keeps its β.
+- **The known answers first** (`tests/fixtures/stats-phase2-answers.json`):
+  R's own warpbreaks for two things varied (both models, Tukey's) and
+  datarium's self-esteem table for the same people again, F(2, 18) =
+  55.469.
+- **The engine** (`stats.R`):
+  - Two things varied: the two-way ANOVA, with the repeat as a separate
+    culture, a block, the same subject down its column (nlme) or
+    repeats of one culture; each column with the control inside each
+    row (Dunnett's), Holm's across the rows (Q1151); every cell with
+    every other and the main effects behind Change….
+  - nlme's mixed model by REML with nlme's degrees of freedom (Q1148):
+    every field of the image Guide, a matched table with a gap (Q1152,
+    with the kit; without it Q1102's way and a line offering the kit),
+    wells inside experiments, the same subjects.
+  - Wells inside experiments: averaged into their experiment first.
+  - Dunnett's for any design through the seeded multivariate t when no
+    exact form holds (`dunnett_any`; mvtnorm), the session's random
+    numbers put back.
+- **Explore a Table:** Two things varied as drawn (the layout, the
+  grid's repeats, What we know's Rows and Columns, What is each repeat?,
+  the result with the interplay first); a fourth answer to What is one
+  row? for repeated names, a well of an experiment; the gap's words.
+- **The image Guide on the engine** (`images/compare.R`): its tests,
+  SuperPlots (a bracket for each comparison, every field faint, the
+  project's colours, the mean's 95% interval; Q1146), Holm's across
+  every comparison of every measure (Q1147) and the engine's sentences.
+  Change… is a page of its own as drawn (`p2-image-choose`): Compare,
+  As, the suggested test with why, Explore's other tests, every field
+  with nlme, the tests that do not fit and why, For images, and Use
+  This Test. The result as drawn (`p2-image-compare`): one line a
+  measure, the test with Change…, the overall tests in one line, the
+  comparisons table, Explore This Table and Show in Finder, and
+  Options… under each SuperPlot (the bar, the marks, the dots, the text
+  size, the project's or colour-blind safe colours; Draw Again).
+- **RT-qPCR and Western blot on the engine** (`qpcr.R`, Q1149): Welch's
+  or the paired t-test, the ANOVA (with the block when asked) then
+  Dunnett's exactly or Tukey's for chosen pairs, a blot's uneven blocks
+  by the seeded multivariate t, the fixed point unchanged; the columns
+  p (Dunnett's) and p, 3 targets (Holm's), and the check line as drawn
+  (`p2-qpcr-compare`). Western blot's Compare groups moved with it.
+  Neither needs emmeans now.
+- **Explore This Table** (Q1150) in the image, RT-qPCR and Western blot
+  Guides: the Guide writes its samples one column a measure
+  (`measures-per-sample.tsv`, `relative-expression.tsv`,
+  `band-ratios.tsv`) beside its tables; a new Explore session reads it
+  with the design filled in, What we know saying "from the … Guide",
+  the Guide's colours, the band with Open the Guide, the session named
+  "From …", and Save Session… starting in the Guide's project folder.
+
+### Checks
+
+- **The gates** (Q1073, Q1085), recorded from main before each move:
+  the image Guide (`tests/fixtures/image-compare-gate.*`) agrees to
+  1e-12 in every number but Dunnett's intervals, 0.000005 apart;
+  RT-qPCR and Western blot (`tests/fixtures/qpcr-compare-gate.*`, nine
+  cases with a blot of uneven blocks) agree exactly but Dunnett's p,
+  2e-15 apart, and its intervals, 0.00014 apart. Allowed: 0.001 and
+  0.002.
+- The known answers to every digit; the mixed model equal to nlme run
+  directly; wells equal to averaging by hand; a two-way request and its
+  script run outside Sandhill give the same comparisons; Explore's
+  engine on RT-qPCR's table gives the Guide's numbers.
+- Pictures of the Explore pages in light and dark from the test app
+  (two things varied, wells, the gap with the mixed model, a table
+  opened from a Guide), made-up replies, no figure drawn.
+
+### Not built, or different from the drawings
+
+- **"Needs the Statistics kit"** beside the mixed model in the image
+  Guide's Change… is not shown: the app doesn't know whether the kit is
+  in the project's R. The right column says what needs the kit and
+  offers Get the Statistics Kit….
+- **Options… under the SuperPlots** changes every SuperPlot alike (one
+  panel, opened from any of them); no title, axis or group names yet.
+  Draw Again compares the groups again, so the numbers stay the same.
+- **Save** is the plot window's Save… (TIFF and the journals' widths,
+  as every figure), not a button on the Guide's page.
+- **Western blot's page** (not drawn in phase 2) keeps its one p column,
+  Holm's across the proteins, and gains Explore This Table.
+- **The image and RT-qPCR Guides' pages were not pictured in the test
+  app:** that needs real microscope images or a PCR machine's export
+  run through an R with IRkernel. Their pages are checked by the page
+  tests instead.

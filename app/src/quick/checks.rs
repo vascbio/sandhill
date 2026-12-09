@@ -38,6 +38,9 @@
 //!   measure-result-several`: the drawing's three cytokines and their result. `quick measure-result`:
 //!   the drawings' PSA table pasted into a new table and its result shown
 //!   as R returns it (made up: `quick::measure::made_up`; no figure).
+//!   `quick measure-result-phase2 two-way|wells|gap`: phase 2's drawings;
+//!   `quick measure-from-guide`: the shown table as if a Guide's Explore
+//!   This Table opened it.
 //!
 //! On a real session (Explore a Table opened on a real table), each doing
 //! what its button does: `quick make PLOT` (`volcano`, `pca`…), `quick
@@ -360,6 +363,32 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             wb.measure_set_values(values.0.into(), values.1.into());
             wb.measure_set_compare_as(CompareAs::Ratios);
             wb.measure_show_reply(&reply)?;
+            Ok(String::new())
+        }
+        // The shown table as if a Guide's Explore This Table opened it
+        // (`p2-explore-from-guide`; made up, nothing runs).
+        "measure-from-guide" => {
+            let name = wb
+                .with_quick_untracked(|q| q.shown.clone())
+                .flatten()
+                .ok_or("no table is shown")?;
+            wb.update_quick(|q| {
+                if let Some(m) = q
+                    .card
+                    .tables
+                    .iter_mut()
+                    .find(|t| t.name == name)
+                    .and_then(|t| t.measure.as_mut())
+                {
+                    m.from_guide = Some(sandhill_proto::FromGuide {
+                        guide: "RT-qPCR".into(),
+                        project: "THP-1 LPS qPCR".into(),
+                        folder: String::new(),
+                        groups_from: "Your samples".into(),
+                        measures_from: "Targets".into(),
+                    });
+                }
+            });
             Ok(String::new())
         }
         "measure-state" => {
