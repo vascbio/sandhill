@@ -388,6 +388,31 @@ pub struct FoldRow {
     pub adjusted: Option<f64>,
 }
 
+/// The p columns' heads from the tests that ran: "p (Dunnett’s)" and
+/// "p, 3 targets (Holm’s)".
+pub fn p_heads(facts: Option<&Value>, what: (&str, &str)) -> (String, String) {
+    let rows = facts
+        .and_then(|f| f["rows"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    let tests: std::collections::BTreeSet<&str> =
+        rows.iter().filter_map(|r| r["test"].as_str()).collect();
+    let within = if !tests.is_empty() && tests.iter().all(|t| t.ends_with("Dunnett")) {
+        "p (Dunnett’s)"
+    } else if !tests.is_empty() && tests.iter().all(|t| t.ends_with("Tukey")) {
+        "p (Tukey’s)"
+    } else {
+        "p"
+    };
+    let n = rows
+        .iter()
+        .filter_map(|r| r["target"].as_str())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    let what = if n == 1 { what.0 } else { what.1 };
+    (within.to_string(), format!("p, {n} {what} (Holm’s)"))
+}
+
 pub fn fold_rows(facts: &Value) -> Vec<FoldRow> {
     let number = |row: &Value, key: &str| row[key].as_f64().filter(|x| x.is_finite());
     facts["rows"]
@@ -494,6 +519,10 @@ pub fn compare_body(page: &Page, d: &Do, figures: Option<View>) -> View {
     }
     let rows = step.map(|s| fold_rows(&s.facts)).unwrap_or_default();
     if ran && !rows.is_empty() {
+        // The engine's column names (`p2-qpcr-compare`): the test inside a
+        // target, then Holm's across the targets.
+        let facts = step.map(|s| &s.facts);
+        let (within, across) = p_heads(facts, ("target", "targets"));
         let mut table = table_box().w_full().max_w(px(1100.0)).child(
             table_row(true, false)
                 .child(cell(Some(120.0), bold("Target")))
@@ -501,8 +530,8 @@ pub fn compare_body(page: &Page, d: &Do, figures: Option<View>) -> View {
                 .child(cell(Some(90.0), bold("Doublings").text_right()))
                 .child(cell(Some(100.0), bold("Fold change").text_right()))
                 .child(cell(Some(120.0), bold("95% interval").text_right()))
-                .child(cell(Some(90.0), bold("p").text_right()))
-                .child(cell(Some(100.0), bold("Adjusted p").text_right())),
+                .child(cell(Some(110.0), bold(within).text_right()))
+                .child(cell(Some(170.0), bold(across).text_right())),
         );
         for (i, r) in rows.iter().enumerate() {
             table = table.child(
@@ -527,16 +556,29 @@ pub fn compare_body(page: &Page, d: &Do, figures: Option<View>) -> View {
                         .text_right(),
                     ))
                     .child(cell(
-                        Some(90.0),
+                        Some(110.0),
                         cell_text(r.p.map_or_else(|| "–".into(), p_value)).text_right(),
                     ))
                     .child(cell(
-                        Some(100.0),
+                        Some(170.0),
                         cell_text(r.adjusted.map_or_else(|| "–".into(), p_value)).text_right(),
                     )),
             );
         }
         results = results.child(table);
+        if let Some(s) = step {
+            let folder = sandhill_proto::QPCR_FOLD_CHANGES
+                .rsplit_once('/')
+                .map_or("results", |(dir, _)| dir);
+            results = results.children(crate::quick::guided::images::view::explore_this_table(
+                d,
+                &s.facts,
+                folder,
+                "RT-qPCR",
+                "Relative expression",
+                samples.len(),
+            ));
+        }
     } else if !ran {
         results = results.child(muted(
             "Compare the groups: the tests and figures are run in R from each sample’s relative expression.",

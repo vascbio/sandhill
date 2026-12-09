@@ -689,6 +689,21 @@ fn change_panel(page: &Page, d: &Do, chosen: &ImageComparison) -> View {
     )
 }
 
+/// The samples Explore This Table opens: each group's, from the checks R
+/// wrote ("Each group has 3 experiments"), else the comparisons' sizes.
+fn explore_samples(facts: &serde_json::Value) -> usize {
+    let rows = facts["rows"].as_array().cloned().unwrap_or_default();
+    let mut seen = std::collections::BTreeMap::new();
+    for r in &rows {
+        for (g, n) in [("group", "n_group"), ("reference", "n_reference")] {
+            if let (Some(g), Some(n)) = (r[g].as_str(), r[n].as_u64()) {
+                seen.insert(g.to_string(), n as usize);
+            }
+        }
+    }
+    seen.values().sum()
+}
+
 pub fn compare_body(page: &Page, d: &Do, step: &GuidedStep, figures: Vec<View>) -> View {
     let p = gp();
     let head = column()
@@ -748,6 +763,18 @@ pub fn compare_body(page: &Page, d: &Do, step: &GuidedStep, figures: Vec<View>) 
             );
         }
         results = results.child(table);
+        // Explore This Table (Q1150), as RT-qPCR's.
+        let folder = sandhill_proto::BLOTS_COMPARE
+            .rsplit_once('/')
+            .map_or("results", |(dir, _)| dir);
+        results = results.children(crate::quick::guided::images::view::explore_this_table(
+            d,
+            &step.facts,
+            folder,
+            "Western blot",
+            "Band ÷ loading control",
+            explore_samples(&step.facts),
+        ));
     } else if !ran {
         results = results.child(muted(
             "Compare the groups: the tests and the figure run in R from each sample’s band ÷ loading control.",

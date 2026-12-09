@@ -233,8 +233,13 @@ pub(crate) fn sections(analysis: &GuidedAnalysis, out: &mut String) {
         if let Some(r) = v["R"].as_str() {
             program.push_str(&format!("; R {r}"));
         }
+        // Analyses compared before phase 2 name emmeans; on the engine,
+        // mvtnorm only where a blot's blocks are uneven.
         if let Some(e) = v["emmeans"].as_str() {
             program.push_str(&format!(" with emmeans {e} (the tests)"));
+        }
+        if let Some(m) = v["mvtnorm"].as_str() {
+            program.push_str(&format!(" with mvtnorm {m} (Dunnett's test)"));
         }
     }
     row(out, "Analysis program and version", &program);

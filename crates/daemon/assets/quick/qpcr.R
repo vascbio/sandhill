@@ -1,7 +1,8 @@
 # RT-qPCR's tests and figures (docs/design/western-qpcr-plan.md, sections
 # 14 and 15). The daemon works out each sample's relative expression and
-# writes it to results/qpcr/samples.tsv; this tests it between the groups
-# and draws the figures. A Western blot's Compare groups is the same
+# writes it to results/qpcr/samples.tsv; this tests it between the groups,
+# on the engine since phase 2 (stats.R; docs/design/stats-graphs-plan.md,
+# Q1149), and draws the figures. A Western blot's Compare groups is the same
 # (section 7, phase 4): each sample's band ÷ loading control from
 # results/blots/samples.tsv, in a blot's words (`blots`), with each blot
 # as a block that needs every group, and the fixed point. quick.R evaluates this inside its own scope, so its
@@ -32,29 +33,6 @@ sandhill_qpcr <- function(env) local({
     levels <- levels[levels %in% groups]
     if (!is.null(reference) && reference %in% levels) levels <- c(reference, setdiff(levels, reference))
     levels
-  }
-  # Dunnett's p (emmeans, adjust = "mvt") comes from mvtnorm's random
-  # method: a fixed seed for each target, made from its name, gives the same
-  # p for the same table every time, whatever ran before it; the session's
-  # own random numbers are put back afterwards
-  # (docs/design/stats-graphs-plan.md, phase 0).
-  qpcr_seed <- function(key) {
-    codes <- utf8ToInt(enc2utf8(key))
-    as.integer(sum(as.numeric(codes) * seq_along(codes)) %% 2147483647)
-  }
-  with_seed <- function(key, expr) {
-    had <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-    old <- if (had) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-    on.exit({
-      if (had) {
-        assign(".Random.seed", old, envir = .GlobalEnv)
-      } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-        rm(".Random.seed", envir = .GlobalEnv)
-      }
-    }, add = TRUE)
-    set.seed(qpcr_seed(key), kind = "Mersenne-Twister", normal.kind = "Inversion",
-             sample.kind = "Rejection")
-    expr
   }
   qpcr_table <- function(tab) {
     for (name in c("sample", "group", "target", "relative_log2")) {
@@ -164,72 +142,66 @@ sandhill_qpcr <- function(env) local({
         }
         next
       }
-      result <- with_seed(target, tryCatch({
-        if (two) {
-          lapply(wanted, function(p) {
-            x <- value(p[1L]); y <- value(p[2L])
-            if (test == "paired") {
-              a <- v$block[v$group == p[1L]]; b <- v$block[v$group == p[2L]]
-              if (any(!nzchar(c(a, b))) || anyDuplicated(a) || anyDuplicated(b) || !setequal(a, b)) {
-                stop("each sample needs exactly one partner in the other group.")
-              }
-              t <- stats::t.test(y[match(a, b)], x, paired = TRUE)
-              used_tests <<- unique(c(used_tests, "paired"))
-              conclusion(target, p[1L], p[2L], n, "Paired t-test", mean(y[match(a, b)] - x),
-                         t$conf.int[1L], t$conf.int[2L], t$p.value)
-            } else {
-              t <- stats::t.test(y, x)
-              used_tests <<- unique(c(used_tests, "welch"))
-              conclusion(target, p[1L], p[2L], n, "Welch's t-test", mean(y) - mean(x),
-                         t$conf.int[1L], t$conf.int[2L], t$p.value)
-            }
-          })
-        } else {
-          need_packages("emmeans")
-          v$group <- factor(v$group, levels = present)
-          if (test == "blocked") {
-            if (blots && any(table(v$block, v$group) == 0L)) {
-              stop("each blot or experiment needs every group: a group missing from one can't be compared through it.")
-            }
-            if (!blots && any(table(v$block, v$group) != 1L)) {
-              stop("blocks need one sample in every group.")
-            }
-            fit <- stats::aov(relative_log2 ~ factor(block) + group, data = v)
-          } else {
-            fit <- stats::aov(relative_log2 ~ group, data = v)
+      # The tests are the engine's (stats.R; phase 2, Q1149): the same as
+      # Explore a Table's and the image Guide's, Dunnett's p worked out
+      # exactly where the blocks are whole, and by the seeded multivariate t
+      # where a blot's blocks hold uneven numbers of a group's samples.
+      result <- tryCatch({
+        blocked <- test %in% c("paired", "blocked")
+        if (test == "paired") {
+          p <- wanted[[1L]]
+          a <- v$block[v$group == p[1L]]; b <- v$block[v$group == p[2L]]
+          if (any(!nzchar(c(a, b))) || anyDuplicated(a) || anyDuplicated(b) || !setequal(a, b)) {
+            stop("each sample needs exactly one partner in the other group.")
           }
-          em <- emmeans::emmeans(fit, ~group)
-          if (length(pairs)) {
-            contrast <- emmeans::contrast(em, "revpairwise", adjust = "tukey")
-            k <- length(present)
-            order <- do.call(rbind, lapply(2:k, function(j) cbind(present[seq_len(j - 1L)], present[j])))
-            name <- "Tukey"
-          } else {
-            contrast <- emmeans::contrast(em, "trt.vs.ctrl", ref = 1L, adjust = "mvt")
-            order <- cbind(reference, present[-1L])
-            name <- "Dunnett"
-          }
-          # Evaluated in compare()'s own frame: a plain assignment.
-          used_tests <- unique(c(used_tests, if (test == "blocked") "blocked" else "anova", tolower(name)))
-          table <- as.data.frame(summary(contrast, infer = c(TRUE, TRUE)))
-          low <- if ("lower.CL" %in% names(table)) table$lower.CL else table$asymp.LCL
-          high <- if ("upper.CL" %in% names(table)) table$upper.CL else table$asymp.UCL
-          out <- list()
-          for (i in seq_len(nrow(table))) {
-            a <- unname(order[i, 1L]); b <- unname(order[i, 2L])
-            if (!any(vapply(wanted, function(p) identical(p, c(a, b)), logical(1)))) next
-            label <- paste0(if (test == "blocked") "Blocked ANOVA" else "ANOVA", ", ", name)
-            out[[length(out) + 1L]] <- conclusion(target, a, b, n, label, table$estimate[i],
-                                                  low[i], high[i], table$p.value[i])
-          }
-          out
         }
+        if (test == "blocked") {
+          if (blots && any(table(v$block, v$group) == 0L)) {
+            stop("each blot or experiment needs every group: a group missing from one can't be compared through it.")
+          }
+          if (!blots && !two && any(table(v$block, factor(v$group, levels = present)) != 1L)) {
+            stop("blocks need one sample in every group.")
+          }
+        }
+        # Two groups take Welch's (or the paired) t-test, unless a blot's
+        # blocks ask for the blocked model; more take the ANOVA, then
+        # Dunnett's against the reference or Tukey's for the pairs chosen.
+        model <- !two
+        engine <- function(groups, wanted) {
+          design <- list(groups = groups, control = reference,
+                         compare = if (length(pairs)) "pairs" else "control",
+                         pairs = lapply(wanted, function(p) list(p[1L], p[2L])),
+                         correction = if (model && length(pairs)) "tukey" else NULL,
+                         one_row_is = if (blocked && (model || test == "paired")) "experiment" else "sample",
+                         test = if (model) "anova" else "default")
+          w <- v[v$group %in% groups, , drop = FALSE]
+          res <- sandhill_stats$compare_groups(list(value = w$relative_log2, group = w$group,
+                                                    block = if (identical(design$one_row_is, "experiment")) w$block else NULL,
+                                                    sample = w$sample), design)
+          if (!isTRUE(res$can_test)) stop(res$why)
+          res
+        }
+        # Two groups: each pair on its own, as before; more: one model.
+        fits <- if (model) list(engine(present, wanted)) else lapply(wanted, function(p) engine(p, list(p)))
+        cmp <- do.call(rbind, lapply(fits, function(f) f$comparisons))
+        name <- if (length(pairs)) "Tukey" else "Dunnett"
+        used_tests <- unique(c(used_tests, if (!model) (if (test == "paired") "paired" else "welch") else
+          c(if (blocked) "blocked" else "anova", tolower(name))))
+        if (!all(vapply(fits, function(f) isTRUE(f$exact), logical(1)))) used_tests <- unique(c(used_tests, "mvt"))
+        lapply(wanted, function(p) {
+          r <- cmp[cmp$group == p[2L] & cmp$against == p[1L], , drop = FALSE]
+          if (!nrow(r)) return(NULL)
+          label <- if (!model) (if (test == "paired") "Paired t-test" else "Welch's t-test") else
+            paste0(if (blocked) "Blocked ANOVA" else "ANOVA", ", ", name)
+          conclusion(target, p[1L], p[2L], n, label, r$estimate[1L], r$ci_low[1L], r$ci_high[1L], r$p_adjusted[1L])
+        })
       }, error = function(e) {
         if (inherits(e, "sandhill_missing_packages")) stop(e)
         warn(paste0(target, ": ", conditionMessage(e)))
         lapply(wanted, function(p) conclusion(target, p[1L], p[2L], n, "No test",
                                               mean(value(p[2L])) - mean(value(p[1L]))))
-      }))
+      })
+      result <- Filter(Negate(is.null), result)
       rows <- c(rows, result)
     }
     if (!length(rows)) fail("No target has values in two groups to compare.")
@@ -256,6 +228,28 @@ sandhill_qpcr <- function(env) local({
       file <- file.path(prism, paste0(gsub("[^A-Za-z0-9._-]+", "_", target), ".csv"))
       utils::write.csv(as.data.frame(columns, optional = TRUE), file, row.names = FALSE, na = "")
     }
+
+    # Explore This Table (phase 2, Q1150): the samples as a table of
+    # several measures, one row a sample, a column for each target, each
+    # value its fold of the reference group's mean; the experiment's column
+    # when the test used the blocks.
+    explore_file <- if (blots) "band-ratios.tsv" else "relative-expression.tsv"
+    kept <- tab[tab$group %in% levels, , drop = FALSE]
+    names_in <- unique(kept$sample)
+    wide <- data.frame(Sample = names_in, stringsAsFactors = FALSE)
+    blocks_used <- test %in% c("paired", "blocked", "fixed") && all(nzchar(kept$block[match(names_in, kept$sample)]))
+    if (blocks_used) wide$Experiment <- kept$block[match(names_in, kept$sample)]
+    wide$Group <- kept$group[match(names_in, kept$sample)]
+    wide <- wide[order(match(wide$Group, levels)), , drop = FALSE]
+    for (target in unique(kept$target)) {
+      d <- kept[kept$target == target & is.finite(kept$relative_log2), , drop = FALSE]
+      centre <- mean(d$relative_log2[d$group == reference])
+      if (!nrow(d) || !is.finite(centre)) next
+      wide[[target]] <- 2^(d$relative_log2[match(wide$Sample, d$sample)] - centre)
+    }
+    utils::write.table(wide, file.path(dirname(s$file), explore_file), sep = "\t", row.names = FALSE,
+                       quote = FALSE, na = "")
+    explore_colours <- as.list(group_palette(factor(levels, levels = levels), NULL))
 
     # The sentence: the first target's fold changes, then whether the
     # others go the same way.
@@ -332,12 +326,23 @@ sandhill_qpcr <- function(env) local({
     }
     m <- sum(tested)
     if (adjust && m > 1L) {
-      checks[[length(checks) + 1L]] <- list(outcome = "pass", text = sprintf(
-        "%d comparisons; each p-value is also adjusted for the %d (Holm's method).", m, m))
+      # As drawn (p2-qpcr-compare): each target's own test, then Holm's.
+      what <- if (blots) c("protein", "proteins") else c("target", "targets")
+      per <- table(out$target[tested])
+      each <- if (length(unique(per)) == 1L && length(per) > 1L) sprintf(", %d in each %s", per[[1L]], what[1L]) else ""
+      within <- if ("dunnett" %in% used_tests) {
+        sprintf(" Dunnett's test keeps the chance of a false alarm at 5%% inside a %s, its p the same on every run;", what[1L])
+      } else if ("tukey" %in% used_tests) {
+        sprintf(" Tukey's test keeps the chance of a false alarm at 5%% inside a %s;", what[1L])
+      } else ""
+      checks[[length(checks) + 1L]] <- list(outcome = "pass", text = if (length(per) > 1L) sprintf(
+        "%d comparisons%s.%s Holm's adjustment keeps it at 5%% across the %d %s.", m, each, within,
+        length(per), what[2L]) else sprintf(
+        "%d comparisons;%s each p-value is also adjusted for the %d (Holm's method).", m, within, m))
     }
 
     versions <- list(R = as.character(getRversion()))
-    if (requireNamespace("emmeans", quietly = TRUE)) versions$emmeans <- as.character(utils::packageVersion("emmeans"))
+    if ("mvt" %in% used_tests) versions$mvtnorm <- as.character(utils::packageVersion("mvtnorm"))
     if (requireNamespace("ggplot2", quietly = TRUE)) versions$ggplot2 <- as.character(utils::packageVersion("ggplot2"))
     sizes <- if (length(unique(counts)) == 1L) sprintf("n = %d samples per group", counts[[1L]]) else
       paste0("n = ", paste(counts, collapse = ", "), " samples")
@@ -347,8 +352,9 @@ sandhill_qpcr <- function(env) local({
                paired = "the paired t-test on samples matched by their block",
                anova = paste0("one-way ANOVA then each group against ", reference),
                blocked = paste0("ANOVA with the samples' blocks, then each group against ", reference),
-               dunnett = "with Dunnett's adjustment (emmeans, multivariate t)",
-               tukey = "with Tukey's adjustment for the pairs chosen (emmeans)")
+               dunnett = "with Dunnett's test, its p-values and intervals worked out exactly",
+               mvt = "where a blot's blocks hold uneven numbers of a group's samples, Dunnett's p-values from the multivariate t distribution (mvtnorm), seeded so every run gives the same",
+               tukey = "with Tukey's test for the pairs chosen")
     said <- named[intersect(names(named), used_tests)]
     methods <- paste0(
       if (blots) "Each protein's band ÷ loading control was compared between the groups sample by sample on the log2 scale (" else
@@ -357,7 +363,7 @@ sandhill_qpcr <- function(env) local({
       paste(said, collapse = "; "), ".",
       if (adjust && m > 1L) sprintf(" P-values were adjusted with Holm's method across all %d comparisons.", m) else "",
       " Fold changes are 2 to the power of the difference of the groups' means on that scale, with their 95% intervals turned back the same way.",
-      " Analysed in R ", versions$R, if (!is.null(versions$emmeans)) paste0(" with emmeans ", versions$emmeans) else "", ".")
+      " Analysed in R ", versions$R, if (!is.null(versions$mvtnorm)) paste0(" with mvtnorm ", versions$mvtnorm) else "", ".")
 
     if (blots && !is.null(sentence)) {
       each <- if (length(unique(counts)) == 1L) sprintf("%d %s in each group", counts[[1L]], unit) else
@@ -367,7 +373,8 @@ sandhill_qpcr <- function(env) local({
     }
     list(sentence = sentence,
          facts = list(rows = out, checks = checks, methods = methods, versions = versions,
-                      reference = reference, levels = I(levels)))
+                      reference = reference, levels = I(levels), explore_file = explore_file,
+                      explore_colours = explore_colours, blocks_used = blocks_used))
   }
 
   # Doublings labelled as folds: 1, 2, 4, 0.5…

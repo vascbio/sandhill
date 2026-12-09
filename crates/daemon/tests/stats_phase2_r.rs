@@ -395,3 +395,68 @@ fn the_image_guides_numbers_stay_within_the_gate() {
         }
     }
 }
+
+/// RT-qPCR's and Western blot's Compare groups on the engine (Q1149): the
+/// gate against main's qpcr.R (`tests/fixtures/qpcr-compare-gate.json`,
+/// recorded from it with `SANDHILL_RECORD_GATE=1` before qpcr.R moved).
+/// Every number the same, Dunnett's p within 0.001 and its interval within
+/// 0.002 (Q1085).
+#[test]
+fn rtqpcr_and_blots_numbers_stay_within_the_gate() {
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    std::fs::write(
+        dir.path().join("quick.R"),
+        sandhill_daemon::quick::run::SCRIPT,
+    )
+    .unwrap();
+    let code = format!(
+        "source('quick.R')\ngate_out <- 'new.json'\nsource('{gate}')\n",
+        gate = root.join("tests/fixtures/qpcr-compare-gate.R").display()
+    );
+    r_code(&rscript, dir.path(), &code);
+    let fixture = root.join("tests/fixtures/qpcr-compare-gate.json");
+    if std::env::var_os("SANDHILL_RECORD_GATE").is_some() {
+        std::fs::copy(dir.path().join("new.json"), &fixture).unwrap();
+        return;
+    }
+    let new: Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("new.json")).unwrap()).unwrap();
+    let old: Value = serde_json::from_str(&std::fs::read_to_string(&fixture).unwrap()).unwrap();
+    for (case, rows) in old.as_object().unwrap() {
+        let mine = new[case].as_array().unwrap();
+        assert_eq!(
+            rows.as_array().unwrap().len(),
+            mine.len(),
+            "{case}: {mine:?}"
+        );
+        for row in rows.as_array().unwrap() {
+            let same = |r: &&Value| {
+                ["target", "group", "reference", "test"]
+                    .iter()
+                    .all(|k| r[*k] == row[*k])
+            };
+            let got = mine
+                .iter()
+                .find(same)
+                .unwrap_or_else(|| panic!("{case}: no {row} in {mine:?}"));
+            let dunnett = row["test"].as_str().is_some_and(|t| t.contains("Dunnett"));
+            for (field, tol) in [
+                ("doublings", 1e-9),
+                ("p", if dunnett { 1e-3 } else { 1e-9 }),
+                ("p_adjusted", if dunnett { 3e-3 } else { 1e-9 }),
+                ("doublings_low", if dunnett { 2e-3 } else { 1e-9 }),
+                ("doublings_high", if dunnett { 2e-3 } else { 1e-9 }),
+            ] {
+                match (row[field].as_f64(), got[field].as_f64()) {
+                    (Some(a), Some(b)) => assert!(
+                        (a - b).abs() <= tol,
+                        "{case} {row}: {field} {b} against {a}"
+                    ),
+                    (a, b) => assert_eq!(a.is_some(), b.is_some(), "{case} {row}: {field}"),
+                }
+            }
+        }
+    }
+}

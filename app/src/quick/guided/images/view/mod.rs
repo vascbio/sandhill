@@ -923,3 +923,81 @@ fn skipped_footer(a: &Actions) -> View {
         ],
     )
 }
+
+/// Explore This Table for RT-qPCR's and Western blot's Compare groups
+/// (`p2-qpcr-compare`, Q1150): the samples the step wrote, one column a
+/// target, open in a new Explore session with the design filled in from
+/// the Guide; the step's result stays.
+pub fn explore_this_table(
+    d: &Do,
+    facts: &serde_json::Value,
+    folder: &str,
+    guide: &'static str,
+    values: &'static str,
+    samples: usize,
+) -> Option<View> {
+    let file = facts["explore_file"].as_str()?.to_string();
+    let reference = facts["reference"].as_str().map(str::to_string);
+    let blocks = facts["blocks_used"].as_bool().unwrap_or(false);
+    // The colours the Guide's figures used, the project's over them.
+    let colours: std::collections::BTreeMap<String, String> = facts["explore_colours"]
+        .as_object()
+        .map(|o| {
+            o.iter()
+                .filter_map(|(g, c)| Some((g.clone(), c.as_str()?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let folder = folder.to_string();
+    let explore = d.act(move |wb| {
+        let Some(project) = wb.project_path() else {
+            return;
+        };
+        let name = project.rsplit('/').next().unwrap_or(&project).to_string();
+        let mut f = sandhill_proto::MeasureFacts::new(Vec::new(), true, false);
+        f.one_row_is = Some(sandhill_proto::Known::told(if blocks {
+            sandhill_proto::OneRowIs::Experiment
+        } else {
+            sandhill_proto::OneRowIs::Sample
+        }));
+        f.control = reference.clone().map(sandhill_proto::Known::told);
+        f.values_name = Some(sandhill_proto::Known::told(format!(
+            "{values}, fold of {}",
+            reference.as_deref().unwrap_or("the reference group")
+        )));
+        f.compare_as = sandhill_proto::CompareAs::Ratios;
+        f.options.colours = colours.clone();
+        if let Some(own) = wb.guided_analysis().and_then(|a| a.figure_colours) {
+            for (g, c) in own.groups {
+                f.options.colours.insert(g, c);
+            }
+        }
+        f.from_guide = Some(sandhill_proto::FromGuide {
+            guide: guide.into(),
+            project: name,
+            folder: project.clone(),
+            groups_from: "Your samples".into(),
+            measures_from: if guide == "RT-qPCR" {
+                "Targets"
+            } else {
+                "Bands"
+            }
+            .into(),
+        });
+        wb.explore_from_guide(format!("{project}/{folder}/{file}"), f);
+    });
+    Some(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .max_w(px(1100.0))
+            .child(
+                small_button("Explore This Table", Kind::Plain, true, move || explore())
+                    .test_id("guide-explore-table"),
+            )
+            .child(muted(format!(
+                "Opens these {samples} samples in Explore a Table, one column for each target, with the groups and the test filled in. This step’s result stays as it is."
+            ))),
+    )
+}

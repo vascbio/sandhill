@@ -660,11 +660,12 @@ fn compare_groups_shows_the_table_and_its_warning() {
                 "reference": "Vehicle",
                 "levels": ["Vehicle", "R1881", "Enza"],
                 "rows": [
-                    {"target": "KLK3", "comparison": "R1881 against Vehicle", "doublings": 5.01,
+                    {"target": "KLK3", "comparison": "R1881 against Vehicle", "doublings": 5.01, "test": "ANOVA, Dunnett",
                      "fold_change": 32.2, "fold_low": 25.1, "fold_high": 41.6, "p": 0.00001, "p_adjusted": 0.00004},
-                    {"target": "KLK3", "comparison": "Enza against Vehicle", "doublings": 2.15,
+                    {"target": "KLK3", "comparison": "Enza against Vehicle", "doublings": 2.15, "test": "ANOVA, Dunnett",
                      "fold_change": 4.44, "fold_low": 3.4, "fold_high": 5.7, "p": 0.00093, "p_adjusted": 0.00093}
-                ]
+                ],
+                "explore_file": "relative-expression.tsv"
             });
         },
         GuidedStepId::CompareGroups,
@@ -676,6 +677,9 @@ fn compare_groups_shows_the_table_and_its_warning() {
     assert!(has("< 0.0001") && has("0.0009"));
     assert!(has("100% for every target") && has("From my standards") && has("Typed in"));
     assert!(has("No dilution series was on these plates."));
+    // The engine's column names and Explore This Table (`p2-qpcr-compare`).
+    assert!(has("p (Dunnett’s)") && has("p, 1 target (Holm’s)"));
+    assert!(has("Explore This Table"));
     assert!(has(
         "1 target compared across 3 groups. 1 warning: the efficiency is assumed."
     ));

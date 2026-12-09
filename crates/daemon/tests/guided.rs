@@ -4679,7 +4679,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
 /// its options. Juanjose's packages are never read: the user and site
 /// libraries are an empty folder (Homebrew's site library holds his), so
 /// the packages come from a private test library named by `R_LIBS`. Skips
-/// without IRkernel, ggplot2 or emmeans there.
+/// without IRkernel or ggplot2 there (the tests are the engine's, R's own).
 #[tokio::test]
 async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
     use sandhill_proto::{
@@ -4698,9 +4698,7 @@ async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
         site_libs: Some(empty.into_os_string()),
         ..found
     };
-    let missing = r
-        .missing(&["IRkernel", "ggplot2", "emmeans", "jsonlite"])
-        .await;
+    let missing = r.missing(&["IRkernel", "ggplot2", "jsonlite"]).await;
     if !missing.is_empty() {
         eprintln!(
             "skipping RT-qPCR's Compare groups: R lacks {}",
@@ -4837,7 +4835,7 @@ async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
 /// figure saved under Normalise's name, the blots' tests written to
 /// `results/blots/compare.tsv` by the daemon's path, and the proteins'
 /// figure with each blot on one scale. Packages as RT-qPCR's test: never
-/// Juanjose's; skips without IRkernel, ggplot2 or emmeans.
+/// Juanjose's; skips without IRkernel or ggplot2.
 #[tokio::test]
 async fn a_western_blot_normalises_and_compares_in_a_real_r_session() {
     use sandhill_proto::{
@@ -4856,9 +4854,7 @@ async fn a_western_blot_normalises_and_compares_in_a_real_r_session() {
         site_libs: Some(empty.into_os_string()),
         ..found
     };
-    let missing = r
-        .missing(&["IRkernel", "ggplot2", "emmeans", "jsonlite"])
-        .await;
+    let missing = r.missing(&["IRkernel", "ggplot2", "jsonlite"]).await;
     if !missing.is_empty() {
         eprintln!(
             "skipping Western blot's Compare groups: R lacks {}",

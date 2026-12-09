@@ -35,7 +35,7 @@ fn run_r(folder: &Path, code: &str, test: &str) -> Option<String> {
     let empty = folder.join("no-user-library");
     std::fs::create_dir_all(&empty).unwrap();
     let script = format!(
-        "missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), c(\"ggplot2\", \"emmeans\", \"jsonlite\"))\n\
+        "missing <- Filter(function(p) !requireNamespace(p, quietly = TRUE), c(\"ggplot2\", \"jsonlite\"))\n\
          if (length(missing)) {{ cat('MISSING', missing, '\\n'); quit(status = 0) }}\n\
          source('quick.R')\n{code}\ncat('DONE\\n')\n"
     );
@@ -136,7 +136,24 @@ texts <- vapply(r$facts$checks, function(c) c$text, character(1))
 stopifnot(any(grepl("FKBP5 wasn't detected in any sample of Enza: no fold change is given for it.", texts, fixed = TRUE)))
 # Holm across every comparison shown, all the targets together.
 stopifnot(nrow(rows) == 4L, isTRUE(all.equal(rows$p_adjusted, stats::p.adjust(rows$p, "holm"))))
-stopifnot(any(grepl("4 comparisons; each p-value is also adjusted for the 4 (Holm's method).", texts, fixed = TRUE)))
+stopifnot(any(grepl("4 comparisons. Dunnett's test keeps the chance of a false alarm at 5% inside a target, its p the same on every run; Holm's adjustment keeps it at 5% across the 3 targets.", texts, fixed = TRUE)))
+# Explore This Table's samples (Q1150): one row a sample, a column for
+# each target, each value its fold of Vehicle's mean.
+e <- read.delim("results/relative-expression.tsv", check.names = FALSE)
+stopifnot(identical(names(e), c("Sample", "Group", "KLK3", "FKBP5", "TMPRSS2")), nrow(e) == 9L,
+          identical(r$facts$explore_file, "relative-expression.tsv"),
+          abs(mean(log2(e$KLK3[e$Group == "Vehicle"]))) < 1e-12,
+          abs(log2(e$KLK3[e$Sample == "R1"]) - (0.05 - mean(c(-5.1, -4.9, -5.0)))) < 1e-12,
+          all(is.na(e$FKBP5[e$Group == "Enza"])), length(r$facts$explore_colours) == 3L)
+# Explore's engine on that table, as ratios, gives the Guide's numbers.
+x <- sandhill_stats$compare_groups(list(value = e$TMPRSS2, group = e$Group, sample = e$Sample),
+  list(groups = c("Vehicle", "R1881", "Enza"), control = "Vehicle", compare_as = "ratios", test = "anova"))
+g <- rows[rows$target == "TMPRSS2", ]
+for (grp in c("R1881", "Enza")) {
+  y <- x$comparisons[x$comparisons$group == grp, ]
+  stopifnot(abs(log2(y$estimate) - g$doublings[g$group == grp]) < 1e-9,
+            abs(y$p_adjusted - g$p[g$group == grp]) < 1e-9)
+}
 stopifnot(any(grepl("3 samples in each group; the tests use 3 values a group, not 9 wells.", texts, fixed = TRUE)))
 # Written for the person, every digit kept, and laid out for Prism.
 written <- read.delim("results/fold-changes.tsv")
@@ -146,7 +163,7 @@ stopifnot(identical(names(prism), c("Vehicle", "R1881")), abs(mean(log2(prism$Ve
 # The sentence and the methods.
 stopifnot(startsWith(r$sentence, "KLK3 is 32 times Vehicle with R1881 (95% interval 28 to 38)"))
 stopifnot(grepl("Welch's t-test for two groups", r$facts$methods, fixed = TRUE),
-          grepl("Dunnett's adjustment", r$facts$methods, fixed = TRUE),
+          grepl("with Dunnett's test, its p-values and intervals worked out exactly", r$facts$methods, fixed = TRUE),
           grepl("Holm's method across all 4 comparisons", r$facts$methods, fixed = TRUE))
 cat("SENTENCE", r$sentence, "\n")
 "#
@@ -157,9 +174,10 @@ cat("SENTENCE", r$sentence, "\n")
     assert!(out.contains("SENTENCE KLK3 is 32 times Vehicle"), "{out}");
 }
 
-/// Dunnett's p comes from a random method: each target has its own fixed
-/// seed, so the same table gives the same p whatever ran before, and the
-/// session's own random numbers are put back (stats-graphs-plan, phase 0).
+/// Dunnett's p is the same every time and the session's own random
+/// numbers are untouched: worked out exactly on the engine, and where a
+/// blot's blocks are uneven by a seeded multivariate t that puts the
+/// session's random numbers back (stats-graphs-plan, phases 0 and 2).
 #[test]
 fn dunnetts_p_is_the_same_every_time_and_leaves_the_sessions_random_numbers() {
     let dir = common::tempdir().unwrap();
