@@ -1049,3 +1049,44 @@ all three:
    closed after it. Phase 1 starts only once it passes.
 3. (Q1121) **A:** the cat FASTQ station is decided when the run starts,
    from the sample sheet Sandhill writes.
+
+### The cost check, 2026-12-09: it fails
+
+Run as Q1120 said, with Juanjose away: the screen unlocked, the display
+kept awake (`caffeinate -d -t 2100`), the "Metro map trial" window
+checked to be the front window on the U28H75x, the map 1,100 points
+wide in Dark, the made-up run with eight stations working, the release
+build of the trial branch (`app/metro-trial/measure.sh`). CPU is the
+app's own, as a share of one core; frames from nsh's monitor in a
+second run.
+
+| Reading | Result | Needed | |
+| --- | --- | --- | --- |
+| The map shown, no dots, 10 minutes | 2.91% | | |
+| Eight dots moving, 10 minutes | 10.12%: **7.21% for the dots** | under 2% | **Fails** |
+| Frames a second with the dots | 59.2; each frame 1.4 to 1.6 ms of the main thread (the drawing itself about 0.1 ms); one second of 51 frames | about 60 | Passes |
+| The window hidden, dots on, 2 minutes | 11.07%, 59.5 frames a second | back to 2.91%, 0 frames | **Fails** |
+| The window minimized, dots on, 2 minutes | 11.20% | back to 2.91% | **Fails** |
+
+- **The cost is in the frames, not in the drawing.** With a dot moving,
+  nsh runs a frame on every refresh of the screen, 60 a second, and each
+  costs about 1.5 ms of the main thread; drawing the dots is a small
+  part of it. Fewer dots would hardly change it. This is a reading of
+  the numbers, not tested.
+- **A hidden or minimized window keeps its dots running**: the same CPU
+  and the same frames as when shown. Whether `hide` really took the
+  window off the screen was not seen (no picture was taken then); the
+  minimized reading says the same.
+- The 2.91% without dots includes the check aid itself, which reads its
+  command file four times a second; the dots' 7.21% is the difference.
+
+As section 10 says, phase 1 does not start: the plan comes back to
+Juanjose with these numbers. Ways that might bring the dots under 2%,
+none of them tried:
+- the dots' clock at 20 or 30 frames a second instead of 60 (the trial
+  can already ask for it, `metro rate`);
+- each dot as its own small view moved by the system's animation, the
+  way the working spinner turns, instead of a canvas redrawn each frame;
+- Sandhill stopping the dots' clock itself while the window is hidden,
+  minimized or covered;
+- no moving dot (Q1092's B): the running station keeps its busy outline.
