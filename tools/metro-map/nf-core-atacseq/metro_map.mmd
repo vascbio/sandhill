@@ -1,0 +1,165 @@
+%%metro title: nf-core/atacseq
+%%metro style: dark
+%%metro diamond_style: symmetric
+%%metro file: fastq_in | FASTQ
+%%metro file: report_final | HTML
+%%metro line: samples | Each sample, aligned with BWA (default) | #2db572
+%%metro line: groups | Each group, its replicates merged | #0570b0
+%%metro line: alt_bowtie2 | Aligner: Bowtie2 | #ff8c00
+%%metro line: alt_chromap | Aligner: Chromap | #f5c542
+%%metro line: alt_star | Aligner: STAR | #e63946
+%%metro legend: bl
+
+%% The sections as drawing `atac` places them: four along the top, the
+%% peaks under the right two, the report to their left.
+%%metro grid: preprocessing | 0,0
+%%metro grid: alignment | 1,0
+%%metro grid: alignment_qc | 2,0
+%%metro grid: tracks | 3,0
+%%metro grid: peaks | 2,1,1,2
+%%metro grid: report | 1,1
+
+%% Sandhill's map of nf-core/atacseq 2.2.0dev (commit 73155d2b), written for
+%% nf-metro from the pipeline's own steps (docs/design/metro-map-plan.md,
+%% phase 3; drawing `atac`). nf-core ships no map for it. The samples' line
+%% runs every library's steps; the groups' line runs each group's steps once
+%% its replicates are merged; the three other aligners are lines of their own
+%% from trimming to marking duplicates.
+%%metro process_scope: NFCORE_ATACSEQ:ATACSEQ
+
+%% Pre-processing
+%%metro process: fastqc             | FASTQ_FASTQC_UMITOOLS_TRIMGALORE:FASTQC
+%%metro process: trimgalore         | FASTQ_FASTQC_UMITOOLS_TRIMGALORE:TRIMGALORE
+
+%% Alignment and filtering
+%%metro process: bwa                | FASTQ_ALIGN_BWA:BWA_MEM
+%%metro process: bowtie2            | FASTQ_ALIGN_BOWTIE2:BOWTIE2_ALIGN
+%%metro process: chromap            | FASTQ_ALIGN_CHROMAP:CHROMAP_CHROMAP
+%%metro process: star               | ALIGN_STAR:STAR_ALIGN
+%%metro process: picard             | PICARD_MERGESAMFILES_LIBRARY
+%%metro process: picard             | MERGED_LIBRARY_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES
+%%metro process: filtering          | MERGED_LIBRARY_FILTER_BAM:BAMTOOLS_FILTER
+%%metro process: filtering          | MERGED_LIBRARY_FILTER_BAM:BAM_REMOVE_ORPHANS
+%%metro process: merge_groups       | PICARD_MERGESAMFILES_REPLICATE
+%%metro process: merge_groups       | MERGED_REPLICATE_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES
+
+%% Alignment quality
+%%metro process: picard_metrics     | MERGED_LIBRARY_PICARD_COLLECTMULTIPLEMETRICS
+%%metro process: preseq             | MERGED_LIBRARY_PRESEQ_LCEXTRAP
+
+%% Tracks
+%%metro process: bigwig             | MERGED_LIBRARY_BAM_TO_BIGWIG:UCSC_BEDGRAPHTOBIGWIG
+%%metro process: bigwig             | MERGED_REPLICATE_BAM_TO_BIGWIG:UCSC_BEDGRAPHTOBIGWIG
+%%metro process: deeptools          | MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_PLOTPROFILE
+%%metro process: deeptools          | MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_PLOTHEATMAP
+%%metro process: deeptools          | MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT
+
+%% Peaks, shared regions and counts
+%%metro process: macs3              | MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:MACS3_CALLPEAK
+%%metro process: macs3              | MERGED_REPLICATE_CALL_ANNOTATE_PEAKS:MACS3_CALLPEAK
+%%metro process: homer              | MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:HOMER_ANNOTATEPEAKS
+%%metro process: homer              | MERGED_REPLICATE_CALL_ANNOTATE_PEAKS:HOMER_ANNOTATEPEAKS
+%%metro process: ataqv              | MERGED_LIBRARY_ATAQV_ATAQV
+%%metro process: consensus          | MERGED_LIBRARY_CONSENSUS_PEAKS:MACS3_CONSENSUS
+%%metro process: consensus          | MERGED_REPLICATE_CONSENSUS_PEAKS:MACS3_CONSENSUS
+%%metro process: featurecounts      | MERGED_LIBRARY_CONSENSUS_PEAKS:SUBREAD_FEATURECOUNTS
+%%metro process: featurecounts      | MERGED_REPLICATE_CONSENSUS_PEAKS:SUBREAD_FEATURECOUNTS
+%%metro process: deseq2             | MERGED_LIBRARY_CONSENSUS_PEAKS:DESEQ2_QC
+%%metro process: deseq2             | MERGED_REPLICATE_CONSENSUS_PEAKS:DESEQ2_QC
+
+%% Report
+%%metro process: igv                | IGV
+%%metro process: multiqc            | MULTIQC
+
+graph LR
+    subgraph preprocessing [Pre-processing]
+        %%metro exit: right | samples, alt_bowtie2, alt_chromap, alt_star
+        fastq_in[ ]
+        fastqc[FastQC]
+        trimgalore[Trim Galore!]
+
+        fastq_in -->|samples,alt_bowtie2,alt_chromap,alt_star| fastqc
+        fastqc -->|samples,alt_bowtie2,alt_chromap,alt_star| trimgalore
+    end
+
+    subgraph alignment [Alignment and filtering]
+        %%metro entry: left | samples, alt_bowtie2, alt_chromap, alt_star
+        %%metro exit: right | samples, groups
+        bwa[BWA]
+        bowtie2[Bowtie2]
+        chromap[Chromap]
+        star[STAR]
+        picard[Picard]
+        filtering[Filtering]
+        merge_groups[Merge replicates]
+
+        bwa -->|samples| picard
+        bowtie2 -->|alt_bowtie2| picard
+        chromap -->|alt_chromap| picard
+        star -->|alt_star| picard
+        picard -->|samples| filtering
+        filtering -->|groups| merge_groups
+    end
+
+    subgraph alignment_qc [Alignment quality]
+        %%metro entry: left | samples, groups
+        %%metro exit: right | samples, groups
+        picard_metrics[Picard metrics]
+        preseq[Preseq]
+        _q1[hidden]
+        _q2[hidden]
+
+        picard_metrics -->|samples| preseq
+        _q1 -->|groups| _q2
+    end
+
+    subgraph tracks [Tracks]
+        %%metro entry: left | samples, groups
+        %%metro exit: bottom | samples, groups
+        bigwig[bigWig tracks]
+        deeptools[deepTools]
+
+        bigwig -->|samples,groups| deeptools
+    end
+
+    subgraph peaks [Peaks, shared regions and counts]
+        %%metro direction: RL
+        %%metro entry: top | samples, groups
+        %%metro exit: left | samples
+        macs3[MACS3]
+        homer[HOMER]
+        ataqv[ataqv]
+        consensus[Shared regions]
+        featurecounts[featureCounts]
+        deseq2[DESeq2]
+
+        macs3 -->|samples,groups| homer
+        homer -->|samples| ataqv
+        ataqv -->|samples| consensus
+        homer -->|groups| consensus
+        consensus -->|samples,groups| featurecounts
+        featurecounts -->|samples,groups| deseq2
+    end
+
+    subgraph report [Report]
+        %%metro direction: RL
+        %%metro entry: right | samples
+        igv[IGV session]
+        multiqc[MultiQC]
+        report_final[ ]
+
+        igv -->|samples| multiqc
+        multiqc -->|samples| report_final
+    end
+
+    %% Inter-section edges
+    trimgalore -->|samples| bwa
+    trimgalore -->|alt_bowtie2| bowtie2
+    trimgalore -->|alt_chromap| chromap
+    trimgalore -->|alt_star| star
+    filtering -->|samples| picard_metrics
+    merge_groups -->|groups| _q1
+    preseq -->|samples| bigwig
+    _q2 -->|groups| bigwig
+    deeptools -->|samples,groups| macs3
+    deseq2 -->|samples| igv

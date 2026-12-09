@@ -1018,6 +1018,10 @@ pub const HAIRLINE: f32 = 0.5;
 /// `docs/design/metro-map-plan.md`). The routes a run doesn't take are
 /// grey: on a progress map colour means this run.
 pub const METRO_LINE: AdaptiveColor = AdaptiveColor::rgb(0x2DB572, 0x34C57E);
+/// A run's second line on its metro map, in its map file's colour: Bulk
+/// ATAC-seq's groups, their replicates merged (`docs/design/metro-map-plan.md`,
+/// phase 3), lighter in Dark.
+pub const METRO_GROUPS: AdaptiveColor = AdaptiveColor::rgb(0x0570B0, 0x4FA3E0);
 
 /// Sandhill's palette: Kit's Default Light and Dark values, with the glass
 /// alphas of `app/src/look.rs`; the line is the Apple theme's (pick 5).

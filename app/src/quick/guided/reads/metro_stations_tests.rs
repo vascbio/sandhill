@@ -308,9 +308,13 @@ fn the_hover_box_says_a_stations_name_and_count() {
 
 #[test]
 fn every_station_has_a_name_and_what_it_does() {
-    for data in [&*super::super::RNASEQ, &*super::super::QUICK] {
+    for data in [
+        &*super::super::RNASEQ,
+        &*super::super::QUICK,
+        &*super::super::ATACSEQ,
+    ] {
         for st in &data.stations {
-            let (name, does) = words_of(&st.id);
+            let (name, does) = words_in(data, &st.id);
             assert_ne!(name, "This step", "{} has no name", st.id);
             assert!(does.ends_with('.'), "{}: {does:?}", st.id);
         }
@@ -330,4 +334,75 @@ fn every_row_state_has_words() {
     ] {
         assert!(!row_words(state).is_empty());
     }
+}
+
+/// The ATAC map's popup: the groups after the samples, and at a station of
+/// the whole study the samples' row and the groups'.
+#[component]
+fn AtacPage() -> impl IntoElement {
+    let ui = MapUi::new();
+    let map = super::super::tests::atac_map(&[
+        ("macs3", State::Running, 4, 6),
+        ("consensus", State::PartDone, 1, 2),
+    ]);
+    let run = MapRun::pipeline(&map, true).expect("the ATAC map is drawn");
+    let acts = MapActs {
+        ui,
+        open: None,
+        ask: Rc::new(move |id: String| {
+            let rows = match id.as_str() {
+                "consensus" => vec![
+                    row("", Row::Done, Some(41), None),
+                    row("The groups", Row::Waiting, None, None),
+                ],
+                _ => vec![
+                    row("K562_1", Row::Done, Some(64), None),
+                    row("K562_2", Row::Done, Some(61), None),
+                    row("HepG2_1", Row::Done, Some(70), None),
+                    row("HepG2_2", Row::Done, Some(66), None),
+                    row("K562", Row::Running, Some(12), None),
+                    row("HepG2", Row::Waiting, None, None),
+                ],
+            };
+            ui.detail.set(Some(Ok(PipelineStationDetail {
+                id,
+                rows,
+                logs_gone: false,
+            })));
+        }),
+        log: Rc::new(|_| {}),
+    };
+    let shown = run.clone();
+    let run_of: Rc<dyn Fn() -> Option<MapRun>> = Rc::new(move || Some(shown.clone()));
+    view()
+        .w(px(1100.0))
+        .p(px(10.0))
+        .test_id("atac-page")
+        .child(section(run, Some(acts.clone())))
+        .child(popup(run_of, acts, Where::Page))
+}
+
+#[test]
+fn the_atac_maps_popup_names_the_groups() {
+    let mut app = headless::<AtacPage>(1120.0, 1000.0);
+    app.wait_for_within("id:atac-page >> id:station-macs3", LIMIT)
+        .unwrap();
+    app.hover("id:station-macs3").unwrap();
+    app.wait_for_within("text:MACS3 · 4 of 6 done · 1 running", LIMIT)
+        .unwrap();
+    app.press("id:station-macs3").unwrap();
+    app.wait_for_within(
+        "id:station-popup >> text:Finds the open regions (the peaks) of each sample and each group. 4 of 6 done, 1 running.",
+        LIMIT,
+    )
+    .unwrap();
+    assert!(has(&app, "id:station-row-4 >> text:K562"));
+    assert!(has(&app, "id:station-row-5 >> text:HepG2"));
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:station-popup", LIMIT).unwrap();
+    app.press("id:station-consensus").unwrap();
+    app.wait_for_within("id:station-row-0 >> text:The samples", LIMIT)
+        .unwrap();
+    assert!(has(&app, "id:station-row-1 >> text:The groups"));
+    assert!(has(&app, "id:station-popup >> text:Shared regions"));
 }

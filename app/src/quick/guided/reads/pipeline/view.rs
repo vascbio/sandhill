@@ -1547,7 +1547,9 @@ fn done(page: &PipelinePage, a: &PipelineActions, body: View) -> View {
         return body.child(muted("Reading the run…"));
     };
     if page.is_atac() {
-        return atac::handover(page, state, a, body).children(kept(page, a));
+        return atac::handover(page, state, a, body)
+            .children(show_the_map(state, a))
+            .children(kept(page, a));
     }
     let missing = words::missing(state);
     let counted = state.samples.len().saturating_sub(missing.len());

@@ -44,8 +44,12 @@ fn map() -> &'static MetroMap {
     &RNASEQ_MAP
 }
 
+fn table() -> &'static Table {
+    &RNASEQ
+}
+
 fn stops() -> Vec<&'static str> {
-    ROUTE
+    RNASEQ_ROUTE
         .iter()
         .filter(|(_, stop)| *stop)
         .map(|(id, _)| *id)
@@ -80,7 +84,10 @@ fn the_map_and_the_lists_are_of_the_pinned_commit() {
 #[test]
 fn every_step_the_pin_can_run_has_one_place() {
     let (_, names) = list(PIN_STEPS).unwrap();
-    let nowhere: Vec<&String> = names.iter().filter(|n| place(map(), n).is_none()).collect();
+    let nowhere: Vec<&String> = names
+        .iter()
+        .filter(|n| place(table(), n).is_none())
+        .collect();
     assert!(nowhere.is_empty(), "steps with no place: {nowhere:#?}");
     // A step nf-core's patterns put on several stations is placed on the
     // one this run stops at.
@@ -92,7 +99,7 @@ fn every_step_the_pin_can_run_has_one_place() {
             .map(|s| s.id.as_str())
             .collect();
         if candidates.len() > 1 {
-            let Some(Place::Station(id)) = place(map(), name) else {
+            let Some(Place::Station(id)) = place(table(), name) else {
                 panic!("{name}: no station");
             };
             assert!(stops().contains(&id), "{name} goes to {id}, not a stop");
@@ -104,29 +111,34 @@ fn every_step_the_pin_can_run_has_one_place() {
 fn every_rule_of_the_table_places_a_step_of_the_pin() {
     let (_, names) = list(PIN_STEPS).unwrap();
     let scope = &map().scope;
-    for (ending, _) in HELPERS {
+    for (ending, _) in RNASEQ.helpers {
         assert!(
             names.iter().any(|n| matches(scope, n, ending)),
             "no step of the pin ends with {ending}"
         );
     }
-    for (tail, _) in EXACT {
+    for (tail, _) in RNASEQ.exact {
         assert!(
             names.iter().any(|n| *n == format!("{scope}:{tail}")),
             "no step of the pin is {tail}"
         );
     }
-    for (segment, _) in UNDER {
+    for (segment, _) in RNASEQ.under {
         assert!(
             names.iter().any(|n| n.split(':').any(|s| s == *segment)),
             "no step of the pin runs in {segment}"
         );
     }
     // Every station a rule names is on the map.
-    for (_, id) in HELPERS.iter().chain(EXACT).chain(UNDER) {
+    for (_, id) in RNASEQ
+        .helpers
+        .iter()
+        .chain(RNASEQ.exact)
+        .chain(RNASEQ.under)
+    {
         assert!(map().stations.iter().any(|s| s.id == *id), "{id}");
     }
-    for (id, _) in ROUTE {
+    for (id, _) in RNASEQ_ROUTE {
         assert!(map().stations.iter().any(|s| s.id == *id), "{id}");
     }
 }
@@ -138,7 +150,7 @@ fn every_stop_of_the_route_has_steps_in_the_pin() {
         assert!(
             names
                 .iter()
-                .any(|n| place(map(), n) == Some(Place::Station(id))),
+                .any(|n| place(table(), n) == Some(Place::Station(id))),
             "{id} has no step of the pin"
         );
         // No pattern of a station the route stops at matches nothing.
@@ -165,7 +177,7 @@ fn the_real_runs_steps_fit_the_route() {
     let (_, pin) = list(PIN_STEPS).unwrap();
     for name in &names {
         assert!(pin.contains(name), "{name} is not a step of the pin");
-        match place(map(), name) {
+        match place(table(), name) {
             Some(Place::Reference) => {}
             Some(Place::Station(id)) => {
                 assert!(
@@ -184,7 +196,7 @@ fn the_real_runs_steps_fit_the_route() {
         assert!(
             names
                 .iter()
-                .any(|n| place(map(), n) == Some(Place::Station(id))),
+                .any(|n| place(table(), n) == Some(Place::Station(id))),
             "the route stops at {id}, but the real run had no step there"
         );
     }
@@ -238,7 +250,11 @@ fn fold_run(
     running: bool,
 ) -> sandhill_proto::PipelineMap {
     let names: Vec<String> = samples.iter().map(|s| s.name.clone()).collect();
-    stations(map(), &progress(tasks), samples, running, move |tag| {
+    let run = RunOf {
+        samples,
+        groups_pass: &[],
+    };
+    stations(table(), &progress(tasks), &run, running, move |tag| {
         names.iter().find(|n| *n == tag).cloned()
     })
 }
@@ -373,7 +389,11 @@ fn a_step_killed_by_stop_is_not_a_failure() {
     p.stage = PipelineStage::Stopped;
     crate::quick::reads::pipeline::events::stop_kills_are_not_failures(&mut p);
     let names: Vec<String> = samples.iter().map(|s| s.name.clone()).collect();
-    let m = stations(map(), &p, &samples, false, move |tag| {
+    let run = RunOf {
+        samples: &samples,
+        groups_pass: &[],
+    };
+    let m = stations(table(), &p, &run, false, move |tag| {
         names.iter().find(|n| *n == tag).cloned()
     });
     // B's step failed by itself (exit 1): still a failure; A's was killed.
@@ -505,7 +525,7 @@ fn the_route_matches_the_drawings_line() {
     assert_eq!(m.line, "star_salmon");
     assert_eq!(m.commit, PIN.commit);
     let listed: Vec<&str> = m.stations.iter().map(|s| s.id.as_str()).collect();
-    assert_eq!(listed.len(), ROUTE.len());
+    assert_eq!(listed.len(), RNASEQ_ROUTE.len());
 }
 
 // ---- The property test --------------------------------------------------
@@ -593,7 +613,7 @@ proptest! {
         }
         let known: Vec<Task> = tasks
             .iter()
-            .filter(|t| place(map(), &t.process).is_some())
+            .filter(|t| place(table(), &t.process).is_some())
             .cloned()
             .collect();
         let without = fold_run(&samples, known, running);
@@ -608,7 +628,7 @@ proptest! {
             let mut own_done: Vec<String> = tasks
                 .iter()
                 .filter(|t| matches!(t.state, TaskState::Completed | TaskState::Cached))
-                .filter(|t| place(map(), &t.process) == Some(Place::Station(s.id.as_str())))
+                .filter(|t| place(table(), &t.process) == Some(Place::Station(s.id.as_str())))
                 .filter(|t| drawn.steps.iter().any(|e| matches(&map().scope, &t.process, e)))
                 .map(|t| {
                     let tag = t.tag.clone().unwrap_or_default();
@@ -639,9 +659,12 @@ fn rows_of(
 ) -> sandhill_proto::PipelineStationDetail {
     let names: Vec<String> = samples.iter().map(|s| s.name.clone()).collect();
     station_rows(
-        map(),
+        table(),
         &progress(tasks),
-        samples,
+        &RunOf {
+            samples,
+            groups_pass: &[],
+        },
         running,
         id,
         RowsWith {
@@ -837,9 +860,10 @@ fn cat_fastqs_popup_lists_only_samples_with_lanes() {
 
 proptest! {
     /// For any mix of tasks: a station's popup agrees with its place on the
-    /// map. One row for each sample it counts; its done, reused, running
-    /// and failed rows are the map's counts; a waiting row has no time and
-    /// no Log.
+    /// map. One row for each sample it counts, and at a station of samples
+    /// one more for a step of the whole study there, which counts only
+    /// when it runs or fails; its done, reused, running and failed rows are
+    /// the map's counts; a waiting row has no time and no Log.
     #[test]
     fn a_popup_agrees_with_its_station(
         tasks in proptest::collection::vec(any_task(), 0..40),
@@ -855,12 +879,22 @@ proptest! {
         let m = fold_run(&samples, tasks.clone(), running);
         for s in &m.stations {
             let detail = rows_of(&samples, tasks.clone(), running, &s.id, 10);
+            // The report's mark is the study's too.
+            let study = RNASEQ.study.contains(&s.id.as_str()) || s.id == "report_final";
+            let unit = |r: &&sandhill_proto::PipelineStationRow| study || !r.sample.is_empty();
             let count = |f: &dyn Fn(Row) -> bool| {
                 detail.rows.iter().filter(|r| f(r.state)).count() as u32
             };
-            prop_assert_eq!(detail.rows.len() as u32, s.total, "{}", s.id);
-            prop_assert_eq!(count(&|r| matches!(r, Row::Done | Row::Reused)), s.done, "{}", s.id);
-            prop_assert_eq!(count(&|r| r == Row::Reused), s.reused, "{}", s.id);
+            let count_units = |f: &dyn Fn(Row) -> bool| {
+                detail.rows.iter().filter(unit).filter(|r| f(r.state)).count() as u32
+            };
+            prop_assert_eq!(detail.rows.iter().filter(unit).count() as u32, s.total, "{}", s.id);
+            prop_assert!(
+                detail.rows.iter().filter(|r| !unit(r)).count() <= 1,
+                "{}: one row for the study's steps at most", s.id
+            );
+            prop_assert_eq!(count_units(&|r| matches!(r, Row::Done | Row::Reused)), s.done, "{}", s.id);
+            prop_assert_eq!(count_units(&|r| r == Row::Reused), s.reused, "{}", s.id);
             prop_assert_eq!(
                 count(&|r| matches!(r, Row::Running | Row::TryingAgain)),
                 s.running,
@@ -936,7 +970,7 @@ fn the_rows_know_every_step_of_the_route_in_the_pin() {
     let unknown: Vec<&String> = names
         .iter()
         .filter(|n| !NOT_DEFAULT.iter().any(|x| n.ends_with(&format!(":{x}"))))
-        .filter(|n| match place(map(), n) {
+        .filter(|n| match place(table(), n) {
             Some(Place::Station(id)) => stops.contains(&id),
             Some(Place::Reference) => true,
             None => true,

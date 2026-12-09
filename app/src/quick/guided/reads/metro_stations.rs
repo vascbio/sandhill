@@ -252,12 +252,126 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("report", "The report", "MultiQC's report, a web page."),
 ];
 
-/// A station's name and what it does.
+/// The Bulk ATAC-seq map's stations (Sandhill's map of nf-core/atacseq,
+/// phase 3), looked up first on that map: some share an id with nf-core
+/// /rnaseq's and do a little more here (Picard merges each sample's files).
+const ATAC_WORDS: &[(&str, &str, &str)] = &[
+    (
+        "fastq_in",
+        "Your reads",
+        "The FASTQ files the run starts from, once nf-core has checked the sample sheet.",
+    ),
+    (
+        "fastqc",
+        "FastQC",
+        "Measures the reads' quality as they came from the sequencer.",
+    ),
+    ("bwa", "BWA", "Aligns each sample's reads to the genome."),
+    (
+        "bowtie2",
+        "Bowtie2",
+        "Aligns each sample's reads to the genome.",
+    ),
+    (
+        "chromap",
+        "Chromap",
+        "Aligns each sample's reads to the genome.",
+    ),
+    (
+        "picard",
+        "Picard",
+        "Joins each sample's files and marks reads that are copies of others.",
+    ),
+    (
+        "filtering",
+        "Filtering",
+        "Leaves out copied reads, reads on mitochondrial DNA or in problem regions, and badly placed pairs.",
+    ),
+    (
+        "merge_groups",
+        "Merge replicates",
+        "Joins each group's samples into one and marks copied reads again.",
+    ),
+    (
+        "picard_metrics",
+        "Picard metrics",
+        "Measures each sample's alignments: insert sizes and how reads were placed.",
+    ),
+    (
+        "preseq",
+        "Preseq",
+        "Estimates how many new fragments deeper sequencing would find.",
+    ),
+    (
+        "bigwig",
+        "bigWig tracks",
+        "Writes each sample's and each group's coverage as a track for a genome browser.",
+    ),
+    (
+        "deeptools",
+        "deepTools",
+        "Draws the coverage around genes and how evenly reads are spread.",
+    ),
+    (
+        "macs3",
+        "MACS3",
+        "Finds the open regions (the peaks) of each sample and each group.",
+    ),
+    ("homer", "HOMER", "Says which genes the peaks lie near."),
+    (
+        "ataqv",
+        "ataqv",
+        "Checks each sample's ATAC-seq quality: fragment sizes and signal at gene starts.",
+    ),
+    (
+        "consensus",
+        "Shared regions",
+        "Joins the peaks into the regions the samples share, and the groups'.",
+    ),
+    (
+        "featurecounts",
+        "featureCounts",
+        "Counts each sample's reads in the shared regions.",
+    ),
+    (
+        "deseq2",
+        "DESeq2",
+        "Checks how the samples group, from the counts in the shared regions.",
+    ),
+    (
+        "igv",
+        "IGV session",
+        "Writes a session that opens the tracks and peaks in IGV.",
+    ),
+    (
+        "multiqc",
+        "MultiQC",
+        "Gathers every quality measure into one report.",
+    ),
+    (
+        "report_final",
+        "The report",
+        "MultiQC's report, a web page.",
+    ),
+];
+
+/// A station's name and what it does on nf-core/rnaseq's map or the quick
+/// count's.
 pub(crate) fn words_of(id: &str) -> (&'static str, &'static str) {
     WORDS
         .iter()
         .find(|(i, ..)| *i == id)
         .map_or(("This step", ""), |(_, name, does)| (*name, *does))
+}
+
+/// A station's name and what it does on `data`'s map.
+pub(crate) fn words_in(data: &super::MapData, id: &str) -> (&'static str, &'static str) {
+    if std::ptr::eq(data, &*super::ATACSEQ)
+        && let Some((_, name, does)) = ATAC_WORDS.iter().find(|(i, ..)| *i == id)
+    {
+        return (name, does);
+    }
+    words_of(id)
 }
 
 /// Which map a popup belongs to.
@@ -286,14 +400,19 @@ pub(crate) struct MapUi {
 
 impl MapUi {
     pub(crate) fn new() -> Self {
+        // Every station of every map: the maps share some ids.
         let anchors: Anchors = [Where::Page, Where::Tab]
             .into_iter()
             .flat_map(|place| {
                 super::RNASEQ
                     .stations
                     .iter()
-                    .map(move |st| ((place, st.id.clone()), element_ref()))
+                    .chain(super::ATACSEQ.stations.iter())
+                    .map(move |st| (place, st.id.clone()))
             })
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .map(|key| (key, element_ref()))
             .collect();
         MapUi {
             popup: signal(None),
@@ -340,7 +459,7 @@ pub(crate) struct MapActs {
 
 /// The settled hover box's words: "STAR · 5 of 8 done · 2 running".
 pub(crate) fn hover_words(run: &MapRun, id: &str) -> String {
-    let (name, _) = words_of(id);
+    let (name, _) = words_in(run.data, id);
     let Some(st) = run.stations.iter().find(|s| s.id == id) else {
         return format!("{name} · not in this run");
     };
@@ -465,13 +584,19 @@ fn card(
     log: &Rc<dyn Fn(String)>,
 ) -> View {
     let p = palette();
-    let (name, does) = words_of(id);
+    let (name, does) = run.map_or_else(|| words_of(id), |r| words_in(r.data, id));
     let station = run.and_then(|r| r.stations.iter().find(|s| s.id == id));
     let skipped = station.is_none_or(|s| s.state == State::NotInRun);
     let count = station
         .filter(|s| s.total > 1 && !skipped)
         .map(|s| {
-            let mut c = format!(" {} of {} samples done", s.done, s.total);
+            // A run with the groups' line counts groups beside samples.
+            let what = if run.is_some_and(|r| r.lines.len() > 1) {
+                ""
+            } else {
+                " samples"
+            };
+            let mut c = format!(" {} of {}{what} done", s.done, s.total);
             if s.running > 0 {
                 c.push_str(&format!(", {} running", s.running));
             }
@@ -516,8 +641,10 @@ fn card(
         Some(Err(why)) => card.child(note(&why)),
         Some(Ok(detail)) => {
             let gone = detail.logs_gone;
+            // Beside the groups' row the study's is the samples'.
+            let with_groups = detail.rows.iter().any(|r| r.sample == THE_GROUPS);
             for (ix, row) in detail.rows.iter().enumerate() {
-                card = card.child(sample_row(ix, row, log));
+                card = card.child(sample_row(ix, row, log, with_groups));
             }
             if gone {
                 card = card.child(note("The steps' logs went with the work folder."));
@@ -540,7 +667,15 @@ pub(crate) fn row_words(state: Row) -> &'static str {
     }
 }
 
-fn sample_row(ix: usize, row: &PipelineStationRow, log: &Rc<dyn Fn(String)>) -> View {
+/// The daemon's name for a study station's row of the merged groups.
+const THE_GROUPS: &str = "The groups";
+
+fn sample_row(
+    ix: usize,
+    row: &PipelineStationRow,
+    log: &Rc<dyn Fn(String)>,
+    with_groups: bool,
+) -> View {
     let p = palette();
     let small = move || px(look::small());
     let words = row_words(row.state);
@@ -571,7 +706,9 @@ fn sample_row(ix: usize, row: &PipelineStationRow, log: &Rc<dyn Fn(String)>) -> 
         .min_h(move || px(look::row()))
         .test_id(&format!("station-row-{ix}"))
         .child(
-            text(if row.sample.is_empty() {
+            text(if row.sample.is_empty() && with_groups {
+                "The samples".to_owned()
+            } else if row.sample.is_empty() {
                 "The study".to_owned()
             } else {
                 row.sample.clone()

@@ -41,6 +41,46 @@ pub(crate) struct MapStation {
     pub steps: Vec<String>,
 }
 
+/// A pipeline's map and Sandhill's table for it: the lines a default run
+/// takes and their stations, the stations of the whole study, and where
+/// the steps the map doesn't picture go.
+pub(crate) struct Table {
+    pub map: &'static LazyLock<MetroMap>,
+    /// The lines a default run takes, the samples' first.
+    pub lines: &'static [Line],
+    /// Stations with one task for the whole study, not one per sample.
+    pub study: &'static [&'static str],
+    /// A step's place, exactly as written after the scope.
+    pub exact: &'static [(&'static str, &'static str)],
+    /// Helper steps beside a pictured tool, by ending: each joins the
+    /// station it serves (Q1094).
+    pub helpers: &'static [(&'static str, &'static str)],
+    /// Sorting, indexing and counting after a tool join that tool's
+    /// station, by the subworkflow they run in.
+    pub under: &'static [(&'static str, &'static str)],
+    /// Reference preparation: no station; the setting-up lines say it
+    /// (Q1094).
+    pub reference: &'static [&'static str],
+    /// The report's file mark and the MultiQC station it follows.
+    pub report: Option<(&'static str, &'static str)>,
+    /// The station that joins a sample's files from several lanes: a stop
+    /// only when a sample has more than one (cat FASTQ, Q1121).
+    pub joins_lanes: Option<&'static str>,
+    /// The steps of a group (its replicates merged), by the start of a part
+    /// of their name: their units are the groups.
+    pub group_steps: &'static [&'static str],
+}
+
+/// A line a default run takes: its stations in order, stopped at (true)
+/// or passed because the run's settings skip them.
+pub(crate) struct Line {
+    pub id: &'static str,
+    pub route: &'static [(&'static str, bool)],
+    /// Each group's line, its replicates merged: taken only when a group
+    /// has more than one sample.
+    pub groups: bool,
+}
+
 /// nf-core/rnaseq 3.28.0's map, pinned with the release.
 pub(crate) static RNASEQ_MAP: LazyLock<MetroMap> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
@@ -49,17 +89,94 @@ pub(crate) static RNASEQ_MAP: LazyLock<MetroMap> = LazyLock::new(|| {
     .expect("the map file reads")
 });
 
-/// The line a default run takes: STAR then Salmon.
-pub(crate) const LINE: &str = "star_salmon";
+/// nf-core/rnaseq: STAR then Salmon.
+pub(crate) static RNASEQ: Table = Table {
+    map: &RNASEQ_MAP,
+    lines: &[Line {
+        id: "star_salmon",
+        route: RNASEQ_ROUTE,
+        groups: false,
+    }],
+    study: &[
+        "tximport_ga",
+        "summarized_exp_ga",
+        "deseq2_pca",
+        "multiqc_final",
+        "tximport_pa",
+        "summarized_exp_pa",
+        "multiqc_quant",
+        "multiqc_bowtie2",
+    ],
+    exact: &[
+        // Indexes BAM files given as input: it stands in for alignment.
+        ("SAMTOOLS_INDEX", "star"),
+    ],
+    helpers: &[
+        // The file check lights the FASTQ mark at the line's start.
+        ("FQ_LINT", "fastq_in"),
+        ("FQ_LINT_AFTER_TRIMMING", "trimgalore"),
+        ("FQ_LINT_AFTER_BBSPLIT", "bbsplit"),
+        ("FQ_LINT_AFTER_RIBO_REMOVAL", "fastqc_filtered"),
+        // The small sample taken to tell the strandedness.
+        (
+            "FASTQ_SUBSAMPLE_FQ_SALMON:FQ_SUBSAMPLE",
+            "infer_strandedness",
+        ),
+        (
+            "FASTQ_SUBSAMPLE_FQ_SALMON:SALMON_INDEX",
+            "infer_strandedness",
+        ),
+        ("FASTQ_REMOVE_RRNA:SORTMERNA_INDEX", "sortmerna"),
+        ("FASTQ_REMOVE_RRNA:BOWTIE2_BUILD", "bowtie2_rrna"),
+        ("FASTQ_REMOVE_RRNA:SAMTOOLS_FASTQ_BOWTIE2", "bowtie2_rrna"),
+        ("FASTQ_REMOVE_RRNA:SAMTOOLS_VIEW_BOWTIE2", "bowtie2_rrna"),
+        ("FASTQ_REMOVE_RRNA:SEQKIT_REPLACE", "bowtie2_rrna"),
+        ("FASTQ_REMOVE_RRNA:SEQKIT_REPLACE_U2T", "bowtie2_rrna"),
+        ("FASTQ_REMOVE_RRNA:SEQKIT_STATS", "ribodetector"),
+        ("BAM_QC_RNASEQ:SAMTOOLS_SORT_QUALIMAP", "qualimap"),
+        ("BAM_QC_RNASEQ:CUSTOM_MULTIQCCUSTOMBIOTYPE", "featurecounts"),
+        ("UCSC_BEDCLIP", "bedgraph"),
+        (
+            "QUANTIFY_BAM_SALMON:QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT:CUSTOM_TX2GENE",
+            "tximport_ga",
+        ),
+        (
+            "QUANTIFY_RSEM:QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT:CUSTOM_TX2GENE",
+            "tximport_ga",
+        ),
+        (
+            "QUANTIFY_PSEUDO_ALIGNMENT:QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT:CUSTOM_TX2GENE",
+            "tximport_pa",
+        ),
+        ("QUANTIFY_RSEM:CUSTOM_RSEMMERGECOUNTS", "rsem"),
+        ("BRACKEN", "kraken2"),
+        // RustQC stands in for RSeQC and its neighbours when asked for.
+        ("RUSTQC", "rseqc"),
+        // Fails the run at its end for samples that failed a chosen check.
+        ("SAMPLE_CHECK_FAILED", "multiqc_final"),
+    ],
+    under: &[
+        ("ALIGN_STAR", "star"),
+        ("FASTQ_ALIGN_HISAT2", "hisat2_align"),
+        ("ALIGN_BOWTIE2", "bowtie2_align"),
+        ("BAM_DEDUP_UMI", "umi_tools_dedup"),
+        ("BAM_MARKDUPLICATES_PICARD", "picard"),
+        ("BAM_STRINGTIE_MERGE", "stringtie"),
+    ],
+    reference: &["PREPARE_GENOME_REFERENCES", "PREPARE_GENOME_INDICES"],
+    report: Some(("report_final", "multiqc_final")),
+    joins_lanes: Some("cat_fastq"),
+    group_steps: &[],
+};
 
-/// The default run's stations on that line, in order: stopped at (true),
-/// or passed because nf-core's defaults skip them (read in the release's
-/// `nextflow.config`: `with_umi = false`, `trimmer = 'trimgalore'`,
-/// `skip_bbsplit = true`, `remove_ribo_rna = false`, `skip_preseq = true`,
-/// `contaminant_screening = null`). Where the line splits around skipped
-/// stations one branch is taken (RiboDetector's, Kraken2's). cat FASTQ is
-/// decided by the sample sheet ([`route`]).
-pub(crate) const ROUTE: &[(&str, bool)] = &[
+/// The default run's stations on nf-core/rnaseq's STAR and Salmon line, in
+/// order: stopped at (true), or passed because nf-core's defaults skip them
+/// (read in the release's `nextflow.config`: `with_umi = false`, `trimmer =
+/// 'trimgalore'`, `skip_bbsplit = true`, `remove_ribo_rna = false`,
+/// `skip_preseq = true`, `contaminant_screening = null`). Where the line
+/// splits around skipped stations one branch is taken (RiboDetector's,
+/// Kraken2's). cat FASTQ is decided by the sample sheet ([`route`]).
+pub(crate) const RNASEQ_ROUTE: &[(&str, bool)] = &[
     ("fastq_in", true),
     ("cat_fastq", true),
     ("fastqc_raw", true),
@@ -90,84 +207,126 @@ pub(crate) const ROUTE: &[(&str, bool)] = &[
     ("report_final", true),
 ];
 
-/// Stations with one task for the whole study, not one per sample.
-const STUDY: &[&str] = &[
-    "tximport_ga",
-    "summarized_exp_ga",
-    "deseq2_pca",
-    "multiqc_final",
-    "tximport_pa",
-    "summarized_exp_pa",
-    "multiqc_quant",
-    "multiqc_bowtie2",
+/// nf-core/atacseq 2.2.0dev's map: Sandhill's own, laid out by nf-metro
+/// (`tools/metro-map/nf-core-atacseq/`; phase 3), as nf-core ships none.
+pub(crate) static ATACSEQ_MAP: LazyLock<MetroMap> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../assets/quick/metro/nf-core-atacseq.json"
+    ))
+    .expect("the map file reads")
+});
+
+/// nf-core/atacseq with nf-core's defaults and narrow peaks: BWA, then each
+/// sample's peaks, and each group's once its replicates are merged.
+pub(crate) static ATACSEQ: Table = Table {
+    map: &ATACSEQ_MAP,
+    lines: &[
+        Line {
+            id: "samples",
+            route: ATACSEQ_SAMPLES,
+            groups: false,
+        },
+        Line {
+            id: "groups",
+            route: ATACSEQ_GROUPS,
+            groups: true,
+        },
+    ],
+    // The FASTQ mark lights when nf-core has checked the sample sheet, once
+    // for the study.
+    study: &[
+        "fastq_in",
+        "consensus",
+        "featurecounts",
+        "deseq2",
+        "igv",
+        "multiqc",
+    ],
+    exact: &[],
+    helpers: &[
+        // The sample sheet's check lights the FASTQ mark.
+        ("INPUT_CHECK:SAMPLESHEET_CHECK", "fastq_in"),
+        // Each sample's peaks: their share of reads, count and plots.
+        ("FRIP_SCORE", "macs3"),
+        ("MULTIQC_CUSTOM_PEAKS", "macs3"),
+        ("PLOT_MACS3_QC", "macs3"),
+        ("PLOT_HOMER_ANNOTATEPEAKS", "homer"),
+        // The shared regions' own annotation.
+        (
+            "MERGED_LIBRARY_CONSENSUS_PEAKS:HOMER_ANNOTATEPEAKS",
+            "consensus",
+        ),
+        (
+            "MERGED_REPLICATE_CONSENSUS_PEAKS:HOMER_ANNOTATEPEAKS",
+            "consensus",
+        ),
+        // ataqv's report for all the samples.
+        ("MERGED_LIBRARY_ATAQV_MKARV", "ataqv"),
+    ],
+    under: &[
+        ("FASTQ_FASTQC_UMITOOLS_TRIMGALORE", "trimgalore"),
+        ("FASTQ_ALIGN_BWA", "bwa"),
+        ("FASTQ_ALIGN_BOWTIE2", "bowtie2"),
+        ("FASTQ_ALIGN_CHROMAP", "chromap"),
+        ("ALIGN_STAR", "star"),
+        ("MERGED_LIBRARY_MARKDUPLICATES_PICARD", "picard"),
+        ("MERGED_LIBRARY_FILTER_BAM", "filtering"),
+        ("MERGED_LIBRARY_BAM_SHIFT_READS", "filtering"),
+        ("MERGED_REPLICATE_MARKDUPLICATES_PICARD", "merge_groups"),
+        ("MERGED_REPLICATE_BAM_SHIFT_READS", "merge_groups"),
+        ("MERGED_LIBRARY_BAM_TO_BIGWIG", "bigwig"),
+        ("MERGED_REPLICATE_BAM_TO_BIGWIG", "bigwig"),
+        ("MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS", "deeptools"),
+        ("MERGED_LIBRARY_CALL_ANNOTATE_PEAKS", "macs3"),
+        ("MERGED_REPLICATE_CALL_ANNOTATE_PEAKS", "macs3"),
+        ("MERGED_LIBRARY_CONSENSUS_PEAKS", "consensus"),
+        ("MERGED_REPLICATE_CONSENSUS_PEAKS", "consensus"),
+    ],
+    reference: &["PREPARE_GENOME"],
+    report: Some(("report_final", "multiqc")),
+    joins_lanes: None,
+    group_steps: &["MERGED_REPLICATE_", "PICARD_MERGESAMFILES_REPLICATE"],
+};
+
+/// The samples' line on nf-core/atacseq's defaults (read in the release's
+/// `nextflow.config`: `aligner = 'bwa'`, `skip_preseq = true`,
+/// `shift_reads = false`, every other step on).
+pub(crate) const ATACSEQ_SAMPLES: &[(&str, bool)] = &[
+    ("fastq_in", true),
+    ("fastqc", true),
+    ("trimgalore", true),
+    ("bwa", true),
+    ("picard", true),
+    ("filtering", true),
+    ("picard_metrics", true),
+    ("preseq", false),
+    ("bigwig", true),
+    ("deeptools", true),
+    ("macs3", true),
+    ("homer", true),
+    ("ataqv", true),
+    ("consensus", true),
+    ("featurecounts", true),
+    ("deseq2", true),
+    ("igv", true),
+    ("multiqc", true),
+    ("report_final", true),
 ];
 
-/// A step's place, exactly as written after the scope.
-const EXACT: &[(&str, &str)] = &[
-    // Indexes BAM files given as input: it stands in for alignment.
-    ("SAMTOOLS_INDEX", "star"),
+/// The groups' line (`skip_merge_replicates = false`): nf-core merges the
+/// replicates of each group that has more than one, then makes the group's
+/// track and peaks; it passes Filtering, where it starts, and deepTools.
+pub(crate) const ATACSEQ_GROUPS: &[(&str, bool)] = &[
+    ("filtering", false),
+    ("merge_groups", true),
+    ("bigwig", true),
+    ("deeptools", false),
+    ("macs3", true),
+    ("homer", true),
+    ("consensus", true),
+    ("featurecounts", true),
+    ("deseq2", true),
 ];
-
-/// Helper steps beside a pictured tool, by ending: each joins the station
-/// it serves (Q1094).
-const HELPERS: &[(&str, &str)] = &[
-    // The file check lights the FASTQ mark at the line's start.
-    ("FQ_LINT", "fastq_in"),
-    ("FQ_LINT_AFTER_TRIMMING", "trimgalore"),
-    ("FQ_LINT_AFTER_BBSPLIT", "bbsplit"),
-    ("FQ_LINT_AFTER_RIBO_REMOVAL", "fastqc_filtered"),
-    // The small sample taken to tell the strandedness.
-    (
-        "FASTQ_SUBSAMPLE_FQ_SALMON:FQ_SUBSAMPLE",
-        "infer_strandedness",
-    ),
-    (
-        "FASTQ_SUBSAMPLE_FQ_SALMON:SALMON_INDEX",
-        "infer_strandedness",
-    ),
-    ("FASTQ_REMOVE_RRNA:SORTMERNA_INDEX", "sortmerna"),
-    ("FASTQ_REMOVE_RRNA:BOWTIE2_BUILD", "bowtie2_rrna"),
-    ("FASTQ_REMOVE_RRNA:SAMTOOLS_FASTQ_BOWTIE2", "bowtie2_rrna"),
-    ("FASTQ_REMOVE_RRNA:SAMTOOLS_VIEW_BOWTIE2", "bowtie2_rrna"),
-    ("FASTQ_REMOVE_RRNA:SEQKIT_REPLACE", "bowtie2_rrna"),
-    ("FASTQ_REMOVE_RRNA:SEQKIT_REPLACE_U2T", "bowtie2_rrna"),
-    ("FASTQ_REMOVE_RRNA:SEQKIT_STATS", "ribodetector"),
-    ("BAM_QC_RNASEQ:SAMTOOLS_SORT_QUALIMAP", "qualimap"),
-    ("BAM_QC_RNASEQ:CUSTOM_MULTIQCCUSTOMBIOTYPE", "featurecounts"),
-    ("UCSC_BEDCLIP", "bedgraph"),
-    (
-        "QUANTIFY_BAM_SALMON:QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT:CUSTOM_TX2GENE",
-        "tximport_ga",
-    ),
-    (
-        "QUANTIFY_RSEM:QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT:CUSTOM_TX2GENE",
-        "tximport_ga",
-    ),
-    (
-        "QUANTIFY_PSEUDO_ALIGNMENT:QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT:CUSTOM_TX2GENE",
-        "tximport_pa",
-    ),
-    ("QUANTIFY_RSEM:CUSTOM_RSEMMERGECOUNTS", "rsem"),
-    ("BRACKEN", "kraken2"),
-    // RustQC stands in for RSeQC and its neighbours when asked for.
-    ("RUSTQC", "rseqc"),
-    // Fails the run at its end for samples that failed a chosen check.
-    ("SAMPLE_CHECK_FAILED", "multiqc_final"),
-];
-
-/// Sorting, indexing and counting after a tool join that tool's station,
-/// by the subworkflow they run in.
-const UNDER: &[(&str, &str)] = &[
-    ("ALIGN_STAR", "star"),
-    ("FASTQ_ALIGN_HISAT2", "hisat2_align"),
-    ("ALIGN_BOWTIE2", "bowtie2_align"),
-    ("BAM_DEDUP_UMI", "umi_tools_dedup"),
-    ("BAM_MARKDUPLICATES_PICARD", "picard"),
-    ("BAM_STRINGTIE_MERGE", "stringtie"),
-];
-
-/// Reference preparation: no station; the setting-up lines say it (Q1094).
-const REFERENCE: &[&str] = &["PREPARE_GENOME_REFERENCES", "PREPARE_GENOME_INDICES"];
 
 /// Where a step goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,10 +348,19 @@ pub(crate) fn matches(scope: &str, name: &str, ending: &str) -> bool {
     head.starts_with(&scope) || head.contains(&format!(":{scope}"))
 }
 
-/// Where a step of the run goes on `map`, or nowhere.
-pub(crate) fn place<'a>(map: &'a MetroMap, name: &str) -> Option<Place<'a>> {
+/// A default run stops at `id` on one of the table's lines.
+fn stops(table: &Table, id: &str) -> bool {
+    table
+        .lines
+        .iter()
+        .any(|l| l.route.iter().any(|(r, stop)| *stop && *r == id))
+}
+
+/// Where a step of the run goes on `table`'s map, or nowhere.
+pub(crate) fn place<'a>(table: &'a Table, name: &str) -> Option<Place<'a>> {
+    let map: &'a MetroMap = table.map;
     let segments: Vec<&str> = name.split(':').collect();
-    if segments.iter().any(|s| REFERENCE.contains(s)) {
+    if segments.iter().any(|s| table.reference.contains(s)) {
         return Some(Place::Reference);
     }
     let station = |id: &str| {
@@ -205,10 +373,15 @@ pub(crate) fn place<'a>(map: &'a MetroMap, name: &str) -> Option<Place<'a>> {
         .to_ascii_uppercase()
         .strip_prefix(&format!("{}:", map.scope.to_ascii_uppercase()))
         .map(str::to_owned);
-    if let Some((_, id)) = EXACT.iter().find(|(t, _)| tail.as_deref() == Some(*t)) {
+    if let Some((_, id)) = table
+        .exact
+        .iter()
+        .find(|(t, _)| tail.as_deref() == Some(*t))
+    {
         return station(id);
     }
-    if let Some((_, id)) = HELPERS
+    if let Some((_, id)) = table
+        .helpers
         .iter()
         .find(|(ending, _)| matches(&map.scope, name, ending))
     {
@@ -221,42 +394,92 @@ pub(crate) fn place<'a>(map: &'a MetroMap, name: &str) -> Option<Place<'a>> {
         .collect();
     // A step on several stations (MultiQC, drawn once for each family of
     // lines) goes to the one this run stops at.
-    if let Some(s) = found
-        .iter()
-        .find(|s| ROUTE.iter().any(|(id, stop)| *stop && *id == s.id))
-        .or(found.first())
-    {
+    if let Some(s) = found.iter().find(|s| stops(table, &s.id)).or(found.first()) {
         return Some(Place::Station(s.id.as_str()));
     }
-    UNDER
+    table
+        .under
         .iter()
         .find(|(segment, _)| segments.contains(segment))
         .and_then(|(_, id)| station(id))
 }
 
-/// Each station's part in this run: stopped at or passed on the default
-/// line, else another line's. cat FASTQ is a stop only when a sample has
-/// more than one file for a read, as Sandhill's own sheet says (Q1121).
-pub(crate) fn route<'a>(map: &'a MetroMap, samples: &[SheetSample]) -> Vec<(&'a str, Route)> {
+/// What a map is made for: the run's active samples, and the stations its
+/// settings make the groups' line pass (bigWig tracks after Continue
+/// without the groups' tracks).
+pub(crate) struct RunOf<'a> {
+    pub samples: &'a [SheetSample],
+    pub groups_pass: &'a [&'a str],
+}
+
+/// The groups of a run that have more than one sample, in the sheet's
+/// order: nf-core's name for each (its sample sheet's sample column), and
+/// the group's own name. nf-core merges these groups' replicates.
+pub(crate) fn merged_groups(samples: &[SheetSample]) -> Vec<(String, String)> {
+    let mut seen: Vec<(String, String, usize)> = Vec::new();
+    for row in samples.iter().filter_map(|s| s.atac.as_ref()) {
+        match seen.iter_mut().find(|g| g.0 == row.pipeline_group) {
+            Some(g) => g.2 += 1,
+            None => seen.push((row.pipeline_group.clone(), row.assignment.group.clone(), 1)),
+        }
+    }
+    seen.into_iter()
+        .filter(|g| g.2 > 1)
+        .map(|(id, name, _)| (id, name))
+        .collect()
+}
+
+/// The table's lines this run takes: the groups' only when nf-core merges
+/// a group's replicates.
+fn taken<'a>(table: &'a Table, groups: &[(String, String)]) -> Vec<&'a Line> {
+    table
+        .lines
+        .iter()
+        .filter(|l| !l.groups || !groups.is_empty())
+        .collect()
+}
+
+/// Each station's part in this run: stopped at or passed on a line it
+/// takes, else another line's. The station that joins lanes is a stop only
+/// when a sample has more than one file for a read, as Sandhill's own sheet
+/// says (Q1121).
+pub(crate) fn route<'a>(table: &'a Table, samples: &[SheetSample]) -> Vec<(&'a str, Route)> {
     let joins = samples.iter().any(|s| s.lanes.len() > 1);
-    map.stations
+    let lines = taken(table, &merged_groups(samples));
+    table
+        .map
+        .stations
         .iter()
         .map(|s| {
             let id = s.id.as_str();
-            let part = match ROUTE.iter().find(|(r, _)| *r == id) {
-                Some(("cat_fastq", _)) if !joins => Route::Pass,
-                Some((_, true)) => Route::Stop,
-                Some((_, false)) => Route::Pass,
-                None => Route::Off,
+            let on: Vec<bool> = lines
+                .iter()
+                .filter_map(|l| {
+                    l.route
+                        .iter()
+                        .find(|(r, _)| *r == id)
+                        .map(|(_, stop)| *stop)
+                })
+                .collect();
+            let part = if on.contains(&true) {
+                if table.joins_lanes == Some(id) && !joins {
+                    Route::Pass
+                } else {
+                    Route::Stop
+                }
+            } else if on.is_empty() {
+                Route::Off
+            } else {
+                Route::Pass
             };
             (id, part)
         })
         .collect()
 }
 
-/// A station's tasks by sample ("" for the study's), each with whether it
-/// is the station's own pictured step.
-type Units<'a> = BTreeMap<String, Vec<(&'a Task, bool)>>;
+/// A station's tasks by unit (a sample, a group, or "" for the study's),
+/// each with whether it is the station's own pictured step.
+type ByUnit<'a> = BTreeMap<String, Vec<(&'a Task, bool)>>;
 
 fn finished(task: &Task) -> bool {
     matches!(task.state, TaskState::Completed | TaskState::Cached)
@@ -266,49 +489,89 @@ fn failed_for_good(task: &Task) -> bool {
     task.state == TaskState::Failed && !task.retried
 }
 
+/// The unit of a study station's steps run for the merged groups, beside
+/// the study's own (""): nf-core/atacseq makes the shared regions, their
+/// counts and DESeq2's check once for the samples and once for the groups.
+pub(crate) const THE_GROUPS: &str = "The groups";
+
+/// Who a task at station `id` ran for: the group its tag names, for a
+/// group's step (or, at a study station, the groups together); else the
+/// sample (`sample_for_tag`); else "" (the study).
+fn unit_of(
+    table: &Table,
+    id: &str,
+    task: &Task,
+    sample_for_tag: &impl Fn(&str) -> Option<String>,
+    groups: &[(String, String)],
+) -> String {
+    let tag = task.tag.as_deref().map(str::trim);
+    let group_step = task
+        .process
+        .split(':')
+        .any(|part| table.group_steps.iter().any(|g| part.starts_with(g)));
+    if group_step {
+        if table.study.contains(&id) {
+            return THE_GROUPS.to_owned();
+        }
+        return tag
+            .and_then(|t| groups.iter().find(|(gid, _)| gid == t))
+            .map(|(_, name)| name.clone())
+            .unwrap_or_default();
+    }
+    tag.and_then(sample_for_tag).unwrap_or_default()
+}
+
 /// The stations of a run, from its tasks: `samples` are the run's active
 /// samples, `sample_for_tag` names the sample a task's tag belongs to.
 pub(crate) fn stations(
-    map: &MetroMap,
+    table: &Table,
     progress: &Progress,
-    samples: &[SheetSample],
+    run: &RunOf,
     running: bool,
     sample_for_tag: impl Fn(&str) -> Option<String>,
 ) -> PipelineMap {
-    let (mut at, unplaced) = group(map, progress, running, &sample_for_tag);
+    let map: &MetroMap = table.map;
+    let samples = run.samples;
+    let groups = merged_groups(samples);
+    let (mut at, unplaced) = group(table, progress, running, &sample_for_tag, &groups);
     let mut out = Vec::new();
     let mut multiqc = None;
-    for (id, part) in route(map, samples) {
+    for (id, part) in route(table, samples) {
         let units = at.remove(id).unwrap_or_default();
         if part == Route::Off && units.is_empty() {
             continue;
         }
-        // The sheet's samples, and any other one a step here ran for.
-        let total = total(id, samples, &units);
+        let study = table.study.contains(&id);
+        // The units it serves, and any other one a step here ran for.
+        let total = total(table, id, run, &groups, &units);
         let pictured = map
             .stations
             .iter()
             .any(|s| s.id == id && !s.steps.is_empty());
-        let mut station = fold(id, part, total, &units, running, pictured);
-        if id == "multiqc_final" {
-            multiqc = Some(station.state);
-        }
-        if id == "report_final" {
-            // The report is MultiQC's: the mark is done when MultiQC is.
-            station.total = 1;
-            if let Some(state) = multiqc {
-                station.state = report_state(state);
-                station.done = u32::from(station.state != State::Waiting);
-                station.reused = u32::from(station.state == State::Reused);
+        let mut station = fold(id, part, total, &units, running, pictured, study);
+        if let Some((report, of)) = table.report {
+            if id == of {
+                multiqc = Some(station.state);
+            }
+            if id == report {
+                // The report is MultiQC's: the mark is done when MultiQC is.
+                station.total = 1;
+                if let Some(state) = multiqc {
+                    station.state = report_state(state);
+                    station.done = u32::from(station.state != State::Waiting);
+                    station.reused = u32::from(station.state == State::Reused);
+                }
             }
         }
         out.push(station);
     }
+    let lines = taken(table, &groups);
     PipelineMap {
         pipeline: map.pipeline.clone(),
         release: map.release.clone(),
         commit: map.commit.clone(),
-        line: LINE.into(),
+        line: lines.first().map(|l| l.id).unwrap_or_default().into(),
+        more_lines: lines.iter().skip(1).map(|l| l.id.to_owned()).collect(),
         stations: out,
         unplaced: unplaced
             .into_iter()
@@ -317,28 +580,26 @@ pub(crate) fn stations(
     }
 }
 
-/// The run's tasks by station and sample ("" for the study's), each with
-/// whether it is the station's own pictured step (one of its patterns),
-/// not a helper beside it; and the steps with no place.
+/// The run's tasks by station and unit, each with whether it is the
+/// station's own pictured step (one of its patterns), not a helper beside
+/// it; and the steps with no place.
 fn group<'a>(
-    map: &'a MetroMap,
+    table: &'a Table,
     progress: &'a Progress,
     running: bool,
     sample_for_tag: &impl Fn(&str) -> Option<String>,
+    groups: &[(String, String)],
 ) -> (
-    BTreeMap<&'a str, Units<'a>>,
+    BTreeMap<&'a str, ByUnit<'a>>,
     BTreeMap<String, PipelineStepState>,
 ) {
-    let mut at: BTreeMap<&str, Units> = BTreeMap::new();
+    let map: &'a MetroMap = table.map;
+    let mut at: BTreeMap<&str, ByUnit> = BTreeMap::new();
     let mut unplaced: BTreeMap<String, PipelineStepState> = BTreeMap::new();
     for task in progress.tasks.values() {
-        match place(map, &task.process) {
+        match place(table, &task.process) {
             Some(Place::Station(id)) => {
-                let unit = task
-                    .tag
-                    .as_deref()
-                    .and_then(sample_for_tag)
-                    .unwrap_or_default();
+                let unit = unit_of(table, id, task, sample_for_tag, groups);
                 let own = map.stations.iter().find(|s| s.id == id).is_some_and(|s| {
                     s.steps
                         .iter()
@@ -376,14 +637,15 @@ pub(crate) struct RowsWith<T, L> {
 }
 
 /// One station's samples for its popup (`docs/design/metro-map-plan.md`,
-/// phase 2): each sample's state there, how long its steps there took or
-/// have run (`now`, Unix seconds), and the log of its step there
-/// (`log_of`, the file Show the Step's Log opens) while the work folder
-/// holds it.
+/// phase 2): each sample's (or group's) state there, how long its steps
+/// there took or have run (`now`, Unix seconds), and the log of its step
+/// there (`log_of`, the file Show the Step's Log opens) while the work
+/// folder holds it. At a station of samples, a step of the whole study
+/// (a plot of every sample's peaks) has a row of its own after theirs.
 pub(crate) fn station_rows(
-    map: &MetroMap,
+    table: &Table,
     progress: &Progress,
-    samples: &[SheetSample],
+    run: &RunOf,
     running: bool,
     id: &str,
     with: RowsWith<impl Fn(&str) -> Option<String>, impl Fn(&Task) -> Option<String>>,
@@ -393,23 +655,20 @@ pub(crate) fn station_rows(
         log_of,
         now,
     } = with;
-    let (mut at, _) = group(map, progress, running, &sample_for_tag);
-    if id == "report_final" {
-        // The report is MultiQC's: done when MultiQC is, with its log.
-        let units = at.remove("multiqc_final").unwrap_or_default();
-        let pictured = map
-            .stations
+    let map: &MetroMap = table.map;
+    let groups = merged_groups(run.samples);
+    let (mut at, _) = group(table, progress, running, &sample_for_tag, &groups);
+    let pictured_at = |id: &str| {
+        map.stations
             .iter()
-            .any(|s| s.id == "multiqc_final" && !s.steps.is_empty());
-        let total = total("multiqc_final", samples, &units);
-        let multiqc = fold(
-            "multiqc_final",
-            Route::Stop,
-            total,
-            &units,
-            running,
-            pictured,
-        );
+            .any(|s| s.id == id && !s.steps.is_empty())
+    };
+    if let Some((report, of)) = table.report.filter(|(report, _)| *report == id) {
+        // The report is MultiQC's: done when MultiQC is, with its log.
+        let units = at.remove(of).unwrap_or_default();
+        let pictured = pictured_at(of);
+        let total = total(table, of, run, &groups, &units);
+        let multiqc = fold(of, Route::Stop, total, &units, running, pictured, true);
         let seen = units.get("").map(Vec::as_slice).unwrap_or_default();
         let mut row = row(String::new(), seen, pictured, running, now, &log_of);
         row.state = match report_state(multiqc.state) {
@@ -421,17 +680,15 @@ pub(crate) fn station_rows(
             (row.seconds, row.log) = (None, None);
         }
         return PipelineStationDetail {
-            id: id.to_owned(),
+            id: report.to_owned(),
             rows: vec![row],
             logs_gone: progress.work_deleted,
         };
     }
     let mut units = at.remove(id).unwrap_or_default();
-    let pictured = map
-        .stations
-        .iter()
-        .any(|s| s.id == id && !s.steps.is_empty());
-    let names = expected(id, samples);
+    let pictured = pictured_at(id);
+    let study = table.study.contains(&id);
+    let names = expected(table, id, run, &groups);
     let mut rows: Vec<PipelineStationRow> = names
         .into_iter()
         .map(|name| {
@@ -439,9 +696,14 @@ pub(crate) fn station_rows(
             row(name, &seen, pictured, running, now, &log_of)
         })
         .collect();
-    // A step that ran for a sample the sheet didn't foresee.
+    // A step that ran for a sample the sheet didn't foresee; then, at a
+    // station of samples, the study's own step.
+    let of_study = (!study).then(|| units.remove("")).flatten();
     for (name, seen) in units {
         rows.push(row(name, &seen, pictured, running, now, &log_of));
+    }
+    if let Some(seen) = of_study {
+        rows.push(row(String::new(), &seen, pictured, running, now, &log_of));
     }
     PipelineStationDetail {
         id: id.to_owned(),
@@ -450,26 +712,53 @@ pub(crate) fn station_rows(
     }
 }
 
-/// The samples a station serves, in the sheet's order: the study's one
-/// ("") at a study station, the samples with more than one lane at
-/// cat_fastq, every sample elsewhere.
-fn expected(id: &str, samples: &[SheetSample]) -> Vec<String> {
-    if STUDY.contains(&id) {
-        vec![String::new()]
-    } else {
-        samples
-            .iter()
-            .filter(|s| id != "cat_fastq" || s.lanes.len() > 1)
-            .map(|s| s.name.clone())
-            .collect()
+/// The units a station serves, in the sheet's order: the study's one ("")
+/// at a study station, and the groups' together where their line stops; the samples with more than one lane at the station
+/// that joins lanes; the merged groups where only the groups' line stops,
+/// the samples and then the groups where both do; every sample elsewhere.
+fn expected(table: &Table, id: &str, run: &RunOf, groups: &[(String, String)]) -> Vec<String> {
+    let samples = run.samples;
+    let lines = taken(table, groups);
+    let stop = |of_groups: bool| {
+        lines.iter().filter(|l| l.groups == of_groups).any(|l| {
+            l.route.iter().any(|(r, stop)| *stop && *r == id)
+                && !(l.groups && run.groups_pass.contains(&id))
+        })
+    };
+    let (for_samples, for_groups) = (stop(false), stop(true));
+    if table.study.contains(&id) {
+        // The study's, and the groups' together where their line stops.
+        let mut out = vec![String::new()];
+        if for_groups {
+            out.push(THE_GROUPS.to_owned());
+        }
+        return out;
     }
+    let mut out: Vec<String> = Vec::new();
+    if for_samples || !for_groups {
+        out.extend(
+            samples
+                .iter()
+                .filter(|s| table.joins_lanes != Some(id) || s.lanes.len() > 1)
+                .map(|s| s.name.clone()),
+        );
+    }
+    if for_groups {
+        out.extend(groups.iter().map(|(_, name)| name.clone()));
+    }
+    out
 }
 
-/// How many samples a station counts: the ones it serves, and any other
-/// one a step there ran for.
-fn total(id: &str, samples: &[SheetSample], units: &Units) -> u32 {
-    let names = expected(id, samples);
-    (names.len() + units.keys().filter(|k| !names.contains(k)).count()) as u32
+/// How many units a station counts: the ones it serves, and any other one
+/// a step there ran for; not the study's own step at a station of samples.
+fn total(table: &Table, id: &str, run: &RunOf, groups: &[(String, String)], units: &ByUnit) -> u32 {
+    let names = expected(table, id, run, groups);
+    let study = table.study.contains(&id);
+    (names.len()
+        + units
+            .keys()
+            .filter(|k| !names.contains(k) && (study || !k.is_empty()))
+            .count()) as u32
 }
 
 /// The report's mark, from MultiQC's: done (or reused) when MultiQC is,
@@ -592,9 +881,10 @@ fn fold(
     id: &str,
     part: Route,
     total: u32,
-    units: &Units,
+    units: &ByUnit,
     running: bool,
     pictured: bool,
+    study: bool,
 ) -> PipelineStation {
     let mut station = PipelineStation {
         id: id.to_owned(),
@@ -608,7 +898,12 @@ fn fold(
         retrying: false,
     };
     for (name, seen) in units {
+        // At a station of samples the study's own step (a plot of every
+        // sample's peaks) isn't one of its units: it shows only when it
+        // works or fails.
+        let of_study = name.is_empty() && !study;
         match unit_state(seen, pictured, running) {
+            Row::Done | Row::Reused | Row::Waiting | Row::Stopped if of_study => {}
             Row::Failed => station.failed.push(if name.is_empty() {
                 "the study".to_owned()
             } else {
@@ -673,3 +968,7 @@ fn worse(a: PipelineStepState, b: PipelineStepState) -> PipelineStepState {
 #[cfg(test)]
 #[path = "map_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "map_atac_tests.rs"]
+mod atac_tests;

@@ -46,6 +46,7 @@ const ROUTE: &[(&str, bool)] = &[
 /// waiting, or passed and not in this run (8 samples).
 pub(crate) fn map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
     PipelineMap {
+        more_lines: Vec::new(),
         pipeline: "nf-core/rnaseq".into(),
         release: "3.28.0".into(),
         commit: RNASEQ.commit.clone(),
@@ -385,4 +386,111 @@ fn the_sections_titles_end_inside_the_map_at_the_pages_widths() {
     for width in [1100.0, 860.0, 700.0] {
         titles_fit_at(width);
     }
+}
+
+// ---- The Bulk ATAC-seq map (phase 3) ---------------------------------------------
+
+/// The default ATAC run's stations on its two lines, as the daemon's table
+/// has them (Preseq passed).
+const ATAC_ROUTE: &[(&str, bool)] = &[
+    ("fastq_in", true),
+    ("fastqc", true),
+    ("trimgalore", true),
+    ("bwa", true),
+    ("picard", true),
+    ("filtering", true),
+    ("merge_groups", true),
+    ("picard_metrics", true),
+    ("preseq", false),
+    ("bigwig", true),
+    ("deeptools", true),
+    ("macs3", true),
+    ("homer", true),
+    ("ataqv", true),
+    ("consensus", true),
+    ("featurecounts", true),
+    ("deseq2", true),
+    ("igv", true),
+    ("multiqc", true),
+    ("report_final", true),
+];
+
+/// An ATAC run's map with these stations' states, the others waiting.
+pub(crate) fn atac_map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
+    PipelineMap {
+        more_lines: vec!["groups".into()],
+        pipeline: "nf-core/atacseq".into(),
+        release: "2.2.0dev".into(),
+        commit: ATACSEQ.commit.clone(),
+        line: "samples".into(),
+        stations: ATAC_ROUTE
+            .iter()
+            .map(|(id, stop)| {
+                let (state, done, total) = states
+                    .iter()
+                    .find(|(s, ..)| s == id)
+                    .map(|(_, st, d, t)| (*st, *d, *t))
+                    .unwrap_or((
+                        if *stop {
+                            State::Waiting
+                        } else {
+                            State::NotInRun
+                        },
+                        0,
+                        6,
+                    ));
+                PipelineStation {
+                    id: (*id).into(),
+                    route: if *stop { Route::Stop } else { Route::Pass },
+                    state,
+                    done,
+                    total,
+                    running: u32::from(state == State::Running),
+                    reused: 0,
+                    failed: Vec::new(),
+                    retrying: false,
+                }
+            })
+            .collect(),
+        unplaced: Vec::new(),
+    }
+}
+
+#[test]
+fn the_app_carries_the_daemons_atac_map_of_the_pinned_commit() {
+    let pin: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../crates/daemon/assets/quick/nf-core-atacseq.json"
+    ))
+    .unwrap();
+    assert_eq!(ATACSEQ.commit, pin["commit"].as_str().unwrap());
+    let run = MapRun::pipeline(&atac_map(&[]), true).expect("an ATAC run's map is drawn");
+    assert!(std::ptr::eq(run.data, &*ATACSEQ));
+    assert_eq!(
+        run.caption,
+        "nf-core/atacseq 2.2.0dev · BWA and MACS3, narrow peaks"
+    );
+    assert_eq!(run.lines, ["samples", "groups"]);
+}
+
+#[test]
+fn an_atac_run_draws_its_groups_line_beside_the_samples() {
+    let run = MapRun::pipeline(&atac_map(&[]), true).unwrap();
+    // The groups' line runs from Filtering into Merge replicates, then into
+    // the groups' tracks, peaks and shared regions.
+    for id in ["merge_groups", "bigwig", "macs3", "homer", "consensus"] {
+        assert!(
+            !run.stretches_on("groups", id).is_empty(),
+            "groups into {id}"
+        );
+    }
+    assert!(run.stretches_on("samples", "merge_groups").is_empty());
+    assert!(!run.stretches_on("samples", "picard_metrics").is_empty());
+    // A dot into a groups-only station travels on the groups' line.
+    assert_eq!(run.stretches_into("merge_groups")[0].line, "groups");
+    // A run without merged groups draws the samples' line alone.
+    let mut one = atac_map(&[]);
+    one.more_lines.clear();
+    let run = MapRun::pipeline(&one, true).unwrap();
+    assert!(run.stretches_on("groups", "macs3").is_empty() || run.lines == ["samples"]);
+    assert_eq!(run.lines, ["samples"]);
 }

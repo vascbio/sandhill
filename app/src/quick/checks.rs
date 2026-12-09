@@ -1019,6 +1019,7 @@ pub fn guided_pipeline_session(kind: &str) -> (Quick, crate::quick::guided::read
         })
         .collect();
     let map = PipelineMap {
+        more_lines: Vec::new(),
         pipeline: "nf-core/rnaseq".into(),
         release: "3.28.0".into(),
         commit: crate::quick::guided::reads::metro::RNASEQ.commit.clone(),

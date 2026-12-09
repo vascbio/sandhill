@@ -120,6 +120,15 @@ pub(crate) static RNASEQ: LazyLock<MapData> = LazyLock::new(|| {
     .expect("the map file reads")
 });
 
+/// nf-core/atacseq 2.2.0dev's map: Sandhill's own, laid out by nf-metro, the
+/// file the daemon carries (phase 3).
+pub(crate) static ATACSEQ: LazyLock<MapData> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../crates/daemon/assets/quick/metro/nf-core-atacseq.json"
+    ))
+    .expect("the map file reads")
+});
+
 /// The quick count's small map of Sandhill's own (Q1096): the reads,
 /// fastp, Salmon, tximport, MultiQC and the report, on one line, placed
 /// by hand in points.
@@ -188,7 +197,9 @@ pub(crate) static QUICK: LazyLock<MapData> = LazyLock::new(|| {
 #[derive(Clone)]
 pub(crate) struct MapRun {
     pub data: &'static MapData,
-    pub line: String,
+    /// The lines this run takes, in their own colours: the samples' first,
+    /// then a Bulk ATAC-seq run's groups'.
+    pub lines: Vec<String>,
     pub stations: Vec<PipelineStation>,
     /// The pipeline and its route: "nf-core/rnaseq 3.28.0 · STAR and Salmon".
     pub caption: String,
@@ -204,7 +215,7 @@ pub(crate) struct MapRun {
 impl PartialEq for MapRun {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self.data, other.data)
-            && self.line == other.line
+            && self.lines == other.lines
             && self.stations == other.stations
             && self.caption == other.caption
             && self.unplaced == other.unplaced
@@ -217,11 +228,18 @@ impl MapRun {
     /// The full pipeline's map, when the daemon's stations are of the map
     /// file this app carries.
     pub(crate) fn pipeline(map: &PipelineMap, running: bool) -> Option<Self> {
-        (map.commit == RNASEQ.commit && map.pipeline == "nf-core/rnaseq").then(|| MapRun {
-            data: &RNASEQ,
-            line: map.line.clone(),
+        let (data, route): (&'static MapData, &str) = match map.pipeline.as_str() {
+            "nf-core/rnaseq" => (&RNASEQ, "STAR and Salmon"),
+            "nf-core/atacseq" => (&ATACSEQ, "BWA and MACS3, narrow peaks"),
+            _ => return None,
+        };
+        (map.commit == data.commit).then(|| MapRun {
+            data,
+            lines: std::iter::once(map.line.clone())
+                .chain(map.more_lines.iter().cloned())
+                .collect(),
             stations: map.stations.clone(),
-            caption: format!("{} {} · STAR and Salmon", map.pipeline, map.release),
+            caption: format!("{} {} · {route}", map.pipeline, map.release),
             unplaced: map
                 .unplaced
                 .iter()
@@ -244,9 +262,19 @@ impl MapRun {
         self.look(id).map_or(State::NotInRun, |s| s.state)
     }
 
-    /// The stretches of this run's line into `id` from the stop before it,
-    /// through the stations passed between.
-    fn stretches_into(&self, id: &str) -> Vec<&'static Stretch> {
+    /// The stretches of the run's first line into `id` that reach it, else
+    /// another of its lines' (a station only the groups' line stops at).
+    pub(crate) fn stretches_into(&self, id: &str) -> Vec<&'static Stretch> {
+        self.lines
+            .iter()
+            .map(|line| self.stretches_on(line, id))
+            .find(|chain| !chain.is_empty())
+            .unwrap_or_default()
+    }
+
+    /// The stretches of `line` into `id` from the stop before it, through
+    /// the stations passed between.
+    pub(crate) fn stretches_on(&self, line: &str, id: &str) -> Vec<&'static Stretch> {
         let data = self.data;
         let mut out = Vec::new();
         let mut to = id.to_owned();
@@ -254,7 +282,7 @@ impl MapRun {
             let Some(s) = data
                 .stretches
                 .iter()
-                .find(|s| s.line == self.line && s.end == to && self.route(&s.start) != Route::Off)
+                .find(|s| s.line == line && s.end == to && self.route(&s.start) != Route::Off)
             else {
                 break;
             };
@@ -513,13 +541,23 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
         .iter()
         .filter(|st| st.route == Route::Stop)
         .collect();
-    let mine: Vec<(&PipelineStation, Vec<&Stretch>)> = stops
+    // Each line of the run in its own colour: the samples' green, the
+    // groups' blue.
+    let colours = [green, now(look::METRO_GROUPS)];
+    let mine: Vec<(&PipelineStation, Vec<&Stretch>, Hsla)> = run
+        .lines
         .iter()
-        .map(|st| (*st, run.stretches_into(&st.id)))
+        .enumerate()
+        .flat_map(|(i, line)| {
+            let colour = colours[i.min(colours.len() - 1)];
+            stops
+                .iter()
+                .map(move |st| (*st, run.stretches_on(line, &st.id), colour))
+        })
         .collect();
     let ours = |stretch: &Stretch| {
         mine.iter()
-            .any(|(_, chain)| chain.iter().any(|x| std::ptr::eq(*x, stretch)))
+            .any(|(_, chain, _)| chain.iter().any(|x| std::ptr::eq(*x, stretch)))
     };
     for stretch in &data.stretches {
         if !ours(stretch) {
@@ -529,11 +567,11 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
                 .stroke_svg(&stretch.d);
         }
     }
-    for (st, chain) in &mine {
+    for (st, chain, colour) in &mine {
         let solid = st.done > 0 || matches!(st.state, State::Done | State::Reused | State::Failed);
         for stretch in chain {
             paint = paint
-                .stroke_color(if solid { green } else { green.alpha(0.36) })
+                .stroke_color(if solid { *colour } else { colour.alpha(0.36) })
                 .line_width(lw / s as f32)
                 .stroke_svg(&stretch.d);
         }
@@ -1155,7 +1193,7 @@ pub(crate) fn quick(state: &sandhill_proto::ReadsRunState) -> MapRun {
     let report = finish(report);
     MapRun {
         data: &QUICK,
-        line: "quick".into(),
+        lines: vec!["quick".into()],
         stations: vec![fastq, fastp, salmon, tximport, multiqc, report],
         caption: "Sandhill's quick count · fastp and Salmon".into(),
         unplaced: Vec::new(),

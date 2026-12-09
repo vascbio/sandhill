@@ -469,7 +469,11 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
                 .border_t(px(look::HAIRLINE))
                 .border_t_color(p.line)
                 .child(view().px(px(look::PANE_PAD_X)).py(px(look::GAP_8)).child(
-                    crate::quick::guided::reads::pipeline::view::rows(&state, stopped, false),
+                    crate::quick::guided::reads::pipeline::view::rows(
+                        &state,
+                        stopped,
+                        state.atac.is_some(),
+                    ),
                 )),
         )
     });

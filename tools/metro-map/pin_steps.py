@@ -3,10 +3,11 @@
 # main.nf, each workflow it calls, what each includes and calls, all routes
 # and all switches at once (docs/design/metro-map-plan.md, section 6).
 #
-# Run with: /usr/bin/python3 -I tools/metro-map/pin_steps.py SOURCE COMMIT > LIST
+# Run with: /usr/bin/python3 -I tools/metro-map/pin_steps.py SOURCE COMMIT [PIPELINE] > LIST
 #
 # SOURCE is the release unpacked (GitHub's tarball of the pinned commit),
-# read as data and never run; COMMIT is written into the list. No condition
+# read as data and never run; COMMIT and PIPELINE (nf-core/rnaseq when
+# left out) are written into the list. No condition
 # is followed, so the list holds every name that can appear, some of which
 # can't appear together; it is not what one run does.
 import os
@@ -15,6 +16,7 @@ import sys
 
 SOURCE = os.path.abspath(sys.argv[1])
 COMMIT = sys.argv[2]
+PIPELINE = sys.argv[3] if len(sys.argv) > 3 else 'nf-core/rnaseq'
 
 INCLUDE = re.compile(r"include\s*\{(.*?)\}\s*from\s*['\"]([^'\"]+)['\"]", re.S)
 DEFINE = re.compile(r"\b(process|workflow)\s+([A-Za-z_][A-Za-z0-9_]*)?\s*\{")
@@ -152,7 +154,7 @@ def main():
     out = set()
     walk(os.path.join(SOURCE, 'main.nf'), '', '', out, frozenset())
     names = sorted(out)
-    print(f'# Every step nf-core/rnaseq can run at commit {COMMIT}, by its full name,')
+    print(f'# Every step {PIPELINE} can run at commit {COMMIT}, by its full name,')
     print('# read from the release\'s source by tools/metro-map/pin_steps.py (all routes and')
     print('# switches at once: some of these can\'t happen together). Not a run.')
     print(f'# {len(names)} steps.')

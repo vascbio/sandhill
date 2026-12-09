@@ -6,10 +6,13 @@
 #
 # Run with:
 #   /usr/bin/python3 -I tools/metro-map/convert.py MAP.svg metro_map.mmd STEPS.txt \
-#       PIPELINE RELEASE COMMIT > crates/daemon/assets/quick/metro/FILE.json
+#       PIPELINE RELEASE COMMIT [SVG-SOURCE MMD-SOURCE] > crates/daemon/assets/quick/metro/FILE.json
 #
 # MAP.svg is the release's docs/images/<pipeline>_metro_map_animated.svg and
-# metro_map.mmd its assets/metro_map.mmd, both at the pinned commit; STEPS.txt
+# metro_map.mmd its assets/metro_map.mmd, both at the pinned commit; for a
+# pipeline that ships no map, Sandhill's own .mmd (tools/metro-map/<pipeline>/)
+# and the SVG nf-metro drew from it, named in the file by SVG-SOURCE and
+# MMD-SOURCE. STEPS.txt
 # is the pin's list of every step (tools/metro-map/pin_steps.py). All three
 # are read as data. The converter stops, saying why, when the two files
 # disagree, when a pattern is not of the one shape it knows, or when a
@@ -22,6 +25,7 @@ import sys
 from typing import NoReturn
 
 SVG_PATH, MMD_PATH, STEPS_PATH, PIPELINE, RELEASE, COMMIT = sys.argv[1:7]
+SOURCES = sys.argv[7:9] if len(sys.argv) > 8 else None
 
 svg_raw = open(SVG_PATH, 'rb').read()
 mmd_raw = open(MMD_PATH, 'rb').read()
@@ -255,9 +259,11 @@ out = dict(
     release=RELEASE,
     commit=COMMIT,
     sources=[
-        dict(path=f'docs/images/nf-core-{PIPELINE.split("/")[-1]}_metro_map_animated.svg',
+        dict(path=SOURCES[0] if SOURCES else
+             f'docs/images/nf-core-{PIPELINE.split("/")[-1]}_metro_map_animated.svg',
              sha256=hashlib.sha256(svg_raw).hexdigest()),
-        dict(path='assets/metro_map.mmd', sha256=hashlib.sha256(mmd_raw).hexdigest()),
+        dict(path=SOURCES[1] if SOURCES else 'assets/metro_map.mmd',
+             sha256=hashlib.sha256(mmd_raw).hexdigest()),
     ],
     laid_out_by=f'nf-metro {made_with.group(1)}',
     converted_by='tools/metro-map/convert.py',

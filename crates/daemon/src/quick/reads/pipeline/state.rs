@@ -410,7 +410,14 @@ pub(crate) fn station_detail(
     Ok(super::map::station_rows(
         metro,
         &progress,
-        &active,
+        &super::map::RunOf {
+            samples: &active,
+            groups_pass: if work.skip_group_tracks {
+                &["bigwig"]
+            } else {
+                &[]
+            },
+        },
         running,
         station,
         super::map::RowsWith {
@@ -744,7 +751,15 @@ pub(crate) fn state(
             .metro
             .filter(|_| progress.stage != PipelineStage::NotStarted)
             .map(|metro| {
-                super::map::stations(metro, &progress, &active, running, |tag| {
+                let run = super::map::RunOf {
+                    samples: &active,
+                    groups_pass: if work.skip_group_tracks {
+                        &["bigwig"]
+                    } else {
+                        &[]
+                    },
+                };
+                super::map::stations(metro, &progress, &run, running, |tag| {
                     work.sample_for_tag(tag, &active, &all).map(str::to_owned)
                 })
             }),

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 9563d9515bea17c204c0b32e33c1143aff7f8a6fa89741b12ab25eb368cfda50 # shrinks to tasks = [Task { process: "NFCORE_ATACSEQ:ATACSEQ:MERGED_LIBRARY_CONSENSUS_PEAKS:MACS3_CONSENSUS", tag: Some("K562_REP1"), state: Running, exit: None, attempt: 1, workdir: None, retried: false, submitted_at: 0, ended_at: None, realtime_ms: None }], running = false

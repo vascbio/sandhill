@@ -624,8 +624,13 @@ pub struct PipelineMap {
     pub release: String,
     /// The pinned commit the map file was made from.
     pub commit: String,
-    /// nf-core's line this run takes: `star_salmon`.
+    /// nf-core's line this run takes: `star_salmon`; for nf-core/atacseq the
+    /// samples' line, `samples`.
     pub line: String,
+    /// Other lines this run takes, drawn in their own colour: nf-core/atacseq's
+    /// groups' line, `groups`, when a group's replicates are merged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_lines: Vec<String>,
     /// The stations this run stops at or passes, and any other a step of
     /// the run landed on. A station not listed is not in this run.
     pub stations: Vec<PipelineStation>,
