@@ -3003,3 +3003,133 @@ Every recommendation:
 5. (Q1162) The linear range goes inside Normalise.
 6. (Q1163) The RDES table is written whenever the export has the curves.
 7. (Q1164) Phase 5's screens are approved as drawn; phase 5 is built next.
+
+## Phase 5: built (2026-12-09)
+
+Built from the approved screens (Q1158–Q1164), in six steps, each
+committed and rebased onto local main before the next; the statistics
+thread's Compare groups (now on the shared engine) was left as it is.
+
+- **Calibrating between plates (Q1161):** `quick/qpcr/calibrate.rs`.
+  A gene on more than one plate is tied to the first plate holding it by
+  the samples run on both, two at least: their mean Cq difference is
+  taken off the later plate's wells of that gene in every sum behind
+  Reference genes and the fold changes (one hook in `Measured::of`); the
+  wells keep the machine's Cq. On by default, with On and Off in Your
+  plates' "Calibrating between plates" (`edits.no_calibration`); shared
+  samples that disagree by more than 0.5 cycles are warned about, a gene
+  tied by one sample is warned about, `results/qpcr/calibration.tsv`
+  lists them, and the methods say which plates moved and by how much.
+- **Experiment design for both Guides (Q1158–Q1160):**
+  `crates/proto/src/bench_design.rs` (the bench answers: the protein,
+  modified or not, the imager, the loading control, the lanes, the
+  dilution series ticked at first, each sample its own experiment; the
+  genes, reference genes, plate, chemistry and efficiency) and
+  `quick/design/bench.rs` (one layout worked out from the answers, which
+  the suggestions' numbers, the checks and the files all read). The
+  rules are in `design-rules.json` under the kinds `western-blot` and
+  `rtqpcr`, checked on 2026-12-09, each source's quote a sentence read
+  word for word: Butler 2019, Taylor and Posch 2014 and Janes 2015 from
+  PubMed Central's full text, qBase 2007 likewise, MIQE 2.0's melt-curve
+  sentence from the publisher's page, and the JBC, Nature, EMBO, MIQE
+  2009 and QuantStudio quotes this plan records as read. Make the
+  Loading Order or Make the Plate Layout writes `design/loading-order.tsv`
+  or `design/plate-layout.tsv`, `design/samples.tsv`, `design/design.md`
+  and the PDF (Quarto 1.4 or later; else a line says why).
+- **Planned analyses (Q1164):** Start an Analysis asks "What will you
+  plan?" with Sequencing and Blots and qPCR; a bench plan is kept on This
+  Mac. Western blot and RT-qPCR now start with Experiment design, as Bulk
+  RNA-seq does: answered in a plan, skipped (with Fill In) in an analysis
+  made from pictures or an export; analyses made before phase 5 keep
+  their steps. A plan waits for its data on Your blots or Your plates
+  (`waits_for_bench_data`); `AddQpcrExports` gives a plan its exports, a
+  blot plan its pictures through Add Pictures… as before.
+- **Reading the plan back:** Your plates matches each export plate to a
+  planned plate (by the names the export has, else the number in the
+  file's name, else in order); an unnamed well takes its sample, target
+  and role from the layout, the Cq from the export; a Cq in a well the
+  plan leaves empty, and names that differ (the export's are kept), are
+  marked in orange and warned about. Use the Plate Layout Again drops
+  changes made by hand; Paste a Layout… takes `plate-layout.tsv` itself.
+  Lanes names a membrane's lanes from its gel's loading order (what each
+  holds, the sample, the load) when as many lanes are found as hold
+  something there, and Your samples takes the groups and experiments from
+  the plan; the series is a kind of lane of its own, never compared; Use
+  the Loading Order Again puts the plan back.
+- **The linear range in Normalise (Q1162):** the series lanes are
+  measured with the samples', and for each antibody (and the total-protein
+  stain) the range is the longest run of neighbouring loads whose log-log
+  fit reaches R² 0.98, three steps at least, a rule fixed in code
+  (`quick/blots/linear.rs`). A warning when the samples' load is above
+  the range (differences look smaller than they are), below it, or when
+  no range is found; `results/blots/linear-range.tsv`; a third figure
+  (`blot_linear`: each antibody against the amount loaded, log-log, the
+  range's steps filled, the samples' load dashed); the methods give each
+  range.
+- **The raw curves as RDES (Q1163):** a CFX's Quantification
+  Amplification Results beside its Cq Results is found and linked with
+  it; an Applied Biosystems or QuantStudio workbook's Amplification Data
+  sheet, or a StepOne text export's section, is read from the export
+  (Rn). When Your plates is saved or continued, each plate's curves are
+  written as an RDES 1.0 table (Well, Sample, Sample Type, Target, Target
+  Type, Dye, Cq, then a column a cycle); a plate without curves says how
+  to export them from its machine; the methods say where the curves are
+  and what the values are.
+
+### The gates
+
+- **A plate layout read back well for well:** passed
+  (`tests/bench_design.rs`, `the_plate_layout_is_read_back_well_for_well`).
+  A layout written by Experiment design, two CFX exports with no sample or
+  target in any well (a run started without a set-up file), added to the
+  plan: every planned well read back with its role, sample and target; a
+  stray Cq in C10 and a well the export names differently both marked.
+- **The linear range on public data:** still waits for LI-COR's cell
+  line (Q1143) or Juanjose's own series. Nothing was tuned; the rule is
+  tested on a made-up series with a planted top-out (GAPDH's range ends at
+  10 µg) and on a series in step over 40 to 2.5 µg.
+
+### How it differs from the plan and the drawings
+
+- **Efficiency plates:** each primer pair's five tenfold steps take three
+  rows by five columns, so a 96-well plate holds four pairs; the drawn
+  six genes need two efficiency plates ("a 4th and a 5th"), not one.
+- **RDES files:** one table for each plate when there are several
+  (`raw-curves-plate-1.rdes.tsv`…), as RDES keeps one run to a table;
+  `raw-curves.rdes.tsv` for one plate, as drawn. The columns are RDES's
+  own. They are written with Your plates, not at the Report, and the
+  Report's page has no "raw curves" section of its own: Your plates'
+  notes, its outputs and the methods carry them.
+- **Wording kept to what was read:** the blanks' reason no longer says
+  MIQE 2.0 calls No-RT desirable, the experiments' reason no longer says
+  three is what most journals ask for (neither sentence was read word for
+  word); the load cites Taylor and Posch 2014 and Janes 2015 (the drawing
+  said Taylor 2013); the melt curve cites MIQE 2.0's dye sentence (the
+  drawing said MIQE 2009); the picture's suggestion names the Odyssey as
+  an example and its short form says "the imager's 16-bit file".
+- **The dilution series** is on the first gel only (Q1158); Butler and
+  colleagues put one on each membrane, so a plan of two gels or more is
+  warned that the later gels are judged by gel 1's range. The series
+  follows gel 1's samples rather than ending the gel.
+- **Calibration** takes the shared samples' difference off on the Cq
+  scale, gene by gene; qBase calibrates the normalised quantities. With a
+  reference gene on the same plate the two agree.
+- **Not read yet:** the curves in RDML, LightCycler and plain-table
+  exports (a plate says so); CFX Maestro's own set-up file (Q1160 waits
+  for Juanjose's CFX export, Q1047).
+
+### The test window
+
+A debug build with its own home and background program in the build
+folder (`target/test-env/p5`), driven by the check aid and closed after
+its pictures, opened six made-up human LNCaP projects: the planning page,
+both plans before and after their sheets, a plan waiting for its export,
+a plan read back from unnamed exports, and a gene split over two plates,
+in Light and Dark. It found five faults, all fixed: samples run on both
+plates were warned about as having twice the wells (now counted plate by
+plate); a plan's line over the Guide said "0 tables, 0 wells"; the
+"Each sample from its own experiment" line wrapped under its tick; the
+notes' cards were wider than the column; the PDF was listed when none was
+made. Lanes from the plan and Normalise's linear range weren't pictured:
+this build folder has no sandhill-imaging and no test R (the R tests skip
+here with a message), so they rest on their tests.

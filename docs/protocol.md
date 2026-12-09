@@ -1328,9 +1328,18 @@ suggestions out from its own rules (`assets/quick/design-rules.json`).
 
 **A plan.** `guided_create_plan` makes `parent/name` with `design/`,
 `data/` and `results/` empty, the Explore card and the record, and
-trusts the new folder. `kind` is `"bulk-rnaseq"` or `"bulk-atacseq"`;
-any other is refused ("Only Bulk RNA-seq and Bulk ATAC-seq can be
-planned in Sandhill."). The name is refused
+trusts the new folder. `kind` is `"bulk-rnaseq"`, `"bulk-atacseq"`,
+`"western-blot"` or `"rtqpcr"` (phase 5 of
+`docs/design/western-qpcr-plan.md`; a bench plan stays on This Mac);
+any other is refused ("Only Bulk RNA-seq, Bulk ATAC-seq, Western blot
+and RT-qPCR can be planned in Sandhill."). A bench plan's answers add
+`blot` or `qpcr` (its own questions), its advice a `layout` (the gel's
+lanes or the plates' wells and their checks), and `guided_design_sheet`
+writes `design/loading-order.tsv` or `design/plate-layout.tsv` with
+`design/samples.tsv`, `design/design.md` and the PDF; its steps are the
+Guide's with `design` first, and it waits for its pictures or exports
+(`waits_for_bench_data`). A Western blot or RT-qPCR analysis made from
+data has the step too, skipped. The name is refused
 as `guided_create` refuses it ("A folder named “…” is already there.
 Choose another name.", a name with `/` or `:` or a leading dot, a
 parent that isn't a folder or can't be written). The record's `design`
@@ -3153,6 +3162,7 @@ the plates sends the whole `QpcrEdits`.
 | `find_qpcr` | `folder` | `QpcrFound`: the exports with their layout and CFX's melt peaks file, and the files set aside with why |
 | `create_qpcr` | `parent`, `name`, `folder` | Trusted project path with the exports read and linked in `data/` |
 | `read_qpcr` | `project` | `GuidedQpcr`, the exports read again with the person's changes |
+| `add_qpcr_exports` | `project`, `folder` | `GuidedQpcr`: a plan made in Experiment design gets the exports in `folder`, linked into `data/` and read; refused once it has them |
 | `save_qpcr_plates` | `project`, `revision`, `edits`, optional `confirm` (default false) | `GuidedQpcr`; with `confirm`, refused while `waiting` is not empty |
 | `save_qpcr_targets` | `project`, `revision`, `targets` (each target's kind and efficiency) | `GuidedQpcr` |
 | `save_qpcr_samples` | `project`, `revision`, `samples` (`ImageSamples`) | `GuidedQpcr` |
@@ -3175,6 +3185,24 @@ The offsets are taken off those plates' wells of the gene in every sum
 behind Reference genes and the fold changes, unless `edits.no_calibration`
 switches it off; the wells keep the machine's Cq. Your plates writes
 `results/qpcr/calibration.tsv` (each shared sample and the offset).
+
+Phase 5 (`docs/design/western-qpcr-plan.md`): `GuidedQpcr.planned` holds
+the plate layout Experiment design wrote (`design/plate-layout.tsv`:
+`plate`, `well`, `holds`, `sample`, `target`, `quantity`), read again with
+the exports; `from_plan` names the plates named from it (with their
+planned number) and `plan_differs` the wells where the export and the
+plan differ. `raw_curves` says, for each plate, where its curves were
+written as an RDES 1.0 table (`results/qpcr/raw-curves.rdes.tsv`, or one
+`raw-curves-plate-N.rdes.tsv` a plate), or that the export had none.
+`QpcrCandidate.curves` is a CFX's Amplification Results file.
+
+For a Western blot, `GuidedBlots.planned` holds the loading order
+(`design/loading-order.tsv`: `gel`, `lane`, `holds`, `sample`, `group`,
+`experiment`, `load_ug`); a lane's `holds` may be `series` (a step of the
+dilution series, never compared) and carries `load_ug`.
+`BlotNormalise.linear` gives each antibody's points along the series and
+its linear range (`low`, `high`, `r2`, the samples' load), written to
+`results/blots/linear-range.tsv` and drawn by the plot `blot_linear`.
 
 `GuidedQpcr.references` holds each reference gene's mean Cq, its shift
 against the others between each group and `reference_group` (cycles),

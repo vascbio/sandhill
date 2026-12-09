@@ -147,8 +147,9 @@ like PR and CI.
   correlation missed on EGFR's broad band; Q1140–Q1143), and Bands'
   "whole band" choice built for it (Q1155); phase 5 (Experiment design
   for both, calibrating between plates, the linear range, RDES) drawn on
-  2026-12-09 and asked as Q1158–Q1164. Drawings in
-  `docs/design/ui/western-qpcr/`.
+  2026-12-09, approved as drawn (Q1158–Q1164) and built the same day (the
+  layout read back well for well; the linear range's public gate waits
+  for Q1143). Drawings in `docs/design/ui/western-qpcr/`.
 - `docs/design/stats-graphs-plan.md`: statistics and graphs for bench
   data, the way GraphPad Prism is used (a small table typed or pasted,
   a test chosen from the design, a figure with its marks), in Explore a
