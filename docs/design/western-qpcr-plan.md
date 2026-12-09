@@ -1609,3 +1609,37 @@ above is Q1022, and so on in order.
 
 19. **(Q1034) Is the plan approved?** Approve; approve with changes
     (say which); or not yet.
+
+## Juanjose's answers (2026-12-08)
+
+Asked on one page as Q1016–Q1034. He took every recommendation, named his
+lab's instruments, and approved the plan:
+1. (Q1016) Two short lists under two pills in Start an Analysis
+   (Sequencing; Images, blots and qPCR).
+2. (Q1017) RT-qPCR first, then Western blot.
+3. (Q1018) His lab's imager: LI-COR Odyssey. Its files are tried first.
+4. (Q1019) His lab's PCR machine: Bio-Rad CFX. Its exports are tried first.
+5. (Q1020) Blot pictures are read in `sandhill-imaging`'s first part and
+   shown in the existing image view.
+6. (Q1021) Bio-Rad `.scn` files are not read; the step says how to export
+   the 16-bit TIFF from Image Lab.
+7. (Q1025) Blots are shown dark bands on light.
+8. (Q1022) The default background is the one under the lane's profile.
+9. (Q1023) Total protein first as the loading control, else the
+   housekeeping protein with its checks shown.
+10. (Q1024) Experiments on separate blots are compared with the
+    experiment as a block in the test.
+11. (Q1026) The machine's Cq, with its threshold in the methods.
+12. (Q1027) Efficiency 100% when none was measured, with a warning that
+    stays on the results and in the report.
+13. (Q1029) A well that disagrees with its partners: Sandhill suggests
+    leaving it out; the person ticks it.
+14. (Q1030) A well with no Cq is left out and counted, never set to 40.
+15. (Q1028) One reference gene: go on, with a warning carried into the
+    results and report.
+16. (Q1031) Every sample a dot with the mean and its 95% interval; bars as
+    an option.
+17. (Q1032) Experiment design for both in the last phase.
+18. (Q1033) The building thread fetches the public test files into a
+    temporary folder deleted after each check.
+19. (Q1034) Approved, built in the phases of section 20, phase 0 first.

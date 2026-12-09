@@ -129,7 +129,9 @@ like PR and CI.
   Guides that run on This Mac: lanes, bands and loading controls from
   the imager's own pictures, and plates, blanks, reference genes and
   relative expression from the PCR machine's export; written on
-  2026-12-08, waiting for Juanjose's answers (Q1016–Q1034). Drawings in
+  2026-12-08 and approved by Juanjose the same day (Q1016–Q1034, every
+  recommendation; his lab uses a LI-COR Odyssey and a Bio-Rad CFX);
+  built in phases, RT-qPCR first. Drawings in
   `docs/design/ui/western-qpcr/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
