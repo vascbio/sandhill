@@ -38,6 +38,25 @@ pub fn figure_file(stem: &str) -> String {
     format!("results/figures/{stem}-by-group.png")
 }
 
+/// The figure's name for the table in `file`: several measures take the
+/// table's ("Cytokines by group", as drawn in `p1b-measures-results`), or
+/// the values' or measures' while it keeps New Table…'s own name
+/// ("table-2"); one measure, the values'.
+pub fn figure_name(file: &str, facts: &MeasureFacts) -> String {
+    if facts.several.is_some() {
+        let base = crate::panes::files::names::base_name(file);
+        let stem = base.rsplit_once('.').map_or(base, |(stem, _)| stem);
+        let own = stem
+            .strip_prefix("table-")
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        let mut letters = stem.chars();
+        if let (false, Some(first)) = (own, letters.next()) {
+            return format!("{}{} by group", first.to_uppercase(), letters.as_str());
+        }
+    }
+    figure_label(facts)
+}
+
 /// The figure's name under it: "PSA in the medium by group".
 pub fn figure_label(facts: &MeasureFacts) -> String {
     // Several measures without a name for their values: the measures'.

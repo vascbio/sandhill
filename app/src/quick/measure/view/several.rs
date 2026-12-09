@@ -274,8 +274,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     ));
     oks.push(check(
         format!(
-            "{} measures, each a column of its own: each is compared on its own, and its figure is a panel of one figure.",
-            words::number_word_cap(m)
+            "{m} measures, each a column of its own: each is compared on its own, and its figure is a panel of one figure."
         ),
         false,
     ));
@@ -539,10 +538,7 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
         _ => "as separate samples".into(),
     };
     oks.push(check(
-        format!(
-            "{} measures, each compared on its own, the same way: {how}, {inside}.",
-            words::number_word_cap(n)
-        ),
+        format!("{n} measures, each compared on its own, the same way: {how}, {inside}."),
         false,
     ));
     let within = outcome
@@ -564,7 +560,7 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
             "{m} comparisons, {} in each measure. {within}{} adjustment keeps it at 5% across the {} measures, as the RT-qPCR Guide does across its targets. From 10 measures it is Benjamini and Hochberg’s, which holds the share of false alarms instead.",
             m / n.max(1),
             across_name(n),
-            words::number_word(n)
+            n
         ),
         false,
     ));
@@ -601,8 +597,7 @@ fn result_notes(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> Option<View> {
         .filter(|c| c.p_across.is_some_and(|p| p >= 0.05))
         .count();
     let look_at = format!(
-        "each panel’s own axis: the measures can differ a hundredfold, so each is drawn on its own scale. {not_told} of the {m} comparisons cannot be told from {control} once the {} measures are counted.",
-        words::number_word(n)
+        "each panel’s own axis: the measures can differ a hundredfold, so each is drawn on its own scale. {not_told} of the {m} comparisons cannot be told from {control} once the {n} measures are counted."
     );
     Some(notes(warnings, oks, Some(look_at)))
 }

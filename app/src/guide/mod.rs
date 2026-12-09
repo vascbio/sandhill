@@ -473,10 +473,14 @@ fn header(wb: &Workbench) -> View {
 }
 
 /// A typed table's header (the drawings' "Explore a Table · measurements
-/// by group · 3 groups, 5 rows · on This Mac").
+/// by group · 3 groups, 5 rows · on This Mac"), and that of several
+/// measures read from a file as well (`p1b-measures-table`).
 fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
     let table = crate::quick::view::shown_table(q)?;
-    let m = table.measure.as_ref().filter(|m| m.typed)?;
+    let m = table
+        .measure
+        .as_ref()
+        .filter(|m| m.typed || m.several.is_some())?;
     let device = if host == sandhill_link::LOCAL {
         "This Mac".to_string()
     } else {

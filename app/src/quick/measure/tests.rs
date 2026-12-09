@@ -1025,7 +1025,7 @@ fn a_table_of_several_measures_shows_as_drawn() {
         "Sandhill guesses the second because the column is named Experiment and each holds every group once.",
         "What one row is decides the test, and only you know it. Answer it under the table.",
         "36 numbers read, none missing, none turned into a date or text.",
-        "Three measures, each a column of its own: each is compared on its own, and its figure is a panel of one figure.",
+        "3 measures, each a column of its own: each is compared on its own, and its figure is a panel of one figure.",
         "Every group has 4 values in each measure, one in each experiment.",
         "Edit a Copy",
     ] {
@@ -1062,7 +1062,9 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
         "1.21 times",
         "0.34",
         "6 comparisons with Vehicle across 3 measures.",
-        "Three measures, each compared on its own, the same way: as ratios, inside each of the 4 experiments.",
+        "3 measures, each compared on its own, the same way: as ratios, inside each of the 4 experiments.",
+        "No warnings",
+        "Cytokines by group",
     ] {
         has(&texts, want);
     }

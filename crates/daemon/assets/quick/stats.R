@@ -868,7 +868,7 @@ sandhill_compare <- local({
                            sprintf(" Each of the %d measures was compared alike, and the p-values of all %d comparisons were adjusted across the measures with %s method.",
                                    length(measures), nrow(cmp), across_words(length(measures))))
     list(can_test = all(can), why = why,
-         test = paste0(the_test(s, k), ", for each measure; ", across_words(length(measures)), " across the measures"),
+         test = paste0("For each measure, ", the_test(s, k), "; ", across_words(length(measures)), " across the measures"),
          sentence = sentence, overall = overall, comparisons = cmp, groups = gather("groups"), checks = checks,
          spread = NULL, left_out_blocks = gather("left_out_blocks"), left_out = long[!long$used, c("measure", "line", "row", "group", "reason")],
          methods = methods_text, figures = figures, versions = as.list(versions), measures = measures, across = across)

@@ -67,7 +67,7 @@ pub fn cytokines_reply() -> QuickResult {
         facts: json!({
             "can_test": true,
             "why": "",
-            "test": "ANOVA with the experiment as a block, then Dunnett's test, for each measure; Holm's across the measures",
+            "test": "For each measure, ANOVA with the experiment as a block, then Dunnett's test; Holm's across the measures",
             "overall": "Among the 3 groups: IL-6 F(2, 6) = 763, p < 0.0001; TNF F(2, 6) = 83.3, p < 0.0001; IL-1β F(2, 6) = 43.9, p = 0.0003.",
             "comparisons": [
                             {

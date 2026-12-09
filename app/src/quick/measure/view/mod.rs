@@ -204,10 +204,13 @@ fn note(heading: &str, body: impl Into<String>) -> View {
 /// that passed, then What to look at.
 fn notes(warnings: Vec<View>, oks: Vec<View>, look_at: Option<String>) -> View {
     let mut col = column().gap(px(look::GAP_6));
+    // "No warnings" when there are none, as the drawings and the Guides say.
     let n = warnings.len();
-    if n > 0 {
-        col = col.child(bold(words::plural(n, "warning", "warnings")));
-    }
+    col = col.child(bold(if n == 0 {
+        "No warnings".to_string()
+    } else {
+        words::plural(n, "warning", "warnings")
+    }));
     for w in warnings {
         col = col.child(w);
     }
@@ -742,7 +745,7 @@ fn figure_cell(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
 fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) -> View {
     let p = gp();
     let open = a.open_figure.clone();
-    let label = spec::figure_label(&d.facts);
+    let label = spec::figure_name(&d.file, &d.facts);
     let options = ui;
     view()
         .gap(px(look::GAP_4))

@@ -196,13 +196,33 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             }
         });
     }
-    let label = spec::figure_label(&d.facts);
+    let label = spec::figure_name(&d.file, &d.facts);
+    // Several measures: as wide as their panels want, as on the result.
+    let width = d
+        .facts
+        .several
+        .as_ref()
+        .map_or(figures::FIGURE_MAX_WIDTH, |s| {
+            (220.0 * s.measures.len() as f32 + 60.0)
+                .min(d.middle.max(figures::FIGURE_MAX_WIDTH))
+                .max(figures::FIGURE_MAX_WIDTH)
+        });
     let figure = column()
         .gap(px(look::GAP_6))
-        .w(px(figures::FIGURE_MAX_WIDTH))
+        .w(px(width))
         .flex_none()
         .child(dynamic(move || {
-            let frame = figures::frame().test_id("measure-options-figure");
+            // A figure wider than the usual frame keeps its own shape.
+            let shape = ui.outcome.with(|o| {
+                o.as_ref()
+                    .and_then(|o| o.spec.figure.as_ref())
+                    .map(|f| (f.width / f.height) as f32)
+            });
+            let mut frame = figures::frame();
+            if let Some(ratio) = shape.filter(|r| *r > 1.6) {
+                frame = frame.max_w(px(width)).aspect_ratio(ratio);
+            }
+            let frame = frame.test_id("measure-options-figure");
             match ui.figure.get() {
                 Some(url) => frame.child(image(url).w_full().h_full().object_fit(ResizeMode::Contain)),
                 None => frame.child(line("Drawing the figure…", p.muted)),

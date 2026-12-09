@@ -17,7 +17,7 @@ use sandhill_daemon::quick::paste::{self, Kind};
 
 use super::grid::{Grid, Pos};
 use super::guess;
-use super::spec::{Waiting, figure_file, figure_label, stem};
+use super::spec::{Waiting, figure_file, stem};
 
 /// Names a column naming the experiment goes by (`p1b-measures-table`'s
 /// words: Experiment, Donor or Mouse), compared without case.
@@ -385,7 +385,7 @@ pub fn compare_spec(
             width,
             height: 4.0,
             dpi: 200,
-            label: figure_label(facts),
+            label: super::spec::figure_name(file, facts),
             relative: String::new(),
         }),
         sandhill: Some(sandhill.to_string()),
