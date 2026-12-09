@@ -226,6 +226,18 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
     if one_row == OneRowIs::Repeat {
         return Some(Waiting::Repeats(used.most()));
     }
+    // Wells of one experiment only are repeats of one sample.
+    if one_row == OneRowIs::Well {
+        let mut experiments: Vec<String> = (0..grid.rows())
+            .map(|r| grid.row_name(r).trim().to_string())
+            .filter(|n| !n.is_empty())
+            .collect();
+        experiments.sort();
+        experiments.dedup();
+        if experiments.len() < 2 {
+            return Some(Waiting::Repeats(used.most()));
+        }
+    }
     if one_row == OneRowIs::Experiment
         && let Some(name) = grid.same_row_name()
     {
@@ -345,6 +357,11 @@ pub fn compare_spec(
         measures: Vec::new(),
         group_column: None,
         block_column: None,
+        repeat_is: None,
+        inside: None,
+        rows: Vec::new(),
+        row_name: None,
+        column_name: None,
     })
 }
 

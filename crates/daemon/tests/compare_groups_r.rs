@@ -60,6 +60,11 @@ fn spec(table: &str) -> CompareSpec {
         measures: Vec::new(),
         group_column: None,
         block_column: None,
+        repeat_is: None,
+        inside: None,
+        rows: Vec::new(),
+        row_name: None,
+        column_name: None,
     }
 }
 
@@ -252,18 +257,35 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
     assert!(comparisons.lines().count() == 3, "{comparisons}");
     assert!(folder.join("results/stats/psa/values.tsv").is_file());
 
-    // Q1102: the complete experiments only, and why one was left out.
+    // Q1152: with nlme in R (the Statistics kit; R's own here) the mixed
+    // model keeps Exp 4's other values. Q1102's way, without it, is in
+    // stats_phase2_r.rs.
     let gap = &replies[1];
     let gap_facts: GroupResult = serde_json::from_value(gap["facts"].clone()).unwrap();
-    assert!(gap_facts.checks.iter().any(|c| c.kind == "gap"
-        && c.text.starts_with(
-            "Exp 4 has no value for R1881 + Enza: so 4 experiments are tested, not 5."
-        )));
-    assert_eq!(gap["facts"]["left_out_blocks"][0]["block"], "Exp 4");
     assert!(
-        gap_facts
-            .methods
-            .contains("Exp 4 was left out of the test because it lacks R1881 + Enza")
+        gap_facts.checks.iter().any(|c| c.kind == "gap_mixed"
+            && c.text.starts_with(
+                "Exp 4 has no value for R1881 + Enza. The mixed model uses every value there is"
+            )),
+        "{:?}",
+        gap_facts.checks
+    );
+    assert!(
+        gap["facts"]["left_out_blocks"]
+            .as_array()
+            .is_none_or(|a| a.is_empty())
+    );
+    assert!(
+        gap_facts.test.starts_with("a mixed model"),
+        "{}",
+        gap_facts.test
+    );
+    assert!(
+        gap_facts.methods.contains(
+            "Exp 4 has no value for R1881 + Enza; the mixed model used every other value"
+        ),
+        "{}",
+        gap_facts.methods
     );
 
     // Repeats of one sample, with nothing naming the samples: no test.
@@ -282,8 +304,8 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
         "{nd}"
     );
     // Left out with a reason, it is kept in values.tsv, unused, and named
-    // in the methods; Exp 3 then lacks a group and is left out of the
-    // matched test.
+    // in the methods; Exp 3 then lacks a group, and with nlme in R the
+    // mixed model keeps its other values (Q1152).
     let kept: GroupResult = serde_json::from_value(replies[5]["facts"].clone()).unwrap();
     assert!(kept.can_test, "{:?}", replies[5]);
     assert!(
@@ -292,7 +314,14 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
         "{}",
         kept.methods
     );
-    assert_eq!(replies[5]["facts"]["left_out_blocks"][0]["block"], "Exp 3");
+    assert!(
+        kept.checks
+            .iter()
+            .any(|c| c.kind == "gap_mixed"
+                && c.text.starts_with("Exp 3 has no value for R1881 + Enza")),
+        "{:?}",
+        kept.checks
+    );
     let values =
         std::fs::read_to_string(folder.join("results/stats/nd-left-out/values.tsv")).unwrap();
     assert!(

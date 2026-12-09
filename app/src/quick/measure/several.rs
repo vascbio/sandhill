@@ -392,6 +392,11 @@ pub fn compare_spec(
         measures: s.measures.clone(),
         group_column: Some(s.group_column.clone()),
         block_column: s.block_column.clone(),
+        repeat_is: None,
+        inside: None,
+        rows: Vec::new(),
+        row_name: None,
+        column_name: None,
     })
 }
 

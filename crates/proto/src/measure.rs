@@ -18,6 +18,10 @@ pub enum OneRowIs {
     Experiment,
     /// Repeats of one sample (wells, fields): averaged first.
     Repeat,
+    /// A well (or field) of an experiment, the rows' names saying which
+    /// (phase 2's repeats inside samples): each experiment's wells
+    /// averaged, then the experiments compared inside each.
+    Well,
 }
 
 impl OneRowIs {
@@ -26,6 +30,7 @@ impl OneRowIs {
             Self::Sample => "A separate sample each time",
             Self::Experiment => "One experiment, in every group",
             Self::Repeat => "Repeats of one sample",
+            Self::Well => "A well; the names say which experiment",
         }
     }
 }
@@ -71,6 +76,66 @@ pub enum GroupTest {
     MannWhitney,
     /// Two matched groups: Wilcoxon's signed-rank.
     Wilcoxon,
+    /// Every value, with each sample or experiment as a grouping (nlme's
+    /// mixed model, Q1148; the Statistics kit).
+    Mixed,
+}
+
+/// Two things varied (phase 2): what each repeat in a place is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepeatIs {
+    /// A separate culture each time: nothing shared.
+    Sample,
+    /// One experiment holding every place: a block.
+    Experiment,
+    /// The same person or culture followed down the rows of its column.
+    Subject,
+    /// Repeats of one culture: averaged, and nothing to test.
+    Repeat,
+}
+
+impl RepeatIs {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sample => "A separate culture each time",
+            Self::Experiment => "One experiment, with every row and column",
+            Self::Subject => "The same subject down its column",
+            Self::Repeat => "Repeats of one culture",
+        }
+    }
+}
+
+/// Two things varied: what is compared (Q1151).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Inside {
+    /// Inside each row, each column with the control (Dunnett's), then
+    /// Holm's across the rows.
+    #[default]
+    Rows,
+    /// Every place with every other (Tukey's).
+    Cells,
+    /// The columns over every row, without the interplay.
+    Main,
+}
+
+/// What What we know holds for a table of two things varied.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TwoWay {
+    /// What the rows are (Cell line) and what the columns are (Treatment).
+    #[serde(default)]
+    pub row_name: String,
+    #[serde(default)]
+    pub column_name: String,
+    /// The rows' names, in the table's order.
+    #[serde(default)]
+    pub rows: Vec<String>,
+    /// Asked always; a guess is `Suggested` until the person says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat_is: Option<Known<RepeatIs>>,
+    #[serde(default)]
+    pub inside: Inside,
 }
 
 /// A value left out of the test, with the person's reason (never by
@@ -208,6 +273,10 @@ pub struct MeasureFacts {
     /// Several measures in one table; none for groups side by side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub several: Option<SeveralMeasures>,
+    /// Two things varied (phase 2): the rows' and columns' things, and
+    /// what each repeat is; none for groups side by side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub two_way: Option<TwoWay>,
     /// A result of this table is in `steps.R` (its first is added even
     /// when it was worked out live, Q1125).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -257,6 +326,7 @@ impl MeasureFacts {
     pub fn new(groups: Vec<String>, row_names: bool, typed: bool) -> Self {
         Self {
             several: None,
+            two_way: None,
             recorded: false,
             groups: Known::found(groups),
             row_names,
@@ -340,6 +410,35 @@ pub struct CompareSpec {
     pub group_column: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block_column: Option<String>,
+    /// Two things varied (phase 2): what each repeat is (its presence
+    /// makes the request two-way), what is compared, the rows' order and
+    /// the two things' names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat_is: Option<RepeatIs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside: Option<Inside>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_name: Option<String>,
+}
+
+/// One line of a two-way ANOVA (`facts.anova`): `interplay`, `columns`,
+/// `rows` or `block`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct AnovaTerm {
+    #[serde(default)]
+    pub term: String,
+    #[serde(default)]
+    pub statistic: Option<f64>,
+    #[serde(default)]
+    pub df1: Option<f64>,
+    #[serde(default)]
+    pub df2: Option<f64>,
+    #[serde(default)]
+    pub p: Option<f64>,
 }
 
 /// One comparison of a Compare Groups result (`facts.comparisons`).
@@ -369,6 +468,10 @@ pub struct GroupComparison {
     pub measure: Option<String>,
     #[serde(default)]
     pub p_across: Option<f64>,
+    /// Two things varied: the row the comparison is inside ("" when it
+    /// is over every row).
+    #[serde(default)]
+    pub row: Option<String>,
     #[serde(default)]
     pub sentence: String,
 }
@@ -421,6 +524,9 @@ pub struct GroupResult {
     pub spread: Option<GroupSpread>,
     #[serde(default)]
     pub methods: String,
+    /// Two things varied: the two-way ANOVA's lines.
+    #[serde(default)]
+    pub anova: Vec<AnovaTerm>,
 }
 
 /// The rows a matched table leaves out of the test (Q1102), as `stats.R`

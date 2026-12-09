@@ -353,6 +353,64 @@ fn repeats_of_one_sample_alone_cannot_be_tested() {
     assert!(!enabled(Drawn::new(data(f), grid), "measure-compare"));
 }
 
+/// The approved drawing's luciferase (`p2-repeats-question`): rows whose
+/// names repeat, 3 wells in each of 3 experiments.
+const WELLS: &str = "\tVehicle\tR1881\tR1881 + Enza
+Exp 1\t9.8\t104.8\t28.6
+Exp 1\t9.1\t126.8\t28.0
+Exp 1\t8.7\t135.3\t30.4
+Exp 2\t9.1\t97.2\t24.1
+Exp 2\t8.8\t84.1\t23.4
+Exp 2\t10.1\t111.5\t24.2
+Exp 3\t7.0\t82.6\t13.7
+Exp 3\t7.9\t92.9\t14.7
+Exp 3\t7.8\t97.5\t12.3
+";
+
+#[test]
+fn rows_whose_names_repeat_are_asked_as_wells_of_experiments() {
+    let grid = grid_of(WELLS);
+    let f = facts(&grid, None);
+    assert_eq!(f.one_row_is.as_ref().map(|k| k.value), Some(OneRowIs::Well));
+    let texts = texts(Drawn::new(data(f.clone()), grid.clone()));
+    for want in [
+        "What is one row?",
+        "A separate sample each time",
+        "One experiment, with every group in it",
+        "Repeats of one sample",
+        "A well of an experiment; the names say which",
+        "Exp 1 to Exp 3, 3 wells each, every group in each: the wells are averaged, then the 3 experiments compared inside each.",
+        "Sandhill guesses the fourth because each name comes 3 times, and each experiment holds every group.",
+    ] {
+        has(&texts, want);
+    }
+    // Told, the request asks for wells, and Change… offers every well with
+    // each experiment's culture as a grouping.
+    let mut told = f;
+    told.one_row_is = Some(Known::told(OneRowIs::Well));
+    let spec = spec::compare_spec("tables/luciferase.tsv", &told, &grid, "0.1.0").unwrap();
+    assert_eq!(spec.one_row_is, OneRowIs::Well);
+    let c = super::words::choices(
+        3,
+        OneRowIs::Well,
+        sandhill_proto::CompareWith::Control,
+        0,
+        sandhill_proto::CompareAs::Ratios,
+        "Vehicle",
+        27,
+        9,
+        (9, 9),
+        false,
+    );
+    assert!(
+        c.fit
+            .iter()
+            .any(|o| o.test == Some(sandhill_proto::GroupTest::Mixed)
+                && o.title
+                    == "Every well, with each experiment’s culture as a grouping (a mixed model)")
+    );
+}
+
 #[test]
 fn an_experiment_lacking_a_group_is_said_and_the_rest_tested() {
     let grid = grid_of(&PSA.replace("Exp 4\t3.1\t22.9\t10.0", "Exp 4\t3.1\t22.9\t"));
@@ -361,13 +419,13 @@ fn an_experiment_lacking_a_group_is_said_and_the_rest_tested() {
     for want in [
         "14 numbers: Exp 4 has none for R1881 + Enza.",
         "Exp 4 lacks R1881 + Enza",
-        "The test compares the groups inside each experiment, so it uses the 4 experiments that have every group. Exp 4 still shows in the figure, and the methods say it was left out of the test and why.",
+        "With the Statistics kit in R, a mixed model keeps every value, so Exp 4’s other values still count (Q1152). Without it, the test uses the 4 experiments that have every group; Exp 4 still shows in the figure, and the methods say why it was left out.",
         "1 warning",
-        "Exp 4 has no value for R1881 + Enza, so 4 experiments are tested, not 5. Type the value if it exists.",
+        "Exp 4 has no value for R1881 + Enza. With the Statistics kit in R the mixed model keeps its other values; without it, 4 experiments are tested, not 5. Type the value if it exists.",
         "Every other experiment has every group.",
         "Vehicle is taken as the group the others are compared with: it is the first column.",
-        "Exp 4’s row. A test that keeps every value of an experiment with a gap (a mixed model) needs R packages Sandhill does not install yet.",
-        "1 warning: Exp 4 lacks a value, so 4 experiments are tested.",
+        "Exp 4’s row. The mixed model that keeps every value of an experiment with a gap is worked out with nlme, from the Statistics kit in R and Python.",
+        "1 warning: Exp 4 lacks a value. The mixed model keeps its other values when the Statistics kit is in R.",
     ] {
         has(&texts, want);
     }
@@ -480,7 +538,7 @@ fn change_offers_the_tests_that_fit_and_says_why_others_do_not() {
         "Tukey’s test (Tukey–Kramer when the groups differ in size)",
         "For every pair with every other; you asked for each group with Vehicle. Pick Every pair above to use it.",
         "Every value with the experiment as a grouping (a mixed model)",
-        "For when an experiment lacks a group. It needs R packages Sandhill does not install yet; here every experiment has every group, so it would give the same answer as the suggested test.",
+        "For when an experiment lacks a group; here every experiment has every group, so it would give the same answer as the suggested test.",
         "How Sandhill chose",
         "From four facts in What we know: how many groups (3), what one row is (one experiment), which group the others are compared with (Vehicle), and whether differences or ratios are asked for.",
         "Nothing to install",

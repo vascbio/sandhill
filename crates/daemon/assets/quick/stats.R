@@ -77,6 +77,95 @@ sandhill_stats <- local({
 
   `%||%` <- function(a, b) if (is.null(a)) b else a
 
+  # Dunnett's for correlations without that form (a mixed model, a blot
+  # with several samples of a group): the multivariate t from mvtnorm (the
+  # Statistics kit) with a fixed seed, the session's random numbers put
+  # back, so the same table gives the same p (phase 2, Q1149). NULL when
+  # mvtnorm is missing.
+  with_seed <- function(expr) {
+    had <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    old <- if (had) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    on.exit(if (had) assign(".Random.seed", old, envir = .GlobalEnv) else
+      if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv))
+    set.seed(20261209L, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+    force(expr)
+  }
+  dunnett_any <- function(t, R, df) {
+    lambda <- product_lambda(R)
+    if (!is.null(lambda)) return(list(p = vapply(t, dunnett_p, numeric(1), lambda = lambda, df = df, alternative = "two.sided"),
+                                      q = dunnett_q(lambda, df), exact = TRUE))
+    if (!requireNamespace("mvtnorm", quietly = TRUE)) return(NULL)
+    m <- length(t)
+    with_seed(list(
+      p = vapply(t, function(x) min(1, max(0, 1 - mvtnorm::pmvt(lower = rep(-abs(x), m), upper = rep(abs(x), m), corr = R,
+                                                                     df = as.integer(round(df)), abseps = 1e-6)[1L])), numeric(1)),
+      q = mvtnorm::qmvt(0.95, tail = "both.tails", corr = R, df = as.integer(round(df)), abseps = 1e-6)$quantile,
+      exact = FALSE))
+  }
+
+  # Contrasts of groups from a model's coefficients in treatment coding
+  # (`prefix` then the level; the first level is the baseline), with the
+  # comparisons' correction. `k_tukey`: how many means Tukey's ranges over.
+  contrasts_of <- function(beta, V, levels, pairs, prefix, df, correction, k_tukey = length(levels)) {
+    coefs <- names(beta)
+    K <- matrix(0, length(pairs), length(coefs))
+    at <- function(g) if (identical(g, levels[1L])) NA_integer_ else match(paste0(prefix, g), coefs)
+    for (i in seq_along(pairs)) {
+      a <- at(pairs[[i]][1L]); b <- at(pairs[[i]][2L])
+      if (!is.na(a)) K[i, a] <- K[i, a] + 1
+      if (!is.na(b)) K[i, b] <- K[i, b] - 1
+    }
+    est <- drop(K %*% beta)
+    Vc <- K %*% V %*% t(K)
+    se <- sqrt(diag(Vc))
+    t <- est / se
+    p <- 2 * stats::pt(-abs(t), df)
+    exact <- TRUE
+    if (correction == "dunnett") {
+      d <- dunnett_any(t, stats::cov2cor(Vc), df)
+      if (is.null(d)) {
+        correction <- "holm"
+        adjusted <- adjust(p, "holm")
+        half <- stats::qt(0.975, df) * se
+      } else {
+        adjusted <- d$p
+        half <- d$q * se
+        exact <- d$exact
+      }
+    } else if (correction == "tukey") {
+      adjusted <- stats::ptukey(abs(t) * sqrt(2), k_tukey, df, lower.tail = FALSE)
+      half <- stats::qtukey(0.95, k_tukey, df) / sqrt(2) * se
+    } else {
+      adjusted <- adjust(p, correction)
+      half <- stats::qt(0.975, df) * se
+    }
+    out <- do.call(rbind, lapply(seq_along(pairs), function(i) row(
+      pairs[[i]][1L], pairs[[i]][2L], estimate = est[i], se = se[i], low = est[i] - half[i], high = est[i] + half[i],
+      statistic = t[i], df = df, p = p[i], adjusted = adjusted[i], test = "t", correction = correction)))
+    attr(out, "exact") <- exact
+    out
+  }
+
+  # The mixed model (Q1148): nlme's, by REML, its degrees of freedom
+  # nlme's own for small samples. `random`: "block" (each experiment's own
+  # level: a matched table with a gap), "sample" (each sample's own level:
+  # the image Guide's fields), or "nested" (each experiment's culture
+  # inside its experiment: wells, phase 2's repeats inside samples).
+  mixed_comparisons <- function(d, groups, pairs, correction, random) {
+    d$group <- factor(d$group, levels = groups)
+    d$value <- d$value - mean(d$value)
+    d$block <- factor(d$block %||% d$sample)
+    if (random == "nested") d$cell <- factor(paste(d$block, d$group, sep = "\r"))
+    form <- switch(random, nested = list(block = ~1, cell = ~1), ~ 1 | block)
+    fit <- nlme::lme(value ~ group, random = form, data = d, method = "REML", na.action = stats::na.omit)
+    a <- nlme::anova.lme(fit)
+    df <- a["group", "denDF"]
+    cmp <- contrasts_of(nlme::fixef(fit), stats::vcov(fit), groups, pairs, "group", df, correction)
+    list(comparisons = cmp, overall = overall_row("Mixed model", a["group", "F-value"], a["group", "numDF"], df,
+                                                   a["group", "p-value"]),
+         exact = attr(cmp, "exact"))
+  }
+
   label <- function(a, b) paste(a, "-", b)
 
   # Each group described; as ratios, on the doubling (log2) scale the test
@@ -110,7 +199,7 @@ sandhill_stats <- local({
   # control, every pair (the later group minus the earlier), or chosen pairs.
   pairs_of <- function(design, groups) {
     control <- design$control %||% groups[1L]
-    switch(design$compare %||% "control",
+    switch(design[["compare"]] %||% "control",
       "control" = lapply(setdiff(groups, control), function(g) c(g, control)),
       "every pair" = {
         out <- list()
@@ -155,9 +244,17 @@ sandhill_stats <- local({
       greater = cbind(est - q * se, Inf))
     if (correction == "dunnett") {
       lambda <- product_lambda(stats::cov2cor(V))
-      if (is.null(lambda)) stop("Dunnett's here needs one control and complete blocks.")
-      adjusted <- vapply(t, dunnett_p, numeric(1), lambda = lambda, df = df, alternative = alternative)
-      ci <- sides(dunnett_q(lambda, df, two_sided = alternative == "two.sided"))
+      if (!is.null(lambda)) {
+        adjusted <- vapply(t, dunnett_p, numeric(1), lambda = lambda, df = df, alternative = alternative)
+        ci <- sides(dunnett_q(lambda, df, two_sided = alternative == "two.sided"))
+      } else {
+        # Blocks that hold some groups more than once (a blot): the
+        # comparisons' correlations have no simple form.
+        general <- if (alternative == "two.sided") dunnett_any(t, stats::cov2cor(V), df)
+        if (is.null(general)) stop("Dunnett's here needs one control and complete blocks, or the Statistics kit.")
+        adjusted <- general$p
+        ci <- sides(general$q)
+      }
     } else if (correction == "tukey") {
       adjusted <- stats::ptukey(abs(t) * sqrt(2), length(groups), df, lower.tail = FALSE)
       ci <- sides(stats::qtukey(0.95, length(groups), df) / sqrt(2))
@@ -307,7 +404,7 @@ sandhill_stats <- local({
     alternative <- design$alternative %||% "two.sided"
     d <- data.frame(value = as.numeric(values$value), group = as.character(values$group),
                     stringsAsFactors = FALSE)
-    matched_rows <- identical(design$one_row_is, "experiment") && !is.null(values$block)
+    matched_rows <- (design$one_row_is %||% "sample") %in% c("experiment", "well") && !is.null(values$block)
     if (matched_rows) d$block <- as.character(values$block)
     if (!is.null(values$sample)) d$sample <- as.character(values$sample)
     checks <- check("", "", "")[0L, ]
@@ -315,6 +412,19 @@ sandhill_stats <- local({
     groups <- design$groups %||% unique(d$group)
     d <- d[d$group %in% groups, , drop = FALSE]
     k <- length(groups)
+    test <- design$test %||% "default"
+    mixed <- NULL
+    # Wells inside experiments (phase 2): averaged into their experiment
+    # first, so the experiments are what the test counts; every well with
+    # each experiment's culture as a grouping is the mixed model, asked for.
+    wells <- identical(design$one_row_is, "well")
+    if (wells && test != "mixed") {
+      d <- stats::aggregate(value ~ group + block, data = d, FUN = mean)
+    } else if (wells) {
+      mixed <- "nested"
+    }
+    if (test == "mixed" && is.null(mixed)) mixed <- if (!is.null(d$sample)) "sample" else if (matched_rows) "block" else NULL
+    if (test == "mixed" && is.null(mixed)) stop("The mixed model needs the samples or experiments named.")
     # Repeats of one sample count as one value: their mean. Without a
     # column naming the samples, each group is one sample.
     if (identical(design$one_row_is, "repeat")) {
@@ -329,19 +439,30 @@ sandhill_stats <- local({
       }
       d <- stats::aggregate(value ~ group + sample, data = d, FUN = mean)
     }
-    # A matched table tests only the experiments with every group (Q1102).
+    # A matched table with a gap: with the Statistics kit in R, the mixed
+    # model keeps every value (Q1152); without it, only the experiments
+    # with every group are tested (Q1102), and the kit is offered.
     left_out_blocks <- data.frame(block = character(), lacks = character(), stringsAsFactors = FALSE)
-    if (matched_rows) {
+    gap_mixed <- FALSE
+    if (matched_rows && is.null(mixed)) {
       has <- table(factor(d$block, levels = unique(d$block)), factor(d$group, levels = groups))
       gaps <- rownames(has)[apply(has == 0L, 1L, any)]
-      for (b in gaps) left_out_blocks <- rbind(left_out_blocks, data.frame(
-        block = b, lacks = paste(groups[has[b, ] == 0L], collapse = ", "), stringsAsFactors = FALSE))
-      if (length(gaps)) {
+      lacks <- vapply(gaps, function(b) paste(groups[has[b, ] == 0L], collapse = ", "), "")
+      said <- paste(sprintf("%s has no value for %s", gaps, lacks), collapse = "; ")
+      complete <- nrow(has) - length(gaps)
+      if (length(gaps) && test == "default" && complete >= 1L && requireNamespace("nlme", quietly = TRUE)) {
+        mixed <- "block"
+        gap_mixed <- TRUE
+        checks <- rbind(checks, check("gap_mixed", "ok", sprintf(
+          "%s. The mixed model uses every value there is, so %s other values still count: %d values from %d experiments.",
+          said, if (length(gaps) == 1L) paste0(gaps, "'s") else "their", nrow(d), nrow(has))))
+      } else if (length(gaps)) {
+        for (b in gaps) left_out_blocks <- rbind(left_out_blocks, data.frame(block = b, lacks = lacks[[b]], stringsAsFactors = FALSE))
         d <- d[!d$block %in% gaps, , drop = FALSE]
         checks <- rbind(checks, check("gap", "warn", sprintf(
-          "%s: so %d %s tested, not %d. Type the value if it exists.",
-          paste(sprintf("%s has no value for %s", left_out_blocks$block, left_out_blocks$lacks), collapse = "; "),
-          length(unique(d$block)), if (length(unique(d$block)) == 1L) "experiment is" else "experiments are", nrow(has))))
+          "%s: so %d %s tested, not %d. Type the value if it exists%s.",
+          said, length(unique(d$block)), if (length(unique(d$block)) == 1L) "experiment is" else "experiments are", nrow(has),
+          if (requireNamespace("nlme", quietly = TRUE)) "" else ", or get the Statistics kit in R and Python: its mixed model keeps every value")))
       }
     }
     ratios <- identical(design$compare_as, "ratios")
@@ -351,10 +472,10 @@ sandhill_stats <- local({
     }
     described <- do.call(rbind, lapply(groups, function(g) cbind(group = g, describe(d$value[d$group == g]))))
     n <- described$n
-    compare <- design$compare %||% "control"
+    compare <- design[["compare"]] %||% "control"
     overall <- overall_row("")[0L, ]
     comparisons <- row("", "")[0L, ]
-    test <- design$test %||% "default"
+    exact <- TRUE
     if (compare != "describe" && any(n < 2L)) {
       few <- groups[n < 2L]
       why <- sprintf("%s %s fewer than two values: a group needs two to be tested.", paste(few, collapse = ", "),
@@ -379,7 +500,14 @@ sandhill_stats <- local({
       }
     } else {
       pairs <- pairs_of(design, groups)
-      if (k == 2L && !test %in% c("anova", "welch_anova", "kruskal", "friedman")) {
+      if (!is.null(mixed)) {
+        if (!requireNamespace("nlme", quietly = TRUE)) stop("The mixed model needs nlme: get the Statistics kit in R and Python.")
+        correction <- design$correction %||% switch(compare, "every pair" = "tukey", "pairs" = "holm", "dunnett")
+        fitted <- mixed_comparisons(d, groups, pairs, correction, mixed)
+        overall <- fitted$overall
+        comparisons <- fitted$comparisons
+        exact <- fitted$exact
+      } else if (k == 2L && !test %in% c("anova", "welch_anova", "kruskal", "friedman")) {
         comparisons <- two_groups(d, pairs[[1L]][1L], pairs[[1L]][2L], test, alternative)
       } else if (test == "kruskal") {
         kw <- stats::kruskal.test(d$value, factor(d$group, levels = groups))
@@ -434,13 +562,146 @@ sandhill_stats <- local({
       checks <- rbind(checks, check("flat", "warn", sprintf(
         "%s has no spread: every value is the same. If each row was divided by its control, compare the ratios with 1 instead, or give the values before dividing.",
         paste(groups[is.finite(described$sd) & described$sd == 0 & n > 1L], collapse = ", "))))
+    versions <- c(R = as.character(getRversion()))
+    if (!is.null(mixed)) versions <- c(versions, nlme = utils::packageDescription("nlme")$Version)
+    if (!exact) versions <- c(versions, mvtnorm = utils::packageDescription("mvtnorm")$Version)
     list(can_test = TRUE, why = "", overall = overall, comparisons = comparisons, groups = described, checks = checks,
-         left_out_blocks = left_out_blocks, ratios = ratios, spread = spread,
-         versions = c(R = as.character(getRversion())))
+         left_out_blocks = left_out_blocks, ratios = ratios, spread = spread, mixed = mixed %||% "",
+         gap_mixed = gap_mixed, exact = exact, versions = versions)
   }
 
-  list(compare_groups = compare_groups, adjust = adjust, dunnett_p = dunnett_p,
-       dunnett_q = dunnett_q, spread_limit = spread_limit)
+  # Two things varied (phase 2): the rows are one thing (a), the columns
+  # the other (b), with repeats side by side. What each repeat is:
+  # "sample" (its own culture), "experiment" (an experiment holding every
+  # place: a block), "subject" (one subject followed down the rows of its
+  # column: a mixed model with the subject as a grouping, nlme's REML,
+  # Q1148), or "repeat" (repeats of one culture: nothing to test). What is
+  # compared: "rows" (Q1151: inside each row each column with the control,
+  # Dunnett's, then Holm's across the rows; or every pair inside a row,
+  # Tukey's), "cells" (every place with every other, Tukey's), or "main"
+  # (the columns over every row, without the interplay).
+  two_way <- function(values, design) {
+    d <- data.frame(value = as.numeric(values$value), a = as.character(values$row), b = as.character(values$group),
+                    rep = as.character(values$rep), stringsAsFactors = FALSE)
+    d <- d[is.finite(d$value), , drop = FALSE]
+    rows <- design$rows %||% unique(d$a)
+    cols <- design$groups %||% unique(d$b)
+    d <- d[d$a %in% rows & d$b %in% cols, , drop = FALSE]
+    control <- design$control %||% cols[1L]
+    repeat_is <- design$repeat_is %||% "sample"
+    inside <- design$inside %||% "rows"
+    compare <- design[["compare"]] %||% "control"
+    checks <- check("", "", "")[0L, ]
+    cells <- as.vector(t(outer(rows, cols, paste, sep = " · ")))
+    nothing <- function(why) list(can_test = FALSE, why = why, overall = data.frame(), comparisons = row("", "")[0L, ],
+                                  groups = data.frame(), checks = check("two_way", "warn", why), ratios = FALSE)
+    if (repeat_is == "repeat")
+      return(nothing("Each place is one culture measured several times: its repeats are averaged into one value, and one value in a place cannot be tested. More experiments are needed, not another test."))
+    ratios <- identical(design$compare_as, "ratios")
+    if (ratios) {
+      if (any(d$value <= 0)) stop("Ratios need every value above zero.")
+      d$value <- log2(d$value)
+    }
+    d$a <- factor(d$a, levels = rows)
+    d$b <- factor(d$b, levels = cols)
+    d$cell <- factor(paste(d$a, d$b, sep = " · "), levels = cells)
+    described <- do.call(rbind, lapply(seq_along(cells), function(i) {
+      cbind(row = rows[(i - 1L) %/% length(cols) + 1L], group = cols[(i - 1L) %% length(cols) + 1L],
+            describe(d$value[d$cell == cells[i]]))
+    }))
+    few <- cells[described$n < if (repeat_is == "sample") 2L else 1L]
+    if (length(few)) return(nothing(sprintf("%s %s too few values: each place needs %s.", paste(few, collapse = ", "),
+                                            if (length(few) == 1L) "has" else "have",
+                                            if (repeat_is == "sample") "two" else "one")))
+    d$value <- d$value - mean(d$value)
+    blocked <- repeat_is == "experiment"
+    subject <- repeat_is == "subject"
+    if (blocked) d$block <- factor(d$rep)
+    if (subject) {
+      if (!requireNamespace("nlme", quietly = TRUE)) stop("Following one subject down a column needs nlme: get the Statistics kit in R and Python.")
+      d$subject <- factor(paste(d$b, d$rep, sep = "\r"))
+    }
+    lhs <- if (blocked) "value ~ block + " else "value ~ "
+    fit_lm <- function(rhs) stats::lm(stats::as.formula(paste0(lhs, rhs)), data = d)
+    term <- function(tab, name, label) data.frame(term = label, statistic = tab[name, "F value"], df1 = tab[name, "Df"],
+                                                  df2 = tab["Residuals", "Df"], p = tab[name, "Pr(>F)"], stringsAsFactors = FALSE)
+    main_only <- inside == "main"
+    if (subject) {
+      fit <- nlme::lme(if (main_only) value ~ a + b else value ~ a * b, random = ~ 1 | subject, data = d, method = "REML")
+      an <- nlme::anova.lme(fit)
+      lme_term <- function(name, label) data.frame(term = label, statistic = an[name, "F-value"], df1 = an[name, "numDF"],
+                                                   df2 = an[name, "denDF"], p = an[name, "p-value"], stringsAsFactors = FALSE)
+      overall <- rbind(if (!main_only) lme_term("a:b", "interplay"), lme_term("b", "columns"), lme_term("a", "rows"))
+    } else {
+      # The rows' and the columns' tests each after the other thing (the
+      # same as R's sequential table when every place holds as many).
+      tab_a <- stats::anova(fit_lm(if (main_only) "b + a" else "b + a + a:b"))
+      tab_b <- stats::anova(fit_lm(if (main_only) "a + b" else "a + b + a:b"))
+      overall <- rbind(if (!main_only) term(tab_b, "a:b", "interplay"), term(tab_b, "b", "columns"), term(tab_a, "a", "rows"),
+                       if (blocked) term(tab_b, "block", "block"))
+    }
+    exact <- TRUE
+    if (main_only) {
+      pairs <- pairs_of(list(compare = compare, control = control, pairs = design$pairs), cols)
+      correction <- design$correction %||% switch(compare, "every pair" = "tukey", "pairs" = "holm", "dunnett")
+      if (subject) {
+        fit <- nlme::lme(value ~ a + b, random = ~ 1 | subject, data = d, method = "REML")
+        cmp <- contrasts_of(nlme::fixef(fit), stats::vcov(fit), cols, pairs, "b", nlme::anova.lme(fit)["b", "denDF"], correction)
+      } else {
+        fit <- fit_lm("a + b")
+        cmp <- contrasts_of(stats::coef(fit), stats::vcov(fit), cols, pairs, "b", fit$df.residual, correction)
+      }
+      exact <- attr(cmp, "exact")
+      cmp <- cbind(row = "", cmp, stringsAsFactors = FALSE)
+    } else {
+      if (subject) {
+        fit <- nlme::lme(value ~ cell, random = ~ 1 | subject, data = d, method = "REML")
+        beta <- nlme::fixef(fit)
+        V <- stats::vcov(fit)
+        # Places in one row and different columns are different subjects:
+        # the degrees of freedom between subjects.
+        df <- nlevels(d$subject) - length(cols)
+      } else {
+        fit <- fit_lm("cell")
+        beta <- stats::coef(fit)
+        V <- stats::vcov(fit)
+        df <- fit$df.residual
+      }
+      if (inside == "cells") {
+        pairs <- list()
+        for (j in seq_along(cells)) for (i in seq_len(j - 1L)) pairs[[length(pairs) + 1L]] <- cells[c(j, i)]
+        cmp <- contrasts_of(beta, V, cells, pairs, "cell", df, design$correction %||% "tukey")
+        cmp <- cbind(row = "", cmp, stringsAsFactors = FALSE)
+      } else {
+        correction <- design$correction %||% switch(compare, "every pair" = "tukey", "pairs" = "holm", "dunnett")
+        cmp <- do.call(rbind, lapply(rows, function(r) {
+          inner <- pairs_of(list(compare = compare, control = control, pairs = design$pairs), cols)
+          pairs <- lapply(inner, function(p) paste(r, p, sep = " · "))
+          out <- contrasts_of(beta, V, cells, pairs, "cell", df, correction, k_tukey = length(cols))
+          if (!isTRUE(attr(out, "exact"))) exact <<- FALSE
+          out$group <- vapply(inner, `[`, "", 1L)
+          out$against <- vapply(inner, `[`, "", 2L)
+          out$comparison <- paste(out$group, "-", out$against)
+          cbind(row = r, out, stringsAsFactors = FALSE)
+        }))
+        # Holm's across the rows, as across several measures (Q1151).
+        cmp$p_across <- adjust(cmp$p_adjusted, "holm")
+      }
+    }
+    if (ratios && nrow(cmp)) for (col in c("estimate", "ci_low", "ci_high")) cmp[[col]] <- 2^cmp[[col]]
+    if (!main_only && nrow(overall) && overall$term[1L] == "interplay" && is.finite(overall$p[1L]))
+      checks <- rbind(checks, check("interplay", "ok", if (overall$p[1L] < 0.05)
+        "The interplay first. It asks whether the columns differ alike in every row; here they do not, so each row is compared on its own." else
+        "The interplay first. It asks whether the columns differ alike in every row; by this test they do, so the columns over every row (Change…) answer too."))
+    versions <- c(R = as.character(getRversion()))
+    if (subject) versions <- c(versions, nlme = utils::packageDescription("nlme")$Version)
+    if (!exact) versions <- c(versions, mvtnorm = utils::packageDescription("mvtnorm")$Version)
+    list(can_test = TRUE, why = "", overall = overall, comparisons = cmp, groups = described, checks = checks,
+         ratios = ratios, exact = exact, versions = versions, left_out_blocks = data.frame(block = character(), lacks = character()))
+  }
+
+  list(compare_groups = compare_groups, two_way = two_way, adjust = adjust, dunnett_p = dunnett_p,
+       dunnett_q = dunnett_q, spread_limit = spread_limit, contrasts_of = contrasts_of, dunnett_any = dunnett_any)
 })
 
 # Compare Groups as one request (docs/design/stats-graphs-plan.md, phase 1):
@@ -553,10 +814,19 @@ sandhill_compare <- local({
   across_words <- function(n) if (n >= 10L) "Benjamini and Hochberg's" else "Holm's"
   join_and <- function(x) if (length(x) <= 1L) paste(x) else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
 
-  the_test <- function(s, k) {
+  the_test <- function(s, k, mixed = "") {
     test <- s$test %||% "default"
-    matched <- identical(s$one_row_is, "experiment")
-    compare <- s$compare %||% "control"
+    matched <- (s$one_row_is %||% "sample") %in% c("experiment", "well")
+    compare <- s[["compare"]] %||% "control"
+    then <- switch(compare, "every pair" = "Tukey's test (Tukey-Kramer when the groups differ in size)",
+                   pairs = sprintf("the chosen pairs with %s adjustment", switch(s$correction %||% "holm",
+                     bonferroni = "Bonferroni's", sidak = "Šidák's", "Holm's")), "Dunnett's test")
+    if (nzchar(mixed)) return(paste0(switch(mixed,
+      nested = "every well, with each experiment's culture as a grouping (a mixed model)",
+      sample = "every value, with each sample as a grouping (a mixed model)",
+      "a mixed model with each experiment's own level"), ", then ", then))
+    if (identical(s$one_row_is, "well") && test == "default") return(paste0(
+      "the wells averaged, then ", if (k == 2L) "the paired t-test" else paste0("ANOVA with the experiment as a block, then ", then)))
     switch(test,
       kruskal = "Kruskal-Wallis test, then Dunn's test with Holm's adjustment",
       friedman = "Friedman's test, then the rank sums within each experiment with Holm's adjustment",
@@ -586,8 +856,11 @@ sandhill_compare <- local({
   }
 
   methods <- function(s, res, long, k, ratios, versions, counts = long, what = NULL) {
-    rows <- if (identical(s$one_row_is, "experiment")) sprintf("in %d independent experiments, each with every group",
-                                                              length(unique(counts$row[counts$used])))
+    rows <- if (identical(s$one_row_is, "well")) sprintf("in %d independent experiments, %d wells in all, each experiment's wells averaged",
+                                                         length(unique(counts$row[counts$used])), sum(counts$used))
+      else if (identical(s$one_row_is, "experiment")) sprintf("in %d independent experiments%s",
+                                                              length(unique(counts$row[counts$used])),
+                                                              if (isTRUE(res$gap_mixed)) "" else ", each with every group")
       else if (identical(s$one_row_is, "repeat")) "as repeats of one sample in each group" else
       sprintf("in %s separate samples", paste(table(factor(counts$group[counts$used], levels = unique(counts$group))), collapse = ", "))
     what <- what %||% (if (is.null(s$values_name)) "The values were" else paste(s$values_name, "was"))
@@ -599,10 +872,18 @@ sandhill_compare <- local({
       "No value was left out."
     gaps <- if (nrow(res$left_out_blocks)) paste0(" ", paste(sprintf("%s was left out of the test because it lacks %s; it shows in the figure.",
                                                                  res$left_out_blocks$block, res$left_out_blocks$lacks), collapse = " ")) else ""
-    exact <- if (grepl("Dunnett's test$", the_test(s, k))) " (two-sided; its p-values and intervals worked out exactly, by numerical integration)" else " (two-sided)"
-    control <- if ((s$compare %||% "control") == "control") paste(" with", s$control %||% unlist(s$groups)[1L]) else ""
+    mixed <- res$mixed %||% ""
+    exact <- if (grepl("Dunnett's test$", the_test(s, k, mixed))) {
+      if (isFALSE(res$exact)) " (two-sided; its p-values and intervals from the multivariate t, mvtnorm, with a fixed seed)" else
+        " (two-sided; its p-values and intervals worked out exactly, by numerical integration)"
+    } else " (two-sided)"
+    model <- if (nzchar(mixed)) " The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own." else ""
+    if (isTRUE(res$gap_mixed)) model <- paste0(model, " ", sub("\\. The mixed model uses every value there is.*$", "",
+      res$checks$text[res$checks$kind == "gap_mixed"][1L]), "; the mixed model used every other value.")
+    control <- if ((s[["compare"]] %||% "control") == "control") paste(" with", s$control %||% unlist(s$groups)[1L] %||%
+      as.character(res$groups$group[1L])) else ""
     paste0(what, " measured ", rows, ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
-           ". Groups were compared", control, " by ", the_test(s, k), exact, ". Figures show every value, ",
+           ". Groups were compared", control, " by ", the_test(s, k, mixed), exact, ".", model, " Figures show every value, ",
            if (middle(s)$line == "median") "the median and the quartiles" else paste("the mean and its",
              switch(middle(s)$bar, sd = "SD", sem = "SEM", "95% confidence interval")), ". ", left_words, gaps, " ",
            paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
@@ -651,8 +932,17 @@ sandhill_compare <- local({
     cmp_all <- res$comparisons
     p_mark <- if (several) "p_across" else "p_adjusted"
     hidden <- 0L
+    wells <- identical(s$one_row_is, "well")
+    faint <- NULL
     panel <- function(mm) {
       u <- if (several) used[used$measure == mm, , drop = FALSE] else used
+      if (wells) {
+        # Each well faint behind its experiment's mean (phase 2): the
+        # experiments are what the test counted.
+        faint <<- u
+        u <- stats::aggregate(value ~ row + group, data = u, FUN = mean)
+        u$used <- TRUE
+      }
       u$x <- match(u$group, groups)
       u$x <- u$x + stats::ave(seq_along(u$x), u$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.05)
       stat <- do.call(rbind, lapply(seq_along(groups), function(i) {
@@ -711,8 +1001,14 @@ sandhill_compare <- local({
     br <- gather("br")
     blank <- gather("blank")
     p <- ggplot2::ggplot()
-    if (identical(s$one_row_is, "experiment") && !isFALSE(o$join))
+    if ((s$one_row_is %||% "sample") %in% c("experiment", "well") && !isFALSE(o$join))
       p <- p + ggplot2::geom_line(data = used, ggplot2::aes(x = x, y = value, group = row), colour = "grey62", linewidth = 0.3)
+    if (wells && !is.null(faint)) {
+      faint$x <- match(faint$group, groups) + (match(faint$row, unique(used$row)) - (length(unique(used$row)) + 1) / 2) * 0.05 +
+        stats::ave(seq_along(faint$value), faint$row, faint$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.012)
+      p <- p + ggplot2::geom_point(data = faint, ggplot2::aes(x = x, y = value, colour = group), size = 1.1, alpha = 0.45) +
+        ggplot2::scale_colour_manual(values = colours, guide = "none")
+    }
     kind <- o$kind %||% "dots"
     if (kind == "bars")
       p <- p + ggplot2::geom_col(data = stat, ggplot2::aes(x = x, y = mean, fill = groups[x]), alpha = 0.45, width = 0.6, colour = "black", linewidth = 0.3)
@@ -734,10 +1030,10 @@ sandhill_compare <- local({
         ggplot2::geom_text(data = br, ggplot2::aes(x = (x + xend) / 2, y = y, label = label), vjust = -0.4,
                            size = (o$text_size %||% 13) * 0.8 / ggplot2::.pt)
     }
-    each <- if (identical(s$one_row_is, "experiment")) "experiment" else "value"
+    each <- if ((s$one_row_is %||% "sample") %in% c("experiment", "well")) "experiment" else "value"
     said <- middle_words(m)
-    caption <- sprintf("Dots: every %s%s. Line: %s. Bar: %s.%s%s", each,
-                       if (identical(s$one_row_is, "experiment") && !isFALSE(o$join)) ", joined" else "",
+    caption <- sprintf("%sDots: every %s%s. Line: %s. Bar: %s.%s%s", if (wells) "Faint dots: every well. " else "", each,
+                       if ((s$one_row_is %||% "sample") %in% c("experiment", "well") && !isFALSE(o$join)) ", joined" else "",
                        said[1L], said[2L],
                        if (several && marks != "none") sprintf(" p: adjusted across the %d measures with %s.", length(measures),
                                                                across_words(length(measures))) else "",
@@ -797,7 +1093,7 @@ sandhill_compare <- local({
     measures <- unlist(s$measures)
     groups <- unlist(s$groups) %||% unique(long$group)
     k <- length(groups)
-    design <- list(groups = groups, compare = s$compare %||% "control", control = s$control %||% groups[1L],
+    design <- list(groups = groups, compare = s[["compare"]] %||% "control", control = s$control %||% groups[1L],
                    pairs = s$pairs, one_row_is = s$one_row_is %||% "sample", compare_as = s$compare_as %||% "differences",
                    test = s$test, correction = s$correction)
     per <- lapply(measures, function(m) {
@@ -874,12 +1170,221 @@ sandhill_compare <- local({
          methods = methods_text, figures = figures, versions = as.list(versions), measures = measures, across = across)
   }
 
+  # Two things varied (phase 2): the table as New Table… writes it. Its
+  # first line names the column's thing over each repeat (a name over only
+  # the first of its repeats, as a merged cell pastes, carries on), its
+  # second the repeats' names; the first column the rows' names.
+  read_two_way <- function(s) {
+    t <- read_cells(s)
+    groups <- trimws(names(t)[-1L])
+    for (j in seq_along(groups)) if (!nzchar(groups[j]) && j > 1L) groups[j] <- groups[j - 1L]
+    reps <- if (nrow(t)) trimws(as.character(unlist(t[1L, -1L]))) else character()
+    body <- t[-1L, , drop = FALSE]
+    names_col <- trimws(body[[1L]])
+    out_key <- vapply(s$left_out, function(o) paste(o$row, o$group, sep = "\r"), "")
+    long <- do.call(rbind, lapply(seq_along(groups), function(j) {
+      cells <- trimws(body[[j + 1L]])
+      keep <- nzchar(cells) & nzchar(names_col)
+      value <- suppressWarnings(as.numeric(cells))
+      place <- paste(groups[j], reps[j], sep = " · ")
+      bad <- which(keep & !is.finite(value) & !(paste(names_col, place, sep = "\r") %in% out_key))
+      if (length(bad)) stop(sprintf("%s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
+                                    names_col[bad[1L]], place, cells[bad[1L]]))
+      data.frame(row = names_col[keep], group = rep(groups[j], sum(keep)), rep = rep(reps[j], sum(keep)),
+                 value = value[keep], stringsAsFactors = FALSE)
+    }))
+    long$used <- is.finite(long$value)
+    long$reason <- ""
+    for (o in s$left_out) {
+      at <- long$row == o$row & paste(long$group, long$rep, sep = " · ") == o$group
+      long$used[at] <- FALSE
+      long$reason[at] <- o$reason %||% ""
+    }
+    long
+  }
+
+  two_way_words <- function(s) {
+    row_thing <- tolower(s$row_name %||% "row")
+    plural <- function(w) if (grepl("s$", w)) w else paste0(w, "s")
+    list(row = row_thing, rows = plural(row_thing), column = tolower(s$column_name %||% "column"))
+  }
+
+  two_way_test <- function(s) {
+    w <- two_way_words(s)
+    compare <- s[["compare"]] %||% "control"
+    then <- if (compare == "every pair") "Tukey's test" else if (compare == "pairs") "the chosen pairs" else "Dunnett's test"
+    first <- switch(s$repeat_is %||% "sample", experiment = "Two-way ANOVA with the experiment as a block",
+                    subject = "A mixed model of both, each subject followed down its column", "Two-way ANOVA")
+    paste0(first, ", ", switch(s$inside %||% "rows",
+      cells = "then every place with every other (Tukey's test)",
+      main = paste0("without the interplay, then ", then, " on the ", w$column),
+      paste0("then ", then, " inside each ", w$row, "; Holm's across the ", w$rows)))
+  }
+
+  # Grouped dots: a cluster for each row, a colour for each column, a
+  # bracket for each comparison inside its cluster.
+  figure_two_way <- function(long, res, s) {
+    o <- s$options %||% list()
+    rows <- unlist(s$rows) %||% unique(long$row)
+    groups <- unlist(s$groups) %||% unique(long$group)
+    used <- long[long$used, , drop = FALSE]
+    ratios <- isTRUE(res$ratios)
+    scale <- o$axis %||% (if (ratios) "doubling" else "even")
+    tr <- switch(scale, doubling = log2, tenfold = log10, identity)
+    back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
+    colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(groups) - 1L) %% length(NPG) + 1L], groups)
+    m <- middle(s)
+    nc <- length(groups)
+    w <- 0.8 / nc
+    pos <- function(r, g) match(r, rows) + (match(g, groups) - (nc + 1) / 2) * w
+    reps <- unique(used$rep)
+    used$x <- pos(used$row, used$group) + (match(used$rep, reps) - (length(reps) + 1) / 2) * min(0.012, w / (2 * length(reps)))
+    stat <- do.call(rbind, lapply(rows, function(r) do.call(rbind, lapply(groups, function(g) {
+      v <- tr(used$value[used$row == r & used$group == g])
+      if (!length(v)) return(NULL)
+      if (m$line == "median") {
+        q <- stats::quantile(v, c(0.25, 0.5, 0.75), names = FALSE)
+        return(data.frame(x = pos(r, g), mean = back(q[2L]), low = back(q[1L]), high = back(q[3L])))
+      }
+      sdv <- if (length(v) > 1L) stats::sd(v) else 0
+      half <- switch(m$bar, sd = sdv, sem = sdv / sqrt(length(v)), if (length(v) > 1L) stats::qt(0.975, length(v) - 1L) * sdv / sqrt(length(v)) else 0)
+      data.frame(x = pos(r, g), mean = back(mean(v)), low = back(mean(v) - half), high = back(mean(v) + half))
+    }))))
+    cmp <- res$comparisons
+    marks <- o$marks %||% "p"
+    p_mark <- if (!is.null(cmp$p_across)) "p_across" else "p_adjusted"
+    br <- NULL
+    if (nrow(cmp) && marks != "none" && all(nzchar(cmp$row))) {
+      top_all <- tr(max(c(used$value, stat$high)))
+      bottom <- tr(min(c(used$value, stat$low)))
+      step <- max(0.12 * (top_all - bottom), 1e-9)
+      br <- do.call(rbind, lapply(rows, function(r) {
+        c_r <- cmp[cmp$row == r, , drop = FALSE]
+        if (!nrow(c_r)) return(NULL)
+        top <- tr(max(c(used$value[used$row == r], stat$high[floor(stat$x + 0.5) == match(r, rows)])))
+        b <- data.frame(x = pos(r, c_r$against) + 0.01, xend = pos(r, c_r$group) - 0.01,
+                        label = if (marks == "stars") vapply(c_r[[p_mark]], stars, "") else vapply(c_r[[p_mark]], pword, ""))
+        b[c("x", "xend")] <- t(apply(b[c("x", "xend")], 1L, sort))
+        b <- b[order(b$xend - b$x), , drop = FALSE]
+        b$y <- back(top + step * seq_len(nrow(b)))
+        b$tick <- back(top + step * seq_len(nrow(b)) - step * 0.2)
+        b
+      }))
+    }
+    p <- ggplot2::ggplot()
+    if ((s$repeat_is %||% "sample") %in% c("experiment", "subject") && !isFALSE(o$join)) {
+      join <- if (identical(s$repeat_is, "subject")) paste(used$group, used$rep) else paste(used$row, used$rep)
+      p <- p + ggplot2::geom_line(data = transform(used, j = join), ggplot2::aes(x = x, y = value, group = j), colour = "grey62", linewidth = 0.3)
+    }
+    p <- p +
+      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = low, ymax = high), width = w * 0.25, linewidth = 0.4) +
+      ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = mean, ymax = mean), width = w * 0.8, linewidth = 0.7) +
+      ggplot2::geom_point(data = used, ggplot2::aes(x = x, y = value, fill = group), shape = 21,
+                          size = switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6), stroke = 0.4) +
+      ggplot2::scale_fill_manual(values = colours, breaks = groups, name = NULL)
+    if (!is.null(br) && nrow(br)) {
+      p <- p + ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = xend, y = y, yend = y), linewidth = 0.3) +
+        ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = x, y = y, yend = tick), linewidth = 0.3) +
+        ggplot2::geom_segment(data = br, ggplot2::aes(x = xend, xend = xend, y = y, yend = tick), linewidth = 0.3) +
+        ggplot2::geom_text(data = br, ggplot2::aes(x = (x + xend) / 2, y = y, label = label), vjust = -0.4,
+                           size = (o$text_size %||% 13) * 0.8 / ggplot2::.pt)
+    }
+    words <- two_way_words(s)
+    said <- middle_words(m)
+    each <- switch(s$repeat_is %||% "sample", experiment = "experiment", subject = "subject", "value")
+    caption <- sprintf("Dots: every %s%s. Line: %s. Bar: %s.%s", each,
+                       if (each != "value" && !isFALSE(o$join)) ", joined" else "", said[1L], said[2L],
+                       if (!is.null(br) && nrow(br)) sprintf(" p: inside each %s, then Holm's across the %s.", words$row, words$rows) else "")
+    per_line <- floor((s$figure$width %||% 6) * 72 / ((o$text_size %||% 13) * 0.75 * 0.55))
+    caption <- paste(strwrap(caption, width = max(per_line, 30L)), collapse = "\n")
+    p <- p + ggplot2::scale_x_continuous(breaks = seq_along(rows), labels = rows, expand = ggplot2::expansion(add = 0.5)) +
+      ggplot2::labs(x = NULL, y = o$axis_name %||% paste0(s$values_name %||% "Value", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else ""),
+                    title = o$title, caption = if (isFALSE(o$caption)) NULL else caption) +
+      ggplot2::theme_classic(base_size = o$text_size %||% 13) +
+      ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
+                     plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)), legend.position = "top")
+    if (scale != "even") p <- p + ggplot2::scale_y_continuous(transform = if (scale == "doubling") "log2" else "log10")
+    ends <- c(o$axis_from %||% NA_real_, o$axis_to %||% NA_real_)
+    if (scale != "even") ends[!is.na(ends) & ends <= 0] <- NA_real_
+    if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
+    p
+  }
+
+  run_two_way <- function(s) {
+    long <- read_two_way(s)
+    used <- long[long$used, , drop = FALSE]
+    rows <- unlist(s$rows) %||% unique(long$row)
+    groups <- unlist(s$groups) %||% unique(long$group)
+    design <- list(rows = rows, groups = groups, control = s$control %||% groups[1L], repeat_is = s$repeat_is %||% "sample",
+                   inside = s$inside %||% "rows", compare = s[["compare"]] %||% "control", pairs = s$pairs, correction = s$correction,
+                   compare_as = s$compare_as %||% "differences")
+    res <- sandhill_stats$two_way(list(value = used$value, row = used$row, group = used$group, rep = used$rep), design)
+    ratios <- isTRUE(res$ratios)
+    cmp <- res$comparisons
+    words <- two_way_words(s)
+    versions <- c(R = as.character(getRversion()))
+    if (requireNamespace("ggplot2", quietly = TRUE)) versions <- c(versions, ggplot2 = as.character(utils::packageVersion("ggplot2")))
+    if (!is.null(s$sandhill)) versions <- c(versions, Sandhill = s$sandhill)
+    versions <- c(versions, res$versions[setdiff(names(res$versions %||% character()), names(versions))])
+    if (nrow(cmp)) {
+      said <- cmp
+      if (!is.null(cmp$p_across)) said$p_adjusted <- cmp$p_across
+      cmp$sentence <- sentences(said, s, ratios)
+    }
+    out <- s$output
+    if (!is.null(out)) {
+      dir.create(out, recursive = TRUE, showWarnings = FALSE)
+      utils::write.table(long[, c("row", "group", "rep", "value", "used", "reason")], file.path(out, "values.tsv"), sep = "\t",
+                         row.names = FALSE, quote = FALSE)
+      utils::write.table(cmp, file.path(out, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
+      if (nrow(res$overall)) utils::write.table(res$overall, file.path(out, "anova.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
+    }
+    figures <- list()
+    if (res$can_test && !is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
+      draw(figure_two_way(long, res, s), s$figure)
+      figures <- list(list(file = s$figure$relative %||% s$figure$file,
+                           label = s$figure$label %||% paste(s$values_name %||% "Values", "by", words$row, "and", words$column)))
+    }
+    ov <- res$overall
+    f_words <- function(i) sprintf("F(%s, %s) = %s, %s", num(ov$df1[i]), num(ov$df2[i]), num(ov$statistic[i]), pword(ov$p[i]))
+    interplay <- if (nrow(ov) && ov$term[1L] == "interplay") {
+      if (ov$p[1L] < 0.05) sprintf("The %s works differently in the %s (interplay %s).", words$column, words$rows, f_words(1L)) else
+        sprintf("By this test the %s works alike in every %s (interplay %s).", words$column, words$row, f_words(1L))
+    } else ""
+    sentence <- if (!res$can_test) res$why else if (nrow(cmp) && all(nzchar(cmp$row))) paste(c(interplay, vapply(rows, function(r) {
+      paste0("In ", r, ": ", paste(cmp$sentence[cmp$row == r], collapse = " "))
+    }, "")), collapse = " ") else paste(c(interplay, cmp$sentence), collapse = " ")
+    sentence <- trimws(sentence)
+    overall <- if (nrow(ov)) paste(vapply(seq_len(nrow(ov)), function(i) sprintf("%s %s", switch(ov$term[i],
+      interplay = "Interplay", columns = s$column_name %||% "Columns", rows = s$row_name %||% "Rows", block = "Experiment"), f_words(i)), ""),
+      collapse = "; ") else ""
+    reps <- length(unique(used$rep))
+    methods_text <- paste0(if (is.null(s$values_name)) "The values were" else paste(s$values_name, "was"), " measured in ",
+      length(rows), " ", words$rows, " and ", length(groups), " ", words$column, " groups, ", switch(s$repeat_is %||% "sample",
+        experiment = sprintf("in %d independent experiments, each with every place", reps),
+        subject = sprintf("each subject followed down the %s of its column", words$rows),
+        sprintf("%d separate samples in each place", reps)), ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
+      " by ", tolower(substr(two_way_test(s), 1L, 1L)), substr(two_way_test(s), 2L, 10000L), " (two-sided",
+      if (isFALSE(res$exact)) "; Dunnett's p-values and intervals from the multivariate t, mvtnorm, with a fixed seed" else
+        if (grepl("Dunnett", two_way_test(s))) "; Dunnett's p-values and intervals worked out exactly, by numerical integration" else "", ").",
+      if (identical(s$repeat_is, "subject")) " The mixed model was fitted by REML with nlme, its degrees of freedom nlme's own." else "",
+      " Figures show every value, the mean and its 95% confidence interval. ",
+      if (any(!long$used)) sprintf("%d values were left out: %s.", sum(!long$used), paste(sprintf("%s, %s · %s (%s)", long$row[!long$used],
+        long$group[!long$used], long$rep[!long$used], long$reason[!long$used]), collapse = "; ")) else "No value was left out.", " ",
+      paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+    list(can_test = res$can_test, why = res$why %||% "", test = two_way_test(s), sentence = sentence, overall = overall,
+         anova = ov, comparisons = cmp, groups = res$groups, checks = res$checks, spread = NULL,
+         left_out_blocks = data.frame(), left_out = long[!long$used, c("row", "group", "rep", "reason")],
+         methods = methods_text, figures = figures, versions = as.list(versions), two_way = TRUE)
+  }
+
   run <- function(s) {
+    if (!is.null(s$repeat_is)) return(run_two_way(s))
     if (length(unlist(s$measures))) return(run_measures(s))
     long <- read_table(s)
     groups <- unlist(s$groups) %||% unique(long$group)
     used <- long[long$used, , drop = FALSE]
-    design <- list(groups = groups, compare = s$compare %||% "control", control = s$control %||% groups[1L],
+    design <- list(groups = groups, compare = s[["compare"]] %||% "control", control = s$control %||% groups[1L],
                    pairs = s$pairs, one_row_is = s$one_row_is %||% "sample", compare_as = s$compare_as %||% "differences",
                    test = s$test, correction = s$correction)
     values <- list(value = used$value, group = used$group, block = used$row)
@@ -904,11 +1409,13 @@ sandhill_compare <- local({
       figures <- list(list(file = s$figure$relative %||% s$figure$file, label = s$figure$label %||% paste(s$values_name %||% "Values", "by group")))
     }
     sentence <- if (!res$can_test) res$why else paste(cmp$sentence, collapse = " ")
+    # nlme and mvtnorm, when the mixed model or the general Dunnett's ran.
+    versions <- c(versions, res$versions[setdiff(names(res$versions), names(versions))])
     overall <- if (nrow(res$overall)) sprintf("Among the %d groups: %s%s, %s.", k,
       if (res$overall$test == "Kruskal-Wallis") "Kruskal-Wallis chi-square" else if (res$overall$test == "Friedman") "Friedman chi-square" else "F",
       if (is.finite(res$overall$df2)) sprintf("(%s, %s) = %s", num(res$overall$df1), num(res$overall$df2), num(res$overall$statistic)) else
         sprintf("(%s) = %s", num(res$overall$df1), num(res$overall$statistic)), pword(res$overall$p)) else ""
-    list(can_test = res$can_test, why = res$why, test = the_test(s, k), sentence = sentence, overall = overall,
+    list(can_test = res$can_test, why = res$why, test = the_test(s, k, res$mixed %||% ""), sentence = sentence, overall = overall,
          comparisons = cmp, groups = res$groups, checks = res$checks, spread = res$spread,
          left_out_blocks = res$left_out_blocks, left_out = long[!long$used, c("row", "group", "reason")],
          methods = methods(s, res, long, k, ratios, versions), figures = figures, versions = as.list(versions))
@@ -926,6 +1433,7 @@ compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_
                            axis_name = NULL, title = NULL, caption = TRUE, join = TRUE, dot_size = "medium",
                            line_at = NULL, marks_below_0.05_only = FALSE, axis_from = NULL, axis_to = NULL,
                            order = "table", names = NULL, measures = NULL, group_column = NULL, block_column = NULL,
+                           two_things = NULL, each_repeat_is = NULL, compare_inside = "rows",
                            output = "results/redrawn",
                            file = NULL, width_mm = 89, height_mm = 70, dpi = 600) {
   every <- identical(compare_with, "every pair")
@@ -935,7 +1443,8 @@ compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_
             pairs = if (is.list(compare_with)) compare_with else NULL, compare_as = compare_as,
             test = if (identical(test, "default")) NULL else test, correction = comparisons, left_out = left_out,
             values_name = values_name, unit = unit, output = output, measures = measures, group_column = group_column,
-            block_column = block_column,
+            block_column = block_column, repeat_is = each_repeat_is, inside = compare_inside,
+            row_name = two_things[1L], column_name = two_things[2L],
             options = list(kind = kind, bar = switch(bar, "SD" = "sd", "SEM" = "sem", "ci"), marks = marks, colours = colours,
                            text_size = text_size, axis = axis, axis_name = axis_name, title = title, caption = caption, join = join,
                            dot_size = dot_size, line_at = line_at, significant_only = marks_below_0.05_only,

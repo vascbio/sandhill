@@ -4,7 +4,7 @@
 //! read and change. It runs outside Sandhill with `scripts/sandhill-stats.R`
 //! (a copy of [`STATS_R`]) beside it, and writes into `results/redrawn/`.
 
-use sandhill_proto::{CompareAs, CompareSpec, CompareWith, GroupTest, OneRowIs};
+use sandhill_proto::{CompareAs, CompareSpec, CompareWith, GroupTest, Inside, OneRowIs, RepeatIs};
 
 /// The statistics engine as Sandhill runs it, copied beside each script as
 /// `scripts/sandhill-stats.R` so the two cannot drift.
@@ -55,6 +55,7 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
         OneRowIs::Sample => "sample",
         OneRowIs::Experiment => "experiment",
         OneRowIs::Repeat => "repeat",
+        OneRowIs::Well => "well",
     };
     let compare_with = match spec.compare {
         CompareWith::Control => r(spec
@@ -86,6 +87,7 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
             GroupTest::Student => "student",
             GroupTest::MannWhitney => "mann_whitney",
             GroupTest::Wilcoxon => "wilcoxon",
+            GroupTest::Mixed => "mixed",
         }),
     };
     let left_out = if spec.left_out.is_empty() {
@@ -148,8 +150,34 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
             optional(&spec.block_column)
         )
     };
+    // Two things varied (phase 2): the two things, what each repeat is,
+    // and what is compared.
+    let two_way = match spec.repeat_is {
+        None => String::new(),
+        Some(repeat_is) => format!(
+            "\x20 two_things = {}, each_repeat_is = {},  # or \"sample\", \"experiment\", \"subject\"\n\
+             \x20 compare_inside = {},  # or \"rows\", \"cells\", \"main\"\n",
+            vector(&[
+                spec.row_name.clone().unwrap_or_default(),
+                spec.column_name.clone().unwrap_or_default()
+            ]),
+            r(match repeat_is {
+                RepeatIs::Sample => "sample",
+                RepeatIs::Experiment => "experiment",
+                RepeatIs::Subject => "subject",
+                RepeatIs::Repeat => "repeat",
+            }),
+            r(match spec.inside.unwrap_or_default() {
+                Inside::Rows => "rows",
+                Inside::Cells => "cells",
+                Inside::Main => "main",
+            })
+        ),
+    };
     let (width_mm, height_mm) = if spec.measures.len() > 1 {
         (183, 80)
+    } else if spec.repeat_is.is_some() {
+        (120, 80)
     } else {
         (89, 70)
     };
@@ -185,7 +213,7 @@ compare_groups(\n\
 \x20 table = {table},\n\
 \x20 groups = {groups},\n\
 \x20 row_names = {row_names},\n\
-{several}\x20 one_row_is = {one_row},       # or \"sample\", \"experiment\", \"repeat\"\n\
+{several}{two_way}\x20 one_row_is = {one_row},       # or \"sample\", \"experiment\", \"repeat\", \"well\"\n\
 \x20 compare_with = {compare_with},        # or \"every pair\", or a list of pairs\n\
 \x20 compare_as = {compare_as},      # or \"differences\", \"ratios\"\n\
 \x20 test = {test},             # NULL: the test the design suggests\n\
@@ -270,6 +298,11 @@ mod tests {
             measures: Vec::new(),
             group_column: None,
             block_column: None,
+            repeat_is: None,
+            inside: None,
+            rows: Vec::new(),
+            row_name: None,
+            column_name: None,
         };
         let script = compare_script(&spec, "psa-elisa", "2026-12-09");
         // Each argument is indented two spaces inside compare_groups().

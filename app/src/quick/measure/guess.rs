@@ -43,6 +43,18 @@ fn first_word(name: &str) -> String {
 /// or Technical are repeats of one sample; anything else, separate
 /// samples.
 pub fn one_row(names: &[String]) -> OneRowIs {
+    // Rows whose names repeat, each name as often and at least twice
+    // (Exp 1, Exp 1, Exp 1, Exp 2…): wells of experiments (phase 2).
+    let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+    for n in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        *counts.entry(n).or_default() += 1;
+    }
+    if counts.len() >= 2
+        && counts.values().all(|&c| c >= 2)
+        && counts.values().min() == counts.values().max()
+    {
+        return OneRowIs::Well;
+    }
     let named: Vec<String> = names
         .iter()
         .filter(|n| !n.trim().is_empty())
@@ -131,6 +143,23 @@ mod tests {
         ] {
             assert_eq!(one_row(&names(list)), OneRowIs::Experiment, "{list:?}");
         }
+    }
+
+    #[test]
+    fn names_that_repeat_are_guessed_as_wells_of_experiments() {
+        let wells = names(&[
+            "Exp 1", "Exp 1", "Exp 1", "Exp 2", "Exp 2", "Exp 2", "Exp 3", "Exp 3", "Exp 3",
+        ]);
+        assert_eq!(one_row(&wells), OneRowIs::Well);
+        // Repeated unevenly, or one name alone: not wells of experiments.
+        assert_ne!(
+            one_row(&names(&["Exp 1", "Exp 1", "Exp 2"])),
+            OneRowIs::Well
+        );
+        assert_ne!(
+            one_row(&names(&["Exp 1", "Exp 1", "Exp 1"])),
+            OneRowIs::Well
+        );
     }
 
     #[test]

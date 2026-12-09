@@ -369,12 +369,26 @@ pub fn waiting_footer(w: &Waiting) -> String {
 pub fn one_row_answer(
     answer: OneRowIs,
     groups: &[String],
+    names: &[String],
     values: usize,
     rows: usize,
     picked: bool,
     told: bool,
 ) -> (&'static str, String) {
     match answer {
+        OneRowIs::Well => {
+            let distinct = distinct_names(names);
+            let each = names.len() / distinct.len().max(1);
+            (
+                "A well of an experiment; the names say which",
+                format!(
+                    "{}, {} wells each, every group in each: the wells are averaged, then the {} experiments compared inside each.",
+                    span(&distinct),
+                    each,
+                    distinct.len()
+                ),
+            )
+        }
         OneRowIs::Sample => (
             "A separate sample each time",
             format!(
@@ -407,10 +421,25 @@ pub fn one_row_answer(
     }
 }
 
+/// The rows' names, each once, in order.
+fn distinct_names(names: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        if !out.iter().any(|o| o == n) {
+            out.push(n.to_string());
+        }
+    }
+    out
+}
+
 /// Why Sandhill guessed what it did, under the question.
 pub fn one_row_why(guess: OneRowIs, names: &[String]) -> String {
     let named: Vec<String> = names.iter().filter(|n| !n.is_empty()).cloned().collect();
     match guess {
+        OneRowIs::Well => format!(
+            "Sandhill guesses the fourth because each name comes {} times, and each experiment holds every group.",
+            named.len() / distinct_names(&named).len().max(1)
+        ),
         OneRowIs::Experiment => format!(
             "Sandhill guesses the second because the rows are named {}.",
             span(&named)
@@ -465,14 +494,14 @@ pub fn gap_box(row: &str, lacks: &[String], tested: usize) -> (String, String) {
     (
         format!("{row} lacks {}", list(lacks)),
         format!(
-            "The test compares the groups inside each experiment, so it uses the {tested} experiments that have every group. {row} still shows in the figure, and the methods say it was left out of the test and why."
+            "With the Statistics kit in R, a mixed model keeps every value, so {row}’s other values still count (Q1152). Without it, the test uses the {tested} experiments that have every group; {row} still shows in the figure, and the methods say why it was left out."
         ),
     )
 }
 
 pub fn gap_warning(row: &str, lacks: &[String], tested: usize, all: usize) -> String {
     format!(
-        "{row} has no value for {}, so {tested} experiments are tested, not {all}. Type the value if it exists.",
+        "{row} has no value for {}. With the Statistics kit in R the mixed model keeps its other values; without it, {tested} experiments are tested, not {all}. Type the value if it exists.",
         list(lacks)
     )
 }
@@ -515,6 +544,9 @@ pub fn result_prose(spec: &CompareSpec, outcome: &Outcome) -> String {
         OneRowIs::Experiment => {
             format!("{what}, inside each experiment. One row is one experiment, so {size}.")
         }
+        OneRowIs::Well => format!(
+            "{what}, inside each experiment. An experiment’s wells are averaged first, so {size}, not the wells."
+        ),
         OneRowIs::Sample => format!("{what}. One row is a separate sample, so {size}."),
         OneRowIs::Repeat => {
             format!("{what}. The repeats of each sample are averaged first, so {size}.")
@@ -734,7 +766,25 @@ pub fn result_footer(
 pub fn result_ok_lines(spec: &CompareSpec, outcome: &Outcome, left_out: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     let n_most = outcome.groups.iter().map(|g| g.n).max().unwrap_or(0);
+    // A gap the mixed model covered (Q1152): R's own line says whose
+    // values still count, and that it was worked out with nlme.
+    let gap_mixed: Vec<&str> = outcome
+        .result
+        .checks
+        .iter()
+        .filter(|c| c.kind == "gap_mixed")
+        .map(|c| c.text.as_str())
+        .collect();
     match spec.one_row_is {
+        OneRowIs::Experiment if !gap_mixed.is_empty() => {
+            for text in gap_mixed {
+                lines.push(text.to_string());
+            }
+            lines.push(
+                "With every value there, the mixed model gives the same answer as the ANOVA with the experiment as a block."
+                    .into(),
+            );
+        }
         OneRowIs::Experiment => {
             let tested = outcome.groups.first().map_or(0, |g| g.n);
             lines.push(if outcome.left_out_blocks.is_empty() {
@@ -746,6 +796,17 @@ pub fn result_ok_lines(spec: &CompareSpec, outcome: &Outcome, left_out: &[String
                     "{tested} experiments with every group: the test compares the groups inside each experiment, so a high day and a low day do not count as noise."
                 )
             });
+        }
+        OneRowIs::Well => {
+            let experiments = outcome.groups.first().map_or(0, |g| g.n);
+            lines.push(format!(
+                "Each experiment’s wells are averaged first, so the test uses {} a group, not every well. Wells show how steady the measuring is; experiments show whether the effect comes back.",
+                plural(experiments, "value", "values")
+            ));
+            lines.push(
+                "Each experiment has every group, so the groups are compared inside each experiment."
+                    .into(),
+            );
         }
         OneRowIs::Sample | OneRowIs::Repeat => {
             let total: usize = outcome.groups.iter().map(|g| g.n).sum();
@@ -962,7 +1023,8 @@ pub fn choices(
     sizes: (usize, usize),
     gap: bool,
 ) -> Choices {
-    let matched = one_row == OneRowIs::Experiment;
+    let matched = matches!(one_row, OneRowIs::Experiment | OneRowIs::Well);
+    let wells = one_row == OneRowIs::Well;
     let every = compare == CompareWith::EveryPair;
     let chosen = compare == CompareWith::Pairs;
     let m = if every {
@@ -1206,16 +1268,28 @@ pub fn choices(
             });
         }
     }
-    if matched {
+    // The mixed model (phase 2, Q1148, Q1152): nlme's, from the Statistics
+    // kit.
+    if wells {
+        fit.push(Offer {
+            test: Some(GroupTest::Mixed),
+            correction: None,
+            title: "Every well, with each experiment’s culture as a grouping (a mixed model)".into(),
+            detail: "Keeps every well and lets each experiment’s culture have its own level. The same answer as averaging when every experiment has as many wells in each group. Worked out with nlme, from the Statistics kit.".into(),
+        });
+    } else if matched && gap {
+        fit.push(Offer {
+            test: Some(GroupTest::Mixed),
+            correction: None,
+            title: "Every value with the experiment as a grouping (a mixed model)".into(),
+            detail: "For an experiment that lacks a group: it keeps every value. Sandhill uses it by itself when the Statistics kit is in R; without the kit, only the experiments with every group are tested.".into(),
+        });
+    } else if matched {
         misfit.push(Offer {
             test: None,
             correction: None,
             title: "Every value with the experiment as a grouping (a mixed model)".into(),
-            detail: if gap {
-                "For when an experiment lacks a group. It needs R packages Sandhill does not install yet; until then the experiments with every group are tested.".into()
-            } else {
-                "For when an experiment lacks a group. It needs R packages Sandhill does not install yet; here every experiment has every group, so it would give the same answer as the suggested test.".into()
-            },
+            detail: "For when an experiment lacks a group; here every experiment has every group, so it would give the same answer as the suggested test.".into(),
         });
     }
     Choices {
@@ -1244,6 +1318,7 @@ pub fn how_chosen(k: usize, one_row: OneRowIs, control: &str) -> String {
             OneRowIs::Experiment => "one experiment",
             OneRowIs::Sample => "a separate sample",
             OneRowIs::Repeat => "repeats of one sample",
+            OneRowIs::Well => "wells of experiments",
         }
     )
 }

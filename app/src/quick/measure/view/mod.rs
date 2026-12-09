@@ -484,9 +484,17 @@ fn one_row_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 .child(bold("What is one row?"))
                 .child(guessed.then(|| tag("Guess"))),
         );
-    for answer in [OneRowIs::Sample, OneRowIs::Experiment, OneRowIs::Repeat] {
+    // Rows whose names repeat (wells of experiments) add a fourth answer.
+    let mut answers = vec![OneRowIs::Sample, OneRowIs::Experiment, OneRowIs::Repeat];
+    if picked == Some(OneRowIs::Well)
+        || crate::quick::measure::guess::one_row(&names) == OneRowIs::Well
+    {
+        answers.push(OneRowIs::Well);
+    }
+    for answer in answers {
         let on = picked == Some(answer);
-        let (title, detail) = words::one_row_answer(answer, &groups, values, rows, on, told);
+        let (title, detail) =
+            words::one_row_answer(answer, &groups, &names, values, rows, on, told);
         let pick = a.one_row.clone();
         q = q.child(choice(
             on,
@@ -682,7 +690,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         }
         let first = used.gaps(&grid)[0].0;
         look_at = Some(format!(
-            "{}’s row. A test that keeps every value of an experiment with a gap (a mixed model) needs R packages Sandhill does not install yet.",
+            "{}’s row. The mixed model that keeps every value of an experiment with a gap is worked out with nlme, from the Statistics kit in R and Python.",
             grid.row_name(first)
         ));
     } else if waiting != Some(Waiting::Repeats(used.most())) {
@@ -1196,9 +1204,8 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             return footer_bar(
                 Some(("warning", p.warn)),
                 format!(
-                    "1 warning: {} lacks a value, so {} experiments are tested.",
-                    grid.row_name(*r),
-                    used.complete_rows(&grid)
+                    "1 warning: {} lacks a value. The mixed model keeps its other values when the Statistics kit is in R.",
+                    grid.row_name(*r)
                 ),
                 vec![compare_button(true, true)],
             );

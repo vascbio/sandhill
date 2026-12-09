@@ -2401,6 +2401,11 @@ mod tests {
             measures: Vec::new(),
             group_column: None,
             block_column: None,
+            repeat_is: None,
+            inside: None,
+            rows: Vec::new(),
+            row_name: None,
+            column_name: None,
         };
         let first = QuickRequest::CompareGroups {
             spec: Box::new(spec.clone()),
