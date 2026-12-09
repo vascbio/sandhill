@@ -11,7 +11,7 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
       }
       was <- grDevices::dev.cur()
       if (ext == "pdf") {
-        grDevices::pdf(file, width = width, height = height, bg = "white")
+        (if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf)(file, width = width, height = height, bg = "white")
       } else {
         grDevices::png(file, width = round(width * 300), height = round(height * 300), res = 300, bg = "white",
                        type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))

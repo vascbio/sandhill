@@ -1185,7 +1185,7 @@ sandhill_quick <- local({
     target <- gsub("%", "%%", part, fixed = TRUE)
     switch(format,
       svg = grDevices::svg(target, width = width / res, height = height / res),
-      pdf = grDevices::pdf(target, width = width / res, height = height / res),
+      pdf = (if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf)(target, width = width / res, height = height / res),
       grDevices::png(target, width = width, height = height, res = res,
                      type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
     device <- grDevices::dev.cur()

@@ -289,7 +289,7 @@ __FIND__
     switch(__FORMAT__,
       png = grDevices::png(.file, width = round(__W__ * __DPI__), height = round(__H__ * __DPI__), res = __DPI__),
       svg = grDevices::svg(.file, width = __W__, height = __H__),
-      pdf = grDevices::pdf(.file, width = __W__, height = __H__))
+      pdf = (if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf)(.file, width = __W__, height = __H__))
     .dev <- grDevices::dev.cur()
     tryCatch(suppressWarnings(grDevices::replayPlot(.plot)), finally = {
       grDevices::dev.off(.dev)

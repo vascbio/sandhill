@@ -10,7 +10,7 @@ sandhill_device <- function(file, ...) {
     size <- as.numeric(asked[2:4])
     switch(asked[1L],
         svg = grDevices::svg(file, width = size[1L], height = size[2L]),
-        pdf = grDevices::pdf(file, width = size[1L], height = size[2L]),
+        pdf = (if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf)(file, width = size[1L], height = size[2L]),
         grDevices::png(file, width = round(size[1L] * size[3L]), height = round(size[2L] * size[3L]),
                        res = size[3L], type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
 }

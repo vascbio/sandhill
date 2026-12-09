@@ -468,16 +468,26 @@ pub const KITS: &[Kit] = &[
     // `docs/design/stats-graphs-plan.md` ("statistics", Q1065–Q1078):
     // the Guides' Compare groups (images, RT-qPCR) ask for these, and
     // without them a fresh R stops there with "Missing R packages".
+    // Phase 2 adds survival and nlme to the same kit (Q1084): conda-forge's
+    // r-base comes without R's recommended packages, and the mixed model
+    // is nlme's (Q1148).
     Kit {
         id: "statistics",
         label: "Statistics",
-        about: "Comparing groups in the Guides: each group against a control (Dunnett's), every pair (Tukey's).",
-        r: &[("emmeans", false), ("multcomp", false), ("mvtnorm", false)],
+        about: "Comparing groups: each group against a control (Dunnett's), every pair (Tukey's), mixed models for repeats and gaps, survival.",
+        r: &[
+            ("emmeans", false),
+            ("multcomp", false),
+            ("mvtnorm", false),
+            ("survival", false),
+            ("nlme", false),
+        ],
         python: &[],
         conda_only: &[],
         // An estimate from conda-forge's packages with their dependencies
-        // (TH.data, sandwich, zoo), not a dry run.
-        download_mb: 20,
+        // (TH.data, sandwich, zoo; survival and nlme bring little more),
+        // not a dry run.
+        download_mb: 28,
     },
 ];
 
