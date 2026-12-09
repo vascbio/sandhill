@@ -1,8 +1,12 @@
 # A metro map of the pipeline as the run's progress
 
-Written on 2026-12-09 for Juanjose. Status: **waiting for Juanjose's
-answers** (Q1090–Q1096, at the end). Nothing is built; this plan changed
-no app or daemon code.
+Written on 2026-12-09 for Juanjose. Status: **approved on 2026-12-09**
+(Q1090–Q1096, his answers at the end). **Phase 0 ran on 2026-12-09**
+("Phase 0, 2026-12-09" at the end): the converter, the map file and the
+pin's list of steps are made, and the map draws on nsh's canvas in
+place; the dots' cost is not measured yet (the screen was locked) and
+the lab server has no Bulk RNA-seq run to record (Q1119–Q1121). Nothing
+people see has changed.
 
 Drawings, light and dark, in [`ui/metro-map/`](ui/metro-map/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), the
@@ -822,3 +826,192 @@ chose B in the last:
 7. (Q1096) **B:** the quick count on this Mac gets a small map of
    Sandhill's own (fastp, Salmon, tximport, MultiQC), so both ways of
    counting look alike. It joins phase 1, beside the Bulk RNA-seq map.
+
+## Phase 0, 2026-12-09
+
+**Status: done but for two checks that need Juanjose.** The dots' cost
+could not be measured, because the Mac's screen was locked the whole
+time (Q1120), and the lab server has no Bulk RNA-seq run whose steps
+could be recorded (Q1119). Everything else in section 10's phase 0 ran.
+Nothing people see changed: the map file is read by no part of the app
+or the daemon yet.
+
+### What was made
+
+Kept, on the plan's branch:
+- `tools/metro-map/pin_steps.py`: lists every step the pin can run, by
+  its full name, by reading the release's source (from `main.nf`'s
+  workflow down through every `include` and call). Its output is
+  `tests/fixtures/pipeline/nf-core-rnaseq-3.28.0-steps.txt`.
+- `tools/metro-map/convert.py`: turns the release's map (its SVG and
+  `assets/metro_map.mmd`) into Sandhill's map file,
+  `crates/daemon/assets/quick/metro/nf-core-rnaseq.json` (49 KB), with
+  a `NOTICE` beside it (nf-core/rnaseq's MIT licence, the two files and
+  their SHA-256, what was changed, nf-metro 2.1.0). How to run both is
+  in `tools/metro-map/README.md`.
+- The map file holds the 6 lines, the 5 sections, the 43 stations
+  (place, size, section, lines, name and where it stands, and each
+  station's steps as the endings it matches, or "FASTQ"/"HTML" for the
+  file marks) and 164 stretches (one line from one station to the
+  next, nf-core's path text joined). One line per item, so a pin
+  moving reads as a short change.
+- Pictures in [`ui/metro-map/phase-0/`](ui/metro-map/phase-0/) (its
+  `NOTICE` is the folder's).
+
+Not kept: the trial window and its measuring script, on the local branch
+`metro-map-trial-phase0` (not pushed, never for `main`):
+`app/src/metro_trial.rs` draws the map from the map file with a made-up
+run of eight samples, in a window only the check aid opens (`metro
+COMMAND`); `app/metro-trial/measure.sh` runs the cost check in one step
+once the screen is unlocked.
+
+### The numbers
+
+| Check | Result |
+| --- | --- |
+| Steps the pin can run | 179: 39 prepare the reference, 140 run under `RNASEQ`. The plan's reading, confirmed |
+| Steps that match a station | 67; 112 match none; MultiQC's one step matches 3 stations; 1 pattern matches nothing (`ALIGN_BOWTIE2:BOWTIE2_ALIGN_PE`). As the plan read |
+| nf-core's step patterns | 39 of 39 of the one shape (the pipeline's prefix, anything, a fixed ending); each written as its ending. Sandhill's plain rule (no regular expression) gives nf-core's answer for all 179 names |
+| The SVG against the `.mmd` | The same 6 lines, 43 stations, names and steps. The SVG's 197 pieces of line trace into 164 stretches, exactly the `.mmd`'s connections (three hidden helper points of the HISAT2 line passed through); every stretch starts and ends within a point of its two stations |
+| nf-core's own picture against the map file | All 39 stations, and 479 of 492 points along the stretches, are within a point of where the map file puts them. The other 13 are where nf-core draws one line over another at a crossing |
+| Sandhill's drawing against the map file | Along this run's line, 81 of 81 points within a point at 1,100 and 1,500 points wide, Light and Dark; at 800, 78 and 79 of 81, the rest covered by a name, a dot or a station drawn on top |
+| Sandhill's map over nf-core's picture | Every station and stretch lies on nf-core's (pictures `overlay-1500-light`, `-dark`); only the names' and section titles' text differ, as planned |
+| The map's height | 277 points at 800 wide, 377 at 1,100, 510 at 1,500, with an 8-point margin (the plan said 262 and 361, without it) |
+| Eight dots for ten minutes, under 2% of one core, the window at 60 frames a second | **Not measured** (below) |
+| Nothing drawn while the window is hidden | **Not measured** (below) |
+
+**Why the cost is not measured.** The Mac's screen was locked from
+before the trial began to its end. A locked Mac gives a window no
+frames: nsh's own monitor read "0 frames shown" every second with eight
+dots on the map, and the app used about 1% of a core, which measures
+nothing drawn, not the dots' cost. Measuring that, or the hidden window
+against it, would mean nothing. The script on the trial branch measures
+the map with no dots for 10 minutes, eight dots for 10 minutes, the
+window hidden and minimized for 2 minutes each, then a second run with
+nsh's monitor for the frames: about 32 minutes, with a window on the
+screen (Q1120).
+
+**How the dots were made, for that measurement.** The map is one canvas,
+drawn again only when the run's state, the width or the appearance
+changes (9 times for the six pictures: three widths, Light and Dark).
+The dots are a second canvas above it: all of them follow one animated
+value going from 0 to 1 every 1.6 seconds; each dot's place is that
+value looked up along its stretch, so the platform moves the dots on
+its own and redraws only the small squares they cover. Sandhill's code
+draws nothing for each frame.
+
+### nf-core's SVG through nsh's `svg`
+
+Tried once, in Light and Dark (pictures `nf-core-svg-light`, `-dark`).
+nsh's `svg` (resvg) reads none of the file's 98 colours written as
+`var(…, light-dark(…))`: each falls back to black, in both appearances.
+So the background and the section boxes are black, and every station's
+name, section title and legend word is black on black. Its font
+("Helvetica Neue", 99 texts) is not found, and its two masks are not
+drawn. Lines and stations, which have plain colours, draw in place.
+nf-core's own dots do not move. Showing nf-core's picture (Q1091's B)
+would need nf-metro's `--mode light`, `--mode dark` and
+`--no-chrome-css` output or the release's PNGs, as section 5 expected;
+Q1091 chose Sandhill's own drawing anyway.
+
+### What the real run showed
+
+**There is no real run to read.** Both of the lab server's disks were
+searched, read only, for a Nextflow trace or a Sandhill progress file:
+it holds two Bulk ATAC-seq and two ChIP-seq runs and no nf-core/rnaseq
+run at all. Nothing was started. So the second recorded list (the steps
+of one real default run) and the check of the route against a real
+run's names are not done (Q1119). nf-core's own test record in the
+release (`tests/default.nf.test.snap`) is no stand-in: it is a stub run
+of a test profile that turns on BBSplit and a pseudo-aligner, and gives
+short names only.
+
+What could be checked from the release's source instead:
+- **Every station the route stops at has steps in the pin**: cat FASTQ
+  1, FastQC 2, Trim Galore! 1, Infer Strand. 1, STAR 3 (STAR, and the
+  Sentieon and Parabricks ways), Salmon 1, tximport 2, Sum. Exp. 4,
+  Picard 1, BEDTools 3, bedGraphToBigWig 3, StringTie 2, RSeQC 8,
+  Qualimap 1, dupRadar 1, featureCounts 1, DESeq2 PCA 3, MultiQC 1; the
+  FASTQ and HTML marks are files.
+- **Each station the route passes has a default that skips it**, read
+  in the release's `nextflow.config`: UMI-tools Extract and Dedup
+  (`with_umi = false`), the FastQC after trimming (its one step belongs
+  to the fastp way; `trimmer = 'trimgalore'`), BBSplit
+  (`skip_bbsplit = true`), RiboDetector and the FastQC after it
+  (`remove_ribo_rna = false`), Preseq (`skip_preseq = true`), Kraken2
+  (`contaminant_screening = null`). Section 3's defaults hold.
+- **cat FASTQ is a stop only sometimes**: its step runs only for a
+  sample with more than one file per read (several lanes). In a run
+  where no sample has, it would wait for ever on the map (Q1121).
+
+### Found on the way
+
+- **The playback fixtures use names the pin doesn't have.**
+  `tests/fixtures/pipeline/playback/*.tsv` name 9 steps the pinned
+  release never writes: the reference steps as
+  `NFCORE_RNASEQ:RNASEQ:PREPARE_GENOME:…` (the pin has
+  `NFCORE_RNASEQ:PREPARE_GENOME_REFERENCES:…` and
+  `…:PREPARE_GENOME_INDICES:…`), and RSeQC, Qualimap and tximport
+  without the subworkflow they sit in (`BAM_QC_RNASEQ`,
+  `QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT`). The rows read only a name's
+  last part, so nothing shows wrong today; the map reads whole endings,
+  so phase 1 remakes these fixtures from the pin's names.
+- **Section 6's possible gap in today's rows is real in the source**:
+  `SAMTOOLS_SORT_QUALIMAP` (once per sample, on the default route),
+  `SE_GENE_UNIFIED` and `SE_TRANSCRIPT_UNIFIED` (the study's
+  SummarizedExperiment step) are not in the rows' step table
+  (`state.rs`, `classify`), which counts them as unknown. And
+  `CUSTOM_TX2GENE`, which the table calls preparing the reference, runs
+  after Salmon in this release
+  (`QUANTIFY_BAM_SALMON:QUANT_TXIMPORT_SUMMARIZEDEXPERIMENT:CUSTOM_TX2GENE`).
+  Read in the source only; no run was looked at.
+- **At 800 points** the "Post-processing" section title runs past the
+  map's right edge (picture `map-800-light`); the station names fit.
+
+### What the plan changes
+
+- **Phase 1 waits for the cost check** (Q1120): its page is not built
+  until eight dots are measured under 2% of one core at 60 frames a
+  second, with nothing drawn while hidden.
+- **Section 6, the check:** until a real default run is recorded
+  (Q1119), the test checks the pin's list of every step: each name
+  has one place, and every stop has at least one name. The real run's
+  list is added when one exists.
+- **Section 3, cat FASTQ** (Q1121): decided when the run starts.
+- **Section 5, the converter:** as built above. The map file sits in
+  `crates/daemon/assets/quick/metro/`, named for the pipeline, its
+  release and commit inside; the plain matching rule is written in it.
+- **Phase 1** also remakes the playback fixtures with the pin's names
+  and adds the three missing names to the rows' step table.
+
+### Questions
+
+**Q1119. No Bulk RNA-seq run on the lab server to record.**
+- **A (recommended): record it during phase 1's real run**, the one
+  section 10 already plans (watched from start to end, human data, only
+  if Juanjose asks for it). Until then the test checks the pin's list
+  of every step. No server time now, and nothing in phase 0's drawing
+  depends on it.
+- **B: run one small default human Bulk RNA-seq analysis now**, only to
+  record its steps. It needs a GRCh38 STAR index on the server (about
+  an hour to build if there is none: an **estimate**) and some hours of
+  the server.
+
+**Q1120. When may the 32-minute cost check run?** It needs the screen
+unlocked and a window called "Metro map trial" shown in front, not
+covered, for about 32 minutes; it takes no keyboard.
+- **A (recommended): a time Juanjose names**, when he is away from the
+  Mac with the screen left unlocked (lunch, a meeting).
+- **B: while he works**, the window in a corner of the U28H75x. Less
+  waiting, but his own windows over it would spoil the reading.
+- **C: skip it** and measure the real page in phase 1 instead. The plan
+  then risks building the page on dots that cost too much.
+
+**Q1121. cat FASTQ, which runs only for samples with several lanes.**
+- **A (recommended): decide at the start from Sandhill's own sample
+  sheet.** Sandhill writes the sheet, so it knows: a stop when a sample
+  has more than one file per read, otherwise drawn as "Not in this
+  run".
+- **B: keep it a stop, and draw it "Not in this run" once the stations
+  after it start.** Works without the sheet, but the station waits for
+  the first minutes.

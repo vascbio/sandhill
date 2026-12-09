@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>地铁线路图 · 阶段 0 的结果</title>
+<style>
+  /* The page's own bits; the kit paints the rest. Pictures from the
+     phase 0 trial, one for each theme. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  .tw { overflow-x: auto; }
+  .shot img { max-width: 100%; height: auto; display: block; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 地铁线路图 · 阶段 0 的结果</span>
+    <h1>地铁线路图画出来了，还差两项要你帮忙</h1>
+    <p class="gx-lede">阶段 0 是动手做页面之前的测量。图已经能用 Sandhill 自己的画布画出来，车站位置和 nf-core 的原图对得上。但有两项没做成：圆点的开销没测（这台 Mac 的屏幕一直锁着），服务器上也没有可以记录的 Bulk RNA-seq 运行。下面是结果和 3 个问题。你能看到的界面没有任何改变。</p>
+    <div class="gx-chips">
+      <span class="gx-chip">车站位置：<b>39 / 39 对上</b></span>
+      <span class="gx-chip">流程的步骤：<b>179 个</b></span>
+      <span class="gx-chip">圆点开销：<b>未测</b></span>
+      <span class="gx-chip"><b>3</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="warn"><b>还没过的一关：</b>计划说，8 个圆点一起动 10 分钟，要不到一个核心的 2%，窗口保持每秒 60 帧，窗口藏起来时什么都不画。屏幕锁着的时候 Mac 根本不让窗口画画面（每秒 0 帧），所以那时量到的 1% 不算数。测量的程序已经写好，屏幕开着时一步就能跑完，大约 32 分钟。这一关过了才做阶段 1 的页面。</div>
+
+  <h2>画出来的样子</h2>
+  <p>一次编出来的运行（8 个样本，人的数据只是名字，没有真的跑）：做完的车站填成绿色，正在跑的车站是青色边框，旁边写着几个样本做完了，小圆点沿线开进去；这次运行不走的线路都是灰的。图宽 1,100 点。</p>
+  <figure class="gx-figure shot"><img class="dk" src="phase-0/map-1100-dark.png" alt="1,100 点宽的图，深色"><img class="lt" src="phase-0/map-1100-light.png" alt="1,100 点宽的图，浅色"></figure>
+  <p>800 点宽时车站名字还读得清，只是右上角 “Post-processing” 这个分区标题超出了图的右边，阶段 1 会改。800、1,100、1,500 点，浅色和深色的图都在 <code>docs/design/ui/metro-map/phase-0/</code>。</p>
+
+  <h2>和 nf-core 的原图对比</h2>
+  <p>把 Sandhill 画的图半透明地叠在 nf-core 自己的图上：每个车站、每段线都落在原图的位置上，只有文字（名字和分区标题）不同，这是计划里本来就要换成 Sandhill 的字。</p>
+  <figure class="gx-figure shot"><img class="dk" src="phase-0/overlay-1500-dark.png" alt="叠在 nf-core 原图上，深色"><img class="lt" src="phase-0/overlay-1500-light.png" alt="叠在 nf-core 原图上，浅色"></figure>
+
+  <h2>测到的</h2>
+  <div class="tw"><table class="cmp">
+    <tr><th>检查</th><th>结果</th></tr>
+    <tr><td>流程能运行的步骤</td><td>179 个（39 个准备参考基因组，140 个是正式分析），和计划读到的一样。名单存进了测试资料。</td></tr>
+    <tr><td>步骤和车站</td><td>67 个步骤对应到车站，112 个没有（排序、建索引、小帮手步骤）。MultiQC 一个步骤对应 3 个车站。都和计划一样。</td></tr>
+    <tr><td>转换程序</td><td>把 nf-core 的两个文件转成 Sandhill 的一个小文件（49 KB），并互相核对：线路、43 个车站、名字、步骤都一致；197 小段线连成 164 段“站到站”，正好是 nf-core 写下的连接。</td></tr>
+    <tr><td>位置</td><td>nf-core 原图上：39 个车站全部、492 个线上的点里 479 个在 1 点以内（另外 13 个是线路交叉处被别的线盖住）。Sandhill 的图上：1,100 和 1,500 点宽时，这次运行的绿线 81 个点全部在 1 点以内；800 点宽时有 2 到 3 个点被名字、圆点或车站盖住。</td></tr>
+    <tr><td>nf-core 的 SVG 直接显示</td><td>不行。Sandhill 画 SVG 的部件读不懂它的 98 个“浅色/深色”颜色，全部变成黑色：底色、分区、所有车站名字都成了黑底黑字；字体也找不到；它自己的圆点不会动。这也说明你选的 “Sandhill 自己画” 是对的。</td></tr>
+    <tr><td>图的高度</td><td>800 点宽时 277 点高，1,100 时 377，1,500 时 510（四周各留 8 点）。</td></tr>
+  </table></div>
+  <figure class="gx-figure shot"><img class="dk" src="phase-0/nf-core-svg-dark.png" alt="nf-core 的 SVG 直接显示，深色"><img class="lt" src="phase-0/nf-core-svg-light.png" alt="nf-core 的 SVG 直接显示，浅色"></figure>
+
+  <h2>问题</h2>
+
+  <h3>服务器上没有 Bulk RNA-seq 的运行可以记录</h3>
+  <p>我只读不写地查了实验室服务器的两块硬盘：只有两次 ATAC-seq 和两次 ChIP-seq 的运行，没有一次 nf-core/rnaseq。我没有启动任何运行。所以“一次真实运行用到的步骤”这份名单还没有。用源码代替检查了：这次运行要停的每个车站，在流程里都至少有一个步骤；要跳过的每个车站，都有一个默认设置让它跳过。</p>
+  <div class="gx-options">
+    <section data-question="Q1119" data-choice="in-phase-1">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 等阶段 1 的真实运行时再记</h3>
+      <p class="how">计划里阶段 1 本来就有一次从头看到尾的真实运行（人的数据，你说跑才跑）。在那之前，测试先用“所有步骤”的名单。现在不占服务器，阶段 0 画的图也不依赖它。</p>
+    </section>
+    <section data-question="Q1119" data-choice="run-now">
+      <h3>B. 现在专门跑一次小的人类 Bulk RNA-seq</h3>
+      <p class="how">只为了记下步骤名。服务器上要有 GRCh38 的 STAR 索引（没有的话建一次大约一小时，这是估计），还要占服务器几个小时。</p>
+    </section>
+  </div>
+  <gx-question tag="Q1119" title="真实运行的步骤名单什么时候记？">
+    <p>两种只能选一种。</p>
+    <gx-choice value="in-phase-1" recommended>A. 阶段 1 的真实运行时再记<small>现在不占服务器。</small></gx-choice>
+    <gx-choice value="run-now">B. 现在专门跑一次</gx-choice>
+  </gx-question>
+
+  <h3>圆点开销的测量什么时候跑？</h3>
+  <p>要屏幕开着（没锁），屏幕上会出现一个叫 “Metro map trial” 的窗口，放在最前面、不被挡住，大约 32 分钟。它不抢键盘。</p>
+  <div class="gx-options">
+    <section data-question="Q1120" data-choice="when-away">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 你说一个时间</h3>
+      <p class="how">你离开电脑、但屏幕不锁的时候（吃饭、开会）。读数最干净。</p>
+    </section>
+    <section data-question="Q1120" data-choice="while-working">
+      <h3>B. 你工作的时候跑</h3>
+      <p class="how">窗口放在 U28H75x 的一角。不用等，但你的窗口一挡住它，读数就不准。</p>
+    </section>
+    <section data-question="Q1120" data-choice="skip">
+      <h3>C. 不测了，阶段 1 做出真页面再量</h3>
+      <p class="how">省一步，但如果圆点太费电，要等页面做完才知道。</p>
+    </section>
+  </div>
+  <gx-question tag="Q1120" title="32 分钟的开销测量什么时候跑？">
+    <p>三种只能选一种；选 A 的话请在备注里写时间。</p>
+    <gx-choice value="when-away" recommended>A. 我说一个时间<small>离开电脑、屏幕不锁的时候。</small></gx-choice>
+    <gx-choice value="while-working">B. 我工作的时候跑</gx-choice>
+    <gx-choice value="skip">C. 不测，阶段 1 再量</gx-choice>
+  </gx-question>
+
+  <h3>cat FASTQ 这个车站</h3>
+  <p>它只在一个样本有好几个文件（几条 lane）时才运行。大多数运行里没有这样的样本，图上这个车站就会一直“等着”。</p>
+  <div class="gx-options">
+    <section data-question="Q1121" data-choice="from-sheet">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 一开始就按 Sandhill 自己写的样本表决定</h3>
+      <p class="how">样本表是 Sandhill 写的，所以它知道：有样本带几个文件时这是一站，否则画成“这次不走”。</p>
+    </section>
+    <section data-question="Q1121" data-choice="when-later-start">
+      <h3>B. 先当一站，后面的车站开始后再画成“这次不走”</h3>
+      <p class="how">不用看样本表，但开头几分钟这个车站会等着。</p>
+    </section>
+  </div>
+  <gx-question tag="Q1121" title="cat FASTQ 车站怎么处理？">
+    <p>两种只能选一种。</p>
+    <gx-choice value="from-sheet" recommended>A. 按样本表一开始就决定<small>Sandhill 写的样本表里就有答案。</small></gx-choice>
+    <gx-choice value="when-later-start">B. 后面的车站开始后再改</gx-choice>
+  </gx-question>
+
+  <h2>顺便发现的</h2>
+  <ol class="pts">
+    <li><b>测试用的回放资料里有 9 个步骤名，现在固定的 nf-core/rnaseq 版本里已经没有了</b>（旧版本的路径写法）。现在的表格只看名字最后一段，所以看不出错；图要看完整的名字，阶段 1 会按新名单重做这些资料。</li>
+    <li><b>计划里说的“可能的漏洞”在源码里确实存在：</b>SAMTOOLS_SORT_QUALIMAP、SE_GENE_UNIFIED 和 SE_TRANSCRIPT_UNIFIED 这三个步骤，现在给表格用的步骤表里没有。另外 CUSTOM_TX2GENE 在这个版本里是在 Salmon 之后运行的，步骤表却把它算作“准备参考基因组”。只读了源码，没看过真实运行。</li>
+  </ol>
+  <p>完整的结果（英文）在 <code>docs/design/metro-map-plan.md</code> 最后的 “Phase 0, 2026-12-09” 一节。</p>
+</gx-questions>
+</body>
+</html>

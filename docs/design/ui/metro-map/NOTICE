@@ -26,6 +26,22 @@ folder.
 The Bulk ATAC-seq map (atac) is placed by hand in build.py and copies no
 file of nf-core/atacseq.
 
+phase-0/ (2026-12-09) holds pictures of the phase 0 trial, Sandhill's
+map drawn by nsh's canvas from crates/daemon/assets/quick/metro/
+nf-core-rnaseq.json, which is made from the same release (its NOTICE
+says how):
+- map-*.png and eight-dots-1100-light.png: the stations' places, the
+  lines' paths and the names come from nf-core's map; the rest is
+  Sandhill's, as above. The run shown is made up.
+- overlay-1500-light.png and overlay-1500-dark.png: the same map drawn
+  over nf-core's own docs/images/nf-core-rnaseq_metro_map_light.png and
+  _dark.png, half seen, with nf-core's name and logo, which stay
+  nf-core's; they are here only to compare the two place by place.
+- nf-core-svg-light.png and nf-core-svg-dark.png: nf-core's
+  docs/images/nf-core-rnaseq_metro_map_animated.svg as nsh's `svg`
+  draws it (the trial's dots on top), to record what it does with the
+  file's colours.
+
 ----------------------------------------------------------------------
 
 MIT License
