@@ -2113,3 +2113,102 @@ reading with something it did not make. **All pass.**
 - typing a standard's amount, and the Calibrator role;
 - the efficiency gate on a real file, which waits for Juanjose's CFX
   export with standards.
+
+## Phase 2: built (2026-12-08)
+
+RT-qPCR's answer, as section 20 and the approved drawings
+(`reference-genes`, `fold-change`) say: Reference genes, relative
+expression, Compare groups with its figures and their options, and the
+Report with its methods, the MIQE list, slides and scripts. Juanjose
+started it on 2026-12-08 (Q1060); the Mac app is built after ChIP-seq's
+phase 1 lands (Q1059).
+
+- **Proto:** the call `SaveQpcrReferences`; the request `QpcrCompare`
+  with `QpcrCompareSettings` (the image Guide's `ImageComparison`); four
+  figures (`QpcrReferenceCq`, `QpcrStability`, `QpcrByGroup`,
+  `QpcrFoldChanges`) with their options, the new one being Bars
+  (`QuickFigure.bars`, Q1031); the warnings that stay
+  (`qpcr_lasting_warnings`, Q1027 and Q1028).
+- **Daemon:** `quick/qpcr/expression.rs` (each sample's mean Cq,
+  geNorm's M and V, the shift of each reference gene against the
+  others, relative expression), `quick/qpcr/reference.rs` (the step,
+  its checks and three tables: `reference-genes.tsv`, `stability.tsv`
+  and, on Continue, `samples.tsv`), `quick/qpcr/report.rs` (the steps'
+  explanations, the plates' methods, the wells left out, the MIQE
+  list). The report, slides and scripts are the Bulk Guides' own,
+  opened to RT-qPCR.
+- **R:** `assets/quick/qpcr.R`, loaded beside `quick.R`: the tests and
+  the four figures. Writes `fold-changes.tsv` and a Prism table for
+  each target (`results/qpcr/prism/`).
+- **App:** the Reference genes and Compare groups pages
+  (`app/src/quick/guided/qpcr/answer*.rs`), the Bars choice in Options…,
+  the Report step as the Bulk Guides'.
+- **Checks:** 7 unit tests of the sums (2 property tests: loading
+  changes no relative expression; M ignores how much each sample gave),
+  1 of the control group's guess, the daemon's request test carried
+  through Reference genes and the report, 3 tests of the tests and
+  figures in real R (answers worked out beforehand), 6 app tests
+  without a window.
+
+### The gates
+
+Run on the public files fetched into one temporary folder, deleted by
+its path after each check (`crates/daemon/src/quick/qpcr/read/gates.rs`,
+off by default, `SANDHILL_QPCR_GATES`). **All pass.**
+
+| Gate | Result |
+|---|---|
+| **Livak's Table 1** | Every printed number from the 24 values: brain 30.49 and 23.63, kidney 27.03 and 22.66, their SDs, ΔCq 6.86 and 4.37 (± 0.17 and 0.10), ΔΔCq −2.50, kidney 5.6 times brain (5.3 to 6.0). |
+| **geNorm** | On the bone marrow, all 54 values of M the NormqPCR 1.60.0 vignette prints, step by step, equal to three decimals and in its order (largest difference 0.00000005); the ranking of all ten genes the vignette's in all five sample sets; V for the bone marrow within 0.005 of the vignette's Figure 3(a), read by eye (V2/3 0.114 to V9/10 0.076). |
+| **Kerwin's six means, from the authors' table** | Both ways within 15% of the paper: the authors' way (their `Study_1_Protocol_3_Analysis.R`: 2^−Cq averaged, the ratio to β-actin, the groups' mean ratios against siLuc) equal to the paper's third decimal; Sandhill's way 0.299, 0.875, 0.308 and 0.805, 0.311, 0.459 (0.4% to 8.3% off). |
+| **Kerwin's six means, from the machine's files** | Walked through every saved step (each plate swapped, the three wells of another primer pair marked as β-actin, β-actin the only reference gene, the authors' one removal left out). The 8 β-actin wells whose Cq isn't the table's are listed: siPTENP1 in experiment 1 (D11, D12: 17.22 and 17.35 against 16.10 and 16.14), siPTEN/PTENP1 in experiment 1 (F1 to F3, 0.28 to 0.41 cycles) and untransfected in experiment 2 (A4 to A6, 0.05 cycles). With every Cq rounded to the table's two decimals and those 8 put in, the machine's files give the table's six means exactly, both ways: they are the whole difference. With the wells the table holds (the other runs and H1 to H3 left out), the files give 0.299, 0.975, 0.294 and 0.803, 0.346, 0.437 Sandhill's way (up to 20.6% off), as phase 0 found; with every well, 0.328, 0.998, 0.316 and 0.686, 0.322, 0.384. |
+| **Wang's knockdown** | From the authors' table, which holds the StepOnePlus files' own numbers (phase 1's gate): 81.0% Sandhill's way over the three ceRNAs in both cell lines, 78.5% the authors' way; the paper says 81%. |
+| **Efficiency from a real standard curve** | Waits for Juanjose's own CFX export with standards: `juanjose-cfx/` beside the others runs it. |
+
+**What the files showed:**
+- Kerwin measured PTEN and PTENP1 twice, on two runs each; the authors'
+  table holds one run of each (`20160711…_PTEN` and `PTENP1 Primer
+  Plate_Run2`). Sandhill averages every well it is given, so from the
+  files as read both runs count: a person following the paper leaves
+  the other run's wells out in Replicates and blanks, with a reason.
+- The three wells of another primer pair on a PTENP1 plate (H1 to H3)
+  are siLuc's β-actin in experiment 5 measured again (15.15 to 15.21),
+  after its first measure failed (38.27). The authors kept the first
+  measure's other two wells; Sandhill uses all five once they are
+  marked as β-actin.
+- Wang's wild-type cells' β-actin isn't among the StepOnePlus files
+  shared, and both files name their samples alike (`R1SINC`) without
+  the cell line, so the knockdown is worked from the authors' table.
+
+### How it differs from the plan (none changes a screen)
+
+- **The sums are in the daemon, the tests and figures in R.** Section
+  20 put relative expression and geNorm in `qpcr.R`; they are in Rust,
+  where the gates check every digit without R. So `00-whole-analysis.R`
+  runs Compare groups again from `samples.tsv`, and says Sandhill worked
+  that table out from `wells.tsv`.
+- **R starts once Replicates and blanks is done.** The first four steps
+  need none; R reads no export as a table when it starts.
+- **Holm's adjustment is across every comparison shown**, all targets
+  together (the drawing's "adjusted for the 6"), where the image Guide
+  adjusts each comparison across its measures.
+- **The interval is the 95% interval of the mean**, never mean ± SD,
+  and the reference group's samples keep their spread around 1.
+- **Dunnett's comparisons use emmeans alone** (its multivariate t);
+  multcomp isn't needed.
+- **The efficiency pills** in Compare groups say where each target's
+  efficiency comes from; choosing another opens Targets, where it is
+  changed.
+- **Change…** offers the reference group, matched samples (pairs or
+  blocks, when Your samples names an experiment) and Dunnett's or
+  every pair (Tukey's); the rank tests and the mixed model aren't
+  offered for qPCR.
+
+### Not built in phase 2
+
+- NormFinder (section 13 leaves it for later);
+- the raw curves as an RDES table, and calibrating between plates
+  (phase 5);
+- an install kit naming emmeans: a missing package is said in the step,
+  with Open R and Python, as the image Guide does;
+- the efficiency gate on a real file (Juanjose's CFX export).

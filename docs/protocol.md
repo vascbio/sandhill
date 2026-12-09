@@ -3051,10 +3051,13 @@ the existing reader environment.
 
 ### RT-qPCR
 
-The `rtqpcr` Guide runs on the daemon that holds the exports, with no R
-or job in phase 1 (`docs/design/western-qpcr-plan.md`). Its step IDs, in
-order, are `plates`, `targets`, `samples`, `well-checks`, then
-`reference-genes`, `compare-groups` and `report`, which phase 2 builds.
+The `rtqpcr` Guide runs on the daemon that holds the exports
+(`docs/design/western-qpcr-plan.md`). Its step IDs, in order, are
+`plates`, `targets`, `samples`, `well-checks`, `reference-genes`,
+`compare-groups` and `report`. The first five are worked out by the
+daemon with the calls below; Compare groups' tests and every figure run
+in the project's R session as `quick_run` requests, and the Report is
+`guided_report`, as the Bulk Guides'.
 Use `guided_read` for the current `GuidedAnalysis` and its `qpcr` object.
 A save takes the current `qpcr.revision` and returns the updated
 `GuidedQpcr` with its new revision; reload after a stale-revision error.
@@ -3071,6 +3074,7 @@ the plates sends the whole `QpcrEdits`.
 | `save_qpcr_targets` | `project`, `revision`, `targets` (each target's kind and efficiency) | `GuidedQpcr` |
 | `save_qpcr_samples` | `project`, `revision`, `samples` (`ImageSamples`) | `GuidedQpcr` |
 | `save_qpcr_wells` | `project`, `revision`, `left_out` (each with its reason), optional `confirm` | `GuidedQpcr` |
+| `save_qpcr_references` | `project`, `revision`, optional `used` (the reference genes ticked; none: the ones chosen before, else every one), optional `confirm` | `GuidedQpcr` with `references`; refused before Replicates and blanks is done, and with `confirm` when none is ticked. Writes `results/qpcr/reference-genes.tsv` and `stability.tsv`, and with `confirm` `samples.tsv` |
 
 `GuidedQpcr.waiting` says in plain words what Continue on Your plates
 still waits for (a swap, a table's columns, a replicate question, a
@@ -3078,6 +3082,30 @@ plate's target). `plate_checks` and `checks.checks` are the steps' notes,
 warnings first. Every Cq keeps the number the file holds; the app shows
 it rounded half up (`qpcr_half_up`), and `results/qpcr/wells.tsv` keeps
 every digit.
+
+`GuidedQpcr.references` holds each reference gene's mean Cq, its shift
+against the others between each group and `reference_group` (cycles),
+geNorm's M (with three or more), whether it is used and whether it
+moves (a shift above 0.5), geNorm's V and the checks.
+`results/qpcr/samples.tsv` has one row for each kept sample and target
+of interest: `sample`, `group`, `block`, `target`, `wells_with_cq`,
+`wells`, `mean_cq`, `efficiency` (%) and `relative_log2`, its relative
+expression against the reference genes' average on the doubling scale
+(empty when it or a reference gene has no Cq).
+
+Compare groups runs, in R, `load` of `results/qpcr/samples.tsv` as
+`qpcr_samples`, then `qpcr_compare` (`table`, `settings`: `output`, the
+fold changes' R name; `comparison`, the image Guide's `ImageComparison`
+with `test` `automatic`, `paired` or `blocked`; `group_levels`). It
+writes `results/qpcr/fold-changes.tsv` (each target and comparison:
+`doublings` with their 95% interval, `fold_change`, `fold_low`,
+`fold_high`, `p`, `p_adjusted` by Holm across every comparison, `test`)
+and `results/qpcr/prism/<target>.csv`, and returns `facts.rows`,
+`facts.checks`, `facts.methods`, `facts.versions` and the sentence. Its
+figures are `plot` requests: `qpcr_reference_cq`, `qpcr_stability`,
+`qpcr_by_group` and `qpcr_fold_changes`, with `settings.qpcr`
+(`reference`, and `tests`, the fold changes' R name, for the p-values)
+and the figure options (`bars` for the targets by group).
 
 ## Windows and agents' edits
 

@@ -5455,8 +5455,10 @@ sandhill_quick <- local({
 
   enrichment_plot_names <- c("enrichment_dot", "enrichment_bar", "gsea_volcano", "gsea_ridge", "gsea_bar")
 
-  # RT-qPCR's tests and figures (assets/quick/qpcr.R).
-  qpcr <- sandhill_qpcr(environment())
+  # RT-qPCR's tests and figures (assets/quick/qpcr.R, read before this file
+  # in Sandhill's templates; absent when this file is read alone).
+  qpcr <- if (exists("sandhill_qpcr", mode = "function")) sandhill_qpcr(environment()) else
+    list(plots = character(), compare = function(request) fail("RT-qPCR's R code isn't loaded."))
 
   run <- function(request, render) {
     if (request$action == "sheets") {

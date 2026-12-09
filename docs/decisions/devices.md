@@ -261,5 +261,10 @@ where an older plan differs, this wins.
 
 - RT-qPCR's phase 1 runs in the daemon itself on the device that holds
   the exports (Juanjose, 2026-12-08, `docs/design/western-qpcr-plan.md`):
-  no R session starts and no environment is made. Western blot will use
-  `sandhill-imaging`'s first part (Q1020).
+  no environment is made. Western blot will use `sandhill-imaging`'s
+  first part (Q1020).
+- RT-qPCR's phase 2 (2026-12-08, Q1060): the project's R session starts
+  once Replicates and blanks is done, for Compare groups' tests and the
+  figures, and reads none of the machine's exports as a table; the
+  reference genes and each sample's relative expression are still
+  worked out by the daemon.

@@ -1525,10 +1525,10 @@ Single-cell RNA-seq, Bulk ATAC-seq) and Images, blots and qPCR
 (Immunofluorescence images, RT-qPCR; Western blot joins it in phase 3),
 opening on the pill last used. "Data from my own experiment" reads
 "Files from sequencing, a microscope, a gel imager or a qPCR machine".
-RT-qPCR runs on the device that holds the exports, with no R in phase 1,
-in seven steps: Your plates, Targets, Your samples, Replicates and
-blanks, then Reference genes, Compare groups and Report, faint until
-phase 2 builds them.
+RT-qPCR runs on the device that holds the exports in seven steps: Your
+plates, Targets, Your samples, Replicates and blanks, Reference genes,
+Compare groups and Report (phase 2 built the last three on 2026-12-08,
+Q1060; R starts once Replicates and blanks is done).
 
 - Your plates reads each machine's export with Sandhill's own readers.
   When Sample and Target look the wrong way round (sample names in
@@ -1548,3 +1548,22 @@ phase 2 builds them.
   whatever they do (Q1045); the person ticks it, with a reason.
 - Every Cq shown is rounded half up, as papers print it; the tables
   written to files keep every digit (Q1056).
+- Reference genes (phase 2, as drawn in `reference-genes`): each
+  reference gene's Cq by group and geNorm's M, and a table of its mean
+  Cq, its shift with each group measured against the others (flagged
+  above 0.5 cycles) and a Use tick; every one is ticked until the person
+  unticks one. With one reference gene the warning stays in Compare
+  groups and the report (Q1028).
+- Compare groups (as drawn in `fold-change`): each target by group,
+  every sample a dot with the mean and its 95% interval on a doubling
+  scale, bars as an option in Options… (Q1031), and every fold change
+  with its interval, in the project's colours; the efficiency's pills
+  open Targets, and the 100% efficiency warning stays while it is
+  assumed (Q1027). The p-values are adjusted by Holm across every
+  comparison shown. Change… chooses the reference group, matched
+  samples (pairs or blocks) and each group against the reference
+  (Dunnett's) or every pair (Tukey's).
+- The Report is the Bulk Guides' own, with slides and scripts, the
+  plates' methods with each target's threshold (Q1026), the wells left
+  out and the MIQE 2.0 list, the rows only the bench can answer left
+  to fill in by hand.
