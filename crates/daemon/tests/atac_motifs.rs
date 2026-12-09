@@ -191,3 +191,57 @@ run <- function(folder) {
   out
 }
 "##;
+
+/// ChIP-seq's Motifs (`docs/design/chip-cut-plan.md`, section 10): the
+/// same made-up genome read as peaks, its lines, table and figure say
+/// peaks, gained and lost, and the Report's script draws it again from
+/// its table.
+#[test]
+fn chipseqs_motifs_say_peaks_gained_and_lost() {
+    let dir = common::tempdir().unwrap();
+    let code = format!(
+        "{SETUP}{}",
+        r##"
+s <- list(gene = "region_id", fc = "log2FoldChange", padj = "padj", cutoffs = list(padj = 0.05, lfc = 1),
+          per_bin = 2000, genome_regions = 20000, seed = 1, width = 200, cores = 2, output = "motifs_t",
+          regions = file.path(getwd(), "regions.bed"), genome = file.path(getwd(), "genome.fa"),
+          directory = file.path(getwd(), "chip"), pwms = motifs, chip = TRUE)
+a <- sandhill_quick(list(action = "atac_motifs", table = "changed", settings = s,
+                         figure_directory = file.path(getwd(), "chip"), figure_prefix = "motifs",
+                         figure_relative = "chip", figure_quiet = TRUE))
+lines <- strsplit(a$sentence, "\n", fixed = TRUE)[[1L]]
+stopifnot(startsWith(lines[1L], "Most gained: PLANTED"), startsWith(lines[2L], "No motif stands out in the most lost bin") ||
+            startsWith(lines[2L], "Most lost:"))
+stopifnot(identical(lines[3L], "Across all peaks: EVERYWHERE and PLANTED motifs stand out against the genome"))
+g <- utils::read.csv(file.path("chip", "motifs_vs_genome.csv"), stringsAsFactors = FALSE)
+stopifnot(all(c("share_of_peaks", "times_more_common_gained", "adjusted_p_gained", "times_more_common_lost")
+              %in% names(g)), !any(grepl("open|opened|closed", names(g))))
+stopifnot(grepl("gained", a$facts$methods, fixed = TRUE), !grepl("opened|closed|open regions", a$facts$methods))
+dir.create("redrawn")
+again <- sandhill_quick(list(action = "atac_motifs_genome_plot", table = file.path("chip", "motifs_vs_genome.csv"),
+                             settings = list(regions = 600, open_regions = 600),
+                             figure_directory = file.path(getwd(), "redrawn"), figure_prefix = "s",
+                             figure_name = "figure", figure_label = "Motifs against the genome",
+                             figure_relative = "redrawn", figure_quiet = TRUE))
+stopifnot(again$facts$rows == 2L, file.exists(file.path("redrawn", "s-figure.png")))
+"##
+    );
+    run_r(
+        dir.path(),
+        &code,
+        &[
+            "jsonlite",
+            "ggplot2",
+            "monaLisa",
+            "TFBSTools",
+            "Biostrings",
+            "Rsamtools",
+            "GenomicRanges",
+            "SummarizedExperiment",
+            "BiocParallel",
+            "GenomeInfoDb",
+            "PubOmixR",
+        ],
+        "ChIP-seq's motifs",
+    );
+}

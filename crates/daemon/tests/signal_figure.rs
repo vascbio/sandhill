@@ -734,3 +734,160 @@ fn signal_figure_trial() {
     std::fs::write(dir.join("report.txt"), &report).unwrap();
     println!("{report}");
 }
+
+/// ChIP-seq's controls in the Signal's figures (`docs/design/chip-cut-plan.md`,
+/// section 11): a control is never in its group's mean, is drawn grey under
+/// its group, and the scale is fitted to the samples. The control is the
+/// fixture's track at a quarter of its height, made with rtracklayer.
+#[test]
+fn signal_figures_keep_chipseqs_control_out_of_the_mean_and_grey() {
+    let Some(rscript) = rscript() else {
+        eprintln!("skipping the Signal's controls: R is needed");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let track = fixtures().join("k562-chrX-48-50Mb.bigWig");
+    let control = dir.path().join("control.bigWig");
+    let made = Command::new(&rscript)
+        .args(["--vanilla", "-e"])
+        .arg(format!(
+            "if (!requireNamespace('rtracklayer', quietly = TRUE)) quit(status = 0); \
+             x <- rtracklayer::import({:?}); x$score <- x$score / 4; \
+             rtracklayer::export.bw(x, {:?})",
+            track.to_string_lossy(),
+            control.to_string_lossy()
+        ))
+        .env("R_PROFILE_USER", "/dev/null")
+        .env("R_ENVIRON_USER", "/dev/null")
+        .output()
+        .unwrap();
+    if !control.is_file() {
+        eprintln!(
+            "skipping the Signal's controls: R couldn't make the control ({})",
+            String::from_utf8_lossy(&made.stderr)
+        );
+        return;
+    }
+    let track = track.to_string_lossy().into_owned();
+    let tracks = vec![
+        QuickSignalTrack {
+            group: "Vehicle".into(),
+            sample: Some("Vehicle_AR_1".into()),
+            path: track.clone(),
+            control: None,
+        },
+        QuickSignalTrack {
+            group: "R1881".into(),
+            sample: Some("R1881_AR_1".into()),
+            path: track.clone(),
+            control: None,
+        },
+        QuickSignalTrack {
+            group: "R1881".into(),
+            sample: Some("R1881_input_1".into()),
+            path: control.to_string_lossy().into_owned(),
+            control: Some(sandhill_proto::ChipControlKind::InputDna),
+        },
+    ];
+    let study = Study {
+        tracks,
+        left_out: Vec::new(),
+        levels: vec!["Vehicle".into(), "R1881".into()],
+        comparison: QuickComparison {
+            higher: "R1881".into(),
+            lower: "Vehicle".into(),
+        },
+        columns: [
+            "region".into(),
+            "log2FoldChange".into(),
+            "padj".into(),
+            "nearest_gene".into(),
+        ],
+        cutoffs: QuickCutoffs {
+            padj: 0.05,
+            lfc: 1.0,
+        },
+    };
+    std::fs::write(
+        dir.path().join("results.csv"),
+        "region,log2FoldChange,padj,nearest_gene\n\
+         chrX:48786001-48786800,3.2,1e-10,GATA1\n\
+         chrX:48783001-48783500,-2.5,1e-6,HDAC6\n",
+    )
+    .unwrap();
+    let place = SignalPlace {
+        chromosome: "chrX".into(),
+        start: 48_762_000,
+        end: 48_806_000,
+        detail: signal_detail(44_000.0 / TAB_POINTS),
+    };
+    let mut chip_view = study.view(QuickColours::sandhill(), place.clone(), true);
+    let mut chip_top = study.top(QuickColours::sandhill(), 2);
+    for request in [&mut chip_view, &mut chip_top] {
+        if let QuickRequest::Plot { settings, .. } = request {
+            settings.chip = true;
+        }
+    }
+    let Some(results) = run_in_r(
+        &rscript,
+        dir.path(),
+        &[("view".into(), chip_view), ("top".into(), chip_top)],
+    ) else {
+        return;
+    };
+    let rows = results[0]["facts"]["rows"].as_array().unwrap();
+    let names: Vec<&str> = rows.iter().map(|r| r["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "Vehicle",
+            "Vehicle_AR_1",
+            "R1881",
+            "R1881_AR_1",
+            "R1881 input",
+            "R1881_input_1"
+        ]
+    );
+    let means = |at: usize| -> Vec<f64> {
+        rows[at]["means"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap_or(f64::NAN))
+            .collect()
+    };
+    // R1881's mean is its one sample's, not pulled down by its input.
+    let (vehicle, r1881, input) = (means(0), means(2), means(4));
+    let close =
+        |a: f64, b: f64| (a.is_nan() && b.is_nan()) || (a - b).abs() <= 1e-6 * a.abs().max(1.0);
+    assert!(vehicle.iter().zip(&r1881).all(|(a, b)| close(*a, *b)));
+    assert!(
+        r1881
+            .iter()
+            .zip(&input)
+            .filter(|(a, _)| a.is_finite() && **a > 0.0)
+            .all(|(a, b)| close(*a / 4.0, *b)),
+        "the input row is the control's own track"
+    );
+    for at in [4, 5] {
+        assert_eq!(rows[at]["colour"], "#8c8c8c", "{}", rows[at]);
+    }
+    // The scale is the samples': their highest column, not the control's.
+    let highest = results[0]["facts"]["highest"].as_f64().unwrap();
+    let samples_highest = r1881
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(0.0, f64::max);
+    assert!(
+        close(highest, samples_highest),
+        "{highest} {samples_highest}"
+    );
+    let groups: Vec<&str> = results[1]["facts"]["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g.as_str().unwrap())
+        .collect();
+    assert_eq!(groups, ["Vehicle", "R1881", "R1881 input"]);
+}
