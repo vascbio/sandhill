@@ -15,12 +15,12 @@ use crate::quick::guided::view::{beside_notes, bold, column, t};
 use crate::quick::measure::spec::{self, Used};
 use crate::quick::measure::{ChooseDraft, MeasureUi, Panel, words};
 use crate::quick::view::{gp, line, pill, small_button};
-use crate::welcome::widgets::{Kind, Tip as _};
+use crate::welcome::widgets::{Kind, Tip as _, checkbox};
 
 /// The draft in Change…, if it is open.
 fn draft(ui: MeasureUi) -> Option<ChooseDraft> {
     ui.panel.with(|p| match p {
-        Panel::Choose(d) => Some(*d),
+        Panel::Choose(d) => Some(d.clone()),
         _ => None,
     })
 }
@@ -100,6 +100,7 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         names.len(),
         one_row,
         draft.compare,
+        draft.pairs.len(),
         draft.compare_as,
         &control,
         values,
@@ -123,12 +124,44 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
             draft.compare == CompareWith::EveryPair,
             move || set(ui, |d| d.compare = CompareWith::EveryPair),
         ))
-        .child(
+        .child(if names.len() > 2 {
+            pill(
+                "Chosen pairs…",
+                draft.compare == CompareWith::Pairs,
+                move || set(ui, |d| d.compare = CompareWith::Pairs),
+            )
+            .test_id("measure-chosen-pairs")
+        } else {
             view()
                 .px(px(look::GAP_8))
                 .child(t("Chosen pairs…").text_color(p.faint))
-                .tip("Choosing pairs comes later."),
-        );
+                .tip("With two groups there is one pair.")
+        });
+    // The pairs to choose from, each later group with an earlier one.
+    let pairs = (draft.compare == CompareWith::Pairs).then(|| {
+        let mut row = view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(label("Pairs"));
+        for (i, a) in names.iter().enumerate() {
+            for b in &names[i + 1..] {
+                let pair = [a.clone(), b.clone()];
+                let on = draft.pairs.contains(&pair);
+                row = row.child(checkbox(on, &format!("{b} with {a}"), move |on| {
+                    let pair = pair.clone();
+                    set(ui, |d| {
+                        d.pairs.retain(|p| *p != pair);
+                        if on {
+                            d.pairs.push(pair.clone());
+                        }
+                    })
+                }));
+            }
+        }
+        row
+    });
     let compare_as = view()
         .flex_row()
         .flex_wrap()
@@ -149,7 +182,7 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
             t("Ratios: “how many times higher”. For amounts, concentrations and intensities.")
                 .text_color(p.muted),
         );
-    let suggested_on = draft.test.is_none();
+    let suggested_on = draft.test.is_none() && draft.correction.is_none();
     let mut reasons = view().gap(px(look::GAP_2));
     for r in &c.reasons {
         reasons = reasons.child(
@@ -168,7 +201,12 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .border_color(if suggested_on { p.text } else { p.line })
         .max_w(px(760.0))
         .test_id("measure-suggested")
-        .on_press(move || set(ui, |d| d.test = None))
+        .on_press(move || {
+            set(ui, |d| {
+                d.test = None;
+                d.correction = None;
+            })
+        })
         .child(
             view()
                 .flex_row()
@@ -182,16 +220,24 @@ fn choices(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .gap(px(look::GAP_8))
         .pt(px(look::GAP_6))
         .child(compare)
+        .child(pairs)
         .child(compare_as)
         .child(suggested)
         .child(bold("Other tests that fit this table"));
     for (i, offer) in c.fit.iter().enumerate() {
-        let test = offer.test;
+        let (test, correction) = (offer.test, offer.correction);
         col = col.child(choice(
-            draft.test.is_some() && draft.test == test,
+            (draft.test.is_some() || draft.correction.is_some())
+                && draft.test == test
+                && draft.correction.as_deref() == correction,
             &offer.title,
             &offer.detail,
-            Some(Rc::new(move || set(ui, |d| d.test = test))),
+            Some(Rc::new(move || {
+                set(ui, |d| {
+                    d.test = test;
+                    d.correction = correction.map(String::from);
+                })
+            })),
             &format!("measure-fit-{i}"),
         ));
     }
@@ -212,21 +258,32 @@ pub(super) fn footer(a: &Actions, ui: MeasureUi) -> View {
     let use_test = a.use_test.clone();
     let escape = ui;
     on_key("escape", move |_| escape.panel.set(Panel::None));
-    footer_bar(
-        None,
-        "Nothing changes until you choose.".into(),
-        vec![
-            small_button("Cancel", Kind::Plain, true, move || {
-                ui.panel.set(Panel::None)
-            })
-            .test_id("measure-choose-cancel"),
-            small_button("Use This Test", Kind::Primary, true, move || {
-                if let Some(d) = draft(ui) {
-                    ui.panel.set(Panel::None);
-                    use_test(d);
-                }
-            })
-            .test_id("measure-use-test"),
-        ],
-    )
+    // Chosen pairs wait for at least one pair.
+    view().child(dynamic(move || {
+        let ready =
+            draft(ui).is_some_and(|d| d.compare != CompareWith::Pairs || !d.pairs.is_empty());
+        let use_test = use_test.clone();
+        Some(footer_bar(
+            None,
+            if ready {
+                "Nothing changes until you choose."
+            } else {
+                "Tick at least one pair."
+            }
+            .into(),
+            vec![
+                small_button("Cancel", Kind::Plain, true, move || {
+                    ui.panel.set(Panel::None)
+                })
+                .test_id("measure-choose-cancel"),
+                small_button("Use This Test", Kind::Primary, ready, move || {
+                    if let Some(d) = draft(ui) {
+                        ui.panel.set(Panel::None);
+                        use_test(d);
+                    }
+                })
+                .test_id("measure-use-test"),
+            ],
+        ))
+    }))
 }

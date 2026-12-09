@@ -154,8 +154,10 @@ fn Shown() -> impl IntoElement {
         call(format!("leave out {},{}: {reason}", pos.row, pos.col))
     });
     a.one_row = std::rc::Rc::new(move |answer: OneRowIs| call(format!("one row {answer:?}")));
-    a.use_test =
-        std::rc::Rc::new(move |d: ChooseDraft| call(format!("use {:?} {:?}", d.compare, d.test)));
+    a.use_test = std::rc::Rc::new(move |d: ChooseDraft| {
+        call(format!("use {:?} {:?}", d.compare, d.test));
+        *USED.lock().unwrap() = Some(d);
+    });
     a.redraw = std::rc::Rc::new(move |o: sandhill_proto::GroupFigureOptions| {
         call(format!("redraw {} {:?}", o.kind, o.axis_name))
     });
@@ -165,6 +167,9 @@ fn Shown() -> impl IntoElement {
     });
     view().size_full().child(page(s.d.clone(), a, ui))
 }
+
+/// The draft Use This Test used last.
+static USED: Mutex<Option<ChooseDraft>> = Mutex::new(None);
 
 /// The options Keep kept last.
 static KEPT: Mutex<Option<sandhill_proto::GroupFigureOptions>> = Mutex::new(None);
@@ -441,6 +446,8 @@ fn change_offers_the_tests_that_fit_and_says_why_others_do_not() {
         compare: outcome.spec.compare,
         compare_as: sandhill_proto::CompareAs::Ratios,
         test: None,
+        pairs: Vec::new(),
+        correction: None,
     });
     s.outcome = Some(outcome);
     let texts = texts(s);
@@ -481,6 +488,56 @@ fn change_offers_the_tests_that_fit_and_says_why_others_do_not() {
     ] {
         has(&texts, want);
     }
+}
+
+#[test]
+fn chosen_pairs_are_ticked_and_adjusted_with_holms_unless_changed() {
+    let (grid, f, outcome) = answered();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    look_at(s, |app| {
+        app.press("id:measure-change-test").unwrap();
+        app.press("id:measure-chosen-pairs").unwrap();
+        app.wait_for_within("text:Tick at least one pair.", Duration::from_secs(5))
+            .unwrap();
+        for want in [
+            "R1881 with Vehicle",
+            "R1881 + Enza with Vehicle",
+            "R1881 + Enza with R1881",
+        ] {
+            app.wait_for_within(&format!("text:{want}"), Duration::from_secs(5))
+                .unwrap();
+        }
+        app.press("text:R1881 with Vehicle").unwrap();
+        app.press("text:R1881 + Enza with R1881").unwrap();
+        app.wait_for_within(
+            "text:ANOVA with the experiment as a block, then the chosen pairs with Holm’s adjustment",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        app.press("text:ANOVA with the experiment as a block, then the chosen pairs with Šidák’s adjustment")
+            .unwrap();
+        app.press("id:measure-use-test").unwrap();
+    });
+    let calls = calls();
+    assert_eq!(
+        calls.last().map(String::as_str),
+        Some("use Pairs None"),
+        "{calls:?}"
+    );
+    let used = USED
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("Use This Test used the draft");
+    assert_eq!(
+        used.pairs,
+        vec![
+            ["Vehicle".to_string(), "R1881".to_string()],
+            ["R1881".to_string(), "R1881 + Enza".to_string()]
+        ]
+    );
+    assert_eq!(used.correction.as_deref(), Some("sidak"));
 }
 
 #[test]

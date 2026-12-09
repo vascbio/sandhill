@@ -655,6 +655,8 @@ impl Workbench {
             m.compare = draft.compare;
             m.compare_as = draft.compare_as;
             m.test = draft.test;
+            m.pairs = draft.pairs.clone();
+            m.correction = draft.correction.clone();
         });
         self.measure_run(false, None);
     }

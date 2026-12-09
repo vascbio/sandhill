@@ -935,6 +935,8 @@ fn open_choose(ui: MeasureUi) {
         compare: spec.compare,
         compare_as: spec.compare_as,
         test: spec.test,
+        pairs: spec.pairs.clone(),
+        correction: spec.correction.clone(),
     }));
 }
 

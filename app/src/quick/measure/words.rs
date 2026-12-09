@@ -895,6 +895,8 @@ pub fn far_values(used: &Used, grid: &Grid) -> Vec<String> {
 pub struct Offer {
     /// The test chosen with it (none: the design's own).
     pub test: Option<GroupTest>,
+    /// The chosen pairs' adjustment picked with it (none: Holm's).
+    pub correction: Option<&'static str>,
     pub title: String,
     pub detail: String,
 }
@@ -949,6 +951,7 @@ pub fn choices(
     k: usize,
     one_row: OneRowIs,
     compare: CompareWith,
+    pairs: usize,
     compare_as: CompareAs,
     control: &str,
     values: usize,
@@ -958,10 +961,18 @@ pub fn choices(
 ) -> Choices {
     let matched = one_row == OneRowIs::Experiment;
     let every = compare == CompareWith::EveryPair;
+    let chosen = compare == CompareWith::Pairs;
     let m = if every {
         k * (k - 1) / 2
+    } else if chosen {
+        pairs
     } else {
         k.saturating_sub(1)
+    };
+    let first = if matched {
+        "ANOVA with the experiment as a block"
+    } else {
+        "One-way ANOVA"
     };
     let mut reasons = Vec::new();
     let suggested;
@@ -980,14 +991,11 @@ pub fn choices(
         });
     } else {
         suggested = format!(
-            "{}, then {}",
-            if matched {
-                "ANOVA with the experiment as a block"
-            } else {
-                "One-way ANOVA"
-            },
+            "{first}, then {}",
             if every {
                 "Tukey’s test"
+            } else if chosen {
+                "the chosen pairs with Holm’s adjustment"
             } else {
                 "Dunnett’s test"
             }
@@ -1005,6 +1013,15 @@ pub fn choices(
         });
         reasons.push(if every {
             "Every pair: Tukey’s test (Tukey–Kramer when the groups differ in size), made for comparing every pair.".to_string()
+        } else if chosen {
+            match pairs {
+                0 => "The chosen pairs: tick at least one above.".to_string(),
+                1 => "One chosen pair: a t-test on the spread of every group, so no adjustment is needed.".to_string(),
+                m => format!(
+                    "The chosen pairs: each a t-test on the spread of every group; Holm’s adjustment keeps the chance of any false alarm at 5% across the {}.",
+                    number_word(m)
+                ),
+            }
         } else {
             format!(
                 "Each group with {control}: Dunnett’s test, made for comparing with one control. Its p is worked out exactly: the same on every run."
@@ -1021,6 +1038,8 @@ pub fn choices(
     });
     let whom = if every {
         "every pair".to_string()
+    } else if chosen {
+        "the chosen pairs".to_string()
     } else {
         format!("each group with {control}")
     };
@@ -1030,6 +1049,7 @@ pub fn choices(
         if matched {
             fit.push(Offer {
                 test: Some(GroupTest::Wilcoxon),
+                correction: None,
                 title: "Wilcoxon’s signed-rank test".into(),
                 detail: format!(
                     "Uses only the signs and the order of the differences inside each experiment. It sees less: with {} the smallest p it can give is {}.",
@@ -1040,11 +1060,13 @@ pub fn choices(
         } else {
             fit.push(Offer {
                 test: Some(GroupTest::Student),
+                correction: None,
                 title: "Student’s t-test".into(),
                 detail: "Assumes the two groups spread alike. For groups measured the same way whose spreads are alike.".into(),
             });
             fit.push(Offer {
                 test: Some(GroupTest::MannWhitney),
+                correction: None,
                 title: "The Mann–Whitney test".into(),
                 detail: format!(
                     "Uses only the order of the values. For values with a few far from the rest. It sees less: with {} against {} the smallest p it can give is {}.",
@@ -1056,6 +1078,7 @@ pub fn choices(
         }
         misfit.push(Offer {
             test: None,
+            correction: None,
             title: "ANOVA, Kruskal–Wallis, Friedman’s test".into(),
             detail: "For three groups or more; this table has two.".into(),
         });
@@ -1063,6 +1086,7 @@ pub fn choices(
         if matched {
             fit.push(Offer {
                 test: Some(GroupTest::Friedman),
+                correction: None,
                 title: format!("Friedman’s test, then {whom} by the ranks inside each experiment"),
                 detail: format!(
                     "Uses only the order of the values inside each experiment. For values with a few far from the rest. It sees less: with {} the smallest p it can give a comparison is {}.",
@@ -1072,9 +1096,16 @@ pub fn choices(
             });
             fit.push(Offer {
                 test: Some(GroupTest::Anova),
+                correction: None,
                 title: format!(
                     "One-way ANOVA, then {}, without the experiments",
-                    if every { "Tukey’s test" } else { "Dunnett’s test" }
+                    if every {
+                        "Tukey’s test"
+                    } else if chosen {
+                        "the chosen pairs"
+                    } else {
+                        "Dunnett’s test"
+                    }
                 ),
                 detail: format!(
                     "Treats the {values} values as {values} separate samples. A high day and a low day then count as noise, and real differences are harder to see."
@@ -1083,6 +1114,7 @@ pub fn choices(
         } else {
             fit.push(Offer {
                 test: Some(GroupTest::WelchAnova),
+                correction: None,
                 title: format!(
                     "Welch’s ANOVA, then {}",
                     if every {
@@ -1096,18 +1128,45 @@ pub fn choices(
             });
             fit.push(Offer {
                 test: Some(GroupTest::Kruskal),
+                correction: None,
                 title: format!("The Kruskal–Wallis test, then {whom} by Dunn’s test"),
                 detail: "Uses only the order of the values. For values with a few far from the rest. It sees less with few values in a group.".into(),
             });
         }
         misfit.push(Offer {
             test: None,
+            correction: None,
             title: "Welch’s t-test, the paired t-test, Mann–Whitney".into(),
             detail: format!("For two groups; this table has {}.", number_word(k)),
         });
+        if chosen && pairs > 1 {
+            fit.push(Offer {
+                test: None,
+                correction: Some("bonferroni"),
+                title: format!("{first}, then the chosen pairs with Bonferroni’s adjustment"),
+                detail: "Each p multiplied by the number of pairs. Simpler to say than Holm’s, and never finds more.".into(),
+            });
+            fit.push(Offer {
+                test: None,
+                correction: Some("sidak"),
+                title: format!("{first}, then the chosen pairs with Šidák’s adjustment"),
+                detail: "A little less strict than Bonferroni’s when the pairs share no group; Holm’s finds at least as much.".into(),
+            });
+        }
+        if chosen {
+            misfit.push(Offer {
+                test: None,
+                correction: None,
+                title: "Dunnett’s test".into(),
+                detail: format!(
+                    "For each group with one control; you chose pairs. Pick Each group with {control} above to use it."
+                ),
+            });
+        }
         misfit.push(if every {
             Offer {
                 test: None,
+                correction: None,
                 title: "Dunnett’s test".into(),
                 detail: format!(
                     "For each group with one control; you asked for every pair. Pick Each group with {control} above to use it."
@@ -1116,6 +1175,7 @@ pub fn choices(
         } else {
             Offer {
                 test: None,
+                correction: None,
                 title: "Tukey’s test (Tukey–Kramer when the groups differ in size)".into(),
                 detail: format!(
                     "For every pair with every other; you asked for each group with {control}. Pick Every pair above to use it."
@@ -1125,6 +1185,7 @@ pub fn choices(
         if !matched {
             misfit.push(Offer {
                 test: None,
+                correction: None,
                 title: "Friedman’s test".into(),
                 detail: "For one experiment in each row, with every group in it; here each row is a separate sample.".into(),
             });
@@ -1133,6 +1194,7 @@ pub fn choices(
     if matched {
         misfit.push(Offer {
             test: None,
+            correction: None,
             title: "Every value with the experiment as a grouping (a mixed model)".into(),
             detail: if gap {
                 "For when an experiment lacks a group. It needs R packages Sandhill does not install yet; until then the experiments with every group are tested.".into()

@@ -105,11 +105,15 @@ impl Outcome {
 }
 
 /// Change…'s choices before Use This Test.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChooseDraft {
     pub compare: CompareWith,
     pub compare_as: CompareAs,
     pub test: Option<GroupTest>,
+    /// The chosen pairs, as `[a, b]`: b compared with a.
+    pub pairs: Vec<[String; 2]>,
+    /// The chosen pairs' adjustment; none: Holm's.
+    pub correction: Option<String>,
 }
 
 /// Options… as changed so far, and the options before (Cancel).

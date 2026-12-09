@@ -279,6 +279,9 @@ pub fn compare_spec(
         one_row_is,
         compare: facts.compare,
         pairs: facts.pairs.clone(),
+        correction: (facts.compare == CompareWith::Pairs)
+            .then(|| facts.correction.clone())
+            .flatten(),
         compare_as: facts.compare_as,
         test,
         left_out,
