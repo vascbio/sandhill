@@ -2327,3 +2327,34 @@ Each with a recommendation; none is built.
   Recommended: for a wide mark, pass `macs_pvalue: 0.01`, said in the
   review, and keep Read quality's warning on peaks under a third of the
   median. Or keep nf-core's default.
+
+### Juanjose's answers on phase 1's results (2026-12-09)
+
+Asked on the phase 1 results page; every recommendation taken:
+- (Q1106) Phase 1 counts as passed, with these lines missed and why:
+  - CTCF in GM12878: 81.3% of ENCODE's conservative peaks found, under
+    the 90% line. The misses are ENCODE's weakest peaks (34% of its
+    weakest quarter found, all but 11 of its strongest half). GM12878's
+    libraries are the shallower after nf-core's filters (5.6 and 13.6
+    million usable reads), and ENCODE's peaks come from both replicates
+    pooled at a looser threshold than MACS3's default for each sample.
+  - H3K27me3 in GM12878: 4.6% of ENCODE's replicated peaks, under the
+    half line. Both libraries show almost no enrichment (NSC 1.01 and
+    1.02; ENCODE's own 1.02 and 1.03), and MACS3's default cut-off found
+    18 and 912 wide peaks. Once the looser cut-off (Q1110) is built,
+    GM12878's H3K27me3 is run again with it alone, and how much it
+    recovers is recorded here.
+  - RSC on ENCODE's side of 0.8: every sample but K562's third H3K27me3
+    replicate, 0.99 here and 0.71 at ENCODE. Sandhill's is measured on
+    all its 67 million usable reads, ENCODE's on a 15-million subsample;
+    both sit close to the line.
+- (Q1107) nf-core's deepTools profile figures are skipped
+  (`skip_plot_profile: true`); the fingerprint stays.
+- (Q1108) Apptainer's leftover layers are cleared after each run.
+- (Q1109) When two files named `_1` and `_2` have "ends" that differ in
+  read length or in number of reads, Sandhill says so and offers to read
+  them as two samples.
+- (Q1110) A wide mark uses ENCODE's looser cut-off, `macs_pvalue: 0.01`,
+  said in the review.
+- (Q1111) The review's BWA memory line says "up to about 22 GB".
+- (Q1112) Phase 2 starts now.
