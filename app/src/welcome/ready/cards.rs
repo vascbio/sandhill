@@ -2830,6 +2830,7 @@ mod tests {
                 ("singlecell-r", "Single-cell in R", false),
                 ("plots", "Plots and reports", false),
                 ("pathways", "Pathways and gene sets", false),
+                ("statistics", "Statistics", false),
             ]
         );
         assert_eq!(

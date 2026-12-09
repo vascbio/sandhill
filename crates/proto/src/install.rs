@@ -465,6 +465,20 @@ pub const KITS: &[Kit] = &[
         conda_only: &[],
         download_mb: 180,
     },
+    // `docs/design/stats-graphs-plan.md` ("statistics", Q1065–Q1078):
+    // the Guides' Compare groups (images, RT-qPCR) ask for these, and
+    // without them a fresh R stops there with "Missing R packages".
+    Kit {
+        id: "statistics",
+        label: "Statistics",
+        about: "Comparing groups in the Guides: each group against a control (Dunnett's), every pair (Tukey's).",
+        r: &[("emmeans", false), ("multcomp", false), ("mvtnorm", false)],
+        python: &[],
+        conda_only: &[],
+        // An estimate from conda-forge's packages with their dependencies
+        // (TH.data, sandwich, zoo), not a dry run.
+        download_mb: 20,
+    },
 ];
 
 /// What "Everything in one folder" sets up.

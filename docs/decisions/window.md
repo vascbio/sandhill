@@ -1168,8 +1168,11 @@ differs, this wins.
   another), what the user will work on (the five kits: Bulk RNA-seq,
   Single-cell in R, Single-cell in Python, Plots and reports, Pathways
   and gene sets, with a core always included; Bulk RNA-seq and Plots and
-  reports ticked), and a review (what, where, download size, free space,
-  about how long) before Set Up. Set up later skips it. Until the user
+  reports ticked; Bulk ATAC-seq joined later, and Statistics, with
+  emmeans, multcomp and mvtnorm for the Guides' Compare groups, on
+  2026-12-09 as `docs/design/stats-graphs-plan.md` asks), and a review
+  (what, where, download size, free space, about how long) before Set
+  Up. Set up later skips it. Until the user
   chooses, Sandhill behaves as before. The folder is made with
   micromamba from conda-forge and bioconda, and nothing outside it
   changes. Getting Ready shows the choice at its top, can switch at any
