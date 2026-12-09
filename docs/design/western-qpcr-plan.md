@@ -4,9 +4,8 @@ Juanjose asked on 2026-12-08: "添加western blotting 以及realtime qpcr的分�
 (add Western blot and real-time qPCR analysis). This is the plan, with
 drawings. **Status: approved on 2026-12-08** (Q1016 to Q1034, answers at
 the end); phase 0, a measured trial, was done the same day, and its report
-follows them. Phase 1's changed screens were drawn the same day and wait
-for Juanjose (Q1052 to Q1056, the last section). No app or daemon code is
-written yet.
+follows them. Phase 1's changed screens were drawn and approved the same
+day (Q1052 to Q1056, the last section).
 
 Drawings, light and dark, in [`ui/western-qpcr/`](ui/western-qpcr/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), a
@@ -2027,3 +2026,20 @@ Questions on the page, waiting for Juanjose:
    whether the columns are wells or experiments, or is it guessed from
    the headings? Recommended: always asked.
 5. (Q1056) Are the screens approved, and phase 1 built?
+
+### Juanjose's answers to phase 1's screens (2026-12-08)
+
+He took every recommendation and approved the five screens:
+1. (Q1052) Continue waits until Sample and Target are swapped or kept as
+   read.
+2. (Q1053) Wells of another target are pointed at by both clues: more
+   wells than the other samples, and a melt peak more than 1 °C from the
+   target's median; when the peak matches another plate's target, that
+   target is filled in, marked Guess.
+3. (Q1054) A table's layout is guessed from its headings, marked Guess,
+   and confirmed by the person.
+4. (Q1055) With one Cq column per replicate, the person is always asked
+   whether the columns are one sample's wells or separate experiments.
+5. (Q1056) Approved, with the line that tables written to files keep
+   every digit and only what is shown is rounded. Phase 1 is built from
+   these screens.
