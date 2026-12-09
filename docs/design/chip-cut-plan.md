@@ -2446,3 +2446,71 @@ inputs' files named `_input_`, the samples' `_AR_`):
   peak (`signal_read`, one column); R1881 and Vehicle are each the mean
   of their two samples, as the tab draws a group, and R1881's input the
   mean of its two inputs. A peak counts when R1881 is above both.
+
+### The check on LNCaP's androgen receptor (2026-12-09)
+
+GSE262744's vehicle and 10 nM R1881 androgen receptor ChIP-seq, two
+samples and two input DNA each, paired-end 2×38 (16 FASTQ files, 25.3
+GB), run by Sandhill's own background program on the lab server in one
+fresh test folder, then the Guide's steps in a test copy of the app, as
+a person would (Vehicle set as the reference with Levels…).
+
+| Line written before the run | Result | |
+|---|---|---|
+| More gained than lost with R1881, at least 10,000 gained (adjusted p below 0.05, more than 2-fold) | 77,388 gained, 363 lost, of 90,061 merged peaks (the paper, with DiffBind: 52,249 up and 1,537 down) | met |
+| Gained peaks nearest KLK3, TMPRSS2 and FKBP5 | 2, 9 and 5 gained peaks nearest them (largest 15-, 9- and 103-fold) | met |
+| An AR motif first in the most gained bin, and among the first 5 against the genome | Most gained bin: AR, NR3C2, NR3C1; against the genome, row 1 "NR3C2, AR, NR3C1 and 1 alike" (22.7 times the genome), then FOX (28 factors), FOXD2, NFI and HOX, as the paper's AREs, FOXA1 and HOXB13 | met |
+| In the Signal, at the 200 most gained peaks, R1881 above Vehicle and above its input DNA in at least 95% | 200 of 200 | met |
+
+Recorded, no line:
+- 37,925 of the 77,388 gained peaks (49.0%) overlap one of the 55,400
+  regions the ATAC-seq of the same cells found opened with R1881.
+- Vehicle's Read quality shows little receptor on the DNA without its
+  hormone: 2,725 and 2,079 peaks (a third of the study's median, said as
+  a warning), 3.4% and 3.3% of reads in peaks, NSC 1.02 and 1.03; R1881's
+  88,239 and 51,435 peaks, 26.2% and 13.6% in peaks.
+- Read quality called all four inputs' RSC unusual (7.7 to 11.9), each
+  in its own line; their NSC is 1.02 to 1.03, as input DNA should be.
+- Pathways found 4 terms for genes near lost peaks and none for gained:
+  77,388 gained peaks touch most genes, so the genes near them are
+  nearly the background.
+- Nothing ATAC-seq says was left in the report, the slides, the methods
+  or the step texts (searched for open regions, opened, closed,
+  accessibility, usable fragments and consensus regions); two leftovers
+  the screens showed (Pathways' tables named Opened and Closed terms, the
+  Signal's list counting regions) were fixed.
+
+Time and room:
+- The pipeline took 11 h 22 min; the review estimated 7 h 23 min. BWA ran
+  one sample at a time, 32 to 48 minutes each (about 5 hours), and the
+  orphan-read filter, the cross-correlation and the tracks about 5 more;
+  deepTools' profiles, now left out, took none.
+- The test folder held 461 GB at its largest (both analyses, the reads,
+  the copied reference, index and images); the R steps took minutes each,
+  Nearby genes' gene table under 4 minutes the first time.
+
+### Questions from phase 2's checks (unnumbered until asked)
+
+- **Wide marks at p 0.01 keep only peaks found in two or more samples?**
+  At the looser cut-off GM12878's H3K27me3 merged into 631,376 peaks over
+  a tenth of the genome. nf-core's `min_reps_consensus: 2` keeps 90,003
+  of them, still 93.1% of ENCODE's peaks, with six times the share in
+  ENCODE's list. Recommended: yes, for wide marks with two or more
+  samples, said in the review. Or keep every peak.
+- **Find changed regions' advice for a factor the treatment brings to
+  the DNA.** "Most peaks should sit on the zero line" is ATAC-seq's
+  advice; with androgen the receptor binds tens of thousands of new
+  places, and the lifted cloud is the result, not a fault of the
+  normalising. Recommended: ChIP-seq's What to look at says so, and that
+  Reads in regions would hide it. Or keep the advice as it is.
+- **The time estimate.** LNCaP took 11 h 22 min against 7 h 23 min.
+  Recommended: scale ChIP-seq's estimate by the measured steps of both
+  runs (BWA one sample at a time, the orphan filter, the
+  cross-correlation). Or leave it as an estimate.
+- **Unusual input RSC said once.** All four LNCaP inputs had RSC 7.7 to
+  11.9 and each got its own line. Recommended: one line naming them all.
+  Or one line each, as now.
+- **Files named `_1` and `_2` (Q1109) in the other Guides.** Built in
+  ChIP-seq's Your reads only, while the reads finder is shared.
+  Recommended: Bulk RNA-seq's and ATAC-seq's Your reads say it too. Or
+  only ChIP-seq.

@@ -127,7 +127,10 @@ like PR and CI.
   server) built on 2026-12-08; phase 1 (ChIP-seq's peaks on one server,
   to Read quality, with its screens approved as drawn, Q1006–Q1012)
   built on 2026-12-08 and run on ENCODE's CTCF and H3K27me3 by
-  2026-12-09. Drawings in
+  2026-12-09, passed with its answers (Q1106–Q1112); phase 2 (the
+  Guide after Read quality: peaks gained and lost, Motifs for factors
+  only, the changed peaks in the Signal, the report's methods) built on
+  2026-12-09 and run on LNCaP's androgen receptor. Drawings in
   `docs/design/ui/chip-cut/`.
 - `docs/design/western-qpcr-plan.md`: Western blot and RT-qPCR as two
   Guides that run on This Mac: lanes, bands and loading controls from
