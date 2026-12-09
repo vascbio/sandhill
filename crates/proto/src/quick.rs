@@ -992,6 +992,10 @@ pub struct QuickSettings {
     /// (`RegionWords`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chip: bool,
+    /// ChIP-seq from paired-end reads: the library sizes are usable
+    /// fragments, as Read quality says them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fragments: bool,
     /// A Guide figure's options (`docs/design/figure-options-plan.md`);
     /// none: Sandhill's.
     #[serde(default, skip_serializing_if = "Option::is_none")]

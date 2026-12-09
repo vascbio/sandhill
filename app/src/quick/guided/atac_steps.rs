@@ -285,7 +285,7 @@ fn chip_outputs(id: GuidedStepId) -> Option<(Outputs, Outputs)> {
             &[
                 (
                     "Library sizes",
-                    "Compare usable reads in each sample, and the part in peaks.",
+                    "Compare usable reads (fragments, for paired-end reads) in each sample, and the part in peaks.",
                 ),
                 (
                     "Count distribution",
@@ -437,10 +437,31 @@ pub(crate) fn run_label(id: GuidedStepId, ran_before: bool) -> Option<&'static s
 // ---- Requests -----------------------------------------------------------------
 
 /// ATAC-seq's Quality check: usable fragments as library sizes.
-pub(crate) fn quality_settings(settings: &mut sandhill_proto::QuickSettings, kind: GuidedKind) {
+pub(crate) fn quality_settings(
+    settings: &mut sandhill_proto::QuickSettings,
+    analysis: &GuidedAnalysis,
+) {
     settings.library_sizes = Some(ATAC_LIBRARY_SIZES.into());
     settings.regions = true;
-    settings.chip = chip(kind);
+    settings.chip = chip(analysis.kind);
+    // Paired-end ChIP-seq counts fragments, as Read quality says them.
+    settings.fragments = settings.chip && paired_reads(analysis);
+}
+
+/// Every kept sample's reads are paired-end.
+fn paired_reads(analysis: &GuidedAnalysis) -> bool {
+    analysis.reads.as_ref().is_some_and(|reads| {
+        let kept: Vec<_> = reads
+            .selection
+            .samples
+            .iter()
+            .filter(|sample| sample.included)
+            .collect();
+        !kept.is_empty()
+            && kept
+                .iter()
+                .all(|sample| sample.lanes.iter().all(|lane| lane.read2.is_some()))
+    })
 }
 
 /// ATAC-seq's Find changed regions: usable fragments (or the counts in the
@@ -1207,16 +1228,45 @@ mod tests {
 
     /// ChIP-seq's requests tell R to say peaks; ATAC-seq's carry no new
     /// key, so their requests stay as they were.
+    /// An analysis of `kind` whose two kept samples are paired-end or not.
+    fn with_reads(kind: &str, paired: bool) -> GuidedAnalysis {
+        let lane = |name: &str| {
+            let read = |n: u8| serde_json::json!({"path": format!("/reads/{name}_R{n}.fastq.gz"), "bytes": 1});
+            serde_json::json!({"lane": "1", "read1": read(1),
+                               "read2": if paired { read(2) } else { serde_json::Value::Null }})
+        };
+        let samples: Vec<_> = ["R1881_AR_rep1", "Vehicle_AR_rep1"]
+            .iter()
+            .map(|name| serde_json::json!({"name": name, "included": true, "lanes": [lane(name)]}))
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": kind, "language": "r", "name": "AR",
+            "inputs": [],
+            "reads": {"selection": {"organism": "human", "samples": samples, "sample_sheet": null},
+                      "reference": null, "tools": [], "counts": null},
+            "steps": []
+        }))
+        .unwrap()
+    }
+
     #[test]
     fn chipseq_requests_carry_the_chip_words_and_atacs_stay_the_same() {
         let mut chip = QuickSettings::default();
-        quality_settings(&mut chip, GuidedKind::ChipCut);
-        assert!(chip.chip && chip.regions);
+        quality_settings(&mut chip, &with_reads("chip-cut", false));
+        assert!(chip.chip && chip.regions && !chip.fragments);
+        // Paired-end ChIP-seq's chart says usable fragments, as Read
+        // quality and the methods do.
+        let mut pairs = QuickSettings::default();
+        quality_settings(&mut pairs, &with_reads("chip-cut", true));
+        assert!(pairs.fragments);
         let mut atac = QuickSettings::default();
-        quality_settings(&mut atac, GuidedKind::BulkAtacseq);
-        assert!(!atac.chip);
+        quality_settings(&mut atac, &with_reads("bulk-atacseq", true));
+        assert!(!atac.chip && !atac.fragments);
         let json = serde_json::to_value(&atac).unwrap();
-        assert!(json.get("chip").is_none(), "{json}");
+        assert!(
+            json.get("chip").is_none() && json.get("fragments").is_none(),
+            "{json}"
+        );
         let mut plot = QuickSettings::default();
         plot_settings(&mut plot, true, GuidedKind::ChipCut);
         assert!(plot.chip);
@@ -1225,7 +1275,7 @@ mod tests {
     #[test]
     fn region_requests_read_the_usable_fragments_and_nearby_genes() {
         let mut quality = QuickSettings::default();
-        quality_settings(&mut quality, GuidedKind::BulkAtacseq);
+        quality_settings(&mut quality, &with_reads("bulk-atacseq", true));
         assert_eq!(
             quality.library_sizes.as_deref(),
             Some(sandhill_proto::ATAC_LIBRARY_SIZES)

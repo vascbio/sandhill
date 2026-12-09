@@ -643,7 +643,7 @@ fn set_samples_kept(
 fn quality_requests(quick: &Quick, table: &QuickCardTable) -> [QuickRequest; 5] {
     let mut settings = settings(&quick.card, table, "");
     if let Some(analysis) = quick.analysis.as_ref().filter(|a| atac_steps::is_atac(a)) {
-        atac_steps::quality_settings(&mut settings, analysis.kind);
+        atac_steps::quality_settings(&mut settings, analysis);
     }
     let left_out = samples_left_out(quick);
     let kept = |sample: &str| !left_out.iter().any(|left| left.sample == sample);

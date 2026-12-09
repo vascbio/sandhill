@@ -1140,12 +1140,15 @@ sandhill_quick <- local({
   # The words for a peaks Guide's regions and their changes, as Rust's
   # RegionWords: ATAC-seq's open regions that opened or closed, ChIP-seq's
   # peaks gained or lost (docs/design/chip-cut-plan.md, section 10).
-  region_words <- function(chip) {
+  region_words <- function(chip, fragments = FALSE) {
     if (isTRUE(chip)) {
+      # Paired-end reads are counted as fragments, as Read quality says.
+      pairs <- isTRUE(fragments)
       list(up = "gained", down = "lost", Up = "Gained", Down = "Lost", region = "peak", regions = "peaks",
            Regions = "Peaks", open = "peaks", Open = "Peaks", more = "More signal in",
-           consensus = "merged peaks", each_consensus = "merged peak", unit = "usable reads",
-           Unit = "Usable reads", pieces = "reads")
+           consensus = "merged peaks", each_consensus = "merged peak",
+           unit = if (pairs) "usable fragments" else "usable reads",
+           Unit = if (pairs) "Usable fragments" else "Usable reads", pieces = if (pairs) "fragments" else "reads")
     } else {
       list(up = "opened", down = "closed", Up = "Opened", Down = "Closed", region = "region", regions = "regions",
            Regions = "Regions", open = "open regions", Open = "Open regions", more = "More open in",
@@ -1658,9 +1661,9 @@ sandhill_quick <- local({
       p <- ggplot2::ggplot(d, ggplot2::aes(x = sample)) +
         ggplot2::geom_col(ggplot2::aes(y = millions, fill = group), alpha = 0.35) +
         ggplot2::geom_col(ggplot2::aes(y = counted, fill = group)) +
-        ggplot2::labs(x = NULL, y = paste0(region_words(s$chip)$Unit, " (millions)"),
-                      caption = paste("Darker: the", region_words(s$chip)$pieces, "counted in the",
-                                      region_words(s$chip)$consensus))
+        ggplot2::labs(x = NULL, y = paste0(region_words(s$chip, s$fragments)$Unit, " (millions)"),
+                      caption = paste("Darker: the", region_words(s$chip, s$fragments)$pieces, "counted in the",
+                                      region_words(s$chip, s$fragments)$consensus))
       p <- if (is.null(group)) p + ggplot2::scale_fill_manual(values = c(all = change_palette(s)[["down"]]), guide = "none") else
         p + plot_scale("fill", groups = group, name = plot_group_name(s$group_name), s = s)
       size <- function(i) list(sample = names(full)[i], millions = unname(full[i]),
@@ -1894,7 +1897,7 @@ sandhill_quick <- local({
     totals <- colSums(x)
     if (any(totals == 0)) fail("Each sample needs at least one count above zero.")
     libraries_given <- given_libraries(s, samples)
-    unit <- if (is.null(libraries_given)) "reads" else region_words(s$chip)$unit
+    unit <- if (is.null(libraries_given)) "reads" else region_words(s$chip, s$fragments)$unit
     millions <- unname(if (is.null(libraries_given)) totals else libraries_given) / 1e6
     reads <- function(m) if (m >= 0.1) sprintf("%.1f", m) else format(signif(m, 2L), scientific = FALSE)
     middle <- stats::median(millions)
@@ -1924,7 +1927,7 @@ sandhill_quick <- local({
     libraries <- Map(function(sample, m) list(sample = sample, millions = m), samples, millions, USE.NAMES = FALSE)
     feature <- if (is.null(libraries_given)) "genes" else region_words(s$chip)$regions
     methods <- paste0(if (is.null(libraries_given)) "Library sizes are the sums of each sample's raw counts. " else
-                        paste0("Library sizes are each sample's ", region_words(s$chip)$unit,
+                        paste0("Library sizes are each sample's ", region_words(s$chip, s$fragments)$unit,
                                " after nf-core's filters; the part counted in the ", region_words(s$chip)$consensus,
                                " is drawn inside each bar. "),
                       "The count distribution shows log2(raw count + 1) across ", feature, " for each sample. Samples were compared by the ",
