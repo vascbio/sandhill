@@ -771,7 +771,10 @@ sandhill_compare <- local({
     seed <- get0(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
     on.exit(if (!is.null(seed)) assign(".Random.seed", seed, envir = .GlobalEnv))
     switch(f$format %||% "png",
-      pdf = grDevices::pdf(f$file, width = width, height = height),
+      # Cairo's PDF writes any letter (the β of IL-1β); R's own PDF
+      # device only those of its one-byte encoding.
+      pdf = if (capabilities("cairo")) grDevices::cairo_pdf(f$file, width = width, height = height)
+            else grDevices::pdf(f$file, width = width, height = height),
       svg = grDevices::svg(f$file, width = width, height = height),
       tiff = {
         if (!capabilities("tiff")) stop("This R cannot write TIFF: save as PDF or PNG.")

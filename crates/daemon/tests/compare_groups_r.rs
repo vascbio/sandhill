@@ -796,5 +796,40 @@ fn several_measures_meet_the_known_answers() {
             tsv,
             "the script's comparisons differ from Sandhill's"
         );
+        // Its PDF draws every letter of the measures' names (IL-1β).
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains("conversion failure"), "{stderr}");
+        assert!(
+            folder
+                .join("results/redrawn/several-by-group.pdf")
+                .is_file()
+        );
+
+        // The same table pasted into New Table…: the app writes it as
+        // tables/<name>.tsv, tab-separated, the experiment's column first
+        // (its name over the grid's first column), and reads it with
+        // row_names false; the comparisons are the file's.
+        std::fs::create_dir_all(folder.join("tables")).unwrap();
+        std::fs::write(folder.join("tables/pasted.tsv"), csv.replace(',', "\t")).unwrap();
+        let mut pasted = several.clone();
+        pasted.table = "tables/pasted.tsv".into();
+        pasted.output = Some("results/stats/pasted".into());
+        pasted.figure.as_mut().unwrap().file = "results/figures/pasted-by-group.png".into();
+        let replies = run(
+            rscript,
+            folder,
+            &[QuickRequest::CompareGroups {
+                spec: Box::new(pasted),
+                live: false,
+                record: false,
+            }],
+        );
+        let r: GroupResult = serde_json::from_value(replies[0]["facts"].clone()).unwrap();
+        assert!(r.can_test, "pasted: {:?}", replies[0]);
+        assert_eq!(
+            std::fs::read_to_string(folder.join("results/stats/pasted/comparisons.tsv")).unwrap(),
+            tsv,
+            "a pasted table's comparisons differ from its file's"
+        );
     }
 }
