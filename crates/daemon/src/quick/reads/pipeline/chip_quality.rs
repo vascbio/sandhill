@@ -630,9 +630,28 @@ pub(crate) fn assess(quality: &mut AtacQuality, target: ChipTarget) {
             "{control} has fewer usable reads ({depth} million) than {served}, which it serves."
         ));
     }
+    // A control's RSC well above 1 is not what input DNA or IgG shows:
+    // said on its own (K562's paired-end input on ENCODE's H3K27me3,
+    // 2026-12-09: 15.37, its 25-base second reads read poorly).
+    const UNUSUAL_RSC: f64 = 1.5;
+    for &c in &controls {
+        let row = &quality.samples[c];
+        if let Some(value) = row.rsc.filter(|v| *v >= UNUSUAL_RSC) {
+            let kind = if row.control == Some(sandhill_proto::ChipControlKind::Igg) {
+                "IgG"
+            } else {
+                "input DNA"
+            };
+            notes.push(format!(
+                "{}’s RSC, {value:.2}, is unusual for {kind}, which should show no piling up: look at its curve in the strand cross-correlation.",
+                row.sample
+            ));
+        }
+    }
     let rsc: Vec<f64> = controls
         .iter()
         .filter_map(|&c| quality.samples[c].rsc)
+        .filter(|v| *v < UNUSUAL_RSC)
         .collect();
     if !rsc.is_empty() {
         let (lo, hi) = rsc
@@ -782,6 +801,29 @@ mod tests {
             figures: Vec::new(),
             figure_notes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_control_with_an_unusual_rsc_is_said_on_its_own() {
+        let mut q = quality(vec![
+            row("K562_3", 67.0, 1.01, 0.99, 2_064),
+            control("K562_input_1", 14.8, 0.71),
+            control("K562_input_3", 20.9, 15.37),
+        ]);
+        assess(&mut q, ChipTarget::BroadMark);
+        assert!(
+            q.advisories
+                .iter()
+                .any(|n| n.contains("RSC of 0.71 are as input DNA should be")),
+            "{:?}",
+            q.advisories
+        );
+        assert!(
+            q.advisories
+                .iter()
+                .any(|n| n.starts_with("K562_input_3’s RSC, 15.37, is unusual for input DNA"))
+        );
+        assert!(!q.advisories.iter().any(|n| n.contains("15.37 are as")));
     }
 
     #[test]
