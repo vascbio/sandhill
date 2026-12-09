@@ -39,6 +39,14 @@ for notices in sandhilld.txt sandhill-app.txt; do
     printf '\n--------------------------------------------------------------------------------\n' >> "$out/$notices"
     cat "$repo/notices/libdeflate-MIT.txt" >> "$out/$notices"
 done
+# The run pages' metro map is made from nf-core/rnaseq's own map file
+# (crates/daemon/assets/quick/metro/): the daemon and the app both carry
+# it, so both notices carry its MIT notice
+# (docs/design/metro-map-plan.md, section 9).
+for notices in sandhilld.txt sandhill-app.txt; do
+    printf '\n--------------------------------------------------------------------------------\n' >> "$out/$notices"
+    cat "$repo/notices/nf-core-rnaseq-MIT.txt" >> "$out/$notices"
+done
 # The single-cell caller includes code ported from these sources.
 for licence in STAR-MIT.txt SimpleGoodTuring-BSD.txt; do
     printf '\n--------------------------------------------------------------------------------\n' >> "$out/sandhilld.txt"

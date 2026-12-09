@@ -466,8 +466,20 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   chevron turns up while it is open (the levels' 0.12 s fade across is
   gone). Closing doesn't fade yet (the plan's 0.12 s fade out
   is not built). Numbers don't count up, nothing
-  loops but a working spinner, menus the Mac draws itself are left
-  alone, and with the Mac's Reduce Motion on everything lands at once.
+  loops but a working spinner and the metro map's travelling dot, menus
+  the Mac draws itself are left alone, and with the Mac's Reduce Motion
+  on everything lands at once.
+  The metro map's dot (Juanjose, 2026-12-09, Q1092, Q1154;
+  `docs/design/metro-map-plan.md`): one dot into each station working
+  now, a ring in the busy colour, white inside, 7.5 points across,
+  travelling the stretch of line into the station once every 1.6
+  seconds on the spinners' one clock, as a small view nsh moves at 30
+  frames a second (Sandhill's own share of one core stays under 2% with
+  eight dots: 1.6% measured). It stands still 60% of the way along with
+  Reduce Motion, and is gone while the window isn't seen (hidden,
+  minimized, or the app out of sight) and when the run is stopped. The
+  map's line of the run is `look::METRO_LINE`, nf-core's green for STAR
+  and Salmon (#2DB572, #34C57E in Dark).
   The working spinner (Juanjose, 2026-12-07, Q925–Q927,
   `docs/design/done/running-indicator-plan.md`): a ring 12 points across (9
   in the Console's prompt mark), its track the busy colour at 25% and a

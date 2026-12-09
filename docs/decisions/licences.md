@@ -72,7 +72,16 @@ are in `look.md`.
   installing Nextflow 26.10.7 (Apache-2.0) and OpenJDK 21
   (GPL-2.0-or-later WITH Classpath-exception-2.0) into sandhill-nextflow.
   Nextflow fetches nf-core/rnaseq 3.28.0 (MIT) and the tools' images
-  nf-core names, at the person's request; Sandhill ships none of them.
+  nf-core names, at the person's request; Sandhill ships none of them,
+  but for one file made from two of nf-core/rnaseq's own: the metro
+  map's stations, lines, names and step patterns (Juanjose, 2026-12-09,
+  Q1091; `docs/design/metro-map-plan.md`, section 9), in
+  `crates/daemon/assets/quick/metro/` with a `NOTICE` (the source, the
+  release and commit, the two files and what was changed), carried by
+  the daemon and the app, whose notices carry nf-core/rnaseq's MIT
+  licence (`notices/nf-core-rnaseq-MIT.txt`). nf-core's name and logo
+  are not drawn. nf-metro (MIT), which laid nf-core's map out, is a tool
+  used to make maps and is not shipped.
 - Bulk ATAC-seq (Juanjose, 2026-11-29) uses nf-core/atacseq (MIT), fetched
   by Nextflow with the tools' images after review. Sandhill ships two human
   reference files from ENCODE (GRCh38 problem regions and gene starts) and

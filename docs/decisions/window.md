@@ -634,7 +634,28 @@ differs, this wins.
   pairs and share aligned, "Failed · out of memory", "Trying again with
   more memory") and the study's three rows, with a thin bar of the
   samples done under the top line (Juanjose, 2026-12-07, Q927,
-  `docs/design/done/running-indicator-plan.md`, replacing "no bar"). Stop
+  `docs/design/done/running-indicator-plan.md`, replacing "no bar"). Under
+  the top line, its bar and the setting-up or reference line, and above
+  the rows, the metro map (Juanjose, 2026-12-09, Q1090, Q1091; built in
+  phase 1 of `docs/design/metro-map-plan.md`): nf-core/rnaseq's map drawn
+  by Sandhill from the release's own stations and lines, as wide as the
+  column up to 1,100 points, under a "Map" heading whose chevron folds it
+  away (remembered). This run's line is green, faint ahead of the work;
+  the routes and stations it doesn't take are grey; a station fills as
+  its samples finish and shows "STAR 5/8" while part done; a working
+  station has the busy outline and a dot travelling into it; failed is
+  red with a ring and its name in red; steps kept by Continue Counting
+  are a paler green. A line under it names the states the run has
+  (Done, Running, Waiting, Reused or Failed when there are any, Not in
+  this run) and "nf-core/rnaseq 3.28.0 · STAR and Salmon". Under 640
+  points of room it is one line, "The map needs a wider window to be
+  read here."; a step with no place on the map is named in a muted line
+  under it. It shows from Nextflow's first step, stays under a stop's or
+  failure's lines, and is not on the finished page. The rows stay. The
+  quick count on This Mac has a small map of Sandhill's own in the same
+  place (fastp, Salmon, tximport, MultiQC; Juanjose, 2026-12-09, Q1096).
+  Helper steps join the station they serve, and preparing the reference
+  stays in the setting-up lines (Q1094). Stop
   is asked in the
   footer's row ("Stop the pipeline? Finished steps are kept.");
   Continue Counting says how many finished steps it reused. Each failure

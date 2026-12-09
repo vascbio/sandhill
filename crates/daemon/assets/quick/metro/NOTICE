@@ -26,8 +26,10 @@ The map was laid out by nf-metro 2.1.0 (https://github.com/seqeralabs/nf-metro,
 MIT, Copyright (c) 2025 Jonathan Manning), a tool nf-core used to make it.
 nf-metro is not part of Sandhill.
 
-As of 2026-12-09 (phase 0 of docs/design/metro-map-plan.md) this file is
-not yet read by Sandhill's app or daemon, nor shipped with them.
+Since phase 1 of docs/design/metro-map-plan.md (2026-12-09) the daemon
+and the app carry this file (compiled in) and draw the run pages' map
+from it; notices/nf-core-rnaseq-MIT.txt puts this licence in both
+programs' notices.
 
 ----------------------------------------------------------------------
 
