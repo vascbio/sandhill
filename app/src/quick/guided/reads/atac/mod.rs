@@ -1,12 +1,17 @@
 //! The first three screens of the Bulk ATAC-seq Guide.
 
+pub(crate) mod chip_inputs;
+pub(crate) mod chip_quality;
 mod figures;
 pub(crate) mod inputs;
 pub(crate) mod quality;
 mod run;
 
 use nsh_core::prelude::*;
-use sandhill_proto::{AtacAssignment, AtacQuality, AtacReadGroups, ReadsSelection};
+use sandhill_proto::{
+    AtacAssignment, AtacQuality, AtacReadGroups, ChipChoice, ChipControlKind, ChipSuggestion,
+    ReadsSelection,
+};
 
 pub(crate) const LATER_STEPS: [&str; 7] = [
     "Your samples",
@@ -30,6 +35,11 @@ pub(crate) struct GroupField {
     pub sample: String,
     pub group: Signal<String>,
     pub replicate: Signal<String>,
+    /// ChIP-seq: the sample's antibody and its control's name.
+    pub antibody: Signal<String>,
+    pub control: Signal<String>,
+    /// ChIP-seq: set on a control's row.
+    pub control_kind: Signal<Option<ChipControlKind>>,
 }
 
 impl GroupField {
@@ -38,7 +48,48 @@ impl GroupField {
             sample: row.sample,
             group: signal(row.group),
             replicate: signal(row.replicate.to_string()),
+            antibody: signal(row.antibody.unwrap_or_default()),
+            control: signal(row.control.unwrap_or_default()),
+            control_kind: signal(row.control_kind),
         }
+    }
+
+    pub(crate) fn is_control(&self) -> bool {
+        self.control_kind.get_untracked().is_some()
+    }
+}
+
+/// ChIP-seq's choices in Your reads (`docs/design/chip-cut-plan.md`,
+/// section 7), with the guesses' reasons for unticking samples.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ChipDraft {
+    pub choice: ChipChoice,
+    pub antibodies: Vec<String>,
+    pub unticked: Vec<(String, String)>,
+    pub read_lengths: Vec<(String, u32)>,
+    pub nothing_guessed: bool,
+    /// What the antibody is against is still the guess from its name.
+    pub target_guessed: bool,
+}
+
+impl ChipDraft {
+    pub(crate) fn from_suggestion(suggestion: &ChipSuggestion, choice: Option<ChipChoice>) -> Self {
+        Self {
+            target_guessed: choice.is_none(),
+            choice: choice.unwrap_or_else(|| suggestion.choice.clone()),
+            antibodies: suggestion.antibodies.clone(),
+            unticked: suggestion.unticked.clone(),
+            read_lengths: suggestion.read_lengths.clone(),
+            nothing_guessed: suggestion.nothing_guessed,
+        }
+    }
+
+    /// Why a sample is unticked, when the guesses unticked it.
+    pub(crate) fn reason(&self, sample: &str) -> Option<&str> {
+        self.unticked
+            .iter()
+            .find(|(name, _)| name == sample)
+            .map(|(_, reason)| reason.as_str())
     }
 }
 
@@ -49,12 +100,18 @@ pub(crate) struct Draft {
     pub pending: bool,
     pub edited: bool,
     pub from_sheet: bool,
+    /// ChIP-seq, CUT&RUN or CUT&Tag.
+    pub chip: Option<ChipDraft>,
 }
 
 impl Draft {
     fn new(selection: ReadsSelection, groups: AtacReadGroups) -> Self {
         Self {
             selection,
+            chip: groups.chip.clone().map(|choice| ChipDraft {
+                choice,
+                ..ChipDraft::default()
+            }),
             groups: groups
                 .assignments
                 .into_iter()
@@ -64,6 +121,21 @@ impl Draft {
             edited: false,
             from_sheet: false,
         }
+    }
+
+    /// Adds the guesses' rows for samples the record has none for (the
+    /// ones unticked), and their reasons.
+    fn add_suggestion(&mut self, suggestion: &ChipSuggestion) {
+        for row in &suggestion.assignments {
+            if !self.groups.iter().any(|field| field.sample == row.sample) {
+                self.groups.push(GroupField::new(row.clone()));
+            }
+        }
+        let choice = self.chip.as_ref().map(|chip| chip.choice.clone());
+        let guessed = self.pending && !self.edited;
+        let mut chip = ChipDraft::from_suggestion(suggestion, choice);
+        chip.target_guessed = guessed;
+        self.chip = Some(chip);
     }
 
     fn assignments(&self) -> Result<Vec<AtacAssignment>, String> {
@@ -77,6 +149,13 @@ impl Draft {
                     .iter()
                     .find(|row| row.sample == sample.name)
                     .ok_or_else(|| format!("Confirm a group and replicate for {}.", sample.name))?;
+                if let Some(kind) = fields.control_kind.get_untracked() {
+                    return Ok(AtacAssignment {
+                        sample: sample.name.clone(),
+                        control_kind: Some(kind),
+                        ..AtacAssignment::default()
+                    });
+                }
                 let replicate = fields
                     .replicate
                     .get_untracked()
@@ -90,10 +169,17 @@ impl Draft {
                             sample.name
                         )
                     })?;
+                let text = |value: Signal<String>| {
+                    let value = value.get_untracked().trim().to_owned();
+                    (!value.is_empty()).then_some(value)
+                };
                 Ok(AtacAssignment {
                     sample: sample.name.clone(),
                     group: fields.group.get_untracked(),
                     replicate,
+                    antibody: self.chip.as_ref().and_then(|_| text(fields.antibody)),
+                    control: self.chip.as_ref().and_then(|_| text(fields.control)),
+                    control_kind: None,
                 })
             })
             .collect()

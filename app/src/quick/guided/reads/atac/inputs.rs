@@ -258,7 +258,7 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, edited: &Act, confirm: &Act) -
     body
 }
 
-fn checksum_line(guide: &ReadsGuide) -> String {
+pub(crate) fn checksum_line(guide: &ReadsGuide) -> String {
     let Some(state) = &guide.state else {
         return "Looking for a facility’s MD5 list beside the reads…".into();
     };

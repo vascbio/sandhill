@@ -43,6 +43,8 @@ pub(in crate::quick::guided::reads) fn actions() -> PipelineActions {
         stop: nothing.clone(),
         resume: nothing.clone(),
         resume_without_tracks: nothing.clone(),
+        resume_with_fragment: std::rc::Rc::new(|_| {}),
+        choose_control: nothing.clone(),
         start_again: nothing.clone(),
         log: nothing.clone(),
         step_log: Rc::new(|_| {}),
@@ -97,6 +99,7 @@ fn drawing(id: &str, guide: &PipelineGuide, shape: Shape) -> View {
         reference: Some(human()),
         container: Some(PipelineContainerKind::Apptainer),
         star_built_here: shape.star_built_here,
+        chip: None,
     };
     drawn(
         id,
@@ -1167,3 +1170,4 @@ fn the_rna_seq_pipelines_card_continues_counting() {
 }
 
 mod atac;
+mod chip;

@@ -713,22 +713,39 @@ fn star_row(
     let item = Item::Pipeline(PipelineStorageItem::StarIndex {
         folder: star.folder.clone(),
     });
+    // Bulk ATAC-seq's and ChIP-seq's shared BWA index (Juanjose,
+    // 2026-12-08, Q1011): its own words, the same Remove.
+    let bwa = star.tool == "BWA";
+    let tool = if bwa { "BWA" } else { "STAR" };
     if asked(&item) {
         let organism = star.reference.organism_name();
         let (_, line) = remove_question(&item, star.bytes, device, None);
+        let line = if bwa {
+            format!(
+                "{} on {device}. The next Bulk ATAC-seq or ChIP-seq run on {device} builds it again, in about 40 minutes.",
+                decimal_size(star.bytes)
+            )
+        } else {
+            line
+        };
         return ask_row(
             page,
             host,
             item,
-            (format!("Remove the {organism} STAR index?"), line),
+            (format!("Remove the {organism} {tool} index?"), line),
             busy,
         );
     }
     let names: Vec<String> = star.analyses.iter().map(|a| a.name.clone()).collect();
     let title = reference_title(&star.reference);
     let title = match title.split_once(" (") {
-        Some((head, _)) => format!("{head}: STAR index"),
-        None => format!("{title}: STAR index"),
+        Some((head, _)) => format!("{head}: {tool} index"),
+        None => format!("{title}: {tool} index"),
+    };
+    let made_for = if bwa {
+        "Bulk ATAC-seq and ChIP-seq".to_owned()
+    } else {
+        star.pipeline.clone()
     };
     let running = star
         .analyses
@@ -739,8 +756,7 @@ fn star_row(
         capital(&title),
         &star.folder,
         format!(
-            "For {}, STAR {} · built {} · {}",
-            star.pipeline,
+            "For {made_for}, {tool} {} · built {} · {}",
             star.star_version,
             star.built_on,
             used_by(&names)
@@ -751,7 +767,11 @@ fn star_row(
             host,
             item,
             !star.in_use && !busy,
-            format!("footprint-star-remove-{ix}"),
+            if bwa {
+                format!("footprint-bwa-remove-{ix}")
+            } else {
+                format!("footprint-star-remove-{ix}")
+            },
         )),
         star.in_use.then(|| match running {
             Some(name) => {

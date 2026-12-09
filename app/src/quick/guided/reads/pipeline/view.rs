@@ -70,11 +70,21 @@ pub struct PipelinePage<'a> {
     pub container: Option<PipelineContainerKind>,
     /// This run built the STAR index and Sandhill kept it.
     pub star_built_here: bool,
+    /// ChIP-seq: what the antibody is against, for sharp or wide peaks.
+    pub chip: Option<sandhill_proto::ChipTarget>,
 }
 
 impl PipelinePage<'_> {
+    /// The run hands over peaks (nf-core/atacseq or nf-core/chipseq): the
+    /// runner's record of the pipeline decides, by its name.
     pub(super) fn is_atac(&self) -> bool {
-        self.release.0 == "nf-core/atacseq"
+        sandhill_proto::PipelineName::from_nf_core(&self.release.0).is_some_and(|p| p.peaks())
+    }
+
+    /// nf-core/chipseq: ChIP-seq's words where they differ.
+    pub(super) fn chip(&self) -> bool {
+        sandhill_proto::PipelineName::from_nf_core(&self.release.0)
+            == Some(sandhill_proto::PipelineName::Chipseq)
     }
 }
 
@@ -104,6 +114,10 @@ pub struct PipelineActions {
     /// Continue Counting, and Try Again.
     pub resume: Act,
     pub resume_without_tracks: Act,
+    /// Continue with 200 Bases, for the sample MACS3 couldn't measure.
+    pub resume_with_fragment: Rc<dyn Fn(String)>,
+    /// Choose Another Control…: back to Your reads.
+    pub choose_control: Act,
     pub start_again: Act,
     pub log: Act,
     /// Show the Step's Log, with the log's path.
@@ -247,7 +261,7 @@ fn error_line(s: impl Into<String>) -> View {
 }
 
 /// "What this step makes", as the quick count says it.
-fn makes(is_atac: bool) -> View {
+fn makes(is_atac: bool, chip: Option<sandhill_proto::ChipTarget>) -> View {
     let p = gp();
     let item = |name: &str, detail: &str| {
         view()
@@ -273,7 +287,16 @@ fn makes(is_atac: bool) -> View {
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(bold("Tables"));
-    if is_atac {
+    if let Some(target) = chip {
+        let peaks = if target.narrow() { "sharp" } else { "wide" };
+        base.child(item("Peak counts", "One row per merged peak, named by its place (chr1:10001-10500), and a column of whole numbers per sample; controls have none. The table Your samples will open."))
+            .child(item("Library sizes", "Each sample’s usable reads, used to normalise."))
+            .child(bold("Files"))
+            .child(item("Peaks", &format!("Each sample’s {peaks} peaks, found against its control, with their summits; and the antibody’s merged peaks.")))
+            .child(item("Tracks", "Coverage per sample and per control, scaled to 1 million mapped reads, for the Signal tab."))
+            .child(item("Alignments", "A filtered BAM file per sample and per control, with its index."))
+            .child(item("Reports", "nf-core’s MultiQC page."))
+    } else if is_atac {
         base.child(item("Region counts", "One row per consensus region, named by its place (chr1:10001-10500), and a column of whole numbers per sample: the table Your samples opens."))
             .child(item("Library sizes", "Each sample’s usable fragments, used to normalise."))
             .child(bold("Files"))
@@ -571,6 +594,35 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
     if let Some(images) = images {
         lines.push(muted(images));
     }
+    if let Some(atac) = plan.atac.as_ref()
+        && let Some(chip) = &atac.chip
+    {
+        lines.push(section("Samples and controls"));
+        let what = match chip.target {
+            sandhill_proto::ChipTarget::Factor => "a transcription factor",
+            sandhill_proto::ChipTarget::SharpMark => "a sharp histone mark",
+            sandhill_proto::ChipTarget::BroadMark => "a wide histone mark",
+        };
+        let macs = if chip.target.narrow() {
+            "sharp peaks, MACS3’s narrow peaks"
+        } else {
+            "wide peaks, MACS3’s broad peaks"
+        };
+        lines.push(wide_text(format!(
+            "{}, {what}: {macs}. Each sample’s peaks are found against its control:",
+            chip.antibody
+        )));
+        let pairs: Vec<String> = atac
+            .samples
+            .iter()
+            .filter(|s| !s.assignment.is_control())
+            .map(|s| match &s.assignment.control {
+                Some(control) => format!("{} against {control}", s.assignment.sample),
+                None => s.assignment.sample.clone(),
+            })
+            .collect();
+        lines.push(muted(format!("{}.", pairs.join(" · "))).test_id("chip-review-pairs"));
+    }
     lines.push(section("Reference"));
     for l in words::reference_lines(&page.device, plan) {
         lines.push(match l {
@@ -768,6 +820,7 @@ pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
             &page.release.0,
             &page.release.1,
             &page.organism,
+            page.chip,
         )));
     }
     match phase {
@@ -793,7 +846,7 @@ pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
                             .plan
                             .as_ref()
                             .is_some_and(|plan| plan.containers.chosen.is_none()))
-                    .then(|| makes(page.is_atac())),
+                    .then(|| makes(page.is_atac(), page.chip)),
                 );
         }
         Phase::Running => body = running(page, body),
@@ -907,7 +960,15 @@ fn running(page: &PipelinePage, mut body: View) -> View {
 
 /// A row per sample with its state and numbers, then the study's rows.
 pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
-    const ATAC_HEADINGS: [&str; 3] = ["Read pairs", "Usable fragments", "Peaks"];
+    // ChIP-seq: each sample's control in its own column, and the
+    // controls under the samples (drawn as `running`, approved on
+    // 2026-12-08).
+    let chip = state.samples.iter().any(atac::is_control);
+    let atac_headings: [&str; 3] = if chip {
+        ["Reads", "Usable reads", "Peaks"]
+    } else {
+        ["Read pairs", "Usable fragments", "Peaks"]
+    };
     let p = gp();
     let row_h = if is_atac {
         look::dense_row()
@@ -961,7 +1022,7 @@ pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
     let widths = if is_atac {
         std::array::from_fn(|i| {
             numeric_column_width(
-                ATAC_HEADINGS[i],
+                atac_headings[i],
                 atac_numbers.iter().map(|row| row[i].as_str()),
             )
         })
@@ -969,13 +1030,15 @@ pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
         [row_h * 3.2, 0.0, 0.0]
     };
     let [reads_w, fragments_w, peaks_w] = widths;
+    let control_w = if chip { row_h * 5.2 } else { 0.0 };
     let mut header = table_row(true, false)
         .test_id("pipeline-headings")
         .child(cell(name_w).child(bold_cell("Sample")))
         .children(is_atac.then(|| cell(group_w).child(bold_cell("Group"))))
+        .children(chip.then(|| cell(control_w).child(bold_cell("Control"))))
         .child(cell(state_w).child(bold_cell("State")));
     if is_atac {
-        for (heading, width) in ATAC_HEADINGS.into_iter().zip(widths) {
+        for (heading, width) in atac_headings.into_iter().zip(widths) {
             header = header.child(numeric_cell(width, bold_cell(heading)));
         }
     } else {
@@ -988,7 +1051,26 @@ pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
             .child(cell(aligned_w).items_end().child(bold_cell("Aligned")));
     }
     let mut table = table_box().test_id("pipeline-rows").child(header);
-    for (ix, s) in state.samples.iter().enumerate() {
+    let mut order: Vec<_> = state.samples.iter().enumerate().collect();
+    order.sort_by_key(|(_, s)| atac::is_control(s));
+    let mut controls_said = false;
+    for (ix, s) in order {
+        if chip && atac::is_control(s) && !controls_said {
+            controls_said = true;
+            table = table.child(
+                table_row(true, false).test_id("pipeline-controls").child(
+                    row()
+                        .gap(px(look::GAP_8))
+                        .child(bold_cell("Controls"))
+                        .child(
+                            cell_text(
+                                "Aligned and filtered like the samples; no peaks of their own.",
+                            )
+                            .text_color(p.muted),
+                        ),
+                ),
+            );
+        }
         let state_cell: View = match s.stage {
             PipelineSampleStage::Done => mark_cell("step.done", p.ok, "Done".into()),
             PipelineSampleStage::Failed => mark_cell(
@@ -1007,22 +1089,36 @@ pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
         };
         if let Some(values) = atac_numbers.get(ix) {
             let atac_data = s.atac.as_ref();
-            table = table.child(
-                table_row(false, ix % 2 == 1)
-                    .test_id(&format!("pipeline-progress-{ix}"))
-                    .child(cell(name_w).child(cell_text(s.name.clone())))
-                    .child(
-                        cell(group_w).child(cell_text(
-                            atac_data
-                                .map(|a| a.sample.assignment.group.clone())
-                                .unwrap_or_default(),
+            table =
+                table.child(
+                    table_row(false, ix % 2 == 1)
+                        .test_id(&format!("pipeline-progress-{ix}"))
+                        .child(cell(name_w).child(cell_text(s.name.clone())))
+                        .child(
+                            cell(group_w).child(cell_text(
+                                atac_data
+                                    .map(|a| a.sample.assignment.group.clone())
+                                    .unwrap_or_default(),
+                            )),
+                        )
+                        .children(chip.then(|| {
+                            let control = atac_data
+                                .and_then(|a| a.sample.assignment.control.clone())
+                                .unwrap_or_else(|| "–".into());
+                            cell(control_w).child(cell_text(control))
+                        }))
+                        .child(cell(state_w).child(state_cell))
+                        .children(values.iter().zip(widths).enumerate().map(
+                            |(i, (value, width))| {
+                                let value = if i == 2 && atac::is_control(s) {
+                                    "–".to_owned()
+                                } else {
+                                    value.clone()
+                                };
+                                numeric_cell(width, cell_text(value).tabular_nums())
+                            },
                         )),
-                    )
-                    .child(cell(state_w).child(state_cell))
-                    .children(values.iter().zip(widths).map(|(value, width)| {
-                        numeric_cell(width, cell_text(value.clone()).tabular_nums())
-                    })),
-            );
+                );
         } else {
             table = table.child(sample_row(
                 ix,
@@ -1034,7 +1130,10 @@ pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
     }
     if !state.study.is_empty() {
         let (study_w, study_state_w) = if is_atac {
-            (name_w + group_w, state_w + reads_w + fragments_w + peaks_w)
+            (
+                name_w + group_w + control_w,
+                state_w + reads_w + fragments_w + peaks_w,
+            )
         } else {
             (name_w, state_w)
         };
@@ -1061,7 +1160,11 @@ pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
             };
             let row = table_row(false, ix % 2 == 1)
                 .test_id(&format!("pipeline-study-{ix}"))
-                .child(cell(study_w).child(cell_text(words::study_row(r.step))))
+                .child(cell(study_w).child(cell_text(if chip {
+                    words::chip_study_row(r.step)
+                } else {
+                    words::study_row(r.step)
+                })))
                 .child(cell(study_state_w).child(state_cell));
             table = table.child(if is_atac {
                 row
@@ -1073,7 +1176,7 @@ pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
     if is_atac {
         scrolling_table(
             table,
-            name_w + group_w + state_w + widths.iter().sum::<f32>(),
+            name_w + group_w + control_w + state_w + widths.iter().sum::<f32>(),
         )
     } else {
         table
@@ -1281,47 +1384,50 @@ fn failure_buttons(buttons: &[Button], page: &PipelinePage, a: &PipelineActions)
     for b in buttons {
         let label = b.label();
         let on = !page.guide.sending;
-        let button =
-            match b {
-                Button::UseQuickCount => {
-                    let way = a.way.clone();
-                    small_button(label, Kind::Plain, true, move || way(Way::Quick))
-                        .test_id("pipeline-use-quick")
-                }
-                Button::StepLog(path) => {
-                    let open = a.step_log.clone();
-                    let path = path.clone();
-                    small_button(label, Kind::Plain, true, move || open(path.clone()))
-                        .test_id("pipeline-step-log")
-                }
-                Button::FreeSpace => small_button(label, Kind::Plain, true, act(&a.space))
-                    .test_id("pipeline-free-space"),
-                Button::LeaveOut => small_button(label, Kind::Plain, on, act(&a.pick_leave_out))
-                    .test_id("pipeline-leave-out"),
-                Button::TryAgain => small_button(
-                    label,
-                    Kind::Plain,
-                    on && (!page.is_atac()
-                        || page.guide.state.as_ref().is_some_and(|s| s.can_continue)),
-                    act(&a.resume),
-                )
-                .test_id("pipeline-try-again"),
-                Button::Repair => small_button(label, Kind::Plain, true, act(&a.repair))
-                    .test_id("pipeline-repair"),
-                Button::ChangeOrganism => small_button(label, Kind::Plain, true, act(&a.organism))
-                    .test_id("pipeline-change-organism"),
-                Button::ReferenceFolder => {
-                    small_button(label, Kind::Plain, true, act(&a.reference_folder))
-                        .test_id("pipeline-reference-change")
-                }
-                Button::Send => {
-                    let transfer = a.transfer.clone();
-                    small_button(label, Kind::Plain, on, move || {
-                        transfer(TransferAction::Open)
-                    })
-                    .test_id("pipeline-send")
-                }
-            };
+        let button = match b {
+            Button::UseQuickCount => {
+                let way = a.way.clone();
+                small_button(label, Kind::Plain, true, move || way(Way::Quick))
+                    .test_id("pipeline-use-quick")
+            }
+            Button::StepLog(path) => {
+                let open = a.step_log.clone();
+                let path = path.clone();
+                small_button(label, Kind::Plain, true, move || open(path.clone()))
+                    .test_id("pipeline-step-log")
+            }
+            Button::FreeSpace => {
+                small_button(label, Kind::Plain, true, act(&a.space)).test_id("pipeline-free-space")
+            }
+            Button::LeaveOut => small_button(label, Kind::Plain, on, act(&a.pick_leave_out))
+                .test_id("pipeline-leave-out"),
+            Button::TryAgain => small_button(
+                label,
+                Kind::Plain,
+                on && (!page.is_atac()
+                    || page.guide.state.as_ref().is_some_and(|s| s.can_continue)),
+                act(&a.resume),
+            )
+            .test_id("pipeline-try-again"),
+            Button::Repair => {
+                small_button(label, Kind::Plain, true, act(&a.repair)).test_id("pipeline-repair")
+            }
+            Button::ChangeOrganism => small_button(label, Kind::Plain, true, act(&a.organism))
+                .test_id("pipeline-change-organism"),
+            Button::ReferenceFolder => {
+                small_button(label, Kind::Plain, true, act(&a.reference_folder))
+                    .test_id("pipeline-reference-change")
+            }
+            Button::Send => {
+                let transfer = a.transfer.clone();
+                small_button(label, Kind::Plain, on, move || {
+                    transfer(TransferAction::Open)
+                })
+                .test_id("pipeline-send")
+            }
+            Button::ChooseControl => small_button(label, Kind::Plain, on, act(&a.choose_control))
+                .test_id("chip-choose-control"),
+        };
         r = r.child(button);
     }
     Some(r)
@@ -1574,7 +1680,9 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                 kept_row(
                     view().child(picture("bio/alignment", look::icon)),
                     "Alignments".into(),
-                    if page.is_atac() {
+                    if page.chip() {
+                        format!("A filtered BAM file per sample and per control, with its index, in {}. The peaks, tracks and counts don’t need them.", al.folder)
+                    } else if page.is_atac() {
                         format!("A filtered BAM file per sample and per group, with its index, in {}. The peaks, tracks and counts don’t need them.", al.folder)
                     } else { words::alignments_line(&al.folder) },
                     Some(
@@ -1599,7 +1707,13 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                 .chain(&outputs.peaks)
                 .map(|file| file.bytes)
                 .sum();
-            let detail = if state.atac.as_ref().is_some_and(|a| a.group_tracks_skipped) {
+            let detail = if let Some(target) = page.chip {
+                format!(
+                    "Each sample’s and each control’s track, and each sample’s {} peaks, in results/pipeline/bwa: {}, for the Signal tab.",
+                    if target.narrow() { "sharp" } else { "wide" },
+                    decimal_size(bytes)
+                )
+            } else if state.atac.as_ref().is_some_and(|a| a.group_tracks_skipped) {
                 format!(
                     "Each sample’s track and the narrow peaks, in results/pipeline/bwa: {}, for a genome browser.",
                     decimal_size(bytes)
@@ -1819,7 +1933,23 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
                 _ => words::stopped_footer(state),
             };
             let mut buttons = vec![log()];
-            if page.is_atac()
+            let fragment = state
+                .failures
+                .iter()
+                .find(|f| f.kind == PipelineFailureKind::FragmentLength)
+                .and_then(|f| f.sample.clone());
+            if let Some(sample) = fragment.filter(|_| state.can_continue) {
+                let fix = a.resume_with_fragment.clone();
+                buttons.push(
+                    small_button(
+                        atac::WITH_FRAGMENT,
+                        Kind::Primary,
+                        !guide.sending,
+                        move || fix(sample.clone()),
+                    )
+                    .test_id("chip-continue-with-fragment"),
+                );
+            } else if page.is_atac()
                 && state.can_continue
                 && state
                     .failures

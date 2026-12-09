@@ -135,6 +135,28 @@ pub fn header_facts(analysis: &GuidedAnalysis) -> Option<String> {
         .iter()
         .filter(|s| s.included)
         .count();
+    // ChIP-seq: "4 samples and 4 controls".
+    if analysis.chip().is_some() {
+        let controls = reads.atac.as_ref().map_or(0, |atac| {
+            atac.assignments
+                .iter()
+                .filter(|row| row.is_control())
+                .filter(|row| {
+                    reads
+                        .selection
+                        .samples
+                        .iter()
+                        .any(|s| s.included && s.name == row.sample)
+                })
+                .count()
+        });
+        let samples = n.saturating_sub(controls);
+        return Some(format!(
+            "{reference} · {samples} {} and {controls} {}",
+            if samples == 1 { "sample" } else { "samples" },
+            if controls == 1 { "control" } else { "controls" }
+        ));
+    }
     Some(format!(
         "{reference} · {n} {}",
         if is_cell_reads(analysis) {

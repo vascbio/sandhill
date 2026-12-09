@@ -279,12 +279,18 @@ fn match_controls(rows: &mut [AtacAssignment]) {
     }
 }
 
-/// Number each group's replicates 1 to n, in the order of the numbers the
-/// names give (names without one last).
+/// Number each group's replicates 1 to n, antibody by antibody, in the
+/// order of the numbers the names give (names without one last): a
+/// cell line's CTCF and H3K27me3 samples are numbered apart, as only one
+/// antibody is analysed at a time.
 fn number_replicates(rows: &mut [AtacAssignment]) {
-    let mut groups = BTreeMap::<String, Vec<usize>>::new();
+    let mut groups = BTreeMap::<(String, String), Vec<usize>>::new();
     for (at, row) in rows.iter().enumerate().filter(|(_, row)| !row.is_control()) {
-        groups.entry(row.group.clone()).or_default().push(at);
+        let antibody = row.antibody.as_deref().unwrap_or("").to_ascii_lowercase();
+        groups
+            .entry((antibody, row.group.clone()))
+            .or_default()
+            .push(at);
     }
     for list in groups.values_mut() {
         list.sort_by_key(|&at| (rows[at].replicate == 0, rows[at].replicate));
@@ -634,6 +640,12 @@ mod tests {
         assert!(unticked.contains(&"K562_K27me3_1"));
         assert!(unticked.contains(&"K562_input_3"));
         assert!(!unticked.contains(&"K562_input_1"));
+        // Each antibody's replicates are numbered apart, so the CTCF
+        // samples keep 1 and 2 beside K562's H3K27me3 (the ENCODE run of
+        // 2026-12-08 refused "replicate 2" alone in K562).
+        assert_eq!(row(&s, "K562_CTCF_1").replicate, 1);
+        assert_eq!(row(&s, "K562_CTCF_2").replicate, 2);
+        assert_eq!(row(&s, "K562_K27me3_1").replicate, 1);
     }
 
     #[test]
@@ -670,6 +682,44 @@ mod tests {
                     prop_assert!(control_kind(&row.sample, ChipMethod::ChipSeq).is_some());
                     prop_assert!(row.control.is_none());
                 }
+            }
+        }
+
+        /// Whatever mix of cell lines, antibodies and replicate numbers a
+        /// folder has, the samples kept for the antibody chosen number each
+        /// group's replicates 1 to n (the ENCODE run of 2026-12-08 found
+        /// K562's CTCF numbered after its H3K27me3).
+        #[test]
+        fn each_groups_replicates_are_one_to_n_for_the_antibody_chosen(
+            files in prop::collection::btree_set(
+                (0usize..3, 0usize..3, 1u32..5),
+                1..16,
+            ),
+            chosen in 0usize..3,
+        ) {
+            const GROUPS: [&str; 3] = ["K562", "GM12878", "HepG2"];
+            const ANTIBODIES: [&str; 3] = ["CTCF", "H3K27me3", "H3K4me3"];
+            let mut names: Vec<String> = files
+                .iter()
+                .map(|&(g, a, n)| format!("{}_{}_rep{n}", GROUPS[g], ANTIBODIES[a]))
+                .collect();
+            names.extend(GROUPS.iter().map(|g| format!("{g}_input_rep1")));
+            let samples: Vec<_> = names.iter().map(|name| sample(name)).collect();
+            let antibody = ANTIBODIES[chosen];
+            let s = suggest(&samples, None, ChipMethod::ChipSeq, Some(antibody)).unwrap();
+            let unticked: Vec<&str> = s.unticked.iter().map(|(n, _)| n.as_str()).collect();
+            let mut groups = BTreeMap::<&str, Vec<u32>>::new();
+            for row in s.assignments.iter().filter(|row| {
+                !row.is_control()
+                    && !unticked.contains(&row.sample.as_str())
+                    && row.antibody.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(&s.choice.antibody))
+            }) {
+                groups.entry(row.group.as_str()).or_default().push(row.replicate);
+            }
+            for (group, mut replicates) in groups {
+                replicates.sort_unstable();
+                let expected: Vec<u32> = (1..=replicates.len() as u32).collect();
+                prop_assert_eq!(&replicates, &expected, "group {}", group);
             }
         }
     }

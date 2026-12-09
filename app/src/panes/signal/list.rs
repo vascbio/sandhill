@@ -158,11 +158,24 @@ pub(super) fn band(tab: &SignalTab) -> impl IntoElement + use<> {
 pub(super) fn list_area(wb: &Workbench, tab: &SignalTab) -> View {
     let p = palette();
     let listed = tab.inner().changes.listed;
+    // ChIP-seq's first phase has no Find changed regions yet (Juanjose,
+    // 2026-12-08, Q1012: built as drawn).
+    let chip = wb
+        .with_quick_untracked(|q| {
+            q.analysis
+                .as_ref()
+                .is_some_and(|a| a.kind == sandhill_proto::GuidedKind::ChipCut)
+        })
+        .unwrap_or(false);
     let (wb, tab) = (wb.clone(), tab.clone());
     view()
         .flex_none()
         .test_id("signal-list-area")
         .child(dynamic(move || match listed.get() {
+            Listed::NotRun | Listed::Idle if chip => Some(note(
+                "Find changed regions comes to ChIP-seq in a later version of Sandhill. Then the peaks it finds gained and lost are listed here.",
+                p.muted,
+            )),
             Listed::Ready(_) => Some(list(&wb, &tab)),
             Listed::NotRun => Some(note(
                 "Find changed regions hasn’t run yet. When it has, its regions are listed here.",

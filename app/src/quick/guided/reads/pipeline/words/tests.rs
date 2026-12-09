@@ -131,6 +131,7 @@ pub(crate) fn server_plan() -> PipelinePlan {
             image_download_bytes: 7_360_000_000,
             images_folder: Some("/scratch/sandhill-references/images".into()),
             fetched: false,
+            scratch_bytes: 0,
         },
         reference: PipelineReference {
             reference: human(),
@@ -495,7 +496,7 @@ fn the_way_lines_and_the_first_page_read_as_drawn() {
     );
     assert_eq!(USE_QUICK, "Use the Quick Count");
     assert_eq!(
-        explanation("nf-core/rnaseq", "3.28.0", "human"),
+        explanation("nf-core/rnaseq", "3.28.0", "human", None),
         "nf-core/rnaseq 3.28.0 with nf-core’s default settings: Trim Galore trims each sample’s reads, STAR aligns them to the human genome, and Salmon counts them from the alignments. It keeps the alignments and measures each library along the genome. Your FASTQ files are only read, never changed."
     );
     let lines = will_happen(&lab(), &server_plan(), 12);

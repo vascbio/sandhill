@@ -1,22 +1,32 @@
 //! The ATAC Guide's read assignments and reports, through the project daemon.
 
 use sandhill_proto::{
-    AtacAssignment, AtacQuality, AtacReadGroups, AtacReadsSheet, Call, GuidedAnalysis, GuidedKind,
-    GuidedStepId, ReadsFound, ReadsRunState, ReadsSelection, ReadsSheet,
+    AtacAssignment, AtacQuality, AtacReadGroups, AtacReadsSheet, Call, ChipChoice, ChipControlKind,
+    ChipSuggestion, ChipTarget, GuidedAnalysis, GuidedKind, GuidedStepId, ReadsFound,
+    ReadsRunState, ReadsSelection, ReadsSheet,
 };
 
-use super::{Draft, GroupField};
+use super::{ChipDraft, Draft, GroupField};
 use crate::quick::guided::reads::{banners, words};
 use crate::workbench::Workbench;
 
 use super::ATAC_GROUP;
 
 impl Workbench {
-    pub(crate) fn is_atac(&self) -> bool {
+    /// Peaks found on a server through the nf-core runner: Bulk ATAC-seq,
+    /// or ChIP-seq, CUT&RUN or CUT&Tag, which share Your reads, Find the
+    /// peaks and Read quality's flow.
+    pub(crate) fn is_peaks(&self) -> bool {
+        self.with_quick_untracked(|q| q.analysis.as_ref().is_some_and(|a| a.kind.peaks()))
+            .unwrap_or(false)
+    }
+
+    /// ChIP-seq, CUT&RUN or CUT&Tag.
+    pub(crate) fn is_chip(&self) -> bool {
         self.with_quick_untracked(|q| {
             q.analysis
                 .as_ref()
-                .is_some_and(|a| a.kind == GuidedKind::BulkAtacseq)
+                .is_some_and(|a| a.kind == GuidedKind::ChipCut)
         })
         .unwrap_or(false)
     }
@@ -29,6 +39,7 @@ impl Workbench {
         let Some(pairs) = self
             .with_quick_untracked(|q| {
                 let groups = q.analysis.as_ref()?.reads.as_ref()?.atac.as_ref()?;
+                // Controls are in no group: they leave Your samples.
                 let told = q
                     .card
                     .factors
@@ -38,6 +49,7 @@ impl Workbench {
                     groups
                         .assignments
                         .iter()
+                        .filter(|row| !row.is_control())
                         .map(|row| (row.sample.clone(), row.group.clone()))
                         .collect::<Vec<_>>()
                 })
@@ -103,9 +115,24 @@ impl Workbench {
             .sample_sheet
             .clone()
             .map(|path| daemon.call::<AtacReadsSheet>(Call::ReadAtacSheet { path }));
+        // ChIP-seq: the guesses again, for the unticked samples' rows and
+        // reasons, the antibodies found and the reads' lengths.
+        let chip = (analysis.kind == GuidedKind::ChipCut).then(|| {
+            let choice = reads.atac.as_ref().and_then(|groups| groups.chip.clone());
+            daemon.call::<ChipSuggestion>(Call::SuggestChipReads {
+                samples: selection.samples.clone(),
+                sample_sheet: selection.sample_sheet.clone(),
+                method: choice.as_ref().map(|c| c.method).unwrap_or_default(),
+                antibody: choice.map(|c| c.antibody).filter(|a| !a.is_empty()),
+            })
+        });
         let wb = self.clone();
         self.task(async move {
             let state = state.await.ok();
+            let chip = match chip {
+                Some(chip) => chip.await.ok(),
+                None => None,
+            };
             let found = match scan {
                 Some(scan) => Some(scan.await.map_err(|err| format!("{err:#}"))),
                 None => None,
@@ -116,6 +143,15 @@ impl Workbench {
             };
             if wb.project_path().as_deref() != Some(&project) {
                 return;
+            }
+            if let Some(suggestion) = &chip {
+                wb.in_window(|| {
+                    wb.guide.reads.update(|guide| {
+                        if let Some(draft) = &mut guide.atac.draft {
+                            draft.add_suggestion(suggestion);
+                        }
+                    });
+                });
             }
             wb.guide.reads.update(|guide| {
                 guide.state = state;
@@ -180,6 +216,7 @@ impl Workbench {
                             sample: new.name.clone(),
                             group: new.name.clone(),
                             replicate: 1,
+                            ..AtacAssignment::default()
                         }));
                     }
                 }
@@ -211,8 +248,9 @@ impl Workbench {
         let Some(draft) = self.guide.reads.with_untracked(|r| r.atac.draft.clone()) else {
             return;
         };
+        let chip = draft.chip.as_ref().map(|chip| chip.choice.clone());
         match draft.assignments() {
-            Ok(assignments) => self.atac_save_reads(draft.selection, assignments, false),
+            Ok(assignments) => self.atac_save_reads(draft.selection, assignments, false, chip),
             Err(error) => self
                 .guide
                 .reads
@@ -236,6 +274,19 @@ impl Workbench {
             guide.save_error = None;
         });
         let read = daemon.call::<AtacReadsSheet>(Call::ReadAtacSheet { path: path.clone() });
+        let chip = self
+            .guide
+            .reads
+            .with_untracked(|guide| {
+                guide
+                    .atac
+                    .draft
+                    .as_ref()?
+                    .chip
+                    .as_ref()
+                    .map(|c| c.choice.clone())
+            })
+            .or_else(|| self.is_chip().then(ChipChoice::default));
         let wb = self.clone();
         self.task(async move {
             let result = read.await;
@@ -246,11 +297,26 @@ impl Workbench {
             match result {
                 Ok(AtacReadsSheet {
                     sheet: ReadsSheet::NfCore { samples },
+                    ..
+                }) if chip.is_some() => {
+                    selection.samples = samples;
+                    selection.sample_sheet = Some(path);
+                    wb.chip_suggest(selection, chip.clone().unwrap_or_default(), true);
+                }
+                Ok(AtacReadsSheet {
+                    sheet: ReadsSheet::NfCore { samples },
                     assignments,
                 }) => {
                     selection.samples = samples;
                     selection.sample_sheet = Some(path);
-                    wb.atac_save_reads(selection, assignments, true);
+                    wb.atac_save_reads(selection, assignments, true, None);
+                }
+                Ok(AtacReadsSheet {
+                    sheet: ReadsSheet::Conditions { .. },
+                    ..
+                }) if chip.is_some() => {
+                    selection.sample_sheet = Some(path);
+                    wb.chip_suggest(selection, chip.clone().unwrap_or_default(), false);
                 }
                 Ok(AtacReadsSheet {
                     sheet: ReadsSheet::Conditions { .. },
@@ -274,6 +340,7 @@ impl Workbench {
                                 AtacReadGroups {
                                     assignments,
                                     needs_confirmation: true,
+                                    chip: None,
                                 },
                             )
                         })
@@ -299,6 +366,7 @@ impl Workbench {
         selection: ReadsSelection,
         assignments: Vec<AtacAssignment>,
         from_sheet: bool,
+        chip: Option<ChipChoice>,
     ) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
@@ -312,10 +380,18 @@ impl Workbench {
             guide.saving = true;
             guide.save_error = None;
         });
+        let unticked = self.guide.reads.with_untracked(|guide| {
+            guide
+                .atac
+                .draft
+                .as_ref()
+                .and_then(|draft| draft.chip.clone())
+        });
         let save = daemon.call_in_order::<GuidedAnalysis>(Call::SaveAtacReads {
             project: project.clone(),
             selection,
             assignments,
+            chip,
         });
         let wb = self.clone();
         self.task(async move {
@@ -330,6 +406,12 @@ impl Workbench {
                         let mut draft = wb
                             .in_window(|| Draft::new(reads.selection.clone(), (**groups).clone()));
                         draft.from_sheet = from_sheet;
+                        // Keep the guesses' reasons and the unticked rows.
+                        if let (Some(chip), Some(before)) = (&mut draft.chip, &unticked) {
+                            chip.antibodies.clone_from(&before.antibodies);
+                            chip.unticked.clone_from(&before.unticked);
+                            chip.read_lengths.clone_from(&before.read_lengths);
+                        }
                         Some(draft)
                     });
                     wb.guide.reads.update(|guide| {
@@ -346,6 +428,139 @@ impl Workbench {
                     guide.saving = false;
                     guide.save_error = Some(format!("{err:#}"));
                 }),
+            }
+        });
+    }
+
+    /// ChIP-seq's guesses for this selection, as a fresh draft: the antibody
+    /// asked for, what it is against guessed again, and the samples
+    /// unticked with their reasons. A full nf-core sheet is saved as written.
+    pub(crate) fn chip_suggest(&self, selection: ReadsSelection, choice: ChipChoice, save: bool) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        self.guide.reads.update(|guide| {
+            guide.saving = true;
+            guide.save_error = None;
+        });
+        let antibody = (!choice.antibody.is_empty()).then(|| choice.antibody.clone());
+        let suggest = daemon.call::<ChipSuggestion>(Call::SuggestChipReads {
+            samples: selection.samples.clone(),
+            sample_sheet: selection.sample_sheet.clone(),
+            method: choice.method,
+            antibody,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let result = suggest.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let suggestion = match result {
+                Ok(suggestion) => suggestion,
+                Err(err) => {
+                    wb.guide.reads.update(|guide| {
+                        guide.saving = false;
+                        guide.save_error = Some(format!("{err:#}"));
+                    });
+                    return;
+                }
+            };
+            let mut selection = selection;
+            for sample in &mut selection.samples {
+                sample.included = !suggestion
+                    .unticked
+                    .iter()
+                    .any(|(name, _)| *name == sample.name);
+            }
+            let mut draft = wb.in_window(|| {
+                Draft::new(
+                    selection.clone(),
+                    AtacReadGroups {
+                        assignments: suggestion.assignments.clone(),
+                        needs_confirmation: true,
+                        chip: None,
+                    },
+                )
+            });
+            draft.chip = Some(ChipDraft::from_suggestion(&suggestion, None));
+            draft.edited = true;
+            wb.guide.reads.update(|guide| {
+                guide.saving = false;
+                guide.atac.draft = Some(draft.clone());
+            });
+            if save && let Ok(assignments) = draft.assignments() {
+                wb.atac_save_reads(selection, assignments, true, Some(suggestion.choice));
+            }
+        });
+    }
+
+    /// "This analysis is about": another antibody's samples ticked, the
+    /// rest unticked, guessed again.
+    pub(crate) fn chip_about(&self, antibody: String) {
+        let Some((selection, mut choice)) = self.guide.reads.with_untracked(|guide| {
+            let draft = guide.atac.draft.as_ref()?;
+            Some((draft.selection.clone(), draft.chip.as_ref()?.choice.clone()))
+        }) else {
+            return;
+        };
+        if choice.antibody.eq_ignore_ascii_case(&antibody) {
+            return;
+        }
+        choice.antibody = antibody;
+        let mut selection = selection;
+        for sample in &mut selection.samples {
+            sample.included = true;
+        }
+        self.chip_suggest(selection, choice, false);
+    }
+
+    /// What the antibody is against, picked: it sets sharp or wide peaks.
+    pub(crate) fn chip_target(&self, target: ChipTarget) {
+        self.guide.reads.update(|guide| {
+            if let Some(draft) = &mut guide.atac.draft
+                && let Some(chip) = &mut draft.chip
+                && chip.choice.target != target
+            {
+                chip.choice.target = target;
+                chip.target_guessed = false;
+                draft.pending = true;
+                draft.edited = true;
+                draft.from_sheet = false;
+                guide.save_error = None;
+            }
+        });
+    }
+
+    /// A file made a control of this kind, or a sample again (`None`).
+    pub(crate) fn chip_control_kind(&self, sample: String, kind: Option<ChipControlKind>) {
+        self.guide.reads.update(|guide| {
+            if let Some(draft) = &mut guide.atac.draft {
+                if let Some(field) = draft.groups.iter().find(|field| field.sample == sample) {
+                    field.control_kind.set(kind);
+                    if kind.is_some() {
+                        field.control.set(String::new());
+                    }
+                }
+                draft.pending = true;
+                draft.edited = true;
+                draft.from_sheet = false;
+                guide.save_error = None;
+            }
+        });
+    }
+
+    /// A sample's control, picked from the controls.
+    pub(crate) fn chip_control(&self, sample: String, control: String) {
+        self.guide.reads.update(|guide| {
+            if let Some(draft) = &mut guide.atac.draft {
+                if let Some(field) = draft.groups.iter().find(|field| field.sample == sample) {
+                    field.control.set(control);
+                }
+                draft.pending = true;
+                draft.edited = true;
+                draft.from_sheet = false;
+                guide.save_error = None;
             }
         });
     }

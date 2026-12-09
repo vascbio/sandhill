@@ -44,6 +44,7 @@ fn drawing_atac(id: &str, guide: PipelineGuide) -> View {
         reference: Some(human()),
         container: Some(PipelineContainerKind::Apptainer),
         star_built_here: false,
+        chip: None,
     };
     drawn(
         id,
@@ -95,6 +96,7 @@ fn plan(index: PipelineStarIndexState) -> PipelinePlan {
         macs_gsize: Some(2_820_945_813),
         mito_name: Some("chrM".into()),
         warnings: vec![],
+        chip: None,
     });
     plan
 }
@@ -213,6 +215,7 @@ fn state(stages: &[PipelineSampleStage], stage: PipelineStage) -> PipelineRunSta
                 sample: NAMES[ix].into(),
                 group: group.into(),
                 replicate,
+                ..Default::default()
             };
             let mut row = sample(ix, stage);
             row.name = NAMES[ix].into();
@@ -251,6 +254,7 @@ fn state(stages: &[PipelineSampleStage], stage: PipelineStage) -> PipelineRunSta
         sample: None,
         group: None,
         bytes: 1_600_000_000,
+        control: None,
     };
     state.atac = Some(AtacProgress {
         bwa_index: Some("/scratch/sandhill-references/human-50/bwa".into()),
@@ -636,6 +640,7 @@ fn drawing_card(id: &str, transfer: Transfer) -> View {
         reference: Some(human()),
         container: Some(PipelineContainerKind::Apptainer),
         star_built_here: false,
+        chip: None,
     };
     let mut a = actions();
     a.transfer = Rc::new(|action| PRESSED.lock().unwrap().push(format!("{action:?}")));

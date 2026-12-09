@@ -5,7 +5,7 @@
 //! approved wording.
 
 use sandhill_proto::{
-    PipelineAction, PipelineContainerKind, PipelineDeleteKind, PipelineFailure,
+    ChipTarget, PipelineAction, PipelineContainerKind, PipelineDeleteKind, PipelineFailure,
     PipelineFailureKind, PipelineFailureReason, PipelinePlan, PipelineRunState,
     PipelineSampleProgress, PipelineSampleStage, PipelineSetupLine, PipelineSetupStep,
     PipelineStage, PipelineStarIndexState, PipelineStepState, PipelineStudyStep, ReadsOrganism,
@@ -36,7 +36,18 @@ pub const MULTIQC_MADE: &str =
 /// The step's explanation: "nf-core/rnaseq 3.28.0 with nf-core’s default
 /// settings: Trim Galore trims each sample’s reads, STAR aligns them to the
 /// human genome, …".
-pub fn explanation(pipeline: &str, release: &str, organism: &str) -> String {
+pub fn explanation(
+    pipeline: &str,
+    release: &str,
+    organism: &str,
+    chip: Option<ChipTarget>,
+) -> String {
+    if pipeline == "nf-core/chipseq" {
+        let peaks = peaks_word(chip);
+        return format!(
+            "{pipeline} {release} with nf-core’s defaults and {peaks}: Trim Galore trims each sample’s and each control’s reads, BWA aligns them to the {organism} genome, and MACS3 finds each sample’s peaks against its control. Reads in problem regions, duplicates and reads placed in several places are left out first. Your FASTQ files are only read, never changed."
+        );
+    }
     if pipeline == "nf-core/atacseq" {
         return format!(
             "{pipeline} {release} with nf-core’s defaults and narrow peaks: Trim Galore trims each sample’s reads, BWA aligns them to the {organism} genome, and MACS3 finds each sample’s peaks. Reads on mitochondrial DNA or in problem regions, duplicates and reads placed in several places are left out first. Your FASTQ files are only read, never changed."
@@ -45,6 +56,42 @@ pub fn explanation(pipeline: &str, release: &str, organism: &str) -> String {
     format!(
         "{pipeline} {release} with nf-core’s default settings: Trim Galore trims each sample’s reads, STAR aligns them to the {organism} genome, and Salmon counts them from the alignments. It keeps the alignments and measures each library along the genome. Your FASTQ files are only read, never changed."
     )
+}
+
+/// The peaks a run finds: ATAC-seq's narrow peaks, ChIP-seq's sharp or
+/// wide peaks by what the antibody is against.
+pub fn peaks_word(chip: Option<ChipTarget>) -> &'static str {
+    match chip {
+        None => "narrow peaks",
+        Some(target) if target.narrow() => "sharp peaks",
+        Some(_) => "wide peaks",
+    }
+}
+
+/// A ChIP-seq run's samples and controls, from its review.
+pub fn chip_counts(plan: &PipelinePlan) -> Option<(usize, usize)> {
+    let atac = plan.atac.as_ref()?;
+    atac.chip.as_ref()?;
+    let controls = atac
+        .samples
+        .iter()
+        .filter(|sample| sample.assignment.is_control())
+        .count();
+    Some((atac.samples.len() - controls, controls))
+}
+
+/// "4 samples and 4 controls", or "the 3 samples".
+fn samples_words(plan: &PipelinePlan, samples: usize) -> String {
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    match chip_counts(plan) {
+        Some((samples, controls)) => format!(
+            "{} and {}",
+            plural(samples, "sample", "samples"),
+            plural(controls, "control", "controls")
+        ),
+        None => plural(samples, "sample", "samples"),
+    }
 }
 
 /// The organism as a sentence names it: "human", "mouse", or Ensembl's
@@ -109,6 +156,24 @@ pub fn will_happen(
             organism_name(&plan.reference.reference)
         ));
     }
+    // ChIP-seq after a Bulk ATAC-seq: the images and the BWA index it left
+    // (drawn as `review`, approved on 2026-12-08).
+    let after_atac = chip_counts(plan).is_some()
+        && plan
+            .atac
+            .as_ref()
+            .is_some_and(|atac| atac.bwa_index.folder.contains("atacseq"));
+    if after_atac && images && plan.pipeline.images.iter().any(|i| i.ready) {
+        for item in &mut first {
+            if item == "the pipeline and its tools’ images" {
+                *item =
+                    "the pipeline and the images of its tools Bulk ATAC-seq didn’t already fetch"
+                        .into();
+            } else if item == "its tools’ images" {
+                *item = "the images of its tools Bulk ATAC-seq didn’t already fetch".into();
+            }
+        }
+    }
     if first.is_empty() && plan.atac.is_some() && all_ready(plan) {
         lines.push(("doc.download", format!("Everything it needs is already on {}: the pipeline, its tools’ images and the BWA index.", device.label)));
     }
@@ -145,12 +210,25 @@ pub fn will_happen(
                 PipelineStarIndexState::Kept => String::new(),
             }
         };
+        let shared = match &plan.atac {
+            Some(atac)
+                if chip_counts(plan).is_some()
+                    && atac.bwa_index.state == PipelineStarIndexState::Kept =>
+            {
+                if atac.bwa_index.folder.contains("atacseq") {
+                    " The BWA index Bulk ATAC-seq built is used, so nothing is built."
+                } else {
+                    " The kept BWA index is used, so nothing is built."
+                }
+            }
+            _ => "",
+        };
         lines.push((
             "history",
             format!(
-                "Then {} for the {samples} {}{star}.",
+                "Then {} for the {}{star}.{shared}",
                 about(seconds),
-                if samples == 1 { "sample" } else { "samples" }
+                samples_words(plan, samples)
             ),
         ));
     }
@@ -224,6 +302,23 @@ pub fn all_ready(plan: &PipelinePlan) -> bool {
 /// "Count 12 samples with the full pipeline on lab-server, after setting up
 /// what it needs."
 pub fn review_head(device: &Device, plan: &PipelinePlan, samples: usize) -> String {
+    let name = &plan.pipeline.name;
+    if let Some((samples, controls)) = chip_counts(plan) {
+        if plan.containers.chosen.is_none() {
+            return format!("{name} can’t run on {} yet.", device.label);
+        }
+        return format!(
+            "Find peaks in {samples} {} against {controls} {} with {name} on {}{}",
+            if samples == 1 { "sample" } else { "samples" },
+            if controls == 1 { "control" } else { "controls" },
+            device.label,
+            if all_ready(plan) {
+                "."
+            } else {
+                ", after setting up what it needs."
+            }
+        );
+    }
     if plan.atac.is_some() {
         if plan.containers.chosen.is_none() {
             return format!("nf-core/atacseq can’t run on {} yet.", device.label);
@@ -378,7 +473,27 @@ pub fn disk_line(disk: &ReadsSpace, several: bool, plan: &PipelinePlan) -> Strin
     if what.len() > 3 && what.iter().any(|w| w == "Java") {
         what.retain(|w| w != "Java");
     }
-    let needed = round_size(disk.needed_bytes);
+    // Apptainer's scratch beside the images (Juanjose, 2026-12-08, Q1009):
+    // said on its own, as room needed only while the images convert.
+    let scratch = if holds(disk, IMAGES) && plan.pipeline.image_download_bytes > 0 {
+        plan.pipeline.scratch_bytes
+    } else {
+        0
+    };
+    let needed = round_size(disk.needed_bytes.saturating_sub(scratch));
+    let scratch = if scratch > 0 {
+        let engine = plan
+            .containers
+            .chosen
+            .as_ref()
+            .map_or("Apptainer", |c| c.kind.name());
+        format!(
+            ", and {engine} about {} more while it converts them, the first time",
+            round_size(scratch)
+        )
+    } else {
+        String::new()
+    };
     let verb = if what.len() == 1 && !what[0].ends_with('s') {
         "needs"
     } else {
@@ -398,7 +513,7 @@ pub fn disk_line(disk: &ReadsSpace, several: bool, plan: &PipelinePlan) -> Strin
     } else {
         disk.path.clone()
     };
-    format!("{free} free on {place}: {what}.")
+    format!("{free} free on {place}: {what}{scratch}.")
 }
 
 /// The container system found: met, or the plan's line on what is missing.
@@ -1045,6 +1160,15 @@ pub fn study_row(step: PipelineStudyStep) -> String {
     capital(study_word(step))
 }
 
+/// ChIP-seq's study rows: nf-core merges the antibody's peaks and counts
+/// them (drawn as `running`, approved on 2026-12-08).
+pub fn chip_study_row(step: PipelineStudyStep) -> String {
+    match step {
+        PipelineStudyStep::ConsensusRegions => "Merging the peaks and counting".into(),
+        other => study_row(other),
+    }
+}
+
 fn study_running(state: &PipelineRunState) -> Option<PipelineStudyStep> {
     state
         .study
@@ -1417,6 +1541,8 @@ pub enum Button {
     /// Download on This Mac and Send, when the server couldn't download
     /// the reference.
     Send,
+    /// A control's reads are damaged: choose another in Your reads.
+    ChooseControl,
 }
 
 impl Button {
@@ -1431,6 +1557,7 @@ impl Button {
             Button::ChangeOrganism => "Change the Organism…",
             Button::ReferenceFolder => "Change…",
             Button::Send => super::super::reference_send::DOWNLOAD_AND_SEND,
+            Button::ChooseControl => "Choose Another Control…",
         }
     }
 }
@@ -1594,7 +1721,13 @@ pub fn failure(
                 resume: false,
             }
         }
-        K::Network | K::Other | K::TooFewReads | K::NoPeaks | K::GroupTrackMemory => Failed {
+        K::Network
+        | K::Other
+        | K::TooFewReads
+        | K::NoPeaks
+        | K::GroupTrackMemory
+        | K::FragmentLength
+        | K::NoReadsAligned => Failed {
             top: None,
             message: Some(curly(&f.message)),
             advice: (f.kind == K::Other && !f.advice.is_empty()).then(|| curly(&f.advice)),

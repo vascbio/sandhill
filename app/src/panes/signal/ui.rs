@@ -983,6 +983,15 @@ fn regions_row(tab: &SignalTab, h: f64) -> View {
     let p = palette();
     let s = tab.inner();
     let (window, area) = (s.window, s.area);
+    // ChIP-seq's merged peaks, where ATAC-seq has open regions.
+    let label = if tab
+        .description()
+        .is_some_and(|d| d.tracks.iter().any(|t| t.control.is_some()))
+    {
+        "Peaks"
+    } else {
+        "Open regions"
+    };
     let regions_tab = tab.clone();
     let bars = canvas(move || {
         let Some(w) = window.get() else {
@@ -1009,11 +1018,11 @@ fn regions_row(tab: &SignalTab, h: f64) -> View {
     .size_full()
     .pointer_events(PointerEvents::None)
     .accessible(true)
-    .label("Open regions".to_string());
+    .label(label.to_string());
     row_frame(h, "signal-open-regions")
         .child(
             label_cell(h).justify_center().child(
-                text("Open regions")
+                text(label)
                     .text_size(move || px(look::label()))
                     .number_of_lines(1),
             ),
@@ -1386,7 +1395,12 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
                 ),
             );
         }
-        let samples = d.tracks.iter().filter(|t| t.sample.is_some()).count();
+        let samples = d
+            .tracks
+            .iter()
+            .filter(|t| t.sample.is_some() && t.control.is_none())
+            .count();
+        let controls = d.tracks.iter().filter(|t| t.control.is_some()).count();
         let mut groups: Vec<&str> = Vec::new();
         for t in &d.tracks {
             if !groups.contains(&t.group.as_str()) {
@@ -1404,16 +1418,29 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
             })
             .flatten()
             .unwrap_or(0);
+        let with_controls = if controls > 0 {
+            format!(
+                " and {controls} {}",
+                if controls == 1 { "control" } else { "controls" }
+            )
+        } else {
+            String::new()
+        };
         let mut said = format!(
-            "{samples} {} in {} {}",
+            "{samples} {}{with_controls} in {} {}",
             if samples == 1 { "sample" } else { "samples" },
             groups.len(),
             if groups.len() == 1 { "group" } else { "groups" }
         );
         if regions > 0 {
             said.push_str(&format!(
-                " · {} open regions",
-                place::grouped(regions as u64)
+                " · {} {}",
+                place::grouped(regions as u64),
+                if controls > 0 {
+                    "peaks"
+                } else {
+                    "open regions"
+                }
             ));
         }
         Some(
@@ -1648,6 +1675,7 @@ mod tests {
             paths: vec![],
             group_row,
             faint: false,
+            control: false,
         };
         let rows = [row(true), row(false), row(false), row(true), row(false)];
         // Room for all: a group twice a sample.

@@ -720,7 +720,11 @@ pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
         let way = reads::pipeline::header_way(analysis)
             .map(|way| format!(" · {way}"))
             .unwrap_or_default();
-        return format!("{} · {reads}{way}", analysis.kind.label());
+        // ChIP-seq says its method, not the Guide's three.
+        let kind = analysis
+            .chip()
+            .map_or(analysis.kind.label(), |chip| chip.method.label());
+        return format!("{kind} · {reads}{way}");
     }
     let single_cell = analysis.kind == GuidedKind::SingleCell;
     let organism = if single_cell {
@@ -852,9 +856,12 @@ fn frame(s: &Shown) -> View {
     let single_cell = s.single_cell();
     let python = sc::python::is_python(&s.analysis);
     let mut rows = Vec::new();
-    let is_atac = s.analysis.kind == GuidedKind::BulkAtacseq;
+    let is_atac = s.analysis.kind.peaks();
     let atac_reads = is_atac.then(|| s.wb.guide.reads.get());
     let reads_lines = (!is_atac).then(|| reads_rail(s)).flatten();
+    // ChIP-seq's first phase ends at Read quality: the steps after it are
+    // faint names until they are built (the Bulk ATAC-seq rule, Q382).
+    let chip_later = s.analysis.kind == GuidedKind::ChipCut;
     // The quick check asks about a sample: Your reads carries the warning
     // (the drawings' `r-checked`), though the record's step has none.
     let reads_warning = (!single_cell && reads::is_reads(&s.analysis))
@@ -969,7 +976,7 @@ fn frame(s: &Shown) -> View {
                 continue;
             }
         }
-        if atac_one
+        if (atac_one || chip_later)
             && !matches!(
                 step.id,
                 GuidedStepId::Reads | GuidedStepId::FindPeaks | GuidedStepId::ReadQuality
@@ -993,7 +1000,13 @@ fn frame(s: &Shown) -> View {
                         .atac
                         .draft
                         .as_ref()
-                        .and_then(atac::inputs::rail)
+                        .and_then(|draft| {
+                            if draft.chip.is_some() {
+                                atac::chip_inputs::rail(draft)
+                            } else {
+                                atac::inputs::rail(draft)
+                            }
+                        })
                         .unwrap_or_else(|| atac::READS_PURPOSE.into())
                 }
                 GuidedStepId::FindPeaks => guide
@@ -1094,7 +1107,20 @@ fn frame(s: &Shown) -> View {
             summary,
         ));
     }
-    if atac_one {
+    if chip_later {
+        let later: Vec<(usize, GuidedStepId)> = s
+            .analysis
+            .steps
+            .iter()
+            .enumerate()
+            .skip_while(|(_, step)| step.id != GuidedStepId::ReadQuality)
+            .skip(1)
+            .map(|(ix, step)| (ix, step.id))
+            .collect();
+        for (ix, id) in later {
+            rows.push(chip_later_row(&p, ix, id, s.analysis.kind));
+        }
+    } else if atac_one {
         // Numbered on from Read quality: 5 once Experiment design is first.
         let first = s
             .analysis
@@ -1173,6 +1199,47 @@ fn frame(s: &Shown) -> View {
 }
 
 /// ATAC-seq's later steps as faint names, numbered from `first`.
+/// A ChIP-seq step after Read quality, before it is built: its faint name
+/// and what it is for, not pressable.
+fn chip_later_row(p: &Palette, ix: usize, id: GuidedStepId, kind: GuidedKind) -> View {
+    let n = ix + 1;
+    let purpose_text = super::atac_steps::purpose(id).unwrap_or_else(|| purpose(id, false));
+    view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_8))
+        .p(px(look::GAP_6))
+        .min_h(move || px(look::row()))
+        .test_id(&format!("guided-step-{n}"))
+        .child(
+            view()
+                .w(move || px(look::icon()))
+                .pt(px(look::GAP_2))
+                .items_center()
+                .child(
+                    view()
+                        .size(move || px(look::icon_small()))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(p.faint),
+                ),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(line(format!("{n} {}", id.label_in(kind)), p.muted).number_of_lines(1))
+                .child(
+                    line(
+                        super::atac_steps::chip_purpose(id).unwrap_or(purpose_text),
+                        p.muted,
+                    )
+                    .number_of_lines(2),
+                ),
+        )
+        .tooltip(look::tip("Comes in a later version of Sandhill."))
+}
+
 pub(super) fn atac_later_rows(p: &Palette, one: bool, first: usize) -> impl Iterator<Item = View> {
     let faint = p.faint;
     let muted = p.muted;
@@ -3810,12 +3877,30 @@ fn atac_inputs(s: &Shown, footer: bool) -> View {
         name: s.wb.guide.reads_text,
     };
     let actions = reads_actions(&s.wb);
+    let chip = draft.chip.is_some();
     if footer {
-        return atac::inputs::footer(&page, &actions.next);
+        return if chip {
+            atac::chip_inputs::footer(&page, &actions.next)
+        } else {
+            atac::inputs::footer(&page, &actions.next)
+        };
     }
     let (edited, confirm) = (s.wb.clone(), s.wb.clone());
     let edited: reads::view::Act = std::rc::Rc::new(move || edited.atac_group_edited());
     let confirm: reads::view::Act = std::rc::Rc::new(move || confirm.atac_confirm());
+    if chip {
+        let (about, target, kind, control) =
+            (s.wb.clone(), s.wb.clone(), s.wb.clone(), s.wb.clone());
+        let chip_actions = atac::chip_inputs::ChipActions {
+            edited,
+            confirm,
+            about: std::rc::Rc::new(move |antibody| about.chip_about(antibody)),
+            target: std::rc::Rc::new(move |t| target.chip_target(t)),
+            control_kind: std::rc::Rc::new(move |sample, k| kind.chip_control_kind(sample, k)),
+            control: std::rc::Rc::new(move |sample, c| control.chip_control(sample, c)),
+        };
+        return atac::chip_inputs::body(&page, &actions, &chip_actions);
+    }
     atac::inputs::body(&page, &actions, &edited, &confirm)
 }
 
@@ -3878,6 +3963,14 @@ fn atac_quality(s: &Shown, footer: bool) -> View {
         organism,
         error: guide.atac.quality_error.as_deref(),
     };
+    if s.analysis.kind == GuidedKind::ChipCut {
+        let target = s.analysis.chip_target();
+        return if footer {
+            atac::chip_quality::footer(&page)
+        } else {
+            atac::chip_quality::body(&page, target, &pipeline_actions(&s.wb), &s.wb)
+        };
+    }
     if footer {
         // Phase 2's steps follow once the region counts are handed over.
         let wb = s.wb.clone();
@@ -4109,6 +4202,11 @@ fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
         stop: w(Workbench::pipeline_stop),
         resume: w(Workbench::pipeline_continue),
         resume_without_tracks: w(Workbench::pipeline_without_group_tracks),
+        resume_with_fragment: {
+            let wb = wb.clone();
+            std::rc::Rc::new(move |sample| wb.pipeline_with_fragment(sample))
+        },
+        choose_control: w(|wb| wb.guided_open(GuidedStepId::Reads)),
         start_again: w(Workbench::guide_start_an_analysis),
         log: w(Workbench::pipeline_show_log),
         step_log: std::rc::Rc::new(move |path| step_log.pipeline_step_log(path)),
@@ -4120,7 +4218,7 @@ fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
         repair: w(Workbench::pipeline_repair),
         organism: w(Workbench::pipeline_change_organism),
         next: w(|wb| {
-            if wb.is_atac() {
+            if wb.is_peaks() {
                 wb.guided_open(GuidedStepId::ReadQuality);
             } else {
                 wb.guided_open_next(GuidedStepId::CountReads);
@@ -4142,7 +4240,7 @@ fn pipeline_page<'a>(
     use reads::pipeline::{Way, words as pw};
     let r = s.analysis.reads.as_ref()?;
     let included = reads::view::included(&r.selection);
-    let is_atac = s.analysis.kind == GuidedKind::BulkAtacseq;
+    let is_atac = s.analysis.kind.peaks();
     let record = r.pipeline.as_deref();
     let plan = guide.pipeline.plan.as_ref();
     let reference = plan
@@ -4158,7 +4256,9 @@ fn pipeline_page<'a>(
         .map(|p| (p.pipeline.name.clone(), p.pipeline.release.clone()))
         .or_else(|| record.map(|p| (p.name.clone(), p.release.clone())))
         .unwrap_or_else(|| {
-            if is_atac {
+            if s.analysis.kind == GuidedKind::ChipCut {
+                ("nf-core/chipseq".into(), "2.2.0dev".into())
+            } else if is_atac {
                 ("nf-core/atacseq".into(), "2.2.0dev".into())
             } else {
                 ("nf-core/rnaseq".into(), "3.28.0".into())
@@ -4222,6 +4322,7 @@ fn pipeline_page<'a>(
         reference,
         container,
         star_built_here: record.is_some_and(|p| p.star_built_here) || built,
+        chip: s.analysis.chip().map(|chip| chip.target),
     })
 }
 

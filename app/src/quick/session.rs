@@ -845,7 +845,7 @@ impl Workbench {
         });
         // ATAC-seq's groups come from Your reads, not from the sample names
         // the table reader guesses from.
-        if self.is_atac() {
+        if self.is_peaks() {
             self.atac_group_factor();
         }
         self.quick_save_card();

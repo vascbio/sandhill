@@ -149,7 +149,7 @@ impl Workbench {
             q.guide_choices = None;
             q.error = None;
         });
-        if self.is_atac() {
+        if self.is_peaks() {
             match id {
                 GuidedStepId::FindPeaks
                     if self.atac_groups_ready()

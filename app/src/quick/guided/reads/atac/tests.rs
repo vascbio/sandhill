@@ -76,6 +76,7 @@ fn groups(names: &[&str], no_guess: bool) -> Vec<AtacAssignment> {
             }
             .into(),
             replicate: if no_guess { 1 } else { (i % 2 + 1) as u32 },
+            ..Default::default()
         })
         .collect()
 }
@@ -101,6 +102,7 @@ fn reads_page(id: &str, pending: bool, from_sheet: bool, no_guess: bool, fixed: 
         AtacReadGroups {
             assignments: groups(names, no_guess),
             needs_confirmation: pending,
+            chip: None,
         },
     );
     draft.from_sheet = from_sheet;
@@ -462,4 +464,324 @@ fn the_seven_later_steps_are_drawn_without_actions() {
         has(&app, &id, name);
         assert!(app.press(&format!("id:{id}")).is_err(), "{name}");
     }
+}
+
+// ---- ChIP-seq (drawn as `reads-ctcf`, `reads-short` and `quality-ctcf`
+// in `docs/design/ui/chip-cut/phase1-drawings.html`, approved on
+// 2026-12-08) ----
+
+use sandhill_proto::{
+    AtacReadGroups, ChipChoice, ChipControlKind, ChipMethod, ChipSuggestion, ChipTarget,
+};
+
+const CHIP: [(&str, &str, Option<&str>); 9] = [
+    ("K562_CTCF_1", "K562", Some("K562_input_1")),
+    ("K562_CTCF_2", "K562", Some("K562_input_2")),
+    ("GM12878_CTCF_1", "GM12878", Some("GM12878_input_1")),
+    ("GM12878_CTCF_2", "GM12878", Some("GM12878_input_2")),
+    ("K562_input_1", "", None),
+    ("K562_input_2", "", None),
+    ("GM12878_input_1", "", None),
+    ("GM12878_input_2", "", None),
+    ("K562_H3K27me3_1", "K562", Some("K562_input_1")),
+];
+
+fn chip_row(i: usize) -> AtacAssignment {
+    let (name, group, control) = CHIP[i];
+    AtacAssignment {
+        sample: name.into(),
+        group: group.into(),
+        replicate: if control.is_some() {
+            (i % 2 + 1) as u32
+        } else {
+            0
+        },
+        antibody: control.map(|_| if i == 8 { "H3K27me3" } else { "CTCF" }.into()),
+        control: control.map(str::to_owned),
+        control_kind: control.is_none().then_some(ChipControlKind::InputDna),
+    }
+}
+
+fn chip_page(id: &str, pending: bool, short: bool) -> View {
+    let samples = CHIP
+        .iter()
+        .map(|&(name, _, _)| ReadsSample {
+            name: name.into(),
+            included: name != "K562_H3K27me3_1" && !(short && name == "K562_CTCF_1"),
+            lanes: vec![ReadsLane {
+                run: None,
+                lane: "1".into(),
+                read1: ReadsFile {
+                    path: format!("/data/encode-ctcf/{name}.fastq.gz"),
+                    bytes: 800_000_000,
+                },
+                read2: None,
+            }],
+            sample_name: None,
+            kit: None,
+            expected_cells: None,
+        })
+        .collect();
+    let choice = ChipChoice {
+        method: ChipMethod::ChipSeq,
+        antibody: "CTCF".into(),
+        target: ChipTarget::Factor,
+    };
+    let mut draft = Draft::new(
+        ReadsSelection {
+            organism: ReadsOrganism::Human,
+            reference: None,
+            samples,
+            sample_sheet: None,
+        },
+        AtacReadGroups {
+            assignments: (0..8).map(chip_row).collect(),
+            needs_confirmation: pending,
+            chip: Some(choice.clone()),
+        },
+    );
+    let mut unticked = vec![(
+        "K562_H3K27me3_1".to_owned(),
+        "Its antibody is H3K27me3; this analysis is about CTCF.".to_owned(),
+    )];
+    if short {
+        unticked.push((
+            "K562_CTCF_1".into(),
+            "Its reads are 24 bases long: too short for BWA.".into(),
+        ));
+    }
+    draft.add_suggestion(&ChipSuggestion {
+        assignments: (0..9).map(chip_row).collect(),
+        antibodies: vec!["CTCF".into(), "H3K27me3".into()],
+        choice,
+        unticked,
+        read_lengths: CHIP
+            .iter()
+            .enumerate()
+            .map(|(i, &(name, _, _))| {
+                let n = if short && i == 0 {
+                    24
+                } else if i % 2 == 0 {
+                    36
+                } else {
+                    51
+                };
+                (name.to_owned(), n)
+            })
+            .collect(),
+        nothing_guessed: false,
+    });
+    let guide = ReadsGuide {
+        state: Some(ReadsRunState::default()),
+        ..Default::default()
+    };
+    let page = inputs::Page {
+        draft: &draft,
+        guide: &guide,
+        fixed: false,
+        name: signal(String::new()),
+    };
+    let actions = crate::quick::guided::reads::tests::reads_actions();
+    let nothing: Act = Rc::new(|| {});
+    let chip = chip_inputs::ChipActions {
+        edited: nothing.clone(),
+        confirm: nothing.clone(),
+        about: Rc::new(|_| {}),
+        target: Rc::new(|_| {}),
+        control_kind: Rc::new(|_, _| {}),
+        control: Rc::new(|_, _| {}),
+    };
+    view()
+        .test_id(id)
+        .child(chip_inputs::body(&page, &actions, &chip))
+        .child(chip_inputs::footer(&page, &actions.next))
+}
+
+#[component]
+fn ChipReads() -> impl IntoElement {
+    view()
+        .child(chip_page("chip-guess", true, false))
+        .child(chip_page("chip-confirmed", false, false))
+        .child(chip_page("chip-short", true, true))
+}
+
+#[test]
+fn chipseq_your_reads_draws_controls_antibodies_and_short_reads_as_approved() {
+    let mut app = app::<ChipReads>(4200.);
+    app.wait_for_within("id:chip-guess >> id:chip-reads-table", LIMIT)
+        .unwrap();
+    for line in [
+        "Your reads",
+        "Antibody",
+        "Control",
+        "Guess",
+        "Controls",
+        "Input DNA: what the antibody’s signal is measured against.",
+        "This analysis is about",
+        "CTCF · 4 samples",
+        "H3K27me3 · 1 sample",
+        "Guessed from “CTCF”: sharp peaks, and the Motifs step applies.",
+        "The 1 H3K27me3 sample is left out of this analysis.",
+        "K562_input_1 and K562_input_2 are the controls of K562’s samples, replicate by replicate.",
+        "Every sample needs a control: nf-core/chipseq finds no peaks without one.",
+        "Confirm the Groups and Controls",
+        "Confirm the groups and controls to continue.",
+        "4 samples and 4 controls, 6.4 GB",
+    ] {
+        has(&app, "chip-guess", line);
+    }
+    assert!(app.press("id:chip-guess >> id:guided-continue").is_err());
+    has(
+        &app,
+        "chip-confirmed",
+        "Groups, the antibody and each sample’s control confirmed.",
+    );
+    has(&app, "chip-confirmed", "Ready to continue");
+    app.press("id:chip-confirmed >> id:guided-continue")
+        .unwrap();
+    has(
+        &app,
+        "chip-short",
+        "K562_CTCF_1’s reads are 24 bases long. BWA can’t place reads shorter than about 30 bases, so none of them would be left: it is unticked. Tick it to keep it anyway.",
+    );
+    // The table fits the default width without hiding its last columns.
+    let layout = app
+        .screen()
+        .layout("id:chip-guess >> id:chip-reads-table")
+        .unwrap()
+        .expect("laid out");
+    assert!(!layout.clipped, "{layout:?}");
+}
+
+fn chip_report() -> AtacQuality {
+    let row = |name: &str, control: bool, reads: u64, usable: u64, nsc: f64, rsc: f64| {
+        AtacQualitySample {
+            sample: name.into(),
+            reads: Some(reads),
+            read_length: Some(36),
+            alignment: Some(0.968),
+            usable_fragments: Some(usable),
+            not_duplicates: Some(if control { 0.93 } else { 0.88 }),
+            frip: (!control).then_some(0.184),
+            nsc: Some(nsc),
+            rsc: Some(rsc),
+            peaks: (!control).then_some(52_310),
+            control: control.then_some(ChipControlKind::InputDna),
+            fingerprint: vec![(0., 0.), (0.5, 0.2), (0.9, 0.5), (1., 1.)],
+            cross_correlation: vec![(0, 0.2), (40, 0.25), (180, 0.3), (400, 0.21)],
+            ..Default::default()
+        }
+    };
+    AtacQuality {
+        sentence: "4 samples and 4 controls, 10.0 to 29.9 million reads each.".into(),
+        samples: vec![
+            row("K562_CTCF_1", false, 19_700_000, 15_900_000, 2.41, 1.62),
+            row("K562_CTCF_2", false, 16_400_000, 14_100_000, 2.86, 1.71),
+            row("K562_input_1", true, 27_600_000, 22_900_000, 1.02, 0.34),
+        ],
+        checks: vec![GuidedCheck {
+            outcome: GuidedOutcome::Pass,
+            text: "Every sample has 10 million usable reads or more, and more than 1% of its reads in peaks.".into(),
+        }],
+        advisories: vec!["The controls’ NSC near 1 and RSC of 0.34 are as input DNA should be: it has no protein for reads to pile up around.".into()],
+        notes: Vec::new(),
+        table: "results/peaks/read_quality.tsv".into(),
+        multiqc_report: Some(sandhill_proto::CHIP_MULTIQC.into()),
+        ataqv_report: None,
+        encode_tss: false,
+        figures: Vec::new(),
+        figure_notes: Vec::new(),
+    }
+}
+
+#[component]
+fn ChipQuality() -> impl IntoElement {
+    let wb = Workbench::new("lab-server".into());
+    let guide = PipelineGuide {
+        state: Some(PipelineRunState {
+            stage: PipelineStage::Done,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let samples: Vec<AtacSample> = [0, 1, 4]
+        .into_iter()
+        .map(|i| {
+            let assignment = chip_row(i);
+            AtacSample {
+                pipeline_group: assignment.group.clone(),
+                pipeline_replicate: assignment.replicate,
+                assignment,
+            }
+        })
+        .collect();
+    let report = chip_report();
+    let page = quality::Page {
+        report: Some(&report),
+        pipeline: &guide,
+        samples: &samples,
+        organism: ReadsOrganism::Human,
+        wide: true,
+        error: None,
+    };
+    view()
+        .test_id("chip-quality-page")
+        .child(chip_quality::body(
+            &page,
+            ChipTarget::Factor,
+            &crate::quick::guided::reads::pipeline::tests::actions(),
+            &wb,
+        ))
+        .child(chip_quality::footer(&page))
+}
+
+#[test]
+fn chipseq_read_quality_draws_its_figures_table_controls_and_last_step() {
+    let mut app = app::<ChipQuality>(2600.);
+    app.wait_for_within("id:chip-quality-page >> id:chip-quality-table", LIMIT)
+        .unwrap();
+    for line in [
+        "How good each library is, before its peaks are trusted",
+        "Median usable reads",
+        "Median reads in peaks",
+        "Fingerprint",
+        "Strand cross-correlation",
+        "Reads in peaks",
+        "Usable reads",
+        "Not duplicates",
+        "NSC",
+        "RSC",
+        "Input DNA has no peaks of its own; its numbers show the background.",
+        "Every sample is single-end: fragment sizes can’t be measured",
+        "Open MultiQC’s Report",
+        "NSC and RSC come from the strand cross-correlation",
+        "an antibody’s line should bend away from its control’s",
+        "Read quality is the last step for now.",
+    ] {
+        has(&app, "chip-quality-page", line);
+    }
+    // Each figure is drawn: none says it is unavailable.
+    for note in [
+        "The fingerprint is unavailable.",
+        "The cross-correlation is unavailable.",
+        "Reads in peaks need the merged peaks.",
+        "Usable reads are unavailable.",
+    ] {
+        let query = format!(
+            "id:chip-quality-page >> {}",
+            super::super::tests::text_contains(note)
+        );
+        assert!(!app.screen().matches(&query).unwrap(), "{note}");
+    }
+    let layout = app
+        .screen()
+        .layout("id:chip-quality-page >> id:chip-quality-table")
+        .unwrap()
+        .expect("laid out");
+    assert!(!layout.clipped, "{layout:?}");
+    assert!(
+        !app.screen()
+            .matches("id:chip-quality-page >> id:guided-continue")
+            .unwrap()
+    );
 }

@@ -12,8 +12,8 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_link::LOCAL;
 use sandhill_proto::{
-    AtacAssignment, AtacReadsSheet, Call, ReadsFound, ReadsOrganism, ReadsSample, ReadsSelection,
-    ReadsSheet,
+    AtacAssignment, AtacReadsSheet, Call, ChipSuggestion, ReadsFound, ReadsOrganism, ReadsSample,
+    ReadsSelection, ReadsSheet,
 };
 
 use super::super::widgets::{self, Kind, wp};
@@ -30,6 +30,10 @@ pub const READS_LINE: &str = "The FASTQ files your sequencing facility gave you,
 pub const ATAC_LINE: &str = "Open chromatin across samples, from the sequencer’s FASTQ files: nf-core/atacseq finds the peaks on a server, and the steps after it are in R.";
 const ATAC_READS: &str = "The FASTQ files your sequencing facility gave you, in one folder on a connected server, where the peaks are found. Sandhill looks in the folder and two folders down, and links to the files without copying them. A sample sheet can name each sample’s group and replicate; without one, they are guessed from the names and you confirm them in the first step.";
 const ATAC_SERVER: &str = "nf-core/atacseq runs on an Intel or AMD Linux server with Apptainer, Singularity or Docker: the one that holds the reads. This Mac isn’t offered.";
+/// The row for ChIP-seq, CUT&RUN and CUT&Tag (drawing `start-one`, Q973).
+pub const CHIP_LINE: &str = "Where a protein or a histone mark sits on the DNA, from the sequencer’s FASTQ files: nf-core finds the peaks on a server, and the steps after it are in R.";
+const CHIP_READS: &str = "The FASTQ files your sequencing facility gave you, in one folder on a connected server, where the peaks are found. Sandhill looks in the folder and two folders down, and links to the files without copying them. A sample sheet can name each sample’s group, replicate, antibody and control; without one, they are guessed from the names and you confirm them in the first step.";
+const CHIP_SERVER: &str = "nf-core/chipseq runs on an Intel or AMD Linux server with Apptainer, Singularity or Docker: the one that holds the reads. This Mac isn’t offered.";
 
 /// Your reads, as chosen in Start an Analysis.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +49,8 @@ pub struct ReadsStart {
     pub sheet_read: Option<Result<ReadsSheet, String>>,
     pub atac_sheet_groups: Vec<AtacAssignment>,
     pub atac_guesses: Vec<AtacAssignment>,
+    /// ChIP-seq's guesses from the names or the sheet.
+    pub chip: Option<ChipSuggestion>,
     /// Answers for an earlier folder or device are dropped.
     pub generation: u64,
 }
@@ -60,6 +66,7 @@ impl Default for ReadsStart {
             sheet_read: None,
             atac_sheet_groups: Vec::new(),
             atac_guesses: Vec::new(),
+            chip: None,
             generation: 0,
         }
     }
@@ -332,7 +339,9 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
     }
     let connected = w.daemon(&r.host).is_some();
     let found = r.found_lines(s.single_cell()).map(|(ok, first, detail)| {
-        let detail = if atac && ok {
+        let detail = if s.chip() && ok {
+            chip_found_detail(&r, detail)
+        } else if atac && ok {
             atac_found_detail(&r, detail)
         } else {
             detail
@@ -364,7 +373,7 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
     page.child(heading("Your reads"))
         .child(muted(if s.single_cell() {
             "Choose the folder holding read 1 and read 2 for each library. A sample sheet can supply the files or name the conditions."
-        } else if atac { ATAC_READS } else { READS_LINE }))
+        } else if s.chip() { CHIP_READS } else if atac { ATAC_READS } else { READS_LINE }))
         .child(device_row(
             if atac { "Find the peaks on:" } else { "Count on:" },
             "analysis-count-on",
@@ -372,14 +381,19 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
             hosts,
             move |host| choose_host(&device_w, host),
         ))
-        .children((atac && !connected).then(|| atac_connection(move || connect_w.ask_server())))
+        .children((atac && !connected).then(|| {
+            atac_connection(
+                if s.chip() { CHIP_SERVER } else { ATAC_SERVER },
+                move || connect_w.ask_server(),
+            )
+        }))
         .children((!atac).then(|| connection(w, &r.host)).flatten())
         .child(file_line("Reads folder", r.folder.clone()))
         .child(file_line("Sample sheet", r.sheet.clone()))
         .children(found)
         .child(
             row()
-                .child(super::back(if atac { Stage::Kind } else if s.single_cell() { Stage::Language } else { Stage::From }))
+                .child(super::back(if s.chip() { Stage::Method } else if atac { Stage::Kind } else if s.single_cell() { Stage::Language } else { Stage::From }))
                 .child(button(
                     "Choose the Folder…",
                     "analysis-choose-reads",
@@ -421,13 +435,9 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
         )
 }
 
-fn atac_connection(connect: impl Fn() + 'static) -> View {
+fn atac_connection(line: &'static str, connect: impl Fn() + 'static) -> View {
     row()
-        .child(
-            widgets::small(ATAC_SERVER, wp().muted)
-                .flex_1()
-                .min_w(px(0.0)),
-        )
+        .child(widgets::small(line, wp().muted).flex_1().min_w(px(0.0)))
         .child(button(
             "Connect to Server…",
             "analysis-atac-connect",
@@ -435,6 +445,34 @@ fn atac_connection(connect: impl Fn() + 'static) -> View {
             true,
             connect,
         ))
+}
+
+/// What the names or the sheet gave for ChIP-seq: the antibodies and the
+/// controls, checked in the first step.
+fn chip_found_detail(r: &ReadsStart, detail: Option<String>) -> Option<String> {
+    let chip = r.chip.as_ref()?;
+    let controls = chip
+        .assignments
+        .iter()
+        .filter(|row| row.is_control())
+        .count();
+    let words = crate::quick::guided::reads::pipeline::words::listed(&chip.antibodies);
+    let found = match (chip.antibodies.is_empty(), controls) {
+        (true, 0) => return detail,
+        (true, n) => format!(
+            "{n} {} from the names",
+            if n == 1 { "control" } else { "controls" }
+        ),
+        (false, 0) => format!("Antibodies from the names: {words}"),
+        (false, n) => format!(
+            "Antibodies from the names: {words}; {n} {}",
+            if n == 1 { "control" } else { "controls" }
+        ),
+    };
+    Some(format!(
+        "{}{found}, checked in the first step.",
+        detail.map_or_else(String::new, |line| format!("{line} "))
+    ))
 }
 
 fn atac_found_detail(r: &ReadsStart, detail: Option<String>) -> Option<String> {
@@ -525,9 +563,25 @@ pub fn take_folder(w: &Welcome, folder: String) {
         single_cell: s.single_cell(),
     });
     let atac = untracked(|| s.atac());
+    let chip = untracked(|| s.chip().then(|| s.method.get()));
     w.task(async move {
         let found = found.await.map_err(|err| format!("{err:#}"));
-        let guesses = if atac && let Ok(found) = &found {
+        let suggestion = match (chip, &found) {
+            (Some(method), Ok(found)) => daemon
+                .call::<ChipSuggestion>(Call::SuggestChipReads {
+                    samples: found.samples.clone(),
+                    sample_sheet: None,
+                    method,
+                    antibody: None,
+                })
+                .await
+                .ok(),
+            _ => None,
+        };
+        let guesses = if atac
+            && chip.is_none()
+            && let Ok(found) = &found
+        {
             daemon
                 .call::<Vec<AtacAssignment>>(Call::SuggestAtacGroups {
                     samples: found.samples.clone(),
@@ -543,6 +597,7 @@ pub fn take_folder(w: &Welcome, folder: String) {
                 r.looking = false;
                 r.found = Some(found);
                 r.atac_guesses = guesses;
+                r.chip = suggestion;
             }
         });
     });
@@ -696,6 +751,7 @@ pub fn create(w: &Welcome) {
         return;
     };
     let atac = untracked(|| s.atac());
+    let chip = untracked(|| s.chip().then(|| s.method.get()));
     let reads = s.reads.get_untracked();
     let selection = if atac {
         reads.atac_selection()
@@ -724,7 +780,51 @@ pub fn create(w: &Welcome) {
     let w2 = w.clone();
     w.task(async move {
         let created = async {
-            let call = if atac {
+            let call = if let Some(method) = chip {
+                // ChIP-seq: the guesses or the sheet's rows, the samples of
+                // other antibodies, unused controls and reads too short for
+                // BWA unticked; always confirmed in Your reads unless an
+                // nf-core sheet names everything.
+                let needs_confirmation =
+                    !matches!(reads.sheet_read, Some(Ok(ReadsSheet::NfCore { .. })));
+                let suggestion = daemon
+                    .call::<ChipSuggestion>(Call::SuggestChipReads {
+                        samples: selection.samples.clone(),
+                        sample_sheet: selection.sample_sheet.clone(),
+                        method,
+                        antibody: None,
+                    })
+                    .await?;
+                let mut selection = selection;
+                for sample in &mut selection.samples {
+                    if suggestion
+                        .unticked
+                        .iter()
+                        .any(|(name, _)| *name == sample.name)
+                    {
+                        sample.included = false;
+                    }
+                }
+                let assignments = suggestion
+                    .assignments
+                    .iter()
+                    .filter(|row| {
+                        selection
+                            .samples
+                            .iter()
+                            .any(|s| s.included && s.name == row.sample)
+                    })
+                    .cloned()
+                    .collect();
+                Call::CreateAtacReads {
+                    parent,
+                    name,
+                    selection,
+                    assignments,
+                    needs_confirmation,
+                    chip: Some(suggestion.choice),
+                }
+            } else if atac {
                 let needs_confirmation =
                     !matches!(reads.sheet_read, Some(Ok(ReadsSheet::NfCore { .. })));
                 let assignments = if needs_confirmation {
@@ -743,6 +843,7 @@ pub fn create(w: &Welcome) {
                     selection,
                     assignments,
                     needs_confirmation,
+                    chip: None,
                 }
             } else {
                 Call::CreateReads {
@@ -800,7 +901,7 @@ mod tests {
                         vec![],
                         |_| {},
                     ))
-                    .child(atac_connection(|| {})),
+                    .child(atac_connection(ATAC_SERVER, || {})),
             )
             .child(view().test_id("one-server").child(device_row(
                 "Find the peaks on:",

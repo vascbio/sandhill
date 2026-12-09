@@ -87,7 +87,13 @@ pub struct Row {
     pub group_row: bool,
     /// A sample left out in Read quality: drawn faint.
     pub faint: bool,
+    /// A ChIP-seq control's row: grey, under the group it serves, never in
+    /// the group's mean (`docs/design/chip-cut-plan.md`, section 11).
+    pub control: bool,
 }
+
+/// The controls' grey, in Light and Dark alike.
+const CONTROL_GREY: &str = "#8c8c8c";
 
 /// A piece of one track as the daemon answered it.
 struct Kept {
@@ -1079,7 +1085,12 @@ pub fn rows_of(
         let samples: Vec<_> = d
             .tracks
             .iter()
-            .filter(|t| &t.group == group && t.sample.is_some())
+            .filter(|t| &t.group == group && t.sample.is_some() && t.control.is_none())
+            .collect();
+        let controls: Vec<_> = d
+            .tracks
+            .iter()
+            .filter(|t| &t.group == group && t.control.is_some())
             .collect();
         let kept: Vec<_> = samples
             .iter()
@@ -1092,7 +1103,7 @@ pub fn rows_of(
         let group_track = d
             .tracks
             .iter()
-            .find(|t| &t.group == group && t.sample.is_none());
+            .find(|t| &t.group == group && t.sample.is_none() && t.control.is_none());
         let n = samples.len();
         let (paths, under) = match group_track {
             Some(t) => (
@@ -1118,6 +1129,7 @@ pub fn rows_of(
                 paths,
                 group_row: true,
                 faint: false,
+                control: false,
             });
         }
         if every {
@@ -1132,7 +1144,45 @@ pub fn rows_of(
                     paths: vec![t.path.clone()],
                     group_row: false,
                     faint: left,
+                    control: false,
                 });
+            }
+        }
+        // The group's controls, grey under it: together in Groups, one by
+        // one in Every sample.
+        if let Some(kind) = controls.first().and_then(|t| t.control) {
+            let grey = colour::group(CONTROL_GREY);
+            let word = match kind {
+                sandhill_proto::ChipControlKind::InputDna => "input",
+                sandhill_proto::ChipControlKind::Igg => "IgG",
+            };
+            let n = controls.len();
+            rows.push(Row {
+                name: format!("{group} {word}"),
+                under: Some(format!(
+                    "{n} {} together",
+                    if n == 1 { "control" } else { "controls" }
+                )),
+                group: group.clone(),
+                colour: grey,
+                paths: controls.iter().map(|t| t.path.clone()).collect(),
+                group_row: true,
+                faint: false,
+                control: true,
+            });
+            if every {
+                for t in &controls {
+                    rows.push(Row {
+                        name: t.sample.clone().unwrap_or_default(),
+                        under: None,
+                        group: group.clone(),
+                        colour: grey,
+                        paths: vec![t.path.clone()],
+                        group_row: false,
+                        faint: false,
+                        control: true,
+                    });
+                }
             }
         }
     }
@@ -1233,7 +1283,7 @@ impl Workbench {
     pub fn signal_possible(&self) -> bool {
         self.with_quick(|q| {
             q.analysis.as_ref().is_some_and(|a| {
-                crate::quick::guided::atac_steps::is_atac(a)
+                a.kind.peaks()
                     && a.reads
                         .as_ref()
                         .and_then(|r| r.pipeline.as_deref())
@@ -1445,6 +1495,7 @@ mod tests {
             group: group.into(),
             sample: sample.map(str::to_owned),
             bytes: 1,
+            control: None,
         }
     }
 
@@ -1487,6 +1538,56 @@ mod tests {
         // Without levels, the tracks' own order.
         let rows = rows_of(&d, &[], &QuickColours::default(), false);
         assert_eq!(rows[0].name, "Vehicle");
+    }
+
+    #[test]
+    fn chip_controls_are_grey_rows_under_their_group_and_never_in_its_mean() {
+        let control = |group: &str, sample: &str| SignalTrackInfo {
+            control: Some(sandhill_proto::ChipControlKind::InputDna),
+            ..track(group, Some(sample))
+        };
+        let d = SignalDescription {
+            tracks: vec![
+                track("K562", Some("K562_CTCF_1")),
+                track("K562", Some("K562_CTCF_2")),
+                control("K562", "K562_input_1"),
+                control("K562", "K562_input_2"),
+                track("GM12878", Some("GM12878_CTCF_1")),
+                control("GM12878", "GM12878_input_1"),
+            ],
+            ..Default::default()
+        };
+        let rows = rows_of(&d, &[], &QuickColours::default(), false);
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["K562", "K562 input", "GM12878", "GM12878 input"]);
+        // nf-core/chipseq makes no group tracks: the group is its samples'
+        // mean, without the controls.
+        assert_eq!(rows[0].under.as_deref(), Some("mean of 2 samples"));
+        assert_eq!(
+            rows[0].paths,
+            ["/r/K562_CTCF_1.bigWig", "/r/K562_CTCF_2.bigWig"]
+        );
+        assert!(!rows[0].control);
+        assert!(rows[1].control && rows[1].group_row);
+        assert_eq!(rows[1].under.as_deref(), Some("2 controls together"));
+        assert_eq!(rows[1].colour, colour::group(CONTROL_GREY));
+        let every = rows_of(&d, &[], &QuickColours::default(), true);
+        let names: Vec<&str> = every.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "K562",
+                "K562_CTCF_1",
+                "K562_CTCF_2",
+                "K562 input",
+                "K562_input_1",
+                "K562_input_2",
+                "GM12878",
+                "GM12878_CTCF_1",
+                "GM12878 input",
+                "GM12878_input_1"
+            ]
+        );
     }
 
     #[test]

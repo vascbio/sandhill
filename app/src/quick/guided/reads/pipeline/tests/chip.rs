@@ -1,0 +1,376 @@
+//! ChIP-seq's run, drawn as `running` and `review` in
+//! `docs/design/ui/chip-cut/phase1-drawings.html` (approved on
+//! 2026-12-08), rendered without a window.
+
+use sandhill_proto::{
+    AtacAssignment, AtacReview, AtacSample, AtacSampleProgress, ChipChoice, ChipControlKind,
+    ChipMethod, ChipTarget, PipelineBwaIndex, ReadsSpace,
+};
+
+use super::*;
+
+/// K562 and GM12878 CTCF with their inputs: samples first, then controls.
+fn chip_state(stages: &[PipelineSampleStage; 8]) -> PipelineRunState {
+    let names = [
+        ("K562_CTCF_1", "K562", Some("K562_input_1")),
+        ("K562_CTCF_2", "K562", Some("K562_input_2")),
+        ("GM12878_CTCF_1", "GM12878", Some("GM12878_input_1")),
+        ("GM12878_CTCF_2", "GM12878", Some("GM12878_input_2")),
+        ("K562_input_1", "", None),
+        ("K562_input_2", "", None),
+        ("GM12878_input_1", "", None),
+        ("GM12878_input_2", "", None),
+    ];
+    let mut state = running_state();
+    state.completed_samples = stages
+        .iter()
+        .filter(|&&s| s == PipelineSampleStage::Done)
+        .count();
+    state.samples = names
+        .iter()
+        .zip(stages)
+        .enumerate()
+        .map(|(ix, (&(name, group, control), &stage))| {
+            let mut row = sample(ix % 4, stage);
+            row.name = name.into();
+            let assignment = AtacAssignment {
+                sample: name.into(),
+                group: group.into(),
+                replicate: if control.is_some() {
+                    ix as u32 % 2 + 1
+                } else {
+                    0
+                },
+                antibody: control.map(|_| "CTCF".into()),
+                control: control.map(str::to_owned),
+                control_kind: control.is_none().then_some(ChipControlKind::InputDna),
+            };
+            row.atac = Some(AtacSampleProgress {
+                sample: AtacSample {
+                    assignment,
+                    pipeline_group: group.into(),
+                    pipeline_replicate: 1,
+                },
+                usable_fragments: Some(15_900_000),
+                peaks: (control.is_some() && stage == PipelineSampleStage::Done).then_some(52_310),
+            });
+            row
+        })
+        .collect();
+    state
+}
+
+#[test]
+fn the_run_counts_samples_and_controls_apart() {
+    use PipelineSampleStage as S;
+    let state = chip_state(&[
+        S::Done,
+        S::Done,
+        S::FindingPeaks,
+        S::Filtering,
+        S::Done,
+        S::Done,
+        S::Done,
+        S::Aligning,
+    ]);
+    let top = super::super::atac::top_line(&state, false);
+    assert!(
+        top.starts_with(
+            "2 of 4 samples and 3 of 4 controls done · 1 finding peaks · 1 filtering · 1 aligning"
+        ),
+        "{top}"
+    );
+    assert_eq!(
+        super::super::atac::footer_running(&state),
+        "Finding peaks: 2 of 4 samples done"
+    );
+    assert_eq!(
+        super::super::atac::rail_line(&state).as_deref(),
+        Some("2 of 4 samples done")
+    );
+}
+
+#[component]
+fn ChipRunTable() -> impl IntoElement {
+    use PipelineSampleStage as S;
+    let state = chip_state(&[
+        S::Done,
+        S::Done,
+        S::FindingPeaks,
+        S::Filtering,
+        S::Done,
+        S::Done,
+        S::Done,
+        S::Aligning,
+    ]);
+    view()
+        .w(crate::quick::guided::reads::tests::default_table_viewport())
+        .child(view::rows(&state, false, true))
+}
+
+#[test]
+fn the_run_table_puts_each_samples_control_beside_it_and_the_controls_under_them() {
+    let mut app = headless::<ChipRunTable>(600.);
+    app.wait_for_within("id:pipeline-rows", LIMIT).unwrap();
+    for query in [
+        "id:pipeline-headings >> text:Control",
+        "id:pipeline-headings >> text:Reads",
+        "id:pipeline-headings >> text:Usable reads",
+        "id:pipeline-progress-0 >> text:K562_input_1",
+        "id:pipeline-progress-0 >> text:52,310",
+        "id:pipeline-controls >> text:Controls",
+        "id:pipeline-progress-4 >> text:K562_input_1",
+    ] {
+        assert!(has(&app, query), "{query}");
+    }
+}
+
+fn chip_plan(target: ChipTarget) -> PipelinePlan {
+    let mut plan = ready_plan();
+    plan.pipeline.name = "nf-core/chipseq".into();
+    let mut samples = Vec::new();
+    for (name, control) in [
+        ("K562_CTCF_1", Some("K562_input_1")),
+        ("K562_CTCF_2", Some("K562_input_2")),
+        ("K562_input_1", None),
+        ("K562_input_2", None),
+    ] {
+        samples.push(AtacSample {
+            assignment: AtacAssignment {
+                sample: name.into(),
+                group: if control.is_some() {
+                    "K562".into()
+                } else {
+                    String::new()
+                },
+                replicate: 1,
+                antibody: control.map(|_| "CTCF".into()),
+                control: control.map(str::to_owned),
+                control_kind: control.is_none().then_some(ChipControlKind::InputDna),
+            },
+            pipeline_group: "K562".into(),
+            pipeline_replicate: 1,
+        });
+    }
+    plan.atac = Some(AtacReview {
+        samples,
+        bwa_index: PipelineBwaIndex {
+            state: PipelineStarIndexState::Kept,
+            folder: "/scratch/refs/bwa".into(),
+            version: "0.7.19".into(),
+            bytes: Some(5_400_000_000),
+            built_on: Some("2026-12-06".into()),
+            built_by: Some("gm12878-k562".into()),
+            build_bytes: 0,
+            build_seconds: 0,
+            builder: None,
+            builder_started_at: None,
+        },
+        reference_files: vec![],
+        read_length: Some(36),
+        macs_gsize: Some(2_708_135_512),
+        mito_name: None,
+        warnings: vec![],
+        chip: Some(ChipChoice {
+            method: ChipMethod::ChipSeq,
+            antibody: "CTCF".into(),
+            target,
+        }),
+    });
+    plan
+}
+
+#[test]
+fn the_review_says_samples_against_controls_and_sharp_or_wide_peaks() {
+    let plan = chip_plan(ChipTarget::Factor);
+    let head = super::super::words::review_head(&lab(), &plan, 4);
+    assert!(
+        head.starts_with(
+            "Find peaks in 2 samples against 2 controls with nf-core/chipseq on lab-server"
+        ),
+        "{head}"
+    );
+    let sharp = super::super::words::explanation(
+        "nf-core/chipseq",
+        "2.2.0dev",
+        "human",
+        Some(ChipTarget::Factor),
+    );
+    assert!(
+        sharp.contains(
+            "defaults and sharp peaks: Trim Galore trims each sample’s and each control’s reads"
+        ),
+        "{sharp}"
+    );
+    assert!(
+        sharp.contains("finds each sample’s peaks against its control"),
+        "{sharp}"
+    );
+    let wide = super::super::words::explanation(
+        "nf-core/chipseq",
+        "2.2.0dev",
+        "human",
+        Some(ChipTarget::BroadMark),
+    );
+    assert!(wide.contains("defaults and wide peaks"), "{wide}");
+    assert_eq!(
+        super::super::words::chip_counts(&chip_plan(ChipTarget::BroadMark)),
+        Some((2, 2))
+    );
+}
+
+#[test]
+fn apptainers_room_beside_the_images_is_said_on_its_own() {
+    let mut plan = chip_plan(ChipTarget::Factor);
+    plan.pipeline.image_download_bytes = 5_600_000_000;
+    plan.pipeline.scratch_bytes = 9_000_000_000;
+    let disk = ReadsSpace {
+        path: "/scratch".into(),
+        purposes: vec![super::super::words::IMAGES.into()],
+        free_bytes: 1_600_000_000_000,
+        needed_bytes: 14_600_000_000,
+        reserve_bytes: 0,
+        enough: true,
+    };
+    let said = super::super::words::disk_line(&disk, false, &plan);
+    assert!(
+        said.ends_with(
+            "the tools’ images need about 6 GB, and Apptainer about 9 GB more while it converts them, the first time."
+        ),
+        "{said}"
+    );
+}
+
+fn drawing_chip(id: &str, guide: PipelineGuide) -> View {
+    let page = PipelinePage {
+        device: lab(),
+        organism: "human".into(),
+        samples: 8,
+        input_bytes: 6_100_000_000,
+        groups_ready: true,
+        guide: &guide,
+        finished: false,
+        cores: signal("16".into()),
+        genes: None,
+        wide: true,
+        pills: None,
+        way_line: false,
+        second: false,
+        now: 1000,
+        library: None,
+        release: ("nf-core/chipseq".into(), "2.2.0dev".into()),
+        reference: Some(human()),
+        container: Some(PipelineContainerKind::Apptainer),
+        star_built_here: false,
+        chip: Some(ChipTarget::Factor),
+    };
+    drawn(
+        id,
+        view::body(&page, &actions()),
+        view::footer(&page, &actions()),
+    )
+}
+
+fn after_atac(mut plan: PipelinePlan) -> PipelinePlan {
+    if let Some(atac) = plan.atac.as_mut() {
+        atac.bwa_index.folder =
+            "/scratch/sandhill-references/human-50/bwa-0.7.19-atacseq-2.2.0dev".into();
+    }
+    plan.pipeline.fetched = true;
+    plan.pipeline.image_download_bytes = 5_600_000_000;
+    plan.pipeline.images = (0..24)
+        .map(|i| sandhill_proto::PipelineImage {
+            steps: vec![format!("STEP_{i}")],
+            tools: Vec::new(),
+            bytes: 300_000_000,
+            ready: i < 6,
+        })
+        .collect();
+    plan
+}
+
+fn done_state() -> PipelineRunState {
+    let mut state = chip_state(&[PipelineSampleStage::Done; 8]);
+    state.stage = PipelineStage::Done;
+    state.counts = Some("results/peaks/peak_counts.tsv".into());
+    state.elapsed_seconds = 2 * 3600 + 4 * 60;
+    state.setup.clear();
+    state.atac = Some(sandhill_proto::AtacProgress {
+        bwa_index: Some("/scratch/sandhill-references/human-50/bwa-0.7.19-atacseq-2.2.0dev".into()),
+        outputs: Some(sandhill_proto::AtacOutputs {
+            region_count: 61_488,
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    state
+}
+
+#[component]
+fn ChipPages() -> impl IntoElement {
+    view()
+        .child(drawing_chip(
+            "chip-review",
+            PipelineGuide {
+                plan: Some(after_atac(chip_plan(ChipTarget::Factor))),
+                reviewing: true,
+                ..Default::default()
+            },
+        ))
+        .child(drawing_chip(
+            "chip-done",
+            PipelineGuide {
+                state: Some(done_state()),
+                ..Default::default()
+            },
+        ))
+}
+
+fn all(app: &Headless, id: &str, lines: &[&str]) {
+    for line in lines {
+        let query = format!(
+            "id:{id} >> {}",
+            crate::quick::guided::reads::tests::text_contains(line)
+        );
+        assert!(has(app, &query), "{id}: {line}");
+    }
+}
+
+#[test]
+fn the_review_and_the_done_page_read_as_drawn() {
+    let mut app = headless::<ChipPages>(6000.);
+    app.wait_for_within("id:chip-review >> id:pipeline-review", LIMIT)
+        .unwrap();
+    all(
+        &app,
+        "chip-review",
+        &[
+            "nf-core/chipseq 2.2.0dev with nf-core’s defaults and sharp peaks: Trim Galore trims each sample’s and each control’s reads",
+            "the images of its tools Bulk ATAC-seq didn’t already fetch",
+            "for the 2 samples and 2 controls",
+            "The BWA index Bulk ATAC-seq built is used, so nothing is built.",
+            "Find peaks in 2 samples against 2 controls with nf-core/chipseq on lab-server",
+            "Samples and controls",
+            "CTCF, a transcription factor: sharp peaks, MACS3’s narrow peaks. Each sample’s peaks are found against its control:",
+            "K562_CTCF_1 against K562_input_1 · K562_CTCF_2 against K562_input_2.",
+            "Bulk ATAC-seq and ChIP-seq share it.",
+            "deepTools’ value for 50-base reads, the nearest to the shortest reads here (36 bases)",
+            "The other 6 are there already.",
+            "Peak counts",
+            "Coverage per sample and per control",
+        ],
+    );
+    all(
+        &app,
+        "chip-done",
+        &[
+            "Found peaks in 4 of 4 samples in ",
+            ": 52,310 peaks each against their controls, and 61,488 merged CTCF peaks, counted in every sample.",
+            "Controls",
+            "Peak counts",
+            "The peak counts are featureCounts’ whole numbers, one column per sample in your names. Controls have no column.",
+            "BWA index: the one Bulk ATAC-seq built, kept in /scratch/sandhill-references. Nothing was built.",
+            "Each peak is named by its place",
+        ],
+    );
+}

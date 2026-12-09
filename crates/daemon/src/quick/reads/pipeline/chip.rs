@@ -96,6 +96,11 @@ pub(super) fn review(
     review
         .warnings
         .retain(|warning| !warning.starts_with("nf-core writes consensus counts"));
+    // ATAC-seq's 45-base line: ChIP-seq's Read quality has its own note on
+    // reads under ENCODE's 50 bases, and the approved review has none.
+    review
+        .warnings
+        .retain(|warning| !warning.starts_with("The shortest read checked is"));
     if samples
         .iter()
         .filter(|sample| {

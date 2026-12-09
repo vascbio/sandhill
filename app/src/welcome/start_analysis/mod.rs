@@ -24,7 +24,7 @@ use std::path::Path;
 
 use nsh_core::prelude::*;
 use sandhill_link::LOCAL;
-use sandhill_proto::{Call, GuidedKind, GuidedLanguage};
+use sandhill_proto::{Call, ChipMethod, GuidedKind, GuidedLanguage};
 
 use super::widgets::{self, Kind, Size, wp};
 use super::{Page, Welcome, base_name};
@@ -41,6 +41,9 @@ pub enum Stage {
     Plan,
     /// The kind of experiment.
     Kind,
+    /// Which method made the libraries: ChIP-seq, CUT&RUN or CUT&Tag
+    /// (Juanjose, 2026-12-08, Q973).
+    Method,
     /// What the analysis starts from.
     From,
     /// Your reads: where the FASTQ files are, and a sample sheet.
@@ -65,6 +68,7 @@ impl Stage {
             "question" => Stage::Question,
             "plan" => Stage::Plan,
             "kind" => Stage::Kind,
+            "method" => Stage::Method,
             "from" => Stage::From,
             "reads" => Stage::Reads,
             "images" => Stage::Images,
@@ -83,6 +87,8 @@ impl Stage {
 pub struct Setup {
     pub stage: Signal<Stage>,
     pub kind: Signal<GuidedKind>,
+    /// ChIP-seq, CUT&RUN or CUT&Tag, for that kind.
+    pub method: Signal<ChipMethod>,
     /// A single-cell analysis's language (bulk is R's).
     pub language: Signal<GuidedLanguage>,
     /// "How the two differ" is open.
@@ -140,6 +146,7 @@ pub fn setup() -> Setup {
             Owner::detached().run(|| Setup {
                 stage: signal(Stage::default()),
                 kind: signal(GuidedKind::BulkRnaseq),
+                method: signal(ChipMethod::ChipSeq),
                 language: signal(GuidedLanguage::R),
                 compare: signal(false),
                 counts: signal(None),
@@ -168,7 +175,10 @@ impl Setup {
         match self.kind.get_untracked() {
             GuidedKind::BulkRnaseq => self.counts.get_untracked().into_iter().collect(),
             GuidedKind::SingleCell => self.samples.get_untracked(),
-            GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence | GuidedKind::Rtqpcr => {
+            GuidedKind::BulkAtacseq
+            | GuidedKind::ChipCut
+            | GuidedKind::Immunofluorescence
+            | GuidedKind::Rtqpcr => {
                 Vec::new()
             }
         }
@@ -178,7 +188,10 @@ impl Setup {
         match self.kind.get() {
             GuidedKind::BulkRnaseq => self.counts.with(Option::is_some),
             GuidedKind::SingleCell => self.samples.with(|s| !s.is_empty()),
-            GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence | GuidedKind::Rtqpcr => false,
+            GuidedKind::BulkAtacseq
+            | GuidedKind::ChipCut
+            | GuidedKind::Immunofluorescence
+            | GuidedKind::Rtqpcr => false,
         }
     }
 
@@ -204,11 +217,12 @@ impl Setup {
             if kind != GuidedKind::SingleCell {
                 self.language.set(GuidedLanguage::R);
             }
-            let atac = kind == GuidedKind::BulkAtacseq;
-            if atac {
+            if kind.peaks() {
                 self.from_fastq.set(true);
             }
-            self.stage.set(if atac {
+            self.stage.set(if kind == GuidedKind::ChipCut {
+                Stage::Method
+            } else if kind.peaks() {
                 Stage::Reads
             } else if kind == GuidedKind::Immunofluorescence {
                 Stage::Images
@@ -238,8 +252,31 @@ impl Setup {
         self.kind.get() == GuidedKind::SingleCell
     }
 
+    /// Peaks found on a server: Bulk ATAC-seq, or ChIP-seq, CUT&RUN or
+    /// CUT&Tag.
     pub(super) fn atac(&self) -> bool {
-        self.kind.get() == GuidedKind::BulkAtacseq
+        self.kind.get().peaks()
+    }
+
+    /// ChIP-seq, CUT&RUN or CUT&Tag.
+    pub(super) fn chip(&self) -> bool {
+        self.kind.get() == GuidedKind::ChipCut
+    }
+
+    /// A method picked on the method page.
+    pub fn choose_method(&self, method: ChipMethod) {
+        batch(|| {
+            if self.method.get_untracked() != method {
+                self.reads.update(|previous| {
+                    *previous = reads::ReadsStart {
+                        generation: previous.generation + 1,
+                        ..reads::ReadsStart::default()
+                    };
+                });
+            }
+            self.method.set(method);
+            self.problem.set(None);
+        });
     }
 
     pub(super) fn imaging(&self) -> bool {
@@ -257,6 +294,7 @@ impl Setup {
             GuidedKind::SingleCell => self.language.get_untracked(),
             GuidedKind::BulkRnaseq
             | GuidedKind::BulkAtacseq
+            | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
             | GuidedKind::Rtqpcr => GuidedLanguage::R,
         }
@@ -268,6 +306,7 @@ impl Setup {
             GuidedKind::SingleCell => Stage::Language,
             GuidedKind::BulkRnaseq
             | GuidedKind::BulkAtacseq
+            | GuidedKind::ChipCut
             | GuidedKind::Immunofluorescence
             | GuidedKind::Rtqpcr => Stage::From,
         }
@@ -434,6 +473,7 @@ fn place_for(kind: GuidedKind, first: &str) -> (Option<String>, String) {
     let (parent, stem) = match kind {
         GuidedKind::BulkRnaseq
         | GuidedKind::BulkAtacseq
+        | GuidedKind::ChipCut
         | GuidedKind::Immunofluorescence
         | GuidedKind::Rtqpcr => {
             let name = base_name(first);
@@ -643,9 +683,16 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
             "bulk" => GuidedKind::BulkRnaseq,
             "single-cell" => GuidedKind::SingleCell,
             "atac" => GuidedKind::BulkAtacseq,
+            "chip" => GuidedKind::ChipCut,
             "imaging" => GuidedKind::Immunofluorescence,
             "rtqpcr" => GuidedKind::Rtqpcr,
             _ => return Err(format!("no kind {arg:?}")),
+        }),
+        "analysis-method" => s.choose_method(match arg {
+            "chip-seq" => ChipMethod::ChipSeq,
+            "cut-run" => ChipMethod::CutRun,
+            "cut-tag" => ChipMethod::CutTag,
+            _ => return Err(format!("no method {arg:?}")),
         }),
         "analysis-language" => s.choose_language(match arg {
             "r" => GuidedLanguage::R,
@@ -899,6 +946,7 @@ pub fn page(w: &Welcome) -> AnyElement {
                 let w = w.clone();
                 kinds(page, move |kind| w.analysis_choose_kind(kind))
             }
+            Stage::Method => method_page(page),
             Stage::Language => language(w, page),
             Stage::From => reads::from_page(page),
             Stage::Reads => reads::reads_page(w, page),
@@ -952,6 +1000,7 @@ fn kinds(mut page: View, choose: impl Fn(GuidedKind) + Clone + 'static) -> View 
                     "Cells and their genes, starting from Cell Ranger output or FASTQ files.",
                 ),
                 (GuidedKind::BulkAtacseq, "analysis-atac", reads::ATAC_LINE),
+                (GuidedKind::ChipCut, "analysis-chip", reads::CHIP_LINE),
             ]
         };
         for &(kind, id, description) in rows {
@@ -961,6 +1010,53 @@ fn kinds(mut page: View, choose: impl Fn(GuidedKind) + Clone + 'static) -> View 
         list
     }));
     page.child(row().child(back(Stage::Question)))
+}
+
+/// What each method changes, said under the pills (drawing `start-one`,
+/// and `method-later` for the two built later, Q1006).
+fn method_line(method: ChipMethod) -> &'static str {
+    match method {
+        ChipMethod::ChipSeq => {
+            "ChIP-seq: the DNA is fixed, broken up and pulled down with the antibody. Its control is input DNA, and every sample needs one. nf-core/chipseq finds the peaks."
+        }
+        ChipMethod::CutRun => {
+            "CUT&RUN: in whole cells or nuclei, the antibody guides an enzyme that cuts the DNA on both sides of the protein. Its control is IgG. nf-core/cutandrun will find the peaks: it comes in a later version of Sandhill. For now, ChIP-seq can be analysed here."
+        }
+        ChipMethod::CutTag => {
+            "CUT&Tag: the antibody guides an enzyme that cuts the DNA and pastes the sequencing adapters in one go. Its control is IgG. nf-core/cutandrun will find the peaks: it comes in a later version of Sandhill. For now, ChIP-seq can be analysed here."
+        }
+    }
+}
+
+/// "Which method made the libraries?" (Q973): three pills and what the
+/// picked one changes; CUT&RUN and CUT&Tag come later, so Continue waits.
+fn method_page(page: View) -> View {
+    let s = setup();
+    let picked = s.method.get();
+    let labels: Vec<&str> = ChipMethod::ALL.iter().map(|m| m.label()).collect();
+    let at = ChipMethod::ALL.iter().position(|m| *m == picked);
+    let pills = widgets::choice_tabs(&labels, at, move |i| {
+        setup().choose_method(ChipMethod::ALL[i]);
+    })
+    .self_start()
+    .test_id("analysis-method-pills");
+    page.child(heading("Which method made the libraries?"))
+        .child(muted(
+            "It decides which nf-core pipeline finds the peaks, what the control is, and what Read quality checks.",
+        ))
+        .child(pills)
+        .child(muted(method_line(picked)).test_id("analysis-method-line"))
+        .child(
+            row()
+                .child(back(Stage::Kind))
+                .child(button(
+                    "Continue",
+                    "analysis-method-continue",
+                    Kind::Primary,
+                    picked.built(),
+                    move || setup().back(Stage::Reads),
+                )),
+        )
 }
 
 fn question(w: &Welcome, page: View) -> View {

@@ -54,6 +54,21 @@ pub(crate) fn purpose(id: GuidedStepId) -> Option<&'static str> {
     })
 }
 
+/// What a ChIP-seq step is for, in the rail (drawing `reads-ctcf`):
+/// "peaks" where Bulk ATAC-seq says "regions" (Q982).
+pub(crate) fn chip_purpose(id: GuidedStepId) -> Option<&'static str> {
+    Some(match id {
+        GuidedStepId::Samples => "the groups and anything else that differs",
+        GuidedStepId::Quality => "do the samples look as expected",
+        GuidedStepId::NearbyGenes => "which gene each peak is near",
+        GuidedStepId::Changed => "the peaks that differ between groups",
+        GuidedStepId::Motifs => "which proteins’ DNA words mark the peaks",
+        GuidedStepId::Pathways => "what the genes near changed peaks do",
+        GuidedStepId::Report => "figures, tables and methods in one document",
+        _ => return None,
+    })
+}
+
 /// What the open step explains first.
 pub(crate) fn explanation(id: GuidedStepId) -> Option<&'static str> {
     Some(match id {

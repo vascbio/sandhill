@@ -92,6 +92,215 @@ pub(super) fn grid(
     ])
 }
 
+/// The grey of a ChIP-seq control, in every figure (plan section 9).
+const CONTROL_GREY: &str = "#8c8c8c";
+
+/// ChIP-seq's four figures (drawn as `quality-ctcf` and `quality-k27`):
+/// the fingerprint and the strand cross-correlation, controls in grey,
+/// then reads in peaks and usable reads against ENCODE's lines.
+pub(super) fn chip_grid(
+    samples: &[AtacQualitySample],
+    groups: &BTreeMap<&str, &str>,
+    wide: bool,
+) -> View {
+    let mut colors = BTreeMap::new();
+    for sample in samples.iter().filter(|s| s.control.is_none()) {
+        let name = sample.sample.as_str();
+        let group = groups.get(name).copied().unwrap_or(name);
+        let i = colors.len();
+        colors.entry(group).or_insert(i);
+    }
+    let palette = if colors.len() <= NPG_GROUPS.len() {
+        &NPG_GROUPS
+    } else {
+        &D3_GROUPS
+    };
+    let data: Vec<_> = samples
+        .iter()
+        .map(|sample| match sample.control {
+            Some(kind) => Series {
+                sample,
+                group: kind.label(),
+                color: CONTROL_GREY,
+            },
+            None => {
+                let name = sample.sample.as_str();
+                let group = groups.get(name).copied().unwrap_or(name);
+                Series {
+                    sample,
+                    group,
+                    color: palette[colors[group] % palette.len()],
+                }
+            }
+        })
+        .collect();
+    // Samples after controls, so each colour is drawn over the grey.
+    let mut drawn: Vec<&Series<'_>> = data.iter().filter(|s| s.sample.control.is_some()).collect();
+    drawn.extend(data.iter().filter(|s| s.sample.control.is_none()));
+    let samples_only: Vec<Series<'_>> = data
+        .iter()
+        .filter(|s| s.sample.control.is_none())
+        .map(|s| Series {
+            sample: s.sample,
+            group: s.group,
+            color: s.color,
+        })
+        .collect();
+    plot_grid(vec![
+        chart(
+            "Fingerprint",
+            "fingerprint",
+            fingerprint(&drawn),
+            "The fingerprint is unavailable.",
+        ),
+        chart(
+            "Strand cross-correlation",
+            "cross-correlation",
+            cross_correlation(&drawn),
+            "The cross-correlation is unavailable.",
+        ),
+        chart(
+            "Reads in peaks",
+            "reads-in-peaks",
+            bars(&samples_only, Bars::ChipFrip),
+            "Reads in peaks need the merged peaks.",
+        ),
+        chart(
+            "Usable reads",
+            "usable-reads",
+            bars(&data, Bars::ChipUsable { wide }),
+            "Usable reads are unavailable.",
+        ),
+    ])
+}
+
+/// Legend order for ChIP-seq: the groups, then the controls' grey.
+fn legend_order<'a>(drawn: &[&'a Series<'a>]) -> Vec<&'a Series<'a>> {
+    let mut out: Vec<&Series<'_>> = drawn
+        .iter()
+        .copied()
+        .filter(|s| s.sample.control.is_none())
+        .collect();
+    out.extend(drawn.iter().copied().filter(|s| s.sample.control.is_some()));
+    out
+}
+
+fn fingerprint(drawn: &[&Series<'_>]) -> Option<String> {
+    let traces: Vec<_> = drawn
+        .iter()
+        .filter(|s| s.sample.fingerprint.len() > 1)
+        .collect();
+    if traces.is_empty() {
+        return None;
+    }
+    let x = |v: f64| LEFT + v.clamp(0., 1.) * WIDTH;
+    let mut plot = Plot::start(1.);
+    for series in &traces {
+        let mut path = String::new();
+        for (i, &(bins, reads)) in series.sample.fingerprint.iter().enumerate() {
+            let command = if i == 0 { 'M' } else { 'L' };
+            let _ = write!(
+                path,
+                "{command}{:.2},{:.2}",
+                x(bins),
+                plot.y(reads.clamp(0., 1.))
+            );
+        }
+        let _ = write!(
+            plot.svg,
+            r#"<path d="{path}" fill="none" stroke="{}" stroke-width="1.3" stroke-opacity=".9"/>"#,
+            series.color
+        );
+    }
+    for i in 0..=4 {
+        let v = f64::from(i) / 4.;
+        plot.label(x(v), BOTTOM + 15., &format!("{}%", i * 25), "middle");
+    }
+    plot.label(
+        LEFT + WIDTH / 2.,
+        BOTTOM + 34.,
+        "Genome, from the emptiest places to the fullest",
+        "middle",
+    );
+    let legend = legend_order(&traces.iter().map(|s| **s).collect::<Vec<_>>());
+    Some(plot.finish(
+        &legend,
+        "Share of the sample’s reads",
+        [(0., "0".into()), (0.5, "50%".into()), (1., "100%".into())],
+    ))
+}
+
+fn cross_correlation(drawn: &[&Series<'_>]) -> Option<String> {
+    let traces: Vec<_> = drawn
+        .iter()
+        .filter(|s| s.sample.cross_correlation.len() > 1)
+        .collect();
+    if traces.is_empty() {
+        return None;
+    }
+    let high = traces
+        .iter()
+        .flat_map(|s| s.sample.cross_correlation.iter().map(|&(shift, _)| shift))
+        .max()
+        .unwrap_or(400)
+        .clamp(100, 500);
+    let values = || {
+        traces.iter().flat_map(|s| {
+            s.sample
+                .cross_correlation
+                .iter()
+                .filter(move |&&(shift, v)| (0..=high).contains(&shift) && v.is_finite())
+                .map(|&(_, v)| v)
+        })
+    };
+    let low_value = values().fold(f64::INFINITY, f64::min);
+    let high_value = values().fold(f64::NEG_INFINITY, f64::max);
+    if !low_value.is_finite() || high_value <= low_value {
+        return None;
+    }
+    let span = (high_value - low_value) * 1.1;
+    let x = |shift: i32| LEFT + f64::from(shift) / f64::from(high) * WIDTH;
+    let mut plot = Plot::start(span);
+    for series in &traces {
+        let mut path = String::new();
+        let mut first = true;
+        for &(shift, v) in &series.sample.cross_correlation {
+            if !(0..=high).contains(&shift) || !v.is_finite() {
+                continue;
+            }
+            let command = if first { 'M' } else { 'L' };
+            first = false;
+            let _ = write!(
+                path,
+                "{command}{:.2},{:.2}",
+                x(shift),
+                plot.y(v - low_value)
+            );
+        }
+        let _ = write!(
+            plot.svg,
+            r#"<path d="{path}" fill="none" stroke="{}" stroke-width="1.3" stroke-opacity=".9"/>"#,
+            series.color
+        );
+    }
+    let step = if high > 300 { 100 } else { 50 };
+    for shift in (0..=high).step_by(step as usize) {
+        plot.label(x(shift), BOTTOM + 15., &shift.to_string(), "middle");
+    }
+    plot.label(
+        LEFT + WIDTH / 2.,
+        BOTTOM + 34.,
+        "Shift between the two strands (bases)",
+        "middle",
+    );
+    let legend = legend_order(&traces.iter().map(|s| **s).collect::<Vec<_>>());
+    let ticks = (0..=2).map(|i| {
+        let offset = span / 1.1 * f64::from(i) / 2.;
+        (offset, format!("{:.3}", low_value + offset))
+    });
+    Some(plot.finish(&legend, "Correlation", ticks))
+}
+
 fn chart(title: &str, id: &str, figure: Option<String>, note: &str) -> View {
     let p = gp();
     let mut frame = view()
@@ -337,6 +546,13 @@ fn profiles<'a>(data: &'a [Series<'a>], kind: Profile) -> Option<String> {
 enum Bars {
     Usable,
     Frip,
+    /// ChIP-seq: each read once in the antibody's merged peaks.
+    ChipFrip,
+    /// ChIP-seq: usable reads against ENCODE's 20 million (45 for a wide
+    /// mark), controls in grey.
+    ChipUsable {
+        wide: bool,
+    },
 }
 
 fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
@@ -347,7 +563,11 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
                 .sample
                 .usable_fragments
                 .map(|n| n as f64 / 1_000_000.),
-            Bars::Frip => series.sample.frip.map(|n| n * 100.),
+            Bars::Frip | Bars::ChipFrip => series.sample.frip.map(|n| n * 100.),
+            Bars::ChipUsable { .. } => series
+                .sample
+                .usable_fragments
+                .map(|n| n as f64 / 1_000_000.),
         })
         .collect();
     if measured.iter().all(Option::is_none) {
@@ -373,6 +593,17 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
             "Fragments in consensus regions (%)",
             [(30., "30%"), (20., "20%")],
         ),
+        Bars::ChipFrip => (40., "Reads in peaks (%)", [(1., "1%"), (1., "")]),
+        Bars::ChipUsable { wide: false } => (
+            25.,
+            "Usable reads (millions)",
+            [(20., "20 million (ENCODE)"), (10., "10 million")],
+        ),
+        Bars::ChipUsable { wide: true } => (
+            50.,
+            "Usable reads (millions)",
+            [(45., "45 million (ENCODE)"), (20., "20 million")],
+        ),
     };
     let max = measured.iter().flatten().copied().fold(minimum, f64::max);
     let mut plot = Plot::start(max);
@@ -396,6 +627,9 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
         }
     }
     for (value, label) in cuts {
+        if label.is_empty() {
+            continue;
+        }
         let y = plot.y(value);
         let end = LEFT + WIDTH;
         let _ = write!(

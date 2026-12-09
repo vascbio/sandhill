@@ -627,7 +627,7 @@ impl Workbench {
     }
 
     pub(super) fn reads_edit(&self, f: impl FnOnce(&mut ReadsSelection)) {
-        if self.is_atac() {
+        if self.is_peaks() {
             self.atac_edit_reads(f);
             return;
         }
@@ -1238,7 +1238,7 @@ impl Workbench {
     }
 
     fn reads_take_sheet(&self, path: String) {
-        if self.is_atac() {
+        if self.is_peaks() {
             self.atac_take_sheet(path);
             return;
         }
@@ -1306,7 +1306,7 @@ impl Workbench {
     /// Your reads' Continue: the sheet's columns go to Your samples as
     /// factors, then Count the reads opens.
     pub fn reads_continue_from_reads(&self) {
-        if self.is_atac() {
+        if self.is_peaks() {
             if self.atac_groups_ready() {
                 self.guided_open(sandhill_proto::GuidedStepId::FindPeaks);
             }

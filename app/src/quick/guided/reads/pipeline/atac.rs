@@ -3,8 +3,9 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{
     AtacReview, GuidedOutcome, PipelineAction, PipelineBwaIndex, PipelineContainerKind,
-    PipelineFailure, PipelineFailureKind, PipelinePlan, PipelineRunState, PipelineSampleStage,
-    PipelineSetupLine, PipelineSetupStep, PipelineStage, PipelineStarIndexState, PipelineStepState,
+    PipelineFailure, PipelineFailureKind, PipelinePlan, PipelineRunState, PipelineSampleProgress,
+    PipelineSampleStage, PipelineSetupLine, PipelineSetupStep, PipelineStage,
+    PipelineStarIndexState, PipelineStepState,
 };
 
 use super::view::{PipelineActions, PipelinePage};
@@ -25,9 +26,14 @@ use crate::welcome::widgets::Kind;
 
 pub(super) const CONTINUE: &str = "Continue Finding Peaks";
 pub(super) const WITHOUT_TRACKS: &str = "Continue Without Group Tracks";
+/// MACS3 is told the fragment length (Q1008).
+pub(super) const WITH_FRAGMENT: &str = "Continue with 200 Bases";
 pub(super) const SETUP: &str = "Set Up and Find Peaks";
 pub(super) const COUNTS_NOTE: &str = "The region counts are featureCounts’ whole numbers, one column per sample in your names: the table Your samples opens.";
 pub(super) const REGIONS_NOTE: &str = "Each region is named by its place, such as chr1:10001-10500, so the names stay the same if the pipeline runs again.";
+/// ChIP-seq's done page (drawn as `done`, approved on 2026-12-08).
+pub(super) const CHIP_COUNTS_NOTE: &str = "The peak counts are featureCounts’ whole numbers, one column per sample in your names. Controls have no column.";
+pub(super) const PEAKS_NOTE: &str = "Each peak is named by its place, such as chr1:10001-10500, so the names stay the same if the pipeline runs again.";
 pub(super) const NEXT: &str =
     "Read quality, the next step: how good each sample’s library is, by ENCODE’s marks.";
 
@@ -91,24 +97,30 @@ pub(super) fn pipeline_lines(plan: &PipelinePlan) -> ((bool, String), Option<Str
         .as_ref()
         .is_some_and(|c| c.kind == PipelineContainerKind::Docker);
     let title = format!("{} {}", p.name, p.release);
+    let peaks = words::peaks_word(
+        plan.atac
+            .as_ref()
+            .and_then(|atac| atac.chip.as_ref())
+            .map(|chip| chip.target),
+    );
     let first = if p.fetched && p.image_download_bytes == 0 && !docker {
         (
             true,
             format!(
-                "{title} (commit {commit}), with nf-core’s defaults and narrow peaks: ready, with its tools’ images ({}).",
+                "{title} (commit {commit}), with nf-core’s defaults and {peaks}: ready, with its tools’ images ({}).",
                 decimal_size(p.image_bytes)
             ),
         )
     } else if p.fetched {
         (
             true,
-            format!("{title} (commit {commit}), with nf-core’s defaults and narrow peaks: ready."),
+            format!("{title} (commit {commit}), with nf-core’s defaults and {peaks}: ready."),
         )
     } else {
         (
             false,
             format!(
-                "{title} at commit {commit}, with nf-core’s defaults and narrow peaks: from GitHub with its plugin, kept in ~/.sandhill/nextflow."
+                "{title} at commit {commit}, with nf-core’s defaults and {peaks}: from GitHub with its plugin, kept in ~/.sandhill/nextflow."
             ),
         )
     };
@@ -123,8 +135,14 @@ pub(super) fn pipeline_lines(plan: &PipelinePlan) -> ((bool, String), Option<Str
             .as_ref()
             .map(|path| format!(", kept in {path}"))
             .unwrap_or_default();
+        let ready = p.images.iter().filter(|i| i.ready).count();
+        let others = match ready {
+            0 => String::new(),
+            1 => " The other one is there already.".into(),
+            n => format!(" The other {n} are there already."),
+        };
         Some(format!(
-            "The tools’ images, {} sealed bundles fetched by Nextflow the first time each tool runs: about {}{folder}.",
+            "The tools’ images, {} sealed bundles fetched by Nextflow the first time each tool runs: about {}{folder}.{others}",
             p.images.iter().filter(|i| !i.ready).count(),
             decimal_size(p.image_download_bytes)
         ))
@@ -164,6 +182,13 @@ pub(super) fn reference_lines(
             .any(|f| f.source.contains("ENCFF766FGL"))
     {
         lines.push(RefLine::Ready("ENCODE’s GRCh38 problem regions (ENCFF356LFX) and gene starts (ENCFF766FGL), shipped with Sandhill; the annotation is filtered to the genome’s own sequences.".into()));
+    } else if atac.chip.is_some()
+        && atac
+            .reference_files
+            .iter()
+            .any(|f| f.source.contains("ENCFF356LFX"))
+    {
+        lines.push(RefLine::Ready("ENCODE’s GRCh38 problem regions (ENCFF356LFX), shipped with Sandhill; it and the annotation are cut to the genome’s own sequences.".into()));
     } else {
         for file in &atac.reference_files {
             let detail = format!("{}: {}.", file.label, file.path);
@@ -192,7 +217,13 @@ pub(super) fn reference_lines(
             } else {
                 format!("kept ({detail}).")
             };
-            RefLine::Ready(format!("BWA index: {kept}"))
+            // One BWA index for both kinds (Juanjose, 2026-12-08, Q1011).
+            let shared = if atac.chip.is_some() {
+                " Bulk ATAC-seq and ChIP-seq share it."
+            } else {
+                ""
+            };
+            RefLine::Ready(format!("BWA index: {kept}{shared}"))
         }
         PipelineStarIndexState::BuiltByThisRun => RefLine::Plain(format!(
             "BWA index: built by this run, then kept. About {} and {}, once on {}.",
@@ -218,11 +249,17 @@ pub(super) fn reference_lines(
     });
     let mut details = Vec::new();
     if let Some(size) = atac.macs_gsize {
-        if let Some(length) = atac.read_length
+        if let Some(shortest) = atac.read_length
             && reference.reference.origin.is_gencode()
         {
+            let length = sandhill_proto::deeptools_read_length(shortest);
+            let nearest = if length == shortest {
+                String::new()
+            } else {
+                format!(", the nearest to the shortest reads here ({shortest} bases)")
+            };
             details.push(format!(
-                "Effective genome size: {}, deepTools’ value for {length}-base reads.",
+                "Effective genome size: {}, deepTools’ value for {length}-base reads{nearest}.",
                 count(size)
             ));
         } else {
@@ -290,6 +327,30 @@ pub(super) fn bwa_kept(page: &PipelinePage, state: &PipelineRunState) -> Option<
         words::release_name(reference)
     );
     let Some(seconds) = atac.bwa_build_seconds else {
+        // ChIP-seq on the index Bulk ATAC-seq left (Q1011): who built it
+        // and when, from the review (drawn as `running`).
+        if page.chip()
+            && let Some(index) = page
+                .guide
+                .plan
+                .as_ref()
+                .and_then(|plan| plan.atac.as_ref())
+                .map(|atac| &atac.bwa_index)
+        {
+            let who = if index.folder.contains("atacseq") {
+                "the BWA index Bulk ATAC-seq built"
+            } else {
+                "the kept BWA index"
+            };
+            let on = index
+                .built_on
+                .as_ref()
+                .map(|date| format!(" on {date}"))
+                .unwrap_or_default();
+            return Some(format!(
+                "{title}: {who}{on}, kept for later runs. Nothing was built."
+            ));
+        }
         return Some(format!("{title}: BWA index kept for later runs."));
     };
     let date = match atac.bwa_built_on.as_deref() {
@@ -330,16 +391,47 @@ fn setting_up(state: &PipelineRunState) -> Option<&'static str> {
     }
 }
 
+/// A ChIP-seq control's row in the run.
+pub(super) fn is_control(row: &PipelineSampleProgress) -> bool {
+    row.atac
+        .as_ref()
+        .is_some_and(|atac| atac.sample.assignment.is_control())
+}
+
+/// The samples' rows done and in all, without the controls; and the
+/// controls', when the run has any (ChIP-seq).
+fn counted(state: &PipelineRunState) -> ((usize, usize), Option<(usize, usize)>) {
+    let controls: Vec<_> = state.samples.iter().filter(|r| is_control(r)).collect();
+    if controls.is_empty() {
+        return ((state.completed_samples, state.samples.len()), None);
+    }
+    let done = |rows: &[&PipelineSampleProgress]| {
+        rows.iter()
+            .filter(|row| row.stage == PipelineSampleStage::Done)
+            .count()
+    };
+    let samples: Vec<_> = state.samples.iter().filter(|r| !is_control(r)).collect();
+    (
+        (done(&samples), samples.len()),
+        Some((done(&controls), controls.len())),
+    )
+}
+
 pub(super) fn top_line(state: &PipelineRunState, continued: bool) -> String {
-    let n = state.samples.len();
-    let done = state.completed_samples;
-    let total = format!("{done} of {n} samples done");
+    let ((done, n), controls) = counted(state);
+    let all_done = state.completed_samples == state.samples.len();
+    let total = match controls {
+        Some((c_done, c_n)) => {
+            format!("{done} of {n} samples and {c_done} of {c_n} controls done")
+        }
+        None => format!("{done} of {n} samples done"),
+    };
     let mut parts = Vec::new();
     if let Some(setup) = setting_up(state) {
         parts.push(format!("Setting up: {setup}"));
     }
     parts.push(total);
-    if done == n && n > 0 {
+    if all_done && n > 0 {
         parts.push("the study’s last steps".into());
     } else if parts.len() == 1 {
         for (stage, label) in [
@@ -385,17 +477,13 @@ pub(super) fn footer_running(state: &PipelineRunState) -> String {
     } else if state.completed_samples == state.samples.len() && !state.samples.is_empty() {
         "Finding peaks: the study’s last steps".into()
     } else {
-        format!(
-            "Finding peaks: {} of {} samples done",
-            state.completed_samples,
-            state.samples.len()
-        )
+        let ((done, n), _) = counted(state);
+        format!("Finding peaks: {done} of {n} samples done")
     }
 }
 
 pub(crate) fn rail_line(state: &PipelineRunState) -> Option<String> {
-    let kept = state.samples.len();
-    let found = state.completed_samples;
+    let ((found, kept), _) = counted(state);
     Some(match state.stage {
         PipelineStage::NotStarted => return None,
         PipelineStage::Done => format!(
@@ -421,7 +509,14 @@ pub(super) fn failure(
         (K::TooFewReads, Some(sample)) => {
             format!("{sample} had too few reads left after trimming.")
         }
+        (K::NoPeaks, Some(sample)) if page.chip() => format!("No peaks were found in {sample}."),
         (K::NoPeaks, Some(sample)) => format!("No open places were found in {sample}."),
+        (K::FragmentLength, Some(sample)) => {
+            format!("MACS3 couldn’t measure {sample}’s fragment length.")
+        }
+        (K::NoReadsAligned, Some(sample)) => {
+            format!("No reads of {sample} were left after aligning.")
+        }
         (K::Tools, _) => "Nextflow couldn’t load the pinned pipeline.".into(),
         (K::StepFailed, _) => f
             .message
@@ -438,11 +533,22 @@ pub(super) fn failure(
         resume: f.actions.contains(&PipelineAction::Continue),
     };
     match f.kind {
-        K::TooFewReads | K::NoPeaks | K::DamagedFastq => {
+        K::DamagedFastq if f.actions.contains(&PipelineAction::ChooseControl) => {
+            out.buttons.push(Button::ChooseControl);
+            out.buttons.extend(step_log);
+        }
+        K::FragmentLength => {
+            if state.samples.len() > 1 {
+                out.buttons.push(Button::LeaveOut);
+            }
+            out.buttons.extend(step_log);
+            out.resume = false;
+        }
+        K::TooFewReads | K::NoPeaks | K::DamagedFastq | K::NoReadsAligned => {
             if state.samples.len() > 1 && f.sample.is_some() {
                 out.buttons.push(Button::LeaveOut);
             }
-            if f.kind == K::NoPeaks {
+            if matches!(f.kind, K::NoPeaks | K::NoReadsAligned) {
                 out.resume = f
                     .sample
                     .as_ref()
@@ -515,12 +621,24 @@ pub(super) fn handover(
     let mut good = state
         .samples
         .iter()
-        .filter(|s| s.stage == PipelineSampleStage::Done)
+        .filter(|s| s.stage == PipelineSampleStage::Done && !is_control(s))
         .filter_map(|s| Some((s.name.as_str(), s.atac.as_ref()?.peaks?)))
         .collect::<Vec<_>>();
     good.sort_by_key(|sample| sample.1);
-    let n = state.completed_samples;
-    let total = state.samples.len();
+    // ChIP-seq: the samples apart from their controls, and the antibody
+    // the merged peaks are of.
+    let ((samples_done, samples_all), controls) = counted(state);
+    let chip = controls.is_some();
+    let (n, total) = if chip {
+        (samples_done, samples_all)
+    } else {
+        (state.completed_samples, state.samples.len())
+    };
+    let antibody = state
+        .samples
+        .iter()
+        .find_map(|s| s.atac.as_ref()?.sample.assignment.antibody.clone())
+        .unwrap_or_default();
     let elapsed = time(state.elapsed_seconds);
     let outputs = state.atac.as_ref().and_then(|atac| atac.outputs.as_ref());
     let one = n == 1 && state.counts.is_none();
@@ -545,11 +663,16 @@ pub(super) fn handover(
                 ),
             );
     } else {
+        let against = if chip { " against their controls" } else { "" };
         let peaks = match (good.first(), good.last()) {
             (Some((_, low)), Some((_, high))) if low != high => {
-                format!("{} to {} peaks each, and ", count(*low), count(*high))
+                format!(
+                    "{} to {} peaks each{against}, and ",
+                    count(*low),
+                    count(*high)
+                )
             }
-            (Some((_, value)), _) => format!("{} peaks each, and ", count(*value)),
+            (Some((_, value)), _) => format!("{} peaks each{against}, and ", count(*value)),
             _ => String::new(),
         };
         let where_counted = if state.left_out.is_empty() && n == total {
@@ -557,31 +680,65 @@ pub(super) fn handover(
         } else {
             "counted in the samples kept."
         };
-        let sentence = format!(
-            "Found peaks in {n} of {total} samples in {elapsed}: {peaks}{} consensus regions, {where_counted}",
-            count(regions)
-        );
+        let sentence = if chip {
+            format!(
+                "Found peaks in {n} of {total} samples in {elapsed}: {peaks}{} merged {antibody} peaks, {where_counted}",
+                count(regions)
+            )
+        } else {
+            format!(
+                "Found peaks in {n} of {total} samples in {elapsed}: {peaks}{} consensus regions, {where_counted}",
+                count(regions)
+            )
+        };
+        let tiles = match controls {
+            Some((_, c)) => row()
+                .gap(px(crate::look::GAP_6))
+                .child(text_tile("Samples", n.to_string(), p.text))
+                .child(text_tile("Controls", c.to_string(), p.text))
+                .child(text_tile("Peaks", count(regions), p.text))
+                .child(text_tile("Time", elapsed, p.text)),
+            None => row()
+                .gap(px(crate::look::GAP_6))
+                .child(text_tile("Samples", n.to_string(), p.text))
+                .child(text_tile("Regions", count(regions), p.text))
+                .child(text_tile("Time", elapsed, p.text)),
+        };
         let mut results = column()
             .child(t(sentence).test_id("pipeline-done-sentence"))
-            .child(
-                row()
-                    .gap(px(crate::look::GAP_6))
-                    .child(text_tile("Samples", n.to_string(), p.text))
-                    .child(text_tile("Regions", count(regions), p.text))
-                    .child(text_tile("Time", elapsed, p.text)),
-            );
+            .child(tiles);
         if state.counts.is_some() {
             results = results.child(result_table(
-                "Region counts",
+                if chip { "Peak counts" } else { "Region counts" },
                 small_button("Open Table", Kind::Plain, true, act(&a.table))
                     .test_id("atac-open-counts"),
             ));
         }
         let mut notes = column().max_w(px(super::super::view::READS_NOTE_WIDTH));
         if state.counts.is_some() {
-            notes = notes.child(ok_line(COUNTS_NOTE));
+            notes = notes.child(ok_line(if chip { CHIP_COUNTS_NOTE } else { COUNTS_NOTE }));
         }
-        if let Some(index) = state.atac.as_ref().and_then(|a| a.bwa_index.as_ref()) {
+        // Nothing was built when the run had no BWA index to build.
+        let kept_before = !state
+            .setup
+            .iter()
+            .any(|line| line.step == PipelineSetupStep::BuildingBwaIndex);
+        if chip
+            && kept_before
+            && let Some(index) = state.atac.as_ref().and_then(|a| a.bwa_index.as_ref())
+        {
+            // The shared index (Q1011): ATAC-seq's earlier name says who
+            // built it.
+            let who = if index.contains("atacseq") {
+                "the one Bulk ATAC-seq built"
+            } else {
+                "the one kept"
+            };
+            notes = notes.child(ok_line(format!(
+                "BWA index: {who}, kept in {}. Nothing was built.",
+                crate::quick::guided::reads::words::parent_folder(index.trim_end_matches("/index"))
+            )));
+        } else if let Some(index) = state.atac.as_ref().and_then(|a| a.bwa_index.as_ref()) {
             let seconds = page
                 .guide
                 .plan
@@ -596,7 +753,7 @@ pub(super) fn handover(
             )));
         }
         if state.counts.is_some() {
-            notes = notes.child(ok_line(REGIONS_NOTE));
+            notes = notes.child(ok_line(if chip { PEAKS_NOTE } else { REGIONS_NOTE }));
         }
         notes = notes.child(look_at_note(NEXT));
         body = beside_notes(page.wide, body, results, notes);

@@ -142,7 +142,7 @@ impl Workbench {
     /// Reads the review's plan with Change…'s options, and where work
     /// folders go on this server.
     pub fn pipeline_plan(&self) {
-        if self.is_atac() && !self.atac_groups_ready() {
+        if self.is_peaks() && !self.atac_groups_ready() {
             return;
         }
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
@@ -184,7 +184,7 @@ impl Workbench {
 
     /// Set Up and Count (or Count the Reads): the review, in place.
     pub fn pipeline_review(&self) {
-        if self.is_atac() && !self.atac_groups_ready() {
+        if self.is_peaks() && !self.atac_groups_ready() {
             return;
         }
         self.pipeline_update(|g| {
@@ -240,7 +240,7 @@ impl Workbench {
 
     /// The review's verb: Set Up and Count, or Count.
     pub fn pipeline_start(&self) {
-        if self.is_atac() && !self.atac_groups_ready() {
+        if self.is_peaks() && !self.atac_groups_ready() {
             return;
         }
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
@@ -345,7 +345,16 @@ impl Workbench {
         self.pipeline_resume(true);
     }
 
+    /// Continue with 200 Bases: MACS3 is told this sample's fragment length.
+    pub fn pipeline_with_fragment(&self, sample: String) {
+        self.pipeline_resume_with(Some(sample), false);
+    }
+
     fn pipeline_resume(&self, skip_group_tracks: bool) {
+        self.pipeline_resume_with(None, skip_group_tracks);
+    }
+
+    fn pipeline_resume_with(&self, fragment: Option<String>, skip_group_tracks: bool) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -354,7 +363,12 @@ impl Workbench {
             g.action_error = None;
             g.asking = None;
         });
-        let continued = daemon.call::<PipelineRunState>(if skip_group_tracks {
+        let continued = daemon.call::<PipelineRunState>(if let Some(sample) = fragment {
+            Call::ContinuePipelineWithFragmentLength {
+                project: project.clone(),
+                sample,
+            }
+        } else if skip_group_tracks {
             Call::ContinuePipelineWithoutGroupTracks {
                 project: project.clone(),
             }
@@ -415,7 +429,7 @@ impl Workbench {
                 if wb.project_path().as_deref() != Some(&project) {
                     return;
                 }
-                let finished_peaks = wb.is_atac()
+                let finished_peaks = wb.is_peaks()
                     && state
                         .as_ref()
                         .is_ok_and(|s| s.stage == sandhill_proto::PipelineStage::Done);
@@ -462,7 +476,7 @@ impl Workbench {
                         g.following = false;
                         g.stop_asked = false;
                     });
-                    if wb.is_atac() {
+                    if wb.is_peaks() {
                         wb.atac_read_quality();
                         if finished_peaks {
                             wb.pipeline_counts_ready();
@@ -472,7 +486,7 @@ impl Workbench {
                     } else if counts {
                         wb.pipeline_read_quality();
                     }
-                    if counts && !wb.is_atac() {
+                    if counts && !wb.is_peaks() {
                         wb.reads_compare();
                     }
                     return;
@@ -501,7 +515,7 @@ impl Workbench {
                 return;
             }
             wb.sc_load_record(read);
-            if wb.is_atac() {
+            if wb.is_peaks() {
                 // The region counts are the analysis's counts: its R starts
                 // now, and loads them as its tables, as at a project's start.
                 wb.atac_group_factor();
@@ -659,7 +673,7 @@ impl Workbench {
     /// the one picked is asked about in the row.
     pub fn pipeline_pick_leave_out(&self) {
         use nsh_core::element::desktop::{MenuItem, popup_menu};
-        let atac = self.is_atac();
+        let atac = self.is_peaks();
         let names: Vec<String> = self.guide.reads.with_untracked(|reads| {
             let Some(state) = reads.pipeline.state.as_ref() else {
                 return Vec::new();
@@ -739,7 +753,7 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
-            let finished = wb.is_atac()
+            let finished = wb.is_peaks()
                 && left
                     .as_ref()
                     .is_ok_and(|state| state.stage == sandhill_proto::PipelineStage::Done);
@@ -801,7 +815,7 @@ impl Workbench {
     /// Open Table: the count table in the data explorer once it is read,
     /// else the file.
     pub fn pipeline_open_table(&self) {
-        if self.is_atac() {
+        if self.is_peaks() {
             self.open_file(sandhill_proto::ATAC_COUNTS.into());
             return;
         }
