@@ -490,7 +490,7 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
     let m = table
         .measure
         .as_ref()
-        .filter(|m| m.typed || m.several.is_some() || m.two_way.is_some())?;
+        .filter(|m| m.typed || m.several.is_some() || m.two_way.is_some() || m.xy.is_some())?;
     let device = if host == sandhill_link::LOCAL {
         "This Mac".to_string()
     } else {
@@ -510,6 +510,59 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
         .as_ref()
         .and_then(sandhill_proto::Known::usable)
         .is_some_and(|k| *k == sandhill_proto::OneRowIs::Experiment);
+    // X and Y: "8 doses, 2 cell lines, 3 experiments", "24 people",
+    // "8 standards, 8 samples", "7 times, 3 experiments".
+    if let Some(x) = &m.xy {
+        use crate::quick::measure::words::{lower_plural, plural};
+        use crate::quick::measure::xy;
+        use sandhill_proto::{XIs, XyKind, XyRepeat};
+        let said = q
+            .measure
+            .as_ref()
+            .filter(|(name, _)| *name == table.name)
+            .and_then(|(_, ui)| {
+                ui.grid.with_untracked(|g| {
+                    let c = xy::counts(g, m)?;
+                    let (row, rows) = xy::row_words(g);
+                    Some(match x.kind {
+                        XyKind::Line => plural(c.rows, &row, &rows),
+                        XyKind::Standard => format!(
+                            "{}, {}",
+                            plural(c.xs, "standard", "standards"),
+                            plural(c.unknowns, "sample", "samples")
+                        ),
+                        XyKind::Curve => {
+                            let (one, many) = match x.x_is.as_ref().map(|k| k.value) {
+                                Some(XIs::Dose) => ("dose", "doses"),
+                                Some(XIs::Time) => ("time", "times"),
+                                _ => ("value of X", "values of X"),
+                            };
+                            let mut out = vec![plural(c.xs, one, many)];
+                            if c.series.len() > 1 {
+                                let (s1, sn) = if x.series_name.is_empty() {
+                                    ("series".to_string(), "series".to_string())
+                                } else {
+                                    (x.series_name.to_lowercase(), lower_plural(&x.series_name))
+                                };
+                                out.push(plural(c.series.len(), &s1, &sn));
+                            }
+                            out.push(match xy::repeat_is(m) {
+                                Some(XyRepeat::Experiment | XyRepeat::Separate) => {
+                                    plural(c.reps, "experiment", "experiments")
+                                }
+                                Some(XyRepeat::Wells) => plural(c.reps, "well", "wells"),
+                                None => plural(c.reps, "repeat", "repeats"),
+                            });
+                            out.join(", ")
+                        }
+                    })
+                })
+            });
+        return Some(match said {
+            Some(said) => format!("Explore a Table · X and Y · {said} · on {device}"),
+            None => format!("Explore a Table · X and Y · on {device}"),
+        });
+    }
     // Two things varied: "2 cell lines, 3 treatments, 3 experiments".
     if let Some(t) = &m.two_way {
         let (rows, reps) = q

@@ -28,7 +28,7 @@
       {
         "kind": "one",
         "level": "ok",
-        "text": "No one row moves the line: left out in turn, the slope stays between 0.61 and 0.651."
+        "text": "No one row moves the line: left out in turn, the slope stays between 0.61 and 0.65."
       },
       {
         "kind": "spearman",

@@ -94,6 +94,15 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
                     Some(m) if m.two_way.is_some() => {
                         ("Two things varied".to_string(), QuickFrom::Found)
                     }
+                    // X and Y (phase 3): picked, or read from the table.
+                    Some(m) if m.xy.is_some() => (
+                        "X and Y".to_string(),
+                        if m.xy.as_ref().is_some_and(|x| x.picked) {
+                            QuickFrom::Told
+                        } else {
+                            QuickFrom::Found
+                        },
+                    ),
                     _ => (kind_label(kind).to_string(), table.kind.from),
                 }
             }),
@@ -807,6 +816,12 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
             )),
         ));
     }
+    // X and Y (`p3-xy-table`, `p3-line`, `p3-standard-curve`): X and
+    // what it is, Y, the series, what each repeat (or one row) is, a
+    // standard curve's samples and dilution, and the curve.
+    if let Some(x) = m.xy.as_ref() {
+        return xy_facts(wb, q, m, x, card);
+    }
     // Two things varied (`p2-two-way-table`): the rows' and the columns'
     // things, and what each repeat is.
     if let Some(tw) = m.two_way.as_ref() {
@@ -944,6 +959,145 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
     card
 }
 
+fn xy_facts(
+    wb: &Workbench,
+    q: &Quick,
+    m: &sandhill_proto::MeasureFacts,
+    x: &sandhill_proto::XyFacts,
+    card: View,
+) -> View {
+    use crate::quick::measure::{words, xy};
+    use sandhill_proto::{XIs, XyKind};
+    let grid = q.measure.as_ref().map(|(_, ui)| ui.grid.get_untracked());
+    let counts = grid
+        .as_ref()
+        .and_then(|g| xy::counts(g, m))
+        .unwrap_or_default();
+    let x_is = x.x_is.as_ref().map(|k| k.value);
+    let what = match x_is {
+        Some(XIs::Dose) => "a dose",
+        Some(XIs::Time) => "a time",
+        Some(XIs::Standard) => "standards",
+        Some(XIs::Measure) | None => "a measure",
+    };
+    let named = if x.x_unit.is_empty() {
+        x.x_name.clone()
+    } else {
+        format!("{}, {}", x.x_name, x.x_unit)
+    };
+    let mut card = card
+        .child(fact_said(
+            wb,
+            q,
+            Item::Groups,
+            "X",
+            (!x.x_name.is_empty()).then(|| {
+                (
+                    format!("{named}: {what}"),
+                    "found in the table: the first column".to_string(),
+                )
+            }),
+        ))
+        .child(fact(
+            wb,
+            q,
+            Item::Measured,
+            "Y",
+            words::values_label(m).map(|v| (v, QuickFrom::Told)),
+        ));
+    if counts.series.len() > 1 {
+        card = card.child(fact_said(
+            wb,
+            q,
+            Item::Groups,
+            "Series",
+            Some((
+                if x.series_name.is_empty() {
+                    counts.series.join(", ")
+                } else {
+                    format!("{}: {}", x.series_name, counts.series.join(", "))
+                },
+                "found in the table: the names over the columns".to_string(),
+            )),
+        ));
+    }
+    if x.kind == XyKind::Line {
+        let (row, _) = grid.as_ref().map(xy::row_words).unwrap_or_default();
+        card = card.child(fact(
+            wb,
+            q,
+            Item::OneRow,
+            "One row is",
+            m.one_row_is.as_ref().map(|k| {
+                (
+                    match k.value {
+                        sandhill_proto::OneRowIs::Repeat => "The same one again".to_string(),
+                        _ => format!("A {row}"),
+                    },
+                    k.from,
+                )
+            }),
+        ));
+    } else {
+        card = card.child(fact(
+            wb,
+            q,
+            Item::OneRow,
+            "Each repeat is",
+            x.repeat_is.as_ref().map(|k| {
+                (
+                    xy::repeat_label(k.value, x.kind, &counts.series, &x.series_name),
+                    k.from,
+                )
+            }),
+        ));
+    }
+    if x.kind == XyKind::Standard {
+        card = card
+            .child(fact_said(
+                wb,
+                q,
+                Item::Groups,
+                "Unknowns",
+                Some((
+                    format!(
+                        "{} with no {}: read off",
+                        words::plural(counts.unknowns, "row", "rows"),
+                        x.x_name
+                    ),
+                    "found in the table: no X".to_string(),
+                )),
+            ))
+            .child(fact_said(
+                wb,
+                q,
+                Item::Groups,
+                "Diluted",
+                Some(match x.dilution.filter(|d| *d != 1.0) {
+                    Some(d) => (format!("{} times", words::num(d)), "you said".to_string()),
+                    None => ("Not diluted".to_string(), "Change… sets it".to_string()),
+                }),
+            ));
+    }
+    let curve = xy::curve(m);
+    card.child(fact_said(
+        wb,
+        q,
+        Item::Groups,
+        "Curve",
+        curve.map(|c| {
+            (
+                c.label().to_string(),
+                if x.curve.as_ref().is_some_and(|k| k.from == QuickFrom::Told) {
+                    "you said".to_string()
+                } else {
+                    xy::curve_why(x_is.unwrap_or(XIs::Measure), x.kind).to_string()
+                },
+            )
+        }),
+    ))
+}
+
 /// The choices under a measurements fact.
 fn measure_choices(wb: &Workbench, q: &Quick, table: &QuickCardTable, item: Item) -> View {
     use sandhill_proto::{CompareAs, OneRowIs};
@@ -959,6 +1113,67 @@ fn measure_choices(wb: &Workbench, q: &Quick, table: &QuickCardTable, item: Item
         row
     };
     match item {
+        // X and Y: what each repeat is (a line's one row: below).
+        Item::OneRow
+            if m.xy
+                .as_ref()
+                .is_some_and(|x| x.kind != sandhill_proto::XyKind::Line) =>
+        {
+            use sandhill_proto::{XyKind, XyRepeat};
+            let x = m.xy.as_ref().expect("checked above");
+            let now = crate::quick::measure::xy::repeat_is(m);
+            let series = q
+                .measure
+                .as_ref()
+                .and_then(|(_, ui)| {
+                    ui.grid
+                        .with_untracked(|g| crate::quick::measure::xy::counts(g, m))
+                })
+                .unwrap_or_default()
+                .series;
+            let answers: &[XyRepeat] = if x.kind == XyKind::Standard {
+                &[XyRepeat::Wells, XyRepeat::Separate]
+            } else {
+                &[XyRepeat::Experiment, XyRepeat::Separate, XyRepeat::Wells]
+            };
+            pills(
+                answers
+                    .iter()
+                    .map(|&answer| {
+                        let wb = wb.clone();
+                        (
+                            crate::quick::measure::xy::repeat_label(
+                                answer,
+                                x.kind,
+                                &series,
+                                &x.series_name,
+                            ),
+                            now == Some(answer),
+                            Rc::new(move || wb.measure_xy_repeat(answer)) as Rc<dyn Fn()>,
+                        )
+                    })
+                    .collect(),
+            )
+        }
+        Item::OneRow if m.xy.is_some() => {
+            let now = m.one_row_is.as_ref().map(|k| k.value);
+            pills(
+                [OneRowIs::Sample, OneRowIs::Repeat]
+                    .into_iter()
+                    .map(|answer| {
+                        let wb = wb.clone();
+                        (
+                            match answer {
+                                OneRowIs::Repeat => "The same one again".to_string(),
+                                _ => "A separate one each time".to_string(),
+                            },
+                            now == Some(answer),
+                            Rc::new(move || wb.measure_one_row(answer)) as Rc<dyn Fn()>,
+                        )
+                    })
+                    .collect(),
+            )
+        }
         Item::OneRow if m.two_way.is_some() => {
             use sandhill_proto::RepeatIs;
             let now = crate::quick::measure::two_way::repeat_is(m);

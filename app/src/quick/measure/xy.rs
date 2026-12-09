@@ -693,7 +693,7 @@ pub fn start_is_100(grid: &Grid, facts: &MeasureFacts) -> bool {
 }
 
 /// What a row is, for the words: people when the names say so.
-fn row_words(grid: &Grid) -> (String, String) {
+pub fn row_words(grid: &Grid) -> (String, String) {
     let first = data_rows(grid)
         .first()
         .map(|&r| grid.names[r].trim().to_lowercase())
@@ -705,6 +705,73 @@ fn row_words(grid: &Grid) -> (String, String) {
         ("person".into(), "people".into())
     } else {
         ("sample".into(), "samples".into())
+    }
+}
+
+/// What the card and the header say of an X and Y table: how many X,
+/// the series' names, the repeats, the rows without an X (a standard
+/// curve's samples) and every row.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Counts {
+    pub xs: usize,
+    pub series: Vec<String>,
+    pub reps: usize,
+    pub unknowns: usize,
+    pub rows: usize,
+}
+
+pub fn counts(grid: &Grid, facts: &MeasureFacts) -> Option<Counts> {
+    let x = facts.xy.as_ref()?;
+    let shape = shape(grid, x.picked)?;
+    let xs = x_values(grid, &shape).len();
+    let rows = data_rows(grid).len();
+    Some(Counts {
+        xs,
+        series: shape
+            .series
+            .iter()
+            .filter(|s| !s.name.is_empty())
+            .map(|s| s.name.clone())
+            .collect(),
+        reps: shape.series.iter().map(|s| s.cols.len()).max().unwrap_or(0),
+        unknowns: if shape.kind == XyKind::Standard {
+            rows.saturating_sub(xs)
+        } else {
+            0
+        },
+        rows,
+    })
+}
+
+/// What each repeat is, in the card's words: "One experiment, with both
+/// cell lines in it", "A well of one plate".
+pub fn repeat_label(answer: XyRepeat, kind: XyKind, series: &[String], thing: &str) -> String {
+    match (answer, kind) {
+        (XyRepeat::Wells, XyKind::Standard) => "A well of one plate".into(),
+        (XyRepeat::Separate, XyKind::Standard) => "A separate plate or run".into(),
+        (XyRepeat::Experiment, _) if series.len() > 1 => format!(
+            "One experiment, with {} {} in it",
+            if series.len() == 2 { "both" } else { "every" },
+            if thing.is_empty() {
+                "series".to_string()
+            } else {
+                super::words::lower_plural(thing)
+            }
+        ),
+        (XyRepeat::Experiment, _) => "One experiment".into(),
+        (XyRepeat::Separate, _) => "A separate experiment each time".into(),
+        (XyRepeat::Wells, _) => "Wells of one experiment".into(),
+    }
+}
+
+/// Why the curve was suggested, for the card.
+pub fn curve_why(x_is: XIs, kind: XyKind) -> &'static str {
+    match (kind, x_is) {
+        (XyKind::Standard, _) => "suggested from the standards",
+        (XyKind::Line, _) | (_, XIs::Measure) => "suggested: X is a measure, not a dose or a time",
+        (_, XIs::Dose) => "suggested: X is a dose in tenfold steps",
+        (_, XIs::Time) => "suggested: X is a time",
+        (_, XIs::Standard) => "suggested from the standards",
     }
 }
 

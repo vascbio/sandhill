@@ -29,7 +29,7 @@ const LAYOUTS: [(&str, &str, bool); 5] = [
     (
         "X and Y",
         "A dose, a time or another measure in the first column. For a curve, a line or a correlation.",
-        false,
+        true,
     ),
     (
         "Time to an event",
@@ -44,8 +44,8 @@ const LAYOUTS: [(&str, &str, bool); 5] = [
 ];
 
 /// A layout's card: a small table drawn in lines, its name and what it
-/// holds. Groups side by side is picked; Two things varied lays the grid
-/// out for itself when pressed.
+/// holds. Groups side by side is picked; Two things varied, and X and Y
+/// (phase 3), lay the grid out for themselves when pressed.
 fn layout_card(name: &str, detail: &str, offered: bool, a: &Actions) -> View {
     let on = name == "Groups side by side";
     let p = gp();
@@ -78,6 +78,9 @@ fn layout_card(name: &str, detail: &str, offered: bool, a: &Actions) -> View {
         .child(line(detail.to_string(), p.muted));
     if on {
         card.test_id("measure-layout-groups")
+    } else if offered && name == "X and Y" {
+        let pick = a.xy_layout.clone();
+        card.on_press(move || pick()).test_id("measure-layout-xy")
     } else if offered {
         let pick = a.two_way_layout.clone();
         card.on_press(move || pick())

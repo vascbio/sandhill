@@ -43,6 +43,10 @@ pub fn figure_file(stem: &str) -> String {
 /// the values' or measures' while it keeps New Table…'s own name
 /// ("table-2"); one measure, the values'.
 pub fn figure_name(file: &str, facts: &MeasureFacts) -> String {
+    // X and Y: "Viability by dose", "Standard curve".
+    if facts.xy.is_some() {
+        return super::xy::figure_label(facts);
+    }
     // Two things varied: "Viable cells by cell line and treatment".
     if let Some(t) = &facts.two_way {
         let values = facts

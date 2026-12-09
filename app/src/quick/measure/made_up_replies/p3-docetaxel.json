@@ -1,5 +1,5 @@
 {
-  "sentence": "DU145 needs 13 times PC-3's docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.004): IC50 36 nM against 2.9 nM. DU145 does not reach its bottom, so its IC50 is a guess: see the warning.",
+  "sentence": "DU145 needs 13 times PC-3's docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.004): IC50 36 nM against 2.9 nM. DU145 is still falling at 300 nM, so its bottom and its IC50 are a guess: see the warning.",
   "facts": {
     "can_test": true,
     "why": "",

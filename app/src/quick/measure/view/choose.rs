@@ -304,12 +304,34 @@ pub(super) fn footer(a: &Actions, ui: MeasureUi) -> View {
                     ui.panel.set(Panel::None)
                 })
                 .test_id("measure-choose-cancel"),
-                small_button("Use This Test", Kind::Primary, ready, move || {
-                    if let Some(d) = draft(ui) {
-                        ui.panel.set(Panel::None);
-                        use_test(d);
-                    }
-                })
+                small_button(
+                    // X and Y (`p3-curve-choose`): Use This Curve.
+                    match draft(ui).and_then(|d| d.xy) {
+                        Some(x) if x.curve == Some(sandhill_proto::CurveModel::Line) => {
+                            "Use This Line"
+                        }
+                        Some(_) => "Use This Curve",
+                        None => "Use This Test",
+                    },
+                    Kind::Primary,
+                    ready,
+                    move || {
+                        if let Some(mut d) = draft(ui) {
+                            // What was typed in Change…'s boxes: the value
+                            // the bottom is fixed at, the dilution.
+                            if let Some(x) = d.xy.as_mut() {
+                                x.dilution = ui.dilution.get_untracked();
+                                let at = ui.fix_value.get_untracked();
+                                if !x.bottom.is_empty() && x.bottom != "0" && !at.trim().is_empty()
+                                {
+                                    x.bottom = at.trim().to_string();
+                                }
+                            }
+                            ui.panel.set(Panel::None);
+                            use_test(d);
+                        }
+                    },
+                )
                 .test_id("measure-use-test"),
             ],
         ))

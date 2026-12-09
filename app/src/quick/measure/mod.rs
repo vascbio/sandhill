@@ -119,6 +119,28 @@ pub struct ChooseDraft {
     pub correction: Option<String>,
     /// Two things varied: what is compared (Q1151).
     pub inside: Option<sandhill_proto::Inside>,
+    /// X and Y (phase 3): the curve and its choices.
+    pub xy: Option<XyDraft>,
+}
+
+/// Change… for an X and Y table (`p3-curve-choose`): the curve (none: the
+/// one suggested), how the experiments are put together, the ends fixed
+/// or fitted (a typed value kept as typed), what is compared, a line's
+/// correlation, a standard curve's dilution.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XyDraft {
+    pub curve: Option<sandhill_proto::CurveModel>,
+    /// `each` or `one`.
+    pub combine: String,
+    /// Empty: fitted; else the value the bottom (top) is fixed at.
+    pub bottom: String,
+    pub top: String,
+    /// `ic50`, `all` or `none`.
+    pub compare: String,
+    /// `pearson` or `spearman`.
+    pub correlation: String,
+    /// A standard curve's samples' dilution, as typed.
+    pub dilution: String,
 }
 
 /// Options… as changed so far, and the options before (Cancel).
@@ -210,6 +232,10 @@ pub struct MeasureUi {
     pub synced: Signal<Grid>,
     /// Options… changed: only the last change draws again.
     pub redraws: Signal<u64>,
+    /// X and Y's Change…: the value an end is fixed at, and a standard
+    /// curve's dilution, as typed.
+    pub fix_value: Signal<String>,
+    pub dilution: Signal<String>,
 }
 
 impl MeasureUi {
@@ -239,6 +265,8 @@ impl MeasureUi {
             text_size: signal(String::new()),
             axis_from: signal(String::new()),
             axis_to: signal(String::new()),
+            fix_value: signal(String::new()),
+            dilution: signal(String::new()),
             names_made: signal(0),
             renaming: signal(false),
             new_name: signal(String::new()),

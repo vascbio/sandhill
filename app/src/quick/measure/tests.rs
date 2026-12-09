@@ -509,6 +509,7 @@ fn change_offers_the_tests_that_fit_and_says_why_others_do_not() {
         pairs: Vec::new(),
         correction: None,
         inside: None,
+        xy: None,
     });
     s.outcome = Some(outcome);
     let texts = texts(s);
@@ -1237,6 +1238,7 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
         pairs: Vec::new(),
         correction: None,
         inside: None,
+        xy: None,
     });
     s.outcome = Some(outcome);
     has(
@@ -1361,4 +1363,200 @@ fn wells_and_a_gap_show_their_results_as_the_engine_gave_them() {
             .any(|t| t.starts_with("a mixed model with each experiment")),
         "{gap:?}"
     );
+}
+
+// ---- Phase 3: X and Y ---------------------------------------------------------------
+
+/// A phase 3 drawing's table, answered as drawn, and its result as the
+/// engine gave it on the same table.
+fn xy_answered(text: &str, reply: sandhill_proto::QuickResult, values: (&str, &str)) -> Drawn {
+    use sandhill_proto::XyRepeat;
+    let (grid, mut f) = pasted(text);
+    // Two measures of the same rows are X and Y when picked (`p3-line`).
+    if f.xy.is_none() {
+        f.xy = Some(super::xy::picked());
+        spec::follow(&mut f, &Grid::new(3, 5), &grid);
+    }
+    let x = f.xy.as_mut().expect("read as X and Y");
+    match x.kind {
+        sandhill_proto::XyKind::Line => f.one_row_is = Some(Known::told(OneRowIs::Sample)),
+        sandhill_proto::XyKind::Standard => {
+            x.repeat_is = Some(Known::told(XyRepeat::Wells));
+            x.dilution = Some(2.0);
+        }
+        sandhill_proto::XyKind::Curve => x.repeat_is = Some(Known::told(XyRepeat::Experiment)),
+    }
+    f.values_name = Some(Known::told(values.0.into()));
+    f.unit = (!values.1.is_empty()).then(|| values.1.to_string());
+    let spec = spec::compare_spec("tables/xy.tsv", &f, &grid, "0.1.0").expect("nothing waits");
+    let outcome = Outcome::from_reply(spec, 1, &reply).unwrap();
+    let mut s = Drawn::new(data(f), grid);
+    s.outcome = Some(outcome);
+    s
+}
+
+#[test]
+fn an_x_and_y_table_reads_its_layout_and_asks_what_each_repeat_is() {
+    let (grid, f) = pasted(super::made_up::DOCETAXEL);
+    assert!(f.xy.is_some(), "{f:?}");
+    let texts = texts(Drawn::new(data(f), grid));
+    for want in [
+        "Your numbers",
+        "X and Y",
+        "48 numbers: 8 doses in the first column, then 2 cell lines, each with 3 repeats side by side. A column of Y alone, with no repeats, is one series.",
+        "What is each repeat?",
+        "One experiment, with both cell lines in it",
+        "Exp 1 to Exp 3 say which: a curve is fitted to each experiment, then the 3 put together, so n is 3. The cell lines are compared inside each experiment.",
+        "A separate experiment each time, nothing shared",
+        "Wells of one experiment",
+        "Sandhill guesses the first because the repeats are named Exp 1 to Exp 3 under both cell lines.",
+        "What each repeat is decides what n is and how the series are compared, and only you know it. Answer it under the table.",
+        "X goes up in tenfold steps (0.1 to 300 nM): a dose, drawn on a tenfold axis. Dose and response, four numbers is the curve suggested; Change… has the others.",
+        "Waiting for one answer: what each repeat is.",
+        "Fit a Curve",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn two_curves_show_their_numbers_their_comparison_and_the_guess() {
+    use super::made_up as m;
+    let texts = texts(xy_answered(
+        m::DOCETAXEL,
+        m::docetaxel_reply(),
+        ("Viability", "% of untreated"),
+    ));
+    for want in [
+        "Fit a curve",
+        "A curve for each cell line in each experiment, then each cell line's three put together; the cell lines compared inside each experiment. One column is one experiment, so n is 3.",
+        "DU145 needs 13 times PC-3’s docetaxel for half its effect (95% interval 6.4 to 25, 3 experiments, p = 0.004): IC50 36 nM against 2.9 nM. DU145 is still falling at 300 nM, so its bottom and its IC50 are a guess: see the warning.",
+        "Dose and response, four numbers",
+        "Viability by dose",
+        "2.9 nM",
+        "36 nM",
+        "13.2% (a guess)",
+        "DU145 against PC-3",
+        "p (paired, 3 experiments)",
+        "13 times",
+        "6.4 to 25",
+        "1 warning",
+        "PC-3’s curve is flat at both ends inside your doses, so its top and bottom are measured, not guessed.",
+        "2 cell lines, 3 curves each. 1 warning: DU145’s bottom is not reached.",
+    ] {
+        has(&texts, want);
+    }
+    assert!(
+        texts.iter().any(|t| t.starts_with(
+            "DU145 is still falling at 300 nM, your highest dose: its bottom is a guess"
+        )),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
+    use super::made_up as m;
+    let line = texts(xy_answered(m::HBA1C, m::hba1c_reply(), ("HbA1c", "%")));
+    for want in [
+        "Fit a line",
+        "24 people, one row each: how HbA1c goes with mean glucose. A straight line says how much one changes with the other; the correlation says how closely they go together.",
+        "0.64 points per mmol/L",
+        "0.57 to 0.70",
+        "Pearson’s r",
+        "how close the dots lie to a line; p < 0.0001",
+        "No one row moves the line: left out in turn, the slope stays between 0.61 and 0.65.",
+        "A line and a correlation, 24 people.",
+    ] {
+        has(&line, want);
+    }
+    // A line has no curve's numbers.
+    lacks(&line, "Top");
+
+    let elisa = texts(xy_answered(
+        m::IL6_ELISA,
+        m::il6_elisa_reply(),
+        ("Absorbance at 450 nm", ""),
+    ));
+    for want in [
+        "Read off a standard curve",
+        "6 of the 8 samples are inside the standards and read off the curve. Patient 3 is below the lowest standard (under 6.25 pg/mL in the sample). Patient 7 is above the highest: dilute it more and run it again.",
+        "Standard curve, four numbers",
+        "In the sample (× 2)",
+        "below 3.125",
+        "under 6.25",
+        "over 800: dilute more",
+        "Patient 3 is below the lowest standard: under 3.125 pg/mL on the plate, 6.25 in the sample. It is said as that, never as 0.",
+        "Each standard read back from the curve is 95 to 113% of what it is: inside 80 to 120% (75 to 125% at the lowest).",
+        "8 samples, 6 read off. 2 warnings: samples outside the standards.",
+    ] {
+        has(&elisa, want);
+    }
+    lacks(&elisa, "Top");
+
+    let myc = texts(xy_answered(
+        m::MYC_ACTD,
+        m::myc_actd_reply(),
+        ("MYC mRNA", "% of time 0"),
+    ));
+    for want in [
+        "A decay to a plateau for each experiment, then the three put together. One column is one experiment, so n is 3.",
+        "MYC mRNA halves every 22 min (95% interval 20 to 25, 3 experiments), falling to a floor of 6.1%.",
+        "Decay to a plateau",
+        "Half-life",
+        "22 min",
+        "Floor",
+        "6.1%",
+        "Start",
+        "100%",
+        "3 curves, one for each experiment, and their half-life together.",
+    ] {
+        has(&myc, want);
+    }
+}
+
+#[test]
+fn change_offers_the_curves_that_fit_and_says_why_others_do_not() {
+    use super::made_up as m;
+    let mut s = xy_answered(
+        m::DOCETAXEL,
+        m::docetaxel_reply(),
+        ("Viability", "% of untreated"),
+    );
+    let spec = s.outcome.as_ref().unwrap().spec.clone();
+    s.panel = Panel::Choose(ChooseDraft {
+        compare: spec.compare,
+        compare_as: spec.compare_as,
+        test: spec.test,
+        pairs: spec.pairs.clone(),
+        correction: spec.correction.clone(),
+        inside: spec.inside,
+        xy: Some(super::XyDraft {
+            combine: "each".into(),
+            compare: "ic50".into(),
+            ..Default::default()
+        }),
+    });
+    let texts = texts(s);
+    for want in [
+        "Fit a curve: the curve",
+        "Each experiment, then put together",
+        "One curve through every value",
+        "Fitted",
+        "Fixed at 0",
+        "Fixed at…",
+        "The IC50s",
+        "Every number",
+        "Dose and response, four numbers",
+        "Suggested",
+        "Other curves that fit",
+        "Dose and response, three numbers (slope fixed at 1)",
+        "Dose and response, five numbers (one side steeper than the other)",
+        "Curves that do not fit, and why",
+        "A standard curve, with unknowns read off",
+        "Nothing changes until you choose.",
+        "Use This Curve",
+    ] {
+        has(&texts, want);
+    }
 }

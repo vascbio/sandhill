@@ -23,7 +23,7 @@
       {
         "kind": "below",
         "level": "warn",
-        "text": "Patient 3 is below the lowest standard: under 3.12 pg/mL on the plate, 6.25 in the sample. It is said as that, never as 0."
+        "text": "Patient 3 is below the lowest standard: under 3.125 pg/mL on the plate, 6.25 in the sample. It is said as that, never as 0."
       },
       {
         "kind": "standards",

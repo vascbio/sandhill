@@ -19,6 +19,7 @@ mod new_table;
 mod options;
 mod several;
 mod two_way;
+mod xy;
 
 use std::rc::Rc;
 
@@ -51,6 +52,9 @@ pub struct Actions {
     pub each_repeat: Rc<dyn Fn(sandhill_proto::RepeatIs)>,
     /// New Table…'s Two things varied, picked on an empty table.
     pub two_way_layout: Act,
+    /// X and Y (phase 3): the layout picked, and what each repeat is.
+    pub xy_layout: Act,
+    pub xy_repeat: Rc<dyn Fn(sandhill_proto::XyRepeat)>,
     /// Compare Groups.
     pub compare: Act,
     /// Leave Out…'s cell and reason.
@@ -91,6 +95,8 @@ impl Actions {
             one_row: Rc::new(|_| {}),
             each_repeat: Rc::new(|_| {}),
             two_way_layout: nothing.clone(),
+            xy_layout: nothing.clone(),
+            xy_repeat: Rc::new(|_| {}),
             compare: nothing.clone(),
             leave_out: Rc::new(|_, _| {}),
             put_back: Rc::new(|_, _, _| {}),
@@ -355,8 +361,12 @@ pub fn page(d: PageData, a: Actions, ui: MeasureUi) -> View {
 fn body(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let several = d.facts.several.is_some();
     let two = d.facts.two_way.is_some();
+    let xy = d.facts.xy.is_some();
     match l {
         Layout::New => new_table::body(d, a, ui),
+        Layout::Numbers if xy => xy::numbers_body(d, a, ui),
+        Layout::Result if xy => xy::result_body(d, a, ui),
+        Layout::Choose if xy => xy::choose_body(d, a, ui),
         Layout::Numbers if several => several::numbers_body(d, a, ui),
         Layout::Result if several => several::result_body(d, a, ui),
         Layout::Numbers if two => two_way::numbers_body(d, a, ui),
@@ -1002,13 +1012,22 @@ fn busy_line(s: String) -> View {
 }
 
 /// Opens Change… on the card's choices.
-fn open_choose(ui: MeasureUi) {
+pub(crate) fn open_choose(ui: MeasureUi) {
     let Some(spec) = ui
         .outcome
         .with_untracked(|o| o.as_ref().map(|o| o.spec.clone()))
     else {
         return;
     };
+    let xy = xy::draft_of(&spec);
+    if let Some(x) = &xy {
+        ui.dilution.set(x.dilution.clone());
+        ui.fix_value.set(if x.bottom == "0" {
+            String::new()
+        } else {
+            x.bottom.clone()
+        });
+    }
     ui.panel.set(Panel::Choose(ChooseDraft {
         compare: spec.compare,
         compare_as: spec.compare_as,
@@ -1016,6 +1035,7 @@ fn open_choose(ui: MeasureUi) {
         pairs: spec.pairs.clone(),
         correction: spec.correction.clone(),
         inside: spec.inside,
+        xy,
     }));
 }
 
@@ -1122,10 +1142,17 @@ fn result_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
 
 fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let p = gp();
+    // X and Y (phase 3): Fit a Curve, Fit a Line, Read Off.
+    let verb = match d.facts.xy.as_ref().map(|x| x.kind) {
+        Some(sandhill_proto::XyKind::Curve) => "Fit a Curve",
+        Some(sandhill_proto::XyKind::Line) => "Fit a Line",
+        Some(sandhill_proto::XyKind::Standard) => "Read Off",
+        None => "Compare Groups",
+    };
     let compare_button = |on: bool, primary: bool| {
         let compare = a.compare.clone();
         small_button(
-            "Compare Groups",
+            verb,
             if primary { Kind::Primary } else { Kind::Plain },
             on,
             move || compare(),
@@ -1167,7 +1194,11 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     if ui.running.get() {
         return footer_bar(
             Some((SPINNER, p.busy)),
-            "Comparing the groups…".into(),
+            if d.facts.xy.is_some() {
+                "Fitting…".into()
+            } else {
+                "Comparing the groups…".into()
+            },
             vec![compare_button(false, false)],
         );
     }
@@ -1224,7 +1255,11 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         }
         return footer_bar(
             Some(("step.done", p.ok)),
-            "Ready to compare the groups.".into(),
+            if d.facts.xy.is_some() {
+                "Ready to fit.".into()
+            } else {
+                "Ready to compare the groups.".into()
+            },
             vec![compare_button(true, true)],
         );
     };
@@ -1255,7 +1290,8 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .into_iter()
         .map(|(kind, _, short)| (kind, short))
         .collect();
-    let mark = if warnings.is_empty() {
+    let xy_warned = d.facts.xy.is_some() && outcome.result.checks.iter().any(|c| c.level == "warn");
+    let mark = if warnings.is_empty() && !xy_warned {
         ("step.done", p.ok)
     } else {
         ("warning", p.warn)
@@ -1273,7 +1309,15 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             }),
         );
     }
-    let said = if let Some(t) = d.facts.two_way.as_ref() {
+    let said = if d.facts.xy.is_some() {
+        let thing = d
+            .facts
+            .xy
+            .as_ref()
+            .map(|x| x.series_name.clone())
+            .unwrap_or_default();
+        xy::result_footer(&outcome, &thing)
+    } else if let Some(t) = d.facts.two_way.as_ref() {
         let base = two_way::result_footer(&outcome, t);
         if warnings.is_empty() {
             base

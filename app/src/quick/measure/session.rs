@@ -279,6 +279,11 @@ impl Workbench {
                 Rc::new(move |answer| wb.measure_each_repeat(answer))
             },
             two_way_layout: w(Workbench::measure_two_way_layout),
+            xy_layout: w(Workbench::measure_xy_layout),
+            xy_repeat: {
+                let wb = self.clone();
+                Rc::new(move |answer| wb.measure_xy_repeat(answer))
+            },
             compare: w(|wb| wb.measure_run(false, None)),
             leave_out: Rc::new(move |pos, reason| leave.measure_leave_out(pos, reason)),
             put_back: Rc::new(move |row, group, measure| {
@@ -646,6 +651,53 @@ impl Workbench {
         self.measure_settled(false);
     }
 
+    /// X and Y: what each repeat (or well) is, answered (or the guess
+    /// confirmed).
+    pub fn measure_xy_repeat(&self, answer: sandhill_proto::XyRepeat) {
+        self.measure_edit(|m| {
+            if let Some(x) = m.xy.as_mut() {
+                x.repeat_is = Some(Known::told(answer));
+            }
+        });
+        self.measure_settled(false);
+    }
+
+    /// A standard curve's samples' dilution (Change…'s Diluted).
+    pub fn measure_xy_dilution(&self, times: f64) {
+        self.measure_edit(|m| {
+            if let Some(x) = m.xy.as_mut() {
+                x.dilution = (times > 0.0 && times != 1.0).then_some(times);
+            }
+        });
+        self.measure_settled(false);
+    }
+
+    /// X and Y picked (New Table… or the layout cards, `p3-xy-table`): an
+    /// empty table gets X's column and three repeats to type into; a
+    /// table with numbers is read as X and Y, its first column X.
+    pub fn measure_xy_layout(&self) {
+        let Some((_, ui)) = self.measure_ui() else {
+            return;
+        };
+        if ui.grid.with_untracked(Grid::no_values) {
+            ui.grid.update(|g| {
+                let mut start = Grid::new(4, 6);
+                start.names_head = String::new();
+                start.groups = ["Dose", "Exp 1", "Exp 2", "Exp 3"]
+                    .map(String::from)
+                    .to_vec();
+                start.active = super::grid::Pos::new(1, 1);
+                *g = start;
+            });
+        }
+        self.measure_edit(|m| {
+            m.two_way = None;
+            m.several = None;
+            m.xy = Some(super::xy::picked());
+        });
+        self.measure_changed();
+    }
+
     /// New Table…'s Two things varied, picked on an empty table
     /// (`p2-two-way-table`): two column levels of three repeats each, the
     /// repeats' names in the first row, two rows to type into.
@@ -978,10 +1030,17 @@ impl Workbench {
             .strip_prefix("data:image/png;base64,")
             .unwrap_or(&url)
             .to_string();
+        // X and Y's figures say what was done (phase 3).
+        let what = match spec.xy.as_ref().map(|x| x.kind) {
+            Some(sandhill_proto::XyKind::Curve) => "Fit a curve",
+            Some(sandhill_proto::XyKind::Line) => "Fit a line",
+            Some(sandhill_proto::XyKind::Standard) => "Read off a standard curve",
+            None => "Compare groups",
+        };
         let title = if figure.label.is_empty() {
-            "Compare groups".to_string()
+            what.to_string()
         } else {
-            format!("{} · Compare groups", figure.label)
+            format!("{} · {what}", figure.label)
         };
         self.plot_window.open_compare_png(
             self,
@@ -1051,6 +1110,20 @@ impl Workbench {
             m.correction = draft.correction.clone();
             if let (Some(inside), Some(t)) = (draft.inside, m.two_way.as_mut()) {
                 t.inside = inside;
+            }
+            // X and Y (phase 3): the curve and its choices (Q1174–Q1177).
+            if let (Some(d), Some(x)) = (draft.xy.as_ref(), m.xy.as_mut()) {
+                if let Some(curve) = d.curve {
+                    x.curve = Some(Known::told(curve));
+                }
+                let number = |s: &str| s.trim().replace(',', ".").parse::<f64>().ok();
+                x.fix_bottom = number(&d.bottom);
+                x.fix_top = number(&d.top);
+                x.combine = (d.combine == "one").then(|| "one".to_string());
+                x.compare =
+                    (!d.compare.is_empty() && d.compare != "ic50").then(|| d.compare.clone());
+                x.correlation = (d.correlation == "spearman").then(|| "spearman".to_string());
+                x.dilution = number(&d.dilution).filter(|v| *v > 0.0);
             }
         });
         self.measure_run(false, None);

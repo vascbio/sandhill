@@ -45,6 +45,12 @@
 //!   the drawings' PSA table pasted into a new table and its result shown
 //!   as R returns it (made up: `quick::measure::made_up`; no figure).
 //!   `quick measure-result-phase2 two-way|wells|gap`: phase 2's drawings;
+//!   `quick measure-result-phase3 docetaxel|enza|hba1c|elisa|myc [PNG]`:
+//!   phase 3's, answered as drawn, with the engine's own reply on them
+//!   and, given, its figure drawn from the same table;
+//!   `quick measure-xy-table`: the docetaxel table pasted and waiting for
+//!   what each repeat is; `quick measure-xy-choose`: Change… on the shown
+//!   curve;
 //!   `quick measure-from-guide`: the shown table as if a Guide's Explore
 //!   This Table opened it.
 //!
@@ -332,6 +338,7 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                     pairs,
                     correction: spec.correction.clone(),
                     inside: None,
+                    xy: None,
                 })
             };
             let panel = match (cmd, rest) {
@@ -402,6 +409,61 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             wb.measure_set_values(values.0.into(), values.1.into());
             wb.measure_set_compare_as(CompareAs::Ratios);
             wb.measure_show_reply(&reply)?;
+            Ok(String::new())
+        }
+        // Phase 3's drawings (X and Y), pasted into a new table, answered
+        // as drawn, with the engine's own reply on them; `rest` may add
+        // the path of the figure the engine drew from the same table.
+        "measure-result-phase3" | "measure-xy-table" => {
+            use crate::quick::measure::made_up as m;
+            use sandhill_proto::{OneRowIs, XyRepeat};
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let (which, png) = rest.split_once(' ').unwrap_or((rest, ""));
+            let which = if cmd == "measure-xy-table" { "docetaxel" } else { which };
+            let (text, reply, values) = match which {
+                "docetaxel" => (m::DOCETAXEL, m::docetaxel_reply(), ("Viability", "% of untreated")),
+                "enza" => (m::ENZA_DOSE, m::enza_dose_reply(), ("Viability", "% of vehicle")),
+                "hba1c" => (m::HBA1C, m::hba1c_reply(), ("HbA1c", "%")),
+                "elisa" => (m::IL6_ELISA, m::il6_elisa_reply(), ("Absorbance at 450 nm", "")),
+                "myc" => (m::MYC_ACTD, m::myc_actd_reply(), ("MYC mRNA", "% of time 0")),
+                _ => return Err("docetaxel, enza, hba1c, elisa or myc".into()),
+            };
+            ui.grid.update(|g| {
+                g.paste(text);
+            });
+            wb.measure_changed();
+            wb.measure_set_values(values.0.into(), values.1.into());
+            if cmd == "measure-xy-table" {
+                return Ok(String::new());
+            }
+            match which {
+                "hba1c" => {
+                    // Two measures of the same rows: X and Y when picked.
+                    wb.measure_xy_layout();
+                    wb.measure_one_row(OneRowIs::Sample);
+                }
+                "elisa" => {
+                    wb.measure_xy_repeat(XyRepeat::Wells);
+                    wb.measure_xy_dilution(2.0);
+                }
+                _ => wb.measure_xy_repeat(XyRepeat::Experiment),
+            }
+            wb.measure_show_reply(&reply)?;
+            if !png.is_empty() {
+                use base64::Engine as _;
+                let bytes = std::fs::read(png).map_err(|e| format!("{png}: {e}"))?;
+                let url = format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                );
+                ui.figure.set(Some(url));
+            }
+            Ok(String::new())
+        }
+        "measure-xy-choose" => {
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            ui.names_made.update(|n| *n += 1);
+            crate::quick::measure::view::open_choose(ui);
             Ok(String::new())
         }
         // The shown table as if a Guide's Explore This Table opened it

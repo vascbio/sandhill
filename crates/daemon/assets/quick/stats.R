@@ -1844,7 +1844,7 @@ sandhill_xy <- local({
         paste(l$loo_undefined, collapse = ", "))) else if (length(l$moves)) check("one", "warn", sprintf(
         "%s alone moves the line: left out, the slope leaves its 95%% interval. Check %s's values.", paste(l$moves, collapse = ", "),
         if (length(l$moves) == 1L) "its" else "their")) else check("one", "ok", sprintf(
-        "No one row moves the line: left out in turn, the slope stays between %s and %s.", num(l$loo_low), num(l$loo_high))))
+        "No one row moves the line: left out in turn, the slope stays between %s and %s.", sig2(l$loo_low), sig2(l$loo_high))))
       checks <- rbind(checks, if (spearman) check("spearman", "ok", sprintf(
         "Spearman's ρ uses only the ranks: a few values far from the rest weigh no more than the others. Pearson's r here is %.2f.", l$r))
         else check("spearman", "ok", sprintf(
@@ -1908,16 +1908,16 @@ sandhill_xy <- local({
       xu <- per_unit(x_unit)
       sentence <- paste0(sprintf("%d of the %d samples %s inside the standards and read off the curve.", inside, nrow(unk), if (inside == 1L) "is" else "are"),
         if (length(lo_rows)) sprintf(" %s %s below the lowest standard (under %s%s in the sample).", paste(lo_rows, collapse = ", "),
-                                     if (length(lo_rows) == 1L) "is" else "are", num(lowest * dil), xu) else "",
+                                     if (length(lo_rows) == 1L) "is" else "are", num(lowest * dil, 6L), xu) else "",
         if (length(hi_rows)) sprintf(" %s %s above the highest: dilute %s more and run %s again.", paste(hi_rows, collapse = ", "),
                                      if (length(hi_rows) == 1L) "is" else "are", if (length(hi_rows) == 1L) "it" else "them",
                                      if (length(hi_rows) == 1L) "it" else "them") else "")
       for (r in hi_rows) checks <- rbind(checks, check("above", "warn", sprintf(
         "%s is above the highest standard (%s against %s at %s%s): its value is not read off. Dilute it more and run it again.",
-        r, sprintf("%.3f", unk$mean[unk$row == r]), sprintf("%.3f", y_high), num(highest), xu)))
+        r, sprintf("%.3f", unk$mean[unk$row == r]), sprintf("%.3f", y_high), num(highest, 6L), xu)))
       for (r in lo_rows) checks <- rbind(checks, check("below", "warn", sprintf(
         "%s is below the lowest standard: under %s%s on the plate, %s in the sample. It is said as that, never as 0.",
-        r, num(lowest), xu, num(lowest * dil))))
+        r, num(lowest, 6L), xu, num(lowest * dil, 6L))))
       checks <- rbind(checks, if (nrow(off)) check("standards", "warn", sprintf(
         "%s read back from the curve %s outside 80 to 120%% of what %s (75 to 125%% at the lowest): %s. The curve may not fit there.",
         plural(nrow(off), "standard", "standards"), if (nrow(off) == 1L) "is" else "are", if (nrow(off) == 1L) "it is" else "they are",
@@ -1980,7 +1980,7 @@ sandhill_xy <- local({
     params <- do.call(rbind, lapply(names(per), function(nm) cbind(series = nm, per[[nm]]$params, stringsAsFactors = FALSE)))
     cmp <- compare_series(per, xy, model)
     dose <- model %in% c("dose4", "dose3", "dose5")
-    guesses <- character()
+    guesses <- character(); guess_said <- character()
     if (dose) for (nm in names(per)) {
       r <- reached(per[[nm]]$curve, u$x[u$series == nm])
       falling <- per[[nm]]$curve$slope > 0
@@ -1991,11 +1991,15 @@ sandhill_xy <- local({
         if (r[[e[2L]]] < 0.9) {
           prow <- params[params$series == nm & params$parameter == e[1L], ]
           verb <- if (e[1L] == "bottom") (if (falling) "falling" else "rising") else (if (falling) "falling" else "rising")
+          at <- num(if (e[2L] == "high_end") max(u$x[u$series == nm]) else min(u$x[u$series == nm][u$x[u$series == nm] > 0]))
           checks <- rbind(checks, check("end", "warn", sprintf(
             "%s is still %s at %s%s, your %s dose: its %s is a guess (%s to %s%s), and so is its IC50. %s", nm, verb,
-            num(if (e[2L] == "high_end") max(u$x[u$series == nm]) else min(u$x[u$series == nm][u$x[u$series == nm] > 0])), per_unit(x_unit), e[3L], e[1L],
+            at, per_unit(x_unit), e[3L], e[1L],
             sig2(prow$low), sig2(prow$high), unit_after(y_unit), e[5L])))
           guesses <- c(guesses, nm)
+          # The sentence's words, as drawn: "DU145 is still falling at
+          # 300 nM, so its bottom and its IC50 are a guess".
+          guess_said <- c(guess_said, sprintf("%s is still %s at %s%s, so its %s and its IC50 are a guess", nm, verb, at, per_unit(x_unit), e[1L]))
         }
       }
     }
@@ -2032,9 +2036,8 @@ sandhill_xy <- local({
       paste0(sprintf("%s needs %s times %s's %s for half its effect (95%% interval %s to %s, %d experiments, %s): IC50 %s%s against %s%s.",
         c1$series, sig2(c1$ratio), c1$against, lower_first(x_name), sig2(c1$low), sig2(c1$high), c1$n, pword(c1$p),
         sig2(b$estimate), xu, sig2(a$estimate), xu),
-        if (length(guesses)) sprintf(" %s %s not reach %s bottom, so %s IC50 is a guess: see the warning.", paste(guesses, collapse = " and "),
-                                     if (length(guesses) == 1L) "does" else "do", if (length(guesses) == 1L) "its" else "their",
-                                     if (length(guesses) == 1L) "its" else "their") else "")
+        if (length(guess_said)) sprintf(" %s: see the %s.", paste(unique(guess_said), collapse = "; "),
+                                        if (length(guess_said) == 1L) "warning" else "warnings") else "")
     } else if (dose) {
       nm <- names(per)[1L]
       ic <- pv(nm, "ic50"); tp <- pv(nm, "top"); bt <- pv(nm, "bottom")

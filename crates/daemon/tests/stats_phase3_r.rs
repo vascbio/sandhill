@@ -162,10 +162,10 @@ tt <- t.test(du, pc, paired = TRUE)
 c1 <- r$xy$comparisons[1L, ]
 stopifnot(c1$series == "DU145", c1$against == "PC-3", isTRUE(c1$paired), abs(log10(c1$ratio) - unname(tt$estimate)) < 1e-6,
           abs(c1$p - tt$p.value) < 1e-9, abs(log10(c1$low) - tt$conf.int[1L]) < 1e-6)
-# DU145 does not reach its bottom by 300 nM: a guess, said, never fixed.
+# DU145 is still falling at 300 nM: its bottom a guess, said, never fixed.
 stopifnot(identical(as.character(r$xy$guesses), "DU145"), any(grepl("DU145 is still falling at 300 nM, your highest dose: its bottom is a guess",
           r$checks$text, fixed = TRUE)), any(grepl("PC-3's curve is flat at both ends", r$checks$text, fixed = TRUE)))
-stopifnot(startsWith(r$sentence, "DU145 needs"), grepl("is a guess: see the warning", r$sentence, fixed = TRUE))
+stopifnot(startsWith(r$sentence, "DU145 needs"), grepl("DU145 is still falling at 300 nM, so its bottom and its IC50 are a guess: see the warning.", r$sentence, fixed = TRUE))
 # Fixed at 0 when asked: the bottom is no longer a guess.
 s$xy$fix_bottom <- 0
 r0 <- sandhill_compare$run(s)
