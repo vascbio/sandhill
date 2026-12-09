@@ -2654,8 +2654,9 @@ noise, or it is under a tenth of the same band in its strongest lane.
   - a clear band, faint but there, or nothing;
   - induced WT OspF strips the phosphate, so its lane is empty on the
     EGF-treated pERK and p38 blots;
-  - the untreated pJNK blot holds no band at all, so it has nothing to
-    click and was left out.
+  - the untreated pJNK blot holds no band at all. It was clicked where
+    JNK's upper band sits by the ladder: row 343 on the anisomycin blot,
+    and the two ladders match band for band, so row 366.
 - On **Starost's** blots, the lanes were sorted by treatment:
   - starved (no EGF) for the phospho proteins;
   - wortmannin for pAKT;
@@ -2666,10 +2667,12 @@ noise, or it is under a tenth of the same band in its strongest lane.
 | Radziwon: a clear band | 19 | 0 | 0 | 0 |
 | Radziwon: faint but there | 3 | 1 | 3 | 3 |
 | Radziwon: nothing | 8 | 7 | 8 | 8 |
-| Starost: starved, phospho | 6 | 0 | 4 (5 around the box) | 4 (5) |
+| Radziwon: nothing on the whole blot (untreated pJNK) | 6 | 3 | 2 (3 around the box) | 3 |
+| Starost: starved, pEGFR | 3 | 0 | 3 | 3 |
+| Starost: starved, pAKT | 3 | 0 | 1 (2 around the box) | 1 (2) |
 | Starost: wortmannin, pAKT | 18 | 0 | 17 | 17 |
 | Starost: every other lane | 158 | 0 | 1 | 1 |
-| Lewis (phase 3): zero-hour c-Myc | 8 | 6 | 8 | 8 |
+| Lewis: zero-hour c-Myc | 8 | 6 (phase 0's measurer) | 8 (phase 3) | 8 (phase 3) |
 
 - **"Under a tenth" never marked a clear band.** The one Starost lane it
   marked among the rest (13 April, pAKT, EGF with siMYO18A) is at 0.088
@@ -2685,8 +2688,15 @@ noise, or it is under a tenth of the same band in its strongest lane.
     But it falls on numbers that a paper's statistics use.
 - **"Under the noise" marks only what isn't there,** but on
   chemiluminescence it misses: 0 of Starost's 24 starved and wortmannin
-  lanes, 6 of Lewis's 8. On Radziwon's fluorescent blots it found 7 of
-  the 8 empty lanes.
+  lanes, and 6 of Lewis's 8 in phase 0. On Radziwon's fluorescent blots
+  it found 7 of the 8 empty lanes.
+- **Beside a band, the tenth half alone gave every mark:** on every lane
+  of Radziwon, Starost and Lewis that shares a blot with a band, "either"
+  equals "under a tenth". The noise half's own job is a blot with no band
+  anywhere, where a tenth of the strongest lane is a tenth of noise. On
+  Radziwon's untreated pJNK blot it marked 3 of the 6 lanes. The other 3
+  stand 5 to 8 times their noise at JNK's row: maybe a trace of basal
+  pJNK that the eye doesn't see, maybe not.
 
 ### Also found
 
@@ -2702,8 +2712,9 @@ noise, or it is under a tenth of the same band in its strongest lane.
   the folder: `starost_lanes_are_told_against_the_authors_sheet` (told,
   not asserted, as Kerwin's; asserted: 13 lanes and 13 bands on every
   blot) and `radziwon_faint_marks_are_told_against_what_a_person_sees`
-  (asserted: no clear band marked, every empty lane marked). Both use the
-  test's own picture Python, and the sheet is read in Rust.
+  (asserted: no clear band marked, every empty lane beside a band
+  marked; the blank pJNK blot is told only). Both use the test's own
+  picture Python, and the sheet is read in Rust.
 
 ### Questions from the hand-downloaded gates
 
@@ -2711,11 +2722,13 @@ On one page for Juanjose, in Chinese:
 [`gates-questions-page.html`](ui/western-qpcr/gates-questions-page.html).
 
 1. (Q1140) The faint mark: keep both halves and end the trial (it
-   marked all 19 empty lanes of Radziwon, Lewis and Starost, and no
-   clear band); or two words, "faint" (under the
-   noise) and "weak" (under a tenth), though the tenth half also catches
-   empty lanes the noise half misses; or the noise half only, which
-   missed all of Starost's. Recommended: keep both, end the trial.
+   marked all 19 empty lanes beside a band, of Radziwon, Lewis and
+   Starost, and no clear band; the noise half is kept for a blot with
+   no band at all, where it marked 3 of 6); or two words, "faint" (under
+   the noise) and "weak" (under a tenth), though the tenth half also
+   catches empty lanes the noise half misses; or the noise half only,
+   which missed all of Starost's. Recommended: keep both, end the
+   trial.
 2. (Q1141) Broad bands such as EGFR: keep the dip-to-dip box and add a
    "whole band" choice in Bands that widens every lane's box at once; or
    make the whole band the default; or leave it to the hand fix, lane by

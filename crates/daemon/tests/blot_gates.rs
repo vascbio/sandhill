@@ -442,11 +442,12 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
         }
     }
 
-    // The trial faint mark by what each lane held: no EGF (the phospho
-    // proteins), wortmannin (pAKT), and the rest.
+    // The trial faint mark by what each lane held: no EGF (pEGFR almost
+    // nothing; pAKT a small basal band), wortmannin (pAKT), and the rest.
     for background in ["profile", "box"] {
         let mut tally: Vec<(&str, [usize; 4])> = vec![
-            ("starved, a phospho protein", [0; 4]),
+            ("starved, pEGFR", [0; 4]),
+            ("starved, pAKT", [0; 4]),
             ("wortmannin, pAKT", [0; 4]),
             ("every other lane", [0; 4]),
         ];
@@ -463,12 +464,11 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
             let (noise, tenth) = (lanes_of("below_noise"), lanes_of("below_tenth"));
             for (i, (group, _)) in authors(b).lanes.iter().enumerate() {
                 let lane = i as u64 + 1;
-                let kind = if protein.starts_with('p') && group.starts_with("starve") {
-                    0
-                } else if protein.starts_with("pAKT") && group.contains("Wort") {
-                    1
-                } else {
-                    2
+                let kind = match (protein, group.as_str()) {
+                    (p, g) if p.starts_with("pEGFR") && g.starts_with("starve") => 0,
+                    (p, g) if p.starts_with("pAKT") && g.starts_with("starve") => 1,
+                    (p, g) if p.starts_with("pAKT") && g.contains("Wort") => 2,
+                    _ => 3,
                 };
                 let (n, t) = (noise.contains(&lane), tenth.contains(&lane));
                 let c = &mut tally[kind].1;
@@ -490,7 +490,8 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
 /// The trial faint mark (Q1046) on Radziwon's blots, against what a person
 /// sees in each lane before measuring (radziwon.py): told by half of the
 /// rule; asserted, under the profile, that no clear band is marked and
-/// every empty lane is.
+/// every empty lane beside a band is. A blot with no band anywhere is told
+/// only: there a tenth of the strongest lane is a tenth of noise.
 #[test]
 fn radziwon_faint_marks_are_told_against_what_a_person_sees() {
     let Some((root, python)) = gates() else {
@@ -503,10 +504,10 @@ fn radziwon_faint_marks_are_told_against_what_a_person_sees() {
     }
     let result = gate(&python, RADZIWON, &folder);
     let blots = result["blots"].as_array().unwrap();
-    assert_eq!(blots.len(), 5);
+    assert_eq!(blots.len(), 6);
     for background in ["profile", "box"] {
-        // P, F, A: lanes, under the noise, under a tenth, either.
-        let mut tally = [[0usize; 4]; 3];
+        // P, F, A, E: lanes, under the noise, under a tenth, either.
+        let mut tally = [[0usize; 4]; 4];
         for b in blots {
             let eye = b["eye"].as_str().unwrap();
             let bands = b[background].as_array().unwrap();
@@ -517,7 +518,7 @@ fn radziwon_faint_marks_are_told_against_what_a_person_sees() {
                     band["noise"].as_bool().unwrap(),
                     band["tenth"].as_bool().unwrap(),
                 );
-                let k = "PFA".find(seen).unwrap();
+                let k = "PFAE".find(seen).unwrap();
                 tally[k][0] += 1;
                 tally[k][1] += usize::from(n);
                 tally[k][2] += usize::from(t);
@@ -546,10 +547,13 @@ fn radziwon_faint_marks_are_told_against_what_a_person_sees() {
                 marks.join(", ")
             );
         }
-        for (k, what) in ["a clear band", "faint but there", "nothing"]
-            .iter()
-            .enumerate()
-        {
+        let kinds = [
+            "a clear band",
+            "faint but there",
+            "nothing",
+            "nothing on the whole blot",
+        ];
+        for (k, what) in kinds.iter().enumerate() {
             let c = tally[k];
             eprintln!(
                 "Radziwon: faint mark ({background}), {what}: {} lanes, {} under three times the noise, {} under a tenth, {} either",

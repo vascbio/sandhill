@@ -40,19 +40,21 @@
     <tr><td>Radziwon：带很清楚</td><td>19</td><td>0</td><td>0</td></tr>
     <tr><td>Radziwon：弱但看得见</td><td>3</td><td>1</td><td>3</td></tr>
     <tr><td>Radziwon：什么都没有</td><td>8</td><td>7</td><td>8</td></tr>
+    <tr><td>Radziwon：整张膜都没有带（未处理的 pJNK）</td><td>6</td><td>3</td><td>2</td></tr>
     <tr><td>Starost：没加 EGF 的 pEGFR（几乎为 0）</td><td>3</td><td>0</td><td>3</td></tr>
     <tr><td>Starost：没加 EGF 的 pAKT（还剩一点，作者 4% 到 8%）</td><td>3</td><td>0</td><td>1</td></tr>
     <tr><td>Starost：wortmannin 的 pAKT（作者 2% 到 6%）</td><td>18</td><td>0</td><td>17</td></tr>
     <tr><td>Starost：其余</td><td>158</td><td>0</td><td>1（作者自己的数也只有 0.088）</td></tr>
-    <tr><td>Lewis（第 3 阶段）：0 小时 c-Myc</td><td>8</td><td>6</td><td>8</td></tr>
+    <tr><td>Lewis：0 小时 c-Myc</td><td>8</td><td>6（第 0 阶段的测量）</td><td>8</td></tr>
   </table></div>
   <ul class="pts">
     <li>“十分之一”这一半：19 道空泳道全部标出，从没标过一条清楚的带；但 wortmannin 压低的 pAKT 也被标了。这些数作者用来做了检验，不过 Sandhill 自己量出来也接近背景，所以“可能是噪声”不算错。</li>
     <li>“3 倍噪声”这一半：只标真正没有的带，但在化学发光的膜上常常漏：Starost 一道也没标出，Lewis 8 道漏了 2 道。</li>
+    <li>只要膜上有一条带，所有的标记其实都是“十分之一”那一半给的。“3 倍噪声”自己的用处是整张膜都没有带的时候（这时“最强那道”本身就是噪声）：未处理的 pJNK 那张，它标了 6 道里的 3 道；另外 3 道在 JNK 的位置有 5 到 8 倍噪声，可能有一点看不出来的 pJNK，也可能没有。</li>
   </ul>
   <gx-question tag="Q1140" title="“太弱”的标记：定下来用哪条规则？">
     <p>它决定界面和报告里哪些带会带上“数字可能是噪声”的提醒。三套数据里，两半合起来没有标错过一条清楚的带。</p>
-    <gx-choice value="keep both" recommended>A. 两半都留，结束试行（去掉“试行”字样）<small>空泳道全能标出；代价：药物压得很低的真实信号也会带提醒。</small></gx-choice>
+    <gx-choice value="keep both" recommended>A. 两半都留，结束试行（去掉“试行”字样）<small>有带的膜上空泳道全能标出；“3 倍噪声”留给整张都没有带的膜。代价：药物压得很低的真实信号也会带提醒。</small></gx-choice>
     <gx-choice value="two words">B. 分成两个词：“太弱”（低于噪声）和“很弱”（低于十分之一）<small>说得更细；但“十分之一”也是唯一能抓到 Starost 空泳道的那一半，“很弱”这个词对空泳道不准确。</small></gx-choice>
     <gx-choice value="noise only">C. 只留“3 倍噪声”<small>不会误标；代价：Starost 的空泳道一个都标不出来。</small></gx-choice>
   </gx-question>
