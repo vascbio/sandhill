@@ -726,6 +726,7 @@ impl Daemon {
             call @ (Call::FindQpcr { .. }
             | Call::CreateQpcr { .. }
             | Call::ReadQpcr { .. }
+            | Call::AddQpcrExports { .. }
             | Call::SaveQpcrPlates { .. }
             | Call::SaveQpcrTargets { .. }
             | Call::SaveQpcrSamples { .. }

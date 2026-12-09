@@ -130,7 +130,8 @@ async fn a_planned_human_study_gets_its_suggestions_and_its_sheet() {
     assert_eq!(design.start, DesignStart::Planned);
     assert_eq!(design.answers.as_ref().unwrap().total_samples(), 6);
 
-    // Bulk RNA-seq and Bulk ATAC-seq can be planned; not single-cell.
+    // Bulk RNA-seq, Bulk ATAC-seq, Western blot and RT-qPCR can be
+    // planned (phase 5 of western-qpcr-plan.md); not single-cell.
     let refused = client
         .call::<String>(Call::GuidedCreatePlan {
             kind: GuidedKind::SingleCell,
@@ -140,7 +141,8 @@ async fn a_planned_human_study_gets_its_suggestions_and_its_sheet() {
         .await
         .unwrap_err();
     assert!(
-        format!("{refused:#}").contains("Only Bulk RNA-seq and Bulk ATAC-seq"),
+        format!("{refused:#}")
+            .contains("Only Bulk RNA-seq, Bulk ATAC-seq, Western blot and RT-qPCR"),
         "{refused:#}"
     );
 

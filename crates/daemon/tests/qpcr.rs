@@ -158,9 +158,13 @@ async fn plates_swapped_another_target_targets_samples_and_wells() {
     let analysis = read(&client, &project).await;
     assert_eq!(analysis.kind, GuidedKind::Rtqpcr);
     let ids: Vec<_> = analysis.steps.iter().map(|s| s.id).collect();
+    // Experiment design first, skipped in an analysis made from its
+    // export (phase 5).
+    assert!(analysis.design.as_ref().is_some_and(|d| d.skipped()));
     assert_eq!(
         ids,
         [
+            GuidedStepId::Design,
             GuidedStepId::Plates,
             GuidedStepId::Targets,
             GuidedStepId::Samples,

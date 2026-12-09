@@ -2181,6 +2181,13 @@ pub enum Call {
     ReadQpcr {
         project: String,
     },
+    /// Add the Export…: a plan made in Experiment design gets the PCR
+    /// machine's exports in `folder`, linked into `data/` and read.
+    /// Refused once the analysis has its exports. Returns [GuidedQpcr].
+    AddQpcrExports {
+        project: String,
+        folder: String,
+    },
     /// Your plates: the person's changes, and Continue (`confirm`), which
     /// waits for every swap, table and target to be answered (Q1052).
     /// Returns [GuidedQpcr].

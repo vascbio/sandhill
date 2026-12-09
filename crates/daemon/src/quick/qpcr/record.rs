@@ -100,35 +100,71 @@ pub(crate) fn create(parent: &str, name: &str, root: &Path) -> Result<PathBuf> {
     rebuild(&root, &mut qpcr)?;
     let sources = found.exports;
     guided::create_qpcr(parent, name, qpcr, |data| {
-        let mut inputs = Vec::new();
-        let mut linked = HashSet::new();
-        for export in &sources {
-            let files = std::iter::once(export.relative.clone()).chain(export.melt.clone());
-            for relative in files {
-                if !linked.insert(relative.clone()) {
-                    continue;
-                }
-                let source = root.join(&relative);
-                let link = data.join(&relative);
-                if let Some(parent) = link.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                symlink(&source, &link).with_context(|| {
-                    format!("cannot link {} into the analysis", source.display())
-                })?;
-                inputs.push(GuidedInput {
-                    role: GuidedInputRole::PcrExport,
-                    file: format!("data/{relative}"),
-                    sha256: guided::file_sha256(&link)?,
-                    source: source.to_string_lossy().into_owned(),
-                    bytes: Some(fs::metadata(&link)?.len()),
-                    downloaded: None,
-                    sample: None,
-                });
-            }
-        }
-        Ok(inputs)
+        link_exports(&root, &sources, data)
     })
+}
+
+/// Each export and its melt file linked into `data/` (never copied), with
+/// its SHA-256.
+fn link_exports(root: &Path, sources: &[QpcrCandidate], data: &Path) -> Result<Vec<GuidedInput>> {
+    let mut inputs = Vec::new();
+    let mut linked = HashSet::new();
+    for export in sources {
+        let files = std::iter::once(export.relative.clone()).chain(export.melt.clone());
+        for relative in files {
+            if !linked.insert(relative.clone()) {
+                continue;
+            }
+            let source = root.join(&relative);
+            let link = data.join(&relative);
+            if let Some(parent) = link.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            symlink(&source, &link)
+                .with_context(|| format!("cannot link {} into the analysis", source.display()))?;
+            inputs.push(GuidedInput {
+                role: GuidedInputRole::PcrExport,
+                file: format!("data/{relative}"),
+                sha256: guided::file_sha256(&link)?,
+                source: source.to_string_lossy().into_owned(),
+                bytes: Some(fs::metadata(&link)?.len()),
+                downloaded: None,
+                sample: None,
+            });
+        }
+    }
+    Ok(inputs)
+}
+
+/// Add the Export…: a plan made in Experiment design gets its exports,
+/// linked into `data/` and read as Start an Analysis reads them (phase 5).
+pub(crate) fn add_exports(project: &Path, folder: &Path) -> Result<GuidedQpcr> {
+    let root = folder.canonicalize()?;
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read_analysis(project)?;
+    ensure!(
+        analysis.waits_for_bench_data(),
+        "This analysis already has its exports."
+    );
+    let found = find(&root)?;
+    ensure!(
+        !found.exports.is_empty(),
+        "No PCR machine's exports were found in this folder. Sandhill reads a CFX's Quantification Cq Results, an Applied Biosystems or QuantStudio results export, a LightCycler Cp table, an RDML file, or a plain table."
+    );
+    let mut fresh = GuidedQpcr {
+        sources: found.exports.clone(),
+        aside: found.aside,
+        ..GuidedQpcr::default()
+    };
+    // Read first, so an export Sandhill can't read links nothing.
+    rebuild(&root, &mut fresh)?;
+    let inputs = link_exports(&root, &found.exports, &data(project))?;
+    analysis.inputs = inputs;
+    let qpcr = qpcr_mut(&mut analysis);
+    qpcr.sources = fresh.sources;
+    qpcr.aside = fresh.aside;
+    rebuild(&data(project), qpcr)?;
+    advance(project, analysis)
 }
 
 // ---- Reading and the person's changes ----------------------------------

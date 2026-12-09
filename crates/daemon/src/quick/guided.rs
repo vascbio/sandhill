@@ -182,8 +182,18 @@ pub fn create_plan_with(
     files: &[sandhill_proto::DesignFile],
 ) -> Result<PathBuf> {
     anyhow::ensure!(
-        matches!(kind, GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq),
-        "Only Bulk RNA-seq and Bulk ATAC-seq can be planned in Sandhill."
+        matches!(
+            kind,
+            GuidedKind::BulkRnaseq
+                | GuidedKind::BulkAtacseq
+                | GuidedKind::WesternBlot
+                | GuidedKind::Rtqpcr
+        ),
+        "Only Bulk RNA-seq, Bulk ATAC-seq, Western blot and RT-qPCR can be planned in Sandhill."
+    );
+    anyhow::ensure!(
+        !(kind.bench() && copied.is_some()),
+        "A Western blot or RT-qPCR plan stays on This Mac."
     );
     let made = create_project(
         kind,
@@ -191,8 +201,9 @@ pub fn create_plan_with(
         parent,
         name,
         None,
-        None,
-        None,
+        // A bench plan's record waits, empty, for the export or pictures.
+        (kind == GuidedKind::Rtqpcr).then(Default::default),
+        (kind == GuidedKind::WesternBlot).then(Default::default),
         true,
         |data| {
             let design = data
@@ -376,9 +387,14 @@ fn create_project(
             // Every new Bulk RNA-seq and ATAC-seq analysis has Experiment
             // design first: answered in a plan, skipped in one made from
             // data (Q844).
+            // Western blot and RT-qPCR too, since phase 5.
             design: matches!(
                 kind,
-                GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::ChipCut
+                GuidedKind::BulkRnaseq
+                    | GuidedKind::BulkAtacseq
+                    | GuidedKind::ChipCut
+                    | GuidedKind::WesternBlot
+                    | GuidedKind::Rtqpcr
             )
             .then(|| {
                 Box::new(if planned {

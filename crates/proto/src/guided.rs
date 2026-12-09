@@ -110,6 +110,31 @@ const CHIP_MARK_DESIGN: [GuidedStepId; 10] = [
     GuidedStepId::Report,
 ];
 
+/// RT-qPCR with Experiment design first (phase 5 of
+/// `docs/design/western-qpcr-plan.md`).
+const QPCR_DESIGN: [GuidedStepId; 8] = [
+    GuidedStepId::Design,
+    GuidedStepId::Plates,
+    GuidedStepId::Targets,
+    GuidedStepId::Samples,
+    GuidedStepId::WellChecks,
+    GuidedStepId::ReferenceGenes,
+    GuidedStepId::CompareGroups,
+    GuidedStepId::Report,
+];
+
+/// Western blot with Experiment design first.
+const BLOTS_DESIGN: [GuidedStepId; 8] = [
+    GuidedStepId::Design,
+    GuidedStepId::Blots,
+    GuidedStepId::Lanes,
+    GuidedStepId::Samples,
+    GuidedStepId::Bands,
+    GuidedStepId::Normalise,
+    GuidedStepId::CompareGroups,
+    GuidedStepId::Report,
+];
+
 /// Bulk RNA-seq from a count table, Experiment design first.
 const BULK_COUNTS_DESIGN: [GuidedStepId; 6] = [
     GuidedStepId::Design,
@@ -125,18 +150,35 @@ impl GuidedAnalysis {
     pub fn has_design(&self) -> bool {
         matches!(
             self.kind,
-            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::ChipCut
+            GuidedKind::BulkRnaseq
+                | GuidedKind::BulkAtacseq
+                | GuidedKind::ChipCut
+                | GuidedKind::WesternBlot
+                | GuidedKind::Rtqpcr
         ) && self.design.is_some()
     }
 
     /// Made from a plan and still waiting for the reads: no reads chosen
     /// and no count table. Its steps are the reads' steps.
     pub fn waits_for_reads(&self) -> bool {
-        self.design
-            .as_ref()
-            .is_some_and(|design| design.start == crate::DesignStart::Planned)
+        !self.kind.bench()
+            && self
+                .design
+                .as_ref()
+                .is_some_and(|design| design.start == crate::DesignStart::Planned)
             && self.reads.is_none()
             && !self.inputs.iter().any(|input| input.role.is_counts())
+    }
+
+    /// A Western blot or RT-qPCR plan still waiting for the imager's
+    /// pictures or the PCR machine's export (phase 5).
+    pub fn waits_for_bench_data(&self) -> bool {
+        self.kind.bench()
+            && self
+                .design
+                .as_ref()
+                .is_some_and(|design| design.start == crate::DesignStart::Planned)
+            && self.inputs.is_empty()
     }
 
     /// The analysis counts reads, or will once they come.
@@ -155,6 +197,8 @@ impl GuidedAnalysis {
                 &CHIP_MARK_DESIGN[design..]
             }
             (GuidedKind::ChipCut, _, _) => &ATAC_DESIGN[design..],
+            (GuidedKind::Rtqpcr, _, _) => &QPCR_DESIGN[design..],
+            (GuidedKind::WesternBlot, _, _) => &BLOTS_DESIGN[design..],
             (GuidedKind::SingleCell, GuidedLanguage::R, true) => &[
                 Reads,
                 CountReads,
@@ -402,6 +446,11 @@ impl GuidedKind {
     }
 
     /// The steps for this kind of analysis in its recorded language.
+    /// Western blot or RT-qPCR: run at the bench, on This Mac.
+    pub fn bench(self) -> bool {
+        matches!(self, Self::WesternBlot | Self::Rtqpcr)
+    }
+
     pub fn steps_in(self, language: GuidedLanguage) -> &'static [GuidedStepId] {
         if self == Self::SingleCell && language == GuidedLanguage::Python {
             use GuidedStepId::*;

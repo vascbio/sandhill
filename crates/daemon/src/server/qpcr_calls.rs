@@ -32,6 +32,16 @@ impl Daemon {
                 )
                 .await
             }
+            Call::AddQpcrExports { project, folder } => {
+                let project = self.reads_project(&project, "add the exports").await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(qpcr::add_exports(
+                        &project,
+                        &files::resolve(&folder)?,
+                    )?)?)
+                })
+                .await
+            }
             Call::ReadQpcr { project } => {
                 let project = self.reads_project(&project, "read the plates").await?;
                 blocking(move || Ok(serde_json::to_value(qpcr::read_project(&project)?)?)).await
