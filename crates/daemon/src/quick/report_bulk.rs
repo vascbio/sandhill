@@ -2298,6 +2298,14 @@ mod tests {
                 assert!(!title.contains(word), "{word:?} in {title:?}");
             }
         }
+        let changed = guided::explanation(
+            GuidedKind::ChipCut,
+            GuidedLanguage::R,
+            GuidedStepId::Changed,
+        );
+        assert!(changed.contains(
+            "a whole cloud of peaks lifted above or below zero can be the result itself"
+        ));
         for id in GuidedKind::ChipCut.steps() {
             let text = guided::explanation(GuidedKind::ChipCut, GuidedLanguage::R, *id);
             for word in ATAC_WORDS {

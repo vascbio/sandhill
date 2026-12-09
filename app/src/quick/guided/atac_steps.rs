@@ -148,7 +148,7 @@ fn chip_look_at(id: GuidedStepId) -> Option<&'static str> {
             "where the peaks fall says what the protein does: a factor at enhancers sits mostly in introns and between genes, one at promoters near gene starts. H3K4me3 sits at promoters; H3K27me3 and H3K36me3 cover genes."
         }
         GuidedStepId::Changed => {
-            "the MA plot first: most peaks should sit on the zero line. A cloud lifted above or below it means the normalising doesn’t suit this study, and Change… offers the other way. Then, on the volcano, the farther a dot is from zero, the more that peak gained (right) or lost (left); higher dots have smaller adjusted p-values. Each label is the peak’s nearest gene."
+            "the MA plot first. When the treatment brings the protein to the DNA, as androgen brings its receptor, a whole cloud of peaks lifted above zero can be the result itself: tens of thousands of places newly bound. Reads in regions, under Change…, would hide it, so keep it for groups that should bind alike. Then, on the volcano, the farther a dot is from zero, the more that peak gained (right) or lost (left); higher dots have smaller adjusted p-values. Each label is the peak’s nearest gene."
         }
         GuidedStepId::Motifs => {
             "read the heatmap from left to right: the most gained bin is on the right, and a motif dark there is common in peaks that were gained. Then the motifs against the genome: the antibody’s own protein, or its family, should come first there, gained or not. Factors of one family bind almost the same word, so a motif points to a family more than to one factor."
@@ -1192,6 +1192,17 @@ mod tests {
         let words = GuidedKind::ChipCut.region_words();
         assert_eq!((words.up_title(), words.down_title()), ("Gained", "Lost"));
         assert_eq!(GuidedKind::BulkAtacseq.region_words().up(), "opened");
+    }
+
+    /// A whole cloud of gained peaks can be the result (Juanjose,
+    /// 2026-12-09, Q1168): LNCaP's androgen receptor gained 77,388 peaks.
+    #[test]
+    fn chipseqs_advice_says_a_gaining_cloud_can_be_the_result() {
+        let chip = look_at(GuidedKind::ChipCut, GuidedStepId::Changed).unwrap();
+        assert!(chip.contains("a whole cloud of peaks lifted above zero can be the result itself"));
+        assert!(chip.contains("as androgen brings its receptor"));
+        let atac = look_at(GuidedKind::BulkAtacseq, GuidedStepId::Changed).unwrap();
+        assert!(atac.contains("most regions should sit on the zero line"));
     }
 
     /// ChIP-seq's requests tell R to say peaks; ATAC-seq's carry no new
