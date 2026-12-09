@@ -990,7 +990,12 @@ impl Workbench {
         };
         self.measure_edit(|m| {
             m.left_out.retain(|l| !(l.row == row && l.group == group));
-            m.left_out.push(LeftOut { row, group, reason });
+            m.left_out.push(LeftOut {
+                row,
+                group,
+                reason,
+                measure: None,
+            });
         });
         self.measure_schedule();
     }

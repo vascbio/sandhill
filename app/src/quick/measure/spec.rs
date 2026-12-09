@@ -299,6 +299,9 @@ pub fn compare_spec(
             relative: String::new(),
         }),
         sandhill: Some(sandhill.to_string()),
+        measures: Vec::new(),
+        group_column: None,
+        block_column: None,
     })
 }
 
@@ -450,6 +453,7 @@ Exp 5\t4.4\t30.2\t10.1\r\n";
             row: "Exp 3".into(),
             group: "R1881 + Enza".into(),
             reason: "below what the kit measures".into(),
+            measure: None,
         });
         assert_eq!(waiting(&facts, &grid), None);
         let spec = compare_spec("tables/psa-elisa.tsv", &facts, &grid, "0.1.0").unwrap();
@@ -518,6 +522,7 @@ Exp 5\t4.4\t30.2\t10.1\r\n";
             row: "Exp 2".into(),
             group: "Vehicle".into(),
             reason: "a spill".into(),
+            measure: None,
         });
         facts
             .options

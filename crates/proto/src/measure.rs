@@ -77,10 +77,14 @@ pub enum GroupTest {
 /// Sandhill itself).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LeftOut {
-    /// The row's name as the table gives it (or its number).
+    /// The row's name as the table gives it (or its number). In a table
+    /// of several measures, its line in the file, from 1.
     pub row: String,
     pub group: String,
     pub reason: String,
+    /// In a table of several measures, the measure (the column).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<String>,
 }
 
 /// A figure's options (Options…, section 4): what is drawn over the
@@ -187,9 +191,23 @@ impl Default for GroupFigureOptions {
     }
 }
 
+/// A table of several measures (Q1129): one row for each sample, a
+/// column naming its group, one naming its experiment (or none), and a
+/// column for each measure.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct SeveralMeasures {
+    pub measures: Vec<String>,
+    pub group_column: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_column: Option<String>,
+}
+
 /// What What we know holds for a measurements table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MeasureFacts {
+    /// Several measures in one table; none for groups side by side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub several: Option<SeveralMeasures>,
     /// A result of this table is in `steps.R` (its first is added even
     /// when it was worked out live, Q1125).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -238,6 +256,7 @@ impl MeasureFacts {
     /// A table's facts once its group names are known.
     pub fn new(groups: Vec<String>, row_names: bool, typed: bool) -> Self {
         Self {
+            several: None,
             recorded: false,
             groups: Known::found(groups),
             row_names,
@@ -312,6 +331,15 @@ pub struct CompareSpec {
     /// Sandhill's version, for the methods.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandhill: Option<String>,
+    /// Several measures in one table (Q1129): the columns holding them,
+    /// the one naming each row's group and the one naming its experiment
+    /// (none: the rows share nothing). Empty for groups side by side.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub measures: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_column: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_column: Option<String>,
 }
 
 /// One comparison of a Compare Groups result (`facts.comparisons`).
@@ -334,6 +362,13 @@ pub struct GroupComparison {
     pub test: String,
     #[serde(default)]
     pub correction: String,
+    /// Several measures: the measure, and the p adjusted across every
+    /// comparison of every measure (Holm's, or Benjamini and Hochberg's
+    /// from ten measures; Q1130).
+    #[serde(default)]
+    pub measure: Option<String>,
+    #[serde(default)]
+    pub p_across: Option<f64>,
     #[serde(default)]
     pub sentence: String,
 }
@@ -396,4 +431,7 @@ pub struct LeftOutBlock {
     pub block: String,
     #[serde(default)]
     pub lacks: String,
+    /// Several measures: which.
+    #[serde(default)]
+    pub measure: Option<String>,
 }

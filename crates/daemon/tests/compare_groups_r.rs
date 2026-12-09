@@ -18,7 +18,7 @@ use std::process::Command;
 
 use sandhill_proto::{
     CompareAs, CompareFigure, CompareSpec, CompareWith, GroupFigureOptions, GroupResult, GroupTest,
-    OneRowIs, QuickRequest,
+    LeftOut, OneRowIs, QuickRequest,
 };
 use serde_json::Value;
 
@@ -57,6 +57,9 @@ fn spec(table: &str) -> CompareSpec {
             relative: String::new(),
         }),
         sandhill: Some("0.1.0".into()),
+        measures: Vec::new(),
+        group_column: None,
+        block_column: None,
     }
 }
 
@@ -168,6 +171,7 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
         row: "Exp 3".into(),
         group: "R1881 + Enza".into(),
         reason: "below what the kit measures".into(),
+        measure: None,
     }];
     let replies = run(
         rscript,
@@ -486,4 +490,276 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
         chosen_tsv,
         "the script's chosen pairs differ from Sandhill's"
     );
+}
+
+/// Several measures in one table (Q1129, Q1130), read from a CSV as Add
+/// Table… links one: the known answers written before the engine
+/// (`tests/fixtures/stats-several-measures.json`, from the approved
+/// drawing's own Python), each measure the same as the table of that
+/// measure alone, a cell left out by its line and measure, and the script
+/// outside Sandhill giving the same comparisons.
+#[test]
+fn several_measures_meet_the_known_answers() {
+    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
+        eprintln!(
+            "skipping several measures: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
+        );
+        return;
+    };
+    let rscript = Path::new(&rscript);
+    if !has(rscript, &["jsonlite", "ggplot2"]) {
+        eprintln!("skipping several measures: the test R lacks jsonlite or ggplot2");
+        return;
+    }
+    let fixture: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/stats-several-measures.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let dir = common::tempdir().unwrap();
+    let folder = dir.path();
+    let strings = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|x| match x {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            })
+            .collect()
+    };
+    for case in fixture["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let columns = strings(&case["columns"]);
+        let mut csv = columns.join(",") + "\n";
+        for row in case["rows"].as_array().unwrap() {
+            csv += &(strings(row).join(",") + "\n");
+        }
+        let file = format!("{id}.csv");
+        std::fs::write(folder.join(&file), &csv).unwrap();
+        let design = &case["design"];
+        let measures = strings(&design["measures"]);
+        let mut several = spec(&file);
+        several.groups = strings(&design["groups"]);
+        several.control = Some(design["control"].as_str().unwrap().into());
+        several.row_names = false;
+        several.compare_as = CompareAs::Ratios;
+        several.measures = measures.clone();
+        several.group_column = Some("Group".into());
+        several.block_column = Some("Experiment".into());
+        several.output = Some(format!("results/stats/{id}"));
+        several.figure.as_mut().unwrap().file = format!("results/figures/{id}-by-group.png");
+        let replies = run(
+            rscript,
+            folder,
+            &[QuickRequest::CompareGroups {
+                spec: Box::new(several.clone()),
+                live: false,
+                record: false,
+            }],
+        );
+        let r: GroupResult = serde_json::from_value(replies[0]["facts"].clone()).unwrap();
+        assert!(r.can_test, "{id}: {:?}", replies[0]);
+        assert_eq!(
+            r.comparisons.len(),
+            case["answers"].as_array().unwrap().len(),
+            "{id}"
+        );
+        for a in case["answers"].as_array().unwrap() {
+            let (m, name) = (
+                a["measure"].as_str().unwrap(),
+                a["comparison"].as_str().unwrap(),
+            );
+            let c = r
+                .comparisons
+                .iter()
+                .find(|c| c.measure.as_deref() == Some(m) && c.comparison == name)
+                .unwrap_or_else(|| panic!("{id}: no {m} {name}"));
+            let rel = |got: f64, want: &Value| {
+                let want = want.as_f64().unwrap();
+                (got - want).abs() / want.abs().max(1e-300)
+            };
+            // build.py's Simpson's rule: the intervals to about 1e-3, the
+            // p to about 1e-4 (relative below that).
+            assert!(
+                rel(c.estimate.unwrap(), &a["ratio"]) < 1e-6,
+                "{id} {m} {name} ratio"
+            );
+            assert!(
+                rel(c.ci_low.unwrap(), &a["ci_low"]) < 1e-3,
+                "{id} {m} {name} low"
+            );
+            assert!(
+                rel(c.ci_high.unwrap(), &a["ci_high"]) < 1e-3,
+                "{id} {m} {name} high"
+            );
+            for (got, want) in [
+                (c.p_adjusted, &a["p_adjusted"]),
+                (c.p_across, &a["p_across"]),
+            ] {
+                let (got, want) = (got.unwrap(), want.as_f64().unwrap());
+                assert!(
+                    (got - want).abs() <= 1e-4 * want.max(1e-3),
+                    "{id} {m} {name}: {got} against {want}"
+                );
+            }
+        }
+        let tsv =
+            std::fs::read_to_string(folder.join(format!("results/stats/{id}/comparisons.tsv")))
+                .unwrap();
+        let head = tsv.lines().next().unwrap();
+        assert!(
+            head.starts_with("measure\t") && head.contains("p_across"),
+            "{head}"
+        );
+        assert!(
+            folder
+                .join(format!("results/figures/{id}-by-group.png"))
+                .is_file()
+        );
+        if id != "cytokines-holm" {
+            assert!(
+                r.test
+                    .ends_with("Benjamini and Hochberg's across the measures"),
+                "{}",
+                r.test
+            );
+            continue;
+        }
+        assert!(r.test.ends_with("Holm's across the measures"), "{}", r.test);
+        assert!(
+            r.methods
+                .contains("adjusted across the measures with Holm's method"),
+            "{}",
+            r.methods
+        );
+
+        // Each measure as the table of that measure alone would give it.
+        for m in &measures {
+            let at = columns.iter().position(|c| c == m).unwrap();
+            let rows = case["rows"].as_array().unwrap();
+            let groups = strings(&design["groups"]);
+            let mut wide = format!("\t{}\n", groups.join("\t"));
+            for e in rows.chunks(groups.len()) {
+                let cells: Vec<String> = e.iter().map(|r| strings(r)[at].clone()).collect();
+                wide += &format!("{}\t{}\n", strings(&e[0])[0], cells.join("\t"));
+            }
+            let stem = format!("one-{}", m.replace('β', "b"));
+            std::fs::create_dir_all(folder.join("tables")).unwrap();
+            std::fs::write(folder.join(format!("tables/{stem}.tsv")), wide).unwrap();
+            let mut one = spec(&format!("tables/{stem}.tsv"));
+            one.groups = groups.clone();
+            one.control = several.control.clone();
+            one.compare_as = CompareAs::Ratios;
+            one.figure = None;
+            let replies = run(
+                rscript,
+                folder,
+                &[QuickRequest::CompareGroups {
+                    spec: Box::new(one),
+                    live: false,
+                    record: false,
+                }],
+            );
+            let alone: GroupResult = serde_json::from_value(replies[0]["facts"].clone()).unwrap();
+            for c in r
+                .comparisons
+                .iter()
+                .filter(|c| c.measure.as_deref() == Some(m))
+            {
+                let a = alone
+                    .comparisons
+                    .iter()
+                    .find(|a| a.comparison == c.comparison)
+                    .unwrap();
+                assert!(
+                    near(c.p_adjusted.unwrap(), a.p_adjusted.unwrap(), 1e-12),
+                    "{m}"
+                );
+                assert!(near(c.estimate.unwrap(), a.estimate.unwrap(), 1e-12), "{m}");
+            }
+        }
+
+        // A cell that isn't a number stops the test; left out by its line
+        // and measure, the test runs without it and says so.
+        let nd = csv.replacen(",25.2,", ",n.d.,", 1);
+        std::fs::write(folder.join("nd.csv"), &nd).unwrap();
+        let mut with_nd = several.clone();
+        with_nd.table = "nd.csv".into();
+        with_nd.output = Some("results/stats/nd".into());
+        with_nd.figure = None;
+        let replies = run(
+            rscript,
+            folder,
+            &[QuickRequest::CompareGroups {
+                spec: Box::new(with_nd.clone()),
+                live: false,
+                record: false,
+            }],
+        );
+        let error = replies[0]["error"].as_str().unwrap_or_default();
+        assert!(
+            error.contains("IL-6") && error.contains("n.d."),
+            "{:?}",
+            replies[0]
+        );
+        with_nd.left_out = vec![LeftOut {
+            row: "3".into(),
+            group: "LPS + Dex".into(),
+            reason: "below the kit's range".into(),
+            measure: Some("IL-6".into()),
+        }];
+        let replies = run(
+            rscript,
+            folder,
+            &[QuickRequest::CompareGroups {
+                spec: Box::new(with_nd.clone()),
+                live: false,
+                record: false,
+            }],
+        );
+        let r_nd: GroupResult = serde_json::from_value(replies[0]["facts"].clone()).unwrap();
+        assert!(r_nd.can_test, "{:?}", replies[0]);
+        assert!(
+            r_nd.methods
+                .contains("Exp 1, LPS + Dex, IL-6 (below the kit's range)"),
+            "{}",
+            r_nd.methods
+        );
+
+        // The script outside Sandhill: the same comparisons.
+        std::fs::create_dir_all(folder.join("scripts")).unwrap();
+        std::fs::write(
+            folder.join("scripts/sandhill-stats.R"),
+            sandhill_daemon::quick::compare_script::STATS_R,
+        )
+        .unwrap();
+        std::fs::write(
+            folder.join("scripts/several.R"),
+            sandhill_daemon::quick::compare_script::compare_script(
+                &several,
+                "several",
+                "2026-12-09",
+            ),
+        )
+        .unwrap();
+        let out = Command::new(rscript)
+            .args(["--vanilla", "scripts/several.R"])
+            .current_dir(folder)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            std::fs::read_to_string(folder.join("results/redrawn/comparisons.tsv")).unwrap(),
+            tsv,
+            "the script's comparisons differ from Sandhill's"
+        );
+    }
 }

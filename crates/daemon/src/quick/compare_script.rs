@@ -96,10 +96,14 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
             spec.left_out
                 .iter()
                 .map(|l| format!(
-                    "list(row = {}, group = {}, reason = {})",
+                    "list(row = {}, group = {}, reason = {}{})",
                     r(&l.row),
                     r(&l.group),
-                    r(&l.reason)
+                    r(&l.reason),
+                    l.measure
+                        .as_deref()
+                        .map(|m| format!(", measure = {}", r(m)))
+                        .unwrap_or_default()
                 ))
                 .collect::<Vec<_>>()
                 .join(",\n    ")
@@ -132,6 +136,23 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
     };
     let optional = |value: &Option<String>| value.as_deref().map_or("NULL".to_string(), r);
     // The chosen pairs' adjustment, only when pairs are chosen.
+    // Several measures (Q1129): the columns, and a two-column width for
+    // a panel each.
+    let several = if spec.measures.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\x20 measures = {}, group_column = {}, block_column = {},\n",
+            vector(&spec.measures),
+            optional(&spec.group_column),
+            optional(&spec.block_column)
+        )
+    };
+    let (width_mm, height_mm) = if spec.measures.len() > 1 {
+        (183, 80)
+    } else {
+        (89, 70)
+    };
     let comparisons = if spec.compare == CompareWith::Pairs {
         format!(
             "\x20 comparisons = {},  # or \"holm\", \"bonferroni\", \"sidak\"\n",
@@ -164,7 +185,7 @@ compare_groups(\n\
 \x20 table = {table},\n\
 \x20 groups = {groups},\n\
 \x20 row_names = {row_names},\n\
-\x20 one_row_is = {one_row},       # or \"sample\", \"experiment\", \"repeat\"\n\
+{several}\x20 one_row_is = {one_row},       # or \"sample\", \"experiment\", \"repeat\"\n\
 \x20 compare_with = {compare_with},        # or \"every pair\", or a list of pairs\n\
 \x20 compare_as = {compare_as},      # or \"differences\", \"ratios\"\n\
 \x20 test = {test},             # NULL: the test the design suggests\n\
@@ -177,7 +198,7 @@ compare_groups(\n\
 \x20 marks_below_0.05_only = {significant_only}, axis_from = {axis_from}, axis_to = {axis_to},\n\
 \x20 order = {order}, names = {names},\n\
 \x20 output = \"results/redrawn\",\n\
-\x20 file = {file}, width_mm = 89, height_mm = 70\n\
+\x20 file = {file}, width_mm = {width_mm}, height_mm = {height_mm}\n\
 )\n",
         table = r(table),
         groups = vector(&spec.groups),
@@ -238,6 +259,7 @@ mod tests {
                 row: "Exp 2".into(),
                 group: "Vehicle".into(),
                 reason: "below the kit's \"range\"".into(),
+                measure: None,
             }],
             values_name: Some("PSA in the medium".into()),
             unit: Some("ng/mL".into()),
@@ -245,6 +267,9 @@ mod tests {
             output: None,
             figure: None,
             sandhill: None,
+            measures: Vec::new(),
+            group_column: None,
+            block_column: None,
         };
         let script = compare_script(&spec, "psa-elisa", "2026-12-09");
         // Each argument is indented two spaces inside compare_groups().
