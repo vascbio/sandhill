@@ -803,3 +803,22 @@ Read in Sandhill: `crates/daemon/src/quick/reads/pipeline/` (`events.rs`,
 and `svg`, `docs/decisions/` (look, window, licences),
 `docs/design/done/running-indicator-plan.md`, and the ChIP-seq phase's
 pipeline record in its own worktree (read only).
+
+## Juanjose's answers (2026-12-09)
+
+Asked on one page as Q1090–Q1096. He took the recommendation in six and
+chose B in the last:
+1. (Q1090) On the run page above the rows, and large in its own tab.
+2. (Q1091) Sandhill draws the map from nf-core's stations and lines.
+3. (Q1092) One dot travels into each station working now, on the
+   spinners' clock, still under Reduce Motion; the motion rule gains this
+   one exception.
+4. (Q1093) Sandhill writes the maps nf-core hasn't drawn (ATAC-seq,
+   ChIP-seq, CUT&RUN) with nf-metro.
+5. (Q1094) Helper steps join the station they serve; the reference stays
+   in the setting-up lines above the map.
+6. (Q1095) A click on a station opens a small popup with each sample's
+   state, time and Log.
+7. (Q1096) **B:** the quick count on this Mac gets a small map of
+   Sandhill's own (fastp, Salmon, tximport, MultiQC), so both ways of
+   counting look alike. It joins phase 1, beside the Bulk RNA-seq map.
