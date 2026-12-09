@@ -2235,3 +2235,30 @@ after the images are made, though the review says "while it converts
 them" (see the questions below). The images the run fetched matched the
 pin's sizes but one, the converted bedtools image (57.2 MB, not 47.0),
 now corrected.
+
+### Questions from phase 1's checks (unnumbered until asked)
+
+Each with a recommendation; none is built.
+- **deepTools' profile figures.** nf-core/chipseq draws a profile and a
+  heatmap of every sample over every gene by default; on CTCF they took
+  about two of the run's three hours and up to 48 GB of memory each.
+  Sandhill shows none of them (MultiQC does); Read quality needs only the
+  fingerprint. Recommended: pass `skip_plot_profile: true`, a change to
+  nf-core's defaults the review then names. Or keep them.
+- **Apptainer's layer cache (Q1009).** Beside the images it keeps the
+  layers it converted them from: 7.6 GB after CTCF, staying. Recommended:
+  the run script removes the cache when Nextflow ends, as the images
+  are what is kept; the review's line stays "while it converts them".
+  Or keep it and count it in Sandhill's Files with Remove.
+- **Files named `_1` and `_2` by replicate.** Sandhill reads `_1` and
+  `_2` at a name's end as the two ends of paired reads, as SRA names
+  them; two replicates named so become one paired-end sample, as
+  ENCODE's CTCF did before its files were renamed `rep1` and `rep2`.
+  Recommended: when the two "ends" differ in read length or in number of
+  reads, say so in Your reads and offer to read them as two samples. Or
+  leave it as it is.
+- **BWA's memory line.** The review says BWA needs about 6 GB for the
+  human genome; one single-end alignment with nf-core's 12 threads peaked
+  at 21.7 GB here, ATAC-seq's paired ones at 7.4 to 7.9 GB. Recommended:
+  measure once more on the H3K27me3 run's numbers and say the larger,
+  "up to about 22 GB". Or leave it.
