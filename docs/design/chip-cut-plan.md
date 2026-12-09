@@ -2166,3 +2166,72 @@ and 15.6 million with its own), and ENCODE's IDR peaks come from both
 replicates pooled at a looser threshold than MACS3's default for each
 sample. Sandhill's peaks per sample: 33,069 and 26,095 (GM12878), 35,910
 and 54,114 (K562).
+
+**CTCF: Read quality beside ENCODE's own numbers** (ENCODE's 2020
+analysis of the same files; Sandhill's from nf-core's filtered library,
+ENCODE's from its own, so the usable reads differ by design).
+
+| Replicate | Usable reads (Sandhill / ENCODE) | Not duplicates / NRF | NSC (Sandhill / ENCODE) | RSC (Sandhill / ENCODE) |
+|---|---:|---:|---:|---:|
+| GM12878_CTCF_rep1 | 5.6 M / 7.5 M | 0.90 / 0.85 | 2.20 / 2.42 | 2.99 / 2.65 |
+| GM12878_CTCF_rep2 | 13.6 M / 15.6 M | 0.94 / 0.93 | 1.50 / 1.75 | 2.92 / 2.99 |
+| K562_CTCF_rep1 | 3.2 M / 7.6 M | 0.88 / 0.82 | 2.55 / 3.30 | 4.30 / 3.99 |
+| K562_CTCF_rep2 | 8.5 M / 9.2 M | 0.88 / 0.86 | 2.68 / 3.25 | 2.56 / 2.57 |
+| GM12878 inputs | 5.0 and 4.9 M / 5.9 and 5.6 M | 0.99 / 0.99 | 1.01 | 0.45 and 0.39 |
+| K562 inputs | 14.8 and 16.2 M / 16.5 and 16.0 M | 0.97 and 0.96 / 0.98 and 0.94 | 1.01 | 0.71 and 1.01 |
+
+Every replicate's not-duplicates is within 0.1 of ENCODE's NRF, and every
+sample's NSC and RSC fall on the same side of 1.05 and 0.8 as ENCODE's:
+both lines are met. Read quality said, unasked: three samples under 10
+million usable reads, a transcription factor's warning line; GM12878's
+second under 20 million; five libraries under 80% aligned (56.6 to
+79.9%; ENCODE's own rate for K562's first replicate was 63%: these are
+2011 libraries); the 36- and 47-base reads; both GM12878 inputs
+shallower than the samples they serve; and the inputs' low RSC as input
+DNA should be. Reads in peaks: 15.2 to 33.4%.
+
+**What the CTCF run showed in the app, and was fixed** (pictured with a
+test copy of the app on the finished analysis, through Sandhill's check
+aid):
+- Read quality read longer file names than the pinned release writes,
+  so NSC, RSC, not-duplicates and the fragment length were empty; the
+  cross-correlation file separates its numbers by a space; the share
+  aligned before filtering is only in MultiQC's data; MultiQC's report
+  carries the title. A measurement saved without these is now measured
+  again once.
+- The four inputs were named missing from the counts.
+- The run page said "Setting up: the tools' images" while every sample
+  ran (Nextflow fetches each image when its step first runs); the
+  prepared reference named gene starts; Your reads' cells wrapped.
+- The Signal's genes and its changed-regions list refused a ChIP-seq
+  analysis; long names ran into the scale and the bar charts' labels.
+
+**Time, memory and room.** CTCF took 3 h 16 min, first step to the
+hand-over, with H3K27me3 starting beside it for its last 2 hours (each
+run held to 16 of the 32 cores). nf-core's deepTools profile figures
+took most of it, though Sandhill uses none of them (its Read quality
+uses only the fingerprint):
+
+| nf-core step (CTCF) | Tasks | Wall time | Peak memory of one task |
+|---|---:|---:|---:|
+| DEEPTOOLS_COMPUTEMATRIX | 8 | 119 min | 16.2 GB |
+| DEEPTOOLS_PLOTHEATMAP | 8 | 112 min | 48.1 GB |
+| DEEPTOOLS_PLOTPROFILE | 8 | 106 min | 12.2 GB |
+| DEEPTOOLS_PLOTFINGERPRINT | 4 | 92 min (waiting its turn) | 1.8 GB |
+| HOMER_ANNOTATEPEAKS | 5 | 29 min | 17.5 GB |
+| BWA_MEM | 9 | 20 min | 21.7 GB |
+| PICARD_MARKDUPLICATES | 8 | 5 min | 18.2 GB |
+| MACS3_CALLPEAK | 4 | 9 min | 0.9 GB |
+| Every other step | | under 15 min each | under 12 GB |
+
+The review estimated 1 h 41 min. BWA's alignment peaked at 21.7 GB with
+nf-core's 12 threads, against the review's "about 6 GB" (ATAC-seq's
+plan measured 7.4 to 7.9 GB with paired reads; the line is left as it
+is until both are understood). The work folder held 55.9 GB for 5.8 GB
+of reads (9.6 times; the review counts 5) and the results 35.5 GB (6.1
+times; the review counts 1, plus 4 GB). Apptainer's scratch beside the
+images (Q1009) peaked at 9.2 GB; its layer cache, 7.6 GB, stays there
+after the images are made, though the review says "while it converts
+them" (see the questions below). The images the run fetched matched the
+pin's sizes but one, the converted bedtools image (57.2 MB, not 47.0),
+now corrected.
