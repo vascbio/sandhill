@@ -341,4 +341,62 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
         "the script's comparisons differ from Sandhill's"
     );
     assert!(folder.join("results/redrawn/psa-by-group.pdf").is_file());
+
+    // Options… that change the figure only (its order, names, ends, the
+    // median and the marks below 0.05) leave the test and the words as
+    // they were, in Sandhill and in the script.
+    let mut figure_only = spec("tables/psa.tsv");
+    figure_only.output = Some("results/stats/options".into());
+    let o = &mut figure_only.options;
+    o.order = "mean_down".into();
+    o.names.insert("R1881".into(), "Androgen".into());
+    o.axis_from = Some(0.0);
+    o.axis_to = Some(60.0);
+    o.line_at = Some("median".into());
+    o.significant_only = true;
+    o.dot_size = "large".into();
+    let replies = run(
+        rscript,
+        folder,
+        &[QuickRequest::CompareGroups {
+            spec: Box::new(figure_only.clone()),
+            live: false,
+        }],
+    );
+    let r: GroupResult = serde_json::from_value(replies[0]["facts"].clone()).unwrap();
+    assert!(r.can_test, "{:?}", replies[0]);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("results/stats/options/comparisons.tsv")).unwrap(),
+        comparisons,
+        "a figure's options changed the comparisons"
+    );
+    assert!(
+        r.methods.contains("the median and the quartiles"),
+        "{}",
+        r.methods
+    );
+    std::fs::write(
+        folder.join("scripts/psa-options.R"),
+        sandhill_daemon::quick::compare_script::compare_script(
+            &figure_only,
+            "psa-options",
+            "2026-12-09",
+        ),
+    )
+    .unwrap();
+    let out = Command::new(rscript)
+        .args(["--vanilla", "scripts/psa-options.R"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        folder
+            .join("results/redrawn/psa-options-by-group.pdf")
+            .is_file()
+    );
 }

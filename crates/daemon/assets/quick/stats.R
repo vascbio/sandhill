@@ -538,7 +538,7 @@ sandhill_compare <- local({
                                                               length(unique(long$row[long$used])))
       else if (identical(s$one_row_is, "repeat")) "as repeats of one sample in each group" else
       sprintf("in %s separate samples", paste(table(factor(long$group[long$used], levels = unique(long$group))), collapse = ", "))
-    what <- s$values_name %||% "The values"
+    what <- if (is.null(s$values_name)) "The values were" else paste(s$values_name, "was")
     left <- long[!long$used, , drop = FALSE]
     left_words <- if (nrow(left)) paste0(nrow(left), if (nrow(left) == 1L) " value was" else " values were", " left out: ",
                                          paste(sprintf("%s, %s (%s)", left$row, left$group, left$reason), collapse = "; "), ".") else
@@ -547,15 +547,31 @@ sandhill_compare <- local({
                                                                  res$left_out_blocks$block, res$left_out_blocks$lacks), collapse = " ")) else ""
     exact <- if (grepl("Dunnett's test$", the_test(s, k))) " (two-sided; its p-values and intervals worked out exactly, by numerical integration)" else " (two-sided)"
     control <- if ((s$compare %||% "control") == "control") paste(" with", s$control %||% unlist(s$groups)[1L]) else ""
-    paste0(what, " was measured ", rows, ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
-           ". Groups were compared", control, " by ", the_test(s, k), exact, ". Figures show every value, the mean and its ",
-           switch(s$options$bar %||% "ci", sd = "SD", sem = "SEM", "95% confidence interval"), ". ", left_words, gaps, " ",
+    paste0(what, " measured ", rows, ". Values were compared ", if (ratios) "as ratios (log2)" else "as measured",
+           ". Groups were compared", control, " by ", the_test(s, k), exact, ". Figures show every value, ",
+           if (middle(s)$line == "median") "the median and the quartiles" else paste("the mean and its",
+             switch(middle(s)$bar, sd = "SD", sem = "SEM", "95% confidence interval")), ". ", left_words, gaps, " ",
            paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
   }
 
-  # The figure: every value, the mean as a line, the bar the options say,
-  # one bracket for each comparison with its p (or stars), the project's
-  # colours, plain text (no bold, 2026-12-07).
+  # The line across each group and its bar: the mean with its 95%
+  # interval, SD or SEM, or the median with the quartiles. Unless the
+  # options say, the median for a rank test (section 4) and the mean
+  # otherwise.
+  rank_tests <- c("kruskal", "friedman", "mann_whitney", "wilcoxon")
+  middle <- function(s) {
+    o <- s$options %||% list()
+    line <- o$line_at %||% (if ((s$test %||% "") %in% rank_tests) "median" else "mean")
+    if (identical(line, "median")) list(line = "median", bar = "quartiles") else list(line = "mean", bar = o$bar %||% "ci")
+  }
+  middle_words <- function(m) if (m$line == "median") c("the median", "the quartiles") else
+    c("the mean", switch(m$bar, sd = "the SD", sem = "the SEM", "its 95% interval"))
+
+  # The figure: every value, the line and the bar the options say, one
+  # bracket for each comparison with its p (or stars), the project's
+  # colours, plain text (no bold, 2026-12-07). The groups' order and names
+  # change the figure only; the table, the test and the words keep the
+  # table's own.
   figure <- function(long, res, s) {
     o <- s$options %||% list()
     groups <- unlist(s$groups) %||% unique(long$group)
@@ -564,17 +580,27 @@ sandhill_compare <- local({
     scale <- o$axis %||% (if (ratios) "doubling" else "even")
     tr <- switch(scale, doubling = log2, tenfold = log10, identity)
     back <- switch(scale, doubling = function(x) 2^x, tenfold = function(x) 10^x, identity)
+    # Each group keeps its colour whatever the order.
+    colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(groups) - 1L) %% length(NPG) + 1L], groups)
+    means <- vapply(groups, function(g) mean(tr(used$value[used$group == g])), numeric(1))
+    groups <- switch(o$order %||% "table", mean_up = groups[order(means)], mean_down = groups[order(-means)], groups)
+    names_shown <- unlist(o$names) %||% character()
+    shown <- vapply(groups, function(g) if (nzchar(names_shown[g] %||% "") && !is.na(names_shown[g])) names_shown[[g]] else g, "")
+    m <- middle(s)
     used$x <- match(used$group, groups)
     used$x <- used$x + stats::ave(seq_along(used$x), used$group, FUN = function(i) (seq_along(i) - (length(i) + 1) / 2) * 0.05)
     stat <- do.call(rbind, lapply(seq_along(groups), function(i) {
       v <- tr(used$value[used$group == groups[i]])
       n <- length(v)
-      m <- mean(v)
+      if (m$line == "median") {
+        q <- stats::quantile(v, c(0.25, 0.5, 0.75), names = FALSE)
+        return(data.frame(x = i, mean = back(q[2L]), low = back(q[1L]), high = back(q[3L])))
+      }
+      mid <- mean(v)
       sdv <- if (n > 1L) stats::sd(v) else 0
-      half <- switch(o$bar %||% "ci", sd = sdv, sem = sdv / sqrt(n), if (n > 1L) stats::qt(0.975, n - 1L) * sdv / sqrt(n) else 0)
-      data.frame(x = i, mean = back(m), low = back(m - half), high = back(m + half))
+      half <- switch(m$bar, sd = sdv, sem = sdv / sqrt(n), if (n > 1L) stats::qt(0.975, n - 1L) * sdv / sqrt(n) else 0)
+      data.frame(x = i, mean = back(mid), low = back(mid - half), high = back(mid + half))
     }))
-    colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(groups) - 1L) %% length(NPG) + 1L], groups)
     p <- ggplot2::ggplot()
     if (identical(s$one_row_is, "experiment") && !isFALSE(o$join))
       p <- p + ggplot2::geom_line(data = used, ggplot2::aes(x = x, y = value, group = row), colour = "grey62", linewidth = 0.3)
@@ -588,18 +614,38 @@ sandhill_compare <- local({
     p <- p +
       ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = low, ymax = high), width = 0.1, linewidth = 0.4) +
       ggplot2::geom_errorbar(data = stat, ggplot2::aes(x = x, ymin = mean, ymax = mean), width = 0.36, linewidth = 0.7) +
-      ggplot2::geom_point(data = used, ggplot2::aes(x = x, y = value, fill = group), shape = 21, size = 2.6, stroke = 0.4) +
+      ggplot2::geom_point(data = used, ggplot2::aes(x = x, y = value, fill = group), shape = 21,
+                          size = switch(o$dot_size %||% "medium", small = 1.8, large = 3.6, 2.6), stroke = 0.4) +
       ggplot2::scale_fill_manual(values = colours, guide = "none")
     cmp <- res$comparisons
     marks <- o$marks %||% "p"
+    # Leave out those above 0.05: only the comparisons below it are marked,
+    # and the line under the figure says so.
+    hidden <- 0L
+    if (isTRUE(o$significant_only) && nrow(cmp)) {
+      below <- is.finite(cmp$p_adjusted) & cmp$p_adjusted < 0.05
+      hidden <- sum(!below)
+      cmp <- cmp[below, , drop = FALSE]
+    }
     if (nrow(cmp) && marks != "none") {
       top <- tr(max(c(used$value, stat$high)))
       bottom <- tr(min(c(used$value, stat$low)))
-      step <- max(0.08 * (top - bottom), 1e-9)
+      step <- max(0.12 * (top - bottom), 1e-9)
       lab <- if (marks == "stars") vapply(cmp$p_adjusted, stars, "") else vapply(cmp$p_adjusted, pword, "")
-      br <- data.frame(x = match(cmp$against, groups), xend = match(cmp$group, groups), y = back(top + step * seq_len(nrow(cmp))),
-                       label = lab)
-      tick <- function(y) back(tr(y) - step * 0.25)
+      ends <- cbind(match(cmp$against, groups), match(cmp$group, groups))
+      br <- data.frame(x = pmin(ends[, 1L], ends[, 2L]) + 0.04, xend = pmax(ends[, 1L], ends[, 2L]) - 0.04, label = lab)
+      # The shorter brackets lower, so none crosses another's words; one
+      # that overlaps no other on its level shares it.
+      br <- br[order(br$xend - br$x, br$x), , drop = FALSE]
+      level <- integer(nrow(br))
+      for (i in seq_len(nrow(br))) {
+        taken <- level[seq_len(i - 1L)][br$x[seq_len(i - 1L)] < br$xend[i] & br$xend[seq_len(i - 1L)] > br$x[i]]
+        level[i] <- if (length(taken)) max(taken) + 1L else 1L
+      }
+      br$y <- back(top + step * level)
+      tick <- function(y) back(tr(y) - step * 0.2)
+      # Room above the highest words.
+      p <- p + ggplot2::geom_blank(data = data.frame(x = 1, y = back(top + step * (max(level) + 0.75))), ggplot2::aes(x = x, y = y))
       p <- p + ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = xend, y = y, yend = y), linewidth = 0.3) +
         ggplot2::geom_segment(data = br, ggplot2::aes(x = x, xend = x, y = y, yend = tick(y)), linewidth = 0.3) +
         ggplot2::geom_segment(data = br, ggplot2::aes(x = xend, xend = xend, y = y, yend = tick(y)), linewidth = 0.3) +
@@ -607,16 +653,27 @@ sandhill_compare <- local({
                            size = (o$text_size %||% 13) * 0.8 / ggplot2::.pt)
     }
     each <- if (identical(s$one_row_is, "experiment")) "experiment" else "value"
-    caption <- sprintf("Dots: every %s%s. Line: the mean. Bar: %s.", each,
+    said <- middle_words(m)
+    caption <- sprintf("Dots: every %s%s. Line: %s. Bar: %s.%s", each,
                        if (identical(s$one_row_is, "experiment") && !isFALSE(o$join)) ", joined" else "",
-                       switch(o$bar %||% "ci", sd = "the SD", sem = "the SEM", "its 95% interval"))
-    p <- p + ggplot2::scale_x_continuous(breaks = seq_along(groups), labels = groups, expand = ggplot2::expansion(add = 0.5)) +
+                       said[1L], said[2L],
+                       if (hidden > 0L && marks != "none") " Marked: the comparisons below p = 0.05." else "")
+    # Wrapped to the figure's width, so no word runs past its edges.
+    per_line <- floor((s$figure$width %||% 5) * 72 / ((o$text_size %||% 13) * 0.75 * 0.55))
+    caption <- paste(strwrap(caption, width = max(per_line, 30L)), collapse = "\n")
+    p <- p + ggplot2::scale_x_continuous(breaks = seq_along(groups), labels = shown, expand = ggplot2::expansion(add = 0.5)) +
       ggplot2::labs(x = NULL, y = o$axis_name %||% paste0(s$values_name %||% "Value", if (nzchar(s$unit %||% "")) paste0(" (", s$unit, ")") else ""),
                     title = o$title, caption = if (isFALSE(o$caption)) NULL else caption) +
       ggplot2::theme_classic(base_size = o$text_size %||% 13) +
       ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
                      plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)))
     if (scale != "even") p <- p + ggplot2::scale_y_continuous(transform = if (scale == "doubling") "log2" else "log10")
+    # The axis's ends crop the view and never drop a value from what is
+    # drawn (coord_cartesian, not the scale's limits); either may stay
+    # automatic.
+    ends <- c(o$axis_from %||% NA_real_, o$axis_to %||% NA_real_)
+    if (scale != "even") ends[!is.na(ends) & ends <= 0] <- NA_real_
+    if (any(!is.na(ends))) p <- p + ggplot2::coord_cartesian(ylim = ends)
     p
   }
 
@@ -690,7 +747,9 @@ sandhill_compare <- local({
 compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_with = NULL, compare_as = "differences",
                            test = NULL, comparisons = NULL, left_out = NULL, row_names = TRUE, values_name = NULL, unit = NULL,
                            kind = "dots", bar = "95% interval", marks = "p", colours = NULL, text_size = 13, axis = "even",
-                           axis_name = NULL, title = NULL, caption = TRUE, join = TRUE, output = "results/redrawn",
+                           axis_name = NULL, title = NULL, caption = TRUE, join = TRUE, dot_size = "medium",
+                           line_at = NULL, marks_below_0.05_only = FALSE, axis_from = NULL, axis_to = NULL,
+                           order = "table", names = NULL, output = "results/redrawn",
                            file = NULL, width_mm = 89, height_mm = 70, dpi = 600) {
   every <- identical(compare_with, "every pair")
   s <- list(table = table, groups = groups, row_names = row_names, one_row_is = one_row_is,
@@ -700,7 +759,9 @@ compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_
             test = if (identical(test, "default")) NULL else test, correction = comparisons, left_out = left_out,
             values_name = values_name, unit = unit, output = output,
             options = list(kind = kind, bar = switch(bar, "SD" = "sd", "SEM" = "sem", "ci"), marks = marks, colours = colours,
-                           text_size = text_size, axis = axis, axis_name = axis_name, title = title, caption = caption, join = join))
+                           text_size = text_size, axis = axis, axis_name = axis_name, title = title, caption = caption, join = join,
+                           dot_size = dot_size, line_at = line_at, significant_only = marks_below_0.05_only,
+                           axis_from = axis_from, axis_to = axis_to, order = order, names = names))
   if (!is.null(file)) s$figure <- list(file = file, format = tolower(tools::file_ext(file)), width = width_mm / 25.4,
                                        height = height_mm / 25.4, dpi = dpi)
   result <- sandhill_compare$run(s)

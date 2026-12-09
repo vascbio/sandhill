@@ -115,6 +115,30 @@ pub struct GroupFigureOptions {
     /// The groups' colours, by name; none: the project's (NPG).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub colours: std::collections::BTreeMap<String, String>,
+    /// `small`, `medium` or `large`.
+    #[serde(default = "medium")]
+    pub dot_size: String,
+    /// The line across each group: `mean` (with the bar above) or
+    /// `median` (with the quartiles); none: the median for a rank test,
+    /// the mean otherwise (section 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_at: Option<String>,
+    /// Leave out the marks of comparisons at or above 0.05.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub significant_only: bool,
+    /// The axis's ends, in the values' units; none: automatic. They crop
+    /// the view and never drop a value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis_from: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis_to: Option<f64>,
+    /// The groups' order in the figure: `table`, `mean_up` or `mean_down`.
+    #[serde(default = "table_order")]
+    pub order: String,
+    /// Names the figure shows for groups, by the table's name; the table,
+    /// the test and the words keep the table's own.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub names: std::collections::BTreeMap<String, String>,
 }
 
 fn dots() -> String {
@@ -128,6 +152,12 @@ fn p() -> String {
 }
 fn text_size() -> f64 {
     13.0
+}
+fn medium() -> String {
+    "medium".into()
+}
+fn table_order() -> String {
+    "table".into()
 }
 fn yes() -> bool {
     true
@@ -146,6 +176,13 @@ impl Default for GroupFigureOptions {
             caption: true,
             join: true,
             colours: Default::default(),
+            dot_size: medium(),
+            line_at: None,
+            significant_only: false,
+            axis_from: None,
+            axis_to: None,
+            order: table_order(),
+            names: Default::default(),
         }
     }
 }

@@ -131,6 +131,19 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
         )
     };
     let optional = |value: &Option<String>| value.as_deref().map_or("NULL".to_string(), r);
+    let number = |value: Option<f64>| value.map_or("NULL".to_string(), |v| format!("{v}"));
+    let names = if o.names.is_empty() {
+        "NULL".to_string()
+    } else {
+        format!(
+            "list({})",
+            o.names
+                .iter()
+                .map(|(group, name)| format!("{} = {}", r_name(group), r(name)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
     let table = &spec.table;
     // `\x20`: a line ending in `\` swallows the next line's leading
     // spaces, so each argument's indent starts with an escaped space.
@@ -151,7 +164,9 @@ compare_groups(\n\
 \x20 # How it looks (Options… in Sandhill).\n\
 \x20 kind = {kind}, bar = {bar}, marks = {marks}, colours = {colours},\n\
 \x20 text_size = {text_size}, axis = {axis}, axis_name = {axis_name}, title = {title},\n\
-\x20 caption = {caption}, join = {join},\n\
+\x20 caption = {caption}, join = {join}, dot_size = {dot_size}, line_at = {line_at},\n\
+\x20 marks_below_0.05_only = {significant_only}, axis_from = {axis_from}, axis_to = {axis_to},\n\
+\x20 order = {order}, names = {names},\n\
 \x20 output = \"results/redrawn\",\n\
 \x20 file = {file}, width_mm = 89, height_mm = 70\n\
 )\n",
@@ -171,6 +186,12 @@ compare_groups(\n\
         title = optional(&o.title),
         caption = if o.caption { "TRUE" } else { "FALSE" },
         join = if o.join { "TRUE" } else { "FALSE" },
+        dot_size = r(&o.dot_size),
+        line_at = optional(&o.line_at),
+        significant_only = if o.significant_only { "TRUE" } else { "FALSE" },
+        axis_from = number(o.axis_from),
+        axis_to = number(o.axis_to),
+        order = r(&o.order),
         file = r(&format!("results/redrawn/{stem}-by-group.pdf")),
     )
 }
@@ -186,6 +207,13 @@ mod tests {
         options
             .colours
             .insert("R1881 + Enza".into(), "#00A087".into());
+        options
+            .names
+            .insert("R1881 + Enza".into(), "With enzalutamide".into());
+        options.order = "mean_down".into();
+        options.axis_from = Some(0.5);
+        options.line_at = Some("median".into());
+        options.significant_only = true;
         let spec = CompareSpec {
             table: "tables/psa-elisa.tsv".into(),
             groups: vec!["Vehicle".into(), "R1881 + Enza".into()],
@@ -224,6 +252,9 @@ mod tests {
             "colours = c(`R1881 + Enza` = \"#00A087\")",
             "axis = \"doubling\"",
             "file = \"results/redrawn/psa-elisa-by-group.pdf\"",
+            "dot_size = \"medium\", line_at = \"median\"",
+            "marks_below_0.05_only = TRUE, axis_from = 0.5, axis_to = NULL",
+            "order = \"mean_down\", names = list(`R1881 + Enza` = \"With enzalutamide\")",
         ] {
             assert!(script.contains(want), "{want}\n{script}");
         }
