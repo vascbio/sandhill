@@ -100,6 +100,8 @@
 //! - `data-fold N`: unfold column N's statistics in the active table's
 //!   column list; `data-summary N`: log what the list has of column N (its
 //!   distinct and missing counts and the values it colours);
+//! - `minimize` / `unminimize`: every window of the app into the Dock, or
+//!   back;
 //! - `front` / `back`: put the app's windows in front of every other app's
 //!   (without taking the keyboard), or behind them again;
 //! - `key` / `release`: make the app active with its front window the key
@@ -765,6 +767,10 @@ async fn run(dir: &std::path::Path, line: &str) {
             let (w, h) = (wh.next().unwrap_or(1680.0), wh.next().unwrap_or(1000.0));
             let _ = run_on_main_thread(move || resize(w, h)).await;
         }
+        "minimize" | "unminimize" => {
+            let down = cmd == "minimize";
+            let _ = run_on_main_thread(move || minimize_all(down)).await;
+        }
         "front" | "back" => {
             let front = cmd == "front";
             let _ = run_on_main_thread(move || order(front)).await;
@@ -1161,6 +1167,23 @@ fn order(front: bool) {
             } else {
                 window.orderBack(None);
             }
+        }
+    }
+}
+
+/// Every window of the app on show minimized into the Dock (`down`), or
+/// back from it: for checks of what stops while no window is seen.
+fn minimize_all(down: bool) {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::NSApplication;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+        if down && window.isVisible() {
+            window.miniaturize(None);
+        } else if !down && window.isMiniaturized() {
+            window.deminiaturize(None);
         }
     }
 }

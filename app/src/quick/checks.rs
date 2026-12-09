@@ -9,7 +9,7 @@
 //!   changed genes runs again 1m 12s in, or while the quick count counts
 //!   sample 5 of 8, to picture the running indicators (nothing runs;
 //!   Juanjose, 2026-12-07, Q925–Q927);
-//! - `quick guided-pipeline running|stopped|failed|continued|unplaced`: the
+//! - `quick guided-pipeline running|stopped|failed|continued|unplaced|nomap`: the
 //!   same analysis while the full pipeline runs (nf-core/rnaseq on
 //!   lab-server), with its metro map as the drawings `run`, `failed` and
 //!   `resumed` show it (made up; `docs/design/metro-map-plan.md`, phase 1);
@@ -722,7 +722,7 @@ pub fn guided_pipeline_session(kind: &str) -> (Quick, crate::quick::guided::read
         PipelineUnplaced,
     };
     let (quick, mut guide) = guided_counting_session();
-    let running = matches!(kind, "running" | "continued" | "unplaced" | "");
+    let running = matches!(kind, "running" | "continued" | "unplaced" | "nomap" | "");
     // The route of a default run, as Sandhill's table has it.
     const ROUTE: &[(&str, bool)] = &[
         ("fastq_in", true),
@@ -925,7 +925,8 @@ pub fn guided_pipeline_session(kind: &str) -> (Quick, crate::quick::guided::read
         },
         can_continue: !running,
         reused_steps: if kind == "continued" { 78 } else { 0 },
-        map: Some(map),
+        // `nomap`: the same page without its map, for what the map costs.
+        map: (kind != "nomap").then_some(map),
         ..Default::default()
     };
     guide.state = None;
