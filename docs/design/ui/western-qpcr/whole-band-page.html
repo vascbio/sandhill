@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Bands 里的“整条带”：画好了，请看</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. The pictures are
+     drawings (build.py beside this page), with made-up blots, in Light and Dark. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · Western blot · Bands · Q1141</span>
+    <h1>Bands 里的“整条带”：画好了，请看</h1>
+    <p class="gx-lede">按你的回答（Q1141）：框的规则不变，在 Bands 里加一个“整条带”的选择，一次把这条带在每一道里的框都拉宽。先画出来给你看，你同意了再做；做好以后用它把 Starost 的 EGFR 和 pEGFR 重新量一遍，记下结果，别的什么都不调。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>1</b> 个问题</span>
+      <span class="gx-chip">图：浅色和深色</span>
+      <span class="gx-chip">数据是编的：AR 画成两个峰</span>
+    </div>
+  </header>
+
+  <h2>1. 选之前：框只框住一个峰</h2>
+  <p>很多 AR 抗体看到的是两条挨着的带（上面约 112 kDa、下面约 100 kDa）。现在的框从点中的峰往上、往下各走到最近的低点，所以只框住上面那条，下面那条在每一道都“不在框里”。选择放在下面那张亮度曲线的标题栏右边：<b>AR’s box, in every lane</b>，点开有两项：</p>
+  <ul class="pts">
+    <li><b>From dip to dip</b>（现在的做法）：框停在点中的峰两边最近的低点。</li>
+    <li><b>The whole band</b>：框一直拉到这条带落回背景的地方（高于峰高十分之一的范围），两个峰一起量。</li>
+  </ul>
+  <figure class="gx-figure shot"><img class="dk" src="bands-whole-menu-dark.png" alt="Bands：AR 两个峰，框只框住上面一个，菜单打开，深色"><img class="lt" src="bands-whole-menu-light.png" alt="Bands：AR 两个峰，框只框住上面一个，菜单打开，浅色"><figcaption>AR 选中；亮度曲线上框只占上面的峰；右边的菜单打开。右侧多了一条提醒。</figcaption></figure>
+  <p>右侧的提醒是新加的：如果每一道里都有第二个峰紧挨着框、中间只隔一个很浅的低点，Sandhill 就提醒一句“如果两个都是 AR，选 The whole band”。它只提醒，不替你选；是一个蛋白的两种形式还是两个蛋白，要看抗体说明书。</p>
+
+  <h2>2. 选之后：每一道的框都包住两个峰</h2>
+  <figure class="gx-figure shot"><img class="dk" src="bands-whole-dark.png" alt="Bands：选了 The whole band，每道的框包住两个峰，深色"><img class="lt" src="bands-whole-light.png" alt="Bands：选了 The whole band，每道的框包住两个峰，浅色"><figcaption>每道的 AR 框都变高，数字变大；Fixed by hand 里记着“AR: the whole band, in every lane”，报告里也会列出来。</figcaption></figure>
+  <ul class="pts">
+    <li>这是对一条带（AR）的选择，别的带（PSA、GAPDH）还是原来的框。</li>
+    <li>选了以后某一道还想单独改，照旧在曲线上拖框的边。</li>
+  </ul>
+
+  <gx-question tag="Q1155" title="Bands 里的“整条带”这样做可以吗？">
+    <p>同意了我就做，然后用它重新量 Starost 的 6 张 EGFR 和 pEGFR 膜。</p>
+    <gx-choice value="approve" recommended>A. 可以，照图做，包括右侧的提醒<small>两个峰挨着的时候，Sandhill 会提醒你看一眼。</small></gx-choice>
+    <gx-choice value="approve without hint">B. 可以，但不要那条提醒<small>只有菜单里的选择，要自己发现两个峰。</small></gx-choice>
+    <gx-choice value="changes">C. 要改的地方<small>请在备注里写。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

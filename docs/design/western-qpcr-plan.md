@@ -2741,3 +2741,54 @@ On one page for Juanjose, in Chinese:
    through his library, so the linear-range gate can run on a human
    series; or the gate waits for his own dilution series. Recommended:
    look it up.
+
+### Juanjose's answers to the hand-downloaded gates (2026-12-09)
+
+Every recommendation:
+
+1. (Q1140) The faint mark is settled as built: a band under three times
+   its noise, or under a tenth of the same band in its strongest lane.
+   The "trial" label is gone from the warnings, the report and the
+   methods (recorded in `docs/decisions/devices.md`).
+2. (Q1141) The box rule stays (from the dip above the peak to the dip
+   below it), and Bands gains a "whole band" choice that widens this
+   band's box in every lane at once. It is drawn first for his approval;
+   once built, Starost's EGFR and pEGFR rows are measured again with it
+   and recorded, with nothing else tuned.
+3. (Q1142) ImageJ's contrast-stretched 16-bit copies are set aside like
+   the 8-bit copies: a 16-bit file ImageJ saved, with pixels at 65,535 or
+   beside the imager's own pictures. Built the same day (below).
+4. (Q1143) Juanjose looks up the cells of LI-COR's dilution series through
+   his library; the linear-range gate waits for his answer.
+
+### Built from the answers (2026-12-09)
+
+- **The faint mark (Q1140):** the record's warning, the report's
+  methods and its lasting warning no longer call the rule a trial; the
+  record keeps which half marked each band (`below_noise`,
+  `below_tenth`).
+- **ImageJ's 16-bit copies (Q1142):**
+  - The measurer names ImageJ as the program that saved a file when
+    ImageJ wrote its version into the file's description, which is where
+    ImageJ puts it (it writes no Software tag).
+  - Your blots then takes a 16-bit file ImageJ saved as a copy "for a
+    figure" when it holds pixels at 65,535 (ImageJ's contrast stretch
+    clips there, as on Starost's four copies), or when the imager's own
+    16-bit pictures sit beside it. Copies are set aside when an original
+    is there, as before; a lone ImageJ copy still reaches "This is the
+    only picture I have", and a 16-bit file ImageJ saved, alone and never
+    stretched, is measured as it is.
+  - Test: `imagej_16_bit_copies_are_set_aside_beside_the_imagers_own`
+    (`tests/blots.rs`), on pictures the test makes.
+- **The "whole band" choice (Q1141):** drawn, waiting for approval (Q1155,
+  [`whole-band-page.html`](ui/western-qpcr/whole-band-page.html)).
+  - In Bands, the profile's bar gains "AR's box, in every lane" with a
+    menu: From dip to dip (as now) or The whole band (out to where the
+    band falls back to a tenth of its height above the background). It is
+    one band's choice, listed under Fixed by hand and in the report; a
+    lane can still be dragged by hand after it.
+  - A new warning, also put to Juanjose: when a second peak sits just
+    beside the box in every lane, joined by a shallow dip, Sandhill says
+    so and points at The whole band, without choosing it.
+  - Drawn on the made-up LNCaP blot with AR as a doublet
+    (`bands-whole-menu`, `bands-whole`, light and dark).

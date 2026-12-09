@@ -30,6 +30,9 @@ phase 0, follow the approved ones: plates-swap, plates-another,
 table-targets, table-replicates and replicates-far, on a copy of the same
 made-up wells. Make only their pictures with
   /usr/bin/python3 -I build.py --png plates-swap plates-another table-targets table-replicates replicates-far
+
+Q1141's "whole band" choice in Bands (2026-12-09) is drawn on the same blot,
+with AR shown as a doublet: bands-whole-menu and bands-whole.
 """
 
 import math
@@ -115,6 +118,15 @@ CSS = BASE_CSS + r'''
   .brow > span.mu { color: var(--gmu); }
   .lg { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; color: var(--gmu); }
   .lg i.sq { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 5px; vertical-align: -1px; }
+
+  /* ---- An open popup (Q1141's menu): the floating surface, a hairline edge, 12 corners ---- */
+  .wpop { position: absolute; z-index: 3; width: 318px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--float); border: .5px solid var(--hair); border-radius: 12px;
+    box-shadow: 0 10px 28px rgba(0,0,0,.22), 0 1px 3px rgba(0,0,0,.14); font-size: 13px; line-height: 17px; }
+  .wpop .mrow { display: flex; align-items: flex-start; gap: 6px; padding: 5px 6px; border-radius: 6px; }
+  .wpop .mrow.tint { background: var(--tint); }
+  .wpop .lead { width: 14px; flex: none; padding-top: 1px; }
+  .wpop small { display: block; color: var(--mu); font-size: 12px; line-height: 16px; white-space: normal; }
 
   /* ---- The blot view: the picture, its lanes and bands (new; in the image view's place) ---- */
   .bv { border: .5px solid var(--hair); border-radius: 6px; background: var(--panel); overflow: hidden; }
@@ -1707,6 +1719,176 @@ def replicates_far():
     return guide('replicates-far', Q_PROJECT, P1_FACTS, ['wells.tsv'], rows_, main, notes, ft)
 
 
+# ---------------------------------------------------------------- Q1141: the whole band (2026-12-09)
+# AR as many antibodies show it: a doublet, its upper peak (about 112 kDa)
+# three fifths of the band and its lower one (about 100 kDa) two fifths,
+# joined by a shallow dip. The box from dip to dip holds the upper peak;
+# The whole band holds both, out to where the band falls back to a tenth
+# of its height above the background.
+
+AR_UP, AR_LOW = 112, 100
+
+
+def ar_numbers(whole):
+    return [v if v is None else round(v if whole else v * .58) for v in BANDS['AR']]
+
+
+def blot_ar(w, h, uid, sel, whole, top=24):
+    bottom = h - 12
+    pad_l, pitch = lane_geom(w)
+    nums = ar_numbers(whole)
+    out = [f'<svg class="bvimg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{blot_defs(uid)}',
+           f'<rect width="{w}" height="{h}" fill="var(--panel)"/>',
+           f'<rect x="{pad_l - 4}" y="0" width="{w - pad_l + 4}" height="{h}" fill="url(#g{uid})"/>',
+           f'<rect x="{pad_l + sel * pitch:.1f}" y="0" width="{pitch:.1f}" height="{h}" fill="#2F5FA8" fill-opacity=".10"/>']
+    g = [f'<g filter="url(#b{uid})">']
+    yu, yl = kda_y(AR_UP, top, bottom), kda_y(AR_LOW, top, bottom)
+    for i in range(1, 12):
+        if LANE_GROUP[i] is None:
+            continue
+        cx = pad_l + (i + .5) * pitch
+        bw = pitch * .70
+        v = BANDS['AR'][i] / 1500
+        for y, share in ((yu, .6), (yl, .4)):
+            th = 4.5 + 3.5 * min(1, v)
+            g.append(f'<rect x="{cx - bw / 2:.1f}" y="{y - th / 2:.1f}" width="{bw:.1f}" height="{th:.1f}" rx="2" fill="#000" '
+                     f'fill-opacity="{min(.95, .12 + 1.3 * v * share):.2f}"/>')
+        y2 = kda_y(45, top, bottom)
+        g.append(f'<rect x="{cx - bw / 2:.1f}" y="{y2 - 2:.1f}" width="{bw:.1f}" height="4" rx="2" fill="#000" fill-opacity="{.07 * LOAD[i]:.2f}"/>')
+    g.append('</g>')
+    out.append(''.join(g))
+    for k in MARKER_KDA:
+        y = kda_y(k, top, bottom)
+        out.append(f'<text class="m" x="{pad_l - 10}" y="{y + 4:.1f}" text-anchor="end">{k}</text>'
+                   f'<line x1="{pad_l - 7}" x2="{pad_l - 4}" y1="{y:.1f}" y2="{y:.1f}" stroke="var(--mu)" stroke-width="1"/>')
+    out.append(f'<text class="m" x="{pad_l - 10}" y="11" text-anchor="end">kDa</text>')
+    for i in range(13):
+        x = pad_l + i * pitch
+        out.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="0" y2="{h}" stroke="#2F5FA8" stroke-opacity=".45" stroke-width="1"/>')
+    a, b = (yu - 8, yl + 8) if whole else (yu - 7, (yu + yl) / 2)
+    for i in range(1, 10):
+        x = pad_l + i * pitch + pitch * .09
+        out.append(f'<rect x="{x:.1f}" y="{a:.1f}" width="{pitch * .82:.1f}" height="{b - a:.1f}" rx="2" fill="none" stroke="#2F5FA8" '
+                   f'stroke-width="{1.6 if i == sel else 1}"/>')
+        out.append(f'<text x="{x + pitch * .41:.1f}" y="{yl + 21:.1f}" text-anchor="middle" fill="#1b1b1b" font-weight="{600 if i == sel else 400}">{nums[i]:,}</text>')
+    out.append('</svg>')
+    return ''.join(out)
+
+
+def profile_ar(w, h, lane, whole):
+    """AR's lane: two joined peaks; the box's area shaded, dip to dip or the whole band."""
+    x0, x1, y0, y1 = 82, w - 22, 14, h - 24
+    n = 420
+    v = BANDS['AR'][lane] / 1500
+    peaks = [(45, .07 * LOAD[lane], 3.2), (AR_UP, .60 * v, 2.3), (AR_LOW, .40 * v, 2.3)]
+    pos = [kda_y(k, 0, 1) for k, _, _ in peaks]
+    ys, base = [], []
+    rnd = random.Random(lane + 40)
+    for i in range(n):
+        u = i / (n - 1)
+        b = .10 + .05 * math.sin(u * 2.4) + .03 * u
+        val = b
+        for (k, amp, wd), pp in zip(peaks, pos):
+            val += amp * math.exp(-.5 * ((u - pp) / (wd / 190)) ** 2)
+        ys.append(val + rnd.uniform(-.004, .004))
+        base.append(b - .008)
+    top = max(ys) * 1.16
+    iu, il = round(pos[1] * (n - 1)), round(pos[2] * (n - 1))
+    dip = min(range(iu, il + 1), key=lambda i: ys[i])
+    if whole:
+        cut = .1 * (ys[iu] - base[iu])
+        a = iu
+        while a > 0 and ys[a - 1] - base[a - 1] > cut:
+            a -= 1
+        b = il
+        while b < n - 1 and ys[b + 1] - base[b + 1] > cut:
+            b += 1
+    else:
+        a = iu
+        while a > 0 and ys[a - 1] < ys[a]:
+            a -= 1
+        b = dip
+
+    def px(i):
+        return x0 + i / (n - 1) * (x1 - x0)
+
+    def py(val):
+        return y1 - val / top * (y1 - y0)
+    area = ' '.join(f'{px(i):.1f},{py(ys[i]):.1f}' for i in range(a, b + 1)) + ' ' + ' '.join(f'{px(i):.1f},{py(base[i]):.1f}' for i in range(b, a - 1, -1))
+    out = [f'<svg class="prof" width="{w}" height="{h}" viewBox="0 0 {w} {h}">',
+           f'<line x1="{x0}" x2="{x1}" y1="{y1}" y2="{y1}" stroke="var(--fa)"/><line x1="{x0}" x2="{x0}" y1="{y0}" y2="{y1}" stroke="var(--fa)"/>',
+           f'<polygon points="{area}" fill="#2F5FA8" fill-opacity=".30"/>',
+           '<polyline points="' + ' '.join(f'{px(i):.1f},{py(base[i]):.1f}' for i in range(n)) + '" fill="none" stroke="var(--mu)" stroke-width="1" stroke-dasharray="4 3"/>',
+           '<polyline points="' + ' '.join(f'{px(i):.1f},{py(ys[i]):.1f}' for i in range(n)) + '" fill="none" stroke="var(--text)" stroke-width="1.3" stroke-linejoin="round"/>',
+           f'<line x1="{px(a):.1f}" x2="{px(a):.1f}" y1="{y0 + 8}" y2="{y1}" stroke="#2F5FA8" stroke-width="1"/>'
+           f'<line x1="{px(b):.1f}" x2="{px(b):.1f}" y1="{y0 + 8}" y2="{y1}" stroke="#2F5FA8" stroke-width="1"/>']
+    for k in [250, 150, 100, 75, 50, 37, 25, 20, 15]:
+        x = x0 + kda_y(k, 0, 1) * (x1 - x0)
+        out.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{y1}" y2="{y1 + 4}" stroke="var(--fa)"/><text x="{x:.1f}" y="{y1 + 16}" text-anchor="middle">{k}</text>')
+    out.append(f'<text x="{x0 - 22}" y="{y1 + 16}" text-anchor="end">kDa</text>')
+    out.append(f'<text transform="translate(58,{(y0 + y1) / 2}) rotate(-90)" text-anchor="middle">Brightness</text>')
+    out.append(f'<text class="t" x="{px((a + b) // 2):.1f}" y="{y0 + 4}" text-anchor="middle" font-weight="600">AR</text>')
+    if not whole:
+        out.append(f'<text x="{px(il) + 6:.1f}" y="{py(ys[il]) - 8:.1f}">not in the box</text>')
+    out.append(f'<text x="{px(round(pos[0] * (n - 1))):.1f}" y="{py(ys[round(pos[0] * (n - 1))]) - 6:.1f}" text-anchor="middle">not measured</text>')
+    out.append(f'<text x="{x1 - 4}" y="{py(base[n - 30]) - 5:.1f}" text-anchor="end">background</text>')
+    out.append('</svg>')
+    return ''.join(out)
+
+
+def bands_whole(open_menu):
+    """Bands with AR selected: Q1141's choice under the profile, open (the box dip to dip), or chosen (the whole band)."""
+    sel = 5
+    whole = not open_menu
+    ar = ar_numbers(whole)
+    num = lambda vals, warn=(): [('–', 'mu')] + [(f'{vals[i]:,}', 'w' if i in warn else '') for i in range(1, 10)] + [('–', 'mu')] * 2
+    names = [('M', 'mu')] + LANES[1:10] + [('–', 'mu')] * 2
+    bar = (seg(['PSA', 'AR', 'GAPDH', 'Total protein'], 1) + '<span class="mu">Background</span>' + field('Under the lane’s profile', dd=True)
+           + '<span class="grow"></span>' + btn('Add a Band') + btn('Find the Bands Again') + f'<span class="ib">{ic("fit")}</span>')
+    body = (lane_header(VIEW_W, sel) + blot_ar(VIEW_W, 228, 'wb' + ('m' if open_menu else 'w'), sel, whole)
+            + lane_grid(VIEW_W, [('Sample', names), ('PSA', num(BANDS['PSA'])), ('AR', num(ar)), ('GAPDH', num(BANDS['GAPDH'], SATURATED)),
+                                 ('Total', num(BANDS['Total']))], sel))
+    choice = 'The whole band' if whole else 'From dip to dip'
+    menu = ''
+    if open_menu:
+        menu = ('<div class="wpop" style="right:8px;top:30px">'
+                f'<div class="mrow"><span class="lead">{ic("check", "s12")}</span><span>From dip to dip<small>The box stops at the nearest dip on each side of '
+                'the peak you clicked.</small></span></div>'
+                '<div class="mrow tint"><span class="lead"></span><span>The whole band<small>The box runs out to where the band falls back to its '
+                'background, so a band with two peaks is measured whole.</small></span></div></div>')
+    prof = (f'<div class="bv" style="width:{VIEW_W}px;position:relative;overflow:visible"><div class="bvbar"><b>Lane 6 · R1881_2</b>'
+            '<span class="mu">from the top of the picture to the bottom</span><span class="grow"></span>'
+            f'<span class="mu">AR {ar[sel]:,}</span><span class="mu" style="margin-left:10px">AR’s box, in every lane</span>{field(choice, dd=True)}</div>'
+            f'{profile_ar(VIEW_W, 150, sel, whole)}{menu}</div>')
+    main = ('<div class="gtitle">Bands</div>'
+            '<div class="prose line1">Click the band to measure in one lane; Sandhill finds it in the others. A band’s number is its light added up, after taking away the '
+            'background under it. The numbers under the picture are in thousands.</div>'
+            + view(bar, body) + prof)
+    gapdh = chk('warn', 'GAPDH: the bands in lanes 5 to 7 hold pixels at the top value. Their numbers are too low, so Normalise will suggest total protein.')
+    if whole:
+        checks = (gapdh + chk('ok', 'AR: the whole band in each of the 9 sample lanes, both of its peaks, as you chose.')
+                  + chk('ok', 'PSA: one band in each of the 9 sample lanes, at 33 kDa by the marker.')
+                  + chk('ok', 'Every band stands at least 3 times above its background.'))
+        fixed = '<span class="mu">AR: the whole band, in every lane. Kept, and listed in the report.</span>'
+        count, ft = 1, foot('warn', '1 warning: look at it, then continue.', [btn('Continue', 'pri')])
+    else:
+        checks = (gapdh + chk('warn', 'AR: in every lane a second peak sits just below the box, joined to it by a shallow dip. If both are AR, as a doublet is, '
+                              'choose The whole band under the profile.')
+                  + chk('ok', 'PSA: one band in each of the 9 sample lanes, at 33 kDa by the marker.')
+                  + chk('ok', 'Every band stands at least 3 times above its background.'))
+        fixed = '<span class="mu">Nothing yet. Drag a box or its edges on the profile; every fix is kept and listed in the report.</span>'
+        count, ft = 2, foot('warn', '2 warnings: look at them, then continue.', [btn('Continue', 'pri')])
+    cards = (scard('How a band is measured', '<span class="mu">Its box runs from the dip above the band to the dip below it on the lane’s profile, or, with The whole '
+                   'band, out to where the band falls back to its background. The background is the line a ball would roll along under the profile.</span>')
+             + scard('Fixed by hand', fixed))
+    notes = notes_col(count, checks, 'each box should hold the whole band and nothing else. A band with two peaks may be one protein in two forms, '
+                      'or two proteins: the antibody’s sheet says which.', cards)
+    rows_ = rail_rows(W_RAIL, W_LATER, ['warn', 'ok', 'ok', 'onwarn'],
+                      ['4 pictures of 1 membrane, 16-bit, 1 warning', '12 lanes: a marker, 9 samples, 2 empty', '3 groups, 3 experiments',
+                       f'3 proteins and total protein, {count} warning{"s" if count > 1 else ""}'])
+    return guide('bands-whole-menu' if open_menu else 'bands-whole', W_PROJECT, W_FACTS, ['lanes.tsv', 'bands.tsv'], rows_, main, notes, ft)
+
+
 # ---------------------------------------------------------------- the file
 
 
@@ -1748,6 +1930,11 @@ def drawings():
         ('table-replicates', 'RT-qPCR phase 1 · Your plates: a table with one Cq column for each replicate', table_columns('replicate'),
          'A plain table with one Cq column for each replicate. Only the person can say whether those columns are one sample’s wells or separate '
          'experiments, and the step waits for the answer.'),
+        ('bands-whole-menu', 'Western blot · Bands: a band with two peaks, and the box’s choice (Q1141)', bands_whole(True),
+         'AR as a doublet. Its box, from dip to dip, holds the upper peak only; the lower one sits just below it in every lane. Under the profile, '
+         'AR’s box offers From dip to dip or The whole band.'),
+        ('bands-whole', 'Western blot · Bands: The whole band chosen for AR (Q1141)', bands_whole(False),
+         'The same blot after choosing The whole band: every lane’s AR box holds both peaks, its numbers grow, and the choice is listed as a fix by hand.'),
         ('replicates-far', 'RT-qPCR phase 1 · Replicates and blanks: a well far from both of its partners', replicates_far(),
          'C9 is more than 3 cycles from both of its partners, which themselves differ by 1.51: leaving it out is suggested, and the two left keep '
          'their warning. B5 and the blank are as before.'),
