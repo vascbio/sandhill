@@ -12,6 +12,7 @@ mod expression;
 mod read;
 mod record;
 mod reference;
+pub(crate) mod report;
 mod standards;
 
 pub(crate) use record::{

@@ -901,6 +901,17 @@ pub enum QuickPlot {
     SignalView,
     /// The step's own picture: the signal at the most changed regions.
     SignalTop,
+    // RT-qPCR's figures (`docs/design/western-qpcr-plan.md`, section 15),
+    // drawn by `assets/quick/qpcr.R` from the tables the daemon writes.
+    /// Reference genes: each one's Cq in every sample, by group.
+    QpcrReferenceCq,
+    /// Reference genes: geNorm's M of each, with the 0.5 line.
+    QpcrStability,
+    /// Compare groups: each target by group, every sample a dot, the mean
+    /// and its 95% interval, on a doubling scale (Q1031).
+    QpcrByGroup,
+    /// Compare groups: every fold change with its interval.
+    QpcrFoldChanges,
 }
 
 /// Everything a template reads. Column names refer to `table`; the app
@@ -975,6 +986,9 @@ pub struct QuickSettings {
     /// ([`QuickPlot::SignalView`], [`QuickPlot::SignalTop`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signal: Option<Box<crate::QuickSignal>>,
+    /// RT-qPCR's figures: the reference group and the tests' table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qpcr: Option<Box<crate::QpcrPlotSettings>>,
 }
 
 /// How Find changed regions normalises: by each sample's usable fragments
@@ -1323,6 +1337,16 @@ pub enum QuickRequest {
     AtacMotifs {
         table: String,
         settings: Box<crate::AtacMotifSettings>,
+    },
+    /// RT-qPCR, Compare groups: each target's relative expression in
+    /// `table` (`results/qpcr/samples.tsv` read in) tested between the
+    /// groups on the log2 scale, sample by sample (section 14). Assigns
+    /// the fold changes as `settings.output` and writes them to
+    /// `results/qpcr/fold-changes.tsv`. Returns the sentence,
+    /// `facts.rows`, `facts.checks`, `facts.methods` and `facts.versions`.
+    QpcrCompare {
+        table: String,
+        settings: Box<crate::QpcrCompareSettings>,
     },
     /// Single-cell, "Your samples": reads each sample's matrix. Returns
     /// `facts.samples`: `[{sample, cells, genes, raw, mito_genes}]` (`raw`:

@@ -82,6 +82,10 @@ pub struct QuickFigure {
     /// highest point shown, rounded up, as in the tab.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale_limit: Option<f64>,
+    /// RT-qPCR's targets by group: bars for the means instead of a line
+    /// (Q1031); every sample stays a dot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bars: Option<bool>,
 }
 
 /// One option of a figure, in the order the panel and the script give
@@ -107,6 +111,8 @@ pub enum FigureOption {
     Tracks,
     /// A Signal figure's scale: fitted, or up to a number.
     ScaleLimit,
+    /// RT-qPCR's targets by group: Dots and mean | Bars (Q1031).
+    Bars,
 }
 
 /// The choices of the volcano's Genes labelled, on each side.
@@ -166,6 +172,11 @@ pub fn figure_options(plot: QuickPlot) -> Option<&'static [FigureOption]> {
             O::Title,
         ],
         QuickPlot::SignalTop => &[O::Colours, O::ScaleLimit, O::TextSize, O::Title],
+        // RT-qPCR (western-qpcr-plan, section 15; Q1031).
+        QuickPlot::QpcrByGroup => &[O::Colours, O::Bars, O::TextSize, O::Title],
+        QuickPlot::QpcrFoldChanges => &[O::Colours, O::TextSize, O::Title],
+        QuickPlot::QpcrReferenceCq => &[O::Colours, O::TextSize],
+        QuickPlot::QpcrStability => &[O::TextSize],
         _ => return None,
     })
 }
@@ -233,6 +244,7 @@ impl QuickFigure {
                 figure.every_sample = Some(false);
                 figure.gene_names = Some(true);
             }
+            QuickPlot::QpcrByGroup => figure.bars = Some(false),
             _ => {}
         }
         figure
@@ -263,6 +275,7 @@ impl QuickFigure {
                 .or_else(|| sandhill.panel_titles.clone()),
             every_sample: self.every_sample.or(sandhill.every_sample),
             scale_limit: self.scale_limit.or(sandhill.scale_limit),
+            bars: self.bars.or(sandhill.bars),
         }
     }
 
@@ -305,6 +318,9 @@ pub fn shows_groups(plot: QuickPlot) -> bool {
             | QuickPlot::ResultsHeatmap
             | QuickPlot::SignalView
             | QuickPlot::SignalTop
+            | QuickPlot::QpcrReferenceCq
+            | QuickPlot::QpcrByGroup
+            | QuickPlot::QpcrFoldChanges
     )
 }
 

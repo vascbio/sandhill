@@ -34,21 +34,28 @@ pub(crate) const AGAIN: &str = "results-again";
 const WHOLE: &str = "00-whole-analysis.R";
 
 /// Steps whose figures are results, in the slides' first part.
-const RESULTS: [GuidedStepId; 4] = [
+const RESULTS: [GuidedStepId; 5] = [
     GuidedStepId::NearbyGenes,
     GuidedStepId::Changed,
     GuidedStepId::Motifs,
     GuidedStepId::Pathways,
+    // RT-qPCR (western-qpcr-plan, section 15).
+    GuidedStepId::CompareGroups,
 ];
 /// Steps whose figures go under "Quality", at the end.
-const QUALITY: [GuidedStepId; 2] = [GuidedStepId::ReadQuality, GuidedStepId::Quality];
+const QUALITY: [GuidedStepId; 3] = [
+    GuidedStepId::ReadQuality,
+    GuidedStepId::Quality,
+    GuidedStepId::ReferenceGenes,
+];
 
-/// The Guides this report is for: Bulk RNA-seq and ATAC-seq, in R.
+/// The Guides this report is for: Bulk RNA-seq and ATAC-seq, in R, and
+/// RT-qPCR (`docs/design/western-qpcr-plan.md`, section 15).
 pub(crate) fn applies(analysis: &GuidedAnalysis) -> bool {
     analysis.language == GuidedLanguage::R
         && matches!(
             analysis.kind,
-            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq
+            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::Rtqpcr
         )
 }
 
@@ -216,9 +223,10 @@ pub(crate) fn safe_picture(file: &str) -> bool {
     plain_results_file(file, "png")
 }
 
-/// A table the report may read: a CSV under `results/` whose path is plain.
+/// A table the report may read: a CSV (or RT-qPCR's tab-separated
+/// tables) under `results/` whose path is plain.
 pub(crate) fn safe_table(file: &str) -> bool {
-    plain_results_file(file, "csv")
+    plain_results_file(file, "csv") || plain_results_file(file, "tsv")
 }
 
 fn plain_results_file(file: &str, extension: &str) -> bool {
@@ -453,6 +461,26 @@ pub(crate) fn take_home(
             .unwrap_or_default()
     });
     match step.id {
+        // RT-qPCR: the step's own sentence, the first of it.
+        GuidedStepId::CompareGroups if matches!(plot.as_deref(), Some("qpcr_by_group")) => step
+            .sentence
+            .as_deref()
+            .and_then(|s| s.split_inclusive(". ").next())
+            .map(|s| s.trim().trim_end_matches('.').to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(label),
+        GuidedStepId::CompareGroups if matches!(plot.as_deref(), Some("qpcr_fold_changes")) => {
+            match step.facts["reference"].as_str() {
+                Some(reference) => {
+                    format!("Every fold change against {reference}, with its 95% interval")
+                }
+                None => label,
+            }
+        }
+        GuidedStepId::ReferenceGenes => match step.sentence.as_deref() {
+            Some(sentence) => format!("Reference genes: {sentence}"),
+            None => label,
+        },
         // The Signal's figures say what they show (genome-browser-plan,
         // section 6).
         GuidedStepId::Changed if matches!(plot.as_deref(), Some("signal_view")) => label,
@@ -638,6 +666,34 @@ fn number(value: f64) -> String {
 /// Vehicle".
 fn subtitle(analysis: &GuidedAnalysis) -> String {
     let mut parts = vec![analysis.kind.label().to_owned()];
+    // RT-qPCR: the groups with their samples, each against the reference.
+    if let Some(qpcr) = &analysis.qpcr {
+        let factor = qpcr.samples.group_factor.as_deref().unwrap_or("group");
+        let mut groups: Vec<(String, usize)> = Vec::new();
+        for row in qpcr.samples.rows.iter().filter(|r| r.keep) {
+            let group = row.factors.get(factor).cloned().unwrap_or_default();
+            match groups.iter_mut().find(|(g, _)| *g == group) {
+                Some((_, n)) => *n += 1,
+                None => groups.push((group, 1)),
+            }
+        }
+        let listed: Vec<String> = groups.iter().map(|(g, n)| format!("{g} ({n})")).collect();
+        if !listed.is_empty() {
+            parts.push(join_and(&listed));
+        }
+        let reference = analysis
+            .steps
+            .iter()
+            .flat_map(|step| &step.requests)
+            .find_map(|request| match request {
+                QuickRequest::QpcrCompare { settings, .. } => settings.comparison.reference.clone(),
+                _ => None,
+            });
+        if let Some(reference) = reference {
+            parts.push(format!("each group against {reference}"));
+        }
+        return parts.join(" · ");
+    }
     let differential = analysis
         .steps
         .iter()
@@ -974,7 +1030,7 @@ fn readme(listed: &[String]) -> String {
          the Guide, Sandhill's own included: colours and group_colours, text_size, and as\n\
          the figure has them labelled, label_genes, dots, the axes' limits, group_titles,\n\
          title, genes_shown, gene_names, sample_names, terms, wrap, panel_titles,\n\
-         every_sample and scale_limit.\n\
+         every_sample, scale_limit and bars.\n\
          Change them and run the script again; NULL keeps Sandhill's choice.\n\n\
          The Signal's figures read the run's bigWig tracks with rtracklayer, from where the\n\
          analysis keeps them; `signal` names the tracks, the stretch and the genes drawn.\n\n\
@@ -995,6 +1051,11 @@ fn table_files(analysis: &GuidedAnalysis) -> HashMap<String, String> {
             QuickRequest::Load { file, name, .. }
             | QuickRequest::LoadGeoCounts { file, name, .. } => {
                 files.entry(name.clone()).or_insert_with(|| file.clone());
+            }
+            QuickRequest::QpcrCompare { settings, .. } => {
+                files
+                    .entry(settings.output.clone())
+                    .or_insert_with(|| sandhill_proto::QPCR_FOLD_CHANGES.to_string());
             }
             QuickRequest::Differential { settings, .. } => {
                 let directory = settings.directory.trim_end_matches('/');
@@ -1060,15 +1121,25 @@ fn moved_value(value: &mut Value, outputs: &HashSet<String>, into: &str) {
 /// The whole analysis again: the done steps' recorded requests in order,
 /// writing into `results-again/`.
 fn whole_analysis(analysis: &GuidedAnalysis, outputs: &HashSet<String>) -> String {
-    let mut out = String::from(
+    let mut out = String::from(if analysis.kind == GuidedKind::Rtqpcr {
+        "# The analysis again, every step R ran as the Guide ran it: Compare groups'\n\
+         # tests and the figures, from results/qpcr/samples.tsv. Sandhill worked that\n\
+         # table out itself from the wells (results/qpcr/wells.tsv): each sample's\n\
+         # wells averaged, weighted by efficiency, against its reference genes.\n\
+         # It writes into results-again/ and never into results/; compare the two\n\
+         # to check the analysis. Run it in R from the project folder:\n\
+         #   source(\"scripts/00-whole-analysis.R\")\n\n\
+         source(\".sandhill/quick.R\")\n\
+         dir.create(\"results-again\", showWarnings = FALSE)\n"
+    } else {
         "# The whole analysis again, every step from the counts as the Guide ran it.\n\
          # It writes into results-again/ and never into results/; compare the two\n\
          # to check the analysis. Run it in R from the project folder:\n\
          #   source(\"scripts/00-whole-analysis.R\")\n\
          # It takes as long as the steps took.\n\n\
          source(\".sandhill/quick.R\")\n\
-         dir.create(\"results-again\", showWarnings = FALSE)\n",
-    );
+         dir.create(\"results-again\", showWarnings = FALSE)\n"
+    });
     for step in guided::completed_steps(analysis) {
         if step.requests.is_empty() {
             continue;
@@ -1208,6 +1279,10 @@ fn plot_function(plot: &str) -> Option<(&'static str, bool)> {
         "enrich_bar" => ("terms_bar_plot", true),
         "signal_view" => ("signal_plot", true),
         "signal_top" => ("most_changed_signal_plot", true),
+        "qpcr_reference_cq" => ("qpcr_reference_genes_plot", true),
+        "qpcr_stability" => ("qpcr_stability_plot", true),
+        "qpcr_by_group" => ("qpcr_targets_plot", true),
+        "qpcr_fold_changes" => ("qpcr_fold_changes_plot", true),
         _ => return None,
     })
 }
@@ -1261,6 +1336,17 @@ fn figure_script(
                     || value == &Value::Bool(false)
                     || value.as_array().is_some_and(Vec::is_empty);
                 if skip {
+                    continue;
+                }
+                // RT-qPCR's figures: the reference group, and the tests'
+                // table read from its file.
+                if key == "qpcr" {
+                    if let Some(reference) = value["reference"].as_str() {
+                        args.push(("reference".into(), r_string(reference)));
+                    }
+                    if let Some(tests) = value["tests"].as_str() {
+                        args.push(("tests".into(), r_string(files.get(tests)?)));
+                    }
                     continue;
                 }
                 let text = match key.as_str() {
@@ -1474,6 +1560,11 @@ fn look_args(plot: QuickPlot, settings: &QuickSettings) -> Vec<(String, String, 
                 "panel_titles",
                 pair(&drawn.panel_titles),
                 "NULL: Sandhill's, \"Higher in\" each group",
+            ),
+            FigureOption::Bars => (
+                "bars",
+                r_bool(drawn.bars.unwrap_or(false)),
+                "TRUE: a bar for each mean; FALSE: a line, every sample a dot either way",
             ),
             FigureOption::Tracks => (
                 "every_sample",
@@ -1816,7 +1907,7 @@ mod tests {
         assert!(top.contains("most_changed_signal_plot(\n"), "{top}");
         assert!(top.contains("regions = 6"), "{top}");
         assert!(
-            files["scripts/README.txt"].contains("every_sample and scale_limit"),
+            files["scripts/README.txt"].contains("every_sample, scale_limit and bars"),
             "{}",
             files["scripts/README.txt"]
         );

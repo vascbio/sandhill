@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GuidedCheck, ImageSamples};
+use crate::{GuidedCheck, ImageComparison, ImageSamples};
 
 /// Your plates' table of every well, as read and changed.
 pub const QPCR_WELLS: &str = "results/qpcr/wells.tsv";
@@ -594,6 +594,35 @@ pub struct QpcrChecks {
     pub spreads: Vec<QpcrSpread>,
     /// The checks in plain words, warnings first.
     pub checks: Vec<GuidedCheck>,
+}
+
+/// Compare groups' tests (section 14), as the image Guide's Compare
+/// groups chooses them: Welch's t-test for two groups, ANOVA then each
+/// group against the reference group (Dunnett's) or chosen pairs
+/// (Tukey's), paired or blocked when the samples are matched, Holm's
+/// adjustment across every comparison.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrCompareSettings {
+    /// The R name the fold changes are kept under.
+    pub output: String,
+    /// `results/qpcr/fold-changes.tsv`, made a full path when it runs.
+    #[serde(default)]
+    pub file: String,
+    pub comparison: ImageComparison,
+    /// The groups in Your samples' order, the reference group's first.
+    #[serde(default)]
+    pub group_levels: Vec<String>,
+}
+
+/// What RT-qPCR's figures need beside their table.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct QpcrPlotSettings {
+    /// The group every other is measured against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// The fold changes' R name, for the p-values over each target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tests: Option<String>,
 }
 
 /// The RT-qPCR record in `.sandhill/analysis.json`.

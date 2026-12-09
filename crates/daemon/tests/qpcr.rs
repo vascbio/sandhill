@@ -2,9 +2,10 @@
 //! (`docs/design/western-qpcr-plan.md`, phase 1): exports found and
 //! linked, Your plates with Sample and Target the wrong way round (Q1044,
 //! Q1052), wells of another target (Q1053), Targets, Your samples, and
-//! Replicates and blanks with a well left out. The exports are made up by
-//! the test, in a CFX's layout, and carry no species. No kernel runs: no
-//! step of phase 1 needs R.
+//! Replicates and blanks with a well left out, then (phase 2) Reference
+//! genes and the report's RT-qPCR parts. The exports are made up by the
+//! test, in a CFX's layout, and carry no species. No kernel runs here:
+//! Compare groups' R is tested in `qpcr_r.rs`.
 
 mod common;
 
@@ -393,6 +394,122 @@ async fn plates_swapped_another_target_targets_samples_and_wells() {
     assert!(
         wells.lines().any(|l| l.contains("\tC3\t")
             && l.ends_with("More than 3 cycles from both of its partners."))
+    );
+
+    // Reference genes (phase 2): GAPDH alone, so the warning that stays
+    // (Q1028); Continue writes each sample's relative expression.
+    let qpcr: GuidedQpcr = client
+        .call(Call::SaveQpcrReferences {
+            project: project.clone(),
+            revision: qpcr.revision,
+            used: None,
+            confirm: true,
+        })
+        .await
+        .unwrap();
+    let refs = qpcr.references.clone().unwrap();
+    let genes: Vec<&str> = refs.genes.iter().map(|g| g.gene.as_str()).collect();
+    assert_eq!(genes, ["GAPDH"]);
+    assert!(refs.genes[0].used);
+    assert!(
+        refs.checks
+            .iter()
+            .any(|c| c.outcome == GuidedOutcome::Warning
+                && c.text.starts_with("Only one reference gene, GAPDH")),
+        "{:?}",
+        refs.checks
+    );
+    assert!(
+        qpcr_lasting_warnings(&qpcr)
+            .iter()
+            .any(|w| w.starts_with("Efficiency is taken as 100% for every target"))
+    );
+    let analysis = read(&client, &project).await;
+    assert_eq!(
+        status(&analysis, GuidedStepId::ReferenceGenes),
+        GuidedStatus::Warning
+    );
+    // Worked by hand: Veh_1's KLK3 wells 25.00, 25.05, 25.10 and GAPDH's
+    // 18.20, 18.25, 18.30: 18.25 − 25.05 = −6.8. R1881_1's KLK3 without
+    // C3 (left out) is 26.025, its GAPDH (C3 kept there) 22.25: −3.775.
+    let table = fs::read_to_string(Path::new(&project).join(QPCR_SAMPLES)).unwrap();
+    assert!(table.starts_with(
+        "sample\tgroup\tblock\ttarget\twells_with_cq\twells\tmean_cq\tefficiency\trelative_log2\treference_genes\n"
+    ));
+    let rows: Vec<Vec<&str>> = table
+        .lines()
+        .skip(1)
+        .map(|l| l.split('\t').collect())
+        .collect();
+    let relative = |sample: &str| -> f64 {
+        rows.iter()
+            .find(|r| r[0] == sample && r[3] == "KLK3")
+            .unwrap()[8]
+            .parse()
+            .unwrap()
+    };
+    assert!((relative("Veh_1") + 6.8).abs() < 1e-9);
+    assert!((relative("Veh_2") + 6.8).abs() < 1e-9);
+    assert!((relative("R1881_1") + 3.775).abs() < 1e-9);
+    assert!(rows.iter().all(|r| r[3] != "GAPDH" && r[3] != "KLK2"));
+    assert!(Path::new(&project).join(QPCR_REFERENCE_CQ).is_file());
+    assert!(Path::new(&project).join(QPCR_STABILITY).is_file());
+    // The only reference gene can't be unticked to go on.
+    let refused = client
+        .call::<GuidedQpcr>(Call::SaveQpcrReferences {
+            project: project.clone(),
+            revision: qpcr.revision,
+            used: Some(Vec::new()),
+            confirm: true,
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("Tick at least one reference gene"),
+        "{refused}"
+    );
+
+    // The report, written without running it: the plates' methods with
+    // each machine and the blanks, the wells left out, the MIQE list with
+    // the rows only the bench can answer left to fill in.
+    let written: GuidedReportWritten = client
+        .call(Call::GuidedReport {
+            project: project.clone(),
+            render: false,
+        })
+        .await
+        .unwrap();
+    let report = fs::read_to_string(Path::new(&project).join(&written.file)).unwrap();
+    for part in [
+        "## Reference genes",
+        "Only one reference gene, GAPDH",
+        "## The wells left out",
+        "| Plate 2 | C3 | R1881_1 | KLK3 | 35.10 |",
+        "## The MIQE list",
+        "| Cq method |",
+        "| RNA extraction, its quality and integrity (RIN or RQI, A260/280) | *To fill in by hand.* |",
+        "Quantitative PCR was run on a Bio-Rad CFX.",
+        "An RT-qPCR analysis made with Sandhill",
+        "Amplification efficiency: 100% assumed for every target.",
+        "One sample was an independent experiment",
+        "Livak KJ and Schmittgen TD (2001)",
+        "MIQE 2.0",
+    ] {
+        assert!(
+            report.contains(part),
+            "the report lacks {part:?}:\n{report}"
+        );
+    }
+    assert!(
+        report.contains("read.delim(\"results/qpcr/samples.tsv\""),
+        "the per-sample table placed"
+    );
+    assert!(
+        Path::new(&project)
+            .join("scripts/00-whole-analysis.R")
+            .is_file()
     );
 
     // A change to the plates puts the later steps out of date.

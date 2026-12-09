@@ -5455,6 +5455,9 @@ sandhill_quick <- local({
 
   enrichment_plot_names <- c("enrichment_dot", "enrichment_bar", "gsea_volcano", "gsea_ridge", "gsea_bar")
 
+  # RT-qPCR's tests and figures (assets/quick/qpcr.R).
+  qpcr <- sandhill_qpcr(environment())
+
   run <- function(request, render) {
     if (request$action == "sheets") {
       need_packages("readxl")
@@ -5484,6 +5487,7 @@ sandhill_quick <- local({
     if (request$action == "atac_nearby") return(atac_nearby(request, render))
     if (request$action == "atac_motifs") return(atac_motifs(request, render))
     if (request$action == "atac_motifs_genome_plot") return(atac_motifs_genome_plot(request, render))
+    if (request$action == "qpcr_compare") return(qpcr$compare(request))
     if (request$action == "pairs") {
       tab <- get_table(request$table)
       key <- as.character(column(tab, request$key, "the samples"))
@@ -5520,6 +5524,7 @@ sandhill_quick <- local({
     if (plot %in% c("signal_view", "signal_top")) {
       return(signal_plots(plot, get_table(request$table), s, render))
     }
+    if (plot %in% qpcr$plots) return(qpcr$plot(plot, get_table(request$table), s, render))
     tab <- get_table(request$table)
     if (plot %in% c("volcano", "ma", "up_down", "top_genes", "results_heatmap")) {
       return(de_plots(plot, tab, s, request$output, render))

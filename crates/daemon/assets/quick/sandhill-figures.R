@@ -28,7 +28,8 @@ sandhill_table <- function(file) {
 # gathered back into the figure's options; `colours` stays as it is.
 sandhill_looks <- c("labelled", "label_genes", "text_size", "dots", "fold_change_limit",
                     "significance_limit", "group_titles", "title", "genes_shown", "gene_names",
-                    "sample_names", "terms", "wrap", "panel_titles", "every_sample", "scale_limit")
+                    "sample_names", "terms", "wrap", "panel_titles", "every_sample", "scale_limit",
+                    "bars")
 
 # The figure's settings from the named arguments: names as Sandhill records
 # them, the groups as sample and group pairs, the expression table read in,
@@ -103,6 +104,23 @@ up_down_plot <- function(table, ..., file) sandhill_draw("up_down", table, list(
 # the step's own picture of the most changed regions.
 signal_plot <- function(table, ..., file) sandhill_draw("signal_view", table, list(...), file)
 most_changed_signal_plot <- function(table, ..., file) sandhill_draw("signal_top", table, list(...), file)
+
+# RT-qPCR, from the tables its steps saved in results/qpcr/: each
+# reference gene by group and their stability, each target by group with
+# the tests' p-values (`tests`, the fold changes' file), every fold change.
+qpcr_reference_genes_plot <- function(table, ..., file) sandhill_draw("qpcr_reference_cq", table, list(...), file)
+qpcr_stability_plot <- function(table, ..., file) sandhill_draw("qpcr_stability", table, list(...), file)
+qpcr_targets_plot <- function(table, reference = NULL, tests = NULL, ..., file) {
+  args <- list(...)
+  args$qpcr <- Filter(Negate(is.null), list(reference = reference,
+                                            tests = if (!is.null(tests)) sandhill_table(tests)))
+  sandhill_draw("qpcr_by_group", table, args, file)
+}
+qpcr_fold_changes_plot <- function(table, reference = NULL, ..., file) {
+  args <- list(...)
+  args$qpcr <- Filter(Negate(is.null), list(reference = reference))
+  sandhill_draw("qpcr_fold_changes", table, args, file)
+}
 
 # Motifs against the genome, from the table its step saved
 motifs_genome_plot <- function(table, ..., file) {

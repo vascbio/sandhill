@@ -23,9 +23,11 @@ use super::cell_ranger;
 use super::folder::inside;
 use super::{guided, scsa};
 
-/// The templates (`assets/quick/quick.R`).
+/// The templates (`assets/quick/quick.R`, with RT-qPCR's `qpcr.R`).
 pub const SCRIPT: &str = concat!(
     include_str!("../../assets/quick/combat_ref.R"),
+    "\n",
+    include_str!("../../assets/quick/qpcr.R"),
     "\n",
     include_str!("../../assets/quick/quick.R"),
 );
@@ -304,6 +306,17 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 settings.library_sizes = Some(full(file)?);
             }
             QuickRequest::Quality {
+                table: table.clone(),
+                settings,
+            }
+        }
+        QuickRequest::QpcrCompare { table, settings } => {
+            if !r_name(table) || !r_name(&settings.output) || settings.output == *table {
+                bail!("Choose the samples' table and a name for the fold changes.");
+            }
+            let mut settings = settings.clone();
+            settings.file = full(sandhill_proto::QPCR_FOLD_CHANGES)?;
+            QuickRequest::QpcrCompare {
                 table: table.clone(),
                 settings,
             }
@@ -995,6 +1008,11 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
         };
         return Ok(request);
     }
+    // RT-qPCR's fold changes are written where the analysis keeps them.
+    if let QuickRequest::QpcrCompare { settings, .. } = &mut request {
+        settings.file = sandhill_proto::QPCR_FOLD_CHANGES.into();
+        return Ok(request);
+    }
     if let QuickRequest::Enrich { settings, .. } = &mut request
         && settings.choices.sets == QuickGeneSets::Gmt
         && let Some(gmt) = settings.choices.gmt.as_deref()
@@ -1243,6 +1261,23 @@ pub(crate) fn figure_target(
                 _ => return Ok(None),
             };
             ("pathways", Some(info))
+        }
+        // RT-qPCR (western-qpcr-plan, section 15).
+        (Step::ReferenceGenes, QuickRequest::Plot { plot, .. }) => {
+            let info = match plot {
+                Plot::QpcrReferenceCq => ("cq-by-group", "Each reference gene, by group"),
+                Plot::QpcrStability => ("stability", "How steady each one is against the others"),
+                _ => return Ok(None),
+            };
+            ("reference-genes", Some(info))
+        }
+        (Step::CompareGroups, QuickRequest::Plot { plot, .. }) => {
+            let info = match plot {
+                Plot::QpcrByGroup => ("by-group", "Each target, by group"),
+                Plot::QpcrFoldChanges => ("fold-changes", "Every fold change with its interval"),
+                _ => return Ok(None),
+            };
+            ("compare-groups", Some(info))
         }
         (Step::Quality, QuickRequest::ScQuality { .. } | QuickRequest::ScQualityPython { .. }) => {
             ("quality-check", None)
@@ -1716,6 +1751,9 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             } else {
                 enrich_sentence(&result.facts)
             };
+        }
+        QuickRequest::QpcrCompare { .. } => {
+            result.sentence = reply["sentence"].as_str().map(str::to_owned);
         }
         QuickRequest::AtacNearby { settings, .. } => {
             let raw: RawTable = serde_json::from_value(reply["table"].take())
@@ -2248,6 +2286,11 @@ pub fn sentence(plot: QuickPlot, settings: &QuickSettings, facts: &Value) -> Opt
         }
         // The step's own sentence says what was found.
         QuickPlot::SignalView | QuickPlot::SignalTop => return None,
+        // RT-qPCR's figures: their step says what they show.
+        QuickPlot::QpcrReferenceCq
+        | QuickPlot::QpcrStability
+        | QuickPlot::QpcrByGroup
+        | QuickPlot::QpcrFoldChanges => return None,
         QuickPlot::EnrichmentDot
         | QuickPlot::EnrichmentBar
         | QuickPlot::GseaVolcano

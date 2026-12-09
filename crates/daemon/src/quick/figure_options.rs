@@ -161,9 +161,11 @@ pub(crate) fn export(
     ensure!(
         matches!(
             analysis.kind,
-            sandhill_proto::GuidedKind::BulkRnaseq | sandhill_proto::GuidedKind::BulkAtacseq
+            sandhill_proto::GuidedKind::BulkRnaseq
+                | sandhill_proto::GuidedKind::BulkAtacseq
+                | sandhill_proto::GuidedKind::Rtqpcr
         ) && analysis.language == sandhill_proto::GuidedLanguage::R,
-        "Only the Bulk Guides' figures are drawn again here."
+        "Only the Bulk and RT-qPCR Guides' figures are drawn again here."
     );
     let recorded = analysis
         .steps

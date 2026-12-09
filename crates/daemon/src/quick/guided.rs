@@ -1034,7 +1034,8 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));
     analysis.report_file = Some(file.clone());
     let methods = (analysis.language == GuidedLanguage::Python
-        || analysis.kind == GuidedKind::BulkAtacseq)
+        || analysis.kind == GuidedKind::BulkAtacseq
+        || analysis.kind == GuidedKind::Rtqpcr)
         .then(|| report_methods(&analysis, &completed_steps(&analysis)).join("\n\n"))
         .filter(|text| !text.is_empty())
         .or_else(|| super::reads::summary::quick_methods(&analysis, &completed_steps(&analysis)));
@@ -1366,7 +1367,13 @@ pub(crate) fn report_text_in(
         })
         .collect();
     out.push_str(&format!(
-        "A {} analysis made with Sandhill, reported on {date}, from {}.\n\n",
+        "{} {} analysis made with Sandhill, reported on {date}, from {}.\n\n",
+        // "An RT-qPCR analysis".
+        if analysis.kind == GuidedKind::Rtqpcr {
+            "An"
+        } else {
+            "A"
+        },
         analysis.kind.label(),
         run::listed(&inputs)
     ));
@@ -1517,6 +1524,10 @@ pub(crate) fn report_text_in(
             out.push_str(&format!("[Methods and display settings]({file})\n\n"));
         }
     }
+    // RT-qPCR: the warnings that stay, the wells left out, the MIQE list.
+    if analysis.kind == GuidedKind::Rtqpcr {
+        super::qpcr::report::sections(analysis, &mut out);
+    }
     let methods = methods_with(analysis, &done, compared);
     if !methods.is_empty() {
         out.push_str(&format!("## Methods\n\n{}\n\n", methods.join("\n\n")));
@@ -1600,16 +1611,19 @@ fn placed_step(
         }
         code(out, lines);
     }
+    // RT-qPCR's tables are tab-separated.
+    let tsv = |file: &str| analysis.kind == GuidedKind::Rtqpcr && file.ends_with(".tsv");
     let tables = step.outputs.iter().filter(|file| {
-        file.ends_with(".csv")
+        (file.ends_with(".csv") || tsv(file))
             && !file.ends_with("_normalized.csv")
             && super::report_bulk::safe_table(file)
             && exists(file)
     });
     for file in tables {
         let quoted = serde_json::to_string(file).expect("a string always serializes");
+        let read = if tsv(file) { "read.delim" } else { "read.csv" };
         out.push_str(&format!(
-            "```{{r}}\n#| echo: false\nknitr::kable(utils::head(utils::read.csv({quoted}, check.names = FALSE)))\n```\n\nThe first rows; the whole table is `{file}`.\n\n"
+            "```{{r}}\n#| echo: false\nknitr::kable(utils::head(utils::{read}({quoted}, check.names = FALSE)))\n```\n\nThe first rows; the whole table is `{file}`.\n\n"
         ));
     }
 }
@@ -1680,6 +1694,9 @@ pub(super) fn references(analysis: &GuidedAnalysis, methods: &[String]) -> Vec<S
         })
         .map(|(_, reference)| *reference)
         .collect();
+    if analysis.kind == GuidedKind::Rtqpcr {
+        cited.push("Bustin SA et al. (2025). MIQE 2.0: revision of the Minimum Information for Publication of Quantitative Real-Time PCR Experiments guidelines. *Clinical Chemistry*. <https://doi.org/10.1093/clinchem/hvaf043>.");
+    }
     if analysis.kind == GuidedKind::Immunofluorescence {
         if methods.iter().any(|m| m.contains("InstanSeg")) {
             cited.push("Goldsborough et al. (2024). Channel-invariant segmentation of cells and nuclei with InstanSeg. <https://doi.org/10.1101/2024.09.04.611150>.");
@@ -1769,6 +1786,10 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
         // With what Read quality found against the plan, when it ran.
         .map(|text| super::design::report_paragraph(analysis, text));
     let mut methods: Vec<_> = design.chain(geo_method).chain(geo_symbols).collect();
+    // RT-qPCR: the plates' paragraph, from the record.
+    if analysis.kind == GuidedKind::Rtqpcr {
+        methods.extend(super::qpcr::report::methods(analysis));
+    }
     methods.extend(super::reads::summary::methods(analysis, done));
     if analysis.language == GuidedLanguage::Python {
         methods.extend(super::python_report::methods(done));
@@ -2061,6 +2082,11 @@ pub(super) fn explanation(
     id: GuidedStepId,
 ) -> &'static str {
     let atac = kind == GuidedKind::BulkAtacseq;
+    if kind == GuidedKind::Rtqpcr
+        && let Some(text) = super::qpcr::report::explanation(id)
+    {
+        return text;
+    }
     match id {
         GuidedStepId::Samples if atac => {
             "This step reads the consensus region counts, one row per region where the samples' DNA was open, and says which group each sample belongs to. The groups were set with the reads, before the peaks were found; the first group is the reference, and fold changes say how much more or less open a region is in another group."
@@ -2153,6 +2179,19 @@ pub(super) fn explanation(
 /// The packages and gene set sources the report cites when the methods
 /// name them, from R's `citation()` or the project's citation guidance.
 const REFERENCES: &[(&str, &str)] = &[
+    // RT-qPCR (western-qpcr-plan, section 23).
+    (
+        "Livak",
+        "Livak KJ and Schmittgen TD (2001). Analysis of relative gene expression data using real-time quantitative PCR and the 2^−ΔΔCT method. *Methods* 25, 402–408. <https://doi.org/10.1006/meth.2001.1262>.",
+    ),
+    (
+        "Vandesompele",
+        "Vandesompele J et al. (2002). Accurate normalization of real-time quantitative RT-PCR data by geometric averaging of multiple internal control genes. *Genome Biology* 3, research0034. <https://doi.org/10.1186/gb-2002-3-7-research0034>.",
+    ),
+    (
+        "emmeans",
+        "Lenth RV. *emmeans: Estimated Marginal Means, aka Least-Squares Means*. R package. <https://doi.org/10.32614/CRAN.package.emmeans>.",
+    ),
     (
         "fastp",
         "fastp (2018). *Bioinformatics* 34, i884–i890. <https://doi.org/10.1093/bioinformatics/bty560>.",

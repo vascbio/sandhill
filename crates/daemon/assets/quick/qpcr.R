@@ -1,0 +1,471 @@
+# RT-qPCR's tests and figures (docs/design/western-qpcr-plan.md, sections
+# 14 and 15). The daemon works out each sample's relative expression and
+# writes it to results/qpcr/samples.tsv; this tests it between the groups
+# and draws the figures. quick.R evaluates this inside its own scope, so its
+# helpers (fail, get_table, plot_theme, group_palette, figure_text...) are
+# the ones used here.
+sandhill_qpcr <- function(env) local({
+
+  # A fold as the drawings print it: 32, 4.4, 0.30.
+  qpcr_fold <- function(x) {
+    if (!is.finite(x)) return("NA")
+    v <- signif(x, 2)
+    if (abs(v) >= 10) return(format(round(v), big.mark = ",", trim = TRUE))
+    formatC(v, digits = 2, format = "fg", flag = "#")
+  }
+  qpcr_p <- function(p) {
+    if (!is.finite(p)) return("NA")
+    if (p < 0.0001) return("< 0.0001")
+    if (p < 0.001) return(sprintf("%.4f", p))
+    formatC(signif(p, 2), digits = 2, format = "fg", flag = "#")
+  }
+  qpcr_list <- function(items) {
+    if (length(items) <= 1L) return(paste(items, collapse = ""))
+    paste(paste(items[-length(items)], collapse = ", "), "and", items[length(items)])
+  }
+  # The groups in Your samples' order, the reference first.
+  qpcr_levels <- function(groups, wanted, reference) {
+    levels <- unique(c(as.character(unlist(wanted)), unique(groups)))
+    levels <- levels[levels %in% groups]
+    if (!is.null(reference) && reference %in% levels) levels <- c(reference, setdiff(levels, reference))
+    levels
+  }
+  qpcr_table <- function(tab) {
+    for (name in c("sample", "group", "target", "relative_log2")) {
+      if (!name %in% names(tab)) fail(paste0("The samples' table has no column named '", name, "'."))
+    }
+    tab$sample <- as.character(tab$sample)
+    tab$group <- as.character(tab$group)
+    tab$target <- as.character(tab$target)
+    tab$block <- if ("block" %in% names(tab)) as.character(tab$block) else ""
+    tab$block[is.na(tab$block)] <- ""
+    tab$relative_log2 <- suppressWarnings(as.numeric(tab$relative_log2))
+    tab
+  }
+
+  # Each target tested between the groups on the log2 scale, sample by
+  # sample, as the image Guide's Compare groups chooses its tests.
+  compare <- function(request) {
+    s <- request$settings
+    tab <- qpcr_table(get_table(request$table))
+    config <- s$comparison
+    test <- if (is.null(config$test)) "automatic" else config$test
+    if (!test %in% c("automatic", "paired", "blocked")) {
+      fail("RT-qPCR's Compare groups offers Welch's t-test, ANOVA, the paired test and blocks.")
+    }
+    groups <- unique(tab$group[!is.na(tab$group)])
+    reference <- if (!is.null(config$reference) && config$reference %in% groups) config$reference else NULL
+    levels <- qpcr_levels(groups, s$group_levels, reference)
+    if (length(levels) < 2L) fail("Compare groups needs two groups or more.")
+    reference <- levels[1L]
+    pairs <- lapply(config$pairs, function(p) as.character(unlist(p)))
+    adjust <- is.null(config$adjustment) || identical(config$adjustment, "holm")
+    notes <- character()
+    warn <- function(text) notes <<- unique(c(notes, text))
+    rows <- list()
+    used_tests <- character()
+    conclusion <- function(target, a, b, n, test_name, estimate = NA_real_, low = NA_real_,
+                           high = NA_real_, p = NA_real_) {
+      data.frame(target = target, comparison = paste(b, "against", a), group = b, reference = a,
+                 n_group = as.integer(n[[b]]), n_reference = as.integer(n[[a]]),
+                 doublings = estimate, doublings_low = low, doublings_high = high,
+                 fold_change = 2^estimate, fold_low = 2^low, fold_high = 2^high,
+                 p = p, test = test_name, stringsAsFactors = FALSE)
+    }
+    for (target in unique(tab$target)) {
+      d <- tab[tab$target == target & tab$group %in% levels, , drop = FALSE]
+      for (sample in d$sample[!is.finite(d$relative_log2)]) {
+        warn(sprintf("%s has no relative expression in %s (no Cq, or a reference gene without one): that sample adds nothing to %s.",
+                     target, sample, target))
+      }
+      v <- d[is.finite(d$relative_log2), , drop = FALSE]
+      n <- table(factor(v$group, levels = levels))
+      rows_in <- table(factor(d$group, levels = levels))
+      for (g in names(n)[n == 0L]) {
+        warn(if (rows_in[[g]] > 0L) {
+          sprintf("%s wasn't detected in any sample of %s: no fold change is given for it.", target, g)
+        } else {
+          sprintf("%s wasn't measured in %s: no fold change is given for it.", target, g)
+        })
+      }
+      present <- names(n)[n > 0L]
+      wanted <- if (length(pairs)) pairs else lapply(setdiff(present, reference), function(g) c(reference, g))
+      wanted <- Filter(function(p) all(p %in% present), wanted)
+      if (!length(wanted)) next
+      if (any(n[present] == 1L)) {
+        warn(sprintf("%s has only one sample in %s: no test, and no interval.", target,
+                     qpcr_list(names(n)[n == 1L])))
+      } else if (any(n[present] == 2L)) {
+        warn(sprintf("%s has a group with only two samples. Only a large difference may show.", target))
+      }
+      value <- function(g) v$relative_log2[v$group == g]
+      two <- length(present) == 2L || test == "paired"
+      if (any(n[present] < 2L)) {
+        for (p in wanted) {
+          rows[[length(rows) + 1L]] <- conclusion(target, p[1L], p[2L], n, "No test",
+                                                  mean(value(p[2L])) - mean(value(p[1L])))
+        }
+        next
+      }
+      result <- tryCatch({
+        if (two) {
+          lapply(wanted, function(p) {
+            x <- value(p[1L]); y <- value(p[2L])
+            if (test == "paired") {
+              a <- v$block[v$group == p[1L]]; b <- v$block[v$group == p[2L]]
+              if (any(!nzchar(c(a, b))) || anyDuplicated(a) || anyDuplicated(b) || !setequal(a, b)) {
+                stop("each sample needs exactly one partner in the other group.")
+              }
+              t <- stats::t.test(y[match(a, b)], x, paired = TRUE)
+              used_tests <<- unique(c(used_tests, "paired"))
+              conclusion(target, p[1L], p[2L], n, "Paired t-test", mean(y[match(a, b)] - x),
+                         t$conf.int[1L], t$conf.int[2L], t$p.value)
+            } else {
+              t <- stats::t.test(y, x)
+              used_tests <<- unique(c(used_tests, "welch"))
+              conclusion(target, p[1L], p[2L], n, "Welch's t-test", mean(y) - mean(x),
+                         t$conf.int[1L], t$conf.int[2L], t$p.value)
+            }
+          })
+        } else {
+          need_packages("emmeans")
+          v$group <- factor(v$group, levels = present)
+          if (test == "blocked") {
+            if (any(table(v$block, v$group) != 1L)) {
+              stop("blocks need one sample in every group.")
+            }
+            fit <- stats::aov(relative_log2 ~ factor(block) + group, data = v)
+          } else {
+            fit <- stats::aov(relative_log2 ~ group, data = v)
+          }
+          em <- emmeans::emmeans(fit, ~group)
+          if (length(pairs)) {
+            contrast <- emmeans::contrast(em, "revpairwise", adjust = "tukey")
+            k <- length(present)
+            order <- do.call(rbind, lapply(2:k, function(j) cbind(present[seq_len(j - 1L)], present[j])))
+            name <- "Tukey"
+          } else {
+            contrast <- emmeans::contrast(em, "trt.vs.ctrl", ref = 1L, adjust = "mvt")
+            order <- cbind(reference, present[-1L])
+            name <- "Dunnett"
+          }
+          # Evaluated in compare()'s own frame: a plain assignment.
+          used_tests <- unique(c(used_tests, if (test == "blocked") "blocked" else "anova", tolower(name)))
+          table <- as.data.frame(summary(contrast, infer = c(TRUE, TRUE)))
+          low <- if ("lower.CL" %in% names(table)) table$lower.CL else table$asymp.LCL
+          high <- if ("upper.CL" %in% names(table)) table$upper.CL else table$asymp.UCL
+          out <- list()
+          for (i in seq_len(nrow(table))) {
+            a <- unname(order[i, 1L]); b <- unname(order[i, 2L])
+            if (!any(vapply(wanted, function(p) identical(p, c(a, b)), logical(1)))) next
+            label <- paste0(if (test == "blocked") "Blocked ANOVA" else "ANOVA", ", ", name)
+            out[[length(out) + 1L]] <- conclusion(target, a, b, n, label, table$estimate[i],
+                                                  low[i], high[i], table$p.value[i])
+          }
+          out
+        }
+      }, error = function(e) {
+        if (inherits(e, "sandhill_missing_packages")) stop(e)
+        warn(paste0(target, ": ", conditionMessage(e)))
+        lapply(wanted, function(p) conclusion(target, p[1L], p[2L], n, "No test",
+                                              mean(value(p[2L])) - mean(value(p[1L]))))
+      })
+      rows <- c(rows, result)
+    }
+    if (!length(rows)) fail("No target has values in two groups to compare.")
+    out <- do.call(rbind, rows)
+    # Holm's adjustment across every comparison shown (all the targets).
+    tested <- is.finite(out$p)
+    out$p_adjusted <- NA_real_
+    if (adjust && any(tested)) out$p_adjusted[tested] <- stats::p.adjust(out$p[tested], method = "holm")
+    dir.create(dirname(s$file), recursive = TRUE, showWarnings = FALSE)
+    utils::write.table(out, s$file, sep = "\t", row.names = FALSE, na = "", quote = FALSE)
+    assign(s$output, out, envir = .GlobalEnv)
+    # The per-sample table laid out for Prism: one column per group, each
+    # sample's fold of the reference group's mean, one file per target.
+    prism <- file.path(dirname(s$file), "prism")
+    dir.create(prism, showWarnings = FALSE)
+    for (target in unique(tab$target)) {
+      d <- tab[tab$target == target & is.finite(tab$relative_log2) & tab$group %in% levels, , drop = FALSE]
+      centre <- mean(d$relative_log2[d$group == reference])
+      if (!nrow(d) || !is.finite(centre)) next
+      columns <- split(2^(d$relative_log2 - centre), factor(d$group, levels = levels))
+      columns <- columns[lengths(columns) > 0L]
+      height <- max(lengths(columns))
+      for (g in names(columns)) length(columns[[g]]) <- height
+      file <- file.path(prism, paste0(gsub("[^A-Za-z0-9._-]+", "_", target), ".csv"))
+      utils::write.csv(as.data.frame(columns, optional = TRUE), file, row.names = FALSE, na = "")
+    }
+
+    # The sentence: the first target's fold changes, then whether the
+    # others go the same way.
+    sentence <- NULL
+    firsts <- unique(out$target)
+    first <- out[out$target == firsts[1L] & is.finite(out$fold_change), , drop = FALSE]
+    if (nrow(first)) {
+      parts <- vapply(seq_len(nrow(first)), function(i) {
+        r <- first[i, ]
+        interval <- if (is.finite(r$fold_low)) sprintf(" (%s%s to %s)", if (i == 1L) "95% interval " else "",
+                                                       qpcr_fold(r$fold_low), qpcr_fold(r$fold_high)) else ""
+        sprintf("%s times%s with %s%s", qpcr_fold(r$fold_change), if (i == 1L) paste0(" ", r$reference) else "",
+                r$group, interval)
+      }, character(1))
+      sentence <- paste0(firsts[1L], " is ", qpcr_list(parts), ".")
+      others <- firsts[-1L]
+      if (length(others)) {
+        direction <- function(t) {
+          r <- out[out$target == t, , drop = FALSE]
+          stats::setNames(sign(r$doublings), r$comparison)
+        }
+        same <- vapply(others, function(t) {
+          a <- direction(firsts[1L]); b <- direction(t)
+          setequal(names(a), names(b)) && all(a[names(b)] == b)
+        }, logical(1))
+        if (all(same)) {
+          sentence <- paste(sentence, qpcr_list(others), if (length(others) == 1L) "follows" else "follow",
+                            "the same pattern.")
+        } else {
+          sentence <- paste(sentence, "The others differ: see the table.")
+        }
+      }
+    }
+
+    # The checks in plain words, warnings first.
+    # Each group's samples with a value for any target.
+    measured <- tab[is.finite(tab$relative_log2) & tab$group %in% levels, , drop = FALSE]
+    counts <- vapply(levels, function(g) length(unique(measured$sample[measured$group == g])), integer(1))
+    counts <- counts[counts > 0L]
+    wells <- if ("wells_with_cq" %in% names(tab)) {
+      sum(suppressWarnings(as.numeric(tab$wells_with_cq[tab$target == firsts[1L] & tab$group == reference])), na.rm = TRUE)
+    } else NA
+    checks <- lapply(notes, function(text) list(outcome = "warning", text = text))
+    if (length(unique(counts)) == 1L) {
+      n <- counts[[1L]]
+      line <- sprintf("%d samples in each group", n)
+      if (is.finite(wells) && wells > n) line <- sprintf("%s; the tests use %d values a group, not %d wells", line, n, wells)
+      checks[[length(checks) + 1L]] <- list(outcome = "pass", text = paste0(line, "."))
+    } else {
+      checks[[length(checks) + 1L]] <- list(outcome = "pass", text = paste0(
+        "Samples in each group: ", paste(sprintf("%s %d", names(counts), counts), collapse = ", "),
+        ". The tests use each sample once, never its wells."))
+    }
+    checks[[length(checks) + 1L]] <- list(outcome = "pass", text = paste(
+      "The tests are on each sample's relative expression in doublings (log2), where the spread is even.",
+      "Fold changes and their intervals are worked out from them."))
+    m <- sum(tested)
+    if (adjust && m > 1L) {
+      checks[[length(checks) + 1L]] <- list(outcome = "pass", text = sprintf(
+        "%d comparisons; each p-value is also adjusted for the %d (Holm's method).", m, m))
+    }
+
+    versions <- list(R = as.character(getRversion()))
+    if (requireNamespace("emmeans", quietly = TRUE)) versions$emmeans <- as.character(utils::packageVersion("emmeans"))
+    if (requireNamespace("ggplot2", quietly = TRUE)) versions$ggplot2 <- as.character(utils::packageVersion("ggplot2"))
+    sizes <- if (length(unique(counts)) == 1L) sprintf("n = %d samples per group", counts[[1L]]) else
+      paste0("n = ", paste(counts, collapse = ", "), " samples")
+    named <- c(welch = "Welch's t-test for two groups",
+               paired = "the paired t-test on samples matched by their block",
+               anova = paste0("one-way ANOVA then each group against ", reference),
+               blocked = paste0("ANOVA with the samples' blocks, then each group against ", reference),
+               dunnett = "with Dunnett's adjustment (emmeans, multivariate t)",
+               tukey = "with Tukey's adjustment for the pairs chosen (emmeans)")
+    said <- named[intersect(names(named), used_tests)]
+    methods <- paste0(
+      "Each target's relative expression was compared between the groups sample by sample on the log2 scale (",
+      sizes, "; technical replicates averaged first): ", paste(said, collapse = "; "), ".",
+      if (adjust && m > 1L) sprintf(" P-values were adjusted with Holm's method across all %d comparisons.", m) else "",
+      " Fold changes are 2 to the power of the difference of the groups' means on that scale, with their 95% intervals turned back the same way.",
+      " Analysed in R ", versions$R, if (!is.null(versions$emmeans)) paste0(" with emmeans ", versions$emmeans) else "", ".")
+
+    list(sentence = sentence,
+         facts = list(rows = out, checks = checks, methods = methods, versions = versions,
+                      reference = reference, levels = I(levels)))
+  }
+
+  # Doublings labelled as folds: 1, 2, 4, 0.5…
+  fold_labels <- function(b) {
+    vapply(b, function(x) {
+      if (!is.finite(x)) return("")
+      f <- 2^x
+      if (f >= 1) format(f, trim = TRUE, scientific = FALSE) else format(signif(f, 3), trim = TRUE, scientific = FALSE)
+    }, character(1))
+  }
+  fold_breaks <- function(limits) {
+    lo <- floor(limits[1L]); hi <- ceiling(limits[2L])
+    step <- max(1, ceiling((hi - lo) / 7))
+    seq(lo - (lo %% step), hi, by = step)
+  }
+  group_factor <- function(groups, s) {
+    levels <- qpcr_levels(groups, s$group_levels, s$qpcr$reference)
+    factor(groups, levels = levels)
+  }
+  titled <- function(p, s) {
+    title <- figure_text(s, "title")
+    if (length(title) && nzchar(title[1L])) p + ggplot2::labs(title = title[1L]) else p
+  }
+  interval <- function(x) {
+    n <- length(x)
+    if (n < 2L) return(c(mean(x), NA_real_, NA_real_))
+    half <- stats::qt(0.975, n - 1L) * stats::sd(x) / sqrt(n)
+    c(mean(x), mean(x) - half, mean(x) + half)
+  }
+
+  # Each target by group: every sample a dot, the mean a line (or a bar),
+  # its 95% interval, on a doubling scale from the reference group's mean,
+  # whose own samples keep their spread around 1.
+  by_group <- function(tab, s, render) {
+    tab <- qpcr_table(tab)
+    tab <- tab[is.finite(tab$relative_log2), , drop = FALSE]
+    if (!nrow(tab)) fail("No sample has a relative expression to draw.")
+    tab$group <- group_factor(tab$group, s)
+    tab <- tab[!is.na(tab$group), , drop = FALSE]
+    reference <- levels(tab$group)[1L]
+    centres <- tapply(tab$relative_log2[tab$group == reference], tab$target[tab$group == reference], mean)
+    tab$y <- tab$relative_log2 - centres[tab$target]
+    tab <- tab[is.finite(tab$y), , drop = FALSE]
+    targets <- unique(tab$target)
+    tab$target <- factor(tab$target, levels = targets)
+    means <- do.call(rbind, lapply(split(tab, list(tab$target, tab$group), drop = TRUE), function(r) {
+      i <- interval(r$y)
+      data.frame(target = r$target[1L], group = r$group[1L], mean = i[1L], low = i[2L], high = i[3L], n = nrow(r))
+    }))
+    bars <- isTRUE(as.logical(unlist(figure_value(s, "bars"))))
+    colours <- group_palette(factor(levels(tab$group), levels = levels(tab$group)), s)
+    p <- ggplot2::ggplot(tab, ggplot2::aes(x = group, y = y)) +
+      ggplot2::geom_hline(yintercept = 0, linetype = "dashed", colour = "grey60")
+    if (bars) {
+      p <- p + ggplot2::geom_col(data = means, ggplot2::aes(x = group, y = mean, fill = group),
+                                 width = 0.6, alpha = 0.45, inherit.aes = FALSE)
+    }
+    p <- p + ggplot2::geom_errorbar(data = means[is.finite(means$low), , drop = FALSE],
+                                    ggplot2::aes(x = group, ymin = low, ymax = high),
+                                    width = 0.12, inherit.aes = FALSE)
+    if (!bars) {
+      p <- p + ggplot2::geom_errorbar(data = means, ggplot2::aes(x = group, ymin = mean, ymax = mean),
+                                      width = 0.5, linewidth = 0.8, inherit.aes = FALSE)
+    }
+    p <- p + ggplot2::geom_point(ggplot2::aes(fill = group), shape = 21, size = 2.8, stroke = 0.4,
+                                 position = ggplot2::position_jitter(width = 0.1, height = 0, seed = 469)) +
+      ggplot2::scale_fill_manual(values = colours, guide = "none") +
+      ggplot2::facet_wrap(~target, nrow = 1L, scales = "free_y") +
+      ggplot2::scale_y_continuous(breaks = fold_breaks, labels = fold_labels,
+                                  expand = ggplot2::expansion(mult = c(0.08, 0.18))) +
+      ggplot2::labs(x = NULL, y = paste0("Relative expression, fold of ", reference))
+    # The tests' p-values over each target (Holm's when adjusted).
+    tests <- if (!is.null(s$qpcr$tests)) get0(s$qpcr$tests, envir = .GlobalEnv, inherits = FALSE)
+    if (is.data.frame(tests) && nrow(tests)) {
+      tests <- tests[tests$target %in% targets & is.finite(tests$p), , drop = FALSE]
+      if (nrow(tests)) {
+        adjusted <- "p_adjusted" %in% names(tests) && any(is.finite(tests$p_adjusted))
+        top <- tapply(c(tab$y, means$high[is.finite(means$high)]),
+                      c(as.character(tab$target), as.character(means$target[is.finite(means$high)])), max)
+        span <- tapply(tab$y, as.character(tab$target), function(y) diff(range(y)))
+        brackets <- do.call(rbind, lapply(split(tests, tests$target), function(r) {
+          t <- r$target[1L]
+          step <- max(span[[t]], 1) * 0.12
+          at <- top[[t]] + step * seq_len(nrow(r))
+          data.frame(target = factor(t, levels = targets),
+                     x = match(r$reference, levels(tab$group)), xend = match(r$group, levels(tab$group)),
+                     y = at, label = paste("p", vapply(if (adjusted) r$p_adjusted else r$p, function(p) {
+                       text <- qpcr_p(p)
+                       if (startsWith(text, "<")) text else paste("=", text)
+                     }, character(1))))
+        }))
+        brackets <- brackets[is.finite(brackets$x) & is.finite(brackets$xend), , drop = FALSE]
+        if (nrow(brackets)) {
+          p <- p + ggplot2::geom_segment(data = brackets, ggplot2::aes(x = x, xend = xend, y = y, yend = y),
+                                         inherit.aes = FALSE, linewidth = 0.3) +
+            ggplot2::geom_text(data = brackets, ggplot2::aes(x = (x + xend) / 2, y = y, label = label),
+                               inherit.aes = FALSE, vjust = -0.3, size = 3)
+        }
+      }
+    }
+    n <- unique(means$n)
+    caption <- paste0("Dots: ", if (length(n) == 1L) paste(n, "samples") else "the samples",
+                      if (bars) ". Bar: their mean on this scale" else ". Line: their mean on this scale",
+                      ". Whisker: its 95% interval.")
+    p <- titled(p + ggplot2::labs(caption = caption), s)
+    width <- as.integer(max(1200L, min(3200L, 520L * length(targets) + 300L)))
+    render(p + plot_theme(legend = "none", s = s), width = width, height = 1200L)
+    list(facts = list(targets = I(targets), bars = bars))
+  }
+
+  # Every fold change with its interval, one row each.
+  fold_changes <- function(tab, s, render) {
+    tab <- tab[is.finite(tab$doublings), , drop = FALSE]
+    if (!nrow(tab)) skip_figure("No fold change to draw.")
+    reference <- if (!is.null(s$qpcr$reference)) s$qpcr$reference else tab$reference[1L]
+    tab$row <- factor(paste(tab$target, "·", tab$group), levels = rev(unique(paste(tab$target, "·", tab$group))))
+    groups <- qpcr_levels(unique(c(reference, tab$group)), s$group_levels, reference)
+    colours <- group_palette(factor(groups, levels = groups), s)
+    tab$group <- factor(tab$group, levels = groups)
+    limits <- range(c(0, tab$doublings, tab$doublings_low, tab$doublings_high), na.rm = TRUE)
+    p <- ggplot2::ggplot(tab, ggplot2::aes(x = doublings, y = row)) +
+      ggplot2::geom_vline(xintercept = 0, linetype = "dashed", colour = "grey60") +
+      ggplot2::geom_errorbar(ggplot2::aes(xmin = doublings_low, xmax = doublings_high), width = 0,
+                             linewidth = 0.5, orientation = "y", na.rm = TRUE) +
+      ggplot2::geom_point(ggplot2::aes(fill = group), shape = 21, size = 3, stroke = 0.4) +
+      ggplot2::scale_fill_manual(values = colours, guide = "none") +
+      ggplot2::scale_x_continuous(breaks = fold_breaks(limits), labels = fold_labels,
+                                  limits = limits + c(-0.3, 0.3)) +
+      ggplot2::labs(x = paste("Fold change against", reference), y = NULL)
+    p <- titled(p, s)
+    height <- as.integer(max(700L, min(2400L, 110L * nrow(tab) + 300L)))
+    render(p + plot_theme(legend = "none", s = s), width = 1600L, height = height)
+    list(facts = list(rows = nrow(tab)))
+  }
+
+  # Each reference gene's Cq in every sample, by group.
+  reference_cq <- function(tab, s, render) {
+    tab$mean_cq <- suppressWarnings(as.numeric(tab$mean_cq))
+    tab <- tab[is.finite(tab$mean_cq), , drop = FALSE]
+    if (!nrow(tab)) skip_figure("No reference gene has a Cq to draw.")
+    tab$group <- group_factor(as.character(tab$group), s)
+    tab <- tab[!is.na(tab$group), , drop = FALSE]
+    genes <- unique(as.character(tab$gene))
+    tab$gene <- factor(tab$gene, levels = genes)
+    means <- stats::aggregate(mean_cq ~ gene + group, tab, mean)
+    colours <- group_palette(factor(levels(tab$group), levels = levels(tab$group)), s)
+    p <- ggplot2::ggplot(tab, ggplot2::aes(x = group, y = mean_cq)) +
+      ggplot2::geom_errorbar(data = means, ggplot2::aes(ymin = mean_cq, ymax = mean_cq), width = 0.5,
+                             linewidth = 0.8) +
+      ggplot2::geom_point(ggplot2::aes(fill = group), shape = 21, size = 2.8, stroke = 0.4,
+                          position = ggplot2::position_jitter(width = 0.1, height = 0, seed = 469)) +
+      ggplot2::scale_fill_manual(values = colours, guide = "none") +
+      ggplot2::facet_wrap(~gene, nrow = 1L, scales = "free_y") +
+      ggplot2::labs(x = NULL, y = "Cq of each sample (mean of its wells)")
+    width <- as.integer(max(1200L, min(3200L, 480L * length(genes) + 300L)))
+    render(p + plot_theme(angled_x = length(levels(tab$group)) > 3L, legend = "none", s = s),
+           width = width, height = 1200L)
+    list(facts = list(genes = I(genes)))
+  }
+
+  # geNorm's M of each reference gene, with the 0.5 line.
+  stability <- function(tab, s, render) {
+    tab$m <- suppressWarnings(as.numeric(tab$m))
+    tab <- tab[is.finite(tab$m), , drop = FALSE]
+    if (nrow(tab) < 3L) skip_figure("geNorm's stability needs three reference genes or more.")
+    tab$gene <- factor(tab$gene, levels = tab$gene[order(-tab$m)])
+    top <- max(0.6, max(tab$m) * 1.15)
+    p <- ggplot2::ggplot(tab, ggplot2::aes(x = gene, y = m)) +
+      ggplot2::geom_col(width = 0.6, fill = "#8A93B5") +
+      ggplot2::geom_text(ggplot2::aes(label = formatC(m, digits = 2, format = "f")), vjust = -0.4, size = 3.2) +
+      ggplot2::geom_hline(yintercept = 0.5, linetype = "dashed", colour = "grey45") +
+      ggplot2::annotate("text", x = Inf, y = 0.5, label = "0.5: steady below this line", hjust = 1.05,
+                        vjust = -0.5, size = 3, colour = "grey35") +
+      ggplot2::scale_y_continuous(limits = c(0, top), expand = ggplot2::expansion(mult = c(0, 0.02))) +
+      ggplot2::labs(x = NULL, y = "Stability (geNorm's M): lower is steadier")
+    render(p + plot_theme(legend = "none", s = s), width = 1400L, height = 1200L)
+    list(facts = list(genes = I(as.character(tab$gene))))
+  }
+
+  plots <- c("qpcr_reference_cq", "qpcr_stability", "qpcr_by_group", "qpcr_fold_changes")
+  plot <- function(name, tab, s, render) {
+    switch(name,
+           qpcr_reference_cq = reference_cq(tab, s, render),
+           qpcr_stability = stability(tab, s, render),
+           qpcr_by_group = by_group(tab, s, render),
+           qpcr_fold_changes = fold_changes(tab, s, render))
+  }
+  list(compare = compare, plots = plots, plot = plot)
+}, envir = new.env(parent = env))
