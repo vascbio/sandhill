@@ -1679,6 +1679,17 @@ Built on local main after Q1125 and Q1126, each part a commit of its own:
   readers' decoding, at most 2,000 rows and 100 columns), each through
   the paste reader; Edit a Copy makes a typed copy to change.
 
+Pictures of the built screens (a debug app with the check aid, light
+and dark, without R): Welcome's Explore page with New Table… and the
+Compare Groups row, and the new line under "A table someone gave me";
+a session from that door; the result with the comparisons under the
+figure at this Mac's width (Q1126); Change… on chosen pairs; Options…'
+new fields; Script and Methods… with the new arguments; a renamed table;
+and a CSV read in, read-only, with its "n.d." marked. They found a
+table read in being saved over its file before a run (the daemon
+refused it: the file is a link to the person's own), a New Table…
+session named by its folder's id, and three wordings; all fixed.
+
 **Several measures in one table, as panels** had no drawing and no
 settled shape, so it is drawn (`ui/stats-graphs/phase1b.py`,
 `p1b-measures-table` and `p1b-measures-results`) and asked on

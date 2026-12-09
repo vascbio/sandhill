@@ -152,7 +152,9 @@ like PR and CI.
   recommendation) and phase 1 (groups: New Table…, the grid, Compare
   Groups, TIFF and the journals' widths for every figure, the script)
   built the same day, waiting for Juanjose's test on a table of his
-  lab's. Drawings in `docs/design/ui/stats-graphs/`.
+  lab's; the rest of phase 1 (Q1125, Q1126) built the same day but for
+  several measures in one table, drawn and asked as Q1129–Q1132.
+  Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;
   written on 2026-12-09 and approved by Juanjose the same day
