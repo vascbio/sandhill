@@ -32,6 +32,9 @@ struct TestR {
     rscript: PathBuf,
     r: PathBuf,
     user_libs: std::ffi::OsString,
+    /// The site library in place of R's own, when a test must not read
+    /// the packages installed there (Homebrew's holds Juanjose's own).
+    site_libs: Option<std::ffi::OsString>,
     quarto: Option<PathBuf>,
 }
 
@@ -109,6 +112,7 @@ impl TestR {
             rscript,
             r,
             user_libs,
+            site_libs: None,
             quarto: sandhill_daemon::preview::find_quarto(
                 &sandhill_daemon::kernelspecs::Search::from_env(),
             ),
@@ -118,6 +122,9 @@ impl TestR {
     fn command(&self, program: &Path) -> Command {
         let mut command = isolated_command(program, &self.home);
         command.env("R_LIBS_USER", &self.user_libs);
+        if let Some(site) = &self.site_libs {
+            command.env("R_LIBS_SITE", site);
+        }
         // Keep the caller's R_LIBS, including any temporary test library.
         if let Some(quarto) = &self.quarto {
             command.env("QUARTO_PATH", quarto);
@@ -4663,9 +4670,10 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
 /// (`docs/design/western-qpcr-plan.md`, phase 2): the samples' table read
 /// in, the tests run with the fold changes' file filled in by the daemon,
 /// and the targets' figure saved under Compare groups' own name, ready for
-/// its options. Only R's own and the site library are read: the user's
-/// library is an empty folder here. Skips without IRkernel, ggplot2 or
-/// emmeans.
+/// its options. Juanjose's packages are never read: the user and site
+/// libraries are an empty folder (Homebrew's site library holds his), so
+/// the packages come from a private test library named by `R_LIBS`. Skips
+/// without IRkernel, ggplot2 or emmeans there.
 #[tokio::test]
 async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
     use sandhill_proto::{
@@ -4680,7 +4688,8 @@ async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
     let empty = dir.path().join("no-user-library");
     fs::create_dir(&empty).unwrap();
     let r = TestR {
-        user_libs: empty.into_os_string(),
+        user_libs: empty.clone().into_os_string(),
+        site_libs: Some(empty.into_os_string()),
         ..found
     };
     let missing = r

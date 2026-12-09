@@ -4,8 +4,11 @@
 //! out beforehand, each sample one value, Holm across every comparison,
 //! no fold change for a group where the target wasn't detected, and every
 //! figure drawn with and without its options. Skips (and says so) without
-//! R or the packages the step uses. The user's own R library is never
-//! read: `R_LIBS_USER` points at an empty folder.
+//! R or the packages the step uses. Juanjose's own R packages are never
+//! read: the user and site libraries (Homebrew's site library holds his
+//! packages) point at an empty folder, so the packages come only from a
+//! private test library named by `R_LIBS`, or from `SANDHILL_TEST_RSCRIPT`'s
+//! own R.
 
 mod common;
 
@@ -44,6 +47,7 @@ fn run_r(folder: &Path, code: &str, test: &str) -> Option<String> {
         .env("R_PROFILE_USER", "/dev/null")
         .env("R_ENVIRON_USER", "/dev/null")
         .env("R_LIBS_USER", &empty)
+        .env("R_LIBS_SITE", &empty)
         .output()
     {
         Ok(out) => out,
