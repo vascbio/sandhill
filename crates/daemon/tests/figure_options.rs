@@ -536,9 +536,19 @@ stopifnot(identical(out$figures[[1]]$file, ".sandhill/figure-preview/export/t-vo
 stopifnot(identical(dim(png::readPNG(file.path("export", "t-volcano.png")))[1:2], c(780L, 1050L)))
 # PDF: its page 3.5 by 2.6 inches (252 by 187.2 points).
 out <- paper("pdf")
+# R's own PDF writes "/MediaBox [0 0 w h]" in plain text; Cairo's (used
+# when R has Cairo, so Greek letters are kept) "[ 0 0 w h ]" inside
+# compressed object streams, inflated here.
+box_of <- function(text) regmatches(text, regexpr("/MediaBox \\[ ?0 0 [0-9.]+ [0-9.]+ ?\\]", text, useBytes = TRUE))
 pdf <- readBin(file.path("export", "t-volcano.pdf"), "raw", 1e7)
-text <- rawToChar(pdf[pdf != as.raw(0)])
-box <- regmatches(text, regexpr("/MediaBox \\[0 0 [0-9.]+ [0-9.]+\\]", text, useBytes = TRUE))
+box <- box_of(rawToChar(pdf[pdf != as.raw(0)]))
+for (at in if (!length(box)) grepRaw("stream\r?\n", pdf, all = TRUE) else integer()) {
+  from <- at + if (pdf[at + 6L] == as.raw(13)) 8L else 7L
+  end <- grepRaw("endstream", pdf, offset = from)
+  inflated <- if (length(end)) tryCatch(memDecompress(pdf[from:(end - 1L)], "gzip"), error = function(e) NULL)
+  if (!is.null(inflated)) box <- box_of(rawToChar(inflated[inflated != as.raw(0)]))
+  if (length(box)) break
+}
 size <- as.numeric(strsplit(gsub("[^0-9. ]", "", box), " +")[[1L]])
 size <- size[!is.na(size)]
 stopifnot(abs(size[3L] - 252) < 0.5, abs(size[4L] - 187.2) < 0.5)
