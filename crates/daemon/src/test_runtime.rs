@@ -408,6 +408,21 @@ fn system_r(path: &Path) -> bool {
     let Some(name @ ("R" | "Rscript")) = name else {
         return false;
     };
+    // The R a test named on purpose (`SANDHILL_TEST_RSCRIPT`, such as
+    // Sandhill's own R made for the tests), as `SANDHILL_TEST_ARK` names
+    // ark: its `R` beside it or under `lib/R/bin`.
+    if let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT").map(PathBuf::from)
+        && let Some(bin) = rscript.parent()
+        && [
+            bin.join(name),
+            bin.parent()
+                .map_or_else(PathBuf::new, |p| p.join("lib/R/bin").join(name)),
+        ]
+        .iter()
+        .any(|p| same_path(p, path))
+    {
+        return true;
+    }
     [
         "/usr/bin",
         "/usr/lib/R/bin",
