@@ -2381,6 +2381,13 @@ than 20 million usable reads (8.3 and 6.0 million), alignment under 80%
 for three of the four files, and the inputs' low RSC as input DNA should
 be. See the question below.
 
+Measured on the same run, for that question: nf-core's merged peaks
+kept only where both replicates found one (its `min_reps_consensus: 2`,
+ENCODE's idea of replicated peaks) are 90,003 peaks over 89 million
+bases (3% of the genome); they still overlap 93.1% of ENCODE's peaks
+(95.1% of their bases), and 13.4% of them are in ENCODE's list, against
+2.1% for all 631,376.
+
 Apptainer's leftover layers (Q1108) on the server: GM12878's run ended
 while LNCaP's was still converting and running, said "Another run is
 using Apptainer's cache beside the images; it clears it", and left the
