@@ -1425,6 +1425,12 @@ pub enum Call {
     QuickCard {
         project: String,
     },
+    /// A table of measurements read from its file (statistics phase 1):
+    /// the first sheet with anything in it, each cell's text. At most
+    /// 2,000 rows and 100 columns. Returns `Vec<Vec<String>>`.
+    QuickReadCells {
+        path: String,
+    },
     /// Renames a table typed in Sandhill, `tables/<from>.tsv` to
     /// `tables/<to>.tsv` (statistics phase 1): the file moves, `steps.R`'s
     /// lines name the new file so it still runs, and a kept session's old

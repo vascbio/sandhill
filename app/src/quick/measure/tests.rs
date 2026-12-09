@@ -589,6 +589,50 @@ fn a_typed_tables_name_is_changed_in_the_grids_bar() {
 }
 
 #[test]
+fn a_files_cells_become_the_grid_as_a_whole_paste_does() {
+    let rows = |r: &[&[&str]]| -> Vec<Vec<String>> {
+        r.iter()
+            .map(|r| r.iter().map(|c| c.to_string()).collect())
+            .collect()
+    };
+    // Names over the columns and before the rows, one cell not a number.
+    let g = super::session::grid_of_cells(&rows(&[
+        &["", "Vehicle", "R1881"],
+        &["Exp 1", "5.2", "39.0"],
+        &["Exp 2", "n.d.", "17.8"],
+    ]));
+    assert_eq!(g.groups, ["Vehicle", "R1881"]);
+    assert_eq!(g.names, ["Exp 1", "Exp 2"]);
+    assert_eq!(g.marks().len(), 1);
+    assert!(!g.pasted);
+    // No names before the rows: the first column is a group.
+    let g = super::session::grid_of_cells(&rows(&[
+        &["Vehicle", "R1881"],
+        &["5.2", "39"],
+        &["2.3", "17.8"],
+    ]));
+    assert_eq!(g.groups, ["Vehicle", "R1881"]);
+    assert!(g.names.iter().all(String::is_empty));
+}
+
+#[test]
+fn a_table_read_from_its_file_is_shown_read_only_with_edit_a_copy() {
+    let (grid, mut f, outcome) = answered();
+    f.typed = false;
+    let mut d = data(f);
+    d.editable = false;
+    let mut s = Drawn::new(d, grid);
+    s.outcome = Some(outcome);
+    let texts = texts(s);
+    has(&texts, "read from its file");
+    has(&texts, "Edit a Copy");
+    assert!(
+        !texts.iter().any(|t| t == "Paste" || t == "Import…"),
+        "{texts:?}"
+    );
+}
+
+#[test]
 fn options_offer_the_figures_choices() {
     let (grid, f, outcome) = answered();
     let mut s = Drawn::new(data(f), grid);

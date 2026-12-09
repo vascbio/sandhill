@@ -406,6 +406,13 @@ fn bar(name: &str, moves: &Moves, editable: bool) -> View {
             .text_color(p.muted),
         )
         .child(view().flex_1());
+    if !editable {
+        let copy = moves.a.edit_copy.clone();
+        bar = bar.child(
+            small_button("Edit a Copy", Kind::Plain, true, move || copy())
+                .test_id("measure-edit-copy"),
+        );
+    }
     if editable {
         bar = bar.child(
             small_button("Paste", Kind::Plain, true, move || paste.paste_clipboard())

@@ -427,6 +427,11 @@ impl Daemon {
                     .await?
             }
             Call::QuickCard { project } => self.quick_card(project).await?,
+            Call::QuickReadCells { path } => {
+                let path = std::path::PathBuf::from(path);
+                let rows = blocking(move || crate::quick::qpcr::table_cells(&path)).await?;
+                serde_json::to_value(rows)?
+            }
             Call::QuickRenameTable { project, from, to } => {
                 let root = std::path::PathBuf::from(crate::projects::normalize(&project)?);
                 blocking(move || crate::quick::folder::rename_table(&root, &from, &to)).await?;

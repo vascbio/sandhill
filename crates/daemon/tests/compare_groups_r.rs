@@ -403,6 +403,33 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
             .is_file()
     );
 
+    // A table read from its file (a CSV beside the session's own, as Add
+    // Table… links one): the same comparisons as the typed table's.
+    std::fs::write(
+        folder.join("psa-read.csv"),
+        PSA.replace('\t', ",").replace("\n", "\n"),
+    )
+    .unwrap();
+    let mut read_in = spec("psa-read.csv");
+    read_in.output = Some("results/stats/read".into());
+    read_in.figure = None;
+    let replies = run(
+        rscript,
+        folder,
+        &[QuickRequest::CompareGroups {
+            spec: Box::new(read_in),
+            live: false,
+            record: false,
+        }],
+    );
+    let r: GroupResult = serde_json::from_value(replies[0]["facts"].clone()).unwrap();
+    assert!(r.can_test, "{:?}", replies[0]);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("results/stats/read/comparisons.tsv")).unwrap(),
+        comparisons,
+        "the CSV's comparisons differ from the typed table's"
+    );
+
     // Chosen pairs with Bonferroni's, in Sandhill and in the script.
     let mut chosen = spec("tables/psa.tsv");
     chosen.compare = CompareWith::Pairs;

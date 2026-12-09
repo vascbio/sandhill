@@ -390,6 +390,7 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 QuickTableKind::Normalized,
                 QuickTableKind::Enrichment,
                 QuickTableKind::SampleSheet,
+                QuickTableKind::Measurements,
                 QuickTableKind::Unknown,
             ]
             .into_iter()

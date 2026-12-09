@@ -263,7 +263,9 @@ pub fn numbers_prose(facts: &MeasureFacts, grid: &Grid, marks: usize) -> String 
         .filter(|&&r| !grid.names[r].is_empty())
         .map(|&r| grid.names[r].clone())
         .collect();
-    let pasted = if grid.pasted {
+    let pasted = if !facts.typed {
+        " read from its file"
+    } else if grid.pasted {
         " pasted from Excel"
     } else {
         ""
@@ -306,7 +308,9 @@ pub fn numbers_prose(facts: &MeasureFacts, grid: &Grid, marks: usize) -> String 
             .collect();
         return format!("{} numbers: {}.", used.count(), said.join("; "));
     }
-    let tail = if guess::one_row(&grid.names) == OneRowIs::Repeat {
+    let tail = if !facts.typed {
+        " The file stays where it is: Edit a Copy to change a number."
+    } else if guess::one_row(&grid.names) == OneRowIs::Repeat {
         ""
     } else {
         " Click a cell to change it; every change can be undone."

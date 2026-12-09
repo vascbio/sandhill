@@ -71,6 +71,8 @@ pub struct Actions {
     pub import: Option<Act>,
     /// The table's name changed in the grid's bar.
     pub rename: Rc<dyn Fn(String)>,
+    /// A table read from its file: Edit a Copy.
+    pub edit_copy: Act,
 }
 
 impl Actions {
@@ -94,6 +96,7 @@ impl Actions {
             open_figure: nothing,
             import: None,
             rename: Rc::new(|_| {}),
+            edit_copy: Rc::new(|| {}),
         }
     }
 }

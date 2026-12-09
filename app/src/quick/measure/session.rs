@@ -27,7 +27,8 @@ thread_local! {
     static OPENING: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
-/// A typed table's entry on the card: told it is measurements by group.
+/// A table of measurements' entry on the card, typed in Sandhill or read
+/// from its file: told it is measurements by group.
 fn typed_table(name: String, file: String, facts: MeasureFacts) -> QuickCardTable {
     QuickCardTable {
         name,
@@ -164,9 +165,18 @@ impl Workbench {
         if !OPENING.with(|o| o.borrow_mut().insert(name.clone())) {
             return;
         }
-        let read = daemon.call::<FileText>(Call::ReadFile {
-            path: format!("{project}/{}", table.file),
-        });
+        let typed = table.measure.as_ref().is_none_or(|m| m.typed);
+        let path = format!("{project}/{}", table.file);
+        let read = if typed {
+            let read = daemon.call::<FileText>(Call::ReadFile { path });
+            Box::pin(async move { read.await.map(|file| Grid::from_tsv(&file.text)) })
+                as std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<Grid>>>>
+        } else {
+            // A table read from its file (Excel, CSV, TSV, text), as the
+            // file holds it, each cell through the paste reader.
+            let read = daemon.call::<Vec<Vec<String>>>(Call::QuickReadCells { path });
+            Box::pin(async move { read.await.map(|rows| grid_of_cells(&rows)) })
+        };
         let wb = self.clone();
         self.task(async move {
             let read = read.await;
@@ -175,12 +185,34 @@ impl Workbench {
                 return;
             }
             let grid = match read {
-                Ok(file) => Grid::from_tsv(&file.text),
+                Ok(grid) => grid,
                 Err(err) => {
                     wb.quick_fail(&format!("{} can't be read: {err:#}", table.file));
                     return;
                 }
             };
+            if !typed {
+                // What we know follows the file's cells.
+                let named = grid.names.iter().any(|n| !n.is_empty());
+                let mut changed = false;
+                wb.update_quick(|q| {
+                    if let Some(m) = q
+                        .card
+                        .tables
+                        .iter_mut()
+                        .find(|t| t.name == name)
+                        .and_then(|t| t.measure.as_mut())
+                    {
+                        let before = m.clone();
+                        m.row_names = named;
+                        spec::follow(m, &Grid::new(0, 0), &grid);
+                        changed = *m != before;
+                    }
+                });
+                if changed {
+                    wb.quick_save_card();
+                }
+            }
             let ui = wb.in_window(|| MeasureUi::new(grid));
             wb.update_quick(|q| q.measure = Some((name, ui)));
             // A table answered before it was closed shows its result
@@ -193,9 +225,6 @@ impl Workbench {
     pub fn measure_page(&self, q: &Quick, beside: bool, middle: f32) -> Option<View> {
         let table = crate::quick::view::shown_table(q)?;
         let facts = table.measure.clone()?;
-        if !facts.typed {
-            return None;
-        }
         let Some(ui) = ui_of(q, &table.name) else {
             let wb = self.clone();
             let name = table.name.clone();
@@ -215,12 +244,12 @@ impl Workbench {
                 .trim_end_matches(".tsv")
                 .to_string(),
             file: table.file.clone(),
+            editable: facts.typed,
             facts,
             r_ready: q.loaded_in.is_some(),
             asking: q.open == Some(crate::quick::Item::OneRow),
             beside,
             middle,
-            editable: true,
         };
         Some(view::page(d, self.measure_actions(), ui))
     }
@@ -274,7 +303,8 @@ impl Workbench {
             // The figure in the plot window, whose Save draws it again at a
             // paper's size and format (Q1076).
             open_figure: w(Workbench::measure_open_figure),
-            import: None,
+            import: Some(w(Workbench::measure_import)),
+            edit_copy: w(Workbench::measure_edit_copy),
             rename: {
                 let wb = wb.clone();
                 Rc::new(move |name| wb.measure_rename(name))
@@ -390,6 +420,152 @@ impl Workbench {
             wb.quick_save_card();
             // The figure, the results and the script follow the new name.
             wb.measure_run(true, None);
+        });
+    }
+
+    /// Edit a Copy: the table read from its file, copied as a table of
+    /// Sandhill's own (`tables/<name>.tsv`) with its facts, to type into;
+    /// the file stays as it is.
+    pub fn measure_edit_copy(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some((name, ui)) = self.measure_ui() else {
+            return;
+        };
+        let Some(Some((table, files, names))) = self.with_quick_untracked(|q| {
+            let table = q.card.tables.iter().find(|t| t.name == name).cloned()?;
+            let files: Vec<String> = q.card.tables.iter().map(|t| t.file.clone()).collect();
+            let names: Vec<String> = q
+                .card
+                .tables
+                .iter()
+                .map(|t| t.name.clone())
+                .chain(q.tables.iter().map(|t| t.name.clone()))
+                .collect();
+            Some((table, files, names))
+        }) else {
+            return;
+        };
+        let Some(mut facts) = table.measure.clone() else {
+            return;
+        };
+        let stem = crate::panes::files::names::base_name(&table.file);
+        let stem = sandhill_proto::quick_table_stem(stem)
+            .unwrap_or("table")
+            .to_string();
+        let mut file = format!("{TABLES}/{stem}.tsv");
+        let mut n = 2;
+        while files.iter().any(|f| f.eq_ignore_ascii_case(&file)) {
+            file = format!("{TABLES}/{stem}-{n}.tsv");
+            n += 1;
+        }
+        let grid = ui.effective();
+        // The copy's rows are named (by number when the file named none).
+        facts.typed = true;
+        facts.row_names = true;
+        facts.recorded = false;
+        let written = daemon.call::<Value>(Call::WriteFile {
+            path: format!("{project}/{file}"),
+            text: grid.tsv(),
+            expected_mtime_ms: None,
+            base64: false,
+            create: true,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            if let Err(err) = written.await {
+                wb.quick_fail(&format!("The copy couldn't be made: {err:#}"));
+                return;
+            }
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let copy = crate::quick::variable_name(&file, None, &names);
+            let ui = wb.in_window(|| MeasureUi::new(Grid::from_tsv(&grid.tsv())));
+            ui.wants_focus.set(true);
+            wb.update_quick(|q| {
+                q.card.tables.push(typed_table(copy.clone(), file, facts));
+                q.shown = Some(copy.clone());
+                q.viewing = Some(copy.clone());
+                q.measure = Some((copy, ui));
+            });
+            wb.quick_save_card();
+            wb.measure_run(true, None);
+        });
+    }
+
+    /// The grid's Import…: a file of measurements chosen and added to the
+    /// session as a link, as Add Table… adds one (it stays where it is and
+    /// is read again when the session opens), told it is measurements by
+    /// group and shown, read from its file; Edit a Copy types into it.
+    pub fn measure_import(&self) {
+        let wb = self.clone();
+        self.task(async move {
+            let dialog = nsh_core::file_dialog::OpenDialog::files()
+                .multiple(false)
+                .button_label("Import");
+            let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {
+                return;
+            };
+            let paths: Vec<String> = paths
+                .into_iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .filter(|p| crate::quick::is_table(p))
+                .collect();
+            if paths.is_empty() {
+                wb.quick_fail(crate::quick::archive::TABLE_TYPES);
+                return;
+            }
+            wb.measure_add_files(paths);
+        });
+    }
+
+    /// Links `paths` into the session and shows them as tables of
+    /// measurements read from their files.
+    pub fn measure_add_files(&self, paths: Vec<String>) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let added = daemon.call::<Vec<String>>(Call::QuickAddTables {
+            project: project.clone(),
+            tables: paths,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let added = added.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let files = match added {
+                Ok(files) => files,
+                Err(err) => {
+                    wb.quick_fail(&format!("Could not add the table: {err:#}"));
+                    return;
+                }
+            };
+            wb.update_quick(|q| {
+                for file in files {
+                    let taken: Vec<String> = q
+                        .card
+                        .tables
+                        .iter()
+                        .map(|t| t.name.clone())
+                        .chain(q.tables.iter().map(|t| t.name.clone()))
+                        .collect();
+                    let name = crate::quick::variable_name(&file, None, &taken);
+                    q.card.tables.push(typed_table(
+                        name.clone(),
+                        file,
+                        MeasureFacts::new(Vec::new(), true, false),
+                    ));
+                    q.shown = Some(name.clone());
+                    q.viewing = Some(name);
+                    q.measure = None;
+                }
+                q.made = true;
+            });
+            wb.quick_save_card();
         });
     }
 
@@ -879,4 +1055,25 @@ impl Workbench {
         self.update_quick(|q| q.open = None);
         self.measure_settled(false);
     }
+}
+
+/// A file's cells as the grid shows them: spread as a paste of the whole
+/// table is (a name over each column, a name before each row when the
+/// file has them), each cell through the paste reader, so a cell that
+/// isn't a number is marked as a pasted one is.
+pub(super) fn grid_of_cells(rows: &[Vec<String>]) -> Grid {
+    let text: String = rows
+        .iter()
+        .map(|r| {
+            r.iter()
+                .map(|c| c.replace(['\t', '\n', '\r'], " "))
+                .collect::<Vec<_>>()
+                .join("\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut grid = Grid::new(0, 0);
+    grid.paste(&text);
+    grid.pasted = false;
+    grid
 }

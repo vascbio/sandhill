@@ -210,3 +210,51 @@ pub(crate) fn well_name(text: &str) -> Option<String> {
 pub(crate) fn target_from_name(file_name: &str) -> Option<String> {
     swap::target_from_name(file_name)
 }
+
+/// The first sheet with anything in it, as its cells' text (a number in
+/// its shortest form): for Explore a Table's tables of measurements read
+/// from a file (statistics phase 1), with the same decoding as the
+/// machines' text exports. At most 2,000 rows and 100 columns.
+pub(crate) fn cells(path: &Path) -> Result<Vec<Vec<String>>> {
+    let sheets = text::sheets(path)?;
+    let Some(sheet) = sheets
+        .into_iter()
+        .find(|s| s.rows.iter().any(|r| r.iter().any(|c| !c.is_empty())))
+    else {
+        return Ok(Vec::new());
+    };
+    ensure!(
+        sheet.rows.len() <= 2000 && sheet.rows.iter().all(|r| r.len() <= 100),
+        "This table is too large for a table of measurements: at most 2,000 rows and 100 columns."
+    );
+    Ok(sheet
+        .rows
+        .iter()
+        .map(|r| r.iter().map(text::Cell::text).collect())
+        .collect())
+}
+
+#[cfg(test)]
+mod measurement_cells {
+    use super::cells;
+
+    /// A CSV of measurements by group reads as its cells' text, a name
+    /// over each column; nothing is turned into a number here.
+    #[test]
+    fn a_csv_of_measurements_reads_as_its_cells() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("psa.csv");
+        std::fs::write(&file, ",Vehicle,R1881\nExp 1,5.2,39.0\nExp 2,n.d.,17.8\n").unwrap();
+        assert_eq!(
+            cells(&file).unwrap(),
+            vec![
+                vec!["", "Vehicle", "R1881"],
+                vec!["Exp 1", "5.2", "39.0"],
+                vec!["Exp 2", "n.d.", "17.8"],
+            ]
+        );
+        let big = dir.path().join("big.tsv");
+        std::fs::write(&big, "x\n".repeat(2001)).unwrap();
+        assert!(cells(&big).is_err());
+    }
+}

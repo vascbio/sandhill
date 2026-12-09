@@ -723,6 +723,12 @@ pub fn apply(card: &mut QuickCard, table: Option<&str>, edit: Edit) {
             if let Some(ix) = at {
                 card.tables[ix].kind = Known::told(kind);
                 card.tables[ix].question = None;
+                // A table read in, told it is measurements by group: its
+                // facts follow its cells once read (statistics phase 1).
+                if kind == QuickTableKind::Measurements && card.tables[ix].measure.is_none() {
+                    card.tables[ix].measure =
+                        Some(sandhill_proto::MeasureFacts::new(Vec::new(), true, false));
+                }
             }
         }
         Edit::Column(item, column) => {
