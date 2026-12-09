@@ -120,4 +120,13 @@ fn lewis_zero_hour_c_myc_is_faint_by_the_trial_rule() {
     assert_eq!(result["lanes"], serde_json::json!([8, 8, 9, 8]));
     assert_eq!(result["zero_flagged"], 8, "{result}");
     assert_eq!(result["wrong"], serde_json::json!([]), "{result}");
+    // Each lane's box on c-Myc, missing or not: β-actin 95 to 118 rows
+    // below it in every lane on 2026-12-09.
+    let gaps = result["gaps"].as_array().unwrap();
+    assert_eq!(gaps.len(), 32);
+    assert!(
+        gaps.iter()
+            .all(|g| (90..=125).contains(&g.as_i64().unwrap())),
+        "{result}"
+    );
 }

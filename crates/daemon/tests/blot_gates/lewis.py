@@ -1,7 +1,8 @@
 """Lewis's faint band (Q1046's trial rule): on each of the four 16-bit blots
 the c-Myc band is clicked in the first tet-free lane, as a person would, and
-followed into the others. Lanes 1 and 5 are 0 hours, 3 and 7 are 24 hours,
-4 and 8 tet-free. Usage: python -IB lewis.py <python> <blots.py> <lewis
+followed into the others; β-actin, clicked there too, shows where each
+lane's c-Myc should sit (about 110 rows above it). Lanes 1 and 5 are 0
+hours, 3 and 7 are 24 hours, 4 and 8 tet-free. Usage: python -IB lewis.py <python> <blots.py> <lewis
 folder>; prints one JSON line."""
 import json
 import subprocess
@@ -23,7 +24,7 @@ def call(request):
 
 
 zero, h24, free = (0, 4), (2, 6), (3, 7)
-out = {"lanes": [], "zero_flagged": 0, "wrong": [], "rows": []}
+out = {"lanes": [], "zero_flagged": 0, "wrong": [], "rows": [], "gaps": []}
 for blot, name in [(1, "Protocol 1- BLOT1 raw image 15min exposure.tif"),
                    (2, "Protocol 1- BLOT2 raw image 5min exposure.tif"),
                    (3, "Protocol 1- BLOT3 raw image 5min exposure.tif"),
@@ -41,10 +42,13 @@ for blot, name in [(1, "Protocol 1- BLOT1 raw image 15min exposure.tif"),
     actin = int(np.argmax(profile))
     myc = int(actin - 250 + np.argmax(profile[actin - 250: actin - 40]))
     bands = call({"action": "bands", "pictures": [item], "lanes": lanes, "slant": found["slant"],
-                  "asks": [{"picture": name, "lane": 3, "row": myc, "band": 0}],
+                  "asks": [{"picture": name, "lane": 3, "row": myc, "band": 0},
+                           {"picture": name, "lane": 3, "row": actin, "band": 1}],
                   "background": "profile"})["bands"]
-    for band in bands:
+    actins = {b["lane"]: b["peak"] for b in bands if b["band"] == 1}
+    for band in [b for b in bands if b["band"] == 0]:
         lane = band["lane"]
+        out["gaps"].append(actins[lane] - band["peak"])
         out["rows"].append([blot, lane + 1, band["peak"], band["faint"]])
         if lane in zero and band["faint"]:
             out["zero_flagged"] += 1

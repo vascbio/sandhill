@@ -526,34 +526,53 @@ def half_width(ps, base, peak):
     return max(2, (down - up + 1) // 2)
 
 
+def lane_shift(pa, ba, pb, bb, centre, span, limit):
+    """How many rows lane b's bands sit below lane a's around `centre`:
+    the two profiles matched over every band near there, so a lane without
+    the band asked for still shows how far it leans. None when the two
+    don't match well enough to say."""
+    a0, a1 = max(0, int(centre - span)), min(pa.size, int(centre + span) + 1)
+    a, b = (pa - ba)[a0:a1], (pb - bb)[a0:a1]
+    if a.size < 4 * limit or a.std() == 0 or b.std() == 0:
+        return None
+    lag, score = best_lag(a, b, limit)
+    return lag if score / a.size >= 0.5 else None
+
+
 def follow(profiles, bases, order, start, row, h, reach_first):
     """The band in every lane, followed lane to lane from the one clicked,
-    so bands that lean are kept (phase 0's change 9). In each lane the
-    search stays within one and a half band widths of where the band sat
-    in the lane before; a peak there counts only when it stands clear of
-    that lane's noise (three times) and is at least a twentieth of the
-    band clicked. Otherwise the band is missing there and keeps that row."""
-    found = {}
+    so bands that lean are kept (phase 0's change 9). Each lane's lean
+    against the one before comes from matching their profiles over every
+    band near the row (`lane_shift`); the search is centred there and
+    stays within one and a half band widths of it. A peak counts only when
+    it stands clear of that lane's noise (three times) and is at least a
+    twentieth of the band clicked; where there is none, the box sits where
+    the lean puts the band."""
     seed = peak_near(profiles[start], bases[start], row, reach_first)
     if seed is None:
         seed = int(row)
-    found[start] = seed
     seed_lift = profiles[start][seed] - bases[start][seed]
     # One and a half band widths: enough for bands that lean from lane to
     # lane, never as far as the next band.
     reach = max(4, 3 * half_width(profiles[start], bases[start], seed))
+    span = max(8 * reach, h / 6)
+    limit = max(8, int(h / 40))
+    found = {start: seed}
     for direction in (1, -1):
-        last = seed
+        expected, before = float(seed), start
         i = order.index(start) + direction
         while 0 <= i < len(order):
             lane = order[i]
             ps, base = profiles[lane], bases[lane]
-            at = peak_near(ps, base, last, reach, nearest=True)
+            lag = lane_shift(profiles[before], bases[before], ps, base, expected, span, limit)
+            centre = expected + (lag or 0.0)
+            at = peak_near(ps, base, centre, reach, nearest=True)
             if at is not None:
                 lift = ps[at] - base[at]
                 if lift >= 3 * noise(ps, base, []) and lift >= 0.05 * seed_lift:
-                    last = at
-            found[lane] = last
+                    centre = float(at)
+            expected, before = centre, lane
+            found[lane] = int(round(centre))
             i += direction
     return found
 
