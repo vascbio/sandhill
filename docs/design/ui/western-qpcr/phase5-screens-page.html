@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Western blot 和 RT-qPCR 第 5 阶段：界面图纸，7 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each picture is a
+     drawing (build.py beside this page), with made-up data, in Light and Dark. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · Western blot 和 RT-qPCR · 第 5 阶段 · 先画图（Q1157）</span>
+    <h1>实验之前，和剩下的部分：10 张图，7 个问题</h1>
+    <p class="gx-lede">第 5 阶段要做的：两个 Guide 各加一个“实验设计”（Western 写出上样顺序，qPCR 写出板布局，之后再读回来）、板间校准、用稀释系列找线性范围、把原始扩增曲线写成 RDES 表。只画和已批准的界面不同的地方。你批准之前什么都不做。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>7</b> 个问题</span>
+      <span class="gx-chip">图：浅色和深色</span>
+      <span class="gx-chip">数据是编的（LNCaP，和以前的图一样）</span>
+    </div>
+  </header>
+
+  <div class="gx-callout"><b>不画的：</b>Bio-Rad 的 <code>.scn</code> 文件。你在问题 6（Q1021）选了“不读，步骤里说明怎么从 Image Lab 导出 16 位 TIFF”，所以这一项没有界面。<b>还在等的：</b>线性范围的公开数据门槛还在等 LI-COR 那套稀释系列的细胞（Q1143），或者你自己的稀释系列。</div>
+
+  <h2>1. 从哪里开始计划</h2>
+  <p>Start an Analysis 里的 “An experiment I’m planning” 现在只有测序。加一个 <b>Blots and qPCR</b> 的选项卡，下面是 Western blot 和 RT-qPCR。和 Bulk RNA-seq 一样，“实验设计”是每个 Guide 的第 1 步；从图片或导出文件直接开始的分析，这一步显示为“跳过”。</p>
+  <figure class="gx-figure shot"><img class="dk" src="plan-start-dark.png" alt="Start an Analysis：计划 Western blot 或 RT-qPCR，深色"><img class="lt" src="plan-start-light.png" alt="Start an Analysis：计划 Western blot 或 RT-qPCR，浅色"><figcaption>What will you plan? 两个选项卡：Sequencing，Blots and qPCR。</figcaption></figure>
+
+  <h2>2. Western blot 的实验设计和上样顺序</h2>
+  <p>和 Bulk RNA-seq 的实验设计一样：问题在一页上，下面是建议，每条都有理由和出处（点开就是原文）。问题：样本、物种、分组和实验次数、蛋白（是否是修饰形式）、成像仪、上样对照、一块胶几道、要不要稀释系列。</p>
+  <figure class="gx-figure shot"><img class="dk" src="design-western-dark.png" alt="Western blot 实验设计，深色"><img class="lt" src="design-western-light.png" alt="Western blot 实验设计，浅色"><figcaption>问题和建议：总蛋白染色、稀释系列 40 到 2.5 µg、每道 20 µg、3 次实验每块胶上都有每组、保留 Odyssey 的 16 位文件。</figcaption></figure>
+  <p>按 <b>Make the Loading Order</b> 写出上样顺序：每块胶从左到右每一道放什么、放多少。打印的 PDF 给你在实验台上用；表格（.tsv）给 Lanes 读回来。</p>
+  <figure class="gx-figure shot"><img class="dk" src="design-western-sheet-dark.png" alt="上样顺序，深色"><img class="lt" src="design-western-sheet-light.png" alt="上样顺序，浅色"><figcaption>第 1 块胶：第 1 道 marker，2 到 10 道样本，11 到 15 道是混合裂解液的稀释系列（灰底）。</figcaption></figure>
+
+  <gx-question tag="Q1158" title="稀释系列默认要不要勾上？">
+    <p>它决定上样顺序里有没有那 5 道，以及 Normalise 能不能给出线性范围。</p>
+    <gx-choice value="ticked" recommended>A. 默认勾上：第 1 块胶上 5 道，40 到 2.5 µg 的混合裂解液<small>占 5 道，但每个抗体在什么上样量范围内可信一次就知道了；JBC 要求说明。可以取消。</small></gx-choice>
+    <gx-choice value="offered">B. 提供但默认不勾<small>胶上多出 5 道样本的位置；不勾的话报告里写“没有测线性范围”。</small></gx-choice>
+    <gx-choice value="words only">C. 只在建议里写一句，不放进上样顺序<small>最省事；线性范围要自己另做。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1159" title="上样顺序怎么排？">
+    <p>它决定写出来的顺序，也就是 Lanes 读回来的顺序。</p>
+    <gx-choice value="by experiment" recommended>A. 每次实验的各组挨着，顺序固定（图上：Veh_1、R1881_1、Enza_1、Veh_2……）<small>同一次实验的组在相邻的道里，跑胶条件最接近；好读好查。</small></gx-choice>
+    <gx-choice value="by group">B. 同一组放在一起（Veh_1、Veh_2、Veh_3、R1881_1……）<small>看起来整齐；但一组的样本都挤在胶的一边，边缘效应会落在组上。</small></gx-choice>
+    <gx-choice value="random">C. Sandhill 随机排<small>最不容易有位置偏差；上样时容易出错，要照着打印的单子仔细放。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. RT-qPCR 的实验设计和板布局</h2>
+  <p>问题：物种、分组、目的基因、内参基因、96 孔还是 384 孔、染料还是探针、扩增效率测不测。建议：内参 2 到 3 个并在这些样本上检查、每个样本每个基因 3 孔、每个基因都有 NTC 和 No-RT、一个基因的所有样本放在同一块板上、另做一块板测效率、染料法跑熔解曲线。</p>
+  <figure class="gx-figure shot"><img class="dk" src="design-qpcr-dark.png" alt="RT-qPCR 实验设计，深色"><img class="lt" src="design-qpcr-light.png" alt="RT-qPCR 实验设计，浅色"><figcaption>6 个基因，3 块 96 孔板，每块 2 个基因；第 4 块测效率。</figcaption></figure>
+  <figure class="gx-figure shot"><img class="dk" src="design-qpcr-sheet-dark.png" alt="板布局，深色"><img class="lt" src="design-qpcr-sheet-light.png" alt="板布局，浅色"><figcaption>按 Make the Plate Layout 后：每块板的每个孔放什么；A 到 C 行一个基因，D 到 F 行另一个，G、H 行是空白对照。</figcaption></figure>
+
+  <gx-question tag="Q1160" title="板布局写成哪些文件？">
+    <p>它决定你能不能把布局直接导进 PCR 仪。</p>
+    <gx-choice value="pdf and table" recommended>A. 打印用的 PDF 和一个普通表格（图上这样）<small>表格 Your plates 能读回来，也能粘进 Paste a Layout…。仪器自己的导入格式等你的 CFX 导出文件（Q1047）到了再加。</small></gx-choice>
+    <gx-choice value="machine file too">B. 现在就加 CFX Maestro 能导入的板设置文件<small>省去在仪器上再敲一遍；但没有你的仪器和文件来试，格式可能不对。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. 读回来：Lanes 和 Your plates</h2>
+  <p>从实验设计开始的分析，Lanes 直接用上样顺序给每一道起名（样本、组、实验、上样量），不再从名字猜；Your plates 用板布局给每个孔填样本和基因，Cq 来自导出文件。两边不一样的地方会标出来。</p>
+  <figure class="gx-figure shot"><img class="dk" src="lanes-from-plan-dark.png" alt="Lanes 按上样顺序起名，深色"><img class="lt" src="lanes-from-plan-light.png" alt="Lanes 按上样顺序起名，浅色"><figcaption>找到 15 道，和计划一样；11 到 15 道是稀释系列，不参与比较。</figcaption></figure>
+  <figure class="gx-figure shot"><img class="dk" src="plates-from-plan-dark.png" alt="Your plates 按板布局填孔，深色"><img class="lt" src="plates-from-plan-light.png" alt="Your plates 按板布局填孔，浅色"><figcaption>导出文件里没有样本名（很常见），每个孔都从布局来；C10 计划是空的，仪器却读到了 Cq：橙色框。</figcaption></figure>
+
+  <h2>5. 板间校准</h2>
+  <p>一个基因分在两块板上时，用两块板上都跑了的样本（这里 3 个）算出两块板之间的差，从第 2 块板这个基因的孔里减掉。每个样本的目的基因本来就除以同一块板上的内参，大部分板间差已经抵消；校准去掉的是剩下的部分。</p>
+  <figure class="gx-figure shot"><img class="dk" src="plates-calibrate-dark.png" alt="板间校准，深色"><img class="lt" src="plates-calibrate-light.png" alt="板间校准，浅色"><figcaption>KLK3 第 2 块板晚 0.38 个循环，GAPDH 晚 0.26；有开关（On / Off）。</figcaption></figure>
+
+  <gx-question tag="Q1161" title="板间校准什么时候做？">
+    <p>它决定基因分在几块板上时，数字会不会自动修正。</p>
+    <gx-choice value="automatic" recommended>A. 两块板上有 2 个或更多共同样本时自动做，并显示出来，可以关掉（图上这样）<small>qBase 的做法；共同样本之间差得太多（超过 0.5 个循环）时提醒。</small></gx-choice>
+    <gx-choice value="when asked">B. 默认不做，自己打开<small>数字和板上读到的一样；忘了打开就带着板间差比较。</small></gx-choice>
+    <gx-choice value="warn only">C. 不做，只像现在这样提醒<small>最简单；分板的设计就得自己另外处理。</small></gx-choice>
+  </gx-question>
+
+  <h2>6. 线性范围（Normalise）</h2>
+  <p>用 11 到 15 道的稀释系列，画每个抗体的信号对上样量；在什么范围里信号跟着上样量成倍增加，就是它的线性范围。图上总蛋白和 PSA 从 2.5 到 40 µg 都跟着走；GAPDH 过了 10 µg 就跟不上了，样本上的 20 µg 已经在它的范围外，所以建议除以总蛋白。</p>
+  <figure class="gx-figure shot"><img class="dk" src="normalise-linear-dark.png" alt="Normalise 的线性范围，深色"><img class="lt" src="normalise-linear-light.png" alt="Normalise 的线性范围，浅色"><figcaption>左图是新的：信号（以 2.5 µg 那道为 1）对上样量；虚线是“跟着上样量走”。</figcaption></figure>
+
+  <gx-question tag="Q1162" title="线性范围放在哪里？">
+    <p>它决定线性范围是 Normalise 的一部分，还是单独一步。</p>
+    <gx-choice value="in normalise" recommended>A. 放在 Normalise 里：一张图、一条提醒，报告里写每个抗体的范围（图上这样）<small>和选上样对照是同一个决定，放在一起看最清楚。</small></gx-choice>
+    <gx-choice value="own step">B. 单独一步，放在 Bands 和 Normalise 之间<small>更显眼；但没有稀释系列的分析会多一个空步骤。</small></gx-choice>
+  </gx-question>
+
+  <h2>7. 原始扩增曲线写成 RDES 表（Report）</h2>
+  <p>MIQE 2.0 要求保留原始荧光数据并在要求时提供，RDES 是它点名的一种简单表格格式。导出文件里有扩增曲线时，Report 把每个孔每个循环的荧光写成 <code>raw-curves.rdes.tsv</code>，方法里写明在哪里。导出文件里没有曲线时（比如 CFX 的 Quantification Summary），报告说明怎么重新导出。</p>
+  <figure class="gx-figure shot"><img class="dk" src="report-rdes-dark.png" alt="Report 的 RDES 表，深色"><img class="lt" src="report-rdes-light.png" alt="Report 的 RDES 表，浅色"><figcaption>Report 写出的文件里多了一个；下面是表的前几行，一行一个孔，一列一个循环。</figcaption></figure>
+
+  <gx-question tag="Q1163" title="RDES 表什么时候写？">
+    <p>它决定报告文件夹里是不是总有原始曲线。</p>
+    <gx-choice value="always" recommended>A. 导出文件里有曲线就写<small>投稿时不用再想；文件不大（198 个孔 × 40 个循环）。</small></gx-choice>
+    <gx-choice value="on request">B. 只在 Report 里按一个按钮时写<small>文件夹更干净；需要时要记得按。</small></gx-choice>
+  </gx-question>
+
+  <h2>8. 第 5 阶段的界面</h2>
+  <ul class="pts">
+    <li>做好以后的检查门槛：线性范围（等 Q1143 或你自己的稀释系列）；实验设计写出的板布局能逐孔读回来。</li>
+    <li>和 Bulk RNA-seq 一样，建议只是建议，你们实验室自己的做法优先；每条规则写明出处和检查日期。</li>
+  </ul>
+  <gx-question tag="Q1164" title="第 5 阶段的界面这样可以吗？">
+    <p>同意了我就开始做第 5 阶段。</p>
+    <gx-choice value="approve" recommended>可以，按图做</gx-choice>
+    <gx-choice value="approve with changes">可以，但有要改的地方<small>请在备注里写。</small></gx-choice>
+    <gx-choice value="not yet">先不要</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

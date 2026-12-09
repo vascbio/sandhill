@@ -33,6 +33,10 @@ made-up wells. Make only their pictures with
 
 Q1141's "whole band" choice in Bands (2026-12-09) is drawn on the same blot,
 with AR shown as a doublet: bands-whole-menu and bands-whole.
+
+Phase 5's changed screens (2026-12-09, Q1157) are the PHASE5 list: make only
+their pictures with
+  /usr/bin/python3 -I build.py --png plan-start design-western design-western-sheet design-qpcr design-qpcr-sheet lanes-from-plan plates-from-plan plates-calibrate normalise-linear report-rdes
 """
 
 import math
@@ -1889,6 +1893,629 @@ def bands_whole(open_menu):
     return guide('bands-whole-menu' if open_menu else 'bands-whole', W_PROJECT, W_FACTS, ['lanes.tsv', 'bands.tsv'], rows_, main, notes, ft)
 
 
+# ---------------------------------------------------------------- Phase 5 (2026-12-09): before the experiment, and what was left
+#
+# Drawn after Juanjose's answer Q1157 ("start now, drawings first"), only where a screen differs from the approved
+# ones: Experiment design for both Guides (a first step, as Bulk RNA-seq's is), the loading order and the plate
+# layout it writes, both read back by Lanes and Your plates; calibrating between plates; the linear range from a
+# dilution series, in Normalise; the raw curves as an RDES table, in the Report. Question 6 (Q1021) said Bio-Rad's
+# .scn files aren't read, so nothing is drawn for them. The data is the same made-up LNCaP study; the gel gains a
+# dilution series of a pooled lysate (40 to 2.5 µg), the samples are loaded at 20 µg.
+
+CSS += r'''
+  /* ---- Phase 5: Experiment design's questions and suggestions (as built for Bulk RNA-seq) ---- */
+  .ghd { font-weight: 600; margin-top: 6px; }
+  .qs { display: flex; flex-direction: column; gap: 2px; }
+  .qrow { display: flex; align-items: center; gap: 8px; min-height: 27px; flex-wrap: wrap; }
+  .qrow .lab { width: 118px; flex: none; }
+  .qrow.sub .lab { color: var(--mu); padding-left: 10px; }
+  .qrow .mu { color: var(--gmu); }
+  .tick { width: 14px; height: 14px; border-radius: 4px; border: .5px solid var(--hair); display: inline-flex; align-items: center; justify-content: center; }
+  .tick.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+  .grp { display: grid; grid-template-columns: 120px 70px 1fr; gap: 0; font-size: 13px; border: .5px solid var(--hair); border-radius: 6px; overflow: hidden; min-width: 420px; }
+  .grp span { padding: 3px 8px; border-top: 1px solid var(--line); }
+  .grp span.hd { color: var(--mu); border-top: 0; }
+  .sumline { font-weight: 600; }
+  .sug { display: grid; grid-template-columns: 118px 1fr; gap: 6px 8px; max-width: 820px; }
+  .sug > .k { padding-top: 5px; border-top: 1px solid var(--line); }
+  .sug > .v { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-top: 5px; border-top: 1px solid var(--line); }
+  .sug .v b { font-weight: 600; }
+  .sug .v .why { color: var(--gmu); }
+  .sug .v .src { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; color: var(--mu); }
+  .sug .v .src a { color: var(--acc); text-decoration: none; }
+  .rot { font-size: 10px; line-height: 14px; font-weight: 600; padding: 0 5px; border-radius: 4px; border: .5px solid var(--hair); color: var(--mu); white-space: nowrap; }
+  .new { font-size: 10px; line-height: 14px; font-weight: 600; padding: 0 5px; border-radius: 4px; background: var(--tint); color: var(--text); white-space: nowrap; margin-left: 6px; }
+  /* the loading order: one gel as a strip of lanes */
+  .gelstrip { display: grid; gap: 0; border: .5px solid var(--hair); border-radius: 6px; overflow: hidden; font-size: 11px; max-width: 860px; }
+  .gelstrip span { padding: 3px 1px; text-align: center; border-left: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gelstrip span.h { text-align: left; color: var(--mu); border-left: 0; padding-left: 8px; }
+  .gelstrip span.r2 { border-top: 1px solid var(--line); }
+  .gelstrip span.dil { background: var(--ink3); }
+  .gelstrip span.mu { color: var(--mu); }
+  .files { display: flex; flex-direction: column; gap: 3px; }
+  .files .f { display: flex; gap: 8px; align-items: center; }
+  .files .f .mu { color: var(--gmu); }
+  .well.planned b { color: var(--mu); font-weight: 400; }
+  .well.flag { outline: 1.5px solid var(--warn); outline-offset: -1.5px; }
+'''
+
+W_RAIL5 = ['Experiment design'] + W_RAIL
+W_LATER5 = ['before the experiment: samples, gel and loading'] + W_LATER
+Q_RAIL5 = ['Experiment design'] + Q_RAIL
+Q_LATER5 = ['before the experiment: genes, plates and wells'] + Q_LATER
+W_PLAN_FACTS = 'Western blot · human · 9 samples planned on 1 gel · on This Mac'
+Q_PLAN_FACTS = 'RT-qPCR · human · 9 samples, 6 genes planned · on This Mac'
+DIL = [40, 20, 10, 5, 2.5]  # µg of the pooled lysate, lanes 11 to 15
+LOAD_UG = 20
+
+
+def pills5(items, on):
+    return '<span class="pills">' + ''.join(f'<span class="pill{" on" if i == on else ""}">{t}</span>' for i, t in enumerate(items)) + '</span>'
+
+
+def qrow(lab, inner, note='', sub=False):
+    return (f'<div class="qrow{" sub" if sub else ""}"><span class="lab">{lab}</span>{inner}'
+            + (f'<span class="mu">{note}</span>' if note else '') + '</div>')
+
+
+def tick(on, text):
+    return f'<span class="tick{" on" if on else ""}">{ic("check", "s12") if on else ""}</span><span>{text}</span>'
+
+
+def groups_table(note):
+    rows = ''.join(f'<span>{g}</span><span>3</span><span class="mu">{", ".join(s for s, gg, _ in SAMPLES if gg == g)}</span>' for g in GROUPS)
+    return (f'<div class="grp"><span class="hd">Group</span><span class="hd">Samples</span><span class="hd">{note}</span>{rows}</div>')
+
+
+def sug(k, v, why, srcs=(), rot=False):
+    links = ' · '.join(f'<a>{s}</a>' for s in srcs)
+    src = (f'<span class="src">{links}{" " if links else ""}{"<span class=rot>rule of thumb</span>" if rot else ""}</span>' if (srcs or rot) else '')
+    return f'<span class="k">{k}</span><span class="v"><b>{v}</b><span class="why">{why}</span>{src}</span>'
+
+
+def plan_start():
+    pills = pills5(['Sequencing', 'Blots and qPCR'], 1)
+    body = ('<div class="h2b">What will you plan?</div>'
+            f'<span class="pillrow">{pills}</span>'
+            + choice('Western blot', 'Before the gel: Sandhill suggests the loading control, a dilution series and how many experiments, and writes the loading order '
+                     'that Lanes reads back.', hov=True)
+            + choice('RT-qPCR', 'Before the plates: Sandhill suggests the reference genes, the blanks and how to spread the genes over plates, and writes the plate '
+                     'layout that Your plates reads back.')
+            + '<div class="wln mu" style="margin-top:4px">Planning for single-cell RNA-seq and microscope images comes later.</div>'
+            + f'<div class="brow">{btn("Back")}</div>')
+    return wel_window('plan-start', body, 560)
+
+
+def design_western():
+    qs = ('<div class="ghd">Your samples</div><div class="qs">'
+          + qrow('Samples', pills5(['Cells', 'Tissue'], 0))
+          + qrow('Organism', pills5(['Human', 'Mouse', 'Other…'], 0))
+          + '<div class="qrow" style="align-items:flex-start"><span class="lab" style="padding-top:4px">Groups</span>'
+          + groups_table('Names for the tubes') + '</div>'
+          + qrow('', tick(True, 'Each sample from its own experiment: cells grown and treated on another day'))
+          + '</div><div class="ghd">The protein and the blot</div><div class="qs">'
+          + qrow('Protein', field('PSA', style='min-width:120px') + pills5(['As it is', 'A modified form (phospho…)'], 0))
+          + qrow('Imager', pills5(['Film', 'Camera', 'Fluorescence'], 2), 'A LI-COR Odyssey or a Typhoon: two colours at once.')
+          + qrow('Loading control', pills5(['Total-protein stain', 'A housekeeping protein', 'Not decided'], 0))
+          + qrow('Lanes on a gel', pills5(['10', '12', '15', '17'], 2))
+          + qrow('', tick(True, 'A dilution series on the gel'))
+          + '</div>')
+    sugs = ('<div class="ghd">What Sandhill suggests</div>'
+            '<div class="sumline">Total-protein stain · a dilution series, 40 to 2.5 µg · 20 µg a lane · 3 experiments, every group on the gel · the Odyssey’s 16-bit file</div>'
+            '<div class="sug">'
+            + sug('Loading control', 'A total-protein stain on the same membrane, read before the antibodies',
+                  'It adds up everything in the lane, so a treatment that changes one protein can’t tilt it. The Journal of Biological Chemistry asks for it, or for a '
+                  'control shown to stay steady.', ['JBC', 'Nature'])
+            + sug('Dilution series', 'One pooled lysate at 40, 20, 10, 5 and 2.5 µg, in lanes 11 to 15',
+                  'It shows the amounts over which each antibody’s signal follows the protein loaded; outside them, differences shrink or vanish. Normalise reads it.',
+                  ['Butler 2019', 'Taylor 2014'])
+            + sug('Load', '20 µg in each sample lane', 'The middle of the series, so every sample can be checked against it. No load is safe for every protein: '
+                  'published ones run from 0.5 to 50 µg.', ['Janes 2015', 'Taylor 2013'], rot=True)
+            + sug('Experiments', '3, every group on the gel', 'Groups are compared within a gel; each experiment is a replicate, and three is what most journals ask '
+                  'for.', ['Nature', 'EMBO J'])
+            + sug('Order', 'The marker in lane 1; each experiment’s groups side by side, in the same order', 'Lanes next to each other ran under the same conditions, '
+                  'and a fixed order is easy to read back.', rot=True)
+            + sug('The picture', 'Keep the Odyssey’s own file: Image Studio, Export, 16-bit TIFF', 'Sandhill measures the imager’s own pixels; a picture saved for a '
+                  'figure has had its brightness changed.', ['Janes 2015'])
+            + sug('Antibodies', 'Note each one’s maker, catalogue number, lot and RRID', 'Journals ask for them in the methods; Your blots takes them.', ['JBC'])
+            + '</div>')
+    main = ('<div class="gtitle">Experiment design</div>'
+            '<div class="prose line1">Before the gel: say what you will measure, and Sandhill suggests how to load and image it, each suggestion with its reason '
+            'and source. It writes the loading order, which Lanes reads back once the pictures come.</div>' + qs + sugs)
+    checks = (chk('ok', 'The plan fits one gel of 15 lanes: a marker, 9 samples and 5 steps of the series.')
+              + chk('ok', 'Every group is on the gel in each of the 3 experiments.'))
+    cards = scard('Advice, not orders', '<span class="mu">Your lab’s own way comes first: change any answer and the suggestions follow. Every rule names its '
+                  'source, with the day it was checked.</span>')
+    notes = notes_col(0, checks, 'the summary line: it is what the loading order is made from. A dilution series costs five lanes once and tells you, for '
+                      'every later gel with these antibodies, which loads to trust.', cards)
+    ft = foot('ring', 'Make the loading order to print and load the gel from.', [btn('Make the Loading Order', 'pri')])
+    rows_ = rail_rows(W_RAIL5, W_LATER5, ['now', '', '', '', '', '', '', ''], ['3 groups, 3 experiments, 1 gel', 'waiting for the pictures'])
+    return guide('design-western', 'LNCaP R1881 blots', W_PLAN_FACTS, [], rows_, main, notes, ft)
+
+
+def gel_strip(names, holds, amounts):
+    n = len(names)
+    cols = '94px ' + ' '.join(['1fr'] * n)
+    cells = '<span class="h">Lane</span>' + ''.join(f'<span class="{"dil" if holds[i] == "Series" else ""}">{i + 1}</span>' for i in range(n))
+    for label, vals in (('Holds', holds), ('Sample', names), ('Load', amounts)):
+        cells += f'<span class="h r2">{label}</span>' + ''.join(
+            f'<span class="r2{" dil" if holds[i] == "Series" else ""}{" mu" if v in ("–", "") else ""}">{v}</span>' for i, v in enumerate(vals))
+    return f'<div class="gelstrip" style="grid-template-columns:{cols}">{cells}</div>'
+
+
+PLAN_NAMES = ['Ladder'] + [s for r in (1, 2, 3) for s, _, rr in SAMPLES if rr == r] + ['Pool'] * 5
+PLAN_HOLDS = ['Marker'] + ['Sample'] * 9 + ['Series'] * 5
+PLAN_LOADS = ['5 µl'] + [f'{LOAD_UG} µg'] * 9 + [f'{d:g} µg' for d in DIL]
+
+
+def design_western_sheet():
+    sheet = ('<div class="ghd">The loading order <span class="new">written</span></div>'
+             '<div class="prose line1">Gel 1, from the left with the wells at the top, as you load it. Lanes reads it back when the pictures come.</div>'
+             + gel_strip(PLAN_NAMES, PLAN_HOLDS, PLAN_LOADS)
+             + '<div class="mu" style="color:var(--gmu)">Shaded: the dilution series, one pooled lysate made from equal parts of the 9 samples.</div>'
+             '<div class="files">'
+             f'<div class="f">{ic("table", "s12 mu")}<b>design/loading-order.pdf</b><span class="mu">to print: each gel, its lanes, the loads, and a line for each '
+             'antibody’s lot</span></div>'
+             f'<div class="f">{ic("table", "s12 mu")}<b>design/loading-order.tsv</b><span class="mu">lane, what it holds, sample, group, experiment and load: what Lanes '
+             'reads back</span></div>'
+             f'<div class="f">{ic("table", "s12 mu")}<b>design/samples.tsv</b><span class="mu">the samples, groups and experiments, for Your samples</span></div></div>')
+    sugs = ('<div class="ghd">What Sandhill suggests</div>'
+            '<div class="sumline">Total-protein stain · a dilution series, 40 to 2.5 µg · 20 µg a lane · 3 experiments, every group on the gel · the Odyssey’s 16-bit file</div>'
+            '<div class="sug">'
+            + sug('Antibodies', 'Note each one’s maker, catalogue number, lot and RRID', 'Journals ask for them in the methods; Your blots takes them.', ['JBC'])
+            + '</div>')
+    main = ('<div class="gtitle">Experiment design</div>'
+            '<div class="prose line1">Before the gel: say what you will measure, and Sandhill suggests how to load and image it, each suggestion with its reason '
+            'and source. It writes the loading order, which Lanes reads back once the pictures come.</div>' + sugs + sheet)
+    checks = (chk('ok', 'The plan fits one gel of 15 lanes: a marker, 9 samples and 5 steps of the series.')
+              + chk('ok', 'Every group is on the gel in each of the 3 experiments.')
+              + chk('ok', 'The loading order is written; change an answer and Make the Loading Order Again.'))
+    cards = scard('When the pictures come', '<span class="mu">Your blots asks for them here. Lanes then names each lane from this order and says where the '
+                  'pictures and the plan differ.</span>' + btn('Add the Pictures…'))
+    notes = notes_col(0, checks, 'that the lanes are in the order you will really load them. A lane moved at the bench is easiest to fix here, before the '
+                      'pictures are read.', cards)
+    ft = foot('ok', 'The loading order is written. Add the pictures when the blot is imaged.', [btn('Make the Loading Order Again'), btn('Continue', 'pri')])
+    rows_ = rail_rows(W_RAIL5, W_LATER5, ['now', '', '', '', '', '', '', ''], ['3 groups, 3 experiments, 1 gel; loading order written', 'waiting for the pictures'])
+    return guide('design-western-sheet', 'LNCaP R1881 blots', W_PLAN_FACTS, ['loading-order.tsv'], rows_, main, notes, ft)
+
+
+def design_qpcr():
+    qs = ('<div class="ghd">Your samples</div><div class="qs">'
+          + qrow('Organism', pills5(['Human', 'Mouse', 'Other…'], 0))
+          + '<div class="qrow" style="align-items:flex-start"><span class="lab" style="padding-top:4px">Groups</span>'
+          + groups_table('Names for the tubes') + '</div>'
+          + '</div><div class="ghd">The genes and the plates</div><div class="qs">'
+          + qrow('Genes of interest', field('KLK3, TMPRSS2, FKBP5', style='min-width:240px'))
+          + qrow('Reference genes', field('GAPDH, HPRT1, TBP', style='min-width:240px'), 'Two or three; Reference genes checks them on these samples.')
+          + qrow('Plate', pills5(['96 wells', '384 wells'], 0))
+          + qrow('Chemistry', pills5(['A dye (SYBR Green)', 'Probes (TaqMan)'], 0))
+          + qrow('Efficiency', pills5(['Measure it', 'Measured before', 'Not measured'], 0))
+          + '</div>')
+    sugs = ('<div class="ghd">What Sandhill suggests</div>'
+            '<div class="sumline">3 wells per sample and gene · NTC and No-RT for every gene · each gene’s samples on one plate: 3 plates, and a 4th for efficiency</div>'
+            '<div class="sug">'
+            + sug('Reference genes', 'Your 3, checked on these samples before anything is divided by them', 'A reference gene that moves with the treatment moves every '
+                  'fold change; two or three, steady together, are safer than one.', ['MIQE 2009', 'geNorm'])
+            + sug('Wells', '3 wells for each sample and gene', 'Enough to see one well that slipped, and to leave it out with two to spare.', rot=True)
+            + sug('Blanks', '3 NTC wells for every gene, and 3 No-RT', 'Water in place of the sample shows contamination; RNA never copied into DNA shows DNA left '
+                  'in the RNA. MIQE 2.0 calls the second desirable.', ['MIQE 2009', 'MIQE 2.0'])
+            + sug('Plates', 'Every sample of a gene on one plate: 2 genes to a plate, 3 plates', 'Differences between plates then never fall between the samples '
+                  'being compared.', ['qBase 2007'])
+            + sug('Efficiency', 'A 4th plate: a pooled cDNA in 5 tenfold steps, 3 wells a step, for each primer pair', 'Each pair’s efficiency goes into its fold '
+                  'changes; without it Sandhill assumes 100% and says so in the report.', ['QuantStudio guide', 'MIQE 2.0'])
+            + sug('Melt curve', 'After every run', 'With a dye, one peak per well shows one product; Replicates and blanks checks it.', ['MIQE 2009'])
+            + '</div>')
+    main = ('<div class="gtitle">Experiment design</div>'
+            '<div class="prose line1">Before the plates: say what you will measure, and Sandhill suggests how to lay out the wells, each suggestion with its reason '
+            'and source. It writes the plate layout, which Your plates reads back once the export comes.</div>' + qs + sugs)
+    checks = (chk('ok', '6 genes on 3 plates of 96: 54 sample wells and 12 blanks each.')
+              + chk('ok', 'Each gene’s 9 samples are all on one plate.'))
+    cards = scard('Advice, not orders', '<span class="mu">Your lab’s own way comes first: change any answer and the suggestions follow. Every rule names its '
+                  'source, with the day it was checked.</span>')
+    notes = notes_col(0, checks, 'the summary line: it is what the plate layout is made from. Putting each gene’s samples on one plate costs nothing and '
+                      'saves calibrating between plates later.', cards)
+    ft = foot('ring', 'Make the plate layout to print and pipette from.', [btn('Make the Plate Layout', 'pri')])
+    rows_ = rail_rows(Q_RAIL5, Q_LATER5, ['now', '', '', '', '', '', '', ''], ['9 samples, 6 genes, 4 plates', 'waiting for the export'])
+    return guide('design-qpcr', 'LNCaP R1881 qPCR', Q_PLAN_FACTS, [], rows_, main, notes, ft)
+
+
+def plate_plan(pi, cq=False, flag=None, sel=None):
+    """A plate as planned (each well's sample, its target by colour, blanks dashed), or with the Cq read back."""
+    t0, t1 = PLATES[pi][1]
+    out = ['<div class="plate" style="grid-template-columns:22px repeat(12, 1fr)"><span></span>'
+           + ''.join(f'<span class="hd">{c}</span>' for c in range(1, 13))]
+    for r, row in enumerate('ABCDEFGH'):
+        out.append(f'<span class="hd">{row}</span>')
+        for c in range(12):
+            cls, top, val = 'empty', '', ''
+            if r < 6 and c < 9:
+                t = t0 if r < 3 else t1
+                cls = 't0' if r < 3 else 't1'
+                top = SNAMES[c]
+                val = f'{WELLS[(t, SNAMES[c])][r % 3]:.2f}' if cq else (t if r % 3 == 0 else '')
+            elif r >= 6 and c < 6:
+                cls = ('t0' if c < 3 else 't1') + ' blank'
+                top = 'NTC' if r == 6 else 'No-RT'
+                val = ('–' if cq else (t0 if c < 3 else t1) if c % 3 == 0 else '')
+            if not cq:
+                cls += ' planned'
+            if (r, c) == flag:
+                cls, top, val = 'empty flag', 'not planned', '31.42'
+            if (r, c) == sel:
+                cls += ' sel'
+            inner = f'<span class="s">{top}</span><b>{val}</b>' if top else ''
+            out.append(f'<span class="well {cls}">{inner}</span>')
+    out.append('</div>')
+    return ''.join(out)
+
+
+def design_qpcr_sheet():
+    t0, t1 = PLATES[0][1]
+    legend = (f'<div class="lg"><span><i class="sq" style="background:rgba(60,84,136,.55)"></i>{t0}</span><span><i class="sq" style="background:rgba(243,155,127,.8)"></i>{t1}</span>'
+              '<span>Dashed: a blank, NTC (water) or No-RT (RNA never copied into DNA).</span></div>')
+    sheet = ('<div class="ghd">The plate layout <span class="new">written</span></div>'
+             '<div class="frow"><span class="pills"><span class="pill on">Plate 1 · KLK3, TMPRSS2</span><span class="pill">Plate 2 · FKBP5, GAPDH</span>'
+             '<span class="pill">Plate 3 · HPRT1, TBP</span><span class="pill">Plate 4 · efficiency</span></span></div>'
+             + plate_plan(0) + legend
+             + '<div class="files">'
+             f'<div class="f">{ic("table", "s12 mu")}<b>design/plate-layout.pdf</b><span class="mu">to print and pipette from: each plate, its wells, and the master '
+             'mixes to make</span></div>'
+             f'<div class="f">{ic("table", "s12 mu")}<b>design/plate-layout.tsv</b><span class="mu">plate, well, sample, target and what it holds: what Your plates '
+             'reads back, and what Paste a Layout… takes</span></div>'
+             f'<div class="f">{ic("table", "s12 mu")}<b>design/samples.tsv</b><span class="mu">the samples and groups, for Your samples</span></div></div>')
+    main = ('<div class="gtitle">Experiment design</div>'
+            '<div class="prose line1">Before the plates: say what you will measure, and Sandhill suggests how to lay out the wells, each suggestion with its reason '
+            'and source. It writes the plate layout, which Your plates reads back once the export comes.</div>'
+            '<div class="ghd">What Sandhill suggests</div>'
+            '<div class="sumline">3 wells per sample and gene · NTC and No-RT for every gene · each gene’s samples on one plate: 3 plates, and a 4th for efficiency</div>'
+            + sheet)
+    checks = (chk('ok', '6 genes on 3 plates of 96: 54 sample wells and 12 blanks each.')
+              + chk('ok', 'Each gene’s 9 samples are all on one plate.')
+              + chk('ok', 'The plate layout is written; change an answer and Make the Plate Layout Again.'))
+    cards = scard('When the export comes', '<span class="mu">Your plates asks for it here. Each well then takes its sample and gene from this layout, and Sandhill '
+                  'says where the export and the plan differ.</span>' + btn('Add the Export…'))
+    notes = notes_col(0, checks, 'each plate as you will pipette it: rows A to C one gene, D to F the other, the blanks in G and H. A row moved at the bench is '
+                      'easiest to fix here.', cards)
+    ft = foot('ok', 'The plate layout is written. Add the export when the plates have run.', [btn('Make the Plate Layout Again'), btn('Continue', 'pri')])
+    rows_ = rail_rows(Q_RAIL5, Q_LATER5, ['now', '', '', '', '', '', '', ''], ['9 samples, 6 genes, 4 plates; layout written', 'waiting for the export'])
+    return guide('design-qpcr-sheet', 'LNCaP R1881 qPCR', Q_PLAN_FACTS, ['plate-layout.tsv'], rows_, main, notes, ft)
+
+
+# ---- Lanes, reading the loading order back: 15 lanes, the series in 11 to 15
+
+N15 = 15
+
+
+def geom15(w, pad_l=82, pad_r=10):
+    return pad_l, (w - pad_l - pad_r) / N15
+
+
+def blot15(w, h, uid, top=24):
+    bottom = h - 12
+    pad_l, pitch = geom15(w)
+    out = [f'<svg class="bvimg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{blot_defs(uid)}',
+           f'<rect width="{w}" height="{h}" fill="var(--panel)"/>', f'<rect x="{pad_l - 4}" y="0" width="{w - pad_l + 4}" height="{h}" fill="url(#g{uid})"/>']
+    g = [f'<g filter="url(#s{uid})">']
+    for i in range(N15):
+        cx = pad_l + (i + .5) * pitch
+        bw = pitch * .70
+        if i == 0:
+            for k in MARKER_KDA:
+                y = kda_y(k, top, bottom)
+                g.append(f'<rect x="{cx - bw / 2 + 3:.1f}" y="{y - 1.6:.1f}" width="{bw - 6:.1f}" height="3.2" rx="1" fill="#000" fill-opacity="{.62 if k in (75, 25) else .4}"/>')
+            continue
+        load = LOAD[i] if i < 10 else DIL[i - 10] / LOAD_UG
+        for (pk, op, th) in total_pattern():
+            y = kda_y(pk, top, bottom)
+            g.append(f'<rect x="{cx - bw / 2:.1f}" y="{y - th / 2:.1f}" width="{bw:.1f}" height="{th:.1f}" rx="1" fill="#000" fill-opacity="{min(.75, op * load * 1.05):.2f}"/>')
+        g.append(f'<rect x="{cx - bw / 2:.1f}" y="{top}" width="{bw:.1f}" height="{bottom - top}" fill="#000" fill-opacity="{.07 * load:.3f}"/>')
+    g.append('</g>')
+    out.append(''.join(g))
+    for k in MARKER_KDA:
+        y = kda_y(k, top, bottom)
+        out.append(f'<text class="m" x="{pad_l - 10}" y="{y + 4:.1f}" text-anchor="end">{k}</text>'
+                   f'<line x1="{pad_l - 7}" x2="{pad_l - 4}" y1="{y:.1f}" y2="{y:.1f}" stroke="var(--mu)" stroke-width="1"/>')
+    out.append(f'<text class="m" x="{pad_l - 10}" y="11" text-anchor="end">kDa</text>')
+    for i in range(N15 + 1):
+        x = pad_l + i * pitch
+        out.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="0" y2="{h}" stroke="#2F5FA8" stroke-opacity=".45" stroke-width="1"/>')
+    out.append('</svg>')
+    return ''.join(out)
+
+
+def header15(w):
+    pad_l, pitch = geom15(w)
+    cells = ''.join(f'<text class="m" x="{pad_l + (i + .5) * pitch:.1f}" y="14" text-anchor="middle">{i + 1}</text>' for i in range(N15))
+    return f'<svg class="bvimg" width="{w}" height="20"><rect width="{w}" height="20" fill="var(--panel)"/><text class="m" x="{pad_l - 10}" y="14" text-anchor="end">Lane</text>{cells}</svg>'
+
+
+def grid15(w, rows):
+    pad_l, pitch = geom15(w)
+    cols = f'{pad_l - 4}px ' + ' '.join(f'{pitch:.2f}px' for _ in range(N15)) + ' 1fr'
+    out = [f'<div class="lgrid" style="grid-template-columns:{cols};font-size:11px">']
+    for ri, (label, cells) in enumerate(rows):
+        first = ' first' if ri == 0 else ''
+        out.append(f'<span class="h{first}">{label}</span>')
+        for c in cells:
+            cls = ''
+            if isinstance(c, tuple):
+                c, cls = c
+            out.append(f'<span class="{cls}{first}">{c}</span>')
+        out.append(f'<span class="{first.strip()}"></span>')
+    out.append('</div>')
+    return ''.join(out)
+
+
+def lanes_from_plan():
+    holds = ['Marker'] + ['Sample'] * 9 + ['Series'] * 5
+    names = [('–', 'mu')] + LANES[1:10] + ['Pool'] * 5
+    groups = [('–', 'mu')] + [g for g in LANE_GROUP[1:10]] + [('–', 'mu')] * 5
+    loads = [('–', 'mu')] + [f'{LOAD_UG}'] * 9 + [f'{d:g}' for d in DIL]
+    bar = (seg(['Total protein', 'PSA', 'AR', 'GAPDH'], 0) + '<span class="mu">15 lanes, found on Total protein; the plan has 15</span><span class="grow"></span>'
+           + btn('Add a Lane') + btn('Find the Lanes Again') + f'<span class="ib">{ic("fit")}</span>')
+    body = (header15(VIEW_W) + blot15(VIEW_W, 286, 'lp')
+            + grid15(VIEW_W, [('Holds', holds), ('Sample', names), ('Group', groups), ('Load, µg', loads)]))
+    main = ('<div class="gtitle">Lanes</div>'
+            '<div class="prose line1">Sandhill found the lanes on the total-protein picture and named them from your loading order. Drag an edge to move it, and change '
+            'any lane that was loaded differently. The same lanes are used on every picture of this membrane.</div>'
+            + view(bar, body)
+            + f'<div class="brow">{btn("Use the Loading Order Again")}<span class="mu">From Experiment design, gel 1: puts back any name changed here.</span></div>')
+    checks = (chk('ok', '15 lanes found, as the loading order has: the marker, 9 samples and 5 steps of the series.')
+              + chk('ok', 'Each lane’s sample, group, experiment and load come from the loading order; nothing is guessed from names.')
+              + chk('ok', 'Lanes 11 to 15 hold the series, 40 to 2.5 µg: Normalise finds each antibody’s range from them.')
+              + chk('ok', 'Lane 1 looks like a size marker, as planned.'))
+    cards = (scard('Marker sizes', '<span class="mu">Lane 1, from the top: 250, 150, 100, 75, 50, 37, 25, 20 and 15 kDa.</span>' + btn('Change the Sizes…'))
+             + scard('Samples', '<span class="mu">Vehicle, R1881 and Enza: 3 lanes each, one from each of 3 experiments, as planned. The series isn’t a sample: '
+                     'it is never compared.</span>' + btn('Confirm the Lanes and Samples', 'pri')))
+    notes = notes_col(0, checks, 'every blue line should run between two lanes. If the gel was loaded in another order than planned, change the lanes here: '
+                      'the plan stays as it was, and the report says both.', cards)
+    ft = foot('ring', 'Confirm the lanes and samples to continue.', [btn('Continue', 'pri')])
+    rows_ = rail_rows(W_RAIL5, W_LATER5, ['ok', 'warn', 'now'],
+                      ['3 groups, 3 experiments, 1 gel; loading order written', '4 pictures of 1 membrane, 16-bit, 1 warning', '15 lanes: a marker, 9 samples, a series of 5'])
+    return guide('lanes-from-plan', W_PROJECT, 'Western blot · human · 1 membrane, 4 pictures · planned · on This Mac', ['loading-order.tsv', 'lanes.tsv'], rows_, main, notes, ft)
+
+
+def plates_from_plan():
+    rows = [(f.replace('.xlsx', '.csv').replace('plate', 'cfx_plate'), 'Bio-Rad CFX, Quantification Cq Results', '66 of 96' if i else '67 of 96',
+             ', '.join(ts), 'from the plan', 'Amplification') for i, (f, ts) in enumerate(PLATES)]
+    tb = table(['File', 'Read as', 'Wells with a Cq', 'Targets', 'Samples', 'Curves in the file'], rows, [None, 190, 106, 112, 104, 120],
+               align=['', '', 'r', '', '', ''])
+    t0, t1 = PLATES[0][1]
+    legend = (f'<div class="lg"><span><i class="sq" style="background:rgba(60,84,136,.55)"></i>{t0}</span><span><i class="sq" style="background:rgba(243,155,127,.8)"></i>{t1}</span>'
+              '<span>Dashed: a blank. Orange edge: the export and the plan differ.</span><span>–: no Cq</span></div>')
+    pick = ('<div class="frow"><b>C10</b><span class="mu">The plan leaves it empty; the machine read a Cq of 31.42.</span><span class="mu">Holds</span>'
+            f'{field("Not used", dd=True)}<span class="mu">or say which sample and target it held</span></div>')
+    main = ('<div class="gtitle">Your plates</div>'
+            '<div class="prose line1">Each well took its sample and target from your plate layout; the Cq comes from the export. Check the wells where the two differ. '
+            'Nothing is worked out until the plates are right.</div>'
+            f'<span class="mu line1">{LINKED}</span>'
+            '<div style="font-weight:600">3 plates, 199 wells with a Cq, from a Bio-Rad CFX96, named from the plan</div>'
+            + tb
+            + '<div class="frow"><span class="pills"><span class="pill on">Plate 1</span><span class="pill">Plate 2</span><span class="pill">Plate 3</span></span>'
+              '<span class="mu">Colour by</span><span class="pills"><span class="pill on">Target</span><span class="pill">Sample</span><span class="pill">Group</span></span>'
+              f'<span class="grow"></span>{btn("Use the Plate Layout Again")}</div>'
+            + plate_plan(0, cq=True, flag=(2, 9)) + legend + pick)
+    checks = (chk('warn', 'Plate 1, well C10: the plan leaves it empty, but the machine read a Cq of 31.42. A sample put in the wrong well, or a splash: '
+                  'say what it held, or leave it out.')
+              + chk('ok', 'The export names no samples, as is common: every other well took its sample and target from the plate layout.')
+              + chk('ok', 'Every planned well has a Cq except the NTC and No-RT wells, as planned.')
+              + chk('ok', 'Each target’s 9 samples are all on one plate, as planned.'))
+    notes = notes_col(1, checks, 'the orange wells only: the rest are as planned. A well filled at the bench but not in the plan shows here; one planned but '
+                      'never filled shows as a missing Cq.')
+    ft = foot('warn', '1 warning: look at it, then continue.', [btn('Continue', 'pri')])
+    rows_ = rail_rows(Q_RAIL5, Q_LATER5, ['ok', 'onwarn'], ['9 samples, 6 genes, 4 plates; layout written', '3 plates, 199 wells, 1 warning'])
+    return guide('plates-from-plan', Q_PROJECT, 'RT-qPCR · human · 3 plates, 9 samples, 6 targets · planned · on This Mac', ['plate-layout.tsv', 'wells.tsv'],
+                 rows_, main, notes, ft)
+
+
+# ---- Calibrating between plates: 24 samples, KLK3 and GAPDH on both plates, 3 samples on both to tie them
+
+CAL = {'KLK3': [('Veh_1', 28.02, 28.41), ('R1881_1', 23.10, 23.44), ('Enza_1', 25.61, 26.02)],
+       'GAPDH': [('Veh_1', 18.35, 18.61), ('R1881_1', 18.41, 18.70), ('Enza_1', 18.30, 18.53)]}
+
+
+def plates_calibrate():
+    rows = [('plate1_samples1-4.csv', 'Bio-Rad CFX, Quantification Cq Results', '84 of 96', 'KLK3, GAPDH', '12, and NTC'),
+            ('plate2_samples5-8.csv', 'Bio-Rad CFX, Quantification Cq Results', '96 of 96', 'KLK3, GAPDH', '12, 3 from plate 1, and NTC')]
+    tb = table(['File', 'Read as', 'Wells in use', 'Targets', 'Samples'], rows, [None, 230, 100, 110, 190], align=['', '', 'r', '', ''])
+    crow = []
+    shift = {}
+    for t, cal in CAL.items():
+        d = [b - a for _, a, b in cal]
+        shift[t] = mean(d)
+        for i, (s, a, b) in enumerate(cal):
+            crow.append((t if i == 0 else '', s, f'{a:.2f}', f'{b:.2f}', f'{b - a:+.2f}'))
+        crow.append(('', ('Plate 2 runs later by', 'mu'), '', '', (f'<b>{shift[t]:.2f}</b>', '')))
+    ctb = table(['Target', 'Shared sample', 'Mean Cq, plate 1', 'Mean Cq, plate 2', 'Plate 2 − plate 1'], crow, [90, 150, 130, 130, None],
+                'tight', align=['', '', 'r', 'r', 'r'])
+    left = shift['KLK3'] - shift['GAPDH']
+    main = ('<div class="gtitle">Your plates</div>'
+            '<div class="prose line1">Check that Sandhill read each plate as the machine exported it. Select wells to change them. Nothing is worked out until the '
+            'plates are right.</div>'
+            '<div style="font-weight:600">2 plates, 180 wells in use, from a Bio-Rad CFX96</div>' + tb
+            + '<div class="ghd">Calibrating between plates <span class="new">new</span></div>'
+              '<div class="prose line1">Each gene is on both plates, so its samples are compared across plates. Three samples were run on both: the difference they '
+              'show is the plates’, not the samples’, and is taken off plate 2’s wells of that gene before anything is compared.</div>'
+            + '<div class="frow"><span>Calibrate between plates</span>' + pills5(['On', 'Off'], 0)
+            + '<span class="mu">Shared samples, found by name on both plates: Veh_1, R1881_1, Enza_1.</span></div>'
+            + ctb)
+    checks = (chk('warn', 'KLK3 and GAPDH are each split over 2 plates, so samples of one gene are compared across plates. The 3 shared samples tie the plates together.')
+              + chk('ok', f'Plate 2 runs later than plate 1: KLK3 by {shift["KLK3"]:.2f} cycles, GAPDH by {shift["GAPDH"]:.2f}. Each is taken off plate 2’s wells of '
+                    'that gene.')
+              + chk('ok', 'The shared samples agree with each other within 0.07 cycles for each gene, so the plates’ difference is clear.'))
+    cards = scard('Why it matters less than it looks', f'<span class="mu">Each sample’s KLK3 is divided by its own GAPDH on the same plate, which already takes out what '
+                  f'the two genes share ({shift["GAPDH"]:.2f}). Calibrating takes out the rest: {left:.2f} cycles here. Putting each gene on one plate needs none.</span>')
+    notes = notes_col(1, checks, 'the shared samples’ differences: they should agree with each other. One far from the others is a pipetting slip on one plate, '
+                      'and a reason to look at that sample’s wells before trusting the calibration.', cards)
+    ft = foot('warn', '1 warning: look at it, then continue.', [btn('Continue', 'pri')])
+    rows_ = rail_rows(Q_RAIL, Q_LATER, ['onwarn'], ['2 plates, 180 wells, calibrated between plates'])
+    return guide('plates-calibrate', 'LNCaP R1881 qPCR, 24 samples', 'RT-qPCR · human · 2 plates, 24 samples, 2 targets · on This Mac', ['wells.tsv', 'calibration.tsv'],
+                 rows_, main, notes, ft)
+
+
+# ---- The linear range, from the dilution series in lanes 11 to 15
+
+SERIES = {'Total protein': [41500 * d / LOAD_UG * f for d, f in zip(DIL, [.97, 1.02, 1.04, .96, 1.03])],
+          'PSA': [740 * (d / LOAD_UG) ** .985 * f for d, f in zip(DIL, [1.04, .97, 1.03, 1.05, .95])],
+          'GAPDH': [4650, 3900, 2550, 1240, 680]}
+SERIES_COL = {'Total protein': '#000000', 'PSA': '#3C5488', 'GAPDH': '#F39B7F'}
+
+
+def r2(xs, ys):
+    mx, my = mean(xs), mean(ys)
+    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    sxx = sum((x - mx) ** 2 for x in xs)
+    syy = sum((y - my) ** 2 for y in ys)
+    return sxy * sxy / (sxx * syy)
+
+
+def fig_linear():
+    x0, y0, x1, y1 = 58, 16, 466, 290
+    out = [frame(x0, y0, x1, y1), ylab('Signal, times its 2.5 µg lane', x0, y0, y1),
+           f'<text x="{(x0 + x1) / 2}" y="{y1 + 34}" font-size="12" fill="#000" text-anchor="middle">Protein loaded (µg)</text>']
+    lx = [math.log2(d) for d in DIL]
+    xl, xh = math.log2(2), math.log2(50)
+
+    def xx(d):
+        return x0 + (math.log2(d) - xl) / (xh - xl) * (x1 - x0)
+
+    def yy(f):
+        return y1 - (math.log2(f) - 0) / (math.log2(20) - 0) * (y1 - y0)
+    for d in DIL[::-1]:
+        out.append(f'<line x1="{xx(d):.1f}" x2="{xx(d):.1f}" y1="{y1}" y2="{y1 + 4}" stroke="#000" stroke-width=".8"/>' + xlab(xx(d), y1, f'{d:g}'))
+    for f in [1, 2, 4, 8, 16]:
+        out.append(ytick(x0, yy(f), f'{f}'))
+    out.append(f'<line x1="{xx(2.5):.1f}" y1="{yy(1):.1f}" x2="{xx(40):.1f}" y2="{yy(16):.1f}" stroke="#888" stroke-width=".9" stroke-dasharray="4 3"/>')
+    out.append(f'<line x1="{xx(LOAD_UG):.1f}" x2="{xx(LOAD_UG):.1f}" y1="{y0}" y2="{y1}" stroke="#bbb" stroke-width="1"/>'
+               f'<text x="{xx(LOAD_UG) - 4:.1f}" y="{y0 + 12}" font-size="10.5" fill="#555" text-anchor="end">the samples’ 20 µg</text>')
+    for name, vals in SERIES.items():
+        v = vals[::-1]  # 2.5 µg first
+        rel = [a / v[0] for a in v]
+        pts = ' '.join(f'{xx(d):.1f},{yy(f):.1f}' for d, f in zip(DIL[::-1], rel))
+        col = SERIES_COL[name]
+        out.append(f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="1.2"/>')
+        for d, f in zip(DIL[::-1], rel):
+            out.append(f'<circle cx="{xx(d):.1f}" cy="{yy(f):.1f}" r="3.8" fill="{col}" stroke="#000" stroke-width=".6"/>')
+    ly = y0 + 14
+    for name in SERIES:
+        out.append(f'<circle cx="{x0 + 16}" cy="{ly - 4}" r="4" fill="{SERIES_COL[name]}" stroke="#000" stroke-width=".6"/>'
+                   f'<text x="{x0 + 26}" y="{ly}" font-size="11" fill="#000">{name}</text>')
+        ly += 16
+    out.append(f'<line x1="{x0 + 10}" x2="{x0 + 24}" y1="{ly - 4}" y2="{ly - 4}" stroke="#888" stroke-width=".9" stroke-dasharray="4 3"/>'
+               f'<text x="{x0 + 30}" y="{ly}" font-size="10.5" fill="#555">in step with the amount</text>')
+    return fig_frame(''.join(out))
+
+
+def normalise_linear():
+    vals = {k: v[::-1] for k, v in SERIES.items()}  # 2.5 µg first
+    lx = [math.log2(d) for d in DIL[::-1]]
+    fits = {k: r2(lx, [math.log2(a) for a in v]) for k, v in vals.items()}
+    g = vals['GAPDH']
+    gap = g[3] / g[2]  # 20 µg against 10 µg
+    gfit = r2(lx[:3], [math.log2(a) for a in g[:3]])
+    rows = []
+    gm = 2 ** mean([math.log2(BANDS['PSA'][i] / BANDS['Total'][i]) for i in range(1, 10) if LANE_GROUP[i] == 'Vehicle'])
+    for i in range(1, 10):
+        ratio = BANDS['PSA'][i] / BANDS['Total'][i]
+        rows.append((f'{i + 1}', LANES[i], dot(NPG[LANE_GROUP[i]]) + LANE_GROUP[i], f'{BANDS["PSA"][i]:,}', f'{BANDS["Total"][i]:,}', f'{ratio * 1000:.1f}', f'{ratio / gm:.2f}'))
+    tb = table(['Lane', 'Sample', 'Group', 'PSA', 'Total protein', 'PSA ÷ total protein × 1,000', 'Fold of Vehicle'], rows[:4] + ['<tr><td colspan="7" class="mu">… 5 more lanes</td></tr>'],
+               [52, 110, 120, 90, 110, None, 120], 'tight', align=['c', '', '', 'r', 'r', 'r', 'r'])
+    main = ('<div class="gtitle">Normalise</div>'
+            '<div class="prose line1">No two lanes hold exactly the same amount of protein. Each band is divided by its own lane’s loading control, so that what is left is '
+            'the protein and not the loading.</div>'
+            '<div class="frow"><span>Divide each band by its lane’s</span><span class="pills"><span class="pill on">Total protein</span><span class="pill">GAPDH</span>'
+            '<span class="pill">Nothing</span></span><span class="mu">Suggested: GAPDH stops following the amount above 10 µg.</span></div>'
+            f'<div class="grid" style="max-width:860px">{cell(fig_linear(), "Signal against the amount loaded: lanes 11 to 15", 380)}'
+            f'{cell(fig_gapdh(), "GAPDH against total protein", 380)}</div>'
+            + tb)
+    checks = (chk('warn', f'GAPDH follows the amount only from 2.5 to 10 µg (R² {gfit:.3f}): at 20 µg it gives {gap:.1f} times its 10 µg signal, not 2. '
+                  'The samples’ 20 µg is outside its range, so dividing by it would flatten real differences.')
+              + chk('ok', f'Total protein follows the amount from 2.5 to 40 µg (R² {fits["Total protein"]:.3f}): the samples’ 20 µg is inside.')
+              + chk('ok', f'PSA follows the amount from 2.5 to 40 µg (R² {fits["PSA"]:.3f}): every sample’s PSA is inside its range.'))
+    cards = scard('The linear range', '<span class="mu">From the dilution series in lanes 11 to 15: the amounts over which each antibody’s signal doubles when the '
+                  'protein does. The report gives each range, as the Journal of Biological Chemistry asks; without a series it says the range wasn’t measured.</span>')
+    notes = notes_col(1, checks, 'the left figure: each line should follow the dashed one up to the samples’ 20 µg. A line that bends away below it is an antibody '
+                      'or a camera that ran out of room.', cards)
+    ft = foot('warn', 'Normalised to total protein. 1 warning says why not GAPDH.', [btn('Change…'), btn('Continue', 'pri')])
+    rows_ = rail_rows(W_RAIL5, W_LATER5, ['ok', 'warn', 'ok', 'ok', 'warn', 'onwarn'],
+                      ['3 groups, 3 experiments, 1 gel; loading order written', '4 pictures of 1 membrane, 16-bit, 1 warning', '15 lanes: a marker, 9 samples, a series of 5',
+                       '3 groups, 3 experiments', '3 proteins and total protein, 1 warning', 'Divided by total protein'])
+    return guide('normalise-linear', W_PROJECT, 'Western blot · human · 1 membrane, 4 pictures · planned · on This Mac', ['lanes.tsv', 'bands.tsv', 'linear-range.tsv'],
+                 rows_, main, notes, ft)
+
+
+# ---- The raw curves, written as an RDES table beside the report
+
+def curve(cq, n):
+    top = 7400 + 1900 * ((cq * 7.3) % 1)
+    return [round(96 + 0.35 * c + 3 * math.sin(c * 1.7 + cq) + top / (1 + math.exp(-(c - cq - 1.2) / 1.25)), 0) for c in range(1, n + 1)]
+
+
+def report_rdes():
+    head = ['Well', 'Sample', 'Target', 'Type', 'Cq', '1', '2', '3', '…', '38', '39', '40']
+    rows = []
+    for r, (row, s) in enumerate([('A', 'Veh_1'), ('A', 'R1881_1'), ('A', 'Enza_1'), ('G', 'NTC')]):
+        if s == 'NTC':
+            cq, typ, vals = '', 'ntc', [104, 103, 105, 112, 118, 121]
+        else:
+            q = WELLS[('KLK3', s)][0]
+            cq, typ = f'{q:.2f}', 'unkn'
+            v = curve(q, 40)
+            vals = [v[0], v[1], v[2], v[37], v[38], v[39]]
+        well = f'{row}{SNAMES.index(s) + 1 if s != "NTC" else 1}'
+        rows.append((well, s, 'KLK3', typ, cq, f'{vals[0]:,.0f}', f'{vals[1]:,.0f}', f'{vals[2]:,.0f}', '…', f'{vals[3]:,.0f}', f'{vals[4]:,.0f}', f'{vals[5]:,.0f}'))
+    tb = table(head, rows, [56, 84, 66, 52, 58, 64, 64, 64, 30, 64, 64, None], 'tight', align=['', '', '', '', 'r', 'r', 'r', 'r', 'c', 'r', 'r', 'r'])
+    made = ('<div class="files">'
+            f'<div class="f">{ic("table", "s12 mu")}<b>report.html</b><span class="mu">the report, with the methods and the MIQE list</span></div>'
+            f'<div class="f">{ic("table", "s12 mu")}<b>slides.pptx</b> · <b>scripts/</b><span class="mu">as before</span></div>'
+            f'<div class="f">{ic("table", "s12 mu")}<b>results/qpcr/wells.tsv</b> · <b>samples.tsv</b> · <b>fold-changes.tsv</b><span class="mu">the tables</span></div>'
+            f'<div class="f">{ic("table", "s12 mu")}<b>results/qpcr/raw-curves.rdes.tsv</b><span class="new">new</span><span class="mu">every well’s fluorescence, cycle by '
+            'cycle, as an RDES table: one row a well, one column a cycle</span></div></div>')
+    main = ('<div class="gtitle">Report</div>'
+            '<div class="prose line1">The report gathers every step’s figures, tables and checks, the methods written from the record, and the MIQE list. Nothing in it '
+            'is worked out again: it places what the steps saved.</div>'
+            '<div class="ghd">What it writes</div>' + made
+            + '<div class="ghd">The raw curves</div>'
+              '<div class="prose line1">MIQE 2.0 asks that the raw fluorescence be kept and given on request, and names RDES, a plain table, as one way. These came in the '
+              'export’s Amplification sheet; the methods say where they are.</div>' + tb)
+    checks = (chk('ok', 'The raw curves of all 198 wells, 40 cycles each, written as an RDES table, as MIQE 2.0 asks.')
+              + chk('ok', 'Each row keeps the well’s sample, target, type and Cq, so the table stands on its own.')
+              + chk('ok', 'The methods give the machine’s threshold and say the raw curves are in raw-curves.rdes.tsv.'))
+    cards = scard('When an export has no curves', '<span class="mu">A CFX Quantification Summary holds only the Cq. The report then says the curves weren’t in '
+                  'the export, and how to get them: in CFX Maestro, Export, All Data Sheets, then Add the Export Again.</span>')
+    notes = notes_col(0, checks, 'the MIQE list’s rows to fill in by hand: the RNA’s quality, the primers and the kit. The raw curves are for the journal and '
+                      'for anyone checking the Cq later; Sandhill doesn’t work them out again.', cards)
+    ft = foot('ok', 'The report is written.', [btn('Open the Report'), btn('Show in Finder')])
+    rows_ = rail_rows(Q_RAIL, Q_LATER, ['ok', 'ok', 'ok', 'warn', 'ok', 'warn', 'now'],
+                      ['3 plates, 198 wells, from a QuantStudio 5', '3 genes of interest, 3 reference genes', '3 groups, 3 samples each', '2 warnings, 1 well left out',
+                       'GAPDH, HPRT1 and TBP, all steady', '3 targets, 3 groups', 'report, slides, scripts and the raw curves'])
+    return guide('report-rdes', Q_PROJECT, Q_FACTS, ['wells.tsv', 'samples.tsv', 'raw-curves.rdes.tsv'], rows_, main, notes, ft)
+
+
+PHASE5 = [
+    ('plan-start', 'Phase 5 · Start an Analysis: planning a blot or a plate', lambda: plan_start(),
+     'An experiment I’m planning offers Western blot and RT-qPCR beside sequencing, under their own pill.'),
+    ('design-western', 'Phase 5 · Western blot · Experiment design', lambda: design_western(),
+     'The questions on one page, as Bulk RNA-seq’s are, and the suggestions under them, each with why and its source.'),
+    ('design-western-sheet', 'Phase 5 · Western blot · Experiment design: the loading order', lambda: design_western_sheet(),
+     'After Make the Loading Order: gel 1’s lanes as loaded, the dilution series shaded, and the files it writes.'),
+    ('design-qpcr', 'Phase 5 · RT-qPCR · Experiment design', lambda: design_qpcr(),
+     'The genes, the plate and the chemistry, and the suggestions: reference genes, wells, blanks, plates and efficiency.'),
+    ('design-qpcr-sheet', 'Phase 5 · RT-qPCR · Experiment design: the plate layout', lambda: design_qpcr_sheet(),
+     'After Make the Plate Layout: each plate as planned, to print and pipette from, and the files it writes.'),
+    ('lanes-from-plan', 'Phase 5 · Western blot · Lanes, named from the loading order', lambda: lanes_from_plan(),
+     'The lanes found on the picture, each named from the plan: the samples, their groups and experiments, and the series with its loads.'),
+    ('plates-from-plan', 'Phase 5 · RT-qPCR · Your plates, named from the plate layout', lambda: plates_from_plan(),
+     'An export with no names: every well takes its sample and target from the plan, and the one well where they differ is shown.'),
+    ('plates-calibrate', 'Phase 5 · RT-qPCR · Your plates: calibrating between plates', lambda: plates_calibrate(),
+     'Two genes split over two plates, tied by three samples run on both; the plates’ difference, gene by gene, taken off plate 2.'),
+    ('normalise-linear', 'Phase 5 · Western blot · Normalise: the linear range', lambda: normalise_linear(),
+     'The dilution series in lanes 11 to 15: each antibody’s signal against the amount loaded, and GAPDH leaving its range below the samples’ load.'),
+    ('report-rdes', 'Phase 5 · RT-qPCR · Report: the raw curves as an RDES table', lambda: report_rdes(),
+     'The report’s files with the new table of raw curves, and its first rows.'),
+]
+
+
 # ---------------------------------------------------------------- the file
 
 
@@ -1938,7 +2565,7 @@ def drawings():
         ('replicates-far', 'RT-qPCR phase 1 · Replicates and blanks: a well far from both of its partners', replicates_far(),
          'C9 is more than 3 cycles from both of its partners, which themselves differ by 1.51: leaving it out is suggested, and the two left keep '
          'their warning. B5 and the blank are as before.'),
-    ]
+    ] + [(fid, title, make(), cap) for fid, title, make, cap in PHASE5]
 
 
 def write_drawings():

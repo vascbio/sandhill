@@ -2908,3 +2908,82 @@ it is all of them, "that aren't faint" when some are).
   sides and in few lanes (1 below, 4 above), though The whole band helped
   it most (r 0.368 to 0.811); and on 12 September's pEGFR, ImageJ's
   clipped copy, where the whole band made the median worse.
+
+## Phase 5's changed screens (2026-12-09)
+
+Juanjose answered Q1157 ("现在开始，先画图": start now, drawings first).
+Drawn only where a screen differs from the approved ones, in light and
+dark, in `ui/western-qpcr/` (`build.py`, the PHASE5 list), on the same
+made-up LNCaP study; nothing is built until he approves them. Bio-Rad's
+`.scn` files aren't drawn: question 6 (Q1021) said they aren't read.
+
+- **Start an Analysis** (`plan-start`): An experiment I'm planning asks
+  "What will you plan?" with two pills, Sequencing and Blots and qPCR,
+  the second holding Western blot and RT-qPCR. Experiment design becomes
+  step 1 of both Guides, skipped for analyses started from pictures or
+  an export, as Bulk RNA-seq's is.
+- **Western blot's Experiment design** (`design-western`,
+  `design-western-sheet`): the questions on one page (samples, organism,
+  groups and experiments, the protein and whether it is a modified form,
+  the imager, the loading control, lanes on a gel, a dilution series),
+  then the suggestions, each with its reason and source as section 17
+  lists them; Make the Loading Order writes `design/loading-order.pdf`
+  to print, `design/loading-order.tsv` for Lanes and `design/samples.tsv`.
+  The drawn gel: a marker, the 9 samples at 20 µg, and a pooled lysate at
+  40, 20, 10, 5 and 2.5 µg in lanes 11 to 15.
+- **RT-qPCR's Experiment design** (`design-qpcr`, `design-qpcr-sheet`):
+  organism, groups, genes of interest, reference genes, the plate, the
+  chemistry and the efficiency; the suggestions (reference genes checked
+  on these samples, 3 wells, NTC and No-RT for every gene, each gene's
+  samples on one plate, an efficiency plate, a melt curve); Make the
+  Plate Layout writes `design/plate-layout.pdf` and
+  `design/plate-layout.tsv`, which Paste a Layout… also takes.
+- **Read back** (`lanes-from-plan`, `plates-from-plan`): Lanes names
+  every lane from the loading order (sample, group, experiment, load),
+  the series marked and never compared; Your plates fills every well's
+  sample and target from the layout, the Cq from the export, and marks
+  where the two differ (a well the plan leaves empty with a Cq).
+- **Calibrating between plates** (`plates-calibrate`): a gene split over
+  two plates is tied by samples run on both; the plates' difference,
+  gene by gene, is taken off the second plate's wells, with On and Off.
+  Dividing by a reference gene on the same plate already takes out what
+  the two genes share; calibrating takes out the rest.
+- **The linear range** (`normalise-linear`): a third figure in Normalise,
+  each antibody's signal against the amount loaded from the series, and
+  a warning for a protein whose range ends below the samples' load (the
+  drawn GAPDH, 2.5 to 10 µg); the report gives each range.
+- **The raw curves as RDES** (`report-rdes`): the Report writes
+  `results/qpcr/raw-curves.rdes.tsv` (one row a well, one column a cycle,
+  with its sample, target, type and Cq) when the export carried the
+  curves, and says how to export them when it didn't.
+
+### Questions on phase 5's screens
+
+On one page for Juanjose, in Chinese, with the drawings in light and dark:
+[`phase5-screens-page.html`](ui/western-qpcr/phase5-screens-page.html).
+
+1. (Q1158) The dilution series by default: ticked, 5 lanes of a pooled
+   lysate from 40 to 2.5 µg on the first gel; or offered but not ticked;
+   or a line in the suggestions only. Recommended: ticked.
+2. (Q1159) The loading order: each experiment's groups side by side in a
+   fixed order (as drawn); or each group together; or a random order.
+   Recommended: as drawn.
+3. (Q1160) The plate layout's files: the printable PDF and a plain table
+   (as drawn), the machine's own setup file once Juanjose's CFX export
+   (Q1047) is here to test it; or CFX Maestro's setup file now.
+   Recommended: as drawn.
+4. (Q1161) Calibrating between plates: automatic when 2 or more samples
+   are on both plates, shown and with Off, warning when the shared
+   samples disagree by more than 0.5 cycles; or off until turned on; or
+   only the warning, as today. Recommended: automatic.
+5. (Q1162) The linear range: in Normalise, a figure and a warning (as
+   drawn); or a step of its own between Bands and Normalise.
+   Recommended: in Normalise.
+6. (Q1163) The RDES table: written whenever the export has the curves;
+   or only when asked, with a button in the Report. Recommended:
+   whenever.
+7. (Q1164) Are phase 5's screens approved as drawn, so it is built?
+
+The gates once built: the linear range (waiting on LI-COR's cell line,
+Q1143, or Juanjose's own series) and a plate layout written by Experiment
+design read back well for well.

@@ -142,7 +142,9 @@ like PR and CI.
   Compare groups, the blot for a figure and the Report, Q1123) built on
   2026-12-09; the hand-downloaded sets' gates run the same day (Starost's
   correlation missed on EGFR's broad band; Q1140–Q1143), and Bands'
-  "whole band" choice built for it (Q1155). Drawings in
+  "whole band" choice built for it (Q1155); phase 5 (Experiment design
+  for both, calibrating between plates, the linear range, RDES) drawn on
+  2026-12-09 and asked as Q1158–Q1164. Drawings in
   `docs/design/ui/western-qpcr/`.
 - `docs/design/stats-graphs-plan.md`: statistics and graphs for bench
   data, the way GraphPad Prism is used (a small table typed or pasted,
