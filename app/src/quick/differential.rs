@@ -771,6 +771,7 @@ impl DeForm {
             table: table.name.clone(),
             settings: Box::new(QuickDeSettings {
                 method: self.method,
+                chip: false,
                 design,
                 reduced,
                 batch,

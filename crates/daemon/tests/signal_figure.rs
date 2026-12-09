@@ -460,21 +460,25 @@ fn signal_figure_agrees_with_the_tab() {
             group: "Vehicle".into(),
             sample: Some("Vehicle_1".into()),
             path: track.clone(),
+            control: None,
         },
         QuickSignalTrack {
             group: "Vehicle".into(),
             sample: Some("Vehicle_2".into()),
             path: track.clone(),
+            control: None,
         },
         QuickSignalTrack {
             group: "R1881".into(),
             sample: None,
             path: track.clone(),
+            control: None,
         },
         QuickSignalTrack {
             group: "R1881".into(),
             sample: Some("R1881_1".into()),
             path: track.clone(),
+            control: None,
         },
     ];
     let study = Study {
@@ -614,6 +618,7 @@ fn signal_figure_trial() {
                     group: parts[0].into(),
                     sample: (!parts[1].is_empty()).then(|| parts[1].into()),
                     path: parts[2].into(),
+                    control: None,
                 }
             })
             .collect();

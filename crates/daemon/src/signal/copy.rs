@@ -102,6 +102,7 @@ pub fn list(project: &Path, write: bool) -> Result<SignalCopy> {
         higher: None,
         lower: None,
         genome: pipeline.reference.genome.clone(),
+        chip: analysis.kind == sandhill_proto::GuidedKind::ChipCut,
     };
     if let Some(source) = changed::source(project)? {
         let (found, _, _) = changed::changed_of(&source)?;

@@ -360,6 +360,11 @@ fn save_selection_with_groups(
         reads.reference = None;
         reads.tools.clear();
     }
+    // What the antibody is against sets the steps: Motifs only for a
+    // transcription factor (Q981). Changing it here reshapes them.
+    let order = analysis.step_order();
+    analysis.steps.retain(|step| order.contains(&step.id));
+    analysis.add_missing_steps();
     if let Err(error) = guided::save_record(project, &analysis) {
         let _ = crate::files::write_atomic(&sheet, &former);
         for input in analysis.inputs {

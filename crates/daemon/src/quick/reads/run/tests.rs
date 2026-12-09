@@ -647,6 +647,7 @@ pub(super) fn check_guide(project: &Path) {
             QuickRequest::Differential {
                 table: "counts".into(),
                 settings: Box::new(QuickDeSettings {
+                    chip: false,
                     method: QuickDeMethod::Deseq2,
                     design: QuickDeDesign {
                         formula: "~ condition".into(),

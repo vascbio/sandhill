@@ -873,9 +873,6 @@ fn frame(s: &Shown) -> View {
     let is_atac = s.analysis.kind.peaks();
     let atac_reads = is_atac.then(|| s.wb.guide.reads.get());
     let reads_lines = (!is_atac).then(|| reads_rail(s)).flatten();
-    // ChIP-seq's first phase ends at Read quality: the steps after it are
-    // faint names until they are built (the Bulk ATAC-seq rule, Q382).
-    let chip_later = s.analysis.kind == GuidedKind::ChipCut;
     // The quick check asks about a sample: Your reads carries the warning
     // (the drawings' `r-checked`), though the record's step has none.
     let reads_warning = (!single_cell && reads::is_reads(&s.analysis))
@@ -1006,7 +1003,7 @@ fn frame(s: &Shown) -> View {
                 continue;
             }
         }
-        if (atac_one || chip_later)
+        if atac_one
             && !matches!(
                 step.id,
                 GuidedStepId::Reads | GuidedStepId::FindPeaks | GuidedStepId::ReadQuality
@@ -1115,7 +1112,7 @@ fn frame(s: &Shown) -> View {
         });
         let atac_words = atac_reads.is_some();
         let purpose_text = atac_words
-            .then(|| super::atac_steps::purpose(step.id))
+            .then(|| super::atac_steps::purpose(s.analysis.kind, step.id))
             .flatten()
             .unwrap_or_else(|| purpose(step.id, single_cell));
         let summary = if python {
@@ -1137,20 +1134,7 @@ fn frame(s: &Shown) -> View {
             summary,
         ));
     }
-    if chip_later {
-        let later: Vec<(usize, GuidedStepId)> = s
-            .analysis
-            .steps
-            .iter()
-            .enumerate()
-            .skip_while(|(_, step)| step.id != GuidedStepId::ReadQuality)
-            .skip(1)
-            .map(|(ix, step)| (ix, step.id))
-            .collect();
-        for (ix, id) in later {
-            rows.push(chip_later_row(&p, ix, id, s.analysis.kind));
-        }
-    } else if atac_one {
+    if atac_one {
         // Numbered on from Read quality: 5 once Experiment design is first.
         let first = s
             .analysis
@@ -1231,45 +1215,6 @@ fn frame(s: &Shown) -> View {
 /// ATAC-seq's later steps as faint names, numbered from `first`.
 /// A ChIP-seq step after Read quality, before it is built: its faint name
 /// and what it is for, not pressable.
-fn chip_later_row(p: &Palette, ix: usize, id: GuidedStepId, kind: GuidedKind) -> View {
-    let n = ix + 1;
-    let purpose_text = super::atac_steps::purpose(id).unwrap_or_else(|| purpose(id, false));
-    view()
-        .flex_row()
-        .items_start()
-        .gap(px(look::GAP_8))
-        .p(px(look::GAP_6))
-        .min_h(move || px(look::row()))
-        .test_id(&format!("guided-step-{n}"))
-        .child(
-            view()
-                .w(move || px(look::icon()))
-                .pt(px(look::GAP_2))
-                .items_center()
-                .child(
-                    view()
-                        .size(move || px(look::icon_small()))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(p.faint),
-                ),
-        )
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .child(line(format!("{n} {}", id.label_in(kind)), p.muted).number_of_lines(1))
-                .child(
-                    line(
-                        super::atac_steps::chip_purpose(id).unwrap_or(purpose_text),
-                        p.muted,
-                    )
-                    .number_of_lines(2),
-                ),
-        )
-        .tooltip(look::tip("Comes in a later version of Sandhill."))
-}
-
 pub(super) fn atac_later_rows(p: &Palette, one: bool, first: usize) -> impl Iterator<Item = View> {
     let faint = p.faint;
     let muted = p.muted;
@@ -1586,7 +1531,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             let atac = super::atac_steps::is_atac(&s.analysis);
             let name = id.label_in(s.analysis.kind);
             let explained = atac
-                .then(|| super::atac_steps::explanation(id))
+                .then(|| super::atac_steps::explanation(s.analysis.kind, id))
                 .flatten()
                 .unwrap_or_else(|| {
                     slides_report_sentence(&s.analysis, id)
@@ -1630,7 +1575,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         )
     {
         let explained = atac
-            .then(|| super::atac_steps::explanation(id))
+            .then(|| super::atac_steps::explanation(s.analysis.kind, id))
             .flatten()
             .unwrap_or_else(|| {
                 slides_report_sentence(&s.analysis, id)
@@ -1646,7 +1591,11 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     if id == GuidedStepId::Samples && atac {
         body = body.child(
             line(
-                "The groups were set in Your reads, where nf-core used them for one track per group. Levels… still sets their order.",
+                if s.analysis.kind == GuidedKind::ChipCut {
+                    "The groups were set in Your reads. The controls aren’t listed: they have no counts of their own, each sample’s peaks having been found against its control. Levels… still sets the groups’ order."
+                } else {
+                    "The groups were set in Your reads, where nf-core used them for one track per group. Levels… still sets their order."
+                },
                 p.muted,
             )
             .max_w(|| px(look::reading_measure())),
@@ -1723,7 +1672,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     };
     if let Some(header) = header {
         let notes = atac
-            .then(|| super::atac_steps::look_at(id))
+            .then(|| super::atac_steps::look_at(s.analysis.kind, id))
             .flatten()
             .or_else(|| look_at(step, single_cell));
         body = if notes.is_some() || !step.checks.is_empty() {
@@ -2101,6 +2050,7 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                     counts,
                     "In all",
                     &super::figure_options::project_colours(&s.analysis),
+                    s.analysis.kind.region_words(),
                 )
             } else {
                 result_tiles_in(
@@ -2255,6 +2205,7 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                     counts,
                     "Term hits",
                     &super::figure_options::project_colours(&s.analysis),
+                    s.analysis.kind.region_words(),
                 )
             } else {
                 result_tiles_in(
@@ -2429,7 +2380,7 @@ fn and_list(items: &[String]) -> String {
 }
 
 fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<View> {
-    let atac = analysis.kind == GuidedKind::BulkAtacseq;
+    let atac = analysis.kind.peaks();
     if !atac
         && (analysis.kind != GuidedKind::BulkRnaseq
             || analysis.reads_counts() != Some(sandhill_proto::READS_COUNTS))
@@ -2439,8 +2390,27 @@ fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<V
     let methods = step.methods.as_ref()?;
     // ATAC-seq: the methods as the report writes them, the peaks first
     // and then each Guide step's packages (the drawings' Report card).
-    let mut citations: Vec<String> = if atac {
-        [
+    // ChIP-seq: nf-core/chipseq's own tools, with phantompeakqualtools and
+    // deepTools for Read quality's NSC, RSC and fingerprint.
+    let tools: &[&str] = if analysis.kind == GuidedKind::ChipCut {
+        &[
+            "nf-core/chipseq",
+            "Nextflow",
+            "BWA",
+            "MACS3",
+            "featureCounts",
+            "phantompeakqualtools",
+            "deepTools",
+            "ENCODE",
+            "GENCODE",
+            "ChIPseeker",
+            "DESeq2",
+            "monaLisa",
+            "JASPAR",
+            "clusterProfiler",
+        ]
+    } else {
+        &[
             "nf-core/atacseq",
             "Nextflow",
             "BWA",
@@ -2454,16 +2424,18 @@ fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<V
             "JASPAR",
             "clusterProfiler",
         ]
-        .into_iter()
-        .filter(|name| {
-            !matches!(
-                *name,
-                "ChIPseeker" | "monaLisa" | "JASPAR" | "clusterProfiler" | "DESeq2"
-            ) || methods.contains(name.trim_end_matches("/atacseq"))
-                || (*name == "JASPAR" && methods.contains("JASPAR"))
-        })
-        .map(str::to_owned)
-        .collect()
+    };
+    let mut citations: Vec<String> = if atac {
+        tools
+            .iter()
+            .filter(|name| {
+                !matches!(
+                    **name,
+                    "ChIPseeker" | "monaLisa" | "JASPAR" | "clusterProfiler" | "DESeq2"
+                ) || methods.contains(**name)
+            })
+            .map(|name| (*name).to_owned())
+            .collect()
     } else {
         vec!["fastp".into(), "Salmon".into(), "tximport".into()]
     };
@@ -2827,7 +2799,7 @@ fn planned_footer(id: GuidedStepId) -> &'static str {
 
 pub(crate) fn preview(s: &Shown, id: GuidedStepId) -> View {
     let (plots, tables) = if super::atac_steps::is_atac(&s.analysis) {
-        super::atac_steps::outputs(id).unwrap_or_else(|| outputs(s, id))
+        super::atac_steps::outputs(s.analysis.kind, id).unwrap_or_else(|| outputs(s, id))
     } else {
         outputs(s, id)
     };
@@ -4015,13 +3987,9 @@ fn atac_quality(s: &Shown, footer: bool) -> View {
         organism,
         error: guide.atac.quality_error.as_deref(),
     };
-    if s.analysis.kind == GuidedKind::ChipCut {
+    if s.analysis.kind == GuidedKind::ChipCut && !footer {
         let target = s.analysis.chip_target();
-        return if footer {
-            atac::chip_quality::footer(&page)
-        } else {
-            atac::chip_quality::body(&page, target, &pipeline_actions(&s.wb), &s.wb)
-        };
+        return atac::chip_quality::body(&page, target, &pipeline_actions(&s.wb), &s.wb);
     }
     if footer {
         // Phase 2's steps follow once the region counts are handed over.

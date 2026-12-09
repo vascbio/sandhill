@@ -96,6 +96,10 @@ pub fn pathway_choices(wb: &Workbench, q: &Quick) -> View {
         .analysis
         .as_ref()
         .is_some_and(crate::quick::guided::atac_steps::is_atac);
+    let peaks = q
+        .analysis
+        .as_ref()
+        .is_some_and(|a| a.kind == sandhill_proto::GuidedKind::ChipCut);
     let shown_method = if regions && chosen.method.is_gsea() {
         sandhill_proto::QuickEnrichMethod::ClusterProfiler
     } else {
@@ -132,7 +136,9 @@ pub fn pathway_choices(wb: &Workbench, q: &Quick) -> View {
         .gap(px(look::GAP_6))
         .items_start()
         .child(line(
-            if regions {
+            if peaks {
+                "Gene sets shared by more of the genes near changed peaks than chance would give, for gained and lost apart, with every gene near a tested peak as the background."
+            } else if regions {
                 "Gene sets shared by more of the genes near changed regions than chance would give, for opened and closed apart, with every gene near a tested region as the background."
             } else {
                 choices::method_explanation(chosen.method)
@@ -146,19 +152,27 @@ pub fn pathway_choices(wb: &Workbench, q: &Quick) -> View {
         // Question 791: every changed region by default.
         let (every, promoters) = (wb.clone(), wb.clone());
         body = body
-            .child(heading("Regions"))
+            .child(heading(if peaks { "Peaks" } else { "Regions" }))
             .child(
                 view()
                     .flex_row()
                     .flex_wrap()
                     .gap(px(look::GAP_4))
                     .child(choice(
-                        "Every changed region",
+                        if peaks {
+                            "Every changed peak"
+                        } else {
+                            "Every changed region"
+                        },
                         !chosen.promoters_only,
                         move || every.quick_set_enrichment(|c| c.promoters_only = false),
                     ))
                     .child(choice(
-                        "Only regions at promoters",
+                        if peaks {
+                            "Only peaks at promoters"
+                        } else {
+                            "Only regions at promoters"
+                        },
                         chosen.promoters_only,
                         move || promoters.quick_set_enrichment(|c| c.promoters_only = true),
                     )),

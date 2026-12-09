@@ -387,6 +387,15 @@ impl GuidedKind {
         matches!(self, Self::BulkAtacseq | Self::ChipCut)
     }
 
+    /// The words for the regions and their changes: ATAC-seq's open
+    /// regions that opened or closed, ChIP-seq's peaks gained or lost
+    /// (`docs/design/chip-cut-plan.md`, section 10, question 10).
+    pub const fn region_words(self) -> RegionWords {
+        RegionWords {
+            chip: matches!(self, Self::ChipCut),
+        }
+    }
+
     /// The steps of this kind, in order.
     pub fn steps(self) -> &'static [GuidedStepId] {
         self.steps_in(GuidedLanguage::R)
@@ -907,6 +916,10 @@ pub struct QuickEnrichRegions {
     pub place: String,
     #[serde(default)]
     pub promoters_only: bool,
+    /// ChIP-seq: the regions are peaks, said gained and lost
+    /// (`RegionWords`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chip: bool,
 }
 
 /// How enrichment runs; Find Enriched Pathways' choices, kept on the card.
@@ -1456,4 +1469,55 @@ pub enum ScEnrichMethod {
     Ora,
     /// `RunGSEA`, every tested gene ranked.
     Gsea,
+}
+
+/// The words a peaks Guide says its regions and their changes in, in one
+/// place for each kind so ATAC-seq keeps its own: the regions are "open
+/// regions" for ATAC-seq and "peaks" for ChIP-seq, CUT&RUN and CUT&Tag; a
+/// region with more in the second group "opened" or was "gained", with
+/// less "closed" or was "lost" (DiffBind's words).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RegionWords {
+    pub chip: bool,
+}
+
+impl RegionWords {
+    /// "opened" or "gained".
+    pub const fn up(self) -> &'static str {
+        if self.chip { "gained" } else { "opened" }
+    }
+
+    /// "closed" or "lost".
+    pub const fn down(self) -> &'static str {
+        if self.chip { "lost" } else { "closed" }
+    }
+
+    /// "Opened" or "Gained".
+    pub const fn up_title(self) -> &'static str {
+        if self.chip { "Gained" } else { "Opened" }
+    }
+
+    /// "Closed" or "Lost".
+    pub const fn down_title(self) -> &'static str {
+        if self.chip { "Lost" } else { "Closed" }
+    }
+
+    /// "open regions" or "peaks".
+    pub const fn regions(self) -> &'static str {
+        if self.chip { "peaks" } else { "open regions" }
+    }
+
+    /// "Open regions" or "Peaks".
+    pub const fn regions_title(self) -> &'static str {
+        if self.chip { "Peaks" } else { "Open regions" }
+    }
+
+    /// "more open in" or "more signal in", before a group's name.
+    pub const fn more_in(self) -> &'static str {
+        if self.chip {
+            "more signal in"
+        } else {
+            "more open in"
+        }
+    }
 }

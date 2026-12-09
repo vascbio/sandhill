@@ -837,6 +837,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         let differential = QuickRequest::Differential {
             table: "counts".into(),
             settings: Box::new(QuickDeSettings {
+                chip: false,
                 method: QuickDeMethod::Deseq2,
                 design: QuickDeDesign {
                     formula: "~ group".into(),
@@ -4312,6 +4313,8 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         let nearby = QuickRequest::AtacNearby {
             table: "region_counts".into(),
             settings: Box::new(sandhill_proto::AtacNearbySettings {
+                chip: false,
+                wide: false,
                 gene: "region_id".into(),
                 promoter: 0,
                 output: "regions_nearby".into(),
@@ -4363,6 +4366,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
     let differential = QuickRequest::Differential {
         table: "region_counts".into(),
         settings: Box::new(QuickDeSettings {
+            chip: false,
             method: QuickDeMethod::Deseq2,
             design: QuickDeDesign {
                 formula: "~ Group".into(),
@@ -4505,6 +4509,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         QuickRequest::AtacMotifs {
             table: "changed_r1881".into(),
             settings: Box::new(sandhill_proto::AtacMotifSettings {
+                chip: false,
                 gene: "region_id".into(),
                 fc: "log2FoldChange".into(),
                 padj: "padj".into(),
@@ -4597,6 +4602,7 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
                     tables: vec!["opened_terms".into(), "closed_terms".into()],
                     directory: "results".into(),
                     regions: Some(sandhill_proto::QuickEnrichRegions {
+                        chip: false,
                         place: "place".into(),
                         promoters_only: false,
                     }),

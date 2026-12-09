@@ -42,6 +42,8 @@ pub struct Source {
     pub lower: String,
     pub columns: Columns,
     pub cutoffs: Cutoffs,
+    /// ChIP-seq's peaks, gained and lost.
+    pub chip: bool,
 }
 
 /// The table's columns the list reads.
@@ -378,6 +380,7 @@ pub fn source(project: &Path) -> Result<Option<Source>> {
     });
     let omnibus = settings.reduced.is_some() || plotted.is_some_and(|s| s.omnibus);
     Ok(Some(Source {
+        chip: analysis.kind == sandhill_proto::GuidedKind::ChipCut,
         path: project.join(&file),
         file,
         table: output.name.clone(),
@@ -463,6 +466,7 @@ pub fn page(
     };
     let (changed, size, mtime_ms) = changed_of(&source)?;
     Ok(SignalChangedPage {
+        chip: source.chip,
         table: source.table,
         file: source.file,
         higher: source.higher,

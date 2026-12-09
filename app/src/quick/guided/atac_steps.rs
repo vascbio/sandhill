@@ -29,8 +29,15 @@ pub(crate) const PLACE: &str = "place";
 
 type Outputs = &'static [(&'static str, &'static str)];
 
+/// A peaks Guide: Bulk ATAC-seq, or ChIP-seq, CUT&RUN and CUT&Tag, which
+/// share its steps after Read quality (`docs/design/chip-cut-plan.md`,
+/// section 10).
 pub(crate) fn is_atac(analysis: &GuidedAnalysis) -> bool {
-    analysis.kind == GuidedKind::BulkAtacseq
+    analysis.kind.peaks()
+}
+
+fn chip(kind: GuidedKind) -> bool {
+    kind == GuidedKind::ChipCut
 }
 
 fn ran(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
@@ -44,7 +51,10 @@ pub(crate) fn nearby_ran(analysis: &GuidedAnalysis) -> bool {
 // ---- Words -------------------------------------------------------------------
 
 /// What a step is for, in the rail before it runs.
-pub(crate) fn purpose(id: GuidedStepId) -> Option<&'static str> {
+pub(crate) fn purpose(kind: GuidedKind, id: GuidedStepId) -> Option<&'static str> {
+    if chip(kind) {
+        return chip_purpose(id);
+    }
     Some(match id {
         GuidedStepId::NearbyGenes => "the gene nearest each region",
         GuidedStepId::Changed => "the regions that differ between groups",
@@ -70,7 +80,10 @@ pub(crate) fn chip_purpose(id: GuidedStepId) -> Option<&'static str> {
 }
 
 /// What the open step explains first.
-pub(crate) fn explanation(id: GuidedStepId) -> Option<&'static str> {
+pub(crate) fn explanation(kind: GuidedKind, id: GuidedStepId) -> Option<&'static str> {
+    if chip(kind) {
+        return chip_explanation(id);
+    }
     Some(match id {
         GuidedStepId::NearbyGenes => {
             "Give each region the gene whose start is nearest, and say where the region falls: at a promoter, in a gene or between genes. Find changed regions labels its figures with these genes."
@@ -88,8 +101,30 @@ pub(crate) fn explanation(id: GuidedStepId) -> Option<&'static str> {
     })
 }
 
+/// ChIP-seq's: peaks, gained and lost (section 10, question 10).
+fn chip_explanation(id: GuidedStepId) -> Option<&'static str> {
+    Some(match id {
+        GuidedStepId::NearbyGenes => {
+            "Give each peak the gene whose start is nearest, and say where the peak falls: at a promoter, in a gene or between genes. Find changed regions labels its figures with these genes."
+        }
+        GuidedStepId::Changed => {
+            "Compare the groups and get a fold change and an adjusted p-value for each peak: gained where the second group has more signal, lost where it has less."
+        }
+        GuidedStepId::Motifs => {
+            "Find the short DNA words, motifs, that are more common in peaks that were gained or lost than in the others, and the transcription factors that bind them."
+        }
+        GuidedStepId::Pathways => {
+            "Pathways and other gene sets that stand out among the genes near changed peaks. The usual choices are picked; change them if you like."
+        }
+        _ => return None,
+    })
+}
+
 /// What to look at once a step has run.
-pub(crate) fn look_at(id: GuidedStepId) -> Option<&'static str> {
+pub(crate) fn look_at(kind: GuidedKind, id: GuidedStepId) -> Option<&'static str> {
+    if chip(kind) {
+        return chip_look_at(id);
+    }
     Some(match id {
         GuidedStepId::NearbyGenes => {
             "most of a cell’s open DNA sits away from gene starts, in introns and between genes, where enhancers are. A study with nearly every region at a promoter may have found little else."
@@ -107,8 +142,29 @@ pub(crate) fn look_at(id: GuidedStepId) -> Option<&'static str> {
     })
 }
 
+fn chip_look_at(id: GuidedStepId) -> Option<&'static str> {
+    Some(match id {
+        GuidedStepId::NearbyGenes => {
+            "where the peaks fall says what the protein does: a factor at enhancers sits mostly in introns and between genes, one at promoters near gene starts. H3K4me3 sits at promoters; H3K27me3 and H3K36me3 cover genes."
+        }
+        GuidedStepId::Changed => {
+            "the MA plot first: most peaks should sit on the zero line. A cloud lifted above or below it means the normalising doesn’t suit this study, and Change… offers the other way. Then, on the volcano, the farther a dot is from zero, the more that peak gained (right) or lost (left); higher dots have smaller adjusted p-values. Each label is the peak’s nearest gene."
+        }
+        GuidedStepId::Motifs => {
+            "read the heatmap from left to right: the most gained bin is on the right, and a motif dark there is common in peaks that were gained. Then the motifs against the genome: the antibody’s own protein, or its family, should come first there, gained or not. Factors of one family bind almost the same word, so a motif points to a family more than to one factor."
+        }
+        GuidedStepId::Pathways => {
+            "in the dot plots, each dot is a term: further right, a larger share of the genes near changed peaks are in it; bigger dots hold more genes, and the colour shows how sure."
+        }
+        _ => return None,
+    })
+}
+
 /// What a step makes, listed before it runs.
-pub(crate) fn outputs(id: GuidedStepId) -> Option<(Outputs, Outputs)> {
+pub(crate) fn outputs(kind: GuidedKind, id: GuidedStepId) -> Option<(Outputs, Outputs)> {
+    if chip(kind) {
+        return chip_outputs(id);
+    }
     Some(match id {
         GuidedStepId::Quality => (
             &[
@@ -222,6 +278,121 @@ pub(crate) fn outputs(id: GuidedStepId) -> Option<(Outputs, Outputs)> {
     })
 }
 
+/// ChIP-seq's: usable reads, peaks, gained and lost.
+fn chip_outputs(id: GuidedStepId) -> Option<(Outputs, Outputs)> {
+    Some(match id {
+        GuidedStepId::Quality => (
+            &[
+                (
+                    "Library sizes",
+                    "Compare usable reads in each sample, and the part in peaks.",
+                ),
+                (
+                    "Count distribution",
+                    "Compare how counts are spread in each sample.",
+                ),
+                ("PCA", "See which samples look alike overall."),
+                (
+                    "Sample correlation",
+                    "Check how closely each pair of samples agrees.",
+                ),
+            ],
+            &[],
+        ),
+        GuidedStepId::NearbyGenes => (
+            &[
+                (
+                    "Where the peaks fall",
+                    "See the share of peaks at promoters, in genes and between genes.",
+                ),
+                (
+                    "Distance to the nearest gene start",
+                    "See how far peaks sit from gene starts, upstream and downstream.",
+                ),
+            ],
+            &[(
+                "Peaks and nearest genes",
+                "Read each peak’s nearest gene, its distance and where it falls.",
+            )],
+        ),
+        GuidedStepId::Changed => (
+            &[
+                (
+                    "MA plot",
+                    "See whether most peaks sit on zero, and how fold change varies with the counts.",
+                ),
+                (
+                    "Volcano",
+                    "See the size of each change and the evidence for it.",
+                ),
+                (
+                    "Heatmap",
+                    "The 50 most changed peaks each way across the samples.",
+                ),
+            ],
+            &[
+                (
+                    "All results",
+                    "Read the fold changes and adjusted p-values for every peak.",
+                ),
+                (
+                    "Changed regions",
+                    "See only the peaks that pass the cutoffs.",
+                ),
+            ],
+        ),
+        GuidedStepId::Motifs => (
+            &[
+                (
+                    "Motifs by bin",
+                    "See which motifs stand out in each bin, from most lost to most gained.",
+                ),
+                (
+                    "The bins",
+                    "See how the changed peaks were split by fold change.",
+                ),
+                (
+                    "Motifs against the genome",
+                    "See which motifs are common in all peaks, against the rest of the genome.",
+                ),
+            ],
+            &[
+                (
+                    "Enriched motifs",
+                    "Read each motif’s transcription factor and adjusted p in each bin.",
+                ),
+                (
+                    "Motifs against the genome",
+                    "Read how much more common each motif is in peaks than in the genome, also for gained, unchanged and lost peaks.",
+                ),
+            ],
+        ),
+        GuidedStepId::Pathways => (
+            &[
+                (
+                    "Dot plot",
+                    "Compare the share of genes near changed peaks in each term.",
+                ),
+                (
+                    "Bar plot",
+                    "See terms associated with gained and lost peaks.",
+                ),
+            ],
+            &[
+                (
+                    "Gained terms",
+                    "Read the terms found among genes near gained peaks.",
+                ),
+                (
+                    "Lost terms",
+                    "Read the terms found among genes near lost peaks.",
+                ),
+            ],
+        ),
+        _ => return None,
+    })
+}
+
 /// The rail's line once a step has run, where ATAC-seq says it otherwise.
 pub(crate) fn summary(step: &GuidedStep, bulk: String) -> String {
     match step.id {
@@ -266,9 +437,10 @@ pub(crate) fn run_label(id: GuidedStepId, ran_before: bool) -> Option<&'static s
 // ---- Requests -----------------------------------------------------------------
 
 /// ATAC-seq's Quality check: usable fragments as library sizes.
-pub(crate) fn quality_settings(settings: &mut sandhill_proto::QuickSettings) {
+pub(crate) fn quality_settings(settings: &mut sandhill_proto::QuickSettings, kind: GuidedKind) {
     settings.library_sizes = Some(ATAC_LIBRARY_SIZES.into());
     settings.regions = true;
+    settings.chip = chip(kind);
 }
 
 /// ATAC-seq's Find changed regions: usable fragments (or the counts in the
@@ -277,7 +449,9 @@ pub(crate) fn changed_settings(
     settings: &mut sandhill_proto::QuickDeSettings,
     normalise: QuickNormalise,
     nearby: bool,
+    kind: GuidedKind,
 ) {
+    settings.chip = chip(kind);
     settings.library_sizes = Some(ATAC_LIBRARY_SIZES.into());
     settings.normalise = Some(normalise);
     if nearby {
@@ -288,8 +462,13 @@ pub(crate) fn changed_settings(
 
 /// The result plots' settings for regions: opened and closed, labelled by
 /// the nearest gene.
-pub(crate) fn plot_settings(settings: &mut sandhill_proto::QuickSettings, nearby: bool) {
+pub(crate) fn plot_settings(
+    settings: &mut sandhill_proto::QuickSettings,
+    nearby: bool,
+    kind: GuidedKind,
+) {
     settings.regions = true;
+    settings.chip = chip(kind);
     if nearby {
         settings.label = Some(NEAREST_GENE.into());
     }
@@ -310,9 +489,20 @@ impl Workbench {
         let Some(gene) = table.gene.as_ref().and_then(|g| g.usable().cloned()) else {
             return self.quick_fail("The region counts have no region ID column.");
         };
+        let (chip, wide) = self
+            .with_quick_untracked(|q| {
+                q.analysis.as_ref().map(|a| {
+                    let chip = a.kind == GuidedKind::ChipCut;
+                    (chip, chip && !a.chip_target().narrow())
+                })
+            })
+            .flatten()
+            .unwrap_or_default();
         requests.push(QuickRequest::AtacNearby {
             table: table.name.clone(),
             settings: Box::new(AtacNearbySettings {
+                chip,
+                wide,
                 gene,
                 promoter: sandhill_proto::ATAC_PROMOTER,
                 output: NEARBY_TABLE.into(),
@@ -324,7 +514,11 @@ impl Workbench {
         });
         self.guided_run(
             Some(GuidedStepId::NearbyGenes),
-            "Finding each region’s nearest gene…",
+            if chip {
+                "Finding each peak’s nearest gene…"
+            } else {
+                "Finding each region’s nearest gene…"
+            },
             requests,
             async |wb, requests, mut results| {
                 let found: QuickResult = results.pop().unwrap_or_default();
@@ -354,6 +548,10 @@ impl Workbench {
         let Some(cutoffs) = self.with_quick_untracked(|q| q.card.cutoffs) else {
             return;
         };
+        let chip = self
+            .with_quick_untracked(|q| q.analysis.as_ref().map(|a| a.kind))
+            .flatten()
+            == Some(GuidedKind::ChipCut);
         let mut requests = Vec::new();
         for (table, comparison) in &results {
             let (Some(gene), Some(fc), Some(padj)) = (
@@ -371,6 +569,7 @@ impl Workbench {
             requests.push(QuickRequest::AtacMotifs {
                 table: table.name.clone(),
                 settings: Box::new(AtacMotifSettings {
+                    chip,
                     gene,
                     fc,
                     padj,
@@ -477,27 +676,39 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
                 ));
         }
         GuidedStepId::Changed => {
-            body = body.child(t(match s.q.de.normalise {
-                QuickNormalise::Library => {
+            body = body.child(t(match (s.q.de.normalise, chip(s.analysis.kind)) {
+                (QuickNormalise::Library, false) => {
                     "Normalised by each sample’s usable fragments, DiffBind’s default."
                 }
-                QuickNormalise::Regions => {
+                (QuickNormalise::Library, true) => {
+                    "Normalised by each sample’s usable reads, DiffBind’s default. Controls aren’t counted: each sample’s peaks were found against its own."
+                }
+                (QuickNormalise::Regions, false) => {
                     "Normalised by the counts in the regions (Reads in regions)."
+                }
+                (QuickNormalise::Regions, true) => {
+                    "Normalised by the counts in the peaks (Reads in regions)."
                 }
             }));
         }
         GuidedStepId::Motifs => {
+            let w = s.analysis.kind.region_words();
+            let things = if w.chip { "peaks" } else { "regions" };
             body = body
                 .child(t(format!(
-                    "The changed regions in five bins by fold change, the closed in two and the opened in three, with the unchanged regions as the reference between them; up to {} regions are picked from each bin, the same way every time.",
+                    "The changed {things} in five bins by fold change, the {} in two and the {} in three, with the unchanged {things} as the reference between them; up to {} {things} are picked from each bin, the same way every time.",
+                    w.down(),
+                    w.up(),
                     count(u64::from(sandhill_proto::ATAC_MOTIFS_PER_BIN))
                 )))
-                .child(t(
-                    "Each region is read as the 200 bases around its summit, and searched for JASPAR 2024’s core vertebrate motifs with monaLisa, whose test follows HOMER’s.",
-                ))
                 .child(t(format!(
-                    "Against the genome: {} open regions, the same ones every time, against random stretches of the rest of the genome with the same GC content.",
-                    count(u64::from(sandhill_proto::ATAC_MOTIFS_GENOME_REGIONS))
+                    "Each {} is read as the 200 bases around its summit, and searched for JASPAR 2024’s core vertebrate motifs with monaLisa, whose test follows HOMER’s.",
+                    if w.chip { "peak" } else { "region" }
+                )))
+                .child(t(format!(
+                    "Against the genome: {} {}, the same ones every time, against random stretches of the rest of the genome with the same GC content.",
+                    count(u64::from(sandhill_proto::ATAC_MOTIFS_GENOME_REGIONS)),
+                    w.regions()
                 )));
             if !ran(&s.analysis, GuidedStepId::Motifs) {
                 body = body.child(
@@ -524,11 +735,25 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
             }
         }
         GuidedStepId::Pathways => {
-            body = body.child(prose(if s.q.card.enrichment.promoters_only {
-                "The genes nearest to opened regions at promoters, and to closed ones, apart; against every gene with a tested region at its promoter."
-            } else {
-                "The genes nearest to opened regions, and to closed regions, apart; against every gene nearest to a tested region."
-            }));
+            body = body.child(prose(
+                match (
+                    s.q.card.enrichment.promoters_only,
+                    chip(s.analysis.kind),
+                ) {
+                    (true, false) => {
+                        "The genes nearest to opened regions at promoters, and to closed ones, apart; against every gene with a tested region at its promoter."
+                    }
+                    (false, false) => {
+                        "The genes nearest to opened regions, and to closed regions, apart; against every gene nearest to a tested region."
+                    }
+                    (true, true) => {
+                        "The genes nearest to gained peaks at promoters, and to lost ones, apart; against every gene with a tested peak at its promoter."
+                    }
+                    (false, true) => {
+                        "The genes nearest to gained peaks, and to lost peaks, apart; against every gene nearest to a tested peak."
+                    }
+                },
+            ));
         }
         _ => return None,
     }
@@ -542,6 +767,7 @@ pub(crate) fn region_tiles(
     counts: DirectionalCounts,
     total: &'static str,
     colours: &sandhill_proto::QuickColours,
+    words: sandhill_proto::RegionWords,
 ) -> View {
     let p = gp();
     let hex = |code: &str, fallback: u32| {
@@ -557,8 +783,8 @@ pub(crate) fn region_tiles(
     );
     row()
         .gap(px(look::GAP_6))
-        .child(text_tile("Opened", count(counts.up), opened))
-        .child(text_tile("Closed", count(counts.down), closed))
+        .child(text_tile(words.up_title(), count(counts.up), opened))
+        .child(text_tile(words.down_title(), count(counts.down), closed))
         .child(text_tile(total, count(counts.total), p.text))
 }
 
@@ -572,6 +798,7 @@ pub(crate) fn most_changed(s: &Shown) -> Option<View> {
         return None;
     }
     let p = gp();
+    let words = s.analysis.kind.region_words();
     let show = s.wb.clone();
     let header = view()
         .flex_row()
@@ -636,7 +863,11 @@ pub(crate) fn most_changed(s: &Shown) -> Option<View> {
                             } else {
                                 closed
                             }))
-                            .child(t(if up { "Opened" } else { "Closed" })),
+                            .child(t(if up {
+                                words.up_title()
+                            } else {
+                                words.down_title()
+                            })),
                     )
                     .child(cell(84.0).justify_end().child(
                         t(crate::panes::signal::place::fold_said(change.fold)).tabular_nums(),
@@ -689,13 +920,27 @@ pub(crate) fn nearby_results(s: &Shown, step: &GuidedStep) -> View {
         .child(
             row()
                 .gap(px(look::GAP_6))
-                .child(text_tile("Regions", count(number("regions")), p.text))
+                .child(text_tile(
+                    if chip(s.analysis.kind) {
+                        "Peaks"
+                    } else {
+                        "Regions"
+                    },
+                    count(number("regions")),
+                    p.text,
+                ))
                 .child(text_tile("Genes", count(number("genes")), p.text))
                 .child(text_tile(
                     "At promoters",
                     format!("{}%", promoters.round()),
                     p.text,
-                )),
+                ))
+                // A wide mark's peaks that cover all or part of a gene.
+                .children(
+                    step.facts["covering"]
+                        .as_u64()
+                        .map(|n| text_tile("Cover a gene", count(n), p.text)),
+                ),
         )
         .child(plot_grid(
             step.figures
@@ -704,7 +949,11 @@ pub(crate) fn nearby_results(s: &Shown, step: &GuidedStep) -> View {
                 .collect(),
         ))
         .child(result_table(
-            "Regions and nearest genes",
+            if chip(s.analysis.kind) {
+                "Peaks and nearest genes"
+            } else {
+                "Regions and nearest genes"
+            },
             small_button("Open Table", Kind::Plain, !s.busy(), move || {
                 wb.sc_open_result_table(NEARBY_TABLE.into(), NEARBY_FILE.into())
             }),
@@ -718,6 +967,8 @@ pub(crate) fn motifs_results(s: &Shown, step: &GuidedStep) -> View {
     let hex = |c: u32| rgb(c).to_hsla();
     let opened = AdaptiveColor::new(hex(0xe41a1c), hex(0xfb9a99));
     let closed = AdaptiveColor::new(hex(0x1f78b4), hex(0xa6cee3));
+    let words = s.analysis.kind.region_words();
+    let things = if words.chip { "peaks" } else { "regions" };
     let mut body = view().gap(px(look::GAP_8));
     let comparisons = step.facts["comparisons"]
         .as_array()
@@ -735,7 +986,7 @@ pub(crate) fn motifs_results(s: &Shown, step: &GuidedStep) -> View {
         group = group
             .child(line(
                 format!(
-                    "monaLisa · JASPAR 2024 · {} of {} changed regions in 5 bins",
+                    "monaLisa · JASPAR 2024 · {} of {} changed {things} in 5 bins",
                     count(number("used")),
                     count(number("changed"))
                 ),
@@ -745,12 +996,20 @@ pub(crate) fn motifs_results(s: &Shown, step: &GuidedStep) -> View {
                 row()
                     .gap(px(look::GAP_6))
                     .child(text_tile(
-                        "Motifs, most opened",
+                        if words.chip {
+                            "Motifs, most gained"
+                        } else {
+                            "Motifs, most opened"
+                        },
                         count(number("most_opened")),
                         opened,
                     ))
                     .child(text_tile(
-                        "Motifs, most closed",
+                        if words.chip {
+                            "Motifs, most lost"
+                        } else {
+                            "Motifs, most closed"
+                        },
                         count(number("most_closed")),
                         closed,
                     ))
@@ -884,10 +1143,78 @@ mod tests {
         );
     }
 
+    /// ChIP-seq says peaks, gained and lost, in every word of its steps
+    /// (`docs/design/chip-cut-plan.md`, section 10, question 10); Bulk
+    /// ATAC-seq keeps its own.
+    #[test]
+    fn chipseq_says_peaks_gained_and_lost_never_open_regions() {
+        let atac_words = [
+            "open region",
+            "Open region",
+            "opened",
+            "Opened",
+            "closed",
+            "Closed",
+            "open DNA",
+            "accessib",
+            "usable fragments",
+        ];
+        let mut chip = Vec::new();
+        let mut atac = Vec::new();
+        for id in GuidedKind::ChipCut.steps() {
+            for (kind, said) in [
+                (GuidedKind::ChipCut, &mut chip),
+                (GuidedKind::BulkAtacseq, &mut atac),
+            ] {
+                said.extend(purpose(kind, *id).map(str::to_owned));
+                said.extend(explanation(kind, *id).map(str::to_owned));
+                said.extend(look_at(kind, *id).map(str::to_owned));
+                if let Some((plots, tables)) = outputs(kind, *id) {
+                    for (name, line) in plots.iter().chain(tables.iter()) {
+                        said.push(format!("{name}: {line}"));
+                    }
+                }
+            }
+        }
+        for text in &chip {
+            for word in atac_words {
+                assert!(!text.contains(word), "{word:?} in {text:?}");
+            }
+        }
+        let chip_text = chip.join(" ");
+        for word in ["peak", "gained", "lost", "usable reads"] {
+            assert!(chip_text.contains(word), "{word}");
+        }
+        let atac_text = atac.join(" ");
+        for word in ["opened", "closed", "usable fragments", "open regions"] {
+            assert!(atac_text.contains(word), "ATAC-seq keeps {word}");
+        }
+        let words = GuidedKind::ChipCut.region_words();
+        assert_eq!((words.up_title(), words.down_title()), ("Gained", "Lost"));
+        assert_eq!(GuidedKind::BulkAtacseq.region_words().up(), "opened");
+    }
+
+    /// ChIP-seq's requests tell R to say peaks; ATAC-seq's carry no new
+    /// key, so their requests stay as they were.
+    #[test]
+    fn chipseq_requests_carry_the_chip_words_and_atacs_stay_the_same() {
+        let mut chip = QuickSettings::default();
+        quality_settings(&mut chip, GuidedKind::ChipCut);
+        assert!(chip.chip && chip.regions);
+        let mut atac = QuickSettings::default();
+        quality_settings(&mut atac, GuidedKind::BulkAtacseq);
+        assert!(!atac.chip);
+        let json = serde_json::to_value(&atac).unwrap();
+        assert!(json.get("chip").is_none(), "{json}");
+        let mut plot = QuickSettings::default();
+        plot_settings(&mut plot, true, GuidedKind::ChipCut);
+        assert!(plot.chip);
+    }
+
     #[test]
     fn region_requests_read_the_usable_fragments_and_nearby_genes() {
         let mut quality = QuickSettings::default();
-        quality_settings(&mut quality);
+        quality_settings(&mut quality, GuidedKind::BulkAtacseq);
         assert_eq!(
             quality.library_sizes.as_deref(),
             Some(sandhill_proto::ATAC_LIBRARY_SIZES)
@@ -901,16 +1228,26 @@ mod tests {
             "normalized": "normalized", "directory": "results"
         }))
         .unwrap();
-        changed_settings(&mut changed, QuickNormalise::Regions, false);
+        changed_settings(
+            &mut changed,
+            QuickNormalise::Regions,
+            false,
+            GuidedKind::BulkAtacseq,
+        );
         assert_eq!(changed.normalise, Some(QuickNormalise::Regions));
         assert_eq!(changed.annotation_file, None, "no nearest genes yet");
         assert_eq!(changed.label, None);
-        changed_settings(&mut changed, QuickNormalise::Library, true);
+        changed_settings(
+            &mut changed,
+            QuickNormalise::Library,
+            true,
+            GuidedKind::BulkAtacseq,
+        );
         assert_eq!(changed.annotation_file.as_deref(), Some(NEARBY_FILE));
         assert_eq!(changed.label.as_deref(), Some(NEAREST_GENE));
 
         let mut plot = QuickSettings::default();
-        plot_settings(&mut plot, true);
+        plot_settings(&mut plot, true, GuidedKind::BulkAtacseq);
         assert!(plot.regions);
         assert_eq!(plot.label.as_deref(), Some(NEAREST_GENE));
     }

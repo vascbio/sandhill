@@ -2437,6 +2437,7 @@ mod tests {
                         group: "R1881".into(),
                         sample: None,
                         path: path.into(),
+                        control: None,
                     }],
                     ..Default::default()
                 })),

@@ -165,6 +165,7 @@ pub(crate) fn export(
             analysis.kind,
             sandhill_proto::GuidedKind::BulkRnaseq
                 | sandhill_proto::GuidedKind::BulkAtacseq
+                | sandhill_proto::GuidedKind::ChipCut
                 | sandhill_proto::GuidedKind::Rtqpcr
         ) && analysis.language == sandhill_proto::GuidedLanguage::R,
         "Only the Bulk and RT-qPCR Guides' figures are drawn again here."

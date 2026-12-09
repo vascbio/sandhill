@@ -251,6 +251,10 @@ pub struct SignalChangedPage {
     /// Find changed regions has run and its table was read; when false
     /// the rest is empty.
     pub ran: bool,
+    /// ChIP-seq's peaks, said gained and lost rather than opened and
+    /// closed (`RegionWords`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chip: bool,
     /// The comparison's table, as the Guide names it, and its file.
     #[serde(default)]
     pub table: String,
@@ -322,6 +326,9 @@ pub struct SignalCopy {
     pub lower: Option<String>,
     /// The reference's genome, "GRCh38".
     pub genome: String,
+    /// ChIP-seq's peaks, said gained and lost.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chip: bool,
 }
 
 /// One file Copy the Tracks copies.
@@ -436,6 +443,10 @@ pub struct QuickSignalTrack {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample: Option<String>,
     pub path: String,
+    /// ChIP-seq: a control's track, grey under its group and never in the
+    /// group's mean (`docs/design/chip-cut-plan.md`, section 11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<crate::ChipControlKind>,
 }
 
 /// How many of the most changed regions the step's own picture shows.
@@ -522,6 +533,7 @@ pub fn signal_tracks(analysis: &crate::GuidedAnalysis) -> (Vec<QuickSignalTrack>
                         group: track.group.clone()?,
                         sample: track.sample.clone(),
                         path: track.path.clone(),
+                        control: track.control,
                     })
                 })
                 .collect()

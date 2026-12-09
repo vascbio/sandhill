@@ -727,6 +727,7 @@ fn ChipQuality() -> impl IntoElement {
     let guide = PipelineGuide {
         state: Some(PipelineRunState {
             stage: PipelineStage::Done,
+            counts: Some(ATAC_COUNTS.into()),
             ..Default::default()
         }),
         ..Default::default()
@@ -759,11 +760,20 @@ fn ChipQuality() -> impl IntoElement {
             &crate::quick::guided::reads::pipeline::tests::actions(),
             &wb,
         ))
-        .child(chip_quality::footer(&page))
+        .child(quality::footer(
+            &page,
+            crate::quick::view::small_button(
+                "Continue",
+                crate::welcome::widgets::Kind::Primary,
+                true,
+                || {},
+            )
+            .test_id("guided-continue"),
+        ))
 }
 
 #[test]
-fn chipseq_read_quality_draws_its_figures_table_controls_and_last_step() {
+fn chipseq_read_quality_draws_its_figures_table_controls_and_continue() {
     let mut app = app::<ChipQuality>(2600.);
     app.wait_for_within("id:chip-quality-page >> id:chip-quality-table", LIMIT)
         .unwrap();
@@ -783,10 +793,13 @@ fn chipseq_read_quality_draws_its_figures_table_controls_and_last_step() {
         "Open MultiQC’s Report",
         "NSC and RSC come from the strand cross-correlation",
         "an antibody’s line should bend away from its control’s",
-        "Read quality is the last step for now.",
+        // Phase 2: the steps after Read quality follow (Q1112).
+        "Ready to continue",
     ] {
         has(&app, "chip-quality-page", line);
     }
+    app.press("id:chip-quality-page >> id:guided-continue")
+        .unwrap();
     // Each figure is drawn: none says it is unavailable.
     for note in [
         "The fingerprint is unavailable.",
@@ -806,8 +819,9 @@ fn chipseq_read_quality_draws_its_figures_table_controls_and_last_step() {
         .unwrap()
         .expect("laid out");
     assert!(!layout.clipped, "{layout:?}");
+    // Phase 2: Read quality leads on to Your samples (Q1112).
     assert!(
-        !app.screen()
+        app.screen()
             .matches("id:chip-quality-page >> id:guided-continue")
             .unwrap()
     );

@@ -642,8 +642,8 @@ fn set_samples_kept(
 
 fn quality_requests(quick: &Quick, table: &QuickCardTable) -> [QuickRequest; 5] {
     let mut settings = settings(&quick.card, table, "");
-    if quick.analysis.as_ref().is_some_and(atac_steps::is_atac) {
-        atac_steps::quality_settings(&mut settings);
+    if let Some(analysis) = quick.analysis.as_ref().filter(|a| atac_steps::is_atac(a)) {
+        atac_steps::quality_settings(&mut settings, analysis.kind);
     }
     let left_out = samples_left_out(quick);
     let kept = |sample: &str| !left_out.iter().any(|left| left.sample == sample);
@@ -685,6 +685,7 @@ fn changed_request(
                 settings,
                 quick.de.normalise,
                 atac_steps::nearby_ran(analysis),
+                analysis.kind,
             );
         }
     }
@@ -740,6 +741,7 @@ pub(crate) fn slides_report(analysis: &sandhill_proto::GuidedAnalysis) -> bool {
             analysis.kind,
             sandhill_proto::GuidedKind::BulkRnaseq
                 | sandhill_proto::GuidedKind::BulkAtacseq
+                | sandhill_proto::GuidedKind::ChipCut
                 | sandhill_proto::GuidedKind::Rtqpcr
                 | sandhill_proto::GuidedKind::WesternBlot
         )

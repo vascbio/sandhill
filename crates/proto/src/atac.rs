@@ -39,6 +39,15 @@ pub const ATAC_MOTIFS_GENOME_TABLE: &str = "motifs_vs_genome.csv";
 pub struct AtacNearbySettings {
     /// The region counts' region ID column.
     pub gene: String,
+    /// ChIP-seq: the regions are peaks, said gained and lost
+    /// (`RegionWords`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chip: bool,
+    /// A wide mark's peaks: each also says the genes it covers, since for
+    /// a mark over whole genes "which gene" matters more than "where"
+    /// (`docs/design/chip-cut-plan.md`, section 10).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wide: bool,
     /// Promoters reach this many bases either side of a gene start.
     pub promoter: u32,
     /// The R variable for each region's nearest gene, also saved as
@@ -68,6 +77,10 @@ pub struct AtacMotif {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AtacMotifSettings {
     pub gene: String,
+    /// ChIP-seq: the regions are peaks, said gained and lost
+    /// (`RegionWords`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chip: bool,
     pub fc: String,
     pub padj: String,
     /// The daemon sets this from the saved reference organism.

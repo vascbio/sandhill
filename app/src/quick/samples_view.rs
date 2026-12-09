@@ -930,13 +930,21 @@ fn regions_card(q: &Quick) -> Option<View> {
         .and_then(|reads| reads.pipeline.as_deref())
         .and_then(|pipeline| pipeline.atac.as_ref())
         .map_or(0, |atac| atac.outputs.region_count);
+    let chip = analysis.kind == sandhill_proto::GuidedKind::ChipCut;
     Some(
-        sample_card("Regions")
+        sample_card(if chip { "Peaks" } else { "Regions" })
             .test_id("quick-regions-card")
-            .child(note(format!(
-                "{} consensus regions, named by place. Nearby genes gives each its nearest gene.",
-                crate::quick::guided::count(regions as u64)
-            ))),
+            .child(note(if chip {
+                format!(
+                    "{} merged peaks of the antibody, named by place. Nearby genes gives each its nearest gene.",
+                    crate::quick::guided::count(regions as u64)
+                )
+            } else {
+                format!(
+                    "{} consensus regions, named by place. Nearby genes gives each its nearest gene.",
+                    crate::quick::guided::count(regions as u64)
+                )
+            })),
     )
 }
 

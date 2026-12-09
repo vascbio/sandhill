@@ -1032,6 +1032,8 @@ fn the_guide_after_the_peaks_finds_its_files_and_keeps_one_gene_table() {
     let nearby = QuickRequest::AtacNearby {
         table: "region_counts".into(),
         settings: Box::new(AtacNearbySettings {
+            chip: false,
+            wide: false,
             gene: "region_id".into(),
             promoter: 0,
             output: "regions_nearby".into(),
@@ -1098,6 +1100,7 @@ fn the_guide_after_the_peaks_finds_its_files_and_keeps_one_gene_table() {
     let motifs = QuickRequest::AtacMotifs {
         table: "changed_r1881".into(),
         settings: Box::new(AtacMotifSettings {
+            chip: false,
             gene: "region_id".into(),
             fc: "log2FoldChange".into(),
             padj: "padj".into(),

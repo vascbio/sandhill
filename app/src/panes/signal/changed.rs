@@ -52,6 +52,8 @@ pub struct Head {
     pub total: u32,
     /// The table's size and date: a change means the step ran again.
     pub stamp: (u64, i64),
+    /// Opened and closed, or ChIP-seq's gained and lost.
+    pub words: sandhill_proto::RegionWords,
 }
 
 impl Head {
@@ -63,17 +65,21 @@ impl Head {
             closed: page.closed,
             total: page.total,
             stamp: (page.size, page.mtime_ms),
+            words: sandhill_proto::RegionWords { chip: page.chip },
         }
     }
 
-    /// "R1881 against Vehicle · 18,904 opened · 5,412 closed".
+    /// "R1881 against Vehicle · 18,904 opened · 5,412 closed", or for
+    /// ChIP-seq "· 9,412 gained · 388 lost".
     pub fn said(&self) -> String {
         format!(
-            "{} against {} · {} opened · {} closed",
+            "{} against {} · {} {} · {} {}",
             self.higher,
             self.lower,
             place::grouped(u64::from(self.opened)),
-            place::grouped(u64::from(self.closed))
+            self.words.up(),
+            place::grouped(u64::from(self.closed)),
+            self.words.down()
         )
     }
 }
@@ -676,10 +682,22 @@ mod tests {
             closed: 6_909,
             total: 62_309,
             stamp: (0, 0),
+            words: sandhill_proto::RegionWords::default(),
         };
         assert_eq!(
             head.said(),
             "R1881 against Vehicle · 55,400 opened · 6,909 closed"
+        );
+        // ChIP-seq's peaks, as the drawing `signal` says them.
+        let chip = Head {
+            opened: 9_412,
+            closed: 388,
+            words: sandhill_proto::RegionWords { chip: true },
+            ..head
+        };
+        assert_eq!(
+            chip.said(),
+            "R1881 against Vehicle · 9,412 gained · 388 lost"
         );
     }
 }

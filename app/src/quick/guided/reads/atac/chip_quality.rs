@@ -20,7 +20,7 @@ use crate::quick::guided::reads::{
         words::{curly, listed},
     },
     view::{
-        act, cell, cell_text, footer_bar, mark_line, muted, numeric_cell, numeric_column_width,
+        act, cell, cell_text, mark_line, muted, numeric_cell, numeric_column_width,
         scrolling_table, table_box, table_row, title,
     },
 };
@@ -31,7 +31,6 @@ use crate::workbench::Workbench;
 
 const EXPLANATION: &str = "How good each library is, before its peaks are trusted: enough reads, few copies, and signal that stands out of the control’s.";
 /// Phase 1 ends at Read quality (Juanjose, 2026-12-08, Q1012).
-pub(crate) const LAST_FOR_NOW: &str = "Read quality is the last step for now.";
 const WAITING: &str = "Read quality opens once the peaks are found.";
 const METHODS: [&str; 3] = [
     "NSC and RSC come from the strand cross-correlation: ENCODE’s guidelines flag NSC under 1.05 and RSC under 0.8.",
@@ -246,22 +245,6 @@ pub(crate) fn body(
         body = body.child(muted(note.clone()));
     }
     body
-}
-
-pub(crate) fn footer(page: &Page) -> View {
-    let p = gp();
-    let state = page.pipeline.state.as_ref();
-    if state.is_some_and(|s| s.stage == PipelineStage::Done) {
-        return footer_bar(Some(("step.done", p.ok)), LAST_FOR_NOW.into(), vec![]);
-    }
-    if page.report.is_some() {
-        return footer_bar(
-            Some(("warning", p.warn)),
-            "The pipeline stopped before finding peaks in every sample.".into(),
-            vec![],
-        );
-    }
-    footer_bar(None, "Waiting for Find the peaks.".into(), vec![])
 }
 
 const HEADINGS: [&str; 9] = [

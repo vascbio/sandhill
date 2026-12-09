@@ -975,7 +975,7 @@ impl Daemon {
         let preflight = analysis
             .as_ref()
             .zip(figure_step)
-            .filter(|(analysis, _)| analysis.kind == GuidedKind::BulkAtacseq)
+            .filter(|(analysis, _)| analysis.kind.peaks())
             .map(|(analysis, step)| {
                 let enrichment = folder::card(&root)
                     .map(|card| card.enrichment)

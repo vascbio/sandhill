@@ -760,6 +760,9 @@ pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep])
     if analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq {
         return super::pipeline::atac_guide::methods(analysis, done);
     }
+    if analysis.kind == sandhill_proto::GuidedKind::ChipCut {
+        return super::pipeline::atac_guide::chip_methods(analysis, done);
+    }
     if analysis.reads_counts() == Some(sandhill_proto::PIPELINE_COUNTS) {
         return super::pipeline::quality::methods(analysis, done);
     }

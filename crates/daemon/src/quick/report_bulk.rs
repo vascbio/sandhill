@@ -60,6 +60,7 @@ pub(crate) fn applies(analysis: &GuidedAnalysis) -> bool {
             analysis.kind,
             GuidedKind::BulkRnaseq
                 | GuidedKind::BulkAtacseq
+                | GuidedKind::ChipCut
                 | GuidedKind::Rtqpcr
                 | GuidedKind::WesternBlot
         )
@@ -420,10 +421,10 @@ fn groups_of(comparison: &str) -> Option<(&str, &str)> {
 }
 
 fn regions_or_genes(analysis: &GuidedAnalysis) -> &'static str {
-    if analysis.kind == GuidedKind::BulkAtacseq {
-        "regions"
-    } else {
-        "genes"
+    match analysis.kind {
+        GuidedKind::ChipCut => "peaks",
+        GuidedKind::BulkAtacseq => "regions",
+        _ => "genes",
     }
 }
 
@@ -456,7 +457,8 @@ pub(crate) fn take_home(
     comparison: Option<&str>,
 ) -> String {
     let comparisons = guided::comparison_of_tables(analysis);
-    let atac = analysis.kind == GuidedKind::BulkAtacseq;
+    let atac = analysis.kind.peaks();
+    let words = analysis.kind.region_words();
     let things = regions_or_genes(analysis);
     let count = |value: &Value, key: &str| value[key].as_u64();
     let label = figure.label.clone();
@@ -518,6 +520,9 @@ pub(crate) fn take_home(
                 Some("results_heatmap") => {
                     format!("The most changed {things}, sample by sample")
                 }
+                _ if words.chip && !higher.is_empty() => {
+                    format!("{higher} gained {up} peaks and lost {down}")
+                }
                 _ if atac && !higher.is_empty() => {
                     format!("{higher} opened {up} regions and closed {down}")
                 }
@@ -545,7 +550,12 @@ pub(crate) fn take_home(
                     format!("{n} terms")
                 }
             };
-            let (up_side, down_side) = if atac {
+            let (up_side, down_side) = if words.chip {
+                (
+                    "genes near gained peaks".to_owned(),
+                    "genes near lost peaks".to_owned(),
+                )
+            } else if atac {
                 (
                     "genes near opened regions".to_owned(),
                     "genes near closed regions".to_owned(),
@@ -571,13 +581,13 @@ pub(crate) fn take_home(
             let facts = &step.facts;
             if figure.file.ends_with("places.png") {
                 match facts["promoters"].as_f64() {
-                    Some(share) => format!("{}% of the regions sit at promoters", share.round()),
+                    Some(share) => format!("{}% of the {things} sit at promoters", share.round()),
                     None => label,
                 }
             } else {
                 match (count(facts, "regions"), count(facts, "genes")) {
                     (Some(regions), Some(genes)) => {
-                        format!("{regions} regions near {genes} genes")
+                        format!("{regions} {things} near {genes} genes")
                     }
                     _ => label,
                 }
@@ -597,7 +607,7 @@ pub(crate) fn take_home(
                 return if top.is_empty() {
                     "No motif stands out against the genome".into()
                 } else {
-                    format!("Across all open regions: {} motifs", join_and(&top))
+                    format!("Across all {}: {} motifs", words.regions(), join_and(&top))
                 };
             }
             if figure.file.contains("-bins-") {
@@ -607,7 +617,7 @@ pub(crate) fn take_home(
                         .count()
                 });
                 return match count(entry, "changed") {
-                    Some(changed) => format!("{changed} changed regions in {bins} bins"),
+                    Some(changed) => format!("{changed} changed {things} in {bins} bins"),
                     None => label,
                 };
             }
@@ -627,9 +637,9 @@ pub(crate) fn take_home(
                 [] => String::new(),
             };
             if !opened.is_empty() {
-                format!("Most opened regions: {} motifs", listed(&opened))
+                format!("Most {} {things}: {} motifs", words.up(), listed(&opened))
             } else if !closed.is_empty() {
-                format!("Most closed regions: {} motifs", listed(&closed))
+                format!("Most {} {things}: {} motifs", words.down(), listed(&closed))
             } else {
                 "No motif stands out in the most changed bins".into()
             }
@@ -2038,6 +2048,7 @@ mod tests {
                 "results/pipeline/bwa/merged_replicate/bigwig/{}.mRp.clN.bigWig",
                 sample.unwrap_or(group)
             ),
+            control: None,
         };
         let tracks = vec![track("Vehicle", None), track("R1881", None)];
         let signal = |plot: QuickPlot, name: &str, start: u32| {
@@ -2207,6 +2218,149 @@ mod tests {
         );
         let genome = deck.figures.iter().find(|f| f.file == file).unwrap();
         assert_eq!(genome.title, "No motif stands out against the genome");
+    }
+
+    /// The same study as ChIP-seq of the androgen receptor: its slides
+    /// and step texts say peaks, gained and lost, never ATAC-seq's open
+    /// regions (`docs/design/chip-cut-plan.md`, section 10).
+    fn chip() -> GuidedAnalysis {
+        let mut analysis = atac();
+        analysis.kind = GuidedKind::ChipCut;
+        let reads = analysis.reads.as_mut().unwrap();
+        reads.atac.as_mut().unwrap().chip = Some(sandhill_proto::ChipChoice {
+            method: sandhill_proto::ChipMethod::ChipSeq,
+            antibody: "AR".into(),
+            target: sandhill_proto::ChipTarget::Factor,
+        });
+        let pipeline = reads.pipeline.as_mut().unwrap();
+        pipeline.name = "nf-core/chipseq".into();
+        let atac = pipeline.atac.as_mut().unwrap();
+        for (sample, group, control) in [
+            ("R1881_AR_rep1", "R1881", Some("R1881_input_rep1")),
+            ("R1881_input_rep1", "", None),
+        ] {
+            atac.samples.push(sandhill_proto::AtacSample {
+                assignment: sandhill_proto::AtacAssignment {
+                    sample: sample.into(),
+                    group: group.into(),
+                    replicate: 1,
+                    antibody: control.map(|_| "AR".into()),
+                    control: control.map(str::to_owned),
+                    control_kind: control
+                        .is_none()
+                        .then_some(sandhill_proto::ChipControlKind::InputDna),
+                },
+                pipeline_group: group.into(),
+                pipeline_replicate: 1,
+            });
+        }
+        analysis
+    }
+
+    const ATAC_WORDS: [&str; 7] = [
+        "open region",
+        "Open region",
+        "opened",
+        "Opened",
+        " closed",
+        "Closed",
+        "accessib",
+    ];
+
+    #[test]
+    fn chipseq_slides_and_step_texts_say_peaks_gained_and_lost() {
+        let analysis = chip();
+        let deck = deck(
+            &analysis,
+            &Extras {
+                compared: None,
+                compared_figure: None,
+                exists: &|_| true,
+            },
+        );
+        let titles = deck.slide_titles();
+        assert_eq!(
+            titles[1..10],
+            [
+                "100% of the peaks sit at promoters",
+                "300 peaks near 40 genes",
+                "220 of 300 peaks did not change",
+                "R1881 gained 60 peaks and lost 20",
+                "The most changed peaks, sample by sample",
+                "Most gained peaks: HSF2 and ZBTB12 motifs",
+                "80 changed peaks in 5 bins",
+                "3 terms for genes near lost peaks",
+                "3 terms for genes near lost peaks",
+            ]
+        );
+        for title in &titles {
+            for word in ATAC_WORDS {
+                assert!(!title.contains(word), "{word:?} in {title:?}");
+            }
+        }
+        for id in GuidedKind::ChipCut.steps() {
+            let text = guided::explanation(GuidedKind::ChipCut, GuidedLanguage::R, *id);
+            for word in ATAC_WORDS {
+                assert!(!text.contains(word), "{word:?} in {id:?}: {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn chipseqs_methods_name_the_method_controls_problem_regions_and_own_size() {
+        let mut analysis = chip();
+        for step in &mut analysis.steps {
+            if step.id == GuidedStepId::ReadQuality {
+                step.facts = serde_json::to_value(sandhill_proto::AtacQuality {
+                    samples: vec![
+                        sandhill_proto::AtacQualitySample {
+                            sample: "R1881_AR_rep1".into(),
+                            usable_fragments: Some(52_300_000),
+                            frip: Some(0.081),
+                            nsc: Some(1.21),
+                            rsc: Some(1.84),
+                            ..Default::default()
+                        },
+                        sandhill_proto::AtacQualitySample {
+                            sample: "R1881_input_rep1".into(),
+                            control: Some(sandhill_proto::ChipControlKind::InputDna),
+                            usable_fragments: Some(40_000_000),
+                            nsc: Some(1.01),
+                            rsc: Some(0.4),
+                            ..Default::default()
+                        },
+                    ],
+                    sentence: String::new(),
+                    checks: Vec::new(),
+                    advisories: Vec::new(),
+                    notes: Vec::new(),
+                    table: String::new(),
+                    multiqc_report: None,
+                    ataqv_report: None,
+                    encode_tss: false,
+                    figures: Vec::new(),
+                    figure_notes: Vec::new(),
+                })
+                .unwrap();
+            }
+        }
+        let done = guided::completed_steps(&analysis);
+        let text = crate::quick::reads::summary::methods(&analysis, &done).unwrap();
+        for said in [
+            "ChIP-seq peaks of AR (transcription factor) were found with nf-core/chipseq",
+            "leaving out deepTools' profile figures",
+            "MACS3 found each sample's narrow peaks against its control (R1881_AR_rep1 against R1881_input_rep1)",
+            "the controls were not counted",
+            "compared by their own size (usable reads), with no spike-in",
+            "phantompeakqualtools",
+            "52.3 million usable reads, 8.1% of reads in peaks, NSC 1.21, RSC 1.84",
+        ] {
+            assert!(text.contains(said), "{said:?} in {text}");
+        }
+        assert!(
+            !text.contains("40.0 million"),
+            "the control's numbers stay out: {text}"
+        );
     }
 
     #[test]

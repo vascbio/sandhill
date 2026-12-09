@@ -90,9 +90,9 @@ Responses can arrive out of order; match them by `id`.
 | `signal_genes` | `project`, `chromosome`, `start`, `end`, `coding_only?` | `{genes: [{name, id, kind, start, end, strand, exons, coding?}], more}`: the reference's genes in a window, one transcript each |
 | `signal_find_gene` | `project`, `text` | `[{name, id, chromosome, start, end, strand}]`: the genes the Signal's field finds |
 | `signal_regions` | `path`, `chromosome`, `start`, `end`, `columns` | `{regions: [[start, end]], total}`: a BED file's regions in a window, neighbours closer than a column joined |
-| `signal_changed` | `project`, `filter?`, `order?`, `offset?`, `limit?`, `find?` | `{ran, table, file, higher, lower, padj, lfc, opened, closed, total, offset, rows: [{id, chromosome, start, end, fold, padj, gene, place, distance?}], found?, size, mtime_ms}`: a page of Find changed regions' changed regions (see below) |
+| `signal_changed` | `project`, `filter?`, `order?`, `offset?`, `limit?`, `find?` | `{ran, chip?, table, file, higher, lower, padj, lfc, opened, closed, total, offset, rows: [{id, chromosome, start, end, fold, padj, gene, place, distance?}], found?, size, mtime_ms}`: a page of Find changed regions' changed regions (see below) |
 | `signal_changed_in` | `project`, `chromosome`, `start`, `end`, `columns` | `{ran, regions: [{start, end, opened}], total}`: the changed regions in a window, neighbours of one direction closer than a column joined |
-| `signal_copy` | `project`, `write?` | `{name, files: [{path, name, bytes, kind, group?, sample?, regions?}], higher?, lower?, genome}`: what Copy the Tracks to This Mac copies (see below) |
+| `signal_copy` | `project`, `write?` | `{name, files: [{path, name, bytes, kind, group?, sample?, regions?}], higher?, lower?, genome, chip?}`: what Copy the Tracks to This Mac copies (see below) |
 | `list_files` | `path`, `limit?` | `[path]`: the files under the folder, relative to it, nearest first; hidden files and package folders (`node_modules`, `renv`, …) left out; at most 5000 unless `limit` |
 | `file_outputs` | `file` | `{file, cells, seq}` |
 | `clear_cell_outputs` | `file`, `cell_ids` | the number of runs cleared: the cells' finished runs leave `file_outputs` until they run again, and stay in `session_runs` |
@@ -2202,8 +2202,26 @@ phase ends at Read quality. The pinned pipeline is nf-core/chipseq
   `broad_peak/`, named `multiqc_report.html` or with the analysis's
   title in front.
 - **The Signal and Copy the Tracks** take a ChIP-seq analysis: a control's
-  track has `control`; `signal_changed` answers `ran: false` until Find
-  changed regions comes to ChIP-seq.
+  track has `control`. `signal_changed` and `signal_copy` answer `chip:
+  true` for it, so the tab says gained and lost (opened and closed for
+  ATAC-seq).
+- **The steps after Read quality** (phase 2) are Bulk ATAC-seq's on the
+  same hand-over, with Motifs only when the antibody is against a
+  transcription factor: `save_atac_reads` reshapes the steps when the
+  target changes. Their requests carry `chip: true` (`QuickSettings`,
+  `QuickDeSettings`, `QuickEnrichRegions`, `AtacNearbySettings`,
+  `AtacMotifSettings`; left out when false), and R says peaks, gained and
+  lost, usable reads and merged peaks in its sentences, figures and
+  methods; Motifs against the genome's table names its columns
+  `share_of_peaks`, `…_gained` and `…_lost`. A wide mark's Nearby genes
+  has `wide: true`: its table gains `genes_covered`, the genes each peak
+  covers in whole or in part, and its facts `covering`. The report's
+  methods paragraph on the peaks comes from the record: the method,
+  pipeline and commit, sharp or wide peaks (the p-value cut-off of 0.01
+  for a wide mark), each sample's control, the problem-region list, own
+  size, and Read quality's numbers for the samples. A Signal figure's
+  `settings.signal.tracks` mark a control with `control`: it is never in
+  its group's mean, drawn grey under it, and left out of the scale.
 
 ### Immunofluorescence images
 
@@ -3549,7 +3567,8 @@ the app edits files the same way locally and on a server.
   `quick_run` plot requests of Find changed regions (`guided_step:
   "changed"`): `plot: "signal_view"` (Save as Figure) and `plot:
   "signal_top"` (the step's own picture), `table` the comparison's results
-  table. `settings.signal` holds `tracks` (`[{group, sample?, path}]`,
+  table. `settings.signal` holds `tracks` (`[{group, sample?, path,
+  control?}]`,
   relative to the project until the daemon resolves them), `left_out`,
   and for a view `name` ("KLK3", or the place), `place: {chromosome,
   start, end, detail}` (0-based, end excluded, columns of `detail` bases

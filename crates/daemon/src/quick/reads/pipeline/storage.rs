@@ -154,7 +154,7 @@ pub(crate) fn note_user(list: &mut PipelineStorage, project: &Path, counting: bo
     let Ok(analysis) = crate::quick::guided::read(project) else {
         return;
     };
-    if analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq {
+    if analysis.kind.peaks() {
         note_gene_file_user(list, project, &analysis.name);
     }
     let work = super::work(project).ok();

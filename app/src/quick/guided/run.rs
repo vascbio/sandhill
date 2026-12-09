@@ -89,7 +89,7 @@ pub fn finished_notice(step: &str, took_ms: i64) -> String {
 fn incomplete_bulk_step(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
     if !matches!(
         analysis.kind,
-        GuidedKind::BulkAtacseq | GuidedKind::BulkRnaseq
+        GuidedKind::BulkAtacseq | GuidedKind::BulkRnaseq | GuidedKind::ChipCut
     ) {
         return;
     }
@@ -881,6 +881,7 @@ impl Workbench {
                     super::atac_steps::plot_settings(
                         &mut settings,
                         super::atac_steps::nearby_ran(analysis),
+                        analysis.kind,
                     );
                     [QuickPlot::Ma, QuickPlot::Volcano, QuickPlot::ResultsHeatmap]
                 } else {
@@ -1099,6 +1100,7 @@ impl Workbench {
                 settings.regions = Some(sandhill_proto::QuickEnrichRegions {
                     place: super::atac_steps::PLACE.into(),
                     promoters_only,
+                    chip: analysis.kind == GuidedKind::ChipCut,
                 });
             }
             Ok(request)

@@ -836,8 +836,10 @@ sandhill_quick <- local({
                  if (!is.null(model$combined)) paste0(model$combined$name, " combined ", model$combined$first, " and ", model$combined$second, "."),
                  if (isTRUE(s$shrink) && s$method == "deseq2") "Displayed log2 fold changes were shrunk with apeglm.",
                  if (identical(fitted$size_factors, "poscounts")) "DESeq2 estimated size factors from positive counts.",
-                 if (isTRUE(fitted$libraries)) "Counts were normalised by each sample's usable fragments, the whole library (DiffBind's default).",
-                 if (identical(s$normalise, "regions")) "Counts were normalised by the counts in the consensus regions (Reads in regions).",
+                 if (isTRUE(fitted$libraries)) paste0("Counts were normalised by each sample's ", region_words(s$chip)$unit,
+                                                      ", the whole library (DiffBind's default)."),
+                 if (identical(s$normalise, "regions")) paste0("Counts were normalised by the counts in the ",
+                                                               region_words(s$chip)$consensus, " (Reads in regions)."),
                  if (isTRUE(s$quality_weights) && s$method == "limma") "Voom estimated sample quality weights.",
                  if (omnibus) "P-values test the full design against the reduced design; fold changes show the selected comparison.",
                  counted_as_changed(s))
@@ -1135,10 +1137,27 @@ sandhill_quick <- local({
   }
 
   # The cutoffs a gene or region passed to count as changed, for the methods.
+  # The words for a peaks Guide's regions and their changes, as Rust's
+  # RegionWords: ATAC-seq's open regions that opened or closed, ChIP-seq's
+  # peaks gained or lost (docs/design/chip-cut-plan.md, section 10).
+  region_words <- function(chip) {
+    if (isTRUE(chip)) {
+      list(up = "gained", down = "lost", Up = "Gained", Down = "Lost", region = "peak", regions = "peaks",
+           Regions = "Peaks", open = "peaks", Open = "Peaks", more = "More signal in",
+           consensus = "merged peaks", each_consensus = "merged peak", unit = "usable reads",
+           Unit = "Usable reads", pieces = "reads")
+    } else {
+      list(up = "opened", down = "closed", Up = "Opened", Down = "Closed", region = "region", regions = "regions",
+           Regions = "Regions", open = "open regions", Open = "Open regions", more = "More open in",
+           consensus = "consensus regions", each_consensus = "consensus region", unit = "usable fragments",
+           Unit = "Usable fragments", pieces = "fragments")
+    }
+  }
+
   counted_as_changed <- function(s) {
     cut <- s$cutoffs
     if (is.null(cut$padj)) return(NULL)
-    things <- if (!is.null(s$library_sizes) || identical(s$normalise, "regions")) "Regions" else "Genes"
+    things <- if (!is.null(s$library_sizes) || identical(s$normalise, "regions")) region_words(s$chip)$Regions else "Genes"
     fold <- if (!is.null(cut$lfc) && is.finite(cut$lfc) && cut$lfc > 0) {
       paste0(" and |log2 fold change| above ", format(cut$lfc))
     } else ""
@@ -1232,7 +1251,8 @@ sandhill_quick <- local({
       top_up <- best(up, shown)
       top_down <- best(down, shown)
       changed <- c(top_up, top_down)
-      title <- if (isTRUE(s$regions)) "Most significant changed regions" else "Most significant changed genes"
+      title <- if (isTRUE(s$regions)) paste("Most significant changed", region_words(s$chip)$regions) else
+        "Most significant changed genes"
       if (!is.null(s$comparison)) {
         title <- paste(title, paste(s$comparison$higher, "vs", s$comparison$lower), sep = "\n")
       }
@@ -1275,11 +1295,11 @@ sandhill_quick <- local({
     regions <- isTRUE(s$regions)
     if (is.null(comparison)) {
       fc_label <- "log2 fold change"
-      change_labels <- if (regions) c("Opened", "Closed", "Not changed") else
+      change_labels <- if (regions) c(region_words(s$chip)$Up, region_words(s$chip)$Down, "Not changed") else
         c("Positive fold change", "Negative fold change", "Not changed")
     } else {
       fc_label <- paste0("log2 fold change (", comparison$higher, " vs ", comparison$lower, ")")
-      more <- if (regions) "More open in" else "Higher in"
+      more <- if (regions) region_words(s$chip)$more else "Higher in"
       change_labels <- c(paste(more, comparison$higher), paste(more, comparison$lower), "Not changed")
     }
     keys <- c("up", "down", "unchanged")
@@ -1638,8 +1658,9 @@ sandhill_quick <- local({
       p <- ggplot2::ggplot(d, ggplot2::aes(x = sample)) +
         ggplot2::geom_col(ggplot2::aes(y = millions, fill = group), alpha = 0.35) +
         ggplot2::geom_col(ggplot2::aes(y = counted, fill = group)) +
-        ggplot2::labs(x = NULL, y = "Usable fragments (millions)",
-                      caption = "Darker: the fragments counted in the consensus regions")
+        ggplot2::labs(x = NULL, y = paste0(region_words(s$chip)$Unit, " (millions)"),
+                      caption = paste("Darker: the", region_words(s$chip)$pieces, "counted in the",
+                                      region_words(s$chip)$consensus))
       p <- if (is.null(group)) p + ggplot2::scale_fill_manual(values = c(all = change_palette(s)[["down"]]), guide = "none") else
         p + plot_scale("fill", groups = group, name = plot_group_name(s$group_name), s = s)
       size <- function(i) list(sample = names(full)[i], millions = unname(full[i]),
@@ -1873,7 +1894,7 @@ sandhill_quick <- local({
     totals <- colSums(x)
     if (any(totals == 0)) fail("Each sample needs at least one count above zero.")
     libraries_given <- given_libraries(s, samples)
-    unit <- if (is.null(libraries_given)) "reads" else "usable fragments"
+    unit <- if (is.null(libraries_given)) "reads" else region_words(s$chip)$unit
     millions <- unname(if (is.null(libraries_given)) totals else libraries_given) / 1e6
     reads <- function(m) if (m >= 0.1) sprintf("%.1f", m) else format(signif(m, 2L), scientific = FALSE)
     middle <- stats::median(millions)
@@ -1901,9 +1922,11 @@ sandhill_quick <- local({
     for (text in warnings) add("warning", text)
     if (!is.null(warnings) && !length(warnings)) add("pass", "Each sample is most like its own group.")
     libraries <- Map(function(sample, m) list(sample = sample, millions = m), samples, millions, USE.NAMES = FALSE)
-    feature <- if (is.null(libraries_given)) "genes" else "regions"
+    feature <- if (is.null(libraries_given)) "genes" else region_words(s$chip)$regions
     methods <- paste0(if (is.null(libraries_given)) "Library sizes are the sums of each sample's raw counts. " else
-                        "Library sizes are each sample's usable fragments after nf-core's filters; the part counted in the consensus regions is drawn inside each bar. ",
+                        paste0("Library sizes are each sample's ", region_words(s$chip)$unit,
+                               " after nf-core's filters; the part counted in the ", region_words(s$chip)$consensus,
+                               " is drawn inside each bar. "),
                       "The count distribution shows log2(raw count + 1) across ", feature, " for each sample. Samples were compared by the ",
                       "Pearson correlation of log2 counts per million (+1) over the ", length(top),
                       " most variable ", feature, ".")
@@ -2217,6 +2240,7 @@ sandhill_quick <- local({
     }
     # Its plots say “More open in” for an ATAC-seq study's regions.
     if (regions) attr(res, "regions") <- TRUE
+    if (regions) attr(res, "chip") <- isTRUE(s$regions$chip)
     assign(s$object, res, envir = .GlobalEnv)
     tryCatch(saveRDS(res, file.path(s$directory, paste0(s$object, ".rds"))),
              error = function(e) fail("Could not save the enrichment result to the results folder."))
@@ -2253,8 +2277,9 @@ sandhill_quick <- local({
                   if (isTRUE(saved$downloaded)) version(if (info$geneset == "TRANSFAC") "msigdbr" else "geneset"))
     left_out <- if (no_symbol) {
       if (regions) {
-        if (no_symbol == 1L) "One region without a gene symbol was left out." else
-          paste(count(no_symbol), "regions without a gene symbol were left out.")
+        w <- region_words(s$regions$chip)
+        if (no_symbol == 1L) paste("One", w$region, "without a gene symbol was left out.") else
+          paste(count(no_symbol), w$regions, "without a gene symbol were left out.")
       } else if (no_symbol == 1L) "One gene without a gene symbol was left out." else
         paste(genes(no_symbol), "without a gene symbol were left out.")
     }
@@ -2276,10 +2301,13 @@ sandhill_quick <- local({
     adjusted <- if (method == "gost") "a g:SCS adjusted p" else "a Benjamini-Hochberg adjusted p"
     methods <- paste(c(
       if (regions) paste0("Over-representation analysis with ", tool, ", run through PubOmixR's runEnrichment: the ",
-             genes(up_genes), " nearest to opened regions and the ", genes(down_genes), " nearest to closed regions ",
+             genes(up_genes), " nearest to ", region_words(s$regions$chip)$up, " ", region_words(s$regions$chip)$regions,
+             " and the ", genes(down_genes), " nearest to ", region_words(s$regions$chip)$down, " ",
+             region_words(s$regions$chip)$regions, " ",
              "(adjusted p below ", p_cutoff, " and |log2 fold change| above ", lfc,
-             if (isTRUE(s$regions$promoters_only)) ", regions at promoters only" else "",
-             ") were tested apart against the ", genes(length(universe)), " nearest to a tested region (the background), for ",
+             if (isTRUE(s$regions$promoters_only)) paste0(", ", region_words(s$regions$chip)$regions, " at promoters only") else "",
+             ") were tested apart against the ", genes(length(universe)), " nearest to a tested ",
+             region_words(s$regions$chip)$region, " (the background), for ",
              what, where, ".") else
       paste0("Over-representation analysis with ", tool, ", run through PubOmixR's runEnrichment: the ",
              genes(up_genes), " higher and the ", genes(down_genes), " lower (adjusted p below ", p_cutoff,
@@ -2369,7 +2397,8 @@ sandhill_quick <- local({
       if (!facts$up && !facts$down) skip_figure("Pathway figure skipped because no terms passed the cutoff.")
       p <- if (plot == "enrichment_dot") {
         titles <- if (is.null(comparison)) c("Positive fold change", "Negative fold change") else
-          paste(if (isTRUE(attr(res, "regions"))) "More open in" else "Higher in", c(comparison$higher, comparison$lower))
+          paste(if (isTRUE(attr(res, "regions"))) region_words(attr(res, "chip"))$more else "Higher in",
+                c(comparison$higher, comparison$lower))
         own <- figure_text(s, "panel_titles")
         if (length(own) >= 2L) titles <- own[1:2]
         panels <- do.call(PubOmixR::vizEnrichment,
@@ -4294,13 +4323,15 @@ sandhill_quick <- local({
 
   atac_nearby <- function(request, render) {
     s <- request$settings
+    w <- region_words(s$chip)
     saved <- file.path(s$directory, "regions_nearby.csv")
     if (isTRUE(request$report) && file.exists(saved)) {
       out <- utils::read.csv(saved, stringsAsFactors = FALSE, check.names = FALSE)
       assign(s$output, out, envir = .GlobalEnv)
       return(list(table = describe_table(s$output, out), facts = list(regions = nrow(out))))
     }
-    need_packages(c("ChIPseeker", "txdbmaker", "rtracklayer", "AnnotationDbi", "GenomicRanges", "ggplot2"))
+    need_packages(c("ChIPseeker", "txdbmaker", "rtracklayer", "AnnotationDbi", "GenomicRanges", "ggplot2",
+                    if (isTRUE(s$wide)) "GenomicFeatures"))
     bed <- atac_regions(s$regions)
     promoter <- if (is.null(s$promoter)) 3000 else as.numeric(s$promoter)
     if (!is.finite(promoter) || promoter <= 0) fail("Choose a promoter distance above zero.")
@@ -4322,6 +4353,20 @@ sandhill_quick <- local({
     out <- data.frame(region_id = bed$id, stringsAsFactors = FALSE)
     out <- merge(out, found, by = "region_id", all.x = TRUE, sort = FALSE)
     out <- out[match(bed$id, out$region_id), , drop = FALSE]
+    # A wide mark's peak covers whole genes: the genes it overlaps, by name.
+    covering <- NULL
+    if (isTRUE(s$wide)) {
+      body <- suppressMessages(GenomicFeatures::genes(txdb))
+      hits <- GenomicRanges::findOverlaps(gr, body, ignore.strand = TRUE)
+      ids <- names(body)[S4Vectors::subjectHits(hits)]
+      names_of <- names_tab$gene_name[match(ids, names_tab$gene_id)]
+      names_of[is.na(names_of) | !nzchar(names_of)] <- ids[is.na(names_of) | !nzchar(names_of)]
+      covered <- tapply(names_of, S4Vectors::queryHits(hits), function(x) paste(unique(x), collapse = ";"))
+      genes_covered <- rep("", length(gr))
+      genes_covered[as.integer(names(covered))] <- unname(covered)
+      out$genes_covered <- genes_covered[match(out$region_id, bed$id)]
+      covering <- sum(nzchar(out$genes_covered))
+    }
     if (!dir.exists(s$directory)) dir.create(s$directory, recursive = TRUE)
     file <- file.path(s$directory, "regions_nearby.csv")
     tryCatch(utils::write.csv(out, file, row.names = FALSE, na = ""),
@@ -4335,8 +4380,8 @@ sandhill_quick <- local({
     places$place <- factor(places$place, levels = rev(unique(c(unname(atac_places), places$place))))
     p <- ggplot2::ggplot(places, ggplot2::aes(x = share, y = place)) +
       ggplot2::geom_col(fill = change_palette()[["down"]], width = 0.7) +
-      ggplot2::labs(x = "Share of regions (%)", y = NULL, title = "Where the regions fall")
-    render(p + plot_theme(), stem = "places", label = "Where the regions fall")
+      ggplot2::labs(x = paste0("Share of ", w$regions, " (%)"), y = NULL, title = paste("Where the", w$regions, "fall"))
+    render(p + plot_theme(), stem = "places", label = paste("Where the", w$regions, "fall"))
     distance <- out$distance_to_start[!is.na(out$distance_to_start)]
     breaks <- c(0, 1000, 3000, 10000, 100000, Inf)
     labels <- c("0–1 kb", "1–3 kb", "3–10 kb", "10–100 kb", "> 100 kb")
@@ -4350,22 +4395,27 @@ sandhill_quick <- local({
       ggplot2::geom_vline(xintercept = 0) +
       ggplot2::scale_x_continuous(labels = function(v) abs(v)) +
       ggplot2::scale_fill_manual(values = c(upstream = "grey40", downstream = "grey70"), name = NULL) +
-      ggplot2::labs(x = "Share of regions (%), by distance from the gene start", y = NULL,
+      ggplot2::labs(x = paste0("Share of ", w$regions, " (%), by distance from the gene start"), y = NULL,
                     title = "Distance to the nearest gene start")
     render(q + plot_theme(), stem = "distance", label = "Distance to the nearest gene start")
 
     genes <- length(unique(stats::na.omit(out$nearest_gene_id)))
     at_promoters <- mean(out$place == "Promoter", na.rm = TRUE)
     versions <- c(paste("ChIPseeker", utils::packageVersion("ChIPseeker")), paste("txdbmaker", utils::packageVersion("txdbmaker")))
-    methods <- paste0("Each consensus region's nearest gene, its distance from that gene's start and where it falls came from ",
+    methods <- paste0("Each ", w$each_consensus, "'s nearest gene, its distance from that gene's start and where it falls came from ",
                       "ChIPseeker's annotatePeak, with promoters within ", atac_number(promoter), " bases of a gene start, ",
-                      "on a gene table made from the analysis's GENCODE annotation by txdbmaker. R ", getRversion(), "; ",
+                      "on a gene table made from the analysis's GENCODE annotation by txdbmaker",
+                      if (!is.null(covering)) "; the genes each wide peak covers in whole or in part were found with GenomicRanges' findOverlaps on the same table's genes",
+                      ". R ", getRversion(), "; ",
                       paste(versions, collapse = ", "), ".")
-    sentence <- paste0(atac_number(nrow(out)), " regions near ", atac_number(genes), " genes; ",
-                       round(100 * at_promoters), "% at promoters.")
+    sentence <- paste0(atac_number(nrow(out)), " ", w$regions, " near ", atac_number(genes), " genes; ",
+                       round(100 * at_promoters), "% at promoters",
+                       if (!is.null(covering)) paste0("; ", atac_number(covering), " cover all or part of a gene"),
+                       ".")
     list(sentence = sentence,
          table = describe_table(s$output, out),
          facts = list(regions = nrow(out), genes = genes, promoters = round(100 * at_promoters, 1),
+                      covering = covering,
                       places = I(Map(function(place, share) list(place = place, share = share),
                                      as.character(places$place), places$share, USE.NAMES = FALSE)),
                       gene_table_built = gene_table$built, methods = methods))
@@ -4614,6 +4664,11 @@ sandhill_quick <- local({
         out[[paste0("adjusted_p_", colnames(groups)[j])]] <- signif(10^(-g$p), 4)
       }
     }
+    # ChIP-seq's table says peaks, gained and lost.
+    if (isTRUE(s$chip)) {
+      names(out) <- sub("_opened$", "_gained", sub("_closed$", "_lost",
+                        sub("^share_of_open_regions$", "share_of_peaks", names(out))))
+    }
     order_by <- order(-main_numbers$p, -main_numbers$log2)
     out <- out[order_by, , drop = FALSE]
     p_sorted <- main_numbers$p[order_by]
@@ -4661,18 +4716,19 @@ sandhill_quick <- local({
     top <- utils::head(short[!duplicated(key)], 3L)
     said <- if (length(top) <= 1L) paste(top, collapse = "") else
       paste(paste(utils::head(top, -1L), collapse = ", "), "and", utils::tail(top, 1L))
-    line <- if (length(top)) paste0("Across all open regions: ", said, " motifs stand out against the genome") else
-      "Across all open regions: no motif stands out against the genome"
-    group_words <- c(opened = "opened", unchanged = "unchanged", closed = "closed")
+    w <- region_words(s$chip)
+    line <- if (length(top)) paste0("Across all ", w$open, ": ", said, " motifs stand out against the genome") else
+      paste0("Across all ", w$open, ": no motif stands out against the genome")
+    group_words <- c(opened = w$up, unchanged = "unchanged", closed = w$down)
     methods <- paste0(
       "Against the genome, monaLisa's genome background (calcBinnedMotifEnrR with background \"genome\"): ",
       atac_number(length(picked)), " of the ", atac_number(length(usable)),
-      " consensus regions on the chromosomes, picked at random (seed ", seed, "), each read as the ", 2L * half,
+      " ", w$consensus, " on the chromosomes, picked at random (seed ", seed, "), each read as the ", 2L * half,
       " bases around its summit, against random stretches of the same length from the chromosomes outside the ",
-      "open regions, two drawn for each region and one of each two kept to match the regions' GC content, ",
+      w$open, ", two drawn for each ", w$region, " and one of each two kept to match the ", w$regions, "' GC content, ",
       "then weighted by GC; ",
       if (length(per_group)) paste0("the ", paste(group_words[names(per_group)], collapse = ", "),
-                                    " regions, at most 5,000 of each, the same way; "),
+                                    " ", w$regions, ", at most 5,000 of each, the same way; "),
       "p-values adjusted by Benjamini and Hochberg. Motifs at least 0.75 alike (monaLisa's motifSimilarity) share ",
       "a row of the figure.")
     list(table = describe_table(name, out), line = line, methods = methods,
@@ -4684,15 +4740,18 @@ sandhill_quick <- local({
   # table's figure rows, its strongest motif's share of open regions
   # against its share of the genome, and how many times more common.
   motifs_genome_figure <- function(tab, regions, total, render, s, stem) {
+    # ChIP-seq's table has its peaks' share, also when the report draws it.
+    w <- region_words(isTRUE(s$chip) || !is.null(tab$share_of_peaks))
+    share <- if (!is.null(tab$share_of_peaks)) "share_of_peaks" else "share_of_open_regions"
     tab <- tab[!is.na(tab$figure_order) & nzchar(tab$figure_row), , drop = FALSE]
     if (!nrow(tab)) return(invisible(NULL))
     tab <- tab[order(tab$figure_order), , drop = FALSE]
     tab <- tab[!duplicated(tab$figure_order), , drop = FALSE]
     rows <- factor(tab$figure_row, levels = rev(tab$figure_row))
     long <- rbind(data.frame(row = rows, where = "Random genome, same GC", share = 100 * tab$share_of_genome),
-                  data.frame(row = rows, where = "Open regions", share = 100 * tab$share_of_open_regions))
-    long$where <- factor(long$where, levels = c("Random genome, same GC", "Open regions"))
-    ends <- data.frame(row = rows, from = 100 * tab$share_of_genome, to = 100 * tab$share_of_open_regions,
+                  data.frame(row = rows, where = w$Open, share = 100 * tab[[share]]))
+    long$where <- factor(long$where, levels = c("Random genome, same GC", w$Open))
+    ends <- data.frame(row = rows, from = 100 * tab$share_of_genome, to = 100 * tab[[share]],
                        fold = sprintf("%.1f×", tab$times_more_common))
     theme <- plot_theme(legend = "bottom", s = s)
     size <- ggplot2::calc_element("axis.text.x", theme)$size
@@ -4702,13 +4761,14 @@ sandhill_quick <- local({
       ggplot2::geom_point(data = long, ggplot2::aes(x = share, y = row, colour = where), size = 3) +
       ggplot2::geom_text(data = ends, ggplot2::aes(x = pmax(from, to), y = row, label = fold), hjust = -0.4,
                          size = 0.85 * size / ggplot2::.pt) +
-      ggplot2::scale_colour_manual(values = c("Random genome, same GC" = "grey65", "Open regions" = "grey10"),
+      ggplot2::scale_colour_manual(values = stats::setNames(c("grey65", "grey10"), c("Random genome, same GC", w$Open)),
                                    name = NULL) +
       ggplot2::scale_x_continuous(limits = c(0, NA), expand = ggplot2::expansion(mult = c(0, 0.12)),
                                   labels = function(v) paste0(v, "%")) +
-      ggplot2::labs(x = "Regions with the motif", y = NULL, title = "Motifs in all open regions, against the genome",
-                    subtitle = paste(atac_number(regions), "of", atac_number(total),
-                                     "open regions, against random stretches of the genome with the same GC"),
+      ggplot2::labs(x = paste(w$Regions, "with the motif"), y = NULL,
+                    title = paste0("Motifs in all ", w$open, ", against the genome"),
+                    subtitle = paste0(atac_number(regions), " of ", atac_number(total), " ", w$open,
+                                      ", against random stretches of the genome with the same GC"),
                     caption = "A row: motifs that are nearly the same DNA word. ×: how many times more common than in the genome.") +
       theme +
       ggplot2::theme(plot.title.position = "plot", plot.caption.position = "plot",
@@ -4845,8 +4905,11 @@ sandhill_quick <- local({
     opened <- top(if (levels(bins)[last] %in% opened_levels) last else NA)
     closed <- top(if (levels(bins)[1L] %in% closed_levels) 1L else NA)
     any_bin <- sum(apply(enriched, 1L, any))
-    lines <- c(if (length(opened)) paste0("Most opened: ", listed_names(opened), " motifs") else "No motif stands out in the most opened bin",
-               if (length(closed)) paste0("Most closed: ", listed_names(closed), " motifs") else "No motif stands out in the most closed bin")
+    w <- region_words(s$chip)
+    lines <- c(if (length(opened)) paste0("Most ", w$up, ": ", listed_names(opened), " motifs") else
+                 paste("No motif stands out in the most", w$up, "bin"),
+               if (length(closed)) paste0("Most ", w$down, ": ", listed_names(closed), " motifs") else
+                 paste("No motif stands out in the most", w$down, "bin"))
     sentence <- paste(lines, collapse = "\n")
 
     # The heatmap: motifs enriched in any bin, the most significant first.
@@ -4860,7 +4923,7 @@ sandhill_quick <- local({
     bp_plot <- ggplot2::ggplot(d, ggplot2::aes(x = fc, fill = bin)) + ggplot2::geom_histogram(bins = 60L) +
       ggplot2::scale_fill_manual(values = grDevices::colorRampPalette(c("#2166ac", "#92c5de", "#f4a582", "#b2182b"))(length(binned$labels)),
                                  name = "Bin") +
-      ggplot2::labs(x = "log2 fold change", y = "Changed regions", title = "The bins")
+      ggplot2::labs(x = "log2 fold change", y = paste("Changed", w$regions), title = "The bins")
     render(bp_plot + plot_theme(), stem = paste0("bins-", s$output), label = "The bins")
 
     # Each consensus region's group, then the motifs against the genome.
@@ -4881,9 +4944,10 @@ sandhill_quick <- local({
     versions <- vapply(c("monaLisa", "TFBSTools", "Biostrings"), function(p) paste(p, utils::packageVersion(p)), character(1))
     methods <- paste0("Motifs were tested with monaLisa's calcBinnedMotifEnrR, which follows HOMER's findMotifsGenome.pl, on ",
                       source, ", each bin against the others with GC correction. The ", atac_number(nrow(chosen)),
-                      " changed regions were split by log2 fold change into five bins, the closed and opened regions apart, ",
-                      "with the unchanged regions as a reference bin between them, ",
-                      "and at most ", atac_number(per_bin), " regions were picked from each bin (seed ",
+                      " changed ", w$regions, " were split by log2 fold change into five bins, the ", w$down, " and ",
+                      w$up, " ", w$regions, " apart, ",
+                      "with the unchanged ", w$regions, " as a reference bin between them, ",
+                      "and at most ", atac_number(per_bin), " ", w$regions, " were picked from each bin (seed ",
                       if (is.null(s$seed)) 1L else as.integer(s$seed), "); each was read as the ", 2L * half,
                       " bases around its summit. ", if (!is.null(against)) paste0(against$methods, " "),
                       "R ", getRversion(), "; ", paste(versions, collapse = ", "), ".")
@@ -4934,7 +4998,11 @@ sandhill_quick <- local({
   }
 
   # The rows drawn, as the tab makes them; with `every`, each sample's
-  # under its group, those left out in Read quality faint.
+  # under its group, those left out in Read quality faint. ChIP-seq's
+  # controls are never in a group's mean: grey under their group, together,
+  # or one by one with `every` (docs/design/chip-cut-plan.md, section 11).
+  signal_control_grey <- "#8c8c8c"
+
   signal_rows <- function(sig, s, every) {
     tracks <- sig$tracks
     if (!length(tracks)) skip_figure("The run kept no signal tracks, so there is no signal to draw.")
@@ -4942,6 +5010,7 @@ sandhill_quick <- local({
     group <- vapply(tracks, text, character(1), "group")
     sample <- vapply(tracks, text, character(1), "sample")
     path <- vapply(tracks, text, character(1), "path")
+    control <- vapply(tracks, text, character(1), "control")
     left <- as.character(unlist(sig$left_out))
     levels <- as.character(unlist(s$group_levels))
     groups <- c(levels[levels %in% group], setdiff(unique(group), levels))
@@ -4950,8 +5019,9 @@ sandhill_quick <- local({
     rows <- list()
     for (at in seq_along(groups)) {
       g <- groups[at]
-      own <- which(group == g & is.na(sample))
-      samples <- which(group == g & !is.na(sample))
+      own <- which(group == g & is.na(sample) & is.na(control))
+      samples <- which(group == g & !is.na(sample) & is.na(control))
+      controls <- which(group == g & !is.na(control))
       kept <- samples[!sample[samples] %in% left]
       paths <- if (length(own)) path[own[1L]] else path[kept]
       if (length(paths)) {
@@ -4962,6 +5032,19 @@ sandhill_quick <- local({
         for (i in samples) {
           rows[[length(rows) + 1L]] <- list(name = sample[i], group = g, paths = path[i], colour = colours[at],
                                             group_row = FALSE, faint = sample[i] %in% left)
+        }
+      }
+      if (length(controls)) {
+        word <- if (identical(control[controls[1L]], "igg")) "IgG" else "input"
+        rows[[length(rows) + 1L]] <- list(name = paste(g, word), group = g, paths = path[controls],
+                                          colour = signal_control_grey, group_row = TRUE, faint = FALSE,
+                                          control = TRUE)
+        if (every) {
+          for (i in controls) {
+            rows[[length(rows) + 1L]] <- list(name = sample[i], group = g, paths = path[i],
+                                              colour = signal_control_grey, group_row = FALSE, faint = FALSE,
+                                              control = TRUE)
+          }
         }
       }
     }
@@ -5176,7 +5259,8 @@ sandhill_quick <- local({
     edges <- signal_edges(start, end, detail, length)
     read <- new.env(parent = emptyenv())
     means <- signal_row_means(rows, chromosome, edges, read)
-    shown <- !vapply(rows, `[[`, logical(1), "faint")
+    # The scale is fitted to the samples, as the tab's: not to the controls.
+    shown <- !vapply(rows, `[[`, logical(1), "faint") & !vapply(rows, function(r) isTRUE(r$control), logical(1))
     highest <- suppressWarnings(max(unlist(means[shown]), na.rm = TRUE))
     if (!is.finite(highest)) highest <- 0
     limit <- figure_number(s, "scale_limit")
@@ -5206,7 +5290,7 @@ sandhill_quick <- local({
       d <- data.frame(xmin = edges$from, xmax = edges$to, value = v)
       d <- d[is.finite(d$value) & d$value > 0, , drop = FALSE]
       d$ymax <- pmin(d$value, top)
-      colour <- if (row$group_row) row$colour else signal_lighter(row$colour)
+      colour <- if (row$group_row || isTRUE(row$control)) row$colour else signal_lighter(row$colour)
       name <- if (row$faint) paste(row$name, "(left out)") else row$name
       p <- ggplot2::ggplot(d) +
         ggplot2::geom_rect(ggplot2::aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = ymax), fill = colour, colour = NA,
@@ -5218,7 +5302,7 @@ sandhill_quick <- local({
         theme + inner + ggplot2::theme(axis.title.y = blank)
       if (k == 1L) p <- p + ggplot2::labs(title = title, subtitle = subtitle)
       plots[[k]] <- p
-      heights <- c(heights, if (row$group_row) 1 else 0.55)
+      heights <- c(heights, if (row$group_row && !isTRUE(row$control)) 1 else 0.55)
     }
     track_rows <- seq_along(rows)
 
@@ -5228,7 +5312,7 @@ sandhill_quick <- local({
     here <- changed[changed$chromosome == chromosome & changed$end > start & changed$start < end, , drop = FALSE]
     palette <- change_palette(s)
     higher <- if (!is.null(s$comparison$higher)) as.character(signal_value(s$comparison$higher)) else "the first group"
-    kinds <- c(paste("Opened with", higher), paste("Closed with", higher))
+    kinds <- c(paste(region_words(s$chip)$Up, "with", higher), paste(region_words(s$chip)$Down, "with", higher))
     if (nrow(here)) {
       here$xmin <- pmax(here$start, start)
       here$xmax <- pmax(pmin(here$end, end), here$xmin + width * 0.002)
@@ -5352,7 +5436,7 @@ sandhill_quick <- local({
     limit <- figure_number(s, "scale_limit")
     palette <- change_palette(s)
     higher <- if (!is.null(s$comparison$higher)) as.character(signal_value(s$comparison$higher)) else "the first group"
-    kinds <- c(paste("Opened with", higher), paste("Closed with", higher))
+    kinds <- c(paste(region_words(s$chip)$Up, "with", higher), paste(region_words(s$chip)$Down, "with", higher))
     lengths <- list()
     gap <- 0.2
     K <- length(rows)

@@ -168,6 +168,7 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
         },
     };
     let make = |method, name: &str| QuickDeSettings {
+        chip: false,
         method,
         design: design.clone(),
         reduced: None,

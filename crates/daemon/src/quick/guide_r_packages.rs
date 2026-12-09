@@ -3,9 +3,8 @@
 use std::collections::BTreeSet;
 
 use sandhill_proto::{
-    GuidedAnalysis, GuidedKind, GuidedStepId as Step, QuickDeBatch, QuickDeMethod,
-    QuickEnrichChoices, QuickEnrichMethod, QuickGeneSets, QuickProblem, QuickRequest,
-    ReadsOrganism,
+    GuidedAnalysis, GuidedStepId as Step, QuickDeBatch, QuickDeMethod, QuickEnrichChoices,
+    QuickEnrichMethod, QuickGeneSets, QuickProblem, QuickRequest, ReadsOrganism,
 };
 
 const QUALITY: &[(&str, &[&str])] = &[
@@ -21,7 +20,7 @@ pub(crate) fn remaining(
     request: &QuickRequest,
     enrichment: &QuickEnrichChoices,
 ) -> BTreeSet<&'static str> {
-    if analysis.kind != GuidedKind::BulkAtacseq {
+    if !analysis.kind.peaks() {
         return BTreeSet::new();
     }
     let mut packages = BTreeSet::new();

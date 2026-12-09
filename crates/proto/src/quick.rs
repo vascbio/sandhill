@@ -988,6 +988,10 @@ pub struct QuickSettings {
     /// ATAC-seq: the rows are regions, said as opened and closed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub regions: bool,
+    /// ChIP-seq: the regions are peaks, said gained and lost
+    /// (`RegionWords`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chip: bool,
     /// A Guide figure's options (`docs/design/figure-options-plan.md`);
     /// none: Sandhill's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1105,6 +1109,10 @@ pub struct QuickDeOutput {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QuickDeSettings {
     pub method: QuickDeMethod,
+    /// ChIP-seq: the regions are peaks, said gained and lost
+    /// (`RegionWords`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chip: bool,
     pub design: QuickDeDesign,
     /// A reduced formula selects an omnibus test instead of a single contrast test.
     #[serde(default, skip_serializing_if = "Option::is_none")]

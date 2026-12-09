@@ -136,7 +136,12 @@ pub fn file_words(file: &SignalCopyFile, copy: &SignalCopy, left_out: &[String])
             format!(
                 ", {} {}",
                 place::grouped(n),
-                if n == 1 { "region" } else { "regions" }
+                match (n == 1, copy.chip) {
+                    (true, false) => "region",
+                    (false, false) => "regions",
+                    (true, true) => "peak",
+                    (false, true) => "peaks",
+                }
             )
         })
         .unwrap_or_default()
@@ -148,6 +153,14 @@ pub fn file_words(file: &SignalCopyFile, copy: &SignalCopy, left_out: &[String])
             (None, Some(group)) => format!("{group}, its samples together"),
             (None, None) => file.name.clone(),
         },
+        // ChIP-seq's peaks, gained and lost in the first group.
+        SignalCopyKind::OpenRegions if copy.chip => format!("Peaks{}", regions(file.regions)),
+        SignalCopyKind::Opened if copy.chip => {
+            format!("Gained in {higher}{}", regions(file.regions))
+        }
+        SignalCopyKind::Closed if copy.chip => {
+            format!("Lost in {higher}{}", regions(file.regions))
+        }
         SignalCopyKind::OpenRegions => format!("Open regions{}", regions(file.regions)),
         SignalCopyKind::Opened => format!("Opened in {higher}{}", regions(file.regions)),
         SignalCopyKind::Closed => format!("Closed in {higher}{}", regions(file.regions)),
@@ -1078,6 +1091,7 @@ mod tests {
             higher: Some("K562".into()),
             lower: Some("GM12878".into()),
             genome: "GRCh38.p14".into(),
+            chip: false,
         };
         let track = |group: &str, sample: Option<&str>| SignalTrackInfo {
             path: String::new(),

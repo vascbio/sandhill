@@ -297,7 +297,7 @@ impl Workbench {
             };
             // RNA-seq's Read quality and the countings compared are drawn
             // at 150 dpi; the rest at 200.
-            let atac = analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq;
+            let atac = analysis.kind.peaks();
             let dpi = if options || reran || atac {
                 200.0
             } else {

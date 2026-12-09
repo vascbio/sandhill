@@ -243,6 +243,7 @@ fn settings(reduced: Option<&str>) -> QuickDeSettings {
         .map(|(at, sample)| (sample.clone(), if at < 3 { "WT" } else { "KO" }.to_owned()))
         .collect();
     QuickDeSettings {
+        chip: false,
         method: QuickDeMethod::Deseq2,
         design: QuickDeDesign {
             formula: "~ condition".into(),

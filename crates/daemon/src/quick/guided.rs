@@ -1074,7 +1074,7 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));
     analysis.report_file = Some(file.clone());
     let methods = (analysis.language == GuidedLanguage::Python
-        || analysis.kind == GuidedKind::BulkAtacseq
+        || analysis.kind.peaks()
         || analysis.kind == GuidedKind::Rtqpcr
         || analysis.kind == GuidedKind::WesternBlot)
         .then(|| report_methods(&analysis, &completed_steps(&analysis)).join("\n\n"))
@@ -1853,8 +1853,7 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
                 // ATAC-seq's paragraph on the peaks says what Find the
                 // peaks recorded, and more.
                 .filter(|step| {
-                    !(analysis.kind == GuidedKind::BulkAtacseq
-                        && step.id == GuidedStepId::FindPeaks)
+                    !(analysis.kind.peaks() && step.id == GuidedStepId::FindPeaks)
                         && step.id != GuidedStepId::Design
                 })
                 .filter_map(|step| step_method(analysis.kind, step)),
@@ -1868,20 +1867,23 @@ fn step_method(kind: GuidedKind, step: &GuidedStep) -> Option<String> {
     if text.is_empty() {
         return None;
     }
-    Some(
-        if kind == GuidedKind::BulkAtacseq && step.id == GuidedStepId::Pathways {
-            text.replace(
-                " genes without a gene symbol were left out.",
-                " regions without a gene symbol were left out.",
-            )
-            .replace(
-                " gene without a gene symbol were left out.",
-                " region without a gene symbol was left out.",
-            )
+    Some(if kind.peaks() && step.id == GuidedStepId::Pathways {
+        let (one, many) = if kind == GuidedKind::ChipCut {
+            ("peak", "peaks")
         } else {
-            text.to_owned()
-        },
-    )
+            ("region", "regions")
+        };
+        text.replace(
+            " genes without a gene symbol were left out.",
+            &format!(" {many} without a gene symbol were left out."),
+        )
+        .replace(
+            " gene without a gene symbol were left out.",
+            &format!(" {one} without a gene symbol was left out."),
+        )
+    } else {
+        text.to_owned()
+    })
 }
 
 fn cell_types(step: &GuidedStep) -> impl Iterator<Item = (&str, &[serde_json::Value])> {
@@ -2129,6 +2131,35 @@ fn step_chunks(
     chunks
 }
 
+/// ChIP-seq's: peaks, gained and lost (`docs/design/chip-cut-plan.md`,
+/// section 10).
+fn chip_explanation(id: GuidedStepId) -> Option<&'static str> {
+    Some(match id {
+        GuidedStepId::Samples => {
+            "This step reads the merged peak counts, one row per peak of the antibody, and says which group each sample belongs to. The groups were set with the reads, before the peaks were found; the controls have no counts, each sample's peaks having been found against its own. The first group is the reference, and fold changes say how much more or less signal a peak has in another group."
+        }
+        GuidedStepId::Quality => {
+            "Before looking for changed peaks, this step checks that the samples can be compared. The library sizes plot shows each sample's usable reads, the part counted in the merged peaks darker; a sample with far fewer reads than the others gives less reliable counts. The count distribution shows one box per sample for log2(raw count + 1) across its peaks. In the PCA plot samples with similar binding lie close together, and the correlation heatmap shows how alike each pair of samples is: samples of the same group should sit together, apart from the other groups."
+        }
+        GuidedStepId::NearbyGenes => {
+            "Each merged peak is given the gene whose start is nearest, its distance from that start, and where it falls: at a promoter (within 3 kb of a gene start), in a UTR, exon or intron, just downstream of a gene, or between genes. Where the peaks fall says what the protein does: a factor at enhancers sits mostly in introns and between genes. A peak's nearest gene is a guess at the gene it acts on, not proof."
+        }
+        GuidedStepId::Changed => {
+            "This step tests every merged peak for a difference in signal between the groups compared, and adjusts the p-values for testing many peaks at once. Counts are normalised by each sample's usable reads, DiffBind's default, with no spike-in. The MA plot comes first: most peaks should sit on the zero line, and a cloud lifted above or below it means the normalising doesn't suit the study. In the volcano plot each dot is a peak: further right it gained signal, further left it lost signal, higher up means stronger evidence; labels are the peaks' nearest genes."
+        }
+        GuidedStepId::Motifs => {
+            "Motifs are the short DNA words transcription factors bind. The changed peaks are split into bins by fold change, the lost peaks in two and the gained in three, and the 200 bases around each peak's summit are searched for JASPAR 2024's core vertebrate motifs. monaLisa's test, which follows HOMER's, asks which motifs are more common in a bin than in the other bins, correcting for GC content. In the heatmap a darker cell means a smaller adjusted p-value. The second figure asks another question: which motifs are more common in all peaks than in the rest of the genome, where the antibody's own protein, or its family, should come first. It reads 20,000 peaks against random stretches of the genome with the same GC content, two dots a row: the share of genome stretches with the motif (grey) and the share of peaks (black). Factors of one family bind nearly the same word, so a motif points to a family more than to one factor."
+        }
+        GuidedStepId::Pathways => {
+            "This step asks which groups of genes, such as Gene Ontology terms or pathways, stand out among the genes nearest to changed peaks. The genes nearest to gained peaks and those nearest to lost peaks are tested apart, against every gene nearest to a tested peak. In its dot plots each row is a term: further right means a larger share of the genes is in it, a bigger dot means more genes, and a stronger colour a smaller adjusted p-value. Genes with long stretches of DNA around them collect more peaks, which the background only partly corrects."
+        }
+        GuidedStepId::ReadQuality => {
+            "These measurements describe each sample's and each control's library by ENCODE's ChIP-seq standards: the usable reads left after nf-core's filters, the share that are not duplicates, the share of reads in the sample's peaks, and the strand cross-correlation's NSC and RSC, which say how much the reads pile up around the protein: a control's are low, as they should be. The fingerprint shows how far each sample's reads gather in a few places against its control's even spread."
+        }
+        _ => return None,
+    })
+}
+
 /// What each step is for and how to read its figures, in the report.
 pub(super) fn explanation(
     kind: GuidedKind,
@@ -2143,6 +2174,11 @@ pub(super) fn explanation(
     }
     if kind == GuidedKind::WesternBlot
         && let Some(text) = super::blots::report::explanation(id)
+    {
+        return text;
+    }
+    if kind == GuidedKind::ChipCut
+        && let Some(text) = chip_explanation(id)
     {
         return text;
     }
@@ -3499,6 +3535,7 @@ mod tests {
         let differential = QuickRequest::Differential {
             table: "counts".into(),
             settings: Box::new(QuickDeSettings {
+                chip: false,
                 method: QuickDeMethod::Deseq2,
                 design: QuickDeDesign {
                     formula: "~ group".into(),

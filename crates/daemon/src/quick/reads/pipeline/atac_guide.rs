@@ -173,6 +173,152 @@ pub(crate) fn keep_gene_table(paths: &GuidePaths, project: &Path) -> Result<()> 
     Ok(())
 }
 
+/// ChIP-seq's paragraph on finding the peaks (`docs/design/chip-cut-plan.md`,
+/// section 10's Report): the method, the pipeline and its commit, sharp or
+/// wide peaks (with ENCODE's looser cut-off for a wide mark, Q1110), each
+/// sample's control, the problem-region list, own size, and Read quality's
+/// numbers. The Guide steps after it add their own.
+pub(crate) fn chip_methods(
+    analysis: &sandhill_proto::GuidedAnalysis,
+    done: &[&sandhill_proto::GuidedStep],
+) -> Option<String> {
+    use sandhill_proto::GuidedStepId;
+    let peaks = done
+        .iter()
+        .find(|step| step.id == GuidedStepId::FindPeaks)?;
+    let pipeline = analysis.reads.as_ref()?.pipeline.as_deref()?;
+    let atac = pipeline.atac.as_ref()?;
+    let chip = analysis.chip()?;
+    let accession = |label: &str| {
+        atac.reference_files
+            .iter()
+            .find(|file| file.label == label)
+            .and_then(|file| Path::new(&file.path).file_name())
+            .map(|name| {
+                let name = name.to_string_lossy();
+                name.split('.').next().unwrap_or(&name).to_owned()
+            })
+    };
+    let container = pipeline
+        .container
+        .as_ref()
+        .map(|container| format!(" with {}", container.kind.name()))
+        .unwrap_or_default();
+    let reference = &pipeline.reference;
+    let antibody = if chip.antibody.is_empty() {
+        "the antibody".to_owned()
+    } else {
+        chip.antibody.clone()
+    };
+    let (shape, macs) = if chip.target.narrow() {
+        ("sharp peaks", "narrow peaks")
+    } else {
+        (
+            "wide peaks",
+            "broad peaks at a p-value cut-off of 0.01, as ENCODE's for wide marks",
+        )
+    };
+    let mut text = format!(
+        "{} peaks of {antibody} ({}) were found with {} {} at commit {} on Nextflow {}{container}, with nf-core's default settings and {shape}, leaving out deepTools' profile figures: reads were trimmed with Trim Galore, aligned with BWA {} to GENCODE {} ({}), duplicates were marked with Picard",
+        chip.method.label(),
+        chip.target.label().to_ascii_lowercase(),
+        pipeline.name,
+        pipeline.release,
+        pipeline.commit.get(..7).unwrap_or(&pipeline.commit),
+        pipeline.nextflow_version,
+        atac.bwa_version,
+        reference.release,
+        reference.genome,
+    );
+    text.push_str(&match accession("Problem regions") {
+        Some(list) => format!(", reads in the problem regions ({list}) were removed"),
+        None => ", no problem-region list was used".into(),
+    });
+    let controls: Vec<String> = atac
+        .samples
+        .iter()
+        .filter(|sample| !sample.assignment.is_control())
+        .filter_map(|sample| {
+            Some(format!(
+                "{} against {}",
+                sample.assignment.sample,
+                sample.assignment.control.as_deref()?
+            ))
+        })
+        .collect();
+    text.push_str(&format!(
+        ", and MACS3 found each sample's {macs} against its control ({}), with an effective genome size of {}. The samples' peaks were merged into {} peaks, counted with featureCounts in each sample; the controls were not counted. Samples were compared by their own size (usable reads), with no spike-in.",
+        controls.join("; "),
+        crate::quick::run::thousands(atac.macs_gsize),
+        crate::quick::run::thousands(atac.outputs.region_count as u64),
+    ));
+    let quality = done
+        .iter()
+        .find(|step| step.id == GuidedStepId::ReadQuality)
+        .and_then(|step| {
+            serde_json::from_value::<sandhill_proto::AtacQuality>(step.facts.clone()).ok()
+        });
+    text.push_str(
+        " Read quality was judged by ENCODE's ChIP-seq standards: usable reads, the share of not-duplicates, reads in peaks, and the strand cross-correlation's NSC and RSC from phantompeakqualtools",
+    );
+    if let Some(quality) = quality {
+        let samples: Vec<&sandhill_proto::AtacQualitySample> = quality
+            .samples
+            .iter()
+            .filter(|sample| sample.control.is_none())
+            .collect();
+        let range = |values: Vec<f64>, said: &dyn Fn(f64) -> String| {
+            let low = values.iter().copied().reduce(f64::min)?;
+            let high = values.iter().copied().reduce(f64::max)?;
+            Some(if said(low) == said(high) {
+                said(low)
+            } else {
+                format!("{} to {}", said(low), said(high))
+            })
+        };
+        let millions = |n: f64| format!("{:.1} million", n / 1e6);
+        let percent = |n: f64| format!("{:.1}%", n * 100.0);
+        let plain = |n: f64| format!("{n:.2}");
+        let mut said = Vec::new();
+        if let Some(r) = range(
+            samples
+                .iter()
+                .filter_map(|s| s.usable_fragments.map(|n| n as f64))
+                .collect(),
+            &millions,
+        ) {
+            said.push(format!("{r} usable reads"));
+        }
+        if let Some(r) = range(samples.iter().filter_map(|s| s.frip).collect(), &percent) {
+            said.push(format!("{r} of reads in peaks"));
+        }
+        if let Some(r) = range(samples.iter().filter_map(|s| s.nsc).collect(), &plain) {
+            said.push(format!("NSC {r}"));
+        }
+        if let Some(r) = range(samples.iter().filter_map(|s| s.rsc).collect(), &plain) {
+            said.push(format!("RSC {r}"));
+        }
+        if said.is_empty() {
+            text.push('.');
+        } else {
+            text.push_str(&format!("; the samples had {}.", said.join(", ")));
+        }
+    } else {
+        text.push('.');
+    }
+    for left in &peaks.left_out {
+        text.push_str(&format!(
+            " {} was left out: {}",
+            left.sample,
+            left.reason.trim()
+        ));
+        if !left.reason.trim_end().ends_with('.') {
+            text.push('.');
+        }
+    }
+    Some(text)
+}
+
 /// The report's paragraph on finding the peaks, from the record: the pinned
 /// pipeline and its settings, BWA, the reference and its two small files,
 /// the effective genome size, Read quality's marks and the samples left

@@ -158,25 +158,17 @@ pub(super) fn band(tab: &SignalTab) -> impl IntoElement + use<> {
 pub(super) fn list_area(wb: &Workbench, tab: &SignalTab) -> View {
     let p = palette();
     let listed = tab.inner().changes.listed;
-    // ChIP-seq's first phase has no Find changed regions yet (Juanjose,
-    // 2026-12-08, Q1012: built as drawn).
-    let chip = wb
-        .with_quick_untracked(|q| {
-            q.analysis
-                .as_ref()
-                .is_some_and(|a| a.kind == sandhill_proto::GuidedKind::ChipCut)
-        })
-        .unwrap_or(false);
+    let chip = words(wb).chip;
     let (wb, tab) = (wb.clone(), tab.clone());
     view()
         .flex_none()
         .test_id("signal-list-area")
         .child(dynamic(move || match listed.get() {
-            Listed::NotRun | Listed::Idle if chip => Some(note(
-                "Find changed regions comes to ChIP-seq in a later version of Sandhill. Then the peaks it finds gained and lost are listed here.",
+            Listed::Ready(_) => Some(list(&wb, &tab)),
+            Listed::NotRun if chip => Some(note(
+                "Find changed regions hasn’t run yet. When it has, the peaks it finds gained and lost are listed here.",
                 p.muted,
             )),
-            Listed::Ready(_) => Some(list(&wb, &tab)),
             Listed::NotRun => Some(note(
                 "Find changed regions hasn’t run yet. When it has, its regions are listed here.",
                 p.muted,
@@ -185,6 +177,14 @@ pub(super) fn list_area(wb: &Workbench, tab: &SignalTab) -> View {
             Listed::Reading => Some(note("Reading the changed regions…", p.muted)),
             Listed::Idle => None,
         }))
+}
+
+/// Opened and closed, or ChIP-seq's gained and lost, for the analysis in
+/// front.
+fn words(wb: &Workbench) -> sandhill_proto::RegionWords {
+    wb.with_quick_untracked(|q| q.analysis.as_ref().map(|a| a.kind.region_words()))
+        .flatten()
+        .unwrap_or_default()
 }
 
 fn note(said: &str, colour: AdaptiveColor) -> View {
@@ -271,6 +271,7 @@ fn header(wb: &Workbench, tab: &SignalTab) -> View {
         changes.picked,
         changes.listed,
     );
+    let w = words(wb);
     let shown = |label: &'static str, which: SignalChangeFilter, id: &'static str| {
         let (wb, tab) = (wb.clone(), tab.clone());
         view()
@@ -299,12 +300,12 @@ fn header(wb: &Workbench, tab: &SignalTab) -> View {
                 .flex_none()
                 .child(shown("All", SignalChangeFilter::All, "signal-list-all"))
                 .child(shown(
-                    "Opened",
+                    w.up_title(),
                     SignalChangeFilter::Opened,
                     "signal-list-opened",
                 ))
                 .child(shown(
-                    "Closed",
+                    w.down_title(),
                     SignalChangeFilter::Closed,
                     "signal-list-closed",
                 )),
@@ -399,12 +400,17 @@ fn columns() -> Vec<DataTableColumn> {
 }
 
 /// The rows kept, as the table's cells.
-fn cells(rows: &[SignalChange]) -> DataTableRows {
+fn cells(rows: &[SignalChange], w: sandhill_proto::RegionWords) -> DataTableRows {
     DataTableRows::new(rows.len())
         .texts(
             "change",
-            rows.iter()
-                .map(|r| if r.fold > 0.0 { "Opened" } else { "Closed" }),
+            rows.iter().map(|r| {
+                if r.fold > 0.0 {
+                    w.up_title()
+                } else {
+                    w.down_title()
+                }
+            }),
         )
         .texts("fold", rows.iter().map(|r| place::fold_said(r.fold)))
         .texts("padj", rows.iter().map(|r| place::padj_said(r.padj)))
@@ -450,6 +456,7 @@ fn table(wb: &Workbench, tab: &SignalTab) -> View {
     let (rows_wb, rows_tab) = (wb.clone(), tab.clone());
     let (pick_wb, pick_tab) = (wb.clone(), tab.clone());
     let colours_wb = wb.clone();
+    let w = words(wb);
     let grid_view = data_table()
         .component_ref(&grid)
         .test_id("signal-list")
@@ -459,7 +466,7 @@ fn table(wb: &Workbench, tab: &SignalTab) -> View {
             Listed::Ready(head) => Some(head.total),
             _ => Some(0),
         })
-        .data(move || block.with(|b| b.as_ref().map(|b| cells(&b.rows)).unwrap_or_default()))
+        .data(move || block.with(|b| b.as_ref().map(|b| cells(&b.rows, w)).unwrap_or_default()))
         .data_start(move || block.with(|b| b.as_ref().map_or(0, |b| b.offset)))
         .row_height(move || px(look::dense_row()))
         .font_family(|| Some(SharedString::from(look::UI_FONT)))
@@ -506,7 +513,7 @@ fn table(wb: &Workbench, tab: &SignalTab) -> View {
                 .gap(px(look::GAP_4));
             match cell.key.as_ref() {
                 "change" => {
-                    let opened = cell.text.as_ref() == "Opened";
+                    let opened = cell.text.as_ref() == w.up_title();
                     let (up, down) = change_colours(&colours_wb);
                     line.child(
                         text(if opened { "▲" } else { "▼" })

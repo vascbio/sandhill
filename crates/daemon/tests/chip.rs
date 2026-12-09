@@ -8,8 +8,8 @@ use std::path::Path;
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, ChipMethod, ChipSuggestion, ChipTarget, GuidedAnalysis, GuidedKind, PipelineRunState,
-    PipelineStage, ReadsFound, ReadsOrganism, ReadsSelection,
+    Call, ChipMethod, ChipSuggestion, ChipTarget, GuidedAnalysis, GuidedKind, GuidedStepId,
+    PipelineRunState, PipelineStage, ReadsFound, ReadsOrganism, ReadsSelection,
 };
 use serde_json::Value;
 use tokio::net::UnixListener;
@@ -137,6 +137,30 @@ async fn a_chipseq_analysis_is_made_with_its_controls_before_any_run() {
         })
         .await
         .unwrap();
+    // What the antibody is against sets the steps: a histone mark has no
+    // Motifs, and the step comes back with a transcription factor (Q981).
+    let has_motifs = |analysis: &GuidedAnalysis| {
+        analysis
+            .steps
+            .iter()
+            .any(|step| step.id == GuidedStepId::Motifs)
+    };
+    let mut mark = suggestion.choice.clone();
+    mark.target = ChipTarget::BroadMark;
+    let marked: GuidedAnalysis = client
+        .call(Call::SaveAtacReads {
+            project: project.clone(),
+            selection: selection.clone(),
+            assignments: assignments.clone(),
+            chip: Some(mark),
+        })
+        .await
+        .unwrap();
+    assert!(!has_motifs(&marked));
+    assert_eq!(
+        marked.steps.iter().map(|s| s.id).collect::<Vec<_>>(),
+        marked.step_order().to_vec()
+    );
     let analysis: GuidedAnalysis = client
         .call(Call::SaveAtacReads {
             project: project.clone(),
@@ -146,6 +170,7 @@ async fn a_chipseq_analysis_is_made_with_its_controls_before_any_run() {
         })
         .await
         .unwrap();
+    assert!(has_motifs(&analysis));
     assert_eq!(analysis.kind, GuidedKind::ChipCut);
     assert_eq!(analysis.chip(), Some(&suggestion.choice));
     let groups = analysis
