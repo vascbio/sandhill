@@ -591,22 +591,36 @@ pub(crate) fn footer(page: &Page, next: &Act) -> View {
     )
 }
 
+/// A row inside a table cell: one line, never wrapped.
+fn in_cell() -> View {
+    view().flex_row().items_center().min_w(px(0.0))
+}
+
 /// A cell's menu button: its value and a chevron, pressed for a menu.
 fn menu_cell(label: String, warn: bool, enabled: bool, open: impl Fn() + 'static) -> View {
     let p = gp();
     let colour = if warn { p.warn } else { p.text };
-    let button = row()
+    // One line in the cell: the name gives way, never the arrow.
+    let button = in_cell()
+        .max_w(relative(1.0))
         .gap(px(look::GAP_2))
         .px(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(if warn { p.warn } else { p.line })
-        .child(cell_text(label).number_of_lines(1).text_color(colour))
-        .child(crate::icons::icon(
+        .child(
+            cell_text(label)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .min_w(px(0.0))
+                .flex_shrink(1.0)
+                .text_color(colour),
+        )
+        .child(view().flex_none().child(crate::icons::icon(
             "chevron.down",
             look::icon_small,
             p.muted,
-        ));
+        )));
     if enabled {
         button.on_press(open)
     } else {
@@ -621,11 +635,11 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
     let h = look::dense_row();
     let (use_w, sample_w, group_w, replicate_w, antibody_w, control_w, reads_w, size_w, menu_w) = (
         h * 2.7,
-        h * 6.0,
+        h * 7.4,
         h * 4.0,
         h * 3.3,
         h * 4.6,
-        h * 5.8,
+        h * 7.0,
         h * 3.0,
         h * 2.8,
         h * 1.3,
@@ -651,7 +665,7 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
         table_row(true, false)
             .child(
                 cell(use_w).child(
-                    row()
+                    in_cell()
                         .gap(px(look::GAP_4))
                         .child(
                             tick(all, editable, "Use all samples", move |on| {
@@ -726,7 +740,7 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
             };
             let dash = |width: f32| cell(width).child(cell_text("–").text_color(p.muted));
             let name_cell = cell(sample_w).child(
-                row()
+                in_cell()
                     .gap(px(look::GAP_4))
                     .child(
                         cell_text(sample.name.clone())
@@ -767,7 +781,7 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                 let set_kind = c.control_kind.clone();
                 let name = sample.name.clone();
                 let antibody = cell(antibody_w).child(
-                    row()
+                    in_cell()
                         .gap(px(look::GAP_2))
                         .child(
                             text_field("Antibody", fields.antibody, antibody_w - h, "antibody")
@@ -939,6 +953,6 @@ fn plain_row(
             move |on| toggle(Some(ix), on),
         )))
         .child(
-            cell(look::dense_row() * 6.0).child(cell_text(sample.name.clone()).text_color(p.muted)),
+            cell(look::dense_row() * 7.4).child(cell_text(sample.name.clone()).text_color(p.muted)),
         )
 }
