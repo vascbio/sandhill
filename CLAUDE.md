@@ -131,7 +131,8 @@ like PR and CI.
   relative expression from the PCR machine's export; written on
   2026-12-08 and approved by Juanjose the same day (Q1016–Q1034, every
   recommendation; his lab uses a LI-COR Odyssey and a Bio-Rad CFX);
-  built in phases, RT-qPCR first. Drawings in
+  built in phases, RT-qPCR first: phase 1 (the plates and their checks,
+  Q1052–Q1056) built on 2026-12-08. Drawings in
   `docs/design/ui/western-qpcr/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.

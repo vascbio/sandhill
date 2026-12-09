@@ -129,3 +129,15 @@ wins.
   join by image and Object ID. Olympus fluorescence VSI uses the
   optional Bio-Formats reader by window. Brightfield VSI belongs to
   the whole-slide workflow.
+
+- RT-qPCR exports (Juanjose, 2026-12-08, `docs/design/western-qpcr-plan.md`,
+  phase 0's change 2): read by Sandhill's own readers in the daemon, as
+  the files really are. A Bio-Rad CFX's Quantification Cq Results with
+  its Melt Curve Peak Results beside it (a replicate group's number in
+  Content); Applied Biosystems and QuantStudio results (Well Position
+  over Well, one plate for each sheet, the Cyrillic Cт); LightCycler Cp
+  tables; RDML; plain tables, wide ones included. Text in UTF-8 or
+  UTF-16, with a lone CR at line ends, and `;` with decimal commas. A
+  machine's own run file (`.pcrd`, `.eds`, `.ixo`…) is set aside with how
+  to export from it. "Undetermined" and its other spellings are no Cq,
+  never a number. The exports still open as tables in the editor.

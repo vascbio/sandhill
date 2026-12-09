@@ -147,3 +147,10 @@ are in `look.md`.
   vessel and coverage measurements use the existing reader environment's
   NumPy, SciPy, TIFF and image packages. QuPath cell geometry export
   uses the classical cell tools' Shapely package.
+
+- RT-qPCR (Juanjose, 2026-12-08, `docs/design/western-qpcr-plan.md`,
+  section 18): nothing new ships. The readers, the checks and the
+  standard curve are Sandhill's own code; allotropy was read as a
+  description of real files, not copied. Test data stays outside the
+  repository: the reading gates fetch the public files into a temporary
+  folder and delete it after each check (Q1033).

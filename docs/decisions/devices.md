@@ -256,3 +256,10 @@ where an older plan differs, this wins.
   Find the cells and list it in Welcome's R and Python. Bio-Formats is a separate
   reviewed addition and reads fluorescence VSI by window on the
   measuring device.
+
+## RT-qPCR
+
+- RT-qPCR's phase 1 runs in the daemon itself on the device that holds
+  the exports (Juanjose, 2026-12-08, `docs/design/western-qpcr-plan.md`):
+  no R session starts and no environment is made. Western blot will use
+  `sandhill-imaging`'s first part (Q1020).

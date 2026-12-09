@@ -1514,3 +1514,37 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
   guess. “CD31 AF532” starts as “CD31”, and “FOXP3 eF570” guesses
   Nucleus only. Add endomucin (EMCN) and VE-cadherin (CDH5 and CD144)
   to the vessel guesses, including VE-cadherin without its hyphen.
+
+### RT-qPCR
+
+Juanjose, 2026-12-08, Q1016 to Q1034, phase 0's answers Q1043 to Q1051
+and the phase 1 screens' Q1052 to Q1056
+(`docs/design/western-qpcr-plan.md`). Start an Analysis asks "What kind
+of data?" in two short lists under two pills, Sequencing (Bulk RNA-seq,
+Single-cell RNA-seq, Bulk ATAC-seq) and Images, blots and qPCR
+(Immunofluorescence images, RT-qPCR; Western blot joins it in phase 3),
+opening on the pill last used. "Data from my own experiment" reads
+"Files from sequencing, a microscope, a gel imager or a qPCR machine".
+RT-qPCR runs on the device that holds the exports, with no R in phase 1,
+in seven steps: Your plates, Targets, Your samples, Replicates and
+blanks, then Reference genes, Compare groups and Report, faint until
+phase 2 builds them.
+
+- Your plates reads each machine's export with Sandhill's own readers.
+  When Sample and Target look the wrong way round (sample names in
+  Target, a well's place in Sample), one box asks Swap Sample and Target
+  or Keep Them as Read, each plate's target typed once and guessed from
+  the file's name; Continue waits for the answer (Q1052). Wells can be
+  marked as another target; Sandhill points at them when a sample has
+  more wells than the others and they melt more than 1 °C from the
+  target's usual peak, naming another plate's target that melts there
+  (Q1053). A plain table's layout is guessed from its headings, marked
+  Guess and confirmed (Q1054); with one Cq column per replicate, the
+  person is always asked whether the columns are one sample's wells or
+  separate experiments (Q1055). Not a Plate sets a stray spreadsheet
+  aside.
+- Replicates and blanks suggests, never drops, a well: one far from its
+  two agreeing partners, or more than 3 cycles from both of the others
+  whatever they do (Q1045); the person ticks it, with a reason.
+- Every Cq shown is rounded half up, as papers print it; the tables
+  written to files keep every digit (Q1056).

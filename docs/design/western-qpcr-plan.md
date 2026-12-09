@@ -5,7 +5,7 @@ Juanjose asked on 2026-12-08: "添加western blotting 以及realtime qpcr的分�
 drawings. **Status: approved on 2026-12-08** (Q1016 to Q1034, answers at
 the end); phase 0, a measured trial, was done the same day, and its report
 follows them. Phase 1's changed screens were drawn and approved the same
-day (Q1052 to Q1056, the last section).
+day (Q1052 to Q1056), and phase 1 was built (the last section).
 
 Drawings, light and dark, in [`ui/western-qpcr/`](ui/western-qpcr/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), a
@@ -2043,3 +2043,67 @@ He took every recommendation and approved the five screens:
 5. (Q1056) Approved, with the line that tables written to files keep
    every digit and only what is shown is rounded. Phase 1 is built from
    these screens.
+
+## Phase 1: built (2026-12-08)
+
+RT-qPCR's first four steps, as section 20 and the approved screens say,
+with phase 0's changes 1 to 6.
+
+- **Proto:** the kind `Rtqpcr` with its seven steps (`Plates`, `Targets`,
+  `Samples`, `WellChecks`, then `ReferenceGenes`, `CompareGroups` and
+  `Report`, drawn faint until phase 2), the record `GuidedQpcr`, and the
+  calls `FindQpcr` to `SaveQpcrWells` (`crates/proto/src/qpcr.rs`).
+- **Daemon** (`crates/daemon/src/quick/qpcr/`): the readers (CFX first,
+  Applied Biosystems 1.x, QuantStudio 2.x, LightCycler 480, RDML, plain
+  tables), the record, Your plates' checks, the standard curve with its
+  95% interval, and Replicates and blanks. The person's changes are kept
+  apart from what was read and applied on top of it, keyed by plate and
+  well, so reading the files again gives the same plates. No R runs.
+- **App:** RT-qPCR under Images, blots and qPCR in Start an Analysis, and
+  the four pages (`app/src/quick/guided/qpcr/`).
+- **Checks:** 27 reader tests (5 of them property tests), 18 tests of the
+  record, checks and standard curve (2 property tests), a test through
+  the daemon's requests on made-up CFX files, and 10 app tests without a
+  window (Start an Analysis and the four pages).
+
+### The reading gates
+
+Run on the public files fetched into one temporary folder, deleted after
+each run (`crates/daemon/src/quick/qpcr/read/gates.rs`, off by default,
+pointed at the folder by `SANDHILL_QPCR_GATES`). Each compares Sandhill's
+reading with something it did not make. **All pass.**
+
+| Gate | Result |
+|---|---|
+| **Kerwin's CFX files** | 453 wells on 6 plates, every Cq equal to the run's own Quantification Summary and Plate View in every well. Sample and Target swapped on all 6. The authors' table to two decimals: 36B4, PTEN and PTENP1 75 of 75, β-actin 67 of 75 (the 8 phase 0 found missing from the deposited file). The authors' own wide table read as 300 wells: 25 samples, 4 targets. |
+| **Kerwin through Your plates** | An analysis made from the folder, each plate swapped with the gene its file's name gives: the three wells of one sample measured with another primer pair (H1 to H3, 89.5 °C) pointed at, with Actin guessed (Q1053). |
+| **Wang's StepOnePlus files** | 189 of 189 sample wells equal to the authors' table to eight decimals; 27 of 27 blanks read as no Cq. The authors' table read with one Cq column per experiment, no wells until Q1055 is answered, then 234 wells and 30 samples. |
+| **The ViiA 7 and QuantStudio 6 files** | 1,126 wells on 6 plates; every sample's mean and spread within 0.0005 of the machine's own Ct Mean and Ct SD (the gate allows 0.002). |
+| **Juanjose's own CFX export** | Waits for his file (Q1047): a `juanjose-cfx/` folder beside the others runs it, every well against the run's Summary, the blanks read, and the standards' efficiency printed to compare with the file's own Standard Curve Results. |
+
+**What the real files showed, and what was changed:**
+- A gene guessed from a file's name took a machine's serial number
+  (`20160711_122845_CT017641_PTEN` gave CT017641): a token with five
+  digits or more is never a gene now.
+- Neither lab's own wide table was recognised: Kerwin's columns are
+  named `Cq_36B4`, `Cq_Actin`; Wang's `Repeat 1` to `Repeat 3`. A Cq
+  column named for its gene, in any case, and "repeat" are read now.
+- Both tables name a sample by two columns: a condition and the number
+  of its experiment (Kerwin's), a cell line and a condition (Wang's). A
+  table's columns can now be an experiment, and several can be the
+  group.
+- A gene's own wells can melt over several degrees (Kerwin's PTENP1, 76
+  to 85 °C), which hid the extra wells: the clue now groups a sample's
+  wells by their melt peaks and points at the group the size of the
+  extra wells, apart from the gene's usual peak.
+- A folder holds other spreadsheets (Kerwin's RNA concentrations, an
+  early attempt): Not a Plate sets one aside, so it never stops
+  Continue.
+- Kerwin measured PTENP1 twice, on two plates; every sample then has 6
+  PTENP1 wells, and Your plates says the gene is tied across its two
+  plates by 25 samples.
+
+**Not built in phase 1:** Add Plates… (to bring more exports into an
+analysis) and the melt curves themselves (only their peaks are read);
+the efficiency gate on a real file waits for Juanjose's CFX export with
+standards.
