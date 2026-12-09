@@ -149,7 +149,10 @@ like PR and CI.
   answers, the engine's first piece, Q1078's words; its questions
   Q1084–Q1087, Q1097, Q1098), built on 2026-12-09; phase 1's changed
   screens drawn and approved on 2026-12-09 (Q1100–Q1105, every
-  recommendation). Drawings in `docs/design/ui/stats-graphs/`.
+  recommendation) and phase 1 (groups: New Table…, the grid, Compare
+  Groups, TIFF and the journals' widths for every figure, the script)
+  built the same day, waiting for Juanjose's test on a table of his
+  lab's. Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;
   written on 2026-12-09 and approved by Juanjose the same day
