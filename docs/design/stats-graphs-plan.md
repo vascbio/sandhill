@@ -1572,6 +1572,14 @@ nothing installed (Q1084). Each part is a commit of its own.
   headless driver (Return, Tab, Escape, ⌘V, ⌘Z, Leave Out…, Change…,
   Options… keeping the keyboard). The plot window's widths and
   resolutions in every unit; TIFF's pixels, tags and LZW.
+- **Pictures of the built screens** (a debug app with the check aid,
+  light and dark, without R): New Table…; the drawings' table pasted,
+  with its four cells marked and the one-row question; repeats of one
+  sample, with "Nothing can be tested"; and typing with the keys (a
+  value kept by an arrow and by Return, one dropped by Escape). The
+  result page, Change…, Options… and Script and Methods… need the
+  session's R and were not pictured in the app; their words are tested
+  without a window, and the same request ran in real R above.
 
 ### Proposals used, with the value used
 
