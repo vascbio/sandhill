@@ -19,7 +19,7 @@ use super::view::{Act, act, mark_line, muted};
 use super::words::Device;
 use crate::look;
 use crate::quick::guided::listed;
-use crate::quick::guided::view::{GUIDE_PROSE, column, row, t};
+use crate::quick::guided::view::{GUIDE_CARD_WIDTH, column, row, t};
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
@@ -432,7 +432,7 @@ pub fn cleanup_question(plan: &ReadsCleanupPlan) -> (String, String) {
 // ---- Drawing ------------------------------------------------------------------
 
 fn red(s: String) -> View {
-    view().child(line(s, gp().err).max_w(px(GUIDE_PROSE + 80.0)))
+    view().child(line(s, gp().err).max_w(|| px(look::reading_measure())))
 }
 
 fn remedy_button(r: &Remedy, send: &Rc<dyn Fn(Fix)>, on: bool) -> View {
@@ -491,7 +491,7 @@ pub fn ask_inline(
         .px(px(look::GAP_8))
         .py(px(look::GAP_4))
         .min_h(move || px(look::row()))
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(px(GUIDE_CARD_WIDTH))
         .rounded(px(look::CONTROL_RADIUS))
         .bg(p.ink(look::ROW_HOVER))
         .test_id(id)
@@ -549,7 +549,7 @@ pub(crate) fn leftovers(
             .flex_row()
             .items_center()
             .gap(px(look::GAP_8))
-            .max_w(px(GUIDE_PROSE + 80.0))
+            .max_w(px(GUIDE_CARD_WIDTH))
             .test_id("reads-leftovers")
             .child(view().flex_1().min_w(px(0.0)).child(line(said, gp().muted)))
             .child(

@@ -16,12 +16,16 @@ use super::{Matching, ReadsGuide, cells, reference_send, references};
 use crate::icons::{icon, picture};
 use crate::look;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, beside_notes, bold, check_line, column, prose, result_table, row, t, text_tile,
+    GUIDE_CARD_WIDTH, beside_notes, bold, check_line, column, prose, result_table, row, t,
+    text_tile,
 };
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
 use crate::units::duration;
 use crate::welcome::widgets::{self, Kind};
+
+/// The width of reads notes, including when they sit below the results.
+pub(crate) const READS_NOTE_WIDTH: f32 = 560.0;
 
 /// A button's work, from the caller.
 pub type Act = Rc<dyn Fn()>;
@@ -39,7 +43,7 @@ pub(crate) fn title(s: &str) -> Text {
 }
 
 pub(crate) fn muted(s: impl Into<String>) -> View {
-    view().child(line(s.into(), gp().muted).max_w(px(GUIDE_PROSE + 80.0)))
+    view().child(line(s.into(), gp().muted).max_w(|| px(look::reading_measure())))
 }
 
 /// A line with its mark: met, a warning (tinted) or failed (tinted).
@@ -49,7 +53,8 @@ pub(crate) fn mark_line(outcome: GuidedOutcome, text: impl Into<String>, tint: b
         outcome,
         text: text.into(),
     })
-    .max_w(px(GUIDE_PROSE + 80.0));
+    .w_full()
+    .max_w(|| px(look::reading_measure()));
     if tint && outcome != GuidedOutcome::Pass {
         let color = if outcome == GuidedOutcome::Fail {
             p.err
@@ -579,7 +584,7 @@ fn matching_box(page: &ReadsPage, a: &ReadsActions, m: &Matching) -> Option<View
             .test_id("reads-confirm-all")
         });
     let mut b = view()
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(px(GUIDE_CARD_WIDTH))
         .rounded(px(look::RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
@@ -659,7 +664,7 @@ fn set_aside(page: &ReadsPage) -> Option<View> {
     }
     let mut list = view()
         .gap(px(look::GAP_4))
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(|| px(look::reading_measure()))
         .test_id("reads-set-aside")
         .child(
             text("Set aside")
@@ -849,7 +854,8 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
         body = body.child(muted(err.clone()));
     }
     if let Some(err) = &page.reads.save_error {
-        body = body.child(view().child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE))));
+        body = body
+            .child(view().child(line(err.clone(), p.err).max_w(|| px(look::reading_measure()))));
     }
     body
 }
@@ -1073,7 +1079,7 @@ fn makes() -> View {
                 view()
                     .flex_1()
                     .min_w(px(0.0))
-                    .max_w(px(GUIDE_PROSE))
+                    .max_w(|| px(look::reading_measure()))
                     .child(bold(name.to_string()))
                     .child(line(detail.to_string(), p.muted)),
             )
@@ -1109,7 +1115,7 @@ fn will_happen(page: &CountPage) -> View {
     let p = gp();
     let mut list = view()
         .gap(px(look::GAP_4))
-        .max_w(px(GUIDE_PROSE + 40.0))
+        .max_w(|| px(look::reading_measure()))
         .test_id("reads-will-happen");
     match (&page.reads.plan, &page.reads.plan_error) {
         (Some(plan), _) => {
@@ -1242,7 +1248,7 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
         view().child(
             t(words::review_head(&page.device, plan, page.samples))
                 .font_weight(FontWeight::MEDIUM)
-                .max_w(px(GUIDE_PROSE + 56.0)),
+                .max_w(|| px(look::reading_measure())),
         ),
         view().child(section(page.device.label)),
     ];
@@ -1299,7 +1305,9 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
             b = b.child(l);
         }
         for r in &refusals {
-            b = b.child(view().child(line(r.text.clone(), p.err).max_w(px(GUIDE_PROSE + 56.0))));
+            b = b.child(
+                view().child(line(r.text.clone(), p.err).max_w(|| px(look::reading_measure()))),
+            );
         }
         return Some(b.child(ways));
     }
@@ -1307,7 +1315,7 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
     if plan.tools.state == ReadsToolsState::Ready {
         lines.push(ok_line(words::tools_line(plan)));
     } else {
-        lines.push(view().child(t(words::tools_line(plan)).max_w(px(GUIDE_PROSE + 56.0))));
+        lines.push(view().child(t(words::tools_line(plan)).max_w(|| px(look::reading_measure()))));
         let mut packages = view().pl(px(look::GAP_12)).gap(px(look::GAP_2));
         for package in plan.tools.packages.iter() {
             packages = packages.child(
@@ -1338,13 +1346,13 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
     } else {
         let mut it = reference.into_iter();
         if let Some(first) = it.next() {
-            lines.push(view().child(t(first).max_w(px(GUIDE_PROSE + 56.0))));
+            lines.push(view().child(t(first).max_w(|| px(look::reading_measure()))));
         }
         for rest in it {
             lines.push(muted(rest));
         }
         if let Some(small) = words::small_index_line(&page.device, plan) {
-            lines.push(view().child(t(small).max_w(px(GUIDE_PROSE + 56.0))));
+            lines.push(view().child(t(small).max_w(|| px(look::reading_measure()))));
         }
     }
     if !plan.reference.ready || page.reads.single_cell {
@@ -1449,7 +1457,7 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
         b = b.child(l);
     }
     if let Some(err) = &page.reads.action_error {
-        b = b.child(view().child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE + 56.0))));
+        b = b.child(view().child(line(err.clone(), p.err).max_w(|| px(look::reading_measure()))));
     }
     Some(
         b.child(
@@ -1478,7 +1486,7 @@ pub(crate) fn review_box(id: &str) -> View {
     let p = gp();
     view()
         .min_w(px(0.0))
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(px(GUIDE_CARD_WIDTH))
         .gap(px(look::GAP_6))
         .px(px(look::GAP_12))
         .py(px(look::GAP_8))
@@ -1493,8 +1501,9 @@ pub(crate) fn review_box(id: &str) -> View {
 pub(crate) fn top(text_: String, sub: Option<String>) -> View {
     let p = gp();
     view()
+        .w_full()
         .gap(px(look::GAP_2))
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(|| px(look::reading_measure()))
         .test_id("reads-top")
         .child(t(text_).font_weight(FontWeight::SEMIBOLD))
         .children(sub.map(|s| line(s, p.muted)))
@@ -1507,7 +1516,7 @@ pub(crate) fn top(text_: String, sub: Option<String>) -> View {
 pub(crate) fn samples_bar(done: usize, total: usize) -> View {
     view()
         .w_full()
-        .max_w(px(GUIDE_PROSE))
+        .max_w(|| px(look::reading_measure()))
         .pt(px(look::GAP_2))
         .test_id("reads-samples-bar")
         .child(look::progress_bar(done as u64, total as u64))
@@ -1791,10 +1800,12 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
     if (phase != Phase::Before || single_cell)
         && let Some(err) = &page.reads.action_error
     {
-        body = body.child(view().child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE))));
+        body = body
+            .child(view().child(line(err.clone(), p.err).max_w(|| px(look::reading_measure()))));
     }
     if let Some(err) = &page.reads.state_error {
-        body = body.child(view().child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE))));
+        body = body
+            .child(view().child(line(err.clone(), p.err).max_w(|| px(look::reading_measure()))));
     }
     body
 }
@@ -2095,7 +2106,7 @@ fn done(page: &CountPage, a: &CountActions, body: View) -> View {
     let mut results = column()
         .child(
             view()
-                .child(t(words::done_sentence(state)).max_w(px(GUIDE_PROSE)))
+                .child(t(words::done_sentence(state)).max_w(|| px(look::reading_measure())))
                 .test_id("reads-done-sentence"),
         )
         .child(tiles)
@@ -2162,7 +2173,7 @@ fn done(page: &CountPage, a: &CountActions, body: View) -> View {
             );
         }
     }
-    let mut notes = column().gap(px(look::GAP_8));
+    let mut notes = column().gap(px(look::GAP_8)).max_w(px(READS_NOTE_WIDTH));
     if let Some((same, text_)) = words::library_line(&state.samples) {
         notes = notes.child(mark_line(
             if same {

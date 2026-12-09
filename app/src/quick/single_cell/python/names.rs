@@ -19,7 +19,7 @@ use super::view::table_button;
 use crate::look;
 use crate::quick::guided::count;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, Shown, column, result_table, row, sample_checks, step_figures, t,
+    Shown, column, result_table, row, sample_checks, step_figures, t,
 };
 use crate::quick::single_cell::{NameField, ScGuide, analysis, cluster_names, clusters};
 use crate::quick::view::{GUIDE_FORM_FIELD, field, gp, line, small_button};
@@ -295,7 +295,7 @@ fn suggestion_row(
     row()
         .gap(px(look::GAP_6))
         .child(source_mark(source))
-        .child(line(words, p.muted).max_w(px(GUIDE_PROSE)))
+        .child(line(words, p.muted).max_w(px(480.0)))
         .child(small_button("Use", Kind::Plain, !busy, act).test_id(&id))
 }
 
@@ -401,13 +401,13 @@ fn database_line_row(s: &Shown) -> View {
                             look::icon_small,
                             p.muted,
                         ))
-                        .child(t(words).max_w(px(GUIDE_PROSE)))
+                        .child(t(words).max_w(|| px(look::reading_measure())))
                         .test_id("py-database-line"),
                 );
             }
         }
         Some(Err(error)) => {
-            v = v.child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE)));
+            v = v.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
         }
         None => {}
     }
@@ -457,7 +457,7 @@ pub fn names_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         .children(
             step.sentence
                 .clone()
-                .map(|text| view().child(t(text).max_w(px(GUIDE_PROSE)))),
+                .map(|text| view().child(t(text).max_w(|| px(look::reading_measure())))),
         )
         .children(step_figures(s, step, true));
     if step.outputs.iter().any(|f| f == SC_CLUSTER_NAMES) {

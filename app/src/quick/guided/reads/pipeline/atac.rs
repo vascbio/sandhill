@@ -577,7 +577,7 @@ pub(super) fn handover(
                     .test_id("atac-open-counts"),
             ));
         }
-        let mut notes = column();
+        let mut notes = column().max_w(px(super::super::view::READS_NOTE_WIDTH));
         if state.counts.is_some() {
             notes = notes.child(ok_line(COUNTS_NOTE));
         }

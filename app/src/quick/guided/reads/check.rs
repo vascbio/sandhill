@@ -442,7 +442,7 @@ pub(crate) fn problem(
     let line = if pair && place == Place::Count {
         view().child(
             crate::quick::view::line(message, crate::quick::view::gp().err)
-                .max_w(px(crate::quick::guided::view::GUIDE_PROSE + 80.0)),
+                .max_w(|| px(look::reading_measure())),
         )
     } else if pair {
         mark_line(GuidedOutcome::Fail, message, true)
@@ -560,7 +560,7 @@ pub(crate) fn paused_body(
                         every_low_line(percent, organism_name),
                         crate::quick::view::gp().warn,
                     )
-                    .max_w(px(crate::quick::guided::view::GUIDE_PROSE + 80.0)),
+                    .max_w(|| px(look::reading_measure())),
                 ),
             )
             .child(

@@ -18,7 +18,7 @@ use crate::quick::guided::reads::pipeline::view::busy_line;
 use crate::quick::guided::reads::view::{
     Act, act, card, cell, cell_text, mark_line, table_box, table_row,
 };
-use crate::quick::guided::view::{GUIDE_PROSE, bold, column, plot_grid, row, t, text_tile};
+use crate::quick::guided::view::{bold, column, plot_grid, row, t, text_tile};
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::{Kind, checkbox};
 
@@ -65,7 +65,7 @@ fn sub(s: &str) -> View {
 }
 
 fn sentence(s: impl Into<String>) -> View {
-    view().child(t(s.into()).max_w(px(GUIDE_PROSE + 80.0)))
+    view().child(t(s.into()).max_w(|| px(look::reading_measure())))
 }
 
 /// One way's card: its tools, how long it took, and Use These Counts or
@@ -188,7 +188,7 @@ fn differ_table(c: &ReadsComparison) -> View {
             })
     };
     let mut boxed = table_box()
-        .max_w(px(GUIDE_PROSE + 160.0))
+        .max_w(px(640.0))
         .test_id("compare-differ")
         .child(
             table_row(true, false)
@@ -232,7 +232,10 @@ fn changed(c: &ReadsComparison, now: u64, busy: bool, a: &CompareActions) -> Vie
     let mut v = column().gap(px(look::GAP_6)).test_id("compare-changed");
     match &c.changed_state {
         ReadsCompareChangedState::WaitingForSettings => {
-            v = v.child(view().child(line(WAITING_FOR_SETTINGS, p.muted).max_w(px(GUIDE_PROSE))));
+            v =
+                v.child(view().child(
+                    line(WAITING_FOR_SETTINGS, p.muted).max_w(|| px(look::reading_measure())),
+                ));
         }
         ReadsCompareChangedState::Running { started_at } => {
             v = v.child(busy_line(changed_running(*started_at, now)));
@@ -298,7 +301,7 @@ fn bullets(lines: Vec<String>) -> View {
                 .flex_row()
                 .items_start()
                 .gap(px(look::GAP_6))
-                .max_w(px(GUIDE_PROSE + 80.0))
+                .max_w(|| px(look::reading_measure()))
                 .child(t("•"))
                 .child(t(l).flex_1().min_w(px(0.0))),
         );
@@ -326,7 +329,7 @@ pub fn section(page: ComparePage, a: &CompareActions) -> View {
         body = body.child(
             view()
                 .test_id("compare-after")
-                .child(line(after_line(way), p.muted).max_w(px(GUIDE_PROSE + 80.0))),
+                .child(line(after_line(way), p.muted).max_w(|| px(look::reading_measure()))),
         );
     }
     if let Some(error) = page.error {
@@ -343,7 +346,8 @@ pub fn section(page: ComparePage, a: &CompareActions) -> View {
     if let Some(figure) = page.figure {
         body = body.child(plot_grid(vec![figure]));
     } else if let Some(note) = &c.figure_note {
-        body = body.child(view().child(line(note.clone(), p.muted).max_w(px(GUIDE_PROSE))));
+        body = body
+            .child(view().child(line(note.clone(), p.muted).max_w(|| px(look::reading_measure()))));
     }
     if !c.differ.is_empty() {
         body = body

@@ -13,7 +13,7 @@ use serde::Deserialize;
 use super::view::table_button;
 use crate::look;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, Shown, bold, column, number_tile, result_table, row, step_figures, t,
+    Shown, bold, column, number_tile, result_table, row, step_figures, t,
 };
 use crate::quick::guided::{comparison_label, cutoffs_text, finished};
 use crate::quick::single_cell::compare::{self, CompareEditor};
@@ -155,7 +155,9 @@ pub fn compare_body(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     };
     let description = match design.description() {
         Ok(description) => description,
-        Err(reason) => return body.child(line(reason, p.muted).max_w(px(GUIDE_PROSE))),
+        Err(reason) => {
+            return body.child(line(reason, p.muted).max_w(|| px(look::reading_measure())));
+        }
     };
     let Some(form) = s.sc.compare.clone() else {
         return body;
@@ -163,15 +165,16 @@ pub fn compare_body(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     let ran = finished(step.status);
     let shares_only = design.shares_only();
     if !ran || form.editor.is_some() {
-        body = body.child(t(description).max_w(px(GUIDE_PROSE)));
+        body = body.child(t(description).max_w(|| px(look::reading_measure())));
         if let Some(reason) = &shares_only {
-            body = body.child(line(reason.clone(), p.warn).max_w(px(GUIDE_PROSE)));
+            body = body.child(line(reason.clone(), p.warn).max_w(|| px(look::reading_measure())));
         } else {
             body = body.child(t(cutoffs_text(form.settings.cutoffs, false)));
             body = match &form.editor {
                 Some(editor) => body.child(editor_view(&s.wb, editor, busy)),
                 None => body.child(
-                    line(method_line(form.settings.min_cells), p.muted).max_w(px(GUIDE_PROSE)),
+                    line(method_line(form.settings.min_cells), p.muted)
+                        .max_w(|| px(look::reading_measure())),
                 ),
             };
         }
@@ -247,7 +250,7 @@ pub fn compare_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         .children(
             step.sentence
                 .clone()
-                .map(|text| view().child(t(text).max_w(px(GUIDE_PROSE)))),
+                .map(|text| view().child(t(text).max_w(|| px(look::reading_measure())))),
         )
         .children(step_figures(s, step, facts["status"] != "skipped"));
     if facts["status"] == "skipped" {
@@ -282,7 +285,7 @@ pub fn compare_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                         sentence_case(cell_type.reason.as_deref().unwrap_or("Not compared")),
                         p.muted,
                     )
-                    .max_w(px(GUIDE_PROSE)),
+                    .max_w(|| px(look::reading_measure())),
                 );
             }
             v = v.child(group);
@@ -300,7 +303,7 @@ fn shares(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
         .gap(px(look::GAP_4))
         .test_id("py-shares")
         .child(bold("Changes in cell type shares"))
-        .child(line(note.to_owned(), p.muted).max_w(px(GUIDE_PROSE)));
+        .child(line(note.to_owned(), p.muted).max_w(|| px(look::reading_measure())));
     let rows = share_rows(step);
     for r in &rows {
         v = v.child(

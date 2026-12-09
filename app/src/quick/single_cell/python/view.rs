@@ -16,8 +16,8 @@ use super::{
 use crate::look;
 use crate::quick::guided::finished;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, Shown, beside_notes, bold, column, input_problems, look_at_note, number_tile,
-    preview, prose, result_table, row, sample_checks, step_figures, t, text_tile,
+    Shown, beside_notes, bold, column, input_problems, look_at_note, number_tile, preview, prose,
+    result_table, row, sample_checks, step_figures, t, text_tile,
 };
 use crate::quick::single_cell::{input_names, organism, read_samples, ready_before};
 use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
@@ -70,7 +70,7 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
     match id {
         GuidedStepId::Samples => page.child(samples(s, step, busy)),
         GuidedStepId::Quality => {
-            page = page.child(t(rules(&form.cutoffs)).max_w(px(GUIDE_PROSE)));
+            page = page.child(t(rules(&form.cutoffs)).max_w(|| px(look::reading_measure())));
             if let Some(fields) = &form.cutoff_fields {
                 page = page.child(cutoffs_form(&s.wb, fields, busy));
             }
@@ -102,7 +102,8 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
         }
         // Wilcoxon only, so nothing to choose; the caution before and after.
         GuidedStepId::Markers => {
-            page = page.child(line(MARKERS_CAUTION, gp().muted).max_w(px(GUIDE_PROSE)));
+            page =
+                page.child(line(MARKERS_CAUTION, gp().muted).max_w(|| px(look::reading_measure())));
             if ran {
                 with_notes(s, page, markers_results(s, step, busy), step)
             } else {
@@ -170,7 +171,9 @@ fn stopped(s: &Shown, id: GuidedStepId, doublets: bool) -> Option<View> {
     if q.stopped.is_none()
         && let Some(halted) = q.halted.filter(|halted| halted.shows_on(id))
     {
-        return Some(column().child(line(halted.page(), p.muted).max_w(px(GUIDE_PROSE))));
+        return Some(
+            column().child(line(halted.page(), p.muted).max_w(|| px(look::reading_measure()))),
+        );
     }
     let (text, offer) = if let Some(halted) = q.stopped.filter(|halted| halted.shows_on(id)) {
         // Python itself stopped while the step ran (`guided::stopped`).
@@ -200,7 +203,7 @@ fn stopped(s: &Shown, id: GuidedStepId, doublets: bool) -> Option<View> {
         }
         (text, true)
     };
-    let mut v = column().child(line(text, p.err).max_w(px(GUIDE_PROSE)));
+    let mut v = column().child(line(text, p.err).max_w(|| px(look::reading_measure())));
     if offer {
         // The project's device's R and Python.
         let host = s.wb.host.clone();
@@ -255,7 +258,7 @@ fn results() -> View {
 fn sentence(step: &GuidedStep) -> Option<View> {
     step.sentence
         .clone()
-        .map(|text| view().child(t(text).max_w(px(GUIDE_PROSE))))
+        .map(|text| view().child(t(text).max_w(|| px(look::reading_measure()))))
 }
 
 // ---- Your samples --------------------------------------------------------------
@@ -341,7 +344,7 @@ fn cutoffs_form(wb: &Workbench, fields: &PyCutoffFields, busy: bool) -> View {
     let (doublets, cancel, apply) = (wb.clone(), wb.clone(), wb.clone());
     column()
         .child(modes)
-        .child(line(modes_line(), p.muted).max_w(px(GUIDE_PROSE)))
+        .child(line(modes_line(), p.muted).max_w(|| px(look::reading_measure())))
         .child(
             row()
                 .child(number_field(
@@ -402,7 +405,7 @@ fn quality_results(s: &Shown, step: &GuidedStep) -> View {
     let facts = &step.facts;
     let n = |key: &str| facts[key].as_u64().unwrap_or(0);
     let method = facts["doublet_method_label"].as_str().unwrap_or_default();
-    let mut tables = view().gap(px(look::GAP_8)).max_w(px(GUIDE_PROSE));
+    let mut tables = view().gap(px(look::GAP_8)).max_w(px(480.0));
     for sample in quality_samples(step) {
         tables = tables.child(sample_table(&quality_table(&sample, method)));
     }
@@ -489,7 +492,7 @@ fn normalise_form(s: &Shown, form: &PyForm, busy: bool) -> View {
                 "The genes that vary most between cells, found with Pearson residuals; PCA is computed from them. Every gene is kept for later steps.",
                 p.muted,
             )
-            .max_w(px(GUIDE_PROSE)),
+            .max_w(|| px(look::reading_measure())),
         )
         .child(number_field(
             "PCA dimensions",
@@ -579,7 +582,7 @@ fn clusters_form(wb: &Workbench, form: &PyForm, busy: bool) -> View {
             "Choose Automatically tries resolutions from 0.2 to 1.5 and keeps the one whose clusters hold together best when the cells are resampled. Higher resolution makes more, smaller clusters.",
             p.muted,
         )
-        .max_w(px(GUIDE_PROSE)),
+        .max_w(|| px(look::reading_measure())),
     )
 }
 
@@ -617,7 +620,7 @@ fn methods_box(step: &GuidedStep) -> Option<View> {
     let p = gp();
     let methods = step.methods.as_deref().filter(|_| finished(step.status))?;
     let mut b = view()
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(|| px(look::reading_measure()))
         .gap(px(look::GAP_4))
         .px(px(look::GAP_12))
         .py(px(look::GAP_8))

@@ -14,7 +14,7 @@ use sandhill_proto::{
 };
 
 use crate::look;
-use crate::quick::guided::view::{GUIDE_PROSE, t};
+use crate::quick::guided::view::{GUIDE_CARD_WIDTH, t};
 use crate::quick::single_cell::ScGuide;
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::install_job::{self, Job};
@@ -219,7 +219,7 @@ pub fn review_box(
     let p = gp();
     let mut b = view()
         .min_w(px(0.0))
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(px(GUIDE_CARD_WIDTH))
         .gap(px(look::GAP_6))
         .px(px(look::GAP_12))
         .py(px(look::GAP_8))
@@ -250,20 +250,22 @@ pub fn what_line(text: String) -> View {
     view().child(
         t(text)
             .font_weight(FontWeight::MEDIUM)
-            .max_w(px(GUIDE_PROSE + 56.0)),
+            .max_w(|| px(look::reading_measure())),
     )
 }
 
 /// A quiet line of a review.
 pub fn quiet(text: impl Into<String>) -> View {
-    view().child(line(text.into(), gp().muted).max_w(px(GUIDE_PROSE + 56.0)))
+    view().child(line(text.into(), gp().muted).max_w(|| px(look::reading_measure())))
 }
 
 /// The download's progress, Show Details, and why it stopped.
 pub fn job_rows<P: Clone + 'static>(wb: &Workbench, d: &Download<P>, at: Lens<P>) -> Option<View> {
     let p = gp();
     if let Some(error) = &d.error {
-        return Some(view().child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE))));
+        return Some(
+            view().child(line(error.clone(), p.err).max_w(|| px(look::reading_measure()))),
+        );
     }
     let job = d.job.as_ref()?;
     let wb = wb.clone();
@@ -276,7 +278,7 @@ pub fn job_rows<P: Clone + 'static>(wb: &Workbench, d: &Download<P>, at: Lens<P>
     });
     Some(
         view()
-            .max_w(px(GUIDE_PROSE + 80.0))
+            .max_w(px(GUIDE_CARD_WIDTH))
             .child(install_job::job_view(job, toggle, None))
             .test_id("py-download-job"),
     )

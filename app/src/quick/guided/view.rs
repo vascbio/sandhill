@@ -42,8 +42,8 @@ pub const GUIDE_RESULT_SPLIT: f32 = 760.0;
 pub const GUIDE_NOTES_SHARE: f32 = 0.3;
 /// A result number's tile (`look::GUIDE_TILE`).
 pub const GUIDE_TILE: f32 = 88.0;
-/// Explanations' widest (`look::GUIDE_PROSE`).
-pub const GUIDE_PROSE: f32 = 480.0;
+/// The compact cards and action rows on a Guide page.
+pub(crate) const GUIDE_CARD_WIDTH: f32 = 560.0;
 
 /// What one drawing of the Guide reads: the session, the record, where its
 /// files are and the single-cell forms.
@@ -296,9 +296,12 @@ pub fn t(s: impl Into<String>) -> Text {
     text(s.into()).text_size(move || px(look::small()))
 }
 
-/// A muted explanation, no wider than prose reads.
+/// A muted explanation, left-aligned with the results up to the editor's
+/// reading width.
 pub fn prose(s: impl Into<String>) -> Text {
-    line(s, gp().muted).max_w(px(GUIDE_PROSE))
+    line(s, gp().muted)
+        .w_full()
+        .max_w(|| px(look::reading_measure()))
 }
 
 pub fn bold(s: impl Into<String>) -> Text {
@@ -523,9 +526,10 @@ pub fn result_table(label: impl Into<String>, button: View) -> View {
 }
 
 pub(crate) fn look_at_note(text: impl Into<String>) -> View {
+    // Keep the notes' wrap when they stack below the results.
     view()
         .gap(px(look::GAP_2))
-        .max_w(px(GUIDE_PROSE))
+        .max_w(px(480.0))
         .child(bold("What to look at"))
         .child(line(text, gp().muted))
 }
@@ -1325,18 +1329,27 @@ pub(crate) fn input_problems(s: &Shown) -> Option<View> {
     let busy = s.q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some();
     let mut body = view().gap(px(look::GAP_4));
     if let Some(error) = &s.links.status_error {
-        body = body.child(line(error.clone(), p.err));
+        body = body.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
     }
     for (ix, input) in s.links.status.missing.iter().enumerate() {
         let file = input.file.clone();
         let wb = s.wb.clone();
         let mut item = view().gap(px(look::GAP_4)).child(
-            row()
-                .child(line(input.message(), p.warn).max_w(px(GUIDE_PROSE)))
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .max_w(|| px(look::reading_measure()))
+                .child(
+                    line(input.message(), p.warn)
+                        .min_w(px(0.0))
+                        .flex_shrink(1.0),
+                )
                 .child(
                     small_button("Locate…", Kind::Plain, !busy, move || {
                         wb.guided_locate(file.clone())
                     })
+                    .flex_shrink_0()
                     .test_id(&format!("guided-locate-input-{ix}")),
                 ),
         );
@@ -1346,7 +1359,7 @@ pub(crate) fn input_problems(s: &Shown) -> Option<View> {
             .as_ref()
             .filter(|(f, _)| *f == input.file)
         {
-            item = item.child(line(error.clone(), p.err));
+            item = item.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
         }
         body = body.child(item);
     }
@@ -1416,7 +1429,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             let rows: Vec<_> = names.into_iter().map(|name| (name, None)).collect();
             return column()
                 .child(reads::view::title("Your samples"))
-                .child(line(reads::cells::SAMPLE_WAIT, p.muted))
+                .child(prose(reads::cells::SAMPLE_WAIT))
                 .child(crate::quick::samples::view::your_samples(
                     &s.wb,
                     &s.q,
@@ -1448,14 +1461,11 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(prose(explained))
-                .child(line(
-                    if atac {
-                        format!("{name} opens once the peaks are found.")
-                    } else {
-                        format!("{name} opens once the reads are counted.")
-                    },
-                    p.muted,
-                ));
+                .child(prose(if atac {
+                    format!("{name} opens once the peaks are found.")
+                } else {
+                    format!("{name} opens once the reads are counted.")
+                }));
         }
         _ => {}
     }
@@ -1490,9 +1500,8 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         body = body.child(prose(explained));
     }
     if id == GuidedStepId::Samples && s.links.status.linked {
-        body = body.child(line(
+        body = body.child(prose(
             "Your files stay where they are: data/ links to them. Moving or deleting them stops this analysis.",
-            p.muted,
         ));
     }
     if id == GuidedStepId::Samples && atac {
@@ -1501,20 +1510,20 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 "The groups were set in Your reads, where nf-core used them for one track per group. Levels… still sets their order.",
                 p.muted,
             )
-            .max_w(px(GUIDE_PROSE + 80.0)),
+            .max_w(|| px(look::reading_measure())),
         );
     }
     if id == GuidedStepId::Quality && reads::is_cell_reads(&s.analysis) {
-        body = body.child(line("This step checks each cell. Read quality checks how the reads were counted and the cells found.", p.muted));
+        body = body.child(prose("This step checks each cell. Read quality checks how the reads were counted and the cells found."));
     }
     body = body.children(input_problems(s));
     if let Some(stopped) = q.stopped.filter(|stopped| stopped.shows_on(id)) {
-        body = body.child(line(stopped.page(), p.err).max_w(px(GUIDE_PROSE)));
+        body = body.child(line(stopped.page(), p.err).max_w(|| px(look::reading_measure())));
     } else if let Some(halted) = q.halted.filter(|halted| halted.shows_on(id)) {
         // Stopped with Stop: no error, but its files may be half new.
-        body = body.child(line(halted.page(), p.muted).max_w(px(GUIDE_PROSE)));
+        body = body.child(line(halted.page(), p.muted).max_w(|| px(look::reading_measure())));
     } else if let Some(error) = &q.error {
-        body = body.child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE)));
+        body = body.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
     }
     let header = (ran && id != GuidedStepId::Samples)
         .then(|| std::mem::replace(&mut body, view().gap(px(look::GAP_8)).min_w(px(0.0))));
@@ -1647,7 +1656,7 @@ fn bulk_samples_while_counting(s: &Shown) -> View {
         .child(prose(explanation(GuidedStepId::Samples, false)))
         .child(
             line(reads::words::samples_wait(state.as_ref()), p.muted)
-                .max_w(px(GUIDE_PROSE + 80.0))
+                .max_w(|| px(look::reading_measure()))
                 .test_id("samples-wait-for-counts"),
         )
         .child(crate::quick::samples::view::your_samples_with(
@@ -1744,9 +1753,7 @@ fn leave_out_row(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         let wb = s.wb.clone();
         list = list.child(
             row()
-                .child(
-                    t(format!("Left out {}: {}", left.sample, left.reason)).max_w(px(GUIDE_PROSE)),
-                )
+                .child(t(format!("Left out {}: {}", left.sample, left.reason)).max_w(px(480.0)))
                 .child(
                     small_button("Put Back", Kind::Plain, !busy, move || {
                         wb.guided_put_back(sample.clone())
@@ -2093,7 +2100,7 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     if !step.facts["comparisons"].is_array()
         && let Some(text) = &step.sentence
     {
-        body = body.child(t(text.clone()).max_w(px(GUIDE_PROSE)));
+        body = body.child(t(text.clone()).max_w(|| px(look::reading_measure())));
     }
     for (from, settings) in enrich_runs(&step.requests) {
         let label = settings
@@ -2346,7 +2353,7 @@ fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<V
 fn methods_card(methods: &str, citations: &[String]) -> View {
     let p = gp();
     view()
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(|| px(look::reading_measure()))
         .gap(px(look::GAP_4))
         .px(px(look::GAP_12))
         .py(px(look::GAP_8))
@@ -2651,14 +2658,14 @@ fn planned_waiting(s: &Shown, id: GuidedStepId) -> View {
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(prose(explained))
-        .child(line(planned_footer(id), p.muted).max_w(px(GUIDE_PROSE)));
+        .child(line(planned_footer(id), p.muted).max_w(|| px(look::reading_measure())));
     if id == GuidedStepId::Reads {
         page = page.child(
             line(
                 "Your plan’s samples, groups and organism are ready for them in design/samples.csv. The reads can come to this device or another: Your reads asks where they are.",
                 p.muted,
             )
-            .max_w(px(GUIDE_PROSE)),
+            .max_w(|| px(look::reading_measure())),
         );
     }
     page

@@ -12,7 +12,7 @@ use sandhill_proto::{
 };
 
 use super::super::reads::view::{footer_bar, tick};
-use super::super::view::{GUIDE_PROSE, Shown, bold, column, prose, row, t};
+use super::super::view::{Shown, bold, column, prose, row, t};
 use super::{DesignGuide, EXPLANATION, EXPLANATION_ATAC, sheet_file, skipped_page};
 use crate::icons::icon;
 use crate::look;
@@ -114,7 +114,7 @@ pub fn body(s: &Shown, step: &GuidedStep) -> View {
     let atac = answers.atac();
     body = body.child(prose(if atac { EXPLANATION_ATAC } else { EXPLANATION }));
     if let Some(error) = &d.error {
-        body = body.child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE)));
+        body = body.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
     }
     let samples = if atac {
         atac_samples_section(s, &d, &answers)
@@ -571,7 +571,7 @@ fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
             "",
             view()
                 .test_id("design-batches-line")
-                .child(line(spread, p.muted).max_w(px(GUIDE_PROSE + 120.0))),
+                .child(line(spread, p.muted).max_w(|| px(look::reading_measure()))),
         ));
     }
     section
@@ -671,7 +671,7 @@ fn suggestion_row(s: &Shown, item: &DesignSuggestion, extra: Option<View>) -> Vi
         .gap(px(look::GAP_2))
         .flex_1()
         .min_w(px(0.0))
-        .max_w(px(GUIDE_PROSE + 120.0))
+        .max_w(|| px(look::reading_measure()))
         .child(bold(item.suggest.clone()));
     if !item.why.is_empty() {
         right = right.child(line(item.why.clone(), p.muted));
@@ -711,13 +711,13 @@ fn suggestions(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
                 .items_start()
                 .gap(px(look::GAP_6))
                 .child(icon("info.circle", look::icon_small, p.warn))
-                .child(line(note.suggest.clone(), p.text).max_w(px(GUIDE_PROSE + 120.0)))
+                .child(line(note.suggest.clone(), p.text).max_w(|| px(look::reading_measure())))
                 .test_id(&format!("design-note-{}", note.rule)),
         );
     }
     section = section.child(
         bold(advice.summary.clone())
-            .max_w(px(GUIDE_PROSE + 160.0))
+            .max_w(|| px(look::reading_measure()))
             .test_id("design-summary"),
     );
     // What was suggested stays as it was shown; a newer rule shows beside
@@ -785,7 +785,7 @@ fn suggestions(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
     if let Some(sheet) = &d.made
         && let Some(note) = &sheet.note
     {
-        section = section.child(line(note.clone(), p.warn).max_w(px(GUIDE_PROSE + 120.0)));
+        section = section.child(line(note.clone(), p.warn).max_w(|| px(look::reading_measure())));
     }
     section
 }
@@ -852,7 +852,7 @@ fn more_than_planned(d: &DesignGuide, a: &DesignAnswers, advice: &DesignAdvice) 
     Some(
         view()
             .test_id("design-work-it-out-more")
-            .child(line(said, gp().text).max_w(px(GUIDE_PROSE + 120.0))),
+            .child(line(said, gp().text).max_w(|| px(look::reading_measure()))),
     )
 }
 
@@ -970,7 +970,7 @@ fn work_it_out(s: &Shown, d: &DesignGuide, a: &DesignAnswers, advice: &DesignAdv
                 "One gene at a time, with how much samples usually vary, not your own samples, and a strict test (p below 0.01), since thousands of genes are tested. It leaves out pairs and batches, and pairs need fewer. A rough guide, not a promise."
             },
             p.muted,
-        ).max_w(px(GUIDE_PROSE + 60.0)))
+        ).max_w(|| px(look::reading_measure())))
         .child(source_row);
     view().gap(px(look::GAP_6)).child(toggle).child(panel)
 }
@@ -1290,7 +1290,7 @@ pub fn reads_body(s: &Shown) -> View {
             "Sample sheet: make the sheet in Experiment design and its samples list becomes the sample sheet."
         }
     };
-    page = page.child(line(sheet, p.muted).max_w(px(GUIDE_PROSE + 80.0)));
+    page = page.child(line(sheet, p.muted).max_w(|| px(look::reading_measure())));
     if let Some(organism) = answers.and_then(|a| a.organism) {
         let said = if organism == DesignOrganism::Own {
             "Organism: your own reference files, from your plan; choose them in Your reads once the reads are in.".to_string()
@@ -1311,14 +1311,14 @@ pub fn reads_body(s: &Shown) -> View {
                 ),
                 p.muted,
             )
-            .max_w(px(GUIDE_PROSE + 80.0)),
+            .max_w(|| px(look::reading_measure())),
         );
         if d.continuing {
             page = page.child(continue_place(s, &d, &there));
         }
     }
     if let Some(err) = &d.reads_error {
-        page = page.child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE + 80.0)));
+        page = page.child(line(err.clone(), p.err).max_w(|| px(look::reading_measure())));
     }
     page
 }
@@ -1476,7 +1476,7 @@ fn notes_row(notes: Vec<String>, id: &str) -> Option<View> {
     }
     let mut lines = view().gap(px(look::GAP_2)).flex_1().min_w(px(0.0));
     for said in notes {
-        lines = lines.child(line(said, p.text).max_w(px(GUIDE_PROSE + 80.0)));
+        lines = lines.child(line(said, p.text).max_w(|| px(look::reading_measure())));
     }
     Some(
         view()

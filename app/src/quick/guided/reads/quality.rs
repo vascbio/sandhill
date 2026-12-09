@@ -20,7 +20,7 @@ use super::pipeline::words::curly;
 use super::view::{Act, act, cell, cell_text, footer_bar, mark_line, table_box, table_row, title};
 use crate::look;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, beside_notes, bold, column, look_at_note, plot_grid, prose, row, t, text_tile,
+    beside_notes, bold, column, look_at_note, plot_grid, prose, row, t, text_tile,
 };
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
@@ -102,7 +102,7 @@ fn makes(route: ReadsRoute) -> View {
                 view()
                     .flex_1()
                     .min_w(px(0.0))
-                    .max_w(px(GUIDE_PROSE))
+                    .max_w(|| px(look::reading_measure()))
                     .child(bold(name.to_string()))
                     .child(line(detail.to_string(), p.muted)),
             )
@@ -469,7 +469,9 @@ fn checks(
     quality: &ReadsQuality,
     a: &QualityActions,
 ) -> View {
-    let mut list = column().gap(px(look::GAP_6));
+    let mut list = column()
+        .gap(px(look::GAP_6))
+        .max_w(px(super::view::READS_NOTE_WIDTH));
     for (ix, c) in quality.checks.iter().enumerate() {
         let warning = c.outcome != GuidedOutcome::Pass;
         list = list.child(mark_line(c.outcome, curly(&c.text), warning));
@@ -531,7 +533,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
     }));
     let Some(quality) = quality else {
         return body
-            .child(view().child(line(WAITING, p.muted).max_w(px(GUIDE_PROSE + 80.0))))
+            .child(view().child(line(WAITING, p.muted).max_w(|| px(look::reading_measure()))))
             .child(if single_cell {
                 super::view::muted(
                     "Read quality shows the library measurements and the barcode rank plots.",
@@ -543,7 +545,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
     let mut results = column()
         .child(
             view()
-                .child(t(curly(&quality.summary)).max_w(px(GUIDE_PROSE)))
+                .child(t(curly(&quality.summary)).max_w(|| px(look::reading_measure())))
                 .test_id("quality-summary"),
         )
         .child(tiles(quality, route));
@@ -551,7 +553,8 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
         results = results.child(plot_grid(figures));
     }
     for note in &quality.figure_notes {
-        results = results.child(view().child(line(note.clone(), p.muted).max_w(px(GUIDE_PROSE))));
+        results = results
+            .child(view().child(line(note.clone(), p.muted).max_w(|| px(look::reading_measure()))));
     }
     let notes = column()
         .gap(px(look::GAP_8))
@@ -592,7 +595,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
                     .test_id("quality-also-run"),
             )
         } else {
-            view().child(line(NO_ALIGNMENTS, p.muted).max_w(px(GUIDE_PROSE + 80.0)))
+            view().child(line(NO_ALIGNMENTS, p.muted).max_w(|| px(look::reading_measure())))
         });
     }
     if full && also_count {

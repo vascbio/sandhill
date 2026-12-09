@@ -438,7 +438,7 @@ impl Workbench {
 /// The step's own lines under its explanation, before it runs.
 pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
     let p = gp();
-    let mut body = column();
+    let mut body = column().max_w(|| px(look::reading_measure()));
     match id {
         GuidedStepId::NearbyGenes => {
             let release = s
@@ -490,7 +490,6 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
                         .flex_row()
                         .items_start()
                         .gap(px(look::GAP_4))
-                        .max_w(px(super::view::GUIDE_PROSE + 80.0))
                         .child(
                             view().mt(px(look::GAP_2)).child(crate::icons::icon(
                                 "doc.download",

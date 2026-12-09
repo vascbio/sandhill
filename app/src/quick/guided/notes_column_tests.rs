@@ -10,9 +10,10 @@
 use nsh_core::prelude::*;
 use nsh_testing::Headless;
 
+use super::reads::view::{ok_line, samples_bar, top};
 use super::view::{
-    GUIDE_NOTES_SHARE, GUIDE_PROSE, GUIDE_RESULT_SPLIT, beside_notes, column, figure_cell,
-    notes_beside, plot_grid, row, step_width,
+    GUIDE_NOTES_SHARE, GUIDE_RESULT_SPLIT, beside_notes, column, figure_cell, notes_beside,
+    plot_grid, prose, row, step_width,
 };
 use crate::guide::figures;
 use crate::layout::{LEFT_SHARE, RIGHT_SHARE, column_widths};
@@ -20,9 +21,7 @@ use crate::look;
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
 
-/// The single-cell Quality check's line in an analysis from FASTQ files,
-/// which has no width limit: it ran about 65 points into the notes at
-/// 1512 points with the AI shown.
+/// The single-cell Quality check's explanation in an analysis from FASTQ files.
 const LONG: &str = "This step checks each cell. Read quality checks how the reads were counted and the cells found.";
 /// A missing input's line; its Locate… button came after it, past 480.
 const MISSING: &str =
@@ -77,10 +76,13 @@ fn step_view(case: &Case) -> View {
                 .font_weight(FontWeight::SEMIBOLD)
                 .test_id("title"),
         )
-        .child(line(LONG, p.muted).test_id("long-line"))
+        .child(prose(LONG).test_id("long-line"))
+        .child(top(LONG.into(), None))
+        .child(ok_line(LONG).test_id("checklist-line"))
+        .child(samples_bar(2, 4))
         .child(
             row()
-                .child(line(MISSING, p.warn).max_w(px(GUIDE_PROSE)))
+                .child(line(MISSING, p.warn).max_w(px(480.0)))
                 .child(small_button("Locate…", Kind::Plain, true, || {}).test_id("locate")),
         );
     let results = view().gap(px(look::GAP_8)).min_w(px(0.0)).child(plot_grid(
@@ -215,6 +217,26 @@ fn notes_take_30_percent_from_the_title_and_nothing_crosses_into_them() {
         );
         assert!(figure.w <= figures::FIGURE_MAX_WIDTH, "{name}");
         assert!(!long_clipped && !locate_clipped, "{name}: wrapped, not cut");
+        let middle_width = if notes_beside(case.step) {
+            case.step * 0.7 - look::GAP_12
+        } else {
+            case.step
+        };
+        for id in [
+            "long-line",
+            "reads-top",
+            "checklist-line",
+            "reads-samples-bar",
+        ] {
+            let (line, clipped) = place(&app, name, id);
+            assert!(!clipped, "{name}: {id} fits");
+            near(line.x, title.x, &format!("{name}: {id} starts at the left"));
+            near(
+                line.w,
+                middle_width.min(look::reading_measure()),
+                &format!("{name}: {id} uses the reading width"),
+            );
+        }
         if case.step >= GUIDE_RESULT_SPLIT {
             // The right column: 30% of the step, at its right edge, from
             // the title down.

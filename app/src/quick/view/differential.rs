@@ -152,7 +152,7 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
                     "Usable fragments: each sample’s whole library, DiffBind’s default. Reads in regions: DESeq2’s own way, for a study where only a few regions should change. If the MA plot’s cloud sits off zero, try the other.",
                     gp().muted,
                 )
-                .max_w(px(crate::quick::guided::view::GUIDE_PROSE)),
+                .max_w(|| px(look::reading_measure())),
             );
     }
     body = body

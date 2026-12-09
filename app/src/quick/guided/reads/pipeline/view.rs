@@ -26,7 +26,8 @@ use crate::quick::guided::reads::view::{
 };
 use crate::quick::guided::reads::words::Device;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, beside_notes, bold, column, look_at_note, prose, result_table, row, t, text_tile,
+    GUIDE_CARD_WIDTH, beside_notes, bold, column, look_at_note, prose, result_table, row, t,
+    text_tile,
 };
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
@@ -167,7 +168,7 @@ pub(crate) fn line_button(text_: String, button: View) -> View {
         .flex_row()
         .items_center()
         .gap(px(look::GAP_8))
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(px(GUIDE_CARD_WIDTH))
         .child(view().flex_1().min_w(px(0.0)).child(line(text_, p.muted)))
         .child(button)
 }
@@ -205,7 +206,7 @@ fn section(s: &str) -> View {
 }
 
 fn wide_text(s: impl Into<String>) -> View {
-    view().child(t(s).max_w(px(GUIDE_PROSE + 56.0)))
+    view().child(t(s).max_w(|| px(look::reading_measure())))
 }
 
 /// The working spinner in a line's mark slot (Juanjose, 2026-12-07: it
@@ -214,8 +215,9 @@ pub(crate) fn busy_line(s: impl Into<String>) -> View {
     view()
         .flex_row()
         .items_start()
+        .w_full()
         .gap(px(look::GAP_4))
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(|| px(look::reading_measure()))
         .child(
             view()
                 .w(move || px(look::icon_small()))
@@ -233,14 +235,15 @@ fn waiting_line(s: impl Into<String>) -> View {
     view()
         .flex_row()
         .items_start()
+        .w_full()
         .gap(px(look::GAP_4))
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(|| px(look::reading_measure()))
         .child(view().w(move || px(look::icon_small())).flex_none())
         .child(line(s.into(), p.muted).flex_1().min_w(px(0.0)))
 }
 
 fn error_line(s: impl Into<String>) -> View {
-    view().child(line(s.into(), gp().err).max_w(px(GUIDE_PROSE + 80.0)))
+    view().child(line(s.into(), gp().err).max_w(|| px(look::reading_measure())))
 }
 
 /// "What this step makes", as the quick count says it.
@@ -255,7 +258,7 @@ fn makes(is_atac: bool) -> View {
                 view()
                     .flex_1()
                     .min_w(px(0.0))
-                    .max_w(px(GUIDE_PROSE))
+                    .max_w(|| px(look::reading_measure()))
                     .child(bold(name.to_string()))
                     .child(line(detail.to_string(), p.muted)),
             )
@@ -291,7 +294,7 @@ fn will_happen(page: &PipelinePage) -> View {
     let p = gp();
     let mut list = view()
         .gap(px(look::GAP_4))
-        .max_w(px(GUIDE_PROSE + 40.0))
+        .max_w(|| px(look::reading_measure()))
         .test_id("pipeline-will-happen");
     match (&page.guide.plan, &page.guide.plan_error) {
         (Some(plan), _) => {
@@ -361,7 +364,7 @@ fn choices(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                     .flex_row()
                     .items_center()
                     .gap(px(look::GAP_8))
-                    .max_w(px(GUIDE_PROSE + 80.0))
+                    .max_w(px(GUIDE_CARD_WIDTH))
                     .child(t("Where the work folder goes").flex_none())
                     .child(
                         t(folder)
@@ -407,7 +410,7 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
         view().child(
             t(words::review_head(&page.device, plan, page.samples))
                 .font_weight(FontWeight::MEDIUM)
-                .max_w(px(GUIDE_PROSE + 56.0)),
+                .max_w(|| px(look::reading_measure())),
         ),
         section(page.device.label),
     ];
@@ -1171,7 +1174,7 @@ pub(crate) fn ask_row(
         .px(px(look::GAP_8))
         .py(px(look::GAP_4))
         .min_h(move || px(look::row()))
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(px(GUIDE_CARD_WIDTH))
         .rounded(px(look::CONTROL_RADIUS))
         .bg(p.ink(look::ROW_HOVER))
         .test_id("pipeline-ask")
@@ -1428,7 +1431,7 @@ fn done(page: &PipelinePage, a: &PipelineActions, body: View) -> View {
     let mut results = column()
         .child(
             view()
-                .child(t(words::done_sentence(state)).max_w(px(GUIDE_PROSE)))
+                .child(t(words::done_sentence(state)).max_w(|| px(look::reading_measure())))
                 .test_id("pipeline-done-sentence"),
         )
         .child(tiles)
@@ -1473,7 +1476,9 @@ fn done(page: &PipelinePage, a: &PipelineActions, body: View) -> View {
                 ),
             );
     }
-    let mut notes = column().gap(px(look::GAP_8));
+    let mut notes = column()
+        .gap(px(look::GAP_8))
+        .max_w(px(super::super::view::READS_NOTE_WIDTH));
     if let Some((same, text_)) = &page.library {
         notes = notes.child(mark_line(
             if *same {
@@ -1694,7 +1699,7 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
         .max_w(if page.is_atac() {
             relative(1.0)
         } else {
-            px(GUIDE_PROSE + 80.0).into()
+            px(GUIDE_CARD_WIDTH).into()
         })
         .rounded(px(look::RADIUS))
         .border(px(look::HAIRLINE))

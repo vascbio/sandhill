@@ -20,8 +20,7 @@ use super::download::{self, Download, Lens, Reviewed};
 use super::view::table_button;
 use crate::look;
 use crate::quick::guided::view::{
-    GUIDE_PROSE, Shown, bold, column, result_table, result_tiles, row, sample_checks, step_figures,
-    t,
+    Shown, bold, column, result_table, result_tiles, row, sample_checks, step_figures, t,
 };
 use crate::quick::guided::{DirectionalCounts, comparison_label, finished, step, step_mut};
 use crate::quick::single_cell::pathways::RERUN_COMPARE;
@@ -503,7 +502,7 @@ pub fn pathways_body(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     let organism = match source(&s.analysis, &s.q.card) {
         Ok((organism, _)) => organism,
         Err(reason) => {
-            body = body.child(line(reason, p.muted).max_w(px(GUIDE_PROSE)));
+            body = body.child(line(reason, p.muted).max_w(|| px(look::reading_measure())));
             if reason == RERUN_COMPARE {
                 let open = wb.clone();
                 body = body.child(row().child(small_button(
@@ -523,7 +522,7 @@ pub fn pathways_body(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     let list = match &s.sc.libraries {
         Some(Ok(list)) => Some(list.clone()),
         Some(Err(error)) => {
-            body = body.child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE)));
+            body = body.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
             None
         }
         None => None,
@@ -534,7 +533,7 @@ pub fn pathways_body(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     {
         body = body.child(
             view()
-                .max_w(px(GUIDE_PROSE))
+                .max_w(|| px(look::reading_measure()))
                 .child(sample_checks(&[GuidedCheck {
                     outcome: GuidedOutcome::Warning,
                     text: note,
@@ -604,7 +603,7 @@ fn choices(
     column()
         .child(bold("Method"))
         .child(methods)
-        .child(line(method_line(form.method), p.muted).max_w(px(GUIDE_PROSE)))
+        .child(line(method_line(form.method), p.muted).max_w(|| px(look::reading_measure())))
         .child(bold("Gene sets"))
         .child(libraries)
         .child(
@@ -639,7 +638,7 @@ fn download_rows(s: &Shown) -> View {
                     look::icon_small,
                     p.muted,
                 ))
-                .child(t(words).max_w(px(GUIDE_PROSE)))
+                .child(t(words).max_w(|| px(look::reading_measure())))
                 .test_id("py-genesets-line"),
         );
     }
@@ -669,7 +668,7 @@ fn download_rows(s: &Shown) -> View {
             move || run.py_download_gene_sets(),
         ));
     } else if let Some(Err(error)) = &d.plan {
-        v = v.child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE)));
+        v = v.child(line(error.clone(), p.err).max_w(|| px(look::reading_measure())));
     }
     v.children(download::job_rows(wb, d, GENE_SETS))
 }
@@ -686,7 +685,7 @@ pub fn pathways_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         .children(
             step.sentence
                 .clone()
-                .map(|text| view().child(t(text).max_w(px(GUIDE_PROSE)))),
+                .map(|text| view().child(t(text).max_w(|| px(look::reading_measure())))),
         )
         .children(step_figures(s, step, had_plots));
     for r in found {

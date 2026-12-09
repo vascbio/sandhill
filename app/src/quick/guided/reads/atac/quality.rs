@@ -145,7 +145,9 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> V
     let results = column()
         .child(tiles)
         .child(figures::grid(&report.samples, &groups, !one));
-    let mut notes = column().gap(px(look::GAP_6));
+    let mut notes = column()
+        .gap(px(look::GAP_6))
+        .max_w(px(super::super::view::READS_NOTE_WIDTH));
     for check in &report.checks {
         notes = notes.child(mark_line(check.outcome, check.text.clone(), true));
     }
@@ -197,7 +199,7 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> V
     notes = notes.child(look_at_note(format!(
         "usable fragments, ENCODE’s 25 million per replicate (fewer than 10 million is a warning); TSS enrichment, the signal at gene starts against their surroundings{tss}; FRiP, the share of fragments in the consensus regions, above 30% (under 20% is a warning); both fragment-size features, open DNA under 100 bases and one nucleosome around 200; nonduplicates above 90%. Mitochondrial reads are never a warning by themselves: their cost shows in usable fragments."
     )));
-    body = body.child(t(report.sentence.clone()));
+    body = body.child(t(report.sentence.clone()).max_w(|| px(look::reading_measure())));
     if one {
         body = body.child(mark_line(GuidedOutcome::Warning, ONE_SAMPLE, true));
     }
@@ -213,7 +215,11 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> V
         })
     });
     if let Some(detail) = single_end_note(&report.samples, planned_paired) {
-        body = body.child(line(detail, p.muted).test_id("atac-single-end-note"));
+        body = body.child(
+            line(detail, p.muted)
+                .max_w(|| px(look::reading_measure()))
+                .test_id("atac-single-end-note"),
+        );
     }
     body = body.child(table(&report.samples)).child(muted(TSS_METHOD));
     for (title, detail, path, name, id) in [

@@ -446,6 +446,10 @@ differs, this wins.
   most 280 points in a row of at most 566): 261 points on a 1512-point
   window with the AI shown, 417 with it hidden, and 513 on a
   2560-point window with the AI shown.
+  Explanations, run messages, checklists and the sample progress bar
+  start at the tables' left edge and fill the step's middle column up to
+  the editor's reading width (Juanjose, 2026-12-08, Q1039, “文字跟表格一样宽”).
+  The reading width follows General's text size.
   While a step runs (Juanjose, 2026-12-07, Q925,
   `docs/design/done/running-indicator-plan.md`), it never shows the warning
   triangle, which stays for problems; Starting R…, Waiting for R. and

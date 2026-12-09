@@ -435,6 +435,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   column at 1470 points wide) and stop only at GitHub's and VS Code's
   Markdown width: 980 points at the default reading size 15, moving with
   the size (`look::reading_measure`), as when a pane fills the window.
+  The Guide's middle column uses the same reading width for explanations,
+  run messages, checklists and the sample progress bar (Juanjose,
+  2026-12-08, Q1039, “文字跟表格一样宽”). They start at the same left edge
+  as the tables and figures.
   Rendered files are "Centred" (Juanjose, 2026-11-29): in a column wider
   than that, the page sits in the middle with equal room on both sides,
   as GitHub and VS Code show Markdown. Notebook text cells take the same
