@@ -608,7 +608,16 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
     let max = measured.iter().flatten().copied().fold(minimum, f64::max);
     let mut plot = Plot::start(max);
     let width = WIDTH / data.len() as f64;
-    let label_every = data.len().div_ceil(5);
+    // Names longer than a bar is wide (ENCODE's GM12878_CTCF_rep1 on the
+    // CTCF run, 2026-12-08) slant under it instead of running together.
+    let slanted = data
+        .iter()
+        .any(|series| series.sample.sample.chars().count() as f64 * 5.6 > width);
+    let label_every = if slanted {
+        data.len().div_ceil(12)
+    } else {
+        data.len().div_ceil(5)
+    };
     for (i, (series, value)) in data.iter().zip(measured).enumerate() {
         let x = LEFT + (i as f64 + 0.2) * width;
         if let Some(value) = value {
@@ -621,7 +630,15 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
                 series.color
             );
         }
-        if i % label_every == 0 {
+        if i % label_every == 0 && slanted {
+            let name: String = series.sample.sample.chars().take(18).collect();
+            let (lx, ly) = (x + width * 0.3, BOTTOM + 9.);
+            let _ = write!(
+                plot.svg,
+                r#"<text x="{lx:.2}" y="{ly:.2}" font-size="8" text-anchor="end" transform="rotate(-30 {lx:.2} {ly:.2})">{}</text>"#,
+                escape(&name)
+            );
+        } else if i % label_every == 0 {
             let name: String = series.sample.sample.chars().take(15).collect();
             plot.label(x + width * 0.3, BOTTOM + 15., &name, "middle");
         }

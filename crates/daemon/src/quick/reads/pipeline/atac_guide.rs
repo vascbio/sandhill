@@ -12,7 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use sandhill_proto::{ATAC_GENE_TABLE_DIR, ATAC_GENE_TABLE_RECEIPT, GuidedKind};
+use sandhill_proto::{ATAC_GENE_TABLE_DIR, ATAC_GENE_TABLE_RECEIPT};
 use serde::{Deserialize, Serialize};
 
 use crate::quick::reads::reference::{atac as reference_files, pipeline as sources};
@@ -48,9 +48,11 @@ pub(crate) struct GeneTableReceipt {
 /// The paths of the ATAC-seq analysis in `project`, from its record.
 pub(crate) fn paths(project: &Path) -> Result<GuidePaths> {
     let analysis = guided::read(project)?;
+    // ChIP-seq's Signal draws the same genes (its Genes row refused on
+    // ENCODE's CTCF run, 2026-12-08).
     ensure!(
-        analysis.kind == GuidedKind::BulkAtacseq,
-        "This step belongs to a Bulk ATAC-seq analysis."
+        analysis.kind.peaks(),
+        "This step belongs to a Bulk ATAC-seq or ChIP-seq analysis."
     );
     let pipeline = analysis
         .reads
@@ -67,12 +69,15 @@ pub(crate) fn paths(project: &Path) -> Result<GuidePaths> {
         .find(|file| file.label == reference_files::GTF)
         .context("The run's annotation isn't on record. Find the peaks again.")?;
     let gtf = PathBuf::from(&gtf_file.path);
-    // The GTF is in the release's `atacseq` folder; the gene table goes
-    // beside BWA's index, in the release folder itself.
+    // The GTF is in the release's `atacseq` or `chipseq` folder; the gene
+    // table goes beside BWA's index, in the release folder itself.
     let folder = gtf
         .parent()
         .context("The run's annotation has no folder.")?;
-    let release = if folder.file_name().is_some_and(|name| name == "atacseq") {
+    let release = if folder
+        .file_name()
+        .is_some_and(|name| name == "atacseq" || name == "chipseq")
+    {
         folder.parent().unwrap_or(folder)
     } else {
         folder

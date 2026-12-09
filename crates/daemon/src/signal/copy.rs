@@ -15,8 +15,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    ATAC_REGIONS, GuidedKind, SIGNAL_BROWSER_DIR, SIGNAL_CLOSED_BED, SIGNAL_OPEN_BED,
-    SIGNAL_OPENED_BED, SignalChange, SignalCopy, SignalCopyFile, SignalCopyKind,
+    ATAC_REGIONS, SIGNAL_BROWSER_DIR, SIGNAL_CLOSED_BED, SIGNAL_OPEN_BED, SIGNAL_OPENED_BED,
+    SignalChange, SignalCopy, SignalCopyFile, SignalCopyKind,
 };
 
 use super::changed;
@@ -27,8 +27,8 @@ use super::changed;
 pub fn list(project: &Path, write: bool) -> Result<SignalCopy> {
     let analysis = crate::quick::guided::read(project)?;
     ensure!(
-        analysis.kind == GuidedKind::BulkAtacseq,
-        "Copy the Tracks belongs to a Bulk ATAC-seq analysis."
+        analysis.kind.peaks(),
+        "Copy the Tracks belongs to a Bulk ATAC-seq or ChIP-seq analysis."
     );
     let pipeline = analysis
         .reads

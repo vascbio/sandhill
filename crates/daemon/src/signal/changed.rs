@@ -14,8 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    GuidedKind, GuidedStatus, GuidedStepId, QuickRequest, SIGNAL_MAX_REGIONS, SIGNAL_MAX_ROWS,
-    SignalChange, SignalChangeFilter, SignalChangeOrder, SignalChangedBar, SignalChangedPage,
+    GuidedStatus, GuidedStepId, QuickRequest, SIGNAL_MAX_REGIONS, SIGNAL_MAX_ROWS, SignalChange,
+    SignalChangeFilter, SignalChangeOrder, SignalChangedBar, SignalChangedPage,
     SignalChangedRegions,
 };
 
@@ -336,9 +336,10 @@ pub fn region_place(id: &str) -> Option<(String, u32, u32)> {
 /// Find changed regions' first comparison. None until the step has run.
 pub fn source(project: &Path) -> Result<Option<Source>> {
     let analysis = crate::quick::guided::read(project)?;
+    // ChIP-seq's Find changed regions comes later: none yet, no refusal.
     ensure!(
-        analysis.kind == GuidedKind::BulkAtacseq,
-        "The Signal belongs to a Bulk ATAC-seq analysis."
+        analysis.kind.peaks(),
+        "The Signal belongs to a Bulk ATAC-seq or ChIP-seq analysis."
     );
     let Some(step) = analysis
         .steps
