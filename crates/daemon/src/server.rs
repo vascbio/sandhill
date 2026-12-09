@@ -704,6 +704,7 @@ impl Daemon {
             call @ (Call::FindBlots { .. }
             | Call::CreateBlots { .. }
             | Call::ReadBlots { .. }
+            | Call::AddBlotPictures { .. }
             | Call::SaveBlots { .. }
             | Call::FindBlotLanes { .. }
             | Call::SaveBlotLanes { .. }

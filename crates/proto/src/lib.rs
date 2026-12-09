@@ -2196,6 +2196,13 @@ pub enum Call {
     ReadBlots {
         project: String,
     },
+    /// Your blots' Add Pictures…: the pictures in another folder linked
+    /// into `data/` beside the others and read. Returns [GuidedBlots].
+    AddBlotPictures {
+        project: String,
+        revision: u64,
+        folder: String,
+    },
     /// Your blots: what each picture shows, the only-picture tick and the
     /// antibodies, and Continue (`confirm`). Returns [GuidedBlots].
     SaveBlots {

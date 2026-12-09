@@ -36,6 +36,21 @@ impl Daemon {
                 let project = self.reads_project(&project, "read the blots").await?;
                 blocking(move || Ok(serde_json::to_value(blots::read_project(&project)?)?)).await
             }
+            Call::AddBlotPictures {
+                project,
+                revision,
+                folder,
+            } => {
+                let project = self.reads_project(&project, "add the pictures").await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(blots::add_pictures(
+                        &project,
+                        revision,
+                        &files::resolve(&folder)?,
+                    )?)?)
+                })
+                .await
+            }
             Call::SaveBlots {
                 project,
                 revision,

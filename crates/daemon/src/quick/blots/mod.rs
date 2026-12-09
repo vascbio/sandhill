@@ -27,7 +27,8 @@ use serde_json::Value;
 use super::guided;
 
 pub(crate) use record::{
-    find_lanes, measure_bands, read_profile, read_project, save_blots, save_lanes, save_samples,
+    add_pictures, find_lanes, measure_bands, read_profile, read_project, save_blots, save_lanes,
+    save_samples,
 };
 
 /// The measurer: one JSON request on stdin, one JSON reply on stdout.

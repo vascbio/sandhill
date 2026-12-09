@@ -1138,7 +1138,152 @@ fn refresh(project: &Path, analysis: &mut GuidedAnalysis) -> Result<()> {
     blots.pictures = pictures;
     blots.aside = aside;
     apply(blots);
+    turned_displays(project, blots)
+}
+
+#[derive(Deserialize)]
+struct DisplayReply {
+    pictures: Vec<DisplayItem>,
+}
+
+#[derive(Deserialize)]
+struct DisplayItem {
+    id: String,
+    display: HashMap<String, String>,
+    display_scale: f64,
+}
+
+/// The pictures shown, turned as their membrane's Straighten… turns them
+/// before the lanes are found (written once for each turn), so the lanes
+/// and boxes drawn on them line up.
+fn turned_displays(project: &Path, blots: &mut GuidedBlots) -> Result<()> {
+    let turns: HashMap<u32, f64> = blots
+        .membranes
+        .iter()
+        .map(|m| (m.membrane, m.turn))
+        .collect();
+    let mut wanted = Vec::new();
+    for p in &mut blots.pictures {
+        let turn = turns.get(&p.membrane).copied().unwrap_or(0.0);
+        let key = p.sha256.get(..16).unwrap_or(&p.sha256).to_string();
+        let base = if turn == 0.0 {
+            key
+        } else {
+            format!("{key}-turn{turn}")
+        };
+        let (dark, saved) = (
+            format!("{DISPLAY}/{base}-dark.png"),
+            format!("{DISPLAY}/{base}-saved.png"),
+        );
+        if project.join(&dark).is_file() && project.join(&saved).is_file() {
+            p.display = Some(dark);
+            p.display_saved = Some(saved);
+        } else {
+            wanted.push(json!({
+                "id": p.id,
+                "path": project.join(&p.file),
+                "page": p.page,
+                "turn": turn,
+                "display": project.join(DISPLAY).join(&base),
+            }));
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let reply: DisplayReply = super::run(&json!({"action": "display", "pictures": wanted}))?;
+    let relative = |path: Option<&String>| {
+        path.and_then(|p| Path::new(p).strip_prefix(project).ok())
+            .and_then(Path::to_str)
+            .map(str::to_owned)
+    };
+    for item in reply.pictures {
+        if let Some(p) = blots.pictures.iter_mut().find(|p| p.id == item.id) {
+            p.display = relative(item.display.get("dark"));
+            p.display_saved = relative(item.display.get("saved"));
+            p.display_scale = item.display_scale;
+        }
+    }
     Ok(())
+}
+
+/// Your blots' Add Pictures…: the pictures in `folder` linked into
+/// `data/` beside the others (a name already used goes under the folder's
+/// own name), a picture already there by its SHA-256 skipped, then all of
+/// them read again.
+pub(crate) fn add_pictures(project: &Path, expected: u64, folder: &Path) -> Result<GuidedBlots> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read_analysis(project)?;
+    revision(&analysis, expected)?;
+    let found = super::find(folder)?;
+    let base = folder
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("more")
+        .to_string();
+    let mut known: BTreeSet<String> = analysis.inputs.iter().map(|i| i.sha256.clone()).collect();
+    let mut added = 0;
+    for picture in &found.pictures {
+        let source = Path::new(&picture.source);
+        let sha = guided::file_sha256(source)?;
+        if !known.insert(sha.clone()) {
+            continue;
+        }
+        let mut relative = picture.relative.clone();
+        let mut n = 1;
+        while fs::symlink_metadata(project.join("data").join(&relative)).is_ok() {
+            n += 1;
+            let under = if n == 2 {
+                base.clone()
+            } else {
+                format!("{base}-{n}")
+            };
+            relative = format!("{under}/{}", picture.relative);
+        }
+        let link = project.join("data").join(&relative);
+        if let Some(parent) = link.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        std::os::unix::fs::symlink(source, &link)
+            .with_context(|| format!("cannot link {} into the analysis", source.display()))?;
+        analysis.inputs.push(sandhill_proto::GuidedInput {
+            role: sandhill_proto::GuidedInputRole::BlotPicture,
+            file: format!("data/{relative}"),
+            sha256: sha,
+            source: picture.source.clone(),
+            bytes: Some(picture.bytes),
+            downloaded: None,
+            sample: None,
+        });
+        let blots = blots_mut(&mut analysis);
+        blots.sources.push(sandhill_proto::BlotCandidate {
+            source: picture.source.clone(),
+            relative,
+            bytes: picture.bytes,
+        });
+        added += 1;
+    }
+    ensure!(
+        added > 0,
+        "No new pictures in {}: every picture there is already in this analysis, or none is a picture Sandhill reads.",
+        folder.display()
+    );
+    let blots = blots_mut(&mut analysis);
+    for aside in found.aside {
+        if !blots.aside.iter().any(|a| a.file == aside.file) {
+            blots.aside.push(aside);
+        }
+    }
+    refresh(project, &mut analysis)?;
+    let blots = blots_mut(&mut analysis);
+    blots.picture_checks = picture_checks(blots);
+    write_pictures(project, blots)?;
+    let at = index(&analysis, GuidedStepId::Blots)?;
+    if analysis.steps[at].status != GuidedStatus::NotRun {
+        analysis.steps[at].status = GuidedStatus::OutOfDate;
+        downstream(&mut analysis, at);
+    }
+    advance(project, analysis)
 }
 
 /// Lanes for every membrane that has none yet.
@@ -1298,6 +1443,7 @@ pub(crate) fn find_lanes(
     blots.membranes.retain(|m| m.membrane != membrane);
     blots.membranes.push(found);
     blots.membranes.sort_by_key(|m| m.membrane);
+    turned_displays(project, blots)?;
     update_samples(blots);
     blots.lane_checks = lane_checks(blots);
     write_lanes(project, blots)?;

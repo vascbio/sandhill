@@ -192,6 +192,23 @@ def read_action(request):
     return {"pictures": out}
 
 
+def display_action(request):
+    """The pictures shown, turned as Straighten… turns them before the
+    lanes are found, so the lanes drawn on them line up."""
+    out = []
+    for item in request["pictures"]:
+        arr, info = read_picture(item["path"], item.get("page", 0))
+        facts = summary(arr, info)
+        values = arr.astype(np.float64)
+        finite = np.isfinite(values)
+        values = np.where(finite, values, values[finite].max() if finite.any() else 0.0)
+        values = turned(values, item.get("turn", 0.0))
+        Path(item["display"]).parent.mkdir(parents=True, exist_ok=True)
+        files, scale = display(values, facts["dark_bands"], item["display"])
+        out.append({"id": item["id"], "display": files, "display_scale": scale})
+    return {"pictures": out}
+
+
 # ---- Lanes -----------------------------------------------------------------
 
 def load_signal(item, turn):
@@ -753,7 +770,8 @@ def marker_guess(values, lanes, slant):
     return {"lane": 0, "rows": peaks.tolist()}
 
 
-ACTIONS = {"read": read_action, "lanes": lanes_action, "bands": bands_action}
+ACTIONS = {"read": read_action, "display": display_action, "lanes": lanes_action,
+           "bands": bands_action}
 
 if __name__ == "__main__":
     real_stdout = sys.stdout

@@ -489,6 +489,85 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
         status(&analysis, GuidedStepId::Bands),
         GuidedStatus::OutOfDate
     );
+
+    // Straighten…: the pictures shown are turned as the measurer turns
+    // them, so the lanes drawn on them line up.
+    let blots: GuidedBlots = client
+        .call(Call::FindBlotLanes {
+            project: project.clone(),
+            revision: blots.revision,
+            membrane: 1,
+            count: None,
+            ends: None,
+            turn: Some(2.0),
+        })
+        .await
+        .unwrap();
+    assert_eq!(blots.membranes[0].turn, 2.0);
+    assert_eq!(blots.membranes[0].lanes.len(), 8);
+    for picture in &blots.pictures {
+        let shown = picture.display.as_deref().unwrap();
+        assert!(shown.ends_with("-turn2-dark.png"), "{shown}");
+        assert!(Path::new(&project).join(shown).is_file());
+    }
+
+    // Add Pictures…: a picture already here is skipped; a new one whose
+    // name is taken goes under its folder's name.
+    let more = root.join("more");
+    fs::create_dir(&more).unwrap();
+    fs::copy(
+        pictures.join("blot1_GAPDH.tif"),
+        more.join("blot1_GAPDH.tif"),
+    )
+    .unwrap();
+    let made = common::python_command(&python)
+        .args([
+            "-c",
+            "import sys, numpy as np, tifffile; tifffile.imwrite(sys.argv[1], np.full((400, 600), 900, np.uint16))",
+        ])
+        .arg(more.join("blot1_PSA.tif"))
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let blots: GuidedBlots = client
+        .call(Call::AddBlotPictures {
+            project: project.clone(),
+            revision: blots.revision,
+            folder: more.to_string_lossy().into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(blots.pictures.len(), 4);
+    assert!(
+        blots
+            .pictures
+            .iter()
+            .any(|p| p.file == "data/more/blot1_PSA.tif")
+    );
+    assert!(
+        Path::new(&project)
+            .join("data/more/blot1_PSA.tif")
+            .is_symlink()
+    );
+    let analysis = read(&client, &project).await;
+    assert_eq!(
+        status(&analysis, GuidedStepId::Blots),
+        GuidedStatus::OutOfDate
+    );
+    assert_eq!(analysis.inputs.len(), 5);
+    let again = client
+        .call::<GuidedBlots>(Call::AddBlotPictures {
+            project: project.clone(),
+            revision: blots.revision,
+            folder: more.to_string_lossy().into(),
+        })
+        .await
+        .unwrap_err();
+    assert!(again.to_string().contains("No new pictures"), "{again}");
 }
 
 #[tokio::test]
