@@ -2552,3 +2552,78 @@ Every recommendation taken:
 
 Also asked: the Quality check's chart says usable fragments for
 paired-end reads, as Read quality and the methods do.
+Built after these answers: Find changed regions' normalising line also
+says usable fragments for paired-end ChIP-seq (2026-12-09).
+
+## Phase 3's changed screens (2026-12-09)
+
+Drawn before building, as section 14 asks, in
+[`ui/chip-cut/phase3-drawings.html`](ui/chip-cut/phase3-drawings.html)
+(`build_phase3.py` makes it and the `p3-*.png` pictures, light and dark),
+and asked on [`ui/chip-cut/phase3-page.html`](ui/chip-cut/phase3-page.html)
+as Q1187–Q1189. Only what differs from ChIP-seq as built is drawn; the
+method page and Sandhill's Files rows are given in words. The made-up
+data is shaped like phase 3's checks: the CUT&Tag tutorial's K562
+H3K4me3 and H3K27me3 with two IgG (2×25), and the Henikoff lab's K562
+CUT&RUN of CTCF with three IgG, once without its IgG and once with *E.
+coli* DNA named. The steps after Read quality are faint, as in phase 1.
+
+The drawings: `reads-cuttag` (two marks and their IgG, H3K4me3 chosen,
+Spike-in on None, one group said), `reads-noigg` (nf-core's 5% rule
+said), `reads-single` (refused in nf-core's words), `review` (the pin
+and its 21 images, the Bowtie2 index built by the first run, the
+suspect list, chrM, own size, SEACR's halved IgG said), `review-spike`
+(the *E. coli* genome fetched once, with Show the Files), `running`
+(Sandhill's count as a row after nf-core), `failures` (SEACR stopped by
+an empty sample, issue 303; Sandhill's count failing, with Count
+Again), `done`, `quality-cuttag`, `quality-cutrun` (one sample under
+1,000 spike-in reads, with Find the Peaks Again by Sample Size), and
+`signal-own` and `signal-half` for Q1188.
+
+The questions, each with the recommendation drawn:
+- **Q1187:** Read quality's marks for CUT&RUN and CUT&Tag as section 9
+  lists them, with one more column, chrM, shown without a mark; or the
+  numbers and figures with no marks.
+- **Q1188:** when samples are scaled by their own size, nf-core halves
+  each IgG (`igg_scale_factor: 0.5`) before SEACR compares and in its
+  tracks. A: keep it for the peaks, and draw the IgG at its own size in
+  the Signal with a line saying SEACR compared half; B: draw the IgG as
+  nf-core made it, at half, saying so under its name; C:
+  `igg_scale_factor: 1`, so SEACR and the Signal both use the IgG's own
+  size (stricter, fewer peaks, unlike nf-core's default).
+- **Q1189:** build phase 3 as drawn.
+
+Read in the pinned nf-core/cutandrun (`4dbdddb2`) and elsewhere while
+drawing:
+- **Each sample can keep its own control.** The sheet's `control` names
+  a control group; a sample gets that group's replicate of the same
+  number when the two groups have as many replicates, else its first
+  (`processSamplesheet`). So Sandhill writes each control as a group of
+  its own with one replicate, and every sample gets the control Your
+  reads names, as in ChIP-seq. No question.
+- **Without a control, `use_control: false` must be written:** its
+  default is true, and a sheet naming no control group then stops the
+  run.
+- **The IgG is halved only in the read-count modes.** `prepare_peakcalling.nf`
+  scales controls by `igg_scale_factor` when the mode is CPM, RPKM or
+  BPM; with `Spikein` every library is scaled by its own spike-in reads,
+  the IgG too. SEACR runs with `seacr_norm: non`, `stringent` and a 0.05
+  threshold by default, so it compares the bedGraphs as they are.
+- **The 30-base line (Q1007) is BWA's, and today it applies to every
+  method** (`chip_samples.rs` unticks any sample under 30 bases). Both
+  phase 3 studies are 2×25, which Bowtie2 places (phase 0 ran them), so
+  phase 3 limits it to ChIP-seq. Single-end files in a CUT&RUN or
+  CUT&Tag study are unticked with nf-core's sentence the same way; a
+  study with none paired is refused.
+- **chrM's reads don't stay.** Section 4 says mitochondrial reads are
+  kept; phase 0 found the suspect list removes them all. The review says
+  so, and Read quality counts them from the alignment before the filter.
+- ***E. coli* K-12 MG1655** is NCBI's RefSeq GCF_000005845.2 (ASM584v2,
+  NC_000913.3, 4,641,652 bases, its FASTA 1.3 MB; **read**, NCBI's
+  assembly report and folder, 2026-12-09). nf-core's own default,
+  `K12-MG1655`, is an iGenomes copy; Sandhill fetches NCBI's with a
+  checksum it ships, and passes `spikein_fasta` and `spikein_bowtie2`
+  together (issue 313).
+- **The parameters Sandhill writes** are the pin's own names (`fasta`,
+  `gtf`, `blacklist`, `bowtie2`, `mito_name`, `spikein_fasta`,
+  `spikein_bowtie2`, `dump_scale_factors`; **read**, its schema).

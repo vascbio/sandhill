@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>CUT&amp;RUN 和 CUT&amp;Tag 第 3 阶段：界面和 3 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. Each drawing is a
+     picture of the mockup in phase3-drawings.html, one for each theme. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.6; color: var(--gx-muted); }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  table.cmp td:last-child { overflow-wrap: anywhere; }
+  .tw { overflow-x: auto; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · CUT&amp;RUN 和 CUT&amp;Tag 第 3 阶段 · 先画界面</span>
+    <h1>CUT&amp;RUN 和 CUT&amp;Tag 第 3 阶段：界面和 3 个问题</h1>
+    <p class="gx-lede">ChIP-seq 的第 1、2 阶段已经做完。第 3 阶段做 CUT&amp;RUN 和 CUT&amp;Tag 从 FASTQ 到 Read quality 这一段，用的是另一条流程 nf-core/cutandrun。动手写程序之前，先把和 ChIP-seq 不一样的界面画出来：下面 12 张图，加 3 个要你定的问题（Q1187 到 Q1189）。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>12</b> 张图，深色浅色各一套</span>
+      <span class="gx-chip">数据照 <b>K562</b> 的公开数据</span>
+      <span class="gx-chip">到 <b>Read quality</b> 为止</span>
+      <span class="gx-chip"><b>3</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>已经定了、不再问的：</b>计划的 Q973–Q987（一个分析一种抗体；默认按每个样本自己的大小来比，<i>E. coli</i> spike-in 只在你选了才用；用 SEACR 找峰；用 nf-core 自带的 CUT&amp;RUN 可疑区域名单；峰里的片段由 Sandhill 自己数）；ChIP-seq 第 1 阶段定的界面（Q1006–Q1012），这里照用，只画不一样的地方。</div>
+
+  <p>图里的数据是编的，样子照着第 3 阶段要验收的公开人类数据：CUT&amp;Tag 教程里 K562 细胞的 H3K4me3 和 H3K27me3（各两个重复，加两个 IgG，双端 2×25，每个 160 万到 340 万对 reads），和 Henikoff 实验室 K562 的 CTCF CUT&amp;RUN（三个重复，三个 IgG）。几个词：<b>IgG</b>：不认任何东西的抗体，做对照，看背景；<b>spike-in</b>：每管里加的一点固定量的外来 DNA（这里是大肠杆菌 <i>E. coli</i> 的），当尺子用；<b>SEACR</b>：专为这两种方法写的找峰工具；<b>Bowtie2 索引</b>：比对用的人类基因组目录，第一次跑时建，以后留着用。</p>
+
+  <h2>1. 方法页</h2>
+  <p>不另外画图。Start an Analysis 里那一行不变；选方法那一页，CUT&amp;RUN 和 CUT&amp;Tag 不再写“以后的版本才有”，Continue 可以点了。说明改成：</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>CUT&amp;RUN</th><td>CUT&amp;RUN: in whole cells or nuclei, the antibody guides an enzyme that cuts the DNA on both sides of the protein. Its control is IgG, and its reads are paired-end. nf-core/cutandrun finds the peaks.</td></tr>
+    <tr><th>CUT&amp;Tag</th><td>CUT&amp;Tag: the antibody guides an enzyme that cuts the DNA and pastes the sequencing adapters in one go. Its control is IgG, and its reads are paired-end. nf-core/cutandrun finds the peaks.</td></tr>
+  </table></div>
+
+  <h2>2. Your reads：IgG、spike-in、只收双端</h2>
+  <p>和 ChIP-seq 的表一样，多了 <b>Spike-in</b> 一行（默认 None），对照的种类是 IgG。几点不同：</p>
+  <ul class="pts">
+    <li><b>25 个碱基的 reads 可以用。</b>ChIP-seq 那条“短于 30 个碱基自动取消勾选”（Q1007）是 BWA 的限制，CUT&amp;RUN 用的 Bowtie2 没有。现在的程序对所有方法都用这条，第 3 阶段要改成只管 ChIP-seq，不然教程数据会全被取消勾选。</li>
+    <li><b>每个样本照样自己选对照。</b>我读了钉住版本（4dbdddb）的样本表检查：nf-core 本来按重复编号配 IgG，但把每个 IgG 写成单独一组，就能配成你在 Your reads 里选的样子。所以这里和 ChIP-seq 一样，不用你定。</li>
+    <li><b>没有 IgG 也能跑</b>：右边一句说明 nf-core 的规则（每个样本最强的 5% 区域算峰）。</li>
+    <li><b>单端数据不收</b>：用 nf-core 自己的原话说明，Continue 是灰的。只有部分文件是单端时，照 Q1007 的做法把那几个取消勾选，写明原因。</li>
+  </ul>
+  <gx-wide><gx-tabs>
+    <section data-tab="CUT&amp;Tag 教程，选 H3K4me3">
+      <figure class="gx-figure shot"><img class="dk" src="p3-reads-cuttag-dark.png" alt="CUT&Tag 教程的文件夹，选了 H3K4me3，深色"><img class="lt" src="p3-reads-cuttag-light.png" alt="CUT&Tag 教程的文件夹，选了 H3K4me3，浅色"><figcaption>两种组蛋白修饰加两个 IgG；选 H3K4me3，H3K27me3 自动不勾。只有一组 K562，右边说一句：比较两组那一步需要第二组。</figcaption></figure>
+    </section>
+    <section data-tab="CUT&amp;RUN，没有 IgG">
+      <figure class="gx-figure shot"><img class="dk" src="p3-reads-noigg-dark.png" alt="CTCF CUT&RUN 没有 IgG，深色"><img class="lt" src="p3-reads-noigg-light.png" alt="CTCF CUT&RUN 没有 IgG，浅色"></figure>
+    </section>
+    <section data-tab="单端，不收">
+      <figure class="gx-figure shot"><img class="dk" src="p3-reads-single-dark.png" alt="单端数据被拒，深色"><img class="lt" src="p3-reads-single-light.png" alt="单端数据被拒，浅色"></figure>
+    </section>
+  </gx-tabs></gx-wide>
+
+  <h2>3. Find the peaks：开始之前的检查单</h2>
+  <p>和 ChIP-seq 不一样的几行：</p>
+  <ul class="pts">
+    <li><b>流程</b>：nf-core/cutandrun 3.3.0dev，钉在 4dbdddb；21 个工具镜像，约 2.4 GB，其中 3 个 ATAC-seq 已经下载过（第 0 阶段实测）。</li>
+    <li><b>Bowtie2 索引</b>：服务器上第一次跑时由这次运行建，约 4 GB、1 到 3 小时（估计），然后留着给以后的 CUT&amp;RUN 和 CUT&amp;Tag 用。第二次起写“kept, nothing to build”。</li>
+    <li><b>可疑区域名单</b>：Nordin 等 2023 年的 CUT&amp;RUN suspect list，1,049 处，整条线粒体染色体都在里面，随 Sandhill 一起发。第 0 阶段发现：因为这个，线粒体的 reads 最后都会被去掉，所以检查单不写“留着”，Read quality 在去掉之前先数（见第 6 节）。</li>
+    <li><b>没有“有效基因组大小”这一行</b>：SEACR 用不到。</li>
+    <li><b>选了 <i>E. coli</i> 时</b>：从 NCBI 下载 <i>E. coli</i> K-12 MG1655 基因组（RefSeq GCF_000005845.2，460 万碱基，1.3 MB，我在 NCBI 核对过），用 Sandhill 自带的校验值检查，一分钟内建好它的小索引，都留在参考文件夹里。只数 reads，别的什么都不分析。</li>
+  </ul>
+  <gx-wide><gx-tabs>
+    <section data-tab="第一次，CUT&amp;Tag，不加 spike-in">
+      <figure class="gx-figure shot"><img class="dk" src="p3-review-dark.png" alt="CUT&Tag 的检查单，深色"><img class="lt" src="p3-review-light.png" alt="CUT&Tag 的检查单，浅色"></figure>
+    </section>
+    <section data-tab="CUT&amp;RUN，加 E. coli，打开文件">
+      <figure class="gx-figure shot"><img class="dk" src="p3-review-spike-dark.png" alt="加 E. coli 的检查单和两个文件，深色"><img class="lt" src="p3-review-spike-light.png" alt="加 E. coli 的检查单和两个文件，浅色"><figcaption>样本表里每个 IgG 自成一组；params.yaml 里同时写 spikein_fasta 和 spikein_bowtie2（只写一个，nf-core 可能拿错基因组的索引，它的 issue 313）。</figcaption></figure>
+    </section>
+  </gx-tabs></gx-wide>
+
+  <h2>4. 运行中和停下来的时候</h2>
+  <p>nf-core/cutandrun 本身不数峰里的片段，所以它跑完以后，Sandhill 自己数一遍（Q983 定的）：表格最下面多一行“Counting the fragments in the peaks · Sandhill, after nf-core”。nf-core 允许失败的 Preseq 步骤，不会让样本显示 Failed（第 0 阶段发现的问题）。</p>
+  <figure class="gx-figure shot"><img class="dk" src="p3-running-dark.png" alt="运行中，Sandhill 在数片段，深色"><img class="lt" src="p3-running-light.png" alt="运行中，Sandhill 在数片段，浅色"></figure>
+  <p>两种新的失败：一个样本过滤后一条不剩，nf-core 会在 SEACR 那里把整条流程停下（它的 issue 303）；Sandhill 数片段那一步失败，只重数这一步（Count Again），nf-core 的结果都留着。</p>
+  <figure class="gx-figure shot"><img class="dk" src="p3-failures-dark.png" alt="两种新的失败，深色"><img class="lt" src="p3-failures-light.png" alt="两种新的失败，浅色"></figure>
+
+  <h2>5. 跑完的时候</h2>
+  <p>多三点：计数是 Sandhill 用 featureCounts 数的（和 nf-core/chipseq 一样的设置）；SEACR 不给峰顶，用峰里最强那一段的中点代替（给 Motifs 用）；比对文件那一行说清楚，删了以后计数没法重做。</p>
+  <figure class="gx-figure shot"><img class="dk" src="p3-done-dark.png" alt="跑完，深色"><img class="lt" src="p3-done-light.png" alt="跑完，浅色"></figure>
+
+  <h2>6. Read quality：按方法作者的建议</h2>
+  <p>CUT&amp;RUN 和 CUT&amp;Tag 没有 ENCODE 那样的标准，下面的线都来自方法的作者、试剂厂家和 nf-core，界面上写明是“建议”。计划里说这些线要你在第 3 阶段之前看一遍，这就是 Q1187。比计划里的图多了一列 <b>chrM</b>（线粒体片段的比例），因为可疑区域名单会把它们全部去掉，只能在去掉之前数，只显示不设线。</p>
+  <gx-wide><section data-question="Q1187" data-choice="marks as drawn"><h3>A. 照下表的线，加 chrM 一列（两张图都这样画）</h3><gx-tabs>
+    <section data-tab="CUT&amp;Tag，H3K4me3，不加 spike-in">
+      <figure class="gx-figure shot"><img class="dk" src="p3-quality-cuttag-dark.png" alt="CUT&Tag 的 Read quality，深色"><img class="lt" src="p3-quality-cuttag-light.png" alt="CUT&Tag 的 Read quality，浅色"><figcaption>教程的数据量本来就小（每个 160 万到 190 万对），所以只是提示，不是警告：H3K4me3 这么丰富的修饰，100 万个片段也够。</figcaption></figure>
+    </section>
+    <section data-tab="CUT&amp;RUN，CTCF，加 E. coli，一个警告">
+      <figure class="gx-figure shot"><img class="dk" src="p3-quality-cutrun-dark.png" alt="CUT&RUN 的 Read quality，一个 spike-in 警告，深色"><img class="lt" src="p3-quality-cutrun-light.png" alt="CUT&RUN 的 Read quality，一个 spike-in 警告，浅色"><figcaption>第三个样本只有 640 条 spike-in reads，不到 nf-core 说的 1,000。nf-core 会照样按它缩放，轨道会被放大约 50 倍，所以这里警告，并给出 <b>Find the Peaks Again by Sample Size</b>：改回按自己的大小，用已经比对好的文件重做，约 20 分钟。</figcaption></figure>
+    </section>
+  </gx-tabs></section></gx-wide>
+  <div class="tw"><table class="cmp">
+    <tr><th>测量</th><th>线</th><th>来源</th></tr>
+    <tr><td>Read pairs</td><td>少于 300 万对：提示</td><td>EpiCypher（300 到 800 万）；CUT&amp;Tag 教程（约 500 万）</td></tr>
+    <tr><td>Aligned</td><td>低于 80%：警告</td><td>EpiCypher</td></tr>
+    <tr><td>Duplicates</td><td>CUT&amp;RUN 高于 20%：提示；CUT&amp;Tag 只显示</td><td>EpiCypher；CUT&amp;Tag 教程说重复多半是真的</td></tr>
+    <tr><td>Usable fragments</td><td>少于 100 万：警告；100 到 300 万：提示</td><td>CUT&amp;Tag 教程（100 万就够组蛋白）；Kaya-Okur 等 2019（300 万）</td></tr>
+    <tr><td>Fragment sizes</td><td>组蛋白：一个和两个核小体；转录因子：显示 120 碱基以下的比例</td><td>nf-core；Skene 和 Henikoff 2017</td></tr>
+    <tr><td>In peaks</td><td>组蛋白低于 20%：提示；转录因子不设线</td><td>nf-core 说 30% 以上算合理，但它的数法不同，所以线放低</td></tr>
+    <tr><td>Spike-in reads</td><td>任一样本少于 1,000：警告；不在 0.2% 到 5%：提示</td><td>nf-core；EpiCypher</td></tr>
+    <tr><td>Peaks</td><td>少于中位数的三分之一：警告；两个重复相差 3 倍以上：提示</td><td>Quality check 的规则；3 倍是我提的</td></tr>
+    <tr><td>chrM（新）</td><td>只显示</td><td>第 0 阶段的发现</td></tr>
+  </table></div>
+  <gx-question tag="Q1187" title="CUT&amp;RUN 和 CUT&amp;Tag 的 Read quality 用这些线吗？">
+    <p>选一个。只有“比对率低于 80%”“可用片段少于 100 万”“spike-in 少于 1,000”和“峰太少”是黄色警告，其余都是灰色提示。</p>
+    <gx-choice value="marks as drawn" recommended>A. 照上表和图，加 chrM 一列<small>每条线都写明出处，界面上说明是建议、不是及格线。</small></gx-choice>
+    <gx-choice value="numbers only">B. 只给数字和图，不设任何线<small>代价：640 条 spike-in reads 那种会把轨道放大 50 倍的情况，没有人提醒。</small></gx-choice>
+  </gx-question>
+
+  <h2>7. Signal：IgG 画多高</h2>
+  <p>第 0 阶段发现：样本按自己的大小缩放时（默认就是这样），nf-core 先把 IgG 的信号<b>减半</b>（igg_scale_factor 0.5），SEACR 拿样本和减半后的 IgG 比，nf-core 给的 IgG 轨道也是减半的。（选了 <i>E. coli</i> spike-in 时不减半，我在钉住的版本里读到的。）计划里 Signal 的原则是“对照和样本用同一个刻度，真正的峰远高于灰色；对照也有的小山就是背景”。IgG 画成一半，背景就显得比实际低一半。下面两张图是同一个地方：光标处样本有个小山，IgG 也一样高，其实是背景。</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:420px">
+    <section data-question="Q1188" data-choice="own size in the Signal">
+      <span class="gx-ribbon">推荐</span>
+      <h3>A. 找峰照 nf-core 默认（减半），Signal 里把 IgG 画回原来的高度</h3>
+      <p class="how">峰和别人用 nf-core 跑出来的一样；Signal 里灰色是真实的背景，下面一句说明 SEACR 比的是一半。检查单里也写这一句。</p>
+      <figure class="gx-figure shot"><img class="dk" src="p3-signal-own-dark.png" alt="IgG 画成原来高度，深色"><img class="lt" src="p3-signal-own-light.png" alt="IgG 画成原来高度，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>峰和 nf-core 一样</small><b>是</b></div><div class="gx-stat"><small>灰色是真实背景</small><b>是</b></div></div>
+    </section>
+    <section data-question="Q1188" data-choice="half, as nf-core made it">
+      <h3>B. 照 nf-core 给的轨道，IgG 画成一半，名字下写明</h3>
+      <p class="how">画的正是 SEACR 比的东西；但背景看起来只有实际的一半，光标处的背景小山在样本里显得比 IgG 高一倍。</p>
+      <figure class="gx-figure shot"><img class="dk" src="p3-signal-half-dark.png" alt="IgG 画成一半，深色"><img class="lt" src="p3-signal-half-light.png" alt="IgG 画成一半，浅色"></figure>
+      <div class="gx-stats"><div class="gx-stat"><small>峰和 nf-core 一样</small><b>是</b></div><div class="gx-stat"><small>灰色是真实背景</small><b>否</b></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q1188" title="不加 spike-in 时，IgG 减半这件事怎么处理？">
+    <p>选一个。C 没有单独画图：Signal 和 A 一样，只是峰会少一些。</p>
+    <gx-choice value="own size in the Signal" recommended>A. 找峰照 nf-core 默认（减半），Signal 里 IgG 画回原来高度，并说明<small>峰和别人用 nf-core 跑的一致；看图时背景是真的。代价：灰色不是 SEACR 比的那条，一个峰可能只比灰色高一点点，下面那句话就是解释这个。</small></gx-choice>
+    <gx-choice value="igg_scale_factor 1">C. 不减半（igg_scale_factor: 1），找峰和 Signal 都用 IgG 原来的高度<small>更严，峰更少，图和峰完全对得上。代价：和 nf-core 默认不一样，和别人用 nf-core 跑的结果对不上，方法里要写明。</small></gx-choice>
+    <gx-choice value="half, as nf-core made it">B. 照 nf-core 给的轨道，IgG 画成一半，名字下写“at half”<small>代价：背景看起来低一半，对照也有的小山容易被当成峰。</small></gx-choice>
+  </gx-question>
+
+  <h2>8. Sandhill's Files 里的两行</h2>
+  <p>没有另外画图：和已经做好的 BWA 索引那一行（Q1011）一样的样子，只是字不同。可疑区域名单随 Sandhill 发，裁好的那份放在人类参考文件夹里，算在参考文件那一行里，没有自己的一行（和 ENCODE 的名单一样）。</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>Bowtie2 索引</th><td><b>Human, GENCODE 50: Bowtie2 index</b> · /scratch/sandhill-references/human-50/bowtie2-2.4.4 · 3.9 GB · Remove…<br>For CUT&amp;RUN and CUT&amp;Tag, Bowtie2 2.4.4 · built 2026-12-09 · used by k562-h3k4me3 and k562-ctcf-cutrun</td></tr>
+    <tr><th>点 Remove…</th><td><b>Remove the human Bowtie2 index?</b> 3.9 GB on lab-server. The next CUT&amp;RUN or CUT&amp;Tag run on lab-server builds it again, in about 1 to 3 hours. · Cancel · Remove</td></tr>
+    <tr><th><i>E. coli</i></th><td><b><i>E. coli</i> K-12 MG1655: spike-in genome</b> · /scratch/sandhill-references/spike-in/ecoli-k12-mg1655 · 7 MB · Remove…<br>For CUT&amp;RUN and CUT&amp;Tag spike-ins: only its reads are counted · fetched 2026-12-09 from NCBI · used by k562-ctcf-cutrun</td></tr>
+    <tr><th>点 Remove…</th><td><b>Remove the <i>E. coli</i> spike-in genome?</b> 7 MB on lab-server. The next run that names <i>E. coli</i> DNA fetches it again, in under a minute. · Cancel · Remove</td></tr>
+    <tr><th>正在用</th><td>k562-ctcf-cutrun is finding peaks with it. Remove it once the run ends.</td></tr>
+  </table></div>
+
+  <h2>9. 批准以后怎么做、怎么验收</h2>
+  <ul class="pts">
+    <li><b>看不见、不用你定的</b>：nf-core/cutandrun 的流程记录（样本表、设置、步骤表、交接）；30 碱基那条只管 ChIP-seq；每个 IgG 写成单独一组；没有 IgG 时写 use_control: false（不然 nf-core 报错）；从 nf-core 的比对步骤里数 chrM；Sandhill 自己数片段的一步；<i>E. coli</i> 的下载和校验；Preseq 的失败不算样本失败。</li>
+    <li><b>验收</b>（计划第 14 节写好的线）：在实验室服务器上用测试用的后台程序，先跑 CUT&amp;Tag 教程的 H3K27me3 和 H3K4me3，比对率和教程印的数字对照；Sandhill 数的片段和另一种方法数的相差不超过 1%；H3K4me3 的峰至少 60% 和 ENCODE 的 K562 H3K4me3 重叠。再跑 Henikoff 实验室的 CTCF CUT&amp;RUN：每个样本一半以上片段短于 120 碱基，峰至少 70% 和 ENCODE 的 CTCF 重叠。选 <i>E. coli</i> 再跑一次。只用人的数据。</li>
+    <li><b>不推送</b>：做完在本地提交，等你说再推。</li>
+  </ul>
+  <gx-question tag="Q1189" title="按这些图做 CUT&amp;RUN 和 CUT&amp;Tag 的第 3 阶段吗？" preselect="false">
+    <p>选一个。上面两个问题选的答案都算数；要改哪张图，请写在备注里。</p>
+    <gx-choice value="build as drawn" recommended>A. 批准，按上面的图和回答做</gx-choice>
+    <gx-choice value="change first">B. 先改一些地方再说<small>请在备注里写改什么。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

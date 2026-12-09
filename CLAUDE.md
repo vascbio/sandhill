@@ -130,8 +130,9 @@ like PR and CI.
   2026-12-09, passed with its answers (Q1106–Q1112); phase 2 (the
   Guide after Read quality: peaks gained and lost, Motifs for factors
   only, the changed peaks in the Signal, the report's methods) built on
-  2026-12-09 and run on LNCaP's androgen receptor. Drawings in
-  `docs/design/ui/chip-cut/`.
+  2026-12-09 and run on LNCaP's androgen receptor; phase 3's changed
+  screens (CUT&RUN and CUT&Tag to Read quality) drawn on 2026-12-09 and
+  asked as Q1187–Q1189. Drawings in `docs/design/ui/chip-cut/`.
 - `docs/design/western-qpcr-plan.md`: Western blot and RT-qPCR as two
   Guides that run on This Mac: lanes, bands and loading controls from
   the imager's own pictures, and plates, blanks, reference genes and
