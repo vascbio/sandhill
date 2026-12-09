@@ -75,6 +75,18 @@ async fn the_full_pipelines_requests_answer_before_a_review() {
         format!("{error:#}").contains("no stopped full pipeline"),
         "{error:#}"
     );
+    // A station's popup has nothing to read before a run is reviewed.
+    let error = client
+        .call::<Value>(Call::PipelineStation {
+            project: project.clone(),
+            station: "star".into(),
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("Review the full pipeline"),
+        "{error:#}"
+    );
     let error = client
         .call::<Value>(Call::PlanPipelineDelete {
             project: project.clone(),

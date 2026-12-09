@@ -619,6 +619,9 @@ impl Daemon {
                     .await?
             }
             Call::PipelineState { project } => self.pipeline_state(project).await?,
+            Call::PipelineStation { project, station } => {
+                self.pipeline_station(project, station).await?
+            }
             Call::StopPipeline { project } => self.stop_pipeline(project).await?,
             Call::LeaveOutPipelineSample { project, sample } => {
                 self.leave_out_pipeline_sample(project, sample).await?

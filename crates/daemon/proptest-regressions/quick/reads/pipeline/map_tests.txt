@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4f54b66ef1d94268b225bc5af827750abc314f34c32ba53cf7b25b943bfbd9b7 # shrinks to tasks = [Task { process: "NFCORE_RNASEQ:RNASEQ:MULTIQC_RNASEQ:MULTIQC", tag: Some("A"), state: Completed, exit: None, attempt: 1, workdir: None, retried: false, submitted_at: 0, ended_at: None, realtime_ms: None }], running = false

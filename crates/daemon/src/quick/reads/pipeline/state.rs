@@ -355,17 +355,11 @@ fn setup_lines(progress: &Progress, work: &Work, running: bool) -> Vec<PipelineS
     lines
 }
 
-pub(crate) fn state(
-    project: &Path,
-    terminal: Option<&TerminalInfo>,
-    deleting: bool,
-) -> Result<PipelineRunState> {
-    if !has_work(project) {
-        return Ok(PipelineRunState::default());
-    }
-    let work = work(project)?;
-    let pipeline = work.pipeline();
-    let peaks = pipeline.hand_over == HandOver::Peaks;
+/// The progress file as the page needs it now: a new job that hasn't
+/// written its first line yet starts afresh, a run whose job ended without
+/// saying so is stopped, and a stopped run's killed steps are stopped
+/// (`events::stop_kills_are_not_failures`). With whether the job runs.
+fn progress_now(project: &Path, terminal: Option<&TerminalInfo>) -> Result<(Progress, bool)> {
     let mut progress = read_progress(project)?;
     let running = terminal.is_some_and(|job| job.running);
     if let Some(job) = terminal.filter(|job| job.running)
@@ -396,6 +390,53 @@ pub(crate) fn state(
         progress.stage = PipelineStage::Stopped;
     }
     super::events::stop_kills_are_not_failures(&mut progress);
+    Ok((progress, running))
+}
+
+/// One metro map station's samples, for its popup
+/// (`docs/design/metro-map-plan.md`, phase 2).
+pub(crate) fn station_detail(
+    project: &Path,
+    terminal: Option<&TerminalInfo>,
+    station: &str,
+) -> Result<sandhill_proto::PipelineStationDetail> {
+    let work = work(project)?;
+    let Some(metro) = work.pipeline().metro else {
+        anyhow::bail!("This pipeline has no map.");
+    };
+    let (progress, running) = progress_now(project, terminal)?;
+    let all = names(&work);
+    let active = work.active_samples();
+    Ok(super::map::station_rows(
+        metro,
+        &progress,
+        &active,
+        running,
+        station,
+        super::map::RowsWith {
+            sample_for_tag: |tag: &str| work.sample_for_tag(tag, &active, &all).map(str::to_owned),
+            log_of: |task: &Task| {
+                (!progress.work_deleted)
+                    .then(|| failure::step_log(task))
+                    .flatten()
+            },
+            now: now(),
+        },
+    ))
+}
+
+pub(crate) fn state(
+    project: &Path,
+    terminal: Option<&TerminalInfo>,
+    deleting: bool,
+) -> Result<PipelineRunState> {
+    if !has_work(project) {
+        return Ok(PipelineRunState::default());
+    }
+    let work = work(project)?;
+    let pipeline = work.pipeline();
+    let peaks = pipeline.hand_over == HandOver::Peaks;
+    let (mut progress, running) = progress_now(project, terminal)?;
     let all = names(&work);
     let active = work.active_samples();
     let mut rows = Vec::new();

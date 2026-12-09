@@ -698,6 +698,52 @@ pub enum PipelineStationState {
     Failed,
 }
 
+/// One station's samples, for its popup (`docs/design/metro-map-plan.md`,
+/// phase 2: the second ask, made when a station is clicked).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct PipelineStationDetail {
+    /// The map file's station id.
+    pub id: String,
+    /// One row per sample the station serves, in the sheet's order, or one
+    /// for the study (its `sample` empty).
+    pub rows: Vec<PipelineStationRow>,
+    /// The work folder was deleted: the steps' logs went with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub logs_gone: bool,
+}
+
+/// A sample at a station: its state there, how long its steps there took
+/// (or have run so far), and its step's own log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineStationRow {
+    /// The sample; empty for the study's one row.
+    pub sample: String,
+    pub state: PipelineStationRowState,
+    /// Seconds: the steps' own time once ended, the time so far while one
+    /// runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u64>,
+    /// The step's `.command.log` in the work folder, while it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+}
+
+/// A sample's state at one station.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineStationRowState {
+    Waiting,
+    Running,
+    /// nf-core tries it again (out of memory).
+    TryingAgain,
+    Done,
+    /// Kept from an earlier attempt.
+    Reused,
+    Failed,
+    /// Stop ended it before it finished.
+    Stopped,
+}
+
 /// A step of the run the map has no place for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PipelineUnplaced {

@@ -198,6 +198,18 @@ impl Daemon {
         )?)
     }
 
+    /// One metro map station's samples, for its popup.
+    pub(super) async fn pipeline_station(&self, project: String, station: String) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "read a step of the full pipeline")
+            .await?;
+        let terminal = self.pipeline_terminal(&project);
+        let detail =
+            blocking(move || pipeline::station_detail(&project, terminal.as_ref(), &station))
+                .await?;
+        Ok(serde_json::to_value(detail)?)
+    }
+
     async fn pipeline_state_at(&self, project: &Path) -> Result<PipelineRunState> {
         let terminal = self.pipeline_terminal(project);
         let deleting = self.delete_job(project).is_some_and(|job| job.running);

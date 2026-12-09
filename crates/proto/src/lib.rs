@@ -1696,6 +1696,12 @@ pub enum Call {
     PipelineState {
         project: String,
     },
+    /// Returns [PipelineStationDetail]: one metro map station's samples,
+    /// their state, time and step log (the station's popup).
+    PipelineStation {
+        project: String,
+        station: String,
+    },
     /// Stops the pipeline; finished steps are kept. Returns [PipelineRunState].
     StopPipeline {
         project: String,

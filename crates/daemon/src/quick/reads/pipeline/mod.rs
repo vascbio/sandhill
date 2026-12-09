@@ -420,6 +420,15 @@ pub(crate) fn run_state(
     state::state(project, terminal, deleting)
 }
 
+/// One metro map station's samples, for its popup.
+pub(crate) fn station_detail(
+    project: &Path,
+    terminal: Option<&sandhill_proto::TerminalInfo>,
+    station: &str,
+) -> Result<sandhill_proto::PipelineStationDetail> {
+    state::station_detail(project, terminal, station)
+}
+
 /// Reads and saves the record under its lock.
 pub(crate) fn update_record(
     project: &Path,

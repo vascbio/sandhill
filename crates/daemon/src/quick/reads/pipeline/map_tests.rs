@@ -628,6 +628,256 @@ proptest! {
     }
 }
 
+// ---- A station's popup ---------------------------------------------------
+
+fn rows_of(
+    samples: &[SheetSample],
+    tasks: Vec<Task>,
+    running: bool,
+    id: &str,
+    now: u64,
+) -> sandhill_proto::PipelineStationDetail {
+    let names: Vec<String> = samples.iter().map(|s| s.name.clone()).collect();
+    station_rows(
+        map(),
+        &progress(tasks),
+        samples,
+        running,
+        id,
+        RowsWith {
+            sample_for_tag: move |tag: &str| names.iter().find(|n| *n == tag).cloned(),
+            log_of: |t: &Task| t.workdir.as_ref().map(|d| format!("{d}/.command.log")),
+            now,
+        },
+    )
+}
+
+fn at(task: Task, dir: &str, submitted_at: u64, realtime_ms: Option<u64>) -> Task {
+    Task {
+        workdir: Some(dir.to_owned()),
+        submitted_at,
+        realtime_ms,
+        ..task
+    }
+}
+
+#[test]
+fn a_stations_popup_has_a_row_for_each_sample() {
+    use sandhill_proto::PipelineStationRowState as Row;
+    let samples = [
+        sample("Control_1", 1),
+        sample("Control_2", 1),
+        sample("TGFb_1", 1),
+        sample("TGFb_2", 1),
+        sample("TGFb_3", 1),
+    ];
+    let mut tried = at(task(STAR, "TGFb_2", TaskState::Failed), "/w/c1", 300, None);
+    tried.retried = true;
+    let detail = rows_of(
+        &samples,
+        vec![
+            at(
+                task(STAR, "Control_1", TaskState::Completed),
+                "/w/a1",
+                0,
+                Some(848_400),
+            ),
+            at(
+                task(SORT, "Control_1", TaskState::Completed),
+                "/w/a2",
+                900,
+                Some(30_000),
+            ),
+            at(
+                task(STAR, "Control_2", TaskState::Cached),
+                "/w/b1",
+                0,
+                Some(801_000),
+            ),
+            at(task(STAR, "TGFb_1", TaskState::Running), "/w/d1", 448, None),
+            tried,
+            at(
+                task(STAR, "TGFb_3", TaskState::Failed),
+                "/w/e1",
+                100,
+                Some(60_000),
+            ),
+        ],
+        true,
+        "star",
+        1000,
+    );
+    let rows: Vec<(&str, Row, Option<u64>, Option<&str>)> = detail
+        .rows
+        .iter()
+        .map(|r| (r.sample.as_str(), r.state, r.seconds, r.log.as_deref()))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            // The station's own step's log, not its helper's.
+            (
+                "Control_1",
+                Row::Done,
+                Some(878),
+                Some("/w/a1/.command.log")
+            ),
+            (
+                "Control_2",
+                Row::Reused,
+                Some(801),
+                Some("/w/b1/.command.log")
+            ),
+            (
+                "TGFb_1",
+                Row::Running,
+                Some(552),
+                Some("/w/d1/.command.log")
+            ),
+            (
+                "TGFb_2",
+                Row::TryingAgain,
+                Some(700),
+                Some("/w/c1/.command.log")
+            ),
+            ("TGFb_3", Row::Failed, Some(60), Some("/w/e1/.command.log")),
+        ]
+    );
+    assert!(!detail.logs_gone);
+    // A sample the run hasn't reached waits, with no time and no Log.
+    let detail = rows_of(&[sample("A", 1), sample("B", 1)], vec![], true, "star", 5);
+    assert!(
+        detail
+            .rows
+            .iter()
+            .all(|r| r.state == Row::Waiting && r.seconds.is_none() && r.log.is_none())
+    );
+    assert_eq!(detail.rows.len(), 2);
+}
+
+#[test]
+fn a_study_station_has_one_row_and_stopped_steps_say_so() {
+    use sandhill_proto::PipelineStationRowState as Row;
+    let samples = [sample("A", 1), sample("B", 1)];
+    let detail = rows_of(
+        &samples,
+        vec![at(
+            task("MULTIQC_RNASEQ:MULTIQC", "", TaskState::Completed),
+            "/w/m",
+            0,
+            Some(5_000),
+        )],
+        false,
+        "multiqc_final",
+        10,
+    );
+    assert_eq!(detail.rows.len(), 1);
+    assert_eq!(
+        (detail.rows[0].sample.as_str(), detail.rows[0].state),
+        ("", Row::Done)
+    );
+    // Stopped: the step Stop ended and one left running say Stopped.
+    let detail = rows_of(
+        &samples,
+        vec![
+            at(task(STAR, "A", TaskState::Aborted), "/w/a", 0, None),
+            at(task(STAR, "B", TaskState::Running), "/w/b", 0, None),
+        ],
+        false,
+        "star",
+        10,
+    );
+    assert!(detail.rows.iter().all(|r| r.state == Row::Stopped));
+    // A helper finished before the pictured step began: still waiting,
+    // with no Log.
+    let detail = rows_of(
+        &samples,
+        vec![at(
+            task("FQ_SUBSAMPLE", "A", TaskState::Completed),
+            "/w/s",
+            0,
+            Some(1),
+        )],
+        true,
+        "infer_strandedness",
+        10,
+    );
+    assert_eq!(
+        (detail.rows[0].state, detail.rows[0].log.as_deref()),
+        (Row::Waiting, None)
+    );
+}
+
+/// The shrunk counterexample `a_popup_agrees_with_its_station` found: a
+/// MultiQC step tagged with a sample made MultiQC part done, and the
+/// report's mark counted itself done while it said waiting.
+#[test]
+fn the_reports_mark_counts_done_only_when_it_is() {
+    use sandhill_proto::PipelineStationRowState as Row;
+    let samples = [sample("A", 1), sample("B", 1), sample("C", 1)];
+    let tasks = vec![task("MULTIQC_RNASEQ:MULTIQC", "A", TaskState::Completed)];
+    let m = fold_run(&samples, tasks.clone(), false);
+    let report = station(&m, "report_final");
+    assert_eq!(
+        (report.state, report.done, report.total),
+        (State::Waiting, 0, 1)
+    );
+    let detail = rows_of(&samples, tasks, false, "report_final", 0);
+    assert_eq!(detail.rows.len(), 1);
+    assert_eq!(detail.rows[0].state, Row::Waiting);
+}
+
+#[test]
+fn cat_fastqs_popup_lists_only_samples_with_lanes() {
+    let samples = [sample("A", 2), sample("B", 1)];
+    let detail = rows_of(&samples, vec![], true, "cat_fastq", 0);
+    let names: Vec<&str> = detail.rows.iter().map(|r| r.sample.as_str()).collect();
+    assert_eq!(names, ["A"]);
+}
+
+proptest! {
+    /// For any mix of tasks: a station's popup agrees with its place on the
+    /// map. One row for each sample it counts; its done, reused, running
+    /// and failed rows are the map's counts; a waiting row has no time and
+    /// no Log.
+    #[test]
+    fn a_popup_agrees_with_its_station(
+        tasks in proptest::collection::vec(any_task(), 0..40),
+        running in any::<bool>(),
+    ) {
+        use sandhill_proto::PipelineStationRowState as Row;
+        let samples = [sample("A", 1), sample("B", 1), sample("C", 1)];
+        let tasks: Vec<Task> = tasks
+            .into_iter()
+            .enumerate()
+            .map(|(i, t)| Task { workdir: Some(format!("/w/{i}")), ..t })
+            .collect();
+        let m = fold_run(&samples, tasks.clone(), running);
+        for s in &m.stations {
+            let detail = rows_of(&samples, tasks.clone(), running, &s.id, 10);
+            let count = |f: &dyn Fn(Row) -> bool| {
+                detail.rows.iter().filter(|r| f(r.state)).count() as u32
+            };
+            prop_assert_eq!(detail.rows.len() as u32, s.total, "{}", s.id);
+            prop_assert_eq!(count(&|r| matches!(r, Row::Done | Row::Reused)), s.done, "{}", s.id);
+            prop_assert_eq!(count(&|r| r == Row::Reused), s.reused, "{}", s.id);
+            prop_assert_eq!(
+                count(&|r| matches!(r, Row::Running | Row::TryingAgain)),
+                s.running,
+                "{}",
+                s.id
+            );
+            prop_assert_eq!(count(&|r| r == Row::Failed) as usize, s.failed.len(), "{}", s.id);
+            prop_assert_eq!(count(&|r| r == Row::TryingAgain) > 0, s.retrying, "{}", s.id);
+            for r in &detail.rows {
+                if r.state == Row::Waiting {
+                    prop_assert!(r.seconds.is_none() && r.log.is_none(), "{}: {:?}", s.id, r);
+                }
+            }
+        }
+    }
+}
+
 // ---- The rows' step table ----------------------------------------------
 
 #[test]

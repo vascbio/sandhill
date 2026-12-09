@@ -674,7 +674,9 @@ pub(crate) fn other(detail: &str) -> PipelineFailure {
     )
 }
 
-fn step_log(task: &Task) -> Option<String> {
+/// A step's own log, the file Show the Step's Log opens: its
+/// `.command.log`, else its `.command.err`, while they are there.
+pub(crate) fn step_log(task: &Task) -> Option<String> {
     let dir = Path::new(task.workdir.as_deref()?);
     [".command.log", ".command.err"]
         .iter()

@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use sandhill_proto::{
-    PipelineMap, PipelineStation, PipelineStationRoute as Route, PipelineStationState as State,
+    PipelineMap, PipelineStation, PipelineStationDetail, PipelineStationRoute as Route,
+    PipelineStationRow, PipelineStationRowState as Row, PipelineStationState as State,
     PipelineStepState, PipelineUnplaced,
 };
 use serde::Deserialize;
@@ -274,9 +275,60 @@ pub(crate) fn stations(
     running: bool,
     sample_for_tag: impl Fn(&str) -> Option<String>,
 ) -> PipelineMap {
-    // Each station's tasks, by sample ("" for the study's).
-    // Each task with whether it is the station's own pictured step (one of
-    // its patterns), not a helper beside it.
+    let (mut at, unplaced) = group(map, progress, running, &sample_for_tag);
+    let mut out = Vec::new();
+    let mut multiqc = None;
+    for (id, part) in route(map, samples) {
+        let units = at.remove(id).unwrap_or_default();
+        if part == Route::Off && units.is_empty() {
+            continue;
+        }
+        // The sheet's samples, and any other one a step here ran for.
+        let total = total(id, samples, &units);
+        let pictured = map
+            .stations
+            .iter()
+            .any(|s| s.id == id && !s.steps.is_empty());
+        let mut station = fold(id, part, total, &units, running, pictured);
+        if id == "multiqc_final" {
+            multiqc = Some(station.state);
+        }
+        if id == "report_final" {
+            // The report is MultiQC's: the mark is done when MultiQC is.
+            station.total = 1;
+            if let Some(state) = multiqc {
+                station.state = report_state(state);
+                station.done = u32::from(station.state != State::Waiting);
+                station.reused = u32::from(station.state == State::Reused);
+            }
+        }
+        out.push(station);
+    }
+    PipelineMap {
+        pipeline: map.pipeline.clone(),
+        release: map.release.clone(),
+        commit: map.commit.clone(),
+        line: LINE.into(),
+        stations: out,
+        unplaced: unplaced
+            .into_iter()
+            .map(|(name, state)| PipelineUnplaced { name, state })
+            .collect(),
+    }
+}
+
+/// The run's tasks by station and sample ("" for the study's), each with
+/// whether it is the station's own pictured step (one of its patterns),
+/// not a helper beside it; and the steps with no place.
+fn group<'a>(
+    map: &'a MetroMap,
+    progress: &'a Progress,
+    running: bool,
+    sample_for_tag: &impl Fn(&str) -> Option<String>,
+) -> (
+    BTreeMap<&'a str, Units<'a>>,
+    BTreeMap<String, PipelineStepState>,
+) {
     let mut at: BTreeMap<&str, Units> = BTreeMap::new();
     let mut unplaced: BTreeMap<String, PipelineStepState> = BTreeMap::new();
     for task in progress.tasks.values() {
@@ -285,7 +337,7 @@ pub(crate) fn stations(
                 let unit = task
                     .tag
                     .as_deref()
-                    .and_then(&sample_for_tag)
+                    .and_then(sample_for_tag)
                     .unwrap_or_default();
                 let own = map.stations.iter().find(|s| s.id == id).is_some_and(|s| {
                     s.steps
@@ -312,52 +364,222 @@ pub(crate) fn stations(
             }
         }
     }
-    let joining = samples.iter().filter(|s| s.lanes.len() > 1).count();
-    let mut out = Vec::new();
-    let mut multiqc = None;
-    for (id, part) in route(map, samples) {
-        let units = at.remove(id).unwrap_or_default();
-        if part == Route::Off && units.is_empty() {
-            continue;
-        }
-        let total = if STUDY.contains(&id) {
-            1
-        } else if id == "cat_fastq" {
-            joining
-        } else {
-            samples.len()
-        } as u32;
+    (at, unplaced)
+}
+
+/// What a station's rows are read with: the sample a task's tag belongs
+/// to, a task's log while it is there, and the time now (Unix seconds).
+pub(crate) struct RowsWith<T, L> {
+    pub sample_for_tag: T,
+    pub log_of: L,
+    pub now: u64,
+}
+
+/// One station's samples for its popup (`docs/design/metro-map-plan.md`,
+/// phase 2): each sample's state there, how long its steps there took or
+/// have run (`now`, Unix seconds), and the log of its step there
+/// (`log_of`, the file Show the Step's Log opens) while the work folder
+/// holds it.
+pub(crate) fn station_rows(
+    map: &MetroMap,
+    progress: &Progress,
+    samples: &[SheetSample],
+    running: bool,
+    id: &str,
+    with: RowsWith<impl Fn(&str) -> Option<String>, impl Fn(&Task) -> Option<String>>,
+) -> PipelineStationDetail {
+    let RowsWith {
+        sample_for_tag,
+        log_of,
+        now,
+    } = with;
+    let (mut at, _) = group(map, progress, running, &sample_for_tag);
+    if id == "report_final" {
+        // The report is MultiQC's: done when MultiQC is, with its log.
+        let units = at.remove("multiqc_final").unwrap_or_default();
         let pictured = map
             .stations
             .iter()
-            .any(|s| s.id == id && !s.steps.is_empty());
-        let mut station = fold(id, part, total, &units, running, pictured);
-        if id == "multiqc_final" {
-            multiqc = Some((station.state, station.done));
+            .any(|s| s.id == "multiqc_final" && !s.steps.is_empty());
+        let total = total("multiqc_final", samples, &units);
+        let multiqc = fold(
+            "multiqc_final",
+            Route::Stop,
+            total,
+            &units,
+            running,
+            pictured,
+        );
+        let seen = units.get("").map(Vec::as_slice).unwrap_or_default();
+        let mut row = row(String::new(), seen, pictured, running, now, &log_of);
+        row.state = match report_state(multiqc.state) {
+            State::Done => Row::Done,
+            State::Reused => Row::Reused,
+            _ => Row::Waiting,
+        };
+        if row.state == Row::Waiting {
+            (row.seconds, row.log) = (None, None);
         }
-        if id == "report_final" {
-            // The report is MultiQC's: the mark is done when MultiQC is.
-            station.total = 1;
-            if let Some((state, done)) = multiqc {
-                station.done = done.min(1);
-                station.state = match state {
-                    State::Done | State::Reused => state,
-                    _ => State::Waiting,
-                };
-            }
-        }
-        out.push(station);
+        return PipelineStationDetail {
+            id: id.to_owned(),
+            rows: vec![row],
+            logs_gone: progress.work_deleted,
+        };
     }
-    PipelineMap {
-        pipeline: map.pipeline.clone(),
-        release: map.release.clone(),
-        commit: map.commit.clone(),
-        line: LINE.into(),
-        stations: out,
-        unplaced: unplaced
-            .into_iter()
-            .map(|(name, state)| PipelineUnplaced { name, state })
-            .collect(),
+    let mut units = at.remove(id).unwrap_or_default();
+    let pictured = map
+        .stations
+        .iter()
+        .any(|s| s.id == id && !s.steps.is_empty());
+    let names = expected(id, samples);
+    let mut rows: Vec<PipelineStationRow> = names
+        .into_iter()
+        .map(|name| {
+            let seen = units.remove(&name).unwrap_or_default();
+            row(name, &seen, pictured, running, now, &log_of)
+        })
+        .collect();
+    // A step that ran for a sample the sheet didn't foresee.
+    for (name, seen) in units {
+        rows.push(row(name, &seen, pictured, running, now, &log_of));
+    }
+    PipelineStationDetail {
+        id: id.to_owned(),
+        rows,
+        logs_gone: progress.work_deleted,
+    }
+}
+
+/// The samples a station serves, in the sheet's order: the study's one
+/// ("") at a study station, the samples with more than one lane at
+/// cat_fastq, every sample elsewhere.
+fn expected(id: &str, samples: &[SheetSample]) -> Vec<String> {
+    if STUDY.contains(&id) {
+        vec![String::new()]
+    } else {
+        samples
+            .iter()
+            .filter(|s| id != "cat_fastq" || s.lanes.len() > 1)
+            .map(|s| s.name.clone())
+            .collect()
+    }
+}
+
+/// How many samples a station counts: the ones it serves, and any other
+/// one a step there ran for.
+fn total(id: &str, samples: &[SheetSample], units: &Units) -> u32 {
+    let names = expected(id, samples);
+    (names.len() + units.keys().filter(|k| !names.contains(k)).count()) as u32
+}
+
+/// The report's mark, from MultiQC's: done (or reused) when MultiQC is,
+/// waiting until then.
+fn report_state(multiqc: State) -> State {
+    match multiqc {
+        State::Done | State::Reused => multiqc,
+        _ => State::Waiting,
+    }
+}
+
+/// A failed attempt nf-core tries again, with no later attempt yet.
+fn trying_again(task: &Task, tasks: &[&Task]) -> bool {
+    task.state == TaskState::Failed
+        && task.retried
+        && !tasks
+            .iter()
+            .any(|o| o.process == task.process && o.attempt > task.attempt)
+}
+
+/// One sample's (or the study's) state at a station, from its tasks there,
+/// each with whether it is the station's own pictured step. The map's
+/// counts and the popup's rows both come from it. A sample is done here
+/// when every task has finished (or failed and was tried again) and, if
+/// the station has steps of its own, one of those finished.
+fn unit_state(seen: &[(&Task, bool)], pictured: bool, running: bool) -> Row {
+    let tasks: Vec<&Task> = seen.iter().map(|(t, _)| *t).collect();
+    if tasks.is_empty() {
+        return Row::Waiting;
+    }
+    if tasks.iter().any(|t| failed_for_good(t)) {
+        return Row::Failed;
+    }
+    let busy = tasks
+        .iter()
+        .any(|t| t.state == TaskState::Running || trying_again(t, &tasks));
+    if running && busy {
+        return if tasks.iter().any(|t| t.retried) {
+            Row::TryingAgain
+        } else {
+            Row::Running
+        };
+    }
+    let own_done = !pictured || seen.iter().any(|(t, own)| *own && finished(t));
+    if own_done
+        && tasks
+            .iter()
+            .all(|t| finished(t) || (t.retried && t.state == TaskState::Failed))
+        && tasks.iter().any(|t| finished(t))
+    {
+        return if tasks
+            .iter()
+            .filter(|t| finished(t))
+            .all(|t| t.state == TaskState::Cached)
+        {
+            Row::Reused
+        } else {
+            Row::Done
+        };
+    }
+    if tasks
+        .iter()
+        .any(|t| t.state == TaskState::Aborted || (!running && t.state == TaskState::Running))
+    {
+        Row::Stopped
+    } else {
+        Row::Waiting
+    }
+}
+
+/// One sample's row at a station.
+fn row(
+    sample: String,
+    seen: &[(&Task, bool)],
+    pictured: bool,
+    running: bool,
+    now: u64,
+    log_of: &impl Fn(&Task) -> Option<String>,
+) -> PipelineStationRow {
+    let tasks: Vec<&Task> = seen.iter().map(|(t, _)| *t).collect();
+    let state = unit_state(seen, pictured, running);
+    let busy: Vec<&&Task> = tasks
+        .iter()
+        .filter(|t| t.state == TaskState::Running || trying_again(t, &tasks))
+        .collect();
+    let seconds = match state {
+        Row::Waiting => None,
+        Row::Running | Row::TryingAgain => busy
+            .iter()
+            .map(|t| t.submitted_at)
+            .min()
+            .map(|at| now.saturating_sub(at)),
+        _ => {
+            let ms: u64 = tasks.iter().filter_map(|t| t.realtime_ms).sum();
+            (ms > 0).then_some(ms / 1000)
+        }
+    };
+    // The log of the station's own step, its latest attempt; else a
+    // helper's. A waiting sample has none.
+    let log = seen
+        .iter()
+        .filter(|_| state != Row::Waiting)
+        .filter(|(t, _)| t.workdir.is_some())
+        .max_by_key(|(t, own)| (*own, t.attempt, t.submitted_at))
+        .and_then(|(t, _)| log_of(t));
+    PipelineStationRow {
+        sample,
+        state,
+        seconds,
+        log,
     }
 }
 
@@ -385,51 +607,26 @@ fn fold(
         failed: Vec::new(),
         retrying: false,
     };
-    for (unit, seen) in units {
-        let tasks: Vec<&Task> = seen.iter().map(|(t, _)| *t).collect();
-        let own_done = !pictured || seen.iter().any(|(t, own)| *own && finished(t));
-        if tasks.iter().any(|t| failed_for_good(t)) {
-            station.failed.push(if unit.is_empty() {
+    for (name, seen) in units {
+        match unit_state(seen, pictured, running) {
+            Row::Failed => station.failed.push(if name.is_empty() {
                 "the study".to_owned()
             } else {
-                unit.clone()
-            });
-            continue;
-        }
-        // A failed attempt nf-core tries again, with no later attempt yet.
-        let trying_again = |t: &Task| {
-            t.state == TaskState::Failed
-                && t.retried
-                && !tasks
-                    .iter()
-                    .any(|o| o.process == t.process && o.attempt > t.attempt)
-        };
-        let busy = running
-            && tasks
-                .iter()
-                .any(|t| t.state == TaskState::Running || trying_again(t));
-        if busy {
-            station.running += 1;
-            station.retrying |= tasks.iter().any(|t| t.retried);
-        } else if own_done
-            && tasks
-                .iter()
-                .all(|t| finished(t) || (t.retried && t.state == TaskState::Failed))
-            && tasks.iter().any(|t| finished(t))
-        {
-            station.done += 1;
-            if tasks
-                .iter()
-                .filter(|t| finished(t))
-                .all(|t| t.state == TaskState::Cached)
-            {
+                name.clone()
+            }),
+            Row::Running => station.running += 1,
+            Row::TryingAgain => {
+                station.running += 1;
+                station.retrying = true;
+            }
+            Row::Done => station.done += 1,
+            Row::Reused => {
+                station.done += 1;
                 station.reused += 1;
             }
+            Row::Waiting | Row::Stopped => {}
         }
     }
-    // A station's samples are the sheet's; one more seen here (a step that
-    // ran for a sample the sheet didn't foresee) widens it.
-    station.total = station.total.max(units.len() as u32);
     station.state = if !station.failed.is_empty() {
         State::Failed
     } else if station.running > 0 {
