@@ -35,6 +35,7 @@ use crate::{
     tables, variables, windows,
 };
 
+mod blot_calls;
 mod cellmap_calls;
 mod compare_calls;
 mod connections;
@@ -700,6 +701,15 @@ impl Daemon {
             | Call::SaveQpcrSamples { .. }
             | Call::SaveQpcrWells { .. }
             | Call::SaveQpcrReferences { .. }) => self.qpcr_call(call).await?,
+            call @ (Call::FindBlots { .. }
+            | Call::CreateBlots { .. }
+            | Call::ReadBlots { .. }
+            | Call::SaveBlots { .. }
+            | Call::FindBlotLanes { .. }
+            | Call::SaveBlotLanes { .. }
+            | Call::SaveBlotSamples { .. }
+            | Call::MeasureBlotBands { .. }
+            | Call::ReadBlotProfile { .. }) => self.blot_call(call).await?,
             Call::PlanPipelineTools => self.plan_pipeline_tools().await?,
             Call::RunPipelineTools { review } => self.run_pipeline_tools(review).await?,
             Call::PipelineStorage => self.pipeline_storage().await?,

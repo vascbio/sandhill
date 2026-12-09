@@ -8,6 +8,7 @@
 //! `ssh host sandhilld attach`.
 
 mod atac;
+mod blots;
 mod bounded;
 mod cellmap;
 pub mod checks;
@@ -47,6 +48,7 @@ pub use geo::*;
 pub use git::*;
 pub use guided::*;
 mod imaging;
+pub use blots::*;
 pub use h5ad::*;
 pub use imaging::*;
 pub use install::*;
@@ -2175,6 +2177,83 @@ pub enum Call {
         used: Option<Vec<String>>,
         #[serde(default)]
         confirm: bool,
+    },
+    /// Western blot: the pictures in a folder, and the files set aside
+    /// with why. Returns [BlotFound].
+    FindBlots {
+        folder: String,
+    },
+    /// Makes and trusts a Western blot analysis: the pictures linked into
+    /// `data/`, read afterwards by [Call::ReadBlots]. Returns the new
+    /// project path.
+    CreateBlots {
+        parent: String,
+        name: String,
+        folder: String,
+    },
+    /// Reads the pictures again, with the person's changes. Returns
+    /// [GuidedBlots].
+    ReadBlots {
+        project: String,
+    },
+    /// Your blots: what each picture shows, the only-picture tick and the
+    /// antibodies, and Continue (`confirm`). Returns [GuidedBlots].
+    SaveBlots {
+        project: String,
+        revision: u64,
+        edits: BlotEdits,
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// Lanes: found again on a membrane, or `count` even lanes between
+    /// `ends` ("How many lanes?"), with the pictures turned by `turn`
+    /// degrees (Straighten…). Returns [GuidedBlots].
+    FindBlotLanes {
+        project: String,
+        revision: u64,
+        membrane: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ends: Option<(f64, f64)>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn: Option<f64>,
+    },
+    /// Lanes: the person's edges and what each lane holds, the marker's
+    /// sizes, and Confirm (`confirm`). Returns [GuidedBlots].
+    SaveBlotLanes {
+        project: String,
+        revision: u64,
+        membrane: u32,
+        lanes: Vec<BlotLane>,
+        #[serde(default)]
+        marker_sizes: Vec<f64>,
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// Your samples. Returns [GuidedBlots].
+    SaveBlotSamples {
+        project: String,
+        revision: u64,
+        samples: ImageSamples,
+    },
+    /// Bands: the bands asked for, the boxes moved by hand, the
+    /// background, and Continue (`confirm`). Returns [GuidedBlots].
+    MeasureBlotBands {
+        project: String,
+        revision: u64,
+        asks: Vec<BlotAsk>,
+        fixes: Vec<BlotFix>,
+        background: BlotBackground,
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// One lane's profile and background, for the Bands chart. Returns
+    /// [BlotProfile].
+    ReadBlotProfile {
+        project: String,
+        picture: String,
+        lane: u32,
     },
     FindImages {
         folder: String,

@@ -1,0 +1,1787 @@
+//! The Western blot record: the pictures read, what Sandhill guessed and
+//! the person's changes applied on top, each membrane's lanes, Your
+//! samples and the bands, with the checks in plain words and the tables
+//! written for the person (every digit kept; only what is shown is
+//! rounded).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result, ensure};
+use sandhill_proto::{
+    BLOT_DISPLAY_WARNING, BLOTS_BANDS, BLOTS_LANES, BLOTS_PICTURES, BLOTS_PROFILES,
+    BLOTS_SAMPLE_GROUPS, BlotAside, BlotAsk, BlotBackground, BlotBand, BlotEdits, BlotFix,
+    BlotLane, BlotLaneHolds, BlotMembrane, BlotPicture, BlotProfile, BlotRole, BlotTotal,
+    GuidedAnalysis, GuidedBlots, GuidedCheck, GuidedKind, GuidedLeftOut, GuidedOutcome,
+    GuidedStatus, GuidedStepId, ImageSample, ImageSampleUnit, ImageSamples, ImageTable,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::names;
+use crate::quick::guided;
+
+const DISPLAY: &str = ".sandhill/blots/display";
+
+#[derive(Deserialize)]
+struct ReadReply {
+    pictures: Vec<ReadItem>,
+}
+
+#[derive(Deserialize)]
+struct ReadItem {
+    id: String,
+    #[serde(default)]
+    facts: Option<Facts>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Facts {
+    width: u32,
+    height: u32,
+    brightest: f64,
+    #[serde(default)]
+    top: Option<f64>,
+    saturated: u64,
+    #[serde(default)]
+    real_bits: Option<u32>,
+    dark_bands: bool,
+    stored_bits: u32,
+    colour: String,
+    alpha: bool,
+    float: bool,
+    compression: String,
+    #[serde(default)]
+    software: String,
+    #[serde(default)]
+    display: Option<HashMap<String, String>>,
+    #[serde(default)]
+    display_scale: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct LanesReply {
+    lanes: Vec<(f64, f64)>,
+    slant: f64,
+    #[serde(default)]
+    marker: Option<Marker>,
+}
+
+#[derive(Deserialize)]
+struct Marker {
+    lane: u32,
+    rows: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+struct BandsReply {
+    bands: Vec<BandRow>,
+    totals: Vec<TotalRow>,
+}
+
+#[derive(Deserialize)]
+struct BandRow {
+    picture: String,
+    band: u32,
+    lane: u32,
+    peak: f64,
+    top: f64,
+    bottom: f64,
+    volume: f64,
+    raw: f64,
+    background: f64,
+    pixels: u64,
+    saturated: u64,
+    faint: bool,
+    below_noise: bool,
+    below_tenth: bool,
+    fixed: bool,
+}
+
+#[derive(Deserialize)]
+struct TotalRow {
+    picture: String,
+    lane: u32,
+    volume: f64,
+}
+
+// ---- The record ----------------------------------------------------------------
+
+fn read_analysis(project: &Path) -> Result<GuidedAnalysis> {
+    let analysis = guided::read(project)?;
+    ensure!(
+        analysis.kind == GuidedKind::WesternBlot && analysis.blots.is_some(),
+        "This isn't a Western blot analysis."
+    );
+    Ok(analysis)
+}
+
+fn blots_mut(analysis: &mut GuidedAnalysis) -> &mut GuidedBlots {
+    analysis.blots.as_mut().expect("read Western blot analysis")
+}
+
+fn revision(analysis: &GuidedAnalysis, expected: u64) -> Result<()> {
+    ensure!(
+        analysis
+            .blots
+            .as_ref()
+            .is_some_and(|b| b.revision == expected),
+        "The Western blot analysis changed. Read it again before saving."
+    );
+    Ok(())
+}
+
+fn index(analysis: &GuidedAnalysis, id: GuidedStepId) -> Result<usize> {
+    analysis
+        .steps
+        .iter()
+        .position(|s| s.id == id)
+        .with_context(|| format!("This analysis has no {} step.", id.label()))
+}
+
+fn done(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+    analysis
+        .steps
+        .iter()
+        .find(|s| s.id == id)
+        .is_some_and(|s| matches!(s.status, GuidedStatus::Done | GuidedStatus::Warning))
+}
+
+fn downstream(analysis: &mut GuidedAnalysis, at: usize) {
+    for step in &mut analysis.steps[at + 1..] {
+        if step.status != GuidedStatus::NotRun {
+            step.status = GuidedStatus::OutOfDate;
+        }
+    }
+}
+
+fn advance(project: &Path, mut analysis: GuidedAnalysis) -> Result<GuidedBlots> {
+    blots_mut(&mut analysis).revision += 1;
+    guided::save_record(project, &analysis)?;
+    Ok(*analysis.blots.expect("read Western blot analysis"))
+}
+
+fn and_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn number_word(n: usize) -> String {
+    match n {
+        1 => "one".into(),
+        2 => "two".into(),
+        3 => "three".into(),
+        4 => "four".into(),
+        _ => n.to_string(),
+    }
+}
+
+fn check(outcome: GuidedOutcome, text: impl Into<String>) -> GuidedCheck {
+    GuidedCheck {
+        outcome,
+        text: text.into(),
+    }
+}
+
+/// Lanes "5 to 7", "2 and 4", "3".
+fn lanes_words(lanes: &[u32]) -> String {
+    let mut sorted: Vec<u32> = lanes.iter().map(|l| l + 1).collect();
+    sorted.sort_unstable();
+    sorted.dedup();
+    match sorted.as_slice() {
+        [] => String::new(),
+        [one] => format!("lane {one}"),
+        many if many.windows(2).all(|w| w[1] == w[0] + 1) => {
+            format!("lanes {} to {}", many[0], many[many.len() - 1])
+        }
+        many => format!(
+            "lanes {}",
+            and_list(&many.iter().map(u32::to_string).collect::<Vec<_>>())
+        ),
+    }
+}
+
+// ---- Reading ---------------------------------------------------------------------
+
+fn picture_name(p: &BlotPicture) -> String {
+    p.protein
+        .clone()
+        .unwrap_or_else(|| p.file.rsplit('/').next().unwrap_or(&p.file).to_string())
+}
+
+/// Why a picture is a display copy, when it is one (section 3, phase 0's
+/// change 8): a JPEG or PNG, colour, 8-bit grey stored as colour, or 8 bits
+/// beside the imager's 16-bit pictures. A grey 8-bit TIFF with no 16-bit
+/// picture beside it is a film scan: the original.
+fn display_reason(p: &BlotPicture, deeper: bool) -> Option<String> {
+    let lower = p.file.to_lowercase();
+    if lower.ends_with(".jpg") || lower.ends_with(".jpeg") || p.compression.contains("JPEG") {
+        return Some("a JPEG, saved for a figure".into());
+    }
+    if lower.ends_with(".png") || lower.ends_with(".bmp") {
+        return Some("a PNG or BMP, saved for a figure".into());
+    }
+    if p.colour == "colour" {
+        return Some(format!("{}-bit colour, saved for a figure", p.stored_bits));
+    }
+    if p.colour == "grey stored as colour" && p.stored_bits <= 8 {
+        return Some(if p.software.trim().is_empty() {
+            "8-bit grey stored as colour, saved for a figure".into()
+        } else {
+            format!(
+                "8-bit grey stored as colour, saved by {}",
+                p.software.trim()
+            )
+        });
+    }
+    if p.stored_bits <= 8 && deeper {
+        return Some("8 bits, beside the imager's 16-bit pictures".into());
+    }
+    None
+}
+
+/// The pictures read again from `data/`: their facts from the measurer,
+/// the display copies told apart, then the guesses and the person's
+/// changes applied.
+fn read_pictures(
+    project: &Path,
+    analysis: &GuidedAnalysis,
+) -> Result<(Vec<BlotPicture>, Vec<BlotAside>)> {
+    let blots = analysis
+        .blots
+        .as_deref()
+        .expect("read Western blot analysis");
+    let sha: HashMap<&str, &str> = analysis
+        .inputs
+        .iter()
+        .map(|i| (i.file.as_str(), i.sha256.as_str()))
+        .collect();
+    let display = project.join(DISPLAY);
+    fs::create_dir_all(&display)?;
+    let mut requests = Vec::new();
+    for source in &blots.sources {
+        let file = format!("data/{}", source.relative);
+        let key = sha.get(file.as_str()).copied().unwrap_or_default();
+        requests.push(json!({
+            "id": file,
+            "path": project.join(&file),
+            "display": display.join(key.get(..16).unwrap_or(key)),
+        }));
+    }
+    let reply: ReadReply = super::run(&json!({"action": "read", "pictures": requests}))?;
+    let mut pictures = Vec::new();
+    let mut aside = blots.aside.clone();
+    aside.retain(|a| !a.display_copy);
+    for item in reply.pictures {
+        let Some(f) = item.facts else {
+            aside.push(BlotAside {
+                file: item.id.trim_start_matches("data/").to_string(),
+                reason: format!(
+                    "Couldn't be read: {}",
+                    item.error.unwrap_or_else(|| "no reason given".into())
+                ),
+                display_copy: false,
+            });
+            continue;
+        };
+        let relative = |path: Option<&String>| {
+            path.and_then(|p| Path::new(p).strip_prefix(project).ok())
+                .and_then(Path::to_str)
+                .map(str::to_owned)
+        };
+        let shown = f.display.as_ref();
+        pictures.push(BlotPicture {
+            id: item.id.clone(),
+            file: item.id.clone(),
+            page: 0,
+            sha256: sha
+                .get(item.id.as_str())
+                .copied()
+                .unwrap_or_default()
+                .to_string(),
+            width: f.width,
+            height: f.height,
+            stored_bits: f.stored_bits,
+            real_bits: f.real_bits,
+            float: f.float,
+            colour: f.colour,
+            alpha: f.alpha,
+            compression: f.compression,
+            software: f.software,
+            brightest: f.brightest,
+            top: f.top,
+            saturated: f.saturated,
+            dark_bands: f.dark_bands,
+            display_copy: None,
+            exposure: names::exposure(&item.id),
+            protein: None,
+            guessed: true,
+            role: BlotRole::Interest,
+            membrane: 1,
+            display: relative(shown.and_then(|d| d.get("dark"))),
+            display_saved: relative(shown.and_then(|d| d.get("saved"))),
+            display_scale: f.display_scale.unwrap_or(1.0),
+        });
+    }
+    let deeper = pictures.iter().any(|p| p.stored_bits > 8 || p.float);
+    for p in &mut pictures {
+        p.display_copy = display_reason(p, deeper);
+    }
+    // The imager's own pictures are there: every display copy is set aside.
+    let originals = pictures.iter().any(|p| p.display_copy.is_none());
+    if originals {
+        let (kept, copies): (Vec<_>, Vec<_>) =
+            pictures.into_iter().partition(|p| p.display_copy.is_none());
+        pictures = kept;
+        for p in copies {
+            aside.push(BlotAside {
+                file: p.file.trim_start_matches("data/").to_string(),
+                reason: format!(
+                    "Saved for a figure ({}): the brightness was changed when it was saved, so it can't be measured.",
+                    p.display_copy.unwrap_or_default()
+                ),
+                display_copy: true,
+            });
+        }
+    }
+    aside.sort_by(|a, b| a.file.cmp(&b.file));
+    Ok((pictures, aside))
+}
+
+/// What Sandhill guesses for each picture, then the person's changes: the
+/// protein and role from the name, the membrane from the size and the
+/// blot's name, and the one exposure measured when a blot was imaged
+/// several times (the longest without a saturated pixel).
+fn apply(blots: &mut GuidedBlots) {
+    let mut keys: Vec<(u32, u32, String)> = Vec::new();
+    for p in &mut blots.pictures {
+        let (protein, role) = names::guess(&p.file);
+        p.protein = protein;
+        p.role = role;
+        p.guessed = true;
+        let key = (
+            p.width,
+            p.height,
+            names::blot_of(&p.file).unwrap_or_default(),
+        );
+        let at = keys.iter().position(|k| *k == key).unwrap_or_else(|| {
+            keys.push(key.clone());
+            keys.len() - 1
+        });
+        p.membrane = at as u32 + 1;
+    }
+    // Several exposures of one protein on one membrane.
+    let mut groups: BTreeMap<(u32, String), Vec<usize>> = BTreeMap::new();
+    for (i, p) in blots.pictures.iter().enumerate() {
+        if let (Some(_), Some(protein)) = (p.exposure, &p.protein) {
+            groups
+                .entry((p.membrane, protein.clone()))
+                .or_default()
+                .push(i);
+        }
+    }
+    for members in groups.values().filter(|m| m.len() > 1) {
+        let pick = members
+            .iter()
+            .copied()
+            .filter(|&i| blots.pictures[i].saturated == 0)
+            .max_by(|&a, &b| {
+                blots.pictures[a]
+                    .exposure
+                    .partial_cmp(&blots.pictures[b].exposure)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .or_else(|| members.first().copied());
+        for &i in members {
+            if Some(i) != pick {
+                blots.pictures[i].role = BlotRole::NotUsed;
+            }
+        }
+    }
+    for edit in &blots.edits.pictures {
+        if let Some(p) = blots.pictures.iter_mut().find(|p| p.id == edit.id) {
+            if let Some(protein) = &edit.protein {
+                p.protein = Some(protein.trim().to_string()).filter(|s| !s.is_empty());
+                p.guessed = false;
+            }
+            if let Some(role) = edit.role {
+                p.role = role;
+                p.guessed = false;
+            }
+            if let Some(membrane) = edit.membrane {
+                p.membrane = membrane.max(1);
+            }
+        }
+    }
+}
+
+/// Whether a picture's numbers are measured.
+fn measured(blots: &GuidedBlots, p: &BlotPicture) -> bool {
+    matches!(
+        p.role,
+        BlotRole::Interest | BlotRole::LoadingProtein | BlotRole::LoadingTotal
+    ) && (p.display_copy.is_none() || blots.edits.only_picture)
+}
+
+/// The pictures a membrane's lanes are found on: its total-protein picture
+/// when there is one, every column of it showing; else all its pictures
+/// added together.
+fn lane_pictures(blots: &GuidedBlots, membrane: u32) -> Vec<String> {
+    let of: Vec<&BlotPicture> = blots
+        .pictures
+        .iter()
+        .filter(|p| p.membrane == membrane && measured(blots, p))
+        .collect();
+    let total: Vec<String> = of
+        .iter()
+        .filter(|p| p.role == BlotRole::LoadingTotal)
+        .map(|p| p.id.clone())
+        .collect();
+    if !total.is_empty() {
+        return total;
+    }
+    of.iter().map(|p| p.id.clone()).collect()
+}
+
+fn picture_paths(project: &Path, blots: &GuidedBlots, ids: &[String]) -> Vec<Value> {
+    ids.iter()
+        .filter_map(|id| blots.pictures.iter().find(|p| p.id == *id))
+        .map(|p| json!({"id": p.id, "path": project.join(&p.file), "page": p.page}))
+        .collect()
+}
+
+/// Lanes found on a membrane, keeping the names typed for lanes that are
+/// still there.
+fn find_membrane_lanes(
+    project: &Path,
+    blots: &GuidedBlots,
+    membrane: u32,
+    count: Option<u32>,
+    ends: Option<(f64, f64)>,
+    turn: f64,
+) -> Result<BlotMembrane> {
+    let on = lane_pictures(blots, membrane);
+    ensure!(
+        !on.is_empty(),
+        "This membrane has no picture to find its lanes on."
+    );
+    let mut request =
+        json!({"action": "lanes", "pictures": picture_paths(project, blots, &on), "turn": turn});
+    if let (Some(count), Some(ends)) = (count, ends) {
+        ensure!((1..=60).contains(&count), "Choose between 1 and 60 lanes.");
+        ensure!(
+            ends.1 > ends.0,
+            "Drag the right end to the right of the left one."
+        );
+        request["count"] = json!(count);
+        request["ends"] = json!([ends.0, ends.1]);
+    }
+    let reply: LanesReply = super::run(&request)?;
+    let before = blots.membranes.iter().find(|m| m.membrane == membrane);
+    let mut lanes: Vec<BlotLane> = reply
+        .lanes
+        .iter()
+        .map(|&(left, right)| BlotLane {
+            left,
+            right,
+            holds: BlotLaneHolds::Sample,
+            sample: String::new(),
+        })
+        .collect();
+    let mut marker_rows = Vec::new();
+    if let Some(marker) = reply.marker
+        && let Some(lane) = lanes.get_mut(marker.lane as usize)
+    {
+        lane.holds = BlotLaneHolds::Marker;
+        marker_rows = marker.rows;
+    }
+    if let Some(before) = before {
+        for (lane, old) in lanes.iter_mut().zip(&before.lanes) {
+            lane.sample = old.sample.clone();
+            if old.holds != BlotLaneHolds::Sample {
+                lane.holds = old.holds;
+            }
+        }
+    }
+    Ok(BlotMembrane {
+        membrane,
+        found_on: on,
+        found: reply.lanes.len() as u32,
+        lanes,
+        slant: reply.slant,
+        turn,
+        by_hand: count.is_some(),
+        marker_rows,
+        marker_sizes: before.map(|b| b.marker_sizes.clone()).unwrap_or_default(),
+        confirmed: false,
+    })
+}
+
+// ---- Checks ------------------------------------------------------------------------
+
+fn picture_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
+    let mut warnings = Vec::new();
+    let mut passes = Vec::new();
+    let used: Vec<&BlotPicture> = blots
+        .pictures
+        .iter()
+        .filter(|p| measured(blots, p))
+        .collect();
+    for p in &blots.pictures {
+        if p.saturated > 0 && p.role != BlotRole::NotUsed {
+            let top = p.top.map_or_else(String::new, |t| {
+                if t == 0.0 {
+                    " (0, the darkest value of a dark-band copy)".to_string()
+                } else {
+                    format!(" ({})", thousands(t as u64))
+                }
+            });
+            warnings.push(format!(
+                "{}: {} {} on the top value{top}. Those bands were brighter than the camera could record, so their numbers come out too low. A shorter exposure of the same blot would fix it.",
+                picture_name(p),
+                thousands(p.saturated),
+                if p.saturated == 1 { "pixel sits" } else { "pixels sit" }
+            ));
+        }
+        if p.stored_bits >= 16 && !p.float && p.brightest < 2000.0 && p.role != BlotRole::NotUsed {
+            passes.push(format!(
+                "{}: the brightest pixel is {}, under about 2,000: the bands are close to the noise.",
+                picture_name(p),
+                thousands(p.brightest as u64)
+            ));
+        }
+    }
+    let copies: Vec<&BlotPicture> = blots
+        .pictures
+        .iter()
+        .filter(|p| p.display_copy.is_some())
+        .collect();
+    if !copies.is_empty() {
+        if blots.edits.only_picture {
+            warnings.push(BLOT_DISPLAY_WARNING.to_string());
+        } else {
+            warnings.push(format!(
+                "{} saved for a figure, and no picture the imager saved itself. Tick \"This is the only picture I have\" to measure {}; its numbers will be rough.",
+                if copies.len() == 1 { "This picture was".to_string() } else { format!("These {} pictures were", copies.len()) },
+                if copies.len() == 1 { "it" } else { "them" }
+            ));
+        }
+    }
+    let originals: Vec<&&BlotPicture> = used.iter().filter(|p| p.display_copy.is_none()).collect();
+    if !originals.is_empty() {
+        let depths: BTreeSet<String> = originals
+            .iter()
+            .map(|p| {
+                if p.float {
+                    "floating-point".to_string()
+                } else {
+                    format!("{}-bit", p.stored_bits)
+                }
+            })
+            .collect();
+        let film = originals.iter().any(|p| p.stored_bits <= 8);
+        let all = if originals.len() == 1 {
+            "The picture is".to_string()
+        } else {
+            format!("All {} pictures are", originals.len())
+        };
+        passes.push(if film {
+            format!(
+                "{all} grey 8-bit scans, read as the originals. Film runs out of range quickly: a strong band's number may be too low."
+            )
+        } else {
+            format!(
+                "{all} the imager's own: {}, one colour, not compressed.",
+                and_list(&depths.into_iter().collect::<Vec<_>>())
+            )
+        });
+    }
+    let membranes: BTreeSet<u32> = used.iter().map(|p| p.membrane).collect();
+    for m in &membranes {
+        let on: Vec<&&BlotPicture> = used.iter().filter(|p| p.membrane == *m).collect();
+        if on.len() > 1 {
+            let size = format!(
+                "{} × {}",
+                thousands(on[0].width as u64),
+                thousands(on[0].height as u64)
+            );
+            passes.push(if membranes.len() == 1 {
+                format!(
+                    "The {} pictures are the same size ({size}), so they share their lanes.",
+                    on.len()
+                )
+            } else {
+                format!(
+                    "Membrane {m}: {} pictures of the same size ({size}), sharing their lanes.",
+                    number_word(on.len())
+                )
+            });
+        }
+    }
+    let skipped: Vec<String> = blots
+        .pictures
+        .iter()
+        .filter(|p| p.role == BlotRole::NotUsed && p.exposure.is_some())
+        .map(picture_name)
+        .collect();
+    if !skipped.is_empty() {
+        passes.push(format!(
+            "Several exposures of {}: the longest without a saturated pixel is measured; the others are kept, not measured.",
+            and_list(&skipped.into_iter().collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>())
+        ));
+    }
+    let set: Vec<&BlotAside> = blots.aside.iter().collect();
+    if !set.is_empty() {
+        let figure = set.iter().filter(|a| a.display_copy).count();
+        let other = set.len() - figure;
+        let mut parts = Vec::new();
+        let both = figure > 0 && other > 0;
+        if figure > 0 {
+            parts.push(if both {
+                format!("{figure} saved for a figure")
+            } else {
+                "saved for a figure".to_string()
+            });
+        }
+        if other > 0 {
+            parts.push(if both {
+                format!("{other} not a picture Sandhill measures")
+            } else {
+                "not a picture Sandhill measures".to_string()
+            });
+        }
+        passes.push(format!(
+            "{} set aside: {}.",
+            if set.len() == 1 {
+                "1 picture".to_string()
+            } else {
+                format!("{} pictures", set.len())
+            },
+            and_list(&parts)
+        ));
+    }
+    warnings
+        .into_iter()
+        .map(|t| check(GuidedOutcome::Warning, t))
+        .chain(passes.into_iter().map(|t| check(GuidedOutcome::Pass, t)))
+        .collect()
+}
+
+fn lane_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
+    let mut warnings = Vec::new();
+    let mut passes = Vec::new();
+    for m in &blots.membranes {
+        let pictures = blots
+            .pictures
+            .iter()
+            .filter(|p| p.membrane == m.membrane && measured(blots, p))
+            .count();
+        let prefix = if blots.membranes.len() > 1 {
+            format!("Membrane {}: ", m.membrane)
+        } else {
+            String::new()
+        };
+        passes.push(format!(
+            "{prefix}{} lanes {}; their edges are used on all {} {}.",
+            m.lanes.len(),
+            if m.by_hand { "placed by hand" } else { "found" },
+            pictures,
+            if pictures == 1 { "picture" } else { "pictures" }
+        ));
+        if m.lanes.iter().any(|l| l.holds == BlotLaneHolds::Marker) {
+            passes.push(format!(
+                "{prefix}Lane {} looks like a size marker: sharp, evenly spread bands and no smear.",
+                m.lanes.iter().position(|l| l.holds == BlotLaneHolds::Marker).unwrap_or(0) + 1
+            ));
+        }
+        let empty: Vec<u32> = m
+            .lanes
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| matches!(l.holds, BlotLaneHolds::Empty | BlotLaneHolds::NotUsed))
+            .map(|(i, _)| i as u32)
+            .collect();
+        if !empty.is_empty() {
+            let words = lanes_words(&empty);
+            passes.push(format!(
+                "{prefix}{} hold nothing and aren't measured.",
+                words[..1].to_uppercase() + &words[1..]
+            ));
+        }
+        let unnamed: Vec<u32> = m
+            .lanes
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.holds == BlotLaneHolds::Sample && l.sample.trim().is_empty())
+            .map(|(i, _)| i as u32)
+            .collect();
+        if !unnamed.is_empty() {
+            warnings.push(format!(
+                "{prefix}Name the sample in {}, or say it holds nothing.",
+                lanes_words(&unnamed)
+            ));
+        }
+        if !m.confirmed {
+            warnings.push(format!(
+                "{prefix}The groups and experiments are guesses from the sample names. Check them, then Confirm."
+            ));
+        }
+    }
+    warnings
+        .into_iter()
+        .map(|t| check(GuidedOutcome::Warning, t))
+        .chain(passes.into_iter().map(|t| check(GuidedOutcome::Pass, t)))
+        .collect()
+}
+
+fn band_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
+    let mut warnings = Vec::new();
+    let mut passes = Vec::new();
+    for p in blots.pictures.iter().filter(|p| measured(blots, p)) {
+        let bands: Vec<&BlotBand> = blots.bands.iter().filter(|b| b.picture == p.id).collect();
+        let name = picture_name(p);
+        let saturated: Vec<u32> = bands
+            .iter()
+            .filter(|b| b.saturated > 0)
+            .map(|b| b.lane)
+            .collect();
+        if !saturated.is_empty() {
+            warnings.push(if p.role == BlotRole::LoadingProtein {
+                format!(
+                    "{name}: the bands in {} hold pixels at the top value. Their numbers are too low, so Normalise will suggest total protein.",
+                    lanes_words(&saturated)
+                )
+            } else {
+                format!(
+                    "{name}: the bands in {} hold pixels at the top value. Their numbers are too low and are kept out of the tests unless you choose Test Anyway.",
+                    lanes_words(&saturated)
+                )
+            });
+        }
+        let faint: Vec<u32> = bands.iter().filter(|b| b.faint).map(|b| b.lane).collect();
+        if !faint.is_empty() {
+            warnings.push(format!(
+                "{name}: the bands in {} are faint (a trial rule, Q1046: under three times the noise, or under a tenth of the same band in its strongest lane). Their numbers may be noise.",
+                lanes_words(&faint)
+            ));
+        }
+        let asked: BTreeSet<u32> = bands.iter().map(|b| b.band).collect();
+        if !asked.is_empty() {
+            for band in &asked {
+                let of: Vec<&&BlotBand> = bands.iter().filter(|b| b.band == *band).collect();
+                let kda = of.iter().filter_map(|b| b.kda).collect::<Vec<_>>();
+                let size = if kda.is_empty() {
+                    String::new()
+                } else {
+                    let mid = kda.iter().sum::<f64>() / kda.len() as f64;
+                    format!(", at {} kDa by the marker", mid.round() as i64)
+                };
+                passes.push(format!(
+                    "{name}: one band in each of the {} sample lanes{size}.",
+                    of.len()
+                ));
+            }
+        }
+        if p.role == BlotRole::LoadingTotal && blots.totals.iter().any(|t| t.picture == p.id) {
+            passes.push(format!(
+                "{name} is each whole lane, measured above the ground between the lanes."
+            ));
+        }
+    }
+    if !blots.bands.is_empty() && !blots.bands.iter().any(|b| b.faint) {
+        passes.push("Every band stands at least 3 times above its background.".into());
+    }
+    if blots.edits.only_picture {
+        warnings.push(BLOT_DISPLAY_WARNING.into());
+    }
+    warnings
+        .into_iter()
+        .map(|t| check(GuidedOutcome::Warning, t))
+        .chain(passes.into_iter().map(|t| check(GuidedOutcome::Pass, t)))
+        .collect()
+}
+
+// ---- Tables ----------------------------------------------------------------------
+
+fn tsv(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| {
+            if matches!(c, '\t' | '\n' | '\r') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+fn write_table(project: &Path, file: &str, headers: &[&str], rows: Vec<Vec<String>>) -> Result<()> {
+    let mut text = headers.join("\t");
+    text.push('\n');
+    for row in rows {
+        text.push_str(&row.iter().map(|c| tsv(c)).collect::<Vec<_>>().join("\t"));
+        text.push('\n');
+    }
+    let path = project.join(file);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    crate::files::write_atomic(&path, text.as_bytes())
+}
+
+fn num(x: f64) -> String {
+    format!("{x}")
+}
+
+fn write_pictures(project: &Path, blots: &GuidedBlots) -> Result<()> {
+    let rows = blots
+        .pictures
+        .iter()
+        .map(|p| {
+            vec![
+                p.file.clone(),
+                p.sha256.clone(),
+                p.membrane.to_string(),
+                p.protein.clone().unwrap_or_default(),
+                p.role.label().to_string(),
+                p.width.to_string(),
+                p.height.to_string(),
+                if p.float {
+                    "float".into()
+                } else {
+                    p.stored_bits.to_string()
+                },
+                num(p.brightest),
+                p.saturated.to_string(),
+                p.display_copy.clone().unwrap_or_default(),
+            ]
+        })
+        .collect();
+    write_table(
+        project,
+        BLOTS_PICTURES,
+        &[
+            "file",
+            "sha256",
+            "membrane",
+            "shows",
+            "role",
+            "width",
+            "height",
+            "bits",
+            "brightest",
+            "saturated",
+            "saved_for_display",
+        ],
+        rows,
+    )
+}
+
+fn write_lanes(project: &Path, blots: &GuidedBlots) -> Result<()> {
+    let mut rows = Vec::new();
+    for m in &blots.membranes {
+        for (i, l) in m.lanes.iter().enumerate() {
+            rows.push(vec![
+                m.membrane.to_string(),
+                (i + 1).to_string(),
+                num(l.left),
+                num(l.right),
+                num(m.slant),
+                num(m.turn),
+                l.holds.label().to_string(),
+                l.sample.clone(),
+            ]);
+        }
+    }
+    write_table(
+        project,
+        BLOTS_LANES,
+        &[
+            "membrane", "lane", "left", "right", "slant", "turn", "holds", "sample",
+        ],
+        rows,
+    )
+}
+
+fn write_bands(project: &Path, blots: &GuidedBlots) -> Result<()> {
+    let sample = |picture: &str, lane: u32| -> String {
+        let membrane = blots
+            .pictures
+            .iter()
+            .find(|p| p.id == picture)
+            .map(|p| p.membrane);
+        blots
+            .membranes
+            .iter()
+            .find(|m| Some(m.membrane) == membrane)
+            .and_then(|m| m.lanes.get(lane as usize))
+            .map(|l| l.sample.clone())
+            .unwrap_or_default()
+    };
+    let shows = |picture: &str| -> String {
+        blots
+            .pictures
+            .iter()
+            .find(|p| p.id == picture)
+            .map(picture_name)
+            .unwrap_or_default()
+    };
+    let mut rows: Vec<Vec<String>> = blots
+        .bands
+        .iter()
+        .map(|b| {
+            vec![
+                b.picture.clone(),
+                shows(&b.picture),
+                (b.band + 1).to_string(),
+                (b.lane + 1).to_string(),
+                sample(&b.picture, b.lane),
+                num(b.volume),
+                num(b.raw),
+                num(b.background),
+                b.pixels.to_string(),
+                b.kda.map(num).unwrap_or_default(),
+                b.saturated.to_string(),
+                b.faint.to_string(),
+                b.fixed.to_string(),
+                num(b.top),
+                num(b.bottom),
+            ]
+        })
+        .collect();
+    for t in &blots.totals {
+        rows.push(vec![
+            t.picture.clone(),
+            shows(&t.picture),
+            "total".into(),
+            (t.lane + 1).to_string(),
+            sample(&t.picture, t.lane),
+            num(t.volume),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            "false".into(),
+            String::new(),
+            String::new(),
+        ]);
+    }
+    write_table(
+        project,
+        BLOTS_BANDS,
+        &[
+            "picture",
+            "shows",
+            "band",
+            "lane",
+            "sample",
+            "volume",
+            "raw",
+            "background",
+            "pixels",
+            "kda",
+            "saturated",
+            "faint",
+            "fixed_by_hand",
+            "top",
+            "bottom",
+        ],
+        rows,
+    )
+}
+
+// ---- Your samples ------------------------------------------------------------------
+
+/// "Veh_1" is group Veh in experiment 1; a name with no number at its end
+/// is its own group.
+fn group_and_experiment(sample: &str) -> (String, Option<String>) {
+    let trimmed = sample.trim();
+    for sep in ['_', '-', ' ', '.'] {
+        if let Some((stem, end)) = trimmed.rsplit_once(sep) {
+            let lower = end.to_ascii_lowercase();
+            let digits = lower
+                .strip_prefix("rep")
+                .or_else(|| lower.strip_prefix("exp"))
+                .or_else(|| lower.strip_prefix('r'))
+                .unwrap_or(&lower);
+            if !stem.is_empty() && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            {
+                return (stem.trim().to_string(), Some(digits.to_string()));
+            }
+        }
+    }
+    (trimmed.to_string(), None)
+}
+
+fn update_samples(blots: &mut GuidedBlots) {
+    let mut names: Vec<String> = Vec::new();
+    let mut lanes: HashMap<String, u32> = HashMap::new();
+    for m in &blots.membranes {
+        for l in m.lanes.iter().filter(|l| l.holds == BlotLaneHolds::Sample) {
+            let s = l.sample.trim();
+            if s.is_empty() {
+                continue;
+            }
+            if !names.iter().any(|n| n == s) {
+                names.push(s.to_string());
+            }
+            *lanes.entry(s.to_string()).or_default() += 1;
+        }
+    }
+    let mut previous: HashMap<String, ImageSample> = std::mem::take(&mut blots.samples.rows)
+        .into_iter()
+        .map(|r| (r.sample.clone(), r))
+        .collect();
+    let fresh = blots.samples.unit.is_none();
+    blots.samples.rows = names
+        .into_iter()
+        .map(|sample| {
+            let n = lanes.get(&sample).copied().unwrap_or(0);
+            let mut row = previous
+                .remove(&sample)
+                .filter(|_| !fresh)
+                .unwrap_or_else(|| {
+                    let (group, experiment) = group_and_experiment(&sample);
+                    let mut factors = BTreeMap::new();
+                    factors.insert("group".to_string(), group);
+                    if let Some(e) = experiment {
+                        factors.insert("experiment".to_string(), e);
+                    }
+                    ImageSample {
+                        sample: sample.clone(),
+                        fields: n,
+                        usable_fields: n,
+                        keep: true,
+                        factors,
+                    }
+                });
+            row.fields = n;
+            row.usable_fields = n;
+            row
+        })
+        .collect();
+    if fresh {
+        let groups: BTreeSet<&String> = blots
+            .samples
+            .rows
+            .iter()
+            .filter_map(|r| r.factors.get("group"))
+            .collect();
+        blots.samples.group_factor = (groups.len() > 1).then(|| "group".to_string());
+        blots.samples.batch_factor = blots
+            .samples
+            .rows
+            .iter()
+            .any(|r| r.factors.contains_key("experiment"))
+            .then(|| "experiment".to_string());
+    }
+}
+
+fn write_sample_groups(project: &Path, blots: &mut GuidedBlots) -> Result<()> {
+    let factors: BTreeSet<&String> = blots
+        .samples
+        .rows
+        .iter()
+        .flat_map(|r| r.factors.keys())
+        .collect();
+    let mut headers = vec!["sample", "lanes", "keep"];
+    headers.extend(factors.iter().map(|f| f.as_str()));
+    let rows = blots
+        .samples
+        .rows
+        .iter()
+        .map(|r| {
+            let mut row = vec![r.sample.clone(), r.fields.to_string(), r.keep.to_string()];
+            row.extend(
+                factors
+                    .iter()
+                    .map(|f| r.factors.get(*f).cloned().unwrap_or_default()),
+            );
+            row
+        })
+        .collect();
+    write_table(project, BLOTS_SAMPLE_GROUPS, &headers, rows)?;
+    blots.samples.table = Some(ImageTable {
+        file: BLOTS_SAMPLE_GROUPS.into(),
+        sha256: guided::file_sha256(&project.join(BLOTS_SAMPLE_GROUPS))?,
+    });
+    Ok(())
+}
+
+// ---- The calls ---------------------------------------------------------------------
+
+fn refresh(project: &Path, analysis: &mut GuidedAnalysis) -> Result<()> {
+    let (pictures, aside) = read_pictures(project, analysis)?;
+    let blots = blots_mut(analysis);
+    blots.pictures = pictures;
+    blots.aside = aside;
+    apply(blots);
+    Ok(())
+}
+
+/// Lanes for every membrane that has none yet.
+fn lanes_where_missing(project: &Path, blots: &mut GuidedBlots) -> Result<()> {
+    let membranes: BTreeSet<u32> = blots
+        .pictures
+        .iter()
+        .filter(|p| measured(blots, p))
+        .map(|p| p.membrane)
+        .collect();
+    blots.membranes.retain(|m| membranes.contains(&m.membrane));
+    for m in membranes {
+        if blots.membranes.iter().any(|x| x.membrane == m) {
+            continue;
+        }
+        let found = find_membrane_lanes(project, blots, m, None, None, 0.0)?;
+        blots.membranes.push(found);
+    }
+    blots.membranes.sort_by_key(|m| m.membrane);
+    Ok(())
+}
+
+/// Read Again: the pictures read from `data/`, with the person's changes.
+pub(crate) fn read_project(project: &Path) -> Result<GuidedBlots> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read_analysis(project)?;
+    refresh(project, &mut analysis)?;
+    let blots = blots_mut(&mut analysis);
+    blots.picture_checks = picture_checks(blots);
+    write_pictures(project, blots)?;
+    let at = index(&analysis, GuidedStepId::Blots)?;
+    let step = &mut analysis.steps[at];
+    step.outputs = vec![BLOTS_PICTURES.into()];
+    advance(project, analysis)
+}
+
+/// Your blots: what each picture shows, the only-picture tick, the
+/// antibodies; Continue finds the lanes of each membrane.
+pub(crate) fn save_blots(
+    project: &Path,
+    expected: u64,
+    edits: BlotEdits,
+    confirm: bool,
+) -> Result<GuidedBlots> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read_analysis(project)?;
+    revision(&analysis, expected)?;
+    let at = index(&analysis, GuidedStepId::Blots)?;
+    let blots = blots_mut(&mut analysis);
+    let changed = blots.edits != edits;
+    blots.edits = edits;
+    apply(blots);
+    if confirm {
+        ensure!(
+            blots.pictures.iter().any(|p| measured(blots, p)),
+            "No picture is measured: tick \"This is the only picture I have\", or say what a picture shows."
+        );
+        lanes_where_missing(project, blots)?;
+        blots.lane_checks = lane_checks(blots);
+        write_lanes(project, blots)?;
+    }
+    blots.picture_checks = picture_checks(blots);
+    write_pictures(project, blots)?;
+    let warned = blots
+        .picture_checks
+        .iter()
+        .any(|c| c.outcome == GuidedOutcome::Warning);
+    let summary = picture_summary(blots);
+    let step = &mut analysis.steps[at];
+    step.outputs = vec![BLOTS_PICTURES.into()];
+    step.checks = analysis
+        .blots
+        .as_ref()
+        .map(|b| b.picture_checks.clone())
+        .unwrap_or_default();
+    step.sentence = Some(summary);
+    if confirm {
+        step.status = if warned {
+            GuidedStatus::Warning
+        } else {
+            GuidedStatus::Done
+        };
+        downstream(&mut analysis, at);
+    } else if changed && step.status != GuidedStatus::NotRun {
+        step.status = GuidedStatus::OutOfDate;
+        downstream(&mut analysis, at);
+    }
+    advance(project, analysis)
+}
+
+/// "4 pictures of 1 membrane, 16-bit".
+pub(crate) fn picture_summary(blots: &GuidedBlots) -> String {
+    let used: Vec<&BlotPicture> = blots
+        .pictures
+        .iter()
+        .filter(|p| measured(blots, p))
+        .collect();
+    let membranes: BTreeSet<u32> = used.iter().map(|p| p.membrane).collect();
+    let depth: BTreeSet<String> = used
+        .iter()
+        .map(|p| {
+            if p.float {
+                "floating-point".to_string()
+            } else {
+                format!("{}-bit", p.stored_bits)
+            }
+        })
+        .collect();
+    format!(
+        "{} {} of {} {}, {}",
+        used.len(),
+        if used.len() == 1 {
+            "picture"
+        } else {
+            "pictures"
+        },
+        membranes.len(),
+        if membranes.len() == 1 {
+            "membrane"
+        } else {
+            "membranes"
+        },
+        and_list(&depth.into_iter().collect::<Vec<_>>())
+    )
+}
+
+/// Lanes: Find the Lanes Again, "How many lanes?" or Straighten….
+pub(crate) fn find_lanes(
+    project: &Path,
+    expected: u64,
+    membrane: u32,
+    count: Option<u32>,
+    ends: Option<(f64, f64)>,
+    turn: Option<f64>,
+) -> Result<GuidedBlots> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read_analysis(project)?;
+    revision(&analysis, expected)?;
+    ensure!(
+        done(&analysis, GuidedStepId::Blots),
+        "Continue Your blots first."
+    );
+    let at = index(&analysis, GuidedStepId::Lanes)?;
+    let blots = blots_mut(&mut analysis);
+    let turn = turn.unwrap_or_else(|| {
+        blots
+            .membranes
+            .iter()
+            .find(|m| m.membrane == membrane)
+            .map_or(0.0, |m| m.turn)
+    });
+    ensure!(
+        turn.abs() <= 20.0,
+        "Turn the picture by at most 20 degrees."
+    );
+    let found = find_membrane_lanes(project, blots, membrane, count, ends, turn)?;
+    blots.membranes.retain(|m| m.membrane != membrane);
+    blots.membranes.push(found);
+    blots.membranes.sort_by_key(|m| m.membrane);
+    update_samples(blots);
+    blots.lane_checks = lane_checks(blots);
+    write_lanes(project, blots)?;
+    let step = &mut analysis.steps[at];
+    if step.status != GuidedStatus::NotRun {
+        step.status = GuidedStatus::OutOfDate;
+        downstream(&mut analysis, at);
+    }
+    advance(project, analysis)
+}
+
+/// Lanes: the edges moved by hand, what each lane holds, the marker's
+/// sizes; Confirm.
+pub(crate) fn save_lanes(
+    project: &Path,
+    expected: u64,
+    membrane: u32,
+    lanes: Vec<BlotLane>,
+    marker_sizes: Vec<f64>,
+    confirm: bool,
+) -> Result<GuidedBlots> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read_analysis(project)?;
+    revision(&analysis, expected)?;
+    ensure!(
+        done(&analysis, GuidedStepId::Blots),
+        "Continue Your blots first."
+    );
+    let at = index(&analysis, GuidedStepId::Lanes)?;
+    ensure!(!lanes.is_empty(), "Keep at least one lane.");
+    for (i, l) in lanes.iter().enumerate() {
+        ensure!(
+            l.right > l.left,
+            "Lane {}'s right edge must be right of its left edge.",
+            i + 1
+        );
+        if let Some(next) = lanes.get(i + 1) {
+            ensure!(
+                next.left >= l.left,
+                "The lanes must run from left to right."
+            );
+        }
+    }
+    ensure!(
+        marker_sizes.iter().all(|s| *s > 0.0) && marker_sizes.windows(2).all(|w| w[0] > w[1]),
+        "Type the marker's sizes from the top, largest first."
+    );
+    let blots = blots_mut(&mut analysis);
+    let m = blots
+        .membranes
+        .iter_mut()
+        .find(|m| m.membrane == membrane)
+        .context("No such membrane.")?;
+    let moved = m.lanes.len() != lanes.len()
+        || m.lanes
+            .iter()
+            .zip(&lanes)
+            .any(|(a, b)| (a.left - b.left).abs() > 0.5 || (a.right - b.right).abs() > 0.5);
+    let changed = m.lanes != lanes || m.marker_sizes != marker_sizes;
+    if moved {
+        m.by_hand = true;
+    }
+    m.lanes = lanes;
+    m.marker_sizes = marker_sizes;
+    if confirm {
+        ensure!(
+            !m.lanes
+                .iter()
+                .any(|l| l.holds == BlotLaneHolds::Sample && l.sample.trim().is_empty()),
+            "Name the sample in every lane that holds one, or say it holds nothing."
+        );
+        m.confirmed = true;
+    } else if changed {
+        m.confirmed = false;
+    }
+    update_samples(blots);
+    blots.lane_checks = lane_checks(blots);
+    write_lanes(project, blots)?;
+    let all = blots.membranes.iter().all(|m| m.confirmed);
+    let lanes_n: usize = blots.membranes.iter().map(|m| m.lanes.len()).sum();
+    let samples_n = blots
+        .membranes
+        .iter()
+        .flat_map(|m| &m.lanes)
+        .filter(|l| l.holds == BlotLaneHolds::Sample)
+        .count();
+    let markers = blots
+        .membranes
+        .iter()
+        .flat_map(|m| &m.lanes)
+        .filter(|l| l.holds == BlotLaneHolds::Marker)
+        .count();
+    let empty = lanes_n - samples_n - markers;
+    let mut parts = Vec::new();
+    if markers > 0 {
+        parts.push(if markers == 1 {
+            "a marker".to_string()
+        } else {
+            format!("{markers} markers")
+        });
+    }
+    parts.push(format!(
+        "{samples_n} {}",
+        if samples_n == 1 { "sample" } else { "samples" }
+    ));
+    if empty > 0 {
+        parts.push(format!("{empty} empty"));
+    }
+    let sentence = format!("{lanes_n} lanes: {}", and_list(&parts));
+    let checks = blots.lane_checks.clone();
+    let step = &mut analysis.steps[at];
+    step.outputs = vec![BLOTS_LANES.into()];
+    step.checks = checks.clone();
+    step.sentence = Some(sentence);
+    if confirm && all {
+        step.status = if checks.iter().any(|c| c.outcome == GuidedOutcome::Warning) {
+            GuidedStatus::Warning
+        } else {
+            GuidedStatus::Done
+        };
+        downstream(&mut analysis, at);
+        let samples = index(&analysis, GuidedStepId::Samples)?;
+        let blots = blots_mut(&mut analysis);
+        if blots.samples.unit.is_none() {
+            blots.samples.unit = Some(ImageSampleUnit::IndependentExperiment);
+        }
+        settle_samples(project, &mut analysis, samples)?;
+    } else if changed && step.status != GuidedStatus::NotRun {
+        step.status = GuidedStatus::OutOfDate;
+        downstream(&mut analysis, at);
+    }
+    advance(project, analysis)
+}
+
+/// Your samples.
+pub(crate) fn save_samples(
+    project: &Path,
+    expected: u64,
+    mut samples: ImageSamples,
+) -> Result<GuidedBlots> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read_analysis(project)?;
+    revision(&analysis, expected)?;
+    ensure!(
+        done(&analysis, GuidedStepId::Lanes),
+        "Confirm the lanes first."
+    );
+    let at = index(&analysis, GuidedStepId::Samples)?;
+    let blots = blots_mut(&mut analysis);
+    let wanted: BTreeSet<&String> = blots.samples.rows.iter().map(|r| &r.sample).collect();
+    let supplied: BTreeSet<&String> = samples.rows.iter().map(|r| &r.sample).collect();
+    ensure!(
+        wanted == supplied && supplied.len() == samples.rows.len(),
+        "Use one row for each sample."
+    );
+    ensure!(samples.unit.is_some(), "Choose what one sample is.");
+    samples.table = None;
+    blots.samples = samples;
+    settle_samples(project, &mut analysis, at)?;
+    advance(project, analysis)
+}
+
+/// Your samples written and done: from Your samples, or from Lanes'
+/// "Confirm the Lanes and Samples", where one experiment is one sample
+/// until the person says otherwise.
+fn settle_samples(project: &Path, analysis: &mut GuidedAnalysis, at: usize) -> Result<()> {
+    let blots = blots_mut(analysis);
+    update_samples(blots);
+    write_sample_groups(project, blots)?;
+    let kept = blots.samples.rows.iter().filter(|r| r.keep).count();
+    let groups: BTreeSet<&String> = blots
+        .samples
+        .rows
+        .iter()
+        .filter(|r| r.keep)
+        .filter_map(|r| r.factors.get("group"))
+        .collect();
+    let experiments: BTreeSet<&String> = blots
+        .samples
+        .rows
+        .iter()
+        .filter(|r| r.keep)
+        .filter_map(|r| r.factors.get("experiment"))
+        .collect();
+    let left_out: Vec<GuidedLeftOut> = blots
+        .samples
+        .rows
+        .iter()
+        .filter(|r| !r.keep)
+        .map(|r| GuidedLeftOut {
+            sample: r.sample.clone(),
+            reason: "Left out in Your samples.".into(),
+        })
+        .collect();
+    let mut sentence = format!(
+        "{} {}",
+        groups.len(),
+        if groups.len() == 1 { "group" } else { "groups" }
+    );
+    if !experiments.is_empty() {
+        sentence.push_str(&format!(
+            ", {} {}",
+            experiments.len(),
+            if experiments.len() == 1 {
+                "experiment"
+            } else {
+                "experiments"
+            }
+        ));
+    } else {
+        sentence = format!("{kept} samples, {sentence}");
+    }
+    let step = &mut analysis.steps[at];
+    step.outputs = vec![BLOTS_SAMPLE_GROUPS.into()];
+    step.sentence = Some(sentence);
+    step.left_out = left_out;
+    step.status = GuidedStatus::Done;
+    downstream(analysis, at);
+    Ok(())
+}
+
+/// A band's size in kDa from the marker's bands, the sizes typed top to
+/// bottom: log-linear between the marker's bands, and along the end
+/// stretches beyond them.
+fn kda(rows: &[f64], sizes: &[f64], row: f64) -> Option<f64> {
+    let n = rows.len().min(sizes.len());
+    if n < 2 {
+        return None;
+    }
+    let mut pairs: Vec<(f64, f64)> = rows[..n]
+        .iter()
+        .copied()
+        .zip(sizes[..n].iter().map(|s| s.log10()))
+        .collect();
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let i = pairs
+        .windows(2)
+        .position(|w| row <= w[1].0)
+        .unwrap_or(n - 2);
+    let (a, b) = (pairs[i], pairs[i + 1]);
+    if b.0 == a.0 {
+        return None;
+    }
+    let t = (row - a.0) / (b.0 - a.0);
+    Some(10f64.powf(a.1 + t * (b.1 - a.1)))
+}
+
+/// Bands: the bands asked for, measured in every sample lane of their
+/// picture, with the hand fixes and the background chosen; Continue.
+pub(crate) fn measure_bands(
+    project: &Path,
+    expected: u64,
+    asks: Vec<BlotAsk>,
+    fixes: Vec<BlotFix>,
+    background: BlotBackground,
+    confirm: bool,
+) -> Result<GuidedBlots> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read_analysis(project)?;
+    revision(&analysis, expected)?;
+    ensure!(
+        done(&analysis, GuidedStepId::Samples),
+        "Save Your samples first."
+    );
+    let at = index(&analysis, GuidedStepId::Bands)?;
+    let blots = blots_mut(&mut analysis);
+    for a in &asks {
+        ensure!(
+            blots
+                .pictures
+                .iter()
+                .any(|p| p.id == a.picture && measured(blots, p)),
+            "No measured picture {}.",
+            a.picture
+        );
+    }
+    for f in &fixes {
+        ensure!(f.bottom > f.top, "A band's box must run down the picture.");
+    }
+    let mut bands = Vec::new();
+    let mut totals = Vec::new();
+    let mut profiles = serde_json::Map::new();
+    let mut radius: Option<f64> = None;
+    let scratch = tempfile::tempdir()?;
+    for m in blots.membranes.clone() {
+        let pictures: Vec<&BlotPicture> = blots
+            .pictures
+            .iter()
+            .filter(|p| p.membrane == m.membrane && measured(blots, p))
+            .collect();
+        if pictures.is_empty() {
+            continue;
+        }
+        let items: Vec<Value> = pictures
+            .iter()
+            .map(|p| {
+                json!({"id": p.id, "path": project.join(&p.file), "page": p.page,
+                       "total": p.role == BlotRole::LoadingTotal})
+            })
+            .collect();
+        let lanes: Vec<Value> = m
+            .lanes
+            .iter()
+            .map(|l| {
+                json!({"left": l.left, "right": l.right, "holds": match l.holds {
+                    BlotLaneHolds::Sample => "sample",
+                    BlotLaneHolds::Marker => "marker",
+                    BlotLaneHolds::Empty => "empty",
+                    BlotLaneHolds::NotUsed => "not-used",
+                }})
+            })
+            .collect();
+        let ids: BTreeSet<&str> = pictures.iter().map(|p| p.id.as_str()).collect();
+        let profile_file = scratch.path().join(format!("membrane-{}.json", m.membrane));
+        let request = json!({
+            "action": "bands",
+            "pictures": items,
+            "lanes": lanes,
+            "slant": m.slant,
+            "turn": m.turn,
+            "asks": asks.iter().filter(|a| ids.contains(a.picture.as_str())).collect::<Vec<_>>(),
+            "fixes": fixes.iter().filter(|f| ids.contains(f.picture.as_str())).collect::<Vec<_>>(),
+            "background": match background { BlotBackground::UnderProfile => "profile", BlotBackground::AroundBox => "box" },
+            "profiles": profile_file,
+        });
+        let reply: BandsReply = super::run(&request)?;
+        for b in reply.bands {
+            bands.push(BlotBand {
+                kda: kda(&m.marker_rows, &m.marker_sizes, b.peak),
+                picture: b.picture,
+                band: b.band,
+                lane: b.lane,
+                top: b.top,
+                bottom: b.bottom,
+                peak: b.peak,
+                volume: b.volume,
+                raw: b.raw,
+                background: b.background,
+                pixels: b.pixels,
+                saturated: b.saturated,
+                faint: b.faint,
+                below_noise: b.below_noise,
+                below_tenth: b.below_tenth,
+                fixed: b.fixed,
+            });
+        }
+        totals.extend(reply.totals.into_iter().map(|t| BlotTotal {
+            picture: t.picture,
+            lane: t.lane,
+            volume: t.volume,
+        }));
+        if let Ok(text) = fs::read_to_string(&profile_file)
+            && let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text)
+        {
+            for (picture, lanes) in map {
+                if let Some(r) = lanes
+                    .as_object()
+                    .and_then(|l| l.values().next())
+                    .and_then(|l| l["radius"].as_f64())
+                {
+                    radius = Some(radius.map_or(r, |x: f64| x.max(r)));
+                }
+                profiles.insert(picture, lanes);
+            }
+        }
+    }
+    let path = project.join(BLOTS_PROFILES);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    crate::files::write_atomic(
+        &path,
+        serde_json::to_string(&Value::Object(profiles))?.as_bytes(),
+    )?;
+    let changed = blots.asks != asks || blots.fixes != fixes || blots.background != background;
+    blots.asks = asks;
+    blots.fixes = fixes;
+    blots.background = background;
+    blots.bands = bands;
+    blots.totals = totals;
+    blots.radius = radius;
+    blots.band_checks = band_checks(blots);
+    write_bands(project, blots)?;
+    let checks = blots.band_checks.clone();
+    let proteins: BTreeSet<String> = blots
+        .bands
+        .iter()
+        .filter_map(|b| blots.pictures.iter().find(|p| p.id == b.picture))
+        .filter(|p| p.role != BlotRole::LoadingTotal)
+        .map(picture_name)
+        .collect();
+    let total = blots
+        .pictures
+        .iter()
+        .any(|p| measured(blots, p) && p.role == BlotRole::LoadingTotal);
+    let warnings = checks
+        .iter()
+        .filter(|c| c.outcome == GuidedOutcome::Warning)
+        .count();
+    let mut sentence = format!(
+        "{} {}{}",
+        proteins.len(),
+        if proteins.len() == 1 {
+            "protein"
+        } else {
+            "proteins"
+        },
+        if total { " and total protein" } else { "" }
+    );
+    if warnings > 0 {
+        sentence.push_str(&format!(
+            ", {warnings} {}",
+            if warnings == 1 { "warning" } else { "warnings" }
+        ));
+    }
+    let step = &mut analysis.steps[at];
+    step.outputs = vec![BLOTS_BANDS.into(), BLOTS_LANES.into()];
+    step.checks = checks.clone();
+    step.sentence = Some(sentence);
+    if confirm {
+        ensure!(
+            analysis.blots.as_ref().is_some_and(|b| !b.bands.is_empty()),
+            "Click a band to measure first."
+        );
+        let step = &mut analysis.steps[at];
+        step.status = if warnings > 0 {
+            GuidedStatus::Warning
+        } else {
+            GuidedStatus::Done
+        };
+        downstream(&mut analysis, at);
+    } else if changed && analysis.steps[at].status != GuidedStatus::NotRun {
+        analysis.steps[at].status = GuidedStatus::OutOfDate;
+        downstream(&mut analysis, at);
+    }
+    advance(project, analysis)
+}
+
+/// One lane's profile for the Bands chart.
+pub(crate) fn read_profile(project: &Path, picture: &str, lane: u32) -> Result<BlotProfile> {
+    let text =
+        fs::read_to_string(project.join(BLOTS_PROFILES)).context("Measure the bands first.")?;
+    let all: Value = serde_json::from_str(&text)?;
+    let entry = &all[picture][lane.to_string()];
+    ensure!(entry.is_object(), "No profile for that lane.");
+    Ok(BlotProfile {
+        profile: serde_json::from_value(entry["profile"].clone())?,
+        background: serde_json::from_value(entry["background"].clone())?,
+        step: entry["step"].as_u64().unwrap_or(1) as u32,
+        radius: entry["radius"].as_f64().unwrap_or_default(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bands_size_comes_from_the_marker() {
+        let rows = [100.0, 200.0, 300.0];
+        let sizes = [100.0, 50.0, 25.0];
+        assert!((kda(&rows, &sizes, 200.0).unwrap() - 50.0).abs() < 1e-9);
+        assert!((kda(&rows, &sizes, 150.0).unwrap() - 70.710678).abs() < 1e-5);
+        assert!((kda(&rows, &sizes, 400.0).unwrap() - 12.5).abs() < 1e-9);
+        assert!(kda(&rows[..1], &sizes, 150.0).is_none());
+    }
+
+    #[test]
+    fn lanes_are_said_as_a_run_or_a_list() {
+        assert_eq!(lanes_words(&[4, 5, 6]), "lanes 5 to 7");
+        assert_eq!(lanes_words(&[1, 3]), "lanes 2 and 4");
+        assert_eq!(lanes_words(&[0]), "lane 1");
+    }
+
+    #[test]
+    fn a_sample_name_gives_its_group_and_experiment() {
+        assert_eq!(
+            group_and_experiment("Veh_1"),
+            ("Veh".into(), Some("1".into()))
+        );
+        assert_eq!(
+            group_and_experiment("R1881-rep2"),
+            ("R1881".into(), Some("2".into()))
+        );
+        assert_eq!(group_and_experiment("Control"), ("Control".into(), None));
+    }
+}

@@ -132,7 +132,7 @@ pub(in crate::quick) fn install_cellpose(prefix: &Path, local: Option<&Path>) ->
     Tools::Cellpose.finish(prefix, local)
 }
 
-fn interpreter() -> Result<Option<(PathBuf, Option<std::fs::File>)>> {
+pub(in crate::quick) fn interpreter() -> Result<Option<(PathBuf, Option<std::fs::File>)>> {
     // Integration tests supply their own isolated interpreter explicitly.
     if let Some(scope) = crate::test_runtime::Scope::current()
         && let Some(python) = scope.image_python()

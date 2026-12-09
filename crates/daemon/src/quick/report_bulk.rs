@@ -1757,6 +1757,7 @@ mod tests {
             reads: None,
             imaging: None,
             qpcr: Some(Box::default()),
+            blots: None,
             geo_symbol_package: None,
             steps: GuidedKind::Rtqpcr
                 .steps()

@@ -4714,6 +4714,7 @@ async fn rtqpcr_compares_its_groups_in_a_real_r_session() {
         reads: None,
         imaging: None,
         qpcr: Some(Box::default()),
+        blots: None,
         geo_symbol_package: None,
         steps: GuidedKind::Rtqpcr
             .steps()

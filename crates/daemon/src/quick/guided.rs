@@ -61,6 +61,10 @@ pub fn create(
             return super::qpcr::create(parent, name, &crate::files::resolve(folder)?);
         }
         (GuidedKind::Rtqpcr, _) => bail!("Choose a folder of a PCR machine's exports."),
+        (GuidedKind::WesternBlot, [folder]) => {
+            return super::blots::create(parent, name, &crate::files::resolve(folder)?);
+        }
+        (GuidedKind::WesternBlot, _) => bail!("Choose a folder of blot pictures."),
         (GuidedKind::BulkAtacseq, _) => bail!("Start bulk ATAC-seq from FASTQ files on a server."),
         (GuidedKind::ChipCut, _) => {
             bail!("Start ChIP-seq, CUT&RUN or CUT&Tag from FASTQ files on a server.")
@@ -155,7 +159,9 @@ pub(super) fn create_prepared(
     name: &str,
     prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard, Option<GuidedReads>)>,
 ) -> Result<PathBuf> {
-    create_project(kind, language, parent, name, None, None, false, prepare)
+    create_project(
+        kind, language, parent, name, None, None, None, false, prepare,
+    )
 }
 
 /// Makes an analysis from a plan, before sequencing: no inputs yet, the
@@ -184,6 +190,7 @@ pub fn create_plan_with(
         GuidedLanguage::R,
         parent,
         name,
+        None,
         None,
         None,
         true,
@@ -273,6 +280,7 @@ pub(super) fn create_imaging(
         name,
         Some(Box::new(imaging)),
         None,
+        None,
         false,
         |data| {
             let (inputs, card) = prepare(data)?;
@@ -295,6 +303,27 @@ pub(super) fn create_qpcr(
         name,
         None,
         Some(Box::new(qpcr)),
+        None,
+        false,
+        |data| Ok((prepare(data)?, QuickCard::default(), None)),
+    )
+}
+
+/// A Western blot analysis around its linked pictures.
+pub(super) fn create_blots(
+    parent: &str,
+    name: &str,
+    blots: sandhill_proto::GuidedBlots,
+    prepare: impl FnOnce(&Path) -> Result<Vec<GuidedInput>>,
+) -> Result<PathBuf> {
+    create_project(
+        GuidedKind::WesternBlot,
+        GuidedLanguage::R,
+        parent,
+        name,
+        None,
+        None,
+        Some(Box::new(blots)),
         false,
         |data| Ok((prepare(data)?, QuickCard::default(), None)),
     )
@@ -308,6 +337,7 @@ fn create_project(
     name: &str,
     imaging: Option<Box<sandhill_proto::GuidedImaging>>,
     qpcr: Option<Box<sandhill_proto::GuidedQpcr>>,
+    blots: Option<Box<sandhill_proto::GuidedBlots>>,
     planned: bool,
     prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard, Option<GuidedReads>)>,
 ) -> Result<PathBuf> {
@@ -337,6 +367,7 @@ fn create_project(
             reads,
             imaging,
             qpcr,
+            blots,
             geo_symbol_package: None,
             figure_colours: None,
             steps: Vec::new(),
@@ -1368,6 +1399,7 @@ pub(crate) fn report_text_in(
                 GuidedInputRole::Fastq => "a FASTQ read file",
                 GuidedInputRole::MicroscopeImage => "a microscope image",
                 GuidedInputRole::PcrExport => "a PCR machine's export",
+                GuidedInputRole::BlotPicture => "a blot picture",
             };
             let sha = input.sha256.get(..12).unwrap_or(&input.sha256);
             format!("{role} `{}` (SHA-256 `{sha}`)", input.file)
@@ -2179,7 +2211,10 @@ pub(super) fn explanation(
         | GuidedStepId::Plates
         | GuidedStepId::Targets
         | GuidedStepId::WellChecks
-        | GuidedStepId::ReferenceGenes => "",
+        | GuidedStepId::ReferenceGenes
+        | GuidedStepId::Blots
+        | GuidedStepId::Lanes
+        | GuidedStepId::Bands => "",
     }
 }
 
@@ -3134,6 +3169,7 @@ mod tests {
             reads: None,
             imaging: None,
             qpcr: None,
+            blots: None,
             language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,

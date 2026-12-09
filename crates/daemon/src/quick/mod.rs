@@ -3,6 +3,7 @@
 //! See `docs/design/quick-tools-plan.md`.
 
 pub(crate) mod archive;
+pub(crate) mod blots;
 mod cell_ranger;
 pub mod design;
 mod download;

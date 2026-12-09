@@ -37,6 +37,10 @@ pub struct GuidedAnalysis {
     /// checks of the wells (`docs/design/western-qpcr-plan.md`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qpcr: Option<Box<crate::GuidedQpcr>>,
+    /// Western blot: the pictures, membranes, lanes and bands, with the
+    /// person's changes (`docs/design/western-qpcr-plan.md`, phase 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blots: Option<Box<crate::GuidedBlots>>,
     /// The Bioconductor package that supplied symbols for downloaded GEO
     /// counts, if used. A downloaded GEO annotation is recorded in `inputs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -252,6 +256,9 @@ pub enum GuidedKind {
     /// holds them (Juanjose, 2026-12-08, Q1016 to Q1034;
     /// `docs/design/western-qpcr-plan.md`).
     Rtqpcr,
+    /// Western blot from an imager's own pictures (phase 3,
+    /// `docs/design/western-qpcr-plan.md`).
+    WesternBlot,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -445,6 +452,16 @@ impl GuidedKind {
                 GuidedStepId::CompareGroups,
                 GuidedStepId::Report,
             ],
+            // Phase 3 builds the first four; the last three show faint.
+            Self::WesternBlot => &[
+                GuidedStepId::Blots,
+                GuidedStepId::Lanes,
+                GuidedStepId::Samples,
+                GuidedStepId::Bands,
+                GuidedStepId::Normalise,
+                GuidedStepId::CompareGroups,
+                GuidedStepId::Report,
+            ],
         }
     }
 
@@ -456,6 +473,7 @@ impl GuidedKind {
             Self::Immunofluorescence => "Immunofluorescence images",
             Self::SingleCell => "Single-cell RNA-seq",
             Self::Rtqpcr => "RT-qPCR",
+            Self::WesternBlot => "Western blot",
         }
     }
 }
@@ -538,6 +556,8 @@ pub enum GuidedInputRole {
     CellRanger,
     /// A real-time PCR machine's export, or CFX's melt peaks beside it.
     PcrExport,
+    /// An imager's picture of a blot.
+    BlotPicture,
 }
 
 impl GuidedInputRole {
@@ -586,6 +606,7 @@ impl GuidedMissingInput {
             }
             GuidedInputRole::Fastq => format!("The read file isn't at {source} any more."),
             GuidedInputRole::PcrExport => format!("The PCR export isn't at {source} any more."),
+            GuidedInputRole::BlotPicture => format!("The blot picture isn't at {source} any more."),
             GuidedInputRole::CellRanger => match &self.sample {
                 Some(sample) => format!("The matrix for {sample} isn't at {source} any more."),
                 None => format!("The Cell Ranger matrix isn't at {source} any more."),
@@ -651,6 +672,12 @@ pub enum GuidedStepId {
     WellChecks,
     /// RT-qPCR: whether the reference genes are steady across the groups.
     ReferenceGenes,
+    /// Western blot: the imager's pictures and what each shows.
+    Blots,
+    /// Western blot: the lanes and what each holds.
+    Lanes,
+    /// Western blot: each band's number after its background.
+    Bands,
 }
 
 impl GuidedStepId {
@@ -685,6 +712,9 @@ impl GuidedStepId {
             Self::Targets => "Targets",
             Self::WellChecks => "Replicates and blanks",
             Self::ReferenceGenes => "Reference genes",
+            Self::Blots => "Your blots",
+            Self::Lanes => "Lanes",
+            Self::Bands => "Bands",
         }
     }
 
