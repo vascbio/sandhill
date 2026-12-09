@@ -5459,6 +5459,10 @@ sandhill_quick <- local({
   # in Sandhill's templates; absent when this file is read alone).
   qpcr <- if (exists("sandhill_qpcr", mode = "function")) sandhill_qpcr(environment()) else
     list(plots = character(), compare = function(request) fail("RT-qPCR's R code isn't loaded."))
+  # A Western blot's Normalise figures (assets/quick/blots.R, read the same
+  # way); its Compare groups is RT-qPCR's.
+  blots <- if (exists("sandhill_blots", mode = "function")) sandhill_blots(environment()) else
+    list(plots = character())
 
   run <- function(request, render) {
     if (request$action == "sheets") {
@@ -5533,6 +5537,7 @@ sandhill_quick <- local({
       return(signal_plots(plot, get_table(request$table), s, render))
     }
     if (plot %in% qpcr$plots) return(qpcr$plot(plot, get_table(request$table), s, render))
+    if (plot %in% blots$plots) return(blots$plot(plot, get_table(request$table), s, render))
     tab <- get_table(request$table)
     if (plot %in% c("volcano", "ma", "up_down", "top_genes", "results_heatmap")) {
       return(de_plots(plot, tab, s, request$output, render))

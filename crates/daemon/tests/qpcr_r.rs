@@ -265,3 +265,142 @@ stopifnot(!file.exists(file.path("figures", "f-none.png")))
     );
     run_r(dir.path(), &code, "qpcr figures");
 }
+
+/// A Western blot's samples (`results/blots/samples.tsv`, phase 4): three
+/// blots, each one experiment holding every group, with its own level
+/// (0, +3 and -2 doublings). Worked out beforehand: within each blot
+/// R1881 is 2.9, 3.0 and 3.1 above Vehicle, Enza 1.0, 1.1 and 1.1.
+const BLOT_SAMPLES: &str = "sample\tgroup\tblock\tblot\ttarget\trelative_log2\tlanes\tdivided_by
+V1\tVehicle\t1\tblot 1\tPSA\t-5.0\t1\ttotal protein
+R1\tR1881\t1\tblot 1\tPSA\t-2.1\t1\ttotal protein
+E1\tEnza\t1\tblot 1\tPSA\t-4.0\t1\ttotal protein
+V2\tVehicle\t2\tblot 2\tPSA\t-2.0\t1\ttotal protein
+R2\tR1881\t2\tblot 2\tPSA\t1.0\t1\ttotal protein
+E2\tEnza\t2\tblot 2\tPSA\t-0.9\t1\ttotal protein
+V3\tVehicle\t3\tblot 3\tPSA\t-7.1\t2\ttotal protein
+R3\tR1881\t3\tblot 3\tPSA\t-4.0\t2\ttotal protein
+E3\tEnza\t3\tblot 3\tPSA\t-6.0\t2\ttotal protein
+";
+
+const BLOT_LOAD: &str = r#"
+q <- function(request) sandhill_quick(request)
+invisible(q(list(action = "load", file = "samples.tsv", name = "blot_samples")))
+compare <- function(test = "automatic", table = "blot_samples") q(list(action = "qpcr_compare", table = table,
+  settings = list(output = "blot_compare", file = file.path(getwd(), "results", "compare.tsv"), blots = TRUE,
+                  comparison = list(test = test, reference = "Vehicle", pairs = list(), adjustment = "holm"),
+                  group_levels = list("Vehicle", "R1881", "Enza"))))
+row <- function(r, group) r$facts$rows[r$facts$rows$group == group, ]
+texts <- function(r) vapply(r$facts$checks, function(c) c$text, character(1))
+"#;
+
+#[test]
+fn blots_are_blocks_and_the_fixed_point_tests_against_one() {
+    let dir = common::tempdir().unwrap();
+    std::fs::write(dir.path().join("samples.tsv"), BLOT_SAMPLES).unwrap();
+    // The same blots without Enza on blot 3, and with Vehicle and R1881 only.
+    let missing: String = BLOT_SAMPLES
+        .lines()
+        .filter(|l| !l.starts_with("E3"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(dir.path().join("missing.tsv"), missing).unwrap();
+    let two: String = BLOT_SAMPLES
+        .lines()
+        .filter(|l| !l.starts_with('E'))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(dir.path().join("two.tsv"), two).unwrap();
+    let code = format!(
+        "{BLOT_LOAD}{}",
+        r#"
+# Each blot a block: the blot's own level is taken out, so the estimates
+# are the means of the differences within the blots.
+b <- compare("blocked")
+stopifnot(all(b$facts$rows$test == "Blocked ANOVA, Dunnett"))
+stopifnot(abs(row(b, "R1881")$doublings - 3.0) < 1e-9, abs(row(b, "Enza")$doublings - 3.2 / 3) < 1e-9)
+fit <- stats::lm(relative_log2 ~ factor(block) + factor(group, levels = c("Vehicle", "R1881", "Enza")),
+                 data = read.delim("samples.tsv"))
+stopifnot(abs(stats::coef(fit)[[4L]] - 3.0) < 1e-9)
+# Left as they are, the blots' levels swamp the difference: Dunnett's
+# interval is far wider than the blocked one.
+a <- compare("automatic")
+stopifnot(diff(c(row(a, "R1881")$doublings_low, row(a, "R1881")$doublings_high)) >
+          10 * diff(c(row(b, "R1881")$doublings_low, row(b, "R1881")$doublings_high)))
+# The fixed point: each blot divided by its Vehicle lane, each group's
+# log ratios tested against 0 (one-sample t-test).
+f <- compare("fixed")
+r <- row(f, "R1881")
+stopifnot(r$test == "One-sample t-test (fixed point)", abs(r$doublings - 3.0) < 1e-9)
+half <- stats::qt(0.975, 2) * 0.1 / sqrt(3)
+stopifnot(abs(r$doublings_low - (3 - half)) < 1e-9, abs(r$doublings_high - (3 + half)) < 1e-9)
+stopifnot(abs(r$p - stats::t.test(c(2.9, 3.0, 3.1))$p.value) < 1e-12)
+stopifnot(any(grepl("each blot is divided by its Vehicle lanes, so Vehicle is 1 on every blot", texts(f), fixed = TRUE)))
+stopifnot(grepl("the fixed point", f$facts$methods, fixed = TRUE))
+# A blot's words: experiments and lanes, the p in the sentence.
+stopifnot(any(grepl("Each group has 3 experiments; the tests use 3 values a group, not 4 lanes.", texts(b), fixed = TRUE)))
+stopifnot(startsWith(b$sentence, "PSA is 8.0 times Vehicle with R1881 (95% interval"),
+          grepl(", p ", b$sentence, fixed = TRUE),
+          endsWith(b$sentence, "3 experiments in each group; each group against Vehicle, on log2 values."))
+stopifnot(grepl("Each protein's band ÷ loading control was compared", b$facts$methods, fixed = TRUE),
+          grepl("lanes of one sample averaged first", b$facts$methods, fixed = TRUE))
+stopifnot(file.exists("results/compare.tsv"), file.exists("results/prism/PSA.csv"))
+# A group missing from one blot can't be compared through blocks.
+invisible(q(list(action = "load", file = "missing.tsv", name = "blot_missing")))
+m <- compare("blocked", "blot_missing")
+stopifnot(all(m$facts$rows$test == "No test"))
+stopifnot(any(grepl("needs every group", texts(m), fixed = TRUE)))
+# Two groups in blocks: the blocked model, which with one sample of each
+# on every blot is the paired t-test.
+invisible(q(list(action = "load", file = "two.tsv", name = "blot_two")))
+t2 <- compare("blocked", "blot_two")
+p <- stats::t.test(c(-2.1, 1.0, -4.0), c(-5.0, -2.0, -7.1), paired = TRUE)
+stopifnot(abs(row(t2, "R1881")$p - p$p.value) < 1e-9,
+          abs(row(t2, "R1881")$doublings_low - p$conf.int[1L]) < 1e-9)
+"#
+    );
+    run_r(dir.path(), &code, "blots compare");
+}
+
+#[test]
+fn a_blots_figures_are_drawn_with_each_blot_on_one_scale() {
+    let dir = common::tempdir().unwrap();
+    std::fs::write(dir.path().join("samples.tsv"), BLOT_SAMPLES).unwrap();
+    std::fs::write(
+        dir.path().join("loading.tsv"),
+        "membrane\tlane\tsample\tgroup\ttotal\ttotal_share\thousekeeping\thousekeeping_volume\thousekeeping_share\thousekeeping_saturated\tflattened
+1\t2\tV1\tVehicle\t38498\t0.92\tGAPDH\t3900\t0.95\tfalse\tfalse
+1\t3\tR1\tR1881\t37587\t0.90\tGAPDH\t3550\t0.86\tfalse\tfalse
+1\t4\tE1\tEnza\t39212\t0.94\tGAPDH\t3800\t0.92\tfalse\tfalse
+1\t5\tV2\tVehicle\t46692\t1.12\tGAPDH\t4300\t1.05\ttrue\ttrue
+1\t6\tR2\tR1881\t47209\t1.13\tGAPDH\t4200\t1.02\ttrue\ttrue
+1\t7\tE2\tEnza\t46892\t1.13\tGAPDH\t4400\t1.07\ttrue\ttrue
+1\t8\tV3\tVehicle\t38581\t0.92\tGAPDH\t3850\t0.94\tfalse\tfalse
+",
+    )
+    .unwrap();
+    let code = format!(
+        "{BLOT_LOAD}{}",
+        r##"
+invisible(compare("blocked"))
+invisible(q(list(action = "load", file = "loading.tsv", name = "blot_loading")))
+fig <- function(name) list(figure_directory = file.path(getwd(), "figures"), figure_prefix = "f", figure_name = name,
+                           figure_label = name, figure_relative = "results/figures", figure_quiet = TRUE)
+dir.create("figures")
+s <- list(group_levels = list("Vehicle", "R1881", "Enza"),
+          qpcr = list(reference = "Vehicle", tests = "blot_compare", measure = "Band ÷ total protein"))
+draw <- function(plot, table, settings, name) {
+  r <- q(c(list(action = "plot", plot = plot, table = table, settings = settings), fig(name)))
+  stopifnot(is.null(r$problem), file.exists(file.path("figures", paste0("f-", name, ".png"))))
+  r
+}
+draw("qpcr_by_group", "blot_samples", s, "by-group")
+fixed <- s; fixed$qpcr$fixed <- TRUE
+draw("qpcr_by_group", "blot_samples", fixed, "fixed")
+l <- draw("blot_loading", "blot_loading", s, "loading")
+stopifnot(l$facts$control == "Total protein", l$facts$lanes == 7L, abs(l$facts$spread - 0.13) < 1e-9)
+h <- draw("blot_housekeeping", "blot_loading", s, "housekeeping")
+stopifnot(h$facts$control == "GAPDH", identical(as.integer(unlist(h$facts$flattened)), 5:7))
+"##
+    );
+    run_r(dir.path(), &code, "blots figures");
+}

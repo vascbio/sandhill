@@ -1,7 +1,10 @@
 # RT-qPCR's tests and figures (docs/design/western-qpcr-plan.md, sections
 # 14 and 15). The daemon works out each sample's relative expression and
 # writes it to results/qpcr/samples.tsv; this tests it between the groups
-# and draws the figures. quick.R evaluates this inside its own scope, so its
+# and draws the figures. A Western blot's Compare groups is the same
+# (section 7, phase 4): each sample's band ÷ loading control from
+# results/blots/samples.tsv, in a blot's words (`blots`), with each blot
+# as a block that needs every group, and the fixed point. quick.R evaluates this inside its own scope, so its
 # helpers (fail, get_table, plot_theme, group_palette, figure_text...) are
 # the ones used here.
 sandhill_qpcr <- function(env) local({
@@ -73,8 +76,10 @@ sandhill_qpcr <- function(env) local({
     tab <- qpcr_table(get_table(request$table))
     config <- s$comparison
     test <- if (is.null(config$test)) "automatic" else config$test
-    if (!test %in% c("automatic", "paired", "blocked")) {
-      fail("RT-qPCR's Compare groups offers Welch's t-test, ANOVA, the paired test and blocks.")
+    blots <- isTRUE(s$blots)
+    if (!test %in% c("automatic", "paired", "blocked", if (blots) "fixed")) {
+      fail(if (blots) "A Western blot's Compare groups offers Welch's t-test, ANOVA, the paired test, blocks and the fixed point." else
+        "RT-qPCR's Compare groups offers Welch's t-test, ANOVA, the paired test and blocks.")
     }
     groups <- unique(tab$group[!is.na(tab$group)])
     reference <- if (!is.null(config$reference) && config$reference %in% groups) config$reference else NULL
@@ -98,15 +103,18 @@ sandhill_qpcr <- function(env) local({
     for (target in unique(tab$target)) {
       d <- tab[tab$target == target & tab$group %in% levels, , drop = FALSE]
       for (sample in d$sample[!is.finite(d$relative_log2)]) {
-        warn(sprintf("%s has no relative expression in %s (no Cq, or a reference gene without one): that sample adds nothing to %s.",
-                     target, sample, target))
+        warn(if (blots) sprintf("%s has no value in %s (its band or its loading control at or under its background): that sample adds nothing to %s.",
+                                target, sample, target) else
+          sprintf("%s has no relative expression in %s (no Cq, or a reference gene without one): that sample adds nothing to %s.",
+                  target, sample, target))
       }
       v <- d[is.finite(d$relative_log2), , drop = FALSE]
       n <- table(factor(v$group, levels = levels))
       rows_in <- table(factor(d$group, levels = levels))
       for (g in names(n)[n == 0L]) {
         warn(if (rows_in[[g]] > 0L) {
-          sprintf("%s wasn't detected in any sample of %s: no fold change is given for it.", target, g)
+          sprintf(if (blots) "%s has no value in any sample of %s: no fold change is given for it." else
+            "%s wasn't detected in any sample of %s: no fold change is given for it.", target, g)
         } else {
           sprintf("%s wasn't measured in %s: no fold change is given for it.", target, g)
         })
@@ -122,7 +130,33 @@ sandhill_qpcr <- function(env) local({
         warn(sprintf("%s has a group with only two samples. Only a large difference may show.", target))
       }
       value <- function(g) v$relative_log2[v$group == g]
-      two <- length(present) == 2L || test == "paired"
+      # A blot's blocks hold any number of samples of each group, so two
+      # groups in blocks take the blocked model too.
+      two <- (length(present) == 2L && !(blots && test == "blocked")) || test == "paired"
+      if (test == "fixed") {
+        # The fixed point (section 7): each blot divided by its reference
+        # group's lanes, so the reference is 1 with no spread; each other
+        # group's log ratios tested against 0.
+        if (any(!nzchar(v$block))) {
+          warn(paste0(target, ": the fixed point needs each sample's blot or experiment."))
+          next
+        }
+        centre <- tapply(v$relative_log2[v$group == reference], v$block[v$group == reference], mean)
+        shifted <- v$relative_log2 - centre[v$block]
+        for (p in wanted) {
+          x <- shifted[v$group == p[2L] & is.finite(shifted)]
+          if (length(x) < 2L) {
+            rows[[length(rows) + 1L]] <- conclusion(target, p[1L], p[2L], n, "No test",
+                                                    if (length(x)) mean(x) else NA_real_)
+            next
+          }
+          t <- stats::t.test(x, mu = 0)
+          used_tests <- unique(c(used_tests, "fixed"))
+          rows[[length(rows) + 1L]] <- conclusion(target, p[1L], p[2L], n, "One-sample t-test (fixed point)",
+                                                  mean(x), t$conf.int[1L], t$conf.int[2L], t$p.value)
+        }
+        next
+      }
       if (any(n[present] < 2L)) {
         for (p in wanted) {
           rows[[length(rows) + 1L]] <- conclusion(target, p[1L], p[2L], n, "No test",
@@ -154,7 +188,10 @@ sandhill_qpcr <- function(env) local({
           need_packages("emmeans")
           v$group <- factor(v$group, levels = present)
           if (test == "blocked") {
-            if (any(table(v$block, v$group) != 1L)) {
+            if (blots && any(table(v$block, v$group) == 0L)) {
+              stop("each blot or experiment needs every group: a group missing from one can't be compared through it.")
+            }
+            if (!blots && any(table(v$block, v$group) != 1L)) {
               stop("blocks need one sample in every group.")
             }
             fit <- stats::aov(relative_log2 ~ factor(block) + group, data = v)
@@ -230,6 +267,12 @@ sandhill_qpcr <- function(env) local({
         r <- first[i, ]
         interval <- if (is.finite(r$fold_low)) sprintf(" (%s%s to %s)", if (i == 1L) "95% interval " else "",
                                                        qpcr_fold(r$fold_low), qpcr_fold(r$fold_high)) else ""
+        if (blots && is.finite(r$p)) {
+          shown_p <- if (adjust && is.finite(r$p_adjusted)) r$p_adjusted else r$p
+          said <- qpcr_p(shown_p)
+          said <- if (startsWith(said, "<")) paste("p", said) else paste("p =", said)
+          interval <- if (nzchar(interval)) sub("\\)$", paste0(", ", said, ")"), interval) else paste0(" (", said, ")")
+        }
         sprintf("%s times%s with %s%s", qpcr_fold(r$fold_change), if (i == 1L) paste0(" ", r$reference) else "",
                 r$group, interval)
       }, character(1))
@@ -260,21 +303,33 @@ sandhill_qpcr <- function(env) local({
     counts <- counts[counts > 0L]
     wells <- if ("wells_with_cq" %in% names(tab)) {
       sum(suppressWarnings(as.numeric(tab$wells_with_cq[tab$target == firsts[1L] & tab$group == reference])), na.rm = TRUE)
+    } else if (blots && "lanes" %in% names(tab)) {
+      sum(suppressWarnings(as.numeric(tab$lanes[tab$target == firsts[1L] & tab$group == reference])), na.rm = TRUE)
     } else NA
+    unit <- if (blots) "experiments" else "samples"
+    parts_word <- if (blots) "lanes" else "wells"
     checks <- lapply(notes, function(text) list(outcome = "warning", text = text))
     if (length(unique(counts)) == 1L) {
       n <- counts[[1L]]
-      line <- sprintf("%d samples in each group", n)
-      if (is.finite(wells) && wells > n) line <- sprintf("%s; the tests use %d values a group, not %d wells", line, n, wells)
+      line <- sprintf("%d %s in each group", n, unit)
+      if (blots) line <- sprintf("Each group has %d %s", n, unit)
+      if (is.finite(wells) && wells > n) line <- sprintf("%s; the tests use %d values a group, not %d %s", line, n, wells, parts_word)
       checks[[length(checks) + 1L]] <- list(outcome = "pass", text = paste0(line, "."))
     } else {
       checks[[length(checks) + 1L]] <- list(outcome = "pass", text = paste0(
         "Samples in each group: ", paste(sprintf("%s %d", names(counts), counts), collapse = ", "),
-        ". The tests use each sample once, never its wells."))
+        ". The tests use each sample once, never its ", parts_word, "."))
     }
-    checks[[length(checks) + 1L]] <- list(outcome = "pass", text = paste(
+    checks[[length(checks) + 1L]] <- list(outcome = "pass", text = if (blots) paste(
+      "The tests are on each sample's band ÷ loading control in doublings (log2), where a blot's noise is even.",
+      "Fold changes and their intervals are worked out from them.") else paste(
       "The tests are on each sample's relative expression in doublings (log2), where the spread is even.",
       "Fold changes and their intervals are worked out from them."))
+    if ("fixed" %in% used_tests) {
+      checks[[length(checks) + 1L]] <- list(outcome = "pass", text = sprintf(
+        "The fixed point: each blot is divided by its %s lanes, so %s is 1 on every blot with no spread, and each group is tested against 1.",
+        reference, reference))
+    }
     m <- sum(tested)
     if (adjust && m > 1L) {
       checks[[length(checks) + 1L]] <- list(outcome = "pass", text = sprintf(
@@ -287,6 +342,8 @@ sandhill_qpcr <- function(env) local({
     sizes <- if (length(unique(counts)) == 1L) sprintf("n = %d samples per group", counts[[1L]]) else
       paste0("n = ", paste(counts, collapse = ", "), " samples")
     named <- c(welch = "Welch's t-test for two groups",
+               fixed = paste0("the fixed point: each blot's lanes divided by its ", reference,
+                              " lanes, then each group's log ratios tested against 0 (one-sample t-test)"),
                paired = "the paired t-test on samples matched by their block",
                anova = paste0("one-way ANOVA then each group against ", reference),
                blocked = paste0("ANOVA with the samples' blocks, then each group against ", reference),
@@ -294,12 +351,20 @@ sandhill_qpcr <- function(env) local({
                tukey = "with Tukey's adjustment for the pairs chosen (emmeans)")
     said <- named[intersect(names(named), used_tests)]
     methods <- paste0(
-      "Each target's relative expression was compared between the groups sample by sample on the log2 scale (",
-      sizes, "; technical replicates averaged first): ", paste(said, collapse = "; "), ".",
+      if (blots) "Each protein's band ÷ loading control was compared between the groups sample by sample on the log2 scale (" else
+        "Each target's relative expression was compared between the groups sample by sample on the log2 scale (",
+      sizes, if (blots) "; lanes of one sample averaged first): " else "; technical replicates averaged first): ",
+      paste(said, collapse = "; "), ".",
       if (adjust && m > 1L) sprintf(" P-values were adjusted with Holm's method across all %d comparisons.", m) else "",
       " Fold changes are 2 to the power of the difference of the groups' means on that scale, with their 95% intervals turned back the same way.",
       " Analysed in R ", versions$R, if (!is.null(versions$emmeans)) paste0(" with emmeans ", versions$emmeans) else "", ".")
 
+    if (blots && !is.null(sentence)) {
+      each <- if (length(unique(counts)) == 1L) sprintf("%d %s in each group", counts[[1L]], unit) else
+        paste0(paste(sprintf("%s %d", names(counts), counts), collapse = ", "), " ", unit)
+      against <- if (length(pairs)) "the pairs chosen" else paste("each group against", reference)
+      sentence <- paste0(sentence, " ", each, "; ", against, ", on log2 values.")
+    }
     list(sentence = sentence,
          facts = list(rows = out, checks = checks, methods = methods, versions = versions,
                       reference = reference, levels = I(levels)))
@@ -343,8 +408,23 @@ sandhill_qpcr <- function(env) local({
     tab$group <- group_factor(tab$group, s)
     tab <- tab[!is.na(tab$group), , drop = FALSE]
     reference <- levels(tab$group)[1L]
-    centres <- tapply(tab$relative_log2[tab$group == reference], tab$target[tab$group == reference], mean)
-    tab$y <- tab$relative_log2 - centres[tab$target]
+    measure <- s$qpcr$measure
+    fixed <- isTRUE(s$qpcr$fixed)
+    if (!is.null(measure) && fixed && "block" %in% names(tab)) {
+      # The fixed point: each blot divided by its reference lanes.
+      key <- paste(tab$target, tab$block, sep = "\r")
+      at <- tab$group == reference
+      centres <- tapply(tab$relative_log2[at], key[at], mean)
+      tab$y <- tab$relative_log2 - centres[key]
+    } else {
+      if (!is.null(measure) && "blot" %in% names(tab) && length(unique(tab$blot)) > 1L) {
+        # Several blots: each divided by its own average, so the blots sit
+        # on one scale and the reference keeps its spread (section 7).
+        tab$relative_log2 <- tab$relative_log2 - stats::ave(tab$relative_log2, tab$target, tab$blot, FUN = mean)
+      }
+      centres <- tapply(tab$relative_log2[tab$group == reference], tab$target[tab$group == reference], mean)
+      tab$y <- tab$relative_log2 - centres[tab$target]
+    }
     tab <- tab[is.finite(tab$y), , drop = FALSE]
     targets <- unique(tab$target)
     tab$target <- factor(tab$target, levels = targets)
@@ -373,7 +453,7 @@ sandhill_qpcr <- function(env) local({
       ggplot2::facet_wrap(~target, nrow = 1L, scales = "free_y") +
       ggplot2::scale_y_continuous(breaks = fold_breaks, labels = fold_labels,
                                   expand = ggplot2::expansion(mult = c(0.08, 0.18))) +
-      ggplot2::labs(x = NULL, y = paste0("Relative expression, fold of ", reference))
+      ggplot2::labs(x = NULL, y = paste0(if (is.null(measure)) "Relative expression" else measure, ", fold of ", reference))
     # The tests' p-values over each target (Holm's when adjusted).
     tests <- if (!is.null(s$qpcr$tests)) get0(s$qpcr$tests, envir = .GlobalEnv, inherits = FALSE)
     if (is.data.frame(tests) && nrow(tests)) {
@@ -404,9 +484,11 @@ sandhill_qpcr <- function(env) local({
       }
     }
     n <- unique(means$n)
-    caption <- paste0("Dots: ", if (length(n) == 1L) paste(n, "samples") else "the samples",
+    unit <- if (is.null(measure)) "samples" else "experiments"
+    caption <- paste0("Dots: ", if (length(n) == 1L) paste(n, unit) else paste("the", unit),
                       if (bars) ". Bar: their mean on this scale" else ". Line: their mean on this scale",
-                      ". Whisker: its 95% interval.")
+                      ". Whisker: its 95% interval.",
+                      if (fixed) paste0(" ", reference, " is 1 on every blot by the fixed point, so it has no spread.") else "")
     p <- titled(p + ggplot2::labs(caption = caption), s)
     width <- as.integer(max(1600L, min(3200L, 520L * length(targets) + 300L)))
     render(p + plot_theme(legend = "none", s = s), width = width, height = 1200L)
