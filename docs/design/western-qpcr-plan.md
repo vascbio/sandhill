@@ -2,8 +2,9 @@
 
 Juanjose asked on 2026-12-08: "添加western blotting 以及realtime qpcr的分析"
 (add Western blot and real-time qPCR analysis). This is the plan, with
-drawings. **Status: waiting for Juanjose's answers** (questions Q1016 to
-Q1034, at the end). Nothing is built; no app or daemon code was written.
+drawings. **Status: approved on 2026-12-08** (Q1016 to Q1034, answers at
+the end); phase 0, a measured trial, was done the same day, and its report
+is the last section. No app or daemon code is written yet.
 
 Drawings, light and dark, in [`ui/western-qpcr/`](ui/western-qpcr/):
 `drawings.html` (every mockup at its real size; `build.py` makes it), a
@@ -1758,3 +1759,187 @@ keeping: a decimal-comma export separates its columns with `;`.
 | **Wang, the knockdown** | **Pass.** 81.0% Sandhill's way (three ceRNAs, both cell lines), 78.5% the authors' way; the paper says 81%. |
 | **The ViiA 7 and QuantStudio 6 files** | **Pass.** 1,126 wells on six plates read; every sample's mean and SD equal the machine's own `Ct Mean` and `Ct SD` (within 0.002 where the wells were rounded). |
 
+### Western blot: what the files held
+
+**Four of the six sets could not be fetched or held no originals:**
+- **Starost [D4] and Radziwon [D6], on Dryad, could not be fetched.**
+  Dryad's programs' route now asks for a signed-in account's key, and its
+  plain download link answers "forbidden" to a program. **Pillai-Kastoori
+  [D7], LI-COR's own study on Mendeley Data, sits behind a robot check.**
+  Neither was worked around. This took both LI-COR Odyssey sets of the
+  plan, and the gates for Starost's correlation and for the linear range.
+- Two human sets on Zenodo, which allows plain downloads, were added in
+  their place:
+  - [D9]: LI-COR OdysseyClx blots from HEK293 cells, 700 and 800 channels.
+    The paper's only cells are HEK293, checked in its methods.
+  - [D10]: blots of fibroblasts from controls and from SMA type I patients,
+    with a total-protein stain and the authors' per-lane numbers.
+- Hundley [D8] (`.scn`) was left out, as question 6 says.
+
+What each picture really is (48 TIFFs and 15 JPEGs):
+
+| Set | What the files are | By the plan's rule |
+|---|---|---|
+| Lewis [D5] | four **16-bit grey** TIFFs, 2047 × 2047, 30,000 to 45,000 distinct grey levels; the highest value, 62,258, is one pixel in each, so nothing is saturated. The fifth, "BLOT1 raw image 7min", is 8-bit grey beside the 16-bit picture of the same blot. The ImageJ folder repeats four of them **byte for byte**, beside ImageJ's "Plots of …" pictures (8-bit grey). The rest are JPEGs. | the four 16-bit pictures measured; the 8-bit one and the JPEGs set aside |
+| Kerwin [D1] | every exposure is an **8-bit colour** TIFF saved by ImageJ (the three colours differ), each cropped to its own size; the marker pictures are 8-bit colour with a transparency layer; Ponceau is JPEG or 8-bit colour. None is the imager's own file. | all set aside: only "This is the only picture I have" reaches them |
+| LI-COR Odyssey [D9] | **8-bit grey stored as colour** (the three colours equal), saved by IrfanView, brightest value 225: a display range was applied. Not LI-COR's floating-point or 16-bit file. | set aside |
+| SMA fibroblasts [D10] | 8-bit grey stored as colour, **with a transparency layer**, dark bands on light. The "total protein" picture is a photograph of the whole membrane with pen marks on it. | set aside |
+
+**No public human blot from a LI-COR Odyssey in its own format was
+found.** The Odyssey reader (16-bit floating point, values above 65,504
+stored as infinity) has been tried only on a file written for the trial.
+
+**tifffile against R's `tiff`:**
+- All 48 TIFFs opened in both with the size their tags state. Every one
+  gave the same pixel sum, maximum and count at the top value in both.
+- For colour pictures, R's `tiff` ignores `as.is = TRUE` and returns
+  values scaled to 0 to 1; they match once multiplied by 255.
+- On files written for the trial, R reads 32-bit floating point correctly
+  (only without `as.is`). It reads **16-bit floating point, LI-COR's kind,
+  silently wrong**: no error, values near 0.5 in place of up to 60,000,
+  and an infinite pixel lost.
+- **Question 5's choice B (R alone) would misread Odyssey pictures** unless
+  Sandhill decoded them itself. Choice A stands.
+
+### Western blot: lanes, bands and the two backgrounds
+
+The throwaway measurer followed sections 4 and 5:
+- The column curve finds the lanes.
+- Each lane's profile is taken across its middle four fifths.
+- The band nearest a "click" (the strongest row, standing in for a person)
+  is found in each lane, and its box runs from base to base.
+- Both backgrounds are worked out: a ball under the profile with radius
+  twice the tallest box (164 to 184 pixels on Lewis's pictures), and the
+  median of a 3-pixel border above and below the box.
+
+The authors' numbers are their ImageJ or Fiji areas. Each comparison is
+lane against lane within one blot: r is the correlation, and the median
+difference is that of each lane's share of the blot.
+
+| Blot | Lanes | Protein | Under the profile | Around each box |
+|---|---|---|---|---|
+| Lewis gel 1 (16-bit) | 8 found | β-actin, 8 lanes | r 0.990, 3.2% | r 0.981, 2.2% |
+| | | c-Myc, 5 lanes | r 0.996, 5.4% | r 0.992, 4.6% |
+| Lewis gel 2 | 8 found; bands lean 42 rows | β-actin | r 0.996, 3.7% | r 0.999, 1.7% |
+| | | c-Myc, 4 lanes | r 0.979, 6.5% | r 0.967, 10.5% |
+| Lewis gel 3 | 9 found; **lane 9 marked Not used by hand** | β-actin | r 0.948, 5.0% | r 0.957, 4.9% |
+| | | c-Myc | r 0.996, 7.3% | r 0.996, 6.0% |
+| Lewis gel 4 | 8 found; bands lean **131 rows** | β-actin | r 0.946, 4.2% | r 0.951, 6.1% |
+| | | c-Myc | r 0.996, 11.5% | r 0.948, 8.0% |
+| SMA rep 1 (8-bit copy) | **hand route** (9 even lanes, lane 5 blank): bands touch | SMN | r 0.974, 18.1% | r 0.977, 18.2% |
+| SMA rep 1 | hand route | NQO1 | r 0.861, 35.3% | r 0.870, 31.6% |
+| SMA rep 3 | hand route; **the strongest row was a stain**, so the band needed a click | SMN | r 0.987, 23.2% | r 0.988, 19.0% |
+
+- **On the 16-bit pictures both backgrounds agree with the authors about
+  equally**: β-actin within 1.7 to 6.1%, c-Myc within 4.6 to 11.5%, r 0.95
+  or more in 13 of 16 rows and at least 0.946 in all. Nothing here argues
+  against question 7's answer (under the profile).
+- **On the 8-bit display copies the numbers are rough, as section 3
+  says.** Every control-lane band of the SMA blots has pixels at the
+  darkest value (161 to 2,535 in a band), the copy's own saturation. The
+  median differences are 18 to 35%.
+- **Hand steps:**
+  - 4 of 7 blots needed one on the lanes: 1 lane marked Not used, and 3
+    used the "how many lanes" route.
+  - 1 needed the band clicked away from a stain.
+  - On 2, the bands leaned and had to be followed from lane to lane. The
+    plan describes a slanting gel, but not bands that lean across lanes
+    that stand straight.
+- **Faint bands (Lewis):**
+  - The plan's mark (a band under three times its background's noise,
+    measured at the row where the band should be) flags 6 of the 8
+    zero-hour c-Myc lanes.
+  - Adding "or under a tenth of the same band in its strongest lane"
+    flags all 8. Neither rule flags any 24-hour or tet-free band.
+  - **The gate passes with the second rule, not with the plan's mark
+    alone.**
+
+**Not run:**
+- **Kerwin's ratios and exposures.** The pictures are 8-bit colour copies,
+  each cropped differently. The authors measured mean grey levels (0 to
+  255) in boxes and did not say which exposure. Their own sheet gives the
+  published 0.41 only when repeat 5's zero is left out (0.33 with it), and
+  0.65 with all five. The 0.17 matches neither (0.16 and 0.19).
+- **Starost's correlation, and the linear range** (not fetched).
+- **The made-up pictures**: the tests write them in phase 3.
+
+### Changes the plan needs
+
+For RT-qPCR (phases 1 and 2):
+1. **Never take the target from the Target column alone.** Your plates
+   should spot the Kerwin pattern, sample names in `Target` and well
+   numbers in `Sample`, and offer one action that swaps them, with the
+   target typed once for the plate. It also needs a quick "these wells are
+   another target" for a few wells.
+2. **Read the formats as they are:**
+   - CFX: the replicate number in `Content` (`Unkn-1`); melt peaks from
+     Peak Results, not Summary; `None` as no peak.
+   - Applied Biosystems: `Well Position` over `Well`; one plate per sheet;
+     the Cyrillic `Cт`; a threshold for each target; the machine's flags
+     listed above; `Endogenous Control` in the footer ignored.
+   - Text exports: `;` with decimal commas; UTF-16 text; files with only a
+     CR at each line end.
+3. **Plain tables are wide.** The column chooser must also take "one Cq
+   column for each target" and "one Cq column for each replicate", not
+   only one row per well.
+4. **Show numbers rounded half up, as papers print them**, or with one more
+   digit. Otherwise a table can differ from the paper by 0.01 on an exact
+   half.
+5. **A rule for three wells that all disagree.** Kerwin's failed well
+   (38.27 beside 14.07 and 15.58) falls outside section 12's rules, since
+   its two partners differ by 1.5 cycles. Proposal: a well more than 3
+   cycles from both of the others is suggested for leaving out, whatever
+   the others do.
+6. **The Kerwin gate:**
+   - Work the six means from the authors' Cq table and the machine's files
+     both, and say that 8 β-actin values differ between them.
+   - The efficiency gate needs another CFX export with standards: none of
+     Kerwin's plates has them.
+
+For Western blot (phases 3 and 4):
+
+7. **Most shared "raw" blots are display copies.** Of the six sets, only
+   Lewis's are an imager's originals, so the phase 3 and 4 gates rest on
+   Lewis. Juanjose's own Odyssey export (the TIFFs of an Image Studio zip
+   export) is needed before phase 3 (see the questions).
+8. **Rules to add to Your blots:**
+   - A colour picture whose three colours are equal is read as grey (and
+     is still a display copy at 8 bits).
+   - A transparency layer is never counted.
+   - On a dark-band 8-bit copy the saturated value is 0, not 255.
+   - Two files with one SHA-256 are one picture.
+   - ImageJ's "Plots of …" pictures are not blots.
+9. **Bands that lean:** Bands follows a band from lane to lane, not along
+   one row.
+10. **The faint mark** becomes "under three times the noise, or under a
+    tenth of the same band in its strongest lane" (**proposal**).
+11. **Test data:** [D9] and [D10] join section 19's table, and Starost,
+    Radziwon and Pillai-Kastoori are marked "needs a hand download". The
+    linear-range gate waits for Pillai-Kastoori's zips or Juanjose's own
+    dilution series.
+
+### Questions from phase 0
+
+1. **Juanjose's own files.** One Odyssey export from the lab (Image
+   Studio's export of a human blot: the zip, or the TIFFs inside it), and
+   one CFX export of a human plate that has standards and blanks. Phases 1
+   and 3 then test the formats the lab really uses; no public file covers
+   either.
+2. **The three sets a program can't fetch** (Starost and Radziwon on
+   Dryad, Pillai-Kastoori on Mendeley Data): download them by hand at
+   phase 3's end, or leave them out and let Lewis's blots and Juanjose's
+   own carry the Western gates.
+3. **The changes above,** in particular the faint mark (10), the rule for
+   three wells that all disagree (5), and swapping Sample and Target
+   (1).
+
+### Sizes
+
+- Downloads at their peak: 348 MB, all in one temporary folder.
+- The throwaway Python and R: 406 MB.
+- Both were deleted when the trial ended.
+
+### Test data added for phase 0
+
+- [D9] Waschbüsch and others 2021, EMBO Reports, "Structural basis for the specificity of PPM1H phosphatase for Rab GTPases": <https://doi.org/10.15252/embr.202152675>; blots at <https://doi.org/10.5281/zenodo.4744783> and <https://doi.org/10.5281/zenodo.4744788>. CC BY 4.0. Read (the methods name HEK293 as the only cells).
+- [D10] Zenodo 19068621, "Western blot and MTT datasets supporting NRF2 activation by omaveloxolone in SMA type I human fibroblasts" (2026): <https://doi.org/10.5281/zenodo.19068621>. CC BY 4.0. Read.
