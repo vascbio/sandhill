@@ -2132,3 +2132,37 @@ Found while checking, and fixed:
   ends of paired reads, as SRA names them: ENCODE's two CTCF replicates
   of different read lengths became one paired-end sample. The check
   renamed them `rep1` and `rep2`; see the open question below.
+
+### The checks on ENCODE's CTCF and H3K27me3
+
+Run by Sandhill's own background program on the lab server, from its
+calls (find the reads, the guesses, make and confirm the analysis, the
+review, start, the state, Read quality), in one fresh temporary folder
+on the server's data disk with its own Sandhill home, deleted by its
+literal path afterwards. The server's own Sandhill and reference folders
+were only read: the human reference, the BWA index Bulk ATAC-seq kept
+and the tools' images were copied into the test home first, and the
+copied index's receipt was sealed again for its new files (the receipt
+checks each file's place on disk, so a copy is otherwise not "kept";
+ChIP-seq building an index of its own was not run). The six ENCODE
+experiments' FASTQ files (14.9 GB) were downloaded into one reads
+folder, named `rep1`, `rep2`… (see the question below), so one folder
+holds both antibodies and their inputs: the CTCF analysis unticked the
+five H3K27me3 samples and K562's third input, each with its reason, and
+the H3K27me3 analysis the four CTCF samples.
+
+**CTCF: Sandhill's peaks beside ENCODE's conservative IDR peaks.**
+
+| Cell line | ENCODE's peaks | Overlapped by Sandhill's | Strongest quarter | Weakest quarter | Bases in common |
+|---|---:|---:|---:|---:|---:|
+| K562 (ENCFF769AUF) | 51,759 | 96.6% | 100% | 87.0% | 85.3% |
+| GM12878 (ENCFF017XLW) | 41,017 | 81.3% | 99.9% | 34.3% | 65.0% |
+
+K562 passes the line (90%); GM12878 does not. Its misses are ENCODE's
+weakest peaks: Sandhill finds all but 11 of the strongest half and a
+third of the weakest quarter. GM12878's libraries are the shallower ones after
+nf-core's filters (5.6 and 13.6 million usable reads; ENCODE counted 7.5
+and 15.6 million with its own), and ENCODE's IDR peaks come from both
+replicates pooled at a looser threshold than MACS3's default for each
+sample. Sandhill's peaks per sample: 33,069 and 26,095 (GM12878), 35,910
+and 54,114 (K562).
