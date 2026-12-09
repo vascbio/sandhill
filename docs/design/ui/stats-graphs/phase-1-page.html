@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>统计作图第 1 阶段：要改的画面和 6 个问题</title>
+<style>
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 统计作图 · 第 1 阶段</span>
+    <h1>统计作图第 1 阶段：要改的画面和 6 个问题</h1>
+    <p class="gx-lede">第 1 阶段做“各组比较”：新建表格、打字和粘贴、问“一行是什么”、比较各组、图和选项、存 TIFF、脚本和方法学段落。动手之前，先把和已批准的图不一样的画面画出来给你看，包括第 0 阶段的回答带来的变化。下面有 8 张图、5 个要你定的小问题（Q1100 到 Q1104），最后一个问题是要不要按这些图开始做（Q1105）。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>8</b> 张图，浅色和深色</span>
+      <span class="gx-chip">第 1 阶段<b>什么都不装</b></span>
+      <span class="gx-chip"><b>6</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>一句话：</b>表格可以像 Excel 一样直接打字；粘贴时认不出的格子会标出来，不会偷偷当成数字；“各组离散程度不一样”的提醒按组的大小算界线；存图多了 TIFF 和按期刊栏宽选的宽度；每个结果都能拿到方法学段落和能重跑的 R 脚本。所有检验都用 R 自己的或 Sandhill 自己的程序，不装任何包。图里的数据是编的（人的 LNCaP 细胞，5 次实验测培养基里的 PSA）。</div>
+
+  <h2>1. 在格子里直接打字</h2>
+  <p>你在 Q1087 选了“像 Excel 一样直接打字”。点一个格子就能打，打的内容替换原来的数。下面一行小字写清楚键怎么用：Return 存下并往下走，Tab 往右，方向键移动，Esc 放弃这次修改，双击才是改其中一部分；⌘V 从选中的格子开始粘贴，⌘Z 撤销一次修改（一整次粘贴算一次）。改了数以后，结果变淡，你停手半秒后重新算（Q1071）。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p1-typing-dark.png" alt="在格子里打字，深色"><img class="lt" src="p1-typing-light.png" alt="在格子里打字，浅色"><figcaption>Exp 4 的 R1881 正在改成 23.4；左边的结果先变淡，停手后重新算。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1100" title="在格子里按 Return 以后，往哪一格走？">
+    <p>选一个。Tab 总是往右。</p>
+    <gx-choice value="down" recommended>A. 往下一格<small>和 Excel 一样；一列一列地输入一组的数最顺。</small></gx-choice>
+    <gx-choice value="right">B. 往右一格<small>适合一行一行地输入一次实验的各组。</small></gx-choice>
+  </gx-question>
+
+  <h2>2. 粘贴时认不出的格子</h2>
+  <p>从 Excel 粘贴过来，有些格子不是数：“&lt;0.5”（低于试剂盒能测的范围）、“n.d.”、被 Excel 变成日期的“10-Mar”、一格里两个数“30.2 / 29.8”。Sandhill 不猜它们是什么意思：在表格里用黄框标出来，右边一条一条说明该怎么办（打一个数，或者“Leave Out…”并写理由；去掉的数还留在表里，划掉，方法学里写明）。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p1-paste-dark.png" alt="粘贴后有 4 个格子认不出，深色"><img class="lt" src="p1-paste-light.png" alt="粘贴后有 4 个格子认不出，浅色"><figcaption>15 个格子里 11 个是数，4 个标出来了。底下的 Compare Groups 先灰着。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1101" title="有认不出的格子时，能不能先做检验？">
+    <p>选一个。</p>
+    <gx-choice value="wait" recommended>A. 先等：每个标出来的格子要么改成数，要么“Leave Out…”写上理由，才能比较<small>不会有数在你不知道的情况下被漏掉。</small></gx-choice>
+    <gx-choice value="run without">B. 照样做检验，先不算这些格子，在结果和方法学里写明少了哪几个<small>快一点；代价是容易没注意就用了少了数的结果。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. “各组离散程度不一样”的提醒，按组的大小算</h2>
+  <p>你在 Q1086 选了“按组数和每组人数算界线”。已批准的结果图里那条提醒还在（R1881 的标准差是 Vehicle 的 7.1 倍），只是话改成说清楚界线：3 组、每组 5 个数，如果各组其实一样，超过 3.9 倍的机会只有 20 分之 1。这个 3.9 来自 Hartley 公布的表（方差之比 15.5，开根号）。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p1-results-dark.png" alt="结果和新的提醒，深色"><img class="lt" src="p1-results-light.png" alt="结果和新的提醒，浅色"><figcaption>右上角的提醒：7.1 倍，对比同样大小的组靠运气只到 3.9 倍。按钮 Compare Ratios 还在。</figcaption></figure></gx-wide>
+
+  <h2>4. 配对的表里缺一个数</h2>
+  <p>你在 Q1084 选了“第 1 阶段什么都不装”。混合模型要用 R 的 nlme 包，所以第 1 阶段做不了“缺数也全部用上”的检验。这时候怎么办，要你定。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p1-gap-dark.png" alt="Exp 4 缺一个数，深色"><img class="lt" src="p1-gap-light.png" alt="Exp 4 缺一个数，浅色"><figcaption>建议的做法：只用 4 次各组都齐的实验做检验，Exp 4 仍然画在图上，方法学写明为什么少了它。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1102" title="配对的表里有一次实验缺一个组时，第 1 阶段怎么办？">
+    <p>选一个。第 2 阶段有了混合模型以后，缺数的实验也能全部用上。</p>
+    <gx-choice value="complete rows" recommended>A. 只用各组都齐的实验做检验，说清楚少了哪次、为什么<small>不用装包；少用一点数据，但结论可靠。</small></gx-choice>
+    <gx-choice value="kit now">B. 这时提出装“统计”那套包，用混合模型把所有数都用上<small>数据用得最全；代价是第 1 阶段就要装包，和 Q1084 的回答不一样。</small></gx-choice>
+    <gx-choice value="as separate">C. 干脆当作互不相干的样本来比<small>不建议：一天高一天低就变成了噪音。</small></gx-choice>
+  </gx-question>
+
+  <h2>5. “一行是什么”：同一个样本的重复</h2>
+  <p>这是已批准的规矩第一次画出来：如果你说每行是同一个样本的重复（比如同一培养物的 5 个孔），每组就只剩一个样本，没法检验。Sandhill 直接说做不了，以及怎样才能做（加实验，每次实验一行），不会硬算一个 p 值出来。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p1-repeats-dark.png" alt="每行是重复，没法检验，深色"><img class="lt" src="p1-repeats-light.png" alt="每行是重复，没法检验，浅色"><figcaption>行名是 Well A 到 Well E，所以 Sandhill 猜是重复；如果这些孔来自不同的日子，选第二个答案就行。</figcaption></figure></gx-wide>
+
+  <h2>6. 换检验（Change…）</h2>
+  <p>和已批准的图比，改了三处：Friedman 检验之后怎么两两比较写清楚了；Tukey 写明“组大小不一样时用 Tukey–Kramer”（Q1098）；混合模型列在“不合适”里，因为第 1 阶段不装包。Dunnett 那条加了一句“p 值是精确算的，每次都一样”（Q1097）。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p1-choose-dark.png" alt="换检验，深色"><img class="lt" src="p1-choose-light.png" alt="换检验，浅色"></figure></gx-wide>
+  <gx-question tag="Q1103" title="Friedman 检验（按秩的配对检验）之后，各组怎么和 Vehicle 比？">
+    <p>选一个。Friedman 是给有离群值的配对数据用的秩检验；它只说“有没有哪组不一样”，还要再两两比较。</p>
+    <gx-choice value="rank sums" recommended>A. 用每次实验内部的秩，把各组的秩和拿来比（和 Kruskal–Wallis 之后用 Dunn 检验是同一个思路），再用 Holm 校正<small>5 次实验时，最小能到 p = 0.003。</small></gx-choice>
+    <gx-choice value="signed rank">B. 每两组做一次 Wilcoxon 符号秩检验，再用 Holm 校正<small>代价：5 次实验时，p 值最小只能到 0.0625，永远到不了 0.05。</small></gx-choice>
+  </gx-question>
+
+  <h2>7. 存图：TIFF 和按栏宽选宽度（Q1076）</h2>
+  <p>图窗口的 Save 多了 TIFF（无损压缩、RGB 颜色），宽度可以直接选“一栏 89 毫米、一栏半 120 毫米、两栏 183 毫米”或者自己填，下面告诉你这个宽度下字有多大（Nature 要 5 到 7 磅）。分辨率可以选 300、600 或 1,200 dpi。PDF 和 SVG 不需要分辨率，线和字放多大都清楚，期刊还能改字。所有 Sandhill 画的图都这样，包括各个 Guide 的。</p>
+  <figure class="gx-figure shot"><img class="dk" src="p1-save-dark.png" alt="图窗口的保存，深色"><img class="lt" src="p1-save-light.png" alt="图窗口的保存，浅色"></figure>
+  <gx-question tag="Q1104" title="存 TIFF 时，默认分辨率用多少？">
+    <p>选一个。PNG 仍然默认 300，和今天一样。每次都可以改。</p>
+    <gx-choice value="600" recommended>A. 600 dpi<small>统计图主要是线和字；有的期刊对这种图要 600 或更高（JCB 对混合图要 600，对线条图要 1,000），eLife 至少 300。</small></gx-choice>
+    <gx-choice value="300">B. 300 dpi<small>文件小，和 PNG 一样；有些期刊会嫌线条图不够清楚。</small></gx-choice>
+    <gx-choice value="1200">C. 1,200 dpi<small>最清楚；文件大。</small></gx-choice>
+  </gx-question>
+
+  <h2>8. 脚本和方法学（Script and Methods…）</h2>
+  <p>点结果下面的 Script and Methods…，在原地打开：上面是 Sandhill 按实际跑的内容写的方法学段落（不是 AI 写的），可以复制；下面是能在 Sandhill 外面重跑的 R 脚本，可以复制或存进项目。方法学里写明 Dunnett 的 p 值是精确算的，没有 emmeans、multcomp 这些包（第 1 阶段用不到）。右边列出要引用的文献。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p1-methods-dark.png" alt="脚本和方法学，深色"><img class="lt" src="p1-methods-light.png" alt="脚本和方法学，浅色"></figure></gx-wide>
+
+  <h2>9. 做完以后怎么检查</h2>
+  <ul class="pts">
+    <li>第 0 阶段存好的 123 个标准答案里属于第 1 阶段的都要对上。</li>
+    <li>粘贴读取的“性质测试”：任何表写出去再粘回来，必须一模一样；不是数的东西绝不会变成数。</li>
+    <li>不开窗口跑 App 的测试，加上每个新画面的截图（浅色和深色）。</li>
+    <li>最后一步留给你：用你们实验室自己的一张表（人的数据）试一次。</li>
+  </ul>
+
+  <gx-question tag="Q1105" title="按这些图开始做第 1 阶段吗？">
+    <p>选一个。选 B 的话，请在备注里写哪里要改。</p>
+    <gx-choice value="approve" recommended>A. 批准：按这 8 张图和上面 5 个问题的回答开始做第 1 阶段</gx-choice>
+    <gx-choice value="change first">B. 先改一些地方再做</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

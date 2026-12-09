@@ -1424,3 +1424,57 @@ recommendation:
 6. (Q1086) The "groups don't vary alike" warning uses a limit set by the
    table's number of groups and group sizes, so a false alarm comes 1 time
    in 20 when the groups truly vary alike.
+
+## Phase 1: the changed screens (2026-12-09)
+
+Before phase 1 is built, the screens that differ from the approved
+drawings, or that phase 0 and its answers changed, are drawn in light
+and dark ([`phase1-drawings.html`](ui/stats-graphs/phase1-drawings.html),
+made by `ui/stats-graphs/phase1.py`; pictures `p1-*-light.png` and
+`p1-*-dark.png`) and asked on
+[`phase-1-page.html`](ui/stats-graphs/phase-1-page.html) in Chinese
+(Q1100 to Q1105). Nothing is built until Q1105 says so.
+
+- **`p1-typing`: typing straight into a cell** (Q1087, Q1071). The cell
+  picked takes the typing at once and replaces its value; one muted line
+  under the grid says the keys: Return keeps it and goes down (Q1100),
+  Tab goes right, the arrows move, Escape puts back what was there, a
+  double-click changes part of a cell, ⌘V pastes from the cell picked,
+  ⌘Z undoes a change (a whole paste at once). The result dims while a
+  number is being changed and is worked out again half a second after
+  the typing stops.
+- **`p1-paste`: cells the paste reader will not guess** (section 2):
+  "<0.5", "n.d.", a date Excel made, two numbers in one cell, each
+  marked in the grid and said in the notes with what to do. Proposal
+  (Q1101): Compare Groups waits until each is a number or left out with
+  a reason.
+- **`p1-results`: the spread warning by the groups' sizes** (Q1086). The
+  approved result, its warning now saying how far apart groups of this
+  size spread by chance: for three groups of 5, 3.9 times (Hartley's
+  table, 15.5 for the variances, its square root for SDs), against
+  R1881's 7.1. Phase 1 works the limit out exactly, by integration, for
+  any number of groups and sizes; no random numbers.
+- **`p1-gap`: an experiment lacks a group.** With nothing installed in
+  phase 1 (Q1084) there is no mixed model. Proposal (Q1102): the
+  experiments with every group are tested, the one with a gap still
+  shows in the figure, and the notes and methods say it was left out of
+  the test and why.
+- **`p1-repeats`: what one row is, answered "repeats of one sample"**
+  with only repeats in the table: Sandhill says nothing can be tested and
+  what would make a test possible. Drawn for the first time; the rule is
+  section 2's.
+- **`p1-choose`: Change… for phase 1.** Friedman's test followed by the
+  rank sums inside each experiment (proposal, Q1103: the smallest p with
+  5 experiments is 0.003, against 0.0625 for Wilcoxon's signed-rank
+  pairs); Tukey's named Tukey–Kramer for unequal groups (Q1098);
+  Dunnett's p "the same on every run" (Q1097); the mixed model shown as
+  not fitting yet.
+- **`p1-save`: the plot window's Save** (Q1076), for every figure: TIFF
+  beside PNG, SVG and PDF, widths by a journal's columns (89, 120 and
+  183 mm) or typed, the size the text will have, and 300, 600 or 1,200
+  dots per inch. Proposal (Q1104): TIFF starts at 600; PNG stays at 300.
+- **`p1-methods`: Script and Methods…** (section 5), in the step's place:
+  the methods paragraph written from what ran (Dunnett's p "worked out
+  exactly, by numerical integration"; no emmeans or multcomp in phase 1),
+  with Copy, and the script that runs it again outside Sandhill, with
+  Copy and Save to Project; the references beside them.
