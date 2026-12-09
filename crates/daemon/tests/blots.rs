@@ -555,6 +555,74 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
         GuidedStatus::Warning
     );
 
+    // The blot for a figure: PSA, then GAPDH, then total protein, cut from
+    // the imager's own pictures, each with one linear range; and the
+    // uncropped blots with the original files' SHA-256.
+    let blots: GuidedBlots = client
+        .call(Call::MakeBlotFigure {
+            project: project.clone(),
+            revision: blots.revision,
+            options: BlotFigureOptions::default(),
+        })
+        .await
+        .unwrap();
+    let figure = blots.figure.clone().unwrap();
+    assert_eq!(
+        figure
+            .strips
+            .iter()
+            .map(|s| s.protein.as_str())
+            .collect::<Vec<_>>(),
+        ["PSA", "GAPDH", "Total protein"]
+    );
+    assert!(figure.splits.is_empty());
+    let psa = &figure.strips[0];
+    assert!(
+        psa.top < 110.0 && psa.bottom > 130.0 && psa.low < psa.high,
+        "{psa:?}"
+    );
+    for file in [
+        &figure.png,
+        &figure.pdf,
+        &figure.tiff,
+        &figure.uncropped,
+        &figure.originals,
+    ] {
+        assert!(Path::new(&project).join(file).is_file(), "{file}");
+    }
+    let originals = fs::read_to_string(Path::new(&project).join(&figure.originals)).unwrap();
+    assert_eq!(originals.lines().count(), 4, "{originals}");
+    assert!(originals.contains(&blots.pictures[1].sha256));
+    if let Some(keep) = std::env::var_os("SANDHILL_KEEP_BLOT_FIGURE") {
+        fs::copy(
+            Path::new(&project).join(&figure.png),
+            Path::new(&keep).join("blot-figure.png"),
+        )
+        .unwrap();
+        fs::copy(
+            Path::new(&project).join(&figure.uncropped),
+            Path::new(&keep).join("uncropped-blots.pdf"),
+        )
+        .unwrap();
+    }
+    // Lanes 1, 2 and 4: lane 3 left out, so a dividing line stands
+    // before the third lane shown.
+    let blots: GuidedBlots = client
+        .call(Call::MakeBlotFigure {
+            project: project.clone(),
+            revision: blots.revision,
+            options: BlotFigureOptions {
+                lanes: vec![0, 1, 3],
+                proteins: vec!["PSA".into(), "Total protein".into()],
+                ..BlotFigureOptions::default()
+            },
+        })
+        .await
+        .unwrap();
+    let figure = blots.figure.clone().unwrap();
+    assert_eq!(figure.splits, [2]);
+    assert_eq!(figure.strips.len(), 2);
+
     let profile: BlotProfile = client
         .call(Call::ReadBlotProfile {
             project: project.clone(),

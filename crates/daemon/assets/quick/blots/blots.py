@@ -770,8 +770,192 @@ def marker_guess(values, lanes, slant):
     return {"lane": 0, "rows": peaks.tolist()}
 
 
+# ---- The blot for a figure and the uncropped blots (section 8) ----------------------
+
+def shown_values(item):
+    """A picture for a figure: the imager's own pixels, turned as
+    Straighten… turned them, as dark bands on light (a bright-band picture
+    is turned over), with one linear range for the region given."""
+    arr, info = read_picture(item["path"], item.get("page", 0))
+    facts = summary(arr, info)
+    values = arr.astype(np.float64)
+    finite = np.isfinite(values)
+    values = np.where(finite, values, values[finite].max() if finite.any() else 0.0)
+    return turned(values, item.get("turn", 0.0)), facts["dark_bands"]
+
+
+def linear(values, dark, low=None, high=None):
+    """One linear range for every pixel (no gamma): the 0.1th and 99.9th
+    percentiles, unless given. Returns the grey to draw and the range."""
+    if low is None or high is None:
+        low, high = (float(v) for v in np.percentile(values, [0.1, 99.9]))
+    if high <= low:
+        high = low + 1.0
+    scaled = np.clip((values - low) / (high - low), 0, 1)
+    return (scaled if dark else 1.0 - scaled), low, high
+
+
+def lane_block(values, lanes, slant, top, bottom):
+    """Rows top to bottom of lanes that sat side by side, from the first
+    lane's left edge to the last one's right, following the slant."""
+    rows = []
+    left = min(l[0] for l in lanes)
+    right = max(l[1] for l in lanes)
+    width = int(round(right - left))
+    h, w = values.shape
+    for y in range(int(math.floor(top)), int(math.ceil(bottom))):
+        y = min(max(y, 0), h - 1)
+        x0 = int(round(left + slant * y))
+        x0 = min(max(x0, 0), max(0, w - width))
+        rows.append(values[y, x0:x0 + width])
+    return np.array(rows)
+
+
+def figure_action(request):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    out = Path(request["out"])
+    out.mkdir(parents=True, exist_ok=True)
+    lanes = request["lanes"]          # the lanes shown, in order: [left, right, gel number]
+    splits = set(request.get("splits", []))
+    strips = []
+    for strip in request["strips"]:
+        values, dark = shown_values(strip["picture"])
+        runs, run = [], [lanes[0]]
+        for i, lane in enumerate(lanes[1:], start=1):
+            if i in splits:
+                runs.append(run)
+                run = [lane]
+            else:
+                run.append(lane)
+        runs.append(run)
+        blocks = [lane_block(values, r, strip.get("slant", 0.0), strip["top"], strip["bottom"]) for r in runs]
+        both = np.concatenate([b.ravel() for b in blocks])
+        _, low, high = linear(both, dark)
+        shown = [linear(b, dark, low, high)[0] for b in blocks]
+        strips.append({"protein": strip["protein"], "blocks": shown, "low": low, "high": high,
+                       "marks": strip.get("marks", []), "top": strip["top"], "bottom": strip["bottom"]})
+    gap = 6                            # pixels of white where lanes didn't sit side by side
+    width = sum(b.shape[1] for b in strips[0]["blocks"]) + gap * (len(strips[0]["blocks"]) - 1)
+    heights = [s["blocks"][0].shape[0] for s in strips]
+    dpi = max(150.0, width / 4.0)
+    point = dpi / 72.0
+    left_px, right_px = 70 * point, 40 * point
+    header = request.get("header", [])
+    head_px = (14 * len(header) + 6) * point
+    space = 5 * point
+    total_h = head_px + sum(heights) + space * (len(strips) - 1) + 4 * point
+    total_w = left_px + width + right_px
+    fig = plt.figure(figsize=(total_w / dpi, total_h / dpi), dpi=dpi)
+    fx = lambda px: px / total_w
+    fy = lambda px: 1 - px / total_h
+    # Lanes' centres along the strip, for the labels over them.
+    centres, x = [], 0
+    for b, run in zip(strips[0]["blocks"], runs):
+        start = min(l[0] for l in run)
+        for l in run:
+            centres.append(x + ((l[0] + l[1]) / 2 - start))
+        x += b.shape[1] + gap
+    for row, line in enumerate(header):
+        y = (14 * row + 10) * point
+        if line.get("spans"):
+            for span in line["spans"]:
+                a, b = centres[span["from"]], centres[span["to"]]
+                fig.text(fx(left_px + (a + b) / 2), fy(y), span["label"], ha="center", va="center", fontsize=7)
+                fig.add_artist(plt.Line2D([fx(left_px + a - 8 * point), fx(left_px + b + 8 * point)],
+                                          [fy(y + 6 * point)] * 2, color="black", linewidth=0.6))
+        else:
+            fig.text(fx(left_px - 4 * point), fy(y), line.get("label", ""), ha="right", va="center", fontsize=7)
+            for c, value in zip(centres, line["values"]):
+                fig.text(fx(left_px + c), fy(y), value, ha="center", va="center", fontsize=6.5,
+                         rotation=0 if len(value) <= 3 else 35)
+    y = head_px
+    for s in strips:
+        h = s["blocks"][0].shape[0]
+        x = left_px
+        for block in s["blocks"]:
+            ax = fig.add_axes([fx(x), fy(y + h), block.shape[1] / total_w, h / total_h])
+            ax.imshow(block, cmap="gray", vmin=0, vmax=1, interpolation="nearest", aspect="auto")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            for side in ax.spines.values():
+                side.set_linewidth(0.6)
+            x += block.shape[1] + gap
+        fig.text(fx(left_px - 4 * point), fy(y + h / 2), s["protein"], ha="right", va="center", fontsize=7.5)
+        for row, kda in s["marks"]:
+            at = y + (row - s["top"]) / max(1e-9, s["bottom"] - s["top"]) * h
+            fig.add_artist(plt.Line2D([fx(left_px + width + 2 * point), fx(left_px + width + 6 * point)],
+                                      [fy(at)] * 2, color="black", linewidth=0.6))
+            label = f"{kda:g}"
+            fig.text(fx(left_px + width + 8 * point), fy(at), label, ha="left", va="center", fontsize=6.5)
+        y += h + space
+    if any(s["marks"] for s in strips):
+        fig.text(fx(left_px + width + 8 * point), fy(head_px - 4 * point), "kDa", ha="left", va="bottom", fontsize=6.5)
+    files = {}
+    for kind, suffix in (("png", ".png"), ("pdf", ".pdf"), ("tiff", ".tif")):
+        file = out / ("blot-figure" + suffix)
+        fig.savefig(file, dpi=dpi, **({"pil_kwargs": {"compression": "tiff_lzw"}} if kind == "tiff" else {}))
+        files[kind] = str(file)
+    plt.close(fig)
+    return {"files": files, "dpi": dpi,
+            "strips": [{"protein": s["protein"], "low": s["low"], "high": s["high"]} for s in strips]}
+
+
+def uncropped_action(request):
+    """Every whole picture on its own page: its lanes numbered and named,
+    the marker's sizes, lanes not used marked X, and the cuts boxed (PLOS
+    ONE, JCB, Nature); then the list of original files with their SHA-256."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+    out = Path(request["out"])
+    out.mkdir(parents=True, exist_ok=True)
+    pdf_file = out / "uncropped-blots.pdf"
+    with PdfPages(pdf_file) as pdf:
+        for item in request["pictures"]:
+            values, dark = shown_values(item)
+            shown, low, high = linear(values, dark)
+            h, w = shown.shape
+            fig = plt.figure(figsize=(8.27, 11.69))
+            ax = fig.add_axes([0.1, 0.12, 0.8, 0.76])
+            ax.imshow(shown, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+            ax.set_xlim(0, w)
+            ax.set_ylim(h, 0)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            slant = item.get("slant", 0.0)
+            for n, lane in enumerate(item.get("lanes", []), start=1):
+                left, right, name, used = lane
+                mid = (left + right) / 2
+                ax.text(mid, -h * 0.01, str(n), ha="center", va="bottom", fontsize=7)
+                ax.text(mid + slant * h, h * 1.01, name, ha="right", va="top", fontsize=6, rotation=45)
+                if not used:
+                    ax.text(mid + slant * h / 2, h / 2, "X", ha="center", va="center", fontsize=14, color="#c0392b")
+            for row, kda in item.get("marker", []):
+                ax.text(-w * 0.01, row, f"{kda:g}", ha="right", va="center", fontsize=6)
+            for cut in item.get("cuts", []):
+                ax.add_patch(plt.Rectangle((cut["left"], cut["top"]), cut["right"] - cut["left"],
+                                           cut["bottom"] - cut["top"], fill=False, edgecolor="#c0392b", linewidth=1))
+                ax.text(cut["right"] + w * 0.01, (cut["top"] + cut["bottom"]) / 2, cut["label"],
+                        ha="left", va="center", fontsize=6, color="#c0392b")
+            fig.text(0.1, 0.95, item["name"], fontsize=9, ha="left")
+            fig.text(0.1, 0.93, f"SHA-256 {item['sha256']}", fontsize=6, ha="left", family="monospace")
+            fig.text(0.1, 0.915, f"{item['width']} × {item['height']} pixels, {item['bits']}-bit; shown with one linear range,"
+                     f" {low:g} to {high:g}, every pixel alike", fontsize=6.5, ha="left")
+            pdf.savefig(fig)
+            plt.close(fig)
+    originals = out / "originals.tsv"
+    with open(originals, "w") as f:
+        f.write("file\tsha256\twidth\theight\tbits\n")
+        for item in request["pictures"]:
+            f.write(f"{item['name']}\t{item['sha256']}\t{item['width']}\t{item['height']}\t{item['bits']}\n")
+    return {"pdf": str(pdf_file), "originals": str(originals)}
+
+
 ACTIONS = {"read": read_action, "display": display_action, "lanes": lanes_action,
-           "bands": bands_action}
+           "bands": bands_action, "figure": figure_action, "uncropped": uncropped_action}
 
 if __name__ == "__main__":
     real_stdout = sys.stdout
