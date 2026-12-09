@@ -47,7 +47,7 @@ const MOST_ROWS: usize = 14;
 const FOCUS_GRACE_MS: u64 = 150;
 
 /// The grid's columns: the row numbers, the names, one per group, the spare.
-fn columns(groups: usize) -> Vec<DataTableColumn> {
+fn columns(groups: usize, spare: bool) -> Vec<DataTableColumn> {
     let column = |key: String, width: f32, align: DataTableAlign| {
         let mut c = DataTableColumn::default();
         c.key = key.into();
@@ -65,7 +65,9 @@ fn columns(groups: usize) -> Vec<DataTableColumn> {
     for g in 0..groups {
         cols.push(column(format!("g{g}"), GROUP_W, DataTableAlign::End));
     }
-    cols.push(column("add".into(), SPARE_W, DataTableAlign::Center));
+    if spare {
+        cols.push(column("add".into(), SPARE_W, DataTableAlign::Center));
+    }
     cols
 }
 
@@ -315,7 +317,7 @@ fn cell_view(
     pos: Pos,
 ) -> View {
     let p = gp();
-    let (text, mark, active, gap, out) =
+    let (text, mark, active, gap, out, words_col) =
         ui.grid.with(|g| {
             let cell = g.cell(pos);
             let group = g
@@ -350,10 +352,12 @@ fn cell_view(
                 g.active == pos,
                 gap,
                 out,
+                words_col,
             )
         });
     let value = pos.col > 0 && pos.row > 0;
-    let end = value && mark.is_none();
+    // Words in a column of words sit at the start, as words do.
+    let end = value && mark.is_none() && !words_col;
     let mut said = t(text)
         .number_of_lines(1)
         .text_size(move || px(look::label()))
@@ -563,9 +567,9 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
     let table = data_table()
         .component_ref(&table_ref)
         .test_id("measure-grid")
-        .columns(move || columns(cols.get()))
-        .row_count(move || Some(rows.get() as u32 + 1))
-        .data(move || DataTableRows::new(rows.get() + 1))
+        .columns(move || columns(cols.get(), editable))
+        .row_count(move || Some(rows.get() as u32 + u32::from(editable)))
+        .data(move || DataTableRows::new(rows.get() + usize::from(editable)))
         .row_height(move || px(look::row()))
         .header_height(move || Some(px(look::row())))
         .font_family(|| Some(SharedString::from(look::UI_FONT)))
@@ -700,12 +704,17 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
         .border(px(look::HAIRLINE))
         .border_color(p.line)
         .overflow_hidden()
-        .w(move || px(width + GROUP_W * cols.get() as f32 + 1.0))
+        .w(move || {
+            let spare = if editable { 0.0 } else { SPARE_W };
+            px(width - spare + GROUP_W * cols.get() as f32 + 1.0)
+        })
         .child(bar(&facts_name(name), &moves, editable))
         .child(
             view()
                 .w_full()
-                .h(move || px(row_h * (rows.get().min(MOST_ROWS) + 2) as f32))
+                .h(move || {
+                    px(row_h * (rows.get().min(MOST_ROWS) + 1 + usize::from(editable)) as f32)
+                })
                 .child(table.size_full()),
         )
 }

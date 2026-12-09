@@ -305,7 +305,7 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             false,
         ));
     }
-    if let Some(c) = words::control_note(facts, &gs, true) {
+    if let Some(c) = model::control_note(facts, &gs, s) {
         oks.push(check(c, false));
     }
     let look_at = if open.is_empty() {

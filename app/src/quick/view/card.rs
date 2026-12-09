@@ -733,10 +733,19 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
             )),
         ));
     }
-    let one_row = m
-        .one_row_is
-        .as_ref()
-        .map(|k| (k.value.label().to_string(), k.from));
+    // Several measures say it by the experiment's column (`p1b`).
+    let one_row = m.one_row_is.as_ref().map(|k| {
+        let said = match (several.and_then(|s| s.block_column.as_ref()), k.value) {
+            (Some(b), sandhill_proto::OneRowIs::Experiment) => {
+                format!("One sample; {b} says which experiment")
+            }
+            (Some(_), sandhill_proto::OneRowIs::Sample) => {
+                "A separate sample each time".to_string()
+            }
+            _ => k.value.label().to_string(),
+        };
+        (said, k.from)
+    });
     card = card.child(fact(wb, q, Item::OneRow, "One row is", one_row));
     if known && let Some(control) = crate::quick::measure::spec::control(m, &groups) {
         card = card.child(fact_said(
@@ -744,7 +753,13 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
             q,
             Item::Control,
             "Compare with",
-            Some((control, words::control_from(m, &groups).to_string())),
+            Some((
+                control.clone(),
+                match several {
+                    Some(s) => crate::quick::measure::several::control_from(m, &groups, s),
+                    None => words::control_from(m, &groups).to_string(),
+                },
+            )),
         ));
     }
     card = card.child(fact(

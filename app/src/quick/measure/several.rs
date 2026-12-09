@@ -395,6 +395,39 @@ pub fn compare_spec(
     })
 }
 
+/// Where the control came from, for What we know: "you said", "found in
+/// the table: its name", or first in the group column.
+pub fn control_from(facts: &MeasureFacts, groups: &[String], s: &SeveralMeasures) -> String {
+    match &facts.control {
+        Some(c) if c.from == QuickFrom::Told => "you said".into(),
+        _ => match guess::control(groups) {
+            Some((g, _)) if guess::says_control(&g) => "found in the table: its name".into(),
+            _ => format!("found in the table: first in the column {}", s.group_column),
+        },
+    }
+}
+
+/// The notes' line about the control.
+pub fn control_note(
+    facts: &MeasureFacts,
+    groups: &[String],
+    s: &SeveralMeasures,
+) -> Option<String> {
+    let control = super::spec::control(facts, groups)?;
+    let why = match control_from(facts, groups, s).as_str() {
+        "you said" => {
+            return Some(format!(
+                "{control} is the group the others are compared with: you said so."
+            ));
+        }
+        "found in the table: its name" => "it is named so".to_string(),
+        _ => format!("it comes first in the column {}", s.group_column),
+    };
+    Some(format!(
+        "{control} is taken as the group the others are compared with: {why}. Change it in What we know."
+    ))
+}
+
 /// Whether each experiment holds every group once: what Sandhill's guess
 /// that one row is one sample of an experiment rests on.
 pub fn complete_blocks(grid: &Grid, s: &SeveralMeasures) -> bool {
@@ -507,6 +540,17 @@ Exp 4\tLPS + Dex\t23.2\t259.9\t133.0
         assert_eq!(label_cols(&read, &s), vec![1]);
         let facts = MeasureFacts::new(Vec::new(), true, false);
         assert_eq!(open_marks(&read, &s, &facts), 0);
+    }
+
+    #[test]
+    fn a_copy_to_type_into_keeps_its_columns() {
+        // Edit a Copy writes the grid as a tab-separated file and reads it
+        // back: the first column's name and the shape must survive.
+        let grid = grid_of_cells(&cells(CYTOKINES));
+        let copy = Grid::from_tsv(&grid.tsv());
+        assert_eq!(copy.names_head, "Experiment");
+        assert_eq!(shape(&copy), Some(cytokines()));
+        assert_eq!(groups(&copy, &cytokines()), groups(&grid, &cytokines()));
     }
 
     #[test]

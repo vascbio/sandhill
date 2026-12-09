@@ -750,7 +750,18 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
         .w(px(width))
         .flex_none()
         .child(dynamic(move || {
-            let frame = figures::frame()
+            // A figure wider than the frame (a panel for each of several
+            // measures) keeps its own shape.
+            let shape = ui.outcome.with(|o| {
+                o.as_ref()
+                    .and_then(|o| o.spec.figure.as_ref())
+                    .map(|f| (f.width / f.height) as f32)
+            });
+            let mut frame = figures::frame();
+            if let Some(ratio) = shape.filter(|r| *r > 1.6) {
+                frame = frame.max_w(px(width)).aspect_ratio(ratio);
+            }
+            let frame = frame
                 .test_id("measure-figure")
                 .opacity(if dimmed(ui) { 0.45 } else { 1.0 })
                 .on_press({

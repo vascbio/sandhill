@@ -85,7 +85,7 @@ pub enum ControlWhy {
 
 /// Whether `name` says it is a control: one of [`CONTROL_NAMES`], or
 /// starting with one as a word ("DMSO 0.1%").
-fn says_control(name: &str) -> bool {
+pub fn says_control(name: &str) -> bool {
     let name = name.trim();
     CONTROL_NAMES.iter().any(|c| {
         name.eq_ignore_ascii_case(c)
