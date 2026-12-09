@@ -180,6 +180,29 @@ fn a_drag_moves_the_map() {
 }
 
 #[test]
+fn a_drag_that_starts_on_a_station_moves_the_map_and_opens_nothing() {
+    let mut app = headless(1512.0, 860.0);
+    app.wait_for_within("id:station-star", LIMIT).unwrap();
+    let before = middle(app.screen(), "salmon_quant").expect("Salmon on screen");
+    app.drag(
+        "id:station-star",
+        point(px(150.0), px(60.0)),
+        Default::default(),
+    )
+    .unwrap();
+    app.wait_until("the map moved with the pointer", LIMIT, |s| {
+        middle(s, "salmon_quant").is_some_and(|after| {
+            (after.0 - before.0 - 150.0).abs() < 12.0 && (after.1 - before.1 - 60.0).abs() < 12.0
+        })
+    })
+    .unwrap();
+    assert!(
+        !has(&app, "id:station-popup"),
+        "a drag from a station opened its popup"
+    );
+}
+
+#[test]
 fn a_zoom_about_a_point_keeps_that_place_under_it() {
     let run = run_of(&state()).unwrap();
     let area = (1400.0, 700.0);

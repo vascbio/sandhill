@@ -23,7 +23,10 @@ use super::*;
 const LIMIT: Duration = Duration::from_secs(10);
 
 static LOGGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Open the Map pressed on the legend line, and on the narrow window's
+/// line: one counter each, as the two tests run at once.
 static OPENED: AtomicU32 = AtomicU32::new(0);
+static OPENED_NARROW: AtomicU32 = AtomicU32::new(0);
 
 fn star_map() -> PipelineMap {
     map(&[
@@ -139,7 +142,7 @@ fn NarrowMap() -> impl IntoElement {
     let acts = MapActs {
         ui: MapUi::new(),
         open: Some(Rc::new(|| {
-            OPENED.fetch_add(100, Ordering::SeqCst);
+            OPENED_NARROW.fetch_add(1, Ordering::SeqCst);
         })),
         ask: Rc::new(|_| {}),
         log: Rc::new(|_| {}),
@@ -264,11 +267,11 @@ fn the_narrow_windows_line_has_open_the_map() {
         &app,
         "id:pipeline-map-narrow >> text:The map needs a wider window to be read here."
     ));
-    let before = OPENED.load(Ordering::SeqCst);
+    let before = OPENED_NARROW.load(Ordering::SeqCst);
     app.press("id:pipeline-map-narrow >> id:open-the-map")
         .unwrap();
     app.wait_until("the tab asked for", LIMIT, |_| {
-        OPENED.load(Ordering::SeqCst) >= before + 100
+        OPENED_NARROW.load(Ordering::SeqCst) == before + 1
     })
     .unwrap();
 }
