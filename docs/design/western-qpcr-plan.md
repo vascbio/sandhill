@@ -2504,10 +2504,10 @@ Light and Dark:
 
 ## The hand-downloaded gates (2026-12-09)
 
-Juanjose downloaded the three sets (Q1122). They were copied into one
-temporary folder, read as data, and deleted by its path afterwards; his
-downloads were left as they were. Only what is shown to be human was
-used.
+Juanjose downloaded the three sets (Q1122). They were copied into a
+temporary folder, read as data, and the folder was deleted by its path
+afterwards (twice: a second copy served the last checks); his downloads
+were left as they were. Only what is shown to be human was used.
 
 ### What the downloads hold
 
@@ -2523,9 +2523,9 @@ used.
     files that ImageJ saved after stretching the brightness (below).
   - **The E-F sheet:** for each experiment and protein (GAPDH, pEGFR
     Y1068, EGFR, pAKT S473, AKT; no GAPDH on 30 June), 13 lanes in the
-    order they ran: starved, then EGF, each with the control siRNA
-    (MedGC), GOLPH3's (G3-4) or MYO18A's (M18A-1), twice each, without
-    and with wortmannin. Each lane has one box's value from ImageJ and
+    order they ran: one starved lane with the control siRNA (MedGC);
+    then EGF with the control, GOLPH3's (G3-4) or MYO18A's (M18A-1)
+    siRNA, two lanes each; then the same six with wortmannin. Each lane has one box's value from ImageJ and
     one background value for the whole blot. Each lane is then divided by
     the first EGF MedGC lane, and each phospho protein by its total.
   - So **only E-F's ChemiDoc files carry the gate**, as Q1136 says
@@ -2623,8 +2623,8 @@ Why it misses:
   0.99 or more, but 7 of its 13 lanes are starved or wortmannin lanes
   near the background, where a few counts make a large share. On the
   lanes that hold a band by the authors' own numbers, its medians are 1.7
-  to 9.7%. That view was chosen after seeing the result, so it isn't the
-  gate.
+  to 9.7% (a trial run). That view was chosen after seeing the result, so
+  it isn't the gate.
 - **The authors measured differently,** and on 12 September on copies.
   - They took one ImageJ box's mean in each lane, with one background
     value for the whole blot.
@@ -2633,8 +2633,9 @@ Why it misses:
     own file (21,507). They measured ImageJ's stretched copies.
   - Sandhill measured the ChemiDoc's file for EGFR. For pEGFR that day
     only the copy exists.
-  - Measured on the copies instead, EGFR gives r 0.381 and 30 June's
-    pEGFR r 0.712. The copies don't explain the miss.
+  - Measured on the copies instead (a trial run outside the gate), EGFR
+    gives r 0.381 and 30 June's pEGFR r 0.712. The copies don't explain
+    the miss.
 - **Hand steps:** the lanes were counted by hand on 10 of the 14 blots.
   - On pEGFR the first lane is empty (no EGF).
   - pAKT's wortmannin lanes are faint.
