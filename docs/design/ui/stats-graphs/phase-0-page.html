@@ -20,7 +20,7 @@
   <header>
     <span class="gx-eyebrow">Sandhill · 统计作图 · 第 0 阶段报告</span>
     <h1>统计作图第 0 阶段：试验结果和 6 个问题</h1>
-    <p class="gx-lede">你批准了统计作图的计划（Q1065 到 Q1078）。第 0 阶段是“没有界面的试验”：先把统计程序的核心写出来，拿发表过的标准答案来对；量一量能打字的表格够不够顺；量一量改一个数以后图要多久重画。下面是结果，以及要你定的 6 个问题（Q1082 到 Q1087）。详细的数字在 <code>docs/design/stats-graphs-plan.md</code> 最后一节。</p>
+    <p class="gx-lede">你批准了统计作图的计划（Q1065 到 Q1078）。第 0 阶段是“没有界面的试验”：先把统计程序的核心写出来，拿发表过的标准答案来对；量一量能打字的表格够不够顺；量一量改一个数以后图要多久重画。下面是结果，以及要你定的 6 个问题（Q1097、Q1098、Q1084 到 Q1087）。详细的数字在 <code>docs/design/stats-graphs-plan.md</code> 最后一节。</p>
     <div class="gx-chips">
       <span class="gx-chip"><b>123</b> 个标准答案全部对上</span>
       <span class="gx-chip">同一张表，p 值<b>每次都一样</b></span>
@@ -56,13 +56,13 @@
   <p>把误差调小可以，但太慢：8 组比较时，算置信区间要 25 秒。所以我写了 Sandhill 自己的精确算法（“和对照组比”的比较有一个特殊结构，可以化成两个变量的积分，不用抽签）。它和 Dunnett 发表的表一致（2.67、2.57、2.38），和慢速的精确积分一致到 15 位；一个 p 值 5 到 17 毫秒，一个区间 0.1 到 0.3 秒。同一张表跑 20 次，结果一模一样，也不会动你 R 里的随机数。</p>
   <p>Tukey 检验（每两组都比）也一样：用 R 自带的 <code>ptukey</code>，不抽签，结果和 R 的 <code>TukeyHSD</code> 一致。各组人数差很多时（比如 20、3、3、15），它比 multcomp 的“完全精确”版本的 p 值最多大 0.017，偏保守。R 的 TukeyHSD 和 NIST 的统计手册都用这个版本。</p>
 
-  <gx-question tag="Q1082" title="Dunnett 检验用哪种算法？">
+  <gx-question tag="Q1097" title="Dunnett 检验用哪种算法？">
     <p>选一个。这会改计划第 3 节，以及你在 Q1072 选的“R 自带的检验加 emmeans 和 multcomp”：第 1 阶段就不再需要 emmeans 和 multcomp 了。</p>
     <gx-choice value="own exact" recommended>A. Sandhill 自己的精确算法<small>每次都一样，快，什么都不用装。和发表的表、慢速精确积分、multcomp 都对过。代价：Sandhill 自己多维护一个短程序（Games–Howell、T3、Dunn 之后的第 4 个）。</small></gx-choice>
     <gx-choice value="multcomp seed">B. multcomp 加固定的随机种子<small>每次都一样，但最后一两位不准；误差调小以后区间要等好几秒到 25 秒；要装 multcomp 和 mvtnorm。</small></gx-choice>
   </gx-question>
 
-  <gx-question tag="Q1083" title="各组人数不一样时，Tukey 检验用哪个版本？">
+  <gx-question tag="Q1098" title="各组人数不一样时，Tukey 检验用哪个版本？">
     <p>选一个。人数一样时两个版本完全相同。</p>
     <gx-choice value="tukey-kramer" recommended>A. Tukey–Kramer（R 的 TukeyHSD 和 NIST 手册都用这个）<small>不抽签，每次一样，偏保守一点。</small></gx-choice>
     <gx-choice value="exact">B. multcomp 的完全精确版本<small>p 值略小（我们的例子里最多小 0.017），但要用抽签的方法，要装 multcomp。</small></gx-choice>

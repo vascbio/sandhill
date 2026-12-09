@@ -142,7 +142,7 @@ like PR and CI.
   2026-12-08 and approved by Juanjose the same day (Q1065–Q1078, every
   recommendation); built in phases: phase 0, a measured trial (the known
   answers, the engine's first piece, Q1078's words; its questions
-  Q1082–Q1087), built on 2026-12-09. Drawings in
+  Q1084–Q1087, Q1097, Q1098), built on 2026-12-09. Drawings in
   `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;

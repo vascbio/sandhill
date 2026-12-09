@@ -1163,7 +1163,7 @@ Asked on one page as Q1065–Q1078. He took every recommendation:
 Built and measured with no screen, as section 9 asks, plus two things
 the answers asked for now: the decisions written into `docs/decisions/`
 (section 10) and the image Guide's words (Q1078). Its open choices are
-Q1082 to Q1087, asked on
+Q1097, Q1098 and Q1084 to Q1087, asked on
 [`phase-0-page.html`](ui/stats-graphs/phase-0-page.html) in Chinese.
 
 ### What was made
@@ -1249,7 +1249,7 @@ Q1082 to Q1087, asked on
   very uneven groups (20, 3, 3 and 15).
 - **So phase 1 needs nothing installed:** R's stats alone. emmeans and
   multcomp earn their place with two factors and mixed models (phase 2).
-  Q1082 asks about Dunnett's, Q1083 about Tukey's, Q1084 about the kit.
+  Q1097 asks about Dunnett's, Q1098 about Tukey's, Q1084 about the kit.
 
 ### Against `compare.R`
 
@@ -1395,7 +1395,7 @@ own commit:
 1. Section 3 and Q1072: Dunnett's is Sandhill's own exact calculation and
    Tukey's is R's `ptukey`, so Sandhill's own code holds four short tests,
    not three; multcomp and mvtnorm only for the designs phase 2 brings
-   (Q1082, Q1083).
+   (Q1097, Q1098).
 2. Section 5: phase 1 installs nothing; the kit (emmeans, multcomp,
    mvtnorm, survival, nlme) comes with phase 2 (Q1084).
 3. Section 6: the gate's allowance for Dunnett's rows (Q1085), and
