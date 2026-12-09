@@ -118,21 +118,51 @@ pub(super) fn review(
     review
 }
 
-/// Twenty minutes for each GB of compressed reads on 14 cores, at least an
-/// hour, plus the BWA index once: the review's first estimate (single-end
-/// ChIP-seq reads are lighter than ATAC-seq's pairs).
-pub(super) fn estimate(input_bytes: u64, cores: u32, building: bool) -> u64 {
-    input_bytes
-        .saturating_mul(1200)
+/// On 14 cores, 1,000 seconds for each GB of compressed single-end reads
+/// and 1,800 for paired-end, at least half an hour, plus the BWA index
+/// once (Juanjose, 2026-12-09, Q1169). Measured on 16 cores without
+/// deepTools' profiles: GM12878's H3K27me3, 2.8 GB single-end, 41 min;
+/// LNCaP's androgen receptor, 25.3 GB paired-end, 11 h 22 min, the server
+/// shared for part of it. BWA runs one sample at a time, and paired reads
+/// add the orphan filter and a heavier cross-correlation.
+pub(super) fn estimate(bytes: super::plan::ReadBytes, cores: u32, building: bool) -> u64 {
+    bytes
+        .single
+        .saturating_mul(1000)
+        .saturating_add(bytes.paired.saturating_mul(1800))
         .div_ceil(1_000_000_000)
         .saturating_mul(14)
         .div_ceil(u64::from(cores.max(1)))
-        .max(3600)
+        .max(1800)
         + if building {
             index::BWA_BUILD_SECONDS
         } else {
             0
         }
+}
+
+#[cfg(test)]
+mod estimate_tests {
+    use super::super::plan::ReadBytes;
+    use super::estimate;
+
+    /// The two measured runs, on the lab server's 16 cores, within a tenth.
+    #[test]
+    fn the_estimate_follows_the_measured_runs() {
+        let near = |seconds: u64, measured: u64| seconds.abs_diff(measured) * 10 <= measured;
+        let gm12878 = ReadBytes {
+            single: 2_822_000_000,
+            paired: 0,
+        };
+        assert!(near(estimate(gm12878, 16, false), 41 * 60));
+        let lncap = ReadBytes {
+            single: 0,
+            paired: 25_300_000_000,
+        };
+        assert!(near(estimate(lncap, 16, false), 11 * 3600 + 22 * 60));
+        // Building the shared BWA index adds its own time once.
+        assert!(estimate(gm12878, 16, true) > estimate(gm12878, 16, false));
+    }
 }
 
 /// MACS3 couldn't work out a weak single-end sample's fragment length.

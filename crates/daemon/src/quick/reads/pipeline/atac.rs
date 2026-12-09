@@ -216,8 +216,9 @@ pub(super) fn review_for(
 
 /// Half an hour for each GB of compressed reads on 14 cores, at least an
 /// hour, plus the BWA index once: the review's first estimate.
-pub(super) fn estimate(input_bytes: u64, cores: u32, building: bool) -> u64 {
-    input_bytes
+pub(super) fn estimate(bytes: super::plan::ReadBytes, cores: u32, building: bool) -> u64 {
+    bytes
+        .total()
         .saturating_mul(1800)
         .div_ceil(1_000_000_000)
         .saturating_mul(14)

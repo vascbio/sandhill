@@ -174,6 +174,25 @@ pub(in crate::quick::reads) fn reviewed_sources(
     Ok(found)
 }
 
+/// A run's compressed reads, single-end and paired-end apart: paired-end
+/// reads cost ChIP-seq about twice as much a GB (Q1169).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ReadBytes {
+    pub single: u64,
+    pub paired: u64,
+}
+
+impl ReadBytes {
+    pub(crate) fn total(self) -> u64 {
+        self.single.saturating_add(self.paired)
+    }
+}
+
+/// Bulk RNA-seq's estimate, on all the reads.
+pub(super) fn rnaseq_estimate(bytes: ReadBytes, cores: u32, building: bool) -> u64 {
+    estimate(bytes.total(), cores, building)
+}
+
 /// About 18 hours for 60 GB of compressed reads on 14 cores, plus the STAR
 /// index once (estimates until a real run measures them).
 pub(super) fn estimate(input_bytes: u64, cores: u32, building: bool) -> u64 {
@@ -320,6 +339,10 @@ pub(crate) fn prepare(
         );
     }
     let input_bytes: u64 = samples.iter().map(|sample| sample.bytes).sum();
+    let read_bytes = ReadBytes {
+        single: samples.iter().filter(|s| !s.paired).map(|s| s.bytes).sum(),
+        paired: samples.iter().filter(|s| s.paired).map(|s| s.bytes).sum(),
+    };
     let mut atac_review = peaks.then(|| match analysis.chip() {
         Some(chip) if pipeline.name == sandhill_proto::PipelineName::Chipseq => {
             chip::review(sources.as_ref(), &samples, read_length, chip.clone())
@@ -515,7 +538,7 @@ pub(crate) fn prepare(
         work_folder: work_folder.to_string_lossy().into_owned(),
         space,
         download_bytes,
-        estimated_seconds: Some((server.estimate)(input_bytes, cores_to_use, building)),
+        estimated_seconds: Some((server.estimate)(read_bytes, cores_to_use, building)),
         problems,
         files,
         atac: atac_review,

@@ -88,7 +88,7 @@ pub(crate) struct Server {
     pub filtered_annotation: bool,
     /// Seconds for this many bytes of reads on this many cores, with or
     /// without building the index.
-    pub estimate: fn(u64, u32, bool) -> u64,
+    pub estimate: fn(super::plan::ReadBytes, u32, bool) -> u64,
 }
 
 /// One pinned nf-core pipeline.
@@ -407,7 +407,7 @@ pub(crate) static RNASEQ: Pipeline = Pipeline {
         results_room: (2, 5_000_000_000),
         work_room: (6, 40_000_000_000),
         filtered_annotation: false,
-        estimate: super::plan::estimate,
+        estimate: super::plan::rnaseq_estimate,
     },
     counts: sandhill_proto::PIPELINE_COUNTS,
     multiqc: sandhill_proto::PIPELINE_MULTIQC,
