@@ -1495,6 +1495,51 @@ fn compared_three_groups_read_one_line_a_measure_and_explore() {
     }
 }
 
+/// The SuperPlots' Options… (phase 2): under each figure, and a panel of
+/// what the engine's figure can change, kept until Draw Again.
+#[test]
+fn the_superplots_options_open_under_each_figure() {
+    let i = imaging();
+    let mut a = compared_ready();
+    let s = step(&mut a, GuidedStepId::CompareGroups);
+    s.status = GuidedStatus::Done;
+    s.facts = json!({
+        "tests": [{"label": "CD31+ cells", "test": "paired", "comparison": "T - N", "p_value": 0.0001,
+                   "sentence": "CD31+ cells: higher in T.", "measure": "positive_1"}],
+        "selected_measures": ["positive_1"],
+    });
+    s.figures = serde_json::from_value(json!([
+        {"file": "results/figures/image-1-positive_1.png", "label": "CD31+ cells"},
+    ]))
+    .unwrap();
+    let texts = draw(i.clone(), a.clone(), GuidedStepId::CompareGroups);
+    for want in ["CD31+ cells by group", "Options…"] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    let texts = draw_with(i, a, GuidedStepId::CompareGroups, |g: &mut ImagesGuide| {
+        g.cells.figure_draft = Some(sandhill_proto::GroupFigureOptions {
+            bar: "sd".into(),
+            ..Default::default()
+        });
+    });
+    for want in [
+        "Every SuperPlot",
+        "Bar",
+        "95% interval",
+        "SD",
+        "SEM",
+        "Marks",
+        "Only below 0.05",
+        "Dots",
+        "Text",
+        "Colours",
+        "Colour-blind safe",
+        "Draw Again",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
 #[test]
 fn the_report_names_its_pictures_and_their_ranges() {
     let i = imaging();

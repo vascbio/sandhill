@@ -371,10 +371,19 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
                         stringsAsFactors = FALSE)
     if (nrow(cmp)) for (col in c("estimate", "ci_low", "ci_high")) cmp[[col]] <- cmp[[col]] * if (e$share) 100 else 1
     colours <- palette(factor(e$groups, levels = e$groups))
+    # Options… (phase 2): the engine's figure options over the defaults;
+    # its colours only when chosen, else the project's.
+    options <- list(colours = as.list(stats::setNames(unname(colours[e$groups]), e$groups)), caption = TRUE)
+    chosen <- config$figure
+    if (length(chosen)) {
+      if (!length(chosen$colours)) chosen$colours <- NULL
+      chosen$title <- NULL
+      options <- utils::modifyList(options, chosen)
+    }
     spec <- list(groups = e$groups, one_row_is = if (e$paired) "experiment" else "sample", faint = faint,
                  faint_words = "every field", each = "sample", values_name = e$label,
                  unit = if (e$share) "%" else "", figure = list(width = max(5, e$k * 1.4), height = 4),
-                 options = list(colours = as.list(stats::setNames(unname(colours[e$groups]), e$groups)), caption = TRUE))
+                 options = options)
     p <- sandhill_compare$figure(long, list(ratios = FALSE, comparisons = cmp), spec)
     for (ext in c("png", "pdf")) {
       sandhill_compare$draw(p, list(file = file.path(s$plots, paste0(e$stem, ".", ext)), format = ext,

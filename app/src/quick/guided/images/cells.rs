@@ -168,6 +168,9 @@ pub struct CellsGuide {
     /// Change…'s draft while it is open: nothing changes until Use This
     /// Test.
     pub draft: Option<ImageDraft>,
+    /// Options… for every SuperPlot, and its draft while it is open.
+    pub figure: Option<sandhill_proto::GroupFigureOptions>,
+    pub figure_draft: Option<sandhill_proto::GroupFigureOptions>,
     pub compare_change: bool,
     /// Holm's adjustment across the measures, or none.
     pub adjustment: ImageMeasureAdjustment,
@@ -247,6 +250,8 @@ impl Default for CellsGuide {
             test: ImageGroupTest::Automatic,
             engine: EngineChoice::default(),
             draft: None,
+            figure: None,
+            figure_draft: None,
             compare_change: false,
             adjustment: ImageMeasureAdjustment::Holm,
             min_fields: 2,

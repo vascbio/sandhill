@@ -19,7 +19,7 @@ use sandhill_proto::{
 use super::super::facts::{self, CompareFacts, ComparisonPlan, MeasureOption, TestRow};
 use super::super::{Work, run, words};
 use super::{
-    Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer, split,
+    Act, Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer, split,
 };
 use crate::look;
 use crate::quick::guided::reads::view::{tick, title, top};
@@ -1094,11 +1094,33 @@ fn results(
     );
     if let Some(step) = step {
         a.cells.sync_figures(step);
+        if let Some(chosen) = &page.g.cells.figure_draft {
+            res = res.child(figure_options(page, a, chosen));
+        }
+        let busy = page.sending() || page.g.running.is_some();
         let plots: Vec<_> = step
             .figures
             .iter()
             .filter(|f| is_superplot(done, &f.file))
-            .map(|f| a.cells.figure(GuidedStepId::CompareGroups, f))
+            .map(|f| {
+                // Each figure's name with Options… under it, as drawn.
+                let open = a.cells.act(|wb| wb.images_figure_options(true));
+                column()
+                    .gap(px(look::GAP_4))
+                    .child(a.cells.figure(GuidedStepId::CompareGroups, f))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(look::GAP_6))
+                            .child(t(format!("{} by group", f.label)))
+                            .child(
+                                small_button("Options…", Kind::Plain, !busy, move || open())
+                                    .test_id("compare-figure-options"),
+                            ),
+                    )
+            })
             .collect();
         if !plots.is_empty() {
             // The engine draws a bracket for each comparison (Q1078).
@@ -1286,6 +1308,118 @@ fn test_words(page: &Page, done: &CompareFacts) -> String {
         _ => "",
     };
     format!("For each measure, {what}{across}")
+}
+
+/// Options… for the SuperPlots (phase 2): what the engine's figure can
+/// change, kept until Draw Again; the numbers stay the same.
+fn figure_options(page: &Page, a: &Actions, o: &sandhill_proto::GroupFigureOptions) -> View {
+    use crate::quick::measure::view::track;
+    let p = gp();
+    let set = |change: fn(&mut sandhill_proto::GroupFigureOptions)| {
+        a.cells.act(move |wb| wb.images_figure_draft(change))
+    };
+    let label = |s: &str| line(s.to_string(), p.muted).w(px(110.0)).flex_none();
+    let choices = |name: &str, items: Vec<(&str, bool, Act)>| {
+        let mut tr = track();
+        for (text, on, act) in items {
+            tr = tr.child(pill(text, on, move || act()));
+        }
+        row().child(label(name)).child(tr)
+    };
+    let (by_group, _) = design(page);
+    let names: Vec<String> = by_group.iter().map(|(n, _, _)| n.clone()).collect();
+    // Okabe and Ito's colours: told apart by every kind of colour vision.
+    const SAFE: [&str; 8] = [
+        "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#000000",
+    ];
+    let safe_on = !o.colours.is_empty();
+    let to_safe = {
+        let names = names.clone();
+        a.cells.act(move |wb| {
+            let names = names.clone();
+            wb.images_figure_draft(move |f| {
+                f.colours = names
+                    .iter()
+                    .zip(SAFE.iter().cycle())
+                    .map(|(g, c)| (g.clone(), c.to_string()))
+                    .collect();
+            })
+        })
+    };
+    let only = a
+        .cells
+        .act(|wb| wb.images_figure_draft(|f| f.significant_only = !f.significant_only));
+    let cancel = a.cells.act(|wb| wb.images_figure_options(false));
+    let draw = a.cells.act(|wb| wb.images_figure_use());
+    column()
+        .gap(px(look::GAP_6))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
+        .max_w(px(WIDE))
+        .test_id("compare-figure-panel")
+        .child(bold("Every SuperPlot".to_string()))
+        .child(choices(
+            "Bar",
+            vec![
+                ("95% interval", o.bar == "ci", set(|f| f.bar = "ci".into())),
+                ("SD", o.bar == "sd", set(|f| f.bar = "sd".into())),
+                ("SEM", o.bar == "sem", set(|f| f.bar = "sem".into())),
+            ],
+        ))
+        .child(
+            choices(
+                "Marks",
+                vec![
+                    ("p", o.marks == "p", set(|f| f.marks = "p".into())),
+                    ("Stars", o.marks == "stars", set(|f| f.marks = "stars".into())),
+                    ("None", o.marks == "none", set(|f| f.marks = "none".into())),
+                ],
+            )
+            .child(crate::welcome::widgets::checkbox(
+                o.significant_only,
+                "Only below 0.05",
+                move |_| only(),
+            )),
+        )
+        .child(choices(
+            "Dots",
+            vec![
+                ("Small", o.dot_size == "small", set(|f| f.dot_size = "small".into())),
+                ("Medium", o.dot_size == "medium", set(|f| f.dot_size = "medium".into())),
+                ("Large", o.dot_size == "large", set(|f| f.dot_size = "large".into())),
+            ],
+        ))
+        .child(choices(
+            "Text",
+            vec![
+                ("11 pt", o.text_size == 11.0, set(|f| f.text_size = 11.0)),
+                ("13 pt", o.text_size == 13.0, set(|f| f.text_size = 13.0)),
+                ("15 pt", o.text_size == 15.0, set(|f| f.text_size = 15.0)),
+            ],
+        ))
+        .child(choices(
+            "Colours",
+            vec![
+                ("The project’s", !safe_on, set(|f| f.colours.clear())),
+                ("Colour-blind safe", safe_on, to_safe),
+            ],
+        ))
+        .child(
+            row()
+                .child(view().w(px(110.0)).flex_none())
+                .child(line(
+                    "The numbers stay the same: Draw Again compares the groups again and draws every SuperPlot this way.",
+                    p.muted,
+                )),
+        )
+        .child(
+            row()
+                .child(view().w(px(110.0)).flex_none())
+                .child(small_button("Cancel", Kind::Plain, true, move || cancel()).test_id("compare-figure-cancel"))
+                .child(small_button("Draw Again", Kind::Primary, true, move || draw()).test_id("compare-figure-draw")),
+        )
 }
 
 /// Whether a measure is a share of cells or of an area, shown in points.

@@ -864,6 +864,7 @@ impl Workbench {
                             test: last.engine_test,
                             correction: last.correction.clone(),
                         };
+                        c.figure = last.figure.clone();
                         c.min_fields = last.min_fields;
                         c.min_cells = last.min_cells;
                         if !last.region_pairs.is_empty() || !last.within_regions.is_empty() {
@@ -990,6 +991,38 @@ impl Workbench {
         }
     }
 
+    /// The SuperPlots' Options… opened (with their options now) or closed.
+    pub fn images_figure_options(&self, open: bool) {
+        self.cells_update(|c| {
+            c.figure_draft = open.then(|| c.figure.clone().unwrap_or_default());
+        });
+    }
+
+    /// A choice in Options…, kept until Draw Again.
+    pub fn images_figure_draft(
+        &self,
+        change: impl FnOnce(&mut sandhill_proto::GroupFigureOptions),
+    ) {
+        self.cells_update(|c| {
+            if let Some(f) = &mut c.figure_draft {
+                change(f);
+            }
+        });
+    }
+
+    /// Draw Again: the options become the SuperPlots', drawn again with the
+    /// groups compared again (the same numbers).
+    pub fn images_figure_use(&self) {
+        let Some(chosen) = self.cells_with(|c| c.figure_draft.clone()) else {
+            return;
+        };
+        self.cells_update(|c| {
+            c.figure = Some(chosen.clone());
+            c.figure_draft = None;
+        });
+        self.images_compare();
+    }
+
     /// Change…'s draft, changed while it is open.
     pub fn images_draft(&self, change: impl FnOnce(&mut super::cells::ImageDraft)) {
         self.cells_update(|c| {
@@ -1084,6 +1117,7 @@ impl Workbench {
                     engine_test: g.cells.engine.test,
                     correction: g.cells.engine.correction.clone(),
                     compare_as: g.cells.engine.compare_as,
+                    figure: g.cells.figure.clone(),
                     ..ImageComparison::default()
                 },
                 g.allow_node,

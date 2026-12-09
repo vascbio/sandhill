@@ -600,6 +600,10 @@ pub struct ImageComparison {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub correction: Option<String>,
     pub compare_as: crate::CompareAs,
+    /// Options… for every SuperPlot (phase 2): the engine's figure
+    /// options; none: as drawn by default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub figure: Option<crate::GroupFigureOptions>,
 }
 
 impl Default for ImageComparison {
@@ -621,6 +625,7 @@ impl Default for ImageComparison {
             engine_test: None,
             correction: None,
             compare_as: crate::CompareAs::Differences,
+            figure: None,
         }
     }
 }

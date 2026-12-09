@@ -1003,7 +1003,9 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
 ///   Anyway…), `images-anyway MEASURE`, `images-compare-change on|off`
 ///   (Change…; off is Cancel), `images-draft-compare
 ///   control|every-pair|pairs`, `images-draft-test kruskal|…|every-field|
-///   suggested`, `images-compare-use` (Use This Test), `images-adjust
+///   suggested`, `images-compare-use` (Use This Test),
+///   `images-figure-options on|off`, `images-figure-safe A,B,C`,
+///   `images-figure-use` (the SuperPlots' Options…), `images-adjust
 ///   holm|none`, `images-compare`; the
 ///   Report's `images-report`, `images-report-vessels none|CHANNEL` and
 ///   `images-make-html`; Positive areas' tissue pass again,
@@ -1391,6 +1393,22 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         "images-anyway" => wb.images_tick_measure(arg.to_string(), true, true),
         "images-compare-change" => wb.images_compare_change(on(arg)?),
         "images-compare-use" => wb.images_compare_use(),
+        "images-figure-options" => wb.images_figure_options(on(arg)?),
+        "images-figure-safe" => {
+            let names: Vec<String> = arg.split(',').map(str::to_string).collect();
+            wb.images_figure_draft(move |f| {
+                f.colours = names
+                    .iter()
+                    .zip(
+                        ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2"]
+                            .iter()
+                            .cycle(),
+                    )
+                    .map(|(g, c)| (g.clone(), c.to_string()))
+                    .collect();
+            })
+        }
+        "images-figure-use" => wb.images_figure_use(),
         "images-draft-compare" => wb.images_draft(|d| {
             d.engine.compare = match arg {
                 "every-pair" => sandhill_proto::CompareWith::EveryPair,
