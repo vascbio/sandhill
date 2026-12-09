@@ -1145,11 +1145,13 @@ Juanjose):
 
 | Set | What it is | Format | Licence | For |
 |---|---|---|---|---|
-| **Starost 2026** [D4] | human HeLa, A549, U87, HUVEC and MDA-MB-231 cells; phospho and total pairs, GAPDH | "raw 16-bit TIFFs", an Excel sheet for each blot with the authors' intensity, background and relative values; 45.8 GB in all, so one figure's zip | CC0 | Sandhill's numbers against the authors' |
+| **Starost 2026** [D4] | human HeLa, A549, U87, HUVEC and MDA-MB-231 cells; phospho and total pairs, GAPDH | "raw 16-bit TIFFs", an Excel sheet for each blot with the authors' intensity, background and relative values; 45.8 GB in all, so one figure's zip; **needs a hand download** (Q1048) | CC0 | Sandhill's numbers against the authors' |
 | **Kerwin 2020**, Figure 3 [D1] | human DU145; PTEN against HSP90, five experiments; chemiluminescence | a TIFF for each exposure, a marker picture, Ponceau as JPEG; the authors' quantitation sheet | CC BY 4.0 | exposures, and three published ratios |
 | **Lewis 2018** [D5], another repeat | human P493-6 B cells; c-Myc near the limit of detection; a Syngene camera | five TIFFs (5, 7 and 15 minutes), the authors' sheet | CC BY 4.0 | a faint band |
-| **Radziwon 2026** [D6] | HEK293T cells (human, by the line's name); phospho-kinases in one colour, the loading control in the other | LI-COR TIFF pairs | CC0 | two-colour LI-COR pictures; reading only |
-| **Pillai-Kastoori 2020** [D7] | LI-COR's own study: total-protein stain, housekeeping proteins and dilution series; HEK293T for one series, the rest to be confirmed zip by zip | Image Studio archives, about 5 MB | CC BY 4.0 | the linear range, **only** for zips shown to be human |
+| **Radziwon 2026** [D6] | HEK293T cells (human, by the line's name); phospho-kinases in one colour, the loading control in the other | LI-COR TIFF pairs; **needs a hand download** (Q1048) | CC0 | two-colour LI-COR pictures; reading only |
+| **Pillai-Kastoori 2020** [D7] | LI-COR's own study: total-protein stain, housekeeping proteins and dilution series; HEK293T for one series, the rest to be confirmed zip by zip | Image Studio archives, about 5 MB; **needs a hand download** (Q1048) | CC BY 4.0 | the linear range, **only** for zips shown to be human |
+| **Waschbüsch 2021** [D9] | HEK293 cells; LI-COR OdysseyClx blots, 700 and 800 channels | 8-bit grey stored as colour, saved by IrfanView with a display range applied: display copies | CC BY 4.0 | reading, and the display-copy rules |
+| **SMA fibroblasts 2026** [D10] | fibroblasts from controls and from SMA type I patients | 8-bit grey stored as colour with a transparency layer, dark bands on light; a photographed total-protein membrane | CC BY 4.0 | reading, and the display-copy rules |
 | **Hundley 2024** [D8] | human stem cells and neurons; three exposure series of eight steps, stain-free gel and blot | Bio-Rad `.scn` and `.mscn` | CC BY 4.0 | only if question 6 brings `.scn` in |
 
 Not found: a dilution series of a human lysate with open pictures and the
@@ -2149,7 +2151,11 @@ phase 1 lands (Q1059).
   daemon's request test carried through Reference genes and the report,
   3 tests of the tests and figures in R (answers worked out
   beforehand), 1 of Compare groups through the daemon in a real R
-  session, 6 app tests without a window.
+  session, 6 app tests without a window. Since 2026-12-09 the R tests
+  read packages only from a library of their own (`R_LIBS_USER` and
+  `R_LIBS_SITE` both set): on a Mac whose R keeps Juanjose's packages in
+  its own site library they skip, with a message, until a test library
+  with ggplot2, emmeans and jsonlite is given.
 
 ### The gates
 
@@ -2223,6 +2229,116 @@ off by default, `SANDHILL_QPCR_GATES`). **All pass.**
 - NormFinder (section 13 leaves it for later);
 - the raw curves as an RDES table, and calibrating between plates
   (phase 5);
-- an install kit naming emmeans: a missing package is said in the step,
-  with Open R and Python, as the image Guide does;
+- an install kit naming emmeans (added on 2026-12-09: the Statistics
+  kit, with emmeans, multcomp and mvtnorm);
 - the efficiency gate on a real file (Juanjose's CFX export).
+
+## Phase 3: built (2026-12-09)
+
+Western blot's pictures, lanes and bands, as section 20 and the approved
+drawings (`blots`, `lanes`, `bands`) say, with phase 0's changes 7 to
+11. Juanjose started it on 2026-12-09 (Q1088). Normalise, Compare groups
+and the Report come with the next phases: their rows in the step list
+stay faint, and R doesn't start for a Western blot yet.
+
+- **Proto:** `crates/proto/src/blots.rs` (the record `GuidedBlots`: the
+  pictures read, the person's answers kept apart from what was guessed,
+  the membranes and their lanes, Your samples, the bands asked for, the
+  hand fixes, the bands and the total protein measured); the kind
+  `WesternBlot` with its steps; the calls `FindBlots`, `CreateBlots`,
+  `ReadBlots`, `AddBlotPictures`, `SaveBlots`, `FindBlotLanes`,
+  `SaveBlotLanes`, `SaveBlotSamples`, `MeasureBlotBands` and
+  `ReadBlotProfile`.
+- **Daemon:** `assets/quick/blots/blots.py`, run with sandhill-imaging's
+  Python (reading, the pictures shown, lanes, bands);
+  `quick/blots/` (finding the pictures, the guesses from the names, the
+  record and its checks in plain words). It writes
+  `results/blots/pictures.tsv`, `lanes.tsv`, `sample-groups.tsv` and
+  `bands.tsv` (every digit kept), and each lane's profile for the page.
+- **App:** Western blot in Start an Analysis's "Images, blots and qPCR";
+  the four pages (`app/src/quick/guided/blots/`); the check aid's
+  `guide blots-…` commands.
+- **Checks:** unit tests of the guesses from file names, the sizes from
+  the marker and the words; 2 tests through the daemon's own requests on
+  made-up pictures, read with the test's picture Python (a figure's copy
+  set aside, a figure's copy measured only when ticked, the lanes found
+  and placed by hand, Confirm, Your samples, the bands with both
+  backgrounds and a hand fix, Straighten…, Add Pictures…); the made-up
+  gate as a test; the public gates (below); 15 app tests without a
+  window, and Start an Analysis's bench kinds test extended. The pages were also driven in a test window (a debug build
+  with its own home folder and background program) and drawn in Light
+  and Dark.
+
+### The gates
+
+The made-up pictures are written by the test itself; the public files
+were fetched into one temporary folder and deleted by its path after
+each check (`crates/daemon/tests/blot_gates.rs`; the public ones run
+when `SANDHILL_BLOT_GATES` names the folder, and
+`tests/blot_gates/fetch.py` fetches the sets that need no hand
+download). **All pass.**
+
+| Gate | Result |
+|---|---|
+| **Made-up pictures** | Every lane found (10 of 10 on each). Each band within 2% on the flat ground and 5% on the others, under the profile and around the box: flat 0.41% and 1.85%, sloped 0.57% and 2.49%, uneven 0.83% and 2.19%; each ratio within 0.7%. Lanes at a slant of 0.05 found leaning 0.040, the marker lane named, only the saturated band flagged, the others within 0.37%. Bands that lean followed lane to lane (0.38%). LI-COR's float16 with an infinity counted as 2 saturated pixels; a dark-band copy's 400 pixels at 0 counted; equal colours read as grey and the transparency layer dropped. |
+| **Reading** | 143 TIFFs of the four sets (Lewis 15, Kerwin 83, [D9] 4, [D10] 41): each opens with the size and bit depth its file states, and the saturated pixels Sandhill counts equal a plain count of pixels at the top value in every one. |
+| **Lewis's faint band** | With the trial rule (Q1046): the 0-hour c-Myc band flagged in all 8 zero-hour lanes, no 24-hour or tet-free band flagged; 8, 8, 9 and 8 lanes found, as phase 0 found. β-actin, clicked too, shows where c-Myc should be: every lane's c-Myc box sits 95 to 118 rows above it, missing band or not. |
+| **Starost, Radziwon, Pillai-Kastoori** | Wait for the hand downloads (Q1048): `starost/`, `radziwon/` and `pillai-kastoori/` beside the others join the reading gate. |
+| **Juanjose's Odyssey pictures** | Wait for his export (Q1047): `juanjose-odyssey/` beside the others joins the reading gate. |
+
+**What the gates don't show:** the trial faint rule and the way a band
+is followed were both tuned on Lewis's lanes (phase 0, and again here),
+so the pass shows the rule can mark them, not that it is right on other
+blots: Q1046 settles it once it is tried on others. Kerwin's ratios,
+Starost's numbers and the linear range need Normalise: they are the next
+phase's gates.
+
+### How it differs from the plan and the drawings
+
+- **The blot view draws the pictures Sandhill writes for looking** (at
+  most 1,600 pixels across, dark bands on light or as saved), not the
+  image view: every number comes from the imager's own pixels. A tall
+  picture is drawn squeezed down its length, as the drawings show it,
+  and the view scrolls across when the lanes need room for their names.
+- **Lanes** are found as an evenly spaced comb fitted to the picture's
+  column curve, not hill by hill, so a lane beside a saturated band or
+  a marker isn't lost. A lane with nothing in it (the drawings' two
+  empty lanes) has nothing to find: Add a Lane or How Many Lanes?
+  places it. **How Many Lanes?…** is a button under the view, beside
+  Paste the Loading Order… and Straighten…, which the drawing shows
+  alone (section 4 makes it a first choice).
+- **Under the lane's profile:** the bands are bridged over first (a line
+  from dip to dip) before the ball rolls under the profile, its radius
+  twice the tallest box; without the bridge a wide band lifted its own
+  background on uneven ground.
+- **A band is followed lane to lane** by each lane's lean against its
+  neighbour, found by matching their profiles over every band near the
+  row; so where the band is missing (the faint 0-hour c-Myc) its box
+  still sits where the band would be.
+- **The faint mark** is the trial rule (Q1046), and its warning says so.
+- **"Confirm the Lanes and Samples"** settles Your samples too, one
+  experiment counted as one sample until Your samples says otherwise.
+- **Hand fixes** drag a box's edges on the lane's profile; each is kept
+  and listed under "Fixed by hand" with Undo. A box isn't dragged on the
+  picture.
+- **Add Pictures…** links another folder's pictures (a picture already
+  there by its SHA-256 is skipped; a name already taken goes under the
+  folder's own name) and reads them all again.
+- **Straighten…** turns the pictures shown as well, so the lanes drawn
+  on them line up.
+- **The header** says "Western blot · 1 membrane, 4 pictures": the
+  drawings' "human" and "on This Mac" aren't in the record yet.
+
+### Not built in phase 3
+
+- Normalise, Compare groups, the figures and the Report (the next
+  phases);
+- section 5's other checks: two peaks where one was asked for, a band at
+  the picture's edge, a band wider than its lane, a box much wider or
+  narrower than the others;
+- a dilution series marked in Lanes, and the marker read from the
+  white-light picture;
+- several exposures: the longest one without a saturated pixel anywhere
+  in the picture is suggested, not "in a band";
+- the gates on Starost, Radziwon and Pillai-Kastoori, and on Juanjose's
+  Odyssey pictures.
