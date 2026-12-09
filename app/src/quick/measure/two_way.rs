@@ -255,6 +255,7 @@ pub fn compare_spec(
         rows: rows(grid),
         row_name: Some(t.row_name.clone()),
         column_name: Some(t.column_name.clone()),
+        xy: None,
     })
 }
 

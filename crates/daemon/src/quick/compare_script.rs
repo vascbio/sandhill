@@ -51,6 +51,9 @@ fn vector(items: &[String]) -> String {
 /// The script for `spec` (as the app keeps it, paths relative to the
 /// project), dated `date`, drawing its figure to `results/redrawn/<stem>`.
 pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
+    if let Some(xy) = &spec.xy {
+        return fit_script(spec, xy, stem, date);
+    }
     let one_row = match spec.one_row_is {
         OneRowIs::Sample => "sample",
         OneRowIs::Experiment => "experiment",
@@ -254,6 +257,130 @@ compare_groups(\n\
     )
 }
 
+/// X and Y's script (phase 3): `fit_xy()` with the request's arguments.
+fn fit_script(spec: &CompareSpec, xy: &sandhill_proto::XySpec, stem: &str, date: &str) -> String {
+    use sandhill_proto::{XyKind, XyRepeat};
+    let optional = |value: &Option<String>| value.as_deref().map_or("NULL".to_string(), r);
+    let number = |value: Option<f64>| value.map_or("NULL".to_string(), |v| format!("{v}"));
+    let series = format!(
+        "list({})",
+        xy.series
+            .iter()
+            .map(|s| format!(
+                "list(name = {}, columns = c({}), reps = {})",
+                r(&s.name),
+                s.columns
+                    .iter()
+                    .map(|c| c.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                vector(&s.reps)
+            ))
+            .collect::<Vec<_>>()
+            .join(",\n           ")
+    );
+    let kind = match xy.kind {
+        XyKind::Curve => "curve",
+        XyKind::Line => "line",
+        XyKind::Standard => "standard",
+    };
+    let repeat = match xy.repeat_is.unwrap_or(XyRepeat::Experiment) {
+        XyRepeat::Experiment => "experiment",
+        XyRepeat::Separate => "separate",
+        XyRepeat::Wells => "wells",
+    };
+    let curve = xy.model.map_or("NULL".to_string(), |m| {
+        r(serde_json::to_value(m)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default()
+            .as_str())
+    });
+    let left_out = if spec.left_out.is_empty() {
+        "NULL".to_string()
+    } else {
+        format!(
+            "list({})",
+            spec.left_out
+                .iter()
+                .map(|l| format!(
+                    "list(row = {}, group = {}, reason = {})",
+                    r(&l.row),
+                    r(&l.group),
+                    r(&l.reason)
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let o = &spec.options;
+    let colours = if o.colours.is_empty() {
+        "NULL".to_string()
+    } else {
+        format!(
+            "c({})",
+            o.colours
+                .iter()
+                .map(|(group, colour)| format!("{} = {}", r_name(group), r(colour)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let what = match xy.kind {
+        XyKind::Curve => "Fit a curve",
+        XyKind::Line => "Fit a line",
+        XyKind::Standard => "Read off a standard curve",
+    };
+    format!(
+        "# {what}, as Sandhill ran it on {date}. Change the arguments and run again;\n\
+# it writes into results/redrawn/, never over what Sandhill saved.\n\
+source(\"scripts/sandhill-stats.R\")\n\
+fit_xy(\n\
+\x20 table = {table},\n\
+\x20 kind = {kind},            # or \"curve\", \"line\", \"standard\"\n\
+\x20 x_column = {x_column}, names_column = {names_column}, header_lines = {header_lines},\n\
+\x20 series = {series},\n\
+\x20 each_repeat_is = {repeat},  # or \"experiment\", \"separate\", \"wells\"\n\
+\x20 curve = {curve},  # NULL: the curve the table suggests\n\
+\x20 bottom_fixed_at = {bottom}, top_fixed_at = {top},\n\
+\x20 fit = {fit},             # or \"one\": one curve through every value\n\
+\x20 dilution = {dilution},\n\
+\x20 x_name = {x_name}, x_unit = {x_unit}, row_word = {row_word}, rows_word = {rows_word},\n\
+\x20 values_name = {values_name}, unit = {unit},\n\
+\x20 left_out = {left_out},\n\
+\x20 # How it looks (Options… in Sandhill).\n\
+\x20 colours = {colours}, text_size = {text_size}, title = {title}, axis_name = {axis_name},\n\
+\x20 caption = {caption}, dot_size = {dot_size},\n\
+\x20 output = \"results/redrawn\",\n\
+\x20 file = {file}, width_mm = 120, height_mm = 90\n\
+)\n",
+        table = r(&spec.table),
+        x_column = xy.x_column,
+        names_column = xy
+            .names_column
+            .map_or("NULL".to_string(), |c| c.to_string()),
+        header_lines = xy.header_lines,
+        repeat = r(repeat),
+        kind = r(kind),
+        bottom = number(xy.fix_bottom),
+        top = number(xy.fix_top),
+        fit = r(xy.combine.as_deref().unwrap_or("each")),
+        dilution = number(xy.dilution),
+        x_name = optional(&xy.x_name),
+        x_unit = optional(&xy.x_unit),
+        row_word = optional(&xy.row_word),
+        rows_word = optional(&xy.rows_word),
+        values_name = optional(&spec.values_name),
+        unit = optional(&spec.unit),
+        text_size = o.text_size,
+        title = optional(&o.title),
+        axis_name = optional(&o.axis_name),
+        caption = if o.caption { "TRUE" } else { "FALSE" },
+        dot_size = r(&o.dot_size),
+        file = r(&format!("results/redrawn/{stem}-fit.pdf")),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,6 +430,7 @@ mod tests {
             rows: Vec::new(),
             row_name: None,
             column_name: None,
+            xy: None,
         };
         let script = compare_script(&spec, "psa-elisa", "2026-12-09");
         // Each argument is indented two spaces inside compare_groups().

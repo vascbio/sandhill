@@ -397,6 +397,7 @@ pub fn compare_spec(
         rows: Vec::new(),
         row_name: None,
         column_name: None,
+        xy: None,
     })
 }
 

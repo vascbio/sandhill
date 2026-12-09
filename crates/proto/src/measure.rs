@@ -444,6 +444,243 @@ pub struct CompareSpec {
     pub row_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column_name: Option<String>,
+    /// X and Y (phase 3): its presence makes the request a line, a curve
+    /// or a standard curve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xy: Option<XySpec>,
+}
+
+/// What an X and Y table is asked for (phase 3, Q1173–Q1180).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum XyKind {
+    /// Dose and response, a decay, a rise or another curve.
+    #[default]
+    Curve,
+    /// Two measures of the same rows: a line and a correlation (Q1176).
+    Line,
+    /// Standards with an X, samples without one, read off (Q1177).
+    Standard,
+}
+
+/// The curves the engine fits (`stats.R`'s `sandhill_xy$models`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CurveModel {
+    Dose4,
+    Dose3,
+    Dose5,
+    LineLog,
+    Saturating,
+    Decay,
+    Rise,
+    Line,
+    Standard4,
+    StandardLine,
+}
+
+impl CurveModel {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dose4 => "Dose and response, four numbers",
+            Self::Dose3 => "Dose and response, three numbers (slope fixed at 1)",
+            Self::Dose5 => "Dose and response, five numbers (one side steeper than the other)",
+            Self::LineLog => "A straight line on the log of the dose",
+            Self::Saturating => "Rises to a plateau (Michaelis–Menten, binding)",
+            Self::Decay => "Decay to a plateau",
+            Self::Rise => "Rise to a plateau",
+            Self::Line => "A straight line",
+            Self::Standard4 => "Standard curve, four numbers",
+            Self::StandardLine => "Standard curve, a straight line",
+        }
+    }
+
+    /// Dose and response: an IC50, ends that may not be reached.
+    pub fn is_dose(self) -> bool {
+        matches!(self, Self::Dose4 | Self::Dose3 | Self::Dose5)
+    }
+}
+
+/// What each repeat (a column under a series) is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum XyRepeat {
+    /// One experiment, with every series in it: fitted each, compared
+    /// inside each experiment.
+    Experiment,
+    /// A separate experiment each time, nothing shared.
+    Separate,
+    /// Wells of one experiment: averaged at each X, one curve.
+    Wells,
+}
+
+/// One series (a cell line, a drug) and its repeats' columns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct XySeries {
+    pub name: String,
+    /// The columns, counted from 0 in the file.
+    pub columns: Vec<usize>,
+    pub reps: Vec<String>,
+}
+
+/// An X and Y request: which column is X, the series, the curve and its
+/// choices (Change…), as `stats.R` reads them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct XySpec {
+    pub kind: XyKind,
+    /// 2 when the series' names sit over their repeats' (as two things
+    /// varied writes them).
+    #[serde(default = "one_line")]
+    pub header_lines: u8,
+    pub x_column: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names_column: Option<usize>,
+    pub series: Vec<XySeries>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat_is: Option<XyRepeat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<CurveModel>,
+    /// Ends fixed in Change… (Q1174); none: fitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix_bottom: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix_top: Option<f64>,
+    /// `each` (each experiment, then put together) or `one` (one curve
+    /// through every value).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combine: Option<String>,
+    /// `ic50` (the default) or `none`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compare: Option<String>,
+    /// A standard curve's samples' dilution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dilution: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_unit: Option<String>,
+    /// What a row is, for the words ("person", "people").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_word: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows_word: Option<String>,
+}
+
+fn one_line() -> u8 {
+    1
+}
+
+/// A fitted number, put together across the experiments (`xy.params`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct XyParam {
+    #[serde(default)]
+    pub series: String,
+    /// `ic50`, `top`, `bottom`, `slope`, `asym`, `intercept`,
+    /// `half_life`, `half`.
+    pub parameter: String,
+    pub estimate: Option<f64>,
+    #[serde(default)]
+    pub low: Option<f64>,
+    #[serde(default)]
+    pub high: Option<f64>,
+    #[serde(default)]
+    pub fixed: bool,
+    /// Each experiment's own value, as said ("2.3, 2.9, 1.9").
+    #[serde(default)]
+    pub each: String,
+}
+
+/// A curve compared with the first (`xy.comparisons`, Q1175).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct XyComparison {
+    pub parameter: String,
+    pub series: String,
+    pub against: String,
+    pub ratio: Option<f64>,
+    #[serde(default)]
+    pub low: Option<f64>,
+    #[serde(default)]
+    pub high: Option<f64>,
+    #[serde(default)]
+    pub p: Option<f64>,
+    #[serde(default)]
+    pub p_adjusted: Option<f64>,
+    #[serde(default)]
+    pub paired: bool,
+    #[serde(default)]
+    pub n: Option<u32>,
+}
+
+/// A line and a correlation (`xy.line`, Q1176).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct XyLine {
+    pub n: Option<u32>,
+    pub slope: Option<f64>,
+    pub slope_low: Option<f64>,
+    pub slope_high: Option<f64>,
+    pub intercept: Option<f64>,
+    pub intercept_low: Option<f64>,
+    pub intercept_high: Option<f64>,
+    pub r_squared: Option<f64>,
+    pub r: Option<f64>,
+    pub r_low: Option<f64>,
+    pub r_high: Option<f64>,
+    pub p: Option<f64>,
+    pub spearman: Option<f64>,
+    pub spearman_p: Option<f64>,
+    pub loo_low: Option<f64>,
+    pub loo_high: Option<f64>,
+}
+
+/// A sample read off a standard curve (`xy.unknowns`, Q1178).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct XyUnknown {
+    pub row: String,
+    pub mean: Option<f64>,
+    #[serde(default)]
+    pub cv: Option<f64>,
+    /// `inside`, `below` or `above`.
+    pub status: String,
+    #[serde(default)]
+    pub plate: Option<f64>,
+    #[serde(default)]
+    pub sample: Option<f64>,
+}
+
+/// A standard read back from its curve (`xy.standards`, Q1179).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct XyStandard {
+    pub row: String,
+    pub x: Option<f64>,
+    #[serde(default)]
+    pub mean: Option<f64>,
+    #[serde(default)]
+    pub read: Option<f64>,
+    #[serde(default)]
+    pub percent: Option<f64>,
+}
+
+/// What `stats.R` found on an X and Y table (`facts.xy`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct XyResult {
+    pub kind: String,
+    pub model: Option<CurveModel>,
+    /// A standard curve: the line the standards suggested, and why.
+    pub suggested: Option<CurveModel>,
+    pub why: Option<String>,
+    pub params: Vec<XyParam>,
+    pub comparisons: Vec<XyComparison>,
+    pub line: Option<XyLine>,
+    pub unknowns: Vec<XyUnknown>,
+    pub standards: Vec<XyStandard>,
+    /// The series whose end the doses do not reach (Q1174).
+    pub guesses: Vec<String>,
+    pub n: Option<u32>,
+    pub dilution: Option<f64>,
+    pub lowest: Option<f64>,
+    pub highest: Option<f64>,
 }
 
 /// One line of a two-way ANOVA (`facts.anova`): `interplay`, `columns`,
@@ -548,6 +785,9 @@ pub struct GroupResult {
     /// Two things varied: the two-way ANOVA's lines.
     #[serde(default)]
     pub anova: Vec<AnovaTerm>,
+    /// X and Y (phase 3): the line, the curves or the standard curve.
+    #[serde(default)]
+    pub xy: Option<XyResult>,
 }
 
 /// The rows a matched table leaves out of the test (Q1102), as `stats.R`

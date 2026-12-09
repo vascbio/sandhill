@@ -65,6 +65,7 @@ fn spec(table: &str) -> CompareSpec {
         rows: Vec::new(),
         row_name: None,
         column_name: None,
+        xy: None,
     }
 }
 

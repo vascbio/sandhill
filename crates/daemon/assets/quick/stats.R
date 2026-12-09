@@ -2040,7 +2040,7 @@ sandhill_xy <- local({
     curves <- lapply(names(per), function(nm) per[[nm]]$curve)
     names(curves) <- names(per)
     out$xy <- list(kind = "curve", model = model, params = params, comparisons = cmp, curves = curves,
-                   guesses = guesses, n = n_each)
+                   guesses = I(guesses), n = n_each)
     out$methods <- paste0(y_name, " was measured at ", length(unique(u$x)), " values of ", x_name, " in ",
       if (identical(xy$repeat_is, "wells")) "wells of one experiment, averaged at each value" else sprintf("%d independent experiments", n_each),
       if (length(per) > 1L) sprintf(", for each of %s", paste(names(per), collapse = " and ")) else "", ". ",
@@ -2179,6 +2179,29 @@ compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_
                            text_size = text_size, axis = axis, axis_name = axis_name, title = title, caption = caption, join = join,
                            dot_size = dot_size, line_at = line_at, significant_only = marks_below_0.05_only,
                            axis_from = axis_from, axis_to = axis_to, order = order, names = names))
+  if (!is.null(file)) s$figure <- list(file = file, format = tolower(tools::file_ext(file)), width = width_mm / 25.4,
+                                       height = height_mm / 25.4, dpi = dpi)
+  result <- sandhill_compare$run(s)
+  if (!result$can_test) message(result$why) else message(result$sentence)
+  invisible(result)
+}
+
+# For scripts: an X and Y table's line, curve or standard curve with named
+# arguments, as Script and Methods… writes them (phase 3). It writes into
+# results/redrawn/ unless told otherwise, never over what Sandhill saved.
+fit_xy <- function(table, kind = "curve", x_column = 0, names_column = NULL, header_lines = 1, series = NULL,
+                   each_repeat_is = "experiment", curve = NULL, bottom_fixed_at = NULL, top_fixed_at = NULL, fit = "each",
+                   compare = "ic50", dilution = NULL, x_name = NULL, x_unit = NULL, row_word = NULL, rows_word = NULL,
+                   values_name = NULL, unit = NULL, left_out = NULL, colours = NULL, text_size = 13, title = NULL,
+                   axis_name = NULL, caption = TRUE, dot_size = "medium", output = "results/redrawn", file = NULL,
+                   width_mm = 120, height_mm = 90, dpi = 600) {
+  s <- list(table = table, values_name = values_name, unit = unit, left_out = left_out, output = output,
+            xy = list(kind = kind, x_column = x_column, names_column = names_column, header_lines = header_lines, series = series,
+                      repeat_is = each_repeat_is, model = curve, fix_bottom = bottom_fixed_at, fix_top = top_fixed_at,
+                      combine = fit, compare = compare, dilution = dilution, x_name = x_name, x_unit = x_unit,
+                      row_word = row_word, rows_word = rows_word),
+            options = list(colours = colours, text_size = text_size, title = title, axis_name = axis_name, caption = caption,
+                           dot_size = dot_size))
   if (!is.null(file)) s$figure <- list(file = file, format = tolower(tools::file_ext(file)), width = width_mm / 25.4,
                                        height = height_mm / 25.4, dpi = dpi)
   result <- sandhill_compare$run(s)

@@ -218,6 +218,7 @@ fn two_way_spec(table: &str) -> CompareSpec {
         rows: vec!["LNCaP".into(), "PC-3".into()],
         row_name: Some("Cell line".into()),
         column_name: Some("Treatment".into()),
+        xy: None,
     }
 }
 

@@ -2409,6 +2409,7 @@ mod tests {
             rows: Vec::new(),
             row_name: None,
             column_name: None,
+            xy: None,
         };
         let first = QuickRequest::CompareGroups {
             spec: Box::new(spec.clone()),

@@ -163,7 +163,7 @@ c1 <- r$xy$comparisons[1L, ]
 stopifnot(c1$series == "DU145", c1$against == "PC-3", isTRUE(c1$paired), abs(log10(c1$ratio) - unname(tt$estimate)) < 1e-6,
           abs(c1$p - tt$p.value) < 1e-9, abs(log10(c1$low) - tt$conf.int[1L]) < 1e-6)
 # DU145 does not reach its bottom by 300 nM: a guess, said, never fixed.
-stopifnot(identical(r$xy$guesses, "DU145"), any(grepl("DU145 is still falling at 300 nM, your highest dose: its bottom is a guess",
+stopifnot(identical(as.character(r$xy$guesses), "DU145"), any(grepl("DU145 is still falling at 300 nM, your highest dose: its bottom is a guess",
           r$checks$text, fixed = TRUE)), any(grepl("PC-3's curve is flat at both ends", r$checks$text, fixed = TRUE)))
 stopifnot(startsWith(r$sentence, "DU145 needs"), grepl("is a guess: see the warning", r$sentence, fixed = TRUE))
 # Fixed at 0 when asked: the bottom is no longer a guess.
@@ -264,4 +264,179 @@ rl <- sandhill_compare$run(list(table = "bca.tsv", values_name = "Absorbance at 
 stopifnot(rl$xy$model == "standard_line", abs(rl$xy$unknowns$plate - 830) < 15)
 "#;
     r_code(&rscript, dir.path(), code);
+}
+
+/// Two curves through the request the app sends, then the same through
+/// the script Script and Methods… writes, run outside Sandhill: the same
+/// parameters and comparisons.
+#[test]
+fn curves_run_as_a_request_and_as_their_script() {
+    use sandhill_proto::{
+        CompareAs, CompareFigure, CompareSpec, CompareWith, CurveModel, GroupFigureOptions,
+        GroupResult, OneRowIs, QuickRequest, XyKind, XyRepeat, XySeries, XySpec,
+    };
+    use serde_json::Value;
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let folder = dir.path();
+    std::fs::create_dir_all(folder.join("tables")).unwrap();
+    std::fs::write(
+        folder.join("tables/docetaxel.tsv"),
+        "\tPC-3\t\t\tDU145\t\t\n\
+         Docetaxel (nM)\tExp 1\tExp 2\tExp 3\tExp 1\tExp 2\tExp 3\n\
+         0.1\t97.5\t102.0\t93.6\t100.4\t98.6\t97.2\n\
+         0.3\t95.6\t96.6\t90.1\t99.9\t98.7\t99.7\n\
+         1\t78.8\t86.0\t80.8\t94.3\t99.1\t98.3\n\
+         3\t53.5\t62.9\t58.7\t95.9\t93.6\t87.9\n\
+         10\t28.2\t30.9\t35.3\t78.9\t80.5\t80.7\n\
+         30\t21.3\t26.2\t23.0\t60.7\t60.6\t65.6\n\
+         100\t22.3\t20.9\t20.8\t32.5\t38.3\t32.2\n\
+         300\t19.5\t19.9\t16.4\t18.7\t27.7\t22.1\n",
+    )
+    .unwrap();
+    let reps = || vec!["Exp 1".to_string(), "Exp 2".into(), "Exp 3".into()];
+    let spec = CompareSpec {
+        table: "tables/docetaxel.tsv".into(),
+        groups: Vec::new(),
+        row_names: false,
+        one_row_is: OneRowIs::Sample,
+        compare: CompareWith::Control,
+        control: None,
+        pairs: Vec::new(),
+        correction: None,
+        compare_as: CompareAs::Differences,
+        test: None,
+        left_out: Vec::new(),
+        values_name: Some("Viability".into()),
+        unit: Some("% of untreated".into()),
+        options: GroupFigureOptions::default(),
+        output: Some("results/stats/docetaxel".into()),
+        figure: Some(CompareFigure {
+            file: "results/figures/docetaxel-fit.png".into(),
+            format: "png".into(),
+            width: 6.0,
+            height: 4.5,
+            dpi: 100,
+            label: String::new(),
+            relative: String::new(),
+        }),
+        sandhill: Some("0.1.0".into()),
+        measures: Vec::new(),
+        group_column: None,
+        block_column: None,
+        repeat_is: None,
+        inside: None,
+        rows: Vec::new(),
+        row_name: None,
+        column_name: None,
+        xy: Some(XySpec {
+            kind: XyKind::Curve,
+            header_lines: 2,
+            x_column: 0,
+            names_column: None,
+            series: vec![
+                XySeries {
+                    name: "PC-3".into(),
+                    columns: vec![1, 2, 3],
+                    reps: reps(),
+                },
+                XySeries {
+                    name: "DU145".into(),
+                    columns: vec![4, 5, 6],
+                    reps: reps(),
+                },
+            ],
+            repeat_is: Some(XyRepeat::Experiment),
+            model: Some(CurveModel::Dose4),
+            x_name: Some("Docetaxel".into()),
+            x_unit: Some("nM".into()),
+            ..Default::default()
+        }),
+    };
+    std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
+    let request = QuickRequest::CompareGroups {
+        spec: Box::new(spec.clone()),
+        live: false,
+        record: false,
+    };
+    let resolved =
+        serde_json::to_value(sandhill_daemon::quick::run::resolve(folder, &request).unwrap())
+            .unwrap();
+    std::fs::write(
+        folder.join("requests.json"),
+        serde_json::to_string(&vec![resolved]).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("test.R"),
+        r#"source("quick.R")
+requests <- jsonlite::fromJSON("requests.json", simplifyVector = FALSE)
+out <- lapply(requests, function(r) tryCatch(sandhill_quick(r), error = function(e) list(error = conditionMessage(e))))
+writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", na = "null", digits = NA)), "replies.json")
+"#,
+    )
+    .unwrap();
+    let out = Command::new(&rscript)
+        .args(["--vanilla", "test.R"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let replies: Vec<Value> =
+        serde_json::from_slice(&std::fs::read(folder.join("replies.json")).unwrap()).unwrap();
+    let r: GroupResult = serde_json::from_value(replies[0]["facts"].clone())
+        .unwrap_or_else(|e| panic!("{e}: {:?}", replies[0]));
+    let xy = r.xy.expect("an X and Y result");
+    assert_eq!(xy.model, Some(CurveModel::Dose4));
+    assert_eq!(xy.guesses, vec!["DU145".to_string()]);
+    assert_eq!(xy.comparisons.len(), 1);
+    let c = &xy.comparisons[0];
+    assert!(
+        c.paired && c.series == "DU145" && c.against == "PC-3",
+        "{c:?}"
+    );
+    assert!(c.ratio.unwrap() > 5.0 && c.p.unwrap() < 0.05, "{c:?}");
+    assert_eq!(xy.params.len(), 8);
+    assert!(
+        r.test.starts_with("Dose and response, four numbers"),
+        "{}",
+        r.test
+    );
+    assert!(
+        folder.join("results/figures/docetaxel-fit.png").is_file(),
+        "no figure"
+    );
+    let tsv =
+        std::fs::read_to_string(folder.join("results/stats/docetaxel/parameters.tsv")).unwrap();
+
+    // The script outside Sandhill: the same numbers.
+    std::fs::create_dir_all(folder.join("scripts")).unwrap();
+    std::fs::write(
+        folder.join("scripts/sandhill-stats.R"),
+        sandhill_daemon::quick::compare_script::STATS_R,
+    )
+    .unwrap();
+    let script =
+        sandhill_daemon::quick::compare_script::compare_script(&spec, "docetaxel", "2026-12-09");
+    assert!(script.contains("fit_xy("), "{script}");
+    std::fs::write(folder.join("scripts/docetaxel.R"), script).unwrap();
+    let out = Command::new(&rscript)
+        .args(["--vanilla", "scripts/docetaxel.R"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("results/redrawn/parameters.tsv")).unwrap(),
+        tsv,
+        "the script's numbers differ from Sandhill's"
+    );
 }
