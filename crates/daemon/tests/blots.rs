@@ -532,6 +532,31 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
         step.sentence.as_deref(),
         Some("Normalised to total protein. 1 warning says why not GAPDH.")
     );
+    // Normalise's figures, as R saves them on the step: Continue keeps
+    // them among the step's outputs, so the Guide's next save of the
+    // whole record is taken (the window found it refused once).
+    let figure = "results/figures/normalise-loading.png";
+    fs::create_dir_all(Path::new(&project).join("results/figures")).unwrap();
+    fs::write(Path::new(&project).join(figure), b"\x89PNG\r\n\x1a\n").unwrap();
+    let mut analysis = read(&client, &project).await;
+    let step = analysis
+        .steps
+        .iter_mut()
+        .find(|s| s.id == GuidedStepId::Normalise)
+        .unwrap();
+    step.set_figures(vec![GuidedFigure {
+        file: figure.into(),
+        label: "The loading control in each lane".into(),
+        plot: Some(QuickPlot::BlotLoading),
+        table: None,
+    }]);
+    client
+        .call::<serde_json::Value>(Call::GuidedSave {
+            project: project.clone(),
+            analysis: Box::new(analysis),
+        })
+        .await
+        .unwrap();
     // GAPDH chosen: its own saturated lane is said plainly, and lane 7
     // reads high; Continue settles the step with its warning.
     let blots: GuidedBlots = client
@@ -556,6 +581,29 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
         status(&analysis, GuidedStepId::Normalise),
         GuidedStatus::Warning
     );
+    let normalise = analysis
+        .steps
+        .iter()
+        .find(|s| s.id == GuidedStepId::Normalise)
+        .unwrap();
+    assert!(
+        normalise.outputs.iter().any(|o| o == figure),
+        "{normalise:?}"
+    );
+    assert!(normalise.outputs.iter().any(|o| o == BLOTS_SAMPLES));
+    // A save of the whole record from an older copy keeps the device's
+    // Western blot record, as RT-qPCR's.
+    let mut stale = analysis.clone();
+    stale.blots.as_mut().unwrap().normalise = None;
+    client
+        .call::<serde_json::Value>(Call::GuidedSave {
+            project: project.clone(),
+            analysis: Box::new(stale),
+        })
+        .await
+        .unwrap();
+    let kept = read(&client, &project).await;
+    assert!(kept.blots.as_ref().unwrap().normalise.is_some());
 
     // The blot for a figure: PSA, then GAPDH, then total protein, cut from
     // the imager's own pictures, each with one linear range; and the

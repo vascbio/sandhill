@@ -946,8 +946,10 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
             design: stored.design,
             reads: stored.reads,
             imaging: stored.imaging,
-            // RT-qPCR's record changes only through its own calls.
+            // RT-qPCR's and Western blot's records change only through
+            // their own calls.
             qpcr: stored.qpcr,
+            blots: stored.blots,
             geo_symbol_package: stored.geo_symbol_package,
             report_file: stored.report_file,
             report_sha256: stored.report_sha256,

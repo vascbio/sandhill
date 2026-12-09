@@ -102,6 +102,16 @@ impl Workbench {
 
     /// Reads the record again, then opens `then`.
     pub(crate) fn blots_reload(&self, then: Option<GuidedStepId>) {
+        self.blots_reload_after(then, None::<fn(&Workbench)>);
+    }
+
+    /// Reads the record again, opens `then`, and runs `after` once the
+    /// record read is the window's, so a next change sends its revision.
+    pub(crate) fn blots_reload_after(
+        &self,
+        then: Option<GuidedStepId>,
+        after: Option<impl FnOnce(&Workbench) + 'static>,
+    ) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -121,6 +131,9 @@ impl Workbench {
                     wb.blots_take(&analysis);
                     if let Some(next) = then {
                         wb.update_quick(|q| q.step_open = Some(next));
+                    }
+                    if let Some(after) = after {
+                        after(&wb);
                     }
                 }
                 Err(err) => wb.blots_update(|g| g.error = Some(format!("{err:#}"))),
@@ -167,12 +180,7 @@ impl Workbench {
             }
             wb.blots_update(|g| g.sending = false);
             match sent {
-                Ok(_) => {
-                    wb.blots_reload(then);
-                    if let Some(after) = after {
-                        after(&wb);
-                    }
-                }
+                Ok(_) => wb.blots_reload_after(then, after),
                 Err(err) => {
                     super::live().set(None);
                     wb.blots_update(|g| g.error = Some(format!("{err:#}")));

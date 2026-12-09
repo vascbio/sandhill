@@ -395,8 +395,7 @@ impl Workbench {
                         outdate_after(analysis, GuidedStepId::CompareGroups);
                     })
                     .await;
-                    wb.blots_reload(None);
-                    wb.blots_make_figure(None);
+                    wb.blots_reload_after(None, Some(|wb: &Workbench| wb.blots_make_figure(None)));
                 },
             );
         });

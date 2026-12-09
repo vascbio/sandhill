@@ -66,6 +66,9 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
         return None;
     }
     let d = Do(Some(s.wb.clone()));
+    // Normalise shows its figures before its Continue: read them as soon
+    // as they are saved.
+    s.wb.sync_guide_figures(step);
     // A step's saved figures, each with Options… (figure-options-plan).
     let figures = crate::quick::guided::view::step_figures(s, step, false);
     let cells: Vec<View> = step
@@ -84,9 +87,18 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
     })
 }
 
-/// The open step's footer; the Report's is the Guide's own.
+/// The open step's footer; the Report's is the Guide's own, and so is
+/// Normalise's and Compare groups' while R runs or says what went wrong
+/// (the spinner, the time and Stop, or the error).
 pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
     if step.id == GuidedStepId::Report {
+        return None;
+    }
+    if matches!(
+        step.id,
+        GuidedStepId::Normalise | GuidedStepId::CompareGroups
+    ) && (s.q.busy.is_some() || s.q.error.is_some())
+    {
         return None;
     }
     let d = Do(Some(s.wb.clone()));

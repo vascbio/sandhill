@@ -200,16 +200,16 @@ pub fn normalise_body(page: &Page, d: &Do, step: &GuidedStep, figures: Option<Vi
     };
     let mut header = table_row(true, false);
     if several {
-        header = header.child(cell(Some(80.0), bold("Membrane")));
+        header = header.child(cell(Some(70.0), bold("Membrane")));
     }
     header = header
-        .child(cell(Some(50.0), bold("Lane").text_right()))
-        .child(cell(Some(110.0), bold("Sample")))
-        .child(cell(Some(110.0), bold("Group")))
-        .child(cell(Some(80.0), bold(protein.clone()).text_right()));
+        .child(cell(Some(44.0), bold("Lane").text_right()))
+        .child(cell(Some(96.0), bold("Sample")))
+        .child(cell(Some(96.0), bold("Group")))
+        .child(cell(Some(70.0), bold(protein.clone()).text_right()));
     if n.divide != BlotDivide::Nothing || own_total {
         header = header.child(cell(
-            Some(110.0),
+            Some(96.0),
             bold(if own_total {
                 divided_by.clone()
             } else {
@@ -221,7 +221,7 @@ pub fn normalise_body(page: &Page, d: &Do, step: &GuidedStep, figures: Option<Vi
     header = header.child(cell(None, bold(ratio_head).text_right()));
     if n.show == BlotShow::FoldOfReference {
         header = header.child(cell(
-            Some(110.0),
+            Some(96.0),
             bold(format!("Fold of {reference}")).text_right(),
         ));
     }
@@ -229,16 +229,16 @@ pub fn normalise_body(page: &Page, d: &Do, step: &GuidedStep, figures: Option<Vi
     for (i, r) in rows.iter().enumerate() {
         let mut line_row = table_row(false, i % 2 == 1).test_id(&format!("blots-normalised-{i}"));
         if several {
-            line_row = line_row.child(cell(Some(80.0), cell_text(r.membrane.to_string())));
+            line_row = line_row.child(cell(Some(70.0), cell_text(r.membrane.to_string())));
         }
         line_row = line_row
             .child(cell(
-                Some(50.0),
+                Some(44.0),
                 cell_text((r.lane + 1).to_string()).text_right(),
             ))
-            .child(cell(Some(110.0), cell_text(r.sample.clone())))
+            .child(cell(Some(96.0), cell_text(r.sample.clone())))
             .child(cell(
-                Some(110.0),
+                Some(96.0),
                 row()
                     .gap(px(look::GAP_4))
                     .items_center()
@@ -246,12 +246,12 @@ pub fn normalise_body(page: &Page, d: &Do, step: &GuidedStep, figures: Option<Vi
                     .child(cell_text(r.group.clone())),
             ))
             .child(cell(
-                Some(80.0),
+                Some(70.0),
                 cell_text(super::in_thousands(r.volume)).text_right(),
             ));
         if n.divide != BlotDivide::Nothing || own_total {
             line_row = line_row.child(cell(
-                Some(110.0),
+                Some(96.0),
                 cell_text(r.loading.map_or_else(|| "–".into(), super::in_thousands)).text_right(),
             ));
         }
@@ -271,25 +271,24 @@ pub fn normalise_body(page: &Page, d: &Do, step: &GuidedStep, figures: Option<Vi
         ));
         if n.show == BlotShow::FoldOfReference {
             line_row = line_row.child(cell(
-                Some(110.0),
+                Some(96.0),
                 cell_text(r.fold.map_or_else(|| "–".into(), |f| format!("{f:.2}"))).text_right(),
             ));
         }
         table = table.child(line_row);
     }
-    let columns = if several { 80.0 } else { 0.0 }
-        + 50.0
-        + 110.0
-        + 110.0
-        + 80.0
+    let columns = if several { 70.0 } else { 0.0 }
+        + 44.0
+        + 96.0 * 2.0
+        + 70.0
         + if n.divide != BlotDivide::Nothing || own_total {
-            110.0
+            96.0
         } else {
             0.0
         }
-        + 220.0
+        + 170.0
         + if n.show == BlotShow::FoldOfReference {
-            110.0
+            96.0
         } else {
             0.0
         };

@@ -13,6 +13,8 @@ sandhill_blots <- function(env) local({
     levels
   }
   numbers <- function(x) suppressWarnings(as.numeric(x))
+  # 209,377: plain numbers with commas, never 2e+05.
+  commas <- function(x) ifelse(is.finite(x), formatC(x, format = "f", digits = 0, big.mark = ","), "")
   yes <- function(x) tolower(as.character(x)) %in% c("true", "1")
   titled <- function(p, s) {
     title <- figure_text(s, "title")
@@ -105,6 +107,8 @@ sandhill_blots <- function(env) local({
                           shape = 21, size = 3, stroke = 1, fill = NA) +
       ggplot2::scale_fill_manual(values = colours, name = NULL) +
       ggplot2::scale_colour_manual(values = colours, guide = "none") +
+      ggplot2::scale_x_continuous(labels = commas) +
+      ggplot2::scale_y_continuous(labels = commas) +
       ggplot2::labs(x = "Total protein in the lane (thousands)", y = paste0(what, " band (thousands)"))
     flat <- tab[tab$flattened | tab$open, , drop = FALSE]
     if (nrow(flat)) {

@@ -510,6 +510,14 @@ fn compute(
             no_value.push(format!("{} in {}", m.name, lanes_words(&lanes)));
         }
     }
+    // In the proteins' order, then each membrane's lanes as on the gel.
+    rows.sort_by_key(|r| {
+        (
+            proteins.iter().position(|p| *p == r.protein),
+            r.membrane,
+            r.lane,
+        )
+    });
     // Folds of the reference group's samples on the same membrane.
     for protein in &proteins {
         let membranes: BTreeSet<u32> = rows
@@ -1117,7 +1125,10 @@ fn methods(blots: &GuidedBlots, n: &BlotNormalise) -> String {
                 .pictures
                 .iter()
                 .filter(|p| p.role == BlotRole::LoadingTotal && measured(blots, p))
-                .map(picture_name)
+                .map(|p| {
+                    let file = p.file.strip_prefix("data/").unwrap_or(&p.file);
+                    format!("the stain in {file}")
+                })
                 .collect();
             format!(
                 "Each band's volume was divided by its own lane's total protein ({}, the whole lane above the ground between the lanes).",
@@ -1195,11 +1206,12 @@ pub(crate) fn save_normalise(
     step.checks = checks.clone();
     step.sentence = Some(words);
     step.methods = Some(method);
-    step.outputs = vec![
-        BLOTS_NORMALISED.into(),
-        BLOTS_LOADING.into(),
-        BLOTS_SAMPLES.into(),
-    ];
+    // The tables, beside the figures R drew for the step.
+    for file in [BLOTS_NORMALISED, BLOTS_LOADING, BLOTS_SAMPLES] {
+        if !step.outputs.iter().any(|o| o == file) {
+            step.outputs.push(file.into());
+        }
+    }
     if confirm {
         step.status = if checks.iter().any(|c| c.outcome == GuidedOutcome::Warning) {
             GuidedStatus::Warning

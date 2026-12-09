@@ -1329,8 +1329,11 @@ pub(crate) fn figure_target(
             };
             ("normalise", Some(info))
         }
-        (Step::CompareGroups, QuickRequest::Plot { plot, .. }) => {
+        (Step::CompareGroups, QuickRequest::Plot { plot, settings, .. }) => {
+            // A Western blot's figure (its settings carry the blot's measure).
+            let blot = settings.qpcr.as_ref().is_some_and(|q| q.measure.is_some());
             let info = match plot {
+                Plot::QpcrByGroup if blot => ("by-group", "Each protein, by group"),
                 Plot::QpcrByGroup => ("by-group", "Each target, by group"),
                 Plot::QpcrFoldChanges => ("fold-changes", "Every fold change with its interval"),
                 _ => return Ok(None),
