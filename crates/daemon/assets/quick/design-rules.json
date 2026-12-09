@@ -1,10 +1,12 @@
 {
-  "about": "Experiment design's rules for Bulk RNA-seq and Bulk ATAC-seq (docs/design/done/experiment-design-plan.md, sections 3 and 4). Each setting and rule belongs to one kind, bulk-rnaseq or bulk-atacseq; kinds gives the order of each kind's summary line and rail line (settings in one list are joined with a comma). For each setting of the plan's kind, in order, the first rule whose answers match is the suggestion; a rule with show false shows nothing. A rule's when is a list of alternatives: any one matches when each of its answers is one of those listed. A reads rule's reads_from is its lower bound, which Read quality compares with the median reads. A layout rule's paired (true: paired-end asked for, false: single-end) and length_from (the shortest read suggested) are what Your reads compares with the reads that came. Every number that is Sandhill's reading of the sources rather than a number a source states is marked rule_of_thumb. Updating a rule changes this file, its checked date and a test; nothing else.",
+  "about": "Experiment design's rules for Bulk RNA-seq and Bulk ATAC-seq (docs/design/done/experiment-design-plan.md, sections 3 and 4), and for Western blot and RT-qPCR (docs/design/western-qpcr-plan.md, phase 5). Each setting and rule belongs to one kind, bulk-rnaseq, bulk-atacseq, western-blot or rtqpcr; a kind with its own checked date was checked on that day, the rest on the file's; kinds gives the order of each kind's summary line and rail line (settings in one list are joined with a comma). For each setting of the plan's kind, in order, the first rule whose answers match is the suggestion; a rule with show false shows nothing. A rule's when is a list of alternatives: any one matches when each of its answers is one of those listed. A reads rule's reads_from is its lower bound, which Read quality compares with the median reads. A layout rule's paired (true: paired-end asked for, false: single-end) and length_from (the shortest read suggested) are what Your reads compares with the reads that came. Every number that is Sandhill's reading of the sources rather than a number a source states is marked rule_of_thumb. Updating a rule changes this file, its checked date and a test; nothing else.",
   "version": 1,
   "checked": "2026-12-06",
   "kinds": [
     {"kind": "bulk-rnaseq", "summary": [["library"], ["reads"], ["layout"], ["samples", "pairs"]], "rail": [["library"], ["layout"], ["reads"], ["samples"]]},
-    {"kind": "bulk-atacseq", "summary": [["cells", "nuclei"], ["reads"], ["layout"], ["replicates"]], "rail": [["cells", "nuclei"], ["reads"], ["layout"], ["replicates"]]}
+    {"kind": "bulk-atacseq", "summary": [["cells", "nuclei"], ["reads"], ["layout"], ["replicates"]], "rail": [["cells", "nuclei"], ["reads"], ["layout"], ["replicates"]]},
+    {"kind": "western-blot", "checked": "2026-12-09", "summary": [["loading-control"], ["series"], ["load"], ["experiments"], ["picture"]], "rail": [["loading-control"], ["series"], ["experiments"]]},
+    {"kind": "rtqpcr", "checked": "2026-12-09", "summary": [["wells"], ["blanks"], ["plates", "efficiency"]], "rail": [["wells"], ["plates"]]}
   ],
   "sources": [
     {
@@ -230,6 +232,182 @@
       "url": "https://nf-co.re/atacseq/2.1.2/docs/output/",
       "quote": "Certain cell types and tissues yield an enormous fraction (typically 20–80%) of unusable sequences of mitochondrial origin.",
       "checked": "2026-12-07"
+    },
+    {
+      "id": "B1",
+      "short": "JBC",
+      "citation": "American Society for Biochemistry and Molecular Biology, Collecting and presenting data (the Journal of Biological Chemistry's rules).",
+      "url": "https://www.asbmb.org/journals/author-resources/collecting-and-presenting-data",
+      "quote": "Normalize signal intensity to total protein loading (assessed by staining membranes for total protein) whenever possible",
+      "checked": "2026-12-08"
+    },
+    {
+      "id": "B2",
+      "short": "JBC",
+      "citation": "American Society for Biochemistry and Molecular Biology, Collecting and presenting data (the Journal of Biological Chemistry's rules).",
+      "url": "https://www.asbmb.org/journals/author-resources/collecting-and-presenting-data",
+      "quote": "Antibodies that recognize post-translationally modified proteins should be normalized to total levels of the target protein",
+      "checked": "2026-12-08"
+    },
+    {
+      "id": "B3",
+      "short": "JBC",
+      "citation": "American Society for Biochemistry and Molecular Biology, Collecting and presenting data (the Journal of Biological Chemistry's rules).",
+      "url": "https://www.asbmb.org/journals/author-resources/collecting-and-presenting-data",
+      "quote": "catalog, lot and RRID numbers where appropriate",
+      "checked": "2026-12-08"
+    },
+    {
+      "id": "B4",
+      "short": "JBC",
+      "citation": "American Society for Biochemistry and Molecular Biology, Collecting and presenting data (the Journal of Biological Chemistry's rules).",
+      "url": "https://www.asbmb.org/journals/author-resources/collecting-and-presenting-data",
+      "quote": "A loss of tonal range is a loss of data",
+      "checked": "2026-12-08"
+    },
+    {
+      "id": "B5",
+      "short": "Nature",
+      "citation": "Nature Portfolio, editorial policies: image integrity.",
+      "url": "https://www.nature.com/nature-portfolio/editorial-policies/image-integrity",
+      "quote": "Loading controls (e.g. GAPDH, actin) must be run on the same blot",
+      "checked": "2026-12-08"
+    },
+    {
+      "id": "B6",
+      "short": "Nature",
+      "citation": "Nature Portfolio, editorial policies: image integrity.",
+      "url": "https://www.nature.com/nature-portfolio/editorial-policies/image-integrity",
+      "quote": "Quantitative comparisons between samples on different gels/blots are strongly discouraged",
+      "checked": "2026-12-08"
+    },
+    {
+      "id": "B7",
+      "short": "Butler et al. 2019",
+      "citation": "Butler and others 2019, BioMed Research International, “Misleading Westerns: Common Quantification Mistakes in Western Blot Densitometry and Proposed Corrective Measures”.",
+      "url": "https://doi.org/10.1155/2019/5214821",
+      "quote": "Quantitative comparisons should not be made in the saturated range of protein loading.",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B8",
+      "short": "Taylor and Posch 2014",
+      "citation": "Taylor and Posch 2014, BioMed Research International, “The Design of a Quantitative Western Blot Experiment”.",
+      "url": "https://doi.org/10.1155/2014/361590",
+      "quote": "To alleviate the effect of membrane saturation, a standard curve of protein load versus band density should be produced for each target protein.",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B9",
+      "short": "Taylor and Posch 2014",
+      "citation": "Taylor and Posch 2014, BioMed Research International, “The Design of a Quantitative Western Blot Experiment”.",
+      "url": "https://doi.org/10.1155/2014/361590",
+      "quote": "Select the protein load for each antibody that corresponds to the middle of the linear dynamic range.",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B10",
+      "short": "Janes 2015",
+      "citation": "Janes 2015, Science Signaling, “An analysis of critical factors for quantitative immunoblotting”.",
+      "url": "https://doi.org/10.1126/scisignal.2005966",
+      "quote": "Using film to perform quantitative immunoblotting was avoided entirely, because the dynamic range of film is so small that quantitative analysis is virtually impossible (3).",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B11",
+      "short": "Janes 2015",
+      "citation": "Janes 2015, Science Signaling, “An analysis of critical factors for quantitative immunoblotting”.",
+      "url": "https://doi.org/10.1126/scisignal.2005966",
+      "quote": "There is a clear threefold change in abundance when the target is immunoblotted under conditions where the linear approximation is accurate (<10 µg extract in this example). However, overloading the gel with 50 µg of extract reduces the difference to 1.4 fold.",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B12",
+      "short": "EMBO J",
+      "citation": "The EMBO Journal, author guidelines.",
+      "url": "https://link.springer.com/journal/44318/submission-guidelines",
+      "quote": "the number (n) of independent experiments underlying each data point (not replicate measures of one sample)",
+      "checked": "2026-12-08"
+    },
+    {
+      "id": "B13",
+      "short": "Taylor and Posch 2014",
+      "citation": "Taylor and Posch 2014, BioMed Research International, “The Design of a Quantitative Western Blot Experiment”.",
+      "url": "https://doi.org/10.1155/2014/361590",
+      "quote": "HKPs are highly abundant in lysates and have typically saturated the membrane for samples loaded in excess of about 4 μg per lane (see previous section) (Figure 2).",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B20",
+      "short": "MIQE 2009",
+      "citation": "Bustin and others 2009, Clinical Chemistry, “The MIQE Guidelines: Minimum Information for Publication of Quantitative Real-Time PCR Experiments”.",
+      "url": "https://doi.org/10.1373/clinchem.2008.112797",
+      "quote": "Normalization against a single reference gene is not acceptable unless the investigators present clear evidence… that confirms its invariant expression under the experimental conditions",
+      "checked": "2026-12-08"
+    },
+    {
+      "id": "B21",
+      "short": "qBase 2007",
+      "citation": "Hellemans and others 2007, Genome Biology, “qBase relative quantification framework and software for management and automated analysis of real-time quantitative PCR data”.",
+      "url": "https://doi.org/10.1186/gb-2007-8-2-r19",
+      "quote": "The current consensus is that multiple stably expressed reference genes are required for accurate and robust normalization, especially for measuring subtle expression differences.",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B22",
+      "short": "qBase 2007",
+      "citation": "Hellemans and others 2007, Genome Biology, “qBase relative quantification framework and software for management and automated analysis of real-time quantitative PCR data”.",
+      "url": "https://doi.org/10.1186/gb-2007-8-2-r19",
+      "quote": "Therefore, the sample maximization method is highly recommended because it does not suffer from (often underestimated) technical (run-to-run) variation between the samples.",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B23",
+      "short": "qBase 2007",
+      "citation": "Hellemans and others 2007, Genome Biology, “qBase relative quantification framework and software for management and automated analysis of real-time quantitative PCR data”.",
+      "url": "https://doi.org/10.1186/gb-2007-8-2-r19",
+      "quote": "It is also advisable to use multiple IRCs.",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B24",
+      "short": "qBase 2007",
+      "citation": "Hellemans and others 2007, Genome Biology, “qBase relative quantification framework and software for management and automated analysis of real-time quantitative PCR data”.",
+      "url": "https://doi.org/10.1186/gb-2007-8-2-r19",
+      "quote": "qBase provides several important quality control checks to evaluate whether: a no template control (NTC) is present for all genes (primer pairs); …",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B25",
+      "short": "qBase 2007",
+      "citation": "Hellemans and others 2007, Genome Biology, “qBase relative quantification framework and software for management and automated analysis of real-time quantitative PCR data”.",
+      "url": "https://doi.org/10.1186/gb-2007-8-2-r19",
+      "quote": "Hence, the gold standard is still the use of a PCR efficiency estimated by a serial dilution series (preferably of pooled cDNA samples, to mimic as much as possible the actual samples to be measured), at least if one aims at accurate and precise quantification.",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B26",
+      "short": "QuantStudio guide",
+      "citation": "Thermo Fisher, QuantStudio Design and Analysis Desktop Software User Guide 1.5.x, MAN0010408 (2018), a university's copy.",
+      "url": "https://warwick.ac.uk/fac/sci/lifesci/tic/genomics/rtpcr/man0010408_quantstudiodesign_analysis_desktop_software_ug.pdf",
+      "quote": "An R2 value > 0.99 is desirable",
+      "checked": "2026-12-08"
+    },
+    {
+      "id": "B27",
+      "short": "MIQE 2.0",
+      "citation": "Bustin and others 2025, Clinical Chemistry, “MIQE 2.0: Revision of the Minimum Information for Publication of Quantitative Real-Time PCR Experiments Guidelines”.",
+      "url": "https://doi.org/10.1093/clinchem/hvaf043",
+      "quote": "However, when dyes are used, performing a melting curve analysis after amplification is essential to identify nonspecific products.",
+      "checked": "2026-12-09"
+    },
+    {
+      "id": "B28",
+      "short": "qBase 2007",
+      "citation": "Hellemans and others 2007, Genome Biology, “qBase relative quantification framework and software for management and automated analysis of real-time quantitative PCR data”.",
+      "url": "https://doi.org/10.1186/gb-2007-8-2-r19",
+      "quote": "When using only one reference gene, its stability can not be evaluated.",
+      "checked": "2026-12-09"
     }
   ],
   "settings": [
@@ -265,7 +443,21 @@
     {"id": "batches", "kind": "bulk-atacseq", "label": "Batches", "group": "suggest", "always": true},
     {"id": "mitochondria", "kind": "bulk-atacseq", "label": "Mitochondria", "group": "suggest"},
     {"id": "prep-count", "kind": "bulk-atacseq", "label": "Counting", "group": "prepare", "always": true},
-    {"id": "note-kind", "kind": "bulk-atacseq", "label": "Not in Sandhill yet", "group": "note"}
+    {"id": "note-kind", "kind": "bulk-atacseq", "label": "Not in Sandhill yet", "group": "note"},
+    {"id": "loading-control", "kind": "western-blot", "label": "Loading control", "group": "suggest", "always": true},
+    {"id": "modified", "kind": "western-blot", "label": "Modified form", "group": "suggest"},
+    {"id": "series", "kind": "western-blot", "label": "Dilution series", "group": "suggest", "always": true},
+    {"id": "load", "kind": "western-blot", "label": "Load", "group": "suggest", "always": true},
+    {"id": "experiments", "kind": "western-blot", "label": "Experiments", "group": "suggest", "always": true},
+    {"id": "order", "kind": "western-blot", "label": "Order", "group": "suggest", "always": true},
+    {"id": "picture", "kind": "western-blot", "label": "The picture", "group": "suggest", "always": true},
+    {"id": "antibodies", "kind": "western-blot", "label": "Antibodies", "group": "suggest", "always": true},
+    {"id": "references", "kind": "rtqpcr", "label": "Reference genes", "group": "suggest", "always": true},
+    {"id": "wells", "kind": "rtqpcr", "label": "Wells", "group": "suggest", "always": true},
+    {"id": "blanks", "kind": "rtqpcr", "label": "Blanks", "group": "suggest", "always": true},
+    {"id": "plates", "kind": "rtqpcr", "label": "Plates", "group": "suggest", "always": true},
+    {"id": "efficiency", "kind": "rtqpcr", "label": "Efficiency", "group": "suggest", "always": true},
+    {"id": "melt", "kind": "rtqpcr", "label": "Melt curve", "group": "suggest"}
   ],
   "rules": [
     {
@@ -765,6 +957,223 @@
       "suggest": "Sandhill finds open regions and how they change; footprints and nucleosome positions aren’t in Sandhill yet.",
       "checked": "2026-12-06"
     },
-    {"id": "atac-note-none", "kind": "bulk-atacseq", "setting": "note-kind", "when": [{}], "show": false, "checked": "2026-12-06"}
+    {"id": "atac-note-none", "kind": "bulk-atacseq", "setting": "note-kind", "when": [{}], "show": false, "checked": "2026-12-06"},
+    {
+      "id": "wb-control-housekeeping", "kind": "western-blot", "setting": "loading-control",
+      "when": [{"control": ["housekeeping"]}],
+      "suggest": "The housekeeping protein on the same blot, with a total-protein stain to check it",
+      "why": "A housekeeping protein can change with the treatment, and it is so plentiful that its band can stop growing at loads far below what your protein needs; a total-protein stain tells the two apart.",
+      "short": "Housekeeping protein, checked by a total-protein stain",
+      "rail": "Housekeeping + stain",
+      "sources": ["B13", "B5"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-control-total", "kind": "western-blot", "setting": "loading-control",
+      "when": [{}],
+      "suggest": "A total-protein stain on the same membrane, read before the antibodies",
+      "why": "It adds up everything in the lane, so a treatment that changes one protein can’t tilt it. The Journal of Biological Chemistry asks for it, or for a control shown to stay steady.",
+      "short": "Total-protein stain",
+      "rail": "Total protein",
+      "sources": ["B1", "B5"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-modified-total", "kind": "western-blot", "setting": "modified",
+      "when": [{"modified": ["yes"]}],
+      "suggest": "Blot the same protein’s total form too, and divide by it",
+      "why": "A change in the modified form means little until it is set against how much of the protein is there.",
+      "sources": ["B2"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-modified-none", "kind": "western-blot", "setting": "modified",
+      "when": [{}],
+      "show": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-series", "kind": "western-blot", "setting": "series",
+      "when": [{"series": ["yes"]}],
+      "suggest": "One pooled lysate at 40, 20, 10, 5 and 2.5 µg, in {series_lanes}",
+      "why": "It shows the amounts over which each antibody’s signal follows the protein loaded; outside them, differences shrink or vanish. Normalise reads it.",
+      "short": "a dilution series, 40 to 2.5 µg",
+      "rail": "Series 40–2.5 µg",
+      "sources": ["B7", "B8"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-series-off", "kind": "western-blot", "setting": "series",
+      "when": [{}],
+      "suggest": "A dilution series before these gels: one pooled lysate at 40, 20, 10, 5 and 2.5 µg",
+      "why": "Without one, nothing shows whether each antibody’s signal still follows the protein at your load, and Normalise says the range wasn’t measured.",
+      "short": "no dilution series",
+      "rail": "No series",
+      "sources": ["B7", "B8"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-load", "kind": "western-blot", "setting": "load",
+      "when": [{}],
+      "suggest": "{load} µg in each sample lane",
+      "why": "The middle of the series, so every sample can be checked against it. No load suits every protein: housekeeping proteins can stop growing above about 4 µg, and in another lab a threefold change shrank to 1.4-fold at 50 µg.",
+      "short": "{load} µg a lane",
+      "rail": "{load} µg",
+      "sources": ["B9", "B11"], "rule_of_thumb": true, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-experiments-one-lysate", "kind": "western-blot", "setting": "experiments",
+      "when": [{"own-experiments": ["no"]}],
+      "suggest": "Samples from separate experiments, every group on each gel",
+      "why": "Lanes of one lysate are measures of one sample, not replicates: the n is the number of independent experiments.",
+      "short": "samples from separate experiments",
+      "rail": "1 experiment",
+      "sources": ["B12"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-experiments-few", "kind": "western-blot", "setting": "experiments",
+      "when": [{"replicates": ["one", "two"]}],
+      "suggest": "3 or more, every group {on_the_gel}",
+      "why": "With {planned}, a difference between the groups can’t be told from the spread between experiments.",
+      "short": "{planned} experiments, every group {on_the_gel}",
+      "rail": "{planned} experiments",
+      "sources": ["B12", "B6"], "rule_of_thumb": true, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-experiments", "kind": "western-blot", "setting": "experiments",
+      "when": [{}],
+      "suggest": "{planned}, every group {on_the_gel}",
+      "why": "Groups are compared within a gel, and each experiment, not each lane, is a replicate.",
+      "short": "{planned} experiments, every group {on_the_gel}",
+      "rail": "{planned} experiments",
+      "sources": ["B6", "B12"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-order", "kind": "western-blot", "setting": "order",
+      "when": [{}],
+      "suggest": "The marker in lane 1; each experiment’s groups side by side, in the same order",
+      "why": "Lanes next to each other ran under the same conditions, and a fixed order is easy to read back.",
+      "sources": [], "rule_of_thumb": true, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-picture-film", "kind": "western-blot", "setting": "picture",
+      "when": [{"imager": ["film"]}],
+      "suggest": "A camera or a fluorescence imager rather than film",
+      "why": "Film’s range is so short that strong bands stop darkening before they stop differing; a digital imager keeps 16 bits.",
+      "short": "a digital imager, not film",
+      "rail": "Not film",
+      "sources": ["B10"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-picture-camera", "kind": "western-blot", "setting": "picture",
+      "when": [{"imager": ["camera"]}],
+      "suggest": "Keep the camera’s own 16-bit file, not a picture saved for a figure",
+      "why": "Sandhill measures the imager’s own pixels; a picture saved for a figure has had its brightness changed.",
+      "short": "the camera’s 16-bit file",
+      "rail": "16-bit file",
+      "sources": ["B4"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-picture", "kind": "western-blot", "setting": "picture",
+      "when": [{}],
+      "suggest": "Keep the imager’s own file: on an Odyssey, Image Studio, Export, 16-bit TIFF",
+      "why": "Sandhill measures the imager’s own pixels; a picture saved for a figure has had its brightness changed.",
+      "short": "the imager’s 16-bit file",
+      "rail": "16-bit file",
+      "sources": ["B4"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "wb-antibodies", "kind": "western-blot", "setting": "antibodies",
+      "when": [{}],
+      "suggest": "Note each one’s maker, catalogue number, lot and RRID",
+      "why": "Journals ask for them in the methods; Your blots takes them.",
+      "sources": ["B3"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-references-none", "kind": "rtqpcr", "setting": "references",
+      "when": [{"references": ["none"]}],
+      "suggest": "Two or three reference genes, checked on these samples before anything is divided by them",
+      "why": "A reference gene that moves with the treatment moves every fold change; two or three, steady together, are safer than one.",
+      "sources": ["B20", "B21"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-references-one", "kind": "rtqpcr", "setting": "references",
+      "when": [{"references": ["one"]}],
+      "suggest": "A second and a third beside {reference_names}, checked on these samples",
+      "why": "With one reference gene its steadiness can’t be checked; two or three, steady together, are safer than one.",
+      "sources": ["B28", "B20"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-references", "kind": "rtqpcr", "setting": "references",
+      "when": [{}],
+      "suggest": "Your {references}, checked on these samples before anything is divided by them",
+      "why": "A reference gene that moves with the treatment moves every fold change; two or three, steady together, are safer than one.",
+      "sources": ["B20", "B21"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-wells", "kind": "rtqpcr", "setting": "wells",
+      "when": [{}],
+      "suggest": "3 wells for each sample and gene",
+      "why": "Enough to see one well that slipped, and to leave it out with two to spare.",
+      "short": "3 wells per sample and gene",
+      "rail": "3 wells",
+      "sources": [], "rule_of_thumb": true, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-blanks", "kind": "rtqpcr", "setting": "blanks",
+      "when": [{}],
+      "suggest": "3 NTC wells for every gene, and 3 No-RT",
+      "why": "Water in place of the sample shows contamination; RNA never copied into DNA shows DNA left in the RNA.",
+      "short": "NTC and No-RT for every gene",
+      "rail": "NTC + No-RT",
+      "sources": ["B24"], "rule_of_thumb": true, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-plates-split", "kind": "rtqpcr", "setting": "plates",
+      "when": [{"fits": ["no"]}],
+      "suggest": "A gene’s samples don’t fit one plate of {plate}: choose 384 wells, or run 2 or more of the same samples on every plate",
+      "why": "Samples on different plates differ by the plates as well; samples run on both tie them, and Your plates calibrates by them.",
+      "short": "a gene’s samples over more than one plate",
+      "rail": "Split over plates",
+      "sources": ["B22", "B23"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-plates", "kind": "rtqpcr", "setting": "plates",
+      "when": [{}],
+      "suggest": "Every sample of a gene on one plate: {genes_to_a_plate}, {plates}",
+      "why": "Differences between plates then never fall between the samples being compared.",
+      "short": "each gene’s samples on one plate: {plates}",
+      "rail": "{plates}",
+      "sources": ["B22"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-efficiency-measure", "kind": "rtqpcr", "setting": "efficiency",
+      "when": [{"efficiency": ["measure"]}],
+      "suggest": "{efficiency_plates}: a pooled cDNA in 5 tenfold steps, 3 wells a step, for each primer pair",
+      "why": "Each pair’s efficiency goes into its fold changes; without it Sandhill assumes 100% and says so in the report.",
+      "short": "and {efficiency_short} for efficiency",
+      "sources": ["B25", "B26"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-efficiency-measured", "kind": "rtqpcr", "setting": "efficiency",
+      "when": [{"efficiency": ["measured"]}],
+      "suggest": "Type each pair’s efficiency into Targets, with where it was measured",
+      "why": "Each pair’s efficiency goes into its fold changes, and the report says where it came from.",
+      "sources": ["B25"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-efficiency-none", "kind": "rtqpcr", "setting": "efficiency",
+      "when": [{}],
+      "suggest": "Measure it once: a pooled cDNA in 5 tenfold steps, 3 wells a step, for each primer pair",
+      "why": "Without it Sandhill assumes 100% for every pair and says so in the report; a pair that copies less well then reads as less expressed.",
+      "short": "efficiency assumed 100%",
+      "sources": ["B25"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-melt-dye", "kind": "rtqpcr", "setting": "melt",
+      "when": [{"chemistry": ["dye"]}],
+      "suggest": "After every run",
+      "why": "With a dye, one peak per well shows one product; Replicates and blanks checks it.",
+      "sources": ["B27"], "rule_of_thumb": false, "checked": "2026-12-09"
+    },
+    {
+      "id": "q-melt-none", "kind": "rtqpcr", "setting": "melt",
+      "when": [{}],
+      "show": false, "checked": "2026-12-09"
+    }
   ]
 }

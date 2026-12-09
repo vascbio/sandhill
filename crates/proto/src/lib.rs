@@ -8,6 +8,7 @@
 //! `ssh host sandhilld attach`.
 
 mod atac;
+mod bench_design;
 mod blots;
 mod bounded;
 mod cellmap;
@@ -39,6 +40,7 @@ mod terminals;
 mod usage;
 
 pub use atac::*;
+pub use bench_design::*;
 pub use cellmap::*;
 pub use connectors::*;
 pub use design::*;

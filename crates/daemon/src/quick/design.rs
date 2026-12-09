@@ -51,6 +51,9 @@ pub(crate) struct KindLines {
     pub kind: GuidedKind,
     pub summary: Vec<Vec<String>>,
     pub rail: Vec<Vec<String>>,
+    /// The day this kind's rules were checked, when not the file's.
+    #[serde(default)]
+    pub checked: Option<String>,
 }
 
 /// A source with the sentence it was checked against: the citation, the
@@ -211,6 +214,9 @@ pub(crate) fn facts(answers: &DesignAnswers) -> BTreeMap<&'static str, String> {
         }
         .into(),
     );
+    if answers.bench() {
+        bench::facts(answers, &mut facts);
+    }
     facts
 }
 
@@ -231,9 +237,14 @@ pub(crate) fn picked(answers: &DesignAnswers) -> Vec<(&'static Setting, Option<&
         .collect()
 }
 
-fn fill(text: &str, answers: &DesignAnswers) -> String {
-    text.replace("{planned}", &answers.smallest_group().to_string())
-        .replace("{total}", &answers.total_samples().to_string())
+fn fill(text: &str, answers: &DesignAnswers, words: &[(&'static str, String)]) -> String {
+    let mut text = text
+        .replace("{planned}", &answers.smallest_group().to_string())
+        .replace("{total}", &answers.total_samples().to_string());
+    for (key, value) in words {
+        text = text.replace(&format!("{{{key}}}"), value);
+    }
+    text
 }
 
 fn source(id: &str) -> Option<DesignSource> {
@@ -256,15 +267,33 @@ pub fn work_it_out_sources() -> Vec<DesignSource> {
 /// What the page shows for `answers`.
 pub fn advise(answers: &DesignAnswers) -> DesignAdvice {
     let rules = rules();
+    let lines = rules.kinds.iter().find(|k| k.kind == answers.kind);
+    let layout = if answers.bench() {
+        bench::layout(answers)
+    } else {
+        None
+    };
+    let words = bench::words(answers, layout.as_ref());
     let mut advice = DesignAdvice {
         complete: answers.complete(),
         summary: String::new(),
         rail: String::new(),
         suggestions: Vec::new(),
-        work_it_out: work_it_out_table(),
-        work_it_out_sources: work_it_out_sources(),
+        work_it_out: if answers.bench() {
+            Vec::new()
+        } else {
+            work_it_out_table()
+        },
+        work_it_out_sources: if answers.bench() {
+            Vec::new()
+        } else {
+            work_it_out_sources()
+        },
         rules_version: rules.version,
-        rules_checked: rules.checked.clone(),
+        rules_checked: lines
+            .and_then(|k| k.checked.clone())
+            .unwrap_or_else(|| rules.checked.clone()),
+        layout,
     };
     if !advice.complete {
         return advice;
@@ -276,7 +305,7 @@ pub fn advise(answers: &DesignAnswers) -> DesignAdvice {
             .find(|(s, _)| s.id == setting)
             .and_then(|(_, rule)| *rule)
             .filter(|rule| rule.show)
-            .map(|rule| fill(field(rule), answers))
+            .map(|rule| fill(field(rule), answers, &words))
             .filter(|text| !text.is_empty())
     };
     // The kind's order: each list's settings that show, joined with a
@@ -295,7 +324,7 @@ pub fn advise(answers: &DesignAnswers) -> DesignAdvice {
             .collect::<Vec<_>>()
             .join(" · ")
     };
-    if let Some(lines) = rules.kinds.iter().find(|k| k.kind == answers.kind) {
+    if let Some(lines) = lines {
         advice.summary = line(&lines.summary, |r| &r.short);
         advice.rail = line(&lines.rail, |r| &r.rail);
     }
@@ -308,8 +337,8 @@ pub fn advise(answers: &DesignAnswers) -> DesignAdvice {
                 setting: setting.id.clone(),
                 label: setting.label.clone(),
                 group: setting.group.clone(),
-                suggest: fill(&rule.suggest, answers),
-                why: fill(&rule.why, answers),
+                suggest: fill(&rule.suggest, answers, &words),
+                why: fill(&rule.why, answers, &words),
                 sources: rule.sources.iter().filter_map(|id| source(id)).collect(),
                 rule_of_thumb: rule.rule_of_thumb,
                 checked: rule.checked.clone(),
@@ -424,6 +453,9 @@ pub fn write_sheet(project: &Path, date: &str) -> Result<(Vec<String>, String)> 
         bail!("Answer every question first: the sheet needs them all.");
     }
     let advice = advise(answers);
+    if answers.bench() {
+        return bench::write(project, &analysis.name, answers, &advice, date);
+    }
     let folder = project.join(DESIGN_FOLDER);
     std::fs::create_dir_all(&folder)?;
     anyhow::ensure!(
@@ -451,7 +483,9 @@ pub fn write_sheet(project: &Path, date: &str) -> Result<(Vec<String>, String)> 
 /// Records what Make the Sheet made, and marks the step done with its
 /// sentence and its methods paragraph.
 pub fn finish_sheet(project: &Path, sheet: &DesignSheet) -> Result<()> {
-    let _ = std::fs::remove_file(project.join(SHEET_QMD));
+    for qmd in [SHEET_QMD, bench::LOADING_ORDER_QMD, bench::PLATE_LAYOUT_QMD] {
+        let _ = std::fs::remove_file(project.join(qmd));
+    }
     let _lock = record_lock(project)?;
     let mut analysis = read(project)?;
     let design = analysis
@@ -467,6 +501,22 @@ pub fn finish_sheet(project: &Path, sheet: &DesignSheet) -> Result<()> {
     design.rules_version = advice.rules_version;
     design.rules_checked = advice.rules_checked.clone();
     design.sheet = Some(sheet.clone());
+    if answers.bench() {
+        let methods = bench::methods(&answers, &advice);
+        if let Some(step) = analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == GuidedStepId::Design)
+        {
+            step.status = GuidedStatus::Done;
+            step.sentence = Some(advice.summary.clone());
+            step.facts = serde_json::json!({ "rail": advice.rail });
+            step.methods = Some(methods);
+            step.outputs = sheet.files.clone();
+            step.outputs.extend(sheet.pdf.clone());
+        }
+        return save_record(project, &analysis);
+    }
     // The reads are there (a plan whose reads came, or an analysis made
     // from them and filled in later): how they differ, again.
     let samples = analysis
@@ -1584,6 +1634,8 @@ pub fn note_quality(project: &Path) -> Result<()> {
 pub fn today() -> String {
     super::record::today()
 }
+
+mod bench;
 
 #[cfg(test)]
 mod tests;

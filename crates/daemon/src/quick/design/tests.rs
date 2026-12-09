@@ -1147,3 +1147,391 @@ proptest! {
         }
     }
 }
+
+// ---- Western blot and RT-qPCR (phase 5 of docs/design/western-qpcr-plan.md) ----
+
+use sandhill_proto::{
+    BlotControl, BlotImager, BlotPlan, GuidedOutcome, PlannedHolds, QpcrChemistry, QpcrPlan,
+    QpcrPlanEfficiency, QpcrRole,
+};
+
+/// The drawings' made-up LNCaP blot: 3 groups of 3, one per experiment, a
+/// fluorescence imager, total protein, 15 lanes, the series ticked.
+fn lncap_blot() -> DesignAnswers {
+    DesignAnswers {
+        samples: Some(DesignSamples::Cells),
+        organism: Some(DesignOrganism::Human),
+        groups: vec![
+            DesignGroup::new("Veh", 3),
+            DesignGroup::new("R1881", 3),
+            DesignGroup::new("Enza", 3),
+        ],
+        blot: Some(BlotPlan {
+            protein: "PSA".into(),
+            imager: Some(BlotImager::Fluorescence),
+            control: Some(BlotControl::TotalProtein),
+            lanes: Some(15),
+            ..BlotPlan::default()
+        }),
+        ..DesignAnswers::first_for(GuidedKind::WesternBlot)
+    }
+}
+
+/// The drawings' RT-qPCR plan: 3 genes of interest, 3 reference genes, 9
+/// samples, 96 wells, a dye, efficiency measured here.
+fn lncap_qpcr() -> DesignAnswers {
+    DesignAnswers {
+        organism: Some(DesignOrganism::Human),
+        groups: vec![
+            DesignGroup::new("Veh", 3),
+            DesignGroup::new("R1881", 3),
+            DesignGroup::new("Enza", 3),
+        ],
+        qpcr: Some(QpcrPlan {
+            genes: vec!["KLK3".into(), "TMPRSS2".into(), "FKBP5".into()],
+            references: vec!["GAPDH".into(), "HPRT1".into(), "TBP".into()],
+            plate: Some(96),
+            chemistry: Some(QpcrChemistry::Dye),
+            efficiency: Some(QpcrPlanEfficiency::Measure),
+        }),
+        ..DesignAnswers::first_for(GuidedKind::Rtqpcr)
+    }
+}
+
+fn texts(layout: &sandhill_proto::BenchLayout) -> Vec<&str> {
+    layout.checks.iter().map(|c| c.text.as_str()).collect()
+}
+
+#[test]
+fn the_dilution_series_is_ticked_at_first() {
+    // Q1158: ticked by default, in a new plan and in an old record without it.
+    let first = DesignAnswers::first_for(GuidedKind::WesternBlot);
+    assert!(first.blot.as_ref().unwrap().series);
+    assert!(first.qpcr.is_none());
+    let read: BlotPlan = serde_json::from_str("{}").unwrap();
+    assert!(read.series && read.own_experiments);
+    // A Western blot plan keeps no sequencing answers, and back.
+    let mut answers = lncap_blot();
+    answers.rna = Some(DesignRna::Mrna);
+    answers.paired = true;
+    let kept = answers.for_kind(GuidedKind::WesternBlot);
+    assert_eq!(kept.rna, None);
+    assert!(!kept.paired && kept.blot.is_some());
+    assert!(kept.for_kind(GuidedKind::BulkRnaseq).blot.is_none());
+}
+
+#[test]
+fn the_drawn_blot_gets_the_drawn_suggestions_and_loading_order() {
+    let answers = lncap_blot();
+    assert!(answers.complete());
+    let advice = advise(&answers);
+    assert!(advice.complete);
+    assert_eq!(advice.rules_checked, "2026-12-09");
+    assert_eq!(
+        advice.summary,
+        "Total-protein stain · a dilution series, 40 to 2.5 µg · 20 µg a lane · 3 experiments, every group on the gel · the imager’s 16-bit file"
+    );
+    assert_eq!(
+        rules_of(&answers),
+        [
+            "wb-control-total",
+            "wb-series",
+            "wb-load",
+            "wb-experiments",
+            "wb-order",
+            "wb-picture",
+            "wb-antibodies",
+        ]
+    );
+    let series = advice
+        .suggestions
+        .iter()
+        .find(|s| s.setting == "series")
+        .unwrap();
+    assert_eq!(
+        series.suggest,
+        "One pooled lysate at 40, 20, 10, 5 and 2.5 µg, in lanes 11 to 15"
+    );
+    assert_eq!(
+        series
+            .sources
+            .iter()
+            .map(|s| s.short.as_str())
+            .collect::<Vec<_>>(),
+        ["Butler et al. 2019", "Taylor and Posch 2014"]
+    );
+    let layout = advice.layout.as_ref().unwrap();
+    assert_eq!(layout.gels(), 1);
+    let names: Vec<&str> = layout.lanes.iter().map(|l| l.sample.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "", "Veh_1", "R1881_1", "Enza_1", "Veh_2", "R1881_2", "Enza_2", "Veh_3", "R1881_3",
+            "Enza_3", "Pool", "Pool", "Pool", "Pool", "Pool"
+        ]
+    );
+    assert_eq!(layout.lanes[0].holds, PlannedHolds::Marker);
+    assert_eq!(layout.lanes[4].experiment, Some(2));
+    let series: Vec<f64> = layout.lanes[10..]
+        .iter()
+        .map(|l| l.load_ug.unwrap())
+        .collect();
+    assert_eq!(series, [40.0, 20.0, 10.0, 5.0, 2.5]);
+    assert_eq!(
+        texts(layout),
+        [
+            "The plan fits one gel of 15 lanes: a marker, 9 samples and 5 steps of the series.",
+            "Every group is on the gel in each of the 3 experiments.",
+        ]
+    );
+    let tsv = bench::loading_order_tsv(layout);
+    let lines: Vec<&str> = tsv.lines().collect();
+    assert_eq!(
+        lines[0],
+        "gel\tlane\tholds\tsample\tgroup\texperiment\tload_ug"
+    );
+    assert_eq!(lines[1], "1\t1\tmarker\t\t\t\t");
+    assert_eq!(lines[2], "1\t2\tsample\tVeh_1\tVeh\t1\t20");
+    assert_eq!(lines[15], "1\t15\tseries\tPool\t\t\t2.5");
+    // The methods say what was planned, on the bench rules' day.
+    let methods = bench::methods(&answers, &advice);
+    assert!(
+        methods.starts_with("The experiment was planned in Sandhill before the gel, with suggestions checked against published sources on 9 December 2026: 9 samples in 3 groups (Veh 3, R1881 3, Enza 3), on 1 gel of 15 lanes; the suggested loading control was a total-protein stain on the same membrane, read before the antibodies;"),
+        "{methods}"
+    );
+}
+
+#[test]
+fn a_narrow_gel_moves_whole_experiments_and_warns_of_a_split() {
+    // 10 lanes with the series: gel 1 holds the marker, experiment 1 and
+    // the series; experiments 2 and 3 go to gel 2.
+    let mut answers = lncap_blot();
+    answers.blot.as_mut().unwrap().lanes = Some(10);
+    let advice = advise(&answers);
+    let layout = advice.layout.as_ref().unwrap();
+    assert_eq!(layout.gels(), 2);
+    let gel1: Vec<PlannedHolds> = layout
+        .lanes
+        .iter()
+        .filter(|l| l.gel == 1)
+        .map(|l| l.holds)
+        .collect();
+    assert_eq!(gel1.len(), 10);
+    assert_eq!(
+        gel1.iter().filter(|h| **h == PlannedHolds::Sample).count(),
+        3
+    );
+    assert_eq!(
+        gel1.iter().filter(|h| **h == PlannedHolds::Series).count(),
+        5
+    );
+    assert!(
+        layout
+            .lanes
+            .iter()
+            .filter(|l| l.gel == 2)
+            .all(|l| l.holds != PlannedHolds::Series)
+    );
+    assert_eq!(
+        texts(layout),
+        [
+            "The dilution series is on gel 1 only: gel 2’s loads are judged by gel 1’s range, which can differ from blot to blot.",
+            "The plan takes 2 gels of 10 lanes: a marker on each, 9 samples and 5 steps of the series on gel 1.",
+            "Every group is on one gel in each of the 3 experiments.",
+        ]
+    );
+    let series = advice
+        .suggestions
+        .iter()
+        .find(|s| s.setting == "series")
+        .unwrap();
+    assert_eq!(
+        series.suggest,
+        "One pooled lysate at 40, 20, 10, 5 and 2.5 µg, in lanes 5 to 9 of gel 1"
+    );
+    assert!(
+        advice
+            .summary
+            .contains("3 experiments, every group on each gel")
+    );
+
+    // 12 groups of one, 10 lanes, no series: the experiment is split.
+    let mut wide = lncap_blot();
+    wide.groups = (1..=12)
+        .map(|i| DesignGroup::new(&format!("G{i}"), 1))
+        .collect();
+    let plan = wide.blot.as_mut().unwrap();
+    plan.lanes = Some(10);
+    plan.series = false;
+    let layout = advise(&wide).layout.unwrap();
+    assert_eq!(layout.gels(), 2);
+    assert_eq!(
+        texts(&layout)[0],
+        "Experiment 1’s 12 groups don’t fit one gel of 10 lanes: they are split over gels 1 and 2, and can’t all be compared within a gel. Choose more lanes, or fewer groups."
+    );
+    assert_eq!(
+        rules_of(&wide)[1..4],
+        ["wb-series-off", "wb-load", "wb-experiments-few"]
+    );
+}
+
+#[test]
+fn the_drawn_qpcr_plan_gets_the_drawn_plates() {
+    let answers = lncap_qpcr();
+    assert!(answers.complete());
+    let advice = advise(&answers);
+    assert_eq!(
+        advice.summary,
+        "3 wells per sample and gene · NTC and No-RT for every gene · each gene’s samples on one plate: 3 plates, and a 4th and a 5th for efficiency"
+    );
+    let layout = advice.layout.as_ref().unwrap();
+    let targets: Vec<Vec<&str>> = layout
+        .plates
+        .iter()
+        .map(|p| p.targets.iter().map(String::as_str).collect())
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            vec!["KLK3", "TMPRSS2"],
+            vec!["FKBP5", "GAPDH"],
+            vec!["HPRT1", "TBP"],
+            vec!["KLK3", "TMPRSS2", "FKBP5", "GAPDH"],
+            vec!["HPRT1", "TBP"],
+        ]
+    );
+    let at = |plate: u32, well: &str| {
+        layout
+            .wells
+            .iter()
+            .find(|w| w.plate == plate && w.well == well)
+            .map(|w| (w.holds, w.sample.as_str(), w.target.as_str(), w.quantity))
+    };
+    // As drawn: rows A–C one gene, D–F the other, the blanks in G and H.
+    assert_eq!(at(1, "A1"), Some((QpcrRole::Sample, "Veh_1", "KLK3", None)));
+    assert_eq!(
+        at(1, "C9"),
+        Some((QpcrRole::Sample, "Enza_3", "KLK3", None))
+    );
+    assert_eq!(
+        at(1, "D1"),
+        Some((QpcrRole::Sample, "Veh_1", "TMPRSS2", None))
+    );
+    assert_eq!(at(1, "G1"), Some((QpcrRole::Ntc, "", "KLK3", None)));
+    assert_eq!(at(1, "G4"), Some((QpcrRole::Ntc, "", "TMPRSS2", None)));
+    assert_eq!(at(1, "H6"), Some((QpcrRole::NoRt, "", "TMPRSS2", None)));
+    assert_eq!(at(1, "A10"), None);
+    assert_eq!(
+        at(4, "C5"),
+        Some((QpcrRole::Standard, "Pool", "KLK3", Some(0.0001)))
+    );
+    assert_eq!(
+        at(4, "A6"),
+        Some((QpcrRole::Standard, "Pool", "TMPRSS2", Some(1.0)))
+    );
+    assert_eq!(layout.wells.iter().filter(|w| w.plate == 4).count(), 60);
+    assert_eq!(
+        texts(layout),
+        [
+            "6 genes on 3 plates of 96: 54 sample wells and 12 blanks each.",
+            "Each gene’s 9 samples are all on one plate.",
+            "Plates 4 and 5 hold each gene’s 5 tenfold steps of a pooled cDNA, 3 wells a step.",
+        ]
+    );
+    let plates = advice
+        .suggestions
+        .iter()
+        .find(|s| s.setting == "plates")
+        .unwrap();
+    assert_eq!(
+        plates.suggest,
+        "Every sample of a gene on one plate: 2 genes to a plate, 3 plates"
+    );
+    let refs = advice
+        .suggestions
+        .iter()
+        .find(|s| s.setting == "references")
+        .unwrap();
+    assert_eq!(
+        refs.suggest,
+        "Your 3, checked on these samples before anything is divided by them"
+    );
+    assert!(advice.suggestions.iter().any(|s| s.rule == "q-melt-dye"));
+    let tsv = bench::plate_layout_tsv(layout);
+    assert!(
+        tsv.starts_with(
+            "plate\twell\tholds\tsample\ttarget\tquantity\n1\tA1\tsample\tVeh_1\tKLK3\t\n"
+        ),
+        "{tsv}"
+    );
+    assert!(tsv.contains("\n1\tH1\tno-rt\t\tKLK3\t\n"));
+    assert!(tsv.contains("\n4\tA5\tstandard\tPool\tKLK3\t0.0001\n"));
+}
+
+#[test]
+fn many_samples_take_more_rows_and_too_many_wait_for_384_wells() {
+    // 18 samples on 96: two bands of rows, one gene to a plate.
+    let mut answers = lncap_qpcr();
+    answers.groups = vec![
+        DesignGroup::new("Veh", 6),
+        DesignGroup::new("R1881", 6),
+        DesignGroup::new("Enza", 6),
+    ];
+    answers.qpcr.as_mut().unwrap().efficiency = Some(QpcrPlanEfficiency::NotMeasured);
+    let layout = advise(&answers).layout.unwrap();
+    assert!(layout.fits);
+    assert_eq!(layout.plates.len(), 6);
+    let wells: Vec<&str> = layout
+        .wells
+        .iter()
+        .filter(|w| w.plate == 1 && w.sample == "Enza_1")
+        .map(|w| w.well.as_str())
+        .collect();
+    assert_eq!(wells, ["D1", "E1", "F1"]);
+    // 27 samples don't fit one plate of 96 with their blanks.
+    answers.groups = vec![
+        DesignGroup::new("Veh", 9),
+        DesignGroup::new("R1881", 9),
+        DesignGroup::new("Enza", 9),
+    ];
+    let advice = advise(&answers);
+    let layout = advice.layout.as_ref().unwrap();
+    assert!(!layout.fits);
+    assert_eq!(layout.checks[0].outcome, GuidedOutcome::Fail);
+    assert!(rules_of(&answers).contains(&"q-plates-split".to_string()));
+    // 384 wells take them, two genes to a plate.
+    answers.qpcr.as_mut().unwrap().plate = Some(384);
+    let layout = advise(&answers).layout.unwrap();
+    assert!(layout.fits);
+    assert!(layout.plates.iter().all(|p| p.targets.len() <= 2));
+    assert_eq!(layout.plates.len(), 3);
+}
+
+#[test]
+fn every_planned_well_and_lane_is_unique_and_on_its_plate() {
+    for (groups, size) in [(1u32, 96u32), (4, 96), (8, 96), (2, 384), (13, 384)] {
+        let mut answers = lncap_qpcr();
+        answers.groups = vec![DesignGroup::new("A", groups), DesignGroup::new("B", groups)];
+        answers.qpcr.as_mut().unwrap().plate = Some(size);
+        let Some(layout) = advise(&answers).layout.filter(|l| l.fits) else {
+            continue;
+        };
+        let (rows, cols) = sandhill_proto::plate_shape(size);
+        let mut seen = HashSet::new();
+        for w in &layout.wells {
+            assert!(
+                seen.insert((w.plate, w.well.clone())),
+                "{} twice on plate {}",
+                w.well,
+                w.plate
+            );
+            let row = u32::from(w.well.as_bytes()[0] - b'A');
+            let col: u32 = w.well[1..].parse().unwrap();
+            assert!(
+                row < rows && (1..=cols).contains(&col),
+                "{} on {size}",
+                w.well
+            );
+        }
+    }
+}

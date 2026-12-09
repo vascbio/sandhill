@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::GuidedKind;
+use crate::{BenchLayout, BlotPlan, GuidedKind, QpcrPlan};
 
 /// `design/` in the analysis: Make the Sheet's files.
 pub const DESIGN_FOLDER: &str = "design";
@@ -147,6 +147,13 @@ pub struct DesignAnswers {
     /// mitochondria.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub mito_rich: bool,
+    /// Western blot's own answers (phase 5 of
+    /// `docs/design/western-qpcr-plan.md`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blot: Option<BlotPlan>,
+    /// RT-qPCR's own answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qpcr: Option<QpcrPlan>,
 }
 
 fn is_bulk_rnaseq(kind: &GuidedKind) -> bool {
@@ -170,6 +177,13 @@ impl DesignAnswers {
             ],
             ..Self::default()
         }
+        .for_kind(kind)
+    }
+
+    /// A Western blot or RT-qPCR plan: the bench's questions, not
+    /// sequencing's.
+    pub fn bench(&self) -> bool {
+        matches!(self.kind, GuidedKind::WesternBlot | GuidedKind::Rtqpcr)
     }
 
     /// A Bulk ATAC-seq plan.
@@ -181,6 +195,30 @@ impl DesignAnswers {
     /// pairs, no RNA and no whole blood; an RNA-seq plan no cell count.
     pub fn for_kind(mut self, kind: GuidedKind) -> Self {
         self.kind = kind;
+        if self.bench() {
+            // The bench asks only the samples, the organism and the
+            // groups; the rest is its own.
+            let groups = std::mem::take(&mut self.groups);
+            let organism = self.organism;
+            let samples = self
+                .samples
+                .filter(|s| *s != DesignSamples::WholeBlood && kind == GuidedKind::WesternBlot);
+            let (blot, qpcr) = (self.blot.take(), self.qpcr.take());
+            self = Self {
+                kind,
+                samples,
+                organism,
+                groups,
+                ..Self::default()
+            };
+            match kind {
+                GuidedKind::WesternBlot => self.blot = Some(blot.unwrap_or_default()),
+                _ => self.qpcr = Some(qpcr.unwrap_or_default()),
+            }
+            return self;
+        }
+        self.blot = None;
+        self.qpcr = None;
         if self.atac() {
             self.paired = false;
             self.rich_in_blood = false;
@@ -215,6 +253,33 @@ impl DesignAnswers {
     /// Every question the suggestions need is answered.
     pub fn complete(&self) -> bool {
         let groups = !self.groups.is_empty() && self.groups.iter().all(|g| g.samples > 0);
+        match self.kind {
+            GuidedKind::WesternBlot => {
+                return groups
+                    && self.organism.is_some()
+                    && matches!(
+                        self.samples,
+                        Some(DesignSamples::Cells | DesignSamples::Tissue)
+                    )
+                    && self.blot.as_ref().is_some_and(|b| {
+                        !b.protein.trim().is_empty()
+                            && b.imager.is_some()
+                            && b.control.is_some()
+                            && b.lanes.is_some_and(|n| n >= 3)
+                    });
+            }
+            GuidedKind::Rtqpcr => {
+                return groups
+                    && self.organism.is_some()
+                    && self.qpcr.as_ref().is_some_and(|q| {
+                        q.genes.iter().any(|g| !g.trim().is_empty())
+                            && q.plate.is_some()
+                            && q.chemistry.is_some()
+                            && q.efficiency.is_some()
+                    });
+            }
+            _ => {}
+        }
         if self.atac() {
             // Native chromatin only: no FFPE, no whole blood (section 2).
             return matches!(
@@ -782,6 +847,10 @@ pub struct DesignAdvice {
     pub work_it_out_sources: Vec<DesignSource>,
     pub rules_version: u32,
     pub rules_checked: String,
+    /// Western blot and RT-qPCR: the gel's loading order or the plates'
+    /// layout the answers make, with its checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<BenchLayout>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
