@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>统计作图第 3 阶段：X 和 Y（曲线、直线、标准曲线），7 个问题</title>
+<style>
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 统计作图 · 第 3 阶段</span>
+    <h1>第 3 阶段要改的画面：6 张图和 7 个问题</h1>
+    <p class="gx-lede">你在 Q1173 说现在开始、先画图。第 3 阶段做“X 和 Y”这种表：第一列是剂量、时间或另一个测量值，后面是 Y。能做的有：一条直线和相关系数；剂量-反应曲线（IC50）；其他曲线（比如随时间衰减）；标准曲线和从曲线上读出未知样本的浓度。下面 6 张图，6 个要你定的问题（Q1174 到 Q1179），最后一个问题是要不要按图开始做（Q1180）。例子都是编出来的人的细胞或病人的数据。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>6</b> 张图，浅色和深色</span>
+      <span class="gx-chip"><b>7</b> 个问题</span>
+      <span class="gx-chip">不用装新东西：曲线用 R 自己的 <b>nls</b></span>
+    </div>
+  </header>
+
+  <div class="gx-callout"><b>已经定好、这次不再问的：</b>① 第一轮画过的剂量-反应结果页（一条曲线、3 次实验）不变，这里只画它没画到的地方。② 计划第 3 节：每次实验各拟合一条曲线，再把几次实验合起来，所以 3 次实验各 9 个剂量算 3 个 IC50，不是 27 个点；IC50 指顶和底正中间的剂量，不是活力 50% 的剂量。③ “每个重复是什么”和其他表一样，一定要问，Sandhill 的猜测标成 Guess 等你确认（Q1067）。</div>
+
+  <h2>1. X 和 Y 这种表</h2>
+  <p>例子：多西他赛（docetaxel）作用于 PC-3 和 DU145 两种前列腺癌细胞，8 个剂量，3 次实验，每次实验两种细胞都做。表的样子：第一列是 X（剂量），后面每个系列（这里是细胞系）下面并排放它的几次重复，和“两样东西都变”的表一样。What we know 里有 X、Y、系列；X 每次乘 10 往上走，Sandhill 认出是剂量，建议剂量-反应曲线。“每个重复是什么”有三个答案：一次实验（两种细胞都在里面）、每次各自独立的实验、同一次实验的几个孔。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p3-xy-table-dark.png" alt="X 和 Y 的表，深色"><img class="lt" src="p3-xy-table-light.png" alt="X 和 Y 的表，浅色"><figcaption>X 和 Y 这种表现在可以选了；“每个重复是什么”照样等你回答。</figcaption></figure></gx-wide>
+
+  <h2>2. 两条曲线比较，一条的底没测到</h2>
+  <p>每种细胞每次实验拟合一条曲线，再把各自 3 次合起来（在对数上合，所以是几何平均）；两种细胞在每次实验里面比较 IC50（3 次实验配对）。DU145 到最高剂量 300 nM 还在往下掉，它的底没测到，所以它的底和 IC50 都是猜的，右边的警告说该怎么办。</p>
+  <gx-wide data-question="Q1174" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p3-two-curves-dark.png" alt="两条曲线比较，深色"><img class="lt" src="p3-two-curves-light.png" alt="两条曲线比较，浅色"><figcaption>DU145 要 PC-3 的 13 倍的药才到一半效果（95% 区间 6.4 到 25，p = 0.004）；DU145 的底是猜的。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1174" title="曲线一头没走平（底或顶没测到）时怎么办？">
+    <p>例子里 DU145 到最高剂量还在往下掉，拟合出来的底是 13%，但 95% 区间是 −5.8 到 32%，IC50 跟着不准。</p>
+    <gx-choice value="warn and offer" recommended>A. 照样拟合，用话警告（写出底的区间有多宽），在 Change… 里给“底固定为 0”“顶固定为 100”两个选择；Sandhill 自己从不替你固定<small>固定一头是一个关于实验的说法（“药够多细胞全死”），只有你知道对不对。</small></gx-choice>
+    <gx-choice value="fix by itself">B. 一头没测到时 Sandhill 自动把它固定为 0 或 100<small>少点一下；如果细胞其实不会全死，IC50 就偏了，而且没人看见。</small></gx-choice>
+    <gx-choice value="no IC50">C. 一头没测到就不给 IC50，直到你固定它或者加剂量<small>最严；很多真实数据会因此没有结果。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1175" title="两条曲线怎么比较？">
+    <p>Prism 常用的做法是把所有点放进一次拟合，用 F 检验看两条线能不能共用一个 IC50，这样 3 次实验的 48 个点都当成独立的。</p>
+    <gx-choice value="from experiments" recommended>A. 每次实验各自的 IC50，两种细胞的比值从实验来：同一次实验里两种都做就配对，给比值、95% 区间和 p<small>和计划第 3 节“实验才是单位”一致，图里就是这样。</small></gx-choice>
+    <gx-choice value="one fit F test">B. Prism 的做法：一次拟合所有点，F 检验 IC50 是否相同<small>p 会小很多，因为把同一次实验的点当成了独立的样本。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. 曲线的 Change…</h2>
+  <p>和 Compare groups 的 Change… 一样的样子：建议的曲线和为什么、其他合适的曲线和什么时候用、不合适的和为什么。上面多了几行：怎么合（每次实验各拟合再合起来，或者一条曲线穿过所有点）、底和顶拟合还是固定、比较什么。点 Use This Curve 之前什么都不变。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p3-curve-choose-dark.png" alt="曲线的 Change…，深色"><img class="lt" src="p3-curve-choose-light.png" alt="曲线的 Change…，浅色"><figcaption>建议：剂量-反应，四个数（顶、底、IC50、斜率）；三个数、五个数和对数剂量上的直线是其他选择。</figcaption></figure></gx-wide>
+
+  <h2>4. 一条直线和相关</h2>
+  <p>例子：24 个人的平均血糖和 HbA1c。每一行是一个人。结果同时给直线的斜率（血糖每高 1 mmol/L，HbA1c 高多少）和它的 95% 区间、阴影带，以及 Pearson 相关系数 r 和它的区间。每次去掉一个人重算斜率，说明没有哪个人一个人就决定了这条线（Anscombe 第四组数据的教训）。Spearman 在 Change… 里。</p>
+  <gx-wide data-question="Q1176" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p3-line-dark.png" alt="直线和相关，深色"><img class="lt" src="p3-line-light.png" alt="直线和相关，浅色"><figcaption>斜率 0.64（0.57 到 0.70），r = 0.98（0.95 到 0.99）。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1176" title="两个测量的表（每行一个人或一个样本），结果给什么？">
+    <p>“r 很大”只说明点离直线近，不说明 Y 随 X 变多少；斜率才说变多少。</p>
+    <gx-choice value="both" recommended>A. 两样一起给：直线的斜率和区间、阴影带，加上 Pearson 的 r 和区间；Spearman 在 Change… 里<small>一页看到“变多少”和“跟得多紧”，不用先选。</small></gx-choice>
+    <gx-choice value="ask first">B. 先问你：是想看两样东西一起变（相关），还是用 X 来算 Y（直线）<small>概念上更干净；多一个问题。</small></gx-choice>
+    <gx-choice value="correlation only">C. 只给相关系数，直线放在 Change… 里<small>最简单；斜率这个最有用的数藏起来了。</small></gx-choice>
+  </gx-question>
+
+  <h2>5. 标准曲线，读出未知样本</h2>
+  <p>例子：IL-6 ELISA。8 个标准品（400 到 3.125 pg/mL，每次减半）和一个空白，每个两个孔；8 个病人的血清稀释 2 倍。有 X（浓度）的行是标准品，没有 X 的行就是要读的样本。四个数的曲线穿过标准品，每个样本的两个孔先平均，从曲线上读出浓度再乘稀释倍数。每个标准品也从曲线上读回来，看准不准。超出标准品范围的样本不读，只说“低于”“高于”。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p3-standard-curve-dark.png" alt="标准曲线，深色"><img class="lt" src="p3-standard-curve-light.png" alt="标准曲线，浅色"><figcaption>6 个样本在范围里读出来；病人 3 低于最低的标准品，病人 7 高于最高的，要再稀释重测。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1177" title="标准曲线默认用哪种线？">
+    <p>ELISA 的标准品在对数浓度上是 S 形，试剂盒说明书一般用四个数的曲线（4PL）；BCA、Bradford 测蛋白的标准品基本在一条直线上。</p>
+    <gx-choice value="suggest from standards" recommended>A. 看标准品的样子来建议：S 形用四个数的曲线，在一条直线上就用直线，并说为什么；Change… 里可以换<small>ELISA 和 BCA 都不用自己选就对。</small></gx-choice>
+    <gx-choice value="always 4PL">B. 总是用四个数的曲线<small>直线一样的数据它也能拟合，但多出来的数没有意义。</small></gx-choice>
+    <gx-choice value="always line">C. 总是用直线<small>ELISA 两头会读错。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1178" title="超出标准品范围的样本怎么办？">
+    <gx-choice value="not read off" recommended>A. 不读出来，写成“低于 3.125 pg/mL”“高于 400，再稀释重测”；从不写成 0<small>曲线两头是平的，往外延伸读出来的数可以差很多倍。</small></gx-choice>
+    <gx-choice value="extrapolate">B. 把曲线往外延伸读出来，标上“超出范围”<small>每个样本都有个数；那个数可能很不准。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1179" title="要不要把每个标准品从曲线上读回来检查？">
+    <p>做法：每个标准品的吸光度从拟合的曲线读回浓度，看是它本来浓度的百分之几。一般实验室和法规上的要求是 80% 到 120%，最低那个放宽到 75% 到 125%。图里是 95% 到 113%，都过了。</p>
+    <gx-choice value="check 80-120" recommended>A. 要：超出 80% 到 120%（最低一个 75% 到 125%）就警告，说是哪一个<small>R² 很高时曲线两头也可能读不准，这个检查能看出来。</small></gx-choice>
+    <gx-choice value="no check">B. 不要，只给 R²<small>少一行；两头不准时看不出来。</small></gx-choice>
+  </gx-question>
+
+  <h2>6. 其他曲线：随时间衰减到一个平台</h2>
+  <p>例子：HeLa 细胞加放线菌素 D（actinomycin D）停止转录以后，MYC mRNA 随时间下降，3 次实验。X 是时间，Sandhill 就建议“衰减到平台”，给半衰期。每次实验各拟合，再在对数上合起来。曲线 Change… 里还有：上升到平台（Michaelis–Menten、结合实验）、五个数的剂量-反应等等。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p3-decay-dark.png" alt="衰减曲线，深色"><img class="lt" src="p3-decay-light.png" alt="衰减曲线，浅色"><figcaption>MYC mRNA 每 22 分钟减半（20 到 25 分钟），最后剩 6%。</figcaption></figure></gx-wide>
+
+  <h2>7. 做完以后怎么检查</h2>
+  <ul class="pts">
+    <li>先写好标准答案再写引擎（计划第 7 节）：直线用 NIST 的 Norris 数据（斜率 1.00211681802045，R² 0.999993745883712）和 Anscombe 的四组数据（斜率都是 0.500，截距 3.00，r = 0.816）；上升到平台的曲线用 NIST 的 Misra1d（b1 = 437.36970754，b2 = 3.0227324449E-04）；剂量-反应用 NCI-60 里 PC-3 细胞加硫鸟嘌呤（thioguanine）的数据，和 drc、nplr 在检查用的 R 里比较（它们不随 Sandhill 安装）。</li>
+    <li>真 R 里跑每一种新的表，每个结果留下的脚本在 Sandhill 外面重跑，结果一样。</li>
+    <li>不开窗口的 App 测试，和每个改过的画面的截图（浅色和深色）。</li>
+  </ul>
+
+  <gx-question tag="Q1180" title="按这 6 张图做第 3 阶段吗？">
+    <p>选一个。选 B 的话，请在备注里写哪里要改。</p>
+    <gx-choice value="approve" recommended>A. 批准：按这 6 张图和上面的回答开始做</gx-choice>
+    <gx-choice value="change first">B. 先改一些地方再做</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

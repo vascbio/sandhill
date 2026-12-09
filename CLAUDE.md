@@ -169,7 +169,10 @@ like PR and CI.
   (Q1146–Q1153, every recommendation) and built the same day: the
   image, RT-qPCR and Western blot Guides' Compare groups on the engine
   behind the gates, Explore This Table, two things varied, nlme's mixed
-  model for gaps, wells and the same subjects.
+  model for gaps, wells and the same subjects; phase 3 (X and Y: a line
+  and a correlation, dose and response, the other curves, a standard
+  curve with unknowns read off) started on 2026-12-09 (Q1173), its
+  screens drawn and asked as Q1174–Q1180.
   Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;

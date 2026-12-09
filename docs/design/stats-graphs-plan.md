@@ -2052,3 +2052,111 @@ commit of its own.
   app:** that needs real microscope images or a PCR machine's export
   run through an R with IRkernel. Their pages are checked by the page
   tests instead.
+
+## Phase 3's changed screens (2026-12-09)
+
+Juanjose started phase 3, X and Y, with "现在开始，先画图" (start now, the
+drawings first; Q1173). The drawings are in `ui/stats-graphs/`, made by
+`phase3.py` (`phase3-drawings.html`, `p3-*-light.png` and `-dark.png`), and
+asked in Chinese on [`phase-3-page.html`](ui/stats-graphs/phase-3-page.html).
+The first round's `dose-response` drawing (one curve, three experiments)
+stays as it is; these are what it did not show. Every study is made up, on
+human cells or people, and every number is worked out in `phase3.py`.
+
+- **`p3-xy-table`: the X and Y table.** Docetaxel on PC-3 and DU145
+  prostate cancer cells, 8 doses, 3 experiments with both cell lines in
+  each. X in the first column, then each series (a cell line) with its
+  repeats side by side, as two things varied lays them out. What we know
+  names X (a dose, found from its tenfold steps), Y and the series, and
+  suggests the curve; what each repeat is waits, with three answers: one
+  experiment with both cell lines (fitted each, put together, compared
+  inside each experiment), a separate experiment each time, or wells of
+  one experiment (averaged, one curve).
+- **`p3-two-curves`: two curves compared, one bottom not reached.** A
+  four-number curve for each cell line in each experiment, each IC50 put
+  together on the log scale, the two compared inside each experiment (a
+  paired t-test on the log IC50s: 13 times, 6.4 to 25, p = 0.004). DU145 is
+  still falling at 300 nM, so its bottom (13%, −5.8 to 32) and its IC50 are
+  a guess, and the warning says what to do.
+- **`p3-curve-choose`: Fit a curve's Change….** How experiments are put
+  together, the bottom and top fitted or fixed, what is compared; the
+  suggested curve with why, the other curves that fit (three numbers,
+  five numbers, a line on the log of the dose), and those that do not
+  (rise to a plateau, decay over time, a straight line, a standard curve)
+  with why.
+- **`p3-line`: a line and a correlation.** HbA1c against mean glucose in
+  24 people: the slope with its interval and band, the intercept, R², and
+  Pearson's r with Fisher's interval, said together; each person left out
+  in turn; Spearman's ρ in Change….
+- **`p3-standard-curve`: a standard curve, with unknowns read off.** An
+  IL-6 ELISA: 8 standards and a blank in duplicate, 8 patients' sera
+  diluted 2 times. Rows with no X are the samples. A four-number curve
+  through the standards, each standard read back (95 to 113%), each
+  sample's wells averaged, read off and multiplied by its dilution; one
+  sample below the lowest standard and one above the highest are said,
+  not read off.
+- **`p3-decay`: another curve.** MYC mRNA after actinomycin D in HeLa
+  cells, 3 experiments: X is a time, so a decay to a plateau is
+  suggested, with the start fixed at 100 and the half-life put together on
+  the log scale (22 minutes, 20 to 25).
+
+### Questions for Juanjose (phase 3's screens)
+
+Each has a recommended choice, first.
+
+**Q1174. A curve whose end is not reached (the bottom or the top)?**
+
+- **A (recommended): fit it anyway, warn in words with how wide the
+  guess is, and offer "Bottom fixed at 0" and "Top fixed at 100" in
+  Change…;** Sandhill never fixes an end by itself. Why: fixing an end
+  says something about the experiment ("enough drug kills every cell")
+  that only the person knows.
+- B: fix the end at 0 or 100 by itself. One click fewer; wrong unseen when
+  the cells do not all die.
+- C: no IC50 until an end is fixed or doses are added.
+
+**Q1175. Two curves compared?**
+
+- **A (recommended): from the experiments:** each experiment's IC50s,
+  their ratio with its interval and p, paired when an experiment held
+  both. Why: the experiment is the unit (section 3).
+- B: Prism's way: one fit through every point and an F test of a shared
+  IC50. It counts every point as independent, so its p is much smaller.
+
+**Q1176. Two measures of the same people or samples: what is said?**
+
+- **A (recommended): both together:** the line's slope with its interval
+  and band, and Pearson's r with its interval; Spearman's in Change…. Why:
+  r says how closely they go together, the slope how much one changes
+  with the other.
+- B: ask first whether they go together (a correlation) or one predicts
+  the other (a line).
+- C: the correlation alone, the line behind Change….
+
+**Q1177. A standard curve's line, when nothing is chosen?**
+
+- **A (recommended): suggested from the standards:** four numbers when
+  they make an S on the tenfold axis (an ELISA, as its kit says), a
+  straight line when they lie on one (BCA, Bradford), saying why; Change…
+  has the other.
+- B: always four numbers.
+- C: always a straight line.
+
+**Q1178. A sample outside the standards?**
+
+- **A (recommended): not read off;** said as "below 3.125 pg/mL" or "above
+  400: dilute more and run again", never as 0. Why: the curve is flat at
+  its ends, so a value read beyond them can be many times off.
+- B: read off by extending the curve, marked as outside.
+
+**Q1179. Each standard read back from the curve?**
+
+- **A (recommended): yes,** with a warning when one is outside 80 to 120%
+  of what it is (75 to 125% at the lowest), naming which. Why: a high R²
+  can hide a curve that is wrong at its ends.
+- B: no; R² alone.
+
+**Q1180. Build phase 3 from these six drawings?**
+
+- **A (recommended): approve,** with the answers above.
+- B: change some first (say where).
