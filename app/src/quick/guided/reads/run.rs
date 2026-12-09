@@ -460,6 +460,38 @@ impl Workbench {
     }
 
     /// Reads the count's state while it runs, then hands the counts on.
+    /// One station of the quick count's small map, for its popup (Q1181):
+    /// as [`Workbench::pipeline_station`], from the quick count's own call.
+    pub fn reads_station(&self, station: String, fresh: bool) {
+        let ui = self.pipeline_map.ui;
+        if fresh {
+            ui.detail.set(None);
+        }
+        if let Some(made_up) = crate::quick::checks::station_detail(&station) {
+            ui.detail.set(Some(Ok(made_up)));
+            return;
+        }
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let ask = daemon.call::<sandhill_proto::PipelineStationDetail>(Call::ReadsStation {
+            project,
+            station: station.clone(),
+        });
+        self.task(async move {
+            let answer = ask
+                .await
+                .map_err(|err| format!("This step's samples couldn't be read: {err:#}"));
+            if ui
+                .popup
+                .get_untracked()
+                .is_some_and(|(_, open)| open == station)
+            {
+                ui.detail.set(Some(answer));
+            }
+        });
+    }
+
     pub fn reads_follow(&self) {
         if self.guide.reads.with_untracked(|r| r.following) {
             return;
@@ -498,6 +530,12 @@ impl Workbench {
                     }
                     Err(err) => r.state_error = Some(format!("{err:#}")),
                 });
+                // A station's popup open on the small map: its rows again.
+                if let Some((crate::quick::guided::reads::metro::Where::Quick, station)) =
+                    wb.pipeline_map.ui.popup.get_untracked()
+                {
+                    wb.reads_station(station, false);
+                }
                 if !running {
                     wb.reads_update(|r| {
                         r.following = false;

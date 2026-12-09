@@ -30,6 +30,7 @@ use crate::terminal::Launch;
 use super::{FileLock, Sample, cells, check, failure, plan, reference, samples, summary, tools};
 
 mod single_cell;
+pub(crate) mod stations;
 
 pub(in crate::quick) fn finished_cell_library(project: &Path, name: &str) -> bool {
     name == super::find::sample_name(name) && single_cell::is_complete(project, name)

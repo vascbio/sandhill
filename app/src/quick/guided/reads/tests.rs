@@ -95,6 +95,7 @@ fn count_actions() -> CountActions {
     let nothing: view::Act = Rc::new(|| {});
     CountActions {
         fix: std::rc::Rc::new(|_| {}),
+        map: None,
         way: Rc::new(|_| {}),
         review: nothing.clone(),
         cancel_review: nothing.clone(),

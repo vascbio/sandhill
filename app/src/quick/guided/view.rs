@@ -4125,6 +4125,7 @@ fn count_actions(wb: &Workbench) -> reads::view::CountActions {
         next: w(|wb| wb.guided_open_next(GuidedStepId::CountReads)),
         table: std::rc::Rc::new(move |name| table.reads_open_table(name)),
         fix: std::rc::Rc::new(move |action| fix.reads_fix(action)),
+        map: Some(wb.quick_map_acts()),
     }
 }
 

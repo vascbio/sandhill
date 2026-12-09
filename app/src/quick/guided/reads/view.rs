@@ -1060,6 +1060,9 @@ pub struct CountActions {
     pub next: Act,
     pub table: Rc<dyn Fn(&'static str)>,
     pub(crate) fix: Rc<dyn Fn(cells::Fix)>,
+    /// The small map's stations: their popups (Q1181). None where there is
+    /// no workbench.
+    pub(crate) map: Option<super::metro::MapActs>,
 }
 
 /// Where the count is, for the page and the footer.
@@ -1943,7 +1946,10 @@ fn running(page: &CountPage, a: &CountActions, mut body: View) -> View {
             }
             // The quick count's small map, as the full pipeline's (Q1096).
             if !state.single_cell {
-                body = body.child(super::metro::section(super::metro::quick(state), None));
+                body = body.child(super::metro::section(
+                    super::metro::quick(state),
+                    a.map.clone(),
+                ));
             }
             body = body.child(sample_rows(&state.samples, page.paired, false, None));
             body = sample_failures(page, a, body, state, Some(false));
@@ -2109,7 +2115,10 @@ fn stopped(page: &CountPage, a: &CountActions, mut body: View) -> View {
             .iter()
             .any(|s| s.stage != sandhill_proto::ReadsSampleStage::Waiting)
     {
-        body = body.child(super::metro::section(super::metro::quick(state), None));
+        body = body.child(super::metro::section(
+            super::metro::quick(state),
+            a.map.clone(),
+        ));
     }
     body.child(sample_rows(&state.samples, page.paired, false, None))
 }

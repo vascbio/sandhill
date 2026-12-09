@@ -406,3 +406,104 @@ fn the_atac_maps_popup_names_the_groups() {
     assert!(has(&app, "id:station-row-1 >> text:The groups"));
     assert!(has(&app, "id:station-popup >> text:Shared regions"));
 }
+
+/// The quick count's small map gets the popup too (Juanjose, 2026-12-09,
+/// Q1181): each sample's fastp and Salmon, with its time and Log.
+#[component]
+fn QuickPage() -> impl IntoElement {
+    use sandhill_proto::{ReadsRunState, ReadsSampleProgress, ReadsSampleStage, ReadsStage};
+    let sample = |name: &str, stage| ReadsSampleProgress {
+        name: name.into(),
+        stage,
+        reads: None,
+        percent_counted: None,
+        library_type: None,
+        message: None,
+        cells: None,
+    };
+    let state = ReadsRunState {
+        stage: ReadsStage::CountingSamples,
+        samples: vec![
+            sample("Control_1", ReadsSampleStage::Done),
+            sample("Control_2", ReadsSampleStage::Counting),
+            sample("TGFb_1", ReadsSampleStage::Waiting),
+        ],
+        ..Default::default()
+    };
+    let ui = MapUi::new();
+    let acts = MapActs {
+        ui,
+        open: None,
+        ask: Rc::new(move |id: String| {
+            if id == "salmon" {
+                ui.detail.set(Some(Ok(PipelineStationDetail {
+                    id,
+                    rows: vec![
+                        row(
+                            "Control_1",
+                            Row::Done,
+                            Some(122),
+                            Some("/r/logs/Control_1.salmon.log"),
+                        ),
+                        row(
+                            "Control_2",
+                            Row::Running,
+                            Some(47),
+                            Some("/r/logs/Control_2.salmon.log"),
+                        ),
+                        row("TGFb_1", Row::Waiting, None, None),
+                    ],
+                    logs_gone: false,
+                })));
+            }
+        }),
+        log: Rc::new(|path: String| QUICK_LOGGED.lock().unwrap().push(path)),
+    };
+    let run = super::super::quick(&state);
+    let shown = run.clone();
+    let run_of: Rc<dyn Fn() -> Option<MapRun>> = Rc::new(move || Some(shown.clone()));
+    view()
+        .w(px(700.0))
+        .p(px(10.0))
+        .test_id("quick-page")
+        .child(section(run, Some(acts.clone())))
+        .child(popup(run_of, acts, Where::Quick))
+}
+
+static QUICK_LOGGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+#[test]
+fn the_quick_counts_small_map_opens_a_popup_too() {
+    let mut app = headless::<QuickPage>(720.0, 700.0);
+    app.wait_for_within("id:quick-page >> id:station-salmon", LIMIT)
+        .unwrap();
+    app.press("id:station-salmon").unwrap();
+    app.wait_for_within(
+        "id:station-popup >> text:Counts each sample's reads for each transcript. 1 of 3 samples done, 1 running.",
+        LIMIT,
+    )
+    .unwrap();
+    for (ix, sample, state, time) in [
+        (0, "Control_1", "Done", "2m 02s"),
+        (1, "Control_2", "Running", "47s"),
+        (2, "TGFb_1", "Waiting", ""),
+    ] {
+        let at = format!("id:station-row-{ix}");
+        assert!(has(&app, &format!("{at} >> text:{sample}")), "{sample}");
+        assert!(has(&app, &format!("{at} >> text:{state}")), "{sample}");
+        if !time.is_empty() {
+            assert!(
+                has(&app, &format!("{at} >> text:{time}")),
+                "{sample}: {time}"
+            );
+        }
+    }
+    assert!(!has(&app, "id:station-log-2"));
+    app.press("id:station-log-1").unwrap();
+    app.wait_until("the log asked for", LIMIT, |_| {
+        QUICK_LOGGED.lock().unwrap().as_slice() == ["/r/logs/Control_2.salmon.log"]
+    })
+    .unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:station-popup", LIMIT).unwrap();
+}

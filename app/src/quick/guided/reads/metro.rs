@@ -1064,7 +1064,17 @@ pub(crate) fn section(run: MapRun, acts: Option<MapActs>) -> View {
                             .label(label),
                     )
                     .child(dynamic(dots(run.clone(), frame, window.clone())))
-                    .child(stations::hit_layer(&run, frame, acts.as_ref(), Where::Page)),
+                    .child(stations::hit_layer(
+                        &run,
+                        frame,
+                        acts.as_ref(),
+                        // The quick count's small map has its own place.
+                        if std::ptr::eq(run.data, &*QUICK) {
+                            Where::Quick
+                        } else {
+                            Where::Page
+                        },
+                    )),
             )
             .child(legend_line(&run, open.as_ref()));
         let unplaced = (!run.unplaced.is_empty()).then(|| {

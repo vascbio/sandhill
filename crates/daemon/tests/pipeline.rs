@@ -75,6 +75,33 @@ async fn the_full_pipelines_requests_answer_before_a_review() {
         format!("{error:#}").contains("no stopped full pipeline"),
         "{error:#}"
     );
+    // The quick count's small map answers its stations before a count, and
+    // only its own.
+    let fastp: sandhill_proto::PipelineStationDetail = client
+        .call(Call::ReadsStation {
+            project: project.clone(),
+            station: "fastp".into(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        fastp
+            .rows
+            .iter()
+            .all(|r| r.state == sandhill_proto::PipelineStationRowState::Waiting),
+        "{fastp:?}"
+    );
+    let error = client
+        .call::<Value>(Call::ReadsStation {
+            project: project.clone(),
+            station: "star".into(),
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("no station star"),
+        "{error:#}"
+    );
     // A station's popup has nothing to read before a run is reviewed.
     let error = client
         .call::<Value>(Call::PipelineStation {

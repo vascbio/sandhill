@@ -381,6 +381,26 @@ impl Daemon {
         Ok(serde_json::to_value(self.reads_state_at(&project).await?)?)
     }
 
+    /// One station of the quick count's small map, for its popup.
+    pub(super) async fn reads_station(&self, project: String, station: String) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "read a step of the count")
+            .await?;
+        let terminal = self.reads_terminal(&project);
+        let detail = blocking(move || {
+            run::stations::station_detail(
+                &project,
+                terminal.as_ref(),
+                &station,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+            )
+        })
+        .await?;
+        Ok(serde_json::to_value(detail)?)
+    }
+
     async fn reads_state_at(&self, project: &Path) -> Result<sandhill_proto::ReadsRunState> {
         let terminal = self.reads_terminal(project);
         let project = project.to_path_buf();

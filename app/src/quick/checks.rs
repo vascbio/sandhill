@@ -18,8 +18,8 @@
 //! - `quick guided-station-file PATH`: the metro map's station popups
 //!   answered from PATH, a JSON object of station id to its samples
 //!   (`PipelineStationDetail`), made by hand to match such a state; `quick
-//!   guided-station ID [tab]`: that station's popup opened on the page's
-//!   map (or the tab's); `quick guided-map open|close|in|out|fit`: the
+//!   guided-station ID [tab|quick]`: that station's popup opened on the
+//!   page's map (or the tab's, or the quick count's small map); `quick guided-map open|close|in|out|fit`: the
 //!   map's own tab and its zoom;
 //! - `quick guide [off]`: the Guide tab picked (or the Guide closed);
 //! - `quick pick NAME`: the table the card describes;
@@ -255,15 +255,20 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             Ok(String::new())
         }
         "guided-station" => {
+            use crate::quick::guided::reads::metro::Where;
             let mut words = rest.split_whitespace();
             let id = words.next().unwrap_or_default().to_owned();
-            let place = if words.next() == Some("tab") {
-                crate::quick::guided::reads::metro::Where::Tab
-            } else {
-                crate::quick::guided::reads::metro::Where::Page
+            let place = match words.next() {
+                Some("tab") => Where::Tab,
+                Some("quick") => Where::Quick,
+                _ => Where::Page,
             };
             wb.pipeline_map.ui.popup.set(Some((place, id.clone())));
-            wb.pipeline_station(id, true);
+            if place == Where::Quick {
+                wb.reads_station(id, true);
+            } else {
+                wb.pipeline_station(id, true);
+            }
             Ok(String::new())
         }
         "guided-map" => {

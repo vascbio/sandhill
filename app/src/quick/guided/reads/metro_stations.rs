@@ -379,6 +379,8 @@ pub(crate) fn words_in(data: &super::MapData, id: &str) -> (&'static str, &'stat
 pub(crate) enum Where {
     Page,
     Tab,
+    /// The quick count's small map (Q1181).
+    Quick,
 }
 
 /// Each station's place on each map, by map and station id.
@@ -410,6 +412,12 @@ impl MapUi {
                     .chain(super::ATACSEQ.stations.iter())
                     .map(move |st| (place, st.id.clone()))
             })
+            .chain(
+                super::QUICK
+                    .stations
+                    .iter()
+                    .map(|st| (Where::Quick, st.id.clone())),
+            )
             .collect::<std::collections::HashSet<_>>()
             .into_iter()
             .map(|key| (key, element_ref()))

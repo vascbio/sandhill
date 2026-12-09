@@ -529,6 +529,7 @@ impl Daemon {
                 self.leave_out_failed_read(project, sample).await?
             }
             Call::ReadsState { project } => self.reads_state(project).await?,
+            Call::ReadsStation { project, station } => self.reads_station(project, station).await?,
             Call::StopReads { project } => self.stop_reads(project).await?,
             Call::PlanCleanReads { project } => self.plan_clean_reads(project).await?,
             Call::CleanReads { project, review } => self.clean_reads(project, review).await?,

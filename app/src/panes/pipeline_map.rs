@@ -176,6 +176,18 @@ impl Workbench {
         }
     }
 
+    /// The quick count's small map's stations: their popups, from the quick
+    /// count's own call (Q1181); no tab.
+    pub(crate) fn quick_map_acts(&self) -> MapActs {
+        let (ask, log) = (self.clone(), self.clone());
+        MapActs {
+            ui: self.pipeline_map.ui,
+            open: None,
+            ask: Rc::new(move |id| ask.reads_station(id, true)),
+            log: Rc::new(move |path| log.pipeline_step_log(path)),
+        }
+    }
+
     /// Open the Map: the tab in front, in the editor's place.
     pub fn show_pipeline_map(&self) {
         let Some(project) = self.project_path() else {
@@ -350,11 +362,19 @@ pub fn view_in_editor(wb: &Workbench) -> View {
         }))
 }
 
-/// The popups of the page's map and the tab's, drawn where they last
-/// (`window::middle_column`).
+/// The popups of the page's map, the tab's and the quick count's small
+/// map, drawn where they last (`window::middle_column`).
 pub fn popups(wb: &Workbench) -> View {
     let run_wb = wb.clone();
     let run_of: Rc<dyn Fn() -> Option<MapRun>> = Rc::new(move || run_wb.pipeline_map_run());
+    let quick_wb = wb.clone();
+    let quick_of: Rc<dyn Fn() -> Option<MapRun>> = Rc::new(move || {
+        quick_wb.guide.reads.with(|r| {
+            r.state
+                .as_ref()
+                .map(crate::quick::guided::reads::metro::quick)
+        })
+    });
     view()
         .absolute()
         .child(stations::popup(
@@ -363,6 +383,7 @@ pub fn popups(wb: &Workbench) -> View {
             Where::Page,
         ))
         .child(stations::popup(run_of, wb.map_acts(false), Where::Tab))
+        .child(stations::popup(quick_of, wb.quick_map_acts(), Where::Quick))
 }
 
 /// The bar, the map, the rows: the run's `state` as it is now, `acts` for

@@ -1639,6 +1639,12 @@ pub enum Call {
     ReadsState {
         project: String,
     },
+    /// Returns [PipelineStationDetail]: one station of the quick count's
+    /// small map, its samples' state, time and log (its popup, Q1181).
+    ReadsStation {
+        project: String,
+        station: String,
+    },
     /// Stops the job (also cancels a download). Returns [ReadsRunState].
     StopReads {
         project: String,

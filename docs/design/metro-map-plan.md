@@ -1499,7 +1499,8 @@ phase 1 run sent.
 - **The rows under the map** take at most 42% of the tab's height and
   scroll there.
 - **The quick count's small map** has the hover box only: no popup and
-  no Open the Map, as the tab is nf-core's map.
+  no Open the Map, as the tab is nf-core's map. Juanjose answered (Q1181,
+  "也加上弹窗"): it gets the popup too; built with phase 3, below.
 
 ### Checks
 
@@ -1556,3 +1557,20 @@ fix, with the column shown by hand), `finished-page` (the Show the Map
 line; cut to the page's top, as the rest names the test folders on the
 lab server) and `finished-tab-popup` (STAR's rows as they read once the
 work folder is deleted, made by hand).
+
+### Juanjose's answer (2026-12-09, Q1181)
+
+The quick count's small map gets the click popup too, as the full map
+has it: each sample's fastp and Salmon state, time and Log. Built on
+2026-12-09 with phase 3: the daemon's `ReadsStation` call reads the
+quick count's progress file (each sample's trimming, counting and
+finishing times) and its logs folder (`results/reads/logs/<sample>.fastp.log`
+and `.salmon.log`, `tximport.log`, `multiqc.log`) and answers rows in the
+full map's form; tximport and MultiQC have one row for the study; a
+sample's failure shows at the step it stopped at; counts kept from an
+earlier attempt are reused. The popup's rows are asked again as the count
+is followed. Still no Open the Map: the tab is nf-core's map. Tests: the
+rows from a progress file (times, logs, a failure, reused counts), the
+call in the pipeline's integration test, and a screen test of the small
+map's popup with a Log.
+
