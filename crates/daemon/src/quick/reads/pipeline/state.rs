@@ -395,6 +395,7 @@ pub(crate) fn state(
     {
         progress.stage = PipelineStage::Stopped;
     }
+    super::events::stop_kills_are_not_failures(&mut progress);
     let all = names(&work);
     let active = work.active_samples();
     let mut rows = Vec::new();

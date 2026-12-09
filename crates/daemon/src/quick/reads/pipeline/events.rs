@@ -432,6 +432,24 @@ pub(crate) struct Named {
     pub exit: Option<i32>,
 }
 
+/// A stopped run's steps that Nextflow killed on the way out (ended by a
+/// signal: exit above 128, or none) were stopped, not failed: the rows and
+/// the map say so. Found on the real run of `docs/design/metro-map-plan.md`,
+/// phase 1: Stop left STAR's running task FAILED with exit 129.
+pub(crate) fn stop_kills_are_not_failures(progress: &mut Progress) {
+    if progress.stage != PipelineStage::Stopped {
+        return;
+    }
+    for task in progress.tasks.values_mut() {
+        if task.state == TaskState::Failed
+            && !task.retried
+            && task.exit.is_none_or(|e| !(1..=128).contains(&e))
+        {
+            task.state = TaskState::Aborted;
+        }
+    }
+}
+
 pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
     let mut state = Progress::default();
     let text = match fs::read_to_string(project.join(PROGRESS)) {

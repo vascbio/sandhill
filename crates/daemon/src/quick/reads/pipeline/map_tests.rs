@@ -360,6 +360,34 @@ fn a_helper_before_the_pictured_step_doesnt_make_a_station_done() {
     assert_eq!(station(&m, "fastq_in").state, State::Done);
 }
 
+/// Seen in the real run: Stop left STAR's running task FAILED with exit
+/// 129; a stopped run's killed steps are stopped, not failed.
+#[test]
+fn a_step_killed_by_stop_is_not_a_failure() {
+    use sandhill_proto::PipelineStage;
+    let samples = [sample("A", 1), sample("B", 1)];
+    let mut killed = task(STAR, "A", TaskState::Failed);
+    killed.exit = Some(129);
+    let mut real = task(STAR, "B", TaskState::Failed);
+    real.exit = Some(1);
+    let mut p = progress(vec![killed, real]);
+    p.stage = PipelineStage::Stopped;
+    crate::quick::reads::pipeline::events::stop_kills_are_not_failures(&mut p);
+    let names: Vec<String> = samples.iter().map(|s| s.name.clone()).collect();
+    let m = stations(map(), &p, &samples, false, move |tag| {
+        names.iter().find(|n| *n == tag).cloned()
+    });
+    // B's step failed by itself (exit 1): still a failure; A's was killed.
+    assert_eq!(station(&m, "star").failed, vec!["B".to_owned()]);
+    // A run that failed by itself keeps its killed steps' record.
+    let mut killed = task(STAR, "A", TaskState::Failed);
+    killed.exit = Some(143);
+    let mut p = progress(vec![killed]);
+    p.stage = PipelineStage::Failed;
+    crate::quick::reads::pipeline::events::stop_kills_are_not_failures(&mut p);
+    assert!(p.tasks.values().all(|t| t.state == TaskState::Failed));
+}
+
 #[test]
 fn failed_wins_and_is_named() {
     let samples = [sample("A", 1), sample("B", 1)];
