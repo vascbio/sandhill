@@ -644,10 +644,16 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                 }
                 c => {
                     let pos = Pos::new(0, c - 1);
-                    let (name, active) = head_moves
-                        .ui
-                        .grid
-                        .with(|g| (g.text(pos).to_string(), g.active == pos));
+                    let (name, active, words) = head_moves.ui.grid.with(|g| {
+                        (
+                            g.text(pos).to_string(),
+                            g.active == pos,
+                            // A column of words keeps its name at the start, over its words.
+                            head_facts.several.as_ref().is_some_and(|s| {
+                                crate::quick::measure::several::label_cols(g, s).contains(&pos.col)
+                            }),
+                        )
+                    });
                     // A column is a group's only in groups side by side.
                     let dot = head_facts.several.is_none().then(|| {
                         view()
@@ -656,11 +662,13 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                             .flex_none()
                             .bg(group_colour(&head_facts, &name, c - 2))
                     });
-                    let mut h = view()
-                        .relative()
-                        .flex_row()
-                        .items_center()
-                        .justify_end()
+                    let mut h = view().relative().flex_row().items_center();
+                    h = if words {
+                        h.justify_start()
+                    } else {
+                        h.justify_end()
+                    };
+                    let mut h = h
                         .gap(px(look::GAP_4))
                         .size_full()
                         .px(px(look::GAP_6))
