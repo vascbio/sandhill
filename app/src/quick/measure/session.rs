@@ -190,7 +190,7 @@ impl Workbench {
     }
 
     /// The page of the shown typed table, or None when it is not one.
-    pub fn measure_page(&self, q: &Quick, beside: bool) -> Option<View> {
+    pub fn measure_page(&self, q: &Quick, beside: bool, middle: f32) -> Option<View> {
         let table = crate::quick::view::shown_table(q)?;
         let facts = table.measure.clone()?;
         if !facts.typed {
@@ -219,6 +219,7 @@ impl Workbench {
             r_ready: q.loaded_in.is_some(),
             asking: q.open == Some(crate::quick::Item::OneRow),
             beside,
+            middle,
             editable: true,
         };
         Some(view::page(d, self.measure_actions(), ui))

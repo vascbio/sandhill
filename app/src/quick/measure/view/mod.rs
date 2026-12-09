@@ -109,6 +109,9 @@ pub struct PageData {
     pub asking: bool,
     /// The notes sit beside the page (else under it).
     pub beside: bool,
+    /// The middle column's width in points: whether the grid fits beside
+    /// the figure (Q1126).
+    pub middle: f32,
     /// Typed in Sandhill: the grid takes typing.
     pub editable: bool,
 }
@@ -884,19 +887,17 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 ),
             )
         }));
-    let results = column()
-        .gap(px(look::GAP_8))
-        .pt(px(look::GAP_6))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_start()
-                .gap(px(look::GAP_12))
-                .child(figure_cell(d, a, ui))
-                .child(grid_column(d, a, ui)),
-        )
-        .child(dynamic(move || {
+    // The grid beside the figure when both fit, the comparisons under
+    // them; else the comparisons straight under the figure and the grid
+    // after them, so the result shows without scrolling (Q1126). Made
+    // again only when that changes, not as a number is typed.
+    let middle = d.middle;
+    let fits = computed(move || {
+        let groups = ui.grid.with(|g| g.groups.len());
+        middle >= figures::FIGURE_MAX_WIDTH * 0.75 + look::GAP_12 + grid::width(groups)
+    });
+    let comparisons = move || {
+        view().child(dynamic(move || {
             let outcome = ui.outcome.get()?;
             let dim = dimmed(ui);
             Some(
@@ -906,7 +907,29 @@ fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                     .child(prose(words::overall(&outcome)))
                     .child(comparisons_table(&outcome)),
             )
-        }));
+        }))
+    };
+    let (rd, ra) = (d.clone(), a.clone());
+    let results = view().child(dynamic(move || {
+        let col = column().gap(px(look::GAP_8)).pt(px(look::GAP_6));
+        Some(if fits.get() {
+            col.child(
+                view()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(look::GAP_12))
+                    .child(figure_cell(&rd, &ra, ui))
+                    .child(grid_column(&rd, &ra, ui)),
+            )
+            .child(comparisons())
+            .test_id("measure-results-beside")
+        } else {
+            col.child(figure_cell(&rd, &ra, ui))
+                .child(comparisons())
+                .child(grid_column(&rd, &ra, ui))
+                .test_id("measure-results-under")
+        })
+    }));
     let (nd, na) = (d.clone(), a.clone());
     let notes_view = view().child(dynamic(move || result_notes(&nd, &na, ui)));
     beside_notes(d.beside, head, results, notes_view)

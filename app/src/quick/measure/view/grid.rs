@@ -35,6 +35,11 @@ const NUMBER_W: f32 = 30.0;
 const NAME_W: f32 = 80.0;
 const GROUP_W: f32 = 98.0;
 const SPARE_W: f32 = 44.0;
+
+/// The grid's width with `groups` columns of values and its spare one.
+pub fn width(groups: usize) -> f32 {
+    NUMBER_W + NAME_W + SPARE_W + GROUP_W * groups as f32 + 1.0
+}
 /// The most rows shown before the grid scrolls.
 const MOST_ROWS: usize = 14;
 /// How long the keyboard may be away while the picked cell's box is made

@@ -48,6 +48,7 @@ fn data(facts: MeasureFacts) -> PageData {
         r_ready: true,
         asking: false,
         beside: true,
+        middle: 1000.0,
         editable: true,
     }
 }
@@ -538,6 +539,31 @@ fn chosen_pairs_are_ticked_and_adjusted_with_holms_unless_changed() {
         ]
     );
     assert_eq!(used.correction.as_deref(), Some("sidak"));
+}
+
+#[test]
+fn a_narrow_page_puts_the_comparisons_under_the_figure_before_the_grid() {
+    // Q1126: with room, the grid beside the figure and the comparisons
+    // under both; without, the comparisons first, then the grid.
+    for (middle, comparisons_first) in [(1000.0, false), (700.0, true)] {
+        let (grid, f, outcome) = answered();
+        let mut d = data(f);
+        d.middle = middle;
+        let mut s = Drawn::new(d, grid);
+        s.outcome = Some(outcome);
+        let texts = texts(s);
+        let at = |want: &str| {
+            texts
+                .iter()
+                .position(|t| t.starts_with(want))
+                .unwrap_or_else(|| panic!("no {want:?} in {texts:?}"))
+        };
+        assert_eq!(
+            at("Among the three groups") < at("typed in Sandhill"),
+            comparisons_first,
+            "{middle} points: {texts:?}"
+        );
+    }
 }
 
 #[test]

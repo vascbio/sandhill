@@ -117,7 +117,15 @@ fn body(wb: &Workbench, q: &Quick, narrow: bool) -> AnyElement {
     let editor = wb.layout.widths(width).1;
     let beside =
         crate::quick::guided::view::notes_beside(editor - GUIDE_FACTS - 2.0 * look::PANE_PAD_X);
-    if let Some(page) = wb.measure_page(q, beside && !narrow) {
+    // The page's middle column: the editor less the facts column (unless
+    // narrow), the padding and, beside, the notes' share and its gap.
+    let room = editor - 2.0 * look::PANE_PAD_X - if narrow { 0.0 } else { GUIDE_FACTS };
+    let middle = if beside && !narrow {
+        room * (1.0 - crate::quick::guided::view::GUIDE_NOTES_SHARE) - look::GAP_12
+    } else {
+        room
+    };
+    if let Some(page) = wb.measure_page(q, beside && !narrow, middle) {
         if narrow {
             return view()
                 .flex_1()
