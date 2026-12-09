@@ -872,6 +872,7 @@ impl Workbench {
             band,
             lane,
             row,
+            whole: false,
         });
         self.blots_update(|g| {
             g.adding = false;
@@ -909,6 +910,27 @@ impl Workbench {
             return;
         }
         self.blots_measure_with(asks, fixes, background, false);
+    }
+
+    /// A band's box in every lane: from dip to dip, or the whole band
+    /// (Q1141). Kept on the band's click, listed under Fixed by hand and in
+    /// the report; a lane's box dragged by hand stays as it was.
+    pub fn blots_whole(&self, picture: &str, band: u32, whole: bool) {
+        let (mut asks, fixes) = self
+            .guide
+            .blots
+            .with_untracked(|g| (g.asks.clone(), g.fixes.clone()));
+        let mut changed = false;
+        for a in asks
+            .iter_mut()
+            .filter(|a| a.picture == picture && a.band == band)
+        {
+            changed |= a.whole != whole;
+            a.whole = whole;
+        }
+        if changed {
+            self.blots_measure(asks, fixes, false);
+        }
     }
 
     /// A band's box moved by hand on the profile: kept and listed.

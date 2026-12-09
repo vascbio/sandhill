@@ -2792,3 +2792,86 @@ Every recommendation:
     so and points at The whole band, without choosing it.
   - Drawn on the made-up LNCaP blot with AR as a doublet
     (`bands-whole-menu`, `bands-whole`, light and dark).
+
+### The whole band, approved and built (2026-12-09)
+
+Juanjose approved the drawing as drawn, with the warning of a second
+peak (Q1155, A). Built the same day:
+
+- **The record:** a band's click (`BlotAsk`) keeps `whole`; each band
+  says whether a second peak sits just above or below its box, joined to
+  it (`joined_above`, `joined_below`).
+- **The measurer:** with `whole`, every lane's box runs out from the peak
+  to where the band falls back to a tenth of its height above the
+  background, through any dip that stays above that (never further than
+  a quarter of the picture); without it, the box is as before. A second
+  peak is "joined" when the box stopped at a dip still above a tenth of
+  the band's height and a peak of at least a quarter of its height lies
+  beyond: exactly what The whole band would take in.
+- **Bands:**
+  - The profile's title row says "AR's box, in every lane" with the menu
+    From dip to dip or The whole band. A picture with several bands gets
+    a row of its own, one menu each. The row wraps when the step is
+    narrow.
+  - The choice is listed under Fixed by hand with Undo. "How a band is
+    measured" says what it does. A lane's box dragged by hand afterwards
+    stays as it was.
+  - The warning: when every lane that isn't faint (at least two) has a
+    second peak joined on the same side, "AR: in every lane a second peak
+    sits just below the box, joined to it by a shallow dip. If both are
+    AR, as a doublet is, choose The whole band under the profile." Once
+    it is chosen: "AR: the whole band in each of the 9 sample lanes, as
+    you chose."
+  - The report's methods name the bands measured whole.
+- **Unlike the drawing,** the menu is the Mac's own popup, one line per
+  item: the description under each item is in "How a band is measured"
+  instead.
+- **Tests:** `a_doublet_is_measured_whole_when_the_person_chooses`
+  (`tests/blots.rs`, through the daemon, on a planted doublet: dip to dip
+  takes the upper peak and the warning shows; The whole band takes both
+  peaks in every lane, 1.45 to 1.9 times the volume, the lanes' ratios
+  kept within 3%, the choice said); and two app tests without a window
+  (the menu beside the profile; the choice under Fixed by hand with
+  Undo).
+
+**Starost's EGFR and pEGFR, measured again with The whole band** (the
+same gate, `starost_lanes_are_told_against_the_authors_sheet`, with the
+person's choice as the only change; his download copied into a temporary
+folder and the folder deleted afterwards):
+
+| Experiment | Protein | Under the profile (before) | Around the box (before) |
+|---|---|---|---|
+| 13 April | pEGFR | **r 0.969, 8.9%** (r 0.762, 17.5%) | r 0.945, 11.9% (r 0.688, 18.2%) |
+| | EGFR | r 0.811, 15.7% (r 0.368, 17.8%) | r 0.751, 16.2% (r 0.102, 17.9%) |
+| 30 June | pEGFR | r 0.883, 14.4% (r 0.473, 28.3%) | r 0.893, 14.5% (r 0.385, 30.6%) |
+| | EGFR | r 0.861, 6.9% (r 0.860, 19.1%) | r 0.808, 8.3% (r 0.856, 26.4%) |
+| 12 September | pEGFR (ImageJ's copy) | r 0.890, 22.2% (r 0.872, 13.9%) | r 0.890, 22.2% (r 0.872, 13.9%) |
+| | EGFR | r 0.691, 10.6% (r −0.264, 18.2%) | r 0.684, 10.1% (r −0.230, 24.1%) |
+
+- **The gate:**
+  - Under the profile it now passes 2 of 14 blots (13 April's pEGFR
+    joins 12 September's AKT); around the box, still 2 of 14.
+  - Under the profile every row's r rises; around the box all but 30
+    June's EGFR (0.856 to 0.808). By the median, all but 12 September's
+    pEGFR come closer. That blot is ImageJ's clipped copy, so its whole
+    band reaches into clipped ground.
+- **The paper's answer** moves towards the authors', but doesn't reach
+  it. pEGFR ÷ EGFR, under the profile (around the box in brackets):
+
+  | Group | As found | The whole band | The authors |
+  |---|---|---|---|
+  | siGOLPH3 | 1.02 | 0.72 (0.74) | 0.45 |
+  | siMYO18A | 0.59 | 0.52 (0.52) | 0.52 |
+  | Wortmannin, siGOLPH3 | 1.05 | 0.68 (0.72) | 0.48 |
+  | Wortmannin, siMYO18A | 0.70 | 0.65 (0.71) | 0.42 |
+
+  The GOLPH3 knockdown's effect on EGFR now shows: 0.72 against the
+  control's 1.08. It is still smaller than the paper's. The rest of the
+  gap is the authors' way of measuring: one ImageJ box's mean in each
+  lane, one background value for the whole blot, and ImageJ's stretched
+  copies on 12 September.
+- **The warning didn't show on any of the six.** It asks for a joined
+  peak in every lane that isn't faint. On Starost's EGFR blots it found
+  one on the same side in 3 to 12 of the 13 lanes, never in all of them,
+  so a person would have had to choose The whole band without the hint.
+  Nothing was changed for this (no tuning on these pictures).

@@ -198,6 +198,8 @@ fn record() -> GuidedBlots {
             below_noise: false,
             below_tenth: false,
             fixed: false,
+            joined_above: false,
+            joined_below: false,
         })
         .collect();
     let totals = (1..10)
@@ -260,6 +262,7 @@ fn record() -> GuidedBlots {
             band: 0,
             lane: 5,
             row: 720.0,
+            whole: false,
         }],
         bands,
         totals,
@@ -458,24 +461,7 @@ fn removing_a_lane_is_asked_in_its_row() {
 fn bands_shows_the_numbers_in_thousands_and_the_profile() {
     let texts = texts(
         record(),
-        |g| {
-            g.picture = Some("data/blot1_PSA.tif".into());
-            g.lane = Some(5);
-            let mut profile = vec![1000.0; 540];
-            for (i, v) in profile.iter_mut().enumerate().skip(350).take(20) {
-                *v = 1000.0 + 8000.0 * (1.0 - ((i as f64 - 360.0) / 10.0).powi(2)).max(0.0);
-            }
-            g.profile = Some((
-                "data/blot1_PSA.tif".into(),
-                5,
-                BlotProfile {
-                    profile,
-                    background: vec![1000.0; 540],
-                    step: 2,
-                    radius: 80.0,
-                },
-            ));
-        },
+        psa_profile,
         GuidedStepId::Bands,
         "id:blots-profile",
     );
@@ -498,6 +484,45 @@ fn bands_shows_the_numbers_in_thousands_and_the_profile() {
         "Every band stands at least 3 times above its background."
     ));
     assert!(has("The bands are measured. Continue to keep them."));
+    // Q1141: the box's choice beside the profile's title, as drawn.
+    assert!(has("PSA’s box, in every lane") && has("From dip to dip"));
+}
+
+/// PSA's picture shown, with lane 6's profile: one band at row 720.
+fn psa_profile(g: &mut BlotsGuide) {
+    g.picture = Some("data/blot1_PSA.tif".into());
+    g.lane = Some(5);
+    let mut profile = vec![1000.0; 540];
+    for (i, v) in profile.iter_mut().enumerate().skip(350).take(20) {
+        *v = 1000.0 + 8000.0 * (1.0 - ((i as f64 - 360.0) / 10.0).powi(2)).max(0.0);
+    }
+    g.profile = Some((
+        "data/blot1_PSA.tif".into(),
+        5,
+        BlotProfile {
+            profile,
+            background: vec![1000.0; 540],
+            step: 2,
+            radius: 80.0,
+        },
+    ));
+}
+
+/// Q1141 (approved as drawn, Q1155): The whole band chosen for PSA shows in
+/// its menu and under Fixed by hand, with Undo; the card says what it does.
+#[test]
+fn the_whole_band_shows_beside_the_profile_and_under_fixed_by_hand() {
+    let mut blots = record();
+    blots.asks[0].whole = true;
+    let texts = texts(blots, psa_profile, GuidedStepId::Bands, "id:blots-profile");
+    let has = |s: &str| texts.iter().any(|t| t.contains(s));
+    assert!(has("PSA’s box, in every lane") && has("The whole band"));
+    assert!(has("PSA: the whole band, in every lane."));
+    assert!(has("Undo"));
+    assert!(!has("Nothing yet. Drag a box’s edges on the profile"));
+    assert!(has(
+        "or, with The whole band, out to where the band falls back to its background"
+    ));
 }
 
 #[test]

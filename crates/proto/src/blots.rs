@@ -259,6 +259,11 @@ pub struct BlotAsk {
     pub band: u32,
     pub lane: u32,
     pub row: f64,
+    /// The whole band (Q1141): in every lane the box runs out to where the
+    /// band falls back to a tenth of its height above the background, not
+    /// from the dip above its peak to the dip below.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
 }
 
 /// A band's box moved by hand.
@@ -317,6 +322,13 @@ pub struct BlotBand {
     pub below_tenth: bool,
     #[serde(default)]
     pub fixed: bool,
+    /// A second peak beside the box, above or below it on the picture,
+    /// joined to it by a dip that stays above a tenth of the band's height:
+    /// The whole band would take both (Q1141).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joined_above: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joined_below: bool,
 }
 
 /// A lane's total protein.
@@ -726,6 +738,7 @@ mod tests {
             band,
             lane: 2,
             row,
+            whole: false,
         };
         let mut blots = GuidedBlots {
             pictures: vec![picture("data/r1.tif", "HSP90, PTEN")],

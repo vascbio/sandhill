@@ -5,7 +5,9 @@ a person drags (read off each picture by eye on 2026-12-09, contrast
 raised, where Sandhill found another count); then the band clicked in the
 EGF MedGC lane (lane 2) at its strongest row, followed into every lane,
 and measured under the profile and around the box. Nothing here was
-changed after seeing the authors' numbers. Usage: python -IB starost.py
+changed after seeing the authors' numbers. The EGFR and pEGFR blots are
+measured once more with The whole band (Q1141, built after the first
+run), the person's choice for a broad band and the only change. Usage: python -IB starost.py
 <python> <blots.py> <starost folder>; prints one JSON line."""
 import json
 import subprocess
@@ -70,17 +72,25 @@ for day, protein, name, ends in BLOTS:
     row = click(path, lanes[1])
     blot = {"day": day, "protein": protein, "file": name, "found": len(found["lanes"]),
             "hand": ends is not None, "lanes": len(lanes), "click": row}
-    for background in ("profile", "box"):
-        bands = call({"action": "bands", "pictures": [item], "lanes": lanes, "slant": slant,
-                      "asks": [{"picture": name, "lane": 1, "row": row, "band": 0}],
-                      "background": background})["bands"]
-        bands.sort(key=lambda b: b["lane"])
-        blot[background] = {
-            "volumes": [b["volume"] for b in bands],
-            "below_noise": [b["lane"] + 1 for b in bands if b["below_noise"]],
-            "below_tenth": [b["lane"] + 1 for b in bands if b["below_tenth"]],
-            "saturated": [b["lane"] + 1 for b in bands if b["saturated"]],
-            "rows": [b["bottom"] - b["top"] + 1 for b in bands],
-        }
+    # EGFR's band is broad: after Q1141 the person also chooses The whole
+    # band for it (and for pEGFR), the only change.
+    ways = [("", False)] + ([("whole", True)] if "EGFR" in protein else [])
+    for key, whole in ways:
+        into = blot.setdefault(key, {}) if key else blot
+        for background in ("profile", "box"):
+            bands = call({"action": "bands", "pictures": [item], "lanes": lanes, "slant": slant,
+                          "asks": [{"picture": name, "lane": 1, "row": row, "band": 0, "whole": whole}],
+                          "background": background})["bands"]
+            bands.sort(key=lambda b: b["lane"])
+            into[background] = {
+                "volumes": [b["volume"] for b in bands],
+                "below_noise": [b["lane"] + 1 for b in bands if b["below_noise"]],
+                "below_tenth": [b["lane"] + 1 for b in bands if b["below_tenth"]],
+                "saturated": [b["lane"] + 1 for b in bands if b["saturated"]],
+                "rows": [b["bottom"] - b["top"] + 1 for b in bands],
+                "joined_above": [b["lane"] + 1 for b in bands if b.get("joined_above")],
+                "joined_below": [b["lane"] + 1 for b in bands if b.get("joined_below")],
+                "faint": [b["lane"] + 1 for b in bands if b["faint"]],
+            }
     out.append(blot)
 print(json.dumps({"blots": out}))

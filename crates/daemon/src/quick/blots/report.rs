@@ -147,6 +147,23 @@ pub(crate) fn methods(analysis: &GuidedAnalysis) -> Option<String> {
             n => format!("; {} boxes were moved by hand", number_word(n)),
         }
     ));
+    let mut wholes: Vec<String> = Vec::new();
+    for a in blots.asks.iter().filter(|a| a.whole) {
+        let name = sandhill_proto::blot_band_names(blots, &a.picture)
+            .into_iter()
+            .find(|(b, _)| *b == a.band)
+            .map(|(_, n)| n)
+            .unwrap_or_default();
+        if !name.is_empty() && !wholes.contains(&name) {
+            wholes.push(name);
+        }
+    }
+    if !wholes.is_empty() {
+        text.push_str(&format!(
+            " For {}, chosen by hand, the box was the whole band instead, out to where it falls back to a tenth of its height above the background.",
+            super::record::and_list(&wholes)
+        ));
+    }
     text.push_str(&match (blots.background, blots.radius) {
         (BlotBackground::UnderProfile, Some(r)) => format!(
             " The background was a ball of radius {} pixels rolled under each lane's profile across its middle four fifths, the bands bridged first; each band's volume is its brightness above it, summed over the box.",

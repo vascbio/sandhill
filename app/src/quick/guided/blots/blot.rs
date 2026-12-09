@@ -1221,18 +1221,41 @@ fn bands_table(
 fn background_words(b: BlotBackground) -> &'static str {
     match b {
         BlotBackground::UnderProfile => {
-            "Its box runs from the dip above the band to the dip below it on the lane’s profile. The background is the line a ball would roll along under the profile; the band is what stands above that line."
+            "Its box runs from the dip above the band to the dip below it on the lane’s profile, or, with The whole band, out to where the band falls back to its background, so a band with two peaks is measured whole. The background is the line a ball would roll along under the profile; the band is what stands above that line."
         }
         BlotBackground::AroundBox => {
-            "Its box runs from the dip above the band to the dip below it on the lane’s profile. The background is the median of a thin border above and below the box, as LI-COR’s and Image Lab’s local background take it."
+            "Its box runs from the dip above the band to the dip below it on the lane’s profile, or, with The whole band, out to where the band falls back to its background, so a band with two peaks is measured whole. The background is the median of a thin border above and below the box, as LI-COR’s and Image Lab’s local background take it."
         }
     }
 }
 
 fn fixed_card(page: &Page, d: &Do) -> View {
     let mut c = card("Fixed by hand", 300.0);
-    if page.g.fixes.is_empty() {
+    let wholes: Vec<(String, u32)> = page
+        .g
+        .asks
+        .iter()
+        .filter(|a| a.whole)
+        .map(|a| (a.picture.clone(), a.band))
+        .collect();
+    if page.g.fixes.is_empty() && wholes.is_empty() {
         return c.child(muted("Nothing yet. Drag a box’s edges on the profile; every fix is kept and listed in the report."));
+    }
+    for (picture, band) in wholes {
+        let name = band_name(page, &picture, band);
+        c = c.child(
+            row()
+                .gap(px(look::GAP_6))
+                .items_center()
+                .child(muted(format!("{name}: the whole band, in every lane.")))
+                .child(button(
+                    "Undo",
+                    Kind::Plain,
+                    !page.g.sending,
+                    &format!("blots-undo-whole-{}", band + 1),
+                    d.act(move |wb| wb.blots_whole(&picture, band, false)),
+                )),
+        );
     }
     for (i, f) in page.g.fixes.iter().enumerate() {
         let name = page
@@ -1262,6 +1285,49 @@ fn fixed_card(page: &Page, d: &Do) -> View {
         );
     }
     c
+}
+
+/// A band's name: from the picture's "shows", top to bottom, else the
+/// picture's own.
+fn band_name(page: &Page, picture: &str, band: u32) -> String {
+    sandhill_proto::blot_band_names(page.blots, picture)
+        .into_iter()
+        .find(|(b, _)| *b == band)
+        .map(|(_, n)| n)
+        .or_else(|| {
+            page.blots
+                .pictures
+                .iter()
+                .find(|p| p.id == picture)
+                .map(shows)
+        })
+        .unwrap_or_else(|| file_name(picture).to_string())
+}
+
+/// Each band's box, in every lane (Q1141): from dip to dip, or the whole
+/// band.
+fn box_choice(d: &Do, picture: &str, band: u32, whole: bool) -> View {
+    let items: Vec<(String, bool, Act)> = [(false, "From dip to dip"), (true, "The whole band")]
+        .into_iter()
+        .map(|(to, label)| {
+            let picture = picture.to_string();
+            (
+                label.to_string(),
+                whole == to,
+                d.act(move |wb| wb.blots_whole(&picture, band, to)),
+            )
+        })
+        .collect();
+    dropdown(
+        if whole {
+            "The whole band"
+        } else {
+            "From dip to dip"
+        },
+        150.0,
+        &format!("blots-box-choice-{}", band + 1),
+        items,
+    )
 }
 
 /// The picked lane's profile, from the top of the picture to the bottom,
@@ -1480,6 +1546,50 @@ fn profile_view(page: &Page, d: &Do, m: &BlotMembrane, p: &BlotPicture) -> Optio
             }
         )
     });
+    // The box's choice for each band asked for on this picture: beside
+    // the profile's title for one band, on a row of its own for several.
+    let mut asked: Vec<(u32, bool)> = page
+        .g
+        .asks
+        .iter()
+        .filter(|a| a.picture == p.id)
+        .map(|a| (a.band, a.whole))
+        .collect();
+    asked.sort_unstable_by_key(|a| a.0);
+    // It wraps, the choice kept with its words, when the step is narrow.
+    let mut head = row()
+        .flex_wrap()
+        .gap(px(look::GAP_8))
+        .items_center()
+        .child(bold(format!("Lane {} · {sample}", lane + 1)))
+        .child(muted("from the top of the picture to the bottom"))
+        .child(view().flex_1())
+        .children(said.map(muted));
+    let mut choices = None;
+    if let [(band, whole)] = asked[..] {
+        head = head.child(
+            row()
+                .gap(px(look::GAP_8))
+                .items_center()
+                .child(muted(format!(
+                    "{}’s box, in every lane",
+                    band_name(page, &p.id, band)
+                )))
+                .child(box_choice(d, &p.id, band, whole)),
+        );
+    } else if asked.len() > 1 {
+        let mut r = row()
+            .flex_wrap()
+            .gap(px(look::GAP_8))
+            .items_center()
+            .child(muted("Each band’s box, in every lane:"));
+        for &(band, whole) in &asked {
+            r = r
+                .child(muted(format!("{}:", band_name(page, &p.id, band))))
+                .child(box_choice(d, &p.id, band, whole));
+        }
+        choices = Some(r);
+    }
     Some(
         view()
             .w_full()
@@ -1488,15 +1598,8 @@ fn profile_view(page: &Page, d: &Do, m: &BlotMembrane, p: &BlotPicture) -> Optio
             .border_color(pal.line)
             .p(px(look::GAP_8))
             .gap(px(look::GAP_6))
-            .child(
-                row()
-                    .gap(px(look::GAP_8))
-                    .items_center()
-                    .child(bold(format!("Lane {} · {sample}", lane + 1)))
-                    .child(muted("from the top of the picture to the bottom"))
-                    .child(view().flex_1())
-                    .children(said.map(muted)),
-            )
+            .child(head)
+            .children(choices)
             .child(area)
             .child(scale),
     )

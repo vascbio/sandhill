@@ -141,7 +141,8 @@ like PR and CI.
   pictures, lanes and bands, Q1088) and phase 4 (its answer: Normalise,
   Compare groups, the blot for a figure and the Report, Q1123) built on
   2026-12-09; the hand-downloaded sets' gates run the same day (Starost's
-  correlation missed on EGFR's broad band; Q1140–Q1143). Drawings in
+  correlation missed on EGFR's broad band; Q1140–Q1143), and Bands'
+  "whole band" choice built for it (Q1155). Drawings in
   `docs/design/ui/western-qpcr/`.
 - `docs/design/stats-graphs-plan.md`: statistics and graphs for bench
   data, the way GraphPad Prism is used (a small table typed or pasted,

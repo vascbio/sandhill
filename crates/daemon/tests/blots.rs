@@ -361,12 +361,14 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
             band: 0,
             lane: 0,
             row: 121.0,
+            whole: false,
         },
         BlotAsk {
             picture: "data/blot1_GAPDH.tif".into(),
             band: 0,
             lane: 0,
             row: 258.0,
+            whole: false,
         },
     ];
     let blots: GuidedBlots = client
@@ -1068,4 +1070,191 @@ async fn imagej_16_bit_copies_are_set_aside_beside_the_imagers_own() {
         alone.pictures[0].software
     );
     assert_eq!(alone.pictures[0].display_copy, None);
+}
+
+/// One membrane, 8 lanes as in MADE_UP: AR as a doublet, its upper peak at
+/// row 150 (three fifths) and its lower at row 168 (two fifths), 1 to 4
+/// times over across the lanes; and a total-protein stain for the lanes.
+const DOUBLET: &str = r#"
+import sys
+from pathlib import Path
+import numpy as np
+import tifffile
+out = Path(sys.argv[1])
+rng = np.random.default_rng(5)
+h, w = 400, 600
+y = np.arange(h)[:, None].astype(float)
+x = np.arange(w)[None, :].astype(float)
+centres = [60 + 68 * i for i in range(8)]
+def across(c):
+    return np.exp(-(((x - c) / 21.0) ** 8))
+def peak(row):
+    return np.exp(-0.5 * ((y - row) / 4.0) ** 2)
+ar = 1000.0 + rng.normal(0, 20, (h, w))
+for c, k in zip(centres, [1, 2, 3, 4] * 2):
+    ar += k * (3000 * peak(150) + 2000 * peak(168)) * across(c)
+total = 1000.0 + rng.normal(0, 20, (h, w))
+for c in centres:
+    total += 4000 * ((y > 40) & (y < 360)) * across(c)
+for name, a in [("blot1_AR.tif", ar), ("blot1_StainFree.tif", total)]:
+    tifffile.imwrite(out / name, np.clip(np.round(a), 0, 65535).astype(np.uint16))
+"#;
+
+/// Q1141 and Q1155: a doublet clicked as usual is boxed from dip to dip
+/// (its upper peak) and Bands says a second peak is joined to it in every
+/// lane; with The whole band, every lane's box holds both peaks, the
+/// warning gives way to the choice, and the lanes keep their ratios.
+#[tokio::test]
+async fn a_doublet_is_measured_whole_when_the_person_chooses() {
+    let Some(python) = picture_python() else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let pictures = root.join("pictures");
+    fs::create_dir(&pictures).unwrap();
+    let made = common::python_command(&python)
+        .args(["-c", DOUBLET])
+        .arg(&pictures)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let (client, _daemon) = daemon(&root).await;
+    let project: String = client
+        .call(Call::CreateBlots {
+            parent: root.to_string_lossy().into(),
+            name: "A doublet".into(),
+            folder: pictures.to_string_lossy().into(),
+        })
+        .await
+        .unwrap();
+    let blots: GuidedBlots = client
+        .call(Call::ReadBlots {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    let blots: GuidedBlots = client
+        .call(Call::SaveBlots {
+            project: project.clone(),
+            revision: blots.revision,
+            edits: BlotEdits::default(),
+            confirm: true,
+        })
+        .await
+        .unwrap();
+    let membrane = &blots.membranes[0];
+    assert_eq!(membrane.lanes.len(), 8, "{:?}", membrane.lanes);
+    let lanes: Vec<BlotLane> = membrane
+        .lanes
+        .iter()
+        .enumerate()
+        .map(|(i, lane)| BlotLane {
+            sample: format!("{}_{}", if i < 4 { "Veh" } else { "R1881" }, i % 4 + 1),
+            ..lane.clone()
+        })
+        .collect();
+    let blots: GuidedBlots = client
+        .call(Call::SaveBlotLanes {
+            project: project.clone(),
+            revision: blots.revision,
+            membrane: 1,
+            lanes,
+            marker_sizes: Vec::new(),
+            confirm: true,
+        })
+        .await
+        .unwrap();
+    let measure = |revision: u64, whole: bool| {
+        let client = &client;
+        let project = project.clone();
+        async move {
+            client
+                .call::<GuidedBlots>(Call::MeasureBlotBands {
+                    project,
+                    revision,
+                    asks: vec![BlotAsk {
+                        picture: "data/blot1_AR.tif".into(),
+                        band: 0,
+                        lane: 0,
+                        row: 150.0,
+                        whole,
+                    }],
+                    fixes: Vec::new(),
+                    background: BlotBackground::UnderProfile,
+                    confirm: true,
+                })
+                .await
+                .unwrap()
+        }
+    };
+    let ar = |blots: &GuidedBlots| -> Vec<BlotBand> {
+        let mut b: Vec<BlotBand> = blots
+            .bands
+            .iter()
+            .filter(|b| b.picture == "data/blot1_AR.tif")
+            .cloned()
+            .collect();
+        b.sort_by_key(|b| b.lane);
+        b
+    };
+    let said = |blots: &GuidedBlots, outcome: GuidedOutcome, words: &str| {
+        blots
+            .band_checks
+            .iter()
+            .any(|c| c.outcome == outcome && c.text.contains(words))
+    };
+
+    // As clicked: the upper peak, dip to dip, and the second peak said.
+    let peaks = measure(blots.revision, false).await;
+    let one = ar(&peaks);
+    assert_eq!(one.len(), 8);
+    for b in &one {
+        assert!((b.peak - 150.0).abs() <= 2.0, "{b:?}");
+        assert!(b.bottom < 162.0 && b.top > 136.0, "dip to dip: {b:?}");
+        assert!(b.joined_below && !b.joined_above, "{b:?}");
+    }
+    assert!(
+        said(
+            &peaks,
+            GuidedOutcome::Warning,
+            "AR: in every lane a second peak sits just below the box"
+        ),
+        "{:?}",
+        peaks.band_checks
+    );
+
+    // The whole band: both peaks in every lane, chosen and said.
+    let whole = measure(peaks.revision, true).await;
+    assert!(whole.asks.iter().all(|a| a.whole));
+    let both = ar(&whole);
+    assert_eq!(both.len(), 8);
+    for (b, a) in both.iter().zip(&one) {
+        assert!(b.top < 145.0 && b.bottom > 172.0, "the whole band: {b:?}");
+        assert!(!b.joined_below && !b.joined_above, "{b:?}");
+        let gain = b.volume / a.volume;
+        assert!((1.45..1.9).contains(&gain), "lane {}: {gain}", b.lane);
+    }
+    for (b, k) in both.iter().zip([1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0]) {
+        let ratio = b.volume / both[0].volume;
+        assert!((ratio - k).abs() / k < 0.03, "lane {}: {ratio}", b.lane);
+    }
+    assert!(
+        said(
+            &whole,
+            GuidedOutcome::Pass,
+            "AR: the whole band in each of the 8 sample lanes"
+        ),
+        "{:?}",
+        whole.band_checks
+    );
+    assert!(
+        !said(&whole, GuidedOutcome::Warning, "second peak"),
+        "{:?}",
+        whole.band_checks
+    );
 }

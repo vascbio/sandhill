@@ -99,6 +99,10 @@ struct BandRow {
     below_noise: bool,
     below_tenth: bool,
     fixed: bool,
+    #[serde(default)]
+    joined_above: bool,
+    #[serde(default)]
+    joined_below: bool,
 }
 
 #[derive(Deserialize)]
@@ -821,10 +825,38 @@ fn band_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
                     let mid = kda.iter().sum::<f64>() / kda.len() as f64;
                     format!(", at {} kDa by the marker", mid.round() as i64)
                 };
+                let whole = blots
+                    .asks
+                    .iter()
+                    .any(|a| a.picture == p.id && a.band == *band && a.whole);
+                if whole {
+                    passes.push(format!(
+                        "{name}: the whole band in each of the {} sample lanes{size}, as you chose.",
+                        of.len()
+                    ));
+                    continue;
+                }
                 passes.push(format!(
                     "{name}: one band in each of the {} sample lanes{size}.",
                     of.len()
                 ));
+                // A second peak joined to the box in every lane (Q1141):
+                // a doublet, or two proteins; the person says which.
+                let solid: Vec<&&&BlotBand> = of.iter().filter(|b| !b.faint).collect();
+                let side = if solid.len() < 2 {
+                    None
+                } else if solid.iter().all(|b| b.joined_below) {
+                    Some("below")
+                } else if solid.iter().all(|b| b.joined_above) {
+                    Some("above")
+                } else {
+                    None
+                };
+                if let Some(side) = side {
+                    warnings.push(format!(
+                        "{name}: in every lane a second peak sits just {side} the box, joined to it by a shallow dip. If both are {name}, as a doublet is, choose The whole band under the profile."
+                    ));
+                }
             }
         }
         if p.role == BlotRole::LoadingTotal && blots.totals.iter().any(|t| t.picture == p.id) {
@@ -1875,6 +1907,8 @@ pub(crate) fn measure_bands(
                 below_noise: b.below_noise,
                 below_tenth: b.below_tenth,
                 fixed: b.fixed,
+                joined_above: b.joined_above,
+                joined_below: b.joined_below,
             });
         }
         totals.extend(reply.totals.into_iter().map(|t| BlotTotal {

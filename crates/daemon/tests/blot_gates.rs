@@ -392,9 +392,69 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
         passes[0], passes[1]
     );
 
+    // The EGFR and pEGFR blots once more with The whole band (Q1141), the
+    // person's choice for a broad band; and whether Bands' warning of a
+    // second peak joined in every lane (the lanes not faint) would have
+    // shown as they were first measured.
+    let lanes_of = |node: &Value, key: &str| -> Vec<u64> {
+        node[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect()
+    };
+    let mut whole_passes = [0, 0];
+    for b in blots.iter().filter(|b| b.get("whole").is_some()) {
+        let theirs: Vec<f64> = authors(b).lanes.iter().map(|l| l.1).collect();
+        let mut line = Vec::new();
+        for (i, background) in ["profile", "box"].iter().enumerate() {
+            let ours = volumes(&b["whole"], background);
+            assert_eq!(ours.len(), 13, "a band in every lane: {b}");
+            let (r, med) = (
+                pearson(&ours, &theirs),
+                median_share_difference(&ours, &theirs),
+            );
+            let pass = r >= 0.95 && med <= 0.15;
+            whole_passes[i] += usize::from(pass);
+            line.push(format!(
+                "{background}: r {r:.3}, {:.1}%{}",
+                med * 100.0,
+                if pass { " (pass)" } else { "" }
+            ));
+        }
+        let first = &b["profile"];
+        let faint = lanes_of(first, "faint");
+        let solid: Vec<u64> = (1..=13).filter(|l| !faint.contains(l)).collect();
+        let (below, above) = (
+            lanes_of(first, "joined_below"),
+            lanes_of(first, "joined_above"),
+        );
+        let warned = solid.len() >= 2
+            && (solid.iter().all(|l| below.contains(l)) || solid.iter().all(|l| above.contains(l)));
+        eprintln!(
+            "Starost, the whole band: {} {}: {}; as first measured, a second peak joined below the box in {} lanes and above it in {}, so the warning {}",
+            b["day"].as_str().unwrap(),
+            b["protein"].as_str().unwrap(),
+            line.join("; "),
+            below.len(),
+            above.len(),
+            if warned { "shows" } else { "doesn't show" }
+        );
+    }
+    eprintln!(
+        "Starost's gate with The whole band on EGFR and pEGFR: {} of 6 pass under the profile, {} around the box",
+        whole_passes[0], whole_passes[1]
+    );
+
     // The paper's answer: phospho ÷ total in each lane, against the lane
     // of EGF MedGC (lane 2), by group over the three days.
-    for (phospho, total) in [("pEGFR Y1068", "Total EGFR"), ("pAKT S473", "Total AKT")] {
+    for (phospho, total, whole) in [
+        ("pEGFR Y1068", "Total EGFR", false),
+        ("pEGFR Y1068", "Total EGFR", true),
+        ("pAKT S473", "Total AKT", false),
+    ] {
+        let node = |b: &'_ Value| -> Value { if whole { b["whole"].clone() } else { b.clone() } };
         let mut groups: Vec<(String, [Vec<f64>; 3])> = Vec::new();
         for (_, day) in days {
             let find = |p: &str| {
@@ -407,7 +467,10 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
             let (pa, ta) = (authors(pb), authors(tb));
             let mut values = [Vec::new(), Vec::new(), Vec::new()];
             for (i, background) in ["profile", "box"].iter().enumerate() {
-                let (p, t) = (volumes(pb, background), volumes(tb, background));
+                let (p, t) = (
+                    volumes(&node(pb), background),
+                    volumes(&node(tb), background),
+                );
                 let ratio: Vec<f64> = p.iter().zip(&t).map(|(p, t)| p / t).collect();
                 values[i] = ratio.iter().map(|r| r / ratio[1]).collect();
             }
@@ -434,7 +497,8 @@ fn starost_lanes_are_told_against_the_authors_sheet() {
         let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
         for (group, v) in &groups {
             eprintln!(
-                "Starost: {phospho} ÷ {total}, {group}: {:.3} under the profile, {:.3} around the box, the authors {:.3}",
+                "Starost: {phospho} ÷ {total}{}, {group}: {:.3} under the profile, {:.3} around the box, the authors {:.3}",
+                if whole { " with The whole band" } else { "" },
                 mean(&v[0]),
                 mean(&v[1]),
                 mean(&v[2])
@@ -776,6 +840,7 @@ async fn kerwin_pten_against_hsp90_is_measured_and_told_against_the_paper() {
                 band,
                 lane: 2,
                 row: rows[key].as_f64().unwrap(),
+                whole: false,
             });
         }
     }

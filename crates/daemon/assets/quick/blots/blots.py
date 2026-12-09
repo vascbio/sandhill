@@ -499,6 +499,39 @@ def box_around(ps, base, peak, h):
     return top, bottom
 
 
+def whole_band(ps, base, peak, h):
+    """The whole band (Q1141): out from the peak to where the band falls
+    back to a tenth of its height above the background, through any dip
+    that stays above it, never further than a quarter of the picture."""
+    lift = ps - base
+    height = lift[peak]
+    if height <= 0:
+        return peak, peak
+    cut = 0.1 * height
+    top = peak
+    while top > 0 and lift[top - 1] > cut and peak - top < h // 4:
+        top -= 1
+    bottom = peak
+    while bottom < ps.size - 1 and lift[bottom + 1] > cut and bottom - peak < h // 4:
+        bottom += 1
+    return top, bottom
+
+
+def joined(ps, base, peak, edge, step, h):
+    """A second peak beyond the box's edge (step -1 above it, +1 below),
+    joined to the band by a dip that stays above a tenth of its height and
+    at least a quarter of its height: The whole band would take both."""
+    lift = ps - base
+    height = lift[peak]
+    if height <= 0 or lift[edge] <= 0.1 * height:
+        return False
+    at, reach = edge, 0
+    while 0 < at + step < ps.size and lift[at + step] > lift[at] and reach < h // 4:
+        at += step
+        reach += 1
+    return at != edge and lift[at] >= 0.25 * height
+
+
 def bridged(ps, boxes):
     """The profile with each band bridged by a straight line between its
     ends, so the ball rolls under the ground, not under the band's
@@ -669,25 +702,29 @@ def bands_action(request):
         first = {i: rolled(smooths[i], h / 10) for i in profs}
         boxes = {i: [] for i in profs}
         found = []
+        wholes = set()
         for k, ask in enumerate(asks):
             start = ask["lane"]
             if start not in measured:
                 start = min(measured, key=lambda i: abs(i - ask["lane"])) if measured else ask["lane"]
             rows = follow(smooths, first, measured, start, ask["row"], h, max(6, h * 0.01))
+            box = whole_band if ask.get("whole") else box_around
             for lane, peak in rows.items():
-                t, b = box_around(smooths[lane], first[lane], peak, h)
+                t, b = box(smooths[lane], first[lane], peak, h)
                 fixed = next((f for f in fixes if f["band"] == ask.get("band", k) and f["lane"] == lane), None)
                 if fixed:
                     t, b = int(fixed["top"]), int(fixed["bottom"])
                     peak = int(t + np.argmax(smooths[lane][t:b + 1] - first[lane][t:b + 1]))
                 found.append((ask.get("band", k), lane, peak, t, b, fixed is not None))
+                if ask.get("whole"):
+                    wholes.add(ask.get("band", k))
                 boxes[lane].append((t, b))
         tallest = max([b - t for (_, _, _, t, b, _) in found], default=int(h / 20))
         radius = max(5, 2 * tallest)
         bases = {i: rolled(bridged(smooths[i], boxes[i]), radius) for i in profs}
         # The boxes again on the final background, unless fixed by hand.
         found = [
-            (band, lane, peak, *box_around(smooths[lane], bases[lane], peak, h), fixed)
+            (band, lane, peak, *(whole_band if band in wholes else box_around)(smooths[lane], bases[lane], peak, h), fixed)
             if not fixed else (band, lane, peak, t, b, fixed)
             for band, lane, peak, t, b, fixed in found
         ]
@@ -698,8 +735,11 @@ def bands_action(request):
             m = measure(values, original, top, lanebox, slant, t, b, bases[lane], background, dark)
             lift = float(smooths[lane][peak] - bases[lane][peak])
             n = noise(profs[lane], bases[lane], boxes[lane])
+            alone = band not in wholes and not fixed
             picture_bands.append(dict(m, picture=item["id"], band=band, lane=lane, peak=peak,
-                                      top=t, bottom=b, height=lift, noise=n, fixed=fixed))
+                                      top=t, bottom=b, height=lift, noise=n, fixed=fixed,
+                                      joined_above=bool(alone and joined(smooths[lane], bases[lane], peak, t, -1, h)),
+                                      joined_below=bool(alone and joined(smooths[lane], bases[lane], peak, b, 1, h))))
         # The faint mark (Q1046, settled by Q1140): under three times the
         # noise, or under a tenth of the same band in its strongest lane.
         for band in {b["band"] for b in picture_bands}:
