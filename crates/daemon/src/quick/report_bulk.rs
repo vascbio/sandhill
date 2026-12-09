@@ -2361,6 +2361,19 @@ mod tests {
             !text.contains("40.0 million"),
             "the control's numbers stay out: {text}"
         );
+        // Read pairs are counted as fragments, as Read quality says them.
+        for step in &mut analysis.steps {
+            if step.id == GuidedStepId::ReadQuality {
+                step.facts["samples"][0]["paired"] = serde_json::Value::Bool(true);
+            }
+        }
+        let done = guided::completed_steps(&analysis);
+        let paired = crate::quick::reads::summary::methods(&analysis, &done).unwrap();
+        assert!(
+            paired.contains("own size (usable fragments)")
+                && paired.contains("52.3 million usable fragments"),
+            "{paired}"
+        );
     }
 
     #[test]

@@ -246,21 +246,33 @@ pub(crate) fn chip_methods(
             ))
         })
         .collect();
-    text.push_str(&format!(
-        ", and MACS3 found each sample's {macs} against its control ({}), with an effective genome size of {}. The samples' peaks were merged into {} peaks, counted with featureCounts in each sample; the controls were not counted. Samples were compared by their own size (usable reads), with no spike-in.",
-        controls.join("; "),
-        crate::quick::run::thousands(atac.macs_gsize),
-        crate::quick::run::thousands(atac.outputs.region_count as u64),
-    ));
     let quality = done
         .iter()
         .find(|step| step.id == GuidedStepId::ReadQuality)
         .and_then(|step| {
             serde_json::from_value::<sandhill_proto::AtacQuality>(step.facts.clone()).ok()
         });
-    text.push_str(
-        " Read quality was judged by ENCODE's ChIP-seq standards: usable reads, the share of not-duplicates, reads in peaks, and the strand cross-correlation's NSC and RSC from phantompeakqualtools",
-    );
+    // Read pairs are counted as fragments, as Read quality says them.
+    let unit = if quality.as_ref().is_some_and(|q| {
+        q.samples
+            .iter()
+            .filter(|s| s.control.is_none())
+            .all(|s| s.paired)
+            && !q.samples.is_empty()
+    }) {
+        "usable fragments"
+    } else {
+        "usable reads"
+    };
+    text.push_str(&format!(
+        ", and MACS3 found each sample's {macs} against its control ({}), with an effective genome size of {}. The samples' peaks were merged into {} peaks, counted with featureCounts in each sample; the controls were not counted. Samples were compared by their own size ({unit}), with no spike-in.",
+        controls.join("; "),
+        crate::quick::run::thousands(atac.macs_gsize),
+        crate::quick::run::thousands(atac.outputs.region_count as u64),
+    ));
+    text.push_str(&format!(
+        " Read quality was judged by ENCODE's ChIP-seq standards: {unit}, the share of not-duplicates, reads in peaks, and the strand cross-correlation's NSC and RSC from phantompeakqualtools",
+    ));
     if let Some(quality) = quality {
         let samples: Vec<&sandhill_proto::AtacQualitySample> = quality
             .samples
@@ -287,7 +299,7 @@ pub(crate) fn chip_methods(
                 .collect(),
             &millions,
         ) {
-            said.push(format!("{r} usable reads"));
+            said.push(format!("{r} {unit}"));
         }
         if let Some(r) = range(samples.iter().filter_map(|s| s.frip).collect(), &percent) {
             said.push(format!("{r} of reads in peaks"));

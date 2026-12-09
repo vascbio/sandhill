@@ -2481,35 +2481,54 @@ Recorded, no line:
   Signal's list counting regions) were fixed.
 
 Time and room:
-- The pipeline took 11 h 22 min; the review estimated 7 h 23 min. BWA ran
-  one sample at a time, 32 to 48 minutes each (about 5 hours), and the
-  orphan-read filter, the cross-correlation and the tracks about 5 more;
-  deepTools' profiles, now left out, took none.
-- The test folder held 461 GB at its largest (both analyses, the reads,
-  the copied reference, index and images); the R steps took minutes each,
-  Nearby genes' gene table under 4 minutes the first time.
+- The pipeline took 11 h 22 min; the review estimated 7 h 23 min. The
+  server wasn't LNCaP's alone: GM12878's run shared its first 25 minutes,
+  and another session's test job (a salmon index) ran during its last
+  steps, so the time is somewhat longer than LNCaP alone would take. BWA
+  ran one sample at a time, 32 to 48 minutes each (about 5 hours), and
+  the orphan-read filter, the cross-correlation and the tracks about 5
+  more; deepTools' profiles, now left out, took none.
+- The test folder held 461 GB when the run ended (both analyses, the
+  reads, the copied reference, index and images); it wasn't sampled during
+  the run, and Nextflow's work folder only grows, so the end is close to
+  its largest. The R steps took minutes each, Nearby genes' gene table
+  under 4 minutes the first time.
 
 ### Questions from phase 2's checks (unnumbered until asked)
 
-- **Wide marks at p 0.01 keep only peaks found in two or more samples?**
+- **Wide marks at p 0.01 keep only peaks found in two replicates?**
   At the looser cut-off GM12878's H3K27me3 merged into 631,376 peaks over
-  a tenth of the genome. nf-core's `min_reps_consensus: 2` keeps 90,003
-  of them, still 93.1% of ENCODE's peaks, with six times the share in
-  ENCODE's list. Recommended: yes, for wide marks with two or more
-  samples, said in the review. Or keep every peak.
+  a tenth of the genome. nf-core's `min_reps_consensus: 2` (replicates of
+  one group that must share a peak; **read**, nf-core's parameters) keeps
+  90,003 of them, still 93.1% of ENCODE's peaks, with six times the share
+  in ENCODE's list. Recommended: yes, for wide marks whose groups have two
+  or more replicates, said in the review. Or keep every peak.
 - **Find changed regions' advice for a factor the treatment brings to
   the DNA.** "Most peaks should sit on the zero line" is ATAC-seq's
   advice; with androgen the receptor binds tens of thousands of new
   places, and the lifted cloud is the result, not a fault of the
   normalising. Recommended: ChIP-seq's What to look at says so, and that
   Reads in regions would hide it. Or keep the advice as it is.
-- **The time estimate.** LNCaP took 11 h 22 min against 7 h 23 min.
-  Recommended: scale ChIP-seq's estimate by the measured steps of both
-  runs (BWA one sample at a time, the orphan filter, the
-  cross-correlation). Or leave it as an estimate.
+- **The time estimate.** LNCaP took 11 h 22 min against 7 h 23 min, on a
+  server it shared for part of the run. Recommended: scale ChIP-seq's
+  estimate by the measured steps of both runs (BWA one sample at a time,
+  the orphan filter, the cross-correlation), counting the sharing. Or
+  leave it as an estimate.
 - **Unusual input RSC said once.** All four LNCaP inputs had RSC 7.7 to
-  11.9 and each got its own line. Recommended: one line naming them all.
+  11.9 and each got its own line; the samples' RSC was 2.9 to 6.1. These
+  are paired-end 2×38 libraries, and nf-core measures the cross-correlation
+  on the filtered alignments with both mates; whether ENCODE's own lines
+  assume read 1 only for paired-end libraries wasn't confirmed, so
+  paired-end RSC may sit off ENCODE's scale. Recommended: one line naming
+  the controls, saying that for paired-end reads RSC is a rough guide.
   Or one line each, as now.
+- **Which group is the reference.** Your reads put the groups in name
+  order, so R1881 came first and Find changed regions would have
+  compared Vehicle with R1881, "gained" meaning more without hormone; the
+  check set Vehicle first with Levels…. Recommended: guess the reference
+  from its name (Vehicle, Control, DMSO, EtOH, untreated, mock, WT, or a
+  time course's 0 h) and say the guess in Your samples. Or keep name
+  order.
 - **Files named `_1` and `_2` (Q1109) in the other Guides.** Built in
   ChIP-seq's Your reads only, while the reads finder is shared.
   Recommended: Bulk RNA-seq's and ATAC-seq's Your reads say it too. Or
