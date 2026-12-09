@@ -13,7 +13,7 @@ use sandhill_proto::*;
 
 use super::super::guided;
 use super::checks::{self, MELT, median, plate_name};
-use super::{calibrate, read, standards};
+use super::{calibrate, plan, read, standards};
 
 /// Folders below the chosen one that are looked through.
 const DEPTH: usize = 6;
@@ -163,6 +163,7 @@ pub(crate) fn add_exports(project: &Path, folder: &Path) -> Result<GuidedQpcr> {
     let qpcr = qpcr_mut(&mut analysis);
     qpcr.sources = fresh.sources;
     qpcr.aside = fresh.aside;
+    qpcr.planned = plan::read_layout(project);
     rebuild(&data(project), qpcr)?;
     advance(project, analysis)
 }
@@ -324,12 +325,19 @@ fn rebuild(base: &Path, qpcr: &mut GuidedQpcr) -> Result<Changed> {
             .and_then(|s| s.target_guess.clone())
             .or_else(|| read::target_from_name(file_name(&plate.file)));
     }
+    // The plate layout first, so the person's changes win over it.
+    let filled = plan::fill(&mut plates, &qpcr.planned);
     let changed = apply(base, &mut plates, &qpcr.edits)?;
     let merged = one_spelling(&mut plates, &changed);
     qpcr.plates = plates;
+    qpcr.from_plan = filled.from_plan;
+    qpcr.plan_differs = filled.differs;
     qpcr.other_targets = other_targets(qpcr);
     qpcr.calibration = calibrate::tie(qpcr);
     qpcr.plate_checks = plate_checks(qpcr, &merged);
+    qpcr.plate_checks.extend(filled.checks);
+    qpcr.plate_checks
+        .sort_by_key(|c| c.outcome == GuidedOutcome::Pass);
     qpcr.waiting = waiting(qpcr);
     update_targets(qpcr);
     update_samples(qpcr);
@@ -1219,8 +1227,18 @@ pub(super) fn advance(project: &Path, mut analysis: GuidedAnalysis) -> Result<Gu
 pub(crate) fn read_project(project: &Path) -> Result<GuidedQpcr> {
     let _guard = guided::record_lock(project)?;
     let mut analysis = read_analysis(project)?;
-    rebuild(&data(project), qpcr_mut(&mut analysis))?;
+    let qpcr = qpcr_mut(&mut analysis);
+    // The layout as Experiment design last wrote it.
+    if analysis_planned(project) {
+        qpcr.planned = plan::read_layout(project);
+    }
+    rebuild(&data(project), qpcr)?;
     advance(project, analysis)
+}
+
+/// The analysis has a plate layout from Experiment design.
+fn analysis_planned(project: &Path) -> bool {
+    project.join(PLATE_LAYOUT).is_file()
 }
 
 pub(crate) fn save_plates(

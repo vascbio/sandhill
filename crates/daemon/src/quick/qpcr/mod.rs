@@ -10,6 +10,7 @@
 mod calibrate;
 mod checks;
 mod expression;
+mod plan;
 mod read;
 mod record;
 mod reference;

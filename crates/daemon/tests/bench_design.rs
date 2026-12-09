@@ -328,3 +328,159 @@ async fn an_rt_qpcr_analysis_made_from_its_export_skips_the_design() {
     assert!(analysis.design.as_ref().unwrap().skipped());
     assert!(!analysis.waits_for_bench_data());
 }
+
+/// The phase 5 gate (Q1164): a plate layout written by Experiment design,
+/// the plates run without a set-up file so the export names no well, and
+/// every well read back as planned, well for well; one well the plan
+/// leaves empty but with a Cq is marked, and a well named differently in
+/// the export keeps the export's name and is marked too.
+#[tokio::test]
+async fn the_plate_layout_is_read_back_well_for_well() {
+    let root = common::tempdir().unwrap();
+    let (client, _child) = daemon(root.path()).await;
+    let parent = root.path().join("analyses");
+    fs::create_dir(&parent).unwrap();
+    let folder: String = client
+        .call(Call::GuidedCreatePlan {
+            kind: GuidedKind::Rtqpcr,
+            parent: parent.to_string_lossy().into_owned(),
+            name: "Read back".into(),
+        })
+        .await
+        .unwrap();
+    let project = Path::new(&folder);
+    client
+        .call::<DesignAdvice>(Call::GuidedDesignSave {
+            project: folder.clone(),
+            answers: qpcr_answers(),
+        })
+        .await
+        .unwrap();
+    client
+        .call::<DesignSheet>(Call::GuidedDesignSheet {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let layout = fs::read_to_string(project.join(PLATE_LAYOUT)).unwrap();
+
+    // Two exports named only by their plate, with no sample or target in
+    // any well, as a CFX run started without a set-up file writes them.
+    let exports = root.path().join("exports");
+    fs::create_dir(&exports).unwrap();
+    cfx_from_layout(&exports, &layout, 2, false);
+    cfx_from_layout(&exports, &layout, 1, false);
+    // Plate 1's C10 was filled at the bench though the plan leaves it empty.
+    let first = exports.join("plate1 -  Quantification Cq Results.csv");
+    let mut text = fs::read_to_string(&first).unwrap();
+    text.push_str(",C10,SYBR,,Unkn-10,,,31.42,,,\n");
+    fs::write(&first, text).unwrap();
+    let qpcr: GuidedQpcr = client
+        .call(Call::AddQpcrExports {
+            project: folder.clone(),
+            folder: exports.to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(qpcr.plates.len(), 2);
+    assert_eq!(qpcr.from_plan.len(), 2, "{:?}", qpcr.from_plan);
+    let planned: Vec<PlannedWell> = layout
+        .lines()
+        .skip(1)
+        .map(|l| {
+            let c: Vec<&str> = l.split('\t').collect();
+            let holds = match c[2] {
+                "ntc" => QpcrRole::Ntc,
+                "no-rt" => QpcrRole::NoRt,
+                "standard" => QpcrRole::Standard,
+                _ => QpcrRole::Sample,
+            };
+            PlannedWell {
+                plate: c[0].parse().unwrap(),
+                well: c[1].into(),
+                holds,
+                sample: c[3].into(),
+                target: c[4].into(),
+                quantity: c[5].parse().ok(),
+            }
+        })
+        .collect();
+    let mut compared = 0;
+    for (id, number) in &qpcr.from_plan {
+        let plate = qpcr.plates.iter().find(|p| &p.id == id).unwrap();
+        // The file names the plate: plate2's export is planned plate 2.
+        assert!(
+            plate.file.contains(&format!("plate{number} ")),
+            "{} as {number}",
+            plate.file
+        );
+        for p in planned.iter().filter(|p| p.plate == *number) {
+            let well = plate
+                .wells
+                .iter()
+                .find(|w| w.well == p.well)
+                .unwrap_or_else(|| panic!("plate {number} has no {}", p.well));
+            assert_eq!(
+                (well.role, well.sample.as_str(), well.target.as_str()),
+                (p.holds, p.sample.as_str(), p.target.as_str()),
+                "plate {number}, well {}",
+                p.well
+            );
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, planned.len());
+    assert_eq!(qpcr.plan_differs.len(), 1, "{:?}", qpcr.plan_differs);
+    assert_eq!(qpcr.plan_differs[0].well, "C10");
+    let said = |words: &str| qpcr.plate_checks.iter().any(|c| c.text.contains(words));
+    assert!(
+        said("the plan leaves it empty, but the machine read a Cq of 31.42"),
+        "{:?}",
+        qpcr.plate_checks
+    );
+    assert!(said(
+        "The export names no samples, as is common: every other well took its sample and target from the plate layout."
+    ));
+    assert!(said(
+        "Every planned well has a Cq except the NTC and No-RT wells, as planned."
+    ));
+    assert!(qpcr.waiting.is_empty(), "{:?}", qpcr.waiting);
+    assert_eq!(qpcr.targets.len(), 4);
+
+    // A well the export names differently keeps the export's name.
+    let second = exports.join("plate2 -  Quantification Cq Results.csv");
+    let named = fs::read_to_string(&second)
+        .unwrap()
+        .replacen(",A01,SYBR,,", ",A01,SYBR,GAPDH,", 1)
+        .replacen("Unkn-01,,", "Unkn-01,Enza_9,", 1);
+    fs::write(&second, named).unwrap();
+    let qpcr: GuidedQpcr = client
+        .call(Call::ReadQpcr {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let plate2 = qpcr
+        .from_plan
+        .iter()
+        .find(|(_, n)| *n == 2)
+        .map(|(id, _)| id.clone())
+        .unwrap();
+    let a1 = qpcr
+        .plates
+        .iter()
+        .find(|p| p.id == plate2)
+        .unwrap()
+        .wells
+        .iter()
+        .find(|w| w.well == "A1")
+        .unwrap();
+    assert_eq!(a1.sample, "Enza_9");
+    assert!(
+        qpcr.plan_differs.iter().any(|d| d.well == "A1"
+            && d.text
+                .contains("the export says Enza_9 for GAPDH, the plan Veh_1 for GAPDH")),
+        "{:?}",
+        qpcr.plan_differs
+    );
+}

@@ -10,7 +10,7 @@ use sandhill_proto::{
     QpcrTableAnswer, QpcrTableLayout, QpcrTargetChoice, QpcrTargetKind, QpcrWellEdit,
 };
 
-use super::pages::parse_layout;
+use super::pages::parse_layout_on;
 use super::{Asking, ColourBy, Efficiency, QpcrGuide, SampleRow, TargetRow};
 use crate::workbench::Workbench;
 
@@ -201,6 +201,20 @@ impl Workbench {
             },
             None,
         );
+    }
+
+    /// Use the Plate Layout Again: the shown plate's wells take the
+    /// layout's names back, the changes made here to them dropped.
+    pub fn qpcr_plan_again(&self) {
+        let Some(plate) = self.guide.qpcr.with_untracked(|g| {
+            g.qpcr
+                .as_ref()
+                .and_then(|q| q.plates.get(g.plate))
+                .map(|p| p.id.clone())
+        }) else {
+            return;
+        };
+        self.qpcr_save_edits(move |edits| edits.wells.retain(|e| e.plate != plate));
     }
 
     /// Calibrating between plates on or off (Q1161).
@@ -489,7 +503,18 @@ impl Workbench {
         }) else {
             return;
         };
-        match parse_layout(&text, size) {
+        // A pasted plate-layout.tsv: the shown plate's planned rows.
+        let number = self.guide.qpcr.with_untracked(|g| {
+            let q = g.qpcr.as_ref()?;
+            let id = &q.plates.get(g.plate)?.id;
+            Some(
+                q.from_plan
+                    .iter()
+                    .find(|(p, _)| p == id)
+                    .map_or(g.plate as u32 + 1, |(_, n)| *n),
+            )
+        });
+        match parse_layout_on(&text, size, number.unwrap_or(1)) {
             Ok(cells) => {
                 self.qpcr_update(|g| g.pasting = None);
                 self.qpcr_save_edits(|edits| {

@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::*;
 
 use super::answer_pages;
-use super::pages::{self, Page, parse_layout, selection_line, why};
+use super::pages::{self, Page, parse_layout, parse_layout_on, selection_line, why};
 use super::{Asking, QpcrGuide};
 use crate::quick::guided::images::view::Do;
 
@@ -17,6 +17,52 @@ fn a_selection_reads_as_a_run_or_a_list() {
     assert_eq!(selection_line(&w(&["A9", "B9", "C9"])), "A9–C9 · 3 wells");
     assert_eq!(selection_line(&w(&["A1", "B5"])), "A1, B5 · 2 wells");
     assert_eq!(selection_line(&w(&["C9"])), "C9 · 1 well");
+}
+
+/// Phase 5: Paste a Layout… takes the plate layout Experiment design
+/// wrote, the shown plate's rows only.
+#[test]
+fn a_pasted_plate_layout_file_names_the_shown_plate() {
+    let text = "plate\twell\tholds\tsample\ttarget\tquantity\n1\tA1\tsample\tVeh_1\tKLK3\t\n1\tG1\tntc\t\tKLK3\t\n2\tA1\tsample\tVeh_1\tGAPDH\t\n";
+    let one = parse_layout_on(text, 96, 1).unwrap();
+    assert_eq!(
+        one,
+        [
+            ("A1".to_string(), "Veh_1".to_string(), QpcrRole::Sample),
+            ("G1".to_string(), String::new(), QpcrRole::Ntc),
+        ]
+    );
+    assert_eq!(parse_layout_on(text, 96, 2).unwrap().len(), 1);
+    assert!(parse_layout_on(text, 96, 3).is_err());
+}
+
+/// Phase 5: plates named from the plan say so, offer the layout again,
+/// and list where the export and the plan differ.
+#[test]
+fn plates_named_from_the_plan_say_so_and_offer_the_layout_again() {
+    let mut q = swapped_record();
+    for p in &mut q.plates {
+        p.swap = None;
+    }
+    q.waiting.clear();
+    q.from_plan = vec![(q.plates[0].id.clone(), 1), (q.plates[1].id.clone(), 2)];
+    q.plan_differs = vec![QpcrPlanDiffers {
+        plate: q.plates[0].id.clone(),
+        well: "C1".into(),
+        text: "Plate 1, well C10: the plan leaves it empty, but the machine read a Cq of 31.42."
+            .into(),
+    }];
+    q.plate_checks = vec![GuidedCheck {
+        outcome: GuidedOutcome::Warning,
+        text: q.plan_differs[0].text.clone(),
+    }];
+    let texts = texts(q, |_| {}, GuidedStepId::Plates, "id:qpcr-plan-again");
+    let has = |s: &str| texts.iter().any(|t| t.contains(s));
+    assert!(has("named from the plan"), "{texts:?}");
+    assert!(has("Use the Plate Layout Again"));
+    assert!(has(
+        "the plan leaves it empty, but the machine read a Cq of 31.42"
+    ));
 }
 
 #[test]

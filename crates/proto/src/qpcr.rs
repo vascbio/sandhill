@@ -411,6 +411,14 @@ pub struct QpcrCalibration {
     pub spread: f64,
 }
 
+/// A well where the export and the plate layout differ.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QpcrPlanDiffers {
+    pub plate: String,
+    pub well: String,
+    pub text: String,
+}
+
 /// A sample on two plates: its mean Cq on the first plate holding the
 /// gene, and on the plate tied to it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -712,6 +720,16 @@ pub struct GuidedQpcr {
     /// on (`edits.no_calibration`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub calibration: Vec<QpcrCalibration>,
+    /// The plate layout Experiment design wrote (phase 5), read again with
+    /// the exports: each unnamed well takes its sample and target from it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub planned: Vec<crate::PlannedWell>,
+    /// The plates named from the layout, by id, with their planned number.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_plan: Vec<(String, u32)>,
+    /// Wells where the export and the plan differ, marked on the plate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan_differs: Vec<QpcrPlanDiffers>,
 }
 
 /// The warning that stays with one reference gene, in Reference genes,

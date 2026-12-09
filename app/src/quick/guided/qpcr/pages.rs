@@ -80,6 +80,49 @@ fn runs(wells: &[String]) -> bool {
 /// cell a well's sample; NTC, No-RT, water and blank name the blanks. A
 /// heading row of 1, 2, 3… and a first column of A, B, C… are skipped.
 pub fn parse_layout(text: &str, size: u32) -> Result<Vec<(String, String, QpcrRole)>, String> {
+    parse_layout_on(text, size, 1)
+}
+
+/// As [`parse_layout`], and `design/plate-layout.tsv` as Experiment design
+/// writes it (phase 5): the rows of planned plate `plate`.
+pub fn parse_layout_on(
+    text: &str,
+    size: u32,
+    plate: u32,
+) -> Result<Vec<(String, String, QpcrRole)>, String> {
+    let header: Vec<&str> = text
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .split('\t')
+        .map(str::trim)
+        .collect();
+    if header == sandhill_proto::PLATE_LAYOUT_COLUMNS {
+        let mut out = Vec::new();
+        for line in text.lines().skip(1) {
+            let cells: Vec<&str> = line.split('\t').map(str::trim).collect();
+            if cells.first().and_then(|c| c.parse::<u32>().ok()) != Some(plate) {
+                continue;
+            }
+            let role = match cells.get(2).copied().unwrap_or_default() {
+                "ntc" => QpcrRole::Ntc,
+                "no-rt" => QpcrRole::NoRt,
+                "standard" => QpcrRole::Standard,
+                _ => QpcrRole::Sample,
+            };
+            if let Some(well) = cells.get(1).filter(|w| !w.is_empty()) {
+                out.push((
+                    well.to_string(),
+                    cells.get(3).copied().unwrap_or_default().to_string(),
+                    role,
+                ));
+            }
+        }
+        if out.is_empty() {
+            return Err(format!("The layout has no plate {plate}."));
+        }
+        return Ok(out);
+    }
     let (rows, cols) = if size == 384 { (16, 24) } else { (8, 12) };
     let split = |line: &str| -> Vec<String> {
         let sep = if line.contains('\t') {
@@ -239,9 +282,15 @@ fn summary_line(q: &GuidedQpcr) -> String {
         )
     } else {
         format!(
-            "{n} {}, {wells} wells in use, from {}",
+            "{n} {}, {wells} wells in use, from {}{}",
             if n == 1 { "plate" } else { "plates" },
-            sandhill_proto::qpcr_with_article(&machine)
+            sandhill_proto::qpcr_with_article(&machine),
+            // Phase 5: the wells took their names from the plate layout.
+            if q.from_plan.is_empty() {
+                ""
+            } else {
+                ", named from the plan"
+            }
         )
     }
 }
@@ -439,7 +488,18 @@ fn plate_pills(page: &Page, d: &Do) -> View {
             let act = d.act(move |wb| wb.qpcr_colour_by(choice));
             by = by.child(pill(label, page.g.colour_by == choice, move || act()));
         }
-        r = r.child(by).child(view().flex_1()).child(button(
+        r = r.child(by).child(view().flex_1());
+        // Phase 5: the plate layout's names back, over any changed here.
+        if shown.is_some_and(|p| q.from_plan.iter().any(|(id, _)| *id == p.id)) {
+            r = r.child(button(
+                "Use the Plate Layout Again",
+                Kind::Plain,
+                !page.g.sending,
+                "qpcr-plan-again",
+                d.act(|wb| wb.qpcr_plan_again()),
+            ));
+        }
+        r = r.child(button(
             "Paste a Layout…",
             Kind::Plain,
             page.g.pasting.is_none(),
@@ -546,6 +606,12 @@ fn grid_rows(
         for c in 1..=cols {
             let name = format!("{letter}{c}");
             let selected = page.g.selected.contains(&name);
+            // Phase 5: the export and the plate layout differ here.
+            let differs = page
+                .qpcr
+                .plan_differs
+                .iter()
+                .any(|x| x.plate == plate.id && x.well == name);
             let mut box_ = view()
                 .w(move || px(look::row() * w))
                 .h(move || px(look::row() * h))
@@ -554,8 +620,18 @@ fn grid_rows(
                 .items_center()
                 .justify_center()
                 .overflow_hidden()
-                .border(px(if selected { 2.0 } else { look::HAIRLINE }))
-                .border_color(if selected { p.accent } else { p.line })
+                .border(px(if selected || differs {
+                    2.0
+                } else {
+                    look::HAIRLINE
+                }))
+                .border_color(if selected {
+                    p.accent
+                } else if differs {
+                    p.warn
+                } else {
+                    p.line
+                })
                 .test_id(&format!("qpcr-well-{name}"));
             match by_name.get(name.as_str()) {
                 Some(well) => {
