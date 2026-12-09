@@ -302,6 +302,11 @@ pub(crate) fn chip_params(atac: &sandhill_proto::AtacReview) -> String {
     }
     if atac.chip.as_ref().is_none_or(|chip| chip.target.narrow()) {
         text.push_str("narrow_peak: true\n");
+    } else {
+        // A wide mark at ENCODE's looser cut-off, a p-value of 0.01: at
+        // MACS3's default, GM12878's H3K27me3 gave 18 and 912 wide peaks
+        // against ENCODE's 16,450 (Juanjose, 2026-12-09, Q1110).
+        text.push_str("macs_pvalue: 0.01\n");
     }
     // deepTools' profile and heatmap over every gene took about two of
     // CTCF's three hours and up to 48 GB; Sandhill shows neither, and
@@ -498,6 +503,16 @@ mod tests {
         assert!(params.contains("skip_plot_profile: true\n"), "{params}");
         assert!(!params.contains("skip_plot_fingerprint"), "{params}");
         assert!(params.contains("narrow_peak: true\n"), "{params}");
+        assert!(!params.contains("macs_pvalue"), "{params}");
+    }
+
+    #[test]
+    fn a_wide_mark_uses_encodes_looser_cut_off() {
+        let params = chip_params(&chip_review(sandhill_proto::ChipTarget::BroadMark));
+        assert!(params.contains("macs_pvalue: 0.01\n"), "{params}");
+        assert!(!params.contains("narrow_peak"), "{params}");
+        let sharp = chip_params(&chip_review(sandhill_proto::ChipTarget::SharpMark));
+        assert!(!sharp.contains("macs_pvalue"), "{sharp}");
     }
     use crate::quick::reads::pipeline::PIN;
     use crate::quick::reads::pipeline::nf_core::RNASEQ;

@@ -66,7 +66,10 @@ pub fn peaks_word(chip: Option<ChipTarget>) -> &'static str {
         // ChIP-seq leaves out deepTools' profile figures, which Sandhill
         // doesn't show (Juanjose, 2026-12-09, Q1107).
         Some(target) if target.narrow() => "sharp peaks, without its profile figures",
-        Some(_) => "wide peaks, without its profile figures",
+        // A wide mark at ENCODE's looser cut-off (Q1110).
+        Some(_) => {
+            "wide peaks at ENCODE’s looser cut-off (p below 0.01), without its profile figures"
+        }
     }
 }
 

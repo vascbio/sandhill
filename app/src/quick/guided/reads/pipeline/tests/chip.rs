@@ -212,7 +212,10 @@ fn the_review_says_samples_against_controls_and_sharp_or_wide_peaks() {
         "human",
         Some(ChipTarget::BroadMark),
     );
-    assert!(wide.contains("defaults and wide peaks"), "{wide}");
+    assert!(
+        wide.contains("defaults and wide peaks at ENCODE’s looser cut-off (p below 0.01)"),
+        "{wide}"
+    );
     assert_eq!(
         super::super::words::chip_counts(&chip_plan(ChipTarget::BroadMark)),
         Some((2, 2))

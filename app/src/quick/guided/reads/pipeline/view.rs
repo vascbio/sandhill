@@ -606,7 +606,7 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
         let macs = if chip.target.narrow() {
             "sharp peaks, MACS3’s narrow peaks"
         } else {
-            "wide peaks, MACS3’s broad peaks"
+            "wide peaks, MACS3’s broad peaks at ENCODE’s looser cut-off, p below 0.01"
         };
         lines.push(wide_text(format!(
             "{}, {what}: {macs}. Each sample’s peaks are found against its control:",
