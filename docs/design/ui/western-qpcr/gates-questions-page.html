@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Western blot：手动下载的三套数据跑完了，4 个问题</title>
+<style>
+  /* Only the page's own bits; the kit paints the rest. The chart is drawn
+     from Starost's ChemiDoc picture (CC0), in Light and Dark. */
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .tw { overflow-x: auto; margin: 6px 0 14px; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  table.cmp th, table.cmp td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--gx-line); }
+  table.cmp th { color: var(--gx-muted); font-weight: 500; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · Western blot · 手动下载的数据</span>
+    <h1>Starost、Radziwon、LI-COR：跑完了，4 个问题</h1>
+    <p class="gx-lede">按你的决定（Q1136），用 Starost 的 ChemiDoc 原图和作者自己的 Excel 表来判断 Western blot 的数字对不对。Sandhill 的测量程序一点没改。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>4</b> 个问题</span>
+      <span class="gx-chip">读图：120 张 TIFF 全过</span>
+      <span class="gx-chip">Starost：14 张膜过了 1 到 2 张</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="warn"><b>Starost 的门槛没有过。</b>要求每张膜上 Sandhill 和作者的数字相关系数 ≥ 0.95、中位差 ≤ 15%：14 张膜里 profile 背景过了 1 张，box 背景过了 2 张。<b>但论文的答案一半对上了：</b>pAKT ÷ AKT，siGOLPH3 是 0.36（作者 0.34），siMYO18A 是 0.21（作者 0.18）。<b>pEGFR ÷ EGFR 没对上：</b>siGOLPH3 是 1.02，作者是 0.45，论文最主要的结论在 EGFR 上丢了。原因主要是第 2 题说的“宽带”。</div>
+
+  <h2>1. “太弱”的标记（试行规则 Q1046）</h2>
+  <p>现在的规则：一条带低于它背景噪声的 3 倍，<b>或者</b>低于同一条带最强那道的十分之一，就标为“太弱，数字可能是噪声”。我在测量前先看图，记下每道里有没有带，再跑：</p>
+  <div class="tw"><table class="cmp">
+    <tr><th>泳道</th><th>多少道</th><th>低于 3 倍噪声</th><th>低于十分之一</th></tr>
+    <tr><td>Radziwon：带很清楚</td><td>19</td><td>0</td><td>0</td></tr>
+    <tr><td>Radziwon：弱但看得见</td><td>3</td><td>1</td><td>3</td></tr>
+    <tr><td>Radziwon：什么都没有</td><td>8</td><td>7</td><td>8</td></tr>
+    <tr><td>Starost：没加 EGF 的 pEGFR（几乎为 0）</td><td>3</td><td>0</td><td>3</td></tr>
+    <tr><td>Starost：没加 EGF 的 pAKT（还剩一点，作者 4% 到 8%）</td><td>3</td><td>0</td><td>1</td></tr>
+    <tr><td>Starost：wortmannin 的 pAKT（作者 2% 到 6%）</td><td>18</td><td>0</td><td>17</td></tr>
+    <tr><td>Starost：其余</td><td>158</td><td>0</td><td>1（作者自己的数也只有 0.088）</td></tr>
+    <tr><td>Lewis（第 3 阶段）：0 小时 c-Myc</td><td>8</td><td>6</td><td>8</td></tr>
+  </table></div>
+  <ul class="pts">
+    <li>“十分之一”这一半：19 道空泳道全部标出，从没标过一条清楚的带；但 wortmannin 压低的 pAKT 也被标了。这些数作者用来做了检验，不过 Sandhill 自己量出来也接近背景，所以“可能是噪声”不算错。</li>
+    <li>“3 倍噪声”这一半：只标真正没有的带，但在化学发光的膜上常常漏：Starost 一道也没标出，Lewis 8 道漏了 2 道。</li>
+  </ul>
+  <gx-question tag="Q1140" title="“太弱”的标记：定下来用哪条规则？">
+    <p>它决定界面和报告里哪些带会带上“数字可能是噪声”的提醒。三套数据里，两半合起来没有标错过一条清楚的带。</p>
+    <gx-choice value="keep both" recommended>A. 两半都留，结束试行（去掉“试行”字样）<small>空泳道全能标出；代价：药物压得很低的真实信号也会带提醒。</small></gx-choice>
+    <gx-choice value="two words">B. 分成两个词：“太弱”（低于噪声）和“很弱”（低于十分之一）<small>说得更细；但“十分之一”也是唯一能抓到 Starost 空泳道的那一半，“很弱”这个词对空泳道不准确。</small></gx-choice>
+    <gx-choice value="noise only">C. 只留“3 倍噪声”<small>不会误标；代价：Starost 的空泳道一个都标不出来。</small></gx-choice>
+  </gx-question>
+
+  <h2>2. 很宽的带（EGFR）</h2>
+  <p>Sandhill 的框从点中的峰往上、往下各走到最近的低点。GAPDH、AKT 这种单峰的带没问题；EGFR 是一条很宽、有好几个峰的带，框只框住其中一个峰（下图：框停在第 727 行，带一直到第 765 行）。6 张 EGFR 和 pEGFR 膜上框高 13 到 106 行不等。</p>
+  <figure class="gx-figure shot"><img class="dk" src="gates-egfr-band-dark.png" alt="EGFR 一道的亮度曲线：Sandhill 的框只到最近的低点，虚线是整条带，深色"><img class="lt" src="gates-egfr-band-light.png" alt="EGFR 一道的亮度曲线：Sandhill 的框只到最近的低点，虚线是整条带，浅色"><figcaption>Starost 6 月 30 日 EGFR 的第 2 道：橙色是 Sandhill 的框，虚线之间是整条带。</figcaption></figure>
+  <p>看到结果之后我另外试了一次（不算门槛）：把每道 EGFR 的框手动拉到整条带（一共 78 次手动修改）。4 月 13 日的 pEGFR 变成 r 0.970、差 8.8%；但 siGOLPH3 的 pEGFR ÷ EGFR 也只到 0.69（作者 0.45）。剩下的差别来自作者的量法：ImageJ 每道一个框的平均值，整张膜只用一个背景值；9 月 12 日他们量的还是 ImageJ 拉过亮度的副本。</p>
+  <gx-question tag="Q1141" title="很宽、有几个峰的带，框怎么定？">
+    <p>它决定 EGFR 这类蛋白的数字。改了也不能完全对上作者，但能少掉一大块误差。</p>
+    <gx-choice value="whole band choice" recommended>A. 框还按现在的规则，在 Bands 里加一个“整条带”选项，一次把这条带每道的框都拉宽<small>单峰的带不受影响；宽带一次点完，不用每道拉。需要先画图给你看。</small></gx-choice>
+    <gx-choice value="whole band default">B. 默认就框整条带（高于峰高十分之一的范围）<small>不用想；代价：靠得很近的两条不同的带可能被框在一起。</small></gx-choice>
+    <gx-choice value="hand fix">C. 不改，需要时每道手动拉框<small>一张 13 道的膜要拉 13 次。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. ImageJ 存的 16 位副本</h2>
+  <p>Starost 的文件夹里有 4 个 16 位文件是 ImageJ 拉过亮度再存的：每个像素乘 5 到 7、减一个数，再把低于 0 和高于 65,535 的截掉，旁边就放着 ChemiDoc 的原文件。Sandhill 现在只认得出 8 位的副本，会把这种 16 位副本当原图。光看“很多像素是 0”也不行：Radziwon 的 Typhoon 原图膜外面也有 22% 到 30% 是 0。</p>
+  <gx-question tag="Q1142" title="ImageJ 拉过亮度的 16 位副本要不要放到一边？">
+    <p>它决定这种文件会不会被当成原图来量。</p>
+    <gx-choice value="set aside" recommended>A. 放到一边，和 8 位副本一样（ImageJ 存的 16 位文件、有像素在 65,535、旁边有仪器的原文件时）<small>“This is the only picture I have”还是能用它。</small></gx-choice>
+    <gx-choice value="warn only">B. 不放一边，只提醒一句<small>两个都会被量，要自己挑。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. LI-COR 的稀释系列</h2>
+  <p>Pillai-Kastoori（LI-COR 自己的研究）的压缩包里有两套稀释系列：OCT4 一套，另一套是依托泊苷处理过的裂解液，从 40 µg 到 1.25 µg，测 cleaved PARP、β-actin、GAPDH、COX IV。但文件里、Mendeley 页面和它的文件列表里都没写是什么细胞，论文要订阅才能看。计划里写的“一套是 HEK293T”找不到出处。所以按“只用人的”，这套一点都没用：线性范围的门槛没跑。</p>
+  <gx-question tag="Q1143" title="LI-COR 的稀释系列是什么细胞？">
+    <p>知道是人的细胞，线性范围的门槛就能跑。论文：Pillai-Kastoori 等，Analytical Biochemistry 2020，593:113608，doi 10.1016/j.ab.2020.113608。</p>
+    <gx-choice value="look it up" recommended>A. 我通过学校图书馆看论文，告诉你两套稀释系列用的是什么细胞<small>是人的就跑；不是就不用。</small></gx-choice>
+    <gx-choice value="own series">B. 不看了，等我自己实验室的稀释系列<small>线性范围的门槛先空着。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

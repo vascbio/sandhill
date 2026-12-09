@@ -1148,8 +1148,8 @@ Juanjose):
 | **Starost 2026** [D4] | human HeLa, A549, U87, HUVEC and MDA-MB-231 cells; phospho and total pairs, GAPDH | "raw 16-bit TIFFs", an Excel sheet for each blot with the authors' intensity, background and relative values; 45.8 GB in all, so one figure's zip; **needs a hand download** (Q1048) | CC0 | Sandhill's numbers against the authors' |
 | **Kerwin 2020**, Figure 3 [D1] | human DU145; PTEN against HSP90, five experiments; chemiluminescence | a TIFF for each exposure, a marker picture, Ponceau as JPEG; the authors' quantitation sheet | CC BY 4.0 | exposures, and three published ratios |
 | **Lewis 2018** [D5], another repeat | human P493-6 B cells; c-Myc near the limit of detection; a Syngene camera | five TIFFs (5, 7 and 15 minutes), the authors' sheet | CC BY 4.0 | a faint band |
-| **Radziwon 2026** [D6] | HEK293T cells (human, by the line's name); phospho-kinases in one colour, the loading control in the other | LI-COR TIFF pairs; **needs a hand download** (Q1048) | CC0 | two-colour LI-COR pictures; reading only |
-| **Pillai-Kastoori 2020** [D7] | LI-COR's own study: total-protein stain, housekeeping proteins and dilution series; HEK293T for one series, the rest to be confirmed zip by zip | Image Studio archives, about 5 MB; **needs a hand download** (Q1048) | CC BY 4.0 | the linear range, **only** for zips shown to be human |
+| **Radziwon 2026** [D6] | HEK293T cells (human, by the line's name); phospho-kinases in one colour, the loading control in the other | TIFF pairs (an Amersham Typhoon's, by their tags, though the README says LI-COR, 2026-12-09); **needs a hand download** (Q1048) | CC0 | two-colour LI-COR pictures; reading only |
+| **Pillai-Kastoori 2020** [D7] | LI-COR's own study: total-protein stain, housekeeping proteins and dilution series; no archive names its cells (2026-12-09, Q1143) | Image Studio archives, about 5 MB; **needs a hand download** (Q1048) | CC BY 4.0 | the linear range, **only** for zips shown to be human |
 | **Waschbüsch 2021** [D9] | HEK293 cells; LI-COR OdysseyClx blots, 700 and 800 channels | 8-bit grey stored as colour, saved by IrfanView with a display range applied: display copies | CC BY 4.0 | reading, and the display-copy rules |
 | **SMA fibroblasts 2026** [D10] | fibroblasts from controls and from SMA type I patients | 8-bit grey stored as colour with a transparency layer, dark bands on light; a photographed total-protein membrane | CC BY 4.0 | reading, and the display-copy rules |
 | **Hundley 2024** [D8] | human stem cells and neurons; three exposure series of eight steps, stain-free gel and blot | Bio-Rad `.scn` and `.mscn` | CC BY 4.0 | only if question 6 brings `.scn` in |
@@ -2402,7 +2402,7 @@ methods, the journals' table, slides and scripts. Juanjose started it on
 |---|---|
 | **Made-up blots, through Normalise** | Pass: every PSA ÷ total protein within 3% of the planted ratio; GAPDH's saturated lane 7 named, so total protein is suggested. |
 | **Kerwin's ratios** | **Fails as written** (below). |
-| **Starost's correlation** | **Not run:** the files aren't downloaded yet (Q1048). Its reader for the authors' Excel sheets waits for one look at a real file. |
+| **Starost's correlation** | **Not run:** the files aren't downloaded yet (Q1048). Its reader for the authors' Excel sheets waits for one look at a real file. Run later the same day: it fails as written ("The hand-downloaded gates", below). |
 | **The faint mark on other blots (Q1046)** | **Not tried:** no new blot arrived. Lewis's lanes are where the rule was found, so they don't count. |
 
 **Kerwin's ratios.** `tests/blot_gates.rs` runs the calls a person
@@ -2501,3 +2501,229 @@ Light and Dark:
    tuned on those pictures. Whether Western blot's numbers are right is
    judged on Starost's imager originals and the authors' Excel sheet,
    once Juanjose has downloaded them.
+
+## The hand-downloaded gates (2026-12-09)
+
+Juanjose downloaded the three sets (Q1122). They were copied into one
+temporary folder, read as data, and deleted by its path afterwards; his
+downloads were left as they were. Only what is shown to be human was
+used.
+
+### What the downloads hold
+
+- **Starost [D4], Figure 1** (`Figure_1.zip`, 108 TIFFs and three
+  sheets): A549 cells (panel A-B) and HeLa cells (C-D and E-F), both
+  human, named in the data set's own description.
+  - **A-B:** 10 pictures, 8-bit grey with no tags: copies.
+  - **C-D:** 67 pictures: 19 are 16-bit scans of film (VueScan), 48 are
+    8-bit with no tags. Neither is an imager's picture.
+  - **E-F:** 31 pictures from three experiments (13 April, 30 June and
+    12 September 2024): 26 are the ChemiDoc MP's own 16-bit files (Image
+    Lab Touch 2.3). The other 5 are copies: one 8-bit, and four 16-bit
+    files that ImageJ saved after stretching the brightness (below).
+  - **The E-F sheet:** for each experiment and protein (GAPDH, pEGFR
+    Y1068, EGFR, pAKT S473, AKT; no GAPDH on 30 June), 13 lanes in the
+    order they ran: starved, then EGF, each with the control siRNA
+    (MedGC), GOLPH3's (G3-4) or MYO18A's (M18A-1), twice each, without
+    and with wortmannin. Each lane has one box's value from ImageJ and
+    one background value for the whole blot. Each lane is then divided by
+    the first EGF MedGC lane, and each phospho protein by its total.
+  - So **only E-F's ChemiDoc files carry the gate**, as Q1136 says
+    ("the imager's originals").
+- **Radziwon [D6]**: 6 blots, each with its phospho kinase (ERK, p38 or
+  JNK) in one channel and β-tubulin in the other: 12 16-bit TIFFs. They
+  come from HEK293 Flp-In cells (human), with a layout PDF for each blot.
+  The TIFF tags name an **Amersham Typhoon**, not a LI-COR as the README
+  and section 19 say. Each blot has six lanes: WT OspF, dead OspF (K134A)
+  and no enzyme, each without and with induction.
+- **Pillai-Kastoori [D7]**: 10 Image Studio archives from an Odyssey CLx
+  (700 and 800 TIFF pairs, and Image Studio's own lane and shape files).
+  Two of them are dilution series: OCT4, and 40 µg down to 1.25 µg of an
+  etoposide-treated lysate probed for cleaved PARP, β-actin, GAPDH and COX
+  IV. **Nothing says which cells they came from.** The archives, the data
+  set's page and its file list (Mendeley's own list, every description
+  empty) don't, and the paper is behind a paywall. Section 19's "HEK293T
+  for one series" has no source in the commit that wrote it. So **none of
+  it was used**: no reading gate, no faint mark, no linear range (Q1143).
+
+### The gates
+
+| Gate | Result |
+|---|---|
+| **Reading** | **Pass.** Starost's 108 TIFFs and Radziwon's 12 open with the size and bit depth their files state, and the saturated pixels Sandhill counts equal a plain count. |
+| **Starost's correlation** | **Fails as written:** 1 of 14 blots under the profile, 2 of 14 around the box. |
+| **The trial faint mark (Q1046)** | Tried on Starost and Radziwon (below). |
+| **The linear range** | **Not run:** LI-COR's dilution series aren't shown to be human (Q1143). |
+
+**Starost's correlation.** `tests/blot_gates.rs` reads the authors'
+sheet (calamine, in Rust) and runs the steps a person takes on each of
+the 14 blots it measured (`tests/blot_gates/starost.py`):
+- the lanes Sandhill finds or, where it finds another count, "How Many
+  Lanes?" with 13 lanes, the ends read off each picture by eye;
+- the band clicked in the EGF MedGC lane and followed into every lane;
+- both backgrounds.
+
+The gate asks r ≥ 0.95 and a median difference of each lane's share of
+≤ 15% on each blot, over all 13 lanes. Nothing was changed after seeing
+the authors' numbers.
+
+| Experiment | Protein | Sandhill's lanes | Under the profile | Around the box |
+|---|---|---|---|---|
+| 13 April | GAPDH | 15 found; 13 by hand | r 0.933, 3.1% | r 0.924, 4.3% |
+| | pEGFR | 12 found; 13 by hand | r 0.762, 17.5% | r 0.688, 18.2% |
+| | EGFR | 13 found | r 0.368, 17.8% | r 0.102, 17.9% |
+| | pAKT | 0 found; 13 by hand | r 0.998, 22.7% | r 0.998, 33.9% |
+| | AKT | 13 found | r 0.869, 6.3% | r 0.861, 6.7% |
+| 30 June | pEGFR | 12 found; 13 by hand | r 0.473, 28.3% | r 0.385, 30.6% |
+| | EGFR | 13 found | r 0.860, 19.1% | r 0.856, 26.4% |
+| | pAKT | 3 found; 13 by hand | r 0.992, 15.3% | r 0.983, 15.4% |
+| | AKT | 14 found; 13 by hand | r 0.949, 4.8% | **r 0.952, 5.5%** |
+| 12 September | GAPDH | 3 found; 13 by hand | r 0.890, 5.4% | r 0.898, 7.5% |
+| | pEGFR (ImageJ's copy, the only one) | 11 found; 13 by hand | r 0.872, 13.9% | r 0.872, 13.9% |
+| | EGFR | 13 found | r −0.264, 18.2% | r −0.230, 24.1% |
+| | pAKT | 0 found; 13 by hand | r 0.996, 30.9% | r 0.996, 70.1% |
+| | AKT | 15 found; 13 by hand | **r 0.964, 4.7%** | **r 0.964, 6.8%** |
+
+**The paper's answer.** Here are the authors' numbers and Sandhill's,
+each phospho protein divided by its total in each lane, against the EGF
+MedGC lane, by group over the three experiments. Sandhill's are under the
+profile; around the box in brackets.
+
+| Group | pEGFR ÷ EGFR: Sandhill | the authors | pAKT ÷ AKT: Sandhill | the authors |
+|---|---|---|---|---|
+| Starved | 0.042 (0.049) | 0.008 | 0.089 (0.057) | 0.058 |
+| EGF, control | 1.130 (1.081) | 1.045 | 1.101 (1.119) | 1.088 |
+| EGF, siGOLPH3 | **1.024 (0.997)** | **0.450** | 0.357 (0.328) | 0.339 |
+| EGF, siMYO18A | 0.585 (0.614) | 0.517 | 0.210 (0.166) | 0.175 |
+| Wortmannin, control | 1.363 (1.266) | 1.190 | 0.081 (0.054) | 0.066 |
+| Wortmannin, siGOLPH3 | 1.047 (1.122) | 0.480 | 0.034 (−0.003) | 0.050 |
+| Wortmannin, siMYO18A | 0.704 (0.765) | 0.416 | 0.044 (0.017) | 0.050 |
+
+**For pAKT, Sandhill reaches the paper's answer.** For pEGFR it doesn't:
+the paper's main finding, that GOLPH3's knockdown halves EGFR's
+phosphorylation, is lost (1.02 against 0.45).
+
+Why it misses:
+- **EGFR's band is broad, with several peaks.** Sandhill's box runs from
+  the dip above the clicked peak to the dip below it, so on EGFR it can
+  take one peak and leave the rest. On the six EGFR and pEGFR blots the
+  boxes were 13 to 106 rows tall
+  ([the profile](ui/western-qpcr/gates-egfr-band-light.png)).
+  - A trial outside the gate was run after seeing the misses. In it,
+    every EGFR and pEGFR lane's box was dragged by hand over the whole
+    band (where it stands above a tenth of its height): 78 hand fixes.
+  - With them, 13 April's pEGFR reaches r 0.970 and 8.8%, and 30 June's
+    EGFR 7.0%. But 12 September's EGFR still gives r 0.669.
+  - siGOLPH3's pEGFR ÷ EGFR becomes 0.69 against the authors' 0.45:
+    closer, still not the paper's answer (Q1141).
+- **r says little when the lanes hardly differ.** GAPDH and the totals
+  vary only from 0.6 to 1.9 times the reference lane. So 13 April's GAPDH
+  agrees lane by lane within a median 3.1%, yet r is only 0.933.
+- **Near-empty lanes weigh on the median.** pAKT's lanes correlate at r
+  0.99 or more, but 7 of its 13 lanes are starved or wortmannin lanes
+  near the background, where a few counts make a large share. On the
+  lanes that hold a band by the authors' own numbers, its medians are 1.7
+  to 9.7%. That view was chosen after seeing the result, so it isn't the
+  gate.
+- **The authors measured differently,** and on 12 September on copies.
+  - They took one ImageJ box's mean in each lane, with one background
+    value for the whole blot.
+  - On 12 September their background for pEGFR and EGFR is 0, and their
+    EGFR values reach 50,031, above the brightest pixel of the ChemiDoc's
+    own file (21,507). They measured ImageJ's stretched copies.
+  - Sandhill measured the ChemiDoc's file for EGFR. For pEGFR that day
+    only the copy exists.
+  - Measured on the copies instead, EGFR gives r 0.381 and 30 June's
+    pEGFR r 0.712. The copies don't explain the miss.
+- **Hand steps:** the lanes were counted by hand on 10 of the 14 blots.
+  - On pEGFR the first lane is empty (no EGF).
+  - pAKT's wortmannin lanes are faint.
+  - GAPDH's bands touch.
+  - No band was fixed by hand in the gate.
+- The lane order was checked against the pictures: the empty pEGFR lane
+  is the starved one, and pAKT is strongest in lanes 2 and 3 (EGF,
+  control).
+
+### The trial faint mark (Q1046)
+
+The rule as built marks a band in two cases: it is under three times its
+noise, or it is under a tenth of the same band in its strongest lane.
+
+- On **Radziwon's** blots, what each lane held was written down from the
+  pictures before measuring:
+  - a clear band, faint but there, or nothing;
+  - induced WT OspF strips the phosphate, so its lane is empty on the
+    EGF-treated pERK and p38 blots;
+  - the untreated pJNK blot holds no band at all, so it has nothing to
+    click and was left out.
+- On **Starost's** blots, the lanes were sorted by treatment:
+  - starved (no EGF) for the phospho proteins;
+  - wortmannin for pAKT;
+  - and the rest.
+
+| Lanes | How many | Under three times the noise | Under a tenth | Either |
+|---|---|---|---|---|
+| Radziwon: a clear band | 19 | 0 | 0 | 0 |
+| Radziwon: faint but there | 3 | 1 | 3 | 3 |
+| Radziwon: nothing | 8 | 7 | 8 | 8 |
+| Starost: starved, phospho | 6 | 0 | 4 (5 around the box) | 4 (5) |
+| Starost: wortmannin, pAKT | 18 | 0 | 17 | 17 |
+| Starost: every other lane | 158 | 0 | 1 | 1 |
+| Lewis (phase 3): zero-hour c-Myc | 8 | 6 | 8 | 8 |
+
+- **"Under a tenth" never marked a clear band.** The one Starost lane it
+  marked among the rest (13 April, pAKT, EGF with siMYO18A) is at 0.088
+  of the strongest by the authors' own numbers.
+  - It marked every one of the 19 empty lanes: Radziwon's 8, Lewis's 8
+    and Starost's 3 starved pEGFR lanes.
+  - Of the 3 starved pAKT lanes it marked 1. These hold a small basal
+    band, 0.04 to 0.08 of EGF's by the authors' numbers.
+  - It also marks real lows that the authors measured and tested:
+    wortmannin's pAKT, at 2 to 6% of EGF's. Sandhill's own numbers there
+    are near the background too (0.03 to 0.08 under the profile, −0.003
+    to 0.05 around the box), so "their numbers may be noise" is fair.
+    But it falls on numbers that a paper's statistics use.
+- **"Under the noise" marks only what isn't there,** but on
+  chemiluminescence it misses: 0 of Starost's 24 starved and wortmannin
+  lanes, 6 of Lewis's 8. On Radziwon's fluorescent blots it found 7 of
+  the 8 empty lanes.
+
+### Also found
+
+- **Sandhill takes ImageJ's 16-bit copies for originals.** Four of
+  Starost's 16-bit files were saved by ImageJ after a brightness stretch.
+  Against the ChemiDoc's own file beside two of them, every pixel is the
+  original × 5.0 or × 6.8, less a constant, then clipped at 0 and 65,535
+  (r 1.000). 98 to 99.5% of three of them sit at 0, and all four have 39
+  to 283 pixels at 65,535 that the imager never wrote. The reading rules
+  catch 8-bit copies only (Q1142). A share of zeros alone wouldn't do:
+  Radziwon's Typhoon files have 22 to 30% at 0 outside the membrane.
+- `blot_gates.rs` gains two gates, run when `SANDHILL_BLOT_GATES` names
+  the folder: `starost_lanes_are_told_against_the_authors_sheet` (told,
+  not asserted, as Kerwin's; asserted: 13 lanes and 13 bands on every
+  blot) and `radziwon_faint_marks_are_told_against_what_a_person_sees`
+  (asserted: no clear band marked, every empty lane marked). Both use the
+  test's own picture Python, and the sheet is read in Rust.
+
+### Questions from the hand-downloaded gates
+
+On one page for Juanjose, in Chinese:
+[`gates-questions-page.html`](ui/western-qpcr/gates-questions-page.html).
+
+1. (Q1140) The faint mark: keep both halves and end the trial (it
+   marked all 19 empty lanes of Radziwon, Lewis and Starost, and no
+   clear band); or two words, "faint" (under the
+   noise) and "weak" (under a tenth), though the tenth half also catches
+   empty lanes the noise half misses; or the noise half only, which
+   missed all of Starost's. Recommended: keep both, end the trial.
+2. (Q1141) Broad bands such as EGFR: keep the dip-to-dip box and add a
+   "whole band" choice in Bands that widens every lane's box at once; or
+   make the whole band the default; or leave it to the hand fix, lane by
+   lane. Recommended: the "whole band" choice.
+3. (Q1142) ImageJ's 16-bit copies: set aside as display copies (a 16-bit
+   file saved by ImageJ, with pixels at 65,535, beside the imager's own
+   file) as the 8-bit copies are; or only warn. Recommended: set aside.
+4. (Q1143) LI-COR's dilution series: Juanjose looks up the paper's cells
+   through his library, so the linear-range gate can run on a human
+   series; or the gate waits for his own dilution series. Recommended:
+   look it up.
