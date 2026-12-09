@@ -495,7 +495,8 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
 /// Several measures in one table (Q1129, Q1130), read from a CSV as Add
 /// Table… links one: the known answers written before the engine
 /// (`tests/fixtures/stats-several-measures.json`, from the approved
-/// drawing's own Python), each measure the same as the table of that
+/// drawing's own Python), the adjustment across the measures as R's own
+/// `p.adjust` gives it, each measure the same as the table of that
 /// measure alone, a cell left out by its line and measure, and the script
 /// outside Sandhill giving the same comparisons.
 #[test]
@@ -606,6 +607,40 @@ fn several_measures_meet_the_known_answers() {
                     "{id} {m} {name}: {got} against {want}"
                 );
             }
+        }
+        // The adjustment across the measures as R's own p.adjust gives it,
+        // from the p each comparison has inside its measure (Q1132's check).
+        let method = if measures.len() >= 10 { "BH" } else { "holm" };
+        let inside: Vec<String> = r
+            .comparisons
+            .iter()
+            .map(|c| format!("{:.17e}", c.p_adjusted.unwrap()))
+            .collect();
+        let out = Command::new(rscript)
+            .args([
+                "--vanilla",
+                "-e",
+                &format!(
+                    "cat(sprintf('%.17e', p.adjust(c({}), '{method}')), sep = '\\n')",
+                    inside.join(",")
+                ),
+            ])
+            .output()
+            .unwrap();
+        let by_r: Vec<f64> = String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .map(|l| l.trim().parse().unwrap())
+            .collect();
+        assert_eq!(by_r.len(), r.comparisons.len(), "{id}");
+        for (c, want) in r.comparisons.iter().zip(by_r) {
+            assert!(
+                near(c.p_across.unwrap(), want, 1e-12 * want.max(1e-300)),
+                "{id} {:?} {}: {:?} against R's p.adjust {want}",
+                c.measure,
+                c.comparison,
+                c.p_across
+            );
         }
         let tsv =
             std::fs::read_to_string(folder.join(format!("results/stats/{id}/comparisons.tsv")))
