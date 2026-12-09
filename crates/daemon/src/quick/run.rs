@@ -110,7 +110,7 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
         |name: &str| -> Result<String> { Ok(inside(folder, name)?.to_string_lossy().into_owned()) };
     Ok(match request {
         QuickRequest::Sheets { file } => QuickRequest::Sheets { file: full(file)? },
-        QuickRequest::CompareGroups { spec, live } => {
+        QuickRequest::CompareGroups { spec, live, record } => {
             let mut spec = spec.as_ref().clone();
             let stem = Path::new(&spec.table)
                 .file_name()
@@ -134,6 +134,7 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             QuickRequest::CompareGroups {
                 spec: Box::new(spec),
                 live: *live,
+                record: *record,
             }
         }
         QuickRequest::Pairs { table, key, value } => {
@@ -994,6 +995,11 @@ fn sc_object_pair(
 /// become relative, and a GMT file from outside is used by its copy in `data/`.
 pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
     let mut request = request.clone();
+    // A Compare Groups worked out live and recorded replays as a plain run.
+    if let QuickRequest::CompareGroups { live, record, .. } = &mut request {
+        *live = false;
+        *record = false;
+    }
     if matches!(
         request,
         QuickRequest::AtacNearby { .. } | QuickRequest::AtacMotifs { .. }
@@ -2339,6 +2345,50 @@ mod tests {
         QuickComparison, QuickCutoffs, QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings,
     };
     use serde_json::json;
+
+    /// A typed table's first result, worked out live, goes to steps.R as a
+    /// plain run of the table's file (Q1125): replayed, it reads the table
+    /// as it is then, not the numbers of that moment.
+    #[test]
+    fn a_live_first_result_is_recorded_as_a_plain_run_of_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = sandhill_proto::CompareSpec {
+            table: "tables/psa.tsv".into(),
+            groups: vec!["Vehicle".into(), "R1881".into()],
+            row_names: true,
+            one_row_is: sandhill_proto::OneRowIs::Sample,
+            compare: sandhill_proto::CompareWith::Control,
+            control: Some("Vehicle".into()),
+            pairs: Vec::new(),
+            correction: None,
+            compare_as: sandhill_proto::CompareAs::Differences,
+            test: None,
+            left_out: Vec::new(),
+            values_name: None,
+            unit: None,
+            options: Default::default(),
+            output: None,
+            figure: None,
+            sandhill: None,
+        };
+        let first = QuickRequest::CompareGroups {
+            spec: Box::new(spec.clone()),
+            live: true,
+            record: true,
+        };
+        let kept = recorded(dir.path(), &first).unwrap();
+        assert_eq!(
+            kept,
+            QuickRequest::CompareGroups {
+                spec: Box::new(spec),
+                live: false,
+                record: false,
+            }
+        );
+        let line = recorded_line(&kept).unwrap();
+        assert!(line.contains("\"table\":\"tables/psa.tsv\""), "{line}");
+        assert!(!line.contains("live") && !line.contains("record"), "{line}");
+    }
 
     /// A Signal figure's tracks are the project's own files: a path
     /// relative to the project becomes full, and one that reaches outside

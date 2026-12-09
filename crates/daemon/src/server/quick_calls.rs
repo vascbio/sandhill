@@ -1203,8 +1203,16 @@ impl Daemon {
             }
             _ => None,
         };
-        // A live Compare Groups is not a step: the one the person ran is.
-        let live = matches!(request, QuickRequest::CompareGroups { live: true, .. });
+        // A live Compare Groups is not a step: the one the person ran is,
+        // and a typed table's first result (Q1125).
+        let live = matches!(
+            request,
+            QuickRequest::CompareGroups {
+                live: true,
+                record: false,
+                ..
+            }
+        );
         blocking(move || {
             if !live {
                 run::record_step(&root, &step)?;

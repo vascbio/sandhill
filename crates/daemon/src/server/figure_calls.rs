@@ -279,6 +279,7 @@ impl Daemon {
         let request = QuickRequest::CompareGroups {
             spec: Box::new(spec),
             live: true,
+            record: false,
         };
         let drawn_format = if export.format == "tiff" {
             "png"

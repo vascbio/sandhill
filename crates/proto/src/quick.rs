@@ -1367,6 +1367,10 @@ pub enum QuickRequest {
         /// run quietly and not added to `steps.R`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         live: bool,
+        /// With `live`: added to `steps.R` all the same, as a typed
+        /// table's first result is (Q1125).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        record: bool,
     },
     /// Single-cell, "Your samples": reads each sample's matrix. Returns
     /// `facts.samples`: `[{sample, cells, genes, raw, mito_genes}]` (`raw`:

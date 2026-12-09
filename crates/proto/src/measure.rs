@@ -190,6 +190,10 @@ impl Default for GroupFigureOptions {
 /// What What we know holds for a measurements table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MeasureFacts {
+    /// A result of this table is in `steps.R` (its first is added even
+    /// when it was worked out live, Q1125).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recorded: bool,
     /// The groups, in the table's order: the columns' names.
     pub groups: Known<Vec<String>>,
     /// The first column names the rows.
@@ -234,6 +238,7 @@ impl MeasureFacts {
     /// A table's facts once its group names are known.
     pub fn new(groups: Vec<String>, row_names: bool, typed: bool) -> Self {
         Self {
+            recorded: false,
             groups: Known::found(groups),
             row_names,
             one_row_is: None,

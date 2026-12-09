@@ -300,6 +300,27 @@ impl Workbench {
         }
     }
 
+    /// Notes in table `name`'s facts that a result of it is in `steps.R`.
+    fn measure_mark_recorded(&self, name: &str) {
+        let mut changed = false;
+        self.update_quick(|q| {
+            if let Some(m) = q
+                .card
+                .tables
+                .iter_mut()
+                .find(|t| t.name == name)
+                .and_then(|t| t.measure.as_mut())
+                && !m.recorded
+            {
+                m.recorded = true;
+                changed = true;
+            }
+        });
+        if changed {
+            self.quick_save_card();
+        }
+    }
+
     /// What one row is, answered: it runs at once when nothing else waits.
     pub fn measure_one_row(&self, answer: OneRowIs) {
         self.measure_edit(|m| m.one_row_is = Some(Known::told(answer)));
@@ -436,6 +457,8 @@ impl Workbench {
             facts.options = options;
         }
         let session = self.with_quick_untracked(|q| q.loaded_in.clone()).flatten();
+        // A table's first result goes to steps.R even when worked out live.
+        let record = live && !facts.recorded;
         let kept = self
             .with_quick_untracked(|q| q.card.kept.is_some())
             .unwrap_or(false);
@@ -484,6 +507,7 @@ impl Workbench {
                     request: QuickRequest::CompareGroups {
                         spec: Box::new(spec.clone()),
                         live,
+                        record,
                     },
                     guided_step: None,
                 })
@@ -494,6 +518,7 @@ impl Workbench {
             if !live {
                 ui.running.set(false);
             }
+            let answered = reply.is_ok();
             match reply.and_then(|r| Outcome::from_reply(spec, revision, &r)) {
                 Ok(outcome) => {
                     let mut shown = false;
@@ -517,6 +542,10 @@ impl Workbench {
             }
             if !live {
                 wb.update_quick(|q| q.made = true);
+            }
+            // The run went to steps.R: later live ones need not (Q1125).
+            if (record || !live) && answered {
+                wb.measure_mark_recorded(&table.name);
             }
             // A change while the run was out is sent now.
             if ui.live.with_untracked(|l| l.revision > l.sent) {
@@ -601,6 +630,7 @@ impl Workbench {
             QuickRequest::CompareGroups {
                 spec: Box::new(spec),
                 live: false,
+                record: false,
             },
         );
     }

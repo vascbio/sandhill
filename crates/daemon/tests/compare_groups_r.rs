@@ -148,6 +148,7 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
     let request = |spec: CompareSpec| QuickRequest::CompareGroups {
         spec: Box::new(spec),
         live: false,
+        record: false,
     };
     let mut gap = spec("tables/gap.tsv");
     gap.figure = None;
@@ -362,6 +363,7 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
         &[QuickRequest::CompareGroups {
             spec: Box::new(figure_only.clone()),
             live: false,
+            record: false,
         }],
     );
     let r: GroupResult = serde_json::from_value(replies[0]["facts"].clone()).unwrap();
@@ -417,6 +419,7 @@ fn compare_groups_runs_the_drawings_table_and_its_cases() {
         &[QuickRequest::CompareGroups {
             spec: Box::new(chosen.clone()),
             live: false,
+            record: false,
         }],
     );
     let r: GroupResult = serde_json::from_value(replies[0]["facts"].clone()).unwrap();
