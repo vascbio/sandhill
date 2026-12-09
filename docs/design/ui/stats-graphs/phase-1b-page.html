@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>统计作图第 1 阶段剩下的部分：一张表里有好几个测量，4 个问题</title>
+<style>
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 统计作图 · 第 1 阶段剩下的部分</span>
+    <h1>一张表里有好几个测量：2 张图和 4 个问题</h1>
+    <p class="gx-lede">你在 Q1125 说先把第 1 阶段剩下的做完。清单上的已经做好了，只剩一件从来没有画过：一张表里有好几个测量（比如三种细胞因子），画成一张图里的几块小图。按规矩，没画过的画面先画出来给你看。下面 2 张图、3 个要你定的问题（Q1129 到 Q1131），最后一个问题是要不要按图开始做（Q1132）。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>2</b> 张图，浅色和深色</span>
+      <span class="gx-chip">仍然<b>什么都不装</b></span>
+      <span class="gx-chip"><b>4</b> 个问题</span>
+    </div>
+  </header>
+
+  <div class="gx-callout" data-tone="good"><b>已经做好的：</b>Welcome 里的 New Table… 和“影像、印迹和 qPCR”下面的“Other measurements”；读进来的表可以说成“各组的测量”，表格上的 Import… 和 Edit a Copy；Change… 里的 Chosen pairs…（Holm，另有 Bonferroni 和 Šidák）；Options… 里缺的点的大小、中间线（平均值或中位数）、只标 0.05 以下、纵轴的起止、组的顺序和名字；给自己打的表改名；选中的选项有胶囊；窗口窄时比较表紧跟在图下面（Q1126）；一张表第一次的结果写进 steps.R。截图和检查结果在报告里。</div>
+
+  <h2>1. 好几个测量的表怎么进来</h2>
+  <p>例子是编出来的人的细胞系数据：THP-1 细胞（人的单核细胞系）分三组，Vehicle、LPS、LPS 加地塞米松，做了 4 次实验，测培养液里的 IL-6、TNF 和 IL-1β。表的样子是很多人在 Excel 里本来就这么记的：一行一个样本，一列写组，一列写第几次实验，每种细胞因子一列。Sandhill 认出来：文字的列是组；叫 Experiment、Donor 或 Mouse 的列说明哪些行是一起做的；数字的列各是一个测量。“一行是什么”照样要你确认，和以前一样。New Table… 还是一张表一个测量（“组并排”的表）。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p1b-measures-table-dark.png" alt="三种细胞因子的表，深色"><img class="lt" src="p1b-measures-table-light.png" alt="三种细胞因子的表，浅色"><figcaption>从文件读进来的表：Experiment、Group 和三列数。左边“What we know”多了一行 Measures；下面问一行是什么。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1129" title="好几个测量的表，怎么进到 Sandhill？">
+    <p>选一个。</p>
+    <gx-choice value="read or paste" recommended>A. 读文件或粘贴：一列写组、一列写实验（可以没有）、每个测量一列；New Table… 仍是一张表一个测量<small>大多数人的 Excel 本来就是这样；打字的表保持简单。</small></gx-choice>
+    <gx-choice value="typed too">B. 再给 New Table… 加一种“好几个测量”的表，可以直接在里面打字<small>多一种要学的表；好处是不用先在 Excel 里整理。</small></gx-choice>
+    <gx-choice value="one each">C. 每个测量单独一张表，结果页把它们放在一起<small>不用新的表格样子；代价是要建好几张表，组和实验要一张张对上。</small></gx-choice>
+  </gx-question>
+
+  <h2>2. 结果：每个测量一块小图</h2>
+  <p>每个测量各做一次同样的检验（按比值比较，在每次实验里面比），图是一张图里并排的几块小图，像 RT-qPCR Guide 画各个靶基因那样，每块有自己的纵轴（三种细胞因子差一百倍）。比较表只有一张，多一列“测量”。p 值调整两步：一个测量里面用 Dunnett，再在 3 个测量之间用 Holm（RT-qPCR Guide 在各个靶基因之间也是 Holm）；图上标的是调整后的 p。10 个测量以上改用 Benjamini–Hochberg（计划里的建议）。例子里地塞米松把 IL-6 压回到 Vehicle 的水平（1.2 倍，p = 0.34），所以这一行写“分不出来”。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p1b-measures-results-dark.png" alt="三种细胞因子的结果，深色"><img class="lt" src="p1b-measures-results-light.png" alt="三种细胞因子的结果，浅色"><figcaption>三句话、三块小图、一张比较表（最后两列是 Dunnett 的 p 和 3 个测量之间 Holm 调整后的 p）。</figcaption></figure></gx-wide>
+  <gx-question tag="Q1130" title="好几个测量的结果，p 值怎么调整、怎么给？">
+    <p>选一个。</p>
+    <gx-choice value="as drawn" recommended>A. 按图：每个测量一块小图，一张比较表；测量里面用 Dunnett，测量之间再用 Holm（10 个以上用 Benjamini–Hochberg）；图上标调整后的 p<small>和 Guide 的做法一样；测量越多，假阳性越要管住。</small></gx-choice>
+    <gx-choice value="within only">B. 只在每个测量里面调整，测量之间不再调整<small>每个测量当作一个单独的问题；p 小一些，但测量多时假阳性会变多。</small></gx-choice>
+    <gx-choice value="pages">C. 每个测量一页结果，各自一张图<small>每页和现在的一样；代价是看不到几个测量放在一起的样子。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. Options… 里“组的顺序”</h2>
+  <p>批准的图里只画了“按表里的顺序”，没有画别的选择。我先做了三个：按表里的顺序、按平均值从低到高、按平均值从高到低。改顺序和改名字都只改图；检验、比较表和句子还是用表里的名字和顺序。颜色跟着组走，不跟着位置走。</p>
+  <gx-question tag="Q1131" title="Options… 里“组的顺序”给哪几个选择？">
+    <p>选一个。</p>
+    <gx-choice value="three" recommended>A. 按表里的顺序；按平均值从低到高；按平均值从高到低（现在就是这样）</gx-choice>
+    <gx-choice value="drag">B. 再加“自己拖动排序”<small>最灵活；要多做一个拖动的画面。</small></gx-choice>
+    <gx-choice value="table and drag">C. 只要“按表里的顺序”和“自己拖动排序”</gx-choice>
+  </gx-question>
+
+  <h2>4. 做完以后怎么检查</h2>
+  <ul class="pts">
+    <li>先写好标准答案：一个测量之间 Holm 调整的例子，用 R 自己的函数算，和引擎对上。</li>
+    <li>真 R 里跑这张三种细胞因子的表，脚本在 Sandhill 外面重跑，比较表一模一样。</li>
+    <li>不开窗口的 App 测试和每个新画面的截图（浅色和深色）。</li>
+  </ul>
+
+  <gx-question tag="Q1132" title="按这两张图做“一张表里好几个测量”吗？">
+    <p>选一个。选 B 的话，请在备注里写哪里要改。</p>
+    <gx-choice value="approve" recommended>A. 批准：按这 2 张图和上面的回答开始做</gx-choice>
+    <gx-choice value="change first">B. 先改一些地方再做</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

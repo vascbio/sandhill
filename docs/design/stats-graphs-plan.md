@@ -1633,6 +1633,63 @@ nothing installed (Q1084). Each part is a commit of its own.
    the comparisons table goes straight under the figure and the typed
    grid after it, so the result is seen without scrolling.
 
+## Phase 1: the rest, as built (2026-12-09)
+
+Built on local main after Q1125 and Q1126, each part a commit of its own:
+
+- **Options…, the rest of `graph-options`:** the dots' size (small,
+  medium, large); Line at, the mean (with its 95% interval, SD or SEM)
+  or the median (with the quartiles), the median by itself for a rank
+  test (section 4); Leave out those above 0.05, said under the figure;
+  the axis's ends, which crop the view and never drop a value (above 0
+  on a doubling or tenfold axis); the groups' order (as in the table, or
+  by the mean, lowest or highest first: a proposal, Q1131) and names,
+  which change the figure only. The script and `compare_groups()` carry
+  them. Drawing them found three faults, fixed: a group's colour
+  followed its place once the order changed, brackets could cross each
+  other's words (the shorter now lower, sharing a level when they don't
+  overlap), and the line under the figure ran past its edges (now
+  wrapped).
+- **Chosen pairs…** in Change… (three groups or more): each later group
+  with an earlier one to tick; the ANOVA then the pairs with Holm's,
+  Bonferroni's and Šidák's among the tests that fit. Its known answers
+  (two pairs of multcomp's recovery table, worked out with R's own
+  `pairwise.t.test` and `p.adjust`) were added first, in a commit of
+  their own; the engine meets all 14.
+- **The capsule** round the picked choice in Change… and Options…: each
+  row of choices on one faint track with the pick raised on it, as the
+  pane tabs are (`look.md`), in light as in dark.
+- **Q1126:** when the grid can't sit beside the figure, the comparisons
+  come straight after the figure and the grid after them, decided from
+  the page's middle column's width.
+- **A typed table's first result in `steps.R`:** the request may ask to
+  be recorded although worked out live; the table's facts note it, so a
+  reopened session adds no second line.
+- **Renaming a typed table** from its name in the grid's bar: the file
+  moves, `steps.R`'s lines name the new file (with a line saying so),
+  and a kept session's old copy goes. A name starts with a letter or
+  digit and holds letters, digits, spaces, - _ or ., at most 60.
+- **The Welcome door:** New Table… beside Choose a File… on Explore a
+  Table's page, with a Compare Groups row; "A table someone gave me"
+  says "A table of numbers: someone's results, or my own measurements";
+  Images, blots and qPCR ends with Other measurements.
+- **Tables read from their files:** the Table fact offers Measurements by
+  group; the typed grid's Import… adds a file as Add Table… does and
+  marks it so; its grid shows the file's cells read-only (the RT-qPCR
+  readers' decoding, at most 2,000 rows and 100 columns), each through
+  the paste reader; Edit a Copy makes a typed copy to change.
+
+**Several measures in one table, as panels** had no drawing and no
+settled shape, so it is drawn (`ui/stats-graphs/phase1b.py`,
+`p1b-measures-table` and `p1b-measures-results`) and asked on
+[`phase-1b-page.html`](ui/stats-graphs/phase-1b-page.html) as Q1129 to
+Q1132; it waits for those answers. The proposal drawn: a table with a
+column naming the group, one naming the experiment and a column for each
+measure, read or pasted (New Table… keeps one measure); a panel for each
+measure on its own axis; one comparisons table with a Measure column;
+each p Dunnett's inside its measure, then Holm's across the measures (as
+RT-qPCR across its targets), Benjamini and Hochberg's from ten measures.
+
 ### Juanjose on a table of his lab's
 
 Waiting for Juanjose: a table of his lab's measurements, typed or pasted
