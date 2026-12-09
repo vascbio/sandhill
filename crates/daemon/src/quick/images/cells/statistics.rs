@@ -419,10 +419,9 @@ fn design(state: &GuidedImaging, comparison: &mut ImageComparison) -> Result<Vec
             ImageGroupTest::Paired
         };
     }
-    if matches!(
-        comparison.test,
-        ImageGroupTest::Paired | ImageGroupTest::RankSum
-    ) {
+    // The rank test runs for any number of groups on the engine (Q1078):
+    // Kruskal–Wallis or Friedman's beyond two.
+    if comparison.test == ImageGroupTest::Paired {
         ensure!(groups.len() == 2, "This test needs exactly two groups.");
     }
     if comparison.test == ImageGroupTest::Blocked {
@@ -699,16 +698,36 @@ pub(in super::super) fn compare(
         .filter_map(|r| r["group"].as_str())
         .collect::<BTreeSet<_>>()
         .len();
-    let every_pair =
-        !comparison.pairs.is_empty() && comparison.pairs.len() >= groups_n * (groups_n - 1) / 2;
+    let every_pair = comparison.compare == sandhill_proto::CompareWith::EveryPair
+        || (!comparison.pairs.is_empty()
+            && comparison.pairs.len() >= groups_n * (groups_n - 1) / 2);
     let then = if every_pair {
         "Tukey's comparisons of every pair".to_string()
+    } else if comparison.compare == sandhill_proto::CompareWith::Pairs {
+        "the chosen pairs, adjusted with Holm's method".to_string()
     } else {
         format!(
             "Dunnett's comparisons of each group with {control} (two-sided; p-values and intervals worked out exactly, by numerical integration)"
         )
     };
+    // A test picked from Explore's list in Change… (phase 2).
+    let picked = comparison.engine_test.and_then(|t| {
+        use sandhill_proto::GroupTest as G;
+        Some(match t {
+            G::WelchAnova => format!(
+                "Samples were compared with Welch's ANOVA, followed by {}.",
+                if every_pair { "Games-Howell comparisons of every pair" } else { "Dunnett's T3 comparisons" }
+            ),
+            G::Kruskal => "Samples were compared with the Kruskal–Wallis test, then by Dunn's test with Holm's adjustment.".into(),
+            G::Friedman => "Matched samples were compared with Friedman's test, then by the rank sums within each experiment with Holm's adjustment.".into(),
+            G::Student => "Two groups were compared with Student's t-test.".into(),
+            G::MannWhitney => "Samples were compared with the Mann–Whitney test.".into(),
+            G::Wilcoxon => "Paired samples were compared with Wilcoxon's signed-rank test.".into(),
+            G::Anova | G::Mixed => return None,
+        })
+    });
     let test = match comparison.test {
+        _ if picked.is_some() => picked.unwrap_or_default(),
         ImageGroupTest::Automatic => format!(
             "Two groups were compared with Welch's t-test. More groups used one-way ANOVA, followed by {then}."
         ),

@@ -652,6 +652,12 @@ pub struct TestRow {
     /// caution it carries (questions 541 and 548); empty when none.
     pub source_measure: Option<String>,
     pub acquisition_warning: Option<String>,
+    /// The overall test in words ("F(2, 9) = 28.0, p = 0.0001"), on its
+    /// row; a comparison's estimate and 95% interval (phase 2).
+    pub overall: String,
+    pub difference: Option<f64>,
+    pub ci_low: Option<f64>,
+    pub ci_high: Option<f64>,
 }
 
 impl TestRow {

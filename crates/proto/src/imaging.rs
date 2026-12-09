@@ -590,6 +590,16 @@ pub struct ImageComparison {
     pub region_pairs: Vec<[String; 2]>,
     /// Regions present in every group, for optional between-group comparisons.
     pub within_regions: Vec<String>,
+    /// Change…'s choices on the engine (phase 2, `p2-image-choose`): which
+    /// comparisons (with `pairs` for chosen ones), the test picked from
+    /// Explore's list (none: the design's own), the chosen pairs'
+    /// adjustment, and differences or ratios.
+    pub compare: crate::CompareWith,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_test: Option<crate::GroupTest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub correction: Option<String>,
+    pub compare_as: crate::CompareAs,
 }
 
 impl Default for ImageComparison {
@@ -607,6 +617,10 @@ impl Default for ImageComparison {
             min_cells: 100,
             region_pairs: Vec::new(),
             within_regions: Vec::new(),
+            compare: crate::CompareWith::Control,
+            engine_test: None,
+            correction: None,
+            compare_as: crate::CompareAs::Differences,
         }
     }
 }

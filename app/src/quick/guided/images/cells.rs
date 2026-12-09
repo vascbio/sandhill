@@ -163,9 +163,11 @@ pub struct CellsGuide {
     /// Test Anyway…, asked in the measure's row.
     pub anyway_asked: Option<String>,
     pub test: ImageGroupTest,
-    /// Every pair of groups compared (Tukey's, Q1078), not each with the
-    /// control.
-    pub every_pair: bool,
+    /// Change…'s choices on the engine (`p2-image-choose`).
+    pub engine: EngineChoice,
+    /// Change…'s draft while it is open: nothing changes until Use This
+    /// Test.
+    pub draft: Option<ImageDraft>,
     pub compare_change: bool,
     /// Holm's adjustment across the measures, or none.
     pub adjustment: ImageMeasureAdjustment,
@@ -180,6 +182,29 @@ pub struct CellsGuide {
     // ---- Report ----
     /// Choose Other Fields…: the fields picked so far.
     pub choose: Option<Vec<String>>,
+}
+
+/// Compare groups' choices on the engine (phase 2, `p2-image-choose`):
+/// which comparisons, differences or ratios, and a test from Explore's
+/// list (none: the design's own).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EngineChoice {
+    pub compare: sandhill_proto::CompareWith,
+    /// The chosen pairs, each later group with an earlier one.
+    pub pairs: Vec<[String; 2]>,
+    pub compare_as: sandhill_proto::CompareAs,
+    pub test: Option<sandhill_proto::GroupTest>,
+    /// The chosen pairs' adjustment picked with the test (none: Holm's).
+    pub correction: Option<String>,
+}
+
+/// Change…'s draft: the engine's choices, every field (the mixed model)
+/// and the adjustment across measures.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImageDraft {
+    pub engine: EngineChoice,
+    pub every_field: bool,
+    pub adjustment: ImageMeasureAdjustment,
 }
 
 impl Default for CellsGuide {
@@ -220,7 +245,8 @@ impl Default for CellsGuide {
             within_regions: Vec::new(),
             anyway_asked: None,
             test: ImageGroupTest::Automatic,
-            every_pair: false,
+            engine: EngineChoice::default(),
+            draft: None,
             compare_change: false,
             adjustment: ImageMeasureAdjustment::Holm,
             min_fields: 2,

@@ -199,7 +199,7 @@ fn check(text: impl Into<String>, warn: bool) -> View {
 }
 
 /// A note with a heading (What to look at, How Sandhill chose).
-fn note(heading: &str, body: impl Into<String>) -> View {
+pub(crate) fn note(heading: &str, body: impl Into<String>) -> View {
     view()
         .gap(px(look::GAP_2))
         .max_w(px(480.0))
@@ -235,7 +235,7 @@ fn notes(warnings: Vec<View>, oks: Vec<View>, look_at: Option<String>) -> View {
 }
 
 /// The small capsule beside a guess ("Guess", "Suggested").
-fn tag(s: &str) -> View {
+pub(crate) fn tag(s: &str) -> View {
     let p = gp();
     view()
         .px(px(look::GAP_4))
@@ -267,7 +267,7 @@ fn radio(on: bool, usable: bool) -> View {
 
 /// A choice with its title and when to use it; `pick` when it can be
 /// chosen (else greyed).
-fn choice(on: bool, title: &str, detail: &str, pick: Option<Act>, id: &str) -> View {
+pub(crate) fn choice(on: bool, title: &str, detail: &str, pick: Option<Act>, id: &str) -> View {
     let p = gp();
     let usable = pick.is_some();
     let mut row = view()
@@ -1307,6 +1307,6 @@ pub(super) fn number_text(v: f64) -> String {
 /// A row of choices as the drawings show them: one faint track, the
 /// picked choice raised on it (`docs/decisions/look.md`, tabs and
 /// capsules), so it shows in light as in dark.
-pub(super) fn track() -> View {
+pub(crate) fn track() -> View {
     look::capsule(look::tab_track()).gap(px(1.0)).flex_none()
 }

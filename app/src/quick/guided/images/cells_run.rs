@@ -849,6 +849,21 @@ impl Workbench {
                 if !c.compare_read {
                     if let Some(last) = &last {
                         c.adjustment = last.adjustment;
+                        // Change…'s choices, as the comparison ran.
+                        if last.test == sandhill_proto::ImageGroupTest::MixedModel {
+                            c.test = sandhill_proto::ImageGroupTest::MixedModel;
+                        }
+                        c.engine = super::cells::EngineChoice {
+                            compare: last.compare,
+                            pairs: if last.compare == sandhill_proto::CompareWith::Pairs {
+                                last.pairs.clone()
+                            } else {
+                                Vec::new()
+                            },
+                            compare_as: last.compare_as,
+                            test: last.engine_test,
+                            correction: last.correction.clone(),
+                        };
                         c.min_fields = last.min_fields;
                         c.min_cells = last.min_cells;
                         if !last.region_pairs.is_empty() || !last.within_regions.is_empty() {
@@ -958,15 +973,52 @@ impl Workbench {
             });
             self.cells_update(|c| {
                 c.floors = Some(floors);
+                c.draft = Some(super::cells::ImageDraft {
+                    engine: c.engine.clone(),
+                    every_field: c.test == sandhill_proto::ImageGroupTest::MixedModel,
+                    adjustment: c.adjustment,
+                });
                 c.compare_change = true;
             });
         } else {
-            self.images_compare_floors();
+            // Cancel: nothing changes.
             self.cells_update(|c| {
                 c.floors = None;
+                c.draft = None;
                 c.compare_change = false;
             });
         }
+    }
+
+    /// Change…'s draft, changed while it is open.
+    pub fn images_draft(&self, change: impl FnOnce(&mut super::cells::ImageDraft)) {
+        self.cells_update(|c| {
+            if let Some(d) = &mut c.draft {
+                change(d);
+            }
+        });
+    }
+
+    /// Use This Test: Change…'s draft becomes the comparison's settings,
+    /// and the groups are compared again with it.
+    pub fn images_compare_use(&self) {
+        let Some(draft) = self.cells_with(|c| c.draft.clone()) else {
+            return;
+        };
+        self.images_compare_floors();
+        self.cells_update(|c| {
+            c.engine = draft.engine.clone();
+            c.test = if draft.every_field {
+                sandhill_proto::ImageGroupTest::MixedModel
+            } else {
+                sandhill_proto::ImageGroupTest::Automatic
+            };
+            c.adjustment = draft.adjustment;
+            c.floors = None;
+            c.draft = None;
+            c.compare_change = false;
+        });
+        self.images_compare();
     }
 
     /// Change…'s two boxes read into what a sample needs; a box that isn't
@@ -1012,36 +1064,6 @@ impl Workbench {
                 .imaging
                 .as_ref()
                 .and_then(|i| i.samples.batch_factor.clone());
-            // Every pair asked for: each later group with each earlier one,
-            // which the engine runs as Tukey's (Q1078).
-            let pairs = if g.cells.every_pair {
-                let names: Vec<String> = g
-                    .imaging
-                    .as_ref()
-                    .and_then(|i| {
-                        let f = i.samples.group_factor.as_ref()?;
-                        let mut v: Vec<String> = i
-                            .samples
-                            .rows
-                            .iter()
-                            .filter(|r| r.keep && r.usable_fields > 0)
-                            .filter_map(|r| r.factors.get(f).cloned())
-                            .collect();
-                        let mut seen = std::collections::HashSet::new();
-                        v.retain(|x| seen.insert(x.clone()));
-                        Some(v)
-                    })
-                    .unwrap_or_default();
-                let mut out = Vec::new();
-                for j in 1..names.len() {
-                    for i in 0..j {
-                        out.push([names[i].clone(), names[j].clone()]);
-                    }
-                }
-                out
-            } else {
-                Vec::new()
-            };
             (
                 ImageComparison {
                     test: g.cells.test,
@@ -1053,7 +1075,15 @@ impl Workbench {
                     min_cells: g.cells.min_cells,
                     region_pairs,
                     within_regions,
-                    pairs,
+                    compare: g.cells.engine.compare,
+                    pairs: if g.cells.engine.compare == sandhill_proto::CompareWith::Pairs {
+                        g.cells.engine.pairs.clone()
+                    } else {
+                        Vec::new()
+                    },
+                    engine_test: g.cells.engine.test,
+                    correction: g.cells.engine.correction.clone(),
+                    compare_as: g.cells.engine.compare_as,
                     ..ImageComparison::default()
                 },
                 g.allow_node,

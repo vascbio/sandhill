@@ -1,14 +1,15 @@
 //! Compare groups (drawn as `g-before`, `g-done`, `g-change`, `g-welch`,
-//! `g-anova`, `g-rmissing`; questions 515 and 516): each sample gives one
-//! value per measure, and the test compares those values. Welch's t-test
-//! for two unpaired groups, the paired t-test for pairs, and for three or
-//! more a one-way ANOVA (a blocked one when the groups are matched), then
-//! Dunnett's test of each group against the first in the samples' order.
-//! The words say what `compare.R` runs today (question 1078): the rank
-//! tests only for two groups, and the figure's one bracket carries the
-//! overall test's p. Brightness measures whose settings followed the groups are
-//! unticked, with Test Anyway… asked in their row. Every result carries
-//! its bleed-through warning (question 510).
+//! `g-anova`, `g-rmissing`; questions 515 and 516; on the engine since
+//! phase 2, `p2-image-compare` and `p2-image-choose`): each sample gives
+//! one value per measure, and the test compares those values with the
+//! same tests as Explore a Table and the RT-qPCR Guide. Change… is a page
+//! of its own: the suggested test with why, the other tests that fit, the
+//! ones that do not and why, and the image's own settings under For
+//! images; nothing changes until Use This Test. The result says the test
+//! once, the overall tests in one line (never over a bracket, Q1078), and
+//! the comparisons in a table. Brightness measures whose settings
+//! followed the groups are unticked, with Test Anyway… asked in their row.
+//! Every result carries its bleed-through warning (question 510).
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
@@ -23,7 +24,7 @@ use super::{
 use crate::look;
 use crate::quick::guided::reads::view::{tick, title, top};
 use crate::quick::guided::view::{
-    bold, check_line, column, look_at_note, plot_grid, prose, result_table, row, t,
+    bold, check_line, column, look_at_note, plot_grid, prose, row, t,
 };
 use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
@@ -138,7 +139,7 @@ fn control_group(page: &Page) -> Option<String> {
 
 /// "Dunnett’s test of each group against Vehicle".
 fn dunnett_words(page: &Page) -> String {
-    if page.g.cells.every_pair {
+    if page.g.cells.engine.compare == sandhill_proto::CompareWith::EveryPair {
         return "Tukey’s test of every pair".to_string();
     }
     match control_group(page) {
@@ -149,7 +150,7 @@ fn dunnett_words(page: &Page) -> String {
 
 /// "each group against Vehicle", or "every pair".
 fn against_words(page: &Page) -> String {
-    if page.g.cells.every_pair {
+    if page.g.cells.engine.compare == sandhill_proto::CompareWith::EveryPair {
         return "every pair".to_string();
     }
     match control_group(page) {
@@ -243,6 +244,10 @@ pub fn compare_body(page: &Page, a: &Actions) -> View {
                 "You can go on meanwhile: Sandhill tells you when the groups are compared.",
             ));
     }
+    // Change… is a page of its own (`p2-image-choose`).
+    if c.compare_change && c.draft.is_some() {
+        return choose_page(page, a);
+    }
     if let Some((Work::Compare, log)) = &page.g.failed {
         body = body.child(failure(page, a, log));
     }
@@ -275,9 +280,6 @@ pub fn compare_body(page: &Page, a: &Actions) -> View {
                 .max_w(px(WIDE)),
             );
         }
-    }
-    if c.compare_change {
-        body = body.child(change(page, a));
     }
     match &c.plan {
         None => body.child(muted("Reading what can be compared…")),
@@ -539,146 +541,397 @@ fn anyway_row(a: &Actions, m: &MeasureOption) -> View {
         )
 }
 
-/// Change…: the test.
-fn change(page: &Page, a: &Actions) -> View {
+/// The kept samples' unit: ("coverslip", "coverslips") and the like.
+fn unit(page: &Page) -> (&'static str, &'static str) {
+    match page.imaging.samples.unit {
+        Some(sandhill_proto::ImageSampleUnit::Person) => ("person", "people"),
+        Some(sandhill_proto::ImageSampleUnit::Animal) => ("animal", "animals"),
+        Some(sandhill_proto::ImageSampleUnit::IndependentExperiment) => {
+            ("experiment", "experiments")
+        }
+        None => ("sample", "samples"),
+    }
+}
+
+/// The groups in Your samples' order, each with its kept samples and
+/// their usable fields; and the matched experiments, if any.
+fn design(page: &Page) -> (Vec<(String, usize, u32)>, usize) {
+    let s = &page.imaging.samples;
+    let mut out: Vec<(String, usize, u32)> = Vec::new();
+    let mut blocks = std::collections::BTreeSet::new();
+    let Some(g) = s.group_factor.as_ref() else {
+        return (out, 0);
+    };
+    for r in s.rows.iter().filter(|r| r.keep && r.usable_fields > 0) {
+        let Some(name) = r.factors.get(g) else {
+            continue;
+        };
+        if let Some(b) = s.batch_factor.as_ref().and_then(|b| r.factors.get(b)) {
+            blocks.insert(b.clone());
+        }
+        match out.iter_mut().find(|(n, _, _)| n == name) {
+            Some(e) => {
+                e.1 += 1;
+                e.2 += r.usable_fields;
+            }
+            None => out.push((name.clone(), 1, r.usable_fields)),
+        }
+    }
+    (out, blocks.len())
+}
+
+/// Change… (`p2-image-choose`): the same tests as Explore a Table and the
+/// RT-qPCR and Western blot Guides, picked from what the samples are; the
+/// image's own settings under For images. Nothing changes until Use This
+/// Test.
+fn choose_page(page: &Page, a: &Actions) -> View {
+    use crate::quick::measure::view::{choice, note, tag, track};
+    use sandhill_proto::{CompareAs, CompareWith, OneRowIs};
     let p = gp();
     let c = &page.g.cells;
-    let (_, names) = groups(page);
-    let paired = page.imaging.samples.batch_factor.is_some();
-    let auto = match (names.len(), paired) {
-        (2, true) => "Paired t-test",
-        (2, false) => "Welch’s t-test",
-        (_, true) => "Blocked ANOVA, then Dunnett’s",
-        _ => "One-way ANOVA, then Dunnett’s",
+    let Some(d) = c.draft.clone() else {
+        return view();
     };
-    // The engine (phase 2, Q1078): a rank test for any number of groups,
-    // and every pair as Tukey's.
-    let two = names.len() < 3;
+    let (unit1, units) = unit(page);
+    let (by_group, blocks) = design(page);
+    let names: Vec<String> = by_group.iter().map(|(n, _, _)| n.clone()).collect();
+    let k = names.len();
+    let samples: usize = by_group.iter().map(|(_, n, _)| n).sum();
+    let paired = page.imaging.samples.batch_factor.clone();
+    let one_row = if paired.is_some() {
+        OneRowIs::Experiment
+    } else {
+        OneRowIs::Sample
+    };
     let control = control_group(page).unwrap_or_else(|| "the first group".into());
-    let every = |on: bool| {
-        a.cells
-            .act(move |wb| wb.guide.images.update(|g| g.cells.every_pair = on))
-    };
-    let (each_with, every_pair) = (every(false), every(true));
-    let pick = |t: ImageGroupTest| {
-        a.cells
-            .act(move |wb| wb.guide.images.update(|g| g.cells.test = t))
-    };
-    let (pa, pr, pm) = (
-        pick(ImageGroupTest::Automatic),
-        pick(ImageGroupTest::RankSum),
-        pick(ImageGroupTest::MixedModel),
+    let size = |i: usize| by_group.get(i).map_or(0, |(_, n, _)| *n);
+    let rows = if paired.is_some() { blocks } else { size(0) };
+    let mut offers = crate::quick::measure::words::choices(
+        k,
+        one_row,
+        d.engine.compare,
+        d.engine.pairs.len(),
+        d.engine.compare_as,
+        &control,
+        samples,
+        rows,
+        (size(0), size(1)),
+        false,
     );
-    let close = a.cells.act(|wb| wb.images_compare_change(false));
-    let adjust = |to: ImageMeasureAdjustment| {
-        a.cells
-            .act(move |wb| wb.guide.images.update(|g| g.cells.adjustment = to))
+    // The image's own reason: the samples are the pools of their fields.
+    if let Some((_, n, fields)) = by_group.first() {
+        offers.reasons.push(format!(
+            "Each {unit1} is the pool of its fields, so the test uses {n} values a group, not {fields} fields."
+        ));
+    }
+    let set = |change: fn(&mut super::super::cells::ImageDraft)| {
+        a.cells.act(move |wb| wb.images_draft(change))
     };
-    let (holm, none) = (
-        adjust(ImageMeasureAdjustment::Holm),
-        adjust(ImageMeasureAdjustment::None),
+    let label = |s: &str| line(s.to_string(), p.muted).w(px(140.0)).flex_none();
+    let (to_control, to_every, to_pairs) = (
+        set(|d| d.engine.compare = CompareWith::Control),
+        set(|d| d.engine.compare = CompareWith::EveryPair),
+        set(|d| d.engine.compare = CompareWith::Pairs),
     );
-    // Without cells (vessels only) a sample needs fields alone.
-    let with_cells = cells_found(page.analysis);
-    let floors = c.floors.map(|(fields, cells)| {
-        let submit = a.cells.act(|wb| wb.images_compare_floors());
-        let submit2 = submit.clone();
-        let mut floor = row()
-            .child(t("A sample needs").w(px(160.0)).flex_none())
-            .child(
-                field(fields, "")
-                    .label("Fields a sample needs")
-                    .w(px(56.0))
-                    .on_submit(move |_: &str| submit())
-                    .test_id("compare-min-fields"),
-            );
-        if with_cells {
-            floor = floor
-                .child(t("fields and"))
-                .child(
-                    field(cells, "")
-                        .label("Cells a sample needs")
-                        .w(px(64.0))
-                        .on_submit(move |_: &str| submit2())
-                        .test_id("compare-min-cells"),
+    let compare = row().child(label("Compare")).child(
+        track()
+            .child(pill(
+                &format!("Each group with {control}"),
+                d.engine.compare == CompareWith::Control,
+                move || to_control(),
+            ))
+            .child(pill(
+                "Every pair",
+                d.engine.compare == CompareWith::EveryPair,
+                move || to_every(),
+            ))
+            .children((k > 2).then(|| {
+                pill(
+                    "Chosen pairs…",
+                    d.engine.compare == CompareWith::Pairs,
+                    move || to_pairs(),
                 )
-                .child(t("cells"));
-        } else {
-            floor = floor.child(t("fields"));
+                .test_id("compare-chosen-pairs")
+            })),
+    );
+    let pairs = (d.engine.compare == CompareWith::Pairs).then(|| {
+        let mut r = view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(label("Pairs"));
+        for (i, x) in names.iter().enumerate() {
+            for y in &names[i + 1..] {
+                let pair = [x.clone(), y.clone()];
+                let on = d.engine.pairs.contains(&pair);
+                let flip = a.cells.act(move |wb| {
+                    let pair = pair.clone();
+                    wb.images_draft(move |d| {
+                        if d.engine.pairs.contains(&pair) {
+                            d.engine.pairs.retain(|p| *p != pair);
+                        } else {
+                            d.engine.pairs.push(pair);
+                        }
+                    })
+                });
+                r = r.child(crate::welcome::widgets::checkbox(
+                    on,
+                    &format!("{y} with {x}"),
+                    move |_| flip(),
+                ));
+            }
         }
-        floor.child(line("Fewer: a warning, never a silent drop.", p.muted))
+        r
     });
-    column()
-        .gap(px(look::GAP_6))
+    let (to_diff, to_ratio) = (
+        set(|d| d.engine.compare_as = CompareAs::Differences),
+        set(|d| d.engine.compare_as = CompareAs::Ratios),
+    );
+    let compare_as = row()
+        .child(label("As"))
+        .child(
+            track()
+                .child(pill(
+                    "Differences, as measured",
+                    d.engine.compare_as == CompareAs::Differences,
+                    move || to_diff(),
+                ))
+                .child(pill(
+                    "Ratios",
+                    d.engine.compare_as == CompareAs::Ratios,
+                    move || to_ratio(),
+                )),
+        )
+        .child(line(
+            "Differences: “how much higher”. For shares of cells, as here.",
+            p.muted,
+        ));
+    let suggested_on = d.engine.test.is_none() && d.engine.correction.is_none() && !d.every_field;
+    let mut reasons = view().gap(px(look::GAP_2));
+    for r in &offers.reasons {
+        reasons = reasons.child(
+            view()
+                .flex_row()
+                .gap(px(look::GAP_6))
+                .child(t("•").text_color(p.muted))
+                .child(t(r.clone()).flex_1().min_w(px(0.0)).text_color(p.muted)),
+        );
+    }
+    let suggest = set(|d| {
+        d.engine.test = None;
+        d.engine.correction = None;
+        d.every_field = false;
+    });
+    let suggested = view()
+        .gap(px(look::GAP_4))
         .p(px(look::GAP_8))
         .rounded(px(look::RADIUS))
-        .border(px(look::HAIRLINE))
-        .border_color(p.line)
-        .max_w(px(770.0))
-        .test_id("compare-change")
+        .border(px(if suggested_on { 1.0 } else { look::HAIRLINE }))
+        .border_color(if suggested_on { p.text } else { p.line })
+        .max_w(px(WIDE))
+        .test_id("compare-suggested")
+        .on_press(move || suggest())
         .child(
-            row()
-                .child(t("Test").w(px(160.0)).flex_none())
-                .child(pill(auto, c.test == ImageGroupTest::Automatic, move || pa()))
-                .child(pill(
-                    if two { "Rank test" } else { "Rank test (Kruskal–Wallis)" },
-                    c.test == ImageGroupTest::RankSum,
-                    move || pr(),
-                ))
-                .child(pill(
-                    "Every field, sample as a group",
-                    c.test == ImageGroupTest::MixedModel,
-                    move || pm(),
-                )),
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(bold(offers.suggested.clone()))
+                .child(tag("Suggested")),
         )
-        .child(
-            row().child(view().w(px(160.0)).flex_none()).child(
-                line(
-                    if two {
-                        "Rank test: Wilcoxon’s for pairs, Mann–Whitney for two unpaired groups; with few samples it can’t reach small p-values. Every field: a mixed model with the sample as a group, worked out with nlme from the Statistics kit."
-                    } else {
-                        "Rank test: Kruskal–Wallis then Dunn’s test (Friedman’s for pairs), each with Holm’s; with few samples it can’t reach small p-values. Every field: a mixed model with the sample as a group, worked out with nlme from the Statistics kit."
-                    },
-                    p.muted,
+        .child(reasons);
+    let mut col = column()
+        .gap(px(look::GAP_8))
+        .child(compare)
+        .children(pairs)
+        .child(compare_as)
+        .child(suggested)
+        .child(bold("Other tests that fit"));
+    for (i, offer) in offers.fit.iter().enumerate() {
+        let (test, correction) = (offer.test, offer.correction);
+        let on = !d.every_field
+            && (d.engine.test.is_some() || d.engine.correction.is_some())
+            && d.engine.test == test
+            && d.engine.correction.as_deref() == correction;
+        let pick = a.cells.act(move |wb| {
+            wb.images_draft(move |d| {
+                d.every_field = false;
+                d.engine.test = test;
+                d.engine.correction = correction.map(String::from);
+            })
+        });
+        col = col.child(choice(
+            on,
+            &offer.title,
+            &offer.detail,
+            Some(std::rc::Rc::new(move || pick())),
+            &format!("compare-fit-{i}"),
+        ));
+    }
+    // Every field, with the sample as a grouping (Q1148): nlme's.
+    let field_pick = set(|d| {
+        d.every_field = true;
+        d.engine.test = None;
+        d.engine.correction = None;
+    });
+    col = col.child(choice(
+        d.every_field,
+        &format!("Every field, with the {unit1} as a grouping (a mixed model)"),
+        &format!(
+            "Keeps every field and lets each {unit1} have its own level. For {units} with very different numbers of fields. Worked out with nlme, from the Statistics kit."
+        ),
+        Some(std::rc::Rc::new(move || field_pick())),
+        "compare-every-field",
+    ));
+    col = col.child(bold("Tests that do not fit, and why"));
+    for (i, offer) in offers.misfit.iter().enumerate() {
+        col = col.child(choice(
+            false,
+            &offer.title,
+            &offer.detail,
+            None,
+            &format!("compare-misfit-{i}"),
+        ));
+    }
+    // For images: what a sample needs, and Holm's across the measures.
+    let with_cells = cells_found(page.analysis);
+    col = col.child(bold("For images"));
+    if let Some((fields, cells)) = c.floors {
+        col = col.child(
+            row()
+                .child(label("Fields"))
+                .child(
+                    field(fields, "")
+                        .label("Fields a sample needs")
+                        .w(px(56.0))
+                        .test_id("compare-min-fields"),
                 )
-                .max_w(px(540.0)),
-            ),
-        )
-        .children((!two).then(|| {
-            row()
-                .child(t("Compare").w(px(160.0)).flex_none())
-                .child(pill(
-                    &format!("Each group with {control}"),
-                    !c.every_pair,
-                    move || each_with(),
-                ))
-                .child(pill("Every pair (Tukey’s)", c.every_pair, move || every_pair()))
-        }))
-        .child(
-            row()
-                .child(t("Adjust across measures").w(px(160.0)).flex_none())
-                .child(pill(
-                    "Holm",
-                    c.adjustment == ImageMeasureAdjustment::Holm,
-                    move || holm(),
-                ))
-                .child(pill(
-                    "None",
-                    c.adjustment == ImageMeasureAdjustment::None,
-                    move || none(),
+                .child(line(
+                    format!("a {unit1} needs at least; fewer gives a warning, never a silent drop"),
+                    p.muted,
                 )),
-        )
-        .children(floors)
+        );
+        if with_cells {
+            col = col.child(
+                row()
+                    .child(label("Cells"))
+                    .child(
+                        field(cells, "")
+                            .label("Cells a sample needs")
+                            .w(px(64.0))
+                            .test_id("compare-min-cells"),
+                    )
+                    .child(line(format!("a {unit1} needs at least"), p.muted)),
+            );
+        }
+    }
+    let (holm, none) = (
+        set(|d| d.adjustment = ImageMeasureAdjustment::Holm),
+        set(|d| d.adjustment = ImageMeasureAdjustment::None),
+    );
+    col = col.child(
+        row()
+            .child(label("Measures"))
+            .child(
+                track()
+                    .child(pill(
+                        "Holm’s adjustment",
+                        d.adjustment == ImageMeasureAdjustment::Holm,
+                        move || holm(),
+                    ))
+                    .child(pill(
+                        "No adjustment",
+                        d.adjustment == ImageMeasureAdjustment::None,
+                        move || none(),
+                    )),
+            )
+            .child(line(
+                format!(
+                    "across the {}",
+                    words::n(
+                        c.measures.as_ref().map_or(0, Vec::len),
+                        "measure",
+                        "measures"
+                    )
+                ),
+                p.muted,
+            )),
+    );
+    col = col.child(
+        row()
+            .items_start()
+            .child(label("Pooled"))
+            .child(line(pooling(page.analysis), p.muted).max_w(px(540.0))),
+    );
+    let head = column()
+        .gap(px(look::GAP_4))
+        .test_id("compare-change")
+        .child(title("Compare groups: the test"))
+        .child(prose(
+            "The same tests as Explore a Table and the RT-qPCR and Western blot Guides, picked from what your samples are. The other tests that fit are under it, each with when to use it.",
+        ));
+    let kit = a
+        .cells
+        .act(|wb| crate::welcome::show_page_on(crate::welcome::Page::Ready, &wb.host));
+    let how = match &paired {
+        Some(f) => format!("in blocks by {f}"),
+        None => "neither".into(),
+    };
+    let notes = column()
+        .gap(px(look::GAP_8))
+        .child(note(
+            "How Sandhill chose",
+            format!(
+                "From Your samples and What we compare: how many groups ({k}), whether the {units} are paired or in blocks ({how}), which group the others are compared with ({control}), and whether differences or ratios are asked for."
+            ),
+        ))
         .child(
-            row()
-                .child(t("Pool the fields").w(px(160.0)).flex_none())
-                .child(line(pooling(page.analysis), p.muted).max_w(px(540.0))),
+            column()
+                .gap(px(look::GAP_4))
+                .child(note(
+                    "The Statistics kit",
+                    "emmeans, multcomp, mvtnorm, survival and nlme, installed into this analysis’s R from R and Python. Only the mixed model needs it here; every other test is R’s own or Sandhill’s.",
+                ))
+                .child(
+                    view().flex_row().child(
+                        small_button("Get the Statistics Kit…", Kind::Plain, true, move || kit())
+                            .test_id("compare-get-kit"),
+                    ),
+                ),
         )
-        .child(
-            row()
-                .child(view().w(px(160.0)).flex_none())
-                .child(small_button("Done", Kind::Primary, true, move || close()).test_id("compare-change-done")),
-        )
+        .child(note(
+            "What changed",
+            "Every pair now runs Tukey’s test, three groups or more can take a rank test, and each comparison gets its own bracket in the figure.",
+        ));
+    split(page.wide, head, col, notes)
+}
+
+/// Change…'s footer: Cancel, and Use This Test once a chosen pair is ticked.
+fn choose_footer(page: &Page, a: &Actions) -> View {
+    let ready = page.g.cells.draft.as_ref().is_some_and(|d| {
+        d.engine.compare != sandhill_proto::CompareWith::Pairs || !d.engine.pairs.is_empty()
+    });
+    let cancel = a.cells.act(|wb| wb.images_compare_change(false));
+    let escape = cancel.clone();
+    on_key("escape", move |_| escape());
+    let busy = page.sending() || page.g.running.is_some();
+    let use_test = a.cells.act(|wb| wb.images_compare_use());
+    plain_bar(
+        if ready {
+            "Nothing changes until you choose.".into()
+        } else {
+            "Tick at least one pair.".into()
+        },
+        vec![
+            small_button("Cancel", Kind::Plain, true, move || cancel())
+                .test_id("compare-change-cancel"),
+            small_button("Use This Test", Kind::Primary, ready && !busy, move || {
+                use_test()
+            })
+            .test_id("compare-use-test"),
+        ],
+    )
 }
 
 /// Missing R packages, or another stop: the way forward.
@@ -733,6 +986,41 @@ fn results(
     head: View,
 ) -> View {
     let mut res = column().gap(px(look::GAP_8));
+    // What was compared, and what a value is (`p2-image-compare`).
+    let (unit1, units) = unit(page);
+    let (by_group, _) = design(page);
+    let measures = done
+        .tests
+        .iter()
+        .map(|t| t.label.as_str())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    let what = match page.g.cells.engine.compare {
+        sandhill_proto::CompareWith::EveryPair => "Every pair of groups".to_string(),
+        sandhill_proto::CompareWith::Pairs => "The chosen pairs".to_string(),
+        sandhill_proto::CompareWith::Control => format!(
+            "Each group with {}",
+            control_group(page).unwrap_or_else(|| "the first group".into())
+        ),
+    };
+    let pooled = match by_group.first() {
+        Some((_, n, fields)) if *n > 0 && (*fields as usize).is_multiple_of(*n) => format!(
+            " A {unit1}’s {} fields are pooled first, so a group of {n} {units} is {n} values.",
+            *fields as usize / n
+        ),
+        Some((_, n, _)) => format!(
+            " A {unit1}’s fields are pooled first, so a group of {n} {units} is {n} values."
+        ),
+        None => String::new(),
+    };
+    res = res.child(
+        muted(format!(
+            "{what}, for each of the {}.{pooled}",
+            words::n(measures, "measure", "measures")
+        ))
+        .max_w(px(WIDE))
+        .test_id("compare-what"),
+    );
     // One line for each measure (the engine's words, phase 2): its
     // comparisons' sentences together, the overall test left to the
     // comparisons table; a test without comparisons keeps its own.
@@ -787,6 +1075,23 @@ fn results(
                 })),
         );
     }
+    // The test, said once, with Change… beside it (`p2-image-compare`).
+    let open = a.cells.act(|wb| wb.images_compare_change(true));
+    let busy = page.sending() || page.g.running.is_some();
+    res = res.child(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .max_w(px(WIDE))
+            .child(line("Test", gp().muted))
+            .child(bold(test_words(page, done)).test_id("compare-test-words"))
+            .child(
+                small_button("Change…", Kind::Plain, !busy, move || open())
+                    .test_id("compare-test-change"),
+            ),
+    );
     if let Some(step) = step {
         a.cells.sync_figures(step);
         let plots: Vec<_> = step
@@ -799,6 +1104,43 @@ fn results(
             // The engine draws a bracket for each comparison (Q1078).
             res = res.child(plot_grid(plots));
         }
+    }
+    // The overall tests in one line, never over a bracket (Q1078).
+    let overall: Vec<String> = done
+        .tests
+        .iter()
+        .filter(|t| t.comparison.trim().is_empty() && !t.overall.is_empty())
+        .map(|t| format!("{} {}", t.label, t.overall))
+        .collect();
+    if !overall.is_empty() {
+        // The groups compared, from Your samples or else the comparisons.
+        let mut k = groups(page).1.len();
+        if k == 0 {
+            k = done
+                .tests
+                .iter()
+                .filter_map(|t| t.comparison.split_once(" - "))
+                .flat_map(|(x, y)| [x, y])
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
+        }
+        res = res.child(
+            muted(format!(
+                "Among the {} groups: {}.",
+                match k {
+                    2 => "two".to_string(),
+                    3 => "three".to_string(),
+                    4 => "four".to_string(),
+                    n => n.to_string(),
+                },
+                overall.join("; ")
+            ))
+            .max_w(px(WIDE))
+            .test_id("compare-overall"),
+        );
+    }
+    if let Some(table) = comparisons_table(page, done) {
+        res = res.child(table);
     }
     // Explore This Table (Q1150): the samples in a new Explore session,
     // the design filled in from this Guide; this step's result stays.
@@ -850,20 +1192,28 @@ fn results(
                 ))),
         );
     }
-    for (label, file) in [
-        ("Per sample", &done.samples_table),
-        ("Comparisons", &done.comparisons_table),
-    ] {
-        if let Some(file) = file {
-            let open = a.cells.open_file(file.clone());
-            res = res.child(result_table(
-                label,
-                small_button("Open Table", Kind::Plain, true, move || open()).test_id(&format!(
-                    "compare-open-{}",
-                    label.to_lowercase().replace(' ', "-")
+    // The tables in Finder, as drawn: samples.csv, comparisons.csv and the
+    // measures laid out for Prism.
+    if let Some(file) = done
+        .comparisons_table
+        .clone()
+        .or(done.samples_table.clone())
+    {
+        let reveal = a.cells.reveal(file);
+        res = res.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .max_w(px(WIDE))
+                .child(
+                    small_button("Show in Finder", Kind::Plain, true, move || reveal())
+                        .test_id("compare-show-in-finder"),
+                )
+                .child(muted(
+                    "samples.csv, comparisons.csv, and each measure laid out for Prism.",
                 )),
-            ));
-        }
+        );
     }
     // The warnings first, as in every Guide (Juanjose, 2026-12-07), then
     // what passed.
@@ -885,6 +1235,209 @@ fn results(
         "Whether one sample sits far from its group: each sample is a large dot, and a single one can move a small group’s mean."
     }));
     split(page.wide, head, res, notes)
+}
+
+/// "For each measure, one-way ANOVA, then Dunnett’s test; Holm’s across
+/// the measures": what ran, from the result's own rows.
+fn test_words(page: &Page, done: &CompareFacts) -> String {
+    let first = done
+        .tests
+        .first()
+        .map(|t| t.label.clone())
+        .unwrap_or_default();
+    let of_first: Vec<&TestRow> = done.tests.iter().filter(|t| t.label == first).collect();
+    let overall = of_first
+        .iter()
+        .find(|t| t.comparison.trim().is_empty())
+        .map(|t| t.test.clone());
+    let then = of_first
+        .iter()
+        .find(|t| !t.comparison.trim().is_empty())
+        .map(|t| t.test.clone());
+    let said = |name: &str| -> String {
+        match name {
+            "One-way ANOVA" => "one-way ANOVA".into(),
+            "Blocked ANOVA" => "ANOVA with the experiment as a block".into(),
+            "Mixed model" => "a mixed model with the sample as a grouping".into(),
+            "Dunnett" => "Dunnett’s test".into(),
+            "Tukey" => "Tukey’s test".into(),
+            "Holm" => "each pair with Holm’s adjustment".into(),
+            "Games-Howell" => "the Games–Howell test".into(),
+            "Dunnett's T3" => "Dunnett’s T3".into(),
+            "Kruskal-Wallis" => "Kruskal–Wallis".into(),
+            "Friedman" => "Friedman’s test".into(),
+            other => crate::quick::measure::words::typographic(other),
+        }
+    };
+    let what = match (overall, then) {
+        (Some(o), Some(t)) => format!("{}, then {}", said(&o), said(&t)),
+        (Some(o), None) => said(&o),
+        (None, Some(t)) => said(&t),
+        (None, None) => "no test".into(),
+    };
+    let measures = done
+        .tests
+        .iter()
+        .map(|t| t.label.as_str())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    let across = match page.g.cells.adjustment {
+        ImageMeasureAdjustment::Holm if measures > 1 => "; Holm’s across the measures",
+        _ => "",
+    };
+    format!("For each measure, {what}{across}")
+}
+
+/// Whether a measure is a share of cells or of an area, shown in points.
+fn is_share(id: &str) -> bool {
+    id.strip_prefix("positive_")
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        || id == "double_positive"
+        || ["area_fraction_", "vessels_covered_", "ring_coverage_"]
+            .iter()
+            .any(|p| id.starts_with(p))
+}
+
+/// The comparisons as drawn: each measure's comparisons, the estimate and
+/// its 95% interval, the test's p, and Holm's across the measures.
+fn comparisons_table(page: &Page, done: &CompareFacts) -> Option<View> {
+    use crate::quick::measure::words::{num, p_value};
+    let rows: Vec<&TestRow> = done
+        .tests
+        .iter()
+        .filter(|t| !t.comparison.trim().is_empty() && t.test != "Two-way ANOVA")
+        .collect();
+    if rows.is_empty() {
+        return None;
+    }
+    let p = gp();
+    let measures = rows
+        .iter()
+        .map(|t| t.label.as_str())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    let holm = page.g.cells.adjustment == ImageMeasureAdjustment::Holm && measures > 1;
+    let ratios = page.g.cells.engine.compare_as == sandhill_proto::CompareAs::Ratios;
+    let test = rows[0].test.clone();
+    let p_head = if rows.iter().all(|r| r.test == test) {
+        match test.as_str() {
+            "Dunnett" => "p (Dunnett’s)".to_string(),
+            "Tukey" => "p (Tukey’s)".to_string(),
+            "Holm" => "p (Holm’s)".to_string(),
+            "Games-Howell" => "p (Games–Howell)".to_string(),
+            "Dunnett's T3" => "p (Dunnett’s T3)".to_string(),
+            _ => "p".to_string(),
+        }
+    } else {
+        "p".to_string()
+    };
+    let widths = [150.0, 0.0, 110.0, 120.0, 110.0, 170.0];
+    let cell = |s: String, i: usize, head: bool| {
+        let mut x = t(s).number_of_lines(1);
+        if head {
+            x = x.font_weight(FontWeight::SEMIBOLD);
+        }
+        if i == 1 {
+            view().flex_1().min_w(px(0.0)).child(x)
+        } else if i == 0 {
+            view().w(px(widths[0])).flex_none().child(x)
+        } else {
+            view()
+                .w(px(widths[i]))
+                .flex_none()
+                .items_end()
+                .child(x.tabular_nums())
+        }
+    };
+    let row_of = |cells: Vec<String>, head: bool| {
+        let mut r = view()
+            .flex_row()
+            .items_center()
+            .px(px(look::GAP_6))
+            .h(move || px(look::row()));
+        for (i, c) in cells.into_iter().enumerate() {
+            r = r.child(cell(c, i, head));
+        }
+        if head {
+            r.bg(p.ink(look::ROW_HOVER))
+        } else {
+            r.border_t(px(look::HAIRLINE)).border_t_color(p.line)
+        }
+    };
+    let mut head = vec![
+        "Measure".to_string(),
+        "Comparison".to_string(),
+        if ratios { "Ratio" } else { "Difference" }.to_string(),
+        "95% interval".to_string(),
+        p_head,
+    ];
+    if holm {
+        head.push(format!("p, {measures} measures (Holm’s)"));
+    }
+    let mut table = view()
+        .w_full()
+        .max_w(px(WIDE))
+        .rounded(px(look::CONTROL_RADIUS))
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
+        .overflow_hidden()
+        .test_id("compare-comparisons")
+        .child(row_of(head, true));
+    let mut last: Option<&str> = None;
+    for r in rows {
+        let scale = if is_share(&r.measure) && !ratios {
+            100.0
+        } else {
+            1.0
+        };
+        let shown = if last == Some(r.label.as_str()) {
+            String::new()
+        } else {
+            r.label.clone()
+        };
+        last = Some(r.label.as_str());
+        let (a_, b_) = r
+            .comparison
+            .split_once(" - ")
+            .map_or((r.comparison.clone(), String::new()), |(x, y)| {
+                (x.to_string(), y.to_string())
+            });
+        let name = if b_.is_empty() {
+            a_
+        } else {
+            format!("{a_} with {b_}")
+        };
+        let est = r.difference.map_or(String::new(), |d| {
+            let v = d * scale;
+            if ratios {
+                format!("{} times", num(v))
+            } else {
+                let sign = if v > 0.0 { "+" } else { "" };
+                let unit = match (scale == 100.0, num(v.abs()) == "1") {
+                    (true, true) => " point",
+                    (true, false) => " points",
+                    _ => "",
+                };
+                format!("{sign}{}{unit}", num(v))
+            }
+        });
+        let ci = match (r.ci_low, r.ci_high) {
+            (Some(lo), Some(hi)) => format!("{} to {}", num(lo * scale), num(hi * scale)),
+            _ => String::new(),
+        };
+        let mut cells = vec![
+            shown,
+            name,
+            est,
+            ci,
+            r.p_value.map_or(String::new(), p_value),
+        ];
+        if holm {
+            cells.push(r.p_holm.map_or(String::new(), p_value));
+        }
+        table = table.child(row_of(cells, false));
+    }
+    Some(table)
 }
 
 /// A test's sentence without the measure's name it starts with: the name
@@ -989,6 +1542,9 @@ pub fn compare_footer(page: &Page, a: &Actions) -> View {
         return f;
     }
     let c = &page.g.cells;
+    if c.compare_change && c.draft.is_some() {
+        return choose_footer(page, a);
+    }
     let busy = page.sending() || page.g.running.is_some();
     let go = a.cells.act(|wb| {
         wb.images_compare_change(false);

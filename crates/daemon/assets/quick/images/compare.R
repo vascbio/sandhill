@@ -160,9 +160,17 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
       sprintf("%s mean %s (n = %d samples, %d fields%s)", g,
               mean_text, used[[g]], sum(valid$fields[valid$group == g]), cells_text)
     }, character(1)), collapse = "; ")
-    conclusion <- function(test, p = NA_real_, effect = NA_real_, low = NA_real_, high = NA_real_, pair = "") {
+    conclusion <- function(test, p = NA_real_, effect = NA_real_, low = NA_real_, high = NA_real_, pair = "", overall = "") {
       data.frame(measure = key, source_measure=id, label = label, test = test, comparison = pair, p_value = p,
-                 difference = effect, ci_low = low, ci_high = high, group_means = means_text())
+                 difference = effect, ci_low = low, ci_high = high, group_means = means_text(), overall = overall)
+    }
+    # The overall test in words for the page: "F(2, 9) = 28.0, p = 0.0001".
+    overall_words <- function(o) {
+      if (!is.finite(o$statistic)) return("")
+      stat <- if (grepl("Kruskal", o$test)) "H" else if (grepl("Friedman", o$test)) "\u03c7\u00b2" else "F"
+      num <- function(x) if (abs(x - round(x)) < 1e-9) format(round(x)) else format(round(x, 1), nsmall = 1)
+      df <- if (is.finite(o$df2)) paste0(num(o$df1), ", ", num(o$df2)) else num(o$df1)
+      paste0(stat, "(", df, ") = ", format(round(o$statistic, 1), nsmall = 1), ", ", sandhill_compare$pword(o$p))
     }
     try_result <- function(expr) tryCatch(expr, error = function(e) {
       warn(paste0(label, ": ", conditionMessage(e)))
@@ -176,19 +184,25 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
     k <- length(n)
     paired_rows <- test %in% c("paired", "blocked") || (test == "rank_sum" && any(nzchar(valid$pair)))
     reference <- if (is.null(config$reference) || !config$reference %in% ordered_groups) ordered_groups[1L] else config$reference
-    every <- length(config$pairs) && length(config$pairs) >= k * (k - 1L) / 2L
+    every <- identical(config$compare, "every pair") || (length(config$pairs) && length(config$pairs) >= k * (k - 1L) / 2L)
+    chosen <- identical(config$compare, "pairs") && length(config$pairs)
+    # Change…'s choices (phase 2): a test from Explore's list, the chosen
+    # pairs' adjustment, differences or ratios; none: the design's own.
+    ratios <- identical(config$compare_as, "ratios")
     engine_design <- list(groups = ordered_groups, control = reference,
-                   compare = if (every) "every pair" else if (length(config$pairs)) "pairs" else "control",
+                   compare = if (every) "every pair" else if (chosen || length(config$pairs)) "pairs" else "control",
                    pairs = config$pairs, one_row_is = if (paired_rows) "experiment" else "sample",
-                   test = switch(test,
+                   correction = config$correction, compare_as = if (ratios) "ratios" else "differences",
+                   test = if (!is.null(config$engine_test) && !test %in% c("mixed_model", "two_way")) config$engine_test else switch(test,
                      rank_sum = if (k == 2L) (if (paired_rows) "wilcoxon" else "mann_whitney") else if (paired_rows) "friedman" else "kruskal",
                      mixed_model = "mixed", NULL))
-    share_scale <- if (share) 100 else 1
+    # Rank tests' estimates are mean ranks, never shares.
+    share_scale <- if (share && !ratios && !identical(engine_design$test, "friedman") && !identical(engine_design$test, "kruskal")) 100 else 1
     engine_sentence <- function(cmp) {
       if (!nrow(cmp)) return(character())
       said <- cmp
       for (col in c("estimate", "ci_low", "ci_high")) said[[col]] <- said[[col]] * share_scale
-      sandhill_compare$sentences(said, list(unit = if (share) "percentage points" else ""), FALSE)
+      sandhill_compare$sentences(said, list(unit = if (share_scale == 100) "percentage points" else ""), ratios)
     }
     if (length(n) < 2L || any(n < 2L)) {
       if (length(n) > 1L) warn(paste(label, "needs at least two samples with values in every group."))
@@ -228,13 +242,14 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
           }))
         } else if (nrow(o)) {
           result <- conclusion(switch(o$test, "One-way ANOVA" = "One-way ANOVA", "ANOVA with the block" = "Blocked ANOVA",
-                                      "Mixed model" = "Mixed model", o$test), o$p)
+                                      "Mixed model" = "Mixed model", o$test), o$p, overall = overall_words(o))
         } else {
           result <- NULL
         }
         cmp <- engine$comparisons
         if (nrow(cmp)) {
-          names_of <- c(dunnett = "Dunnett", tukey = "Tukey", holm = "Holm", bonferroni = "Bonferroni", sidak = "Sidak")
+          names_of <- list(dunnett = "Dunnett", tukey = "Tukey", holm = "Holm", bonferroni = "Bonferroni", sidak = "Sidak",
+                           games_howell = "Games-Howell", t3 = "Dunnett's T3")
           sentences <- engine_sentence(cmp)
           for (i in seq_len(nrow(cmp))) {
             name <- if (nzchar(cmp$correction[i])) names_of[[cmp$correction[i]]] %||% cmp$correction[i] else

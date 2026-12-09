@@ -1084,6 +1084,20 @@ fn compare_groups_unticks_brightness_and_asks_to_test_anyway() {
     }
 }
 
+/// Change… open, as `p2-image-choose` draws it: its draft, the fields and
+/// cells a sample needs.
+fn open_change(g: &mut ImagesGuide, adjustment: sandhill_proto::ImageMeasureAdjustment) {
+    g.cells.compare_change = true;
+    g.cells.draft = Some(super::super::cells::ImageDraft {
+        adjustment,
+        ..Default::default()
+    });
+    g.cells.floors = Some((
+        nsh_core::prelude::signal("2".to_string()),
+        nsh_core::prelude::signal("100".to_string()),
+    ));
+}
+
 #[test]
 fn change_sets_the_adjustment_and_says_so() {
     let texts = draw_with(
@@ -1093,19 +1107,41 @@ fn change_sets_the_adjustment_and_says_so() {
         |g: &mut ImagesGuide| {
             g.cells.plan = Some(Ok(plan()));
             g.cells.measures = Some(vec!["positive_1".into()]);
-            g.cells.compare_change = true;
-            g.cells.adjustment = sandhill_proto::ImageMeasureAdjustment::None;
+            open_change(g, sandhill_proto::ImageMeasureAdjustment::None);
         },
     );
     for want in [
-        "Adjust across measures",
-        "Holm",
-        "None",
-        "Pool the fields",
-        "No adjustment across the 1 measure ticked. Every measure is also in the tables, ticked or not. The rank tests and every field with the sample as a group are in Change….",
+        "Compare groups: the test",
+        "For images",
+        "Fields",
+        "Cells",
+        "Measures",
+        "Holm’s adjustment",
+        "No adjustment",
+        "across the 1 measure",
+        "Pooled",
+        "Nothing changes until you choose.",
+        "Cancel",
+        "Use This Test",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+    // Closed, the page says what Change… holds.
+    let texts = draw_with(
+        imaging(),
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            g.cells.adjustment = sandhill_proto::ImageMeasureAdjustment::None;
+        },
+    );
+    assert!(
+        texts.iter().any(|t| t
+            == "No adjustment across the 1 measure ticked. Every measure is also in the tables, ticked or not. The rank tests and every field with the sample as a group are in Change…."),
+        "{texts:?}"
+    );
     // The plan's defaults read from the daemon's answer.
     let read: super::super::facts::ComparisonPlan = serde_json::from_value(
         json!({"defaults": {"adjustment": "none", "min_fields": 3, "min_cells": 50}}),
@@ -1154,19 +1190,53 @@ fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
         |g: &mut ImagesGuide| {
             g.cells.plan = Some(Ok(plan()));
             g.cells.measures = Some(vec!["positive_1".into()]);
-            g.cells.compare_change = true;
+        },
+    );
+    assert!(
+        texts.iter().any(|t| t
+            == "Compares 3 groups (Enzalutamide, R1881, Vehicle) in 4 samples. A one-way ANOVA runs, then Dunnett’s test of each group against Vehicle, the first in Your samples."),
+        "{texts:?}"
+    );
+    // Change… as drawn (`p2-image-choose`): Explore's tests, every field
+    // with nlme, and the ones that do not fit.
+    let texts = draw_with(
+        i.clone(),
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            open_change(g, sandhill_proto::ImageMeasureAdjustment::Holm);
         },
     );
     for want in [
-        "Compares 3 groups (Enzalutamide, R1881, Vehicle) in 4 samples. A one-way ANOVA runs, then Dunnett’s test of each group against Vehicle, the first in Your samples.",
-        "One-way ANOVA, then Dunnett’s",
-        "Rank test (Kruskal–Wallis)",
-        "Rank test: Kruskal–Wallis then Dunn’s test (Friedman’s for pairs), each with Holm’s; with few samples it can’t reach small p-values. Every field: a mixed model with the sample as a group, worked out with nlme from the Statistics kit.",
+        "Compare groups: the test",
         "Each group with Vehicle",
-        "Every pair (Tukey’s)",
+        "Every pair",
+        "Chosen pairs…",
+        "Differences, as measured",
+        "Ratios",
+        "Suggested",
+        "Other tests that fit",
+        "Every field, with the person as a grouping (a mixed model)",
+        "Tests that do not fit, and why",
+        "How Sandhill chose",
+        "The Statistics kit",
+        "Get the Statistics Kit…",
+        "What changed",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+    assert!(
+        texts.iter().any(|t| t.contains("Kruskal–Wallis")),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "Each person is the pool of its fields, so the test uses 2 values a group, not 4 fields."),
+        "{texts:?}"
+    );
     assert!(!texts.iter().any(|t| t.contains("lme4")), "{texts:?}");
     // Every pair chosen: the words say Tukey's.
     let texts = draw_with(
@@ -1176,7 +1246,7 @@ fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
         |g: &mut ImagesGuide| {
             g.cells.plan = Some(Ok(plan()));
             g.cells.measures = Some(vec!["positive_1".into()]);
-            g.cells.every_pair = true;
+            g.cells.engine.compare = sandhill_proto::CompareWith::EveryPair;
         },
     );
     assert!(
@@ -1244,15 +1314,11 @@ fn change_without_cells_asks_for_fields_alone() {
         |g: &mut ImagesGuide| {
             g.cells.plan = Some(Ok(plan()));
             g.cells.measures = Some(vec!["positive_1".into()]);
-            g.cells.compare_change = true;
-            g.cells.floors = Some((
-                nsh_core::prelude::signal("2".to_string()),
-                nsh_core::prelude::signal("100".to_string()),
-            ));
+            open_change(g, sandhill_proto::ImageMeasureAdjustment::Holm);
         },
     );
-    assert!(texts.iter().any(|t| t == "fields"), "{texts:?}");
-    for never in ["fields and", "cells"] {
+    assert!(texts.iter().any(|t| t == "Fields"), "{texts:?}");
+    for never in ["Cells", "a person needs at least"] {
         assert!(!texts.iter().any(|t| t == never), "{never}: {texts:?}");
     }
     assert!(
@@ -1360,7 +1426,7 @@ fn compared_groups_show_each_result_with_its_bleed_through() {
         "14.9% of cells in T against 8.4% in N; paired t-test p < 0.0001.",
         "Every sample has at least 2 fields and 100 cells.",
         "Bleed-through: DAPI and CD31 rise and fall together in every sample (0.84 to 0.91 across cells): DAPI’s light may reach the CD31 channel.",
-        "Per sample",
+        "Show in Finder",
         "Ready to write the report",
         "Run Again",
     ] {
@@ -1380,10 +1446,13 @@ fn compared_three_groups_read_one_line_a_measure_and_explore() {
     s.facts = json!({
         "tests": [
             {"label": "CD31+ cells", "test": "One-way ANOVA", "comparison": "", "p_value": 0.002,
+             "overall": "F(2, 9) = 11.2, p = 0.002",
              "sentence": "CD31+ cells: the groups differ (one-way ANOVA p = 0.002).", "measure": "positive_1"},
-            {"label": "CD31+ cells", "test": "Dunnett's", "comparison": "B vs A", "p_value": 0.01, "p_holm": 0.02,
+            {"label": "CD31+ cells", "test": "Dunnett", "comparison": "B - A", "p_value": 0.01, "p_holm": 0.02,
+             "difference": 0.06, "ci_low": 0.02, "ci_high": 0.1,
              "sentence": "CD31+ cells: B is 6 percentage points above A (95% interval 2 to 10; p = 0.02).", "measure": "positive_1"},
-            {"label": "CD31+ cells", "test": "Dunnett's", "comparison": "C vs A", "p_value": 0.4, "p_holm": 0.4,
+            {"label": "CD31+ cells", "test": "Dunnett", "comparison": "C - A", "p_value": 0.4, "p_holm": 0.4,
+             "difference": 0.01, "ci_low": -0.03, "ci_high": 0.05,
              "sentence": "CD31+ cells: C is 1 percentage point above A (95% interval -3 to 5; p = 0.4).", "measure": "positive_1"},
         ],
         "samples_table": "results/tables/image-compare-1/samples.csv",
@@ -1411,6 +1480,19 @@ fn compared_three_groups_read_one_line_a_measure_and_explore() {
         "{texts:?}"
     );
     assert!(texts.iter().any(|t| t == "Explore This Table"), "{texts:?}");
+    for want in [
+        "For each measure, one-way ANOVA, then Dunnett’s test",
+        "Among the three groups: CD31+ cells F(2, 9) = 11.2, p = 0.002.",
+        "+1 point",
+        "p (Dunnett’s)",
+        "B with A",
+        "+6 points",
+        "2 to 10",
+        "−3 to 5",
+        "Show in Finder",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
 }
 
 #[test]

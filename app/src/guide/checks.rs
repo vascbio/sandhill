@@ -1001,7 +1001,10 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
 ///   first|second|all`; Compare groups' `images-compare-plan`,
 ///   `images-tick MEASURE on|off`, `images-anyway-ask MEASURE` (Test
 ///   Anyway…), `images-anyway MEASURE`, `images-compare-change on|off`
-///   (Change…), `images-adjust holm|none`, `images-compare`; the
+///   (Change…; off is Cancel), `images-draft-compare
+///   control|every-pair|pairs`, `images-draft-test kruskal|…|every-field|
+///   suggested`, `images-compare-use` (Use This Test), `images-adjust
+///   holm|none`, `images-compare`; the
 ///   Report's `images-report`, `images-report-vessels none|CHANNEL` and
 ///   `images-make-html`; Positive areas' tissue pass again,
 ///   `images-tissue`; and the vessel squares: `images-square CHANNEL
@@ -1387,6 +1390,23 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         "images-anyway-ask" => g.update(|g| g.cells.anyway_asked = Some(arg.to_string())),
         "images-anyway" => wb.images_tick_measure(arg.to_string(), true, true),
         "images-compare-change" => wb.images_compare_change(on(arg)?),
+        "images-compare-use" => wb.images_compare_use(),
+        "images-draft-compare" => wb.images_draft(|d| {
+            d.engine.compare = match arg {
+                "every-pair" => sandhill_proto::CompareWith::EveryPair,
+                "pairs" => sandhill_proto::CompareWith::Pairs,
+                _ => sandhill_proto::CompareWith::Control,
+            }
+        }),
+        "images-draft-test" => {
+            let test =
+                serde_json::from_value::<sandhill_proto::GroupTest>(serde_json::json!(arg)).ok();
+            wb.images_draft(|d| {
+                d.every_field = arg == "every-field";
+                d.engine.test = test;
+                d.engine.correction = None;
+            })
+        }
         "images-adjust" => g.update(|g| {
             g.cells.adjustment = if arg == "none" {
                 sandhill_proto::ImageMeasureAdjustment::None
