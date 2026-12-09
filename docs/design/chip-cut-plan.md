@@ -2358,3 +2358,64 @@ Asked on the phase 1 results page; every recommendation taken:
   said in the review.
 - (Q1111) The review's BWA memory line says "up to about 22 GB".
 - (Q1112) Phase 2 starts now.
+
+### GM12878's H3K27me3 again, at the looser cut-off (2026-12-09)
+
+Run by Sandhill's own background program on the lab server with the
+build of Q1107 to Q1111 (`macs_pvalue: 0.01`, no deepTools profiles), the
+same four ENCODE files as phase 1, in one fresh test folder; 41 minutes.
+
+| | Phase 1, MACS3's default | Now, p below 0.01 |
+|---|---:|---:|
+| Wide peaks, rep1 and rep2 | 18 and 912 | 434,262 and 303,227 |
+| Merged peaks | | 631,376, covering 309 million bases (10% of the genome) |
+| ENCODE's 16,450 replicated peaks overlapped | 4.6% | 99.8% (99.3% of their bases) |
+| Sandhill's merged peaks that ENCODE's overlap | | 2.1% |
+| Reads in peaks | | 33.8% and 32.4% |
+
+The line (half of ENCODE's peaks) is now met, but by calling a tenth of
+the genome: at p 0.01 these weakly enriched libraries (NSC 1.01 and
+1.02) give hundreds of thousands of small peaks, and ENCODE's replicated
+set is a small, strict part of them. Read quality said as before: fewer
+than 20 million usable reads (8.3 and 6.0 million), alignment under 80%
+for three of the four files, and the inputs' low RSC as input DNA should
+be. See the question below.
+
+Apptainer's leftover layers (Q1108) on the server: GM12878's run ended
+while LNCaP's was still converting and running, said "Another run is
+using Apptainer's cache beside the images; it clears it", and left the
+8.3 GB in place for it.
+
+## Phase 2 (2026-12-09)
+
+Built on the answers above (Q1112), as the ATAC-seq Guide and the
+approved drawings (`signal`, and the rail's words in `reads-ctcf`) show:
+
+- **The steps after Read quality** are Bulk ATAC-seq's on ChIP-seq's
+  hand-over: Your samples (the controls left out, they have no counts),
+  Quality check, Nearby genes, Find changed regions, Motifs, Pathways and
+  the Report with its slides and scripts. Read quality's footer has
+  Continue; the faint "comes later" rows are gone.
+- **The words** live in one table for each kind (`RegionWords`, read by
+  the app, the daemon and R): peaks, gained and lost, usable reads and
+  merged peaks for ChIP-seq; ATAC-seq keeps open regions, opened and
+  closed, word for word. The requests carry `chip` only for ChIP-seq, so
+  ATAC-seq's requests and figures stay as they were.
+- **Motifs** only for a transcription factor: changing what the antibody
+  is against in Your reads now reshapes the steps (before, a stale Motifs
+  step stayed and the record could no longer be saved).
+- **A wide mark's Nearby genes** also lists the genes each peak covers in
+  whole or in part, with a tile and a line saying how many.
+- **Find changed regions** says gained and lost in its tiles, figures and
+  the Most changed regions table, with DESeq2 on each sample's usable
+  reads (DiffBind's default) and no spike-in.
+- **The Signal** lists the changed peaks with All, Gained and Lost, the
+  footer "R1881 against Vehicle · N gained · N lost" as drawn. Its figures
+  (Save as Figure and the step's own) keep the controls out of each
+  group's mean, draw them grey under their group, and fit the scale to
+  the samples, as the tab does.
+- **The report's methods** for ChIP-seq: the method, nf-core/chipseq and
+  its commit, sharp or wide peaks (the p-value cut-off of 0.01 for a wide
+  mark), each sample's control, the problem-region list, own size with no
+  spike-in, and Read quality's numbers for the samples; its citations add
+  phantompeakqualtools and deepTools.
