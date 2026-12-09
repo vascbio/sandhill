@@ -1478,3 +1478,19 @@ made by `ui/stats-graphs/phase1.py`; pictures `p1-*-light.png` and
   exactly, by numerical integration"; no emmeans or multcomp in phase 1),
   with Copy, and the script that runs it again outside Sandhill, with
   Copy and Save to Project; the references beside them.
+
+### Juanjose's answers to phase 1's screens (2026-12-09)
+
+Asked on one page as Q1100–Q1105. He took every recommendation and
+approved the eight drawings:
+1. (Q1100) In the grid, Return keeps a value and moves down, as in Excel;
+   Tab moves right.
+2. (Q1101) No test while a cell cannot be read: Compare Groups waits
+   until each marked cell is a number or left out with a reason.
+3. (Q1102) A matched table where an experiment lacks a group tests only
+   the complete experiments, and says which one was left out and why.
+4. (Q1103) After Friedman's test, each group is compared with Vehicle by
+   the rank sums within each experiment, with Holm's adjustment.
+5. (Q1104) TIFF starts at 600 dots per inch; PNG stays at 300.
+6. (Q1105) Approved: phase 1 is built from these eight drawings and the
+   answers above.
