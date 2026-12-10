@@ -30,8 +30,11 @@ fn analysis() -> impl Strategy<Value = GuidedAnalysis> {
         ]),
         prop::sample::select(vec![GuidedLanguage::R, GuidedLanguage::Python]),
         prop::collection::vec(status(), 12),
+        // Find changed's count, when its numbers are on record (Q1232:
+        // fewer than 10 passes over Pathways).
+        prop::option::of(0u64..20),
     )
-        .prop_map(|(kind, language, statuses)| GuidedAnalysis {
+        .prop_map(|(kind, language, statuses, changed)| GuidedAnalysis {
             figure_colours: None,
             reads: None,
             language,
@@ -49,6 +52,12 @@ fn analysis() -> impl Strategy<Value = GuidedAnalysis> {
                 .zip(statuses)
                 .map(|(id, status)| GuidedStep {
                     status,
+                    facts: match changed.filter(|_| *id == GuidedStepId::Changed) {
+                        Some(n) => serde_json::json!({"comparisons": [
+                            {"table": "de", "counts": {"up": n, "down": 0}}
+                        ]}),
+                        None => serde_json::Value::Null,
+                    },
                     ..GuidedStep::new(*id)
                 })
                 .collect(),
@@ -178,12 +187,21 @@ proptest! {
         });
         let opened = open_step(&analysis, asked);
         let has = |id| step(&analysis, id).is_some();
+        // Pathways is passed over in a bulk Guide whose Find changed, done,
+        // found fewer than 10 (Q1232); a press still opens it.
+        let few = step(&analysis, GuidedStepId::Changed).is_some_and(|changed| {
+            finished(changed.status)
+                && changed.facts["comparisons"][0]["counts"]["up"]
+                    .as_u64()
+                    .is_some_and(|n| n < 10)
+        });
+        let bulk = matches!(analysis.kind, GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq);
         let expected = match asked.filter(|id| has(*id)) {
             Some(id) => Some(id),
             None => analysis
                 .steps
                 .iter()
-                .find(|s| !finished(s.status))
+                .find(|s| !finished(s.status) && !(bulk && few && s.id == GuidedStepId::Pathways))
                 .map(|s| s.id)
                 .or_else(|| {
                     (analysis.kind == GuidedKind::Immunofluorescence)
