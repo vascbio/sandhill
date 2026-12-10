@@ -47,6 +47,7 @@ pub(crate) mod report_bulk;
 pub mod run;
 mod runtime_plan;
 pub(crate) mod scsa;
+pub mod session_file;
 pub mod setup;
 pub(crate) mod sources;
 mod space;

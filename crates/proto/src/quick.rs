@@ -807,6 +807,89 @@ pub struct QuickCard {
     /// The session's figure pages (statistics and graphs, phase 5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pages: Vec<crate::FigurePage>,
+    /// The one file this session was opened from (Q1217, Q1222): never
+    /// packed into another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened_from: Option<OpenedFrom>,
+}
+
+/// The name ending of an Explore session packed into one file to send
+/// (Q1220): a zip of the session's plain files under Sandhill's own name.
+pub const SESSION_FILE_EXTENSION: &str = "sandhill-session";
+
+/// Whether `path` names a session packed into one file.
+pub fn is_session_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.len() > SESSION_FILE_EXTENSION.len() + 1
+        && name.rsplit_once('.').is_some_and(|(stem, ext)| {
+            !stem.is_empty() && ext.eq_ignore_ascii_case(SESSION_FILE_EXTENSION)
+        })
+}
+
+/// Where a session opened from one file came from (Q1222-Q1224), on its
+/// copy's card.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenedFrom {
+    /// The file's path on this Mac, as opened.
+    pub file: String,
+    /// The file's own id, made when it was saved: the same file opened
+    /// again finds this copy by it.
+    pub id: String,
+    /// The session's name: the file's, "PSA ELISA 2" for a second copy.
+    pub name: String,
+    /// The day the file was made (`YYYY-MM-DD`), and by which Sandhill.
+    pub made_on: String,
+    pub made_with: String,
+    /// The day it was opened, and when in milliseconds since 1970.
+    pub opened_on: String,
+    #[serde(default)]
+    pub opened_at: u64,
+    /// Made by a newer Sandhill than this one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub newer: bool,
+    /// What this Sandhill could not read, in plain words ("1 setting of
+    /// Figure 1").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
+    /// The copy's parts as opened (tables, answers, results, scripts),
+    /// each a hash: what changed since is told by them.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub parts: std::collections::BTreeMap<String, String>,
+}
+
+/// What Save as One File… would put in a session's file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickPackSize {
+    /// The file's size in bytes, packed.
+    pub bytes: u64,
+    pub tables: usize,
+    /// Files in `results/` (comparisons and figures).
+    pub results: usize,
+    /// `steps.R` and the files in `scripts/`.
+    pub scripts: usize,
+}
+
+/// A session opened from one file (`QuickUnpack`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickUnpacked {
+    /// The session's folder: a fresh copy, or the one opened before.
+    pub folder: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<QuickAgain>,
+}
+
+/// The same file opened again (Q1223).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum QuickAgain {
+    /// Its copy, unchanged since it was opened.
+    Same,
+    /// Its copy changed since it was opened on `opened_on`: `changed` says
+    /// what ("the tables", "What we know", "the results", "the scripts").
+    Changed {
+        opened_on: String,
+        changed: Vec<String>,
+    },
 }
 
 /// The tools that reach the Explore window rather than the filesystem.

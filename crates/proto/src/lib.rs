@@ -1423,6 +1423,30 @@ pub enum Call {
         archives: Vec<QuickArchiveSelection>,
         combine: bool,
     },
+    /// What Save as One File… would put in the Explore session `project`'s
+    /// file (Q1221). Returns [`QuickPackSize`].
+    QuickPackSize {
+        project: String,
+    },
+    /// Packs the Explore session `project` into one file at `path`, which
+    /// ends `.sandhill-session` and is not there yet: its tables (the files
+    /// its links name), What we know, the results, `steps.R` and the
+    /// scripts, with no path of this Mac's in it. Returns [`QuickPackSize`].
+    QuickPack {
+        project: String,
+        path: String,
+    },
+    /// Opens the session file at `path` (Q1222-Q1224): the copy opened
+    /// before, found in Sandhill's own storage or among `kept` (the kept
+    /// sessions the app knows), unless `fresh`; else a new copy unpacked
+    /// into Sandhill's own storage. Returns [`QuickUnpacked`].
+    QuickUnpack {
+        path: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fresh: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        kept: Vec<String>,
+    },
     /// The session's What we know card. Returns [`QuickCard`].
     QuickCard {
         project: String,

@@ -18,7 +18,7 @@ use super::*;
 use crate::quick::geo;
 use crate::quick::{
     archive, design, folder, guide_workbook, guided, guided_python, install, own,
-    pathway_libraries, python, record, run, scsa, setup,
+    pathway_libraries, python, record, run, scsa, session_file, setup,
 };
 use crate::quick::{
     env_actions, env_updates, environments, package_search, python_report, python_run,
@@ -692,6 +692,49 @@ impl Daemon {
         let root = PathBuf::from(projects::normalize(&project)?);
         let names = blocking(move || folder::add_tables(&root, &tables)).await?;
         Ok(serde_json::to_value(names)?)
+    }
+
+    /// What Save as One File… would put in the session's file.
+    pub(super) async fn quick_pack_size(&self, project: String) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        Ok(serde_json::to_value(
+            blocking(move || session_file::size(&root)).await?,
+        )?)
+    }
+
+    /// Save as One File…: the session packed into the file the user named.
+    pub(super) async fn quick_pack(&self, project: String, path: String) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        let path = PathBuf::from(path);
+        if !path.is_absolute() {
+            bail!("{} isn't a full path", path.display());
+        }
+        Ok(serde_json::to_value(
+            blocking(move || session_file::pack(&root, &path)).await?,
+        )?)
+    }
+
+    /// A session file opened: its copy in Sandhill's own storage.
+    pub(super) async fn quick_unpack(
+        &self,
+        path: String,
+        fresh: bool,
+        kept: Vec<String>,
+    ) -> Result<Value> {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() {
+            bail!("{} isn't a full path", path.display());
+        }
+        let journal = self.journal.clone();
+        let explore = self.explore_dir();
+        let opened = blocking(move || {
+            let opened = session_file::unpack(&explore, &path, fresh, &kept)?;
+            // Sandhill's own storage, holding the copy it made.
+            projects::trust::trust(&journal, &explore.to_string_lossy())?;
+            Ok(opened)
+        })
+        .await?;
+        Ok(serde_json::to_value(opened)?)
     }
 
     pub(super) async fn quick_card(&self, project: String) -> Result<Value> {

@@ -576,7 +576,7 @@ fn add_to_zip(
 }
 
 /// A file's modification time as zip stores it: local time, from 1980.
-fn zip_time(mtime: i64) -> DateTime {
+pub(crate) fn zip_time(mtime: i64) -> DateTime {
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     // The type `localtime_r` takes, without naming `libc::time_t` (deprecated
     // on musl, which is changing its width).

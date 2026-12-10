@@ -426,6 +426,9 @@ impl Daemon {
                 self.quick_open_archives(project, tables, archives, combine)
                     .await?
             }
+            Call::QuickPackSize { project } => self.quick_pack_size(project).await?,
+            Call::QuickPack { project, path } => self.quick_pack(project, path).await?,
+            Call::QuickUnpack { path, fresh, kept } => self.quick_unpack(path, fresh, kept).await?,
             Call::QuickCard { project } => self.quick_card(project).await?,
             Call::QuickReadCells { path } => {
                 let path = std::path::PathBuf::from(path);
