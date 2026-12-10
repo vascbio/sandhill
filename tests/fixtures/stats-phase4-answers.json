@@ -33,7 +33,28 @@
       "by": "pair",
       "chisq": 10.7,
       "p": 0.001,
-      "note": "recorded: survdiff with strata(pair)"
+      "note": "recorded: survdiff with strata(pair)",
+      "first_in_pair": {
+        "Placebo": 18,
+        "6-MP": 3,
+        "note": "the pairs where each treatment's person relapsed first while the other was still followed: Cox's model by pair is their ratio, 18 / 3"
+      },
+      "hazard_ratio": {
+        "of": "Placebo",
+        "against": "6-MP",
+        "estimate": 6.0,
+        "low": 1.7673958,
+        "high": 20.3689515,
+        "relative_tolerance": 1e-6,
+        "note": "recorded (phase 5, Q1213): R 4.6.2's survival, coxph(Surv(time, event) ~ group + strata(pair), ties = \"efron\")"
+      },
+      "mantel_haenszel": {
+        "estimate": 4.1727339,
+        "low": 1.7738867,
+        "high": 9.8155695,
+        "relative_tolerance": 1e-6,
+        "note": "recorded (phase 5): exp((O - E) / V) with exp(L +/- 1.96 / sqrt(V)) on survdiff's O, E and V with strata(pair): O 21, E 13.5, V 5.25 for Placebo"
+      }
     },
     "gehan": {
       "w": 271,

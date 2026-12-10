@@ -100,6 +100,15 @@ for (i in 1:2) { g <- f$medians$group[i]; cv <- sv$curve_of(f$time[f$group == g]
   if (is.na(f$medians$high[i])) stopifnot(is.na(cv$high)) else near(cv$high, f$medians$high[i], 0, "median high") }
 st <- sv$chi_of(sv$sums(f$time, ev, f$group, c("Placebo", "6-MP"), stratum = as.character(f$pair)))
 near(st[["statistic"]], f$stratified$chisq, 0.05, "stratified"); near(st[["p"]], f$stratified$p, 0.0005, "stratified p")
+# Phase 5 (Q1213): the hazard ratio inside each pair, Cox's and Mantel-Haenszel's.
+dp <- data.frame(time = f$time, event = ev, group = f$group, stratum = as.character(f$pair))
+fs <- f$stratified
+hs <- sv$hazard(dp, "Placebo", "6-MP", "cox", by = TRUE)
+for (w in c("estimate", "low", "high")) rel(hs[[w]], fs$hazard_ratio[[w]], fs$hazard_ratio$relative_tolerance, paste("HR by pair", w))
+ms <- sv$hazard(dp, "Placebo", "6-MP", "mantel_haenszel", by = TRUE)
+for (w in c("estimate", "low", "high")) rel(ms[[w]], fs$mantel_haenszel[[w]], fs$mantel_haenszel$relative_tolerance, paste("MH by pair", w))
+fp <- sv$first_in_pair(dp, "Placebo", "6-MP")
+stopifnot(fp[["of"]] == fs$first_in_pair$Placebo, fp[["against"]] == fs$first_in_pair[["6-MP"]])
 gb <- sv$sums(f$time, ev, f$group, c("6-MP", "Placebo"), weight = "n")
 near(abs(gb$U[1]), f$gehan$w, 1e-9, "Gehan W")
 # Lung: status 2 is dead (Q1194: the value said).
