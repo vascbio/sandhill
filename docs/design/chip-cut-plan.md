@@ -2911,3 +2911,36 @@ same three files; what differs for CUT&RUN and CUT&Tag:
      CUT&Tag only.
    - B: in the report only (built).
    - C: in What to look at, once the step has run.
+
+### How phase 4's lines on LNCaP's androgen receptor are measured (written before the run)
+
+The data: GEO's GSE283232 (Nucleic Acids Research, 2026), AR CUT&RUN of
+LNCaP cells after 30 minutes of 10 nM DHT (GSM8753297 to GSM8753299, runs
+SRR32099148, SRR32099147, SRR32099146) and after 30 minutes of ethanol
+(GSM8753333 to GSM8753335, SRR32099112, SRR32099111, SRR32099110),
+three replicates each, 2×151, 17.1 to 20.6 million read pairs, from
+ENA's copies checked against ENA's MD5. The series has no IgG (searched
+GEO and the literature for an LNCaP AR CUT&RUN with both arms and IgG;
+none found), so SEACR keeps each sample's strongest 5%, the route phase
+3 couldn't reach. Groups are DHT and EtOH from the file names; "EtOH" is
+not one of the names Sandhill reads as a control (Q1171), so DHT is the
+first group, as the lines say. Nothing is tuned to pass.
+
+- **The run finishes for the six samples, with no IgG.** Read from the
+  run's state.
+- **More regions are lost than gained without hormone (DHT is the first
+  group), and at least 2,000 change.** Find changed regions' own
+  numbers: an adjusted p below 0.05 and more than 2-fold, its defaults.
+- **Among the regions lost are ones nearest KLK3, TMPRSS2 and FKBP5.**
+  Find changed regions' table, by Nearby genes' nearest gene.
+- **An androgen receptor motif (JASPAR's AR, NR3C1, NR3C2 or PGR) is
+  among the first 5 in the bin that loses most.** Motifs' table for that
+  bin, by adjusted p-value.
+- **In the Signal, at the 200 most changed regions, the group the table
+  says is higher is higher.** The tracks' means over each region, read
+  from the bigWig files on the server, in at least 95% of the 200. The
+  plan's "and higher than its IgG" can't be measured: there is no IgG.
+- **The report renders**, its methods saying CUT&RUN, nf-core/cutandrun,
+  SEACR without IgG, own size and Read quality's numbers.
+- Recorded, no line: phase 2's ChIP-seq results were deleted at its end,
+  so the overlap with its gained regions isn't measured.
