@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<meta name="generator" content="ghostex visual build">
+<title>把 Explore 会话存成一个文件：4 张图和 6 个问题</title>
+<style>
+  /* Built by `ghostex visual build`: an option's numbers sit at the bottom of its card. */
+  .gx-options > section { display: flex; flex-direction: column; gap: 10px; }
+  .gx-options > section > .gx-stats { margin-top: auto; }
+  .gx-options > section > ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 统计作图 · 一个文件</span>
+    <h1>把 Explore 会话存成一个文件：4 张图和 6 个问题</h1>
+    <p class="gx-lede">你在 Q1217 选了“保持文件夹，加单文件打包”：会话还是现在的文件夹，另外多一个“Save as One File…”，把整个文件夹打包成一个文件发给别人；别人双击或拖进 Sandhill 就能打开。里面还是同样的普通文件（表是 TSV，设置是 JSON，脚本是 R，图是 PDF/PNG），只是装进一个 zip，不是新的数据格式。Prism 的 .pzfx 还是不读。下面 4 张图，5 个要你定的问题，最后一个问要不要按图做。</p>
+    <div class="gx-chips"><span class="gx-chip">4 张图</span><span class="gx-chip">6 个问题</span><span class="gx-chip">要改 Info.plist</span></div>
+  </header>
+
+  <h2>1. Save as One File…</h2>
+  <p>放在会话左上角的按钮里，和 Save Session…、Export… 在一起。卡片里填文件名和放在哪里，列出里面装什么、多大，还有这个文件在访达里的样子。会话自己的文件夹不变。</p>
+  <figure class="gx-figure"><img src="of-save-light.png" alt=""><figcaption>例子是第 1 阶段编出来的 PSA ELISA 会话。</figcaption></figure>
+
+  <h2>2. 打开这样的文件</h2>
+  <p>在访达里双击、拖到 Sandhill 窗口上，或者在 Explore a Table 里点 Choose a File…，都可以。Sandhill 解开一个副本，打开成原来的会话：表、What we know、结果和图都和发出时一样，没有 R 也能看到结果。左上角写着它从哪个文件来、谁的哪个版本做的；原来的文件不动。</p>
+  <figure class="gx-figure"><img src="of-opened-light.png" alt=""><figcaption>副本在 Sandhill 自己的存储里；想留下就点 Save Session…。</figcaption></figure>
+
+  <h2>3. 同一个文件再打开一次</h2>
+  <p>回到上次打开的那个副本。如果那个副本后来改过，就问你：去改过的副本，还是按文件原样再开一个（叫 PSA ELISA 2）。</p>
+  <figure class="gx-figure"><img src="of-again-light.png" alt=""><figcaption>改过的副本不会被覆盖。</figcaption></figure>
+
+  <h2>4. 新版本 Sandhill 做的文件</h2>
+  <p>这个版本能读的都打开，一行字说明哪些没读、用新版本才能全部打开。</p>
+  <figure class="gx-figure"><img src="of-newer-light.png" alt=""><figcaption>例子：0.3.0 做的文件，在 0.1.0 里打开。</figcaption></figure>
+
+  <h2>要改的地方</h2>
+  <ul><li>Sandhill 自己的文件类型要在 Mac 应用包里登记，访达才会用 Sandhill 打开它、显示它的图标：改应用包的 Info.plist（CFBundleDocumentTypes 和 UTExportedTypeDeclarations）。Info.plist 写在两个地方：打包脚本 app/bundle-mac.sh 和 .github/workflows/mac-app.yml，两处一起改，和改版本号一样。</li><li>文件图标用 Sandhill 自己的图标做。</li><li>App 已经能收到 Mac 用来打开它的链接（application:openURLs:），文件的链接从那里进到 Explore a Table。</li><li>Ubuntu 版还在暂停，所以只画了 Mac。</li></ul>
+
+  <h2>扩展名和图标</h2>
+  <gx-question name="这个文件叫什么后缀、用什么图标？" title="这个文件叫什么后缀、用什么图标？" tag="Q1220">
+    <gx-choice value="sandhill-session" recommended>A. .sandhill-session，图标是带 Sandhill 标志、写着 SESSION 的白纸页<small>一看就知道是 Sandhill 的会话；访达双击就用 Sandhill 打开。</small></gx-choice>
+    <gx-choice value="sandhill">B. .sandhill<small>更短；但项目里已经有一个叫 .sandhill 的隐藏文件夹，容易混。</small></gx-choice>
+    <gx-choice value="zip">C. .zip<small>任何电脑都能解开；但双击会被“归档实用工具”解压，而不是用 Sandhill 打开。</small></gx-choice>
+  </gx-question>
+
+  <h2>里面装什么</h2>
+  <gx-question name="文件里装全部，还是只装表和设置？" title="文件里装全部，还是只装表和设置？" tag="Q1221">
+    <gx-choice value="everything" recommended>A. 全部：表、What we know、结果（比较表和图）、steps.R 和脚本<small>对方没有 R 也能看到你的结果和图；大一点（例子 1.8 MB）。</small></gx-choice>
+    <gx-choice value="tables and settings">B. 只装表和设置（What we know、图的设置、拼图页）<small>文件更小；对方打开后要用自己的 R 重新算，没有 R 就看不到结果。</small></gx-choice>
+  </gx-question>
+
+  <h2>副本放在哪里</h2>
+  <gx-question name="打开文件时，解开的副本放在哪里？" title="打开文件时，解开的副本放在哪里？" tag="Q1222">
+    <gx-choice value="own storage" recommended>A. Sandhill 自己的存储里，当作还没保存的会话；想留下就点 Save Session…<small>和新建一个会话一样，不在你的文件夹里多出东西。</small></gx-choice>
+    <gx-choice value="beside the file">B. 文件旁边，建一个同名文件夹<small>一眼能找到；但下载文件夹里会多出文件夹。</small></gx-choice>
+    <gx-choice value="ask">C. 每次都问<small>最灵活；每次多一步。</small></gx-choice>
+  </gx-question>
+
+  <h2>再打开一次</h2>
+  <gx-question name="同一个文件再打开时怎么办？" title="同一个文件再打开时怎么办？" tag="Q1223">
+    <gx-choice value="back to the copy" recommended>A. 回到上次打开的副本；副本改过就问你<small>不会出现一堆一样的副本，改过的也不会被覆盖。</small></gx-choice>
+    <gx-choice value="new copy">B. 每次都新开一个副本<small>最简单；副本会越来越多。</small></gx-choice>
+  </gx-question>
+
+  <h2>新版本做的文件</h2>
+  <gx-question name="新版本 Sandhill 做的文件，在旧版本里怎么办？" title="新版本 Sandhill 做的文件，在旧版本里怎么办？" tag="Q1224">
+    <gx-choice value="open what it reads" recommended>A. 能读的都打开，一行字说明哪些没读，提示用新版本<small>表和结果总能看到。</small></gx-choice>
+    <gx-choice value="refuse">B. 不打开，提示先更新 Sandhill<small>不会有缺东西的情况；但要先更新才能看。</small></gx-choice>
+  </gx-question>
+
+  <h2>开始做吗</h2>
+  <gx-question name="按这 4 张图和上面的回答做吗？" title="按这 4 张图和上面的回答做吗？" tag="Q1225">
+    <p>包括改 Info.plist（打包脚本和 mac-app.yml 两处）。选“先改”的话，请在备注里写哪里要改。</p>
+    <gx-choice value="approve" recommended>A. 批准：按这 4 张图和上面的回答开始做</gx-choice>
+    <gx-choice value="change first">B. 先改一些地方再做</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

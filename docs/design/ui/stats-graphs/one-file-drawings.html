@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explore a Table: a session as one file to send</title>
+<style>
+  /* ---- The page around the drawings (not part of any mockup) ---- */
+  body { margin: 0; padding: 24px; background: #262626; color: #e5e5e5; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+  [data-gx-theme=light] body { background: #ececec; color: #262626; }
+  figure.drawing { margin: 0 0 40px; }
+  figure.drawing > h2 { font-size: 16px; margin: 0 0 10px; }
+  figure.drawing > figcaption { max-width: 900px; margin-top: 10px; font-size: 13px; opacity: .8; }
+  body.solo { padding: 0; background: transparent; }
+  body.solo figure.drawing { margin: 0; }
+  body.solo figure.drawing > h2, body.solo figure.drawing > figcaption { display: none; }
+
+  /* ---- Sandhill (app/src/look.rs at Interface size 14, Glass off) ----
+     Palette::new and wp(): side = sidebar, mid = content, chrome = the rail
+     and footer, gedge = glass_edge, mu = muted, gmu = the Guide's muted. */
+  .sh { --side: #383838; --mid: #1E1E1E; --chrome: #171717; --line: #262626; --gedge: rgba(38,38,38,.55);
+    --text: #FAFAFA; --mu: #A3A3A3; --gmu: rgba(250,250,250,.85); --fa: rgba(82,82,82,.9);
+    --acc: #8DACD5; --onacc: #142844; --acc16: rgba(141,172,213,.16); --ok: #4ADE80; --warn: #FACC15; --prompt: #4ADE80;
+    --cap: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20); --raised: rgba(250,250,250,.12);
+    --btn: #262626; --panel: #0A0A0A; --ink6: rgba(250,250,250,.06); --ink8: rgba(250,250,250,.08); --bub: rgba(250,250,250,.08);
+    --wedge: rgba(255,255,255,.16); --raise-sh: 0 1px 2px rgba(0,0,0,.25);
+    color: var(--text); font: 14px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
+  [data-gx-theme=light] .sh { --side: #F6F6F6; --mid: #FFFFFF; --chrome: #F8F8F8; --line: #E5E5E5; --gedge: rgba(229,229,229,.10);
+    --text: #0A0A0A; --mu: #737373; --gmu: #737373; --fa: rgba(163,163,163,.9);
+    --acc: #142844; --onacc: #FFFFFF; --acc16: rgba(20,40,68,.16); --ok: #22C55E; --warn: #EAB308; --prompt: #15803D;
+    --cap: rgba(10,10,10,.055); --capon: #FFFFFF; --raised: #FFFFFF;
+    --btn: #F5F5F5; --panel: #FAFAFA; --ink6: rgba(10,10,10,.06); --ink8: rgba(10,10,10,.08); --bub: rgba(10,10,10,.06);
+    --wedge: rgba(0,0,0,.20); --raise-sh: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.10); }
+  .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
+  .sh p { margin: 0; }
+  .sh b { font-weight: 600; }
+  .sh .grow { flex: 1 1 auto; min-width: 0; }
+  .sh .ok { color: var(--ok); display: inline-flex; } .sh .warn { color: var(--warn); } span.warn { display: inline-flex; }
+  .sh .mu { color: var(--mu); }
+  .sh svg.ic { width: 14px; height: 14px; flex: none; display: block; }
+  .sh svg.ic.l16 { width: 16px; height: 16px; }
+  .sh svg.ic.l12, .sh svg.ic.s12 { width: 12px; height: 12px; }
+
+  /* The window */
+  .win { position: relative; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; background: var(--mid);
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.5), 0 18px 50px rgba(0,0,0,.35); }
+  .win::after { content: ''; position: absolute; inset: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--wedge); pointer-events: none; z-index: 5; }
+  body.solo .win { box-shadow: none; }
+  .win.pane { border-radius: 12px; }
+
+  /* Title bar: 38 points (5 + the 28-point capsules + 5), its colour the
+     columns' below it, a line under it */
+  .tb { height: 38px; flex: none; position: relative; }
+  .tbbg { position: absolute; inset: 0; display: flex; }
+  .tbbg i { display: block; height: 100%; flex: none; }
+  .tbbg i.sd { background: var(--side); } .tbbg i.md { background: var(--mid); }
+  .tbline { height: 1px; flex: none; background: var(--line); }
+  .lights { position: absolute; left: 20px; top: 13px; display: flex; gap: 8px; z-index: 2; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; display: block; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.2); }
+  .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .tbtn, .tbtn2 { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .tbtn { position: absolute; top: 5px; z-index: 2; }
+  .cap { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; border-radius: 14px; background: var(--cap); font-size: 13px; white-space: nowrap; flex: none; }
+  .cap.dev { position: absolute; top: 5px; z-index: 2; color: var(--text); }
+  .cdot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .cap.proj b { font-weight: 600; }
+  .cap.proj svg { color: var(--mu); }
+  .tbrow { position: absolute; top: 5px; display: flex; align-items: center; gap: 6px; z-index: 2; }
+  .ttab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; border-radius: 14px; font-size: 13px; white-space: nowrap; }
+  .ttab.on { background: var(--capon); box-shadow: var(--raise-sh); }
+  .tplus { width: 28px; height: 28px; border-radius: 50%; background: var(--cap); color: var(--mu); display: inline-flex; align-items: center; justify-content: center; }
+  .tbright { position: absolute; right: 8px; top: 5px; display: flex; align-items: center; gap: 2px; z-index: 2; }
+  .tgap { width: 8px; }
+
+  .cols { display: flex; }
+
+  /* Side columns (Finder's sidebar): Xcode's icon tabs, 34 high, a
+     26-point track inside 6-point margins */
+  .side { background: var(--side); display: flex; flex-direction: column; flex: none; min-height: 0; }
+  .itabs { height: 34px; flex: none; padding: 0 6px; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+  .trk { flex: 1; height: 26px; border-radius: 13px; background: var(--cap); display: flex; padding: 2px; }
+  .trk span { flex: 1 1 0; display: flex; align-items: center; justify-content: center; border-radius: 11px; color: var(--mu); }
+  .trk span.on { background: var(--capon); color: var(--text); box-shadow: var(--raise-sh); }
+  .slist { padding: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 16px; }
+
+  /* The step rows (step_row): the rail's, the Steps tab's */
+  .srow { display: flex; align-items: flex-start; gap: 8px; padding: 6px; min-height: 27px; border-radius: 6px; }
+  .srow.on { background: var(--raised); box-shadow: var(--raise-sh); }
+  .srow .mk { width: 14px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; }
+  .srow .tx { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .srow .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srow .su { color: var(--gmu); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .srow.skip .nm, .srow.skip .su { color: var(--gmu); }
+  .ring { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--fa); display: flex; align-items: center; justify-content: center; }
+  .ring.on { border-color: var(--acc); }
+  .ring.on::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
+  .srow.fold { align-items: center; gap: 8px; }
+  .srow.fold .nm { font-weight: 600; }
+
+  /* The middle: the Guide over the folded Console */
+  .mid { background: var(--mid); display: flex; flex-direction: column; flex: none; min-height: 0; }
+  .guide { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 12px; line-height: 16px; }
+  .ghead { height: 34px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .gchip { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 6px; border-radius: 6px; background: var(--ink6); flex: none; }
+  .gchip svg { color: var(--mu); }
+  .gbody { flex: 1; min-height: 0; display: flex; }
+  .rail { flex: none; background: var(--chrome); border-right: 1px solid var(--gedge); padding: 8px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+  .rail .ib.unfold { margin: 0 0 0 4px; }
+  .gmain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .gscroll { flex: 1; min-height: 0; overflow: hidden; }
+  .gscroll.end { display: flex; flex-direction: column; justify-content: flex-end; }
+  .gin { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .gtitle { font-size: 17px; line-height: 22px; font-weight: 600; }
+  .prose { color: var(--gmu); max-width: 480px; }
+  .tiles { display: flex; gap: 6px; }
+  .tile { min-width: 88px; padding: 4px 8px; border: 1px solid var(--gedge); border-radius: 12px; background: var(--chrome); display: flex; flex-direction: column; }
+  .tile b { font-size: 17px; line-height: 22px; font-weight: 600; }
+  .tile b.warn { color: var(--warn); }
+  .grid { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+  .cell { min-width: 0; padding: 4px; display: flex; flex-direction: column; gap: 4px; flex: none; }
+  .fr { width: 100%; aspect-ratio: 4 / 3; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden; display: flex; }
+  .fr svg.fig { width: 100%; height: 100%; display: block; }
+  .cname { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; white-space: nowrap; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; height: 19px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--btn); color: var(--text); font-size: 13px; white-space: nowrap; flex: none; }
+  .btn.pri { background: var(--acc); border-color: var(--acc); color: var(--onacc); }
+  .split { display: flex; gap: 12px; align-items: flex-start; }
+  .res { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .notes { flex: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .checks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .ck { display: flex; gap: 4px; align-items: flex-start; min-width: 0; max-width: 560px; }
+  .ck > span:first-child { margin-top: 2px; flex: none; }
+  .ck.one > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .look { display: flex; flex-direction: column; gap: 2px; max-width: 480px; }
+  .look span { color: var(--gmu); }
+  .gfoot { height: 37px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--chrome); border-top: 1px solid var(--gedge); }
+  .gfoot .msg { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+  /* The folded Console: its line, its 30-point tab bar, one input line (65) */
+  .con { height: 65px; flex: none; border-top: 1px solid var(--line); display: flex; flex-direction: column; background: var(--mid); }
+  .chead { height: 30px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); }
+  .ctrk { display: inline-flex; height: 23px; padding: 2px; border-radius: 12px; background: var(--cap); }
+  .ctrk span { height: 19px; padding: 0 8px; border-radius: 10px; font-size: 13px; display: inline-flex; align-items: center; color: var(--mu); }
+  .ctrk span.on { background: var(--capon); color: var(--text); box-shadow: var(--raise-sh); }
+  .kp { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 99px; background: var(--cap); font-size: 12px; }
+  .rdot { width: 6px; height: 6px; border-radius: 50%; background: var(--fa); }
+  .cin { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 12px; font: 14px/20px "SF Mono", ui-monospace, Menlo, monospace; }
+  .cin .pr { color: var(--prompt); font-weight: 700; }
+  .caret { width: 1.5px; height: 17px; background: var(--text); }
+
+  /* The AI */
+  .ib { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .ph { height: 30px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); }
+  .ph .pn { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .convo { flex: 1; min-height: 0; overflow: hidden; padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 20px; }
+  .me { align-self: flex-end; max-width: 88%; padding: 8px; border-radius: 12px; background: var(--bub); }
+  .wk { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--mu); }
+  .cbox { flex: none; margin: 0 8px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--mid); }
+  .ct { min-height: 40px; padding: 9px 10px 0; color: var(--mu); font-size: 14px; }
+  .ca { display: flex; align-items: center; gap: 4px; padding: 4px; }
+  .pl { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 99px; background: var(--cap); font-size: 12px; color: var(--mu); white-space: nowrap; flex: none; }
+  .pl.model { color: var(--text); gap: 5px; }
+  .mdot { width: 8px; height: 8px; border-radius: 50%; background: #D97757; display: inline-block; }
+  .cring { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: conic-gradient(var(--mu) 0 12%, var(--ink8) 12% 100%); -webkit-mask: radial-gradient(circle, transparent 3px, #000 3.2px); mask: radial-gradient(circle, transparent 3px, #000 3.2px); }
+  .send { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--cap); color: var(--fa); flex: none; }
+
+  
+  /* ---- The look changes of 2026-12-08 (look.rs: LINE_A, HAIRLINE, PLAIN_FILL, float) ---- */
+  .sh { --hair: rgba(84,84,84,.6); --btn: #3A3A3A; --float: #2C2C2C; --ink3: rgba(250,250,250,.03); --ink40: rgba(250,250,250,.4);
+    --tint: rgba(141,172,213,.20); --wellline: rgba(250,250,250,.16); }
+  [data-gx-theme=light] .sh { --hair: rgba(60,60,60,.29); --btn: #F5F5F5; --float: #FFFFFF; --ink3: rgba(10,10,10,.03); --ink40: rgba(10,10,10,.4);
+    --tint: rgba(20,40,68,.10); --wellline: rgba(10,10,10,.14); }
+  .btn { border: .5px solid var(--hair); }
+  .btn.pri { border-color: var(--acc); }
+  .ttab .x { color: var(--mu); margin-left: 2px; }
+  .ring.faint { opacity: .5; }
+
+  /* ---- The Guide's step with its 30% notes column (guide-side-columns, as built) ---- */
+  .step { display: flex; gap: 16px; align-items: flex-start; }
+  .step > .main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .step > .notes { flex: none; width: 30%; padding-top: 2px; }
+  .line1 { max-width: 760px; }
+  .frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pills { display: inline-flex; gap: 2px; flex-wrap: wrap; }
+  .pill { height: 19px; padding: 0 8px; border-radius: 99px; display: inline-flex; align-items: center; color: var(--mu); font-size: 13px; white-space: nowrap; }
+  .pill.on { background: var(--capon); color: var(--text); box-shadow: var(--raise-sh); }
+  .tagg { font-size: 10px; font-weight: 600; padding: 0 4px; border-radius: 4px; background: var(--ink8); color: var(--mu); margin-left: 4px; }
+  .cbx { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--ink40); display: inline-flex; align-items: center; justify-content: center; flex: none; vertical-align: middle; }
+  .cbx.on { background: var(--acc); border-color: var(--acc); color: var(--onacc); }
+  .cbx svg.ic { width: 10px; height: 10px; }
+  .stt { display: inline-flex; align-items: center; gap: 4px; }
+  .nf { display: inline-block; vertical-align: middle; height: 19px; line-height: 18px; padding: 0 6px; border: .5px solid var(--hair); border-radius: 6px; background: var(--mid);
+    font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nf.dd { padding-right: 4px; display: inline-flex; align-items: center; gap: 4px; }
+  .nf.dd svg { color: var(--mu); }
+  .tbl { border: .5px solid var(--hair); border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .tbl table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+  .tbl th, .tbl td { padding: 0 8px; height: 27px; text-align: left; white-space: nowrap; border-top: 1px solid var(--line); font-size: 12px; font-weight: 400;
+    vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
+  .tbl thead th { border-top: 0; background: var(--ink6); font-weight: 600; }
+  .tbl tbody tr:nth-child(even) td { background: var(--ink3); }
+  .tbl td.r, .tbl th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  .tbl td.c, .tbl th.c { text-align: center; font-variant-numeric: tabular-nums; }
+  .tbl tr.subh td { background: var(--ink6) !important; font-weight: 600; }
+  .tbl tr.subh td span { font-weight: 400; color: var(--mu); margin-left: 8px; }
+  .tbl td.mu, .tbl td .mu { color: var(--mu); }
+  .tbl td.w { color: var(--warn); }
+  .tbl td.b { font-weight: 600; }
+  .tbl td .dot, .lg .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  .tbl.tight th, .tbl.tight td { padding: 0 4px; height: 23px; }
+  .scards { display: flex; flex-direction: column; gap: 6px; }
+  .scard { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px; border: .5px solid var(--hair); border-radius: 12px; }
+  .scard .h { font-weight: 600; }
+  .scard span.mu { color: var(--gmu); }
+  .brow { display: flex; gap: 8px; align-items: center; }
+  .brow > span.mu { color: var(--gmu); }
+  .lg { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; color: var(--gmu); }
+  .lg i.sq { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 5px; vertical-align: -1px; }
+
+  /* ---- An open popup (Q1141's menu): the floating surface, a hairline edge, 12 corners ---- */
+  .wpop { position: absolute; z-index: 3; width: 318px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+    background: var(--float); border: .5px solid var(--hair); border-radius: 12px;
+    box-shadow: 0 10px 28px rgba(0,0,0,.22), 0 1px 3px rgba(0,0,0,.14); font-size: 13px; line-height: 17px; }
+  .wpop .mrow { display: flex; align-items: flex-start; gap: 6px; padding: 5px 6px; border-radius: 6px; }
+  .wpop .mrow.tint { background: var(--tint); }
+  .wpop .lead { width: 14px; flex: none; padding-top: 1px; }
+  .wpop small { display: block; color: var(--mu); font-size: 12px; line-height: 16px; white-space: normal; }
+
+  /* ---- The blot view: the picture, its lanes and bands (new; in the image view's place) ---- */
+  .bv { border: .5px solid var(--hair); border-radius: 6px; background: var(--panel); overflow: hidden; }
+  .bvbar { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .bvbar .seg { display: inline-flex; height: 23px; padding: 2px; border-radius: 12px; background: var(--cap); flex: none; }
+  .bvbar .seg span { height: 19px; padding: 0 9px; border-radius: 10px; font-size: 13px; display: inline-flex; align-items: center; color: var(--mu); }
+  .bvbar .seg span.on { background: var(--capon); color: var(--text); box-shadow: var(--raise-sh); }
+  .bvbar .mu { color: var(--mu); }
+  .bvimg { display: block; }
+  .bvimg text { font: 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; font-variant-numeric: tabular-nums; }
+  .bvimg text.t { fill: var(--text); } .bvimg text.m { fill: var(--mu); }
+  .lgrid { display: grid; font-size: 12px; border-top: 1px solid var(--line); }
+  .lgrid > span { height: 23px; display: flex; align-items: center; justify-content: center; white-space: nowrap; overflow: hidden; border-top: 1px solid var(--line);
+    font-variant-numeric: tabular-nums; }
+  .lgrid > span.h { justify-content: flex-start; padding-left: 8px; color: var(--mu); }
+  .lgrid > span.first { border-top: 0; }
+  .lgrid > span.sel { background: var(--tint); }
+  .lgrid > span.w { color: var(--warn); }
+  .lgrid > span.mu { color: var(--mu); }
+  .lgrid .nf { height: 17px; line-height: 16px; padding: 0 3px; border-radius: 4px; }
+  .prof text { font: 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; fill: var(--mu); font-variant-numeric: tabular-nums; }
+  .prof text.t { fill: var(--text); }
+
+  /* ---- The plate (new) ---- */
+  .plate { display: grid; gap: 3px; font-size: 11px; line-height: 13px; font-variant-numeric: tabular-nums; }
+  .plate .hd { color: var(--mu); display: flex; align-items: center; justify-content: center; }
+  .well { height: 34px; border-radius: 6px; border: .5px solid var(--wellline); display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; }
+  .well .s { color: var(--gmu); font-size: 10.5px; }
+  .well b { font-weight: 600; font-size: 12px; }
+  .well.empty { border-style: dashed; opacity: .55; }
+  .well.blank { border-style: dashed; border-color: var(--ink40); }
+  .well.sel { box-shadow: 0 0 0 2px var(--acc); }
+  .well.t0 { background: rgba(60,84,136,.22); } .well.t1 { background: rgba(243,155,127,.26); }
+  [data-gx-theme=light] .well.t0 { background: rgba(60,84,136,.14); } [data-gx-theme=light] .well.t1 { background: rgba(243,155,127,.24); }
+
+  /* ---- Welcome (welcome/mod.rs): 1036 wide, as in docs/design/ui/chip-cut ---- */
+  .wel { --wbg: #0c0c0c; --wside: #121212; --wall: #171717; --wmu: rgba(250,250,250,.85); --wraised: rgba(250,250,250,.12);
+    width: 1036px; border-radius: 12px; background: var(--wall); display: flex; overflow: hidden; position: relative;
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.9), 0 24px 60px rgba(0,0,0,.42); font-size: 14px; line-height: 1.35; }
+  [data-gx-theme=light] .wel { --wbg: #ffffff; --wside: #f7f7f7; --wall: #f0f0f0; --wmu: #737373; --wraised: #ffffff;
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.28), 0 24px 60px rgba(0,0,0,.16); }
+  body.solo .wel { box-shadow: none; }
+  .wel .lights2 { position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; z-index: 2; }
+  .wel .lights2 i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); display: block; }
+  .wel .lights2 i:nth-child(2) { background: #febc2e; } .wel .lights2 i:nth-child(3) { background: #28c840; }
+  .wside3 { width: 260px; flex: none; background: var(--wside); border-right: 1px solid var(--line); padding: 43px 12px 0; display: flex; flex-direction: column; gap: 2px; }
+  .wside3 .it { display: flex; align-items: center; gap: 6px; min-height: 27px; padding: 0 8px; border-radius: 6px; color: var(--wmu); white-space: nowrap; }
+  .wside3 .it.dev { color: var(--text); }
+  .wside3 .it.on { background: var(--wraised); box-shadow: var(--raise-sh); color: var(--text); }
+  .wside3 .hd { padding: 6px 8px; font-size: 12px; font-weight: 600; color: var(--wmu); }
+  .wside3 .hd.gap { margin-top: 12px; }
+  .wside3 .brand { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 20px; }
+  .wside3 .brand .sm { font-size: 12px; color: var(--wmu); }
+  .dot2 { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; background: var(--ok); }
+  .wmain3 { flex: 1; min-width: 0; background: var(--wbg); padding: 59px 28px 28px; display: flex; justify-content: center; overflow: hidden; }
+  .wcol { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 10px; }
+  .wtitle { font-size: 26px; line-height: 32px; font-weight: 700; }
+  .wln { font-size: 13px; color: var(--wmu); margin-top: 6px; }
+  .choice { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: .5px solid var(--hair); border-radius: 12px; }
+  .choice.hov { background: var(--ink6); }
+  .choice .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .choice .t .d { font-size: 12px; line-height: 16px; color: var(--wmu); }
+  .choice > svg { color: var(--wmu); }
+  .h2b { font-weight: 600; }
+  .wel .btn { height: 25px; padding: 0 12px; }
+  .wel .pill { height: 23px; padding: 0 10px; }
+  .wel .pillrow { display: inline-flex; gap: 2px; padding: 2px; border-radius: 99px; background: var(--cap); align-self: flex-start; }
+
+  /* ---- RT-qPCR phase 1 (2026-12-08): a question asked in the step, and a button that can't be pressed yet ---- */
+  .ask { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; border: .5px solid var(--hair); border-radius: 12px; max-width: 860px; }
+  .ask .h { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .ask > span:not(.h) { color: var(--gmu); }
+  .btn.dis { opacity: .5; }
+
+  /* ---- Phase 5: Experiment design's questions and suggestions (as built for Bulk RNA-seq) ---- */
+  .ghd { font-weight: 600; margin-top: 6px; }
+  .qs { display: flex; flex-direction: column; gap: 2px; }
+  .qrow { display: flex; align-items: center; gap: 8px; min-height: 27px; flex-wrap: wrap; }
+  .qrow .lab { width: 118px; flex: none; }
+  .qrow.sub .lab { color: var(--mu); padding-left: 10px; }
+  .qrow .mu { color: var(--gmu); }
+  .tick { width: 14px; height: 14px; border-radius: 4px; border: .5px solid var(--hair); display: inline-flex; align-items: center; justify-content: center; }
+  .tick.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+  .grp { display: grid; grid-template-columns: 120px 70px 1fr; gap: 0; font-size: 13px; border: .5px solid var(--hair); border-radius: 6px; overflow: hidden; min-width: 420px; }
+  .grp span { padding: 3px 8px; border-top: 1px solid var(--line); }
+  .grp span.hd { color: var(--mu); border-top: 0; }
+  .sumline { font-weight: 600; }
+  .sug { display: grid; grid-template-columns: 118px 1fr; gap: 6px 8px; max-width: 820px; }
+  .sug > .k { padding-top: 5px; border-top: 1px solid var(--line); }
+  .sug > .v { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-top: 5px; border-top: 1px solid var(--line); }
+  .sug .v b { font-weight: 600; }
+  .sug .v .why { color: var(--gmu); }
+  .sug .v .src { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; color: var(--mu); }
+  .sug .v .src a { color: var(--acc); text-decoration: none; }
+  .rot { font-size: 10px; line-height: 14px; font-weight: 600; padding: 0 5px; border-radius: 4px; border: .5px solid var(--hair); color: var(--mu); white-space: nowrap; }
+  .new { font-size: 10px; line-height: 14px; font-weight: 600; padding: 0 5px; border-radius: 4px; background: var(--tint); color: var(--text); white-space: nowrap; margin-left: 6px; }
+  /* the loading order: one gel as a strip of lanes */
+  .gelstrip { display: grid; gap: 0; border: .5px solid var(--hair); border-radius: 6px; overflow: hidden; font-size: 11px; max-width: 860px; }
+  .gelstrip span { padding: 3px 1px; text-align: center; border-left: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gelstrip span.h { text-align: left; color: var(--mu); border-left: 0; padding-left: 8px; }
+  .gelstrip span.r2 { border-top: 1px solid var(--line); }
+  .gelstrip span.dil { background: var(--ink3); }
+  .gelstrip span.mu { color: var(--mu); }
+  .files { display: flex; flex-direction: column; gap: 3px; }
+  .files .f { display: flex; gap: 8px; align-items: center; }
+  .files .f .mu { color: var(--gmu); }
+  .well.planned b { color: var(--mu); font-weight: 400; }
+  .well.flag { outline: 1.5px solid var(--warn); outline-offset: -1.5px; }
+
+  /* ---- Explore a Table's Guide (app/src/quick/view/mod.rs): the facts at 320 points, then what is made ---- */
+  .xfacts { width: 320px; flex: none; background: var(--chrome); border-right: 1px solid var(--gedge); padding: 8px 12px; display: flex; flex-direction: column;
+    gap: 8px; overflow: hidden; }
+  .xh { color: var(--gmu); font-weight: 600; padding-top: 8px; }
+  .xacts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .fact { display: flex; align-items: center; gap: 4px; min-height: 27px; padding: 2px 4px; border-radius: 6px; }
+  .fact.open { background: var(--ink6); }
+  .fact .lb { width: 92px; flex: none; color: var(--gmu); }
+  .fact .vl { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .fact .vl small { font-size: 11px; line-height: 14px; color: var(--mu); opacity: .8; }
+  .fact .vl .need { color: var(--warn); }
+  .fact > svg { color: var(--mu); }
+  .facts2 { display: flex; flex-direction: column; gap: 2px; }
+  .xpills { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+
+  /* ---- The grid that can be typed into (new) ---- */
+  .gridbox { border: .5px solid var(--hair); border-radius: 6px; overflow: hidden; background: var(--mid); }
+  .gridbar { height: 27px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 8px; border-bottom: 1px solid var(--line); background: var(--ink3); white-space: nowrap; }
+  .gridbar .nm { font-weight: 600; }
+  .gridbar .mu { color: var(--gmu); }
+  table.gr { border-collapse: collapse; table-layout: fixed; font-size: 12px; font-variant-numeric: tabular-nums; }
+  table.gr th, table.gr td { height: 23px; padding: 0 8px; border-right: 1px solid var(--line); border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; font-weight: 400; }
+  table.gr tr:first-child th { border-top: 0; background: var(--ink6); font-weight: 600; text-align: right; }
+  table.gr tr:first-child th.l { text-align: left; }
+  table.gr th:last-child, table.gr td:last-child { border-right: 0; }
+  table.gr td { text-align: right; }
+  table.gr td.rn { text-align: left; color: var(--text); background: var(--ink3); }
+  table.gr td.no, table.gr th.no { text-align: center; color: var(--mu); background: var(--ink3); padding: 0; }
+  table.gr td.sel { box-shadow: inset 0 0 0 1.5px var(--acc); background: var(--tint); }
+  table.gr td.new, table.gr th.new { color: var(--mu); }
+  table.gr th .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  table.gr td.out { color: var(--mu); text-decoration: line-through; }
+
+  /* ---- A box that asks (as Your plates' Swap box), radios, the suggested test ---- */
+  .qbox { border: .5px solid var(--hair); border-radius: 12px; padding: 8px; background: var(--chrome); display: flex; flex-direction: column; gap: 6px; }
+  .qbox .h { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .opt { display: flex; align-items: flex-start; gap: 6px; padding: 4px; border-radius: 6px; }
+  .opt.on { background: var(--ink6); }
+  .opt .t { display: flex; flex-direction: column; min-width: 0; }
+  .opt .t span { color: var(--gmu); }
+  .opt.off { opacity: .5; }
+  .rad { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--ink40); flex: none; margin-top: 1px; display: inline-flex; align-items: center; justify-content: center; }
+  .rad.on { border-color: var(--acc); }
+  .rad.on::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--acc); }
+  .sug { border: 1px solid var(--acc); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .sug .h { font-weight: 600; font-size: 14px; line-height: 19px; display: flex; align-items: center; gap: 6px; }
+  .sug ul, .why ul { margin: 0; padding-left: 16px; color: var(--gmu); }
+  .lbl { width: 96px; flex: none; color: var(--gmu); }
+  .sub { font-weight: 600; padding-top: 4px; }
+
+  /* ---- The layouts a new table starts from ---- */
+  .lays { display: flex; gap: 8px; }
+  .lay { flex: 1 1 0; min-width: 0; border: .5px solid var(--hair); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .lay.on { border: 1px solid var(--acc); background: var(--ink3); }
+  .lay b { white-space: nowrap; }
+  .lay span { color: var(--gmu); }
+  .lay svg { display: block; margin-bottom: 2px; }
+  .lay svg .c { fill: none; stroke: var(--ink40); stroke-width: .6; }
+  .lay svg .h { fill: var(--ink8); stroke: var(--ink40); stroke-width: .6; }
+  .lay svg .a { fill: var(--acc16); stroke: var(--ink40); stroke-width: .6; }
+
+  /* ---- A figure's options (figure-options, as built: the figure, then a 280-point column) ---- */
+  .opanel { display: flex; gap: 16px; align-items: flex-start; }
+  .opanel .pic { flex: none; width: 560px; }
+  .ocol { width: 280px; flex: none; display: flex; flex-direction: column; gap: 4px; }
+  .ocol2 { display: flex; gap: 24px; }
+  .ocol .og { font-weight: 600; padding-top: 6px; }
+  .ocol .og small { font-weight: 400; color: var(--gmu); font-size: 12px; margin-left: 6px; }
+  .orow { display: flex; align-items: center; gap: 6px; min-height: 23px; }
+  .orow .lb { width: 84px; flex: none; color: var(--gmu); }
+  .sw { width: 14px; height: 14px; border-radius: 4px; display: inline-block; flex: none; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.3); }
+  .fr.tall { aspect-ratio: 4 / 3; }
+  .sent { max-width: 760px; }
+
+  /* ---- The same thing as a file of its own (choice B of where it lives) ---- */
+  .dpage { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 12px; line-height: 16px; }
+  .readline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--gmu); }
+
+  .btn.off { opacity: .45; }
+  /* ---- Phase 1: a cell being typed into, cells the paste reader would not guess ---- */
+  table.gr td.edit { box-shadow: inset 0 0 0 2px var(--acc); background: var(--bg, #fff); text-align: left; color: var(--text); }
+  table.gr td.edit .caret { display: inline-block; width: 1px; height: 14px; background: var(--acc); vertical-align: -2px; margin-left: 1px; }
+  table.gr td.mark { box-shadow: inset 0 0 0 1px var(--warn); color: var(--warn); text-align: left; }
+  table.gr td.gap { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--ink6) 5px 6px); }
+  .keys { color: var(--gmu); max-width: 640px; }
+  .keys kbd { font: inherit; padding: 0 4px; border-radius: 4px; background: var(--ink6); color: var(--text); white-space: nowrap; }
+  .dim { opacity: .45; }
+  .busy { display: inline-flex; align-items: center; gap: 6px; color: var(--gmu); }
+  .busy i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--ink20, rgba(127,127,127,.3)); border-top-color: var(--acc); display: inline-block; }
+  .stop { border: .5px solid var(--hair); border-left: 2px solid var(--warn); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .stop b { font-weight: 600; }
+  /* ---- The script and the methods ---- */
+  .mbox { border: .5px solid var(--hair); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; max-width: 820px; }
+  .mbox .h { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .mbox p { margin: 0; line-height: 19px; }
+  pre.code { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--ink3); font: 12px/17px "SF Mono", Menlo, monospace; white-space: pre; overflow: hidden; }
+  pre.code .c { color: var(--gmu); }
+  pre.code .s { color: #b5562f; }
+  [data-gx-theme=light] pre.code .s { color: #a04a1f; }
+  /* ---- The plot window and its Save column (app/src/plot_window/ui.rs: the figure, then 260 points) ---- */
+  .pw { display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 .5px var(--hair), 0 18px 40px rgba(0,0,0,.35); background: var(--mid); }
+  .pwt { height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--chrome); }
+  .pwt .lights2 { display: inline-flex; gap: 8px; }
+  .pwt .lights2 i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; background: #ff5f57; }
+  .pwt .lights2 i:nth-child(2) { background: #febc2e; }
+  .pwt .lights2 i:nth-child(3) { background: #28c840; }
+  .pwt .t { flex: 1; text-align: center; font-weight: 600; }
+  .pwb { flex: 1; display: flex; min-height: 0; }
+  .pwfig { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--ink3); }
+  .pwcol { width: 280px; flex: none; background: var(--chrome); border-left: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .pwcol .og { font-weight: 600; padding-top: 6px; }
+  .pwcol .orow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 23px; }
+  .pwcol .mu2 { color: var(--gmu); font-size: 12px; line-height: 16px; }
+  .cap2 { display: inline-flex; border-radius: 7px; background: var(--ink6); padding: 2px; gap: 2px; }
+  .cap2 span { padding: 1px 8px; border-radius: 5px; }
+  .cap2 span.on { background: var(--mid); box-shadow: 0 0 0 .5px var(--hair); font-weight: 600; }
+  .wopt { display: flex; flex-direction: column; gap: 2px; }
+  .wrow { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+  .wrow .mu2 { margin-left: auto; }
+  .pwfig svg.fig { width: 100%; height: 100%; display: block; }
+
+  .widefig { border: .5px solid var(--hair); border-radius: 12px; overflow: hidden; background: #fff; }
+  .xrow { display: flex; align-items: center; gap: 8px; }
+  .xrow .mu { color: var(--gmu); }
+  .band { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; background: var(--ink3); border: .5px solid var(--hair); }
+  .band .bt { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  .band b { font-weight: 600; }
+  .tagg.kit { color: var(--warn); }
+  table.gr.two tr:first-child th.span { text-align: center; border-bottom: 1px solid var(--line); }
+  table.gr.two tr.sub2 th { background: var(--ink3); font-weight: 400; color: var(--gmu); text-align: right; border-top: 1px solid var(--line); }
+  table.gr.two tr.sub2 th.l { text-align: left; color: var(--gmu); }
+  .lay b { font-size: 12px; }
+  .lay span { font-size: 11px; line-height: 14px; }
+
+  .gridbox table.gr td.xv { text-align: left; }
+
+  .pagebed { background: var(--chrome); border: .5px solid var(--hair); border-radius: 12px; padding: 16px; display: flex; flex-direction: column;
+    align-items: flex-start; gap: 8px; max-width: 760px; }
+  .pagesheet { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); line-height: 0; }
+  .pagefig { display: block; }
+  .grip { display: inline-flex; vertical-align: middle; margin-right: 6px; }
+  .lay .here { color: var(--text); }
+  .lay.cant { opacity: .5; }
+  .lay .tagg { margin-left: 6px; }
+  .factbody { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 6px 12px; }
+  .factbody .opt b { font-weight: 400; }
+  .factbody .opt .t span { font-size: 11px; line-height: 14px; }
+
+  .ovl { position: absolute; inset: 39px 0 0 0; background: rgba(0,0,0,.18); display: flex; align-items: center; justify-content: center; z-index: 4; }
+  .ocard { width: 560px; background: var(--float); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px;
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.35), 0 12px 40px rgba(0,0,0,.3); }
+  .ohead { font-weight: 600; font-size: 15px; }
+  .obtns { display: flex; gap: 8px; margin-top: 6px; }
+  .inrow { display: flex; gap: 6px; align-items: flex-start; }
+  .inrow > span:last-child { display: flex; flex-direction: column; }
+  .inrow .mu { color: var(--gmu); }
+  .fsee { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .ficon { position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: #fff;
+    border-radius: 4px; box-shadow: 0 0 0 .5px rgba(0,0,0,.35), 0 2px 4px rgba(0,0,0,.2); color: #2f6f8f; flex: none; }
+  .ficon .fold { position: absolute; top: 0; right: 0; width: 14px; height: 14px; background: linear-gradient(225deg, var(--float) 50%, #dfe6ea 50%); }
+  .ficon .fword { font-size: 8px; letter-spacing: .08em; color: #2f6f8f; }
+  .fname { color: var(--text); }
+  .came { display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; background: var(--ink6); }
+  .came .mu, .came .warn { flex: none; padding-top: 2px; }
+  .warnline { border: .5px solid var(--warn); }
+  .xacts .btn.on { box-shadow: inset 0 0 0 1.5px var(--acc); }
+
+</style>
+</head>
+<body>
+<!-- An Explore session saved as one file (Q1217), for
+     docs/design/stats-graphs-plan.md. Not a Live page. Each mockup at its
+     real size, Interface size 14, Glass off: dark on .sh, light under
+     [data-gx-theme=light]. #<id>-light or #<id>-dark shows one alone. The
+     session is phase 1's made-up PSA ELISA; one_file.py makes this file. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-layout.left" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect x="2" y="4" width="20" height="16" rx="2" />
+  <path d="M9 4v16M4.75 8h1.5M4.75 11h1.5M4.75 14h1.5" />
+</g></symbol><symbol id="i-layout.right" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect x="2" y="4" width="20" height="16" rx="2" />
+  <path d="M15 4v16M17.75 8h1.5M17.75 11h1.5M17.75 14h1.5" />
+</g></symbol><symbol id="i-layout.bottom" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect x="2" y="4" width="20" height="16" rx="2" />
+  <path d="M2 14h20M4.75 17h3" />
+</g></symbol><symbol id="i-search" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" />
+</g></symbol><symbol id="i-menu" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M4 5h16" />
+  <path d="M4 12h16" />
+  <path d="M4 19h16" />
+</g></symbol><symbol id="i-add" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M5 12h14" />
+  <path d="M12 5v14" />
+</g></symbol><symbol id="i-folder" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+</g></symbol><symbol id="i-outline" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M8 5h13" />
+  <path d="M13 12h8" />
+  <path d="M13 19h8" />
+  <path d="M3 10a2 2 0 0 0 2 2h3" />
+  <path d="M3 5v12a2 2 0 0 0 2 2h3" />
+</g></symbol><symbol id="i-git.branch" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M15 6a9 9 0 0 0-9 9V3" />
+  <circle cx="18" cy="6" r="3" />
+  <circle cx="6" cy="18" r="3" />
+</g></symbol><symbol id="i-package" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" />
+  <path d="M12 22V12" />
+  <polyline points="3.29 7 12 12 20.71 7" />
+  <path d="m7.5 4.27 9 5.15" />
+</g></symbol><symbol id="i-chat" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+  <path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1" />
+</g></symbol><symbol id="i-viewer" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+  <circle cx="12" cy="12" r="3" />
+</g></symbol><symbol id="i-help" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+  <path d="M12 17h.01" />
+</g></symbol><symbol id="i-plan" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M13 5h8" />
+  <path d="M13 12h8" />
+  <path d="M13 19h8" />
+  <path d="m3 17 2 2 4-4" />
+  <path d="m3 7 2 2 4-4" />
+</g></symbol><symbol id="i-step.done" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" />
+</g></symbol><symbol id="i-warning" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+  <path d="M12 9v4" />
+  <path d="M12 17h.01" />
+</g></symbol><symbol id="i-skill" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
+  <path d="m14 7 3 3" />
+  <path d="M5 6v4" />
+  <path d="M19 14v4" />
+  <path d="M10 2v2" />
+  <path d="M7 8H3" />
+  <path d="M21 16h-4" />
+  <path d="M11 3H9" />
+</g></symbol><symbol id="i-device.mac" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect width="20" height="14" x="2" y="3" rx="2" />
+  <line x1="8" x2="16" y1="21" y2="21" />
+  <line x1="12" x2="12" y1="17" y2="21" />
+</g></symbol><symbol id="i-edit.compose" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+  <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
+</g></symbol><symbol id="i-history" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+  <path d="M12 7v5l4 2" />
+</g></symbol><symbol id="i-table" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M3 9h18" />
+  <path d="M9 3v18" />
+  <rect x="3" y="3" width="18" height="18" rx="2" />
+</g></symbol><symbol id="i-chevron.right" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m9 18 6-6-6-6" />
+</g></symbol><symbol id="i-chevron.down" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="m6 9 6 6 6-6" />
+</g></symbol><symbol id="i-pane.fold" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M5 3h14" />
+  <path d="m18 13-6-6-6 6" />
+  <path d="M12 7v14" />
+</g></symbol><symbol id="i-send" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" />
+  <path d="m21.854 2.147-10.94 10.939" />
+</g></symbol><symbol id="i-more" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="1" />
+  <circle cx="19" cy="12" r="1" />
+  <circle cx="5" cy="12" r="1" />
+</g></symbol><symbol id="i-notes" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></g></symbol><symbol id="i-close" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" />
+</g></symbol><symbol id="i-check" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M20 6 9 17l-5-5" />
+</g></symbol><symbol id="i-device.linux" viewBox="0 0 16 16"><g role="img" fill="currentColor" transform="matrix(0.666667 0 0 0.666667 0 0)"><title>Linux</title><path d="M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139zm.529 3.405h.013c.213 0 .396.062.584.198.19.135.33.332.438.533.105.259.158.459.166.724 0-.02.006-.04.006-.06v.105a.086.086 0 01-.004-.021l-.004-.024a1.807 1.807 0 01-.15.706.953.953 0 01-.213.335.71.71 0 00-.088-.042c-.104-.045-.198-.064-.284-.133a1.312 1.312 0 00-.22-.066c.05-.06.146-.133.183-.198.053-.128.082-.264.088-.402v-.02a1.21 1.21 0 00-.061-.4c-.045-.134-.101-.2-.183-.333-.084-.066-.167-.132-.267-.132h-.016c-.093 0-.176.03-.262.132a.8.8 0 00-.205.334 1.18 1.18 0 00-.09.4v.019c.002.089.008.179.02.267-.193-.067-.438-.135-.607-.202a1.635 1.635 0 01-.018-.2v-.02a1.772 1.772 0 01.15-.768c.082-.22.232-.406.43-.533a.985.985 0 01.594-.2zm-2.962.059h.036c.142 0 .27.048.399.135.146.129.264.288.344.465.09.199.14.4.153.667v.004c.007.134.006.2-.002.266v.08c-.03.007-.056.018-.083.024-.152.055-.274.135-.393.2.012-.09.013-.18.003-.267v-.015c-.012-.133-.04-.2-.082-.333a.613.613 0 00-.166-.267.248.248 0 00-.183-.064h-.021c-.071.006-.13.04-.186.132a.552.552 0 00-.12.27.944.944 0 00-.023.33v.015c.012.135.037.2.08.334.046.134.098.2.166.268.01.009.02.018.034.024-.07.057-.117.07-.176.136a.304.304 0 01-.131.068 2.62 2.62 0 01-.275-.402 1.772 1.772 0 01-.155-.667 1.759 1.759 0 01.08-.668 1.43 1.43 0 01.283-.535c.128-.133.26-.2.418-.2zm1.37 1.706c.332 0 .733.065 1.216.399.293.2.523.269 1.052.468h.003c.255.136.405.266.478.399v-.131a.571.571 0 01.016.47c-.123.31-.516.643-1.063.842v.002c-.268.135-.501.333-.775.465-.276.135-.588.292-1.012.267a1.139 1.139 0 01-.448-.067 3.566 3.566 0 01-.322-.198c-.195-.135-.363-.332-.612-.465v-.005h-.005c-.4-.246-.616-.512-.686-.71-.07-.268-.005-.47.193-.6.224-.135.38-.271.483-.336.104-.074.143-.102.176-.131h.002v-.003c.169-.202.436-.47.839-.601.139-.036.294-.065.466-.065zm2.8 2.142c.358 1.417 1.196 3.475 1.735 4.473.286.534.855 1.659 1.102 3.024.156-.005.33.018.513.064.646-1.671-.546-3.467-1.089-3.966-.22-.2-.232-.335-.123-.335.59.534 1.365 1.572 1.646 2.757.13.535.16 1.104.021 1.67.067.028.135.06.205.067 1.032.534 1.413.938 1.23 1.537v-.043c-.06-.003-.12 0-.18 0h-.016c.151-.467-.182-.825-1.065-1.224-.915-.4-1.646-.336-1.77.465-.008.043-.013.066-.018.135-.068.023-.139.053-.209.064-.43.268-.662.669-.793 1.187-.13.533-.17 1.156-.205 1.869v.003c-.02.334-.17.838-.319 1.35-1.5 1.072-3.58 1.538-5.348.334a2.645 2.645 0 00-.402-.533 1.45 1.45 0 00-.275-.333c.182 0 .338-.03.465-.067a.615.615 0 00.314-.334c.108-.267 0-.697-.345-1.163-.345-.467-.931-.995-1.788-1.521-.63-.4-.986-.87-1.15-1.396-.165-.534-.143-1.085-.015-1.645.245-1.07.873-2.11 1.274-2.763.107-.065.037.135-.408.974-.396.751-1.14 2.497-.122 3.854a8.123 8.123 0 01.647-2.876c.564-1.278 1.743-3.504 1.836-5.268.048.036.217.135.289.202.218.133.38.333.59.465.21.201.477.335.876.335.039.003.075.006.11.006.412 0 .73-.134.997-.268.29-.134.52-.334.74-.4h.005c.467-.135.835-.402 1.044-.7zm2.185 8.958c.037.6.343 1.245.882 1.377.588.134 1.434-.333 1.791-.765l.211-.01c.315-.007.577.01.847.268l.003.003c.208.199.305.53.391.876.085.4.154.78.409 1.066.486.527.645.906.636 1.14l.003-.007v.018l-.003-.012c-.015.262-.185.396-.498.595-.63.401-1.746.712-2.457 1.57-.618.737-1.37 1.14-2.036 1.191-.664.053-1.237-.2-1.574-.898l-.005-.003c-.21-.4-.12-1.025.056-1.69.176-.668.428-1.344.463-1.897.037-.714.076-1.335.195-1.814.12-.465.308-.797.641-.984l.045-.022zm-10.814.049h.01c.053 0 .105.005.157.014.376.055.706.333 1.023.752l.91 1.664.003.003c.243.533.754 1.064 1.189 1.637.434.598.77 1.131.729 1.57v.006c-.057.744-.48 1.148-1.125 1.294-.645.135-1.52.002-2.395-.464-.968-.536-2.118-.469-2.857-.602-.369-.066-.61-.2-.723-.4-.11-.2-.113-.602.123-1.23v-.004l.002-.003c.117-.334.03-.752-.027-1.118-.055-.401-.083-.71.043-.94.16-.334.396-.4.69-.533.294-.135.64-.202.915-.47h.002v-.002c.256-.268.445-.601.668-.838.19-.201.38-.336.663-.336zm7.159-9.074c-.435.201-.945.535-1.488.535-.542 0-.97-.267-1.28-.466-.154-.134-.28-.268-.373-.335-.164-.134-.144-.333-.074-.333.109.016.129.134.199.2.096.066.215.2.36.333.292.2.68.467 1.167.467.485 0 1.053-.267 1.398-.466.195-.135.445-.334.648-.467.156-.136.149-.267.279-.267.128.016.034.134-.147.332a8.097 8.097 0 01-.69.468zm-1.082-1.583V5.64c-.006-.02.013-.042.029-.05.074-.043.18-.027.26.004.063 0 .16.067.15.135-.006.049-.085.066-.135.066-.055 0-.092-.043-.141-.068-.052-.018-.146-.008-.163-.065zm-.551 0c-.02.058-.113.049-.166.066-.047.025-.086.068-.14.068-.05 0-.13-.02-.136-.068-.01-.066.088-.133.15-.133.08-.031.184-.047.259-.005.019.009.036.03.03.05v.02h.003z" /></g></symbol><symbol id="i-settings" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+  <circle cx="12" cy="12" r="3" />
+</g></symbol><symbol id="i-agent" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M12 8V4H8" />
+  <rect width="16" height="12" x="4" y="8" rx="2" />
+  <path d="M2 14h2" />
+  <path d="M20 14h2" />
+  <path d="M15 13v2" />
+  <path d="M9 13v2" />
+</g></symbol><symbol id="i-cpu" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M12 20v2" />
+  <path d="M12 2v2" />
+  <path d="M17 20v2" />
+  <path d="M17 2v2" />
+  <path d="M2 12h2" />
+  <path d="M2 17h2" />
+  <path d="M2 7h2" />
+  <path d="M20 12h2" />
+  <path d="M20 17h2" />
+  <path d="M20 7h2" />
+  <path d="M7 20v2" />
+  <path d="M7 2v2" />
+  <rect x="4" y="4" width="16" height="16" rx="2" />
+  <rect x="8" y="8" width="8" height="8" rx="1" />
+</g></symbol><symbol id="i-lock" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="16" r="1" />
+  <rect x="3" y="10" width="18" height="12" rx="2" />
+  <path d="M7 10V7a5 5 0 0 1 10 0v3" />
+</g></symbol><symbol id="i-refresh" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <path d="M21 3v5h-5" />
+  <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+  <path d="M8 16H3v5" />
+</g></symbol><symbol id="i-zoom" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="11" cy="11" r="8" />
+  <line x1="21" x2="16.65" y1="21" y2="16.65" />
+  <line x1="11" x2="11" y1="8" y2="14" />
+  <line x1="8" x2="14" y1="11" y2="11" />
+</g></symbol><symbol id="i-fit" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+</g></symbol><symbol id="i-edit.paste" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+</g></symbol><symbol id="i-data.import" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M12 3v12" />
+  <path d="m8 11 4 4 4-4" />
+  <path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4" />
+</g></symbol><symbol id="i-more.vertical" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><circle cx="12" cy="12" r="1" />
+  <circle cx="12" cy="5" r="1" />
+  <circle cx="12" cy="19" r="1" />
+</g></symbol><symbol id="i-doc.save" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+  <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
+  <path d="M7 3v4a1 1 0 0 0 1 1h7" />
+</g></symbol><symbol id="i-edit.undo" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M9 14 4 9l5-5" />
+  <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
+</g></symbol>
+</svg>
+<figure class="drawing" id="of-save"><h2>Save as One File…</h2><div class="sh win" id="of-save-win" style="width:1512px;height:945px"><div class="tb">
+  <div class="tbbg"><i class="md" style="width:1512px"></i></div>
+  <div class="lights"><i></i><i></i><i></i></div>
+  <span class="tbtn" style="left:78px"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.left"/></svg></span>
+  <div class="tbrow" style="left:112px"><span class="cap proj"><svg class="ic " aria-hidden="true"><use href="#i-folder"/></svg><b>PSA ELISA</b></span><span class="ttab on"><svg class="ic " aria-hidden="true"><use href="#i-skill"/></svg><span>Guide</span></span><span class="ttab"><svg class="ic " aria-hidden="true"><use href="#i-table"/></svg><span>psa-elisa</span><svg class="ic s12 x" aria-hidden="true"><use href="#i-close"/></svg></span><span class="tplus"><svg class="ic l12" aria-hidden="true"><use href="#i-add"/></svg></span></div>
+  <div class="tbright"><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.bottom"/></svg></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.right"/></svg></span><span class="tgap"></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-search"/></svg></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-menu"/></svg></span></div>
+</div><div class="tbline"></div><div class="cols" style="height:906px"><div class="mid" style="width:1512px"><div class="guide">
+  <div class="ghead"><span class="facts">Explore a Table · measurements by group · 3 groups, 5 experiments · on This Mac</span><span class="grow"></span></div>
+  <div class="gbody"><div class="xfacts"><div class="xacts"><span class="btn ">New Table…</span><span class="btn ">Add Table…</span><span class="btn ">Save Session…</span><span class="btn ">Export…</span><span class="btn on">Save as One File…</span></div><div class="xh">Tables</div><div class="xpills"><span class="pill on">psa-elisa</span></div><div class="xh">What we know</div><div class="facts2"><div class="fact"><span class="lb">Table</span><span class="vl"><span>Measurements by group</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Groups</span><span class="vl"><span>Vehicle, R1881, R1881 + Enza</span><small>found in the table: the columns</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">One row is</span><span class="vl"><span>One experiment, in every group</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Compare with</span><span class="vl"><span>Vehicle</span><small>found in the table: the first column</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Values</span><span class="vl"><span>PSA in the medium, ng/mL</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div></div></div><div class="gmain"><div class="gscroll"><div class="gin"><div class="step"><div class="main"><div class="gtitle">Compare groups</div><div class="prose line1">Each group with Vehicle, inside each experiment. One row is one experiment, so a group is 5 values.</div><span class="line1 sent">R1881 is 24.4 ng/mL above Vehicle (95% interval 17.9 to 30.9, p &lt; 0.0001). With enzalutamide added it is 5.8 above (−0.7 to 12.3, p = 0.08): by this test it cannot be told from Vehicle.</span><div class="frow"><span class="lbl" style="width:auto">Test</span><b>ANOVA with the experiment as a block, then Dunnett’s test</b><span class="mu">on the values as measured</span><span class="btn ">Change…</span></div><div class="split" style="gap:12px"><div class="cell" style="width:392px"><div class="fr"><svg class="fig" viewBox="0 0 480 360" preserveAspectRatio="xMidYMid meet" role="img"><rect width="480" height="360" fill="#fff"/><rect x="70" y="62" width="394" height="236" fill="none" stroke="#000" stroke-width=".8"/><line x1="66" x2="70" y1="298.0" y2="298.0" stroke="#000" stroke-width=".8"/><text x="63" y="302.0" font-size="11" fill="#000" text-anchor="end">0</text><line x1="66" x2="70" y1="245.6" y2="245.6" stroke="#000" stroke-width=".8"/><text x="63" y="249.6" font-size="11" fill="#000" text-anchor="end">10</text><line x1="66" x2="70" y1="193.1" y2="193.1" stroke="#000" stroke-width=".8"/><text x="63" y="197.1" font-size="11" fill="#000" text-anchor="end">20</text><line x1="66" x2="70" y1="140.7" y2="140.7" stroke="#000" stroke-width=".8"/><text x="63" y="144.7" font-size="11" fill="#000" text-anchor="end">30</text><line x1="66" x2="70" y1="88.2" y2="88.2" stroke="#000" stroke-width=".8"/><text x="63" y="92.2" font-size="11" fill="#000" text-anchor="end">40</text><text font-size="12" fill="#000" text-anchor="middle" transform="translate(24,180.0) rotate(-90)">PSA in the medium (ng/mL)</text><polyline points="123.7,270.7 255.0,93.5 386.3,233.0" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="129.7,285.9 261.0,204.6 392.3,267.1" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="135.7,280.7 267.0,139.1 398.3,250.8" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="141.7,281.7 273.0,177.9 404.3,245.6" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="147.7,274.9 279.0,139.6 410.3,245.0" fill="none" stroke="#9a9a9a" stroke-width=".7"/><line x1="135.7" x2="135.7" y1="286.2" y2="271.4" stroke="#000" stroke-width="1"/><line x1="119.7" x2="151.7" y1="278.8" y2="278.8" stroke="#000" stroke-width="1.6"/><circle cx="123.7" cy="270.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="129.7" cy="285.9" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="135.7" cy="280.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="141.7" cy="281.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="147.7" cy="274.9" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><text x="135.7" y="314" font-size="11" fill="#000" text-anchor="middle">Vehicle</text><line x1="267.0" x2="267.0" y1="203.6" y2="98.3" stroke="#000" stroke-width="1"/><line x1="251.0" x2="283.0" y1="150.9" y2="150.9" stroke="#000" stroke-width="1.6"/><circle cx="255.0" cy="93.5" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="261.0" cy="204.6" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="267.0" cy="139.1" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="273.0" cy="177.9" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="279.0" cy="139.6" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><text x="267.0" y="314" font-size="11" fill="#000" text-anchor="middle">R1881</text><line x1="398.3" x2="398.3" y1="263.6" y2="232.9" stroke="#000" stroke-width="1"/><line x1="382.3" x2="414.3" y1="248.3" y2="248.3" stroke="#000" stroke-width="1.6"/><circle cx="386.3" cy="233.0" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="392.3" cy="267.1" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="398.3" cy="250.8" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="404.3" cy="245.6" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="410.3" cy="245.0" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><text x="398.3" y="314" font-size="11" fill="#000" text-anchor="middle">R1881 + Enza</text><path d="M135.7,55V50H267.0V55" fill="none" stroke="#000" stroke-width=".8"/><text x="201.3" y="47" font-size="10.5" fill="#000" text-anchor="middle">p &lt; 0.0001</text><path d="M135.7,33V28H398.3V33" fill="none" stroke="#000" stroke-width=".8"/><text x="267.0" y="25" font-size="10.5" fill="#000" text-anchor="middle">p = 0.08</text><text x="267.0" y="346" font-size="10" fill="#000" text-anchor="middle">Dots: 5 experiments, joined. Line: the mean. Bar: its 95% interval.</text></svg></div><div class="cname"><span>PSA by group</span><span class="btn ">Options…</span></div></div><div style="display:flex;flex-direction:column;gap:6px;padding-top:4px"><div class="gridbox" style="width:413px"><div class="gridbar"><span class="nm">psa-elisa</span><span class="mu">typed in Sandhill</span><span class="grow"></span><span class="btn ">Paste</span><span class="btn ">Import…</span></div><table class="gr" style="width:412px"><colgroup><col style="width:30px"><col style="width:64px"><col style="width:78px"><col style="width:78px"><col style="width:118px"><col style="width:44px"></colgroup><tr><th class="no"></th><th class="l"></th><th><i class="dot" style="background:#E64B35"></i>Vehicle</th><th><i class="dot" style="background:#4DBBD5"></i>R1881</th><th><i class="dot" style="background:#00A087"></i>R1881 + Enza</th><th class="new"><svg class="ic s12" aria-hidden="true"><use href="#i-add"/></svg></th></tr><tr><td class="no">1</td><td class="rn">Exp 1</td><td>5.2</td><td>39.0</td><td>12.4</td><td></td></tr><tr><td class="no">2</td><td class="rn">Exp 2</td><td>2.3</td><td>17.8</td><td>5.9</td><td></td></tr><tr><td class="no">3</td><td class="rn">Exp 3</td><td>3.3</td><td>30.3</td><td>9.0</td><td></td></tr><tr><td class="no">4</td><td class="rn">Exp 4</td><td>3.1</td><td>22.9</td><td>10.0</td><td></td></tr><tr><td class="no">5</td><td class="rn">Exp 5</td><td>4.4</td><td>30.2</td><td>10.1</td><td></td></tr><tr><td class="no">6</td><td class="rn"></td><td></td><td></td><td></td><td></td></tr></table></div></div></div><div class="prose" style="max-width:none">Among the three groups: F(2, 8) = 54.6, p &lt; 0.0001.</div><div class="tbl tight"><table><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:120px"></colgroup><thead><tr><th class="">Comparison</th><th class="r">Difference (ng/mL)</th><th class="r">95% interval</th><th class="r">p (Dunnett’s)</th></tr></thead><tbody><tr><td class="">R1881 with Vehicle</td><td class="r">+24.4</td><td class="r">17.9 to 30.9</td><td class="r">&lt; 0.0001</td></tr><tr><td class="">R1881 + Enza with Vehicle</td><td class="r">+5.8</td><td class="r">−0.7 to 12.3</td><td class="r">0.08</td></tr></tbody></table></div></div><div class="notes"><div class="checks"><b>1 warning</b><div class="ck"><span class="warn"><svg class="ic s12" aria-hidden="true"><use href="#i-warning"/></svg></span><span>The groups do not vary alike: R1881’s values spread 7 times wider than Vehicle’s (SD 8.1 against 1.1 ng/mL), and this test assumes one spread for all. Values that differ by multiplying do this. As ratios the three spreads are alike (0.46, 0.43 and 0.40 doublings).<br><span class="btn" style="margin-top:4px">Compare Ratios</span></span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>5 experiments, every group in each: the test compares the groups inside each experiment, so a high day and a low day do not count as noise.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>2 comparisons, both with Vehicle. Dunnett’s test keeps the chance of any false alarm at 5% across the two.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>5 values in a group are too few for a test of their shape to tell anything; the dots show no value far from the rest.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>No value left out.</span></div></div><div class="look" style="margin-top:8px"><b>What to look at</b><span>the grey lines. Each joins one experiment: R1881 + Enza is above Vehicle in all five, yet p is 0.08. When every experiment agrees and the test does not, look at the warning above.</span></div></div></div></div></div>
+    <div class="gfoot"><span class="msg"><span class="warn"><svg class="ic " aria-hidden="true"><use href="#i-warning"/></svg></span><span>2 comparisons with Vehicle. 1 warning: the groups do not vary alike.</span></span><span class="btn ">Change…</span><span class="btn ">Script and Methods…</span></div></div></div>
+  </div><div class="con"><div class="chead"><span class="ctrk"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></span><span class="grow"></span><span class="kp"><span class="rdot"></span>R 4.6</span><span class="ib"><svg class="ic " aria-hidden="true"><use href="#i-pane.fold"/></svg></span></div>
+  <div class="cin"><span class="pr">&gt;</span><span class="caret"></span></div></div></div></div><div class="ovl"><div class="ocard"><div class="ohead">Save as One File</div><div class="prose">The session packed into one file to send: Sandhill opens it again with a double-click. The session’s folder stays as it is.</div><div class="frow"><span class="lbl">Name</span><span class="nf " style="width:260px">PSA ELISA</span><span class="mu">.sandhill-session</span></div><div class="frow"><span class="lbl">Where</span><span class="nf  dd" style="width:260px">Desktop<svg class="ic s12" aria-hidden="true"><use href="#i-chevron.down"/></svg></span><span class="btn ">Choose…</span></div><div class="sub">What goes in</div><div class="inrow"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span><b>The table</b><span class="mu">tables/psa-elisa.tsv, as typed</span></span></div><div class="inrow"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span><b>What we know</b><span class="mu">each answer, each test’s and each figure’s settings, the figure pages</span></span></div><div class="inrow"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span><b>The results</b><span class="mu">the comparisons and the figures, so they show without R</span></span></div><div class="inrow"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span><b>The steps and scripts</b><span class="mu">steps.R and scripts/, to run again in R</span></span></div><div class="frow" style="margin-top:4px"><span class="lbl"></span><span class="mu">1.8 MB. The same plain files as the folder (TSV, JSON, R, PDF and PNG), in a zip under its own name.</span></div><div class="fsee"><span class="ficon" style="width:64px;height:78px"><span class="fold"></span><span class="crane"><svg class="ic s16" aria-hidden="true"><use href="#i-table"/></svg></span><span class="fword">SESSION</span></span><span class="fname">PSA ELISA.sandhill-session</span></div><div class="obtns"><span class="grow"></span><span class="btn ">Cancel</span><span class="btn pri">Save</span></div></div></div></div><figcaption>Beside Save Session… and Export… in the session’s actions: the file’s name and place, what goes in, its size, and its icon in Finder.</figcaption></figure><figure class="drawing" id="of-opened"><h2>Opening such a file</h2><div class="sh win" id="of-opened-win" style="width:1512px;height:945px"><div class="tb">
+  <div class="tbbg"><i class="md" style="width:1512px"></i></div>
+  <div class="lights"><i></i><i></i><i></i></div>
+  <span class="tbtn" style="left:78px"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.left"/></svg></span>
+  <div class="tbrow" style="left:112px"><span class="cap proj"><svg class="ic " aria-hidden="true"><use href="#i-folder"/></svg><b>PSA ELISA</b></span><span class="ttab on"><svg class="ic " aria-hidden="true"><use href="#i-skill"/></svg><span>Guide</span></span><span class="ttab"><svg class="ic " aria-hidden="true"><use href="#i-table"/></svg><span>psa-elisa</span><svg class="ic s12 x" aria-hidden="true"><use href="#i-close"/></svg></span><span class="tplus"><svg class="ic l12" aria-hidden="true"><use href="#i-add"/></svg></span></div>
+  <div class="tbright"><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.bottom"/></svg></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.right"/></svg></span><span class="tgap"></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-search"/></svg></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-menu"/></svg></span></div>
+</div><div class="tbline"></div><div class="cols" style="height:906px"><div class="mid" style="width:1512px"><div class="guide">
+  <div class="ghead"><span class="facts">Explore a Table · measurements by group · 3 groups, 5 experiments · opened from a file · on This Mac</span><span class="grow"></span></div>
+  <div class="gbody"><div class="xfacts"><div class="xacts"><span class="btn ">New Table…</span><span class="btn ">Add Table…</span><span class="btn ">Save Session…</span><span class="btn ">Export…</span></div><div class="came"><span class="mu"><svg class="ic s12" aria-hidden="true"><use href="#i-folder"/></svg></span><span>Opened from <b>PSA ELISA.sandhill-session</b>, made on 10 December 2026 with Sandhill 0.1.0. This is a copy in Sandhill’s own storage: Save Session… keeps it where you choose. The file is left as it is.</span></div><div class="xh">Tables</div><div class="xpills"><span class="pill on">psa-elisa</span></div><div class="xh">What we know</div><div class="facts2"><div class="fact"><span class="lb">Table</span><span class="vl"><span>Measurements by group</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Groups</span><span class="vl"><span>Vehicle, R1881, R1881 + Enza</span><small>found in the table: the columns</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">One row is</span><span class="vl"><span>One experiment, in every group</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Compare with</span><span class="vl"><span>Vehicle</span><small>found in the table: the first column</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Values</span><span class="vl"><span>PSA in the medium, ng/mL</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div></div></div><div class="gmain"><div class="gscroll"><div class="gin"><div class="step"><div class="main"><div class="gtitle">Compare groups</div><div class="prose line1">Each group with Vehicle, inside each experiment. One row is one experiment, so a group is 5 values.</div><span class="line1 sent">R1881 is 24.4 ng/mL above Vehicle (95% interval 17.9 to 30.9, p &lt; 0.0001). With enzalutamide added it is 5.8 above (−0.7 to 12.3, p = 0.08): by this test it cannot be told from Vehicle.</span><div class="frow"><span class="lbl" style="width:auto">Test</span><b>ANOVA with the experiment as a block, then Dunnett’s test</b><span class="mu">on the values as measured</span><span class="btn ">Change…</span></div><div class="split" style="gap:12px"><div class="cell" style="width:392px"><div class="fr"><svg class="fig" viewBox="0 0 480 360" preserveAspectRatio="xMidYMid meet" role="img"><rect width="480" height="360" fill="#fff"/><rect x="70" y="62" width="394" height="236" fill="none" stroke="#000" stroke-width=".8"/><line x1="66" x2="70" y1="298.0" y2="298.0" stroke="#000" stroke-width=".8"/><text x="63" y="302.0" font-size="11" fill="#000" text-anchor="end">0</text><line x1="66" x2="70" y1="245.6" y2="245.6" stroke="#000" stroke-width=".8"/><text x="63" y="249.6" font-size="11" fill="#000" text-anchor="end">10</text><line x1="66" x2="70" y1="193.1" y2="193.1" stroke="#000" stroke-width=".8"/><text x="63" y="197.1" font-size="11" fill="#000" text-anchor="end">20</text><line x1="66" x2="70" y1="140.7" y2="140.7" stroke="#000" stroke-width=".8"/><text x="63" y="144.7" font-size="11" fill="#000" text-anchor="end">30</text><line x1="66" x2="70" y1="88.2" y2="88.2" stroke="#000" stroke-width=".8"/><text x="63" y="92.2" font-size="11" fill="#000" text-anchor="end">40</text><text font-size="12" fill="#000" text-anchor="middle" transform="translate(24,180.0) rotate(-90)">PSA in the medium (ng/mL)</text><polyline points="123.7,270.7 255.0,93.5 386.3,233.0" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="129.7,285.9 261.0,204.6 392.3,267.1" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="135.7,280.7 267.0,139.1 398.3,250.8" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="141.7,281.7 273.0,177.9 404.3,245.6" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="147.7,274.9 279.0,139.6 410.3,245.0" fill="none" stroke="#9a9a9a" stroke-width=".7"/><line x1="135.7" x2="135.7" y1="286.2" y2="271.4" stroke="#000" stroke-width="1"/><line x1="119.7" x2="151.7" y1="278.8" y2="278.8" stroke="#000" stroke-width="1.6"/><circle cx="123.7" cy="270.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="129.7" cy="285.9" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="135.7" cy="280.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="141.7" cy="281.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="147.7" cy="274.9" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><text x="135.7" y="314" font-size="11" fill="#000" text-anchor="middle">Vehicle</text><line x1="267.0" x2="267.0" y1="203.6" y2="98.3" stroke="#000" stroke-width="1"/><line x1="251.0" x2="283.0" y1="150.9" y2="150.9" stroke="#000" stroke-width="1.6"/><circle cx="255.0" cy="93.5" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="261.0" cy="204.6" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="267.0" cy="139.1" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="273.0" cy="177.9" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="279.0" cy="139.6" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><text x="267.0" y="314" font-size="11" fill="#000" text-anchor="middle">R1881</text><line x1="398.3" x2="398.3" y1="263.6" y2="232.9" stroke="#000" stroke-width="1"/><line x1="382.3" x2="414.3" y1="248.3" y2="248.3" stroke="#000" stroke-width="1.6"/><circle cx="386.3" cy="233.0" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="392.3" cy="267.1" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="398.3" cy="250.8" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="404.3" cy="245.6" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="410.3" cy="245.0" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><text x="398.3" y="314" font-size="11" fill="#000" text-anchor="middle">R1881 + Enza</text><path d="M135.7,55V50H267.0V55" fill="none" stroke="#000" stroke-width=".8"/><text x="201.3" y="47" font-size="10.5" fill="#000" text-anchor="middle">p &lt; 0.0001</text><path d="M135.7,33V28H398.3V33" fill="none" stroke="#000" stroke-width=".8"/><text x="267.0" y="25" font-size="10.5" fill="#000" text-anchor="middle">p = 0.08</text><text x="267.0" y="346" font-size="10" fill="#000" text-anchor="middle">Dots: 5 experiments, joined. Line: the mean. Bar: its 95% interval.</text></svg></div><div class="cname"><span>PSA by group</span><span class="btn ">Options…</span></div></div><div style="display:flex;flex-direction:column;gap:6px;padding-top:4px"><div class="gridbox" style="width:413px"><div class="gridbar"><span class="nm">psa-elisa</span><span class="mu">typed in Sandhill</span><span class="grow"></span><span class="btn ">Paste</span><span class="btn ">Import…</span></div><table class="gr" style="width:412px"><colgroup><col style="width:30px"><col style="width:64px"><col style="width:78px"><col style="width:78px"><col style="width:118px"><col style="width:44px"></colgroup><tr><th class="no"></th><th class="l"></th><th><i class="dot" style="background:#E64B35"></i>Vehicle</th><th><i class="dot" style="background:#4DBBD5"></i>R1881</th><th><i class="dot" style="background:#00A087"></i>R1881 + Enza</th><th class="new"><svg class="ic s12" aria-hidden="true"><use href="#i-add"/></svg></th></tr><tr><td class="no">1</td><td class="rn">Exp 1</td><td>5.2</td><td>39.0</td><td>12.4</td><td></td></tr><tr><td class="no">2</td><td class="rn">Exp 2</td><td>2.3</td><td>17.8</td><td>5.9</td><td></td></tr><tr><td class="no">3</td><td class="rn">Exp 3</td><td>3.3</td><td>30.3</td><td>9.0</td><td></td></tr><tr><td class="no">4</td><td class="rn">Exp 4</td><td>3.1</td><td>22.9</td><td>10.0</td><td></td></tr><tr><td class="no">5</td><td class="rn">Exp 5</td><td>4.4</td><td>30.2</td><td>10.1</td><td></td></tr><tr><td class="no">6</td><td class="rn"></td><td></td><td></td><td></td><td></td></tr></table></div></div></div><div class="prose" style="max-width:none">Among the three groups: F(2, 8) = 54.6, p &lt; 0.0001.</div><div class="tbl tight"><table><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:120px"></colgroup><thead><tr><th class="">Comparison</th><th class="r">Difference (ng/mL)</th><th class="r">95% interval</th><th class="r">p (Dunnett’s)</th></tr></thead><tbody><tr><td class="">R1881 with Vehicle</td><td class="r">+24.4</td><td class="r">17.9 to 30.9</td><td class="r">&lt; 0.0001</td></tr><tr><td class="">R1881 + Enza with Vehicle</td><td class="r">+5.8</td><td class="r">−0.7 to 12.3</td><td class="r">0.08</td></tr></tbody></table></div></div><div class="notes"><div class="checks"><b>1 warning</b><div class="ck"><span class="warn"><svg class="ic s12" aria-hidden="true"><use href="#i-warning"/></svg></span><span>The groups do not vary alike: R1881’s values spread 7 times wider than Vehicle’s (SD 8.1 against 1.1 ng/mL), and this test assumes one spread for all. Values that differ by multiplying do this. As ratios the three spreads are alike (0.46, 0.43 and 0.40 doublings).<br><span class="btn" style="margin-top:4px">Compare Ratios</span></span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>5 experiments, every group in each: the test compares the groups inside each experiment, so a high day and a low day do not count as noise.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>2 comparisons, both with Vehicle. Dunnett’s test keeps the chance of any false alarm at 5% across the two.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>5 values in a group are too few for a test of their shape to tell anything; the dots show no value far from the rest.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>No value left out.</span></div></div><div class="look" style="margin-top:8px"><b>What to look at</b><span>the grey lines. Each joins one experiment: R1881 + Enza is above Vehicle in all five, yet p is 0.08. When every experiment agrees and the test does not, look at the warning above.</span></div></div></div></div></div>
+    <div class="gfoot"><span class="msg"><span class="warn"><svg class="ic " aria-hidden="true"><use href="#i-warning"/></svg></span><span>2 comparisons with Vehicle. 1 warning: the groups do not vary alike.</span></span><span class="btn ">Change…</span><span class="btn ">Script and Methods…</span></div></div></div>
+  </div><div class="con"><div class="chead"><span class="ctrk"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></span><span class="grow"></span><span class="kp"><span class="rdot"></span>R 4.6</span><span class="ib"><svg class="ic " aria-hidden="true"><use href="#i-pane.fold"/></svg></span></div>
+  <div class="cin"><span class="pr">&gt;</span><span class="caret"></span></div></div></div></div></div><figcaption>A double-click in Finder (or a drop on Sandhill, or Choose a File…): a copy unpacked into Sandhill’s own storage and opened as the session it was, its results showing without R; a line says where it came from.</figcaption></figure><figure class="drawing" id="of-again"><h2>The same file opened again</h2><div class="sh win" id="of-again-win" style="width:1512px;height:945px"><div class="tb">
+  <div class="tbbg"><i class="md" style="width:1512px"></i></div>
+  <div class="lights"><i></i><i></i><i></i></div>
+  <span class="tbtn" style="left:78px"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.left"/></svg></span>
+  <div class="tbrow" style="left:112px"><span class="cap proj"><svg class="ic " aria-hidden="true"><use href="#i-folder"/></svg><b>PSA ELISA</b></span><span class="ttab on"><svg class="ic " aria-hidden="true"><use href="#i-skill"/></svg><span>Guide</span></span><span class="ttab"><svg class="ic " aria-hidden="true"><use href="#i-table"/></svg><span>psa-elisa</span><svg class="ic s12 x" aria-hidden="true"><use href="#i-close"/></svg></span><span class="tplus"><svg class="ic l12" aria-hidden="true"><use href="#i-add"/></svg></span></div>
+  <div class="tbright"><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.bottom"/></svg></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.right"/></svg></span><span class="tgap"></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-search"/></svg></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-menu"/></svg></span></div>
+</div><div class="tbline"></div><div class="cols" style="height:906px"><div class="mid" style="width:1512px"><div class="guide">
+  <div class="ghead"><span class="facts">Explore a Table · measurements by group · 3 groups, 5 experiments · opened from a file · on This Mac</span><span class="grow"></span></div>
+  <div class="gbody"><div class="xfacts"><div class="xacts"><span class="btn ">New Table…</span><span class="btn ">Add Table…</span><span class="btn ">Save Session…</span><span class="btn ">Export…</span></div><div class="xh">Tables</div><div class="xpills"><span class="pill on">psa-elisa</span></div><div class="xh">What we know</div><div class="facts2"><div class="fact"><span class="lb">Table</span><span class="vl"><span>Measurements by group</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Groups</span><span class="vl"><span>Vehicle, R1881, R1881 + Enza</span><small>found in the table: the columns</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">One row is</span><span class="vl"><span>One experiment, in every group</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Compare with</span><span class="vl"><span>Vehicle</span><small>found in the table: the first column</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Values</span><span class="vl"><span>PSA in the medium, ng/mL</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div></div></div><div class="gmain"><div class="gscroll"><div class="gin"><div class="step"><div class="main"><div class="gtitle">Compare groups</div><div class="prose line1">Each group with Vehicle, inside each experiment. One row is one experiment, so a group is 5 values.</div><span class="line1 sent">R1881 is 24.4 ng/mL above Vehicle (95% interval 17.9 to 30.9, p &lt; 0.0001). With enzalutamide added it is 5.8 above (−0.7 to 12.3, p = 0.08): by this test it cannot be told from Vehicle.</span><div class="frow"><span class="lbl" style="width:auto">Test</span><b>ANOVA with the experiment as a block, then Dunnett’s test</b><span class="mu">on the values as measured</span><span class="btn ">Change…</span></div><div class="split" style="gap:12px"><div class="cell" style="width:392px"><div class="fr"><svg class="fig" viewBox="0 0 480 360" preserveAspectRatio="xMidYMid meet" role="img"><rect width="480" height="360" fill="#fff"/><rect x="70" y="62" width="394" height="236" fill="none" stroke="#000" stroke-width=".8"/><line x1="66" x2="70" y1="298.0" y2="298.0" stroke="#000" stroke-width=".8"/><text x="63" y="302.0" font-size="11" fill="#000" text-anchor="end">0</text><line x1="66" x2="70" y1="245.6" y2="245.6" stroke="#000" stroke-width=".8"/><text x="63" y="249.6" font-size="11" fill="#000" text-anchor="end">10</text><line x1="66" x2="70" y1="193.1" y2="193.1" stroke="#000" stroke-width=".8"/><text x="63" y="197.1" font-size="11" fill="#000" text-anchor="end">20</text><line x1="66" x2="70" y1="140.7" y2="140.7" stroke="#000" stroke-width=".8"/><text x="63" y="144.7" font-size="11" fill="#000" text-anchor="end">30</text><line x1="66" x2="70" y1="88.2" y2="88.2" stroke="#000" stroke-width=".8"/><text x="63" y="92.2" font-size="11" fill="#000" text-anchor="end">40</text><text font-size="12" fill="#000" text-anchor="middle" transform="translate(24,180.0) rotate(-90)">PSA in the medium (ng/mL)</text><polyline points="123.7,270.7 255.0,93.5 386.3,233.0" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="129.7,285.9 261.0,204.6 392.3,267.1" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="135.7,280.7 267.0,139.1 398.3,250.8" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="141.7,281.7 273.0,177.9 404.3,245.6" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="147.7,274.9 279.0,139.6 410.3,245.0" fill="none" stroke="#9a9a9a" stroke-width=".7"/><line x1="135.7" x2="135.7" y1="286.2" y2="271.4" stroke="#000" stroke-width="1"/><line x1="119.7" x2="151.7" y1="278.8" y2="278.8" stroke="#000" stroke-width="1.6"/><circle cx="123.7" cy="270.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="129.7" cy="285.9" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="135.7" cy="280.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="141.7" cy="281.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="147.7" cy="274.9" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><text x="135.7" y="314" font-size="11" fill="#000" text-anchor="middle">Vehicle</text><line x1="267.0" x2="267.0" y1="203.6" y2="98.3" stroke="#000" stroke-width="1"/><line x1="251.0" x2="283.0" y1="150.9" y2="150.9" stroke="#000" stroke-width="1.6"/><circle cx="255.0" cy="93.5" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="261.0" cy="204.6" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="267.0" cy="139.1" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="273.0" cy="177.9" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="279.0" cy="139.6" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><text x="267.0" y="314" font-size="11" fill="#000" text-anchor="middle">R1881</text><line x1="398.3" x2="398.3" y1="263.6" y2="232.9" stroke="#000" stroke-width="1"/><line x1="382.3" x2="414.3" y1="248.3" y2="248.3" stroke="#000" stroke-width="1.6"/><circle cx="386.3" cy="233.0" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="392.3" cy="267.1" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="398.3" cy="250.8" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="404.3" cy="245.6" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="410.3" cy="245.0" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><text x="398.3" y="314" font-size="11" fill="#000" text-anchor="middle">R1881 + Enza</text><path d="M135.7,55V50H267.0V55" fill="none" stroke="#000" stroke-width=".8"/><text x="201.3" y="47" font-size="10.5" fill="#000" text-anchor="middle">p &lt; 0.0001</text><path d="M135.7,33V28H398.3V33" fill="none" stroke="#000" stroke-width=".8"/><text x="267.0" y="25" font-size="10.5" fill="#000" text-anchor="middle">p = 0.08</text><text x="267.0" y="346" font-size="10" fill="#000" text-anchor="middle">Dots: 5 experiments, joined. Line: the mean. Bar: its 95% interval.</text></svg></div><div class="cname"><span>PSA by group</span><span class="btn ">Options…</span></div></div><div style="display:flex;flex-direction:column;gap:6px;padding-top:4px"><div class="gridbox" style="width:413px"><div class="gridbar"><span class="nm">psa-elisa</span><span class="mu">typed in Sandhill</span><span class="grow"></span><span class="btn ">Paste</span><span class="btn ">Import…</span></div><table class="gr" style="width:412px"><colgroup><col style="width:30px"><col style="width:64px"><col style="width:78px"><col style="width:78px"><col style="width:118px"><col style="width:44px"></colgroup><tr><th class="no"></th><th class="l"></th><th><i class="dot" style="background:#E64B35"></i>Vehicle</th><th><i class="dot" style="background:#4DBBD5"></i>R1881</th><th><i class="dot" style="background:#00A087"></i>R1881 + Enza</th><th class="new"><svg class="ic s12" aria-hidden="true"><use href="#i-add"/></svg></th></tr><tr><td class="no">1</td><td class="rn">Exp 1</td><td>5.2</td><td>39.0</td><td>12.4</td><td></td></tr><tr><td class="no">2</td><td class="rn">Exp 2</td><td>2.3</td><td>17.8</td><td>5.9</td><td></td></tr><tr><td class="no">3</td><td class="rn">Exp 3</td><td>3.3</td><td>30.3</td><td>9.0</td><td></td></tr><tr><td class="no">4</td><td class="rn">Exp 4</td><td>3.1</td><td>22.9</td><td>10.0</td><td></td></tr><tr><td class="no">5</td><td class="rn">Exp 5</td><td>4.4</td><td>30.2</td><td>10.1</td><td></td></tr><tr><td class="no">6</td><td class="rn"></td><td></td><td></td><td></td><td></td></tr></table></div></div></div><div class="prose" style="max-width:none">Among the three groups: F(2, 8) = 54.6, p &lt; 0.0001.</div><div class="tbl tight"><table><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:120px"></colgroup><thead><tr><th class="">Comparison</th><th class="r">Difference (ng/mL)</th><th class="r">95% interval</th><th class="r">p (Dunnett’s)</th></tr></thead><tbody><tr><td class="">R1881 with Vehicle</td><td class="r">+24.4</td><td class="r">17.9 to 30.9</td><td class="r">&lt; 0.0001</td></tr><tr><td class="">R1881 + Enza with Vehicle</td><td class="r">+5.8</td><td class="r">−0.7 to 12.3</td><td class="r">0.08</td></tr></tbody></table></div></div><div class="notes"><div class="checks"><b>1 warning</b><div class="ck"><span class="warn"><svg class="ic s12" aria-hidden="true"><use href="#i-warning"/></svg></span><span>The groups do not vary alike: R1881’s values spread 7 times wider than Vehicle’s (SD 8.1 against 1.1 ng/mL), and this test assumes one spread for all. Values that differ by multiplying do this. As ratios the three spreads are alike (0.46, 0.43 and 0.40 doublings).<br><span class="btn" style="margin-top:4px">Compare Ratios</span></span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>5 experiments, every group in each: the test compares the groups inside each experiment, so a high day and a low day do not count as noise.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>2 comparisons, both with Vehicle. Dunnett’s test keeps the chance of any false alarm at 5% across the two.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>5 values in a group are too few for a test of their shape to tell anything; the dots show no value far from the rest.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>No value left out.</span></div></div><div class="look" style="margin-top:8px"><b>What to look at</b><span>the grey lines. Each joins one experiment: R1881 + Enza is above Vehicle in all five, yet p is 0.08. When every experiment agrees and the test does not, look at the warning above.</span></div></div></div></div></div>
+    <div class="gfoot"><span class="msg"><span class="warn"><svg class="ic " aria-hidden="true"><use href="#i-warning"/></svg></span><span>2 comparisons with Vehicle. 1 warning: the groups do not vary alike.</span></span><span class="btn ">Change…</span><span class="btn ">Script and Methods…</span></div></div></div>
+  </div><div class="con"><div class="chead"><span class="ctrk"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></span><span class="grow"></span><span class="kp"><span class="rdot"></span>R 4.6</span><span class="ib"><svg class="ic " aria-hidden="true"><use href="#i-pane.fold"/></svg></span></div>
+  <div class="cin"><span class="pr">&gt;</span><span class="caret"></span></div></div></div></div><div class="ovl"><div class="ocard"><div class="ohead">PSA ELISA is open already</div><div class="fsee"><span class="ficon" style="width:48px;height:59px"><span class="fold"></span><span class="crane"><svg class="ic s16" aria-hidden="true"><use href="#i-table"/></svg></span><span class="fword">SESSION</span></span><span class="fname">PSA ELISA.sandhill-session</span></div><div class="prose">You opened this file on 10 December, and its copy has changed since: a table was retyped and compared again.</div><div class="opt on"><i class="rad on"></i><span class="t"><b>Go to the Copy</b><span>Your copy, with its changes. The file is not read again.</span></span></div><div class="opt"><i class="rad"></i><span class="t"><b>Open the File Again</b><span>A fresh copy of the file as it was sent, beside the one you changed; it is named PSA ELISA 2.</span></span></div><div class="obtns"><span class="grow"></span><span class="btn ">Cancel</span><span class="btn pri">Go to the Copy</span></div></div></div></div><figcaption>Back to the copy opened before; when that copy changed since, Sandhill asks: the changed copy, or the file afresh beside it.</figcaption></figure><figure class="drawing" id="of-newer"><h2>A file from a newer Sandhill</h2><div class="sh win" id="of-newer-win" style="width:1512px;height:945px"><div class="tb">
+  <div class="tbbg"><i class="md" style="width:1512px"></i></div>
+  <div class="lights"><i></i><i></i><i></i></div>
+  <span class="tbtn" style="left:78px"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.left"/></svg></span>
+  <div class="tbrow" style="left:112px"><span class="cap proj"><svg class="ic " aria-hidden="true"><use href="#i-folder"/></svg><b>PSA ELISA</b></span><span class="ttab on"><svg class="ic " aria-hidden="true"><use href="#i-skill"/></svg><span>Guide</span></span><span class="ttab"><svg class="ic " aria-hidden="true"><use href="#i-table"/></svg><span>psa-elisa</span><svg class="ic s12 x" aria-hidden="true"><use href="#i-close"/></svg></span><span class="tplus"><svg class="ic l12" aria-hidden="true"><use href="#i-add"/></svg></span></div>
+  <div class="tbright"><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.bottom"/></svg></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-layout.right"/></svg></span><span class="tgap"></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-search"/></svg></span><span class="tbtn2"><svg class="ic l16" aria-hidden="true"><use href="#i-menu"/></svg></span></div>
+</div><div class="tbline"></div><div class="cols" style="height:906px"><div class="mid" style="width:1512px"><div class="guide">
+  <div class="ghead"><span class="facts">Explore a Table · measurements by group · 3 groups, 5 experiments · opened from a file · on This Mac</span><span class="grow"></span></div>
+  <div class="gbody"><div class="xfacts"><div class="xacts"><span class="btn ">New Table…</span><span class="btn ">Add Table…</span><span class="btn ">Save Session…</span><span class="btn ">Export…</span></div><div class="came warnline"><span class="warn"><svg class="ic s12" aria-hidden="true"><use href="#i-warning"/></svg></span><span>Opened from <b>PSA ELISA.sandhill-session</b>, made with Sandhill 0.3.0, newer than this one (0.1.0). The tables, the answers and the results opened; one setting of Figure 1 this Sandhill does not know was left out, so the page is drawn without it. A newer Sandhill opens it all.</span></div><div class="xh">Tables</div><div class="xpills"><span class="pill on">psa-elisa</span></div><div class="xh">What we know</div><div class="facts2"><div class="fact"><span class="lb">Table</span><span class="vl"><span>Measurements by group</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Groups</span><span class="vl"><span>Vehicle, R1881, R1881 + Enza</span><small>found in the table: the columns</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">One row is</span><span class="vl"><span>One experiment, in every group</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Compare with</span><span class="vl"><span>Vehicle</span><small>found in the table: the first column</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div><div class="fact"><span class="lb">Values</span><span class="vl"><span>PSA in the medium, ng/mL</span><small>you said</small></span><svg class="ic s12" aria-hidden="true"><use href="#i-chevron.right"/></svg></div></div></div><div class="gmain"><div class="gscroll"><div class="gin"><div class="step"><div class="main"><div class="gtitle">Compare groups</div><div class="prose line1">Each group with Vehicle, inside each experiment. One row is one experiment, so a group is 5 values.</div><span class="line1 sent">R1881 is 24.4 ng/mL above Vehicle (95% interval 17.9 to 30.9, p &lt; 0.0001). With enzalutamide added it is 5.8 above (−0.7 to 12.3, p = 0.08): by this test it cannot be told from Vehicle.</span><div class="frow"><span class="lbl" style="width:auto">Test</span><b>ANOVA with the experiment as a block, then Dunnett’s test</b><span class="mu">on the values as measured</span><span class="btn ">Change…</span></div><div class="split" style="gap:12px"><div class="cell" style="width:392px"><div class="fr"><svg class="fig" viewBox="0 0 480 360" preserveAspectRatio="xMidYMid meet" role="img"><rect width="480" height="360" fill="#fff"/><rect x="70" y="62" width="394" height="236" fill="none" stroke="#000" stroke-width=".8"/><line x1="66" x2="70" y1="298.0" y2="298.0" stroke="#000" stroke-width=".8"/><text x="63" y="302.0" font-size="11" fill="#000" text-anchor="end">0</text><line x1="66" x2="70" y1="245.6" y2="245.6" stroke="#000" stroke-width=".8"/><text x="63" y="249.6" font-size="11" fill="#000" text-anchor="end">10</text><line x1="66" x2="70" y1="193.1" y2="193.1" stroke="#000" stroke-width=".8"/><text x="63" y="197.1" font-size="11" fill="#000" text-anchor="end">20</text><line x1="66" x2="70" y1="140.7" y2="140.7" stroke="#000" stroke-width=".8"/><text x="63" y="144.7" font-size="11" fill="#000" text-anchor="end">30</text><line x1="66" x2="70" y1="88.2" y2="88.2" stroke="#000" stroke-width=".8"/><text x="63" y="92.2" font-size="11" fill="#000" text-anchor="end">40</text><text font-size="12" fill="#000" text-anchor="middle" transform="translate(24,180.0) rotate(-90)">PSA in the medium (ng/mL)</text><polyline points="123.7,270.7 255.0,93.5 386.3,233.0" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="129.7,285.9 261.0,204.6 392.3,267.1" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="135.7,280.7 267.0,139.1 398.3,250.8" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="141.7,281.7 273.0,177.9 404.3,245.6" fill="none" stroke="#9a9a9a" stroke-width=".7"/><polyline points="147.7,274.9 279.0,139.6 410.3,245.0" fill="none" stroke="#9a9a9a" stroke-width=".7"/><line x1="135.7" x2="135.7" y1="286.2" y2="271.4" stroke="#000" stroke-width="1"/><line x1="119.7" x2="151.7" y1="278.8" y2="278.8" stroke="#000" stroke-width="1.6"/><circle cx="123.7" cy="270.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="129.7" cy="285.9" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="135.7" cy="280.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="141.7" cy="281.7" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><circle cx="147.7" cy="274.9" r="3.6" fill="#E64B35" stroke="#000" stroke-width=".7"/><text x="135.7" y="314" font-size="11" fill="#000" text-anchor="middle">Vehicle</text><line x1="267.0" x2="267.0" y1="203.6" y2="98.3" stroke="#000" stroke-width="1"/><line x1="251.0" x2="283.0" y1="150.9" y2="150.9" stroke="#000" stroke-width="1.6"/><circle cx="255.0" cy="93.5" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="261.0" cy="204.6" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="267.0" cy="139.1" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="273.0" cy="177.9" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><circle cx="279.0" cy="139.6" r="3.6" fill="#4DBBD5" stroke="#000" stroke-width=".7"/><text x="267.0" y="314" font-size="11" fill="#000" text-anchor="middle">R1881</text><line x1="398.3" x2="398.3" y1="263.6" y2="232.9" stroke="#000" stroke-width="1"/><line x1="382.3" x2="414.3" y1="248.3" y2="248.3" stroke="#000" stroke-width="1.6"/><circle cx="386.3" cy="233.0" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="392.3" cy="267.1" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="398.3" cy="250.8" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="404.3" cy="245.6" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><circle cx="410.3" cy="245.0" r="3.6" fill="#00A087" stroke="#000" stroke-width=".7"/><text x="398.3" y="314" font-size="11" fill="#000" text-anchor="middle">R1881 + Enza</text><path d="M135.7,55V50H267.0V55" fill="none" stroke="#000" stroke-width=".8"/><text x="201.3" y="47" font-size="10.5" fill="#000" text-anchor="middle">p &lt; 0.0001</text><path d="M135.7,33V28H398.3V33" fill="none" stroke="#000" stroke-width=".8"/><text x="267.0" y="25" font-size="10.5" fill="#000" text-anchor="middle">p = 0.08</text><text x="267.0" y="346" font-size="10" fill="#000" text-anchor="middle">Dots: 5 experiments, joined. Line: the mean. Bar: its 95% interval.</text></svg></div><div class="cname"><span>PSA by group</span><span class="btn ">Options…</span></div></div><div style="display:flex;flex-direction:column;gap:6px;padding-top:4px"><div class="gridbox" style="width:413px"><div class="gridbar"><span class="nm">psa-elisa</span><span class="mu">typed in Sandhill</span><span class="grow"></span><span class="btn ">Paste</span><span class="btn ">Import…</span></div><table class="gr" style="width:412px"><colgroup><col style="width:30px"><col style="width:64px"><col style="width:78px"><col style="width:78px"><col style="width:118px"><col style="width:44px"></colgroup><tr><th class="no"></th><th class="l"></th><th><i class="dot" style="background:#E64B35"></i>Vehicle</th><th><i class="dot" style="background:#4DBBD5"></i>R1881</th><th><i class="dot" style="background:#00A087"></i>R1881 + Enza</th><th class="new"><svg class="ic s12" aria-hidden="true"><use href="#i-add"/></svg></th></tr><tr><td class="no">1</td><td class="rn">Exp 1</td><td>5.2</td><td>39.0</td><td>12.4</td><td></td></tr><tr><td class="no">2</td><td class="rn">Exp 2</td><td>2.3</td><td>17.8</td><td>5.9</td><td></td></tr><tr><td class="no">3</td><td class="rn">Exp 3</td><td>3.3</td><td>30.3</td><td>9.0</td><td></td></tr><tr><td class="no">4</td><td class="rn">Exp 4</td><td>3.1</td><td>22.9</td><td>10.0</td><td></td></tr><tr><td class="no">5</td><td class="rn">Exp 5</td><td>4.4</td><td>30.2</td><td>10.1</td><td></td></tr><tr><td class="no">6</td><td class="rn"></td><td></td><td></td><td></td><td></td></tr></table></div></div></div><div class="prose" style="max-width:none">Among the three groups: F(2, 8) = 54.6, p &lt; 0.0001.</div><div class="tbl tight"><table><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:120px"></colgroup><thead><tr><th class="">Comparison</th><th class="r">Difference (ng/mL)</th><th class="r">95% interval</th><th class="r">p (Dunnett’s)</th></tr></thead><tbody><tr><td class="">R1881 with Vehicle</td><td class="r">+24.4</td><td class="r">17.9 to 30.9</td><td class="r">&lt; 0.0001</td></tr><tr><td class="">R1881 + Enza with Vehicle</td><td class="r">+5.8</td><td class="r">−0.7 to 12.3</td><td class="r">0.08</td></tr></tbody></table></div></div><div class="notes"><div class="checks"><b>1 warning</b><div class="ck"><span class="warn"><svg class="ic s12" aria-hidden="true"><use href="#i-warning"/></svg></span><span>The groups do not vary alike: R1881’s values spread 7 times wider than Vehicle’s (SD 8.1 against 1.1 ng/mL), and this test assumes one spread for all. Values that differ by multiplying do this. As ratios the three spreads are alike (0.46, 0.43 and 0.40 doublings).<br><span class="btn" style="margin-top:4px">Compare Ratios</span></span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>5 experiments, every group in each: the test compares the groups inside each experiment, so a high day and a low day do not count as noise.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>2 comparisons, both with Vehicle. Dunnett’s test keeps the chance of any false alarm at 5% across the two.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>5 values in a group are too few for a test of their shape to tell anything; the dots show no value far from the rest.</span></div><div class="ck"><span class="ok"><svg class="ic s12" aria-hidden="true"><use href="#i-step.done"/></svg></span><span>No value left out.</span></div></div><div class="look" style="margin-top:8px"><b>What to look at</b><span>the grey lines. Each joins one experiment: R1881 + Enza is above Vehicle in all five, yet p is 0.08. When every experiment agrees and the test does not, look at the warning above.</span></div></div></div></div></div>
+    <div class="gfoot"><span class="msg"><span class="warn"><svg class="ic " aria-hidden="true"><use href="#i-warning"/></svg></span><span>2 comparisons with Vehicle. 1 warning: the groups do not vary alike.</span></span><span class="btn ">Change…</span><span class="btn ">Script and Methods…</span></div></div></div>
+  </div><div class="con"><div class="chead"><span class="ctrk"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></span><span class="grow"></span><span class="kp"><span class="rdot"></span>R 4.6</span><span class="ib"><svg class="ic " aria-hidden="true"><use href="#i-pane.fold"/></svg></span></div>
+  <div class="cin"><span class="pr">&gt;</span><span class="caret"></span></div></div></div></div></div><figcaption>What this Sandhill reads opens; a line says what was left out and that a newer Sandhill reads it all.</figcaption></figure>
+<script>
+(function () {
+  var m = /^#(.+)-(light|dark)$/.exec(location.hash);
+  var theme = m ? m[2] : (/light/.test(location.hash) ? 'light' : 'dark');
+  if (theme === 'light') document.documentElement.setAttribute('data-gx-theme', 'light');
+  if (m) {
+    document.body.classList.add('solo');
+    document.querySelectorAll('figure.drawing').forEach(function (f) { if (f.id !== m[1]) f.remove(); });
+    var f = document.querySelector('figure.drawing');
+    if (f) {
+      f.style.width = 'max-content';
+      document.body.setAttribute('data-size', Math.ceil(f.getBoundingClientRect().width) + 'x' + Math.ceil(f.getBoundingClientRect().height));
+    }
+  }
+})();
+</script>
+</body>
+</html>

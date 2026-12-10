@@ -2999,3 +2999,119 @@ app, each part a commit of its own.
   compared: each SuperPlot is a measure of its own.
 - **X read as "a time"** for doses 0, 0.1, 1 and 10 (phase 3's guess, a
   0 among them); the turned groups are not affected.
+
+## One file to send: an Explore session packed (2026-12-10)
+
+Juanjose answered Q1217 "保持文件夹，加单文件打包" (keep the folder, add
+packing into one file). An Explore session stays a folder as it is
+today (section 1, "What a project keeps"); it gains **Save as One
+File…**, which packs that folder into a single file to send to someone.
+Sandhill opens such a file again by a double-click in Finder or a drop
+on its window. Inside are the same plain files as the folder (the
+tables as TSV, `.sandhill/quick.json`, `steps.R`, the scripts and the
+results): a zip under its own name, not a new data format. Prism's
+`.pzfx` stays unread (Q1075).
+
+**What is new.**
+
+- **Save as One File…** in the session's actions, beside Save Session…
+  and Export…: a card asks the file's name and where it goes, says what
+  goes in and its size, and writes the file there.
+- **Opening one:** a double-click on the file in Finder, a drop on any
+  Sandhill window, or Choose a File… on Explore a Table. Sandhill
+  unpacks a copy, opens it as a session (its tables, What we know, its
+  results and figure pages as they were), and says where it came from;
+  the file itself is never changed. Save Session… keeps the copy where
+  the person chooses, as for any new session.
+- **Opening it again:** the same file opened twice goes back to the copy
+  opened before, unless that copy was changed; Recent lists it under its
+  file's name.
+- **A file from a newer Sandhill:** what this Sandhill can read opens,
+  and a line says what was left out and that a newer Sandhill reads it
+  all.
+
+**What it touches beyond Explore.** A file type of Sandhill's own needs
+the Mac app bundle to declare it, so that Finder opens it with Sandhill
+and shows its icon: `CFBundleDocumentTypes` and
+`UTExportedTypeDeclarations` in the bundle's `Info.plist`, which is
+written in two places, `app/bundle-mac.sh` and
+`.github/workflows/mac-app.yml` (they change together, as the version
+does), and an icon for the file made with the app's own icons
+(`app/assets/icon/make.mjs`). The app already receives the links the Mac
+opens it with (`application:openURLs:` in the patched
+`nsh-platform-macos`); a file's link would reach Explore a Table there.
+The Ubuntu app is on hold, so only the Mac is drawn.
+
+The drawings are in `ui/stats-graphs/`, made by `one_file.py`
+(`one-file-drawings.html`, `of-*-light.png` and `-dark.png`), and asked
+in Chinese on [`one-file-page.html`](ui/stats-graphs/one-file-page.html).
+
+The drawings:
+- **`of-save`: Save as One File….** The card over the session: the
+  file's name (`PSA ELISA.sandhill-session`) and where it goes, what
+  goes in (the table, What we know, the results, the steps and
+  scripts), its size, and its icon as Finder shows it.
+- **`of-opened`: opening such a file.** The session as it was sent, its
+  results showing without R, and a line in its column: opened from the
+  file, made on which day with which Sandhill, a copy in Sandhill's own
+  storage that Save Session… keeps, the file left as it is.
+- **`of-again`: the same file opened again.** Back to the copy opened
+  before; when that copy changed since, a card asks: Go to the Copy, or
+  Open the File Again (a fresh copy beside it, PSA ELISA 2).
+- **`of-newer`: a file from a newer Sandhill.** What this Sandhill reads
+  opens; a warning line says what was left out and that a newer
+  Sandhill opens it all.
+
+### Questions for Juanjose (one file)
+
+Each has a recommended choice, first.
+
+**Q1220. The file's name ending and its icon?**
+
+- **A (recommended): `.sandhill-session`,** a white page with Sandhill's
+  mark and the word SESSION. Why: plainly a Sandhill session; a
+  double-click opens it in Sandhill.
+- B: `.sandhill`. Shorter; a project already holds a hidden folder of
+  that name.
+- C: `.zip`. Opens on any computer, but a double-click unpacks it with
+  Archive Utility instead of opening Sandhill.
+
+**Q1221. What goes in?**
+
+- **A (recommended): everything:** the tables, What we know, the results
+  (comparisons and figures), `steps.R` and the scripts. Why: the person
+  sent it sees the results and figures without R (1.8 MB here).
+- B: the tables and settings only (What we know, the figures' settings,
+  the figure pages). Smaller; the results are worked out again with
+  their R, and nothing shows without it.
+
+**Q1222. Where does an opened copy go?**
+
+- **A (recommended): Sandhill's own storage,** as a session not yet
+  kept; Save Session… keeps it where the person chooses. Why: as a new
+  session does, nothing appears in their folders unasked.
+- B: a folder of the same name beside the file. Easy to find; the
+  Downloads folder gains folders.
+- C: asked each time.
+
+**Q1223. The same file opened again?**
+
+- **A (recommended): back to the copy opened before,** asked only when
+  that copy changed since (the changed copy, or a fresh one beside it).
+  Why: no pile of identical copies, and changes are never overwritten.
+- B: a new copy every time.
+
+**Q1224. A file from a newer Sandhill?**
+
+- **A (recommended): open what this Sandhill reads,** with a line saying
+  what was left out and that a newer Sandhill reads it all. Why: the
+  tables and results always open.
+- B: refuse, and ask to update Sandhill first.
+
+**Q1225. Build it from these four drawings and the answers above?**
+
+Including the change to the bundle's `Info.plist`, in `app/bundle-mac.sh`
+and `.github/workflows/mac-app.yml`.
+
+- **A (recommended): approve.**
+- B: change some things first (say which in the note).

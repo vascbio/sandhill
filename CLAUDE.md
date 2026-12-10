@@ -190,7 +190,9 @@ like PR and CI.
   the figure page (four panels at 183 mm, every word 7 pt as read back
   from the PDF), every layout back to Groups side by side, counts or
   measurements asked, survival in matched pairs, the Statistics kit's
-  note beside the mixed model and the SuperPlots' words.
+  note beside the mixed model and the SuperPlots' words; an Explore
+  session saved as one file to send, its folder kept (Q1217), drawn on
+  2026-12-10 and asked as Q1220–Q1225.
   Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;
