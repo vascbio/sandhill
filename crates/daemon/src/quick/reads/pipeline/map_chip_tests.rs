@@ -908,3 +908,90 @@ proptest! {
         }
     }
 }
+
+// ---- The study's own steps at stations of samples --------------------------------------
+
+/// The real run's end: the plots of every sample's peaks at MACS3 and HOMER
+/// finished, IGV and MultiQC too, while their rows and Making the report
+/// said waiting: the study's own step there has none of the station's own
+/// steps, so it never counted as done.
+#[test]
+fn the_studys_plots_are_done_once_they_finish() {
+    let samples = six();
+    let mut tasks: Vec<Task> = ["K562_REP1", "K562_REP2", "GM12878_REP1", "GM12878_REP2"]
+        .iter()
+        .flat_map(|tag| {
+            [
+                task(MACS3, tag, TaskState::Completed),
+                task(
+                    "BAM_PEAKS_CALL_QC_ANNOTATE_MACS3_HOMER:HOMER_ANNOTATEPEAKS",
+                    tag,
+                    TaskState::Completed,
+                ),
+            ]
+        })
+        .collect();
+    tasks.extend([
+        task(
+            "BAM_PEAKS_CALL_QC_ANNOTATE_MACS3_HOMER:PLOT_MACS3_QC",
+            "",
+            TaskState::Completed,
+        ),
+        task(
+            "BAM_PEAKS_CALL_QC_ANNOTATE_MACS3_HOMER:PLOT_HOMER_ANNOTATEPEAKS",
+            "",
+            TaskState::Completed,
+        ),
+        task("IGV", "", TaskState::Completed),
+        task("MULTIQC", "", TaskState::Completed),
+    ]);
+    for id in ["macs3", "homer"] {
+        let rows = rows_of(&samples, tasks.clone(), false, id).rows;
+        let study = rows
+            .iter()
+            .find(|r| r.sample.is_empty())
+            .expect("the study's row");
+        assert_eq!(study.state, Row::Done, "{id}");
+    }
+    assert_eq!(
+        study_of(&samples, tasks, false, Study::MakingReport),
+        Some(Step::Done)
+    );
+}
+
+fn any_finished_task() -> impl Strategy<Value = Task> {
+    (any_task(), any::<bool>()).prop_map(|(mut t, cached)| {
+        t.state = if cached {
+            TaskState::Cached
+        } else {
+            TaskState::Completed
+        };
+        t.retried = false;
+        t
+    })
+}
+
+proptest! {
+    /// Once every step has finished, the study's own row at a station of
+    /// samples reads done, and Making the report is done once IGV and
+    /// MultiQC are.
+    #[test]
+    fn finished_study_steps_read_done(
+        tasks in proptest::collection::vec(any_finished_task(), 0..40),
+    ) {
+        let samples = six();
+        for id in ["macs3", "homer"] {
+            let rows = rows_of(&samples, tasks.clone(), false, id).rows;
+            if let Some(study) = rows.iter().find(|r| r.sample.is_empty()) {
+                prop_assert!(matches!(study.state, Row::Done | Row::Reused), "{}: {:?}", id, study.state);
+            }
+        }
+        let mut with_report = tasks;
+        with_report.push(task("IGV", "", TaskState::Completed));
+        with_report.push(task("MULTIQC", "", TaskState::Completed));
+        prop_assert_eq!(
+            study_of(&samples, with_report, false, Study::MakingReport),
+            Some(Step::Done)
+        );
+    }
+}

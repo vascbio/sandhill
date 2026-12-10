@@ -129,6 +129,23 @@ fn own_of(table: &Table, id: &str) -> Own {
     }
 }
 
+/// What makes `unit` done at station `id`: the station's own rule; but the
+/// study's own step at a station of samples (the plot of every sample's
+/// peaks at MACS3 and HOMER) is a helper there, with none of the station's
+/// own steps, so it is done once its steps have finished. The real ChIP-seq
+/// run's plots finished while their rows, and Making the report, said
+/// waiting to the end.
+fn own_for(table: &Table, id: &str, unit: &str) -> Own {
+    if unit.is_empty() && !table.study.contains(&id) {
+        Own {
+            pictured: false,
+            needs: &[],
+        }
+    } else {
+        own_of(table, id)
+    }
+}
+
 /// A line a default run takes: its stations in order, stopped at (true)
 /// or passed because the run's settings skip them.
 pub(crate) struct Line {
@@ -1028,7 +1045,8 @@ pub(crate) fn station_rows(
         rows.push(row(name, &seen, pictured, running, now, &log_of));
     }
     if let Some(seen) = of_study {
-        rows.push(row(String::new(), &seen, pictured, running, now, &log_of));
+        let own = own_for(table, id, "");
+        rows.push(row(String::new(), &seen, own, running, now, &log_of));
     }
     PipelineStationDetail {
         id: id.to_owned(),
@@ -1177,7 +1195,7 @@ fn row_units(
                 for (name, seen) in units.into_iter().flatten() {
                     let counted = if name.is_empty() && !study {
                         matches!(
-                            unit_state(seen, own_of(table, id), running),
+                            unit_state(seen, own_for(table, id, name), running),
                             Row::Failed | Row::Running | Row::TryingAgain
                         )
                     } else {
@@ -1203,7 +1221,7 @@ fn row_units(
                 .and_then(|u| u.get(&name))
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            states.push(unit_state(seen, own_of(table, id), running));
+            states.push(unit_state(seen, own_for(table, id, &name), running));
         }
     }
     states

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 32deb03b4b8dece5fbdbfd965bb82d19087854d7d8b2cc2e99854c66a8fbbea0 # shrinks to tasks = [Task { process: "NFCORE_CHIPSEQ:CHIPSEQ:BAM_PEAKS_CALL_QC_ANNOTATE_MACS3_HOMER:FRIP_SCORE", tag: None, state: Completed, exit: None, attempt: 1, workdir: None, retried: false, submitted_at: 0, ended_at: None, realtime_ms: None }]

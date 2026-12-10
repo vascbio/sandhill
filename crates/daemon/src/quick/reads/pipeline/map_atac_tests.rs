@@ -886,3 +886,38 @@ proptest! {
         }
     }
 }
+
+/// As the real ChIP-seq run showed: the study's plots at MACS3, HOMER and
+/// ataqv are done once they finish, and Making the report with them.
+#[test]
+fn the_studys_plots_are_done_once_they_finish() {
+    use sandhill_proto::{PipelineStepState as Step, PipelineStudyStep as Study};
+    let samples = four();
+    let tasks = vec![
+        task(
+            "MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:PLOT_MACS3_QC",
+            "",
+            TaskState::Completed,
+        ),
+        task(
+            "MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:PLOT_HOMER_ANNOTATEPEAKS",
+            "",
+            TaskState::Completed,
+        ),
+        task("MERGED_LIBRARY_ATAQV_MKARV", "", TaskState::Completed),
+        task("IGV", "", TaskState::Completed),
+        task("MULTIQC", "", TaskState::Completed),
+    ];
+    for id in ["macs3", "homer", "ataqv"] {
+        let rows = rows_of(&samples, tasks.clone(), false, id).rows;
+        let study = rows
+            .iter()
+            .find(|r| r.sample.is_empty())
+            .expect("the study's row");
+        assert_eq!(study.state, Row::Done, "{id}");
+    }
+    assert_eq!(
+        study_of(&samples, tasks, false, Study::MakingReport),
+        Some(Step::Done)
+    );
+}
