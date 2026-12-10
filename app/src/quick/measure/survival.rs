@@ -206,10 +206,15 @@ pub fn shape(grid: &Grid, picked: bool) -> Option<Shape> {
             (c, filled, distinct)
         })
         .collect();
+    // A column of numbers of 0 or more; a few cells of text among them (a
+    // typo, "n.d.") wait to be fixed or left out (at most 1 in 5).
     let numeric = |filled: &[String]| {
+        let numbers = filled.iter().filter(|t| number(t).is_some()).count();
         !filled.is_empty()
             && 2 * filled.len() >= rows.len()
-            && filled.iter().all(|t| number(t).is_some_and(|v| v >= 0.0))
+            && numbers >= 3
+            && 5 * numbers >= 4 * filled.len()
+            && filled.iter().filter_map(|t| number(t)).all(|v| v >= 0.0)
     };
     let time = info
         .iter()
@@ -481,6 +486,30 @@ pub fn open_marks(grid: &Grid, facts: &MeasureFacts) -> usize {
             !t.is_empty() && number(&t).is_none_or(|v| v < 0.0)
         })
         .count()
+}
+
+/// The first time that is not a number (or below 0), in a row not left
+/// out: where Leave Out… points.
+pub fn open_time_cell(grid: &Grid, facts: &MeasureFacts) -> Option<Pos> {
+    let s = facts.survival.as_ref()?;
+    let shape = shape(grid, s.picked)?;
+    let out = left_out_rows(facts);
+    data_rows(grid)
+        .into_iter()
+        .filter(|&r| !out.contains(&row_label(grid, &shape, r)))
+        .find(|&r| {
+            let t = text(grid, shape.time, r);
+            !t.is_empty() && number(&t).is_none_or(|v| v < 0.0)
+        })
+        .map(|r| Pos::new(r + 1, shape.time))
+}
+
+/// Whether grid row `r` (from 0) is left out.
+pub fn row_left_out(grid: &Grid, facts: &MeasureFacts, r: usize) -> bool {
+    let Some(shape) = facts.survival.as_ref().and_then(|s| shape(grid, s.picked)) else {
+        return false;
+    };
+    left_out_rows(facts).contains(&row_label(grid, &shape, r))
 }
 
 /// Leave Out… on a cell: its whole row, by the engine's name for it.
@@ -793,5 +822,20 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn leave_out_points_at_the_time_that_is_not_a_number() {
+        let g = grid(&REMISSION.replace("Patient 5\t22", "Patient 5\tn.d."));
+        let mut f = MeasureFacts::new(Vec::new(), true, true);
+        follow(&mut f, &g);
+        assert_eq!(open_marks(&g, &f), 1);
+        assert_eq!(open_time_cell(&g, &f), Some(Pos::new(5, 1)));
+        let left = leave_out_at(&g, &f, Pos::new(5, 1), "Not recorded".into()).unwrap();
+        assert_eq!(left.row, "Patient 5");
+        f.left_out.push(left);
+        assert_eq!(open_marks(&g, &f), 0);
+        assert!(row_left_out(&g, &f, 4) && !row_left_out(&g, &f, 0));
+        assert_eq!(open_time_cell(&g, &f), None);
     }
 }

@@ -200,11 +200,12 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
         results = results.children(question_box(d, a, ui));
     }
     let nd = d.clone();
-    let notes_view = view().child(dynamic(move || numbers_notes(&nd, ui)));
+    let na = a.clone();
+    let notes_view = view().child(dynamic(move || numbers_notes(&nd, &na, ui)));
     beside_notes(d.beside, head, results, notes_view)
 }
 
-fn numbers_notes(d: &Rc<PageData>, ui: MeasureUi) -> View {
+fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let s = facts(d);
     let w = model::event_words(&s.event_name);
     let (waiting, shape, rows, times, group_sizes, other) = ui.grid.with(|g| {
@@ -279,6 +280,26 @@ fn numbers_notes(d: &Rc<PageData>, ui: MeasureUi) -> View {
         _ => {}
     }
     let mut oks = Vec::new();
+    // Rows left out, each with Put Back.
+    for l in &d.facts.left_out {
+        let back = a.put_back.clone();
+        let row = l.row.clone();
+        oks.push(
+            view()
+                .gap(px(look::GAP_2))
+                .child(check(
+                    format!("{} is left out: {}.", l.row, l.reason),
+                    false,
+                ))
+                .child(
+                    view()
+                        .pl(px(look::GAP_12 + look::GAP_4))
+                        .child(small_button("Put Back", Kind::Plain, true, move || {
+                            back(row.clone(), String::new(), None)
+                        })),
+                ),
+        );
+    }
     if !matches!(waiting, Some(Waiting::Missing(..) | Waiting::Marks(_))) {
         oks.push(check(
             format!(

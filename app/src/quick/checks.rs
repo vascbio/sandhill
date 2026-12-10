@@ -52,7 +52,9 @@
 //!   `quick measure-result-phase4 remission|cetuximab|stages [PNG]`:
 //!   phase 4's drawings answered, with the engine's reply on the app's own
 //!   request; `quick measure-p4-table remission|cetuximab`: the table
-//!   pasted and waiting for its one answer.
+//!   pasted and waiting for its one answer; `quick measure-p4-cells`:
+//!   Ki67 counts of cells in three samples a group, Cells said; `quick
+//!   measure-make-shares`: Make a Table of Shares.
 //!   `quick measure-xy-table`: the docetaxel table pasted and waiting for
 //!   what each repeat is; `quick measure-xy-choose`: Change… on the shown
 //!   curve;
@@ -532,6 +534,22 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                 );
                 ui.figure.set(Some(url));
             }
+            Ok(String::new())
+        }
+        // Counts of cells from a few samples (Q1197): the table pasted,
+        // Counts picked, Cells said; then Make a Table of Shares.
+        "measure-p4-cells" => {
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            ui.grid.update(|g| {
+                g.paste("\tKi67+ cells\tKi67− cells\nCtrl 1\t120\t380\nCtrl 2\t90\t410\nCtrl 3\t105\t395\nsiKD 1\t40\t460\nsiKD 2\t55\t445\nsiKD 3\t48\t452\n");
+            });
+            wb.measure_changed();
+            wb.measure_counts_layout();
+            wb.measure_each_count(sandhill_proto::CountIs::Cells);
+            Ok(String::new())
+        }
+        "measure-make-shares" => {
+            wb.measure_make_shares();
             Ok(String::new())
         }
         "measure-xy-choose" => {

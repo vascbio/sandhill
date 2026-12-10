@@ -422,6 +422,11 @@ pub fn header(grid: &Grid, facts: &MeasureFacts) -> String {
     let (rows, cols) = names(grid, &shape);
     let total: f64 = table(grid, &shape).iter().flatten().sum();
     let (many, _) = count_words(facts);
+    let many = if each_is(facts) == Some(CountIs::Cells) {
+        "counted".to_string()
+    } else {
+        many
+    };
     format!(
         "{} by {}, {} {many}",
         rows.len(),
@@ -475,16 +480,6 @@ pub fn compare_spec(
         })
         .unwrap_or_default();
     let stem = stem(file);
-    let lower_first = |s: &str| {
-        let mut ch = s.chars();
-        ch.next().map_or(String::new(), |f| {
-            if s.chars().nth(1).is_some_and(char::is_uppercase) {
-                s.to_string()
-            } else {
-                format!("{}{}", f.to_lowercase(), ch.as_str())
-            }
-        })
-    };
     Some(CompareSpec {
         table: file.to_string(),
         groups: rows.clone(),
@@ -547,9 +542,28 @@ pub fn compare_spec(
             columns_plural: None,
             count_word: Some(count_word),
             count_word_one: Some(count_word_one),
-            outcome: cols.first().map(|f| lower_first(f)),
+            outcome: cols.first().map(|f| in_sentence(f)),
         }),
     })
+}
+
+/// A name in a sentence: its first letter lowered when the rest is plain
+/// lower-case words ("Responded" → "responded"), else as written ("Ki67+
+/// cells", "KRAS mutant").
+pub fn in_sentence(name: &str) -> String {
+    let mut c = name.chars();
+    let Some(first) = c.next() else {
+        return String::new();
+    };
+    let rest = c.as_str();
+    if rest
+        .chars()
+        .all(|ch| ch.is_lowercase() || ch == ' ' || ch == '-' || ch == '’' || ch == '\'')
+    {
+        first.to_lowercase().collect::<String>() + rest
+    } else {
+        name.to_string()
+    }
 }
 
 /// Counts picked in New Table… or the layout cards.

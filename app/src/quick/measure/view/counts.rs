@@ -50,13 +50,7 @@ fn short(head: &str) -> String {
 }
 
 fn lower_first(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) if !s.chars().nth(1).is_some_and(char::is_uppercase) => {
-            f.to_lowercase().collect::<String>() + c.as_str()
-        }
-        _ => s.to_string(),
-    }
+    model::in_sentence(s)
 }
 
 fn upper_first(s: &str) -> String {
@@ -112,8 +106,11 @@ fn numbers_prose(d: &PageData, grid: &Grid) -> String {
     } else {
         format!(", by {}", c.rows_name)
     };
-    let what = if cols.len() == 2 {
-        format!("how many {count_word} {} or not{by}", lower_first(&cols[0]))
+    // "how many organoid lines responded or not" when the first column is
+    // a verb; else how many fell in each box.
+    let verb = lower_first(&cols[0]);
+    let what = if cols.len() == 2 && verb.ends_with("ed") && !verb.contains(' ') {
+        format!("how many {count_word} {verb} or not{by}")
     } else {
         format!("how many {count_word} fell in each box{by}")
     };
@@ -299,7 +296,19 @@ fn numbers_notes(d: &Rc<PageData>, ui: MeasureUi) -> View {
             false,
         ));
         let totals: Vec<f64> = counts.iter().map(|r| r.iter().sum()).collect();
-        if let Some((i, &n)) = totals
+        let cells = model::each_is(&d.facts) == Some(CountIs::Cells);
+        let large = totals.iter().all(|t| *t >= 100.0);
+        if cells {
+            look_at = Some(format!(
+                "the samples: {} rows, each a sample. In the table of shares each counts once, however many cells it holds.",
+                rows.len()
+            ));
+        } else if large {
+            look_at = Some(
+                "the shares, not only the p-value: with large counts a small difference can have a small p."
+                    .to_string(),
+            );
+        } else if let Some((i, &n)) = totals
             .iter()
             .enumerate()
             .min_by(|a, b| a.1.total_cmp(b.1))

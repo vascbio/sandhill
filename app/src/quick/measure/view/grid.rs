@@ -336,6 +336,10 @@ fn cell_view(
                     None if facts.two_way.is_some() => {
                         crate::quick::measure::two_way::left_out(facts, g, pos).is_some()
                     }
+                    // Time to an event leaves out a whole row (phase 4).
+                    None if facts.survival.is_some() => {
+                        crate::quick::measure::survival::row_left_out(g, facts, pos.row - 1)
+                    }
                     None => left_out(facts, g, pos.row - 1, &group).is_some(),
                 };
             // Two things varied: the first row holds the repeats' names,
@@ -343,10 +347,11 @@ fn cell_view(
             // Time to an event (phase 4): words are a group or an event,
             // never marked, but in the times' column; counts of one row a
             // person are words throughout.
-            let survival_words = facts.survival.as_ref().is_some_and(|s| {
-                crate::quick::measure::survival::shape(g, s.picked)
-                    .is_some_and(|shape| shape.time != pos.col)
-            });
+            let survival_words = cell.is_some_and(|c| c.number().is_none())
+                && facts.survival.as_ref().is_some_and(|s| {
+                    crate::quick::measure::survival::shape(g, s.picked)
+                        .is_some_and(|shape| shape.time != pos.col)
+                });
             let people_words = facts.counts.as_ref().is_some_and(|c| {
                 crate::quick::measure::counts::shape(g, c.picked)
                     .is_some_and(|shape| shape.layout == sandhill_proto::CountsLayout::People)

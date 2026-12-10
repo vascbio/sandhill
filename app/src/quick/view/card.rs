@@ -1140,7 +1140,7 @@ fn counts_facts(
     };
     let lower = |v: &[String]| {
         v.iter()
-            .map(|s| s.to_lowercase())
+            .map(|s| model::in_sentence(s))
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -1208,7 +1208,13 @@ fn counts_facts(
                 )
             }),
         ));
-    if let Some(control) = c.control.as_ref() {
+    // Counts of cells are tested as samples' shares: nothing is compared
+    // with a row of them.
+    let cells = c
+        .each_is
+        .as_ref()
+        .is_some_and(|k| k.value == CountIs::Cells && k.from == QuickFrom::Told);
+    if let Some(control) = c.control.as_ref().filter(|_| !cells) {
         let first = rows.first() == Some(&control.value);
         card = card.child(fact_said(
             wb,
@@ -1232,9 +1238,11 @@ fn counts_facts(
         q,
         Item::Measured,
         "Counted",
-        m.values_name
-            .as_ref()
-            .map(|v| (v.value.clone(), QuickFrom::Told)),
+        // Typed, else "Samples", suggested: it only names them in the words.
+        Some(m.values_name.as_ref().map_or_else(
+            || ("Samples".to_string(), QuickFrom::Suggested),
+            |v| (v.value.clone(), QuickFrom::Told),
+        )),
     ))
 }
 

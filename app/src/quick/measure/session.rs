@@ -826,7 +826,7 @@ impl Workbench {
         let mut made = MeasureFacts::new(Vec::new(), true, true);
         spec::follow(&mut made, &Grid::new(0, 0), &grid);
         made.one_row_is = Some(Known::told(OneRowIs::Sample));
-        made.values_name = Some(Known::told(format!("{first} (% of the row)")));
+        made.values_name = Some(Known::told(format!("{first}, share of the sample's")));
         made.unit = Some("%".into());
         self.quick_new_table_from(grid, made, &format!("{name}-shares"));
     }

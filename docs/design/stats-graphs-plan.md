@@ -2541,8 +2541,9 @@ app. Each part is a commit of its own.
   - Counts of cells from a few samples (Q1197): Make a Table of Shares
     makes a new table, `tables/<name>-shares.tsv`, each sample's share of
     the first column in per cent, a column for each group (the rows'
-    names without their number: Ctrl 1, Ctrl 2), for Groups side by
-    side; without such rows, the page says to give each sample a row.
+    names without their number: Ctrl 1, Ctrl 2), one row a sample, for
+    Groups side by side; without such rows, the page says to give each
+    sample a row.
   - Compare survival and Test the counts as drawn (`p4-survival-curves`,
     `p4-counts-result`, `p4-counts-larger`): the sentence, the test with
     Change…, the figure beside the grid, the medians and the hazard ratio
@@ -2592,14 +2593,18 @@ app. Each part is a commit of its own.
 - **The app's own request:** the replies the page tests read
   (`made_up_replies/p4-*.json`) are the engine's on the requests the app
   builds for the drawings' three tables. 8 new page tests cover each
-  page, Change…, the shares table and the guesses, and 6 the models
-  (the layouts read, and groups or curves not taken for them); with
-  phases 1–3's, Explore a Table's 92 tests pass.
-- Pictures in the test app, light and dark, of the seven pages (the
-  survival table waiting, the curves, survival's Change…, the counts
-  waiting, the two by two, the larger table, counts' Change…): the
-  results are the engine's own replies and figures, made with the
-  temporary R; no R ran inside the test app.
+  page, Change…, the shares table and the guesses, and 7 the models
+  (the layouts read, groups or curves not taken for them, Leave Out…
+  on a time that is not a number); with phases 1–3's, Explore a Table's
+  93 tests pass.
+- Pictures in the test app, light and dark, of nine pages (the survival
+  table waiting, the curves, survival's Change…, the counts waiting, the
+  two by two, the larger table, counts' Change…, counts of cells, and
+  the table of shares made from them): the results are the engine's own
+  replies and figures, made with the temporary R; no R ran inside the
+  test app. Make a Table of Shares ran there end to end: Ki67 counts of
+  three samples a group gave a new table of shares (24.0, 18.0, 21.0
+  against 8.0, 11.0, 9.6) for Groups side by side.
 - The full runs, after rebasing onto main: the root suite with the test
   R, 1,412 tests pass; one fails, not from phase 4: the image Guide's
   ANOVA test, which needs PubOmixR (not on CRAN, never borrowed from
@@ -2639,5 +2644,14 @@ app. Each part is a commit of its own.
 - **The Event and Each count is facts** say "suggested" while guessed,
   as the other facts do; the question box under the table says "Guess".
 - **Counts' Change…** was not drawn; it follows survival's.
-- **Prism's layout and Make a Table of Shares** are covered by the
-  models' and the engine's tests, not pictured.
+- **Prism's layout** is covered by the model's and the engine's tests,
+  not pictured.
+- **Leave Out… on a survival table** points at the first time that is
+  not a number and leaves out that person's whole row (struck through,
+  with Put Back in the notes), not one cell.
+- **A table found to be counts or time to an event** (not picked) cannot
+  be turned back into Groups side by side, as X and Y found from a table
+  cannot: the Table fact says what was read. A table of whole numbers
+  whose rows are named in words (not as samples) is read as counts, so
+  such a groups table would need its rows named as samples (Donor 1,
+  Donor 2).

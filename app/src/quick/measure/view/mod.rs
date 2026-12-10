@@ -527,6 +527,13 @@ fn leaving(ui: MeasureUi, a: &Actions) -> Option<View> {
 /// The cell Leave Out… asks about: the picked one when it holds a value
 /// not left out, else the first cell that is not a number.
 pub fn leave_out_target(facts: &MeasureFacts, ui: MeasureUi) -> Option<Pos> {
+    // Time to an event: the first time that is not a number; its whole
+    // row is left out (phase 4).
+    if facts.survival.is_some() {
+        return ui
+            .grid
+            .with_untracked(|g| super::survival::open_time_cell(g, facts));
+    }
     ui.grid.with_untracked(|g| {
         let active = g.active;
         let usable = |pos: Pos| {
