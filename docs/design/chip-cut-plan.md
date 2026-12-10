@@ -2644,3 +2644,70 @@ each IgG written as a group of its own; single-end files in a CUT&RUN or
 CUT&Tag study unticked with nf-core's sentence; *E. coli* from NCBI's
 RefSeq with a checksum Sandhill ships; `use_control: false` without an
 IgG. The 30-base line is limited to ChIP-seq.
+
+## Phase 3 (2026-12-09)
+
+Built: nf-core/cutandrun's record, pinned at `4dbdddb2`; CUT&RUN and
+CUT&Tag open on the method page; Your reads with IgG, the Spike-in row,
+paired-end only and 25-base reads kept; the Bowtie2 index kept as
+`bowtie2-2.4.4`; the CUT&RUN suspect list shipped and cut to the genome;
+the *E. coli* genome fetched from NCBI when named; SEACR's hand-over and
+Sandhill's count; Read quality for both methods (Q1187); the IgG drawn at
+its own size (Q1188).
+
+Two things read in the pinned code while building changed the drawn
+words a little:
+- **nf-core builds the *E. coli* index in each run.** Given both its
+  genome and its index, as section 4 planned, nf-core saves a built
+  spike-in index into the same folder as the genome's (`00_genome/index/bowtie2`),
+  so one can overwrite the other. Issue 313 (another genome's index taken
+  for the spike-in's) doesn't apply with `igenomes_ignore: true`, which
+  Sandhill always sets. So Sandhill passes the genome only, and its
+  settings file stops nf-core saving the spike-in index; the review says
+  the small index is made in each run, in under a minute.
+- **Count Again continues the run.** Sandhill's count runs once
+  nf-core has ended; Count Again continues the run with nf-core's finished
+  steps reused, then counts again, rather than counting alone.
+- **featureCounts counts pairs as fragments with `--countReadPairs`.**
+  In subread 2.1.1, `-p` alone counts reads; nf-core/chipseq's settings
+  were written for 2.0.1, where `-p` counted fragments.
+
+### How phase 3's lines are measured (written before the runs end)
+
+The data: the CUT&Tag tutorial's six K562 libraries from ENA, checked
+against ENA's MD5 (H3K27me3 SRR12246717 and SRR11074240, H3K4me3
+SRR11074254 and SRR11074258, IgG SRR11923224 and SRR8754611; 1.58 to 2.98
+million read pairs); and the Henikoff lab's K562 CUT&RUN of CTCF
+(4DNESMSEE62M) and its IgG (4DNESMJCIHO8) from 4DN's open-data copies,
+three replicates of each in three lanes, 2×25, each file checked against
+4DN's MD5. One analysis each for H3K4me3 and H3K27me3 (the first run
+builds the Bowtie2 index), one for CTCF without a spike-in and one with
+*E. coli* DNA named. Nothing is tuned to pass.
+
+- **Both tutorial analyses finish, with nothing fetched for *E. coli*.**
+  Read from each run's state and its reference folder.
+- **Alignment above 80%, and H3K27me3's first replicate within 3 points of
+  the tutorial's 95.81%.** Read quality's Aligned, which is Bowtie2's own
+  overall alignment rate from its log.
+- **The fragment sizes show one and two nucleosomes for both marks.** Read
+  quality's check on nf-core's fragment lengths (hills between 140 and 250
+  bases and between 280 and 450).
+- **Sandhill's count against a second count, every sample within 1%.**
+  The second count, with Python on the server: each fragment in nf-core's
+  `<id>.frags.cut.bed` that overlaps a merged peak with at least a fifth
+  of its length is counted once, against featureCounts' Assigned for the
+  same sample.
+- **H3K4me3: at least 60% of Sandhill's merged peaks overlap ENCODE's K562
+  H3K4me3 peaks (ENCFF885FQN), and under 10% its H3K27me3 peaks
+  (ENCFF323WOT).** A merged peak overlapping any ENCODE peak by one base
+  counts; how many of ENCODE's peaks Sandhill found is recorded.
+- **With *E. coli* DNA named: the run finishes, each sample's spike-in
+  reads equal Bowtie2's own count, and a sample with none is warned about,
+  not scaled by 1.** Bowtie2's count is the concordant pairs in the
+  spike-in log; whether these libraries carry *E. coli* DNA is recorded
+  either way (section 14 says phase 3 finds out).
+- **CUT&RUN of CTCF: the run finishes for the three samples and three
+  IgG; more than half of each sample's fragments are under 120 bases; at
+  least 70% of the merged peaks overlap ENCODE's K562 CTCF peaks
+  (ENCFF769AUF).** CTCF's motif first in Motifs against the genome is
+  phase 4's Guide and is recorded then.
