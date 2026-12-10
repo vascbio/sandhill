@@ -112,9 +112,10 @@ pub(super) fn pipeline_lines(plan: &PipelinePlan) -> ((bool, String), Option<Str
             .and_then(|atac| atac.chip.as_ref())
             .map(|chip| chip.target),
     );
-    // SEACR finds sharp and wide peaks alike: nf-core/cutandrun's defaults.
+    // SEACR finds sharp and wide peaks alike: nf-core/cutandrun's defaults,
+    // without the heat maps Sandhill doesn't show (Q1205).
     let with = if index_tool(plan) == "Bowtie2" {
-        "with nf-core’s defaults".to_owned()
+        "with nf-core’s defaults, without its heat maps".to_owned()
     } else {
         format!("with nf-core’s defaults and {peaks}")
     };

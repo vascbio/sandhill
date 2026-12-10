@@ -350,6 +350,10 @@ pub(crate) fn cut_params(atac: &sandhill_proto::AtacReview) -> String {
     }
     text.push_str("peakcaller: \"seacr\"\n");
     text.push_str("consensus_peak_mode: \"all\"\n");
+    // Its deepTools heat maps, which Sandhill doesn't show, took about 25
+    // minutes a sample and an hour for all on the lab server and held SEACR
+    // back (Juanjose, 2026-12-10, Q1205).
+    text.push_str("skip_heatmaps: true\n");
     if spike {
         text.push_str("normalisation_mode: \"Spikein\"\n");
     } else {
@@ -557,6 +561,28 @@ mod tests {
                 spike_in: Default::default(),
             }),
         }
+    }
+
+    /// CUT&RUN's and CUT&Tag's settings turn nf-core's heat maps off
+    /// (Q1205) with or without a spike-in, and keep its other choices.
+    #[test]
+    fn cut_and_run_runs_without_nf_cores_heat_maps() {
+        let mut review = chip_review(sandhill_proto::ChipTarget::Factor);
+        review.macs_gsize = None;
+        review.mito_name = Some("chrM".into());
+        if let Some(chip) = review.chip.as_mut() {
+            chip.method = sandhill_proto::ChipMethod::CutRun;
+        }
+        let text = cut_params(&review);
+        for line in [
+            "peakcaller: \"seacr\"\n",
+            "consensus_peak_mode: \"all\"\n",
+            "skip_heatmaps: true\n",
+            "normalisation_mode: \"CPM\"\n",
+        ] {
+            assert!(text.contains(line), "{line} in {text}");
+        }
+        assert_eq!(text.matches("skip_heatmaps").count(), 1);
     }
 
     /// GM12878's two H3K27me3 replicates with their inputs (Q1167).

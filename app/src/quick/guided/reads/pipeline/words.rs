@@ -51,7 +51,7 @@ pub fn explanation(
     // CUT&RUN and CUT&Tag (drawn as `review`, approved on 2026-12-09).
     if pipeline == "nf-core/cutandrun" {
         return format!(
-            "{pipeline} {release} with nf-core’s defaults: Trim Galore trims each sample’s and each control’s reads, Bowtie2 aligns them to the {organism} genome, and SEACR finds each sample’s peaks against its IgG. Reads in the CUT&RUN suspect list and reads placed in several places are left out first; duplicates are left out of the IgG only, as nf-core does. Your FASTQ files are only read, never changed."
+            "{pipeline} {release} with nf-core’s defaults, without its heat maps: Trim Galore trims each sample’s and each control’s reads, Bowtie2 aligns them to the {organism} genome, and SEACR finds each sample’s peaks against its IgG. Reads in the CUT&RUN suspect list and reads placed in several places are left out first; duplicates are left out of the IgG only, as nf-core does. Your FASTQ files are only read, never changed."
         );
     }
     if pipeline == "nf-core/atacseq" {

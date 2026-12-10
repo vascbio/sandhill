@@ -2264,6 +2264,7 @@ runs nf-core/cutandrun 3.3.0dev at
   `params.yaml` has the filtered annotation, the CUT&RUN suspect list
   (`cutrun-suspects-hg38.on_assembly.bed.gz`), `mito_name`,
   `peakcaller: "seacr"`, `consensus_peak_mode: "all"`,
+  `skip_heatmaps: true` (Q1205),
   `normalisation_mode` (`CPM`, or `Spikein` with `spikein_fasta`),
   `use_control: false` without IgG, `dump_scale_factors` and
   `igenomes_ignore`, and the kept index as `bowtie2`. The limits file

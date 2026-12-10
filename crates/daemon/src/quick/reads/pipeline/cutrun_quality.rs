@@ -756,14 +756,27 @@ pub(crate) fn assess(
             .collect();
         if !shares.is_empty() && few_short.is_empty() {
             passed.push("More than half of each sample’s fragments are under 120 bases: the size a transcription factor protects.".into());
-        } else {
-            for &i in &few_short {
-                notes.push(format!(
-                    "{} has {} of its fragments under 120 bases, the size a transcription factor protects: most are longer.",
-                    quality.samples[i].sample,
-                    percent(quality.samples[i].under_120.unwrap_or_default())
-                ));
-            }
+        } else if !few_short.is_empty() {
+            // A note only, saying the peaks are what to judge (Juanjose,
+            // 2026-12-10, Q1206): the Henikoff lab's CTCF had 13% to 23%
+            // under 120 bases and peaks 95.8% in ENCODE's.
+            let who: Vec<&str> = few_short
+                .iter()
+                .map(|&i| quality.samples[i].sample.as_str())
+                .collect();
+            let shares: Vec<String> = few_short
+                .iter()
+                .map(|&i| percent(quality.samples[i].under_120.unwrap_or_default()))
+                .collect();
+            let one = who.len() == 1;
+            notes.push(format!(
+                "{} {} {} of {} fragments under 120 bases, the size a transcription factor protects. {} often carries nucleosome-sized fragments around a factor, so the peaks are what to judge.",
+                listed(&who),
+                if one { "has" } else { "have" },
+                listed(&shares.iter().map(String::as_str).collect::<Vec<_>>()),
+                if one { "its" } else { "their" },
+                method.label(),
+            ));
         }
     }
     // Fragments in peaks: a note under 20% for a histone mark.
@@ -951,6 +964,42 @@ mod tests {
             figures: Vec::new(),
             figure_notes: Vec::new(),
         }
+    }
+
+    /// The Henikoff lab's CTCF CUT&RUN (2026-12-10): mostly
+    /// nucleosome-sized fragments, one note that says the peaks are what to
+    /// judge, no warning (Q1206).
+    #[test]
+    fn a_factors_long_fragments_are_one_note_that_points_to_the_peaks() {
+        let mut samples = Vec::new();
+        for (name, share) in [
+            ("K562_CTCF_rep1", 0.234),
+            ("K562_CTCF_rep2", 0.133),
+            ("K562_CTCF_rep3", 0.169),
+        ] {
+            let mut r = row(name, false);
+            r.alignment = Some(0.9);
+            r.usable_fragments = Some(5_500_000);
+            r.under_120 = Some(share);
+            samples.push(r);
+        }
+        let mut q = quality(samples);
+        assess(&mut q, ChipMethod::CutRun, ChipTarget::Factor, false);
+        assert!(
+            q.checks.iter().all(|c| c.outcome != Mark::Warning),
+            "{:?}",
+            q.checks
+        );
+        let notes: Vec<&String> = q
+            .advisories
+            .iter()
+            .filter(|a| a.contains("under 120 bases"))
+            .collect();
+        assert_eq!(notes.len(), 1, "{:?}", q.advisories);
+        assert_eq!(
+            notes[0],
+            "K562_CTCF_rep1, K562_CTCF_rep2 and K562_CTCF_rep3 have 23%, 13% and 17% of their fragments under 120 bases, the size a transcription factor protects. CUT&RUN often carries nucleosome-sized fragments around a factor, so the peaks are what to judge."
+        );
     }
 
     #[test]

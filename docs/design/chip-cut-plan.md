@@ -2841,3 +2841,22 @@ small files.
    Peaks Again by Sample Size. Recommendation: keep it as built. Or, with
    every sample under 1,000, also say before the run (in the review) that
    a library's *E. coli* share is only known afterwards.
+
+### Juanjose's answers on phase 3's checks (2026-12-10)
+
+Every recommendation.
+
+- (Q1205) nf-core/cutandrun's heat maps are turned off
+  (`skip_heatmaps: true`); the review says "with nf-core's defaults,
+  without its heat maps".
+- (Q1206) A factor's short-fragment share is a note only, one for the
+  samples under half, ending "CUT&RUN often carries nucleosome-sized
+  fragments around a factor, so the peaks are what to judge" (CUT&Tag
+  says its own name).
+- (Q1207) The thin spike-in's warning and Find the Peaks Again by Sample
+  Size stay as built.
+
+Also asked: Sandhill's Files names each pipeline and version its folders
+hold; the run page's study row for Sandhill's count is no longer cut off;
+CUT&RUN's and CUT&Tag's sizes and times are recalculated from the
+measured runs, the heat maps off, and no longer called first estimates.

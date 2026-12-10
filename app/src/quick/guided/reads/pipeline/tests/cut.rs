@@ -153,6 +153,7 @@ fn the_cut_and_run_review_says_bowtie2_seacr_and_the_spike_in_as_drawn() {
         "cut-review",
         &[
             "The kept Bowtie2 index is used, so nothing is built.",
+            "nf-core/cutandrun 3.3.0dev with nf-core’s defaults, without its heat maps",
             "CTCF, a transcription factor. SEACR finds each sample’s peaks against its IgG, with nf-core’s stringent setting:",
             "K562_CTCF_rep1 against K562_IgG_rep1 · K562_CTCF_rep2 against K562_IgG_rep2.",
             "SEACR compares each sample with half its IgG’s signal",
