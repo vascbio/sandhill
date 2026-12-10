@@ -1796,3 +1796,242 @@ the Map; cut to the page's top, as the rest names the test folders),
 `quick-popup` (rows made by hand), and `nf-metro-layout-light`, nf-metro's
 own drawing of the map source.
 
+
+## Phase 4, 2026-12-09: ChIP-seq
+
+**Status: built and checked on a real run.** Juanjose said to start
+ChIP-seq's map on 2026-12-09 (Q1201: "现在开始 ChIP-seq 的"); CUT&RUN's and
+CUT&Tag's wait until their Guide is built. The ChIP-seq run page and the
+tab have a map of nf-core/chipseq, with the hover box and the popup as for
+Bulk RNA-seq and ATAC-seq, and the page's study rows read it.
+
+### What was built
+
+**Sandhill's own map** (`tools/metro-map/nf-core-chipseq/`): nf-core/chipseq
+ships only a grey picture drawn by hand, with no step names, so
+`metro_map.mmd` was written for it from the pinned release's steps
+(2.2.0dev, `fa365ecb`), in that picture's order: six sections
+(Pre-processing, Alignment and filtering, Alignment quality, Tracks along
+the top; Peaks, shared regions and counts under the right two; Report to
+their left). Its lines: each sample's (BWA, green), each control's (input
+DNA or IgG, blue), and Bowtie2, Chromap and STAR as short lines of their
+own, as on the ATAC map. nf-metro 2.1.0 laid it out from its published
+container in the server's test folder, `validate` and `render --validate`
+passing on the first try (two notes: gaps widened by a few points).
+`convert.py` made `crates/daemon/assets/quick/metro/nf-core-chipseq.json`
+(22 stations, 41 stretches, 6 sections); all 88 of the pin's steps have a
+place.
+
+**The two lines.** Every library, sample or control, is trimmed, aligned,
+filtered, measured, made a track and has its strand cross-correlation
+measured; then MACS3 calls each sample's peaks against its control, and
+the controls' line ends there. So a station counts the samples where
+their line stops and the controls where theirs does: FastQC to
+Cross-correlation "6" for four samples and two controls; deepTools,
+MACS3 and HOMER "4". A line now has a kind (samples, groups, controls) in
+the daemon's table, the ATAC map's groups' line one of them.
+
+**One antibody, so the antibody's stations are the study's.** Sandhill
+keeps one antibody to an analysis; nf-core merges the antibody's peaks,
+counts reads in them and checks how the samples group, once (tagged with
+the antibody): Shared regions, featureCounts and DESeq2 count "1".
+
+**Stations nf-core runs only for some sheets.** nf-core/chipseq runs its
+merged peaks only when the antibody has more than one sample (more than
+one group, or a group with replicates: `MACS3_CONSENSUS`'s `ext.when`),
+featureCounts counting in them, and DESeq2's check only with more than one
+group and a group with replicates (`DESEQ2_QC`'s). Nextflow writes no step
+for them otherwise, so the map passes them, read from Sandhill's own
+sheet, rather than wait for ever. nf-core counts a group's replicates from
+the samples that have peaks, so a sample with no peaks at all could make
+the map expect a station nf-core then skips; the sheet's rule is a
+prediction, as the review's line on one sample already says.
+
+**Sandhill's settings, not nf-core's defaults:** `skip_preseq` (nf-core's
+default) passes Preseq on both lines; Sandhill's `skip_plot_profile: true`
+leaves deepTools only each sample's fingerprint against its control, so
+the controls' line passes deepTools.
+
+**Carried from the ATAC map from the start:** Picard waits for its marking
+after joining a sample's files, BWA for its sorting; Filtering for the
+filtered file's index (straight after the filter for single-end reads,
+after leaving out orphans for paired-end ones); the shared regions' own
+annotation and table join Shared regions, not HOMER; the plots of every
+sample's peaks show at MACS3 and HOMER without counting; the FASTQ mark
+follows the sheet's check.
+
+**The study rows read the map,** as Bulk ATAC-seq's since phase 3:
+Merging the peaks and counting (Shared regions and featureCounts),
+Comparing the samples (DESeq2), Making the report (IGV, MultiQC and the
+plots at MACS3 and HOMER). **New for both peaks maps:** a row none of whose
+stations serves a unit in the run leaves the page instead of saying
+Waiting for ever: Comparing the samples when DESeq2 won't run, Merging
+the peaks and counting with one sample, and the ATAC page's One track per
+group when no group has two samples.
+
+**The app:** it carries the same map file and picks it by the run's
+pipeline; the controls' line is drawn in the blue the ATAC map's groups
+use (`look::METRO_SECOND_LINE`, renamed from `METRO_GROUPS`), and the
+legend line names it: "nf-core/chipseq 2.2.0dev · BWA and MACS3 · controls
+in blue". Each station has its name and plain line (Cross-correlation
+"Measures the strand cross-correlation (NSC and RSC) of each sample and
+each control."; MACS3 "Finds each sample's peaks against its control.").
+The tab's finished line counts the samples without their controls. The
+check aid shows a real state on a made-up ChIP-seq page
+(`quick guided-pipeline-file PATH chip`).
+
+**Notices:** the map file names nf-core/chipseq's steps, so its MIT licence
+is in the map folder's `NOTICE`, in `notices/nf-core-chipseq-MIT.txt` and
+in both programs' notices (`notices/make.sh`), as nf-core/atacseq's.
+
+### Different from nf-core's grey picture
+
+There is no Sandhill drawing of the ChIP-seq map; these differ from the
+picture nf-core ships:
+- **The lines are the samples and the controls,** not the four aligners
+  (the other three are short lines from Trim Galore! to Picard, as on the
+  ATAC map).
+- **The controls' line ends at MACS3,** after the cross-correlation, which
+  sits on both lines; the picture runs every line to the report.
+- **Cross-correlation** is nf-core's phantompeakqualtools, named by what
+  it measures; it stands at the start of the peaks section, as in the
+  picture.
+- **Shared regions** is the picture's second Bedtools (the merged peaks);
+  its first Bedtools and BedgraphToBigWig are one station, bigWig tracks.
+- **One FastQC**: the picture's second FastQC, after trimming, is part of
+  Trim Galore!.
+- **nf-metro placed the stations** within each section.
+
+### Checks
+
+- **Tests (the daemon):** the map file and the step list are the pin's (88
+  steps), every one has a place, every rule of the table and every step a
+  station needs is a step of the pin, every stop has steps of the pin; the
+  two lines' counts (the controls at the six stations both lines stop at,
+  the samples alone at deepTools, MACS3 and HOMER, a control's two files
+  one unit); the stations nf-core skips for the sheet (two groups with
+  replicates: all three; one group with replicates: no DESeq2; two groups
+  of one: Shared regions, no DESeq2; one sample: neither; controls don't
+  count as samples); Picard, BWA and Filtering waiting for their last
+  step, single-end and paired-end; the antibody's steps being the study's;
+  the study rows (Merging the peaks and counting waits for the counts) and
+  the rows that leave the page. Four property tests, each also run with
+  5,000 cases: for any mix of the two lines' steps a station's count stays
+  within its total, its state follows its counts and its popup's rows
+  agree; a control is never a unit of deepTools, MACS3 or HOMER unless a
+  step there ran for it, and always one where both lines stop; for any
+  sheet of one to three groups of one to three samples and one or two
+  controls, Shared regions, featureCounts and DESeq2 stop exactly as
+  nf-core's rule says in plain words, and the rows with them; each study
+  row says what its units' popup rows say. None found a fault.
+- **Tests (the app):** the map file is the daemon's, the legend names the
+  controls' line, the controls' line runs as far as MACS3; a screen test
+  of the popup (the controls where both lines stop, the samples alone at
+  MACS3, the study's row at Shared regions, the hover box); the tab fits
+  the whole ChIP-seq map at 1,512 and 2,560 points. The RNA-seq and ATAC
+  tests still pass.
+
+### The real run on the lab server
+
+- **How:** as phases 1 and 3, in one fresh test folder on the server's data
+  disk with a home of its own, driven by the background program's calls;
+  the human GENCODE 50 sources and the BWA index copied in from the
+  server's reference folder (only read; the copied index's receipt
+  resealed for its new place, and the review called it kept) with the
+  tools' images there; deleted by its literal path afterwards. Juanjose's
+  folders and Sandhill were not touched. **This time the background
+  program with the ChIP-seq map was on the server before the run started**
+  (22:37:46), so every station was seen from its first state. The run
+  was given 12 of the server's 32 cores (Change…), the server being shared
+  with another thread's three runs.
+- **The data (human):** ENCODE's CTCF ChIP-seq in K562 (ENCSR000AKO) and
+  GM12878 (ENCSR000AKB), the Broad Institute's, two replicates each, with
+  each cell line's input DNA (ENCSR000AKY, ENCSR000AKJ); single-end, 36 to
+  51 bases; the first 6 million reads of each file, streamed; K562's input
+  is one replicate sequenced as two files (ENCFF994FIB, ENCFF283HQV, 3
+  million reads each), so Picard joins a library's files. Two groups with
+  replicates and one antibody: every station of the samples' line stops.
+  Sandhill guessed every sample's group, antibody, control and the target
+  (a transcription factor) from the file names.
+- **Times:** started at 22:37:46. FastQC was over before the watcher's
+  summary worked; Trim Galore! was seen working (5 of 6), then BWA
+  (22:47, one library at a time, "BWA 3/6" while the others were sorted),
+  Picard (22:56, K562's input joining its two files), Filtering and Picard
+  metrics (22:59), bigWig tracks and Cross-correlation, the controls' last
+  stop (23:03).
+- **A failure first, not the map's:** at 23:00 the server couldn't fetch
+  MACS3's tool image ("conveyor failed to get: unexpected end of JSON
+  input", a passing fault at Seqera's registry). The page said "couldn't
+  fetch the image for MACS3" with Try Again; the map stopped at Filtering
+  3 of 6, its popup three done, one stopped mid-step, two never started.
+  No station was marked failed: no MACS3 step had run. **Try Again** at
+  23:02:44: the stations came back reused and Filtering went on.
+- **Stopped at 23:05:55,** with MACS3 working (0 of 4) and
+  Cross-correlation 5 of 6; the stopped map said MACS3 2 of 4, its popup two done and two
+  "stopped". **Continue Finding Peaks at 23:06:53**, which reused 158
+  finished steps. **Done at 23:52** (45m 18s by Sandhill's count from the
+  continue): 24,158 to 39,766 CTCF peaks a sample against its control,
+  47,992 merged peaks. The two HOMER steps took 11 to 15 minutes each
+  (parsing GENCODE's gene file on one core, about 10 GB of memory each),
+  and the shared regions' own HOMER annotation 15 more; with 12 cores,
+  two HOMER steps held all of them, so deepTools' fingerprints waited
+  until the end.
+- **Watched from start to end:** the state every 30 seconds, the whole
+  state every ten minutes, and the popups' rows asked of the real run while
+  it worked, when it failed, when it was stopped and when it had finished.
+  The study rows agreed with the map throughout: Merging the peaks and
+  counting running while Shared regions worked, Comparing the samples done
+  with DESeq2.
+- **Checked against the pipeline's steps:** all 45 steps the run ran have
+  a place, none at a station the run passes
+  (`tests/fixtures/pipeline/nf-core-chipseq-2.2.0dev-default-run.txt`, with
+  a test). nf-metro's own `check-mapping --processes` against them: the
+  only patterns matching nothing are the other aligners, Preseq,
+  deepTools' profile and heatmap (off in Sandhill's settings) and the
+  paired-end orphans step; the 27 steps nf-metro can't place alone are
+  the statistics, indexing and sorting, the helpers and reference
+  preparation, all of which Sandhill's table places. Nextflow's preview
+  graph was not used this time (phase 3 found it names steps without
+  their subworkflow).
+
+**What the real run found, fixed with a test each:**
+1. **The study's plots at MACS3 and HOMER never counted as done.** At the
+   end the map said MultiQC and the report done while Making the report
+   said waiting, and the popups' study rows at MACS3 and HOMER said
+   waiting with no time or log, though Nextflow had finished both plots.
+   A unit is done at a station once one of the station's own steps has
+   finished; the study's plot at a station of samples is a helper there,
+   with none, so it never was. It is now done once its steps have
+   finished. Bulk ATAC-seq's rows shared the rule and the fault (phase 3's
+   rows came after its real run). An example test for each peaks map and
+   a property test that, once every step has finished, those rows and
+   Making the report read done; it fails without the fix, and the case
+   proptest saved then is kept. The fixed program, swapped onto the
+   server after the run, said Making the report done.
+2. **Long sample names looked the same in the popup.** "GM12878_CTCF_rep1"
+   and "…_rep2" were both cut to "GM12878_CTC…"; the popup now cuts a name
+   in the middle ("GM128…F_rep1").
+
+Also seen, not changed:
+- **Just after Continue (and Try Again) the map is all waiting** for 15 to
+  40 seconds, until Nextflow reports the steps it reuses; then they light
+  up as reused. Continue has always started the run's record afresh.
+- **The page's own table cuts the same names at their end**
+  ("GM12878_CTCF…"), as the popup did; that table is the ChIP-seq page's.
+
+### Pictures
+
+In [`ui/metro-map/phase-4/`](ui/metro-map/phase-4/), taken by the check aid
+with the final build from the real run's states and popup rows, on a
+made-up ChIP-seq page around them (its header says "8 samples" and the
+failure "This Mac", the made-up analysis's): `page-running-early`
+(Light; BWA 3 of 6), `page-running-picard`, `page-running-late`,
+`page-hover` (Cross-correlation), `page-popup-crosscorrelation` (the
+controls), `page-popup-macs3` and `page-popup-shared-regions` (Light),
+`failed` (Light), `stopped` and `stopped-popup-macs3`, `continued`,
+`tab-1512`, `tab-popup-1512` (Light), `tab-2560`, `tab-popup-2560`,
+`finished-page` (Show the Map; cut to the page's top), `finished-tab-popup`
+(HOMER, with the study's plot done) and `finished-tab-popup-shared`
+(Light), Light and Dark unless said; the work folder's path on the server
+is covered on `failed` and `stopped`. `nf-metro-layout-light` is nf-metro's
+own drawing of the map source, with nf-metro's styles.

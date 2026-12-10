@@ -68,6 +68,16 @@ map source (tools/metro-map/nf-core-atacseq/metro_map.mmd), with nf-metro's
 styles. quick-popup-… is the quick count's small map of Sandhill's own,
 with rows made by hand.
 
+phase-4/ (2026-12-09) holds pictures of the ChIP-seq run pages and tab,
+drawn from crates/daemon/assets/quick/metro/nf-core-chipseq.json,
+Sandhill's own map of nf-core/chipseq 2.2.0dev (MIT; that folder's NOTICE
+says how it was made): the states and the popups' rows are the ones a real
+run of four human samples and two controls sent (ENCODE's CTCF ChIP-seq in
+K562 and GM12878, with input DNA), the work folder's path on the server
+covered on the failed and stopped pages. nf-metro-layout-light.png is
+nf-metro 2.1.0's own drawing of Sandhill's map source
+(tools/metro-map/nf-core-chipseq/metro_map.mmd), with nf-metro's styles.
+
 ----------------------------------------------------------------------
 
 MIT License

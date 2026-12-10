@@ -199,7 +199,10 @@ like PR and CI.
   (Q1181); phase 3, the Bulk ATAC-seq map (Sandhill's own map of
   nf-core/atacseq laid out by nf-metro, each sample's and each group's
   line), built on 2026-12-09 (Q1182) and checked on a real human run on
-  the lab server. Drawings in `docs/design/ui/metro-map/`.
+  the lab server; phase 4, the ChIP-seq map (each sample's and each
+  control's line), built on 2026-12-09 (Q1201) and checked on a real
+  human run on the lab server; CUT&RUN's and CUT&Tag's wait for their
+  Guide. Drawings in `docs/design/ui/metro-map/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

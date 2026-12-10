@@ -670,6 +670,14 @@ differs, this wins.
   place (fastp, Salmon, tximport, MultiQC; Juanjose, 2026-12-09, Q1096),
   with the hover box and, since Juanjose's answer to Q1181 (2026-12-09),
   the popup: each sample's fastp and Salmon state, time and Log; no tab.
+  The ChIP-seq run page has the map too (phase 4, 2026-12-09, Q1201):
+  Sandhill's own map of nf-core/chipseq, laid out by nf-metro, each
+  sample's line green and each control's blue as far as MACS3, which calls
+  each sample's peaks against its control; the legend line says "controls
+  in blue"; stations nf-core runs only for some sheets (the antibody's
+  merged peaks with more than one sample, DESeq2's check with two groups
+  and replicates) are not in the run otherwise, and the study rows read
+  the map, a row with no part in the run left out.
   Helper steps join the station they serve, and preparing the reference
   stays in the setting-up lines (Q1094). Stop
   is asked in the
