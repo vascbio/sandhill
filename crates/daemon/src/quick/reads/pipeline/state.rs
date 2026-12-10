@@ -171,14 +171,25 @@ fn sample_view_ending(
     running: bool,
     matches: impl Fn(&str) -> bool,
 ) -> SampleView {
-    let tasks: Vec<&Task> = progress
-        .tasks
-        .values()
-        .filter(|task| task.tag.as_deref().is_some_and(&matches))
-        // A step nf-core lets fail doesn't fail the sample (Preseq's in
-        // nf-core/cutandrun, found in phase 0).
-        .filter(|task| !pipeline.ignored_steps.contains(&last(&task.process)))
-        .collect();
+    let ours = |task: &&Task| {
+        task.tag.as_deref().is_some_and(&matches)
+            // A step nf-core lets fail doesn't fail the sample (Preseq's in
+            // nf-core/cutandrun, found in phase 0).
+            && !pipeline.ignored_steps.contains(&last(&task.process))
+    };
+    let mut tasks: Vec<&Task> = progress.tasks.values().filter(ours).collect();
+    // After Continue or Try Again: a sample Nextflow hasn't reported
+    // anything for in this attempt keeps its earlier finished steps, as the
+    // map, its popups and the study rows do, not Waiting until it does.
+    if tasks.is_empty() {
+        tasks = progress
+            .before
+            .iter()
+            .filter(|(hash, _)| !progress.tasks.contains_key(*hash))
+            .map(|(_, task)| task)
+            .filter(ours)
+            .collect();
+    }
     let mut view = SampleView {
         stage: Stage::Waiting,
         retrying: false,
@@ -1013,6 +1024,67 @@ mod tests {
                 let after = active_stage(&progress);
                 prop_assert!(rank(after) >= rank(before), "{name}: {before:?} to {after:?}");
             }
+        }
+    }
+
+    #[test]
+    fn after_continue_a_sample_keeps_its_last_state_until_nextflow_reports_it() {
+        let mut progress = Progress::default();
+        for (hash, name) in [("a1", "STAR_ALIGN"), ("a2", "PICARD_MARKDUPLICATES")] {
+            let mut task = sample_task(&format!("NFCORE_RNASEQ:RNASEQ:{name}"));
+            task.state = TaskState::Completed;
+            progress.before.insert(hash.into(), task);
+        }
+        let before = active_stage(&progress);
+        assert_ne!(before, Stage::Waiting);
+        // Nextflow reports this sample again: only this attempt counts.
+        progress
+            .tasks
+            .insert("b1".into(), sample_task("NFCORE_RNASEQ:RNASEQ:TRIMGALORE"));
+        assert_eq!(active_stage(&progress), Stage::Trimming);
+    }
+
+    proptest! {
+        /// Kept earlier steps never change a sample Nextflow has reported
+        /// in this attempt (the map's rule, `map_chip_tests`).
+        #[test]
+        fn earlier_steps_never_change_a_reported_sample(
+            now in prop::sample::select(vec![
+                "NFCORE_RNASEQ:RNASEQ:TRIMGALORE",
+                "NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:STAR_ALIGN",
+                "NFCORE_RNASEQ:RNASEQ:SALMON_QUANT",
+                "NFCORE_RNASEQ:RNASEQ:PICARD_MARKDUPLICATES",
+            ]),
+            done in any::<bool>(),
+            earlier in prop::collection::vec(
+                prop::sample::select(vec![
+                    "NFCORE_RNASEQ:RNASEQ:TRIMGALORE",
+                    "NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:STAR_ALIGN",
+                    "NFCORE_RNASEQ:RNASEQ:SALMON_QUANT",
+                    "NFCORE_RNASEQ:RNASEQ:PICARD_MARKDUPLICATES",
+                    "NFCORE_RNASEQ:RNASEQ:QUALIMAP_RNASEQ",
+                    "NFCORE_RNASEQ:RNASEQ:RSEQC_READDISTRIBUTION",
+                ]),
+                0..8,
+            ),
+        ) {
+            let reported = || {
+                let mut progress = Progress::default();
+                let mut task = sample_task(now);
+                if done {
+                    task.state = TaskState::Completed;
+                }
+                progress.tasks.insert("now".into(), task);
+                progress
+            };
+            let alone = reported();
+            let mut kept = reported();
+            for (i, name) in earlier.iter().enumerate() {
+                let mut task = sample_task(name);
+                task.state = TaskState::Completed;
+                kept.before.insert(format!("e{i}"), task);
+            }
+            prop_assert_eq!(active_stage(&kept), active_stage(&alone));
         }
     }
 
