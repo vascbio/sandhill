@@ -3141,3 +3141,107 @@ Choice A, the recommendation, for every question:
   `Info.plist` in both places, kept in step. To be built with a property
   test that packing then unpacking gives back the same files, and the
   newer Sandhill's and the changed copy's cases.
+
+## One file, as built (2026-12-10)
+
+Built the same day as answered (Q1220-Q1225), on the daemon's
+`quick::session_file` and the app's `quick::one_file`.
+
+**What was built.**
+
+- **Save as One File…** beside Save Session… and Export… in an Explore
+  session's actions: the card as drawn, with the file's name (the
+  session's, without " (Sandhill)") and folder (the Desktop at first,
+  Change…), What goes in with the number of tables, the file's size as
+  packed, and its icon. Saved, a line says where, with Show in Finder.
+- **The file** (`NAME.sandhill-session`): a zip of the session's own
+  files: the tables (the files its links name, as they are), the files
+  at its top, `tables/`, `results/`, `data/` and `scripts/`, the card,
+  `.sandhill/quick.R` for `steps.R`, and a note of which Sandhill made it,
+  when, and the file's own id. The card goes in rewritten, with no path
+  of the sender's Mac (the tables' paths, where it was kept, a Guide's
+  folder, a gene set file outside it). No other link, no hidden file and
+  no AI conversation goes in. Written whole or not at all, never over a
+  file already there, readable as any document.
+- **Opening one:** a double-click in Finder (the bundle declares the
+  type), a drop on any Sandhill window, Choose a File… or a drop on
+  Explore a Table, or the file named at launch. The copy is unpacked into
+  Sandhill's own storage as a session not kept yet, named by the file
+  ("PSA ELISA"), its header saying "opened from a file", and a line in its
+  column: "Opened from PSA ELISA.sandhill-session, made on 10 December
+  2026 with Sandhill 0.1.0. This is a copy in Sandhill's own storage: Save
+  Session… keeps it where you choose. The file is left as it is." Save
+  Session… offers the file's own folder. Nothing is written outside the
+  copy, no link is made, a name reaching outside refuses the whole file,
+  and only the session's own kinds of files are taken (a newer folder, or
+  a note that would make it a guided analysis, is counted as not used);
+  more than 20,000 files or 4 GB is not opened.
+- **The same file opened again** goes back to its copy (in Sandhill's
+  storage, or kept where the user chose). Unchanged, it comes forward.
+  Changed, the card asks, naming what changed ("the tables and What we
+  know"): Go to the Copy, or Open the File Again, a fresh copy beside it
+  ("PSA ELISA 2"). The results count as changed when `steps.R` did or a
+  result came or went, not when one is drawn again as it was (each
+  opening in R draws it again).
+- **A file from a newer Sandhill** opens what this one reads, each
+  table's and figure page's settings apart, then the session's own: the
+  line warns "made with Sandhill 0.3.0, newer than this one (0.1.0) …
+  left out: 1 setting of the table psa-elisa. A newer Sandhill opens it
+  all."
+- **The bundle:** `CFBundleDocumentTypes` and `UTExportedTypeDeclarations`
+  (`dev.sandhill.session`, Sandhill the owner, `.sandhill-session`,
+  `application/x-sandhill-session`), with the icon `SandhillSession.icns`
+  copied in, alike in `app/bundle-mac.sh` and
+  `.github/workflows/mac-app.yml`. The icon (a white page, the crane,
+  SESSION; the small sizes without the word) is drawn by
+  `docs/design/ui/brand/build.py` and packed by
+  `app/assets/icon/make-session.sh` (rsvg-convert and macOS's iconutil;
+  nothing fetched).
+- **The check aid:** `quick one-file [save|cancel|NAME]`, `quick again
+  [fresh]` and `welcome open-file PATH` (the same path a double-click
+  takes).
+
+**Checks.**
+
+- The daemon's tests: a session packs its own files and opens as it
+  was, with no path of this Mac in any file; a missing table is named,
+  not packed; the same file opened again goes back to its copy and says
+  what changed (a result drawn again is no change), and Open the File
+  Again makes "PSA ELISA 2", then "3"; a kept copy is gone back to; a
+  newer Sandhill's file opens what this one reads and names the rest; a
+  name reaching outside, or a link, never writes outside; a card this
+  Sandhill wrote reads with nothing left out. A property test packs then
+  opens random sessions (up to 16 files in the session's folders) and
+  gets back the same files, byte for byte, and the same card.
+- The app's tests: the name ending, the file's name and size words, the
+  line, a card with phase 5's measured tables and a figure page read back
+  with nothing left out, and both Info.plist writers declaring the type
+  alike (a plain comparison, so it runs anywhere). Both Info.plists,
+  written with stand-in values, pass `plutil -lint` and read the same.
+- Pictures in light and dark on a test copy of the app (its own home,
+  storage and daemon, no R): the Save card, the saved line, the copy
+  opened, the same file opened again unchanged (the same tab comes
+  forward) and changed (the card), Open the File Again, and a stand-in
+  file from "Sandhill 0.3.0". They found three things, fixed: the
+  left-out line named a table by its card name (`psa_elisa`), a saved file
+  was readable only by its owner, and a copy not yet showing a table said
+  nothing of the file in its header.
+
+**Not built, or different from the drawings.**
+
+- **The double-click in Finder, the file's icon in Finder and Open With**
+  need a Mac app build to be tried; the open path a double-click takes
+  (the same function) was tried through the check aid. A file named at
+  launch was not tried.
+- **The results in an opened copy** are its files (the comparisons and
+  figures open without R); the result panel draws again when R is
+  ready, as for any session reopened. Without R the copy shows its tables
+  and every answer, its result waiting for R.
+- **Recent** lists an opened copy once it is kept (Save Session…), as
+  any session, under the name it is kept by; a copy not kept and closed
+  unchanged leaves nothing, and the file opens afresh next time.
+- **The question for a changed copy** has three buttons (Cancel, Open the
+  File Again, Go to the Copy) with a line under each choice, instead of
+  the drawn choices and two buttons.
+- **The type is plain data,** not a zip to Finder, so a double-click never
+  goes to Archive Utility; the file is still a zip any tool can open.

@@ -192,7 +192,10 @@ like PR and CI.
   measurements asked, survival in matched pairs, the Statistics kit's
   note beside the mixed model and the SuperPlots' words; an Explore
   session saved as one file to send, its folder kept (Q1217), drawn on
-  2026-12-10 and asked as Q1220–Q1225.
+  2026-12-10, approved (Q1220–Q1225, every recommendation) and built the
+  same day: Save as One File…, `.sandhill-session` declared in the
+  bundle with its icon, a file opened as a copy in Sandhill's own storage,
+  the same file opened again going back to its copy.
   Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;

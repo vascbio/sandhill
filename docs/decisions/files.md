@@ -156,3 +156,22 @@ wins.
   pasting it, or exporting it as text, brings the numbers and names.
   Sandhill never writes a Prism file; the Guides' table laid out for
   Prism is a plain CSV.
+
+- An Explore session saved as one file to send (Juanjose, 2026-12-10,
+  Q1217 and Q1220-Q1225, `docs/design/stats-graphs-plan.md`). The session
+  stays a folder; Save as One File… packs it into `NAME.sandhill-session`,
+  a zip of its own plain files (the tables, the links' files included,
+  What we know, the results, `steps.R` and the scripts) under Sandhill's
+  own name ending, with no path of the sender's Mac in it; no data format
+  of Sandhill's own. The Mac app declares the type (`dev.sandhill.session`,
+  owner) and its icon, a white page with the crane and SESSION, in the
+  bundle's `Info.plist`, written alike by `app/bundle-mac.sh` and
+  `.github/workflows/mac-app.yml`. A double-click, a drop on any window,
+  Choose a File… or the file named at launch opens a copy in Sandhill's
+  own storage as a session not yet kept; the file is never changed. The
+  same file opened again goes back to its copy, asking only when the copy
+  changed (Go to the Copy, or Open the File Again beside it, "PSA ELISA
+  2"). A file from a newer Sandhill opens what this one reads, with one
+  line naming what was left out. Nothing is unpacked outside the copy, no
+  link is made from a file, and only the session's own kinds of files
+  are taken from one. Prism's files stay unread.
