@@ -2869,3 +2869,125 @@ recommendation and approved the five drawings:
    answers, with "Needs the Statistics kit" beside the mixed model, the
    SuperPlots' title, axis and names in Options…, and a picture of
    Prism's layout.
+
+## Phase 5, as built (2026-12-10)
+
+Built from the five approved drawings and Q1208–Q1215, in this order:
+the known answers, the engine, the request and its scripts, then the
+app, each part a commit of its own.
+
+### What was built
+
+- **The known answers first** (`tests/fixtures/stats-phase4-answers.json`,
+  `freireich.stratified`): Cox's hazard ratio inside each of Freireich's
+  21 pairs, 6.0 (1.767 to 20.37), and Mantel–Haenszel's, 4.17 (1.77 to
+  9.82), from R 4.6.2's survival with `strata(pair)`, and the 18 pairs
+  against 3 that make Cox's ratio.
+- **The engine** (`stats.R`):
+  - Survival by pair (Q1213): the hazard ratio inside each stratum
+    (`coxph(… + strata())`, Mantel–Haenszel's on the stratified sums);
+    in matched pairs the sentence says it inside each pair and how many
+    pairs went each way, the checks say what not counting the pairs
+    gives, and the methods say "stratified by pair".
+  - Tables read as groups another way (Q1212, `as_groups`): X and Y
+    turned, each row a group and each other column a sample (the rows'
+    names' empty column passed over); times compared by their group's
+    column, with a warning first that the people still followed are
+    miscounted ("12 of the 42 were still followed when last seen…").
+  - The figure page (Q1208–Q1211, `sandhill_page$run`): each panel's
+    own request run again with its figure kept as an object, every word
+    set to one size (the theme's text and every text layer; a blank
+    element stays blank) and the survival curves' block too; patchwork
+    puts the panels in order, a wide one on a row of its own, each row as
+    tall as its tallest panel; the letters plain, 8 pt; the lines under
+    the figures gathered as the legend ("a, …; b, …"); checks for the
+    page's depth (247 mm) and text (5 to 7 pt); the methods with each
+    package's version.
+  - The request (`QuickRequest::FigurePage`), run quietly and not added
+    to `steps.R` (its script is Script and Methods…'s); Save… draws it
+    again at the page's own size as PDF, SVG, PNG or TIFF; the page's
+    script, `figure_page()` with the page's request.
+- **The app:**
+  - Every layout card and the Table fact can be picked (Q1212), the one
+    read from the table marked Found, each card saying what it would
+    make of this table and the ones that cannot fit what they need;
+    Groups side by side from any layout. On an X and Y table it turns
+    the table (each dose a group, compared with 0); on a time-to-an-event
+    table it compares the times by group, one person a row.
+  - What are these numbers? for whole numbers with rows named in words:
+    guessed measurements when the columns are named like groups with a
+    control (siCtrl, Vehicle) and none like an outcome, else counts;
+    waiting, as what one row is.
+  - Matched by (Q1213): a column named Pair, Block, Hospital, Centre,
+    Site, Stratum, Matched or Litter, other than the time, the event and
+    the groups, whose every value holds people of more than one group,
+    or one picked in the fact; the stratified test is then suggested (and
+    the plain one when it goes), Change…, the test line, the hazard table
+    and What to look at say so.
+  - The figure page: Figure pages under the session's tables with New
+    Figure Page; Add to Page beside each figure's Options… (onto the
+    newest page, then "On Figure 2" opens it); the page's width, columns,
+    text and letters over its picture; the panels in order, each moved
+    by dragging its grip, one column or the whole width, ×; the session's
+    other drawn figures to add; the engine's checks beside; Save… and
+    Script and Methods… (the legend, the methods, the script, Save
+    Script). Each table keeps the request its figure was last drawn by,
+    which the page draws again.
+  - The three things that needed no screen: "Needs the Statistics kit"
+    beside the image Guide's mixed model, when the comparison plan finds
+    the analysis's own R lacks nlme; the SuperPlots' Options… with each
+    group's name, and with one measure compared its title and axis; a
+    picture of Prism's layout pasted.
+
+### Checks
+
+- The engine meets the known answers (the stratified test 10.7, p =
+  0.001; Cox's 6.0 and Mantel–Haenszel's 4.17 to 1e-6, relative), as a
+  request and as its script.
+- **The phase's check, done for real:** a page of four panels (a curve,
+  counts, groups and survival curves) at 183 mm, put together by
+  patchwork in R, saved as a PDF by Save…'s own path and by the page's
+  script; every word's size read back from the PDF's text (Cairo's text
+  matrices): every word 7 pt and the four letters, a to d, 8 pt; the
+  page 183 mm wide (Cairo writes 518 points, whole points). Three
+  columns, capitals and a panel across the width draw too.
+- The turned dose table gives what the same numbers typed as groups
+  give; the times as groups warn first; each script gives Sandhill's own
+  `comparisons.tsv`.
+- App tests: the numbers' question and its answers, X and Y and time to
+  an event picked as groups, Matched by found and not, the page's
+  request from the tables' drawn requests, the pages' words (the
+  numbers' question, survival in pairs), and the Statistics kit's note.
+- Pictures of the built pages with the test app (light and dark, without
+  R; the engine's own replies on the app's own requests): the colonies
+  asking what their numbers are, the Table fact open on an X and Y
+  table, the same table turned into groups, Freireich in pairs and its
+  Change…, Prism's layout pasted, the figure page and its Script and
+  Methods…. They found the cards' last line running past their edges, X
+  and Y claiming a table it did not fit, a turned table counting its
+  rows as typed and dotting columns that were not groups, the page
+  showing a table's facts and header, the paired hazard table too wide,
+  and Sandhill's version twice in the page's methods; all fixed.
+
+### Not built, or different from the drawings
+
+- **The drawing's colonies** (HCT116, SW480, LoVo; siKRAS 1, siKRAS 2)
+  would not ask: names ending in a number read as samples, so such a
+  table is groups side by side at once. The made-up table pictured uses
+  RKO, LoVo and LS174T, and siCtrl, siKRAS and siKRAS + Cetuximab.
+- **Phase 4's counts tables now ask twice:** what the numbers are
+  (guessed counts), then what each count is.
+- **A turned table's** one-row question still speaks of rows ("row 1 of
+  0"), and Leave Out… keeps the grid's own rows and columns; the groups
+  are named by the X values ("0", "0.1").
+- **Two things varied** stays pickable only on an empty table, as
+  before; Prism's layout picked as groups reads its columns as they are.
+- **The figure page's panels move by dragging their grip** (a row at a
+  time), not by dragging the pictures; Save…'s widths do not change a
+  page, which keeps its own size.
+- **"Needs the Statistics kit"** asks the analysis's R each time the
+  comparison plan is read (a short Rscript run).
+- **The SuperPlots' title and axis** are kept only with one measure
+  compared: each SuperPlot is a measure of its own.
+- **X read as "a time"** for doses 0, 0.1, 1 and 10 (phase 3's guess, a
+  0 among them); the turned groups are not affected.

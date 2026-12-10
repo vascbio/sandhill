@@ -185,9 +185,12 @@ like PR and CI.
   R's survival, Fisher's exact test and chi-square with the shares first,
   each pair with Holm's, behind Freireich's, lung's, the tea's, the
   twins', Agresti's and Fleiss's known answers; phase 5 (panels, and
-  what was left) started on 2026-12-10 (Q1204), its screens drawn (the
-  figure page, measurements or counts asked, going back to Groups side by
-  side, survival in matched pairs) and asked as Q1208–Q1215.
+  what was left) started on 2026-12-10 (Q1204), its screens drawn,
+  approved (Q1208–Q1215, every recommendation) and built the same day:
+  the figure page (four panels at 183 mm, every word 7 pt as read back
+  from the PDF), every layout back to Groups side by side, counts or
+  measurements asked, survival in matched pairs, the Statistics kit's
+  note beside the mixed model and the SuperPlots' words.
   Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;
