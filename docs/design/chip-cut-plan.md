@@ -3090,6 +3090,32 @@ genes):
   near the top) and says why, and Pathways shows "Skipped: no changed
   regions" (recommended); or both skipped, straight to the Report.
 
+**Answered (2026-12-10): both A.**
+- (Q1231) A Find changed regions (or genes) that finishes with 0
+  changed shows a green tick and "0 changed regions. Ready to continue."
+- (Q1232) With fewer than 10 changed, Motifs runs only its test of all
+  the peaks against the genome and says why; Pathways shows "Skipped: no
+  changed regions".
+
+**Built (2026-12-10), for every bulk Guide.** R gives a figure with
+nothing past the cutoffs its own kind of skip (`nothing_changed`: the
+heat map, the changed regions' signal), returned as a sentence with
+`facts.nothing_changed` instead of a problem, so the step finishes; any
+other skipped figure is still a problem. The finished step leaves out
+the heat map and the signal and says the drawn line with the cutoffs it
+used; its footer says "0 changed regions. Ready to continue." (genes in
+Bulk RNA-seq); the step list already said "0 changed regions". Motifs
+with fewer than 10 changed compares every region with the genome
+(`atac_motifs_genome_only`), its page with the drawn line, the genome's
+figure and table, the step list "against the genome only". Pathways is
+passed over when Find changed found fewer than 10, it hasn't run and it
+wasn't run as GSEA (Bulk RNA-seq's GSEA ranks every gene): its row is
+faint, "Skipped: no changed regions" (or "fewer than 10 changed
+regions", or genes), a press opens it, its page says why and how to
+test anyway, its footer offers Skip to Report, and the report says it
+was skipped. The rule (`GuidedAnalysis::changed_count`,
+`pathways_skipped`, `FEW_CHANGED`) is shared by the app and the report.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.

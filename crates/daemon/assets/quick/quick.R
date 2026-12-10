@@ -3,6 +3,12 @@ sandhill_quick <- local({
 
   skip_figure <- function(message) stop(errorCondition(message, class = "sandhill_skip_figure"))
 
+  # A figure with nothing to show because nothing passed the cutoffs: a
+  # result, not a problem, so its step still finishes (Q1228, Q1231).
+  nothing_changed <- function(message) {
+    stop(errorCondition(message, class = c("sandhill_nothing_changed", "sandhill_skip_figure")))
+  }
+
   need_packages <- function(packages) {
     missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
     if (length(missing)) {
@@ -1267,7 +1273,7 @@ sandhill_quick <- local({
       facts <- list(genes = length(changed), up = length(top_up), down = length(top_down),
                     samples = length(s$samples))
       if (!length(changed)) {
-        skip_figure("Heatmap skipped because no genes pass the cutoffs with a direction.")
+        nothing_changed("Heatmap skipped because no genes pass the cutoffs with a direction.")
       }
       expression <- if (!is.null(s$expression_table)) get_table(s$expression_table) else tab
       if (nrow(expression) != nrow(tab)) {
@@ -4839,6 +4845,41 @@ sandhill_quick <- local({
     if (!file.rename(partial, s$jaspar)) fail("Could not keep JASPAR 2024's motifs in the analysis.")
   }
 
+  # Fewer than 10 changed (Juanjose, 2026-12-10, Q1232): the changed
+  # regions aren't tested in bins; every region is compared with the
+  # genome, which shows whether the factor's own motif marks its peaks.
+  atac_motifs_genome_only <- function(s, ids, fc, padj, changed, render) {
+    w <- region_words(s$chip)
+    bed <- atac_regions(s$regions)
+    if (!file.exists(s$genome)) fail("nf-core's copy of the genome is missing. Find the peaks again to make it.")
+    if (!file.exists(paste0(s$genome, ".fai"))) Rsamtools::indexFa(s$genome)
+    fasta <- Rsamtools::FaFile(s$genome)
+    lengths <- tryCatch(GenomeInfoDb::seqlengths(Rsamtools::seqinfo(fasta)),
+                        error = function(e) fail("The genome copy can't be read. Find the peaks again, or check results/pipeline/genome."))
+    half <- if (is.null(s$width)) 100L else as.integer(s$width) %/% 2L
+    pfms <- atac_motif_pfms(s)
+    pwms <- TFBSTools::toPWM(pfms)
+    workers <- if (is.null(s$cores)) 1L else max(1L, as.integer(s$cores))
+    group <- rep(NA_character_, nrow(bed))
+    at_table <- match(ids, bed$id)
+    known <- !is.na(at_table)
+    tested <- is.finite(fc) & is.finite(padj)
+    group[at_table[known & changed & fc > 0]] <- "opened"
+    group[at_table[known & changed & fc < 0]] <- "closed"
+    group[at_table[known & tested & !changed]] <- "unchanged"
+    against <- atac_motifs_genome(s, bed, group, fasta, lengths, half, pfms, pwms, workers, render)
+    if (is.null(against)) fail(paste0("Too few ", w$regions, " to compare with the genome."))
+    n <- sum(changed)
+    lead <- paste0(if (n == 0L) paste("No", w$regions, "changed") else paste("Fewer than 10", w$regions, "changed"),
+                   ", so the changed ", w$regions, " weren't tested in bins; every one of the ", w$regions,
+                   " was compared with the genome instead.")
+    versions <- vapply(c("monaLisa", "TFBSTools", "Biostrings"), function(p) paste(p, utils::packageVersion(p)), character(1))
+    methods <- paste0(lead, " ", against$methods, " R ", getRversion(), "; ", paste(versions, collapse = ", "), ".")
+    list(sentence = paste(lead, against$line, sep = "\n"), genome_table = against$table,
+         facts = list(genome_only = TRUE, changed = n, used = 0L, most_opened = 0L, most_closed = 0L,
+                      enriched = 0L, genome = against$facts, methods = methods))
+  }
+
   atac_motifs <- function(request, render) {
     s <- request$settings
     # PubOmixR's style too, loaded here so the figures look the same
@@ -4852,7 +4893,7 @@ sandhill_quick <- local({
     p_cutoff <- if (is.null(s$cutoffs$padj)) 0.05 else s$cutoffs$padj
     lfc <- if (is.null(s$cutoffs$lfc)) 1 else s$cutoffs$lfc
     changed <- is.finite(fc) & is.finite(padj) & padj < p_cutoff & abs(fc) > lfc
-    if (sum(changed) < 10L) fail("Motifs needs at least 10 changed regions. Loosen the cutoffs in Find changed regions, or there is little to test.")
+    if (sum(changed) < 10L) return(atac_motifs_genome_only(s, ids, fc, padj, changed, render))
     bed <- atac_regions(s$regions)
     at <- match(ids[changed], bed$id)
     if (anyNA(at)) fail("Some changed regions aren't in the consensus regions. Run Find changed regions again.")
@@ -5457,7 +5498,7 @@ sandhill_quick <- local({
     size <- figure_number(s, "text_size")
     if (is.null(size)) size <- 13
     changed <- utils::head(signal_changed(tab, s), n)
-    if (!nrow(changed)) skip_figure("No region passed the cutoffs, so there is no changed region's signal to show.")
+    if (!nrow(changed)) nothing_changed("No region passed the cutoffs, so there is no changed region's signal to show.")
     rows <- signal_rows(sig, s, FALSE)
     groups <- vapply(rows, `[[`, character(1), "name")
     colours <- vapply(rows, `[[`, character(1), "colour")
@@ -5734,6 +5775,9 @@ sandhill_quick <- local({
     if (!template_plot) return(run_request(request, FALSE))
     tryCatch(run_request(request, TRUE), error = function(e) {
       text <- trimws(gsub("[[:space:]]+", " ", conditionMessage(e)))
+      if (inherits(e, "sandhill_nothing_changed") && !isTRUE(request$report)) {
+        return(list(sentence = text, facts = list(nothing_changed = TRUE)))
+      }
       if (!is.null(request$figure_label) && !isTRUE(request$report)) {
         return(list(problem = list(
           message = paste0(request$figure_label, " was not drawn. ", text),

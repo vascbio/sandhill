@@ -2339,6 +2339,35 @@ mod tests {
         analysis
     }
 
+    /// Nothing changed (Q1232): the report says Pathways was skipped where
+    /// the step would be; with 10 or more changed, or Pathways run, it
+    /// doesn't.
+    #[test]
+    fn a_skipped_pathways_is_said_in_the_report() {
+        let with = |up: u64| {
+            let mut analysis = cut_and_run();
+            for step in &mut analysis.steps {
+                if step.id == GuidedStepId::Changed {
+                    step.status = sandhill_proto::GuidedStatus::Done;
+                    step.facts = serde_json::json!({"comparisons": [
+                        {"table": "changed", "counts": {"tested": 449_615, "up": up, "down": 0}}
+                    ]});
+                }
+                if step.id == GuidedStepId::Pathways {
+                    step.status = sandhill_proto::GuidedStatus::NotRun;
+                }
+            }
+            analysis
+        };
+        let report = guided::report_text_in(&with(0), "2026-12-10", None, None, &|_| true);
+        assert!(
+            report.contains("## Pathways\n\nSkipped: fewer than 10 regions passed Find changed regions' cutoffs, so no pathways were tested."),
+            "{report}"
+        );
+        let report = guided::report_text_in(&with(10), "2026-12-10", None, None, &|_| true);
+        assert!(!report.contains("Skipped: fewer than 10"), "{report}");
+    }
+
     #[test]
     fn cut_and_runs_report_says_its_own_tools_and_numbers() {
         let mut analysis = cut_and_run();

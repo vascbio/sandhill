@@ -916,6 +916,21 @@ fn frame(s: &Shown) -> View {
     let waits = s.analysis.waits_for_reads();
     let small_rna = super::design::small_rna_plan(&s.analysis);
     for (ix, step) in s.analysis.steps.iter().enumerate() {
+        // Pathways with fewer than 10 changed (Q1232): skipped, and a
+        // press opens it, as Experiment design.
+        if step.id == GuidedStepId::Pathways
+            && let Some(summary) = s.analysis.pathways_skipped()
+        {
+            rows.push(super::design::view::skipped_row(
+                &s.wb,
+                ix,
+                step.id,
+                step.id.label(),
+                summary,
+                open == Some(step.id),
+            ));
+            continue;
+        }
         // Experiment design: skipped (and pressable) in an analysis made
         // from data; its short suggestion once the sheet is made.
         if step.id == GuidedStepId::Design {
@@ -923,6 +938,7 @@ fn frame(s: &Shown) -> View {
                 rows.push(super::design::view::skipped_row(
                     &s.wb,
                     ix,
+                    step.id,
                     step.id.label(),
                     summary,
                     open == Some(step.id),
@@ -1668,6 +1684,13 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             }
         }
         GuidedStepId::Pathways => {
+            // Passed over with fewer than 10 changed (Q1232): why, first.
+            if s.analysis.pathways_skipped().is_some() {
+                body = body.child(
+                    line(super::pathways_skipped_page(&s.analysis), p.muted)
+                        .test_id("pathways-skipped"),
+                );
+            }
             if !ran || q.guide_choices == Some(id) {
                 body = body.children(pathways_text(&results_of(q)).map(prose));
                 if atac {
@@ -2000,6 +2023,17 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         _ => None,
     });
     let results = results_of(&s.q);
+    // The cutoffs the run used, for the line when nothing passed them.
+    let (cutoffs, omnibus) = step
+        .requests
+        .iter()
+        .find_map(|request| match request {
+            QuickRequest::Differential { settings, .. } => {
+                Some((settings.cutoffs, settings.reduced.is_some()))
+            }
+            _ => None,
+        })
+        .unwrap_or((s.q.card.cutoffs, false));
     let mut body = view().gap(px(look::GAP_8));
     if !results
         .iter()
@@ -2011,6 +2045,9 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     for (table, comparison) in results {
         let table_name = table.name.clone();
         let counts = bulk_counts(step, &table_name);
+        // Nothing passed the cutoffs (Q1231): no heat map and no changed
+        // regions' signal, the line saying why in their place.
+        let none = counts.is_some_and(|c| c.total == 0);
         let comparison = format!("{} compared with {}", comparison.higher, comparison.lower);
         let subtitle = method.map_or_else(
             || comparison.clone(),
@@ -2029,7 +2066,8 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             &table_name,
             button(QuickPlot::Volcano, "Volcano", !busy),
         )];
-        if table.mean.as_ref().and_then(Known::usable).is_some() {
+        let has_ma = table.mean.as_ref().and_then(Known::usable).is_some();
+        if has_ma {
             cells.push(plot_cell(
                 s,
                 step,
@@ -2038,19 +2076,21 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                 button(QuickPlot::Ma, "MA plot", !busy),
             ));
         }
-        cells.push(plot_cell(
-            s,
-            step,
-            QuickPlot::ResultsHeatmap,
-            &table_name,
-            button(QuickPlot::ResultsHeatmap, "Heatmap", !busy),
-        ));
+        if !none {
+            cells.push(plot_cell(
+                s,
+                step,
+                QuickPlot::ResultsHeatmap,
+                &table_name,
+                button(QuickPlot::ResultsHeatmap, "Heatmap", !busy),
+            ));
+        }
         let atac = super::atac_steps::is_atac(&s.analysis);
-        if atac && cells.len() == 3 {
+        if atac && has_ma {
             // Regions: the MA plot first, to see whether most sit on zero.
             cells.swap(0, 1);
         }
-        if atac {
+        if atac && !none {
             // The signal at the most changed regions (genome-browser-plan,
             // section 6), or, for a step run before it, the way to draw it.
             let (wb, name) = (s.wb.clone(), table_name.clone());
@@ -2091,8 +2131,14 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                 )
             });
         }
+        visuals = visuals.child(plot_grid(cells));
+        if none {
+            visuals = visuals.child(
+                line(super::nothing_changed_line(cutoffs, omnibus, atac), p.muted)
+                    .test_id("changed-nothing-line"),
+            );
+        }
         visuals = visuals
-            .child(plot_grid(cells))
             .child(result_table("All results", open))
             .child(result_table(
                 if atac {
@@ -2963,7 +3009,12 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         .then(|| samples_problem(s))
         .flatten();
     let ran = finished(step.status);
-    let skip = !ran && (compare_problem.is_some() || pathways_problem.is_some());
+    // Pathways passed over with fewer than 10 changed (Q1232).
+    let passed_over = (id == GuidedStepId::Pathways && !ran)
+        .then(|| analysis.pathways_skipped())
+        .flatten();
+    let skip =
+        !ran && (compare_problem.is_some() || pathways_problem.is_some() || passed_over.is_some());
     let ready = ready_before
         && (skip
             || if id == GuidedStepId::Samples {
@@ -3105,6 +3156,13 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         } else {
             ("Write the report to finish.".into(), "circle", p.muted)
         }
+    } else if let Some(skipped) = passed_over.filter(|_| ready) {
+        (format!("{skipped}."), "circle", p.muted)
+    } else if ready
+        && id == GuidedStepId::Changed
+        && let Some(line) = super::nothing_changed_footer(analysis)
+    {
+        (line.into(), "step.done", p.ok)
     } else if ready {
         ("Ready to continue".into(), "step.done", p.ok)
     } else if step.status == GuidedStatus::OutOfDate {

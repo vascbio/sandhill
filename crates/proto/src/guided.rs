@@ -145,6 +145,10 @@ const BULK_COUNTS_DESIGN: [GuidedStepId; 6] = [
     GuidedStepId::Report,
 ];
 
+/// Fewer changed genes or regions than this, and Motifs tests only against
+/// the genome while Pathways is passed over (Juanjose, 2026-12-10, Q1232).
+pub const FEW_CHANGED: u64 = 10;
+
 impl GuidedAnalysis {
     /// Whether the analysis has the Experiment design step.
     pub fn has_design(&self) -> bool {
@@ -228,6 +232,61 @@ impl GuidedAnalysis {
             ],
             _ => self.kind.steps_in(self.language),
         }
+    }
+
+    /// How many genes or regions Find changed genes or regions found, over
+    /// its comparisons (each one's gained and lost, or its omnibus test's
+    /// changed), once it has run.
+    pub fn changed_count(&self) -> Option<u64> {
+        let step = self.steps.iter().find(|s| s.id == GuidedStepId::Changed)?;
+        if !matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning) {
+            return None;
+        }
+        let number = |row: &serde_json::Value, key: &str| {
+            row[key]
+                .as_u64()
+                .or_else(|| row[key].as_f64().map(|n| n.round() as u64))
+        };
+        step.facts["comparisons"]
+            .as_array()?
+            .iter()
+            .map(|row| {
+                let counts = &row["counts"];
+                number(counts, "omnibus_changed").or_else(|| {
+                    Some(number(counts, "up").unwrap_or(0) + number(counts, "down").unwrap_or(0))
+                })
+            })
+            .sum()
+    }
+
+    /// Pathways passed over in a bulk Guide (Q1232): Find changed found
+    /// fewer than [`FEW_CHANGED`], and Pathways hasn't run (or is out of
+    /// date) and wasn't run as GSEA, which ranks every gene instead. Its
+    /// rail line, "Skipped: no changed regions" when none changed.
+    pub fn pathways_skipped(&self) -> Option<&'static str> {
+        if !matches!(
+            self.kind,
+            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::ChipCut
+        ) {
+            return None;
+        }
+        let changed = self.changed_count()?;
+        let pathways = self.steps.iter().find(|s| s.id == GuidedStepId::Pathways)?;
+        let gsea = pathways.requests.iter().any(|request| {
+            matches!(request, crate::QuickRequest::Enrich { settings, .. } if settings.choices.method.is_gsea())
+        });
+        if changed >= FEW_CHANGED
+            || gsea
+            || matches!(pathways.status, GuidedStatus::Done | GuidedStatus::Warning)
+        {
+            return None;
+        }
+        Some(match (self.kind.peaks(), changed) {
+            (true, 0) => "Skipped: no changed regions",
+            (true, _) => "Skipped: fewer than 10 changed regions",
+            (false, 0) => "Skipped: no changed genes",
+            (false, _) => "Skipped: fewer than 10 changed genes",
+        })
     }
 
     /// A ChIP-seq, CUT&RUN or CUT&Tag analysis's choices, once Your reads

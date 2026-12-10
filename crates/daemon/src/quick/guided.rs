@@ -1566,6 +1566,21 @@ pub(crate) fn report_text_in(
         }
     }
 
+    // Pathways passed over with fewer than 10 changed (Q1232): the report
+    // says so where the step would be.
+    if analysis.pathways_skipped().is_some() {
+        let things = if analysis.kind.peaks() {
+            "regions"
+        } else {
+            "genes"
+        };
+        out.push_str(&format!(
+            "## {}\n\nSkipped: fewer than {} {things} passed Find changed {things}' cutoffs, so no pathways were tested.\n\n",
+            GuidedStepId::Pathways.label_in(analysis.kind),
+            sandhill_proto::FEW_CHANGED,
+        ));
+    }
+
     if analysis.kind == GuidedKind::Immunofluorescence
         && let Some(report) = analysis
             .steps

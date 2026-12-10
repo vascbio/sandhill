@@ -252,7 +252,10 @@ pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Opti
                 .steps
                 .iter()
                 .find(|s| {
-                    applies(s.id) && !design::passed_over(analysis, s.id) && !finished(s.status)
+                    applies(s.id)
+                        && !design::passed_over(analysis, s.id)
+                        && !pathways_passed_over(analysis, s.id)
+                        && !finished(s.status)
                 })
                 .map(|s| s.id)
         })
@@ -287,8 +290,41 @@ fn next_step(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<GuidedStepId
     let at = analysis.steps.iter().position(|s| s.id == id)?;
     analysis.steps[at + 1..]
         .iter()
-        .find(|s| images::skipped(analysis, s.id).is_none())
+        .find(|s| {
+            images::skipped(analysis, s.id).is_none() && !pathways_passed_over(analysis, s.id)
+        })
         .map(|s| s.id)
+}
+
+/// Pathways' page when passed over (Q1232): why, and how to test anyway
+/// (Bulk RNA-seq's GSEA ranks every gene and needs none changed).
+pub fn pathways_skipped_page(analysis: &GuidedAnalysis) -> String {
+    let none = analysis.changed_count() == Some(0);
+    if analysis.kind.peaks() {
+        format!(
+            "Skipped: {}. Loosen the cutoffs in Find changed regions to test the genes near them.",
+            if none {
+                "no region changed, so there are no nearby genes to test"
+            } else {
+                "fewer than 10 regions changed, too few to test the genes near them"
+            }
+        )
+    } else {
+        format!(
+            "Skipped: {}. Loosen the cutoffs in Find changed genes, or choose GSEA under Change…, which ranks every gene.",
+            if none {
+                "no gene changed, so there is nothing to test"
+            } else {
+                "fewer than 10 genes changed, too few to test"
+            }
+        )
+    }
+}
+
+/// Pathways in a bulk Guide whose Find changed found fewer than 10
+/// (Q1232): passed over on the way to the Report; a press still opens it.
+pub fn pathways_passed_over(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+    id == GuidedStepId::Pathways && analysis.pathways_skipped().is_some()
 }
 
 pub fn check(outcome: GuidedOutcome, text: impl Into<String>) -> GuidedCheck {
@@ -467,6 +503,41 @@ pub fn cutoffs_text(cutoffs: QuickCutoffs, omnibus: bool) -> String {
         "Changed: adjusted p below {} and more than {fold}-fold (|log2 fold change| above {}).",
         cutoffs.padj, cutoffs.lfc
     )
+}
+
+/// Find changed with nothing past its cutoffs (Juanjose, 2026-12-10,
+/// Q1228, Q1231): the grey line in place of the heat map and, for regions,
+/// the changed regions' signal.
+pub fn nothing_changed_line(cutoffs: QuickCutoffs, omnibus: bool, regions: bool) -> String {
+    let fold = format!("{:.2}", 2f64.powf(cutoffs.lfc));
+    let fold = fold.trim_end_matches('0').trim_end_matches('.');
+    let passed = if omnibus || cutoffs.lfc <= 0. {
+        format!("adjusted p below {}", cutoffs.padj)
+    } else {
+        format!(
+            "adjusted p below {} and more than {fold}-fold",
+            cutoffs.padj
+        )
+    };
+    if regions {
+        format!(
+            "No region passed the cutoffs ({passed}), so the heat map and the changed regions’ signal have nothing to show. Change… can loosen the cutoffs."
+        )
+    } else {
+        format!(
+            "No gene passed the cutoffs ({passed}), so the heat map has nothing to show. Change… can loosen the cutoffs."
+        )
+    }
+}
+
+/// The footer of a Find changed that found none (Q1231): "0 changed
+/// regions. Ready to continue."
+pub fn nothing_changed_footer(analysis: &GuidedAnalysis) -> Option<&'static str> {
+    (analysis.changed_count() == Some(0)).then_some(if analysis.kind.peaks() {
+        "0 changed regions. Ready to continue."
+    } else {
+        "0 changed genes. Ready to continue."
+    })
 }
 
 /// New cutoffs once Find Changed Genes ran, without running DESeq2 again:

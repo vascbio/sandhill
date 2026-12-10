@@ -1081,17 +1081,18 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> View {
     )
 }
 
-/// The skipped step's row: faint, "Skipped: …", and a press opens it.
+/// The skipped step's row: faint, "Skipped: …", and a press opens it
+/// (Experiment design, and Pathways with fewer than 10 changed, Q1232).
 pub fn skipped_row(
     wb: &Workbench,
     ix: usize,
+    id: sandhill_proto::GuidedStepId,
     label: &str,
     summary: &'static str,
     shown: bool,
 ) -> View {
     let p = gp();
     let faint = p.faint;
-    let id = sandhill_proto::GuidedStepId::Design;
     let wb = wb.clone();
     let row = view()
         .flex_row()

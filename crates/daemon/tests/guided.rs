@@ -64,6 +64,41 @@ stopifnot(identical(result$problem$missing_packages, I("ggsci")),
     );
 }
 
+/// A figure with nothing past the cutoffs (Q1228, Q1231) comes back as a
+/// result, not a problem, so its step finishes; any other skipped figure
+/// is still a problem, and the report says either as a sentence.
+#[tokio::test]
+async fn a_figure_with_nothing_changed_is_a_result_not_a_problem() {
+    let dir = common::tempdir().unwrap();
+    let Some(r) = TestR::find(dir.path(), "a figure with nothing changed").await else {
+        return;
+    };
+    let path = dir.path().join("check-nothing.R");
+    let mut code = sandhill_daemon::quick::run::SCRIPT.to_owned();
+    code.push_str(r#"
+env <- environment(sandhill_quick)
+env$run_request <- function(request, template) {
+  if (identical(request$plot, "results_heatmap")) env$nothing_changed("Heatmap skipped because no genes pass the cutoffs with a direction.")
+  env$skip_figure("PCA skipped because it needs at least two genes and some variation across samples.")
+}
+none <- sandhill_quick(list(action = "plot", plot = "results_heatmap", figure_label = "Heatmap"))
+stopifnot(is.null(none$problem), isTRUE(none$facts$nothing_changed),
+          identical(none$sentence, "Heatmap skipped because no genes pass the cutoffs with a direction."))
+other <- sandhill_quick(list(action = "plot", plot = "pca", figure_label = "PCA"))
+stopifnot(identical(other$problem$message,
+                    "PCA was not drawn. PCA skipped because it needs at least two genes and some variation across samples."))
+said <- sandhill_quick(list(action = "plot", plot = "results_heatmap", figure_label = "Heatmap", report = TRUE))
+stopifnot(is.null(said$problem), grepl("no genes pass the cutoffs", said$sentence))
+"#);
+    fs::write(&path, code).unwrap();
+    let output = r.script().arg(path).output().await.unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// CUT&RUN's and CUT&Tag's spike-in normalising (Q1218): each sample's E.
 /// coli read pairs from the hand-over's second column, refused with a way
 /// out when the run counted none or a sample has none.
@@ -4530,6 +4565,39 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         }
     }
 
+    // Nothing past the cutoffs (Q1228, Q1231): the heat map has nothing to
+    // show, said as a result with no problem, so the step still finishes.
+    // Called directly: the report's runs stay as the app records them.
+    let none: QuickResult = client
+        .call(Call::QuickRun {
+            session: session.id.clone(),
+            project: folder.clone(),
+            request: QuickRequest::Plot {
+                plot: QuickPlot::ResultsHeatmap,
+                table: "changed_r1881".into(),
+                settings: Box::new(QuickSettings {
+                    gene: Some("region_id".into()),
+                    fc: Some("log2FoldChange".into()),
+                    padj: Some("padj".into()),
+                    mean: Some("baseMean".into()),
+                    comparison: Some(comparison.clone()),
+                    regions: true,
+                    cutoffs: QuickCutoffs {
+                        padj: 1e-300,
+                        lfc: 20.0,
+                    },
+                    ..QuickSettings::default()
+                }),
+                output: None,
+            },
+            guided_step: Some(GuidedStepId::Changed),
+        })
+        .await
+        .unwrap();
+    assert!(none.problem.is_none(), "{:?}", none.problem);
+    assert!(none.figures.is_empty(), "{:?}", none.figures);
+    assert_eq!(none.facts["nothing_changed"], true, "{:?}", none.facts);
+
     // Motifs: the planted motif stands out in the most opened bin.
     let matrix = |word: &str| -> Vec<Vec<f64>> {
         "ACGT"
@@ -4616,6 +4684,53 @@ async fn bulk_atac_seq_finds_changed_regions_their_genes_and_a_planted_motif() {
         Some("results/motifs/motifs_r1881/motifs_vs_genome.csv")
     );
     assert!(motifs.facts["genome"]["regions"].as_u64().unwrap() > 0);
+
+    // Fewer than 10 changed (Q1232): no bins, every region against the
+    // genome, and the step says why. Called directly, as above.
+    let QuickRequest::AtacMotifs { table, settings } = ran
+        .borrow()
+        .iter()
+        .rev()
+        .find_map(|(_, request, _)| {
+            matches!(request, QuickRequest::AtacMotifs { .. }).then(|| request.clone())
+        })
+        .unwrap()
+    else {
+        unreachable!()
+    };
+    let mut strict = settings.clone();
+    strict.cutoffs = QuickCutoffs {
+        padj: 1e-300,
+        lfc: 20.0,
+    };
+    strict.output = "motifs_none".into();
+    let alone: QuickResult = client
+        .call(Call::QuickRun {
+            session: session.id.clone(),
+            project: folder.clone(),
+            request: QuickRequest::AtacMotifs {
+                table,
+                settings: strict,
+            },
+            guided_step: Some(GuidedStepId::Motifs),
+        })
+        .await
+        .unwrap();
+    assert!(alone.problem.is_none(), "{:?}", alone.problem);
+    assert_eq!(alone.facts["genome_only"], true, "{:?}", alone.facts);
+    assert_eq!(alone.facts["changed"], 0);
+    let said = alone.sentence.clone().unwrap_or_default();
+    assert!(
+        said.starts_with("No regions changed, so the changed regions weren't tested in bins"),
+        "{said}"
+    );
+    assert!(alone.table.is_none(), "no bins' table: {:?}", alone.table);
+    assert_eq!(
+        alone.tables.first().map(|table| table.file.as_str()),
+        Some("results/motifs/motifs_none/motifs_vs_genome.csv")
+    );
+    assert!(alone.figures.len() <= 1, "{:?}", alone.figures);
+    assert!(alone.facts["genome"]["regions"].as_u64().unwrap() > 0);
 
     // Pathways: the genes near opened regions, apart from those near
     // closed ones, against every gene near a tested region.

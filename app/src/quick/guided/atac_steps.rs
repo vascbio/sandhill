@@ -399,6 +399,9 @@ pub(crate) fn summary(step: &GuidedStep, bulk: String) -> String {
         GuidedStepId::Changed => bulk
             .replace("changed genes", "changed regions")
             .replace("changed gene", "changed region"),
+        GuidedStepId::Motifs if finished(step.status) && genome_only(step) => {
+            "against the genome only".into()
+        }
         // "182,406 regions near 19,288 genes; 21% at promoters."
         GuidedStepId::NearbyGenes if finished(step.status) => bulk
             .split(';')
@@ -631,13 +634,17 @@ impl Workbench {
                     let QuickRequest::AtacMotifs { settings, .. } = request else {
                         continue;
                     };
-                    if let Some(table) = &result.table {
-                        outputs.push(table.file.clone());
-                    }
+                    // The bins' table; none when only the genome was
+                    // compared (fewer than 10 changed, Q1232).
+                    let main = result.table.as_ref().map(|table| table.file.clone());
+                    outputs.extend(main.clone());
                     // Motifs against the genome's table (Q903-Q908).
-                    let genome = result.tables.iter().map(|table| table.file.clone());
-                    let main = outputs.last().cloned();
-                    outputs.extend(genome);
+                    let genome: Vec<String> = result
+                        .tables
+                        .iter()
+                        .map(|table| table.file.clone())
+                        .collect();
+                    outputs.extend(genome.iter().cloned());
                     figures.extend(result.figures);
                     sentence = sentence.or(result.sentence);
                     if methods.is_none() {
@@ -650,6 +657,9 @@ impl Workbench {
                     }
                     if let Some(file) = main {
                         entry["file"] = serde_json::Value::String(file);
+                    }
+                    if let Some(file) = genome.first() {
+                        entry["genome_file"] = serde_json::Value::String(file.clone());
                     }
                     facts.push(entry);
                 }
@@ -1051,6 +1061,26 @@ pub(crate) fn nearby_results(s: &Shown, step: &GuidedStep) -> View {
 
 /// Motifs, once it has run: for each comparison, its line, tiles,
 /// figures and table.
+/// Motifs with fewer than 10 changed (Juanjose, 2026-12-10, Q1232, as
+/// drawn in `docs/design/ui/chip-cut/nothing-changed-page.html`).
+pub(crate) fn genome_only_line(chip: bool) -> &'static str {
+    if chip {
+        "Fewer than 10 regions changed, so the changed regions weren’t tested. The motifs below compare all of the antibody’s peaks with the genome: the factor’s own motif should be near the top."
+    } else {
+        "Fewer than 10 regions changed, so the changed regions weren’t tested. The motifs below compare all the open regions with the genome."
+    }
+}
+
+/// Every comparison's Motifs compared only with the genome.
+pub(crate) fn genome_only(step: &GuidedStep) -> bool {
+    step.facts["comparisons"].as_array().is_some_and(|rows| {
+        !rows.is_empty()
+            && rows
+                .iter()
+                .all(|row| row["genome_only"].as_bool() == Some(true))
+    })
+}
+
 pub(crate) fn motifs_results(s: &Shown, step: &GuidedStep) -> View {
     let p = gp();
     let hex = |c: u32| rgb(c).to_hsla();
@@ -1071,6 +1101,33 @@ pub(crate) fn motifs_results(s: &Shown, step: &GuidedStep) -> View {
         let mut group = column();
         if several && let Some(label) = entry["comparison"].as_str() {
             group = group.child(bold(label.to_owned()));
+        }
+        // Fewer than 10 changed (Q1232): only the genome was compared.
+        if entry["genome_only"].as_bool() == Some(true) {
+            let genome = entry["genome_file"].as_str().unwrap_or_default().to_owned();
+            let wb = s.wb.clone();
+            let name = format!("{table}-genome");
+            body = body.child(
+                group
+                    .child(t(genome_only_line(words.chip)).test_id("motifs-genome-only"))
+                    .child(plot_grid(
+                        step.figures
+                            .iter()
+                            .filter(|f| f.file.contains(&format!("-{table}.")))
+                            .map(|f| thumbnail(&s.wb, step.id, f))
+                            .collect(),
+                    ))
+                    .child(result_table(
+                        "Motifs against the genome",
+                        small_button(
+                            "Open Table",
+                            Kind::Plain,
+                            !s.busy() && !genome.is_empty(),
+                            move || wb.sc_open_result_table(name.clone(), genome.clone()),
+                        ),
+                    )),
+            );
+            continue;
         }
         group = group
             .child(line(
@@ -1362,6 +1419,174 @@ mod tests {
     /// Q1218: with E. coli DNA named, Find changed regions starts on the
     /// spike-in and keeps whatever is chosen; without it the spike-in is
     /// never used, whatever an older choice says.
+    /// Find changed run with `changed` regions or genes past the cutoffs,
+    /// the steps of its kind added.
+    fn changed_with(mut analysis: GuidedAnalysis, up: u64, down: u64) -> GuidedAnalysis {
+        analysis.add_missing_steps();
+        for step in &mut analysis.steps {
+            if step.id == GuidedStepId::Changed {
+                step.status = GuidedStatus::Done;
+                step.facts = serde_json::json!({"comparisons": [
+                    {"table": "changed", "counts": {"tested": 449_615, "up": up, "down": down}}
+                ]});
+            }
+        }
+        analysis
+    }
+
+    /// Nothing past the cutoffs (Q1228, Q1231): the drawn line, with the
+    /// cutoffs the run used, and the footer's words.
+    #[test]
+    fn nothing_changed_says_why_and_is_ready_to_continue() {
+        use crate::quick::guided::{nothing_changed_footer, nothing_changed_line};
+        let cutoffs = sandhill_proto::QuickCutoffs {
+            padj: 0.05,
+            lfc: 1.0,
+        };
+        assert_eq!(
+            nothing_changed_line(cutoffs, false, true),
+            "No region passed the cutoffs (adjusted p below 0.05 and more than 2-fold), so the heat map and the changed regions’ signal have nothing to show. Change… can loosen the cutoffs."
+        );
+        assert_eq!(
+            nothing_changed_line(cutoffs, false, false),
+            "No gene passed the cutoffs (adjusted p below 0.05 and more than 2-fold), so the heat map has nothing to show. Change… can loosen the cutoffs."
+        );
+        assert!(nothing_changed_line(cutoffs, true, true).contains("(adjusted p below 0.05)"));
+        let none = changed_with(cut_and_run(false), 0, 0);
+        assert_eq!(none.changed_count(), Some(0));
+        assert_eq!(
+            nothing_changed_footer(&none),
+            Some("0 changed regions. Ready to continue.")
+        );
+        assert_eq!(
+            nothing_changed_footer(&changed_with(cut_and_run(false), 3, 0)),
+            None
+        );
+        let mut rna: GuidedAnalysis = serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": "bulk-rnaseq", "language": "r", "name": "RNA",
+            "inputs": [], "steps": []
+        }))
+        .unwrap();
+        rna = changed_with(rna, 0, 0);
+        assert_eq!(
+            nothing_changed_footer(&rna),
+            Some("0 changed genes. Ready to continue.")
+        );
+        // The step list says it as for any count.
+        let changed = rna
+            .steps
+            .iter()
+            .find(|s| s.id == GuidedStepId::Changed)
+            .unwrap();
+        assert_eq!(
+            summary(
+                changed,
+                crate::quick::guided::step_summary(changed, None, "compare")
+            ),
+            "0 changed regions"
+        );
+    }
+
+    /// Fewer than 10 changed (Q1232): Pathways is skipped, said in the
+    /// rail, passed over on the way to the Report and in the step that
+    /// opens; a press still opens it; run, or run as GSEA, it isn't.
+    #[test]
+    fn pathways_is_passed_over_with_fewer_than_ten_changed() {
+        use crate::quick::guided::{next_step, open_step, pathways_passed_over};
+        let none = changed_with(cut_and_run(false), 0, 0);
+        assert_eq!(none.pathways_skipped(), Some("Skipped: no changed regions"));
+        assert!(pathways_passed_over(&none, GuidedStepId::Pathways));
+        assert_eq!(
+            changed_with(cut_and_run(false), 6, 3).pathways_skipped(),
+            Some("Skipped: fewer than 10 changed regions")
+        );
+        assert_eq!(
+            changed_with(cut_and_run(false), 6, 4).pathways_skipped(),
+            None
+        );
+        assert_eq!(
+            next_step(&none, GuidedStepId::Motifs),
+            Some(GuidedStepId::Report)
+        );
+        assert_eq!(
+            open_step(&none, Some(GuidedStepId::Pathways)),
+            Some(GuidedStepId::Pathways),
+            "a press opens it"
+        );
+        let mut later = none.clone();
+        for step in &mut later.steps {
+            if !matches!(step.id, GuidedStepId::Pathways | GuidedStepId::Report) {
+                step.status = GuidedStatus::Done;
+            }
+        }
+        assert_eq!(open_step(&later, None), Some(GuidedStepId::Report));
+        let mut ran = none.clone();
+        for step in &mut ran.steps {
+            if step.id == GuidedStepId::Pathways {
+                step.status = GuidedStatus::Done;
+            }
+        }
+        assert_eq!(ran.pathways_skipped(), None, "run anyway, it shows");
+        // Bulk RNA-seq run as GSEA ranks every gene: never skipped.
+        let mut rna: GuidedAnalysis = serde_json::from_value(serde_json::json!({
+            "version": 1, "kind": "bulk-rnaseq", "language": "r", "name": "RNA",
+            "inputs": [], "steps": []
+        }))
+        .unwrap();
+        rna = changed_with(rna, 0, 0);
+        assert_eq!(rna.pathways_skipped(), Some("Skipped: no changed genes"));
+        let gsea = sandhill_proto::QuickRequest::Enrich {
+            table: "changed".into(),
+            settings: Box::new(sandhill_proto::QuickEnrichSettings {
+                gene: "gene".into(),
+                ids: sandhill_proto::GeneIds::Symbol,
+                organism: "human".into(),
+                fc: "log2FoldChange".into(),
+                padj: "padj".into(),
+                pvalue: Some("pvalue".into()),
+                cutoffs: sandhill_proto::QuickCutoffs::default(),
+                choices: sandhill_proto::QuickEnrichChoices {
+                    method: sandhill_proto::QuickEnrichMethod::Fgsea,
+                    ..sandhill_proto::QuickEnrichChoices::default()
+                },
+                comparison: None,
+                object: "de_gsea".into(),
+                tables: vec!["de_gsea_terms".into()],
+                directory: "results".into(),
+                regions: None,
+            }),
+        };
+        for step in &mut rna.steps {
+            if step.id == GuidedStepId::Pathways {
+                step.status = GuidedStatus::OutOfDate;
+                step.requests = vec![gsea.clone()];
+            }
+        }
+        assert_eq!(rna.pathways_skipped(), None);
+    }
+
+    /// Motifs with fewer than 10 changed compared only with the genome
+    /// (Q1232): the rail says so, and its page has the drawn line.
+    #[test]
+    fn motifs_against_the_genome_only_says_so() {
+        let mut analysis = changed_with(cut_and_run(false), 0, 0);
+        let motifs = analysis
+            .steps
+            .iter_mut()
+            .find(|s| s.id == GuidedStepId::Motifs)
+            .unwrap();
+        motifs.status = GuidedStatus::Done;
+        motifs.facts = serde_json::json!({"comparisons": [{"genome_only": true, "changed": 0}]});
+        let motifs = motifs.clone();
+        assert!(genome_only(&motifs));
+        assert_eq!(
+            summary(&motifs, "anything".into()),
+            "against the genome only"
+        );
+        assert!(genome_only_line(true).ends_with("the factor’s own motif should be near the top."));
+        assert!(!genome_only_line(false).contains("factor"));
+    }
+
     /// The methods card's citations: CUT&RUN's own tools, not ChIP-seq's
     /// (seen on LNCaP's androgen receptor run, phase 4).
     #[test]
