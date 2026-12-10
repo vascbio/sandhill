@@ -69,6 +69,33 @@ pub(crate) struct Table {
     /// The steps of a group (its replicates merged), by the start of a part
     /// of their name: their units are the groups.
     pub group_steps: &'static [&'static str],
+    /// The steps, by ending, every unit runs at a station, handed out one
+    /// after another: a unit is done there only once each has finished.
+    pub needs: &'static [(&'static str, &'static [&'static str])],
+}
+
+/// What makes a unit done at a station: one of its own pictured steps
+/// finished, where it has any (not only a helper before them), and each of
+/// the steps the table says every unit runs there.
+#[derive(Clone, Copy)]
+struct Own {
+    pictured: bool,
+    needs: &'static [&'static str],
+}
+
+fn own_of(table: &Table, id: &str) -> Own {
+    Own {
+        pictured: table
+            .map
+            .stations
+            .iter()
+            .any(|s| s.id == id && !s.steps.is_empty()),
+        needs: table
+            .needs
+            .iter()
+            .find(|(s, _)| *s == id)
+            .map_or(&[][..], |(_, needs)| needs),
+    }
 }
 
 /// A line a default run takes: its stations in order, stopped at (true)
@@ -167,6 +194,7 @@ pub(crate) static RNASEQ: Table = Table {
     report: Some(("report_final", "multiqc_final")),
     joins_lanes: Some("cat_fastq"),
     group_steps: &[],
+    needs: &[],
 };
 
 /// The default run's stations on nf-core/rnaseq's STAR and Salmon line, in
@@ -286,6 +314,16 @@ pub(crate) static ATACSEQ: Table = Table {
     report: Some(("report_final", "multiqc")),
     joins_lanes: None,
     group_steps: &["MERGED_REPLICATE_", "PICARD_MERGESAMFILES_REPLICATE"],
+    // deepTools draws each sample's profile, heatmap and fingerprint, each
+    // when its input is ready (the real run showed 3 of 4 done turn to 1).
+    needs: &[(
+        "deeptools",
+        &[
+            "DEEPTOOLS_PLOTPROFILE",
+            "DEEPTOOLS_PLOTHEATMAP",
+            "MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT",
+        ],
+    )],
 };
 
 /// The samples' line on nf-core/atacseq's defaults (read in the release's
@@ -544,10 +582,7 @@ pub(crate) fn stations(
         let study = table.study.contains(&id);
         // The units it serves, and any other one a step here ran for.
         let total = total(table, id, run, &groups, &units);
-        let pictured = map
-            .stations
-            .iter()
-            .any(|s| s.id == id && !s.steps.is_empty());
+        let pictured = own_of(table, id);
         let mut station = fold(id, part, total, &units, running, pictured, study);
         if let Some((report, of)) = table.report {
             if id == of {
@@ -655,18 +690,12 @@ pub(crate) fn station_rows(
         log_of,
         now,
     } = with;
-    let map: &MetroMap = table.map;
     let groups = merged_groups(run.samples);
     let (mut at, _) = group(table, progress, running, &sample_for_tag, &groups);
-    let pictured_at = |id: &str| {
-        map.stations
-            .iter()
-            .any(|s| s.id == id && !s.steps.is_empty())
-    };
     if let Some((report, of)) = table.report.filter(|(report, _)| *report == id) {
         // The report is MultiQC's: done when MultiQC is, with its log.
         let units = at.remove(of).unwrap_or_default();
-        let pictured = pictured_at(of);
+        let pictured = own_of(table, of);
         let total = total(table, of, run, &groups, &units);
         let multiqc = fold(of, Route::Stop, total, &units, running, pictured, true);
         let seen = units.get("").map(Vec::as_slice).unwrap_or_default();
@@ -686,7 +715,7 @@ pub(crate) fn station_rows(
         };
     }
     let mut units = at.remove(id).unwrap_or_default();
-    let pictured = pictured_at(id);
+    let pictured = own_of(table, id);
     let study = table.study.contains(&id);
     let names = expected(table, id, run, &groups);
     let mut rows: Vec<PipelineStationRow> = names
@@ -784,7 +813,7 @@ fn trying_again(task: &Task, tasks: &[&Task]) -> bool {
 /// counts and the popup's rows both come from it. A sample is done here
 /// when every task has finished (or failed and was tried again) and, if
 /// the station has steps of its own, one of those finished.
-fn unit_state(seen: &[(&Task, bool)], pictured: bool, running: bool) -> Row {
+fn unit_state(seen: &[(&Task, bool)], pictured: Own, running: bool) -> Row {
     let tasks: Vec<&Task> = seen.iter().map(|(t, _)| *t).collect();
     if tasks.is_empty() {
         return Row::Waiting;
@@ -802,7 +831,11 @@ fn unit_state(seen: &[(&Task, bool)], pictured: bool, running: bool) -> Row {
             Row::Running
         };
     }
-    let own_done = !pictured || seen.iter().any(|(t, own)| *own && finished(t));
+    let own_done = (!pictured.pictured || seen.iter().any(|(t, own)| *own && finished(t)))
+        && pictured.needs.iter().all(|ending| {
+            seen.iter()
+                .any(|(t, _)| finished(t) && t.process.ends_with(&format!(":{ending}")))
+        });
     if own_done
         && tasks
             .iter()
@@ -833,7 +866,7 @@ fn unit_state(seen: &[(&Task, bool)], pictured: bool, running: bool) -> Row {
 fn row(
     sample: String,
     seen: &[(&Task, bool)],
-    pictured: bool,
+    pictured: Own,
     running: bool,
     now: u64,
     log_of: &impl Fn(&Task) -> Option<String>,
@@ -883,7 +916,7 @@ fn fold(
     total: u32,
     units: &ByUnit,
     running: bool,
-    pictured: bool,
+    pictured: Own,
     study: bool,
 ) -> PipelineStation {
     let mut station = PipelineStation {

@@ -81,6 +81,20 @@ fn every_step_the_pin_can_run_has_one_place() {
 }
 
 #[test]
+fn every_step_a_station_needs_is_a_step_of_the_pin() {
+    let (_, names) = list(PIN_STEPS).unwrap();
+    for (station, needs) in ATACSEQ.needs {
+        for ending in *needs {
+            assert!(
+                names.iter().any(|n| n.ends_with(&format!(":{ending}"))
+                    && place(table(), n) == Some(Place::Station(station))),
+                "{station} needs {ending}, which no step of the pin is"
+            );
+        }
+    }
+}
+
+#[test]
 fn every_rule_of_the_table_places_a_step_of_the_pin() {
     let (_, names) = list(PIN_STEPS).unwrap();
     let scope = scope();
@@ -394,6 +408,52 @@ fn shared_regions_wait_for_the_groups_too() {
     assert_eq!(rows, ["", THE_GROUPS]);
 }
 
+/// The real run showed deepTools at 3 of 4 turn to 1 of 4: a sample's
+/// fingerprint was done before its profile and heatmap were handed out.
+/// A sample is done there once all three are.
+#[test]
+fn deeptools_waits_for_each_samples_three_plots() {
+    let samples = four();
+    let step = |name: &str, state| task(name, "K562_REP1", state);
+    let fingerprint = step(
+        "MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT",
+        TaskState::Completed,
+    );
+    let m = fold_run(&samples, vec![fingerprint.clone()], true, &[]);
+    assert_eq!(station(&m, "deeptools").done, 0);
+    let m = fold_run(
+        &samples,
+        vec![
+            fingerprint.clone(),
+            step(
+                "MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_PLOTPROFILE",
+                TaskState::Completed,
+            ),
+        ],
+        true,
+        &[],
+    );
+    assert_eq!(station(&m, "deeptools").done, 0);
+    let m = fold_run(
+        &samples,
+        vec![
+            fingerprint,
+            step(
+                "MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_PLOTPROFILE",
+                TaskState::Completed,
+            ),
+            step(
+                "MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_PLOTHEATMAP",
+                TaskState::Completed,
+            ),
+        ],
+        true,
+        &[],
+    );
+    let deeptools = station(&m, "deeptools");
+    assert_eq!((deeptools.done, deeptools.total), (1, 4));
+}
+
 /// The FASTQ mark lights once nf-core has checked the sample sheet.
 #[test]
 fn the_fastq_mark_follows_the_sheets_check() {
@@ -473,6 +533,9 @@ fn any_task() -> impl Strategy<Value = Task> {
         "PICARD_MERGESAMFILES_REPLICATE",
         "MERGED_REPLICATE_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES",
         "MERGED_LIBRARY_BAM_TO_BIGWIG:UCSC_BEDGRAPHTOBIGWIG",
+        "MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT",
+        "MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_PLOTPROFILE",
+        "MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_COMPUTEMATRIX_SCALE_REGIONS",
         "MERGED_REPLICATE_BAM_TO_BIGWIG:UCSC_BEDGRAPHTOBIGWIG",
         "MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:MACS3_CALLPEAK",
         "MERGED_REPLICATE_CALL_ANNOTATE_PEAKS:MACS3_CALLPEAK",

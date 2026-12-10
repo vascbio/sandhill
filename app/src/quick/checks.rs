@@ -13,8 +13,9 @@
 //!   same analysis while the full pipeline runs (nf-core/rnaseq on
 //!   lab-server), with its metro map as the drawings `run`, `failed` and
 //!   `resumed` show it (made up; `docs/design/metro-map-plan.md`, phase 1);
-//! - `quick guided-pipeline-file PATH`: the same page with a state a real
-//!   run's background program sent (its reply, as saved);
+//! - `quick guided-pipeline-file PATH [atac]`: the same page with a state a
+//!   real run's background program sent (its reply, as saved); with `atac`
+//!   the made-up analysis is a Bulk ATAC-seq one;
 //! - `quick guided-station-file PATH`: the metro map's station popups
 //!   answered from PATH, a JSON object of station id to its samples
 //!   (`PipelineStationDetail`), made by hand to match such a state; `quick
@@ -233,14 +234,32 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }
         "guided-pipeline-file" => {
             // A state a real run's daemon sent (its reply as saved), shown
-            // on the made-up analysis's page.
-            let text = std::fs::read_to_string(rest.trim()).map_err(|e| e.to_string())?;
+            // on the made-up analysis's page; with `atac` after it, the
+            // made-up analysis is a Bulk ATAC-seq one (its Find the peaks
+            // page and step list).
+            let (path, atac) = match rest.trim().strip_suffix(" atac") {
+                Some(path) => (path, true),
+                None => (rest.trim(), false),
+            };
+            let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
             let reply: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
             let state: sandhill_proto::PipelineRunState =
                 serde_json::from_value(reply.get("result").cloned().unwrap_or(reply))
                     .map_err(|e| e.to_string())?;
             let continued = state.reused_steps > 0;
-            let (quick, mut reads) = wb.in_window(|| guided_pipeline_session("running"));
+            let (mut quick, mut reads) = wb.in_window(|| guided_pipeline_session("running"));
+            if atac && let Some(analysis) = quick.analysis.as_mut() {
+                use sandhill_proto::{GuidedKind, GuidedStatus, GuidedStepId};
+                analysis.kind = GuidedKind::BulkAtacseq;
+                analysis.name = "K562 and HepG2 ATAC".into();
+                analysis.steps.clear();
+                analysis.add_missing_steps();
+                for step in &mut analysis.steps {
+                    if step.id == GuidedStepId::Reads {
+                        step.status = GuidedStatus::Done;
+                    }
+                }
+            }
             reads.pipeline.state = Some(state);
             reads.pipeline.continued = continued;
             wb.guide.reads.set(reads);
