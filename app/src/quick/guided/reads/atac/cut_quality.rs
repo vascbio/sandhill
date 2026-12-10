@@ -65,6 +65,17 @@ fn look_at(method: ChipMethod, target: ChipTarget, spike: bool) -> String {
     format!("{sizes}{spike}")
 }
 
+/// Where Find the Peaks Again by Sample Size goes: once, under the last
+/// warning of a spike-in too thin to scale by (plan section 5; the CTCF
+/// run had four, 2026-12-10).
+fn way_back_after(checks: &[sandhill_proto::GuidedCheck], spike: bool) -> Option<usize> {
+    checks.iter().rposition(|check| {
+        spike
+            && check.outcome != GuidedOutcome::Pass
+            && check.text.contains("reads from the spike-in")
+    })
+}
+
 pub(crate) fn body(
     page: &Page,
     choice: &sandhill_proto::ChipChoice,
@@ -135,13 +146,10 @@ pub(crate) fn body(
     ));
     let mut notes = column().gap(px(look::GAP_6));
     let done = state.is_some_and(|state| state.stage == PipelineStage::Done);
-    for check in &report.checks {
+    let last_thin = way_back_after(&report.checks, spike);
+    for (ix, check) in report.checks.iter().enumerate() {
         notes = notes.child(mark_line(check.outcome, check.text.clone(), true));
-        // A spike-in too thin to scale by: the way back (plan section 5).
-        if spike
-            && check.outcome != GuidedOutcome::Pass
-            && check.text.contains("reads from the spike-in")
-        {
+        if Some(ix) == last_thin {
             notes = notes.child(
                 column()
                     .gap(px(look::GAP_4))
@@ -388,6 +396,32 @@ fn table(samples: &[AtacQualitySample], target: ChipTarget, spike: bool) -> View
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_way_back_from_a_thin_spike_in_is_offered_once() {
+        use sandhill_proto::{GuidedCheck, GuidedOutcome};
+        let check = |outcome, text: &str| GuidedCheck {
+            outcome,
+            text: text.into(),
+        };
+        let checks = [
+            check(
+                GuidedOutcome::Warning,
+                "A has 172 reads from the spike-in, under nf-core’s 1,000: too few to scale by.",
+            ),
+            check(
+                GuidedOutcome::Warning,
+                "B has 592 reads from the spike-in, under nf-core’s 1,000: too few to scale by.",
+            ),
+            check(
+                GuidedOutcome::Pass,
+                "Every library has more than 80% of its fragments aligned to the human genome.",
+            ),
+        ];
+        assert_eq!(super::way_back_after(&checks, true), Some(1));
+        assert_eq!(super::way_back_after(&checks, false), None);
+        assert_eq!(super::way_back_after(&checks[2..], true), None);
+    }
 
     #[test]
     fn the_columns_follow_the_target_and_the_spike_in() {

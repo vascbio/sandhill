@@ -2758,6 +2758,44 @@ duplicates, 11% on chrM; the samples 0.04% to 0.4%. No warnings; the
 notes say the samples are under the 3 million the method's authors find
 enough for most marks.
 
+**The Henikoff lab's CTCF CUT&RUN (K562, three replicates in three lanes
+each, with three IgG, 2×25), without a spike-in.** One line failed.
+
+| Line | Measured | Result |
+|---|---|---|
+| The run finishes for three samples and three IgG | Finished in 4 h 10 min, the kept Bowtie2 index reused; each replicate's three lanes joined | Passed |
+| Alignment above 80% | 96.2%, 87.8% and 85.4%; IgG 92.0%, 86.4% and 85.2% | Passed |
+| More than half of each sample's fragments under 120 bases | 23%, 13% and 17%: most fragments are one nucleosome long | **Failed** |
+| Sandhill's count against a second count, within 1% | 2,579,223, 851,621 and 675,436, equal in both | Passed |
+| At least 70% of the merged peaks in ENCODE's K562 CTCF peaks | 9,058 of 9,453 (95.8%) overlap ENCFF769AUF; 12,991 of its 51,759 peaks touched (25.1%) | Passed |
+
+The failed line was a guess written before the run: these libraries
+carry mostly nucleosome-sized fragments, as CUT&RUN digested longer
+often does, and the Henikoff lab's own analyses keep the fragments up to
+120 bases apart for a factor. The peaks are CTCF's all the same (95.8% in
+ENCODE's). Read quality says it as a note for each sample (the share
+under 120, "most are longer"), with no warning; whether Sandhill should
+offer the short fragments alone for a factor is a question below.
+Read quality otherwise: 7.49, 5.59 and 5.48 million usable fragments;
+duplicates 23%, 51% and 50% (notes: over the kits' makers' 20%); 34%, 15%
+and 12% of fragments in peaks; 9,094, 4,718 and 3,451 peaks; chrM 3.7% to
+8.1%.
+
+**The same CTCF CUT&RUN with *E. coli* DNA named.** The line passed;
+these libraries carry almost no *E. coli* DNA.
+
+| Line | Measured | Result |
+|---|---|---|
+| The run finishes | In 4 h 7 min, *E. coli* K-12's genome fetched and checked, nf-core building its small index | Passed |
+| Each sample's spike-in reads equal Bowtie2's own count | Read quality 172, 592 and 996, the IgG 3,329, 860 and 1,011; the concordant pairs in each spike-in log are the same | Passed |
+| A sample with none is warned about, not scaled by 1 | The four libraries under 1,000 have Read quality's warning, with Find the Peaks Again by Sample Size under it; nf-core scaled each by 10,000 divided by its count (the first sample by 58) | Passed |
+
+So section 14's question has its answer for these libraries: 0.002% to
+0.035% of their pairs are *E. coli*'s, too few to scale by. Scaled by
+them, the samples' peaks differ more than 3-fold (25,350, 10,187 and
+5,486, against 9,094, 4,718 and 3,451 by their own size), which is what
+the warning is for.
+
 **Measured on the way.** The human Bowtie2 index took 10 min 17 s on 16
 cores, 4.19 GB, at most 6.3 GB of memory to build and 3.6 GB to align:
 the review now says about a quarter of an hour and 6 GB, not the first
