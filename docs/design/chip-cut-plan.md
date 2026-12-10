@@ -3037,6 +3037,34 @@ Nothing is tuned to pass.
   SEACR against half its Input's signal, own size and Read quality's
   numbers.
 
+### What the second run, on GSE252993, gave (2026-12-10)
+
+Run on the lab server in 2 h 42 min, reusing the first run's Bowtie2
+index; each sample paired with its own Input, which Sandhill read as the
+sample's IgG. Read quality: 11.2 to 13.7 million usable fragments, 90%
+to 94% aligned, 12% to 14% duplicates, 38% to 49% under 120 bases; all
+its checks passed. But SEACR found **9 to 33 peaks a sample** (0.1% of
+fragments in peaks), 36 merged regions: a hotspot on chr12 (119.7 Mb),
+repeats (KI270467.1, KI270438.1) and ZBTB16's promoter among them.
+
+- **The run finishes for the four samples, each with its Input: passed.**
+- **At least 2,000 change: failed.** There are only 36 regions to test.
+- **The later lines: not measured.** Too few regions for KLK3, TMPRSS2,
+  FKBP5, a motif or the Signal's 200.
+- **The report: not run again** (the first run's passed).
+
+Why: these Inputs are not IgG. The study used Cell Signaling's CUT&RUN
+kit, whose control is an Input of the cells' DNA, and the authors called
+peaks with MACS3, not SEACR. SEACR's control mode was made for IgG, a
+sparse library with little signal; an Input covers the whole genome as
+deeply as the sample, so SEACR's cut, set by the control's signal, rises
+until only the strongest few places pass. Sandhill reads any library
+named "input" as the CUT&RUN sample's IgG (`chip_samples.rs`,
+`CONTROL_WORDS`) and passes it to SEACR. The authors' own tracks show AR
+peaks with R1881 at KLK3's enhancer, FKBP5 and TMPRSS2, so the signal is
+in the data. Read quality also passed samples with 9 to 33 peaks: its
+only peak check compares the samples with each other.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.
