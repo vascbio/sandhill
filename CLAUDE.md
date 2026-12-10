@@ -174,7 +174,10 @@ like PR and CI.
   model for gaps, wells and the same subjects; phase 3 (X and Y: a line
   and a correlation, dose and response, the other curves, a standard
   curve with unknowns read off) started on 2026-12-09 (Q1173), its
-  screens drawn and asked as Q1174–Q1180.
+  screens drawn, approved (Q1174–Q1180, every recommendation) and built
+  the same day: the curves fitted to each experiment and compared, a
+  line and a correlation, a standard curve with its samples read off,
+  on R's own nls, behind NIST's, Anscombe's and PC-3's known answers.
   Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;

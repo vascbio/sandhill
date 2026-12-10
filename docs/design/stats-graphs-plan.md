@@ -2183,3 +2183,149 @@ recommendation and approved the six drawings:
    one is outside 80 to 120% of what it is (75 to 125% at the lowest).
 7. (Q1180) Approved: phase 3 is built from the six drawings and these
    answers.
+
+## Phase 3, as built (2026-12-09)
+
+Built from the six approved drawings and Q1174–Q1180, in this order:
+the known answers, the engine, the request and its script, then the
+app. Each part is a commit of its own.
+
+### What was built
+
+- **The known answers first** (`tests/fixtures/stats-phase3-answers.json`,
+  `crates/daemon/tests/stats_phase3_r.rs`): NIST's Norris (a straight
+  line) and Misra1d (a saturating curve), Anscombe's four sets, nplr's
+  PC-3 with thioguanine from the NCI-60 screen (drc's four- and
+  five-number fits and nplr's IC50, recorded in the checks' own R; drc
+  and nplr never ship), a four-number curve made from known numbers
+  (bottom 12, top 98, IC50 2.1, slope 1.3) and a decay made from a known
+  floor (6) and half-life (22).
+- **The engine** (`stats.R`, `sandhill_xy`), on R's own `nls` and `lm`
+  with nothing to install:
+  - The curves: dose and response with four, three (slope fixed at 1)
+    or five numbers, in drc's form on log10 of the dose; a straight line
+    on the log of the dose; a saturating curve; a decay or a rise to a
+    plateau; a straight line. Starting values worked out from the table,
+    a Gauss–Newton polish, and `optim` when `nls` fails.
+  - Each experiment fitted on its own, each number put together as a
+    mean with its t interval (an IC50, a half-life or a half-maximal X
+    on the log scale), wells averaged first; or one curve through every
+    value (Change…).
+  - An end not reached (under 90% of the way to it inside the doses) is
+    fitted anyway and said: how wide the guess is, and Change… offering
+    the bottom fixed at 0 or the top at 100 (Q1174). Nothing is fixed by
+    Sandhill itself.
+  - Two curves or more compared from the experiments: the IC50s' ratio
+    with its interval and p, paired when an experiment held both,
+    Welch's when not, Holm's for more than one comparison; "every
+    number" compares each number (Q1175).
+  - Two measures of the same rows: the line's slope and intercept with
+    their intervals and band, R², Pearson's r with Fisher's interval,
+    Spearman's ρ beside it or chosen in Change…; whether the dots bend
+    away from the line (a quadratic term), whether what is left over
+    spreads alike along it, and each row left out in turn (Q1176).
+  - A standard curve: a straight line suggested when the standards lie
+    on one (R² ≥ 0.995, or a span under 30 times), else four numbers,
+    saying why (Q1177); each sample's wells averaged, read off and
+    multiplied by its dilution; a sample outside the standards said as
+    below the lowest or above the highest, never read off (Q1178); each
+    standard read back and held to 80 to 120% (75 to 125% at the
+    lowest; Q1179); the wells' agreement and the blank said.
+  - The sentences, checks, methods (in a paper's words) and figures as
+    drawn; `fit_xy()` in the script, which runs outside Sandhill.
+- **The request** (`sandhill-proto`'s `XySpec` and `XyResult`): X's
+  column, the series and their repeats, the curve and Change…'s
+  choices; What we know's `XyFacts`.
+- **Explore a Table:**
+  - X and Y read from the table's shape: X going one way down the
+    first column (or the rows' names), at least 4 values, the series
+    named over their repeats or one series; rows without an X under
+    standards make a standard curve. Two measures of the same rows are
+    X and Y when said so: New Table…'s X and Y card, or X and Y under
+    What we know's Table, which also goes back to Groups side by side.
+  - What X is (a dose in tenfold steps, a time, a measure, standards),
+    its name and unit from its heading, and the curve suggested.
+  - Your numbers as drawn (`p3-xy-table`): the layout cards with X and
+    Y picked, the grid with each series' name and colour over its first
+    repeat, What is each repeat? (or What is one row? for a line) with
+    Sandhill's guess, always asked (Q1067).
+  - Fit a curve, Fit a line and Read off a standard curve as drawn: the
+    sentence, the curve with Change…, the figure, the curve's numbers for
+    each series (a bottom not reached marked a guess), the curves
+    compared, the line's table, the samples read off; the engine's
+    checks, warnings first; the footer counting the curves and saying
+    why it warns.
+  - Change… (`p3-curve-choose`): how the experiments are put together,
+    the bottom and top fitted or fixed, what is compared, the curve
+    suggested with why, the other curves that fit, those that do not
+    and why, Use This Curve; for a line Pearson's or Spearman's, for a
+    standard curve its dilution.
+  - What we know: Table, X and what it is, Y, the series, what each
+    repeat (or one row) is, a standard curve's samples and dilution, and
+    the curve; the header counting doses, series and experiments.
+  - Options… offers what an X and Y figure takes (the colours, the dot
+    size, the axis's name, the text, the title, the caption); Script and
+    Methods… is titled by what was done and cites R's nls (Bates and
+    Watts) or Fisher's z; the plot window's Save… draws the same request
+    again, TIFF and the journals' widths included.
+
+### Checks
+
+- **The known answers:** Norris to 1e-13 (certified slope 1.00211681802045,
+  R² 0.999993745883712); Anscombe's four sets to their printed 0.005;
+  Misra1d to 3e-10 of NIST's certified b1 and b2; PC-3's four-number fit
+  to 3e-6 of drc's LL.4, its five-number fit's sum of squares at or below
+  drc's LL.5, and its IC50 2.536e-06 against nplr's 2.522e-06 (nplr
+  weights the points; within its 10%); the made-up four-number curve and
+  decay give back their numbers. The three-number curve, the line on
+  the log of the dose and the rise run in the tests but have no outside
+  answer.
+- **The drawings' tables:** docetaxel 13 times (6.4 to 25, p = 0.004),
+  IC50 36 against 2.9 nM; enzalutamide 2.3 µM (1.3 to 3.9); HbA1c 0.64
+  points per mmol/L (0.57 to 0.70), r = 0.98; the ELISA's 6 of 8 samples
+  read off, the standards read back 95 to 113%; MYC's half-life 22 min
+  (20 to 25), floor 6.1%: the drawings' numbers.
+- **The app's own request:** for each of the five tables, the file the
+  app writes and the request it builds were run through the engine and
+  gave the replies the page tests use word for word and number for
+  number.
+- The request and its script give the same parameters.tsv; the page
+  tests (78 in Explore a Table) cover each page, Change…, Options…,
+  Script and Methods… and New Table…'s X and Y card.
+- Pictures in the test app, light and dark, of the six pages (the
+  table waiting, two curves, Change…, one curve, a line, a standard
+  curve, a decay): the results are the engine's own replies on the
+  drawings' tables and its own figures, both made with the temporary R;
+  no R ran inside the test app.
+- The full runs, after rebasing onto main: the root suite with the test
+  R, 1,377 tests pass; two fail, neither from phase 3: the image Guide's
+  ANOVA test, which needs PubOmixR (not on CRAN, never borrowed from
+  another R), and RT-qPCR's new `the_linear_range_is_drawn_from_the_series`,
+  whose shared setup reads a `samples.tsv` the test does not write. The
+  app's 1,190 tests pass (1,134 of them its own), but for the two known
+  unrelated failures (the Console's and the editor's completion).
+  Formatting and lint are clean in both.
+
+### Not built, or different from the drawings
+
+- **"Each curve follows its dots: no dose sits on one side of its curve
+  in all three experiments"** (`p3-two-curves`) is not a check: with 3
+  experiments at 8 doses, some dose has all three on one side 9 times
+  in 10 by chance alone, so it would warn on most good tables.
+- **"In the serum"** is "In the sample", in the table and the sentence:
+  the table does not say what the sample is.
+- **MYC's What to look at** says a treatment takes a few minutes to
+  act, not actinomycin D and the first 15 minutes: the page does not
+  know the drug.
+- **The grid sits under the tables,** not beside the figure, when the
+  middle column is narrower than both (Q1126's rule); at the pictures'
+  window size it is under on every page.
+- **What we know says "suggested"** for Sandhill's guess at what each
+  repeat is, as the other facts do, where the drawing says "Guess"; the
+  question box under the table says "Guess".
+- **Change… for a line and for a standard curve** were not drawn; they
+  follow the curve's (Pearson's or Spearman's; four numbers or a
+  straight line, and the dilution).
+- **Two measures of the same rows** start as groups when pasted and
+  become X and Y when said so (the drawing's "you said"), as the
+  layout cannot be told from the table.
