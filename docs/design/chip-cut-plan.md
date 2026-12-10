@@ -2969,8 +2969,12 @@ peaks, 31% at promoters. Each line as written:
   with no IgG", "compared by their own size (usable fragments)" and Read
   quality's numbers (13.7 to 16.8 million usable fragments, 44.4% to
   48.9% in peaks, 41.3% to 55.3% under 120 bases), with no MACS3, BWA or
-  ENCODE's measures. Its Read quality text spoke of IgG libraries there
-  were none of; fixed.
+  ENCODE's measures. Three slips seen there, fixed: its Read quality
+  text spoke of IgG libraries there were none of; the methods said
+  duplicates were "removed from the IgG only" with no IgG (now "kept");
+  and the Report step's methods card named ChIP-seq's citations
+  (nf-core/chipseq, BWA, MACS3, phantompeakqualtools) instead of
+  nf-core/cutandrun, Bowtie2, SEACR and the suspect list.
 
 Why: the six libraries carry no androgen receptor signal at the
 receptor's best-known sites. nf-core's own tracks are flat background

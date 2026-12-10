@@ -1362,6 +1362,27 @@ mod tests {
     /// Q1218: with E. coli DNA named, Find changed regions starts on the
     /// spike-in and keeps whatever is chosen; without it the spike-in is
     /// never used, whatever an older choice says.
+    /// The methods card's citations: CUT&RUN's own tools, not ChIP-seq's
+    /// (seen on LNCaP's androgen receptor run, phase 4).
+    #[test]
+    fn cut_and_run_cites_its_own_tools() {
+        let tools = crate::quick::guided::view::peak_tools(&cut_and_run(false));
+        for name in ["nf-core/cutandrun", "Bowtie2", "SEACR"] {
+            assert!(tools.contains(&name), "{name} in {tools:?}");
+        }
+        for name in [
+            "nf-core/chipseq",
+            "BWA",
+            "MACS3",
+            "phantompeakqualtools",
+            "ENCODE",
+        ] {
+            assert!(!tools.contains(&name), "{name} in {tools:?}");
+        }
+        let chipseq = crate::quick::guided::view::peak_tools(&with_reads("chip-cut", true));
+        assert!(chipseq.contains(&"nf-core/chipseq") && chipseq.contains(&"MACS3"));
+    }
+
     #[test]
     fn the_spike_in_is_the_default_only_where_it_was_named() {
         let spiked = cut_and_run(true);

@@ -367,8 +367,18 @@ fn cut_methods(
         chip.antibody.clone()
     };
     let spike = chip.spike_in == sandhill_proto::ChipSpikeIn::EColi;
+    // nf-core/cutandrun removes duplicates from the IgG only by default.
+    let igg = atac
+        .samples
+        .iter()
+        .any(|sample| sample.assignment.is_control());
+    let duplicates = if igg {
+        "marked with Picard and removed from the IgG only"
+    } else {
+        "marked with Picard and kept"
+    };
     let mut text = format!(
-        "{} peaks of {antibody} ({}) were found with {} {} at commit {} on Nextflow {}{container}, with nf-core's default settings, leaving out its deepTools heat maps: reads were trimmed with Trim Galore, aligned with Bowtie2 {} to GENCODE {} ({}), duplicates were marked with Picard and removed from the IgG only, reads in the CUT&RUN suspect list (Nordin and others, 2023) were removed",
+        "{} peaks of {antibody} ({}) were found with {} {} at commit {} on Nextflow {}{container}, with nf-core's default settings, leaving out its deepTools heat maps: reads were trimmed with Trim Galore, aligned with Bowtie2 {} to GENCODE {} ({}), duplicates were {duplicates}, reads in the CUT&RUN suspect list (Nordin and others, 2023) were removed",
         chip.method.label(),
         chip.target.label().to_ascii_lowercase(),
         pipeline.name,

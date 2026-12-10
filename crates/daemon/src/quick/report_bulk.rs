@@ -2375,6 +2375,7 @@ mod tests {
             "aligned with Bowtie2 2.4.4",
             "the CUT&RUN suspect list (Nordin and others, 2023)",
             "SEACR 1.3 kept each sample's strongest 5% of signal as its peaks, with no IgG",
+            "duplicates were marked with Picard and kept,",
             "scaled by its own size, per million fragments",
             "Sandhill counted each sample's fragments with featureCounts (subread 2.1.1",
             "14.2 million usable fragments, 21.2% of fragments in peaks, 31.0% of fragments under 120 bases",

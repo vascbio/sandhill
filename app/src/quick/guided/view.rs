@@ -2415,20 +2415,27 @@ fn and_list(items: &[String]) -> String {
     }
 }
 
-fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<View> {
-    let atac = analysis.kind.peaks();
-    if !atac
-        && (analysis.kind != GuidedKind::BulkRnaseq
-            || analysis.reads_counts() != Some(sandhill_proto::READS_COUNTS))
-    {
-        return None;
-    }
-    let methods = step.methods.as_ref()?;
-    // ATAC-seq: the methods as the report writes them, the peaks first
-    // and then each Guide step's packages (the drawings' Report card).
-    // ChIP-seq: nf-core/chipseq's own tools, with phantompeakqualtools and
-    // deepTools for Read quality's NSC, RSC and fingerprint.
-    let tools: &[&str] = if analysis.kind == GuidedKind::ChipCut {
+/// The tools whose citations the peaks' methods card names: ATAC-seq's,
+/// ChIP-seq's, or CUT&RUN's and CUT&Tag's.
+pub(crate) fn peak_tools(analysis: &GuidedAnalysis) -> &'static [&'static str] {
+    // CUT&RUN and CUT&Tag: nf-core/cutandrun's, Bowtie2 and SEACR.
+    let cut = analysis.chip().is_some_and(|chip| chip.method.is_cut());
+    if cut {
+        &[
+            "nf-core/cutandrun",
+            "Nextflow",
+            "Bowtie2",
+            "SEACR",
+            "the CUT&RUN suspect list",
+            "featureCounts",
+            "GENCODE",
+            "ChIPseeker",
+            "DESeq2",
+            "monaLisa",
+            "JASPAR",
+            "clusterProfiler",
+        ]
+    } else if analysis.kind == GuidedKind::ChipCut {
         &[
             "nf-core/chipseq",
             "Nextflow",
@@ -2460,7 +2467,23 @@ fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<V
             "JASPAR",
             "clusterProfiler",
         ]
-    };
+    }
+}
+
+fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<View> {
+    let atac = analysis.kind.peaks();
+    if !atac
+        && (analysis.kind != GuidedKind::BulkRnaseq
+            || analysis.reads_counts() != Some(sandhill_proto::READS_COUNTS))
+    {
+        return None;
+    }
+    let methods = step.methods.as_ref()?;
+    // ATAC-seq: the methods as the report writes them, the peaks first
+    // and then each Guide step's packages (the drawings' Report card).
+    // ChIP-seq: nf-core/chipseq's own tools, with phantompeakqualtools and
+    // deepTools for Read quality's NSC, RSC and fingerprint.
+    let tools = peak_tools(analysis);
     let mut citations: Vec<String> = if atac {
         tools
             .iter()
