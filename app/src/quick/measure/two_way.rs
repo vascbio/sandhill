@@ -258,6 +258,7 @@ pub fn compare_spec(
         xy: None,
         survival: None,
         counts: None,
+        as_groups: None,
     })
 }
 

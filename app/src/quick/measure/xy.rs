@@ -865,6 +865,7 @@ pub fn compare_spec(
         }),
         survival: None,
         counts: None,
+        as_groups: None,
     })
 }
 

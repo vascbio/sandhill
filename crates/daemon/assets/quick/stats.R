@@ -784,6 +784,21 @@ sandhill_compare <- local({
 
   read_table <- function(s) {
     t <- read_cells(s)
+    as <- s$as_groups
+    # Time to an event picked as groups (Q1212): one time a row, by its
+    # group's column.
+    if (is.list(as) && !is.null(as$times)) return(read_times(t, s, as$times))
+    # X and Y picked as groups (Q1212): each row a group named by its
+    # first cell, each other column a sample named by its heading.
+    if (identical(as, "rows")) {
+      first <- trimws(t[[1L]])
+      keep <- nzchar(first)
+      body <- t[keep, -1L, drop = FALSE]
+      turned <- as.data.frame(lapply(seq_len(nrow(body)), function(i) as.character(unlist(body[i, ], use.names = FALSE))),
+                              stringsAsFactors = FALSE, col.names = first[keep], check.names = FALSE)
+      t <- cbind(data.frame(name = names(body), stringsAsFactors = FALSE), turned)
+      s$row_names <- TRUE
+    }
     names_col <- if (isTRUE(s$row_names)) t[[1L]] else as.character(seq_len(nrow(t)))
     groups <- unlist(s$groups) %||% (if (isTRUE(s$row_names)) names(t)[-1L] else names(t))
     missing <- setdiff(groups, names(t))
@@ -807,6 +822,32 @@ sandhill_compare <- local({
       long$used[at] <- FALSE
       long$reason[at] <- out$reason %||% ""
     }
+    long
+  }
+
+  read_times <- function(t, s, tm) {
+    missing <- setdiff(c(tm$value, tm$group), names(t))
+    if (length(missing)) stop(sprintf("The table has no column %s.", paste(missing, collapse = ", ")))
+    names_col <- if (isTRUE(s$row_names)) trimws(t[[1L]]) else as.character(seq_len(nrow(t)))
+    group <- trimws(t[[tm$group]])
+    cells <- trimws(t[[tm$value]])
+    keep <- nzchar(cells) & nzchar(group)
+    value <- suppressWarnings(as.numeric(cells))
+    out_rows <- unlist(lapply(s$left_out, function(o) o$row))
+    bad <- which(keep & !is.finite(value) & !(names_col %in% out_rows))
+    if (length(bad)) stop(sprintf("%s, %s: “%s” is not a number. Type a number, or leave it out with a reason.",
+                                  names_col[bad[1L]], tm$value, cells[bad[1L]]))
+    long <- data.frame(row = names_col[keep], group = group[keep], value = value[keep], stringsAsFactors = FALSE)
+    long$used <- is.finite(long$value)
+    long$reason <- ""
+    for (out in s$left_out) {
+      at <- long$row == out$row
+      long$used[at] <- FALSE
+      long$reason[at] <- out$reason %||% ""
+    }
+    # Who was still followed when last seen: the event column's other values.
+    ev <- if (!is.null(tm$event) && tm$event %in% names(t)) trimws(t[[tm$event]])[keep] else NULL
+    attr(long, "followed") <- if (is.null(ev)) 0L else sum(long$used & ev != (tm$event_value %||% "1"))
     long
   }
 
@@ -1112,7 +1153,15 @@ sandhill_compare <- local({
     p
   }
 
+  # The figure page (phase 5) asks for each figure as an object, every
+  # word at one size, and puts the figures together itself.
+  kept <- new.env(parent = emptyenv())
   draw <- function(p, f) {
+    if (identical(f$format, "object")) {
+      if (!is.null(f$one_size)) p <- sandhill_one_size(p, f$one_size)
+      assign("plot", p, envir = kept)
+      return(invisible(NULL))
+    }
     dir.create(dirname(f$file), recursive = TRUE, showWarnings = FALSE)
     width <- f$width %||% 5
     height <- f$height %||% 4
@@ -1449,6 +1498,14 @@ sandhill_compare <- local({
                    test = s$test, correction = s$correction)
     values <- list(value = used$value, group = used$group, block = used$row)
     res <- sandhill_stats$compare_groups(values, design)
+    followed <- attr(long, "followed") %||% 0L
+    if (is.list(s$as_groups) && !is.null(s$as_groups$times) && followed > 0L) {
+      tm <- s$as_groups$times
+      what <- if (grepl("^[A-Z]{2}", tm$value)) tm$value else paste0(tolower(substr(tm$value, 1L, 1L)), substr(tm$value, 2L, nchar(tm$value)))
+      res$checks <- rbind(data.frame(kind = "followed", level = "warn", text = sprintf(
+        "%d of the %d were still followed when last seen (%s not %s): here their %s count as if the event had happened then, so those groups' times are too short. Time to an event (Compare Survival) counts each until then.",
+        followed, nrow(used), tm$event, tm$event_value %||% "1", what), stringsAsFactors = FALSE), res$checks)
+    }
     k <- length(groups)
     ratios <- isTRUE(res$ratios)
     cmp <- res$comparisons
@@ -1481,7 +1538,7 @@ sandhill_compare <- local({
          methods = methods(s, res, long, k, ratios, versions), figures = figures, versions = as.list(versions))
   }
 
-  list(run = run, figure = figure, draw = draw, pval = pval, sentences = sentences, pword = pword, read_cells = read_cells)
+  list(run = run, figure = figure, draw = draw, kept = kept, pval = pval, sentences = sentences, pword = pword, read_cells = read_cells)
 })
 
 # X and Y (phase 3 of docs/design/stats-graphs-plan.md, Q1173–Q1180): a
@@ -2360,21 +2417,43 @@ sandhill_survival <- local({
 
   # The hazard ratio of `of` against `against`: Cox's model (Efron's ties)
   # or Mantel–Haenszel's, exp((O - E) / V), as Prism shows it.
-  hazard <- function(d, of, against, method = "cox") {
+  # Inside each stratum when `by` (Q1213): Cox's model with strata(), and
+  # Mantel–Haenszel's on the stratified sums.
+  hazard <- function(d, of, against, method = "cox", by = FALSE) {
     d <- d[d$group %in% c(of, against), , drop = FALSE]
     if (identical(method, "mantel_haenszel")) {
-      sm <- sums(d$time, d$event, d$group, c(of, against))
+      sm <- sums(d$time, d$event, d$group, c(of, against), stratum = if (by) d$stratum else NULL)
       l <- (sm$O[1L] - sm$E[1L]) / sm$V[1L, 1L]
       z <- stats::qnorm(0.975) / sqrt(sm$V[1L, 1L])
       return(c(estimate = exp(l), low = exp(l - z), high = exp(l + z), p = NA_real_))
     }
     d$group <- factor(d$group, levels = c(against, of))
-    m <- tryCatch(survival::coxph(fml("group"), data = d, ties = "efron"), error = function(e) NULL, warning = function(w) NULL)
+    m <- tryCatch(survival::coxph(fml(if (by) "group + strata(stratum)" else "group"), data = d, ties = "efron"),
+                  error = function(e) NULL, warning = function(w) NULL)
     if (is.null(m)) return(c(estimate = NA_real_, low = NA_real_, high = NA_real_, p = NA_real_))
     ci <- summary(m)$conf.int
     co <- summary(m)$coefficients
     c(estimate = ci[1L, "exp(coef)"], low = ci[1L, "lower .95"], high = ci[1L, "upper .95"], p = co[1L, "Pr(>|z|)"])
   }
+
+  # In matched pairs (each stratum one person of each of two groups): how
+  # many pairs had `of`'s person have the event first while the other was
+  # still followed, and how many `against`'s. Cox's model by pair is their
+  # ratio when no times tie.
+  first_in_pair <- function(d, of, against) {
+    n <- c(of = 0L, against = 0L)
+    for (st in unique(d$stratum)) {
+      u <- d[d$stratum == st, , drop = FALSE]
+      a <- u[u$group == of, , drop = FALSE]; b <- u[u$group == against, , drop = FALSE]
+      if (nrow(a) != 1L || nrow(b) != 1L) next
+      if (a$event && (a$time < b$time || (a$time == b$time && !b$event))) n[["of"]] <- n[["of"]] + 1L
+      else if (b$event && (b$time < a$time || (b$time == a$time && !a$event))) n[["against"]] <- n[["against"]] + 1L
+    }
+    n
+  }
+  # Every stratum one person of each of two groups: matched pairs.
+  in_pairs <- function(d, groups) length(groups) == 2L && all(vapply(split(d$group, d$stratum), function(g)
+    length(g) == 2L && setequal(g, groups), logical(1)))
 
   test_words <- c(logrank = "Log-rank", gehan = "Gehan–Breslow–Wilcoxon", stratified = "Log-rank, stratified", trend = "Log-rank for trend")
 
@@ -2444,10 +2523,11 @@ sandhill_survival <- local({
         u <- used[used$group %in% c(a, b), , drop = FALSE]
         st <- if (test == "stratified") u$stratum else NULL
         pt <- if (k == 2L) overall else chi_of(sums(u$time, u$event, u$group, c(a, b), weight = if (test == "gehan") "n" else "one", stratum = st))
-        h <- hazard(u, b, a, "cox")
+        by <- test == "stratified"
+        h <- hazard(u, b, a, "cox", by)
         if (is.finite(h[["estimate"]]) && h[["estimate"]] < 1) { tmp <- a; a <- b; b <- tmp }
-        hr <- hazard(u, b, a, method)
-        cox <- if (identical(method, "cox")) hr else hazard(u, b, a, "cox")
+        hr <- hazard(u, b, a, method, by)
+        cox <- if (identical(method, "cox")) hr else hazard(u, b, a, "cox", by)
         data.frame(group = b, against = a, statistic = pt[["statistic"]], p = pt[["p"]], hazard_ratio = hr[["estimate"]],
                    low = hr[["low"]], high = hr[["high"]], cox = cox[["estimate"]], stringsAsFactors = FALSE)
       }))
@@ -2493,8 +2573,27 @@ sandhill_survival <- local({
         "%s median has no upper limit: the top of its curve's 95%% interval stays above half through the %s%s followed.",
         if (k > 1L) paste0(tab$group[i], "’s") else "The", num(tab$last[i]), tu)))
     }
-    if (test == "stratified") checks <- rbind(checks, check("strata", "ok", sprintf("Compared inside each of %s (%s).",
-      plural(length(unique(used$stratum)), "stratum", "strata"), sv$strata_name %||% "the stratum column")))
+    paired <- test == "stratified" && in_pairs(used, groups)
+    strata_name <- sv$strata_name %||% "the stratum column"
+    if (paired) {
+      n_pairs <- length(unique(used$stratum))
+      checks <- rbind(checks, check("strata", "ok", sprintf("%s pairs, each with one %s %s and one %s (%s): compared inside each pair.",
+        format(n_pairs, big.mark = ","), person, where(groups[1L]), where(groups[2L]), strata_name)))
+      pr <- pairs[1L, ]
+      plain <- chi_of(sums(used$time, used$event, used$group, groups))
+      ph <- hazard(used, pr$group, pr$against, method)
+      checks <- rbind(checks, check("strata", "ok", sprintf(
+        "Not counting the pairs, the log-rank test gives %s (%s) and the hazard ratio %s (%s to %s). The %s were matched in pairs, so the answer by pair is the one to report.",
+        num(plain[["statistic"]]), pword(plain[["p"]]), sig2(ph[["estimate"]]), sig2(ph[["low"]]), sig2(ph[["high"]]), people)))
+      fpr <- first_in_pair(used, pr$group, pr$against)
+      silent <- n_pairs - sum(fpr)
+      checks <- rbind(checks, check("strata", "ok", if (silent == 0L) sprintf(
+        "Every pair says which %s first: in each, one %s while the other was still followed (%d %s, %d %s).",
+        happened, happened, fpr[["of"]], where(pr$group), fpr[["against"]], where(pr$against)) else sprintf(
+        "%s say nothing about which %s first: one was last seen before the other %s.",
+        plural(silent, "pair", "pairs"), happened, happened)))
+    } else if (test == "stratified") checks <- rbind(checks, check("strata", "ok", sprintf("Compared inside each of %s (%s).",
+      plural(length(unique(used$stratum)), "stratum", "strata"), strata_name)))
     else checks <- rbind(checks, check("people", "ok", sprintf("Each %s is one row%s.", person, if (k > 1L) " and one group: the groups share no one" else "")))
 
     # The tail: where the group followed longest has 5 or fewer left.
@@ -2519,10 +2618,19 @@ sandhill_survival <- local({
         plural(r$n, person, people), plural(r$events, sub("s$", "", events_word), events_word))
     } else if (k == 2L) {
       pr <- pairs[1L, ]
-      hr_txt <- if (is.finite(pr$hazard_ratio)) sprintf("%s %s %s times as fast as %s (hazard ratio %s, 95%% interval %s to %s; %s %s)",
-        who(pr$group), happened, sig2(pr$hazard_ratio), who(pr$against, FALSE), sig2(pr$hazard_ratio), sig2(pr$low), sig2(pr$high), test_w, pword(pr$p))
-        else sprintf("%s and %s compared by the %s test, %s", named(pr$group), named(pr$against), test_w, pword(pr$p))
-      sprintf("%s: half had %s %s.", hr_txt, sub("^had ", "", happened), medians(c(pr$group, pr$against)))
+      if (paired && is.finite(pr$hazard_ratio)) {
+        # Matched pairs (Q1213): said inside each pair, with how many pairs
+        # each way, which is what the ratio counts.
+        fpr <- first_in_pair(used, pr$group, pr$against)
+        sprintf("Inside each pair, the %s %s %s %s times as fast as the one %s (hazard ratio %s, 95%% interval %s to %s; %s, %s): in %d of the %d pairs the %s %s %s first, in %d the one %s.",
+          person, where(pr$group), happened, sig2(pr$hazard_ratio), where(pr$against), sig2(pr$hazard_ratio), sig2(pr$low), sig2(pr$high), test_w,
+          pword(pr$p), fpr[["of"]], length(unique(used$stratum)), person, where(pr$group), happened, fpr[["against"]], where(pr$against))
+      } else {
+        hr_txt <- if (is.finite(pr$hazard_ratio)) sprintf("%s %s %s times as fast as %s (hazard ratio %s, 95%% interval %s to %s; %s %s)",
+          who(pr$group), happened, sig2(pr$hazard_ratio), who(pr$against, FALSE), sig2(pr$hazard_ratio), sig2(pr$low), sig2(pr$high), test_w, pword(pr$p))
+          else sprintf("%s and %s compared by the %s test, %s", named(pr$group), named(pr$against), test_w, pword(pr$p))
+        sprintf("%s: half had %s %s.", hr_txt, sub("^had ", "", happened), medians(c(pr$group, pr$against)))
+      }
     } else {
       # The trend's sign: more events than expected in the later groups
       # means survival falls along the order.
@@ -2551,6 +2659,7 @@ sandhill_survival <- local({
                          tail = tail, crossing = I(crossing %||% character()))
     hz <- if (identical(method, "cox")) "a Cox proportional hazards model (coxph, Efron's method for ties)" else
       "the Mantel–Haenszel method, exp((O − E) / V)"
+    if (test == "stratified") hz <- sprintf("%s, stratified by %s", hz, lower_first(sv$strata_name %||% "stratum"))
     out$methods <- paste0(
       sprintf("%s were followed for %s to %s%s (%s). ", upper_first(plural(nrow(used), person, people)), num(min(used$time)), num(max(used$time)), tu,
               plural(total_events, sub("s$", "", events_word), events_word)),
@@ -2624,21 +2733,30 @@ sandhill_survival <- local({
     under <- ggplot2::ggplot(risk, ggplot2::aes(x = at, y = row, label = n, colour = group)) +
       ggplot2::geom_text(size = size * 0.7 / ggplot2::.pt, show.legend = FALSE) +
       ggplot2::scale_colour_manual(values = colours) + x_scale +
-      ggplot2::labs(x = NULL, y = NULL, title = "Number at risk", caption = if (isFALSE(o$caption)) NULL else wrap(cap)) + theme +
+      ggplot2::labs(x = NULL, y = NULL, title = "Number at risk",
+                    caption = if (isFALSE(o$caption) || identical(s$figure$format, "object")) NULL else wrap(cap)) + theme +
       ggplot2::theme(axis.line = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), axis.text.x = ggplot2::element_blank(),
-                     axis.text.y = ggplot2::element_text(size = ggplot2::rel(0.8), colour = "black"),
+                     axis.text.y = ggplot2::element_text(size = ggplot2::rel(0.8), colour = "black", margin = ggplot2::margin(r = 6)),
                      plot.title = ggplot2::element_text(size = ggplot2::rel(0.75), hjust = 0), plot.title.position = "plot",
                      legend.position = "none")
+    if (!is.null(s$figure$one_size)) {
+      main <- sandhill_one_size(main, s$figure$one_size)
+      under <- sandhill_one_size(under, s$figure$one_size)
+    }
     g1 <- ggplot2::ggplotGrob(main)
     g2 <- ggplot2::ggplotGrob(under)
     if (ncol(g1) != ncol(g2)) return(main)
     w <- grid::unit.pmax(g1$widths, g2$widths)
     g1$widths <- w; g2$widths <- w
     g2$heights[unique(g2$layout$t[grepl("^panel", g2$layout$name)])] <- grid::unit(1.3 * k, "lines")
-    rbind(g1, g2, size = "first")
+    both <- rbind(g1, g2, size = "first")
+    # The line under the figure, for a figure page's legend (Q1211).
+    attr(both, "sandhill_caption") <- cap
+    both
   }
 
-  list(run = run, read_people = read_people, sums = sums, chi_of = chi_of, trend_of = trend_of, curve_of = curve_of, hazard = hazard)
+  list(run = run, read_people = read_people, sums = sums, chi_of = chi_of, trend_of = trend_of, curve_of = curve_of, hazard = hazard,
+       first_in_pair = first_in_pair, in_pairs = in_pairs)
 })
 
 # Counts (phase 4 of docs/design/stats-graphs-plan.md, Q1197–Q1199): a
@@ -2987,6 +3105,136 @@ sandhill_counts <- local({
        odds_ratio = odds_ratio)
 })
 
+# One size for every word of a figure (the figure page, phase 5): the
+# theme's text and every text layer. An element left blank stays blank.
+sandhill_one_size <- function(p, pt) {
+  if (!inherits(p, "ggplot")) return(p)
+  th <- p$theme
+  set <- list()
+  for (nm in c("text", "axis.text", "axis.text.x", "axis.text.y", "axis.text.x.bottom", "axis.text.y.left", "axis.title",
+               "axis.title.x", "axis.title.y", "legend.text", "legend.title", "strip.text", "strip.text.x", "strip.text.y",
+               "plot.title", "plot.subtitle", "plot.caption")) {
+    # Only an element set as text: one left out inherits its parent's
+    # size, and one made blank stays blank.
+    if (nm == "text" || inherits(th[[nm]], "element_text")) set[[nm]] <- ggplot2::element_text(size = pt)
+  }
+  p <- p + do.call(ggplot2::theme, set)
+  for (i in seq_along(p$layers)) {
+    if (inherits(p$layers[[i]]$geom, c("GeomText", "GeomLabel", "GeomTextRepel", "GeomLabelRepel")))
+      p$layers[[i]]$aes_params$size <- pt / ggplot2::.pt
+  }
+  p
+}
+
+# The figure page (phase 5 of docs/design/stats-graphs-plan.md, Q1208–Q1211):
+# the session's figures put together on one page at a journal's width.
+# Each is drawn again by its own request at its place's size, every word at
+# one size (7 pt unless asked) and each letter at 8 pt, plain (no text in
+# a figure is bold); the lines under the figures become the page's legend.
+# patchwork puts the panels together, in order, left to right, a wide one
+# taking a row of its own; each row is as tall as its tallest panel.
+sandhill_page <- local({
+  `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
+  page_depth <- 247   # Nature's page, in mm [J9]
+  gap <- 4            # between columns, in mm: patchwork's own margins
+  num <- function(x) format(round(x), big.mark = ",")
+
+  run <- function(page) {
+    fail <- function(why) list(can_draw = FALSE, why = why, width_mm = 0, height_mm = 0, legend = "", methods = "",
+                               panels = data.frame(), checks = data.frame(kind = "page", level = "warn", text = why), figures = list())
+    if (!requireNamespace("patchwork", quietly = TRUE) || !requireNamespace("ggplot2", quietly = TRUE))
+      return(fail("The figure page needs ggplot2 and patchwork, which come in the plots kit."))
+    panels <- page$panels
+    if (!length(panels)) return(fail("The page has no panels yet: add a figure."))
+    width <- as.numeric(page$width_mm %||% 183)
+    cols <- max(1L, min(3L, as.integer(page$columns %||% 2L)))
+    pt <- as.numeric(page$text_pt %||% 7)
+    letter_pt <- 8
+    tags <- if (identical(page$letters, "upper")) LETTERS else letters
+    if (length(panels) > length(tags)) return(fail(sprintf("A page holds at most %d panels.", length(tags))))
+    cell <- (width - (cols - 1L) * gap) / cols
+    # Where each panel goes: in order, left to right; a wide one takes a
+    # row of its own.
+    at <- vector("list", length(panels)); r <- 1L; k <- 1L
+    for (i in seq_along(panels)) {
+      wide <- isTRUE(panels[[i]]$wide) || cols == 1L
+      if (wide && k > 1L) { r <- r + 1L; k <- 1L }
+      at[[i]] <- c(row = r, from = if (wide) 1L else k, to = if (wide) cols else k)
+      if (wide || k == cols) { r <- r + 1L; k <- 1L } else k <- k + 1L
+    }
+    plots <- vector("list", length(panels)); label <- character(length(panels)); caption <- character(length(panels))
+    height <- numeric(length(panels)); versions <- c(R = as.character(getRversion()))
+    for (i in seq_along(panels)) {
+      s <- panels[[i]]$spec
+      w <- if (at[[i]][["to"]] > at[[i]][["from"]]) width else cell
+      ratio <- if (is.numeric(s$figure$width) && isTRUE(s$figure$width > 0)) s$figure$height / s$figure$width else 0.8
+      s$options$text_size <- pt
+      s$output <- file.path(tempdir(), "sandhill-page", i)
+      s$figure <- list(format = "object", width = w / 25.4, height = w * ratio / 25.4, one_size = pt, label = s$figure$label)
+      rm(list = ls(sandhill_compare$kept), envir = sandhill_compare$kept)
+      res <- tryCatch(sandhill_compare$run(s), error = function(e) list(can_test = FALSE, why = conditionMessage(e)))
+      p <- get0("plot", envir = sandhill_compare$kept, inherits = FALSE)
+      label[i] <- (res$figures[[1L]]$label %||% s$figure$label) %||% sprintf("Panel %s", tags[i])
+      if (!isTRUE(res$can_test) || is.null(p))
+        return(fail(sprintf("Panel %s (%s) can't be drawn: %s", tags[i], label[i], res$why %||% "its table can't be compared yet.")))
+      versions <- c(versions, unlist(res$versions)[setdiff(names(unlist(res$versions)), names(versions))])
+      cap <- attr(p, "sandhill_caption") %||% (if (inherits(p, "ggplot")) p$labels$caption) %||% ""
+      caption[i] <- trimws(gsub("\\s*\n\\s*", " ", cap))
+      plots[[i]] <- if (inherits(p, "ggplot")) p + ggplot2::labs(caption = NULL) else patchwork::wrap_elements(full = p)
+      height[i] <- w * ratio
+    }
+    rows <- vapply(at, function(x) x[["row"]], integer(1))
+    row_h <- vapply(seq_len(max(rows)), function(k) max(height[rows == k]), numeric(1))
+    total <- sum(row_h) + gap * (length(row_h) - 1L)
+    design <- do.call(c, lapply(at, function(x) patchwork::area(x[["row"]], x[["from"]], x[["row"]], x[["to"]])))
+    pg <- patchwork::wrap_plots(plots, design = design, heights = row_h) +
+      patchwork::plot_annotation(tag_levels = list(tags[seq_along(plots)])) &
+      ggplot2::theme(plot.tag = ggplot2::element_text(size = letter_pt, face = "plain"))
+    versions <- c(versions, patchwork = as.character(utils::packageVersion("patchwork")))
+    if (!is.null(page$sandhill)) versions <- c(versions, Sandhill = page$sandhill)
+    figures <- list()
+    if (!is.null(page$figure)) {
+      f <- page$figure
+      f$width <- width / 25.4
+      f$height <- total / 25.4
+      sandhill_compare$draw(pg, f)
+      figures <- list(list(file = f$relative %||% f$file, label = f$label %||% "Figure page"))
+    }
+    checks <- data.frame(kind = character(), level = character(), text = character(), stringsAsFactors = FALSE)
+    add <- function(kind, level, text) checks <<- rbind(checks, data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE))
+    if (total > page_depth) add("depth", "warn", sprintf(
+      "The page is %s mm tall, more than a journal's page (%d mm): use three columns, fewer panels, or a panel across the width for a wide figure.",
+      num(total), page_depth))
+    if (pt < 5 || pt > 7) add("text", "warn", sprintf("Every word is %s pt: Nature asks 5 to 7 pt.", format(pt)))
+    else add("text", "ok", sprintf("Every word is %s pt and each letter %d pt, in all %d panels: Nature asks 5 to 7 pt, its letters 8 pt.",
+                                   format(pt), letter_pt, length(plots)))
+    add("size", "ok", sprintf("%s by %s mm%s.", num(width), num(total), if (total <= page_depth) sprintf(", inside a page's %d mm", page_depth) else ""))
+    add("again", "ok", "Each panel is drawn again from its table's latest result at its place's size; nothing is shrunk or stretched.")
+    add("legend", "ok", "The lines under the figures are left off the page: Script and Methods… gives them as the figure's legend.")
+    legend <- paste0(paste(sprintf("%s, %s.%s", tags[seq_along(plots)], label, ifelse(nzchar(caption), paste0(" ", sub("\\.\\s*$", "", caption)), "")),
+                           collapse = "; "), ".")
+    methods <- paste0(sprintf("The figure's %d panels were drawn by Sandhill at their sizes on a page %s mm wide and %s mm tall, every word at %s pt, and put together with patchwork. ",
+                              length(plots), num(width), num(total), format(pt)),
+                      paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+    list(can_draw = TRUE, why = "", width_mm = width, height_mm = total, legend = legend, methods = methods,
+         panels = data.frame(letter = tags[seq_along(plots)], label = label, caption = caption, height_mm = height,
+                             stringsAsFactors = FALSE),
+         checks = checks[order(checks$level != "warn"), , drop = FALSE], figures = figures, versions = as.list(versions))
+  }
+
+  list(run = run)
+})
+
+# For scripts: a figure page, as Script and Methods… writes it (phase 5):
+# the page's request (each panel's own) read from its JSON.
+figure_page <- function(page, file = NULL, dpi = 600) {
+  if (is.character(page)) page <- jsonlite::fromJSON(page, simplifyVector = FALSE)
+  if (!is.null(file)) page$figure <- list(file = file, format = tolower(tools::file_ext(file)), dpi = dpi)
+  result <- sandhill_page$run(page)
+  message(if (isTRUE(result$can_draw)) result$legend else result$why)
+  invisible(result)
+}
+
 # For scripts: Compare Groups with named arguments, as Script and
 # Methods… writes them (section 5). It writes into results/redrawn/ unless
 # told otherwise, never over what Sandhill saved.
@@ -2996,7 +3244,7 @@ compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_
                            axis_name = NULL, title = NULL, caption = TRUE, join = TRUE, dot_size = "medium",
                            line_at = NULL, marks_below_0.05_only = FALSE, axis_from = NULL, axis_to = NULL,
                            order = "table", names = NULL, measures = NULL, group_column = NULL, block_column = NULL,
-                           two_things = NULL, each_repeat_is = NULL, compare_inside = "rows",
+                           two_things = NULL, each_repeat_is = NULL, compare_inside = "rows", as_groups = NULL,
                            output = "results/redrawn",
                            file = NULL, width_mm = 89, height_mm = 70, dpi = 600) {
   every <- identical(compare_with, "every pair")
@@ -3006,7 +3254,7 @@ compare_groups <- function(table, groups = NULL, one_row_is = "sample", compare_
             pairs = if (is.list(compare_with)) compare_with else NULL, compare_as = compare_as,
             test = if (identical(test, "default")) NULL else test, correction = comparisons, left_out = left_out,
             values_name = values_name, unit = unit, output = output, measures = measures, group_column = group_column,
-            block_column = block_column, repeat_is = each_repeat_is, inside = compare_inside,
+            block_column = block_column, repeat_is = each_repeat_is, inside = compare_inside, as_groups = as_groups,
             row_name = two_things[1L], column_name = two_things[2L],
             options = list(kind = kind, bar = switch(bar, "SD" = "sd", "SEM" = "sem", "ci"), marks = marks, colours = colours,
                            text_size = text_size, axis = axis, axis_name = axis_name, title = title, caption = caption, join = join,

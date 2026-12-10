@@ -375,6 +375,7 @@ fn curves_run_as_a_request_and_as_their_script() {
         }),
         survival: None,
         counts: None,
+        as_groups: None,
     };
     std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
     let request = QuickRequest::CompareGroups {

@@ -266,20 +266,28 @@ impl Daemon {
         export: FigureExport,
     ) -> Result<Value> {
         let root = self.figure_session(&session, &project).await?;
-        let QuickRequest::CompareGroups { spec, .. } = request else {
-            bail!("Only Compare Groups' figures are drawn again here.");
-        };
         ensure!(
             matches!(export.format.as_str(), "png" | "svg" | "pdf" | "tiff"),
             "Save a figure as PNG, SVG, PDF or TIFF."
         );
-        let mut spec = *spec;
-        spec.figure = None;
-        spec.output = Some(".sandhill/export/compare/stats".into());
-        let request = QuickRequest::CompareGroups {
-            spec: Box::new(spec),
-            live: true,
-            record: false,
+        // A figure page (phase 5) keeps its own size: the page's width,
+        // its height from its panels.
+        let request = match request {
+            QuickRequest::CompareGroups { spec, .. } => {
+                let mut spec = *spec;
+                spec.figure = None;
+                spec.output = Some(".sandhill/export/compare/stats".into());
+                QuickRequest::CompareGroups {
+                    spec: Box::new(spec),
+                    live: true,
+                    record: false,
+                }
+            }
+            QuickRequest::FigurePage { mut spec } => {
+                spec.figure = None;
+                QuickRequest::FigurePage { spec }
+            }
+            _ => bail!("Only Compare Groups' figures and figure pages are drawn again here."),
         };
         let drawn_format = if export.format == "tiff" {
             "png"
@@ -288,16 +296,19 @@ impl Daemon {
         };
         let drawn = root.join(format!(".sandhill/export/compare/figure.{drawn_format}"));
         let mut resolved = run::resolve(&root, &request)?;
-        if let QuickRequest::CompareGroups { spec, .. } = &mut resolved {
-            spec.figure = Some(sandhill_proto::CompareFigure {
-                file: drawn.to_string_lossy().into_owned(),
-                format: drawn_format.into(),
-                width: export.width,
-                height: export.height,
-                dpi: export.dpi,
-                label: String::new(),
-                relative: String::new(),
-            });
+        let figure = sandhill_proto::CompareFigure {
+            file: drawn.to_string_lossy().into_owned(),
+            format: drawn_format.into(),
+            width: export.width,
+            height: export.height,
+            dpi: export.dpi,
+            label: String::new(),
+            relative: String::new(),
+        };
+        match &mut resolved {
+            QuickRequest::CompareGroups { spec, .. } => spec.figure = Some(figure),
+            QuickRequest::FigurePage { spec } => spec.figure = Some(figure),
+            _ => {}
         }
         {
             let (drawn, folder) = (drawn.clone(), root.join(".sandhill/export/compare"));
@@ -322,7 +333,7 @@ impl Daemon {
         if let Some(problem) = reply["problem"]["message"].as_str() {
             bail!("{problem}");
         }
-        if reply["facts"]["can_test"] == false {
+        if reply["facts"]["can_test"] == false || reply["facts"]["can_draw"] == false {
             bail!(
                 "{}",
                 reply["facts"]["why"]

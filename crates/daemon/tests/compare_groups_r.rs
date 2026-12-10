@@ -68,6 +68,7 @@ fn spec(table: &str) -> CompareSpec {
         xy: None,
         survival: None,
         counts: None,
+        as_groups: None,
     }
 }
 

@@ -741,6 +741,7 @@ pub fn compare_spec(
             y_name: Some(w.y_name),
         }),
         counts: None,
+        as_groups: None,
     })
 }
 

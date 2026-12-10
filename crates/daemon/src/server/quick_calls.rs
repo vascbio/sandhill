@@ -1110,11 +1110,15 @@ impl Daemon {
         let mut events = handle.subscribe();
         let started = handle
             // Compare Groups worked out again while a number is typed runs
-            // quietly (Q1071).
+            // quietly (Q1071), and so does a figure page drawn again.
             .execute(
                 code,
                 None,
-                matches!(request, QuickRequest::CompareGroups { live: true, .. }),
+                matches!(
+                    request,
+                    QuickRequest::CompareGroups { live: true, .. }
+                        | QuickRequest::FigurePage { .. }
+                ),
                 Some("Sandhill".into()),
                 None,
             )
@@ -1208,14 +1212,15 @@ impl Daemon {
             _ => None,
         };
         // A live Compare Groups is not a step: the one the person ran is,
-        // and a typed table's first result (Q1125).
+        // and a typed table's first result (Q1125). A figure page is drawn
+        // from its panels' steps; its own script is Script and Methods….
         let live = matches!(
             request,
             QuickRequest::CompareGroups {
                 live: true,
                 record: false,
                 ..
-            }
+            } | QuickRequest::FigurePage { .. }
         );
         blocking(move || {
             if !live {

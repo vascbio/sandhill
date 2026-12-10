@@ -544,6 +544,7 @@ pub fn compare_spec(
             count_word_one: Some(count_word_one),
             outcome: cols.first().map(|f| in_sentence(f)),
         }),
+        as_groups: None,
     })
 }
 

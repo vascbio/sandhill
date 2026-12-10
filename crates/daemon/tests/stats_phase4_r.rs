@@ -311,6 +311,7 @@ fn spec_for(table: &str, figure: &str) -> sandhill_proto::CompareSpec {
         xy: None,
         survival: None,
         counts: None,
+        as_groups: None,
     }
 }
 

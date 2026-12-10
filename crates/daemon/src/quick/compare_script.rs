@@ -183,6 +183,26 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
             })
         ),
     };
+    // A table read another way as groups (phase 5, Q1212).
+    let as_groups = match &spec.as_groups {
+        None => String::new(),
+        Some(sandhill_proto::AsGroups::Rows) => {
+            "\x20 as_groups = \"rows\",  # each row a group, each other column a sample\n"
+                .to_string()
+        }
+        Some(sandhill_proto::AsGroups::Times {
+            value,
+            group,
+            event,
+            event_value,
+        }) => format!(
+            "\x20 as_groups = list(times = list(value = {}, group = {}, event = {}, event_value = {})),\n",
+            r(value),
+            r(group),
+            r(event),
+            r(event_value)
+        ),
+    };
     let (width_mm, height_mm) = if spec.measures.len() > 1 {
         (183, 80)
     } else if spec.repeat_is.is_some() {
@@ -222,7 +242,7 @@ compare_groups(\n\
 \x20 table = {table},\n\
 \x20 groups = {groups},\n\
 \x20 row_names = {row_names},\n\
-{several}{two_way}\x20 one_row_is = {one_row},       # or \"sample\", \"experiment\", \"repeat\", \"well\"\n\
+{several}{two_way}{as_groups}\x20 one_row_is = {one_row},       # or \"sample\", \"experiment\", \"repeat\", \"well\"\n\
 \x20 compare_with = {compare_with},        # or \"every pair\", or a list of pairs\n\
 \x20 compare_as = {compare_as},      # or \"differences\", \"ratios\"\n\
 \x20 test = {test},             # NULL: the test the design suggests\n\
@@ -570,6 +590,27 @@ test_counts(\n\
     )
 }
 
+/// A figure page's script (phase 5): the page's request, each panel its
+/// table's own, put together again by `figure_page()` into
+/// `results/redrawn/<stem>.pdf`. The request is kept as Sandhill sent it,
+/// paths relative to the project.
+pub fn page_script(spec: &sandhill_proto::FigurePageSpec, stem: &str, date: &str) -> String {
+    let mut page = spec.clone();
+    page.figure = None;
+    let json = serde_json::to_string_pretty(&page).unwrap_or_default();
+    format!(
+        "# A figure page, as Sandhill drew it on {date}: each panel drawn again by its\n\
+# table's own request at its place's size, every word at {pt} pt, the letters at 8 pt.\n\
+# Change the request and run again; it writes into results/redrawn/, never over\n\
+# what Sandhill saved.\n\
+source(\"scripts/sandhill-stats.R\")\n\
+page <- r\"---[\n{json}\n]---\"\n\
+figure_page(page, file = {file})\n",
+        pt = spec.text_pt,
+        file = r(&format!("results/redrawn/{stem}.pdf")),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -622,6 +663,7 @@ mod tests {
             xy: None,
             survival: None,
             counts: None,
+            as_groups: None,
         };
         let script = compare_script(&spec, "psa-elisa", "2026-12-09");
         // Each argument is indented two spaces inside compare_groups().

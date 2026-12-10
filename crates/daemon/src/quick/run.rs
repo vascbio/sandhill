@@ -139,6 +139,35 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 record: *record,
             }
         }
+        QuickRequest::FigurePage { spec } => {
+            // Each panel is its table's own request, resolved as Compare
+            // Groups resolves it; the page draws into results/figures/.
+            let mut spec = spec.as_ref().clone();
+            for panel in &mut spec.panels {
+                let QuickRequest::CompareGroups { spec: resolved, .. } = resolve(
+                    folder,
+                    &QuickRequest::CompareGroups {
+                        spec: Box::new(panel.spec.clone()),
+                        live: true,
+                        record: false,
+                    },
+                )?
+                else {
+                    unreachable!("a Compare Groups request resolves as one");
+                };
+                panel.spec = *resolved;
+            }
+            if let Some(figure) = &mut spec.figure {
+                if !figure_file(&figure.file) {
+                    bail!("A figure page is drawn into results/figures/.");
+                }
+                figure.relative = figure.file.clone();
+                figure.file = full(&figure.file)?;
+            }
+            QuickRequest::FigurePage {
+                spec: Box::new(spec),
+            }
+        }
         QuickRequest::Pairs { table, key, value } => {
             if !r_name(table) {
                 bail!("{table} can't be an R variable's name");
@@ -1814,7 +1843,9 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
                 enrich_sentence(&result.facts)
             };
         }
-        QuickRequest::QpcrCompare { .. } | QuickRequest::CompareGroups { .. } => {
+        QuickRequest::QpcrCompare { .. }
+        | QuickRequest::CompareGroups { .. }
+        | QuickRequest::FigurePage { .. } => {
             result.sentence = reply["sentence"].as_str().map(str::to_owned);
         }
         QuickRequest::AtacNearby { settings, .. } => {
@@ -2412,6 +2443,7 @@ mod tests {
             xy: None,
             survival: None,
             counts: None,
+            as_groups: None,
         };
         let first = QuickRequest::CompareGroups {
             spec: Box::new(spec.clone()),

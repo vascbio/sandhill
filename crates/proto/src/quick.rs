@@ -1398,6 +1398,12 @@ pub enum QuickRequest {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         record: bool,
     },
+    /// A figure page (statistics and graphs, phase 5): `stats.R`'s
+    /// `sandhill_page$run` on `spec`, which draws each panel's request
+    /// again at its place's size and puts them together into
+    /// `spec.figure`. Returns the legend as the sentence and the facts as
+    /// [`crate::PageResult`] reads them.
+    FigurePage { spec: Box<crate::FigurePageSpec> },
     /// Single-cell, "Your samples": reads each sample's matrix. Returns
     /// `facts.samples`: `[{sample, cells, genes, raw, mito_genes}]` (`raw`:
     /// every value a whole number of at least 0; `mito_genes`: how many

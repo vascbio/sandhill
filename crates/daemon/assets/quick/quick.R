@@ -5590,6 +5590,12 @@ sandhill_quick <- local({
       return(list(sentence = result$sentence, facts = result[setdiff(names(result), c("sentence", "figures"))],
                   figures = result$figures))
     }
+    # A figure page: the session's figures on one page (stats.R, phase 5).
+    if (request$action == "figure_page") {
+      result <- sandhill_page$run(request$spec)
+      return(list(sentence = if (isTRUE(result$can_draw)) result$legend else result$why,
+                  facts = result[setdiff(names(result), "figures")], figures = result$figures))
+    }
     if (request$action == "pairs") {
       tab <- get_table(request$table)
       key <- as.character(column(tab, request$key, "the samples"))

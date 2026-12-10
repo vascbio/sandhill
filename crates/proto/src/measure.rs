@@ -469,6 +469,104 @@ pub struct CompareSpec {
     /// Counts (phase 4): its presence makes the request a test of counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counts: Option<CountsSpec>,
+    /// A table read another way as groups (phase 5, Q1212): X and Y's
+    /// rows each a group, or time to an event's times by their group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_groups: Option<AsGroups>,
+}
+
+/// How a table laid out for another kind is read as groups side by side
+/// (Q1212).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AsGroups {
+    /// X and Y turned: each row a group named by its first cell, each
+    /// other column a sample named by its heading.
+    Rows,
+    /// Time to an event: one time a row (`value`, a column's heading) by
+    /// its group's column (`group`); the people still followed when last
+    /// seen (`event` not `event_value`) are counted and warned about.
+    Times {
+        value: String,
+        group: String,
+        event: String,
+        event_value: String,
+    },
+}
+
+/// The letters over a figure page's panels (Q1210): plain, 8 pt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageLetters {
+    #[default]
+    Lower,
+    Upper,
+}
+
+/// A figure page (phase 5, Q1208–Q1211), as `sandhill_page$run` in
+/// `stats.R` takes it: the session's figures, each its table's own
+/// request, drawn again at their places' sizes on one page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FigurePageSpec {
+    pub panels: Vec<PagePanel>,
+    /// The page's width: 89, 120 or 183 mm (Nature's), or typed.
+    pub width_mm: f64,
+    /// 1 to 3.
+    pub columns: u8,
+    /// Every word on the page, 5 to 7 pt; the letters are 8 pt.
+    pub text_pt: f64,
+    #[serde(default)]
+    pub letters: PageLetters,
+    /// Where the page is drawn (`results/figures/…`); its width and
+    /// height come from the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figure: Option<CompareFigure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandhill: Option<String>,
+}
+
+/// One panel of a figure page: its table's request, and whether it takes
+/// the page's whole width.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PagePanel {
+    pub spec: CompareSpec,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wide: bool,
+}
+
+/// What a figure page gives back (`facts`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct PageResult {
+    #[serde(default)]
+    pub can_draw: bool,
+    #[serde(default)]
+    pub why: String,
+    #[serde(default)]
+    pub width_mm: f64,
+    #[serde(default)]
+    pub height_mm: f64,
+    /// The lines under the figures, as the figure's legend ("a, …; b, …").
+    #[serde(default)]
+    pub legend: String,
+    #[serde(default)]
+    pub methods: String,
+    #[serde(default)]
+    pub panels: Vec<PageDrawn>,
+    #[serde(default)]
+    pub checks: Vec<GroupCheck>,
+}
+
+/// A panel as the page drew it.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct PageDrawn {
+    #[serde(default)]
+    pub letter: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub caption: String,
+    #[serde(default)]
+    pub height_mm: f64,
 }
 
 /// What X is: it decides the curve suggested and the axis.
