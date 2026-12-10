@@ -3065,6 +3065,16 @@ peaks with R1881 at KLK3's enhancer, FKBP5 and TMPRSS2, so the signal is
 in the data. Read quality also passed samples with 9 to 33 peaks: its
 only peak check compares the samples with each other.
 
+Asked (2026-12-10):
+- **Q1229:** with an Input for a control, find the peaks with MACS2
+  against the Input (nf-core/cutandrun's other caller) and keep SEACR
+  for IgG (recommended), or leave Inputs out of SEACR and take each
+  sample's strongest 5%, or keep it as it is; the changed screens drawn
+  first.
+- **Q1230:** run GSE252993 again now with its Inputs unticked in Your
+  reads (Sandhill's no-IgG way, about 2.5 hours; recommended), or wait
+  for Q1229's way, or stop the check here.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.
