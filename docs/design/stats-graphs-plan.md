@@ -2448,3 +2448,28 @@ every table?**
 
 - **A (recommended): approve.**
 - B: change some things first (say which in the note).
+
+### Juanjose's answers to phase 4's screens (2026-12-09)
+
+Asked on `phase-4-page.html` as Q1194–Q1200. He took every
+recommendation and approved the six drawings:
+1. (Q1194) Which value of the event column means it happened is asked
+   once for each table, guessed from the column's name and values,
+   marked Guess and waiting, as what one row is (Q1067).
+2. (Q1195) Survival tables are read as one row a person, and in Prism's
+   layout when pasted from Prism (the time, then a column for each group
+   holding 1 or 0), turned into one row a person; two dates later.
+3. (Q1196) The hazard ratio comes from Cox's model (R's survival
+   package, the same number in the script); Mantel–Haenszel's is in
+   Change….
+4. (Q1197) What each count is gets asked once for each table, the guess
+   waiting; cells or fields counted from a few samples become each
+   sample's share, tested as samples in Groups side by side.
+5. (Q1198) A two-by-two table's sentence leads with the two shares and
+   their difference in percentage points with its interval; the risk
+   ratio and the odds ratio are in the table.
+6. (Q1199) A table larger than two by two is tested across it, then each
+   pair of rows with Fisher's exact test and Holm's; for rows in an
+   order, a test for trend (Cochran–Armitage) is in Change….
+7. (Q1200) Approved: phase 4 is built from the six drawings and these
+   answers.
