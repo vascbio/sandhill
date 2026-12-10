@@ -706,7 +706,9 @@ fn lanes_explained(page: &Page, m: &BlotMembrane) -> String {
     )
 }
 
-fn holds_menu(d: &Do, lane: usize, now: BlotLaneHolds, width: f32) -> View {
+/// A lane's Holds menu, `width` wide; its word is chosen for `narrowest`,
+/// the row's narrowest column, so the row says it one way throughout.
+fn holds_menu(d: &Do, lane: usize, now: BlotLaneHolds, width: f32, narrowest: f32) -> View {
     let mut items: Vec<Option<(String, bool, Act)>> = [
         BlotLaneHolds::Sample,
         BlotLaneHolds::Marker,
@@ -730,7 +732,9 @@ fn holds_menu(d: &Do, lane: usize, now: BlotLaneHolds, width: f32) -> View {
         d.act(move |wb| wb.blots_remove_ask(Some(lane))),
     )));
     let id = format!("blots-holds-{}", lane + 1);
-    match holds_word(now, width, look::small()) {
+    let font = format!("{}px system-ui", look::small());
+    let measure = |word: &str| nsh_core::element::measure_text(&font, word).0;
+    match holds_word(now, narrowest, look::icon_tick(), measure) {
         (word, false) => crate::quick::guided::images::view::dropdown_with(word, width, &id, items),
         (word, true) => crate::quick::guided::images::view::dropdown_compact(
             word,
@@ -742,20 +746,29 @@ fn holds_menu(d: &Do, lane: usize, now: BlotLaneHolds, width: f32) -> View {
     }
 }
 
-/// What a lane's Holds menu says in `width` points with text `size`
-/// points high, and whether it is drawn compact (no arrow, less padding):
-/// the word with its arrow when it fits, else the word alone, else a short
-/// form. Under a low-resolution scan's narrow lanes the menus showed only
-/// "…" (phase 5's real run).
-pub(super) fn holds_word(holds: BlotLaneHolds, width: f32, size: f32) -> (&'static str, bool) {
-    // A generous guess at the text's width: 0.6 of its size a letter.
-    let fits = |word: &str, room: f32| word.chars().count() as f32 * size * 0.6 <= room;
+/// What a lane's Holds menu says in `width` points, its arrow `arrow`
+/// points wide and its words `measure`d by the text engine, and whether
+/// it is drawn compact (no arrow, less padding): the word with its arrow
+/// when it fits, else the word alone, else a short form. Under a
+/// low-resolution scan's narrow lanes the menus showed only "…" (phase 5's
+/// real run), and a guess at the text's width cut "Empty" short.
+pub(super) fn holds_word(
+    holds: BlotLaneHolds,
+    width: f32,
+    arrow: f32,
+    measure: impl Fn(&str) -> f32,
+) -> (&'static str, bool) {
+    // Half a point spare; the border is a hairline either side.
+    let fits = |word: &str, room: f32| measure(word) + 0.5 <= room;
+    let border = 2.0 * look::HAIRLINE;
     let full = holds.label();
-    // The arrow is about as wide as the text is high.
-    if fits(full, width - 2.0 * look::GAP_6 - look::GAP_4 - size - 2.0) {
+    if fits(
+        full,
+        width - 2.0 * look::GAP_6 - look::GAP_4 - arrow - border,
+    ) {
         return (full, false);
     }
-    if fits(full, width - 2.0 * look::GAP_2 - 2.0) {
+    if fits(full, width - 2.0 * look::GAP_2 - border) {
         return (full, true);
     }
     let short = match holds {
@@ -789,12 +802,13 @@ fn lanes_table(
         .collect();
     let widths = column_widths(lanes, s);
     let width = |i: usize| -> f32 { widths.get(i).copied().unwrap_or(60.0) };
+    let narrowest = widths.iter().copied().fold(f32::INFINITY, f32::min);
     let mut holds = Vec::new();
     let mut names = Vec::new();
     let mut groups = Vec::new();
     let mut experiments = Vec::new();
     for (i, l) in page.g.lanes.iter().enumerate() {
-        holds.push(holds_menu(d, i, l.holds, width(i)));
+        holds.push(holds_menu(d, i, l.holds, width(i), narrowest));
         if l.holds == BlotLaneHolds::Sample {
             names.push(
                 view().child(

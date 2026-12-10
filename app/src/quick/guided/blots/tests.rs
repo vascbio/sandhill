@@ -1037,33 +1037,31 @@ fn the_plans_marker_is_left_out_only_when_no_lane_holds_one() {
 
 /// Phase 5's real run: under a low-resolution scan's narrow lanes every
 /// Holds menu showed "…". The word shows, alone when its arrow doesn't
-/// fit, and a short form only when the word itself doesn't.
+/// fit, and a short form only when the word itself doesn't; the words are
+/// measured (a guess cut "Empty" short), here as the Mac's 12-point text
+/// measured them in the test window.
 #[test]
 fn a_holds_menu_shows_its_word_under_a_narrow_lane() {
-    assert_eq!(
-        blot::holds_word(BlotLaneHolds::Series, 120.0, 11.0),
-        ("Series", false)
-    );
-    // Pillai-Kastoori's lanes: about 46 points.
-    assert_eq!(
-        blot::holds_word(BlotLaneHolds::Series, 46.0, 11.0),
-        ("Series", true)
-    );
-    assert_eq!(
-        blot::holds_word(BlotLaneHolds::Sample, 46.0, 11.0),
-        ("Sample", true)
-    );
-    assert_eq!(
-        blot::holds_word(BlotLaneHolds::NotUsed, 46.0, 11.0),
-        ("Off", true)
-    );
-    // The narrowest column, 40 points, with larger text.
-    assert_eq!(
-        blot::holds_word(BlotLaneHolds::Sample, 40.0, 13.0),
-        ("Samp.", true)
-    );
-    assert_eq!(
-        blot::holds_word(BlotLaneHolds::Empty, 40.0, 11.0),
-        ("Empty", true)
-    );
+    let measured = |word: &str| -> f32 {
+        match word {
+            "Sample" => 40.9,
+            "Marker" => 38.7,
+            "Series" => 33.5,
+            "Empty" => 35.7,
+            "Not used" => 46.0,
+            short => short.chars().count() as f32 * 7.0,
+        }
+    };
+    let word = |holds, width| blot::holds_word(holds, width, 10.0, measured);
+    assert_eq!(word(BlotLaneHolds::Series, 120.0), ("Series", false));
+    // Pillai-Kastoori's lanes, 40 points: 35 for the word, as drawn there
+    // ("Empty" came out "Emp…").
+    assert_eq!(word(BlotLaneHolds::Series, 40.0), ("Series", true));
+    assert_eq!(word(BlotLaneHolds::Empty, 40.0), ("Emp.", true));
+    assert_eq!(word(BlotLaneHolds::Marker, 40.0), ("Mark.", true));
+    assert_eq!(word(BlotLaneHolds::Sample, 40.0), ("Samp.", true));
+    assert_eq!(word(BlotLaneHolds::NotUsed, 40.0), ("Off", true));
+    // A little wider: the words.
+    assert_eq!(word(BlotLaneHolds::Empty, 44.0), ("Empty", true));
+    assert_eq!(word(BlotLaneHolds::Marker, 46.0), ("Marker", true));
 }
