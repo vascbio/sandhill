@@ -2278,8 +2278,8 @@ app. Each part is a commit of its own.
   drc's LL.5, and its IC50 2.536e-06 against nplr's 2.522e-06 (nplr
   weights the points; within its 10%); the made-up four-number curve and
   decay give back their numbers. The three-number curve, the line on
-  the log of the dose and the rise run in the tests but have no outside
-  answer.
+  the log of the dose and the rise have no test of their own yet, and
+  no outside answer.
 - **The drawings' tables:** docetaxel 13 times (6.4 to 25, p = 0.004),
   IC50 36 against 2.9 nM; enzalutamide 2.3 µM (1.3 to 3.9); HbA1c 0.64
   points per mmol/L (0.57 to 0.70), r = 0.98; the ELISA's 6 of 8 samples
