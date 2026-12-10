@@ -3139,6 +3139,27 @@ to Report; the report was written, its Pathways section "Skipped: fewer
 than 10 regions passed Find changed regions' cutoffs, so no pathways
 were tested."
 
+### How phase 4's third run, GSE252993 without its Inputs, is measured (written before the run)
+
+Asked as Q1230; Juanjose chose to run it now (2026-12-10). The same
+reads as the second run, from the same checked files: AR with vehicle
+(SRR27496333, SRR27496321) and with R1881 (SRR27496332, SRR27496320),
+two replicates each, the four Inputs unticked in Your reads, so SEACR
+keeps each sample's strongest 5% with no IgG, Sandhill's way without a
+control. "Vehicle" is the first group, R1881 the second. Nothing is
+tuned to pass.
+
+- **The run finishes for the four samples, with no IgG.**
+- **More regions are gained than lost with R1881, and at least 2,000
+  change.** Find changed regions' own numbers, its defaults.
+- **Among the regions gained are ones nearest KLK3, TMPRSS2 and FKBP5.**
+- **An androgen receptor motif (JASPAR's AR, NR3C1, NR3C2 or PGR) is
+  among the first 5 in the bin that gains most.**
+- **In the Signal, at the 200 most changed regions, the group the table
+  says is higher is higher,** in at least 95% of the 200.
+- **The report renders**, its methods saying CUT&RUN, nf-core/cutandrun,
+  SEACR's strongest 5% with no IgG, own size and Read quality's numbers.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.
