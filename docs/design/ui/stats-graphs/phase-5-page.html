@@ -60,11 +60,11 @@
   <gx-wide data-question="Q1212" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p5-counts-or-groups-dark.png" alt="计数还是测量值，深色"><img class="lt" src="p5-counts-or-groups-light.png" alt="计数还是测量值，浅色"><figcaption>猜的是“各组并排”，因为列名像分组（有对照 siCtrl），不像结果（有反应、没反应）。</figcaption></figure></gx-wide>
 
   <h2>3. 读成 X 和 Y 的表，改回各组并排</h2>
-  <p>第 4 阶段时还有一个问题：读成计数、生存或 X 和 Y 的表，就再也改不回“各组并排”了（卡片点了没反应，What we know 的 Table 只写“从表里读出来的”）。例子（编的）：一株类器官在 0、0.1、1、10 µg/mL 四个浓度下的存活率，读成了 X 和 Y（第一列一直往上走）。如果你想问的是“哪些浓度和 0 不一样”，现在可以点“各组并排”：每个浓度变成一组，都和 0 比（Dunnett 检验）。读出来的那种标 Found；你自己选的标“you said”；再点回读出来的那种就回去了。</p>
+  <p>第 4 阶段时还有一个问题：读成计数、生存或 X 和 Y 的表，就再也改不回“各组并排”了（卡片点了没反应，What we know 的 Table 只写“从表里读出来的”）。例子（编的）：一株类器官在 0、0.1、1、10 µg/mL 四个浓度下的存活率，读成了 X 和 Y（第一列一直往上走）。如果你想问的是“哪些浓度和 0 不一样”，现在可以点“各组并排”：每个浓度变成一组，都和 0 比（Dunnett 检验）。读出来的那种标 Found；你自己选的标“you said”；再点回读出来的那种就回去了。另外两种（没画图）：生存表改成各组并排，就是直接比较各组的周数、不管事件那一列，所以会警告“还在随访、没复发的人会被算错”（第 4 阶段 Change… 里说过对周数做 t 检验不合适）；计数表改成各组并排，就把各列当成组、各行当成样本，并且和所有各组并排的表一样，问“每行是什么”。</p>
   <gx-wide data-question="Q1212" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p5-table-kind-dark.png" alt="改回各组并排，深色"><img class="lt" src="p5-table-kind-light.png" alt="改回各组并排，浅色"><figcaption>左边 Table 打开后列出全部 5 种；“各组并排”永远可以选。</figcaption></figure></gx-wide>
 
   <gx-question tag="Q1212" title="两样都说得通的表，以及改回“各组并排”，怎么做？">
-    <gx-choice value="ask and switch" recommended>A. 两样都说得通时（整数、行名是文字）先等你回答，猜测标 Guess，和“每行是什么”一样；每张卡片和 Table 都能点，读出来的标 Found，做不了的写缺什么；X 和 Y 改成各组并排时，每个 X 变成一组<small>只有你知道这些数是什么；选错了也能改回来。</small></gx-choice>
+    <gx-choice value="ask and switch" recommended>A. 两样都说得通时（整数、行名是文字）先等你回答，猜测标 Guess，和“每行是什么”一样；每张卡片和 Table 都能点，读出来的标 Found，做不了的写缺什么；X 和 Y 改成各组并排时，每个 X 变成一组；生存表改过来会警告随访的人被算错；计数表改过来会问每行是什么<small>只有你知道这些数是什么；选错了也能改回来。</small></gx-choice>
     <gx-choice value="switch only">B. 还是直接读成计数，不问；只是卡片和 Table 能改回去<small>少点一下；没注意到的人会拿克隆数做 Fisher 检验。</small></gx-choice>
   </gx-question>
 

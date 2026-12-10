@@ -2718,13 +2718,19 @@ The drawings:
   words. The Table fact waits, its guess Measurements by group, with a
   box under the table ("What are these numbers?"); every layout card
   says what it would make of this table, and the ones that cannot say
-  what they need.
+  what they need. The Table fact says "suggested", as guessed facts do as
+  built; the box under the table says "Guess".
 - **`p5-table-kind`: X and Y turned into groups.** Viability of one
   organoid line at 0, 0.1, 1 and 10 µg/mL, read as X and Y. The Table
   fact, open, and the cards offer every layout, the one read from the
   table marked Found: Groups side by side makes each dose a group,
   compared with 0. A layout picked by hand says "you said", and picking
-  the one read goes back.
+  the one read goes back. Not drawn, in words: time to an event picked
+  as groups compares the times by group and sets the event column aside,
+  so it warns that the people still followed are then miscounted (the
+  "t-test on the weeks" that phase 4's Change… says does not fit); counts
+  picked as groups read the columns as groups and the rows as samples,
+  and ask what one row is, as any groups table does.
 - **`p5-survival-pairs`: survival in matched pairs.** Freireich's trial as
   it was run, 21 pairs with one person on each treatment: a column named
   Pair is found as Matched by; the log-rank test stratified by pair
@@ -2795,7 +2801,9 @@ Groups side by side?**
   more than one (whole numbers with rows named in words), as one row
   does; every layout card and the Table fact can be picked, the one read
   marked Found, those that cannot fit saying what they need; X and Y
-  picked as groups makes each X a group.
+  picked as groups makes each X a group; time to an event picked as
+  groups compares the times and warns that the people still followed are
+  miscounted; counts picked as groups ask what one row is.
 - B: keep reading such tables as counts, and let the cards and the Table
   fact switch back without asking.
 

@@ -359,7 +359,7 @@ def lay_cards(lines, on):
 
 
 def colonies_facts():
-    return (fact('Table', 'Measurements by group', 'Guess: whole numbers, so they could be counts', open_=True)
+    return (fact('Table', 'Measurements by group', 'suggested: whole numbers, so they could be counts', open_=True)
             + fact('Groups', 'siCtrl, siKRAS 1, siKRAS 2', 'found in the table: the names over the columns')
             + fact('One row is', '', '', need=True)
             + fact('Compare with', 'siCtrl', 'found in the table: the first column, named like a control')
