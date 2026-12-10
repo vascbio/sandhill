@@ -373,7 +373,10 @@ pub(super) fn table(samples: &[AtacQualitySample]) -> View {
     for (i, (sample, values)) in samples.iter().zip(values).enumerate() {
         let mut row = table_row(false, i % 2 == 1)
             .test_id(&format!("atac-quality-row-{i}"))
-            .child(cell(sample_width).child(cell_text(sample.sample.clone())));
+            .child(cell(sample_width).child(
+                // Cut in the middle: replicates differ at their ends.
+                cell_text(sample.sample.clone()).text_overflow(nsh_core::EllipsizeMode::Middle),
+            ));
         for (ix, (value, width)) in values.into_iter().zip(widths).enumerate() {
             let color = if value.is_none() {
                 p.faint

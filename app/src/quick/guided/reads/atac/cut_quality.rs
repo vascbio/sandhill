@@ -358,7 +358,10 @@ fn table(samples: &[AtacQualitySample], target: ChipTarget, spike: bool) -> View
         }
         let mut drawn = table_row(false, odd)
             .test_id(&format!("cut-quality-row-{i}"))
-            .child(cell(sample_width).child(cell_text(sample.sample.clone())));
+            .child(cell(sample_width).child(
+                // Cut in the middle: replicates differ at their ends.
+                cell_text(sample.sample.clone()).text_overflow(nsh_core::EllipsizeMode::Middle),
+            ));
         odd = !odd;
         for (ix, (value, width)) in values.into_iter().zip(&widths).enumerate() {
             let thin_spike =
