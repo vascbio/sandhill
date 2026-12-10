@@ -111,6 +111,28 @@ near(lr[["statistic"]], l$logrank_by_sex$chisq, l$logrank_by_sex$chisq_tolerance
 near(lr[["p"]], l$logrank_by_sex$p, l$logrank_by_sex$p_tolerance, "lung p")
 h <- sv$hazard(data.frame(time = l$time, event = le, group = as.character(l$sex)), "2", "1", "cox")
 near(h[["estimate"]], l$hazard_ratio$estimate, l$hazard_ratio$tolerance, "lung HR")
+# Freireich and lung through Sandhill's own request: the hazard ratio said
+# as 1 or more (lung's sex 1 against sex 2, 1 / 0.5880), the medians.
+utils::write.table(data.frame(Weeks = f$time, Relapsed = f$event, Treatment = f$group), "remission.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+r <- sandhill_compare$run(list(table = "remission.tsv", survival = list(time_column = 0, event_column = 1, group_column = 2, event_value = "1",
+                                                                      groups = c("6-MP", "Placebo"), event_word = "relapsed")))
+pr <- r$survival$pairs
+stopifnot(r$can_test, pr$group == "Placebo", pr$against == "6-MP")
+near(r$survival$statistic, f$logrank$chisq, f$logrank$chisq_tolerance, "request log-rank"); near(pr$hazard_ratio, f$hazard_ratio$estimate, f$hazard_ratio$tolerance, "request HR")
+near(r$survival$groups$median[2], 8, 0, "request median"); stopifnot(is.na(r$survival$groups$high[1]))
+stopifnot(grepl("relapsed 4.8 times as fast", r$sentence))
+utils::write.table(data.frame(time = l$time, status = l$status, sex = l$sex), "lung.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+r <- sandhill_compare$run(list(table = "lung.tsv", survival = list(time_column = 0, event_column = 1, group_column = 2, event_value = "2")))
+pr <- r$survival$pairs
+stopifnot(pr$group == "1", pr$against == "2")
+near(pr$hazard_ratio, 1 / l$hazard_ratio$estimate, l$hazard_ratio$tolerance / l$hazard_ratio$estimate^2 * 1.01, "lung HR turned round")
+near(r$survival$p, l$logrank_by_sex$p, l$logrank_by_sex$p_tolerance, "lung request p")
+r <- sandhill_compare$run(list(table = "lung.tsv", survival = list(time_column = 0, event_column = 1, event_value = "2")))
+near(r$survival$groups$median, l$median$estimate, 0, "lung one curve"); near(r$survival$groups$low, l$median$low, 0, "lung one curve low")
+# Prism's layout (Q1195): the same 42 people, the same test.
+writeLines(c("Weeks\t6-MP\tPlacebo", sprintf("%d\t%s\t%s", f$time, ifelse(f$group == "6-MP", f$event, ""), ifelse(f$group == "Placebo", f$event, ""))), "prism.tsv")
+r <- sandhill_compare$run(list(table = "prism.tsv", survival = list(layout = "prism", time_column = 0, event_value = "1")))
+near(r$survival$statistic, f$logrank$chisq, f$logrank$chisq_tolerance, "Prism's layout")
 # Counts.
 te <- k$tea; f1 <- stats::fisher.test(te$table, alternative = "greater"); o <- ct$odds_ratio(te$table, level = 0.90)
 near(f1$p.value, te$p, 0.00005, "tea"); near(o[["estimate"]], te$odds_ratio, 0.000005, "tea OR"); near(o[["low"]], te$low, 0.00000005, "tea low")
@@ -118,11 +140,28 @@ cv <- k$convictions; fa <- ct$fisher_any(cv$table)
 near(fa$p, cv$p, 0.00000005, "convictions p"); o <- ct$odds_ratio(cv$table); near(o[["estimate"]], cv$odds_ratio, 0.000000005, "conv OR")
 near(o[["low"]], cv$low, 0.0000000005, "conv low"); near(o[["high"]], cv$high, 0.0000000005, "conv high")
 near(ct$fisher_any(k$job$table)$p, k$job$p, 0.00005, "job")
-pa <- k$party; x <- suppressWarnings(stats::chisq.test(pa$table, correct = FALSE))
-near(x$statistic[[1]], pa$chisq, 0.005, "party"); near(x$p.value, pa$p, 0.0005e-07, "party p")
-sk <- k$smokers; m <- cbind(sk$smokers, sk$patients - sk$smokers)
-x <- suppressWarnings(stats::chisq.test(m, correct = FALSE)); near(x$statistic[[1]], sk$chisq, 0.05, "smokers"); near(x$p.value, sk$p, 0.0000005, "smokers p")
-tr <- stats::prop.trend.test(sk$smokers, sk$patients); near(tr$statistic[[1]], sk$trend_chisq, 0.00005, "trend"); near(tr$p.value, sk$trend_p, 0.0000005, "trend p")
+# Party and smokers through Sandhill's own request: chi-square across the
+# table, and the smokers' test for trend in Change….
+counts_run <- function(m, ...) {
+  utils::write.table(cbind(data.frame(name = rownames(m)), as.data.frame(m)), "counts.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+  sandhill_compare$run(list(table = "counts.tsv", counts = list(...)))
+}
+pa <- k$party; m <- pa$table; dimnames(m) <- list(pa$rows, pa$columns)
+r <- counts_run(m); stopifnot(r$can_test, r$counts$test == "chisq")
+near(r$counts$statistic, pa$chisq, 0.005, "party"); near(r$counts$p, pa$p, 0.0005e-07, "party p"); near(r$counts$df, pa$df, 0, "party df")
+near(r$counts$rows$expected[1], pa$expected_first, 0.00005, "party expected")
+sk <- k$smokers; m <- cbind(sk$smokers, sk$patients - sk$smokers); dimnames(m) <- list(paste("Group", 1:4), c("Smokers", "Not"))
+r <- counts_run(m); stopifnot(r$counts$test == "chisq")
+near(r$counts$statistic, sk$chisq, 0.05, "smokers"); near(r$counts$p, sk$p, 0.0000005, "smokers p")
+near(r$counts$trend, sk$trend_chisq, 0.00005, "trend"); near(r$counts$trend_p, sk$trend_p, 0.0000005, "trend p")
+r <- counts_run(m, test = "trend", ordered = TRUE); near(r$counts$p, sk$trend_p, 0.0000005, "trend as the test")
+stopifnot(nrow(r$counts$pairs) == 6L, all(r$counts$pairs$p_adjusted >= r$counts$pairs$p))
+# The twins as a request: Fisher's p and the odds ratio, the first row
+# (Dizygotic) the control, the odds ratio said for Monozygotic.
+cv <- k$convictions; m <- cv$table; dimnames(m) <- list(cv$rows, cv$columns)
+r <- counts_run(m); od <- r$counts$measures[r$counts$measures$measure == "odds_ratio", ]
+near(r$counts$p, cv$p, 0.00000005, "convictions as a request")
+near(od$estimate, 1 / cv$odds_ratio, 1e-6 / cv$odds_ratio, "convictions OR turned round")
 w <- ct$wilson(k$wilson$x, k$wilson$n); near(w[["low"]], k$wilson$low, 5e-8, "wilson low"); near(w[["high"]], k$wilson$high, 5e-8, "wilson high")
 nc <- k$newcombe; for (i in 1:2) { d <- ct$newcombe(nc$x1[i], nc$n1[i], nc$x2[i], nc$n2[i])
   near(d[["low"]], nc$low[i], 0.00005, "newcombe low"); near(d[["high"]], nc$high[i], 0.00005, "newcombe high") }

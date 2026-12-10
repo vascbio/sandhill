@@ -2389,8 +2389,9 @@ sandhill_survival <- local({
     method <- sv$hazard %||% "cox"
     time_unit <- sv$time_unit %||% ""
     tu <- if (nzchar(time_unit)) paste0(" ", time_unit) else ""
+    # What happened and what a tick is, each a verb phrase: "relapsed",
+    # "had not yet relapsed" (or "were still in remission").
     happened <- sv$event_word %||% "had the event"
-    # What a tick is, as a verb phrase: "had not yet relapsed".
     without <- sv$without_word %||% if (identical(happened, "had the event")) "had not had the event" else paste("had not yet", happened)
     person <- sv$person_word %||% "person"
     people <- sv$people_word %||% "people"
@@ -2544,8 +2545,7 @@ sandhill_survival <- local({
     out$survival <- list(groups = tab, pairs = pairs, at_risk = risk, test = test, hazard = method,
                          statistic = if (!is.null(overall)) overall[["statistic"]] else NA_real_,
                          df = if (!is.null(overall)) overall[["df"]] else NA_real_, p = if (!is.null(overall)) overall[["p"]] else NA_real_,
-                         tail = tail, crossing = I(crossing %||% character()),
-                         curves = lapply(curves, function(cv) cv$steps))
+                         tail = tail, crossing = I(crossing %||% character()))
     hz <- if (identical(method, "cox")) "a Cox proportional hazards model (coxph, Efron's method for ties)" else
       "the Mantel–Haenszel method, exp((O − E) / V)"
     out$methods <- paste0(
