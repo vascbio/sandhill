@@ -741,11 +741,15 @@ fn lane_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
         ));
         // Phase 5: the loading order, when Experiment design wrote one.
         let planned = plan::loaded(&blots.planned, m.membrane);
-        let from_plan = !planned.is_empty()
-            && planned.len() == m.lanes.len()
-            && planned.iter().zip(&m.lanes).all(|(p, l)| {
+        // The plan's lanes these stand for: all, or all but the marker
+        // when the picture doesn't show it.
+        let matched = plan::matched(&blots.planned, m.membrane, m.lanes.len());
+        let no_marker = matched.as_ref().is_some_and(|p| p.len() < planned.len());
+        let from_plan = matched.as_ref().is_some_and(|plan| {
+            plan.iter().zip(&m.lanes).all(|(p, l)| {
                 p.holds != sandhill_proto::PlannedHolds::Sample || p.sample == l.sample
-            });
+            })
+        });
         if !planned.is_empty() {
             let samples = planned
                 .iter()
@@ -759,15 +763,22 @@ fn lane_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
                 .map(|(i, _)| i + 1)
                 .collect();
             if from_plan {
-                passes.push(format!(
-                    "{prefix}{} lanes found, as the loading order has: the marker, {samples} samples{}.",
-                    m.lanes.len(),
-                    if series.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" and {} steps of the series", series.len())
-                    }
-                ));
+                let series_words = if series.is_empty() {
+                    String::new()
+                } else {
+                    format!(" and {} steps of the series", series.len())
+                };
+                passes.push(if no_marker {
+                    format!(
+                        "{prefix}{} lanes found: the loading order's {samples} samples{series_words}. The marker isn’t on this picture, so lane 1 is the first sample.",
+                        m.lanes.len()
+                    )
+                } else {
+                    format!(
+                        "{prefix}{} lanes found, as the loading order has: the marker, {samples} samples{series_words}.",
+                        m.lanes.len()
+                    )
+                });
                 passes.push(format!(
                     "{prefix}Each lane’s sample, group, experiment and load come from the loading order; nothing is guessed from names."
                 ));
@@ -786,9 +797,17 @@ fn lane_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
                         super::super::design::bench_amount(least)
                     ));
                 }
-            } else if planned.len() != m.lanes.len() {
+            } else if matched.is_none() {
+                let without = if planned[0].holds == sandhill_proto::PlannedHolds::Marker {
+                    format!(
+                        ", or {} when the marker isn’t on the picture",
+                        planned.len() - 1
+                    )
+                } else {
+                    String::new()
+                };
                 warnings.push(format!(
-                    "{prefix}{} lanes found; the loading order has {} on gel {}. Move or add lanes until they match, then Use the Loading Order Again, or name them here.",
+                    "{prefix}{} lanes found; the loading order has {} on gel {}{without}. Move or add lanes until they match, then Use the Loading Order Again, or name them here.",
                     m.lanes.len(),
                     planned.len(),
                     m.membrane
@@ -811,8 +830,10 @@ fn lane_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
         if !empty.is_empty() {
             let words = lanes_words(&empty);
             passes.push(format!(
-                "{prefix}{} hold nothing and aren't measured.",
-                words[..1].to_uppercase() + &words[1..]
+                "{prefix}{} {} nothing and {} measured.",
+                words[..1].to_uppercase() + &words[1..],
+                if empty.len() == 1 { "holds" } else { "hold" },
+                if empty.len() == 1 { "isn't" } else { "aren't" }
             ));
         }
         let unnamed: Vec<u32> = m
@@ -1371,6 +1392,41 @@ fn turned_displays(project: &Path, blots: &mut GuidedBlots) -> Result<()> {
     Ok(())
 }
 
+/// Lanes' line: "15 lanes: a marker, 9 samples and 5 steps of the
+/// series"; the series counted on its own (phase 5), never as empty.
+fn lanes_sentence(blots: &GuidedBlots) -> String {
+    let lanes: Vec<&BlotLane> = blots.membranes.iter().flat_map(|m| &m.lanes).collect();
+    let count = |holds: BlotLaneHolds| lanes.iter().filter(|l| l.holds == holds).count();
+    let (samples_n, markers, series) = (
+        count(BlotLaneHolds::Sample),
+        count(BlotLaneHolds::Marker),
+        count(BlotLaneHolds::Series),
+    );
+    let empty = lanes.len() - samples_n - markers - series;
+    let mut parts = Vec::new();
+    if markers > 0 {
+        parts.push(if markers == 1 {
+            "a marker".to_string()
+        } else {
+            format!("{markers} markers")
+        });
+    }
+    parts.push(format!(
+        "{samples_n} {}",
+        if samples_n == 1 { "sample" } else { "samples" }
+    ));
+    if series > 0 {
+        parts.push(format!(
+            "{series} {} of the series",
+            if series == 1 { "step" } else { "steps" }
+        ));
+    }
+    if empty > 0 {
+        parts.push(format!("{empty} empty"));
+    }
+    format!("{} lanes: {}", lanes.len(), and_list(&parts))
+}
+
 /// Your blots' Add Pictures…: the pictures in `folder` linked into
 /// `data/` beside the others (a name already used goes under the folder's
 /// own name), a picture already there by its SHA-256 skipped, then all of
@@ -1532,6 +1588,10 @@ pub(crate) fn save_blots(
             "No picture is measured: tick \"This is the only picture I have\", or say what a picture shows."
         );
         lanes_where_missing(project, blots)?;
+        // Lanes named from the loading order bring their samples' groups
+        // with them (phase 5's real run showed "–" until Lanes was
+        // confirmed).
+        update_samples(blots);
         blots.lane_checks = lane_checks(blots);
         write_lanes(project, blots)?;
     }
@@ -1727,36 +1787,7 @@ pub(crate) fn save_lanes(
     blots.lane_checks = lane_checks(blots);
     write_lanes(project, blots)?;
     let all = blots.membranes.iter().all(|m| m.confirmed);
-    let lanes_n: usize = blots.membranes.iter().map(|m| m.lanes.len()).sum();
-    let samples_n = blots
-        .membranes
-        .iter()
-        .flat_map(|m| &m.lanes)
-        .filter(|l| l.holds == BlotLaneHolds::Sample)
-        .count();
-    let markers = blots
-        .membranes
-        .iter()
-        .flat_map(|m| &m.lanes)
-        .filter(|l| l.holds == BlotLaneHolds::Marker)
-        .count();
-    let empty = lanes_n - samples_n - markers;
-    let mut parts = Vec::new();
-    if markers > 0 {
-        parts.push(if markers == 1 {
-            "a marker".to_string()
-        } else {
-            format!("{markers} markers")
-        });
-    }
-    parts.push(format!(
-        "{samples_n} {}",
-        if samples_n == 1 { "sample" } else { "samples" }
-    ));
-    if empty > 0 {
-        parts.push(format!("{empty} empty"));
-    }
-    let sentence = format!("{lanes_n} lanes: {}", and_list(&parts));
+    let sentence = lanes_sentence(blots);
     let checks = blots.lane_checks.clone();
     let step = &mut analysis.steps[at];
     step.outputs = vec![BLOTS_LANES.into()];
@@ -2116,6 +2147,96 @@ mod tests {
         assert!((kda(&rows, &sizes, 150.0).unwrap() - 70.710678).abs() < 1e-5);
         assert!((kda(&rows, &sizes, 400.0).unwrap() - 12.5).abs() < 1e-9);
         assert!(kda(&rows[..1], &sizes, 150.0).is_none());
+    }
+
+    /// Phase 5: a picture without the marker lane (Starost's ChemiDoc
+    /// blots) is still named from its loading order, and one empty lane
+    /// "holds nothing and isn't measured".
+    #[test]
+    fn lanes_named_from_the_plan_without_the_marker_say_so() {
+        let lane = |holds, sample: &str| BlotLane {
+            left: 0.0,
+            right: 1.0,
+            holds,
+            sample: sample.into(),
+            load_ug: None,
+        };
+        let planned = |lane: u32, holds, sample: &str| sandhill_proto::PlannedLane {
+            gel: 1,
+            lane,
+            holds,
+            sample: sample.into(),
+            group: String::new(),
+            experiment: None,
+            load_ug: None,
+        };
+        use sandhill_proto::PlannedHolds as H;
+        let blots = GuidedBlots {
+            membranes: vec![
+                BlotMembrane {
+                    membrane: 1,
+                    lanes: vec![
+                        lane(BlotLaneHolds::Sample, "Veh_1"),
+                        lane(BlotLaneHolds::Sample, "R1881_1"),
+                    ],
+                    found: 2,
+                    confirmed: true,
+                    ..BlotMembrane::default()
+                },
+                BlotMembrane {
+                    membrane: 2,
+                    lanes: vec![
+                        lane(BlotLaneHolds::Sample, "Veh_2"),
+                        lane(BlotLaneHolds::Empty, ""),
+                    ],
+                    found: 2,
+                    confirmed: true,
+                    ..BlotMembrane::default()
+                },
+            ],
+            planned: vec![
+                planned(1, H::Marker, ""),
+                planned(2, H::Sample, "Veh_1"),
+                planned(3, H::Sample, "R1881_1"),
+                planned(4, H::Empty, ""),
+            ],
+            ..GuidedBlots::default()
+        };
+        let texts: Vec<String> = lane_checks(&blots).into_iter().map(|c| c.text).collect();
+        assert!(
+            texts.iter().any(|t| t == "Membrane 1: 2 lanes found: the loading order's 2 samples. The marker isn’t on this picture, so lane 1 is the first sample."),
+            "{texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Membrane 2: Lane 2 holds nothing and isn't measured."),
+            "{texts:?}"
+        );
+    }
+
+    /// The real run (Pillai-Kastoori's series): seven series lanes were
+    /// said to be empty.
+    #[test]
+    fn the_lanes_line_counts_the_series_on_its_own() {
+        let lane = |holds| BlotLane {
+            holds,
+            ..BlotLane::default()
+        };
+        let mut lanes = vec![lane(BlotLaneHolds::Marker), lane(BlotLaneHolds::Empty)];
+        lanes.extend((0..7).map(|_| lane(BlotLaneHolds::Series)));
+        let blots = GuidedBlots {
+            membranes: vec![BlotMembrane {
+                membrane: 1,
+                lanes,
+                ..BlotMembrane::default()
+            }],
+            ..GuidedBlots::default()
+        };
+        assert_eq!(
+            lanes_sentence(&blots),
+            "9 lanes: a marker, 0 samples, 7 steps of the series and 1 empty"
+        );
     }
 
     #[test]

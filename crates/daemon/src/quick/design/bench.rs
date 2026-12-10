@@ -273,13 +273,28 @@ fn gel_checks(
     if split.is_empty() {
         let most = answers.groups.iter().map(|g| g.samples).max().unwrap_or(0) as usize;
         let gel_words = if gels == 1 { "the gel" } else { "one gel" };
-        checks.push(pass(if plan.own_experiments && most > 1 {
-            format!("Every group is on {gel_words} in each of the {most} experiments.")
-        } else if plan.own_experiments {
-            format!("Every group is on {gel_words} in the experiment.")
-        } else {
-            format!("Every group is on {gel_words} each time.")
-        }));
+        // Groups with fewer samples than the others aren't in every
+        // experiment (Starost's one starved lane, say).
+        let fewer: Vec<String> = answers
+            .groups
+            .iter()
+            .filter(|g| (g.samples as usize) < most)
+            .map(|g| format!("{} is in {} of them", g.name.trim(), g.samples))
+            .collect();
+        checks.push(pass(
+            if plan.own_experiments && most > 1 && fewer.is_empty() {
+                format!("Every group is on {gel_words} in each of the {most} experiments.")
+            } else if plan.own_experiments && most > 1 {
+                format!(
+                    "Each of the {most} experiments has its groups together on {gel_words}; {}.",
+                    fewer.join(", ")
+                )
+            } else if plan.own_experiments {
+                format!("Every group is on {gel_words} in the experiment.")
+            } else {
+                format!("Every group is on {gel_words} each time.")
+            },
+        ));
     }
     if plan.series && gels > 1 {
         checks.push(warn(format!(
@@ -490,6 +505,15 @@ fn plate_checks(plan: &QpcrPlan, layout: &BenchLayout, samples: u32) -> Vec<Guid
 pub(crate) fn facts(answers: &DesignAnswers, facts: &mut BTreeMap<&'static str, String>) {
     let yes = |b: bool| if b { "yes" } else { "no" }.to_string();
     if let Some(plan) = &answers.blot {
+        facts.insert(
+            "experiments",
+            match experiments(answers, plan) {
+                0 | 1 => "one",
+                2 => "two",
+                _ => "three-or-more",
+            }
+            .into(),
+        );
         facts.insert("modified", yes(plan.modified));
         facts.insert("series", yes(plan.series));
         facts.insert("own-experiments", yes(plan.own_experiments));
@@ -527,6 +551,16 @@ pub(crate) fn facts(answers: &DesignAnswers, facts: &mut BTreeMap<&'static str, 
     }
 }
 
+/// The experiments a blot plan holds: as many as the largest group's
+/// samples when each sample is its own experiment, else one.
+pub(crate) fn experiments(answers: &DesignAnswers, plan: &BlotPlan) -> u32 {
+    if plan.own_experiments {
+        answers.groups.iter().map(|g| g.samples).max().unwrap_or(0)
+    } else {
+        1
+    }
+}
+
 /// What the rules' `{…}` stand for in this plan.
 pub(crate) fn words(
     answers: &DesignAnswers,
@@ -536,7 +570,13 @@ pub(crate) fn words(
     let Some(layout) = layout else {
         return out;
     };
-    if answers.blot.is_some() {
+    if let Some(plan) = &answers.blot {
+        let n = experiments(answers, plan);
+        out.push(("experiments_n", n.to_string()));
+        out.push((
+            "experiments",
+            plural(n as usize, "experiment", "experiments"),
+        ));
         let series: Vec<u32> = layout
             .lanes
             .iter()
@@ -897,7 +937,7 @@ fn loading_order_qmd(
     out
 }
 
-fn plate_layout_qmd(
+pub(crate) fn plate_layout_qmd(
     name: &str,
     date: &str,
     answers: &DesignAnswers,
@@ -929,10 +969,24 @@ fn plate_layout_qmd(
         };
         writeln!(out, "## {}\n", md_escape(&title)).expect("writing to a string cannot fail");
         let mut grid = vec![vec![String::new(); cols as usize]; rows as usize];
+        // A row of one kind of blank is named by it ("G · NTC"), so each
+        // cell holds only its gene and fits the printed column.
+        let mut kinds: Vec<Option<Option<QpcrRole>>> = vec![None; rows as usize];
+        for w in layout.wells.iter().filter(|w| w.plate == plate.plate) {
+            let row = u32::from(w.well.as_bytes()[0] - b'A') as usize;
+            let blank = matches!(w.holds, QpcrRole::Ntc | QpcrRole::NoRt).then_some(w.holds);
+            kinds[row] = match kinds[row] {
+                None => Some(blank),
+                Some(k) if k == blank => Some(k),
+                Some(_) => Some(None),
+            };
+        }
         for w in layout.wells.iter().filter(|w| w.plate == plate.plate) {
             let row = u32::from(w.well.as_bytes()[0] - b'A') as usize;
             let col: usize = w.well[1..].parse::<usize>().unwrap_or(1) - 1;
+            let named = matches!(kinds[row], Some(Some(_)));
             grid[row][col] = match w.holds {
+                QpcrRole::Ntc | QpcrRole::NoRt if named => w.target.clone(),
                 QpcrRole::Ntc => format!("NTC {}", w.target),
                 QpcrRole::NoRt => format!("No-RT {}", w.target),
                 QpcrRole::Standard => format!(
@@ -950,7 +1004,12 @@ fn plate_layout_qmd(
             .into_iter()
             .enumerate()
             .map(|(r, cells)| {
-                let mut row = vec![char::from(b'A' + r as u8).to_string()];
+                let letter = char::from(b'A' + r as u8);
+                let mut row = vec![match kinds[r] {
+                    Some(Some(QpcrRole::Ntc)) => format!("{letter} · NTC"),
+                    Some(Some(_)) => format!("{letter} · No-RT"),
+                    _ => letter.to_string(),
+                }];
                 row.extend(cells);
                 row
             })

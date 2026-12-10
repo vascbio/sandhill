@@ -144,7 +144,10 @@ sandhill_blots <- function(env) local({
     }
     tab
   }
-  amount <- function(x) ifelse(x == round(x), sprintf("%d", as.integer(round(x))), format(x, trim = TRUE))
+  # Each load as written: 2.5, never 2.50 (format() pads a vector alike).
+  amount <- function(x) vapply(x, function(v) {
+    if (v == round(v)) sprintf("%d", as.integer(round(v))) else format(v, trim = TRUE)
+  }, character(1))
   linear <- function(tab, s, render) {
     tab <- linear_table(tab)
     shown <- tab[is.finite(tab$load_ug) & is.finite(tab$signal) & tab$signal > 0, , drop = FALSE]
@@ -168,6 +171,9 @@ sandhill_blots <- function(env) local({
       data.frame(protein = d$protein[1L], label = label, samples = d$samples_ug[1L])
     }))
     ranges$protein <- factor(ranges$protein, levels = proteins)
+    # Each panel's title says its range (text placed at -Inf is dropped on
+    # log axes: the real run found it missing).
+    titles <- stats::setNames(paste0(ranges$protein, ": ", ranges$label), as.character(ranges$protein))
     loads <- sort(unique(shown$load_ug))
     p <- ggplot2::ggplot(shown, ggplot2::aes(x = load_ug, y = share))
     if (!is.null(fits) && nrow(fits)) {
@@ -184,16 +190,17 @@ sandhill_blots <- function(env) local({
                           fill = "grey20", colour = "grey20") +
       ggplot2::geom_point(data = shown[!shown$in_range, , drop = FALSE], shape = 21, size = 3,
                           fill = NA, colour = "grey20", stroke = 0.9) +
-      ggplot2::geom_text(data = ranges, ggplot2::aes(x = -Inf, y = Inf, label = label),
-                         hjust = -0.05, vjust = 1.5, size = 3.2, inherit.aes = FALSE) +
       ggplot2::scale_x_log10(breaks = loads, labels = amount(loads)) +
       ggplot2::scale_y_log10() +
-      ggplot2::facet_wrap(~protein, nrow = 1L) +
+      ggplot2::facet_wrap(~protein, ncol = min(2L, length(proteins)),
+                          labeller = ggplot2::as_labeller(titles)) +
       ggplot2::labs(x = "Amount loaded (\u00b5g); dashed: the samples' load",
                     y = "Signal, share of the strongest step")
     p <- titled(p, s)
-    width <- as.integer(max(1600L, min(3600L, 700L * length(proteins) + 300L)))
-    render(p + plot_theme(legend = "none", s = s), width = width, height = 1200L)
+    # Two panels to a row, so the text stays readable in the step.
+    rows <- ceiling(length(proteins) / 2)
+    width <- if (length(proteins) > 1L) 1800L else 1100L
+    render(p + plot_theme(legend = "none", s = s), width = width, height = as.integer(300L + 650L * rows))
     list(facts = list(proteins = I(proteins), ranges = I(ranges$label)))
   }
 

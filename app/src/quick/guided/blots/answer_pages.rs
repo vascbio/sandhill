@@ -26,6 +26,32 @@ use crate::welcome::widgets::Kind;
 pub const NORMALISE_EXPLAINED: &str = "No two lanes hold exactly the same amount of protein. Each band is divided by its own lane’s loading control, so that what is left is the protein and not the loading.";
 pub const WHY_TOTAL: &str = "It adds up everything in the lane, so one protein changing with the treatment can’t tilt it, and it stays in range where a strong housekeeping band runs out. Several journals now prefer it. A housekeeping protein stays a choice.";
 pub const WHY_PROTEIN: &str = "There is no total-protein picture, so one protein stands for how much went into each lane. It must not change with the treatment, and its band must stay in range: the checks above say whether it did.";
+/// Normalise's What to look at, for the figures drawn: the loading
+/// figures only with a loading control measured, and the linear range's
+/// (the third figure, phase 5) with a dilution series. A series alone was
+/// told about a left figure that wasn't there (phase 5's real run).
+pub fn normalise_look(n: &sandhill_proto::BlotNormalise) -> String {
+    let loading = n
+        .lanes
+        .iter()
+        .any(|l| l.total.is_some() || l.housekeeping.is_some());
+    let linear = !n.linear.is_empty();
+    match (loading, linear) {
+        (true, false) => NORMALISE_LOOK.to_string(),
+        (true, true) => format!("{NORMALISE_LOOK} {LINEAR_LOOK}"),
+        (false, true) => {
+            let mut first = LINEAR_LOOK.to_string();
+            first.replace_range(..1, "i");
+            first
+        }
+        (false, false) => "each band as measured: the numbers keep any difference in how much went into each lane.".to_string(),
+    }
+}
+
+/// The linear range's figure: the steps of the series the antibody
+/// follows are filled.
+const LINEAR_LOOK: &str = "In the figure against the amount loaded, each antibody’s filled dots are the loads it follows: the samples’ load (dashed) should fall among them.";
+
 pub const NORMALISE_LOOK: &str = "the left figure should be flat, and no group should sit above the others. In the right figure the dots should follow the dashed line: dots that flatten out are bands the camera or the antibody couldn’t follow.";
 pub const COMPARE_EXPLAINED: &str = "One value for each sample, compared between the groups. A sample is one experiment, not one lane: lanes of the same sample are averaged first.";
 pub const NEVER_DOES: &str = "Brighten one lane alone, hide a band, or join lanes from different gels without a line between them. A changed brightness is the same for the whole strip and is written in the methods.";
@@ -308,7 +334,7 @@ pub fn normalise_body(page: &Page, d: &Do, step: &GuidedStep, figures: Option<Vi
         BlotDivide::Nothing => {}
     }
     let _ = step;
-    notes = notes.child(look_at_note(NORMALISE_LOOK));
+    notes = notes.child(look_at_note(normalise_look(n)));
     split(page.wide, head, results, notes)
 }
 

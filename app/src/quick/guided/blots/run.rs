@@ -565,6 +565,15 @@ impl Workbench {
         if planned.is_empty() {
             return;
         }
+        // The picture may not show the marker (a chemiluminescence
+        // picture rarely does): the lanes are then the plan's others.
+        let planned = if planned.len() == lanes.len() + 1
+            && planned[0].holds == sandhill_proto::PlannedHolds::Marker
+        {
+            planned[1..].to_vec()
+        } else {
+            planned
+        };
         if planned.len() != lanes.len() {
             let said = format!(
                 "The loading order has {} lanes on gel {membrane}, and {} are placed here: add or remove lanes until they match.",

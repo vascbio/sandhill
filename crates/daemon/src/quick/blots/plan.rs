@@ -56,13 +56,34 @@ pub(crate) fn loaded(planned: &[PlannedLane], gel: u32) -> Vec<&PlannedLane> {
     lanes
 }
 
-/// Names `lanes` from gel `gel`'s loading order when as many lanes were
-/// found as hold something there; returns whether it did.
-pub(crate) fn name_lanes(lanes: &mut [BlotLane], planned: &[PlannedLane], gel: u32) -> bool {
+/// The planned lanes `found` lanes stand for: every lane that holds
+/// something, or all but the marker when the picture doesn't show it (a
+/// chemiluminescence picture rarely shows a prestained ladder); none when
+/// the counts differ otherwise.
+pub(crate) fn matched(
+    planned: &[PlannedLane],
+    gel: u32,
+    found: usize,
+) -> Option<Vec<&PlannedLane>> {
     let plan = loaded(planned, gel);
-    if plan.is_empty() || plan.len() != lanes.len() {
-        return false;
+    if plan.is_empty() {
+        return None;
     }
+    if plan.len() == found {
+        return Some(plan);
+    }
+    if plan.len() == found + 1 && plan[0].holds == PlannedHolds::Marker {
+        return Some(plan[1..].to_vec());
+    }
+    None
+}
+
+/// Names `lanes` from gel `gel`'s loading order when they match it (as
+/// [`matched`] says); returns whether it did.
+pub(crate) fn name_lanes(lanes: &mut [BlotLane], planned: &[PlannedLane], gel: u32) -> bool {
+    let Some(plan) = matched(planned, gel, lanes.len()) else {
+        return false;
+    };
     for (lane, p) in lanes.iter_mut().zip(plan) {
         lane.holds = match p.holds {
             PlannedHolds::Marker => BlotLaneHolds::Marker,
@@ -119,9 +140,15 @@ mod tests {
             (four[3].holds, four[3].load_ug),
             (BlotLaneHolds::Series, Some(40.0))
         );
+        // The picture doesn't show the marker: three lanes are the plan's
+        // two samples and the series step.
         let mut three = found(3);
-        assert!(!name_lanes(&mut three, &planned, 1));
-        assert!(three.iter().all(|l| l.sample.is_empty()));
+        assert!(name_lanes(&mut three, &planned, 1));
+        assert_eq!(three[0].sample, "Veh_1");
+        assert_eq!(three[2].holds, BlotLaneHolds::Series);
+        let mut two = found(2);
+        assert!(!name_lanes(&mut two, &planned, 1));
+        assert!(two.iter().all(|l| l.sample.is_empty()));
         assert!(!name_lanes(&mut found(4), &planned, 2));
         assert_eq!(
             factors(&planned, "R1881_1"),

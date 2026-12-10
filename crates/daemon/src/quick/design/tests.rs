@@ -1535,3 +1535,56 @@ fn every_planned_well_and_lane_is_unique_and_on_its_plate() {
         }
     }
 }
+
+/// The real run's Starost plan: groups of 1 and 2, so 2 experiments, not
+/// the smallest group's 1, and the starved group only in the first.
+#[test]
+fn unequal_groups_count_the_experiments_and_say_who_is_missing() {
+    let mut answers = lncap_blot();
+    answers.groups = vec![
+        DesignGroup::new("Starved", 1),
+        DesignGroup::new("EGF", 2),
+        DesignGroup::new("Wort", 2),
+    ];
+    let advice = advise(&answers);
+    assert!(
+        advice
+            .summary
+            .contains("2 experiments, every group on the gel"),
+        "{}",
+        advice.summary
+    );
+    assert!(rules_of(&answers).contains(&"wb-experiments-few".to_string()));
+    let layout = advice.layout.as_ref().unwrap();
+    assert!(
+        texts(layout).contains(&"Each of the 2 experiments has its groups together on the gel; Starved is in 1 of them."),
+        "{:?}",
+        texts(layout)
+    );
+    answers.groups = vec![DesignGroup::new("Veh", 1), DesignGroup::new("R1881", 1)];
+    assert!(
+        advise(&answers)
+            .summary
+            .contains("1 experiment, every group")
+    );
+}
+
+/// The real run's PDF: a row of blanks is named by its kind, so its cells
+/// hold only the gene and fit the printed column.
+#[test]
+fn the_printed_plate_names_its_blank_rows() {
+    let answers = lncap_qpcr();
+    let advice = advise(&answers);
+    let qmd = bench::plate_layout_qmd(
+        "LNCaP",
+        "2026-12-09",
+        &answers,
+        advice.layout.as_ref().unwrap(),
+    );
+    assert!(
+        qmd.contains("| G · NTC | KLK3 | KLK3 | KLK3 | TMPRSS2 | TMPRSS2 | TMPRSS2 |"),
+        "{qmd}"
+    );
+    assert!(qmd.contains("| H · No-RT | KLK3 |"), "{qmd}");
+    assert!(!qmd.contains("NTC TMPRSS2"));
+}

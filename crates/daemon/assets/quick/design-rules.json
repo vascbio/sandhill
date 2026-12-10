@@ -1026,20 +1026,20 @@
     },
     {
       "id": "wb-experiments-few", "kind": "western-blot", "setting": "experiments",
-      "when": [{"replicates": ["one", "two"]}],
+      "when": [{"experiments": ["one", "two"]}],
       "suggest": "3 or more, every group {on_the_gel}",
-      "why": "With {planned}, a difference between the groups can’t be told from the spread between experiments.",
-      "short": "{planned} experiments, every group {on_the_gel}",
-      "rail": "{planned} experiments",
+      "why": "With {experiments}, a difference between the groups can’t be told from the spread between experiments.",
+      "short": "{experiments}, every group {on_the_gel}",
+      "rail": "{experiments}",
       "sources": ["B12", "B6"], "rule_of_thumb": true, "checked": "2026-12-09"
     },
     {
       "id": "wb-experiments", "kind": "western-blot", "setting": "experiments",
       "when": [{}],
-      "suggest": "{planned}, every group {on_the_gel}",
+      "suggest": "{experiments_n}, every group {on_the_gel}",
       "why": "Groups are compared within a gel, and each experiment, not each lane, is a replicate.",
-      "short": "{planned} experiments, every group {on_the_gel}",
-      "rail": "{planned} experiments",
+      "short": "{experiments}, every group {on_the_gel}",
+      "rail": "{experiments}",
       "sources": ["B6", "B12"], "rule_of_thumb": false, "checked": "2026-12-09"
     },
     {

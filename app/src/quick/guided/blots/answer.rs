@@ -156,6 +156,18 @@ pub fn normalise_requests(analysis: &GuidedAnalysis) -> Vec<QuickRequest> {
                 .iter()
                 .any(|l| l.total.is_some() && l.housekeeping.is_some())
         });
+    // A blot with no loading control measured (a dilution series alone,
+    // say: phase 5's real run) has no loading figure to draw, and asking
+    // for it would stop the figures after it.
+    let any = analysis
+        .blots
+        .as_deref()
+        .and_then(|b| b.normalise.as_ref())
+        .is_some_and(|n| {
+            n.lanes
+                .iter()
+                .any(|l| l.total.is_some() || l.housekeeping.is_some())
+        });
     let settings = || {
         plot_settings(
             &levels,
@@ -166,19 +178,20 @@ pub fn normalise_requests(analysis: &GuidedAnalysis) -> Vec<QuickRequest> {
             },
         )
     };
-    let mut out = vec![
-        QuickRequest::Load {
+    let mut out = Vec::new();
+    if any {
+        out.push(QuickRequest::Load {
             file: BLOTS_LOADING.into(),
             sheet: None,
             name: LOADING.into(),
-        },
-        QuickRequest::Plot {
+        });
+        out.push(QuickRequest::Plot {
             plot: QuickPlot::BlotLoading,
             table: LOADING.into(),
             settings: settings(),
             output: None,
-        },
-    ];
+        });
+    }
     if both {
         out.push(QuickRequest::Plot {
             plot: QuickPlot::BlotHousekeeping,
@@ -333,6 +346,9 @@ impl Workbench {
                 return;
             };
             let mut requests = normalise_requests(&analysis);
+            if requests.is_empty() {
+                return;
+            }
             let (earlier, colours) = wb.guided_figure_options_before(GuidedStepId::Normalise);
             carry_options(&earlier, &mut requests, colours.as_ref());
             wb.guided_run(

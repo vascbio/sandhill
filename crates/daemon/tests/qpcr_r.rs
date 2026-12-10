@@ -448,6 +448,8 @@ fn the_linear_range_is_drawn_from_the_series() {
         ));
     }
     std::fs::write(dir.path().join("linear-range.tsv"), table).unwrap();
+    // BLOT_LOAD reads the blot's samples first.
+    std::fs::write(dir.path().join("samples.tsv"), BLOT_SAMPLES).unwrap();
     let code = format!(
         "{BLOT_LOAD}{}",
         r##"
@@ -457,8 +459,8 @@ fig <- function(name) list(figure_directory = file.path(getwd(), "figures"), fig
 dir.create("figures")
 r <- q(c(list(action = "plot", plot = "blot_linear", table = "blot_linear_range", settings = list()), fig("linear")))
 stopifnot(is.null(r$problem), file.exists(file.path("figures", "f-linear.png")))
-stopifnot(identical(unlist(r$facts$proteins), c("PSA", "GAPDH")))
-stopifnot(identical(unlist(r$facts$ranges), c("in range 2.5 to 40 \u00b5g", "in range 2.5 to 10 \u00b5g")))
+stopifnot(identical(as.character(unlist(r$facts$proteins)), c("PSA", "GAPDH")))
+stopifnot(identical(as.character(unlist(r$facts$ranges)), c("in range 2.5 to 40 \u00b5g", "in range 2.5 to 10 \u00b5g")))
 "##
     );
     run_r(dir.path(), &code, "the linear range");

@@ -146,9 +146,12 @@ async fn pictures_lanes_samples_and_bands_from_made_up_blots() {
         .unwrap();
     let analysis = read(&client, &project).await;
     assert_eq!(analysis.kind, GuidedKind::WesternBlot);
+    // Experiment design first, skipped in an analysis made from its
+    // pictures (phase 5).
+    assert!(analysis.design.as_ref().is_some_and(|d| d.skipped()));
     assert_eq!(
         analysis.steps.iter().map(|s| s.id).collect::<Vec<_>>(),
-        GuidedKind::WesternBlot.steps()
+        [&[GuidedStepId::Design][..], GuidedKind::WesternBlot.steps()].concat()
     );
     assert!(
         analysis
@@ -1257,4 +1260,144 @@ async fn a_doublet_is_measured_whole_when_the_person_chooses() {
         "{:?}",
         whole.band_checks
     );
+}
+
+/// Phase 5's real run: a plan's pictures added later (Add the Pictures…),
+/// the marker not on them. Confirming Your blots names each lane from the
+/// loading order without the marker, and each sample takes its planned
+/// group at once, before Lanes is confirmed (the Lanes table showed "–").
+#[tokio::test]
+async fn a_plans_pictures_take_the_loading_orders_names_and_groups() {
+    let Some(python) = picture_python() else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let pictures = root.join("pictures");
+    fs::create_dir(&pictures).unwrap();
+    let made = common::python_command(&python)
+        .args(["-c", MADE_UP])
+        .arg(&pictures)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let (client, _daemon) = daemon(&root).await;
+    let project: String = client
+        .call(Call::GuidedCreatePlan {
+            kind: GuidedKind::WesternBlot,
+            parent: root.to_string_lossy().into(),
+            name: "Planned blots".into(),
+        })
+        .await
+        .unwrap();
+    let first = read(&client, &project)
+        .await
+        .design
+        .unwrap()
+        .answers
+        .unwrap();
+    // Four groups of two: a marker and eight samples, as many as the
+    // made-up blot's lanes once the marker is left out.
+    let answers = DesignAnswers {
+        samples: Some(DesignSamples::Cells),
+        organism: Some(DesignOrganism::Human),
+        groups: ["Veh", "R1881", "Enza", "Both"]
+            .iter()
+            .map(|g| DesignGroup::new(g, 2))
+            .collect(),
+        blot: Some(BlotPlan {
+            protein: "PSA".into(),
+            imager: Some(BlotImager::Fluorescence),
+            control: Some(BlotControl::TotalProtein),
+            series: false,
+            lanes: Some(10),
+            ..first.blot.clone().unwrap()
+        }),
+        ..first
+    };
+    let _: DesignAdvice = client
+        .call(Call::GuidedDesignSave {
+            project: project.clone(),
+            answers,
+        })
+        .await
+        .unwrap();
+    let _: DesignSheet = client
+        .call(Call::GuidedDesignSheet {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    let order = fs::read_to_string(Path::new(&project).join(LOADING_ORDER)).unwrap();
+    let planned: std::collections::BTreeMap<String, String> = order
+        .lines()
+        .skip(1)
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .filter(|c| c[2] == "sample")
+        .map(|c| (c[3].to_string(), c[4].to_string()))
+        .collect();
+    assert_eq!(planned.len(), 8, "{order}");
+    assert!(
+        order.lines().nth(1).unwrap().contains("\tmarker\t"),
+        "{order}"
+    );
+
+    let blots: GuidedBlots = client
+        .call(Call::ReadBlots {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    let blots: GuidedBlots = client
+        .call(Call::AddBlotPictures {
+            project: project.clone(),
+            revision: blots.revision,
+            folder: pictures.to_string_lossy().into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(blots.pictures.len(), 3);
+    let blots: GuidedBlots = client
+        .call(Call::SaveBlots {
+            project: project.clone(),
+            revision: blots.revision,
+            edits: BlotEdits::default(),
+            confirm: true,
+        })
+        .await
+        .unwrap();
+    let lanes = &blots.membranes[0].lanes;
+    assert_eq!(lanes.len(), 8);
+    assert!(lanes.iter().all(|l| l.holds == BlotLaneHolds::Sample));
+    let named: Vec<&str> = lanes.iter().map(|l| l.sample.as_str()).collect();
+    let mut expected: Vec<&str> = order
+        .lines()
+        .skip(1)
+        .map(|l| l.split('\t').nth(3).unwrap())
+        .filter(|s| planned.contains_key(*s))
+        .collect();
+    expected.truncate(8);
+    assert_eq!(named, expected);
+    assert!(
+        blots
+            .lane_checks
+            .iter()
+            .any(|c| c.text.contains("The marker isn’t on this picture")),
+        "{:?}",
+        blots.lane_checks
+    );
+    let groups: Vec<(&str, &str)> = blots
+        .samples
+        .rows
+        .iter()
+        .map(|r| (r.sample.as_str(), r.factors["group"].as_str()))
+        .collect();
+    assert_eq!(groups.len(), 8, "{:?}", blots.samples);
+    for (sample, group) in groups {
+        assert_eq!(planned[sample], group, "{sample}");
+    }
 }

@@ -6,7 +6,7 @@
 //! sit under the lanes. Every coordinate is in the picture's own pixels;
 //! the view only scales them (`super::scale_for`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -514,9 +514,55 @@ fn centred(s: impl Into<String>) -> View {
     view().child(t(s.into()).number_of_lines(1).text_center())
 }
 
+thread_local! {
+    /// Where the blot view is scrolled across, with the key of the picture
+    /// and scale it was scrolled on: the page is built again after each
+    /// change, and the new view goes back there, not to the left edge.
+    static ACROSS: RefCell<Option<(String, f32)>> = const { RefCell::new(None) };
+}
+
+/// Where the blot view starts, in points across, when the picture is
+/// drawn wider than the `room` it has (None when it fits): a little
+/// before the first lane, so a scan whose lanes sit in its middle
+/// (Starost's ChemiDoc blot in phase 5's real run) doesn't open on its
+/// empty left edge.
+pub(super) fn start_at(
+    lanes: &[(f64, f64)],
+    slant: f64,
+    height: f64,
+    fx: f32,
+    w: f32,
+    room: f32,
+) -> Option<f32> {
+    if AXIS + w <= room {
+        return None;
+    }
+    let first = lanes
+        .iter()
+        .map(|&(l, _)| edge_at(l, slant, height / 2.0))
+        .fold(f64::INFINITY, f64::min);
+    let x = AXIS + first as f32 * fx - 3.0 * look::GAP_8;
+    Some(if first.is_finite() && x > AXIS {
+        x
+    } else {
+        0.0
+    })
+}
+
 /// The box around the blot view: its bar on top, the picture, the table.
-fn frame(bar_row: View, body: View) -> View {
+/// `start` keys a picture drawn wider than its room, and says where it
+/// first opens; after that it opens where it was last scrolled to.
+fn frame(bar_row: View, body: View, start: Option<(String, f32)>) -> View {
     let p = gp();
+    let scroller = element_ref();
+    let to = start.as_ref().map(|(key, x)| {
+        ACROSS.with(|a| match &*a.borrow() {
+            Some((k, at)) if k == key => *at,
+            _ => *x,
+        })
+    });
+    let key = start.map(|(key, _)| key);
+    let placed = Rc::new(Cell::new(false));
     view()
         .w_full()
         .rounded(px(look::CONTROL_RADIUS))
@@ -534,8 +580,39 @@ fn frame(bar_row: View, body: View) -> View {
             scroll()
                 .horizontal()
                 .w_full()
+                .element_ref(&scroller)
+                .on_scroll(move |e: &ScrollEvent| {
+                    if let Some(key) = &key {
+                        ACROSS.with(|a| *a.borrow_mut() = Some((key.clone(), e.offset.x.0)));
+                    }
+                })
+                .on_layout(move |_: &Bounds<Points>| {
+                    if let Some(x) = to.filter(|&x| x > 0.0)
+                        && !placed.replace(true)
+                    {
+                        request_animation_frame(move |_| {
+                            scroller.scroll_to(point(px(x), px(0.0)), false);
+                        });
+                    }
+                })
                 .child(body.p(px(look::GAP_8))),
         )
+}
+
+/// The start for the view of `p`: keyed by the picture, its first lane
+/// and its scale, so it moves again only when one of them changes.
+fn started(
+    page: &Page,
+    p: &BlotPicture,
+    m: &BlotMembrane,
+    lanes: &[(f64, f64)],
+    s: Shape,
+) -> Option<(String, f32)> {
+    let x = start_at(lanes, m.slant, f64::from(p.height), s.fx, s.w, page.g.width)?;
+    Some((
+        format!("{}:{}:{:.3}:{}", p.id, m.membrane, s.fx, x.round()),
+        x,
+    ))
 }
 
 fn measured_width(d: &Do) -> impl Fn(&Bounds<Points>) + 'static {
@@ -1013,7 +1090,7 @@ pub fn lanes_body(page: &Page, d: &Do) -> View {
     }
     results = results
         .children(membrane_pills(page, d))
-        .child(frame(bar_row, body).test_id("blots-lanes"))
+        .child(frame(bar_row, body, started(page, p, m, &lanes, s)).test_id("blots-lanes"))
         .children(removing_row(page, d))
         .children(asking_box(page, d))
         .children(
@@ -1713,7 +1790,7 @@ pub fn bands_body(page: &Page, d: &Do) -> View {
     }
     results = results
         .children(membrane_pills(page, d))
-        .child(frame(bar_row, body).test_id("blots-bands"))
+        .child(frame(bar_row, body, started(page, p, m, &lanes, s)).test_id("blots-bands"))
         .children(profile_view(page, d, m, p));
     let checks = &page.blots.band_checks;
     let mut notes = column().gap(px(look::GAP_6)).child(notes_head(checks));

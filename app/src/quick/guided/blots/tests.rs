@@ -860,8 +860,46 @@ fn compare_groups_runs_rt_qpcrs_tests_in_a_blots_words() {
         panic!()
     };
     assert!(settings.qpcr.as_deref().unwrap().fixed);
-    // Normalise draws its housekeeping figure only with both controls.
+    // Normalise draws nothing without a loading control (phase 5's real
+    // run: a series alone), and its housekeeping figure only with both.
+    assert!(answer::normalise_requests(&analysis).is_empty());
+    analysis
+        .blots
+        .as_mut()
+        .unwrap()
+        .normalise
+        .as_mut()
+        .unwrap()
+        .lanes = vec![BlotLaneLoading {
+        total: Some(40.0),
+        ..BlotLaneLoading::default()
+    }];
     assert_eq!(answer::normalise_requests(&analysis).len(), 2);
+    // A dilution series adds its linear range, drawn whatever came before.
+    analysis
+        .blots
+        .as_mut()
+        .unwrap()
+        .normalise
+        .as_mut()
+        .unwrap()
+        .linear = vec![BlotLinear::default()];
+    let requests = answer::normalise_requests(&analysis);
+    assert!(matches!(
+        requests.last(),
+        Some(QuickRequest::Plot {
+            plot: QuickPlot::BlotLinear,
+            ..
+        })
+    ));
+    analysis
+        .blots
+        .as_mut()
+        .unwrap()
+        .normalise
+        .as_mut()
+        .unwrap()
+        .linear = Vec::new();
     analysis
         .blots
         .as_mut()
@@ -905,4 +943,55 @@ fn a_ratio_is_shown_in_tens_to_hundreds_and_the_figure_read_again_when_cut_again
     assert!(first.starts_with("results/figures/blot/blot-figure.png?"));
     figure.splits = vec![2];
     assert_ne!(super::figure_key(&figure), first);
+}
+
+/// Phase 5's real run: Starost's 13 lanes sit in the middle of a
+/// 2750-pixel ChemiDoc scan, drawn at full size for their names, and the
+/// view opened on the empty left edge. It now starts at the first lane.
+#[test]
+fn a_wide_blot_starts_at_its_first_lane() {
+    let lanes: Vec<(f64, f64)> = (0..13)
+        .map(|i| (811.0 + 70.0 * f64::from(i), 881.0 + 70.0 * f64::from(i)))
+        .collect();
+    let x = blot::start_at(&lanes, 0.0, 2200.0, 1.0, 2750.0, 855.0).unwrap();
+    assert!(x > 811.0 && x < 96.0 + 811.0, "{x}");
+    // A picture that fits needs no start; lanes from its left edge start there.
+    assert_eq!(
+        blot::start_at(&lanes, 0.0, 2200.0, 0.25, 687.5, 855.0),
+        None
+    );
+    assert_eq!(
+        blot::start_at(&[(10.0, 80.0)], 0.0, 2200.0, 1.0, 2750.0, 855.0),
+        Some(0.0)
+    );
+}
+
+/// Phase 5's real run: a dilution series alone was told to look at a
+/// left figure that wasn't drawn.
+#[test]
+fn normalise_says_what_to_look_at_in_the_figures_drawn() {
+    let mut n = BlotNormalise {
+        linear: vec![BlotLinear::default()],
+        ..BlotNormalise::default()
+    };
+    let alone = answer_pages::normalise_look(&n);
+    assert!(
+        alone.starts_with("in the figure against the amount loaded"),
+        "{alone}"
+    );
+    assert!(!alone.contains("left figure"));
+    n.lanes = vec![BlotLaneLoading {
+        total: Some(40.0),
+        ..BlotLaneLoading::default()
+    }];
+    let both = answer_pages::normalise_look(&n);
+    assert!(
+        both.starts_with(answer_pages::NORMALISE_LOOK) && both.ends_with("should fall among them."),
+        "{both}"
+    );
+    n.linear.clear();
+    assert_eq!(
+        answer_pages::normalise_look(&n),
+        answer_pages::NORMALISE_LOOK
+    );
 }
