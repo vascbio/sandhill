@@ -2115,18 +2115,27 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
             })
         };
         let mut visuals = column();
-        if let Some(counts) = counts {
+        if let Some(mut counts) = counts {
+            // Nothing changed (Q1231, as drawn): the third card is how many
+            // were tested.
+            let tested = super::bulk_tested(step, &table_name).filter(|_| none);
+            let total = if let Some(tested) = tested {
+                counts.total = tested;
+                "Tested"
+            } else {
+                "In all"
+            };
             visuals = visuals.child(if atac {
                 super::atac_steps::region_tiles(
                     counts,
-                    "In all",
+                    total,
                     &super::figure_options::project_colours(&s.analysis),
                     s.analysis.kind.region_words(),
                 )
             } else {
                 result_tiles_in(
                     counts,
-                    "In all",
+                    total,
                     &super::figure_options::project_colours(&s.analysis),
                 )
             });
@@ -2157,9 +2166,11 @@ fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     // The way into the Signal, for its first comparison (phase 2 of
     // `docs/design/done/genome-browser-plan.md`).
     if super::atac_steps::is_atac(&s.analysis) {
-        body = body
-            .child(super::atac_steps::most_changed(s))
-            .child(saved_signal_figures(s, step));
+        // Nothing changed (Q1231): no list of the most changed.
+        if s.analysis.changed_count() != Some(0) {
+            body = body.child(super::atac_steps::most_changed(s));
+        }
+        body = body.child(saved_signal_figures(s, step));
     }
     body
 }

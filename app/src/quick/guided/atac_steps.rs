@@ -1454,6 +1454,16 @@ mod tests {
         assert!(nothing_changed_line(cutoffs, true, true).contains("(adjusted p below 0.05)"));
         let none = changed_with(cut_and_run(false), 0, 0);
         assert_eq!(none.changed_count(), Some(0));
+        // The third card, as drawn: how many were tested.
+        let step = none
+            .steps
+            .iter()
+            .find(|s| s.id == GuidedStepId::Changed)
+            .unwrap();
+        assert_eq!(
+            crate::quick::guided::bulk_tested(step, "changed"),
+            Some(449_615)
+        );
         assert_eq!(
             nothing_changed_footer(&none),
             Some("0 changed regions. Ready to continue.")

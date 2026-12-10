@@ -144,6 +144,15 @@ pub fn bulk_counts(step: &GuidedStep, table: &str) -> Option<DirectionalCounts> 
     directional(&row["counts"])
 }
 
+/// How many genes or regions a comparison tested, as its volcano counted.
+pub fn bulk_tested(step: &GuidedStep, table: &str) -> Option<u64> {
+    let row = step.facts["comparisons"]
+        .as_array()?
+        .iter()
+        .find(|row| row["table"].as_str() == Some(table))?;
+    number(&row["counts"], "tested")
+}
+
 pub fn count(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + (digits.len() - 1) / 3);
