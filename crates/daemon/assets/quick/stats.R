@@ -791,11 +791,17 @@ sandhill_compare <- local({
     # X and Y picked as groups (Q1212): each row a group named by its
     # first cell, each other column a sample named by its heading.
     if (identical(as, "rows")) {
-      # A table typed with X in its first column has its rows' names empty.
-      if (ncol(t) > 2L && !any(nzchar(trimws(t[[1L]])))) t <- t[, -1L, drop = FALSE]
-      first <- trimws(t[[1L]])
+      # X is the first column holding every group asked for: the rows'
+      # names, or the column after them when the table was typed with X in
+      # a column of its own (Sandhill then writes the rows' numbers as
+      # their names). The samples are the columns after it.
+      cells <- lapply(t, trimws)
+      want <- unlist(s$groups)
+      xi <- if (length(want)) Position(function(v) all(want %in% v), cells) else NA_integer_
+      if (is.na(xi)) xi <- if (ncol(t) > 2L && !any(nzchar(cells[[1L]]))) 2L else 1L
+      first <- cells[[xi]]
       keep <- nzchar(first)
-      body <- t[keep, -1L, drop = FALSE]
+      body <- t[keep, -seq_len(xi), drop = FALSE]
       turned <- as.data.frame(lapply(seq_len(nrow(body)), function(i) as.character(unlist(body[i, ], use.names = FALSE))),
                               stringsAsFactors = FALSE, col.names = first[keep], check.names = FALSE)
       t <- cbind(data.frame(name = names(body), stringsAsFactors = FALSE), turned)

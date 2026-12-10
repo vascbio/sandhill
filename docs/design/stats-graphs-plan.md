@@ -2953,7 +2953,11 @@ app, each part a commit of its own.
   columns, capitals and a panel across the width draw too.
 - The turned dose table gives what the same numbers typed as groups
   give; the times as groups warn first; each script gives Sandhill's own
-  `comparisons.tsv`.
+  `comparisons.tsv`. A review after the full runs found the turned table
+  as the app writes it (the rows' numbers first, then the doses) read
+  wrongly, the numbers taken for the doses; the engine now finds X as the
+  first column holding every group asked for, and the test has the app's
+  own file shape too.
 - App tests: the numbers' question and its answers, X and Y and time to
   an event picked as groups, Matched by found and not, the page's
   request from the tables' drawn requests, the pages' words (the

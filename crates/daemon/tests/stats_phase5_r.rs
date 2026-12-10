@@ -437,6 +437,21 @@ fn a_dose_table_turned_gives_what_the_same_numbers_typed_as_groups_give() {
         &["comparisons.tsv"],
     );
     assert_eq!(again[0], saved);
+
+    // As the app writes a table typed with X in a column of its own: the
+    // rows' numbers first, then X, then the repeats (`Grid::tsv`).
+    std::fs::write(
+        folder.join("tables/viability-typed.tsv"),
+        "\tCetuximab (µg/mL)\tExp 1\tExp 2\tExp 3\n1\t0\t98.4\t102.1\t99.5\n2\t0.1\t91.2\t95.4\t88.7\n3\t1\t62.5\t70.1\t58.9\n4\t10\t31.8\t40.2\t35.5\n",
+    )
+    .unwrap();
+    let mut app = turned.clone();
+    app.table = "tables/viability-typed.tsv".into();
+    app.groups = vec!["0".into(), "0.1".into(), "1".into(), "10".into()];
+    app.figure.as_mut().unwrap().file = "results/figures/viability-typed-by-group.png".into();
+    let c = compare(&rscript, folder, &app);
+    assert!(c.why.is_empty(), "{c:?}");
+    assert_eq!(c.comparisons, b.comparisons);
 }
 
 /// Time to an event picked as groups (Q1212): the weeks compared by
