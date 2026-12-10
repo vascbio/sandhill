@@ -1863,21 +1863,26 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             result.sentence = reply["sentence"].as_str().map(str::to_owned);
         }
         QuickRequest::AtacMotifs { settings, .. } => {
-            let raw: RawTable = serde_json::from_value(reply["table"].take())
-                .context("the motifs table can't be read")?;
-            if raw.name != settings.output {
-                bail!("The template returned an unexpected table.");
+            // The bins' table; none when fewer than 10 changed and only
+            // the genome was compared (Q1232).
+            let genome_only = result.facts["genome_only"].as_bool() == Some(true);
+            if !(genome_only && reply["table"].is_null()) {
+                let raw: RawTable = serde_json::from_value(reply["table"].take())
+                    .context("the motifs table can't be read")?;
+                if raw.name != settings.output {
+                    bail!("The template returned an unexpected table.");
+                }
+                let mut table = raw.recognized(
+                    format!(
+                        "{}/{}/enriched_motifs.csv",
+                        sandhill_proto::ATAC_MOTIFS_DIR,
+                        settings.output
+                    ),
+                    None,
+                );
+                table.recognition.kind = QuickTableKind::Unknown;
+                result.table = Some(table);
             }
-            let mut table = raw.recognized(
-                format!(
-                    "{}/{}/enriched_motifs.csv",
-                    sandhill_proto::ATAC_MOTIFS_DIR,
-                    settings.output
-                ),
-                None,
-            );
-            table.recognition.kind = QuickTableKind::Unknown;
-            result.table = Some(table);
             // Motifs against the genome's table (Q903-Q908), absent
             // when there were too few regions to test.
             if !reply["genome_table"].is_null() {
@@ -2407,6 +2412,34 @@ mod tests {
         QuickComparison, QuickCutoffs, QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings,
     };
     use serde_json::json;
+
+    /// Motifs with fewer than 10 changed (Q1232): no bins' table, the
+    /// genome's table kept; a full reply without its bins' table is still
+    /// refused.
+    #[test]
+    fn a_genome_only_motifs_reply_keeps_the_genome_table_alone() {
+        let request: QuickRequest = serde_json::from_value(json!({
+            "action": "atac_motifs", "table": "changed",
+            "settings": {"chip": true, "gene": "region_id", "fc": "log2FoldChange", "padj": "padj",
+                         "human": true, "cutoffs": {"padj": 0.05, "lfc": 1.0}, "per_bin": 2000,
+                         "genome_regions": 20000, "seed": 1, "width": 200, "cores": 0,
+                         "output": "motifs_none", "comparison": null, "regions": "", "genome": "",
+                         "jaspar": "", "jaspar_url": "", "jaspar_bytes": 0, "jaspar_md5": "",
+                         "directory": "", "pwms": null}
+        }))
+        .unwrap();
+        let genome = json!({"name": "motifs_none_vs_genome", "rows": 3, "columns": []});
+        let reply = json!({"sentence": "No peaks changed", "genome_table": genome,
+                           "facts": {"genome_only": true, "changed": 0}});
+        let result = super::result(&request, reply).unwrap();
+        assert!(result.table.is_none());
+        assert_eq!(
+            result.tables.first().map(|table| table.file.as_str()),
+            Some("results/motifs/motifs_none/motifs_vs_genome.csv")
+        );
+        let full = json!({"sentence": "Most gained", "genome_table": genome, "facts": {}});
+        assert!(super::result(&request, full).is_err());
+    }
 
     /// A typed table's first result, worked out live, goes to steps.R as a
     /// plain run of the table's file (Q1125): replayed, it reads the table

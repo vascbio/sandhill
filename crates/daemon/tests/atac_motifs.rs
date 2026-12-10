@@ -116,6 +116,20 @@ again <- sandhill_quick(list(action = "atac_motifs_genome_plot", table = file.pa
                              figure_relative = "redrawn", figure_quiet = TRUE))
 stopifnot(again$facts$rows == 2L, file.exists(file.path("redrawn", "s-figure.png")))
 stopifnot(is.null(grDevices::dev.list()))
+# Fewer than 10 changed (Q1232): no bins and no bins' table, every region
+# against the genome, in a folder not made yet, and the step says why.
+strict <- list(gene = "region_id", fc = "log2FoldChange", padj = "padj", cutoffs = list(padj = 1e-300, lfc = 20),
+               per_bin = 2000, genome_regions = 20000, seed = 1, width = 200, cores = 2, output = "motifs_none",
+               regions = file.path(getwd(), "regions.bed"), genome = file.path(getwd(), "genome.fa"),
+               directory = file.path(getwd(), "none"), pwms = motifs)
+b <- sandhill_quick(list(action = "atac_motifs", table = "changed", settings = strict,
+                         figure_directory = file.path(getwd(), "none"), figure_prefix = "motifs",
+                         figure_relative = "none", figure_quiet = TRUE))
+stopifnot(isTRUE(b$facts$genome_only), b$facts$changed == 0L, is.null(b$table),
+          startsWith(b$sentence, "No regions changed, so the changed regions weren't tested in bins"),
+          identical(b$genome_table$name, "motifs_none_vs_genome"),
+          file.exists(file.path("none", "motifs_vs_genome.csv")),
+          identical(as.character(b$facts$genome$top)[1L], "EVERYWHERE"))
 "##
     );
     run_r(

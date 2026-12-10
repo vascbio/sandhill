@@ -3116,6 +3116,21 @@ test anyway, its footer offers Skip to Report, and the report says it
 was skipped. The rule (`GuidedAnalysis::changed_count`,
 `pathways_skipped`, `FEW_CHANGED`) is shared by the app and the report.
 
+**Tried on the first run, on the lab server (2026-12-10).** LNCaP's
+androgen receptor run, with 0 changed regions, through the test app:
+Find changed regions finished with a green tick and "0 changed regions.
+Ready to continue.", the MA plot and volcano, cards of 0 gained, 0 lost
+and 449,615 tested (the third card first said "In all 0" and the Most
+changed regions list kept reading; both changed to the drawing), and
+the drawn grey line; Pathways faint as "Skipped: no changed regions".
+It found two faults, fixed: Motifs couldn't find CUT&RUN's genome copy
+(nf-core/cutandrun keeps the sequence beside its IGV session, not in
+`00_genome`; the hand-over now records it, and older runs are found
+there), and the genome-only Motifs didn't make its folder. Motifs then
+compared all the peaks with the genome in about two and a half minutes:
+its first motifs are zinc-finger factors of repeats (ZNF93, ZNF317,
+ZFP57), no androgen receptor motif, as the missing AR signal says.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.
