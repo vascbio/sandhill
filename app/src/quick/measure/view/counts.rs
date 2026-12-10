@@ -741,7 +741,6 @@ fn set(ui: MeasureUi, change: impl Fn(&mut CountsDraft)) {
 
 pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View {
     let p = gp();
-    let c = facts(d);
     let (rows, cols, small) = ui
         .outcome
         .with_untracked(|o| {
@@ -771,11 +770,6 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             .flex_wrap()
             .items_center()
             .gap(px(look::GAP_6))
-    };
-    let rows_word = if c.rows_name.is_empty() {
-        "rows".to_string()
-    } else {
-        words::lower_plural(&c.rows_name)
     };
     let results = view().child(dynamic(move || {
         let dr = draft(ui)?;
@@ -810,7 +804,10 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                                     })
                                 })),
                         )
-                        .child(line(format!("Stages, grades or doses are in an order; {rows_word} named otherwise may not be."), p.muted)),
+                        .child(line(
+                            "Stages, grades and doses are in an order; other rows may not be.",
+                            p.muted,
+                        )),
                 );
         }
         let sug = if two || small { CountsTest::Fisher } else { CountsTest::Chisq };
