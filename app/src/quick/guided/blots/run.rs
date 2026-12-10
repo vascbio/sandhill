@@ -565,15 +565,7 @@ impl Workbench {
         if planned.is_empty() {
             return;
         }
-        // The picture may not show the marker (a chemiluminescence
-        // picture rarely does): the lanes are then the plan's others.
-        let planned = if planned.len() == lanes.len() + 1
-            && planned[0].holds == sandhill_proto::PlannedHolds::Marker
-        {
-            planned[1..].to_vec()
-        } else {
-            planned
-        };
+        let planned = planned_for(planned, &lanes);
         if planned.len() != lanes.len() {
             let said = format!(
                 "The loading order has {} lanes on gel {membrane}, and {} are placed here: add or remove lanes until they match.",
@@ -1098,6 +1090,24 @@ fn picture_edit<'a>(
 
 /// The first picture a membrane's lanes and bands are shown on: its
 /// total-protein picture, else its first measured picture.
+/// The plan's lanes the placed `lanes` stand for: all of them, or all but
+/// the marker when one lane fewer is placed and none holds the marker
+/// (a chemiluminescence picture rarely shows it). A marker the lanes do
+/// hold is never taken for the first sample.
+pub fn planned_for(
+    planned: Vec<sandhill_proto::PlannedLane>,
+    lanes: &[BlotLane],
+) -> Vec<sandhill_proto::PlannedLane> {
+    if planned.len() == lanes.len() + 1
+        && planned[0].holds == sandhill_proto::PlannedHolds::Marker
+        && !lanes.iter().any(|l| l.holds == BlotLaneHolds::Marker)
+    {
+        planned[1..].to_vec()
+    } else {
+        planned
+    }
+}
+
 pub fn first_picture(blots: &GuidedBlots, membrane: u32) -> Option<String> {
     let on = |p: &&sandhill_proto::BlotPicture| {
         p.membrane == membrane && !matches!(p.role, BlotRole::NotUsed | BlotRole::Marker)

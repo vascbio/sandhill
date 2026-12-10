@@ -743,7 +743,7 @@ fn lane_checks(blots: &GuidedBlots) -> Vec<GuidedCheck> {
         let planned = plan::loaded(&blots.planned, m.membrane);
         // The plan's lanes these stand for: all, or all but the marker
         // when the picture doesn't show it.
-        let matched = plan::matched(&blots.planned, m.membrane, m.lanes.len());
+        let matched = plan::matched(&blots.planned, m.membrane, &m.lanes);
         let no_marker = matched.as_ref().is_some_and(|p| p.len() < planned.len());
         let from_plan = matched.as_ref().is_some_and(|plan| {
             plan.iter().zip(&m.lanes).all(|(p, l)| {

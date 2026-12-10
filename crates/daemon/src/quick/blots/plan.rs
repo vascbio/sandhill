@@ -60,19 +60,25 @@ pub(crate) fn loaded(planned: &[PlannedLane], gel: u32) -> Vec<&PlannedLane> {
 /// something, or all but the marker when the picture doesn't show it (a
 /// chemiluminescence picture rarely shows a prestained ladder); none when
 /// the counts differ otherwise.
-pub(crate) fn matched(
-    planned: &[PlannedLane],
+pub(crate) fn matched<'a>(
+    planned: &'a [PlannedLane],
     gel: u32,
-    found: usize,
-) -> Option<Vec<&PlannedLane>> {
+    found: &[BlotLane],
+) -> Option<Vec<&'a PlannedLane>> {
     let plan = loaded(planned, gel);
     if plan.is_empty() {
         return None;
     }
-    if plan.len() == found {
+    if plan.len() == found.len() {
         return Some(plan);
     }
-    if plan.len() == found + 1 && plan[0].holds == PlannedHolds::Marker {
+    // Only when no lane found holds the marker: a marker seen with a
+    // sample lane missed would otherwise take the first sample's name,
+    // and every name after it would be one lane off.
+    if plan.len() == found.len() + 1
+        && plan[0].holds == PlannedHolds::Marker
+        && !found.iter().any(|l| l.holds == BlotLaneHolds::Marker)
+    {
         return Some(plan[1..].to_vec());
     }
     None
@@ -81,7 +87,7 @@ pub(crate) fn matched(
 /// Names `lanes` from gel `gel`'s loading order when they match it (as
 /// [`matched`] says); returns whether it did.
 pub(crate) fn name_lanes(lanes: &mut [BlotLane], planned: &[PlannedLane], gel: u32) -> bool {
-    let Some(plan) = matched(planned, gel, lanes.len()) else {
+    let Some(plan) = matched(planned, gel, lanes) else {
         return false;
     };
     for (lane, p) in lanes.iter_mut().zip(plan) {
@@ -146,6 +152,13 @@ mod tests {
         assert!(name_lanes(&mut three, &planned, 1));
         assert_eq!(three[0].sample, "Veh_1");
         assert_eq!(three[2].holds, BlotLaneHolds::Series);
+        // The marker was found but a sample lane missed: not named, as
+        // lane 1 would take a sample's name.
+        let mut seen = found(3);
+        seen[0].holds = BlotLaneHolds::Marker;
+        assert!(!name_lanes(&mut seen, &planned, 1));
+        assert_eq!(seen[0].holds, BlotLaneHolds::Marker);
+        assert!(seen.iter().all(|l| l.sample.is_empty()));
         let mut two = found(2);
         assert!(!name_lanes(&mut two, &planned, 1));
         assert!(two.iter().all(|l| l.sample.is_empty()));

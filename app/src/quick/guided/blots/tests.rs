@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::*;
 
 use super::pages::{self, Page};
-use super::{BlotsGuide, LaneRow, SampleRow, answer, answer_pages, blot};
+use super::{BlotsGuide, LaneRow, SampleRow, answer, answer_pages, blot, run};
 use crate::quick::guided::images::view::Do;
 
 #[test]
@@ -994,4 +994,43 @@ fn normalise_says_what_to_look_at_in_the_figures_drawn() {
         answer_pages::normalise_look(&n),
         answer_pages::NORMALISE_LOOK
     );
+}
+
+/// Use the Loading Order Again leaves the plan's marker out only when no
+/// placed lane holds one (phase 5's real run, and its review).
+#[test]
+fn the_plans_marker_is_left_out_only_when_no_lane_holds_one() {
+    let lane = |holds| PlannedLane {
+        gel: 1,
+        lane: 0,
+        holds,
+        sample: String::new(),
+        group: String::new(),
+        experiment: None,
+        load_ug: None,
+    };
+    let planned = vec![
+        lane(PlannedHolds::Marker),
+        lane(PlannedHolds::Sample),
+        lane(PlannedHolds::Sample),
+    ];
+    let placed = |holds: &[BlotLaneHolds]| -> Vec<BlotLane> {
+        holds
+            .iter()
+            .map(|&holds| BlotLane {
+                holds,
+                ..BlotLane::default()
+            })
+            .collect()
+    };
+    let samples = placed(&[BlotLaneHolds::Sample, BlotLaneHolds::Sample]);
+    assert_eq!(run::planned_for(planned.clone(), &samples).len(), 2);
+    let marker_seen = placed(&[BlotLaneHolds::Marker, BlotLaneHolds::Sample]);
+    assert_eq!(run::planned_for(planned.clone(), &marker_seen).len(), 3);
+    let all = placed(&[
+        BlotLaneHolds::Marker,
+        BlotLaneHolds::Sample,
+        BlotLaneHolds::Sample,
+    ]);
+    assert_eq!(run::planned_for(planned, &all).len(), 3);
 }

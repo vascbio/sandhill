@@ -3189,13 +3189,17 @@ now "…, 7 steps of the series and 1 empty").
 pictures are cropped 8-bit copies without the marker lane, so Starost's
 were used: the ChemiDoc's 16-bit PAN-AKT picture of 13 April, 13 lanes,
 with a plan of 13 samples in 7 groups (Starved once, the rest twice) from
-two experiments, a marker first. Add the Pictures… on the plan read it,
-and the protein was guessed "PAN" from the file's name (set to AKT by
+two experiments, a marker first. Add the Pictures… (the call its button
+sends; the button itself wasn't clicked) read it into the plan, and the
+protein was guessed "PAN" from the file's name (set to AKT by
 hand). Found and fixed:
 - The plan didn't name the lanes: it loads 14 (the marker first) and 13
   were found, as the marker isn't on a chemiluminescence picture. One lane
   fewer than loaded, the marker first, now names lane 1 from the first
-  sample and says so; Use the Loading Order Again does the same.
+  sample and says so, unless a lane found holds the marker (then a sample
+  lane was missed, and naming would put every name one lane off); Use the
+  Loading Order Again does the same. This goes beyond the approved rule
+  (as many lanes as loaded).
 - Groups and experiments showed "–" until Lanes was confirmed: confirming
   Your blots now fills the samples from the loading order.
 - The lane view opened on the scan's empty left edge (its lanes sit in
