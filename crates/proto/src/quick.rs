@@ -1027,6 +1027,9 @@ pub enum QuickNormalise {
     #[default]
     Library,
     Regions,
+    /// Each sample's E. coli spike-in read pairs (CUT&RUN and CUT&Tag with
+    /// E. coli DNA named; Juanjose, 2026-12-10, Q1218).
+    Spike,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

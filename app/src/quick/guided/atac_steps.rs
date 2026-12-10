@@ -700,7 +700,10 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
                 ));
         }
         GuidedStepId::Changed => {
-            body = body.child(t(normalise_line(s.q.de.normalise, &s.analysis)));
+            body = body.child(t(normalise_line(
+                normalise(s.q.de.normalise, &s.analysis),
+                &s.analysis,
+            )));
         }
         GuidedStepId::Motifs => {
             let w = s.analysis.kind.region_words();
@@ -771,9 +774,58 @@ pub(crate) fn lines(s: &Shown, id: GuidedStepId) -> Option<View> {
     Some(body)
 }
 
+/// CUT&RUN or CUT&Tag with E. coli DNA named in Your reads (Q976).
+pub(crate) fn spike_in(analysis: &GuidedAnalysis) -> bool {
+    analysis.chip().is_some_and(|chip| {
+        chip.method.is_cut() && chip.spike_in == sandhill_proto::ChipSpikeIn::EColi
+    })
+}
+
+/// CUT&RUN or CUT&Tag.
+pub(crate) fn cut(analysis: &GuidedAnalysis) -> bool {
+    analysis.chip().is_some_and(|chip| chip.method.is_cut())
+}
+
+/// Find changed regions' normalising: the one chosen under Change…, else
+/// the analysis's default: the E. coli spike-in when it was named in Your
+/// reads (Q1218), else each sample's usable fragments (DiffBind's).
+pub(crate) fn normalise(
+    chosen: Option<QuickNormalise>,
+    analysis: &GuidedAnalysis,
+) -> QuickNormalise {
+    match chosen {
+        // The spike-in only where it was named.
+        Some(QuickNormalise::Spike) if !spike_in(analysis) => QuickNormalise::Library,
+        Some(chosen) => chosen,
+        None if spike_in(analysis) => QuickNormalise::Spike,
+        None => QuickNormalise::Library,
+    }
+}
+
 /// Find changed regions' normalising line: ChIP-seq's paired-end reads
 /// are usable fragments, as Read quality says them.
 fn normalise_line(normalise: QuickNormalise, analysis: &GuidedAnalysis) -> &'static str {
+    if cut(analysis) {
+        let igg = analysis
+            .reads
+            .as_ref()
+            .and_then(|reads| reads.atac.as_ref())
+            .is_some_and(|atac| atac.assignments.iter().any(|row| row.is_control()));
+        return match (normalise, igg) {
+            (QuickNormalise::Spike, _) => {
+                "Normalised by each sample’s E. coli spike-in read pairs, as DiffBind does with a spike-in."
+            }
+            (QuickNormalise::Library, true) => {
+                "Normalised by each sample’s usable fragments, DiffBind’s default. The IgG aren’t counted: each sample’s peaks were found against its own."
+            }
+            (QuickNormalise::Library, false) => {
+                "Normalised by each sample’s usable fragments, DiffBind’s default."
+            }
+            (QuickNormalise::Regions, _) => {
+                "Normalised by the counts in the peaks (Reads in regions)."
+            }
+        };
+    }
     match (normalise, chip(analysis.kind), paired_reads(analysis)) {
         (QuickNormalise::Library, false, _) => {
             "Normalised by each sample’s usable fragments, DiffBind’s default."
@@ -789,6 +841,10 @@ fn normalise_line(normalise: QuickNormalise, analysis: &GuidedAnalysis) -> &'sta
         }
         (QuickNormalise::Regions, true, _) => {
             "Normalised by the counts in the peaks (Reads in regions)."
+        }
+        // Only CUT&RUN and CUT&Tag name a spike-in, answered above.
+        (QuickNormalise::Spike, _, _) => {
+            "Normalised by each sample’s E. coli spike-in read pairs, as DiffBind does with a spike-in."
         }
     }
 }
@@ -1286,6 +1342,68 @@ mod tests {
         assert!(changed.chip && changed.fragments);
         changed_settings(&mut changed, QuickNormalise::Library, true, &single);
         assert!(changed.chip && !changed.fragments);
+    }
+
+    /// CUT&RUN with or without E. coli DNA named in Your reads.
+    fn cut_and_run(spike: bool) -> GuidedAnalysis {
+        let mut analysis = with_reads("chip-cut", true);
+        analysis.reads.as_mut().unwrap().atac = Some(
+            serde_json::from_value(serde_json::json!({
+                "assignments": [],
+                "needs_confirmation": false,
+                "chip": {"method": "cut-run", "antibody": "AR", "target": "factor",
+                         "spike_in": if spike { "e-coli" } else { "none" }}
+            }))
+            .unwrap(),
+        );
+        analysis
+    }
+
+    /// Q1218: with E. coli DNA named, Find changed regions starts on the
+    /// spike-in and keeps whatever is chosen; without it the spike-in is
+    /// never used, whatever an older choice says.
+    #[test]
+    fn the_spike_in_is_the_default_only_where_it_was_named() {
+        let spiked = cut_and_run(true);
+        let plain = cut_and_run(false);
+        let chipseq = with_reads("chip-cut", true);
+        assert_eq!(normalise(None, &spiked), QuickNormalise::Spike);
+        assert_eq!(
+            normalise(Some(QuickNormalise::Library), &spiked),
+            QuickNormalise::Library
+        );
+        assert_eq!(
+            normalise(Some(QuickNormalise::Regions), &spiked),
+            QuickNormalise::Regions
+        );
+        assert_eq!(normalise(None, &plain), QuickNormalise::Library);
+        assert_eq!(
+            normalise(Some(QuickNormalise::Spike), &plain),
+            QuickNormalise::Library
+        );
+        assert_eq!(normalise(None, &chipseq), QuickNormalise::Library);
+        assert!(
+            normalise_line(QuickNormalise::Spike, &spiked)
+                .starts_with("Normalised by each sample’s E. coli spike-in read pairs")
+        );
+        // No IgG: no line about controls.
+        assert_eq!(
+            normalise_line(QuickNormalise::Library, &plain),
+            "Normalised by each sample’s usable fragments, DiffBind’s default."
+        );
+        let mut changed: QuickDeSettings = serde_json::from_value(serde_json::json!({
+            "method": "deseq2",
+            "design": {"formula": "~ Group", "factors": []},
+            "gene": "region_id", "samples": [], "outputs": [],
+            "normalized": "normalized", "directory": "results"
+        }))
+        .unwrap();
+        changed_settings(&mut changed, normalise(None, &spiked), true, &spiked);
+        assert_eq!(changed.normalise, Some(QuickNormalise::Spike));
+        assert_eq!(
+            serde_json::to_value(QuickNormalise::Spike).unwrap(),
+            serde_json::json!("spike")
+        );
     }
 
     #[test]

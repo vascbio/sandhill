@@ -128,32 +128,57 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
     {
         // ATAC-seq: the whole libraries by default, as DiffBind does; the
         // counts in the regions for a study expected to change little.
+        // CUT&RUN and CUT&Tag with E. coli DNA named: the spike-in first and
+        // chosen (Q1218); without a spike-in, what own size can hide (Q1219).
+        use crate::quick::guided::atac_steps;
         use sandhill_proto::QuickNormalise;
+        let analysis = q.analysis.as_ref();
+        let spike = analysis.is_some_and(atac_steps::spike_in);
+        let cut = analysis.is_some_and(atac_steps::cut);
+        let chosen = analysis.map_or(QuickNormalise::Library, |analysis| {
+            atac_steps::normalise(form.normalise, analysis)
+        });
+        let mut pills = Vec::new();
+        if spike {
+            pills.push((
+                "E. coli spike-in".to_string(),
+                chosen == QuickNormalise::Spike,
+                Some(QuickNormalise::Spike),
+            ));
+        }
+        pills.push((
+            "Usable fragments".to_string(),
+            chosen == QuickNormalise::Library,
+            Some(QuickNormalise::Library),
+        ));
+        pills.push((
+            "Reads in regions".to_string(),
+            chosen == QuickNormalise::Regions,
+            Some(QuickNormalise::Regions),
+        ));
+        let lines: Vec<&str> = if spike {
+            vec![
+                "E. coli spike-in: each sample’s E. coli read pairs, as DiffBind does with a spike-in, because E. coli DNA was named in Your reads. It shows a change across the whole genome.",
+                "If Read quality warned that a sample has too few, choose Usable fragments here, or Find the Peaks Again by Sample Size.",
+            ]
+        } else if cut {
+            vec![
+                "Usable fragments: each sample’s whole library, DiffBind’s default. Reads in regions: DESeq2’s own way, for a study where only a few regions should change. If the MA plot’s cloud sits off zero, try the other.",
+                "No spike-in was named in Your reads, so samples are compared by their own size: a change across the whole genome, such as a mark lost everywhere after a drug, doesn’t show.",
+            ]
+        } else {
+            vec![
+                "Usable fragments: each sample’s whole library, DiffBind’s default. Reads in regions: DESeq2’s own way, for a study where only a few regions should change. If the MA plot’s cloud sits off zero, try the other.",
+            ]
+        };
         body = body
             .child(heading("Normalise by"))
-            .child(update(
-                wb,
-                [
-                    (
-                        "Usable fragments".to_string(),
-                        form.normalise == QuickNormalise::Library,
-                        QuickNormalise::Library,
-                    ),
-                    (
-                        "Reads in regions".to_string(),
-                        form.normalise == QuickNormalise::Regions,
-                        QuickNormalise::Regions,
-                    ),
-                ],
-                |q, normalise| q.de.normalise = normalise,
-            ))
-            .child(
-                line(
-                    "Usable fragments: each sample’s whole library, DiffBind’s default. Reads in regions: DESeq2’s own way, for a study where only a few regions should change. If the MA plot’s cloud sits off zero, try the other.",
-                    gp().muted,
-                )
-                .max_w(|| px(look::reading_measure())),
-            );
+            .child(update(wb, pills, |q, normalise| q.de.normalise = normalise))
+            .children(lines.into_iter().map(|said| {
+                line(said, gp().muted)
+                    .max_w(|| px(look::reading_measure()))
+                    .test_id("de-normalise-line")
+            }));
     }
     body = body
         .child(heading("What do you want to find?"))

@@ -2406,6 +2406,20 @@ mod tests {
             guided::explanation_for(&analysis, GuidedStepId::Changed)
                 .contains("a change across the whole genome, a mark lost everywhere after a drug, doesn't show")
         );
+        // With E. coli DNA named: the spike-in, and the way to the others.
+        let mut spiked = analysis.clone();
+        if let Some(chip) = spiked
+            .reads
+            .as_mut()
+            .and_then(|reads| reads.atac.as_mut())
+            .and_then(|atac| atac.chip.as_mut())
+        {
+            chip.spike_in = sandhill_proto::ChipSpikeIn::EColi;
+        }
+        assert!(
+            guided::explanation_for(&spiked, GuidedStepId::Changed)
+                .contains("normalised by each sample's E. coli spike-in read pairs")
+        );
     }
 
     #[test]

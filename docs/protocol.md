@@ -2293,6 +2293,11 @@ runs nf-core/cutandrun 3.3.0dev at
   fragments under 120 bases), `spike_in_reads` and `spike_in_share`;
   `mitochondrial` is the share on chrM before the suspect list removes it.
   MultiQC is under `results/pipeline/04_reporting/multiqc/`.
+- **Find changed regions** (phase 4). `QuickDeSettings.normalise` gains
+  `spike`: each sample's `spike_in_reads` from `library_sizes.tsv` as
+  DESeq2's size factors (and edgeR's and limma's library sizes); the app
+  starts there when *E. coli* DNA was named (Q1218), and R refuses a
+  table without the column or a sample with none.
 
 ### Immunofluorescence images
 

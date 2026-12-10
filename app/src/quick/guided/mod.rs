@@ -683,7 +683,7 @@ fn changed_request(
         if let Some(analysis) = quick.analysis.as_ref().filter(|a| atac_steps::is_atac(a)) {
             atac_steps::changed_settings(
                 settings,
-                quick.de.normalise,
+                atac_steps::normalise(quick.de.normalise, analysis),
                 atac_steps::nearby_ran(analysis),
                 analysis,
             );

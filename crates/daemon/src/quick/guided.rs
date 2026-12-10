@@ -2179,8 +2179,11 @@ fn chip_explanation(id: GuidedStepId) -> Option<&'static str> {
 /// CUT&RUN's and CUT&Tag's where they differ from ChIP-seq's (phase 4 of
 /// `docs/design/chip-cut-plan.md`): fragments, IgG or none, Bowtie2 and
 /// SEACR, the method's own Read quality, and own size's limit (Q976).
-fn cut_explanation(id: GuidedStepId, igg: bool) -> Option<&'static str> {
+fn cut_explanation(id: GuidedStepId, igg: bool, spike: bool) -> Option<&'static str> {
     Some(match id {
+        GuidedStepId::Changed if spike => {
+            "This step tests every merged peak for a difference in signal between the groups compared, and adjusts the p-values for testing many peaks at once. With E. coli DNA named in Your reads, counts are normalised by each sample's E. coli spike-in read pairs, as DiffBind does with a spike-in, so a change across the whole genome shows; Change… can compare them by usable fragments or by the counts in the peaks instead, as the methods say. The MA plot comes first: a whole cloud of peaks lifted above or below zero can be the result itself. In the volcano plot each dot is a peak: further right it gained signal, further left it lost signal, higher up means stronger evidence; labels are the peaks' nearest genes."
+        }
         GuidedStepId::Samples if igg => {
             "This step reads the merged peak counts, one row per peak of the antibody, counted by Sandhill from each sample's fragments, and says which group each sample belongs to. The groups were set with the reads, before the peaks were found; the IgG have no counts, each sample's peaks having been found against its own. The first group is the reference, and fold changes say how much more or less signal a peak has in another group."
         }
@@ -2209,7 +2212,10 @@ pub(super) fn explanation_for(analysis: &GuidedAnalysis, id: GuidedStepId) -> &'
             .as_ref()
             .and_then(|reads| reads.atac.as_ref())
             .is_some_and(|atac| atac.assignments.iter().any(|row| row.is_control()));
-        if let Some(text) = cut_explanation(id, igg) {
+        let spike = analysis
+            .chip()
+            .is_some_and(|chip| chip.spike_in == sandhill_proto::ChipSpikeIn::EColi);
+        if let Some(text) = cut_explanation(id, igg, spike) {
             return text;
         }
     }

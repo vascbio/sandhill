@@ -125,8 +125,10 @@ pub struct DeForm {
     /// against the reference, so no group is left out (Juanjose, 2026-11-21).
     pub each_by_default: bool,
     /// ATAC-seq: usable fragments (DiffBind's default) or the counts in the
-    /// regions.
-    pub normalise: sandhill_proto::QuickNormalise,
+    /// regions; CUT&RUN and CUT&Tag with E. coli DNA named also the spike-in.
+    /// `None` until chosen: the analysis's own default
+    /// (`atac_steps::normalise`).
+    pub normalise: Option<sandhill_proto::QuickNormalise>,
 }
 
 #[derive(Clone, PartialEq)]

@@ -64,6 +64,46 @@ stopifnot(identical(result$problem$missing_packages, I("ggsci")),
     );
 }
 
+/// CUT&RUN's and CUT&Tag's spike-in normalising (Q1218): each sample's E.
+/// coli read pairs from the hand-over's second column, refused with a way
+/// out when the run counted none or a sample has none.
+#[tokio::test]
+async fn find_changed_regions_normalises_by_the_spike_in_reads() {
+    let dir = common::tempdir().unwrap();
+    let Some(r) = TestR::find(dir.path(), "the spike-in's library sizes").await else {
+        return;
+    };
+    let path = dir.path().join("check-spike.R");
+    let sizes = dir.path().join("library_sizes.tsv");
+    let bare = dir.path().join("bare.tsv");
+    fs::write(
+        &sizes,
+        "sample\tusable_fragments\tspike_in_reads\nDHT_rep1\t5000000\t1200\nEtOH_rep1\t6000000\t3400\nDHT_rep2\t5500000\t0\n",
+    )
+    .unwrap();
+    fs::write(&bare, "sample\tusable_fragments\nDHT_rep1\t5000000\n").unwrap();
+    let mut code = sandhill_daemon::quick::run::SCRIPT.to_owned();
+    code.push_str(&format!(
+        r#"
+spike <- environment(sandhill_quick)$spike_libraries
+said <- function(expr) tryCatch({{ expr; "" }}, error = function(e) conditionMessage(e))
+got <- spike(list(library_sizes = "{sizes}"), c("EtOH_rep1", "DHT_rep1"))
+stopifnot(identical(unname(got), c(3400, 1200)), identical(names(got), c("EtOH_rep1", "DHT_rep1")))
+stopifnot(grepl("DHT_rep2 has no E. coli spike-in reads", said(spike(list(library_sizes = "{sizes}"), c("DHT_rep1", "DHT_rep2")))))
+stopifnot(grepl("counted no E. coli spike-in reads", said(spike(list(library_sizes = "{bare}"), c("DHT_rep1")))))
+"#,
+        sizes = sizes.display(),
+        bare = bare.display()
+    ));
+    fs::write(&path, code).unwrap();
+    let output = r.script().arg(path).output().await.unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 impl TestR {
     async fn find(root: &Path, test: &str) -> Option<Self> {
         let home = root.join("home");

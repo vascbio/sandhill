@@ -684,7 +684,8 @@ sandhill_quick <- local({
     omnibus <- !is.null(reduced)
     # Given library sizes normalise by default; Reads in regions uses the
     # table's own counts as for genes.
-    libraries <- if (identical(s$normalise, "regions")) NULL else given_libraries(s, colnames(x))
+    libraries <- if (identical(s$normalise, "regions")) NULL else
+      if (identical(s$normalise, "spike")) spike_libraries(s, colnames(x)) else given_libraries(s, colnames(x))
     if (s$method == "deseq2") {
       if (any(x > .Machine$integer.max)) fail("A count is too large for DESeq2. Choose edgeR or limma-voom instead.")
       colnames(m) <- paste0("coefficient_", seq_len(ncol(m)))
@@ -836,7 +837,9 @@ sandhill_quick <- local({
                  if (!is.null(model$combined)) paste0(model$combined$name, " combined ", model$combined$first, " and ", model$combined$second, "."),
                  if (isTRUE(s$shrink) && s$method == "deseq2") "Displayed log2 fold changes were shrunk with apeglm.",
                  if (identical(fitted$size_factors, "poscounts")) "DESeq2 estimated size factors from positive counts.",
-                 if (isTRUE(fitted$libraries)) paste0("Counts were normalised by each sample's ", region_words(s$chip, s$fragments)$unit,
+                 if (isTRUE(fitted$libraries) && identical(s$normalise, "spike"))
+                   "Counts were normalised by each sample's E. coli spike-in read pairs, as DiffBind does with a spike-in.",
+                 if (isTRUE(fitted$libraries) && !identical(s$normalise, "spike")) paste0("Counts were normalised by each sample's ", region_words(s$chip, s$fragments)$unit,
                                                       ", the whole library (DiffBind's default)."),
                  if (identical(s$normalise, "regions")) paste0("Counts were normalised by the counts in the ",
                                                                region_words(s$chip)$consensus, " (Reads in regions)."),
@@ -1870,6 +1873,25 @@ sandhill_quick <- local({
 
   # Each sample's library size given with the request (ATAC-seq's usable
   # fragments, from the hand-over), else NULL.
+  # Each sample's E. coli spike-in read pairs from the hand-over's second
+  # column (CUT&RUN and CUT&Tag with E. coli DNA named; Q1218), as
+  # DiffBind's spike-in normalisation uses them.
+  spike_libraries <- function(s, samples) {
+    if (is.null(s$library_sizes) || !file.exists(s$library_sizes))
+      fail("The library sizes are missing. Find the peaks again.")
+    given <- utils::read.table(s$library_sizes, sep = "\t", header = TRUE, quote = "", comment.char = "",
+                               stringsAsFactors = FALSE)
+    if (is.null(given$spike_in_reads))
+      fail("This run counted no E. coli spike-in reads. Choose Usable fragments under Change….")
+    sizes <- stats::setNames(as.numeric(given$spike_in_reads), as.character(given$sample))
+    missing <- setdiff(samples, names(sizes))
+    if (length(missing)) fail(paste0("The spike-in reads of ", missing[1L], " are missing. Find the peaks again."))
+    sizes <- sizes[samples]
+    none <- names(sizes)[!is.finite(sizes) | sizes <= 0]
+    if (length(none)) fail(paste0(none[1L], " has no E. coli spike-in reads to normalise by. Choose Usable fragments under Change…, or Find the Peaks Again by Sample Size."))
+    sizes
+  }
+
   given_libraries <- function(s, samples) {
     if (is.null(s$library_sizes)) return(NULL)
     if (!file.exists(s$library_sizes)) fail("The library sizes are missing. Find the peaks again.")

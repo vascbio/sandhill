@@ -2944,3 +2944,15 @@ first group, as the lines say. Nothing is tuned to pass.
   SEACR without IgG, own size and Read quality's numbers.
 - Recorded, no line: phase 2's ChIP-seq results were deleted at its end,
   so the overlap with its gained regions isn't measured.
+
+### Juanjose's answers on phase 4's screens (2026-12-10)
+
+Both recommendations.
+
+- (Q1218) With *E. coli* DNA named, Find changed regions' Normalise by
+  offers three choices, **E. coli spike-in** first and chosen, then
+  Usable fragments and Reads in regions; its lines say why the spike-in
+  is chosen and what to do when Read quality warned of too few.
+- (Q1219) Without a spike-in, Normalise by's explanation in Change…
+  says, for CUT&RUN and CUT&Tag only, that samples are compared by their
+  own size and that a change across the whole genome doesn't show.
