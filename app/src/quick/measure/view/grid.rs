@@ -735,8 +735,11 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                             name,
                             (head_facts.several.is_none()
                                 && head_facts.survival.is_none()
-                                && head_facts.counts.is_none())
-                            .then_some(c - 2),
+                                && head_facts.counts.is_none()
+                                // Groups picked on a table shaped another way
+                                // (phase 5): its columns are not the groups.
+                                && !head_facts.groups_picked)
+                                .then_some(c - 2),
                         ),
                     };
                     // A column is a group's only in groups side by side, or

@@ -486,6 +486,20 @@ fn header(wb: &Workbench) -> View {
 /// by group · 3 groups, 5 rows · on This Mac"), and that of several
 /// measures read from a file as well (`p1b-measures-table`).
 fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
+    // A figure page shown (phase 5): "figure page · 4 panels, 183 mm".
+    if let Some((name, _)) = &q.page {
+        let page = q.card.pages.iter().find(|p| &p.name == name)?;
+        let device = if host == sandhill_link::LOCAL {
+            "This Mac".to_string()
+        } else {
+            host.to_string()
+        };
+        return Some(format!(
+            "Explore a Table · figure page · {}, {:.0} mm · on {device}",
+            crate::quick::measure::words::plural(page.panels.len(), "panel", "panels"),
+            page.width_mm
+        ));
+    }
     let table = crate::quick::view::shown_table(q)?;
     let m = table.measure.as_ref().filter(|m| {
         m.typed
@@ -504,7 +518,15 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
         .measure
         .as_ref()
         .filter(|(name, _)| *name == table.name)
-        .map_or(0, |(_, ui)| ui.grid.with_untracked(|g| g.used_rows().len()));
+        // A table picked as groups another way counts its rows as read
+        // (phase 5): a turned table's repeats, the people by group.
+        .map_or(0, |(_, ui)| {
+            ui.grid.with_untracked(|g| {
+                crate::quick::measure::spec::groups_grid(m, g)
+                    .used_rows()
+                    .len()
+            })
+        });
     let groups = m.groups.value.len();
     if groups == 0 {
         return Some(format!("Explore a Table · a new table · on {device}"));

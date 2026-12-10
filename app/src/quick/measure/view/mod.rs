@@ -405,9 +405,11 @@ pub(super) fn layout_cards(
     } else {
         "This table: each column a group."
     };
-    let xy_fits = xy::shape(grid, true).is_some();
-    let survival_fits = survival::shape(grid, true).is_some();
-    let counts_fits = counts::shape(grid, true).is_some();
+    // What the table fits as read (not as a pick would stretch it); the
+    // layout in use always fits.
+    let xy_fits = facts.xy.is_some() || xy::shape(grid, false).is_some();
+    let survival_fits = facts.survival.is_some() || survival::shape(grid, false).is_some();
+    let counts_fits = facts.counts.is_some() || counts::shape(grid, false).is_some();
     let mut cards = view()
         .flex_row()
         .flex_wrap()
@@ -484,12 +486,10 @@ pub(super) fn layout_cards(
             .child(line(detail.to_string(), p.muted))
             .child((!empty).then(|| {
                 view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(look::GAP_4))
+                    .gap(px(look::GAP_2))
+                    .items_start()
                     .child(tag_now.map(tag))
-                    .child(line(here.to_string(), if can { p.text } else { p.muted }))
+                    .child(line(here.to_string(), if can { p.text } else { p.muted }).w_full())
             }));
         cards = cards.child(match pick {
             Some(pick) if !is_on && can => card.on_press(move || pick()),

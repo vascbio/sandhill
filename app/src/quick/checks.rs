@@ -715,6 +715,7 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         "pick" => {
             let name = rest.to_string();
             wb.update_quick(|q| {
+                q.page = None;
                 q.shown = Some(name.clone());
                 q.viewing = Some(name);
                 q.open = None;

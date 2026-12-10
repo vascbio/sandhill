@@ -265,6 +265,9 @@ pub fn control_from(facts: &MeasureFacts, groups: &[String]) -> &'static str {
 
 /// The first line of Your numbers.
 pub fn numbers_prose(facts: &MeasureFacts, grid: &Grid, marks: usize) -> String {
+    // A table picked as groups another way is said as read (phase 5).
+    let logic = super::spec::groups_grid(facts, grid);
+    let grid = &*logic;
     let used = Used::of(facts, grid);
     let k = used.groups.len();
     let rows = grid.used_rows();

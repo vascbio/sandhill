@@ -830,6 +830,16 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
     let groups = m.groups.value.clone();
     let known = !groups.is_empty();
     let several = m.several.as_ref();
+    // Groups side by side picked on a table shaped another way (phase 5).
+    let turned = m
+        .groups_picked
+        .then(|| {
+            q.measure.as_ref().map(|(_, ui)| {
+                ui.grid
+                    .with_untracked(|g| crate::quick::measure::spec::turn(m, g))
+            })
+        })
+        .flatten();
     // Opened by a Guide's Explore This Table (`p2-explore-from-guide`,
     // Q1150): the design is the Guide's, and each fact says so.
     if let (Some(g), Some(s)) = (m.from_guide.as_ref(), several) {
@@ -992,9 +1002,16 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
         known.then(|| {
             (
                 groups.join(", "),
-                match several {
-                    Some(s) => format!("found in the table: the column {}", s.group_column),
-                    None => "found in the table: the columns".to_string(),
+                match (several, turned) {
+                    (Some(s), _) => format!("found in the table: the column {}", s.group_column),
+                    // Read turned or by group (phase 5).
+                    (None, Some(crate::quick::measure::spec::Turn::Rows)) => {
+                        "found in the table: each row’s first cell".to_string()
+                    }
+                    (None, Some(crate::quick::measure::spec::Turn::Times)) => {
+                        "found in the table: the column of words, one person a row".to_string()
+                    }
+                    (None, _) => "found in the table: the columns".to_string(),
                 },
             )
         }),
@@ -1070,10 +1087,14 @@ fn survival_facts(
     let grid = q.measure.as_ref().map(|(_, ui)| ui.grid.get_untracked());
     let shape = grid.as_ref().and_then(|g| model::shape(g, s.picked));
     let w = model::event_words(&s.event_name);
-    let time_said = match shape.as_ref().map(|sh| sh.time) {
-        Some(0) => "found in the table: the rows’ first column".to_string(),
-        Some(_) => "found in the table: the first column of numbers".to_string(),
-        None => "found in the table".to_string(),
+    let time_said = match (shape.as_ref().map(|sh| sh.time), grid.as_ref()) {
+        (Some(0), _) => "found in the table: the rows’ first column".to_string(),
+        // A Pair column may come first (phase 5): the time by its name.
+        (Some(c), Some(g)) if s.strata_column.is_some() => {
+            format!("found in the table: the column {}", model::heading(g, c))
+        }
+        (Some(_), _) => "found in the table: the first column of numbers".to_string(),
+        (None, _) => "found in the table".to_string(),
     };
     let mut card = card.child(fact_said(
         wb,

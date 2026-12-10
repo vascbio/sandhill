@@ -330,8 +330,9 @@ fn facts_column(wb: &Workbench, q: &Quick) -> View {
                 )),
         );
     }
-    let table = shown_table(q);
-    if table.is_some() || q.card_read {
+    // A figure page shown has no facts of its own (phase 5).
+    let table = shown_table(q).filter(|_| q.page.is_none());
+    if q.page.is_none() && (table.is_some() || q.card_read) {
         body = body.child(heading("What we know"));
         if let Some(suggestions) = card::suggestions(wb, q) {
             body = body.child(suggestions);

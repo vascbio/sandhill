@@ -3193,7 +3193,7 @@ sandhill_page <- local({
       patchwork::plot_annotation(tag_levels = list(tags[seq_along(plots)])) &
       ggplot2::theme(plot.tag = ggplot2::element_text(size = letter_pt, face = "plain"))
     versions <- c(versions, patchwork = as.character(utils::packageVersion("patchwork")))
-    if (!is.null(page$sandhill)) versions <- c(versions, Sandhill = page$sandhill)
+    if (!is.null(page$sandhill) && !"Sandhill" %in% names(versions)) versions <- c(versions, Sandhill = page$sandhill)
     figures <- list()
     if (!is.null(page$figure)) {
       f <- page$figure

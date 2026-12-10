@@ -538,12 +538,11 @@ fn hazard_table(outcome: &Outcome) -> Option<View> {
                 p_head,
             ],
             rows,
-            &[
-                if mh || strata.is_some() { 230.0 } else { 110.0 },
-                170.0,
-                130.0,
-                160.0,
-            ],
+            &if strata.is_some() {
+                [190.0, 150.0, 120.0, 150.0]
+            } else {
+                [if mh { 230.0 } else { 110.0 }, 170.0, 130.0, 150.0]
+            },
             "measure-survival-hazard",
         ));
     }
