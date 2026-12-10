@@ -1726,7 +1726,14 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     };
     if let Some(header) = header {
         let notes = atac
-            .then(|| super::atac_steps::look_at(s.analysis.kind, id))
+            .then(|| {
+                // Motifs against the genome only (Q1232): no heat map.
+                if id == GuidedStepId::Motifs && super::atac_steps::genome_only(step) {
+                    Some(super::atac_steps::genome_only_look_at(s.analysis.kind))
+                } else {
+                    super::atac_steps::look_at(s.analysis.kind, id)
+                }
+            })
             .flatten()
             .or_else(|| look_at(step, single_cell));
         body = if notes.is_some() || !step.checks.is_empty() {

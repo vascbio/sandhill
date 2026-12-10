@@ -1071,6 +1071,15 @@ pub(crate) fn genome_only_line(chip: bool) -> &'static str {
     }
 }
 
+/// What to look at in Motifs compared only with the genome (Q1232).
+pub(crate) fn genome_only_look_at(kind: GuidedKind) -> &'static str {
+    if chip(kind) {
+        "the motifs against the genome: the antibody’s own protein, or its family, should come first. If it is far down or missing, the antibody may have found little. Factors of one family bind almost the same word, so a motif points to a family more than to one factor."
+    } else {
+        "the motifs against the genome: the factors whose words mark the open regions come first. Factors of one family bind almost the same word, so a motif points to a family more than to one factor."
+    }
+}
+
 /// Every comparison's Motifs compared only with the genome.
 pub(crate) fn genome_only(step: &GuidedStep) -> bool {
     step.facts["comparisons"].as_array().is_some_and(|rows| {
@@ -1594,6 +1603,7 @@ mod tests {
             "against the genome only"
         );
         assert!(genome_only_line(true).ends_with("the factor’s own motif should be near the top."));
+        assert!(!genome_only_look_at(GuidedKind::ChipCut).contains("heatmap"));
         assert!(!genome_only_line(false).contains("factor"));
     }
 

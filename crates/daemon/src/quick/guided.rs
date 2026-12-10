@@ -2224,6 +2224,27 @@ fn cut_explanation(id: GuidedStepId, igg: bool, spike: bool) -> Option<&'static 
 /// The report's text for a step of this analysis: CUT&RUN's and CUT&Tag's
 /// own where they differ, else its kind's.
 pub(super) fn explanation_for(analysis: &GuidedAnalysis, id: GuidedStepId) -> &'static str {
+    // Motifs with fewer than 10 changed compared only with the genome
+    // (Q1232): no bins to explain.
+    if id == GuidedStepId::Motifs
+        && analysis
+            .steps
+            .iter()
+            .find(|step| step.id == GuidedStepId::Motifs)
+            .and_then(|step| step.facts["comparisons"].as_array())
+            .is_some_and(|rows| {
+                !rows.is_empty()
+                    && rows
+                        .iter()
+                        .all(|row| row["genome_only"].as_bool() == Some(true))
+            })
+    {
+        return if analysis.kind == GuidedKind::BulkAtacseq {
+            "Motifs are the short DNA words transcription factors bind. Fewer than 10 regions changed, so the changed regions weren't tested in bins; instead every open region was read as the 200 bases around its summit and compared with random stretches of the genome with the same GC content, searching JASPAR 2024's core vertebrate motifs with monaLisa. The factors whose words mark the open regions come first."
+        } else {
+            "Motifs are the short DNA words transcription factors bind. Fewer than 10 regions changed, so the changed regions weren't tested in bins; instead every peak was read as the 200 bases around its summit and compared with random stretches of the genome with the same GC content, searching JASPAR 2024's core vertebrate motifs with monaLisa. The antibody's own protein, or its family, should come first; far down or missing, the antibody may have found little."
+        };
+    }
     if analysis.chip().is_some_and(|chip| chip.method.is_cut()) {
         let igg = analysis
             .reads

@@ -2366,6 +2366,18 @@ mod tests {
         );
         let report = guided::report_text_in(&with(10), "2026-12-10", None, None, &|_| true);
         assert!(!report.contains("Skipped: fewer than 10"), "{report}");
+        // Motifs compared only with the genome: its own explanation.
+        let mut genome_only = with(0);
+        for step in &mut genome_only.steps {
+            if step.id == GuidedStepId::Motifs {
+                step.facts = serde_json::json!({"comparisons": [{"genome_only": true}]});
+            }
+        }
+        let said = guided::explanation_for(&genome_only, GuidedStepId::Motifs);
+        assert!(said.contains("weren't tested in bins") && !said.contains("split into bins"));
+        assert!(
+            guided::explanation_for(&with(0), GuidedStepId::Motifs).contains("split into bins")
+        );
     }
 
     #[test]
