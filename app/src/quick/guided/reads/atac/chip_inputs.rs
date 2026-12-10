@@ -286,7 +286,9 @@ fn left_out(draft: &Draft) -> Vec<String> {
     if !sentence.is_empty() {
         lines.push(sentence);
     }
-    if chip.choice.target == ChipTarget::BroadMark {
+    // ENCODE's ChIP-seq number: CUT&RUN and CUT&Tag need far fewer reads
+    // (phase 3's drawing `reads-cuttag` has no such line).
+    if chip.choice.target == ChipTarget::BroadMark && !chip.choice.method.is_cut() {
         lines.push("For a wide mark ENCODE asks for 45 million usable reads per sample. Read quality says how many each one has.".into());
     }
     lines
