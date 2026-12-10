@@ -76,6 +76,22 @@ pub(crate) struct Table {
     /// which of their units it covers, so the rows say what the map does.
     /// A row not listed keeps the rows' own rule.
     pub rows: &'static [(PipelineStudyStep, &'static [(&'static str, Part)])],
+    /// Stations nf-core runs only when the sample sheet allows it (a step's
+    /// `ext.when`): passed in a run whose sheet doesn't.
+    pub when: &'static [(&'static str, When)],
+}
+
+/// What a sample sheet needs for nf-core to run a station's steps, read
+/// for each antibody from its samples (not its controls) and their groups
+/// (nf-core/chipseq's `conf/modules.config`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum When {
+    /// More than one sample: `MACS3_CONSENSUS` runs when there is more
+    /// than one group or a group with replicates, and featureCounts counts
+    /// in the regions it makes.
+    SeveralSamples,
+    /// More than one group and a group with replicates (`DESEQ2_QC`).
+    GroupsAndReplicates,
 }
 
 /// Which of a station's units a study row covers.
@@ -118,9 +134,19 @@ fn own_of(table: &Table, id: &str) -> Own {
 pub(crate) struct Line {
     pub id: &'static str,
     pub route: &'static [(&'static str, bool)],
-    /// Each group's line, its replicates merged: taken only when a group
-    /// has more than one sample.
-    pub groups: bool,
+    pub kind: LineKind,
+}
+
+/// Whose steps a line runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LineKind {
+    /// Each sample's (a ChIP-seq sample's, not its control's).
+    Samples,
+    /// Each group's, its replicates merged: taken only when a group has
+    /// more than one sample.
+    Groups,
+    /// Each control's (input DNA or IgG): taken when the run has one.
+    Controls,
 }
 
 /// nf-core/rnaseq 3.28.0's map, pinned with the release.
@@ -137,7 +163,7 @@ pub(crate) static RNASEQ: Table = Table {
     lines: &[Line {
         id: "star_salmon",
         route: RNASEQ_ROUTE,
-        groups: false,
+        kind: LineKind::Samples,
     }],
     study: &[
         "tximport_ga",
@@ -211,6 +237,7 @@ pub(crate) static RNASEQ: Table = Table {
     group_steps: &[],
     needs: &[],
     rows: &[],
+    when: &[],
 };
 
 /// The default run's stations on nf-core/rnaseq's STAR and Salmon line, in
@@ -268,12 +295,12 @@ pub(crate) static ATACSEQ: Table = Table {
         Line {
             id: "samples",
             route: ATACSEQ_SAMPLES,
-            groups: false,
+            kind: LineKind::Samples,
         },
         Line {
             id: "groups",
             route: ATACSEQ_GROUPS,
-            groups: true,
+            kind: LineKind::Groups,
         },
     ],
     // The FASTQ mark lights when nf-core has checked the sample sheet, once
@@ -387,6 +414,7 @@ pub(crate) static ATACSEQ: Table = Table {
             ],
         ),
     ],
+    when: &[],
 };
 
 /// The samples' line on nf-core/atacseq's defaults (read in the release's
@@ -427,6 +455,167 @@ pub(crate) const ATACSEQ_GROUPS: &[(&str, bool)] = &[
     ("consensus", true),
     ("featurecounts", true),
     ("deseq2", true),
+];
+
+pub(crate) static CHIPSEQ_MAP: LazyLock<MetroMap> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../assets/quick/metro/nf-core-chipseq.json"
+    ))
+    .expect("the map file reads")
+});
+
+/// nf-core/chipseq with Sandhill's settings (`files::chip_params`): BWA,
+/// each sample's and each control's alignment, tracks and cross-correlation,
+/// then each sample's peaks against its control, and the antibody's shared
+/// regions. Sandhill keeps one antibody to an analysis, so the stations
+/// after the peaks run once for the study.
+pub(crate) static CHIPSEQ: Table = Table {
+    map: &CHIPSEQ_MAP,
+    lines: &[
+        Line {
+            id: "samples",
+            route: CHIPSEQ_SAMPLES,
+            kind: LineKind::Samples,
+        },
+        Line {
+            id: "controls",
+            route: CHIPSEQ_CONTROLS,
+            kind: LineKind::Controls,
+        },
+    ],
+    // The FASTQ mark lights when nf-core has checked the sample sheet, once
+    // for the study; the antibody's shared regions, their counts and
+    // DESeq2's check run once (tagged with the antibody).
+    study: &[
+        "fastq_in",
+        "consensus",
+        "featurecounts",
+        "deseq2",
+        "igv",
+        "multiqc",
+    ],
+    exact: &[],
+    helpers: &[
+        ("INPUT_CHECK:SAMPLESHEET_CHECK", "fastq_in"),
+        // Each sample's peaks: their share of reads, count and plots.
+        ("FRIP_SCORE", "macs3"),
+        ("MULTIQC_CUSTOM_PEAKS", "macs3"),
+        ("PLOT_MACS3_QC", "macs3"),
+        ("PLOT_HOMER_ANNOTATEPEAKS", "homer"),
+        // The shared regions' own annotation and their table of who shares
+        // each.
+        (
+            "BED_CONSENSUS_QUANTIFY_QC_BEDTOOLS_FEATURECOUNTS_DESEQ2:HOMER_ANNOTATEPEAKS",
+            "consensus",
+        ),
+        ("ANNOTATE_BOOLEAN_PEAKS", "consensus"),
+        // The cross-correlation's numbers for MultiQC.
+        ("MULTIQC_CUSTOM_PHANTOMPEAKQUALTOOLS", "crosscorrelation"),
+    ],
+    under: &[
+        ("FASTQ_FASTQC_UMITOOLS_TRIMGALORE", "trimgalore"),
+        ("FASTQ_ALIGN_BWA", "bwa"),
+        ("FASTQ_ALIGN_BOWTIE2", "bowtie2"),
+        ("FASTQ_ALIGN_CHROMAP", "chromap"),
+        ("ALIGN_STAR", "star"),
+        ("BAM_MARKDUPLICATES_PICARD", "picard"),
+        ("BAM_FILTER_BAMTOOLS", "filtering"),
+        ("BAM_BEDGRAPH_BIGWIG_BEDTOOLS_UCSC", "bigwig"),
+        ("BAM_PEAKS_CALL_QC_ANNOTATE_MACS3_HOMER", "macs3"),
+        (
+            "BED_CONSENSUS_QUANTIFY_QC_BEDTOOLS_FEATURECOUNTS_DESEQ2",
+            "consensus",
+        ),
+    ],
+    reference: &["PREPARE_GENOME"],
+    report: Some(("report_final", "multiqc")),
+    joins_lanes: None,
+    group_steps: &[],
+    // As on the ATAC map: Picard joins a sample's files, then marks copied
+    // reads; BWA's alignment is sorted after it; Filtering ends by indexing
+    // the filtered file (single-end reads straight after the filter,
+    // paired-end ones after leaving out orphans and sorting).
+    needs: &[
+        (
+            "picard",
+            &["BAM_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES"],
+        ),
+        (
+            "bwa",
+            &["FASTQ_ALIGN_BWA:BAM_SORT_STATS_SAMTOOLS:SAMTOOLS_SORT"],
+        ),
+        ("filtering", &["SAMTOOLS_INDEX"]),
+    ],
+    // The rows' steps, as chip.rs's classify groups them.
+    rows: &[
+        (
+            PipelineStudyStep::ConsensusRegions,
+            &[("consensus", Part::All), ("featurecounts", Part::All)],
+        ),
+        (
+            PipelineStudyStep::ComparingSamples,
+            &[("deseq2", Part::All)],
+        ),
+        (
+            PipelineStudyStep::MakingReport,
+            &[
+                ("igv", Part::All),
+                ("multiqc", Part::All),
+                ("macs3", Part::Study),
+                ("homer", Part::Study),
+            ],
+        ),
+    ],
+    when: &[
+        ("consensus", When::SeveralSamples),
+        ("featurecounts", When::SeveralSamples),
+        ("deseq2", When::GroupsAndReplicates),
+    ],
+};
+
+/// The samples' line with Sandhill's settings (nf-core's defaults, read in
+/// the release's `nextflow.config`: `aligner = 'bwa'`, `skip_preseq =
+/// true`; and Sandhill's `skip_plot_profile: true`, so deepTools draws only
+/// each sample's fingerprint against its control).
+pub(crate) const CHIPSEQ_SAMPLES: &[(&str, bool)] = &[
+    ("fastq_in", true),
+    ("fastqc", true),
+    ("trimgalore", true),
+    ("bwa", true),
+    ("picard", true),
+    ("filtering", true),
+    ("picard_metrics", true),
+    ("preseq", false),
+    ("bigwig", true),
+    ("deeptools", true),
+    ("crosscorrelation", true),
+    ("macs3", true),
+    ("homer", true),
+    ("consensus", true),
+    ("featurecounts", true),
+    ("deseq2", true),
+    ("igv", true),
+    ("multiqc", true),
+    ("report_final", true),
+];
+
+/// The controls' line: aligned, filtered, measured and made a track like a
+/// sample; it passes deepTools (the fingerprint is the sample's, drawn with
+/// its control) and ends at MACS3, which calls each sample's peaks against
+/// its control.
+pub(crate) const CHIPSEQ_CONTROLS: &[(&str, bool)] = &[
+    ("fastq_in", true),
+    ("fastqc", true),
+    ("trimgalore", true),
+    ("bwa", true),
+    ("picard", true),
+    ("filtering", true),
+    ("picard_metrics", true),
+    ("preseq", false),
+    ("bigwig", true),
+    ("deeptools", false),
+    ("crosscorrelation", true),
+    ("macs3", false),
 ];
 
 /// Where a step goes.
@@ -531,13 +720,57 @@ pub(crate) fn merged_groups(samples: &[SheetSample]) -> Vec<(String, String)> {
 }
 
 /// The table's lines this run takes: the groups' only when nf-core merges
-/// a group's replicates.
-fn taken<'a>(table: &'a Table, groups: &[(String, String)]) -> Vec<&'a Line> {
+/// a group's replicates, the controls' only when the run has a control.
+fn taken<'a>(
+    table: &'a Table,
+    samples: &[SheetSample],
+    groups: &[(String, String)],
+) -> Vec<&'a Line> {
+    let controls = samples.iter().any(is_control);
     table
         .lines
         .iter()
-        .filter(|l| !l.groups || !groups.is_empty())
+        .filter(|l| match l.kind {
+            LineKind::Samples => true,
+            LineKind::Groups => !groups.is_empty(),
+            LineKind::Controls => controls,
+        })
         .collect()
+}
+
+/// A ChIP-seq control (input DNA or IgG), by Sandhill's own sheet.
+fn is_control(sample: &SheetSample) -> bool {
+    sample
+        .atac
+        .as_ref()
+        .is_some_and(|row| row.assignment.is_control())
+}
+
+/// Whether nf-core runs station `id`'s steps for this sheet (`table.when`):
+/// for some antibody, its samples (not its controls) by nf-core's group.
+fn held(table: &Table, id: &str, samples: &[SheetSample]) -> bool {
+    let Some((_, when)) = table.when.iter().find(|(s, _)| *s == id) else {
+        return true;
+    };
+    let mut by: BTreeMap<&str, BTreeMap<&str, usize>> = BTreeMap::new();
+    for row in samples
+        .iter()
+        .filter(|s| !is_control(s))
+        .filter_map(|s| s.atac.as_ref())
+    {
+        *by.entry(row.assignment.antibody.as_deref().unwrap_or_default())
+            .or_default()
+            .entry(row.pipeline_group.as_str())
+            .or_default() += 1;
+    }
+    by.values().any(|groups| {
+        let several_groups = groups.len() > 1;
+        let replicates = groups.values().any(|n| *n > 1);
+        match when {
+            When::SeveralSamples => several_groups || replicates,
+            When::GroupsAndReplicates => several_groups && replicates,
+        }
+    })
 }
 
 /// Each station's part in this run: stopped at or passed on a line it
@@ -546,7 +779,7 @@ fn taken<'a>(table: &'a Table, groups: &[(String, String)]) -> Vec<&'a Line> {
 /// says (Q1121).
 pub(crate) fn route<'a>(table: &'a Table, samples: &[SheetSample]) -> Vec<(&'a str, Route)> {
     let joins = samples.iter().any(|s| s.lanes.len() > 1);
-    let lines = taken(table, &merged_groups(samples));
+    let lines = taken(table, samples, &merged_groups(samples));
     table
         .map
         .stations
@@ -563,7 +796,7 @@ pub(crate) fn route<'a>(table: &'a Table, samples: &[SheetSample]) -> Vec<(&'a s
                 })
                 .collect();
             let part = if on.contains(&true) {
-                if table.joins_lanes == Some(id) && !joins {
+                if (table.joins_lanes == Some(id) && !joins) || !held(table, id, samples) {
                     Route::Pass
                 } else {
                     Route::Stop
@@ -663,7 +896,7 @@ pub(crate) fn stations(
         }
         out.push(station);
     }
-    let lines = taken(table, &groups);
+    let lines = taken(table, samples, &groups);
     PipelineMap {
         pipeline: map.pipeline.clone(),
         release: map.release.clone(),
@@ -804,20 +1037,31 @@ pub(crate) fn station_rows(
     }
 }
 
-/// The units a station serves, in the sheet's order: the study's one ("")
-/// at a study station, and the groups' together where their line stops; the samples with more than one lane at the station
-/// that joins lanes; the merged groups where only the groups' line stops,
-/// the samples and then the groups where both do; every sample elsewhere.
+/// The units a station serves, in the sheet's order: none where nf-core
+/// won't run it for this sheet (`table.when`); the study's one ("") at a
+/// study station, and the groups' together where their line stops; the
+/// samples with more than one lane at the station that joins lanes; the
+/// merged groups where only the groups' line stops, the samples and then
+/// the groups where both do; the samples where their line stops and the
+/// controls where theirs does; every sample elsewhere.
 fn expected(table: &Table, id: &str, run: &RunOf, groups: &[(String, String)]) -> Vec<String> {
     let samples = run.samples;
-    let lines = taken(table, groups);
-    let stop = |of_groups: bool| {
-        lines.iter().filter(|l| l.groups == of_groups).any(|l| {
+    if !held(table, id, samples) {
+        return Vec::new();
+    }
+    let lines = taken(table, samples, groups);
+    let stop = |kind: LineKind| {
+        lines.iter().filter(|l| l.kind == kind).any(|l| {
             l.route.iter().any(|(r, stop)| *stop && *r == id)
-                && !(l.groups && run.groups_pass.contains(&id))
+                && !(kind == LineKind::Groups && run.groups_pass.contains(&id))
         })
     };
-    let (for_samples, for_groups) = (stop(false), stop(true));
+    let (for_samples, for_controls, for_groups) = (
+        stop(LineKind::Samples),
+        stop(LineKind::Controls),
+        stop(LineKind::Groups),
+    );
+    let any = for_samples || for_controls || for_groups;
     if table.study.contains(&id) {
         // The study's, and the groups' together where their line stops.
         let mut out = vec![String::new()];
@@ -826,15 +1070,18 @@ fn expected(table: &Table, id: &str, run: &RunOf, groups: &[(String, String)]) -
         }
         return out;
     }
-    let mut out: Vec<String> = Vec::new();
-    if for_samples || !for_groups {
-        out.extend(
-            samples
-                .iter()
-                .filter(|s| table.joins_lanes != Some(id) || s.lanes.len() > 1)
-                .map(|s| s.name.clone()),
-        );
-    }
+    let mut out: Vec<String> = samples
+        .iter()
+        .filter(|s| table.joins_lanes != Some(id) || s.lanes.len() > 1)
+        .filter(|s| {
+            if is_control(s) {
+                for_controls || !any
+            } else {
+                for_samples || !any
+            }
+        })
+        .map(|s| s.name.clone())
+        .collect();
     if for_groups {
         out.extend(groups.iter().map(|(_, name)| name.clone()));
     }
@@ -874,6 +1121,29 @@ pub(crate) fn study_row(
         parts,
         &sample_for_tag,
     ))
+}
+
+/// Whether a study row has a part in this run: it has no rule on the map,
+/// or one of the stations it covers serves a unit here. "Comparing the
+/// samples" has none when nf-core won't run DESeq2's check for this sheet:
+/// the page leaves it out rather than say it waits.
+pub(crate) fn row_in_run(table: &Table, run: &RunOf, step: PipelineStudyStep) -> bool {
+    let Some((_, parts)) = table.rows.iter().find(|(s, _)| *s == step) else {
+        return true;
+    };
+    let groups = merged_groups(run.samples);
+    let route = route(table, run.samples);
+    parts.iter().any(|(id, part)| {
+        let stops = route.iter().any(|(r, p)| r == id && *p == Route::Stop);
+        stops
+            && match part {
+                Part::All => !expected(table, id, run, &groups).is_empty(),
+                Part::Groups => expected(table, id, run, &groups)
+                    .iter()
+                    .any(|n| groups.iter().any(|(_, name)| name == n)),
+                Part::Study => false,
+            }
+    })
 }
 
 /// The states of the units a study row covers, station by station.
@@ -1173,3 +1443,7 @@ mod tests;
 #[cfg(test)]
 #[path = "map_atac_tests.rs"]
 mod atac_tests;
+
+#[cfg(test)]
+#[path = "map_chip_tests.rs"]
+mod chip_tests;

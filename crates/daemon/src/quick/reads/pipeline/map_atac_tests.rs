@@ -153,7 +153,7 @@ fn every_stop_has_steps_in_the_pin_on_its_own_line() {
                 n.split(':')
                     .any(|s| ATACSEQ.group_steps.iter().any(|g| s.starts_with(g)))
             };
-            let mine = if line.groups {
+            let mine = if line.kind == LineKind::Groups {
                 here.iter().filter(of_groups).count()
             } else {
                 here.iter().filter(|n| !of_groups(n)).count()

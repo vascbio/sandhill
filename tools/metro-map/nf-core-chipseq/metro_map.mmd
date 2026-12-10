@@ -1,0 +1,153 @@
+%%metro title: nf-core/chipseq
+%%metro style: dark
+%%metro diamond_style: symmetric
+%%metro file: fastq_in | FASTQ
+%%metro file: report_final | HTML
+%%metro line: samples | Each sample, aligned with BWA (default) | #2db572
+%%metro line: controls | Each control (input DNA or IgG) | #0570b0
+%%metro line: alt_bowtie2 | Aligner: Bowtie2 | #ff8c00
+%%metro line: alt_chromap | Aligner: Chromap | #f5c542
+%%metro line: alt_star | Aligner: STAR | #e63946
+%%metro legend: bl
+
+%% The sections as nf-core's grey picture places them: four along the top,
+%% peak calling under the right two, the report to its left.
+%%metro grid: preprocessing | 0,0
+%%metro grid: alignment | 1,0
+%%metro grid: alignment_qc | 2,0
+%%metro grid: tracks | 3,0
+%%metro grid: peaks | 2,1,1,2
+%%metro grid: report | 1,1
+
+%% Sandhill's map of nf-core/chipseq 2.2.0dev (commit fa365ecb), written for
+%% nf-metro from the pipeline's own steps (docs/design/metro-map-plan.md,
+%% phase 4), in the order of nf-core's grey picture, which has no step
+%% names. The samples' line runs each antibody sample's steps; the controls'
+%% line runs each control's (input DNA or IgG) as far as MACS3, which calls
+%% each sample's peaks against its control; the three other aligners are
+%% lines of their own from trimming to marking duplicates.
+%%metro process_scope: NFCORE_CHIPSEQ:CHIPSEQ
+
+%% Pre-processing
+%%metro process: fastqc             | FASTQ_FASTQC_UMITOOLS_TRIMGALORE:FASTQC
+%%metro process: trimgalore         | FASTQ_FASTQC_UMITOOLS_TRIMGALORE:TRIMGALORE
+
+%% Alignment and filtering
+%%metro process: bwa                | FASTQ_ALIGN_BWA:BWA_MEM
+%%metro process: bowtie2            | FASTQ_ALIGN_BOWTIE2:BOWTIE2_ALIGN
+%%metro process: chromap            | FASTQ_ALIGN_CHROMAP:CHROMAP_CHROMAP
+%%metro process: star               | ALIGN_STAR:STAR_ALIGN
+%%metro process: picard             | PICARD_MERGESAMFILES
+%%metro process: picard             | BAM_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES
+%%metro process: filtering          | BAM_FILTER_BAMTOOLS:BAMTOOLS_FILTER
+%%metro process: filtering          | BAM_FILTER_BAMTOOLS:BAM_REMOVE_ORPHANS
+
+%% Alignment quality
+%%metro process: picard_metrics     | PICARD_COLLECTMULTIPLEMETRICS
+%%metro process: preseq             | PRESEQ_LCEXTRAP
+
+%% Tracks
+%%metro process: bigwig             | BAM_BEDGRAPH_BIGWIG_BEDTOOLS_UCSC:BEDTOOLS_GENOMECOV
+%%metro process: bigwig             | BAM_BEDGRAPH_BIGWIG_BEDTOOLS_UCSC:UCSC_BEDGRAPHTOBIGWIG
+%%metro process: deeptools          | DEEPTOOLS_PLOTFINGERPRINT
+%%metro process: deeptools          | DEEPTOOLS_COMPUTEMATRIX
+%%metro process: deeptools          | DEEPTOOLS_PLOTPROFILE
+%%metro process: deeptools          | DEEPTOOLS_PLOTHEATMAP
+
+%% Peaks, shared regions and counts
+%%metro process: crosscorrelation   | PHANTOMPEAKQUALTOOLS
+%%metro process: macs3              | BAM_PEAKS_CALL_QC_ANNOTATE_MACS3_HOMER:MACS3_CALLPEAK
+%%metro process: homer              | BAM_PEAKS_CALL_QC_ANNOTATE_MACS3_HOMER:HOMER_ANNOTATEPEAKS
+%%metro process: consensus          | BED_CONSENSUS_QUANTIFY_QC_BEDTOOLS_FEATURECOUNTS_DESEQ2:MACS3_CONSENSUS
+%%metro process: featurecounts      | BED_CONSENSUS_QUANTIFY_QC_BEDTOOLS_FEATURECOUNTS_DESEQ2:SUBREAD_FEATURECOUNTS
+%%metro process: deseq2             | BED_CONSENSUS_QUANTIFY_QC_BEDTOOLS_FEATURECOUNTS_DESEQ2:DESEQ2_QC
+
+%% Report
+%%metro process: igv                | IGV
+%%metro process: multiqc            | MULTIQC
+
+graph LR
+    subgraph preprocessing [Pre-processing]
+        %%metro exit: right | samples, controls, alt_bowtie2, alt_chromap, alt_star
+        fastq_in[ ]
+        fastqc[FastQC]
+        trimgalore[Trim Galore!]
+
+        fastq_in -->|samples,controls,alt_bowtie2,alt_chromap,alt_star| fastqc
+        fastqc -->|samples,controls,alt_bowtie2,alt_chromap,alt_star| trimgalore
+    end
+
+    subgraph alignment [Alignment and filtering]
+        %%metro entry: left | samples, controls, alt_bowtie2, alt_chromap, alt_star
+        %%metro exit: right | samples, controls
+        bwa[BWA]
+        bowtie2[Bowtie2]
+        chromap[Chromap]
+        star[STAR]
+        picard[Picard]
+        filtering[Filtering]
+
+        bwa -->|samples,controls| picard
+        bowtie2 -->|alt_bowtie2| picard
+        chromap -->|alt_chromap| picard
+        star -->|alt_star| picard
+        picard -->|samples,controls| filtering
+    end
+
+    subgraph alignment_qc [Alignment quality]
+        %%metro entry: left | samples, controls
+        %%metro exit: right | samples, controls
+        picard_metrics[Picard metrics]
+        preseq[Preseq]
+
+        picard_metrics -->|samples,controls| preseq
+    end
+
+    subgraph tracks [Tracks]
+        %%metro entry: left | samples, controls
+        %%metro exit: bottom | samples, controls
+        bigwig[bigWig tracks]
+        deeptools[deepTools]
+
+        bigwig -->|samples,controls| deeptools
+    end
+
+    subgraph peaks [Peaks, shared regions and counts]
+        %%metro direction: RL
+        %%metro entry: top | samples, controls
+        %%metro exit: left | samples
+        crosscorrelation[Cross-correlation]
+        macs3[MACS3]
+        homer[HOMER]
+        consensus[Shared regions]
+        featurecounts[featureCounts]
+        deseq2[DESeq2]
+
+        crosscorrelation -->|samples,controls| macs3
+        macs3 -->|samples| homer
+        homer -->|samples| consensus
+        consensus -->|samples| featurecounts
+        featurecounts -->|samples| deseq2
+    end
+
+    subgraph report [Report]
+        %%metro direction: RL
+        %%metro entry: right | samples
+        igv[IGV session]
+        multiqc[MultiQC]
+        report_final[ ]
+
+        igv -->|samples| multiqc
+        multiqc -->|samples| report_final
+    end
+
+    %% Inter-section edges
+    trimgalore -->|samples| bwa
+    trimgalore -->|controls| bwa
+    trimgalore -->|alt_bowtie2| bowtie2
+    trimgalore -->|alt_chromap| chromap
+    trimgalore -->|alt_star| star
+    filtering -->|samples,controls| picard_metrics
+    preseq -->|samples,controls| bigwig
+    deeptools -->|samples,controls| crosscorrelation
+    deseq2 -->|samples| igv

@@ -497,7 +497,7 @@ pub(crate) static ATACSEQ: Pipeline = Pipeline {
 /// control, sharp or wide by what the antibody is against, the antibody's
 /// merged peaks and their counts (`docs/design/chip-cut-plan.md`).
 pub(crate) static CHIPSEQ: Pipeline = Pipeline {
-    metro: None,
+    metro: Some(&super::map::CHIPSEQ),
     name: PipelineName::Chipseq,
     kind: GuidedKind::ChipCut,
     pin: &CHIP_PIN,

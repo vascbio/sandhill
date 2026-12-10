@@ -581,6 +581,11 @@ pub(crate) fn state(
     let study = (pipeline.study_steps)(work.skip_group_tracks)
         .iter()
         .copied()
+        .filter(|step| {
+            pipeline
+                .metro
+                .is_none_or(|table| super::map::row_in_run(table, &map_run, *step))
+        })
         .map(|step| PipelineStudyRow {
             step,
             state: pipeline
