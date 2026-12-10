@@ -16,52 +16,27 @@
    "caption": "例子是第 1 阶段编出来的 PSA ELISA 会话。"
   },
   {
-   "heading": "2. 打开这样的文件",
-   "text": "在访达里双击、拖到 Sandhill 窗口上，或者在 Explore a Table 里点 Choose a File…，都可以。Sandhill 解开一个副本，打开成原来的会话：表、What we know、结果和图都和发出时一样，没有 R 也能看到结果。左上角写着它从哪个文件来、谁的哪个版本做的；原来的文件不动。",
-   "picture": "of-opened-light.png",
-   "caption": "副本在 Sandhill 自己的存储里；想留下就点 Save Session…。"
-  },
-  {
-   "heading": "3. 同一个文件再打开一次",
-   "text": "回到上次打开的那个副本。如果那个副本后来改过，就问你：去改过的副本，还是按文件原样再开一个（叫 PSA ELISA 2）。",
-   "picture": "of-again-light.png",
-   "caption": "改过的副本不会被覆盖。"
-  },
-  {
-   "heading": "4. 新版本 Sandhill 做的文件",
-   "text": "这个版本能读的都打开，一行字说明哪些没读、用新版本才能全部打开。",
-   "picture": "of-newer-light.png",
-   "caption": "例子：0.3.0 做的文件，在 0.1.0 里打开。"
-  },
-  {
-   "heading": "要改的地方",
-   "bullets": [
-    "Sandhill 自己的文件类型要在 Mac 应用包里登记，访达才会用 Sandhill 打开它、显示它的图标：改应用包的 Info.plist（CFBundleDocumentTypes 和 UTExportedTypeDeclarations）。Info.plist 写在两个地方：打包脚本 app/bundle-mac.sh 和 .github/workflows/mac-app.yml，两处一起改，和改版本号一样。",
-    "文件图标用 Sandhill 自己的图标做。",
-    "App 已经能收到 Mac 用来打开它的链接（application:openURLs:），文件的链接从那里进到 Explore a Table。",
-    "Ubuntu 版还在暂停，所以只画了 Mac。"
-   ]
-  },
-  {
-   "heading": "扩展名和图标",
    "question": "这个文件叫什么后缀、用什么图标？",
    "tag": "Q1220",
-   "choices": [
+   "options": [
     {
      "title": ".sandhill-session，图标是带 Sandhill 标志、写着 SESSION 的白纸页",
      "summary": "一看就知道是 Sandhill 的会话；访达双击就用 Sandhill 打开。",
      "recommended": true,
-     "value": "sandhill-session"
+     "value": "sandhill-session",
+     "html": "<div style=\"display:flex;align-items:center;gap:12px;padding:16px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0\"><div style=\"width:58px;height:64px;flex:none;background:#fff;border-radius:4px;box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 2px 4px rgba(0,0,0,.2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#2f6f8f\"><div style=\"width:16px;height:12px;border:1.5px solid #2f6f8f;border-radius:2px\"></div><div style=\"font-size:6px;letter-spacing:.04em\">SESSION</div></div><div>PSA ELISA.sandhill-session</div></div>"
     },
     {
      "title": ".sandhill",
      "summary": "更短；但项目里已经有一个叫 .sandhill 的隐藏文件夹，容易混。",
-     "value": "sandhill"
+     "value": "sandhill",
+     "html": "<div style=\"display:flex;align-items:center;gap:12px;padding:16px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0\"><div style=\"width:58px;height:64px;flex:none;background:#fff;border-radius:4px;box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 2px 4px rgba(0,0,0,.2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#2f6f8f\"><div style=\"width:16px;height:12px;border:1.5px solid #2f6f8f;border-radius:2px\"></div><div style=\"font-size:6px;letter-spacing:.04em\">SANDHILL</div></div><div>PSA ELISA.sandhill</div></div>"
     },
     {
      "title": ".zip",
      "summary": "任何电脑都能解开；但双击会被“归档实用工具”解压，而不是用 Sandhill 打开。",
-     "value": "zip"
+     "value": "zip",
+     "html": "<div style=\"display:flex;align-items:center;gap:12px;padding:16px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0\"><div style=\"width:58px;height:64px;flex:none;background:#fff;border-radius:4px;box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 2px 4px rgba(0,0,0,.2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#777\"><div style=\"width:16px;height:12px;border:1.5px solid #777;border-radius:2px\"></div><div style=\"font-size:6px;letter-spacing:.04em\">ZIP</div></div><div>PSA ELISA.zip</div></div>"
     }
    ]
   },
@@ -84,69 +59,94 @@
    ]
   },
   {
-   "heading": "副本放在哪里",
+   "heading": "2. 打开这样的文件",
+   "text": "在访达里双击、拖到 Sandhill 窗口上，或者在 Explore a Table 里点 Choose a File…，都可以。Sandhill 解开一个副本，打开成原来的会话：表、What we know、结果和图都和发出时一样，没有 R 也能看到结果。左上角写着它从哪个文件来、谁的哪个版本做的；原来的文件不动。",
+   "picture": "of-opened-light.png",
+   "caption": "副本在 Sandhill 自己的存储里；想留下就点 Save Session…。"
+  },
+  {
    "question": "打开文件时，解开的副本放在哪里？",
    "tag": "Q1222",
-   "choices": [
+   "options": [
     {
      "title": "Sandhill 自己的存储里，当作还没保存的会话；想留下就点 Save Session…",
      "summary": "和新建一个会话一样，不在你的文件夹里多出东西。",
      "recommended": true,
-     "value": "own storage"
+     "value": "own storage",
+     "html": "<div style=\"padding:14px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0\"><div style=\"margin:2px 0\"><b>Sandhill 自己的存储</b></div><div style=\"margin:2px 0\">PSA ELISA（还没保存的会话）</div><div style=\"margin:2px 0\"><span style=\"color:#666\">Save Session… → 你选的文件夹</span></div></div>"
     },
     {
      "title": "文件旁边，建一个同名文件夹",
      "summary": "一眼能找到；但下载文件夹里会多出文件夹。",
-     "value": "beside the file"
+     "value": "beside the file",
+     "html": "<div style=\"padding:14px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0\"><div style=\"margin:2px 0\"><b>下载</b></div><div style=\"margin:2px 0\">PSA ELISA.sandhill-session</div><div style=\"margin:2px 0\">PSA ELISA/（新建的文件夹）</div></div>"
     },
     {
      "title": "每次都问",
      "summary": "最灵活；每次多一步。",
-     "value": "ask"
+     "value": "ask",
+     "html": "<div style=\"padding:14px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0\"><div style=\"margin:2px 0\"><b>解开到哪里？</b></div><div style=\"margin:2px 0\">○ Sandhill 自己的存储</div><div style=\"margin:2px 0\">○ 文件旁边</div><div style=\"margin:2px 0\">○ 选一个文件夹…</div></div>"
     }
    ]
   },
   {
-   "heading": "再打开一次",
+   "heading": "3. 同一个文件再打开一次",
+   "text": "回到上次打开的那个副本。如果那个副本后来改过，就问你：去改过的副本，还是按文件原样再开一个（叫 PSA ELISA 2）。改过的副本不会被覆盖。"
+  },
+  {
    "question": "同一个文件再打开时怎么办？",
    "tag": "Q1223",
-   "choices": [
+   "options": [
     {
      "title": "回到上次打开的副本；副本改过就问你",
      "summary": "不会出现一堆一样的副本，改过的也不会被覆盖。",
      "recommended": true,
-     "value": "back to the copy"
+     "value": "back to the copy",
+     "picture": "of-again-light.png"
     },
     {
      "title": "每次都新开一个副本",
      "summary": "最简单；副本会越来越多。",
-     "value": "new copy"
+     "value": "new copy",
+     "html": "<div style=\"padding:14px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0\"><div style=\"margin:2px 0\"><b>Tables / 会话</b></div><div style=\"margin:2px 0\">PSA ELISA</div><div style=\"margin:2px 0\">PSA ELISA 2</div><div style=\"margin:2px 0\">PSA ELISA 3</div><div style=\"margin:2px 0;color:#666\">每打开一次多一个</div></div>"
     }
    ]
   },
   {
-   "heading": "新版本做的文件",
+   "heading": "4. 新版本 Sandhill 做的文件",
+   "text": "这个版本能读的都打开，一行字说明哪些没读、用新版本才能全部打开。例子：0.3.0 做的文件，在 0.1.0 里打开。"
+  },
+  {
    "question": "新版本 Sandhill 做的文件，在旧版本里怎么办？",
    "tag": "Q1224",
-   "choices": [
+   "options": [
     {
      "title": "能读的都打开，一行字说明哪些没读，提示用新版本",
      "summary": "表和结果总能看到。",
      "recommended": true,
-     "value": "open what it reads"
+     "value": "open what it reads",
+     "picture": "of-newer-light.png"
     },
     {
      "title": "不打开，提示先更新 Sandhill",
      "summary": "不会有缺东西的情况；但要先更新才能看。",
-     "value": "refuse"
+     "value": "refuse",
+     "html": "<div style=\"padding:14px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0\"><div style=\"margin:2px 0\"><b>打不开 PSA ELISA.sandhill-session</b></div><div style=\"margin:2px 0\">它是 Sandhill 0.3.0 做的，比这个版本（0.1.0）新。</div><div style=\"margin:2px 0\">请先更新 Sandhill。</div></div>"
     }
    ]
   },
   {
-   "heading": "开始做吗",
+   "heading": "要改的地方",
+   "bullets": [
+    "Sandhill 自己的文件类型要在 Mac 应用包里登记，访达才会用 Sandhill 打开它、显示它的图标：改应用包的 Info.plist（CFBundleDocumentTypes 和 UTExportedTypeDeclarations）。Info.plist 写在两个地方：打包脚本 app/bundle-mac.sh 和 .github/workflows/mac-app.yml，两处一起改，和改版本号一样。",
+    "文件图标用 Sandhill 自己的图标做。",
+    "App 已经能收到 Mac 用来打开它的链接（application:openURLs:），文件的链接从那里进到 Explore a Table。",
+    "Ubuntu 版还在暂停，所以只画了 Mac。"
+   ]
+  },
+  {
    "question": "按这 4 张图和上面的回答做吗？",
    "tag": "Q1225",
-   "note": "包括改 Info.plist（打包脚本和 mac-app.yml 两处）。选“先改”的话，请在备注里写哪里要改。",
    "choices": [
     {
      "title": "批准：按这 4 张图和上面的回答开始做",
@@ -157,7 +157,8 @@
      "title": "先改一些地方再做",
      "value": "change first"
     }
-   ]
+   ],
+   "note": "包括改 Info.plist（打包脚本和 mac-app.yml 两处）。选“先改”的话，请在备注里写哪里要改。"
   }
  ]
 }

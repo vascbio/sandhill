@@ -25,23 +25,24 @@
   <h2>1. Save as One File…</h2>
   <p>放在会话左上角的按钮里，和 Save Session…、Export… 在一起。卡片里填文件名和放在哪里，列出里面装什么、多大，还有这个文件在访达里的样子。会话自己的文件夹不变。</p>
   <figure class="gx-figure"><img src="of-save-light.png" alt=""><figcaption>例子是第 1 阶段编出来的 PSA ELISA 会话。</figcaption></figure>
-
-  <h2>2. 打开这样的文件</h2>
-  <p>在访达里双击、拖到 Sandhill 窗口上，或者在 Explore a Table 里点 Choose a File…，都可以。Sandhill 解开一个副本，打开成原来的会话：表、What we know、结果和图都和发出时一样，没有 R 也能看到结果。左上角写着它从哪个文件来、谁的哪个版本做的；原来的文件不动。</p>
-  <figure class="gx-figure"><img src="of-opened-light.png" alt=""><figcaption>副本在 Sandhill 自己的存储里；想留下就点 Save Session…。</figcaption></figure>
-
-  <h2>3. 同一个文件再打开一次</h2>
-  <p>回到上次打开的那个副本。如果那个副本后来改过，就问你：去改过的副本，还是按文件原样再开一个（叫 PSA ELISA 2）。</p>
-  <figure class="gx-figure"><img src="of-again-light.png" alt=""><figcaption>改过的副本不会被覆盖。</figcaption></figure>
-
-  <h2>4. 新版本 Sandhill 做的文件</h2>
-  <p>这个版本能读的都打开，一行字说明哪些没读、用新版本才能全部打开。</p>
-  <figure class="gx-figure"><img src="of-newer-light.png" alt=""><figcaption>例子：0.3.0 做的文件，在 0.1.0 里打开。</figcaption></figure>
-
-  <h2>要改的地方</h2>
-  <ul><li>Sandhill 自己的文件类型要在 Mac 应用包里登记，访达才会用 Sandhill 打开它、显示它的图标：改应用包的 Info.plist（CFBundleDocumentTypes 和 UTExportedTypeDeclarations）。Info.plist 写在两个地方：打包脚本 app/bundle-mac.sh 和 .github/workflows/mac-app.yml，两处一起改，和改版本号一样。</li><li>文件图标用 Sandhill 自己的图标做。</li><li>App 已经能收到 Mac 用来打开它的链接（application:openURLs:），文件的链接从那里进到 Explore a Table。</li><li>Ubuntu 版还在暂停，所以只画了 Mac。</li></ul>
-
-  <h2>扩展名和图标</h2>
+  <gx-wide><div class="gx-options">
+      <section data-question="这个文件叫什么后缀、用什么图标？" data-choice="sandhill-session">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. .sandhill-session，图标是带 Sandhill 标志、写着 SESSION 的白纸页</h3>
+        <p>一看就知道是 Sandhill 的会话；访达双击就用 Sandhill 打开。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="display:flex;align-items:center;gap:12px;padding:16px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0"><div style="width:58px;height:64px;flex:none;background:#fff;border-radius:4px;box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 2px 4px rgba(0,0,0,.2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#2f6f8f"><div style="width:16px;height:12px;border:1.5px solid #2f6f8f;border-radius:2px"></div><div style="font-size:6px;letter-spacing:.04em">SESSION</div></div><div>PSA ELISA.sandhill-session</div></div></div></figure>
+      </section>
+      <section data-question="这个文件叫什么后缀、用什么图标？" data-choice="sandhill">
+        <h3>B. .sandhill</h3>
+        <p>更短；但项目里已经有一个叫 .sandhill 的隐藏文件夹，容易混。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="display:flex;align-items:center;gap:12px;padding:16px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0"><div style="width:58px;height:64px;flex:none;background:#fff;border-radius:4px;box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 2px 4px rgba(0,0,0,.2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#2f6f8f"><div style="width:16px;height:12px;border:1.5px solid #2f6f8f;border-radius:2px"></div><div style="font-size:6px;letter-spacing:.04em">SANDHILL</div></div><div>PSA ELISA.sandhill</div></div></div></figure>
+      </section>
+      <section data-question="这个文件叫什么后缀、用什么图标？" data-choice="zip">
+        <h3>C. .zip</h3>
+        <p>任何电脑都能解开；但双击会被“归档实用工具”解压，而不是用 Sandhill 打开。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="display:flex;align-items:center;gap:12px;padding:16px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0"><div style="width:58px;height:64px;flex:none;background:#fff;border-radius:4px;box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 2px 4px rgba(0,0,0,.2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#777"><div style="width:16px;height:12px;border:1.5px solid #777;border-radius:2px"></div><div style="font-size:6px;letter-spacing:.04em">ZIP</div></div><div>PSA ELISA.zip</div></div></div></figure>
+      </section>
+  </div></gx-wide>
   <gx-question name="这个文件叫什么后缀、用什么图标？" title="这个文件叫什么后缀、用什么图标？" tag="Q1220">
     <gx-choice value="sandhill-session" recommended>A. .sandhill-session，图标是带 Sandhill 标志、写着 SESSION 的白纸页<small>一看就知道是 Sandhill 的会话；访达双击就用 Sandhill 打开。</small></gx-choice>
     <gx-choice value="sandhill">B. .sandhill<small>更短；但项目里已经有一个叫 .sandhill 的隐藏文件夹，容易混。</small></gx-choice>
@@ -54,26 +55,75 @@
     <gx-choice value="tables and settings">B. 只装表和设置（What we know、图的设置、拼图页）<small>文件更小；对方打开后要用自己的 R 重新算，没有 R 就看不到结果。</small></gx-choice>
   </gx-question>
 
-  <h2>副本放在哪里</h2>
+  <h2>2. 打开这样的文件</h2>
+  <p>在访达里双击、拖到 Sandhill 窗口上，或者在 Explore a Table 里点 Choose a File…，都可以。Sandhill 解开一个副本，打开成原来的会话：表、What we know、结果和图都和发出时一样，没有 R 也能看到结果。左上角写着它从哪个文件来、谁的哪个版本做的；原来的文件不动。</p>
+  <figure class="gx-figure"><img src="of-opened-light.png" alt=""><figcaption>副本在 Sandhill 自己的存储里；想留下就点 Save Session…。</figcaption></figure>
+  <gx-wide><div class="gx-options">
+      <section data-question="打开文件时，解开的副本放在哪里？" data-choice="own storage">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. Sandhill 自己的存储里，当作还没保存的会话；想留下就点 Save Session…</h3>
+        <p>和新建一个会话一样，不在你的文件夹里多出东西。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="padding:14px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0"><div style="margin:2px 0"><b>Sandhill 自己的存储</b></div><div style="margin:2px 0">PSA ELISA（还没保存的会话）</div><div style="margin:2px 0"><span style="color:#666">Save Session… → 你选的文件夹</span></div></div></div></figure>
+      </section>
+      <section data-question="打开文件时，解开的副本放在哪里？" data-choice="beside the file">
+        <h3>B. 文件旁边，建一个同名文件夹</h3>
+        <p>一眼能找到；但下载文件夹里会多出文件夹。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="padding:14px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0"><div style="margin:2px 0"><b>下载</b></div><div style="margin:2px 0">PSA ELISA.sandhill-session</div><div style="margin:2px 0">PSA ELISA/（新建的文件夹）</div></div></div></figure>
+      </section>
+      <section data-question="打开文件时，解开的副本放在哪里？" data-choice="ask">
+        <h3>C. 每次都问</h3>
+        <p>最灵活；每次多一步。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="padding:14px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0"><div style="margin:2px 0"><b>解开到哪里？</b></div><div style="margin:2px 0">○ Sandhill 自己的存储</div><div style="margin:2px 0">○ 文件旁边</div><div style="margin:2px 0">○ 选一个文件夹…</div></div></div></figure>
+      </section>
+  </div></gx-wide>
   <gx-question name="打开文件时，解开的副本放在哪里？" title="打开文件时，解开的副本放在哪里？" tag="Q1222">
     <gx-choice value="own storage" recommended>A. Sandhill 自己的存储里，当作还没保存的会话；想留下就点 Save Session…<small>和新建一个会话一样，不在你的文件夹里多出东西。</small></gx-choice>
     <gx-choice value="beside the file">B. 文件旁边，建一个同名文件夹<small>一眼能找到；但下载文件夹里会多出文件夹。</small></gx-choice>
     <gx-choice value="ask">C. 每次都问<small>最灵活；每次多一步。</small></gx-choice>
   </gx-question>
 
-  <h2>再打开一次</h2>
+  <h2>3. 同一个文件再打开一次</h2>
+  <p>回到上次打开的那个副本。如果那个副本后来改过，就问你：去改过的副本，还是按文件原样再开一个（叫 PSA ELISA 2）。改过的副本不会被覆盖。</p>
+  <gx-wide><div class="gx-options">
+      <section data-question="同一个文件再打开时怎么办？" data-choice="back to the copy">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. 回到上次打开的副本；副本改过就问你</h3>
+        <p>不会出现一堆一样的副本，改过的也不会被覆盖。</p>
+        <figure class="gx-figure"><img src="of-again-light.png" alt="回到上次打开的副本；副本改过就问你"></figure>
+      </section>
+      <section data-question="同一个文件再打开时怎么办？" data-choice="new copy">
+        <h3>B. 每次都新开一个副本</h3>
+        <p>最简单；副本会越来越多。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="padding:14px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0"><div style="margin:2px 0"><b>Tables / 会话</b></div><div style="margin:2px 0">PSA ELISA</div><div style="margin:2px 0">PSA ELISA 2</div><div style="margin:2px 0">PSA ELISA 3</div><div style="margin:2px 0;color:#666">每打开一次多一个</div></div></div></figure>
+      </section>
+  </div></gx-wide>
   <gx-question name="同一个文件再打开时怎么办？" title="同一个文件再打开时怎么办？" tag="Q1223">
     <gx-choice value="back to the copy" recommended>A. 回到上次打开的副本；副本改过就问你<small>不会出现一堆一样的副本，改过的也不会被覆盖。</small></gx-choice>
     <gx-choice value="new copy">B. 每次都新开一个副本<small>最简单；副本会越来越多。</small></gx-choice>
   </gx-question>
 
-  <h2>新版本做的文件</h2>
+  <h2>4. 新版本 Sandhill 做的文件</h2>
+  <p>这个版本能读的都打开，一行字说明哪些没读、用新版本才能全部打开。例子：0.3.0 做的文件，在 0.1.0 里打开。</p>
+  <gx-wide><div class="gx-options">
+      <section data-question="新版本 Sandhill 做的文件，在旧版本里怎么办？" data-choice="open what it reads">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. 能读的都打开，一行字说明哪些没读，提示用新版本</h3>
+        <p>表和结果总能看到。</p>
+        <figure class="gx-figure"><img src="of-newer-light.png" alt="能读的都打开，一行字说明哪些没读，提示用新版本"></figure>
+      </section>
+      <section data-question="新版本 Sandhill 做的文件，在旧版本里怎么办？" data-choice="refuse">
+        <h3>B. 不打开，提示先更新 Sandhill</h3>
+        <p>不会有缺东西的情况；但要先更新才能看。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="padding:14px;background:#f6f7f8;border-radius:10px;font:13px -apple-system,sans-serif;color:#222;overflow-wrap:anywhere;min-width:0"><div style="margin:2px 0"><b>打不开 PSA ELISA.sandhill-session</b></div><div style="margin:2px 0">它是 Sandhill 0.3.0 做的，比这个版本（0.1.0）新。</div><div style="margin:2px 0">请先更新 Sandhill。</div></div></div></figure>
+      </section>
+  </div></gx-wide>
   <gx-question name="新版本 Sandhill 做的文件，在旧版本里怎么办？" title="新版本 Sandhill 做的文件，在旧版本里怎么办？" tag="Q1224">
     <gx-choice value="open what it reads" recommended>A. 能读的都打开，一行字说明哪些没读，提示用新版本<small>表和结果总能看到。</small></gx-choice>
     <gx-choice value="refuse">B. 不打开，提示先更新 Sandhill<small>不会有缺东西的情况；但要先更新才能看。</small></gx-choice>
   </gx-question>
 
-  <h2>开始做吗</h2>
+  <h2>要改的地方</h2>
+  <ul><li>Sandhill 自己的文件类型要在 Mac 应用包里登记，访达才会用 Sandhill 打开它、显示它的图标：改应用包的 Info.plist（CFBundleDocumentTypes 和 UTExportedTypeDeclarations）。Info.plist 写在两个地方：打包脚本 app/bundle-mac.sh 和 .github/workflows/mac-app.yml，两处一起改，和改版本号一样。</li><li>文件图标用 Sandhill 自己的图标做。</li><li>App 已经能收到 Mac 用来打开它的链接（application:openURLs:），文件的链接从那里进到 Explore a Table。</li><li>Ubuntu 版还在暂停，所以只画了 Mac。</li></ul>
   <gx-question name="按这 4 张图和上面的回答做吗？" title="按这 4 张图和上面的回答做吗？" tag="Q1225">
     <p>包括改 Info.plist（打包脚本和 mac-app.yml 两处）。选“先改”的话，请在备注里写哪里要改。</p>
     <gx-choice value="approve" recommended>A. 批准：按这 4 张图和上面的回答开始做</gx-choice>
