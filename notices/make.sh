@@ -40,12 +40,12 @@ for notices in sandhilld.txt sandhill-app.txt; do
     cat "$repo/notices/libdeflate-MIT.txt" >> "$out/$notices"
 done
 # The run pages' metro maps are made from nf-core/rnaseq's own map file
-# and, for Bulk ATAC-seq, from nf-core/atacseq's step names
-# (crates/daemon/assets/quick/metro/): the daemon and the app both carry
-# them, so both notices carry their MIT notices
-# (docs/design/metro-map-plan.md, section 9 and phase 3).
+# and, for Bulk ATAC-seq and ChIP-seq, from nf-core/atacseq's and
+# nf-core/chipseq's step names (crates/daemon/assets/quick/metro/): the
+# daemon and the app both carry them, so both notices carry their MIT
+# notices (docs/design/metro-map-plan.md, section 9 and phases 3 and 4).
 for notices in sandhilld.txt sandhill-app.txt; do
-    for map in nf-core-rnaseq-MIT.txt nf-core-atacseq-MIT.txt; do
+    for map in nf-core-rnaseq-MIT.txt nf-core-atacseq-MIT.txt nf-core-chipseq-MIT.txt; do
         printf '\n--------------------------------------------------------------------------------\n' >> "$out/$notices"
         cat "$repo/notices/$map" >> "$out/$notices"
     done

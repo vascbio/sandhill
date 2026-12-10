@@ -77,3 +77,34 @@ The daemon's table for it is `ATACSEQ` in
 `crates/daemon/src/quick/reads/pipeline/map.rs`; its tests check it against
 the pin's steps, a real run's and Nextflow's own graph of one
 (`tests/fixtures/pipeline/nf-core-atacseq-2.2.0dev-*.txt`).
+
+## nf-core/chipseq: a map of Sandhill's own (phase 4, 2026-12-09)
+
+nf-core/chipseq ships only a grey picture drawn by hand, with no step
+names, so Sandhill writes its map as for nf-core/atacseq, in that picture's
+order: `nf-core-chipseq/metro_map.mmd`, laid out by nf-metro into
+`nf-core-chipseq/metro_map.svg`, in the same way (the commands above, in a
+fresh folder on the server). Then on this Mac, each download in a new
+folder:
+
+```sh
+C=fa365ecb616c651435211a39d9c4815468e9021f
+curl -L -o src.tar.gz https://codeload.github.com/nf-core/chipseq/tar.gz/$C
+mkdir src && tar -xzf src.tar.gz -C src
+/usr/bin/python3 -I tools/metro-map/pin_steps.py src/chipseq-$C $C nf-core/chipseq \
+    > tests/fixtures/pipeline/nf-core-chipseq-2.2.0dev-steps.txt
+/usr/bin/python3 -I tools/metro-map/convert.py \
+    tools/metro-map/nf-core-chipseq/metro_map.svg \
+    tools/metro-map/nf-core-chipseq/metro_map.mmd \
+    tests/fixtures/pipeline/nf-core-chipseq-2.2.0dev-steps.txt \
+    nf-core/chipseq 2.2.0dev $C \
+    tools/metro-map/nf-core-chipseq/metro_map.svg \
+    tools/metro-map/nf-core-chipseq/metro_map.mmd \
+    > crates/daemon/assets/quick/metro/nf-core-chipseq.json
+```
+
+The daemon's table for it is `CHIPSEQ` in
+`crates/daemon/src/quick/reads/pipeline/map.rs`, with Sandhill's settings
+(`files::chip_params`: deepTools draws only each sample's fingerprint). Its
+tests check it against the pin's steps and a real run's
+(`tests/fixtures/pipeline/nf-core-chipseq-2.2.0dev-*.txt`).

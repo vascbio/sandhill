@@ -86,7 +86,10 @@ are in `look.md`.
   names and laid out by nf-metro 2.1.0 from its published container on
   the lab server; the same folder's `NOTICE` says how, and both programs'
   notices carry nf-core/atacseq's MIT licence
-  (`notices/nf-core-atacseq-MIT.txt`).
+  (`notices/nf-core-atacseq-MIT.txt`). The ChIP-seq map (phase 4,
+  2026-12-09) is made the same way from nf-core/chipseq's step names, in
+  the order of the grey picture the release ships; both programs' notices
+  carry nf-core/chipseq's MIT licence (`notices/nf-core-chipseq-MIT.txt`).
 - Bulk ATAC-seq (Juanjose, 2026-11-29) uses nf-core/atacseq (MIT), fetched
   by Nextflow with the tools' images after review. Sandhill ships two human
   reference files from ENCODE (GRCh38 problem regions and gene starts) and
