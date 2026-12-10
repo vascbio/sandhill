@@ -1133,7 +1133,9 @@ sandhill_compare <- local({
       grDevices::png(f$file, width = round(width * dpi), height = round(height * dpi), res = dpi,
                      type = if (capabilities("cairo")) "cairo" else getOption("bitmapType")))
     device <- grDevices::dev.cur()
-    tryCatch(print(p), finally = grDevices::dev.off(device))
+    # A figure put together from parts (the survival curves over their
+    # numbers at risk) is a gtable, drawn as it is.
+    tryCatch(if (inherits(p, "gtable")) grid::grid.draw(p) else print(p), finally = grDevices::dev.off(device))
     invisible(f$file)
   }
 
@@ -1434,6 +1436,9 @@ sandhill_compare <- local({
   run <- function(s) {
     # X and Y (phase 3): a line, a curve or a standard curve.
     if (!is.null(s$xy)) return(sandhill_xy$run(s))
+    # Time to an event and counts (phase 4).
+    if (!is.null(s$survival)) return(sandhill_survival$run(s))
+    if (!is.null(s$counts)) return(sandhill_counts$run(s))
     if (!is.null(s$repeat_is)) return(run_two_way(s))
     if (length(unlist(s$measures))) return(run_measures(s))
     long <- read_table(s)
@@ -2208,6 +2213,776 @@ sandhill_xy <- local({
 })
 
 
+# Time to an event (phase 4 of docs/design/stats-graphs-plan.md, Q1191,
+# Q1194–Q1196, Q1199): Kaplan–Meier curves, the log-rank test, the median
+# and the hazard ratio, on R's survival package (survfit, survdiff, coxph).
+# Checked against the known answers in tests/fixtures/stats-phase4-answers.json
+# (Freireich's 6-MP trial, survival's lung). Which value of the event
+# column means it happened is always said by the person (Q1194). One row
+# is a person; Prism's layout (the time, then a column for each group
+# holding the event's value) is read as one row a person (Q1195). The
+# hazard ratio is Cox's (Efron's ties), Mantel–Haenszel's in Change…
+# (Q1196); three groups or more are tested together, then each pair with
+# Holm's. Gehan–Breslow–Wilcoxon and the test for trend are Sandhill's own
+# few lines: the log-rank test's sums with other weights or scores.
+sandhill_survival <- local({
+  `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
+  NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
+  num <- function(x, d = 3L) if (!is.finite(x)) "NA" else
+    sub("^-", "−", format(signif(x, d), big.mark = ",", scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
+  sig2 <- function(x) {
+    if (!is.finite(x)) return("NA")
+    v <- signif(x, 2L)
+    out <- if (abs(v) >= 10) format(round(v), big.mark = ",", trim = TRUE, scientific = FALSE) else
+      sub("\\.$", "", formatC(v, digits = 2L, format = "fg", flag = "#"))
+    sub("^-", "−", out)
+  }
+  pval <- function(p) if (!is.finite(p)) "NA" else if (p < 1e-4) "< 0.0001" else
+    if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p)
+  pword <- function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p))
+  check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
+  plural <- function(n, one, many) sprintf("%s %s", format(n, big.mark = ","), if (n == 1L) one else many)
+  lower_first <- function(x) if (nzchar(x %||% "") && !grepl("^[A-Z]{2}", x) && !grepl("^[A-Z][^a-z]", x))
+    paste0(tolower(substr(x, 1L, 1L)), substr(x, 2L, nchar(x))) else x
+  join_and <- function(x) if (length(x) <= 1L) paste(x) else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
+  upper_first <- function(x) paste0(toupper(substr(x, 1L, 1L)), substr(x, 2L, nchar(x)))
+
+  need <- function() if (!requireNamespace("survival", quietly = TRUE))
+    stop("Survival needs R's survival package: install the Statistics kit (on the R and Python page, or in Getting Ready).")
+  # Formulas whose Surv and strata are survival's, without attaching it.
+  fml <- function(rhs) stats::as.formula(paste("Surv(time, event) ~", rhs), env = new.env(parent = asNamespace("survival")))
+
+  # The table as one row a person: the time, whether the event happened,
+  # the group, and the stratum when asked. Prism's layout (Q1195) is the
+  # time, then a column for each group holding the event's value or the
+  # other; each filled cell is a person.
+  read_people <- function(s) {
+    t <- sandhill_compare$read_cells(s)
+    sv <- s$survival
+    ev <- trimws(as.character(sv$event_value %||% "1"))
+    col <- function(i) if (is.null(i)) NULL else as.integer(i) + 1L
+    tcol <- col(sv$time_column %||% 0L)
+    ncol <- col(sv$names_column)
+    names_all <- if (is.null(ncol)) paste("Row", seq_len(nrow(t))) else trimws(t[[ncol]])
+    if (identical(sv$layout, "prism")) {
+      gcols <- setdiff(seq_along(t), c(tcol, ncol))
+      long <- do.call(rbind, lapply(gcols, function(j) {
+        cells <- trimws(t[[j]])
+        keep <- nzchar(cells)
+        data.frame(row = names_all[keep], time_text = trimws(t[[tcol]])[keep], event_text = cells[keep],
+                   group = rep(names(t)[j], sum(keep)), stratum = rep("", sum(keep)), stringsAsFactors = FALSE)
+      }))
+    } else {
+      ecol <- col(sv$event_column %||% 1L)
+      gcol <- col(sv$group_column)
+      scol <- col(sv$strata_column)
+      keep <- nzchar(trimws(t[[tcol]])) | nzchar(trimws(t[[ecol]]))
+      long <- data.frame(row = names_all[keep], time_text = trimws(t[[tcol]])[keep], event_text = trimws(t[[ecol]])[keep],
+                         group = if (is.null(gcol)) rep("All", sum(keep)) else trimws(t[[gcol]])[keep],
+                         stratum = if (is.null(scol)) rep("", sum(keep)) else trimws(t[[scol]])[keep], stringsAsFactors = FALSE)
+    }
+    long$time <- suppressWarnings(as.numeric(long$time_text))
+    out_rows <- unlist(lapply(s$left_out, function(o) o$row))
+    long$used <- !(long$row %in% out_rows)
+    long$reason <- ""
+    for (o in s$left_out) long$reason[long$row == o$row] <- o$reason %||% ""
+    u <- long$used
+    bad <- which(u & (!is.finite(long$time) | long$time < 0))
+    if (length(bad)) stop(sprintf("%s: the time “%s” is not a number of 0 or more. Type one, or leave the row out with a reason.",
+                                  long$row[bad[1L]], long$time_text[bad[1L]]))
+    bad <- which(u & !nzchar(long$event_text))
+    if (length(bad)) stop(sprintf("%s has a time but no event. Type the event's value, or leave the row out with a reason.", long$row[bad[1L]]))
+    values <- unique(long$event_text[u])
+    if (length(values) > 2L) stop(sprintf("The event column holds %s: it must hold two values, one for the event and one for none.",
+                                          join_and(sprintf("“%s”", values))))
+    bad <- which(u & !nzchar(long$group))
+    if (length(bad)) stop(sprintf("%s has no group. Type its group, or leave the row out with a reason.", long$row[bad[1L]]))
+    long$event <- long$event_text == ev
+    long
+  }
+
+  # The log-rank sums for k groups: each group's observed less expected
+  # events, weighted at each time (1: log-rank; the number still followed:
+  # Gehan–Breslow–Wilcoxon), and their hypergeometric covariance, inside
+  # each stratum and added up. With weights of 1 this is survdiff's test.
+  sums <- function(time, event, group, levels, weight = "one", stratum = NULL) {
+    k <- length(levels)
+    U <- numeric(k); V <- matrix(0, k, k); O <- numeric(k); E <- numeric(k)
+    strata <- if (is.null(stratum)) rep("", length(time)) else stratum
+    for (st in unique(strata)) {
+      inside <- strata == st
+      ti <- time[inside]; ei <- event[inside]; gi <- match(group[inside], levels)
+      for (tt in sort(unique(ti[ei]))) {
+        at <- ti >= tt
+        n_j <- tabulate(gi[at], k)
+        n <- sum(n_j)
+        died <- ti == tt & ei
+        d_j <- tabulate(gi[died], k)
+        d <- sum(d_j)
+        w <- if (weight == "n") n else 1
+        e_j <- d * n_j / n
+        U <- U + w * (d_j - e_j)
+        O <- O + d_j; E <- E + e_j
+        if (n > 1) V <- V + w^2 * d * (n - d) / (n - 1) * (diag(n_j / n, k) - outer(n_j, n_j) / n^2)
+      }
+    }
+    list(U = U, V = V, O = O, E = E)
+  }
+  chi_of <- function(sm) {
+    k <- length(sm$U)
+    if (k < 2L) return(c(statistic = NA_real_, df = NA_real_, p = NA_real_))
+    keep <- seq_len(k - 1L)
+    stat <- tryCatch(drop(t(sm$U[keep]) %*% solve(sm$V[keep, keep, drop = FALSE], sm$U[keep])), error = function(e) NA_real_)
+    c(statistic = stat, df = k - 1, p = stats::pchisq(stat, k - 1, lower.tail = FALSE))
+  }
+  # The log-rank test for trend: the groups' scores (1, 2, 3… in their
+  # order) times the log-rank sums, on 1 degree of freedom.
+  trend_of <- function(sm, scores) {
+    u <- sum(scores * sm$U)
+    v <- drop(t(scores) %*% sm$V %*% scores)
+    stat <- u^2 / v
+    c(statistic = stat, df = 1, p = stats::pchisq(stat, 1, lower.tail = FALSE), direction = sign(u))
+  }
+
+  # One group's curve: survfit's steps with log intervals, as R prints.
+  curve_of <- function(time, event) {
+    f <- survival::survfit(survival::Surv(time, event) ~ 1, conf.type = "log")
+    q <- summary(f)$table
+    list(steps = data.frame(time = f$time, n_risk = f$n.risk, n_event = f$n.event, n_censor = f$n.censor, surv = f$surv,
+                            low = f$lower, high = f$upper),
+         median = unname(q[["median"]]), low = unname(q[["0.95LCL"]]), high = unname(q[["0.95UCL"]]))
+  }
+  at_risk <- function(time, at) vapply(at, function(a) sum(time >= a), numeric(1))
+  surv_at <- function(steps, t) { i <- which(steps$time <= t); if (length(i)) steps$surv[max(i)] else 1 }
+
+  # The hazard ratio of `of` against `against`: Cox's model (Efron's ties)
+  # or Mantel–Haenszel's, exp((O - E) / V), as Prism shows it.
+  hazard <- function(d, of, against, method = "cox") {
+    d <- d[d$group %in% c(of, against), , drop = FALSE]
+    if (identical(method, "mantel_haenszel")) {
+      sm <- sums(d$time, d$event, d$group, c(of, against))
+      l <- (sm$O[1L] - sm$E[1L]) / sm$V[1L, 1L]
+      z <- stats::qnorm(0.975) / sqrt(sm$V[1L, 1L])
+      return(c(estimate = exp(l), low = exp(l - z), high = exp(l + z), p = NA_real_))
+    }
+    d$group <- factor(d$group, levels = c(against, of))
+    m <- tryCatch(survival::coxph(fml("group"), data = d, ties = "efron"), error = function(e) NULL, warning = function(w) NULL)
+    if (is.null(m)) return(c(estimate = NA_real_, low = NA_real_, high = NA_real_, p = NA_real_))
+    ci <- summary(m)$conf.int
+    co <- summary(m)$coefficients
+    c(estimate = ci[1L, "exp(coef)"], low = ci[1L, "lower .95"], high = ci[1L, "upper .95"], p = co[1L, "Pr(>|z|)"])
+  }
+
+  test_words <- c(logrank = "Log-rank", gehan = "Gehan–Breslow–Wilcoxon", stratified = "Log-rank, stratified", trend = "Log-rank for trend")
+
+  run <- function(s) {
+    need()
+    sv <- s$survival
+    long <- read_people(s)
+    used <- long[long$used, , drop = FALSE]
+    groups <- unlist(sv[["groups"]]) %||% unique(used$group)
+    groups <- groups[groups %in% used$group]
+    k <- length(groups)
+    test <- sv[["test"]] %||% "logrank"
+    if (k < 3L && test == "trend") test <- "logrank"
+    if (test == "stratified" && is.null(sv$strata_column)) test <- "logrank"
+    method <- sv$hazard %||% "cox"
+    time_unit <- sv$time_unit %||% ""
+    tu <- if (nzchar(time_unit)) paste0(" ", time_unit) else ""
+    happened <- sv$event_word %||% "had the event"
+    # What a tick is, as a verb phrase: "had not yet relapsed".
+    without <- sv$without_word %||% if (identical(happened, "had the event")) "had not had the event" else paste("had not yet", happened)
+    person <- sv$person_word %||% "person"
+    people <- sv$people_word %||% "people"
+    events_word <- sv$events_word %||% "events"
+    on_words <- isTRUE(sv$on_words)
+    # A group named by a number alone ("1", "2") is said with its column's
+    # name: "Sex 1".
+    named <- function(g) if (grepl("^[0-9.]+$", g) && nzchar(sv$group_name %||% "")) paste(sv$group_name, g) else g
+    who <- function(g, first = TRUE) if (on_words) paste(if (first) "People on" else "those on", lower_first(g)) else named(g)
+    where <- function(g) if (on_words) paste("on", lower_first(g)) else paste("in", lower_first(named(g)))
+    versions <- c(R = as.character(getRversion()), survival = as.character(utils::packageVersion("survival")))
+    if (requireNamespace("ggplot2", quietly = TRUE)) versions <- c(versions, ggplot2 = as.character(utils::packageVersion("ggplot2")))
+    if (!is.null(s$sandhill)) versions <- c(versions, Sandhill = s$sandhill)
+    out <- list(can_test = TRUE, why = "", comparisons = data.frame(), groups = data.frame(), spread = NULL,
+                left_out_blocks = data.frame(), left_out = long[!long$used, c("row", "group", "reason")],
+                versions = as.list(versions), figures = list())
+    fail <- function(why) { out$can_test <- FALSE; out$why <- why; out$sentence <- why; out$checks <- check("survival", "warn", why)
+                            out$methods <- ""; out$test <- ""; out$overall <- ""; out$survival <- list(groups = data.frame()); out }
+    if (!nrow(used)) return(fail("The table has no rows with a time and an event."))
+    if (!any(used$event)) return(fail(sprintf("No row says the event happened (“%s”): check which value means it.", sv$event_value %||% "1")))
+
+    # Each group's curve, its median and its numbers still followed.
+    curves <- lapply(groups, function(g) { u <- used[used$group == g, ]; curve_of(u$time, u$event) })
+    names(curves) <- groups
+    tab <- do.call(rbind, lapply(groups, function(g) {
+      u <- used[used$group == g, ]
+      cv <- curves[[g]]
+      data.frame(group = g, n = nrow(u), events = sum(u$event), censored = sum(!u$event), median = cv$median, low = cv$low,
+                 high = cv$high, last = max(u$time), stringsAsFactors = FALSE)
+    }))
+    breaks <- pretty(c(0, max(used$time)), n = 5L)
+    breaks <- breaks[breaks <= max(used$time)]
+    risk <- do.call(rbind, lapply(groups, function(g) data.frame(group = g, at = breaks, n = at_risk(used$time[used$group == g], breaks))))
+    checks <- check("", "", "")[0L, ]
+    total_events <- sum(tab$events)
+
+    # The tests: across the groups, then each pair (Holm's), and the hazard
+    # ratio of each pair said so that it is 1 or more (Q1196).
+    strat <- if (test == "stratified") used$stratum else NULL
+    overall <- NULL; pairs <- data.frame()
+    if (k >= 2L) {
+      sm <- sums(used$time, used$event, used$group, groups, weight = if (test == "gehan") "n" else "one", stratum = strat)
+      overall <- if (test == "trend") trend_of(sm, seq_len(k)) else chi_of(sm)
+      combos <- utils::combn(k, 2L)
+      if (k == 2L || !identical(sv$three, "all")) pairs <- do.call(rbind, lapply(seq_len(ncol(combos)), function(j) {
+        a <- groups[combos[1L, j]]; b <- groups[combos[2L, j]]
+        u <- used[used$group %in% c(a, b), , drop = FALSE]
+        st <- if (test == "stratified") u$stratum else NULL
+        pt <- if (k == 2L) overall else chi_of(sums(u$time, u$event, u$group, c(a, b), weight = if (test == "gehan") "n" else "one", stratum = st))
+        h <- hazard(u, b, a, "cox")
+        if (is.finite(h[["estimate"]]) && h[["estimate"]] < 1) { tmp <- a; a <- b; b <- tmp }
+        hr <- hazard(u, b, a, method)
+        cox <- if (identical(method, "cox")) hr else hazard(u, b, a, "cox")
+        data.frame(group = b, against = a, statistic = pt[["statistic"]], p = pt[["p"]], hazard_ratio = hr[["estimate"]],
+                   low = hr[["low"]], high = hr[["high"]], cox = cox[["estimate"]], stringsAsFactors = FALSE)
+      }))
+      if (nrow(pairs)) pairs$p_adjusted <- if (nrow(pairs) > 1L) stats::p.adjust(pairs$p, "holm") else pairs$p
+    }
+
+    # Checks, warnings first (section 3).
+    if (total_events < 10L) checks <- rbind(checks, check("events", "warn", sprintf(
+      "Only %s in all: the test and the hazard ratio are rough with fewer than 10 events. Say the curves and the medians, and follow more %s.",
+      plural(total_events, "event", events_word), people)))
+    crossing <- NULL
+    if (k >= 2L) for (j in seq_len(ncol(combos <- utils::combn(k, 2L)))) {
+      a <- groups[combos[1L, j]]; b <- groups[combos[2L, j]]
+      ta <- used$time[used$group == a]; tb <- used$time[used$group == b]
+      ts <- sort(unique(c(curves[[a]]$steps$time, curves[[b]]$steps$time)))
+      # Only where each group still follows at least a tenth of its people
+      # (and 3): the tail is too unsure to call a crossing (proposal).
+      ts <- ts[at_risk(ta, ts) >= max(3, 0.1 * length(ta)) & at_risk(tb, ts) >= max(3, 0.1 * length(tb))]
+      if (!length(ts)) next
+      diff <- vapply(ts, function(t) surv_at(curves[[a]]$steps, t) - surv_at(curves[[b]]$steps, t), numeric(1))
+      if (max(diff) >= 0.05 && min(diff) <= -0.05) {
+        at <- ts[which(diff[-1L] * diff[-length(diff)] < 0)[1L] + 1L] %||% ts[1L]
+        crossing <- c(crossing, sprintf("%s and %s cross near %s%s", named(a), named(b), num(at), tu))
+      }
+    }
+    if (length(crossing)) checks <- rbind(checks, check("cross", "warn", sprintf(
+      "The curves cross (%s): one hazard ratio does not describe them, and the log-rank test can miss a difference that turns round. Say the medians; Gehan–Breslow–Wilcoxon in Change… weighs the early part more.",
+      join_and(crossing))))
+    if (k >= 2L) checks <- rbind(checks, check("events", "ok", sprintf("%s, %s: %s.", plural(total_events, sub("s$", "", events_word), events_word),
+      join_and(sprintf("%d %s", tab$events, vapply(tab$group, where, ""))),
+      if (total_events >= 10L) "enough for the test and the hazard ratio (a warning under 10 in all)" else "too few for a sure answer")))
+    else checks <- rbind(checks, check("events", "ok", sprintf("%s of %s.", plural(total_events, sub("s$", "", events_word), events_word),
+      plural(nrow(used), person, people))))
+    for (i in seq_len(nrow(tab))) if (tab$censored[i] > 0L) checks <- rbind(checks, check("ticks", "ok", sprintf(
+      "%s%s %s when last seen (the ticks): each counts until then.", plural(tab$censored[i], person, people),
+      if (k > 1L) paste0(" ", where(tab$group[i])) else "", without)))
+    if (k >= 2L && !length(crossing)) checks <- rbind(checks, check("cross", "ok",
+      if (k == 2L) "The curves do not cross, so one hazard ratio describes them." else "No two curves cross, so a hazard ratio describes each pair."))
+    for (i in seq_len(nrow(tab))) {
+      if (!is.finite(tab$median[i])) checks <- rbind(checks, check("median", "ok", sprintf(
+        "%s has no median: fewer than half %s in the %s%s followed.", if (k > 1L) tab$group[i] else "The curve", happened, num(tab$last[i]), tu)))
+      else if (!is.finite(tab$high[i])) checks <- rbind(checks, check("median", "ok", sprintf(
+        "%s median has no upper limit: the top of its curve's 95%% interval stays above half through the %s%s followed.",
+        if (k > 1L) paste0(tab$group[i], "’s") else "The", num(tab$last[i]), tu)))
+    }
+    if (test == "stratified") checks <- rbind(checks, check("strata", "ok", sprintf("Compared inside each of %s (%s).",
+      plural(length(unique(used$stratum)), "stratum", "strata"), sv$strata_name %||% "the stratum column")))
+    else checks <- rbind(checks, check("people", "ok", sprintf("Each %s is one row%s.", person, if (k > 1L) " and one group: the groups share no one" else "")))
+
+    # The tail: where the group followed longest has 5 or fewer left.
+    longest <- tab$group[which.max(tab$last)]
+    lt <- used$time[used$group == longest]
+    tail_at <- breaks[at_risk(lt, breaks) <= 5 & breaks > 0]
+    tail <- if (length(tail_at)) list(group = longest, at = tail_at[1L], n = at_risk(lt, tail_at[1L])) else NULL
+
+    # The sentence.
+    medians <- function(gs) paste(vapply(gs, function(g) {
+      r <- tab[tab$group == g, ]
+      if (is.finite(r$median)) sprintf("by %s%s %s", num(r$median), tu, where(g))
+      else sprintf("%s, fewer than half by %s%s", where(g), num(r$last), tu)
+    }, ""), collapse = ", ")
+    test_w <- c(logrank = "log-rank", gehan = "Gehan–Breslow–Wilcoxon", stratified = sprintf("log-rank stratified by %s", lower_first(sv$strata_name %||% "stratum")),
+                trend = "log-rank for trend")[[test]]
+    sentence <- if (k == 1L) {
+      r <- tab[1L, ]
+      if (is.finite(r$median)) sprintf("Half had %s by %s%s (95%% interval %s to %s; %s, %s).", sub("^had ", "", happened), num(r$median), tu,
+        num(r$low), if (is.finite(r$high)) num(r$high) else "not reached", plural(r$n, person, people), plural(r$events, sub("s$", "", events_word), events_word))
+      else sprintf("Fewer than half had %s by %s%s, the last followed (%s, %s).", sub("^had ", "", happened), num(r$last), tu,
+        plural(r$n, person, people), plural(r$events, sub("s$", "", events_word), events_word))
+    } else if (k == 2L) {
+      pr <- pairs[1L, ]
+      hr_txt <- if (is.finite(pr$hazard_ratio)) sprintf("%s %s %s times as fast as %s (hazard ratio %s, 95%% interval %s to %s; %s %s)",
+        who(pr$group), happened, sig2(pr$hazard_ratio), who(pr$against, FALSE), sig2(pr$hazard_ratio), sig2(pr$low), sig2(pr$high), test_w, pword(pr$p))
+        else sprintf("%s and %s compared by the %s test, %s", named(pr$group), named(pr$against), test_w, pword(pr$p))
+      sprintf("%s: half had %s %s.", hr_txt, sub("^had ", "", happened), medians(c(pr$group, pr$against)))
+    } else {
+      # The trend's sign: more events than expected in the later groups
+      # means survival falls along the order.
+      across <- if (test == "trend") sprintf("%s along the %d groups in their order (%s, chi-square %s, 1 df, %s)",
+        if (overall[["p"]] >= 0.05) "Survival shows no clear trend" else if (overall[["direction"]] > 0) "Survival falls" else "Survival rises",
+        k, test_w, num(overall[["statistic"]]), pword(overall[["p"]]))
+        else sprintf("%s (%s across them, chi-square %s, %d df, %s)", if (overall[["p"]] < 0.05) sprintf("The %d groups differ", k) else
+          sprintf("The %d groups cannot be told apart", k), test_w, num(overall[["statistic"]]), k - 1L, pword(overall[["p"]]))
+      differ <- if (nrow(pairs)) pairs[pairs$p_adjusted < 0.05, , drop = FALSE] else pairs
+      tail_s <- if (!nrow(pairs)) "" else if (!nrow(differ)) " No pair differs after Holm’s." else if (nrow(differ) == 1L)
+        sprintf(" Of the pairs, only %s against %s differs (hazard ratio %s, %s after Holm’s).", named(differ$group), named(differ$against), sig2(differ$hazard_ratio),
+                pword(differ$p_adjusted)) else
+        sprintf(" %d of the %d pairs differ after Holm’s: %s.", nrow(differ), nrow(pairs),
+                join_and(sprintf("%s against %s (%s)", vapply(differ$group, named, ""), vapply(differ$against, named, ""), pword(differ$p_adjusted))))
+      paste0(across, ".", tail_s)
+    }
+
+    out$test <- test_words[[test]]
+    out$sentence <- sentence
+    out$overall <- if (k >= 3L) sprintf("Among the %d groups: chi-square (%s) = %s, %s.", k, if (test == "trend") "1" else k - 1L,
+                                         num(overall[["statistic"]]), pword(overall[["p"]])) else ""
+    out$checks <- checks[order(checks$level != "warn"), , drop = FALSE]
+    out$survival <- list(groups = tab, pairs = pairs, at_risk = risk, test = test, hazard = method,
+                         statistic = if (!is.null(overall)) overall[["statistic"]] else NA_real_,
+                         df = if (!is.null(overall)) overall[["df"]] else NA_real_, p = if (!is.null(overall)) overall[["p"]] else NA_real_,
+                         tail = tail, crossing = I(crossing %||% character()),
+                         curves = lapply(curves, function(cv) cv$steps))
+    hz <- if (identical(method, "cox")) "a Cox proportional hazards model (coxph, Efron's method for ties)" else
+      "the Mantel–Haenszel method, exp((O − E) / V)"
+    out$methods <- paste0(
+      sprintf("%s were followed for %s to %s%s (%s). ", upper_first(plural(nrow(used), person, people)), num(min(used$time)), num(max(used$time)), tu,
+              plural(total_events, sub("s$", "", events_word), events_word)),
+      "Survival was estimated by the Kaplan–Meier method, with 95% intervals on the log scale and medians read from the curves",
+      if (k == 1L) "." else sprintf(", and compared %s by the %s test%s. Hazard ratios with 95%% intervals came from %s.",
+        if (k > 2L) "across the groups" else "between the groups", test_w,
+        if (k > 2L && nrow(pairs)) ", then between each pair with Holm's adjustment" else "", hz),
+      " Analysed with R's survival package (survfit, survdiff, coxph). ",
+      paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+    if (!is.null(s$output)) {
+      dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
+      utils::write.table(long[, c("row", "time", "event", "group", "used", "reason")], file.path(s$output, "values.tsv"), sep = "\t",
+                         row.names = FALSE, quote = FALSE)
+      utils::write.table(tab, file.path(s$output, "groups.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+      if (nrow(pairs)) utils::write.table(pairs, file.path(s$output, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+    }
+    if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
+      sandhill_compare$draw(figure_curves(curves, used, groups, risk, s), s$figure)
+      out$figures <- list(list(file = s$figure$relative %||% s$figure$file,
+                               label = s$figure$label %||% if (k > 1L) paste(sv$event_name %||% "Survival", "by", lower_first(sv$group_name %||% "group")) else
+                                 (sv$event_name %||% "Survival")))
+    }
+    out
+  }
+
+  # The figure: a stepped line for each group, a tick for each person last
+  # seen without the event, and the numbers still followed under the axis.
+  figure_curves <- function(curves, used, groups, risk, s) {
+    o <- s$options %||% list()
+    sv <- s$survival
+    size <- o$text_size %||% 13
+    colours <- unlist(o$colours) %||% stats::setNames(NPG[(seq_along(groups) - 1L) %% length(NPG) + 1L], groups)
+    steps <- do.call(rbind, lapply(groups, function(g) {
+      st <- curves[[g]]$steps
+      data.frame(time = c(0, st$time), surv = 100 * c(1, st$surv), group = g)
+    }))
+    ticks <- do.call(rbind, lapply(groups, function(g) {
+      st <- curves[[g]]$steps
+      at <- st$time[st$n_censor > 0]
+      if (!length(at)) return(NULL)
+      data.frame(time = at, surv = 100 * vapply(at, function(t) surv_at(st, t), numeric(1)), group = g)
+    }))
+    steps$group <- factor(steps$group, levels = groups)
+    if (!is.null(ticks)) ticks$group <- factor(ticks$group, levels = groups)
+    k <- length(groups)
+    breaks <- sort(unique(risk$at))
+    limits <- c(0, max(c(steps$time, breaks)))
+    x_scale <- ggplot2::scale_x_continuous(breaks = breaks, limits = limits, expand = ggplot2::expansion(mult = c(0.02, 0.03)))
+    theme <- ggplot2::theme_classic(base_size = size) +
+      ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
+                     plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
+                     legend.position = if (k > 1L) "top" else "none", legend.title = ggplot2::element_blank())
+    unit <- sv$time_unit %||% ""
+    xl <- paste0(sv$time_name %||% "Time", if (nzchar(unit) && !grepl(unit, sv$time_name %||% "", ignore.case = TRUE)) paste0(" (", unit, ")") else "")
+    happened <- sv$event_word %||% "had the event"
+    cap <- sprintf("Steps: Kaplan–Meier. Ticks: %s who %s when last seen. Under the axis: the %s still followed.", sv$people_word %||% "people",
+                   sv$without_word %||% if (identical(happened, "had the event")) "had not had the event" else paste("had not yet", happened),
+                   sv$people_word %||% "people")
+    wrap <- function(text) paste(strwrap(text, width = max(floor(((s$figure$width %||% 5) * 72) / (size * 0.75 * 0.55)), 30L)), collapse = "\n")
+    main <- ggplot2::ggplot() +
+      ggplot2::geom_step(data = steps, ggplot2::aes(x = time, y = surv, colour = group), linewidth = 0.7) +
+      ggplot2::scale_colour_manual(values = colours) +
+      ggplot2::scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 25), expand = ggplot2::expansion(mult = c(0, 0.02))) + x_scale
+    if (!is.null(ticks)) main <- main + ggplot2::geom_point(data = ticks, ggplot2::aes(x = time, y = surv, colour = group), shape = 3, size = 1.8,
+                                                            stroke = 0.6, show.legend = FALSE)
+    main <- main + ggplot2::labs(x = xl, y = o$axis_name %||% paste0(sv$y_name %||% "Without the event", " (%)"), title = o$title) + theme
+    # The numbers still followed: a block of their own under the axis,
+    # its columns lined up with the axis's ticks.
+    risk$row <- factor(risk$group, levels = rev(groups))
+    risk$group <- factor(risk$group, levels = groups)
+    under <- ggplot2::ggplot(risk, ggplot2::aes(x = at, y = row, label = n, colour = group)) +
+      ggplot2::geom_text(size = size * 0.7 / ggplot2::.pt, show.legend = FALSE) +
+      ggplot2::scale_colour_manual(values = colours) + x_scale +
+      ggplot2::labs(x = NULL, y = NULL, title = "Number at risk", caption = if (isFALSE(o$caption)) NULL else wrap(cap)) + theme +
+      ggplot2::theme(axis.line = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank(), axis.text.x = ggplot2::element_blank(),
+                     axis.text.y = ggplot2::element_text(size = ggplot2::rel(0.8), colour = "black"),
+                     plot.title = ggplot2::element_text(size = ggplot2::rel(0.75), hjust = 0), plot.title.position = "plot",
+                     legend.position = "none")
+    g1 <- ggplot2::ggplotGrob(main)
+    g2 <- ggplot2::ggplotGrob(under)
+    if (ncol(g1) != ncol(g2)) return(main)
+    w <- grid::unit.pmax(g1$widths, g2$widths)
+    g1$widths <- w; g2$widths <- w
+    g2$heights[unique(g2$layout$t[grepl("^panel", g2$layout$name)])] <- grid::unit(1.3 * k, "lines")
+    rbind(g1, g2, size = "first")
+  }
+
+  list(run = run, read_people = read_people, sums = sums, chi_of = chi_of, trend_of = trend_of, curve_of = curve_of, hazard = hazard)
+})
+
+# Counts (phase 4 of docs/design/stats-graphs-plan.md, Q1197–Q1199): a
+# table of how many fell in each box. Two by two: Fisher's exact test, the
+# two shares with Wilson's intervals and their difference with Newcombe's
+# (his method 10) first, the risk ratio (Katz's log interval) and the odds
+# ratio (Fisher's conditional estimate and exact interval) after (Q1198).
+# Larger: chi-square, or Fisher's exact test across the table when a box
+# expects fewer than 5, then each pair of rows by Fisher's with Holm's; the
+# test for trend (R's prop.trend.test, Cochran–Armitage) for rows in an
+# order, in Change… (Q1199). What each count is is asked (Q1197): counts of
+# cells or fields from a few samples are not tested here. Checked against
+# the known answers in tests/fixtures/stats-phase4-answers.json.
+sandhill_counts <- local({
+  `%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
+  NPG <- c("#E64B35", "#4DBBD5", "#00A087", "#3C5488", "#F39B7F", "#8491B4", "#91D1C2", "#DC0000", "#7E6148", "#B09C85")
+  num <- function(x, d = 3L) if (!is.finite(x)) "NA" else
+    sub("^-", "−", format(signif(x, d), big.mark = ",", scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
+  sig2 <- function(x) {
+    if (!is.finite(x)) return("NA")
+    v <- signif(x, 2L)
+    out <- if (abs(v) >= 10) format(round(v), big.mark = ",", trim = TRUE, scientific = FALSE) else
+      sub("\\.$", "", formatC(v, digits = 2L, format = "fg", flag = "#"))
+    sub("^-", "−", out)
+  }
+  pval <- function(p) if (!is.finite(p)) "NA" else if (p < 1e-4) "< 0.0001" else
+    if (p < 0.001) sprintf("%.4f", p) else if (p < 0.01) sprintf("%.3f", p) else sprintf("%.2f", p)
+  pword <- function(p) if (is.finite(p) && p < 1e-4) "p < 0.0001" else paste("p =", pval(p))
+  pct <- function(x) sprintf("%d%%", as.integer(round(100 * x)))
+  check <- function(kind, level, text) data.frame(kind = kind, level = level, text = text, stringsAsFactors = FALSE)
+  plural <- function(n, one, many) sprintf("%s %s", format(n, big.mark = ","), if (n == 1L) one else many)
+  lower_first <- function(x) if (nzchar(x %||% "") && !grepl("^[A-Z]{2}", x) && !grepl("^[A-Z][^a-z]", x))
+    paste0(tolower(substr(x, 1L, 1L)), substr(x, 2L, nchar(x))) else x
+  join_and <- function(x) if (length(x) <= 1L) paste(x) else paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
+
+  # Wilson's interval for one share (R's prop.test without continuity
+  # correction), and Newcombe's hybrid score interval for a difference of
+  # two (his method 10).
+  wilson <- function(x, n, level = 0.95) {
+    if (n == 0) return(c(low = NA_real_, high = NA_real_))
+    z <- stats::qnorm(1 - (1 - level) / 2)
+    p <- x / n
+    centre <- (p + z^2 / (2 * n)) / (1 + z^2 / n)
+    half <- z * sqrt(p * (1 - p) / n + z^2 / (4 * n^2)) / (1 + z^2 / n)
+    c(low = max(0, centre - half), high = min(1, centre + half))
+  }
+  newcombe <- function(x1, n1, x2, n2, level = 0.95) {
+    p1 <- x1 / n1; p2 <- x2 / n2
+    w1 <- wilson(x1, n1, level); w2 <- wilson(x2, n2, level)
+    d <- p1 - p2
+    c(difference = d, low = d - sqrt((p1 - w1[["low"]])^2 + (w2[["high"]] - p2)^2),
+      high = d + sqrt((w1[["high"]] - p1)^2 + (p2 - w2[["low"]])^2))
+  }
+  # The risk ratio with Katz's interval on the log scale; with a 0 box,
+  # 0.5 is added to each box first (as most programs do).
+  risk_ratio <- function(x1, n1, x2, n2, level = 0.95) {
+    z <- stats::qnorm(1 - (1 - level) / 2)
+    if (x1 == 0 || x2 == 0) { x1 <- x1 + 0.5; x2 <- x2 + 0.5; n1 <- n1 + 1; n2 <- n2 + 1 }
+    rr <- (x1 / n1) / (x2 / n2)
+    se <- sqrt(1 / x1 - 1 / n1 + 1 / x2 - 1 / n2)
+    c(estimate = rr, low = rr * exp(-z * se), high = rr * exp(z * se))
+  }
+  # Fisher's conditional odds ratio of a two-by-two table and its exact
+  # interval, as R's fisher.test works them out but found to 1e-12: R
+  # 4.6's own search stops early (the twins' lower limit 0.0033258, where
+  # newer R and the exact answer give 0.0033172).
+  odds_ratio <- function(m, level = 0.95) {
+    x <- m[1L, 1L]; mm <- sum(m[, 1L]); n <- sum(m[, 2L]); k <- sum(m[1L, ])
+    support <- max(0, k - n):min(k, mm)
+    logdc <- stats::dhyper(support, mm, n, k, log = TRUE)
+    dn <- function(ncp) { d <- logdc + log(ncp) * support; d <- exp(d - max(d)); d / sum(d) }
+    upper <- function(ncp) sum(dn(ncp)[support >= x])
+    lower <- function(ncp) sum(dn(ncp)[support <= x])
+    alpha <- (1 - level) / 2
+    # The root of f on (0, Inf), searched on the log scale.
+    root <- function(f) exp(stats::uniroot(function(l) f(exp(l)), c(-50, 50), tol = 1e-13)$root)
+    lo <- min(support); hi <- max(support)
+    est <- if (x == lo) 0 else if (x == hi) Inf else root(function(t) sum(support * dn(t)) - x)
+    low <- if (x == lo) 0 else root(function(t) upper(t) - alpha)
+    high <- if (x == hi) Inf else root(function(t) lower(t) - alpha)
+    c(estimate = est, low = low, high = high)
+  }
+  # Fisher's exact test across any table: exact when R can, else its
+  # simulated p from 100,000 tables with a fixed seed (the session's own
+  # random numbers untouched).
+  fisher_any <- function(m) {
+    f <- tryCatch(stats::fisher.test(m, workspace = 2e7), error = function(e) NULL)
+    if (!is.null(f)) return(list(p = f$p.value, simulated = FALSE, test = f))
+    seed <- get0(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    on.exit(if (is.null(seed)) rm(".Random.seed", envir = .GlobalEnv) else assign(".Random.seed", seed, envir = .GlobalEnv))
+    set.seed(20261209L)
+    f <- stats::fisher.test(m, simulate.p.value = TRUE, B = 1e5)
+    list(p = f$p.value, simulated = TRUE, test = f)
+  }
+
+  # The table: counts with the rows' names in the first column and the
+  # columns' names over them; or one row a person with a word in each of
+  # two columns, counted here.
+  read_counts <- function(s) {
+    t <- sandhill_compare$read_cells(s)
+    ct <- s$counts
+    if (identical(ct$layout, "people")) {
+      rc <- as.integer(ct$row_column) + 1L; cc <- as.integer(ct$column_column) + 1L
+      r <- trimws(t[[rc]]); c <- trimws(t[[cc]])
+      keep <- nzchar(r) & nzchar(c)
+      rows <- unlist(ct[["rows"]]) %||% unique(r[keep]); cols <- unlist(ct[["columns"]]) %||% unique(c[keep])
+      m <- table(factor(r[keep], levels = rows), factor(c[keep], levels = cols))
+      return(matrix(as.numeric(m), nrow = length(rows), dimnames = list(rows, cols)))
+    }
+    names_col <- trimws(t[[1L]])
+    cols <- unlist(ct[["columns"]]) %||% names(t)[-1L]
+    missing <- setdiff(cols, names(t))
+    if (length(missing)) stop(sprintf("The table has no column %s.", paste(missing, collapse = ", ")))
+    keep <- nzchar(names_col)
+    rows <- unlist(ct[["rows"]]) %||% names_col[keep]
+    m <- vapply(cols, function(cn) {
+      cells <- trimws(t[[cn]])[match(rows, names_col)]
+      v <- suppressWarnings(as.numeric(cells))
+      bad <- which(!nzchar(cells) | !is.finite(v) | v < 0 | v != round(v))
+      if (length(bad)) stop(sprintf("%s, %s: “%s” is not a count. Type a whole number of 0 or more.", rows[bad[1L]], cn, cells[bad[1L]]))
+      v
+    }, numeric(length(rows)))
+    matrix(m, nrow = length(rows), dimnames = list(rows, cols))
+  }
+
+  # A row's name said the second time: "KRAS mutant ... against wild-type"
+  # when both rows start with the same word.
+  short_names <- function(rows) {
+    first <- sub(" .*$", "", rows)
+    if (length(rows) > 1L && length(unique(first)) == 1L && all(grepl(" ", rows))) sub("^[^ ]+ ", "", rows) else rows
+  }
+
+  run <- function(s) {
+    ct <- s$counts
+    m <- read_counts(s)
+    rows <- rownames(m); cols <- colnames(m)
+    r <- nrow(m); cc <- ncol(m)
+    each <- ct$each_is %||% "person"
+    unit_one <- ct$count_word_one %||% "person"
+    unit_many <- ct[["count_word"]] %||% "people"
+    versions <- c(R = as.character(getRversion()))
+    if (requireNamespace("ggplot2", quietly = TRUE)) versions <- c(versions, ggplot2 = as.character(utils::packageVersion("ggplot2")))
+    if (!is.null(s$sandhill)) versions <- c(versions, Sandhill = s$sandhill)
+    out <- list(can_test = TRUE, why = "", comparisons = data.frame(), groups = data.frame(), spread = NULL,
+                left_out_blocks = data.frame(), left_out = data.frame(), versions = as.list(versions), figures = list(), overall = "")
+    fail <- function(why) { out$can_test <- FALSE; out$why <- why; out$sentence <- why; out$checks <- check("counts", "warn", why)
+                            out$methods <- ""; out$test <- ""; out$counts <- list(rows = data.frame()); out }
+    if (identical(each, "cells")) return(fail(paste(
+      "Counts of cells, fields or wells from a few samples are not separate: 400 cells from two cultures are two cultures.",
+      "Give each sample its own row (its count in each column), and Sandhill makes a table of each sample's share for Groups side by side, which tests the samples.")))
+    if (r < 2L || cc < 2L) return(fail("Counts need at least two rows and two columns."))
+    n <- sum(m)
+    if (any(rowSums(m) == 0)) return(fail(sprintf("%s has no counts.", join_and(rows[rowSums(m) == 0]))))
+    expected <- outer(rowSums(m), colSums(m)) / n
+    low_box <- which(expected == min(expected), arr.ind = TRUE)[1L, ]
+    small <- any(expected < 5)
+    control <- ct$control %||% rows[1L]
+    if (!control %in% rows) control <- rows[1L]
+    test <- ct[["test"]] %||% if (r == 2L && cc == 2L) "fisher" else if (small) "fisher" else "chisq"
+    if (test == "trend" && !(cc == 2L && r >= 3L)) test <- if (small) "fisher" else "chisq"
+    chi <- suppressWarnings(stats::chisq.test(m, correct = FALSE))
+    fisher <- if (test %in% c("fisher") || (r == 2L && cc == 2L)) fisher_any(m) else NULL
+
+    # Each row: its counts, total and shares with Wilson's intervals.
+    tab <- do.call(rbind, lapply(seq_len(r), function(i) {
+      do.call(rbind, lapply(seq_len(cc), function(j) {
+        w <- wilson(m[i, j], sum(m[i, ]))
+        data.frame(row = rows[i], column = cols[j], count = m[i, j], total = sum(m[i, ]), share = m[i, j] / sum(m[i, ]),
+                   low = w[["low"]], high = w[["high"]], expected = expected[i, j], stringsAsFactors = FALSE)
+      }))
+    }))
+
+    # Two by two: the shares first (Q1198), each against the control row.
+    measures <- data.frame()
+    first <- cols[1L]
+    if (r == 2L && cc == 2L) {
+      of <- setdiff(rows, control)
+      a <- m[of, 1L]; na <- sum(m[of, ]); b <- m[control, 1L]; nb <- sum(m[control, ])
+      d <- newcombe(a, na, b, nb)
+      rr <- risk_ratio(a, na, b, nb)
+      # The odds of the first column in `of` over those in the control row.
+      or <- odds_ratio(m[c(of, control), , drop = FALSE])
+      measures <- data.frame(measure = c("difference", "risk_ratio", "odds_ratio"), of = of, against = control,
+                             estimate = c(d[["difference"]], rr[["estimate"]], or[["estimate"]]), low = c(d[["low"]], rr[["low"]], or[["low"]]),
+                             high = c(d[["high"]], rr[["high"]], or[["high"]]), p = fisher$p, stringsAsFactors = FALSE)
+    }
+    # Larger: each pair of rows, Fisher's with Holm's (Q1199).
+    pairs <- data.frame()
+    if (r > 2L && !identical(ct$three, "all")) {
+      combos <- utils::combn(r, 2L)
+      pairs <- do.call(rbind, lapply(seq_len(ncol(combos)), function(j) {
+        i1 <- combos[1L, j]; i2 <- combos[2L, j]
+        sub <- m[c(i1, i2), , drop = FALSE]
+        data.frame(row = rows[i2], against = rows[i1], share = m[i2, 1L] / sum(m[i2, ]), share_against = m[i1, 1L] / sum(m[i1, ]),
+                   p = fisher_any(sub)$p, stringsAsFactors = FALSE)
+      }))
+      pairs$p_adjusted <- stats::p.adjust(pairs$p, "holm")
+    }
+    trend <- NULL
+    if (cc == 2L && r >= 3L) {
+      tr <- suppressWarnings(stats::prop.trend.test(m[, 1L], rowSums(m)))
+      trend <- c(statistic = unname(tr$statistic), p = tr$p.value)
+    }
+    overall <- switch(test,
+      fisher = c(statistic = NA_real_, df = NA_real_, p = fisher$p),
+      chisq = c(statistic = unname(chi$statistic), df = unname(chi$parameter), p = chi$p.value),
+      trend = c(statistic = trend[["statistic"]], df = 1, p = trend[["p"]]))
+
+    # Checks, warnings first.
+    checks <- check("", "", "")[0L, ]
+    word_n <- plural(n, unit_one, unit_many)
+    if (small && r * cc > 4L) checks <- rbind(checks, check("expected", "warn", sprintf(
+      "%s, %s: %s expected if %s made no difference, under 5. Chi-square is then too rough, so %s (%s; chi-square would give %s, %s df, %s).",
+      rows[low_box[1L]], lower_first(cols[low_box[2L]]), num(min(expected), 2L), lower_first(ct$rows_name %||% "the row"),
+      if (test == "fisher") "Fisher’s exact test is used across the table" else "Fisher’s exact test is the better choice (in Change…)",
+      pword(if (!is.null(fisher)) fisher$p else fisher_any(m)$p), num(chi$statistic), num(chi$parameter), pword(chi$p.value))))
+    checks <- rbind(checks, check("each", "ok", sprintf("%s, each counted once (you said).", word_n)))
+    if (r == 2L && cc == 2L) {
+      checks <- rbind(checks, check("test", "ok", "Two rows and two columns: Fisher’s exact test needs no large counts, so small ones are fine."))
+      checks <- rbind(checks, check("wilson", "ok", "The shares are said with Wilson’s intervals, which stay between 0 and 100% for small counts."))
+      or_row <- measures[measures$measure == "odds_ratio", ]
+      if (is.finite(or_row$high) && is.finite(or_row$low) && or_row$low > 0 && or_row$high / or_row$low > 20) checks <- rbind(checks, check("odds", "ok", sprintf(
+        "The odds ratio’s interval is wide (%s to %s) because the counts are small: the difference in shares says the same more plainly.",
+        sig2(or_row$low), sig2(or_row$high))))
+    } else {
+      if (!small) checks <- rbind(checks, check("expected", "ok", sprintf("Every box expects 5 or more (the fewest %s): chi-square fits.", num(min(expected), 2L))))
+      if (nrow(pairs)) checks <- rbind(checks, check("pairs", "ok", sprintf("Each pair of %s compared by Fisher’s exact test, the %d p-values adjusted with Holm’s.",
+                                                                         lower_first(ct$rows_plural %||% "rows"), nrow(pairs))))
+      if (cc == 2L && r >= 3L && test != "trend") checks <- rbind(checks, check("trend", "ok", sprintf(
+        "If the %s are in an order, a test for a trend is in Change….", lower_first(ct$rows_plural %||% "rows"))))
+    }
+
+    # The sentence (Q1198, Q1199).
+    outcome <- ct$outcome %||% lower_first(first)
+    test_w <- switch(test, fisher = "Fisher’s exact test", chisq = "chi-square", trend = "the test for trend")
+    sentence <- if (r == 2L && cc == 2L) {
+      of <- setdiff(rows, control)
+      sn <- stats::setNames(short_names(rows), rows)
+      a <- m[of, 1L]; na <- sum(m[of, ]); b <- m[control, 1L]; nb <- sum(m[control, ])
+      dd <- measures[measures$measure == "difference", ]
+      pts <- round(100 * abs(dd$estimate))
+      sprintf("%d of %d %s %s %s (%s) against %d of %d %s (%s): %s (95%% interval %s to %s; Fisher’s exact test, %s).",
+              a, na, of, unit_many, outcome, pct(a / na), b, nb, sn[[control]], pct(b / nb),
+              if (pts == 0) "no difference in percentage points" else sprintf("%d percentage points %s", pts, if (dd$estimate < 0) "fewer" else "more"),
+              round(100 * if (dd$estimate < 0) -dd$high else dd$low), round(100 * if (dd$estimate < 0) -dd$low else dd$high), pword(dd$p))
+    } else if (cc == 2L) {
+      sh <- m[, 1L] / rowSums(m)
+      ord <- isTRUE(ct$ordered)
+      mono <- all(diff(sh) <= 0) || all(diff(sh) >= 0)
+      head_s <- if (ord && mono && sh[r] != sh[1L]) sprintf("The share that %s %s with the %s, from %s at %s to %s at %s", outcome,
+        if (sh[r] < sh[1L]) "falls" else "rises", lower_first(ct$rows_name %||% "row"), pct(sh[1L]), lower_first(rows[1L]), pct(sh[r]), lower_first(rows[r]))
+        else sprintf("The share that %s goes from %s (%s) to %s (%s)", outcome, pct(min(sh)), rows[which.min(sh)], pct(max(sh)), rows[which.max(sh)])
+      across <- if (test == "trend") sprintf("the test for trend, %s", pword(overall[["p"]])) else
+        sprintf("%s across the %d, %s", test_w, r, pword(overall[["p"]]))
+      differ <- if (nrow(pairs)) pairs[pairs$p_adjusted < 0.05, , drop = FALSE] else pairs
+      tail_s <- if (!nrow(pairs)) "" else if (!nrow(differ)) " No pair differs after Holm’s." else if (nrow(differ) == 1L)
+        sprintf(" Of the pairs, only %s against %s differs (%s after Holm’s).", lower_first(differ$against), lower_first(differ$row), pword(differ$p_adjusted)) else
+        sprintf(" %d of the %d pairs differ after Holm’s: %s.", nrow(differ), nrow(pairs),
+                join_and(sprintf("%s against %s (%s)", differ$against, differ$row, pword(differ$p_adjusted))))
+      paste0(head_s, " (", across, ").", tail_s)
+    } else {
+      sprintf("%s by %s across the %d %s and %d %s (%s%s, %s).", if (overall[["p"]] < 0.05) "The shares differ" else "The shares cannot be told apart",
+              test_w, r, lower_first(ct$rows_plural %||% "rows"), cc, lower_first(ct$columns_plural %||% "columns"),
+              if (test == "chisq") sprintf("chi-square %s, %s df", num(overall[["statistic"]]), num(overall[["df"]])) else "exact",
+              "", pword(overall[["p"]]))
+    }
+    sentence <- sub(", , ", ", ", sentence)
+
+    out$test <- c(fisher = "Fisher’s exact test", chisq = "Chi-square", trend = "Test for trend (Cochran–Armitage)")[[test]]
+    out$sentence <- sentence
+    out$checks <- checks[order(checks$level != "warn"), , drop = FALSE]
+    out$counts <- list(rows = tab, measures = measures, pairs = pairs, test = test, statistic = overall[["statistic"]], df = overall[["df"]],
+                       p = overall[["p"]], chisq = unname(chi$statistic), chisq_df = unname(chi$parameter), chisq_p = chi$p.value,
+                       fisher_p = if (!is.null(fisher)) fisher$p else NA_real_, simulated = isTRUE(fisher$simulated),
+                       trend = if (!is.null(trend)) trend[["statistic"]] else NA_real_, trend_p = if (!is.null(trend)) trend[["p"]] else NA_real_,
+                       smallest_expected = min(expected), control = control, n = n)
+    out$methods <- paste0(
+      sprintf("%s were counted by %s and by %s. ", paste0(toupper(substr(word_n, 1L, 1L)), substr(word_n, 2L, nchar(word_n))),
+              lower_first(ct$rows_name %||% "row"), lower_first(ct$columns_name %||% "column")),
+      if (r == 2L && cc == 2L) paste0("The two shares were compared by Fisher's exact test (two-sided); the shares are given with Wilson's 95% intervals, ",
+        "their difference with Newcombe's hybrid score interval, the risk ratio with a 95% interval on the log scale, and the odds ratio as Fisher's conditional estimate with its exact interval.")
+      else paste0(sprintf("The %s were compared across the table by %s", lower_first(ct$rows_plural %||% "rows"),
+        switch(test, fisher = "Fisher's exact test", chisq = "Pearson's chi-square test", trend = "the chi-square test for trend in proportions (Cochran–Armitage)")),
+        if (small && test == "fisher") ", used in place of chi-square because a box expected fewer than 5" else "",
+        if (nrow(pairs)) ", then each pair by Fisher's exact test with Holm's adjustment" else "", "; shares are given with Wilson's 95% intervals."),
+      if (isTRUE(fisher$simulated)) " Fisher's p was simulated from 100,000 tables." else "",
+      " Analysed with R's stats package (fisher.test, chisq.test, prop.trend.test). ", paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
+    if (!is.null(s$output)) {
+      dir.create(s$output, recursive = TRUE, showWarnings = FALSE)
+      utils::write.table(tab, file.path(s$output, "counts.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+      if (nrow(measures)) utils::write.table(measures, file.path(s$output, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+      if (nrow(pairs)) utils::write.table(pairs, file.path(s$output, "comparisons.tsv"), sep = "\t", row.names = FALSE, quote = FALSE, na = "")
+    }
+    if (!is.null(s$figure) && requireNamespace("ggplot2", quietly = TRUE)) {
+      marks <- if (r == 2L) data.frame(a = 1L, b = 2L, label = pword(if (!is.null(fisher)) fisher$p else overall[["p"]])) else if (nrow(pairs)) {
+        dp <- pairs[pairs$p_adjusted < 0.05, , drop = FALSE]
+        if (nrow(dp)) data.frame(a = match(dp$against, rows), b = match(dp$row, rows), label = vapply(dp$p_adjusted, pword, "")) else NULL
+      } else NULL
+      sandhill_compare$draw(figure_shares(m, marks, s), s$figure)
+      out$figures <- list(list(file = s$figure$relative %||% s$figure$file,
+                               label = s$figure$label %||% paste(first, "by", lower_first(ct$rows_name %||% "row"))))
+    }
+    out
+  }
+
+  # The figure: a bar for each row, stacked by column as shares of the
+  # row, the counts written in; brackets over the pairs said to differ.
+  figure_shares <- function(m, marks, s) {
+    o <- s$options %||% list()
+    ct <- s$counts
+    size <- o$text_size %||% 13
+    rows <- rownames(m); cols <- colnames(m)
+    fills <- unlist(o$colours) %||% stats::setNames(c(NPG[2L], "#d9d9d9", NPG[c(3L, 4L, 5L, 6L)])[seq_along(cols)], cols)
+    d <- do.call(rbind, lapply(seq_along(rows), function(i) data.frame(row = rows[i], column = cols, count = m[i, ],
+                                                                       share = 100 * m[i, ] / sum(m[i, ]))))
+    d$row <- factor(d$row, levels = rows)
+    d$column <- factor(d$column, levels = rev(cols))
+    labels <- stats::setNames(short_names(rows), rows)
+    p <- ggplot2::ggplot(d, ggplot2::aes(x = row, y = share, fill = column)) +
+      ggplot2::geom_col(width = 0.6, colour = "black", linewidth = 0.3) +
+      ggplot2::geom_text(ggplot2::aes(label = ifelse(count > 0, count, "")), position = ggplot2::position_stack(vjust = 0.5),
+                         size = size * 0.7 / ggplot2::.pt) +
+      ggplot2::scale_fill_manual(values = fills, breaks = cols) +
+      ggplot2::scale_x_discrete(labels = labels) +
+      ggplot2::scale_y_continuous(limits = c(0, 100 + 9 * max(1L, NROW(marks))), breaks = seq(0, 100, 25),
+                                  expand = ggplot2::expansion(mult = c(0, 0.02)))
+    if (!is.null(marks) && nrow(marks)) for (j in seq_len(nrow(marks))) {
+      y <- 104 + 9 * (j - 1L)
+      p <- p + ggplot2::annotate("segment", x = marks$a[j], xend = marks$b[j], y = y, yend = y, linewidth = 0.3) +
+        ggplot2::annotate("segment", x = c(marks$a[j], marks$b[j]), xend = c(marks$a[j], marks$b[j]), y = y, yend = y - 2.5, linewidth = 0.3) +
+        ggplot2::annotate("text", x = (marks$a[j] + marks$b[j]) / 2, y = y + 1, label = marks$label[j], vjust = 0, size = size * 0.62 / ggplot2::.pt)
+    }
+    word <- ct[["count_word"]] %||% "people"
+    cap <- sprintf("Bars: the share of each %s’s %s. Written in: the counts.", lower_first(ct$rows_word %||% "row"), word)
+    wrap <- function(text) paste(strwrap(text, width = max(floor(((s$figure$width %||% 5) * 72) / (size * 0.75 * 0.55)), 30L)), collapse = "\n")
+    p + ggplot2::labs(x = NULL, y = o$axis_name %||% sprintf("%s (%%)", paste0(toupper(substr(word, 1L, 1L)), substr(word, 2L, nchar(word)))),
+                      title = o$title, caption = if (isFALSE(o$caption)) NULL else wrap(cap)) +
+      ggplot2::theme_classic(base_size = size) +
+      ggplot2::theme(text = ggplot2::element_text(face = "plain"), plot.title = ggplot2::element_text(face = "plain"),
+                     plot.caption = ggplot2::element_text(hjust = 0.5, size = ggplot2::rel(0.75)),
+                     legend.position = "top", legend.title = ggplot2::element_blank())
+  }
+
+  list(run = run, read_counts = read_counts, wilson = wilson, newcombe = newcombe, risk_ratio = risk_ratio, fisher_any = fisher_any,
+       odds_ratio = odds_ratio)
+})
+
 # For scripts: Compare Groups with named arguments, as Script and
 # Methods… writes them (section 5). It writes into results/redrawn/ unless
 # told otherwise, never over what Sandhill saved.
@@ -2256,6 +3031,51 @@ fit_xy <- function(table, kind = "curve", x_column = 0, names_column = NULL, hea
                       row_word = row_word, rows_word = rows_word),
             options = list(colours = colours, text_size = text_size, title = title, axis_name = axis_name, caption = caption,
                            dot_size = dot_size))
+  if (!is.null(file)) s$figure <- list(file = file, format = tolower(tools::file_ext(file)), width = width_mm / 25.4,
+                                       height = height_mm / 25.4, dpi = dpi)
+  result <- sandhill_compare$run(s)
+  if (!result$can_test) message(result$why) else message(result$sentence)
+  invisible(result)
+}
+
+# For scripts: a table of times to an event compared, with named arguments,
+# as Script and Methods… writes them (phase 4). It writes into
+# results/redrawn/ unless told otherwise, never over what Sandhill saved.
+compare_survival <- function(table, time_column = 0, event_column = 1, event_value = "1", group_column = NULL, names_column = NULL,
+                             layout = "rows", groups = NULL, test = "logrank", hazard_ratio = "cox", three_or_more = "pairs",
+                             strata_column = NULL, strata_name = NULL, time_name = NULL, time_unit = NULL, event_name = NULL,
+                             event_word = NULL, without_word = NULL, events_word = NULL, person_word = NULL, people_word = NULL,
+                             group_name = NULL, on_words = FALSE, y_name = NULL, left_out = NULL, colours = NULL, text_size = 13,
+                             title = NULL, axis_name = NULL, caption = TRUE, output = "results/redrawn", file = NULL,
+                             width_mm = 120, height_mm = 100, dpi = 600) {
+  s <- list(table = table, left_out = left_out, output = output,
+            survival = list(layout = layout, time_column = time_column, event_column = event_column, event_value = event_value,
+                            group_column = group_column, names_column = names_column, groups = groups, test = test,
+                            hazard = hazard_ratio, three = three_or_more, strata_column = strata_column, strata_name = strata_name,
+                            time_name = time_name, time_unit = time_unit, event_name = event_name, event_word = event_word,
+                            without_word = without_word, events_word = events_word, person_word = person_word, people_word = people_word,
+                            group_name = group_name, on_words = on_words, y_name = y_name),
+            options = list(colours = colours, text_size = text_size, title = title, axis_name = axis_name, caption = caption))
+  if (!is.null(file)) s$figure <- list(file = file, format = tolower(tools::file_ext(file)), width = width_mm / 25.4,
+                                       height = height_mm / 25.4, dpi = dpi)
+  result <- sandhill_compare$run(s)
+  if (!result$can_test) message(result$why) else message(result$sentence)
+  invisible(result)
+}
+
+# For scripts: a table of counts tested, with named arguments, as Script
+# and Methods… writes them (phase 4).
+test_counts <- function(table, layout = "counts", rows = NULL, columns = NULL, row_column = NULL, column_column = NULL,
+                        each_count_is = "person", compare_with = NULL, test = NULL, three_or_more = "pairs", ordered = FALSE,
+                        rows_name = NULL, rows_plural = NULL, rows_word = NULL, columns_name = NULL, columns_plural = NULL,
+                        count_word = NULL, count_word_one = NULL, outcome = NULL, colours = NULL, text_size = 13, title = NULL,
+                        axis_name = NULL, caption = TRUE, output = "results/redrawn", file = NULL, width_mm = 89, height_mm = 90, dpi = 600) {
+  s <- list(table = table, output = output,
+            counts = list(layout = layout, rows = rows, columns = columns, row_column = row_column, column_column = column_column,
+                          each_is = each_count_is, control = compare_with, test = test, three = three_or_more, ordered = ordered,
+                          rows_name = rows_name, rows_plural = rows_plural, rows_word = rows_word, columns_name = columns_name,
+                          columns_plural = columns_plural, count_word = count_word, count_word_one = count_word_one, outcome = outcome),
+            options = list(colours = colours, text_size = text_size, title = title, axis_name = axis_name, caption = caption))
   if (!is.null(file)) s$figure <- list(file = file, format = tolower(tools::file_ext(file)), width = width_mm / 25.4,
                                        height = height_mm / 25.4, dpi = dpi)
   result <- sandhill_compare$run(s)
