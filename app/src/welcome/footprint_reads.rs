@@ -128,22 +128,36 @@ impl FootprintPage {
 
 // ---- Words -------------------------------------------------------------------
 
-/// The release Sandhill pins, as the rows name it.
-const PINNED: &str = "nf-core/rnaseq 3.28.0";
-
-/// The tool images' note: "For nf-core/rnaseq 3.28.0, fetched as each tool
-/// first ran · used by KO vs WT and Time course".
-pub fn images_note(names: &[String]) -> String {
-    format!(
-        "For {PINNED}, fetched as each tool first ran · {}",
-        used_by(names)
-    )
+/// The tool images' note, naming the pipelines and versions the daemon
+/// found using them: "For nf-core/rnaseq 3.28.0 and nf-core/cutandrun
+/// 3.3.0dev, fetched as each tool first ran · used by KO vs WT and CTCF".
+pub fn images_note(releases: &[String], names: &[String]) -> String {
+    if releases.is_empty() {
+        format!("Fetched as each tool first ran · {}", used_by(names))
+    } else {
+        format!(
+            "For {}, fetched as each tool first ran · {}",
+            listed(releases),
+            used_by(names)
+        )
+    }
 }
 
-/// Nextflow's pipelines' note: "nf-core/rnaseq 3.28.0 and its two plugins
-/// · used by KO vs WT and Time course".
-pub fn pipelines_note(names: &[String]) -> String {
-    format!("{PINNED} and its two plugins · {}", used_by(names))
+/// Nextflow's pipelines' note, naming each pipeline and version it holds:
+/// "nf-core/rnaseq 3.28.0 with its plugins · used by KO vs WT".
+pub fn pipelines_note(releases: &[String], names: &[String]) -> String {
+    match releases {
+        [] => format!(
+            "Nextflow’s copies of the pipelines, with their plugins · {}",
+            used_by(names)
+        ),
+        [one] => format!("{one} with its plugins · {}", used_by(names)),
+        _ => format!(
+            "{} with their plugins · {}",
+            listed(releases),
+            used_by(names)
+        ),
+    }
 }
 
 /// "used by KO vs WT and Time course", or "used by no analysis".
@@ -582,7 +596,7 @@ pub(super) fn rows(page: &FootprintPage, host: &str, storage: &ReadsStorage) -> 
                 out.references.push(row(
                     "The full pipeline’s tool images".into(),
                     &images.folder,
-                    images_note(&names),
+                    images_note(&images.releases, &names),
                     images.bytes,
                     Some(remove_button(
                         page,
@@ -610,7 +624,7 @@ pub(super) fn rows(page: &FootprintPage, host: &str, storage: &ReadsStorage) -> 
                 out.folder.push(row(
                     "Nextflow’s pipelines".into(),
                     &pipelines.folder,
-                    pipelines_note(&names),
+                    pipelines_note(&pipelines.releases, &names),
                     pipelines.bytes,
                     Some(remove_button(
                         page,
@@ -852,13 +866,32 @@ mod tests {
         );
         assert_eq!(used_by(&[]), "used by no analysis");
         let names = ["KO vs WT".to_string(), "Time course".to_string()];
+        let rnaseq = ["nf-core/rnaseq 3.28.0".to_string()];
         assert_eq!(
-            images_note(&names),
+            images_note(&rnaseq, &names),
             "For nf-core/rnaseq 3.28.0, fetched as each tool first ran · used by KO vs WT and Time course"
         );
         assert_eq!(
-            pipelines_note(&names),
-            "nf-core/rnaseq 3.28.0 and its two plugins · used by KO vs WT and Time course"
+            pipelines_note(&rnaseq, &names),
+            "nf-core/rnaseq 3.28.0 with its plugins · used by KO vs WT and Time course"
+        );
+        // Each pipeline the daemon found, not nf-core/rnaseq for every one
+        // (seen on the CUT&RUN runs, 2026-12-09).
+        let both = [
+            "nf-core/chipseq 2.2.0dev".to_string(),
+            "nf-core/cutandrun 3.3.0dev".to_string(),
+        ];
+        assert_eq!(
+            pipelines_note(&both, &[]),
+            "nf-core/chipseq 2.2.0dev and nf-core/cutandrun 3.3.0dev with their plugins · used by no analysis"
+        );
+        assert_eq!(
+            images_note(&both[1..], &names),
+            "For nf-core/cutandrun 3.3.0dev, fetched as each tool first ran · used by KO vs WT and Time course"
+        );
+        assert_eq!(
+            images_note(&[], &[]),
+            "Fetched as each tool first ran · used by no analysis"
         );
         let item = Item::Reference(human());
         assert_eq!(

@@ -247,6 +247,7 @@ fn sandhills_files_say_which_analyses_use_the_images_and_the_pipelines() {
         files: 1,
         in_use: false,
         analyses: Vec::new(),
+        releases: Vec::new(),
     };
     let mut list = sandhill_proto::PipelineStorage {
         star_indexes: Vec::new(),
@@ -266,12 +267,23 @@ fn sandhills_files_say_which_analyses_use_the_images_and_the_pipelines() {
     };
     assert_eq!(names(&list.pipelines), ["Treated vs control"]);
     assert_eq!(names(&list.images), ["Treated vs control"]);
+    // The images row names the pipeline and version its users run.
+    let rnaseq = format!(
+        "{} {}",
+        super::nf_core::RNASEQ.pin().name,
+        super::nf_core::RNASEQ.pin().release
+    );
+    assert_eq!(
+        list.images.as_ref().unwrap().releases,
+        std::slice::from_ref(&rnaseq)
+    );
     // An analysis that never ran the full pipeline uses neither.
     let elsewhere = fixture.project.parent().unwrap().join("other");
     std::fs::create_dir_all(&elsewhere).unwrap();
     let other = super::tests::project(&elsewhere);
     super::storage::note_user(&mut list, &other, false);
     assert_eq!(names(&list.pipelines).len(), 1);
+    assert_eq!(list.images.as_ref().unwrap().releases, [rnaseq]);
 }
 
 #[test]

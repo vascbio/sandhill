@@ -29,7 +29,30 @@ fn folder_row(folder: &Path, in_use: bool) -> Option<PipelineStorageFolder> {
         files,
         in_use,
         analyses: Vec::new(),
+        releases: Vec::new(),
     })
+}
+
+/// "nf-core/cutandrun 3.3.0dev": a pinned pipeline as the rows name it.
+fn release_of(pipeline: &super::nf_core::Pipeline) -> String {
+    let pin = pipeline.pin();
+    format!("{} {}", pin.name, pin.release)
+}
+
+/// The pinned pipelines Nextflow has fetched into its folder, in
+/// Sandhill's order (each under `assets/<repository>`).
+fn fetched(nextflow_home: &Path) -> Vec<String> {
+    super::nf_core::ALL
+        .iter()
+        .filter(|pipeline| {
+            nextflow_home
+                .join("assets")
+                .join(pipeline.pin().repository())
+                .join(".git")
+                .is_dir()
+        })
+        .map(|pipeline| release_of(pipeline))
+        .collect()
 }
 
 /// Nextflow's copy of the pipelines and its plugins, in Sandhill's folder.
@@ -55,7 +78,10 @@ pub(crate) fn list(record: &Path, running: bool) -> Result<PipelineStorage> {
     Ok(PipelineStorage {
         star_indexes: index::list(record)?,
         images: folder_row(&plan::images_folder(record)?, running),
-        pipelines: folder_row(&pipelines_folder()?, running),
+        pipelines: folder_row(&pipelines_folder()?, running).map(|mut row| {
+            row.releases = fetched(Path::new(&row.folder));
+            row
+        }),
         work_folders,
         gene_files: gene_files(record)?,
     })
@@ -183,6 +209,16 @@ pub(crate) fn note_user(list: &mut PipelineStorage, project: &Path, counting: bo
         .filter(|row| images.as_deref() == Some(row.folder.as_str()))
     {
         row.analyses.push(user.clone());
+        // The images serve the pipeline this analysis runs.
+        let pipeline = work
+            .as_ref()
+            .map(|work| release_of(work.pipeline()))
+            .or_else(|| record.map(|record| format!("{} {}", record.name, record.release)));
+        if let Some(pipeline) = pipeline
+            && !row.releases.contains(&pipeline)
+        {
+            row.releases.push(pipeline);
+        }
     }
     let star = record
         .and_then(|record| record.star_index.clone())
@@ -256,4 +292,37 @@ fn remove_images(folder: &Path) -> Result<()> {
     }
     let _ = fs::remove_dir(folder);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// Nextflow's folder names each pipeline it holds with its pinned
+    /// version, in Sandhill's order, not nf-core/rnaseq for every one.
+    #[test]
+    fn the_pipelines_row_names_each_fetched_pipeline_and_version() {
+        let temporary = crate::quick::test_common::tempdir().unwrap();
+        let home = temporary.path();
+        assert!(super::fetched(home).is_empty());
+        for pipeline in [
+            &super::super::nf_core::CUTANDRUN,
+            &super::super::nf_core::CHIPSEQ,
+        ] {
+            std::fs::create_dir_all(
+                home.join("assets")
+                    .join(pipeline.pin().repository())
+                    .join(".git"),
+            )
+            .unwrap();
+        }
+        let chip = super::super::nf_core::CHIPSEQ.pin();
+        let cut = super::super::nf_core::CUTANDRUN.pin();
+        assert_eq!(
+            super::fetched(home),
+            [
+                format!("{} {}", chip.name, chip.release),
+                format!("{} {}", cut.name, cut.release),
+            ]
+        );
+        assert_eq!(super::fetched(home)[1], "nf-core/cutandrun 3.3.0dev");
+    }
 }

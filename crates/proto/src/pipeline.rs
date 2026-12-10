@@ -819,6 +819,11 @@ pub struct PipelineStorageFolder {
     /// The analyses whose full pipeline uses it ("used by …").
     #[serde(default)]
     pub analyses: Vec<ReadsReferenceAnalysis>,
+    /// The pipelines and versions it holds or serves, in Sandhill's order
+    /// ("nf-core/cutandrun 3.3.0dev"): Nextflow's folder the ones it
+    /// fetched, the images folder those of the analyses that use it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub releases: Vec<String>,
 }
 
 /// A work folder Sandhill made on another disk for an analysis.
@@ -839,7 +844,7 @@ pub struct PipelineStorage {
     pub star_indexes: Vec<PipelineStarIndexEntry>,
     /// The tools' images (Apptainer, Singularity), beside the references.
     pub images: Option<PipelineStorageFolder>,
-    /// Nextflow's copy of nf-core/rnaseq and its plugins.
+    /// Nextflow's copies of the nf-core pipelines and their plugins.
     pub pipelines: Option<PipelineStorageFolder>,
     /// Work folders on another disk (Change…); those inside an analysis
     /// are part of it.

@@ -1817,7 +1817,7 @@ and lock. Types are in `crates/proto/src/pipeline.rs`.
 | `set_pipeline_work_folder` | `folder` (null: inside each analysis) | `PipelineWorkFolders` |
 | `plan_pipeline_tools` | None | `ReadsToolsReview` for sandhill-nextflow |
 | `run_pipeline_tools` | `review` | `QuickInstalling` |
-| `pipeline_storage` | None | `PipelineStorage` |
+| `pipeline_storage` | None | `PipelineStorage`: its `images` and `pipelines` rows carry `releases`, the pipelines and versions they serve (`nf-core/cutandrun 3.3.0dev`): Nextflow's folder the pinned pipelines it fetched, the images those of the analyses using them |
 | `remove_pipeline_storage` | `item`: `{kind, folder}`, kind `star_index`, `images`, `pipelines`, `work_folder` or `gene_file` | `PipelineStorage` |
 | `use_reads_counts` | `project`, `route` (`quick` or `pipeline`) | `GuidedAnalysis` |
 | `reads_comparison` | `project` | `ReadsComparison` or null |
