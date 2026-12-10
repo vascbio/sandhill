@@ -1159,6 +1159,7 @@ fn study_word(step: PipelineStudyStep) -> &'static str {
         PipelineStudyStep::MakingReport => "making the report",
         PipelineStudyStep::GroupTracks => "one track per group",
         PipelineStudyStep::ConsensusRegions => "consensus regions and counts",
+        PipelineStudyStep::CountingFragments => "counting the fragments in the peaks",
     }
 }
 
@@ -1225,7 +1226,7 @@ pub fn top_line(state: &PipelineRunState) -> String {
             state.samples.len()
         ),
         PipelineStage::Stopped | PipelineStage::Failed => stopped_line(state),
-        PipelineStage::WaitingForBwaIndex => String::new(),
+        PipelineStage::WaitingForBwaIndex | PipelineStage::WaitingForBowtie2Index => String::new(),
     }
 }
 
@@ -1265,7 +1266,8 @@ pub fn rail_line(state: &PipelineRunState) -> Option<String> {
         PipelineStage::Stopped
         | PipelineStage::Failed
         | PipelineStage::Done
-        | PipelineStage::WaitingForBwaIndex => return None,
+        | PipelineStage::WaitingForBwaIndex
+        | PipelineStage::WaitingForBowtie2Index => return None,
     })
 }
 
@@ -1308,7 +1310,15 @@ pub fn setup_line(
         _ => None,
     };
     let text = match (line.step, line.state) {
-        (S::WaitingForBwaIndex | S::BuildingBwaIndex | S::KeepingBwaIndex, _) => return None,
+        (
+            S::WaitingForBwaIndex
+            | S::BuildingBwaIndex
+            | S::KeepingBwaIndex
+            | S::WaitingForBowtie2Index
+            | S::BuildingBowtie2Index
+            | S::KeepingBowtie2Index,
+            _,
+        ) => return None,
         (S::InstallingNextflow, T::Done) => "sandhill-nextflow: made.".to_string(),
         (S::InstallingNextflow, _) => "Making sandhill-nextflow".to_string(),
         (S::DownloadingGenome, T::Done) => {
@@ -1602,6 +1612,15 @@ pub fn failure(
     let k = state.completed_samples;
     let n = state.samples.len();
     match f.kind {
+        // Sandhill's count after nf-core/cutandrun: said on the peaks page.
+        K::CountFailed => Failed {
+            top: None,
+            message: Some(curly(&f.message)),
+            advice: (!f.advice.is_empty()).then(|| curly(&f.advice)),
+            buttons: step_log.into_iter().collect(),
+            footer,
+            resume: true,
+        },
         K::Memory => {
             if wants(PipelineAction::UseQuickCount) {
                 buttons.push(Button::UseQuickCount);

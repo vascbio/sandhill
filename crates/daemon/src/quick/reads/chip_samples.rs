@@ -543,14 +543,30 @@ pub(crate) fn suggest(
     }
     let included: Vec<&ReadsSample> = samples.iter().filter(|sample| sample.included).collect();
     let lengths = read_lengths(&included.iter().map(|s| (*s).clone()).collect::<Vec<_>>());
+    // The 30-base line is BWA's, ChIP-seq's aligner; Bowtie2 places the
+    // 25-base reads CUT&RUN and CUT&Tag often have (Juanjose, 2026-12-09).
+    let shortest = if method.is_cut() { 0 } else { SHORTEST_READ };
     for (sample, length) in &lengths {
-        if *length < SHORTEST_READ && !unticked.iter().any(|(name, _)| name == sample) {
+        if *length < shortest && !unticked.iter().any(|(name, _)| name == sample) {
             unticked.push((
                 sample.clone(),
                 format!(
                     "{sample}’s reads are {length} bases long. BWA can’t place reads shorter than about {SHORTEST_READ} bases, so none of them would be left."
                 ),
             ));
+        }
+    }
+    // nf-core/cutandrun takes paired-end reads only: a study with some
+    // single-end files leaves those out, each with nf-core's sentence; one
+    // with none paired is refused in Your reads and the review instead.
+    if method.is_cut() {
+        let single: Vec<&&ReadsSample> = included.iter().filter(|sample| !paired(sample)).collect();
+        if single.len() < included.len() {
+            for sample in single {
+                if !unticked.iter().any(|(name, _)| *name == sample.name) {
+                    unticked.push((sample.name.clone(), single_end_reason(&sample.name)));
+                }
+            }
         }
     }
     let kept_controls: std::collections::HashSet<String> = rows
@@ -585,12 +601,25 @@ pub(crate) fn suggest(
             method,
             antibody: chosen,
             target,
+            spike_in: Default::default(),
         },
         unticked,
         read_lengths: lengths,
         nothing_guessed,
         ends_differ: ends_differ(samples),
     })
+}
+
+/// Every lane of the sample has a read 2.
+pub(crate) fn paired(sample: &ReadsSample) -> bool {
+    !sample.lanes.is_empty() && sample.lanes.iter().all(|lane| lane.read2.is_some())
+}
+
+/// nf-core/cutandrun's own words for a single-end sample (plan section 4).
+pub(crate) fn single_end_reason(sample: &str) -> String {
+    format!(
+        "{sample} has a read 1 and no read 2. nf-core/cutandrun takes paired-end reads only: “This pipeline does not support single-end reads.”"
+    )
 }
 
 fn from_sheet_rows(
@@ -658,6 +687,53 @@ mod tests {
         sample.lanes[0].read1 = read1;
         sample.lanes[0].read2 = Some(read2);
         sample
+    }
+
+    #[test]
+    fn cut_and_run_keeps_25_base_reads_and_leaves_out_single_end_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = folder.path();
+        // The Henikoff lab's 2x25 K562 CUT&RUN: Bowtie2 places these reads.
+        let ctcf = pair(
+            "K562_CTCF_rep1",
+            fastq(at, "K562_CTCF_rep1_R1.fastq", 20, 25),
+            fastq(at, "K562_CTCF_rep1_R2.fastq", 20, 25),
+        );
+        let igg = pair(
+            "K562_IgG_rep1",
+            fastq(at, "K562_IgG_rep1_R1.fastq", 20, 25),
+            fastq(at, "K562_IgG_rep1_R2.fastq", 20, 25),
+        );
+        let mut single = sample("K562_CTCF_rep2");
+        single.lanes[0].read1 = fastq(at, "K562_CTCF_rep2_R1.fastq", 20, 25);
+        let both = [ctcf.clone(), igg.clone(), single];
+        for method in [ChipMethod::CutRun, ChipMethod::CutTag] {
+            let s = suggest(&both, None, method, None).unwrap();
+            assert_eq!(
+                s.unticked,
+                vec![(
+                    "K562_CTCF_rep2".to_owned(),
+                    single_end_reason("K562_CTCF_rep2")
+                )],
+                "{method:?}"
+            );
+            assert_eq!(
+                row(&s, "K562_IgG_rep1").control_kind,
+                Some(ChipControlKind::Igg)
+            );
+        }
+        // ChIP-seq keeps BWA's line: the same reads are too short.
+        let s = suggest(&both[..2], None, ChipMethod::ChipSeq, None).unwrap();
+        assert!(
+            s.unticked
+                .iter()
+                .any(|(name, why)| name == "K562_CTCF_rep1" && why.contains("BWA"))
+        );
+        // A study with nothing paired is refused elsewhere, not unticked.
+        let mut alone = sample("HeLa_K27me3_1");
+        alone.lanes[0].read1 = fastq(at, "HeLa_K27me3_1_R1.fastq", 20, 50);
+        let s = suggest(&[alone], None, ChipMethod::CutRun, None).unwrap();
+        assert!(s.unticked.is_empty());
     }
 
     #[test]

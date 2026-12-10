@@ -789,6 +789,8 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
         .tasks
         .values()
         .filter(|task| task.state == TaskState::Failed && !task.retried)
+        // Steps nf-core lets fail (Preseq's in nf-core/cutandrun) stop nothing.
+        .filter(|task| !pipeline.ignored_steps.contains(&last(&task.process)))
         .collect();
     for task in failed {
         let sample = task

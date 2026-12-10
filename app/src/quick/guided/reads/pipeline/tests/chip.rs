@@ -175,6 +175,7 @@ fn chip_plan(target: ChipTarget) -> PipelinePlan {
             method: ChipMethod::ChipSeq,
             antibody: "CTCF".into(),
             target,
+            spike_in: Default::default(),
         }),
     });
     plan

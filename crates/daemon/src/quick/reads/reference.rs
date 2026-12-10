@@ -29,6 +29,7 @@ mod catalog;
 pub(super) mod cells;
 mod custom;
 pub(in crate::quick::reads) mod pipeline;
+pub(in crate::quick::reads) mod spike;
 pub(crate) mod transfer;
 
 const EBI: &str = "https://ftp.ebi.ac.uk/pub/databases/gencode";

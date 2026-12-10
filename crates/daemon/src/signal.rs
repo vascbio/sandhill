@@ -53,6 +53,7 @@ pub fn describe(project: &Path) -> Result<SignalDescription> {
                 sample: track.sample.clone(),
                 bytes: track.bytes,
                 control: track.control,
+                scale: track.scale,
             })
         })
         .collect();

@@ -125,6 +125,11 @@ pub struct SignalTrackInfo {
     /// section 11).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<crate::ChipControlKind>,
+    /// What the track's values are multiplied by to draw it at its own
+    /// size: 2 for a CUT&RUN or CUT&Tag IgG nf-core halved (its
+    /// `igg_scale_factor`, Juanjose, 2026-12-09, Q1188); none for 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -447,6 +452,11 @@ pub struct QuickSignalTrack {
     /// group's mean (`docs/design/chip-cut-plan.md`, section 11).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<crate::ChipControlKind>,
+    /// What the track's values are multiplied by to draw it at its own
+    /// size: 2 for a CUT&RUN or CUT&Tag IgG nf-core halved (its
+    /// `igg_scale_factor`, Juanjose, 2026-12-09, Q1188); none for 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u32>,
 }
 
 /// How many of the most changed regions the step's own picture shows.
@@ -534,6 +544,7 @@ pub fn signal_tracks(analysis: &crate::GuidedAnalysis) -> (Vec<QuickSignalTrack>
                         sample: track.sample.clone(),
                         path: track.path.clone(),
                         control: track.control,
+                        scale: track.scale,
                     })
                 })
                 .collect()

@@ -603,6 +603,22 @@ impl Workbench {
         });
     }
 
+    /// The spike-in, picked (CUT&RUN and CUT&Tag, Q976).
+    pub(crate) fn chip_spike_in(&self, spike: sandhill_proto::ChipSpikeIn) {
+        self.guide.reads.update(|guide| {
+            if let Some(draft) = &mut guide.atac.draft
+                && let Some(chip) = &mut draft.chip
+                && chip.choice.spike_in != spike
+            {
+                chip.choice.spike_in = spike;
+                draft.pending = true;
+                draft.edited = true;
+                draft.from_sheet = false;
+                guide.save_error = None;
+            }
+        });
+    }
+
     /// A file made a control of this kind, or a sample again (`None`).
     pub(crate) fn chip_control_kind(&self, sample: String, kind: Option<ChipControlKind>) {
         self.guide.reads.update(|guide| {

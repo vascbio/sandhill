@@ -32,6 +32,8 @@ pub enum PipelineName {
     Atacseq,
     #[serde(rename = "nf-core/chipseq")]
     Chipseq,
+    #[serde(rename = "nf-core/cutandrun")]
+    Cutandrun,
 }
 
 impl PipelineName {
@@ -41,19 +43,29 @@ impl PipelineName {
             Self::Rnaseq => "nf-core/rnaseq",
             Self::Atacseq => "nf-core/atacseq",
             Self::Chipseq => "nf-core/chipseq",
+            Self::Cutandrun => "nf-core/cutandrun",
         }
     }
 
     /// The pipeline named this way, by nf-core's name.
     pub fn from_nf_core(name: &str) -> Option<Self> {
-        [Self::Rnaseq, Self::Atacseq, Self::Chipseq]
+        [Self::Rnaseq, Self::Atacseq, Self::Chipseq, Self::Cutandrun]
             .into_iter()
             .find(|pipeline| pipeline.nf_core() == name)
     }
 
     /// It hands over peaks, their regions and counts.
     pub const fn peaks(self) -> bool {
-        matches!(self, Self::Atacseq | Self::Chipseq)
+        matches!(self, Self::Atacseq | Self::Chipseq | Self::Cutandrun)
+    }
+
+    /// The aligner whose index it builds once and Sandhill keeps.
+    pub const fn index_tool(self) -> &'static str {
+        match self {
+            Self::Rnaseq => "STAR",
+            Self::Atacseq | Self::Chipseq => "BWA",
+            Self::Cutandrun => "Bowtie2",
+        }
     }
 }
 
@@ -286,6 +298,7 @@ pub enum PipelineStage {
     DownloadingGenome,
     WaitingForStarIndex,
     WaitingForBwaIndex,
+    WaitingForBowtie2Index,
     /// Nextflow is starting: fetching the pipeline, its plugins, its images.
     Starting,
     Running,
@@ -353,6 +366,9 @@ pub enum PipelineStudyStep {
     ComparingSamples,
     /// Making the report (MultiQC).
     MakingReport,
+    /// CUT&RUN and CUT&Tag: Sandhill counts the fragments in the merged
+    /// peaks once nf-core has ended (plan section 10, Q983).
+    CountingFragments,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -378,6 +394,9 @@ pub enum PipelineSetupStep {
     KeepingStarIndex,
     BuildingBwaIndex,
     KeepingBwaIndex,
+    WaitingForBowtie2Index,
+    BuildingBowtie2Index,
+    KeepingBowtie2Index,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -420,6 +439,9 @@ pub enum PipelineFailureKind {
     Restarted,
     /// The reference couldn't be prepared (folder, download, checksum).
     Reference,
+    /// CUT&RUN and CUT&Tag: Sandhill's count of the fragments in the
+    /// merged peaks failed after nf-core ended.
+    CountFailed,
     Other,
 }
 
@@ -449,6 +471,11 @@ pub enum PipelineAction {
     /// The server couldn't download a reference file: Download on This
     /// Mac and Send.
     DownloadAndSend,
+    /// Runs Sandhill's count of the fragments in the peaks again.
+    CountAgain,
+    /// CUT&RUN and CUT&Tag with too few spike-in reads: finds the peaks
+    /// again with each sample's own size, reusing the alignments.
+    FindPeaksBySampleSize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

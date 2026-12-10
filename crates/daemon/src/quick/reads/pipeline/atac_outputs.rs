@@ -29,16 +29,26 @@ pub(super) fn column_sample(column: &str, samples: &[SheetSample]) -> Result<Str
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or(column);
-    let id = name
-        .strip_suffix(".mLb.clN.sorted.bam")
-        .with_context(|| format!("Unknown alignment column {column} in featureCounts."))?;
+    // nf-core/atacseq's and nf-core/chipseq's filtered libraries, or the
+    // duplicate-marked ones Sandhill counts for nf-core/cutandrun.
+    let (id, cut) = match name.strip_suffix(".mLb.clN.sorted.bam") {
+        Some(id) => (id, false),
+        None => (
+            name.strip_suffix(".target.markdup.sorted.bam")
+                .with_context(|| format!("Unknown alignment column {column} in featureCounts."))?,
+            true,
+        ),
+    };
     samples
         .iter()
         .find(|sample| {
-            sample
-                .atac
-                .as_ref()
-                .is_some_and(|row| row.pipeline_sample() == id)
+            sample.atac.as_ref().is_some_and(|row| {
+                if cut {
+                    super::cutrun::nf_id(row) == id
+                } else {
+                    row.pipeline_sample() == id
+                }
+            })
         })
         .map(|sample| sample.name.clone())
         .with_context(|| format!("featureCounts listed an unknown sample {id}."))
@@ -307,6 +317,7 @@ pub(super) fn kept(
         group: group.map(str::to_owned),
         bytes: meta.len(),
         control: None,
+        scale: None,
     })
 }
 

@@ -29,6 +29,9 @@ pub(super) const WITHOUT_TRACKS: &str = "Continue Without Group Tracks";
 /// MACS3 is told the fragment length (Q1008).
 pub(super) const WITH_FRAGMENT: &str = "Continue with 200 Bases";
 pub(super) const SETUP: &str = "Set Up and Find Peaks";
+/// Sandhill's count failed after nf-core/cutandrun ended (drawn as
+/// `failures`, approved on 2026-12-09).
+pub(super) const COUNT_AGAIN: &str = "Count Again";
 pub(super) const COUNTS_NOTE: &str = "The region counts are featureCounts’ whole numbers, one column per sample in your names: the table Your samples opens.";
 pub(super) const REGIONS_NOTE: &str = "Each region is named by its place, such as chr1:10001-10500, so the names stay the same if the pipeline runs again.";
 /// ChIP-seq's done page (drawn as `done`, approved on 2026-12-08).
@@ -525,9 +528,13 @@ pub(super) fn failure(
         (K::FragmentLength, Some(sample)) => {
             format!("MACS3 couldn’t measure {sample}’s fragment length.")
         }
+        (K::NoReadsAligned, Some(sample)) if page.cut() => {
+            format!("No fragment of {sample} was left for SEACR.")
+        }
         (K::NoReadsAligned, Some(sample)) => {
             format!("No reads of {sample} were left after aligning.")
         }
+        (K::CountFailed, _) => first_sentence(&f.message),
         (K::DamagedFastq, Some(sample)) if f.actions.contains(&PipelineAction::ChooseControl) => {
             format!("{sample}’s reads end in the middle of a read.")
         }
@@ -594,6 +601,14 @@ pub(super) fn failure(
                     .into(),
             );
             out.buttons = step_log.into_iter().collect();
+        }
+        K::CountFailed => {
+            out.top = Some((
+                "nf-core/cutandrun ended. Counting the fragments in its peaks stopped.".into(),
+                None,
+            ));
+            out.buttons.extend(step_log);
+            out.resume = true;
         }
         K::Disk | K::Network | K::Restarted | K::Reference => {
             out = words::failure(f, state, &page.device, page.container);

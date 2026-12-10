@@ -1083,24 +1083,24 @@ fn kinds(
     page.child(row().child(back(Stage::Question)))
 }
 
-/// What each method changes, said under the pills (drawing `start-one`,
-/// and `method-later` for the two built later, Q1006).
+/// What each method changes, said under the pills (drawing `start-one`;
+/// CUT&RUN and CUT&Tag open since phase 3, Q1189).
 fn method_line(method: ChipMethod) -> &'static str {
     match method {
         ChipMethod::ChipSeq => {
             "ChIP-seq: the DNA is fixed, broken up and pulled down with the antibody. Its control is input DNA, and every sample needs one. nf-core/chipseq finds the peaks."
         }
         ChipMethod::CutRun => {
-            "CUT&RUN: in whole cells or nuclei, the antibody guides an enzyme that cuts the DNA on both sides of the protein. Its control is IgG. nf-core/cutandrun will find the peaks: it comes in a later version of Sandhill. For now, ChIP-seq can be analysed here."
+            "CUT&RUN: in whole cells or nuclei, the antibody guides an enzyme that cuts the DNA on both sides of the protein. Its control is IgG, and its reads are paired-end. nf-core/cutandrun finds the peaks."
         }
         ChipMethod::CutTag => {
-            "CUT&Tag: the antibody guides an enzyme that cuts the DNA and pastes the sequencing adapters in one go. Its control is IgG. nf-core/cutandrun will find the peaks: it comes in a later version of Sandhill. For now, ChIP-seq can be analysed here."
+            "CUT&Tag: the antibody guides an enzyme that cuts the DNA and pastes the sequencing adapters in one go. Its control is IgG, and its reads are paired-end. nf-core/cutandrun finds the peaks."
         }
     }
 }
 
 /// "Which method made the libraries?" (Q973): three pills and what the
-/// picked one changes; CUT&RUN and CUT&Tag come later, so Continue waits.
+/// picked one changes.
 fn method_page(page: View) -> View {
     let s = setup();
     let picked = s.method.get();

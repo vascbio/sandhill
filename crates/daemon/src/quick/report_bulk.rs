@@ -2050,6 +2050,7 @@ mod tests {
                 sample.unwrap_or(group)
             ),
             control: None,
+            scale: None,
         };
         let tracks = vec![track("Vehicle", None), track("R1881", None)];
         let signal = |plot: QuickPlot, name: &str, start: u32| {
@@ -2232,6 +2233,7 @@ mod tests {
             method: sandhill_proto::ChipMethod::ChipSeq,
             antibody: "AR".into(),
             target: sandhill_proto::ChipTarget::Factor,
+            spike_in: Default::default(),
         });
         let pipeline = reads.pipeline.as_mut().unwrap();
         pipeline.name = "nf-core/chipseq".into();

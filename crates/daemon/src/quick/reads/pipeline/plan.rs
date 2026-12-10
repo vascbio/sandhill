@@ -212,7 +212,7 @@ pub(crate) fn prepare(
     device: &Device,
     found: PipelineContainers,
 ) -> Result<PipelinePlan> {
-    let Some(pipeline) = nf_core::for_kind(analysis.kind) else {
+    let Some(pipeline) = nf_core::for_analysis(analysis) else {
         anyhow::bail!(match analysis.kind {
             GuidedKind::Immunofluorescence => "Immunofluorescence analyses use image readers.",
             _ => "The full pipeline counts bulk RNA-seq reads. Single-cell reads use simpleaf.",
@@ -346,6 +346,9 @@ pub(crate) fn prepare(
     let mut atac_review = peaks.then(|| match analysis.chip() {
         Some(chip) if pipeline.name == sandhill_proto::PipelineName::Chipseq => {
             chip::review(sources.as_ref(), &samples, read_length, chip.clone())
+        }
+        Some(chip) if pipeline.name == sandhill_proto::PipelineName::Cutandrun => {
+            super::cutrun::review(sources.as_ref(), &samples, read_length, chip.clone())
         }
         _ => atac::review(sources.as_ref(), &samples, read_length),
     });

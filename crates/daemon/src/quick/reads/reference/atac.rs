@@ -34,6 +34,43 @@ const MOUSE_EXCLUSION: Asset = Asset {
     data: include_bytes!("../../../../assets/quick/atac/mm39.excluderanges.bed"),
 };
 
+/// The CUT&RUN suspect lists nf-core/cutandrun bundles (Nordin and others
+/// 2023, CC BY 4.0; plan section 6, Q980), the chr-named hg38 copy.
+const HUMAN_SUSPECTS: Asset = Asset {
+    name: "cutrun-suspects-hg38.bed",
+    label: "Problem regions",
+    source: "https://doi.org/10.1186/s13059-023-03027-3",
+    sha: "ded7ead4bb9e8d04ab5a4fe39b5ce5fad7bfd128a649796b45a6991e26c58f80",
+    data: include_bytes!("../../../../assets/quick/cutandrun/cutrun-suspects-hg38.bed"),
+};
+const MOUSE_SUSPECTS: Asset = Asset {
+    name: "cutrun-suspects-mm39.bed",
+    label: "Problem regions",
+    source: "https://doi.org/10.1186/s13059-023-03027-3",
+    sha: "74882e035c8333b7a3d8258c060ed1969d07e64f6c0fc39dc7d502ec26d776e6",
+    data: include_bytes!("../../../../assets/quick/cutandrun/cutrun-suspects-mm39.bed"),
+};
+const CUT_NOTICE: &[u8] = include_bytes!("../../../../assets/quick/cutandrun/NOTICE");
+
+/// Which pipeline's folder of reference files: nf-core/atacseq's, nf-core/
+/// chipseq's or nf-core/cutandrun's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::quick::reads) enum Flavor {
+    Atac,
+    Chip,
+    Cut,
+}
+
+impl Flavor {
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Atac => "atacseq",
+            Self::Chip => "chipseq",
+            Self::Cut => "cutandrun",
+        }
+    }
+}
+
 struct Asset {
     name: &'static str,
     label: &'static str,
@@ -45,6 +82,9 @@ struct Asset {
 pub(in crate::quick::reads) const GTF: &str = "Filtered annotation";
 pub(in crate::quick::reads) const EXCLUSION: &str = "Problem regions";
 pub(in crate::quick::reads) const TSS: &str = "Gene starts";
+/// A CUT&RUN or CUT&Tag spike-in's genome and its Bowtie2 index.
+pub(in crate::quick::reads) const SPIKE_GENOME: &str = "Spike-in genome";
+pub(in crate::quick::reads) const SPIKE_INDEX: &str = "Spike-in index";
 
 fn assembly(sources: &pipeline::Sources) -> Option<ReadsOrganism> {
     (sources.reference.reference.origin == ReadsReferenceOrigin::Gencode)
@@ -56,6 +96,22 @@ fn bundled(sources: &pipeline::Sources) -> &'static [Asset] {
         Some(ReadsOrganism::Human) => &[HUMAN_EXCLUSION, HUMAN_TSS],
         Some(ReadsOrganism::Mouse) => &[MOUSE_EXCLUSION],
         _ => &[],
+    }
+}
+
+/// The problem regions a flavour cuts to the genome: ENCODE's or
+/// excluderanges' for ChIP-seq, the CUT&RUN suspect list for CUT&RUN and
+/// CUT&Tag.
+fn exclusion(sources: &pipeline::Sources, flavor: Flavor) -> Option<&'static Asset> {
+    match flavor {
+        Flavor::Cut => match assembly(sources) {
+            Some(ReadsOrganism::Human) => Some(&HUMAN_SUSPECTS),
+            Some(ReadsOrganism::Mouse) => Some(&MOUSE_SUSPECTS),
+            _ => None,
+        },
+        _ => bundled(sources)
+            .iter()
+            .find(|asset| asset.label == EXCLUSION),
     }
 }
 
@@ -143,16 +199,24 @@ struct Prepared {
 /// `chipseq` folder. nf-core/chipseq stops when the list names a sequence
 /// the genome hasn't (found in phase 0, `docs/design/chip-cut-plan.md`).
 pub(in crate::quick::reads) fn chip_files(sources: &pipeline::Sources) -> Vec<AtacReferenceFile> {
-    let folder = sources.release.join("chipseq");
+    cut_to_genome_files(sources, Flavor::Chip)
+}
+
+/// nf-core/cutandrun's: the annotation filtered and the CUT&RUN suspect
+/// list cut to the genome's own sequences, in the release's `cutandrun`
+/// folder.
+pub(in crate::quick::reads) fn cut_files(sources: &pipeline::Sources) -> Vec<AtacReferenceFile> {
+    cut_to_genome_files(sources, Flavor::Cut)
+}
+
+fn cut_to_genome_files(sources: &pipeline::Sources, flavor: Flavor) -> Vec<AtacReferenceFile> {
+    let folder = sources.release.join(flavor.folder());
     let mut files = vec![derived(
         GTF,
         &folder.join("genes.on_assembly.gtf.gz"),
         &sources.annotation.name,
     )];
-    if let Some(asset) = bundled(sources)
-        .iter()
-        .find(|asset| asset.label == EXCLUSION)
-    {
+    if let Some(asset) = exclusion(sources, flavor) {
         files.push(derived(
             EXCLUSION,
             &folder.join(cut_name(asset.name)),
@@ -197,34 +261,35 @@ pub(in crate::quick::reads) fn prepare(
     sources: &pipeline::Sources,
     check: &dyn Fn() -> Result<()>,
 ) -> Result<(Vec<AtacReferenceFile>, u64, Option<String>)> {
-    prepare_in(sources, check, false)
+    prepare_in(sources, check, Flavor::Atac)
 }
 
-/// nf-core/chipseq's reference files, and the genome's bases that aren't N.
+/// nf-core/chipseq's or nf-core/cutandrun's reference files, and the
+/// genome's bases that aren't N.
 pub(in crate::quick::reads) fn prepare_chip(
     sources: &pipeline::Sources,
     check: &dyn Fn() -> Result<()>,
+    flavor: Flavor,
 ) -> Result<(Vec<AtacReferenceFile>, u64)> {
-    let (files, non_n, _) = prepare_in(sources, check, true)?;
+    let (files, non_n, _) = prepare_in(sources, check, flavor)?;
     Ok((files, non_n))
 }
 
 fn prepare_in(
     sources: &pipeline::Sources,
     check: &dyn Fn() -> Result<()>,
-    chip: bool,
+    flavor: Flavor,
 ) -> Result<(Vec<AtacReferenceFile>, u64, Option<String>)> {
+    let chip = flavor != Flavor::Atac;
     let list = |sources: &pipeline::Sources| {
         if chip {
-            chip_files(sources)
+            cut_to_genome_files(sources, flavor)
         } else {
             files(sources)
         }
     };
     pipeline::with_release_lock(&sources.release, check, || {
-        let folder = sources
-            .release
-            .join(if chip { "chipseq" } else { "atacseq" });
+        let folder = sources.release.join(flavor.folder());
         if !folder.exists() {
             fs::create_dir(&folder)?;
         }
@@ -279,7 +344,7 @@ fn prepare_in(
             let gtf = folder.join("genes.on_assembly.gtf.gz");
             let mouse_tss = !chip && assembly(sources) == Some(ReadsOrganism::Mouse);
             filter_gtf(&sources.annotation_path(), &gtf, mouse_tss, &contigs, check)?;
-            if chip && let Some(asset) = bundled(sources).iter().find(|a| a.label == EXCLUSION) {
+            if chip && let Some(asset) = exclusion(sources, flavor) {
                 cut_regions(asset.data, &folder.join(cut_name(asset.name)), &contigs)?;
             }
             let prepared = Prepared {
@@ -297,7 +362,11 @@ fn prepare_in(
                 crate::files::write_atomic(&path, asset.data)?;
             }
         }
-        if !bundled(sources).is_empty() {
+        if flavor == Flavor::Cut {
+            if exclusion(sources, flavor).is_some() {
+                crate::files::write_atomic(&folder.join("NOTICE"), CUT_NOTICE)?;
+            }
+        } else if !bundled(sources).is_empty() {
             crate::files::write_atomic(&folder.join("NOTICE"), NOTICE)?;
         }
         let mut used = list(sources);

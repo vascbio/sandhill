@@ -1099,6 +1099,7 @@ mod tests {
             sample: sample.map(str::to_owned),
             bytes: 300_000_000,
             control: None,
+            scale: None,
         };
         let d = SignalDescription {
             tracks: vec![

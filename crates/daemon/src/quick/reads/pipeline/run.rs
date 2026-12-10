@@ -658,28 +658,67 @@ pub(super) fn prepare_chip_reference(
     sources: &sources::Sources,
     stop: &AtomicBool,
 ) -> Result<()> {
+    prepare_cut_to_genome(
+        project,
+        work,
+        sources,
+        stop,
+        crate::quick::reads::reference::atac::Flavor::Chip,
+    )
+}
+
+/// nf-core/cutandrun's: the filtered annotation and the CUT&RUN suspect
+/// list cut to the genome's own sequences (plan section 6).
+pub(super) fn prepare_cut_reference(
+    project: &Path,
+    work: &mut Work,
+    sources: &sources::Sources,
+    stop: &AtomicBool,
+) -> Result<()> {
+    prepare_cut_to_genome(
+        project,
+        work,
+        sources,
+        stop,
+        crate::quick::reads::reference::atac::Flavor::Cut,
+    )
+}
+
+fn prepare_cut_to_genome(
+    project: &Path,
+    work: &mut Work,
+    sources: &sources::Sources,
+    stop: &AtomicBool,
+    flavor: crate::quick::reads::reference::atac::Flavor,
+) -> Result<()> {
+    let pipeline = work.pipeline();
+    let params_of: fn(&sandhill_proto::AtacReview) -> String =
+        if flavor == crate::quick::reads::reference::atac::Flavor::Cut {
+            files::cut_params
+        } else {
+            files::chip_params
+        };
     let review = work
         .plan
         .atac
         .as_mut()
         .context("The ChIP-seq review is missing.")?;
-    let before = files::chip_params(review);
+    let before = params_of(review);
     setup(
         project,
         Setup::PreparingReference,
         PipelineStepState::Running,
     )?;
     let (used, non_n) =
-        crate::quick::reads::reference::atac::prepare_chip(sources, &|| check(stop)).map_err(
-            |error| {
+        crate::quick::reads::reference::atac::prepare_chip(sources, &|| check(stop), flavor)
+            .map_err(|error| {
                 if error.is::<Stopped>() {
                     error
                 } else {
-                    let issue = failure::reference(&nf_core::CHIPSEQ, sources, &error);
+                    let issue = failure::reference(pipeline, sources, &error);
                     error.context(Reported(issue))
                 }
-            },
-        )?;
+            })?;
     if review.macs_gsize.is_none() {
         ensure!(
             non_n > 0,
@@ -688,7 +727,29 @@ pub(super) fn prepare_chip_reference(
         review.macs_gsize = Some(non_n);
     }
     review.reference_files = used;
-    let after = files::chip_params(review);
+    // A CUT&RUN or CUT&Tag spike-in's genome, fetched once from NCBI and
+    // checked (plan section 5, Q976).
+    if flavor == crate::quick::reads::reference::atac::Flavor::Cut
+        && review
+            .chip
+            .as_ref()
+            .is_some_and(|chip| chip.spike_in == sandhill_proto::ChipSpikeIn::EColi)
+    {
+        let spike =
+            &crate::quick::reads::reference::spike::fetch(&sources.release, &|| check(stop))
+                .map_err(|error| {
+                    if error.is::<Stopped>() {
+                        error
+                    } else {
+                        let issue = failure::reference(pipeline, sources, &error);
+                        error.context(Reported(issue))
+                    }
+                })?;
+        let mut file = crate::quick::reads::reference::spike::genome_file(&sources.release);
+        file.sha256 = Some(crate::quick::guided::file_sha256(spike)?);
+        review.reference_files.push(file);
+    }
+    let after = params_of(review);
     let params = sandhill_proto::PIPELINE_PARAMS;
     if after != before {
         let file = work
@@ -1235,6 +1296,52 @@ pub(super) fn chipseq_after_failure(
             issues.push(atac::too_few_reads(&sample.name));
         }
     }
+}
+
+/// nf-core/cutandrun's: Read quality so far, and the samples with nothing
+/// left after aligning and filtering, on which SEACR stopped the run.
+// The hook's type takes the list itself: the other pipelines' add to it.
+#[allow(clippy::ptr_arg)]
+pub(super) fn cutandrun_after_failure(
+    project: &Path,
+    work: &Work,
+    issues: &mut Vec<PipelineFailure>,
+) {
+    if let Err(error) = super::cutrun_outputs::partial_quality(project, work) {
+        eprintln!("Read quality couldn't be read after the run stopped: {error:#}");
+    }
+    let empty = super::cutrun_outputs::empty_samples(project, work);
+    for issue in issues.iter_mut() {
+        let Some(sample) = issue.sample.clone().filter(|sample| empty.contains(sample)) else {
+            continue;
+        };
+        if !matches!(
+            issue.kind,
+            PipelineFailureKind::StepFailed | PipelineFailureKind::Other
+        ) {
+            continue;
+        }
+        let step = issue.step.take();
+        let tool = issue.tool.take();
+        let log = issue.step_log.take();
+        *issue = super::cutrun::no_fragments(&sample);
+        issue.step = step;
+        issue.tool = tool;
+        issue.step_log = log;
+    }
+}
+
+/// nf-core/cutandrun's: the merged peaks, Sandhill's count of the
+/// fragments in them, the tracks with the IgG's, and Read quality.
+pub(super) fn cutandrun_finish(
+    project: &Path,
+    work: &Work,
+    _found: Option<&sources::Sources>,
+    star: Option<String>,
+    _rscript: Option<&Path>,
+) -> Result<()> {
+    stage(project, PipelineStage::HandingOver, "")?;
+    super::cutrun_outputs::hand_over(project, work, star)
 }
 
 /// nf-core/chipseq's: the antibody's merged peaks and their counts, the

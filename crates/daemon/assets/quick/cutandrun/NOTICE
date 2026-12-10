@@ -1,0 +1,17 @@
+CUT&RUN and CUT&Tag reference files supplied with Sandhill
+
+cutrun-suspects-hg38.bed
+cutrun-suspects-mm39.bed
+  The CUT&RUN suspect lists for hg38 (1,049 regions) and mm39 (565 regions):
+  places where negative-control CUT&RUN libraries keep giving peaks.
+  Nordin A, Zambanini G, Pagella P, Cantù C (2023). The CUT&RUN suspect list
+  of problematic regions of the genome. Genome Biology 24, 185.
+  https://doi.org/10.1186/s13059-023-03027-3
+  Licence: Creative Commons Attribution 4.0 International
+  https://creativecommons.org/licenses/by/4.0/
+  Taken unchanged from the copies nf-core/cutandrun bundles at commit
+  4dbdddb2 (assets/blacklists/hg38-blacklist.bed and mm39-blacklist.bed;
+  nf-core/cutandrun is MIT-licensed). Sandhill uses the chr-named hg38 copy:
+  the pipeline's GRCh38 copy has its places one base off (its pull request 288).
+  hg38 SHA-256 ded7ead4bb9e8d04ab5a4fe39b5ce5fad7bfd128a649796b45a6991e26c58f80
+  mm39 SHA-256 74882e035c8333b7a3d8258c060ed1969d07e64f6c0fc39dc7d502ec26d776e6

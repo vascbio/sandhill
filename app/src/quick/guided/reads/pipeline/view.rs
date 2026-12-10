@@ -86,6 +86,12 @@ impl PipelinePage<'_> {
         sandhill_proto::PipelineName::from_nf_core(&self.release.0)
             == Some(sandhill_proto::PipelineName::Chipseq)
     }
+
+    /// CUT&RUN or CUT&Tag: nf-core/cutandrun.
+    pub(super) fn cut(&self) -> bool {
+        sandhill_proto::PipelineName::from_nf_core(&self.release.0)
+            == Some(sandhill_proto::PipelineName::Cutandrun)
+    }
 }
 
 /// What the full pipeline's buttons do.
@@ -2050,9 +2056,17 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
                     .test_id("atac-continue-without-group-tracks"),
                 );
             } else if state.can_continue && resume {
+                // Sandhill's count failed after nf-core/cutandrun ended:
+                // continuing reuses nf-core's finished steps and counts again.
+                let count_again = state
+                    .failures
+                    .iter()
+                    .any(|f| f.kind == PipelineFailureKind::CountFailed);
                 buttons.push(
                     small_button(
-                        if page.is_atac() {
+                        if count_again {
+                            atac::COUNT_AGAIN
+                        } else if page.is_atac() {
                             atac::CONTINUE
                         } else {
                             "Continue Counting"

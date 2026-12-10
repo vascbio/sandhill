@@ -97,6 +97,15 @@ are in `look.md`.
   Their credits, sources, checksums and the conversion are in
   `crates/daemon/assets/quick/atac/NOTICE`, carried with the reference
   files and in the app's licence folder.
+- CUT&RUN and CUT&Tag (Juanjose, 2026-12-08, Q980; built 2026-12-09) use
+  nf-core/cutandrun (MIT), fetched by Nextflow with the tools' images after
+  review. Sandhill ships the CUT&RUN suspect lists for hg38 and mm39
+  (Nordin and others 2023, CC BY 4.0), unchanged from the copies the pinned
+  pipeline bundles; their credit, source and checksums are in
+  `crates/daemon/assets/quick/cutandrun/NOTICE`, carried with the reference
+  files and in the app's licence folder. The *E. coli* K-12 MG1655 genome
+  for a spike-in is not shipped: it is fetched from NCBI's RefSeq only when
+  a person names the spike-in, checked against an MD5 Sandhill ships.
   The Guide after the peaks (Juanjose, 2026-12-06) installs into the
   analysis's R on request, as DESeq2 is: ChIPseeker and txdbmaker
   (Artistic-2.0), monaLisa (GPL (>= 3)), TFBSTools (GPL-2) and JASPAR2024

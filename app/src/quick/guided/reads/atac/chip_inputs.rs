@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
-use sandhill_proto::{ChipControlKind, ChipTarget, GuidedOutcome, ReadsOrganism};
+use sandhill_proto::{ChipControlKind, ChipSpikeIn, ChipTarget, GuidedOutcome, ReadsOrganism};
 
 use super::Draft;
 use super::inputs::Page;
@@ -40,6 +40,19 @@ const INPUT_WORD: &str =
     "Input DNA: what the antibody’s signal is measured against. Not compared between groups.";
 const IGG_WORD: &str =
     "IgG: an antibody that binds nothing in particular. Not compared between groups.";
+/// CUT&RUN and CUT&Tag (`docs/design/ui/chip-cut/phase3-drawings.html`,
+/// `reads-cuttag`, `reads-noigg` and `reads-single`, approved 2026-12-09).
+const CUT_EXPLANATION: &str = "Check that Sandhill found each sample’s files, its group, its antibody and its control. They are set here, before the peaks are found: nf-core/cutandrun finds each sample’s peaks against its control, and merges the peaks of one antibody.";
+const IGG_NOTE: &str = "SEACR keeps a sample’s peak only where its signal stands above its IgG’s.";
+pub(crate) const NO_IGG: &str =
+    "No control: peaks are the strongest 5% of regions, nf-core’s rule without one.";
+const NO_IGG_CARD: &str = "With IgG, SEACR keeps a peak only where the sample’s signal stands above the IgG’s. Without, it keeps each sample’s strongest 5% of regions.";
+pub(crate) const SINGLE_END: &str = "nf-core/cutandrun takes paired-end reads only: “This pipeline does not support single-end reads.” Every file here is a read 1 with no read 2.";
+const SINGLE_END_ADVICE: &str =
+    "If the read 2 files are elsewhere, put them beside these and choose the folder again.";
+const SPIKE_LINE: &str = "Pick E. coli DNA if you added it to every tube, or if your own enzyme carries enough of it. It lets a change across the whole genome show.";
+pub(crate) const PAIRED_ONLY: &str = "CUT&RUN needs paired-end reads.";
+pub(crate) const PAIRED_ONLY_TAG: &str = "CUT&Tag needs paired-end reads.";
 
 /// The ChIP-seq actions of the page.
 pub(crate) struct ChipActions {
@@ -47,6 +60,8 @@ pub(crate) struct ChipActions {
     pub confirm: Act,
     pub about: Rc<dyn Fn(String)>,
     pub target: Rc<dyn Fn(ChipTarget)>,
+    /// CUT&RUN and CUT&Tag: the spike-in each tube carries (Q976).
+    pub spike_in: Rc<dyn Fn(ChipSpikeIn)>,
     pub control_kind: Rc<dyn Fn(String, Option<ChipControlKind>)>,
     pub control: Rc<dyn Fn(String, String)>,
     /// Read the flagged `_1` and `_2` files as two samples each (Q1109).
@@ -69,8 +84,34 @@ fn included_controls(draft: &Draft) -> Vec<String> {
         .collect()
 }
 
-/// The ticked samples (not controls) that lack an antibody or a control.
+/// CUT&RUN or CUT&Tag: a control is optional and the reads are paired.
+fn cut(draft: &Draft) -> bool {
+    draft
+        .chip
+        .as_ref()
+        .is_some_and(|chip| chip.choice.method.is_cut())
+}
+
+/// CUT&RUN or CUT&Tag with no ticked file paired: nf-core/cutandrun can't
+/// run it (plan section 4).
+pub(crate) fn single_end_refused(draft: &Draft) -> bool {
+    let included: Vec<_> = draft
+        .selection
+        .samples
+        .iter()
+        .filter(|s| s.included)
+        .collect();
+    cut(draft)
+        && !included.is_empty()
+        && included
+            .iter()
+            .all(|s| s.lanes.iter().all(|lane| lane.read2.is_none()))
+}
+
+/// The ticked samples (not controls) that lack an antibody or a control;
+/// CUT&RUN and CUT&Tag need a control only when one is named.
 fn missing(draft: &Draft) -> bool {
+    let optional = cut(draft);
     let controls = included_controls(draft);
     draft
         .selection
@@ -83,9 +124,11 @@ fn missing(draft: &Draft) -> bool {
                 .iter()
                 .find(|field| field.sample == sample.name)
                 .is_none_or(|field| {
+                    let control = field.control.get_untracked();
                     !field.is_control()
                         && (field.antibody.get_untracked().trim().is_empty()
-                            || !controls.contains(&field.control.get_untracked()))
+                            || !(controls.contains(&control)
+                                || (optional && control.trim().is_empty())))
                 })
         })
 }
@@ -281,7 +324,11 @@ fn controls_card_lines(draft: &Draft) -> Vec<String> {
     let samples: Vec<_> = rows.iter().filter(|r| !r.is_control()).collect();
     let controls: Vec<String> = included_controls(draft);
     if controls.is_empty() {
-        return vec!["No controls yet.".into()];
+        return vec![if cut(draft) {
+            "No IgG among these files.".into()
+        } else {
+            "No controls yet.".into()
+        }];
     }
     if controls.len() == 1
         && samples
@@ -403,11 +450,27 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
             ),
         );
     }
-    if missing(draft) && controls == 0 {
+    if single_end_refused(draft) {
+        checks = checks
+            .child(mark_line(GuidedOutcome::Fail, SINGLE_END, true).test_id("chip-single-end"))
+            .child(muted(SINGLE_END_ADVICE));
+    }
+    if missing(draft) && controls == 0 && !cut(draft) {
         checks = checks.child(mark_line(GuidedOutcome::Warning, NEEDS_CONTROL, true));
     }
     for text in left_out(draft) {
         checks = checks.child(muted(text));
+    }
+    if cut(draft) && controls == 0 && samples > 0 {
+        checks = checks.child(muted(NO_IGG).test_id("chip-no-igg"));
+    }
+    let named_groups = groups(draft);
+    if samples > 0
+        && let [(only, _)] = named_groups.iter().collect::<Vec<_>>().as_slice()
+    {
+        checks = checks.child(muted(format!(
+            "One group, {only}: Read quality and the Signal judge each sample. Find changed regions needs a second group."
+        )));
     }
     let size: u64 = selection
         .samples
@@ -427,7 +490,11 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
     let mut body = column()
         .test_id("chip-reads")
         .child(title("Your reads"))
-        .child(prose(EXPLANATION))
+        .child(prose(if cut(draft) {
+            CUT_EXPLANATION
+        } else {
+            EXPLANATION
+        }))
         .child(muted(words::LINKED))
         .child(checks)
         .child(bold(summary))
@@ -495,10 +562,16 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
     let target_line = if antibody.is_empty() {
         "Type each sample’s antibody first.".to_owned()
     } else {
-        let what = match chip.choice.target {
-            ChipTarget::Factor => "sharp peaks, and the Motifs step applies.",
-            ChipTarget::SharpMark => "sharp peaks, and no Motifs step.",
-            ChipTarget::BroadMark => "wide peaks, and no Motifs step.",
+        let what = match (chip.choice.method.is_cut(), chip.choice.target) {
+            (false, ChipTarget::Factor) => "sharp peaks, and the Motifs step applies.",
+            (false, ChipTarget::SharpMark) => "sharp peaks, and no Motifs step.",
+            (false, ChipTarget::BroadMark) => "wide peaks, and no Motifs step.",
+            (true, ChipTarget::Factor) => {
+                "the Motifs step applies, and Read quality expects short fragments."
+            }
+            (true, _) => {
+                "no Motifs step. SEACR finds sharp and wide peaks alike; this sets what Read quality expects."
+            }
         };
         if chip.target_guessed {
             format!("Guessed from “{antibody}”: {what}")
@@ -525,12 +598,30 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
                 .test_id(&format!("chip-target-{}", target.label()))
             }),
         ))
-        .child(line(target_line, palette.muted).test_id("chip-target-line"))
-        .child(table(page, a, c, editable));
+        .child(line(target_line, palette.muted).test_id("chip-target-line"));
+    if chip.choice.method.is_cut() {
+        body = body
+            .child(
+                row()
+                    .child(t("Spike-in"))
+                    .children(ChipSpikeIn::ALL.into_iter().map(|spike| {
+                        let choose = c.spike_in.clone();
+                        widgets::enabled(
+                            pill(spike.label(), chip.choice.spike_in == spike, move || {
+                                choose(spike)
+                            }),
+                            editable,
+                        )
+                        .test_id(&format!("chip-spike-{}", spike.label()))
+                    })),
+            )
+            .child(line(SPIKE_LINE, palette.muted));
+    }
+    body = body.child(table(page, a, c, editable));
     if page.fixed {
         body = body.child(muted("The samples are fixed after finding peaks starts."));
     }
-    let groups = groups(draft);
+    let groups = named_groups;
     let mut group_card = card("Groups");
     for (group, replicates) in &groups {
         let numbers = listed(&replicates.iter().map(u32::to_string).collect::<Vec<_>>());
@@ -558,7 +649,14 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
     for text in controls_card_lines(draft) {
         controls_card = controls_card.child(line(text, palette.muted));
     }
-    controls_card = controls_card.child(line(CONTROL_NOTE, palette.muted));
+    controls_card = controls_card.child(line(
+        match (cut(draft), controls) {
+            (false, _) => CONTROL_NOTE,
+            (true, 0) => NO_IGG_CARD,
+            (true, _) => IGG_NOTE,
+        },
+        palette.muted,
+    ));
     if draft.pending {
         controls_card = controls_card.child(
             small_button(
@@ -576,12 +674,25 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
         .gap(px(look::GAP_8))
         .child(group_card)
         .child(controls_card);
+    if chip.choice.method.is_cut() {
+        cards = cards.child(card("Spike-in").child(line(
+            match chip.choice.spike_in {
+                ChipSpikeIn::None => "None named: each sample is scaled by its own size, and nothing about E. coli is fetched.",
+                ChipSpikeIn::EColi => "Each sample’s reads from E. coli DNA are counted, and the tracks and comparisons are scaled by them. Read quality warns if any sample has fewer than 1,000.",
+            },
+            palette.muted,
+        )));
+    }
     let sheet_card = card("Sample sheet");
     cards = cards.child(match &sheet {
         Some(sheet) => sheet_card
             .child(t((*sheet).to_owned()))
             .child(line(
-                "Sandhill’s sample sheet with antibody and control columns, or nf-core/chipseq’s: each file’s sample, group, replicate, antibody and control are used as written.",
+                if chip.choice.method.is_cut() {
+                    "Sandhill’s sample sheet with antibody and control columns, or nf-core/cutandrun’s: each file’s sample, group, replicate, antibody and control are used as written."
+                } else {
+                    "Sandhill’s sample sheet with antibody and control columns, or nf-core/chipseq’s: each file’s sample, group, replicate, antibody and control are used as written."
+                },
                 palette.muted,
             ))
             .child(
@@ -611,8 +722,19 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
 
 pub(crate) fn footer(page: &Page, next: &Act) -> View {
     let p = gp();
-    let ready = !page.draft.pending && !page.guide.saving;
-    let (mark, message) = if page.draft.pending && missing(page.draft) {
+    let refused = single_end_refused(page.draft);
+    let ready = !page.draft.pending && !page.guide.saving && !refused;
+    let tag = page
+        .draft
+        .chip
+        .as_ref()
+        .is_some_and(|chip| chip.choice.method == sandhill_proto::ChipMethod::CutTag);
+    let (mark, message) = if refused {
+        (
+            ("warning", p.warn),
+            if tag { PAIRED_ONLY_TAG } else { PAIRED_ONLY },
+        )
+    } else if page.draft.pending && missing(page.draft) {
         (("warning", p.warn), GIVE_CONTROLS)
     } else if page.draft.pending {
         (("warning", p.warn), CONFIRM_FIRST)
@@ -842,9 +964,13 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                         })),
                 );
                 let current = fields.control.get_untracked();
-                let warn = used && !controls.contains(&current);
+                let optional = cut(draft);
+                let none = optional && current.trim().is_empty();
+                let warn = used && !controls.contains(&current) && !none;
                 let label = if controls.contains(&current) {
                     current
+                } else if none {
+                    "None".to_owned()
                 } else {
                     "Choose…".to_owned()
                 };
@@ -856,7 +982,7 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                     warn,
                     editable && used && !options.is_empty(),
                     move || {
-                        let items = options
+                        let mut items: Vec<MenuItem> = options
                             .iter()
                             .map(|control| {
                                 let (choose, name, control) =
@@ -865,6 +991,14 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
                                     .on_select(move || choose(name.clone(), control.clone()))
                             })
                             .collect();
+                        if optional {
+                            // CUT&RUN and CUT&Tag run without IgG (plan section 7).
+                            let (choose, name) = (choose.clone(), name.clone());
+                            items.push(
+                                MenuItem::new("None")
+                                    .on_select(move || choose(name.clone(), String::new())),
+                            );
+                        }
                         drop(popup_menu(items));
                     },
                 );

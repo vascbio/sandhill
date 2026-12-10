@@ -2449,6 +2449,7 @@ mod tests {
                         sample: None,
                         path: path.into(),
                         control: None,
+                        scale: None,
                     }],
                     ..Default::default()
                 })),

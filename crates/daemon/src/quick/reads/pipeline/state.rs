@@ -175,6 +175,9 @@ fn sample_view_ending(
         .tasks
         .values()
         .filter(|task| task.tag.as_deref().is_some_and(&matches))
+        // A step nf-core lets fail doesn't fail the sample (Preseq's in
+        // nf-core/cutandrun, found in phase 0).
+        .filter(|task| !pipeline.ignored_steps.contains(&last(&task.process)))
         .collect();
     let mut view = SampleView {
         stage: Stage::Waiting,
@@ -241,6 +244,10 @@ fn study_state(
     step: Study,
     running: bool,
 ) -> PipelineStepState {
+    // Sandhill's own count after nf-core (CUT&RUN and CUT&Tag) has no task.
+    if step == Study::CountingFragments {
+        return progress.counting.unwrap_or(PipelineStepState::Waiting);
+    }
     let tasks: Vec<&Task> = progress
         .tasks
         .values()

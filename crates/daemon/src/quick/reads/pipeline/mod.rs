@@ -13,6 +13,9 @@ mod chip;
 mod chip_outputs;
 pub(crate) mod chip_quality;
 pub(crate) mod containers;
+mod cutrun;
+mod cutrun_outputs;
+mod cutrun_quality;
 mod events;
 mod failure;
 pub(crate) mod files;
@@ -79,6 +82,8 @@ pub(crate) struct Pin {
     pub salmon_version: String,
     #[serde(default)]
     pub bwa_version: String,
+    #[serde(default)]
+    pub bowtie2_version: String,
     pub images: Vec<PinnedImage>,
 }
 
@@ -109,6 +114,13 @@ pub(crate) static CHIP_PIN: LazyLock<Pin> = LazyLock::new(|| {
         "../../../../assets/quick/nf-core-chipseq.json"
     ))
     .expect("the shipped nf-core/chipseq pin")
+});
+
+pub(crate) static CUT_PIN: LazyLock<Pin> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../assets/quick/nf-core-cutandrun.json"
+    ))
+    .expect("the shipped nf-core/cutandrun pin")
 });
 
 impl PinnedImage {

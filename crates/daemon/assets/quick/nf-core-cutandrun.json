@@ -1,0 +1,321 @@
+{
+  "name": "nf-core/cutandrun",
+  "release": "3.3.0dev",
+  "commit": "4dbdddb27145752199a0932b6b17d8bb9daeef28",
+  "nextflow_minimum": "25.10.4",
+  "plugins": [
+    "nf-schema@2.7.3"
+  ],
+  "star_version": "",
+  "salmon_version": "",
+  "bwa_version": "",
+  "bowtie2_version": "2.4.4",
+  "images": [
+    {
+      "steps": [
+        "BOWTIE2_TARGET_ALIGN",
+        "BOWTIE2_SPIKEIN_ALIGN"
+      ],
+      "tools": [
+        "bowtie2=2.4.4",
+        "samtools=1.16.1",
+        "pigz=2.6"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/mulled-v2-ac74a7f02cebcfcc07d8e8d1d750af9c83b4d45a:a0ffedb52808e102887f6ce600d092675bf3528a-0",
+      "apptainer": "docker://quay.io/biocontainers/mulled-v2-ac74a7f02cebcfcc07d8e8d1d750af9c83b4d45a:a0ffedb52808e102887f6ce600d092675bf3528a-0",
+      "bytes": 101077023
+    },
+    {
+      "steps": [
+        "BOWTIE2_BUILD_TARGET",
+        "BOWTIE2_BUILD_SPIKEIN"
+      ],
+      "tools": [
+        "bowtie2=2.4.4"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/bowtie2:2.4.4--py39hbb4e92a_0",
+      "apptainer": "docker://quay.io/biocontainers/bowtie2:2.4.4--py39hbb4e92a_0",
+      "bytes": 101011456
+    },
+    {
+      "steps": [
+        "TRIMGALORE"
+      ],
+      "tools": [
+        "trim-galore=2.7.0"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/e6/e69913e47c9c4eee5dd394c216ea309bec06689ff21a0f5696858f88d547a47d/data",
+      "bytes": 78442496
+    },
+    {
+      "steps": [
+        "MULTIQC"
+      ],
+      "tools": [
+        "multiqc=1.35"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/c8/c8e346f4f6080eadf1253505e6ff09ef004454fc18e8d672006fd7b222cc412e/data",
+      "bytes": 463060992
+    },
+    {
+      "steps": [
+        "GUNZIP_FASTA",
+        "GUNZIP_GTF",
+        "GUNZIP_SPIKEIN_FASTA"
+      ],
+      "tools": [
+        "gzip=1.13"
+      ],
+      "singularity": "https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/52/52ccce28d2ab928ab862e25aae26314d69c8e38bd41ca9431c67ef05221348aa/data",
+      "apptainer": "docker://community.wave.seqera.io/library/coreutils_grep_gzip_lbzip2_pruned:838ba80435a629f8",
+      "bytes": 57905152
+    },
+    {
+      "steps": [
+        "CAT_FASTQ",
+        "AWK",
+        "AWK_SCRIPT",
+        "CUT",
+        "SORT"
+      ],
+      "tools": [
+        "mawk=1.3.4",
+        "coreutils=8.30"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/ubuntu:20.04",
+      "apptainer": "docker://quay.io/nf-core/ubuntu:20.04",
+      "bytes": 27750400
+    },
+    {
+      "steps": [
+        "SAMTOOLS_FAIDX",
+        "SAMTOOLS_SORT",
+        "SAMTOOLS_INDEX",
+        "SAMTOOLS_STATS",
+        "SAMTOOLS_FLAGSTAT",
+        "SAMTOOLS_IDXSTATS"
+      ],
+      "tools": [
+        "samtools=1.17"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/samtools:1.17--h00cdaf9_0",
+      "apptainer": "docker://quay.io/biocontainers/samtools:1.17--h00cdaf9_0",
+      "bytes": 22634496
+    },
+    {
+      "steps": [
+        "SAMTOOLS_VIEW"
+      ],
+      "tools": [
+        "samtools=1.15.1"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/samtools:1.15.1--h1170115_0",
+      "apptainer": "docker://quay.io/biocontainers/samtools:1.15.1--h1170115_0",
+      "bytes": 22114304
+    },
+    {
+      "steps": [
+        "TARGET_CHROMSIZES",
+        "SPIKEIN_CHROMSIZES"
+      ],
+      "tools": [
+        "samtools=1.16.1"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/samtools:1.16.1--h6899075_1",
+      "apptainer": "docker://quay.io/biocontainers/samtools:1.16.1--h6899075_1",
+      "bytes": 22667264
+    },
+    {
+      "steps": [
+        "SAMTOOLS_CUSTOMVIEW"
+      ],
+      "tools": [
+        "samtools=1.19.2"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/samtools:1.19.2--h50ea8bc_0",
+      "apptainer": "docker://quay.io/biocontainers/samtools:1.19.2--h50ea8bc_0",
+      "bytes": 25288704
+    },
+    {
+      "steps": [
+        "ANNOTATION_BEDTOOLS_SORT",
+        "BLACKLIST_BEDTOOLS_SORT",
+        "BEDTOOLS_SORT",
+        "BLACKLIST_BEDTOOLS_INTERSECT",
+        "BEDTOOLS_INTERSECT",
+        "BLACKLIST_BEDTOOLS_COMPLEMENT"
+      ],
+      "tools": [
+        "bedtools=2.30.0"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/bedtools:2.30.0--hc088bd4_0",
+      "apptainer": "docker://quay.io/biocontainers/bedtools:2.30.0--hc088bd4_0",
+      "bytes": 31862784
+    },
+    {
+      "steps": [
+        "BEDTOOLS_GENOMECOV",
+        "BEDTOOLS_MERGE",
+        "BEDTOOLS_BAMTOBED"
+      ],
+      "tools": [
+        "bedtools=2.31.0"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/bedtools:2.31.0--hf5e1c6e_2",
+      "apptainer": "docker://quay.io/biocontainers/bedtools:2.31.0--hf5e1c6e_2",
+      "bytes": 13324288
+    },
+    {
+      "steps": [
+        "PEAK_FRIP",
+        "PRIMARY_PEAK_COUNTS",
+        "CONSENSUS_PEAK_COUNTS"
+      ],
+      "tools": [
+        "bedtools=2.31.1"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/bedtools:2.31.1--hf5e1c6e_0",
+      "apptainer": "docker://quay.io/biocontainers/bedtools:2.31.1--hf5e1c6e_0",
+      "bytes": 13443072
+    },
+    {
+      "steps": [
+        "DEEPTOOLS_BAMCOVERAGE",
+        "DEEPTOOLS_COMPUTEMATRIX_GENE",
+        "DEEPTOOLS_PLOTHEATMAP_GENE",
+        "DEEPTOOLS_COMPUTEMATRIX_PEAKS",
+        "DEEPTOOLS_PLOTHEATMAP_PEAKS",
+        "DEEPTOOLS_COMPUTEMATRIX_GENE_ALL",
+        "DEEPTOOLS_PLOTHEATMAP_GENE_ALL",
+        "DEEPTOOLS_MULTIBAMSUMMARY",
+        "DEEPTOOLS_PLOTCORRELATION",
+        "DEEPTOOLS_PLOTPCA",
+        "DEEPTOOLS_PLOTFINGERPRINT"
+      ],
+      "tools": [
+        "deeptools=3.5.1"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/deeptools:3.5.1--py_0",
+      "apptainer": "docker://quay.io/biocontainers/deeptools:3.5.1--py_0",
+      "bytes": 139059200
+    },
+    {
+      "steps": [
+        "PICARD_MARKDUPLICATES"
+      ],
+      "tools": [
+        "picard=3.1.0"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/picard:3.1.0--hdfd78af_0",
+      "apptainer": "docker://quay.io/biocontainers/picard:3.1.0--hdfd78af_0",
+      "bytes": 566091776
+    },
+    {
+      "steps": [
+        "PRESEQ_LCEXTRAP"
+      ],
+      "tools": [
+        "preseq=3.1.2"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/preseq:3.1.2--h445547b_2",
+      "apptainer": "docker://quay.io/biocontainers/preseq:3.1.2--h445547b_2",
+      "bytes": 57569280
+    },
+    {
+      "steps": [
+        "SEACR_CALLPEAK_IGG",
+        "SEACR_CALLPEAK_NOIGG"
+      ],
+      "tools": [
+        "seacr=1.3",
+        "r-base=4.0.2",
+        "bedtools=2.30.0"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/mulled-v2-03bfeb32fe80910c231f630d4262b83677c8c0f4:f4bb19b68e66de27e4c64306f951d5ff11919931-0",
+      "apptainer": "docker://quay.io/biocontainers/mulled-v2-03bfeb32fe80910c231f630d4262b83677c8c0f4:f4bb19b68e66de27e4c64306f951d5ff11919931-0",
+      "bytes": 291958815
+    },
+    {
+      "steps": [
+        "UCSC_BEDCLIP"
+      ],
+      "tools": [
+        "ucsc-bedclip=377"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/ucsc-bedclip:377--h0b8a92a_2",
+      "apptainer": "docker://quay.io/biocontainers/ucsc-bedclip:377--h0b8a92a_2",
+      "bytes": 24039424
+    },
+    {
+      "steps": [
+        "UCSC_BEDGRAPHTOBIGWIG"
+      ],
+      "tools": [
+        "ucsc-bedgraphtobigwig=445"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/ucsc-bedgraphtobigwig:445--h954228d_0",
+      "apptainer": "docker://quay.io/biocontainers/ucsc-bedgraphtobigwig:445--h954228d_0",
+      "bytes": 19169280
+    },
+    {
+      "steps": [
+        "TABIX_BGZIPTABIX"
+      ],
+      "tools": [
+        "tabix=1.11"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/tabix:1.11--hdfd78af_0",
+      "apptainer": "docker://quay.io/biocontainers/tabix:1.11--hdfd78af_0",
+      "bytes": 32559104
+    },
+    {
+      "steps": [
+        "GTF2BED"
+      ],
+      "tools": [
+        "perl=5.26.2"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/perl:5.26.2",
+      "apptainer": "docker://quay.io/biocontainers/perl:5.26.2",
+      "bytes": 30883840
+    },
+    {
+      "steps": [
+        "FRAG_LEN_HIST",
+        "CALCULATE_PEAK_REPROD",
+        "PLOT_CONSENSUS_PEAKS"
+      ],
+      "tools": [
+        "python=3.9.12",
+        "pandas=1.4.2",
+        "numpy=1.22.3",
+        "seaborn=0.11.2",
+        "upsetplot=0.6.0"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/mulled-v2-f42a44964bca5225c7860882e231a7b5488b5485:47ef981087c59f79fdbcab4d9d7316e9ac2e688d-0",
+      "apptainer": "docker://quay.io/biocontainers/mulled-v2-f42a44964bca5225c7860882e231a7b5488b5485:47ef981087c59f79fdbcab4d9d7316e9ac2e688d-0",
+      "bytes": 214466591
+    },
+    {
+      "steps": [
+        "IGV_SESSION"
+      ],
+      "tools": [
+        "python=3.8.3"
+      ],
+      "singularity": "docker://quay.io/biocontainers/python:3.8.3",
+      "apptainer": "docker://quay.io/biocontainers/python:3.8.3",
+      "bytes": 100000000
+    },
+    {
+      "steps": [
+        "SANDHILL_FEATURECOUNTS"
+      ],
+      "tools": [
+        "subread=2.1.1"
+      ],
+      "singularity": "https://depot.galaxyproject.org/singularity/subread:2.1.1--h577a1d6_0",
+      "bytes": 30392320
+    }
+  ]
+}

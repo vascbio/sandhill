@@ -17,7 +17,7 @@ use sandhill_proto::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::nf_core::{ATACSEQ, Pipeline, RNASEQ};
+use super::nf_core::{ATACSEQ, CUTANDRUN, Pipeline, RNASEQ};
 use crate::quick::reads::reference::{self, pipeline as sources};
 use crate::quick::record;
 
@@ -27,6 +27,10 @@ pub(crate) const BUILD_BYTES: u64 = 32_000_000_000;
 pub(crate) const BUILD_SECONDS: u64 = 3600;
 pub(crate) const BWA_BUILD_BYTES: u64 = 6_000_000_000;
 pub(crate) const BWA_BUILD_SECONDS: u64 = 5400;
+/// Bowtie2's human index: about 4 GB, 1 to 3 hours to build (plan section
+/// 6, estimates until a run measures them).
+pub(crate) const BOWTIE2_BUILD_BYTES: u64 = 4_000_000_000;
+pub(crate) const BOWTIE2_BUILD_SECONDS: u64 = 7200;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Receipt {
@@ -35,6 +39,8 @@ pub(crate) struct Receipt {
     pub star_version: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub bwa_version: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub bowtie2_version: String,
     pub pipeline: String,
     pub commit: String,
     pub genome: ReadsReferenceFile,
@@ -146,6 +152,7 @@ pub(super) fn kept(
     let saved = receipt(pipeline, &at)?;
     (saved.star_version == pipeline.pin().star_version
         && saved.bwa_version == pipeline.pin().bwa_version
+        && saved.bowtie2_version == pipeline.pin().bowtie2_version
         && (!pipeline.index.same_commit_only || saved.commit == pipeline.pin().commit)
         && same_file(&saved.genome, genome)
         && same_file(&saved.annotation, annotation)
@@ -246,10 +253,7 @@ fn listing(root: &Path) -> Result<BTreeMap<PathBuf, u64>> {
 
 /// The copy nf-core saved into the results.
 pub(super) fn saved_copy(pipeline: &Pipeline, project: &Path) -> PathBuf {
-    project
-        .join(PIPELINE_RESULTS)
-        .join("genome/index")
-        .join(pipeline.index.dir)
+    project.join(PIPELINE_RESULTS).join(pipeline.index.saved)
 }
 
 pub(super) fn published(pipeline: &Pipeline, project: &Path, built: &Path) -> bool {
@@ -324,6 +328,7 @@ pub(super) fn keep(
                 reference: reference.clone(),
                 star_version: pipeline.pin().star_version.clone(),
                 bwa_version: pipeline.pin().bwa_version.clone(),
+                bowtie2_version: pipeline.pin().bowtie2_version.clone(),
                 pipeline: pipeline.pin().label(),
                 commit: pipeline.pin().commit.clone(),
                 genome: genome.clone(),
@@ -391,16 +396,20 @@ pub(crate) fn list(record_path: &Path) -> Result<Vec<PipelineStarIndexEntry>> {
                 let Some((pipeline, saved)) = kept_receipt(&path) else {
                     continue;
                 };
-                let bwa = pipeline.index.tool == "BWA";
+                let tool = pipeline.index.tool;
                 entries.push(PipelineStarIndexEntry {
                     in_use: usage_lease(&path, false).is_err(),
                     bytes: reference::bytes(&path.join("index")).unwrap_or(saved.bytes),
                     folder: path.to_string_lossy().into_owned(),
-                    tool: if bwa { "BWA".into() } else { String::new() },
-                    star_version: if bwa {
-                        saved.bwa_version
+                    tool: if tool == "STAR" {
+                        String::new()
                     } else {
-                        saved.star_version
+                        tool.into()
+                    },
+                    star_version: match tool {
+                        "BWA" => saved.bwa_version,
+                        "Bowtie2" => saved.bowtie2_version,
+                        _ => saved.star_version,
                     },
                     pipeline: saved.pipeline,
                     built_on: saved.built_on,
@@ -415,11 +424,13 @@ pub(crate) fn list(record_path: &Path) -> Result<Vec<PipelineStarIndexEntry>> {
 }
 
 /// A kept index's receipt and the record of a pipeline that keeps it:
-/// STAR's, or the BWA index ATAC-seq and ChIP-seq share.
+/// STAR's, the BWA index ATAC-seq and ChIP-seq share, or CUT&RUN's and
+/// CUT&Tag's Bowtie2 index.
 fn kept_receipt(folder: &Path) -> Option<(&'static Pipeline, Receipt)> {
     receipt(&RNASEQ, folder)
         .map(|saved| (&RNASEQ, saved))
         .or_else(|| receipt(&ATACSEQ, folder).map(|saved| (&ATACSEQ, saved)))
+        .or_else(|| receipt(&CUTANDRUN, folder).map(|saved| (&CUTANDRUN, saved)))
 }
 
 /// Removes an idle kept index; the release's checked downloads go too

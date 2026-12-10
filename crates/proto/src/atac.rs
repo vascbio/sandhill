@@ -129,6 +129,8 @@ pub const ATAC_MULTIQC: &str = "results/pipeline/multiqc/narrow_peak/multiqc_rep
 /// nf-core/chipseq's MultiQC page for sharp peaks; wide peaks' is under
 /// `broad_peak`.
 pub const CHIP_MULTIQC: &str = "results/pipeline/multiqc/narrow_peak/multiqc_report.html";
+/// nf-core/cutandrun's MultiQC page.
+pub const CUT_MULTIQC: &str = "results/pipeline/04_reporting/multiqc/multiqc_report.html";
 pub const ATAC_ATAQV: &str =
     "results/pipeline/bwa/merged_library/ataqv/narrow_peak/html/index.html";
 
@@ -191,10 +193,16 @@ impl ChipMethod {
         }
     }
 
-    /// Whether this Sandhill can analyse it (Juanjose, 2026-12-08, Q1006:
-    /// CUT&RUN and CUT&Tag show on the method page as coming later).
+    /// Whether this Sandhill can analyse it: every method since phase 3
+    /// (Juanjose, 2026-12-09, Q1189; CUT&RUN and CUT&Tag showed as coming
+    /// later before, Q1006).
     pub const fn built(self) -> bool {
-        matches!(self, Self::ChipSeq)
+        true
+    }
+
+    /// CUT&RUN or CUT&Tag: nf-core/cutandrun, IgG, paired-end reads only.
+    pub const fn is_cut(self) -> bool {
+        matches!(self, Self::CutRun | Self::CutTag)
     }
 
     /// A control's kind for this method: input DNA for ChIP-seq, IgG for
@@ -269,6 +277,35 @@ pub struct ChipChoice {
     #[serde(default)]
     pub antibody: String,
     pub target: ChipTarget,
+    /// CUT&RUN and CUT&Tag: the spike-in each tube carries, none by
+    /// default (Q976).
+    #[serde(default, skip_serializing_if = "ChipSpikeIn::is_none")]
+    pub spike_in: ChipSpikeIn,
+}
+
+/// A CUT&RUN or CUT&Tag study's spike-in (plan section 5, Q976): each
+/// sample's own size by default; *E. coli* DNA only when chosen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChipSpikeIn {
+    #[default]
+    None,
+    EColi,
+}
+
+impl ChipSpikeIn {
+    pub const ALL: [Self; 2] = [Self::None, Self::EColi];
+
+    pub const fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::EColi => "E. coli DNA",
+        }
+    }
 }
 
 /// Your reads' guesses for ChIP-seq: each file's sample or control, its
@@ -406,6 +443,11 @@ pub struct AtacKeptFile {
     /// group's mean (plan section 11).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<ChipControlKind>,
+    /// What the track's values are multiplied by to draw it at its own
+    /// size: 2 for a CUT&RUN or CUT&Tag IgG nf-core halved (its
+    /// `igg_scale_factor`, Juanjose, 2026-12-09, Q1188); none for 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -508,6 +550,18 @@ pub struct AtacQualitySample {
     /// The fingerprint: the share of bins against the share of reads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fingerprint: Vec<(f64, f64)>,
+    /// CUT&RUN and CUT&Tag (plan section 9): the share of fragments
+    /// Picard marked as duplicates, the share under 120 bases, and, with a
+    /// spike-in, the read pairs aligned to its genome and their share of
+    /// all the library's pairs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duplicates: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under_120: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spike_in_reads: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spike_in_share: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -255,6 +255,7 @@ fn state(stages: &[PipelineSampleStage], stage: PipelineStage) -> PipelineRunSta
         group: None,
         bytes: 1_600_000_000,
         control: None,
+        scale: None,
     };
     state.atac = Some(AtacProgress {
         bwa_index: Some("/scratch/sandhill-references/human-50/bwa".into()),

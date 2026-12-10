@@ -1055,6 +1055,7 @@ fn continue_is_offered_after_a_stop_at_every_stage() {
         S::DownloadingGenome,
         S::WaitingForStarIndex,
         S::WaitingForBwaIndex,
+        S::WaitingForBowtie2Index,
         S::Starting,
         S::Running,
         S::HandingOver,
@@ -1070,6 +1071,7 @@ fn continue_is_offered_after_a_stop_at_every_stage() {
             | S::DownloadingGenome
             | S::WaitingForStarIndex
             | S::WaitingForBwaIndex
+            | S::WaitingForBowtie2Index
             | S::Starting
             | S::Running
             | S::HandingOver

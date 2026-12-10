@@ -49,6 +49,7 @@ fn stage_name(stage: PipelineStage) -> &'static str {
         PipelineStage::DownloadingGenome => "downloading_genome",
         PipelineStage::WaitingForStarIndex => "waiting_for_star_index",
         PipelineStage::WaitingForBwaIndex => "waiting_for_bwa_index",
+        PipelineStage::WaitingForBowtie2Index => "waiting_for_bowtie2_index",
         PipelineStage::Starting => "starting",
         PipelineStage::Running => "running",
         PipelineStage::HandingOver => "handing_over",
@@ -65,6 +66,7 @@ fn parse_stage(name: &str) -> Option<PipelineStage> {
         "downloading_genome" => PipelineStage::DownloadingGenome,
         "waiting_for_star_index" => PipelineStage::WaitingForStarIndex,
         "waiting_for_bwa_index" => PipelineStage::WaitingForBwaIndex,
+        "waiting_for_bowtie2_index" => PipelineStage::WaitingForBowtie2Index,
         "starting" => PipelineStage::Starting,
         "running" => PipelineStage::Running,
         "handing_over" => PipelineStage::HandingOver,
@@ -88,6 +90,9 @@ pub(crate) fn setup_name(step: PipelineSetupStep) -> &'static str {
         PipelineSetupStep::KeepingStarIndex => "keeping_star_index",
         PipelineSetupStep::BuildingBwaIndex => "building_bwa_index",
         PipelineSetupStep::KeepingBwaIndex => "keeping_bwa_index",
+        PipelineSetupStep::WaitingForBowtie2Index => "waiting_for_bowtie2_index",
+        PipelineSetupStep::BuildingBowtie2Index => "building_bowtie2_index",
+        PipelineSetupStep::KeepingBowtie2Index => "keeping_bowtie2_index",
     }
 }
 
@@ -104,6 +109,9 @@ fn parse_setup(name: &str) -> Option<PipelineSetupStep> {
         "keeping_star_index" => PipelineSetupStep::KeepingStarIndex,
         "building_bwa_index" => PipelineSetupStep::BuildingBwaIndex,
         "keeping_bwa_index" => PipelineSetupStep::KeepingBwaIndex,
+        "waiting_for_bowtie2_index" => PipelineSetupStep::WaitingForBowtie2Index,
+        "building_bowtie2_index" => PipelineSetupStep::BuildingBowtie2Index,
+        "keeping_bowtie2_index" => PipelineSetupStep::KeepingBowtie2Index,
         _ => return None,
     })
 }
@@ -420,6 +428,8 @@ pub(crate) struct Progress {
     /// Nextflow reports anything for it in this attempt, so it keeps its
     /// last known states instead of turning all grey for half a minute.
     pub before: BTreeMap<String, Task>,
+    /// Sandhill's count of the fragments in the peaks (CUT&RUN, CUT&Tag).
+    pub counting: Option<PipelineStepState>,
 }
 
 impl Progress {
@@ -638,6 +648,14 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
             "star_kept" => state.star_kept = Some(first.to_owned()),
             "star_builder" => state.star_builder = Some(first.to_owned()),
             "handed_over" => state.handed_over = Some(first.to_owned()),
+            "counting" => {
+                state.counting = match first {
+                    "running" => Some(PipelineStepState::Running),
+                    "done" => Some(PipelineStepState::Done),
+                    "failed" => Some(PipelineStepState::Failed),
+                    _ => None,
+                };
+            }
             "nextflow_exit" => state.exit = second.parse().ok(),
             "work_bytes" => state.work_bytes = second.parse().ok(),
             "work_deleted" => {

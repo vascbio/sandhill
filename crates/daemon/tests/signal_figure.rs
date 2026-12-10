@@ -461,24 +461,28 @@ fn signal_figure_agrees_with_the_tab() {
             sample: Some("Vehicle_1".into()),
             path: track.clone(),
             control: None,
+            scale: None,
         },
         QuickSignalTrack {
             group: "Vehicle".into(),
             sample: Some("Vehicle_2".into()),
             path: track.clone(),
             control: None,
+            scale: None,
         },
         QuickSignalTrack {
             group: "R1881".into(),
             sample: None,
             path: track.clone(),
             control: None,
+            scale: None,
         },
         QuickSignalTrack {
             group: "R1881".into(),
             sample: Some("R1881_1".into()),
             path: track.clone(),
             control: None,
+            scale: None,
         },
     ];
     let study = Study {
@@ -619,6 +623,7 @@ fn signal_figure_trial() {
                     sample: (!parts[1].is_empty()).then(|| parts[1].into()),
                     path: parts[2].into(),
                     control: None,
+                    scale: None,
                 }
             })
             .collect();
@@ -775,18 +780,21 @@ fn signal_figures_keep_chipseqs_control_out_of_the_mean_and_grey() {
             sample: Some("Vehicle_AR_1".into()),
             path: track.clone(),
             control: None,
+            scale: None,
         },
         QuickSignalTrack {
             group: "R1881".into(),
             sample: Some("R1881_AR_1".into()),
             path: track.clone(),
             control: None,
+            scale: None,
         },
         QuickSignalTrack {
             group: "R1881".into(),
             sample: Some("R1881_input_1".into()),
             path: control.to_string_lossy().into_owned(),
             control: Some(sandhill_proto::ChipControlKind::InputDna),
+            scale: None,
         },
     ];
     let study = Study {

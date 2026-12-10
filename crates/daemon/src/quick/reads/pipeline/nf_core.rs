@@ -19,7 +19,10 @@ use sandhill_proto::{
 };
 
 use super::state::Step;
-use super::{ATAC_PIN, CHIP_PIN, PIN, Pin, SheetSample, Work, atac, chip, files, index, outputs};
+use super::{
+    ATAC_PIN, CHIP_PIN, CUT_PIN, PIN, Pin, SheetSample, Work, atac, chip, cutrun, files, index,
+    outputs,
+};
 use crate::quick::reads::reference::pipeline as sources;
 
 /// What a pipeline hands to the Guide when it ends.
@@ -35,9 +38,12 @@ pub(crate) enum HandOver {
 pub(crate) struct Index {
     /// Its name in the words: "STAR", "BWA".
     pub tool: &'static str,
-    /// nf-core's folder under `genome/index/` and the start of its
-    /// parameter: `star` and `star_index`.
+    /// nf-core's folder under `genome/index/`: `star`.
     pub dir: &'static str,
+    /// The parameter that names a kept index: `star_index`, `bowtie2`.
+    pub param: &'static str,
+    /// Where nf-core saves the built index under the results.
+    pub saved: &'static str,
     /// Its version in the pin.
     pub version: fn(&Pin) -> &str,
     /// The receipt beside a kept index.
@@ -131,6 +137,8 @@ pub(crate) struct Pipeline {
     pub sample_ends: &'static [&'static str],
     /// The steps every control finishes: controls find no peaks.
     pub control_ends: &'static [&'static str],
+    /// Steps nf-core lets fail without stopping the run: they fail no sample.
+    pub ignored_steps: &'static [&'static str],
     /// The rows for the whole study, with or without group tracks.
     pub study_steps: fn(bool) -> &'static [Study],
     /// The sample a step's tag belongs to.
@@ -230,11 +238,23 @@ impl Pipeline {
 }
 
 /// Every pinned pipeline.
-pub(crate) static ALL: [&Pipeline; 3] = [&RNASEQ, &ATACSEQ, &CHIPSEQ];
+pub(crate) static ALL: [&Pipeline; 4] = [&RNASEQ, &ATACSEQ, &CHIPSEQ, &CUTANDRUN];
 
-/// The pipeline a Guide runs.
+/// The pipeline a Guide runs: for the ChIP-seq, CUT&RUN or CUT&Tag Guide,
+/// nf-core/chipseq until another method is chosen.
 pub(crate) fn for_kind(kind: GuidedKind) -> Option<&'static Pipeline> {
     ALL.into_iter().find(|pipeline| pipeline.kind == kind)
+}
+
+/// The pipeline an analysis runs: CUT&RUN and CUT&Tag run nf-core/cutandrun
+/// (`docs/design/chip-cut-plan.md`, section 4).
+pub(crate) fn for_analysis(analysis: &sandhill_proto::GuidedAnalysis) -> Option<&'static Pipeline> {
+    if analysis.kind == GuidedKind::ChipCut
+        && analysis.chip().is_some_and(|chip| chip.method.is_cut())
+    {
+        return Some(&CUTANDRUN);
+    }
+    for_kind(analysis.kind)
 }
 
 /// The pipeline a review was made for, by the release it names. A review
@@ -261,6 +281,10 @@ pub(crate) fn for_process(process: &str) -> &'static Pipeline {
 /// The pipeline whose jobs have this title.
 pub(crate) fn for_title(title: &str) -> Option<&'static Pipeline> {
     ALL.into_iter().find(|pipeline| pipeline.title == title)
+}
+
+fn bowtie2_version(pin: &Pin) -> &str {
+    &pin.bowtie2_version
 }
 
 fn star_version(pin: &Pin) -> &str {
@@ -304,6 +328,16 @@ fn chipseq_study(_group_tracks_skipped: bool) -> &'static [Study] {
     ]
 }
 
+/// nf-core/cutandrun's study rows, and Sandhill's count after it ends.
+fn cutandrun_study(_group_tracks_skipped: bool) -> &'static [Study] {
+    &[
+        Study::ConsensusRegions,
+        Study::ComparingSamples,
+        Study::MakingReport,
+        Study::CountingFragments,
+    ]
+}
+
 fn rnaseq_sample<'a>(tag: &str, _: &'a [SheetSample], names: &'a [String]) -> Option<&'a str> {
     super::sample_of(tag, names)
 }
@@ -336,6 +370,12 @@ fn rnaseq_settings(inputs: &files::Inputs) -> Result<String> {
 fn chipseq_settings(inputs: &files::Inputs) -> Result<String> {
     Ok(files::chip_params(
         inputs.atac.context("The ChIP-seq review is missing.")?,
+    ))
+}
+
+fn cutandrun_settings(inputs: &files::Inputs) -> Result<String> {
+    Ok(files::cut_params(
+        inputs.atac.context("The CUT&RUN review is missing.")?,
     ))
 }
 
@@ -373,6 +413,7 @@ pub(crate) static RNASEQ: Pipeline = Pipeline {
         "RSEQC_READDISTRIBUTION",
     ],
     control_ends: &[],
+    ignored_steps: &[],
     study_steps: rnaseq_study,
     sample_for_tag: rnaseq_sample,
     numbers_replicates: false,
@@ -383,6 +424,8 @@ pub(crate) static RNASEQ: Pipeline = Pipeline {
     index: Index {
         tool: "STAR",
         dir: "star",
+        param: "star_index",
+        saved: "genome/index/star",
         version: star_version,
         receipt: sources::STAR_RECEIPT,
         step: "STAR_GENOMEGENERATE",
@@ -447,6 +490,7 @@ pub(crate) static ATACSEQ: Pipeline = Pipeline {
         "MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT",
     ],
     control_ends: &[],
+    ignored_steps: &[],
     study_steps: atacseq_study,
     sample_for_tag: atacseq_sample,
     numbers_replicates: true,
@@ -457,6 +501,8 @@ pub(crate) static ATACSEQ: Pipeline = Pipeline {
     index: Index {
         tool: "BWA",
         dir: "bwa",
+        param: "bwa_index",
+        saved: "genome/index/bwa",
         version: bwa_version,
         receipt: sources::BWA_RECEIPT,
         step: "BWA_INDEX",
@@ -528,6 +574,7 @@ pub(crate) static CHIPSEQ: Pipeline = Pipeline {
         "PHANTOMPEAKQUALTOOLS",
         "UCSC_BEDGRAPHTOBIGWIG",
     ],
+    ignored_steps: &[],
     study_steps: chipseq_study,
     sample_for_tag: atacseq_sample,
     numbers_replicates: true,
@@ -538,6 +585,8 @@ pub(crate) static CHIPSEQ: Pipeline = Pipeline {
     index: Index {
         tool: "BWA",
         dir: "bwa",
+        param: "bwa_index",
+        saved: "genome/index/bwa",
         version: bwa_version,
         receipt: sources::BWA_RECEIPT,
         step: "BWA_INDEX",
@@ -575,6 +624,94 @@ pub(crate) static CHIPSEQ: Pipeline = Pipeline {
     alignments_folder: "bwa",
 };
 
+/// nf-core/cutandrun 3.3.0dev: Bowtie2, each sample's SEACR peaks against
+/// its IgG (or its strongest 5% without one), the antibody's peaks merged
+/// across every sample and counted by Sandhill (`docs/design/chip-cut-plan.md`,
+/// sections 4 to 10).
+pub(crate) static CUTANDRUN: Pipeline = Pipeline {
+    metro: None,
+    name: PipelineName::Cutandrun,
+    kind: GuidedKind::ChipCut,
+    pin: &CUT_PIN,
+    process_prefix: "NFCORE_CUTANDRUN:",
+    hand_over: HandOver::Peaks,
+    title: "Find the CUT&RUN and CUT&Tag peaks",
+    continue_label: "Continue Finding Peaks",
+    script_settings: "nf-core's defaults",
+    review_settings: "nf-core's default settings",
+    needs_linux: "Find the peaks runs on Intel or AMD Linux servers. Choose a connected server that holds the reads.",
+    load_failure: Some("Nextflow couldn't load the pinned CUT&RUN pipeline or its plugin."),
+    sheet: cutrun::sheet,
+    sheet_problems: cutrun::sheet_problems,
+    settings: cutandrun_settings,
+    title_in_shell: true,
+    strict_syntax: true,
+    takes_gencode: false,
+    classify: cutrun::classify,
+    sample_ends: &[
+        "AWK_NAME_PEAK_BED",
+        "DEEPTOOLS_PLOTFINGERPRINT",
+        "UCSC_BEDGRAPHTOBIGWIG",
+    ],
+    control_ends: &["DEEPTOOLS_PLOTFINGERPRINT", "UCSC_BEDGRAPHTOBIGWIG"],
+    ignored_steps: cutrun::IGNORED_STEPS,
+    study_steps: cutandrun_study,
+    sample_for_tag: cutrun::sample_for_tag,
+    numbers_replicates: true,
+    group_tracks: false,
+    checks_reads: true,
+    prepare_reference: Some(super::run::prepare_cut_reference),
+    shows_ready_tools: true,
+    index: Index {
+        tool: "Bowtie2",
+        dir: "bowtie2",
+        param: "bowtie2",
+        saved: "00_genome/index/bowtie2",
+        version: bowtie2_version,
+        receipt: sources::BOWTIE2_RECEIPT,
+        step: "BOWTIE2_BUILD_TARGET",
+        build_bytes: index::BOWTIE2_BUILD_BYTES,
+        build_seconds: index::BOWTIE2_BUILD_SECONDS,
+        files: &[
+            ".1.bt2",
+            ".2.bt2",
+            ".3.bt2",
+            ".4.bt2",
+            ".rev.1.bt2",
+            ".rev.2.bt2",
+        ],
+        same_commit_only: false,
+        shared: true,
+        names_builder: true,
+        save_reference_always: true,
+        keep_while_running: true,
+        waiting_stage: PipelineStage::WaitingForBowtie2Index,
+        waiting: Setup::WaitingForBowtie2Index,
+        building: Setup::BuildingBowtie2Index,
+        keeping: Setup::KeepingBowtie2Index,
+        disk_label: "Reference and Bowtie2 index",
+    },
+    server: Server {
+        minimum_cores: 8,
+        minimum_memory_bytes: 32_000_000_000,
+        typical_free_bytes: 100_000_000_000,
+        firm_minimum: false,
+        // First estimates until phase 3's runs measure them: the tracks,
+        // bedGraphs and alignments, and IGV's copy of the genome (about
+        // 3 GB, made in every run).
+        results_room: (4, 5_000_000_000),
+        work_room: (8, 2_000_000_000),
+        filtered_annotation: true,
+        estimate: cutrun::estimate,
+    },
+    counts: sandhill_proto::ATAC_COUNTS,
+    multiqc: sandhill_proto::CUT_MULTIQC,
+    finish: super::run::cutandrun_finish,
+    after_failure: Some(super::run::cutandrun_after_failure),
+    alignments: super::cutrun_outputs::alignments,
+    alignments_folder: "02_alignment",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,7 +719,10 @@ mod tests {
     #[test]
     fn every_record_is_found_by_its_kind_title_steps_and_release() {
         for pipeline in ALL {
-            assert_eq!(for_kind(pipeline.kind), Some(pipeline));
+            // CUT&RUN and CUT&Tag share ChIP-seq's Guide: the method picks.
+            if pipeline.name != PipelineName::Cutandrun {
+                assert_eq!(for_kind(pipeline.kind), Some(pipeline));
+            }
             assert_eq!(for_title(pipeline.title), Some(pipeline));
             assert_eq!(
                 for_process(&format!(
@@ -593,6 +733,9 @@ mod tests {
             );
         }
         assert_eq!(for_kind(GuidedKind::SingleCell), None);
+        assert_eq!(for_kind(GuidedKind::ChipCut), Some(&CHIPSEQ));
+        // CUT&RUN's Bowtie2 index is named for Bowtie2's version alone.
+        assert_eq!(CUTANDRUN.index_name(), "bowtie2-2.4.4");
         assert_eq!(for_title("Count the reads"), None);
         assert_eq!(for_process("STAR_ALIGN"), &RNASEQ);
         // ATAC-seq and ChIP-seq share BWA's index; RNA-seq keeps STAR's.

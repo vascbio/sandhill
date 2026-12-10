@@ -530,6 +530,7 @@ fn chip_page_with(id: &str, pending: bool, short: bool, ends: bool) -> View {
         method: ChipMethod::ChipSeq,
         antibody: "CTCF".into(),
         target: ChipTarget::Factor,
+        spike_in: Default::default(),
     };
     let mut draft = Draft::new(
         ReadsSelection {
@@ -600,6 +601,7 @@ fn chip_page_with(id: &str, pending: bool, short: bool, ends: bool) -> View {
         confirm: nothing.clone(),
         about: Rc::new(|_| {}),
         target: Rc::new(|_| {}),
+        spike_in: Rc::new(|_| {}),
         control_kind: Rc::new(|_, _| {}),
         control: Rc::new(|_, _| {}),
         two_samples: nothing.clone(),

@@ -5014,6 +5014,8 @@ sandhill_quick <- local({
     sample <- vapply(tracks, text, character(1), "sample")
     path <- vapply(tracks, text, character(1), "path")
     control <- vapply(tracks, text, character(1), "control")
+    scale <- vapply(tracks, function(t) { value <- signal_value(t[["scale"]]); if (is.null(value)) 1 else as.numeric(value) }, numeric(1))
+    scales <- stats::setNames(as.list(scale), path)
     left <- as.character(unlist(sig$left_out))
     levels <- as.character(unlist(s$group_levels))
     groups <- c(levels[levels %in% group], setdiff(unique(group), levels))
@@ -5041,12 +5043,12 @@ sandhill_quick <- local({
         word <- if (identical(control[controls[1L]], "igg")) "IgG" else "input"
         rows[[length(rows) + 1L]] <- list(name = paste(g, word), group = g, paths = path[controls],
                                           colour = signal_control_grey, group_row = TRUE, faint = FALSE,
-                                          control = TRUE)
+                                          control = TRUE, scales = scales)
         if (every) {
           for (i in controls) {
             rows[[length(rows) + 1L]] <- list(name = sample[i], group = g, paths = path[i],
                                               colour = signal_control_grey, group_row = FALSE, faint = FALSE,
-                                              control = TRUE)
+                                              control = TRUE, scales = scales)
           }
         }
       }
@@ -5102,7 +5104,8 @@ sandhill_quick <- local({
           read[[path]] <- tryCatch(signal_file_means(path, chromosome, edges),
                                    error = function(e) rep(NA_real_, length(edges$from)))
         }
-        read[[path]]
+        # A CUT&RUN or CUT&Tag IgG nf-core halved, drawn at its own size (Q1188).
+        read[[path]] * (if (is.null(row$scales[[path]])) 1 else row$scales[[path]])
       }, numeric(length(edges$from)))
       m <- matrix(m, nrow = length(edges$from))
       v <- rowMeans(m, na.rm = TRUE)

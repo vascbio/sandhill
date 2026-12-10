@@ -60,7 +60,7 @@ pub(crate) fn render(inputs: &Inputs) -> Result<Vec<PipelineFile>> {
     ])
 }
 
-fn csv(field: &str) -> String {
+pub(crate) fn csv(field: &str) -> String {
     if field.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", field.replace('"', "\"\""))
     } else {
@@ -239,8 +239,8 @@ fn params(inputs: &Inputs) -> Result<String> {
             }
             let _ = writeln!(
                 text,
-                "{}_index: {}",
-                pipeline.index.dir,
+                "{}: {}",
+                pipeline.index.param,
                 yaml(&Path::new(folder).join("index").to_string_lossy())
             );
         }
@@ -322,6 +322,52 @@ pub(crate) fn chip_params(atac: &sandhill_proto::AtacReview) -> String {
     text
 }
 
+/// nf-core/cutandrun's settings (plan section 4): the filtered annotation and
+/// the CUT&RUN suspect list cut to the genome, `chrM` named, SEACR, the
+/// antibody's peaks merged across every sample, each sample's own size
+/// unless *E. coli* DNA was named (then nf-core's spike-in default, with
+/// both its genome and its index given, issue 313), no control when there
+/// is no IgG, and the scale factors written for the hand-over.
+pub(crate) fn cut_params(atac: &sandhill_proto::AtacReview) -> String {
+    use crate::quick::reads::reference::atac::{EXCLUSION, GTF, SPIKE_GENOME, SPIKE_INDEX};
+    let mut text = String::new();
+    let mut spike = false;
+    for file in &atac.reference_files {
+        let key = match file.label.as_str() {
+            GTF => "gtf",
+            EXCLUSION => "blacklist",
+            SPIKE_GENOME => {
+                spike = true;
+                "spikein_fasta"
+            }
+            SPIKE_INDEX => "spikein_bowtie2",
+            _ => continue,
+        };
+        let _ = writeln!(text, "{key}: {}", yaml(&file.path));
+    }
+    if let Some(mito) = &atac.mito_name {
+        let _ = writeln!(text, "mito_name: {}", yaml(mito));
+    }
+    text.push_str("peakcaller: \"seacr\"\n");
+    text.push_str("consensus_peak_mode: \"all\"\n");
+    if spike {
+        text.push_str("normalisation_mode: \"Spikein\"\n");
+    } else {
+        text.push_str("normalisation_mode: \"CPM\"\n");
+    }
+    if !atac
+        .samples
+        .iter()
+        .any(|sample| sample.assignment.is_control())
+    {
+        // nf-core stops when it is told to use controls and the sheet has none.
+        text.push_str("use_control: false\n");
+    }
+    text.push_str("dump_scale_factors: true\n");
+    text.push_str("igenomes_ignore: true\n");
+    text
+}
+
 /// MACS3's settings for the samples told their fragment length (Continue
 /// with 200 Bases, Q1008): nf-core's own, with `--nomodel --extsize 200`
 /// for those samples only, so the others' steps are reused.
@@ -388,6 +434,14 @@ pub(crate) fn limits(inputs: &Inputs) -> String {
         text,
         "trace {{\n    fields = '{TRACE_FIELDS}'\n    raw = true\n}}\n"
     );
+    if inputs.pipeline.name == sandhill_proto::PipelineName::Cutandrun {
+        // nf-core/cutandrun saves a spike-in's Bowtie2 index into the same
+        // folder as the genome's (read in its code, 4dbdddb2): Sandhill keeps
+        // the genome's, and the small spike-in index is made again each run.
+        text.push_str(
+            "process {\n    withName: '.*:BOWTIE2_BUILD_SPIKEIN' {\n        publishDir = [enabled: false]\n    }\n}\n",
+        );
+    }
     text
 }
 
@@ -500,6 +554,7 @@ mod tests {
                 method: sandhill_proto::ChipMethod::ChipSeq,
                 antibody: "AR".into(),
                 target,
+                spike_in: Default::default(),
             }),
         }
     }

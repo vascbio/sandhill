@@ -1683,6 +1683,7 @@ mod tests {
             group_row,
             faint: false,
             control: false,
+            scale: 1.0,
         };
         let rows = [row(true), row(false), row(false), row(true), row(false)];
         // Room for all: a group twice a sample.

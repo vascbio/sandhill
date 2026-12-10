@@ -90,6 +90,9 @@ pub struct Row {
     /// A ChIP-seq control's row: grey, under the group it serves, never in
     /// the group's mean (`docs/design/chip-cut-plan.md`, section 11).
     pub control: bool,
+    /// What its values are multiplied by: 2 for a CUT&RUN or CUT&Tag IgG
+    /// nf-core halved, drawn at its own size (Q1188); else 1.
+    pub scale: f32,
 }
 
 /// The controls' grey, in Light and Dark alike.
@@ -511,6 +514,17 @@ impl SignalTab {
     /// view's detail where read, else a finer or coarser piece read
     /// before, stretched (tracked by `arrived`).
     pub fn columns(&self, row: &Row, w: &Window, points: f64) -> Vec<Column> {
+        let mut out = self.read_columns(row, w, points);
+        if (row.scale - 1.0).abs() > f32::EPSILON {
+            for column in &mut out {
+                column.mean *= row.scale;
+                column.max *= row.scale;
+            }
+        }
+        out
+    }
+
+    fn read_columns(&self, row: &Row, w: &Window, points: f64) -> Vec<Column> {
         let _ = self.0.arrived.get();
         let Some(length) = self.length_of(&w.chromosome) else {
             return Vec::new();
@@ -1130,6 +1144,7 @@ pub fn rows_of(
                 group_row: true,
                 faint: false,
                 control: false,
+                scale: 1.0,
             });
         }
         if every {
@@ -1145,6 +1160,7 @@ pub fn rows_of(
                     group_row: false,
                     faint: left,
                     control: false,
+                    scale: 1.0,
                 });
             }
         }
@@ -1169,6 +1185,10 @@ pub fn rows_of(
                 group_row: true,
                 faint: false,
                 control: true,
+                scale: controls
+                    .first()
+                    .and_then(|t| t.scale)
+                    .map_or(1.0, |n| n as f32),
             });
             if every {
                 for t in &controls {
@@ -1181,6 +1201,7 @@ pub fn rows_of(
                         group_row: false,
                         faint: false,
                         control: true,
+                        scale: t.scale.map_or(1.0, |n| n as f32),
                     });
                 }
             }
@@ -1497,6 +1518,7 @@ mod tests {
             sample: sample.map(str::to_owned),
             bytes: 1,
             control: None,
+            scale: None,
         }
     }
 

@@ -230,14 +230,11 @@ pub(super) fn assign(
                 sample.name
             );
             antibodies.insert(antibody.to_ascii_lowercase());
+            // A ChIP-seq sample needs a control (its review says so, Q984);
+            // CUT&RUN and CUT&Tag run without IgG (plan section 7).
             let control = assignment.control.as_deref().unwrap_or_default();
             ensure!(
-                !control.is_empty(),
-                "Give {} a control: nf-core/chipseq finds no peaks without one.",
-                sample.name
-            );
-            ensure!(
-                control_set.contains(control),
+                control.is_empty() || control_set.contains(control),
                 "{}'s control {control} isn't a ticked control. Tick it, or choose another.",
                 sample.name
             );
