@@ -1756,8 +1756,31 @@ and in both programs' notices (`notices/make.sh`), as nf-core/rnaseq's.
 
 Also seen: Stop left one HOMER step "FAILED" in Nextflow's trace (killed
 with a signal); the map and the rows said stopped, as phase 1's rule has
-it. Not the map's: while the groups' shared regions were being made,
-Sandhill's study rows already said "Consensus regions and counts: Done".
+it. While the groups' shared regions were being made, Sandhill's study rows
+already said "Consensus regions and counts: Done" (the map said Shared
+regions 1 of 2); fixed afterwards, below.
+
+### The study rows read the map (2026-12-09)
+
+The Bulk ATAC-seq page's study rows now read the map's own units, by the
+rule the map and the popup use: each row names the stations it covers and
+which of their units (One track per group: bigWig tracks' groups;
+Consensus regions and counts: Shared regions and featureCounts, the
+samples' and the groups'; Comparing the samples: Merge replicates, MACS3's
+and HOMER's groups and DESeq2; Making the report: IGV, MultiQC and the
+study's own plots at MACS3, HOMER and ataqv). A row is failed if one of
+its units failed, running if one runs, done only when every one is done or
+reused, else waiting; it reads only the stations this run stops at. Bulk
+RNA-seq's and ChIP-seq's rows keep their own rule. Tests: the real run's
+moment (the samples' shared regions made, the groups' not yet: the row
+waits, as the map's 1 of 2), and a property test that for any mix of the
+two lines' steps each row says what its units' popup rows say and is
+never done while a station it covers whole isn't. That property test found
+one counterexample in the new rule, fixed with its own test and kept in
+proptest's record: a step at Shared regions tagged with a sample, running,
+made the map's station work while the row, counting only the units Shared
+regions expects, said waiting; the row now counts every unit the map
+does.
 
 ### Pictures
 

@@ -704,3 +704,185 @@ proptest! {
         }
     }
 }
+
+// ---- The run page's study rows, read from the map ------------------------------------
+
+fn study_of(
+    samples: &[SheetSample],
+    tasks: Vec<Task>,
+    running: bool,
+    step: sandhill_proto::PipelineStudyStep,
+) -> Option<sandhill_proto::PipelineStepState> {
+    study_row(
+        table(),
+        &progress(tasks),
+        &RunOf {
+            samples,
+            groups_pass: &[],
+        },
+        running,
+        step,
+        sample_for_tag(samples),
+    )
+}
+
+/// The real run's rows said "Consensus regions and counts: Done" while the
+/// map said Shared regions 1 of 2: the samples' shared regions and counts
+/// were made, the groups' not yet handed out.
+#[test]
+fn the_consensus_row_waits_for_the_groups_shared_regions_as_the_map_does() {
+    use sandhill_proto::{PipelineStepState as Step, PipelineStudyStep as Study};
+    let samples = four();
+    let made = |process: &str| task(process, "consensus_peaks", TaskState::Completed);
+    let samples_only = vec![
+        made("MERGED_LIBRARY_CONSENSUS_PEAKS:MACS3_CONSENSUS"),
+        made("MERGED_LIBRARY_CONSENSUS_PEAKS:SUBREAD_FEATURECOUNTS"),
+    ];
+    assert_eq!(
+        study_of(
+            &samples,
+            samples_only.clone(),
+            true,
+            Study::ConsensusRegions
+        ),
+        Some(Step::Waiting)
+    );
+    let m = fold_run(&samples, samples_only.clone(), true, &[]);
+    assert_eq!(station(&m, "consensus").state, State::PartDone);
+    let mut both = samples_only;
+    both.push(made("MERGED_REPLICATE_CONSENSUS_PEAKS:MACS3_CONSENSUS"));
+    both.push(made(
+        "MERGED_REPLICATE_CONSENSUS_PEAKS:SUBREAD_FEATURECOUNTS",
+    ));
+    assert_eq!(
+        study_of(&samples, both, true, Study::ConsensusRegions),
+        Some(Step::Done)
+    );
+    // A group's peaks still being called keeps Comparing the samples running.
+    let comparing = vec![
+        task(
+            "PICARD_MERGESAMFILES_REPLICATE",
+            "K562",
+            TaskState::Completed,
+        ),
+        task(
+            "MERGED_REPLICATE_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES",
+            "K562",
+            TaskState::Completed,
+        ),
+        task(MACS3_GROUP, "K562", TaskState::Running),
+    ];
+    assert_eq!(
+        study_of(&samples, comparing, true, Study::ComparingSamples),
+        Some(Step::Running)
+    );
+    // With no group of two, Comparing the samples is DESeq2's alone.
+    let ones = vec![atac("K562_1", "K562", 1), atac("HepG2_1", "HepG2", 1)];
+    assert_eq!(
+        study_of(
+            &ones,
+            vec![made("MERGED_LIBRARY_CONSENSUS_PEAKS:DESEQ2_QC")],
+            false,
+            Study::ComparingSamples
+        ),
+        Some(Step::Done)
+    );
+    // The plot of every sample's peaks belongs to the report.
+    assert_eq!(
+        study_of(
+            &samples,
+            vec![task(
+                "MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:PLOT_MACS3_QC",
+                "",
+                TaskState::Running
+            )],
+            true,
+            Study::MakingReport
+        ),
+        Some(Step::Running)
+    );
+}
+
+/// The shrunk counterexample `the_study_rows_say_what_the_map_does` found:
+/// a step at Shared regions tagged with a sample, running, made the map's
+/// station work while the row, which counted only the units Shared regions
+/// expects, said waiting. The row counts every unit the map does.
+#[test]
+fn a_study_row_counts_every_unit_the_map_does() {
+    use sandhill_proto::{PipelineStepState as Step, PipelineStudyStep as Study};
+    let samples = four();
+    let tasks = vec![task(
+        "MERGED_LIBRARY_CONSENSUS_PEAKS:MACS3_CONSENSUS",
+        "K562_REP1",
+        TaskState::Running,
+    )];
+    let m = fold_run(&samples, tasks.clone(), true, &[]);
+    assert_eq!(station(&m, "consensus").state, State::Running);
+    assert_eq!(
+        study_of(&samples, tasks, true, Study::ConsensusRegions),
+        Some(Step::Running)
+    );
+}
+
+proptest! {
+    /// For any mix of the two lines' steps, each study row the map reads
+    /// says what the popup rows of the units it covers say: failed if one
+    /// of them failed, running if one runs, done only when every one is
+    /// done or reused; and a row is never done while a station it covers
+    /// whole isn't.
+    #[test]
+    fn the_study_rows_say_what_the_map_does(
+        tasks in proptest::collection::vec(any_task(), 0..40),
+        running in any::<bool>(),
+    ) {
+        use sandhill_proto::PipelineStepState as Step;
+        let samples = four();
+        let m = fold_run(&samples, tasks.clone(), running, &[]);
+        let groups: Vec<String> = merged_groups(&samples).into_iter().map(|(_, n)| n).collect();
+        for (step, parts) in ATACSEQ.rows {
+            let mut covered = Vec::new();
+            for (id, part) in *parts {
+                let Some(s) = m.stations.iter().find(|s| s.id == *id) else { continue };
+                if s.route != Route::Stop {
+                    continue;
+                }
+                let rows = rows_of(&samples, tasks.clone(), running, id).rows;
+                covered.extend(rows.into_iter().filter(|r| match part {
+                    Part::All => {
+                        ATACSEQ.study.contains(id)
+                            || !r.sample.is_empty()
+                            || matches!(r.state, Row::Failed | Row::Running | Row::TryingAgain)
+                    }
+                    Part::Groups => groups.contains(&r.sample),
+                    Part::Study => r.sample.is_empty() && !ATACSEQ.study.contains(id),
+                }).map(|r| r.state));
+            }
+            let want = if covered.is_empty() {
+                None
+            } else if covered.contains(&Row::Failed) {
+                Some(Step::Failed)
+            } else if covered.iter().any(|s| matches!(s, Row::Running | Row::TryingAgain)) {
+                Some(Step::Running)
+            } else if covered.iter().all(|s| matches!(s, Row::Done | Row::Reused)) {
+                Some(Step::Done)
+            } else {
+                Some(Step::Waiting)
+            };
+            let got = study_of(&samples, tasks.clone(), running, *step);
+            prop_assert_eq!(got, want, "{:?}", step);
+            if got == Some(Step::Done) {
+                for (id, part) in *parts {
+                    if *part != Part::All {
+                        continue;
+                    }
+                    if let Some(s) = m.stations.iter().find(|s| s.id == *id && s.route == Route::Stop) {
+                        prop_assert!(
+                            matches!(s.state, State::Done | State::Reused),
+                            "{:?} done while {} is {:?}", step, id, s.state
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

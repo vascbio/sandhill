@@ -568,12 +568,29 @@ pub(crate) fn state(
             }),
         });
     }
+    // Where the pipeline has a map, its study rows read the map's units, so
+    // they say what the map does (`map::study_row`).
+    let map_run = super::map::RunOf {
+        samples: &active,
+        groups_pass: if work.skip_group_tracks {
+            &["bigwig"]
+        } else {
+            &[]
+        },
+    };
     let study = (pipeline.study_steps)(work.skip_group_tracks)
         .iter()
         .copied()
         .map(|step| PipelineStudyRow {
             step,
-            state: study_state(pipeline, &progress, step, running),
+            state: pipeline
+                .metro
+                .and_then(|table| {
+                    super::map::study_row(table, &progress, &map_run, running, step, |tag| {
+                        work.sample_for_tag(tag, &active, &all).map(str::to_owned)
+                    })
+                })
+                .unwrap_or_else(|| study_state(pipeline, &progress, step, running)),
         })
         .collect();
     if progress.stage == PipelineStage::Stopped && progress.message.is_empty() {

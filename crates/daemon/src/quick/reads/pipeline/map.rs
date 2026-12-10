@@ -16,7 +16,7 @@ use std::sync::LazyLock;
 use sandhill_proto::{
     PipelineMap, PipelineStation, PipelineStationDetail, PipelineStationRoute as Route,
     PipelineStationRow, PipelineStationRowState as Row, PipelineStationState as State,
-    PipelineStepState, PipelineUnplaced,
+    PipelineStepState, PipelineStudyStep, PipelineUnplaced,
 };
 use serde::Deserialize;
 
@@ -72,6 +72,21 @@ pub(crate) struct Table {
     /// The steps, by ending, every unit runs at a station, handed out one
     /// after another: a unit is done there only once each has finished.
     pub needs: &'static [(&'static str, &'static [&'static str])],
+    /// The run page's study rows read from the map: each row's stations and
+    /// which of their units it covers, so the rows say what the map does.
+    /// A row not listed keeps the rows' own rule.
+    pub rows: &'static [(PipelineStudyStep, &'static [(&'static str, Part)])],
+}
+
+/// Which of a station's units a study row covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part {
+    /// Every unit the station serves.
+    All,
+    /// The merged groups' units only.
+    Groups,
+    /// The study's own step at a station of samples, when one ran there.
+    Study,
 }
 
 /// What makes a unit done at a station: one of its own pictured steps
@@ -195,6 +210,7 @@ pub(crate) static RNASEQ: Table = Table {
     joins_lanes: Some("cat_fastq"),
     group_steps: &[],
     needs: &[],
+    rows: &[],
 };
 
 /// The default run's stations on nf-core/rnaseq's STAR and Salmon line, in
@@ -339,6 +355,36 @@ pub(crate) static ATACSEQ: Table = Table {
         (
             "bwa",
             &["FASTQ_ALIGN_BWA:BAM_SORT_STATS_SAMTOOLS:SAMTOOLS_SORT"],
+        ),
+    ],
+    // The rows' steps, as the rows have always grouped them (atac.rs's
+    // classify), read from the map's units: the real run's rows said
+    // "Consensus regions and counts: Done" while the map said Shared regions
+    // 1 of 2.
+    rows: &[
+        (PipelineStudyStep::GroupTracks, &[("bigwig", Part::Groups)]),
+        (
+            PipelineStudyStep::ConsensusRegions,
+            &[("consensus", Part::All), ("featurecounts", Part::All)],
+        ),
+        (
+            PipelineStudyStep::ComparingSamples,
+            &[
+                ("merge_groups", Part::All),
+                ("macs3", Part::Groups),
+                ("homer", Part::Groups),
+                ("deseq2", Part::All),
+            ],
+        ),
+        (
+            PipelineStudyStep::MakingReport,
+            &[
+                ("igv", Part::All),
+                ("multiqc", Part::All),
+                ("macs3", Part::Study),
+                ("homer", Part::Study),
+                ("ataqv", Part::Study),
+            ],
         ),
     ],
 };
@@ -805,6 +851,111 @@ fn total(table: &Table, id: &str, run: &RunOf, groups: &[(String, String)], unit
             .keys()
             .filter(|k| !names.contains(k) && (study || !k.is_empty()))
             .count()) as u32
+}
+
+/// A study row's state from the map's own units (`table.rows`), by the rule
+/// the map and the popup use: failed if one of its units failed, running if
+/// one runs, done only when every one is done or reused, else waiting. None
+/// where the table has no rule for the row, or the row covers no unit.
+pub(crate) fn study_row(
+    table: &Table,
+    progress: &Progress,
+    run: &RunOf,
+    running: bool,
+    step: PipelineStudyStep,
+    sample_for_tag: impl Fn(&str) -> Option<String>,
+) -> Option<PipelineStepState> {
+    let (_, parts) = table.rows.iter().find(|(s, _)| *s == step)?;
+    fold_row(&row_units(
+        table,
+        progress,
+        run,
+        running,
+        parts,
+        &sample_for_tag,
+    ))
+}
+
+/// The states of the units a study row covers, station by station.
+fn row_units(
+    table: &Table,
+    progress: &Progress,
+    run: &RunOf,
+    running: bool,
+    parts: &[(&str, Part)],
+    sample_for_tag: &impl Fn(&str) -> Option<String>,
+) -> Vec<Row> {
+    let groups = merged_groups(run.samples);
+    let (at, _) = group(table, progress, running, sample_for_tag, &groups);
+    // Only the stations this run stops at: Merge replicates isn't one when
+    // no group has more than one sample.
+    let stops: Vec<&str> = route(table, run.samples)
+        .into_iter()
+        .filter(|(_, part)| *part == Route::Stop)
+        .map(|(id, _)| id)
+        .collect();
+    let mut states = Vec::new();
+    for (id, part) in parts.iter().filter(|(id, _)| stops.contains(id)) {
+        let units = at.get(id);
+        let study = table.study.contains(id);
+        let names: Vec<String> = match part {
+            // Every unit the map counts there: the ones it serves, any other
+            // a step there ran for, and at a station of samples the study's
+            // own step while it works or fails, as the map's fold has it.
+            Part::All => {
+                let mut names = expected(table, id, run, &groups);
+                for (name, seen) in units.into_iter().flatten() {
+                    let counted = if name.is_empty() && !study {
+                        matches!(
+                            unit_state(seen, own_of(table, id), running),
+                            Row::Failed | Row::Running | Row::TryingAgain
+                        )
+                    } else {
+                        true
+                    };
+                    if counted && !names.contains(name) {
+                        names.push(name.clone());
+                    }
+                }
+                names
+            }
+            Part::Groups => expected(table, id, run, &groups)
+                .into_iter()
+                .filter(|n| groups.iter().any(|(_, name)| name == n))
+                .collect(),
+            Part::Study => units
+                .filter(|u| u.contains_key(""))
+                .map(|_| vec![String::new()])
+                .unwrap_or_default(),
+        };
+        for name in names {
+            let seen = units
+                .and_then(|u| u.get(&name))
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            states.push(unit_state(seen, own_of(table, id), running));
+        }
+    }
+    states
+}
+
+/// A row's state from its units' (none: no rule).
+fn fold_row(states: &[Row]) -> Option<PipelineStepState> {
+    if states.is_empty() {
+        return None;
+    }
+    Some(if states.contains(&Row::Failed) {
+        PipelineStepState::Failed
+    } else if states
+        .iter()
+        .any(|s| matches!(s, Row::Running | Row::TryingAgain))
+    {
+        PipelineStepState::Running
+    } else if states.iter().all(|s| matches!(s, Row::Done | Row::Reused)) {
+        PipelineStepState::Done
+    } else {
+        PipelineStepState::Waiting
+    })
 }
 
 /// The report's mark, from MultiQC's: done (or reused) when MultiQC is,
