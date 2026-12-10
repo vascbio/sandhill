@@ -1292,6 +1292,7 @@ impl Daemon {
         })
         .await?;
         let own = self.own_folder();
+        let in_own = own.is_some();
         let quarto = blocking({
             let root = root.clone();
             move || {
@@ -1309,7 +1310,7 @@ impl Daemon {
             date,
         };
         match quarto {
-            None => sheet.note = Some(design::no_pdf(None)),
+            None => sheet.note = Some(design::no_pdf(None, in_own)),
             Some(quarto) => {
                 let version = tokio::time::timeout(
                     Duration::from_secs(60),
@@ -1325,7 +1326,7 @@ impl Daemon {
                 .and_then(|out| design::quarto_version(&String::from_utf8_lossy(&out.stdout)));
                 match version {
                     Some(found) if found < design::QUARTO_TYPST => {
-                        sheet.note = Some(design::no_pdf(Some(found)));
+                        sheet.note = Some(design::no_pdf(Some(found), in_own));
                     }
                     _ => {
                         let env = guided::render_env(&root, None);

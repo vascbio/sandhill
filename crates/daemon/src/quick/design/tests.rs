@@ -1588,3 +1588,13 @@ fn the_printed_plate_names_its_blank_rows() {
     assert!(qmd.contains("| H · No-RT | KLK3 |"), "{qmd}");
     assert!(!qmd.contains("NTC TMPRSS2"));
 }
+
+/// Phase 5's real run: in Everything in one folder the sheet said to
+/// install Quarto, on a Mac that had it; Sandhill looks only in its own R.
+#[test]
+fn no_pdf_says_where_quarto_is_looked_for() {
+    assert!(no_pdf(None, true).contains("Sandhill’s own R has no Quarto"));
+    assert!(no_pdf(None, true).contains("Plots and reports kit"));
+    assert!(no_pdf(None, false).contains("install Quarto from https://quarto.org"));
+    assert!(no_pdf(Some((1, 3)), true).contains("this Quarto is 1.3"));
+}

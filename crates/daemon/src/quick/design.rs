@@ -558,9 +558,12 @@ pub fn quarto_version(said: &str) -> Option<(u32, u32)> {
     Some((major, minor))
 }
 
-/// Why there is no PDF.
-pub fn no_pdf(found: Option<(u32, u32)>) -> String {
+/// Why there is no PDF. `own`: Everything in one folder, where Sandhill
+/// looks for Quarto only in its own R (phase 5's real run: the sheet said
+/// to install Quarto on a Mac that had it).
+pub fn no_pdf(found: Option<(u32, u32)>, own: bool) -> String {
     match found {
+        None if own => "No PDF: Sandhill’s own R has no Quarto, and the PDF needs Quarto 1.4 or later. The plain text has everything; add the Plots and reports kit (Add Packages…, then Add Kits…, on Welcome) and make the sheet again for the PDF.".into(),
         None => "No PDF: Quarto isn't installed, and the PDF needs Quarto 1.4 or later. The plain text has everything; install Quarto from https://quarto.org/docs/get-started/ and make the sheet again for the PDF.".into(),
         Some((major, minor)) => format!(
             "No PDF: this Quarto is {major}.{minor}, and the PDF needs Quarto 1.4 or later. The plain text has everything; update Quarto and make the sheet again for the PDF."
