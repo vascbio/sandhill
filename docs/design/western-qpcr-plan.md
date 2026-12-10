@@ -3089,7 +3089,9 @@ thread's Compare groups (now on the shared engine) was left as it is.
 - **The linear range on public data:** still waits for LI-COR's cell
   line (Q1143) or Juanjose's own series. Nothing was tuned; the rule is
   tested on a made-up series with a planted top-out (GAPDH's range ends at
-  10 µg) and on a series in step over 40 to 2.5 µg.
+  10 µg) and on a series in step over 40 to 2.5 µg. Drawn on
+  Pillai-Kastoori's LI-COR series in the real run below; the gate still
+  waits on its cell line.
 
 ### How it differs from the plan and the drawings
 
@@ -3138,8 +3140,91 @@ Lanes from the plan and Normalise's linear range weren't pictured, and a
 blot plan's Add the Pictures… wasn't tried: this build folder has no
 sandhill-imaging and no test R (the R tests, the new linear-range figure's
 among them, skip here with a message), so they rest on their tests
-without a picture or a real R run.
+without a picture or a real R run (done in the real run below).
 
 The full runs: the workspace passed (89 suites); the app passed except
 `a_python_analysis_shows_its_later_steps_and_writes_its_report`, a known
 failure unrelated to this phase.
+
+### The real run (2026-12-09)
+
+Juanjose asked for what phase 5 left untested to be run for real
+(Q1190). Everything ran inside the build folder: Sandhill's own R
+(Everything in one folder: R 4.5.3 with ggplot2 and the Statistics kit,
+made by Sandhill's own set-up calls in `target/test-env/own`) and
+sandhill-imaging (made by Sandhill's own Install in a test home). Nothing
+was installed on the Mac, and no R library or Python of Juanjose's was
+used. His downloads were copied into a folder of the run's own first and
+never changed; every picture is of human cells.
+
+**The R tests.** With that R, the seven R tests (`tests/qpcr_r.rs`) ran,
+none skipped. The linear-range figure's failed: it loaded a samples
+table the test never wrote (the statistics thread's run on main found the
+same); the test now writes it, and all seven pass. The blot tests
+(`tests/blots.rs`) ran with the picture Python for the first time since
+phase 5: the made-up blots' test still expected no Experiment design step
+(fixed), and all five pass, a new one among them.
+
+**Normalise's linear range, on Pillai-Kastoori's LI-COR series.** The
+Odyssey CLx's 32-bit scan, 800 nm channel, holds a marker, an empty lane
+and seven steps, 40, 30, 20, 10, 5, 2.5 and 1.25 µg (the loads from the
+scan's own lane labels). Lane finding put the lanes in the wrong places
+(it took the gap after 40 µg for a lane and joined 2.5 and 1.25), so they
+were placed by hand; the series was measured alone, with no samples.
+The ranges: ACTB 1.25 to 5 µg (log–log R² 1.00), GAPDH 1.25 to 10 (0.98),
+CPARP 1.25 to 30 (0.99), COXIV 1.25 to 30 (0.99). For the gate, nothing
+tuned: every protein's 40 µg band reads lower than its 30 µg band; ACTB's
+steps under 5 µg rise five- to eightfold for each doubling of the load, a
+line far steeper than one, which the rule (R² alone) accepts; the lowest
+loads are marked faint in Bands yet sit inside the ranges. Found and
+fixed: a series alone drew no figure (Normalise asked for the loading
+figure first, with no loading control to draw); the figure now has two
+panels a row with each range in its panel's title (text placed inside a
+panel was dropped on the log axes) and the loads as written (2.5, not
+2.50); What to look at speaks of the figures drawn; Lanes' line counted
+the series' steps as empty ("9 lanes: a marker, 0 samples and 8 empty",
+now "…, 7 steps of the series and 1 empty").
+
+**Lanes named from a plan, and a plan's Add the Pictures….** Kerwin's
+pictures are cropped 8-bit copies without the marker lane, so Starost's
+were used: the ChemiDoc's 16-bit PAN-AKT picture of 13 April, 13 lanes,
+with a plan of 13 samples in 7 groups (Starved once, the rest twice) from
+two experiments, a marker first. Add the Pictures… on the plan read it,
+and the protein was guessed "PAN" from the file's name (set to AKT by
+hand). Found and fixed:
+- The plan didn't name the lanes: it loads 14 (the marker first) and 13
+  were found, as the marker isn't on a chemiluminescence picture. One lane
+  fewer than loaded, the marker first, now names lane 1 from the first
+  sample and says so; Use the Loading Order Again does the same.
+- Groups and experiments showed "–" until Lanes was confirmed: confirming
+  Your blots now fills the samples from the loading order.
+- The lane view opened on the scan's empty left edge (its lanes sit in
+  the middle of 2,750 pixels, drawn at full size for their names): a
+  picture wider than the view now opens at its first lane and keeps its
+  place when the page is built again.
+- Experiment design said "1 experiments" for groups of different sizes:
+  it now counts the experiments as the largest group's samples and says
+  which group is missing from some ("Starved is in 1 of them").
+The names follow the plan, which keeps each experiment's groups
+together; Starost loaded each group's two lanes side by side, so this
+gel's real order differs: the plan is what the person says they loaded.
+
+**The sheets as PDF.** In Everything in one folder Sandhill looks for
+Quarto only in its own R, which has none, so no PDF was made there, and
+the sheet said to install Quarto on a Mac that has it: it now says
+Sandhill's own R has no Quarto and names the Plots and reports kit. A
+second test home, not in that mode, used the Quarto already on this Mac
+(nothing installed) and made both PDFs. The loading order's was clean;
+the printed plate layout's blank wells overlapped in their cells, fixed:
+a row of one kind of blank is named by it ("G · NTC") and its wells hold
+only the gene. "H · No-RT" still wraps a little in its row's label.
+
+**Pictures.** In Light and Dark: Normalise with the series' linear range,
+the series' Lanes, Starost's Lanes named from the plan, and Starost's
+Experiment design.
+
+**Not changed, for Juanjose:** the Holds menus under narrow lanes show
+"…" rather than their word (a low-resolution scan isn't drawn larger than
+its pixels); lane finding on the LI-COR series; the range rule accepting
+a line much steeper than one; the protein guessed from a file named
+PAN-AKT.
