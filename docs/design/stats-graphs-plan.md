@@ -3003,6 +3003,8 @@ app, each part a commit of its own.
   compared: each SuperPlot is a measure of its own.
 - **X read as "a time"** for doses 0, 0.1, 1 and 10 (phase 3's guess, a
   0 among them); the turned groups are not affected.
+- **Juanjose's try on a table of his lab's** waits: no Mac app build of
+  phase 5 for now (Q1226, "Not now", 2026-12-10).
 
 ## One file to send: an Explore session packed (2026-12-10)
 
@@ -3119,3 +3121,23 @@ and `.github/workflows/mac-app.yml`.
 
 - **A (recommended): approve.**
 - B: change some things first (say which in the note).
+
+### Juanjose's answers (one file, 2026-12-10)
+
+Choice A, the recommendation, for every question:
+
+- **Q1220:** `.sandhill-session`, the white page carrying Sandhill's
+  mark and the word SESSION.
+- **Q1221:** everything goes in: the tables, What we know, the results
+  (comparison tables and figures), `steps.R` and the scripts.
+- **Q1222:** an opened file unpacks into Sandhill's own storage as a
+  session not yet kept; Save Session… keeps it.
+- **Q1223:** the same file opened again goes back to the copy opened
+  before, and asks when that copy was changed since.
+- **Q1224:** a file from a newer Sandhill opens what this one reads,
+  with one line naming what was not read and suggesting the newer
+  Sandhill.
+- **Q1225:** approved as drawn, with the change to the bundle's
+  `Info.plist` in both places, kept in step. To be built with a property
+  test that packing then unpacking gives back the same files, and the
+  newer Sandhill's and the changed copy's cases.
