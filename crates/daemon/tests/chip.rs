@@ -107,24 +107,22 @@ async fn a_chipseq_analysis_is_made_with_its_controls_before_any_run() {
         .cloned()
         .collect();
 
-    // CUT&RUN and CUT&Tag show on the method page but come later (Q1006).
-    let mut later = suggestion.choice.clone();
-    later.method = ChipMethod::CutRun;
-    let error = client
-        .call::<Value>(Call::CreateAtacReads {
+    // CUT&RUN and CUT&Tag came after ChIP-seq (Q1006) and are built since
+    // phase 3 (2026-12-09): the same call makes their analysis.
+    let mut cut = suggestion.choice.clone();
+    cut.method = ChipMethod::CutRun;
+    let made: String = client
+        .call(Call::CreateAtacReads {
             parent: root.to_string_lossy().into_owned(),
-            name: "Later".into(),
+            name: "CUT&RUN".into(),
             selection: selection.clone(),
             assignments: assignments.clone(),
             needs_confirmation: true,
-            chip: Some(later),
+            chip: Some(cut),
         })
         .await
-        .unwrap_err();
-    assert!(
-        format!("{error:#}").contains("CUT&RUN comes in a later version of Sandhill"),
-        "{error:#}"
-    );
+        .unwrap();
+    assert!(std::path::Path::new(&made).is_dir(), "{made}");
 
     let project: String = client
         .call(Call::CreateAtacReads {
