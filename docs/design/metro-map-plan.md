@@ -2005,8 +2005,10 @@ picture nf-core ships:
    finished. Bulk ATAC-seq's rows shared the rule and the fault (phase 3's
    rows came after its real run). An example test for each peaks map and
    a property test that, once every step has finished, those rows and
-   Making the report read done; it fails without the fix, and the case
-   proptest saved then is kept. The fixed program, swapped onto the
+   Making the report read done. With the fix switched off the property
+   test fails, its shrunk counterexample one finished, untagged step at
+   MACS3 (FRiP's) whose study row read waiting; that case has its own
+   example test, and proptest's record of it is kept. The fixed program, swapped onto the
    server after the run, said Making the report done.
 2. **Long sample names looked the same in the popup.** "GM12878_CTCF_rep1"
    and "…_rep2" were both cut to "GM12878_CTC…"; the popup now cuts a name

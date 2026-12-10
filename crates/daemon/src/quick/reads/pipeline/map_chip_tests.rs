@@ -995,3 +995,22 @@ proptest! {
         );
     }
 }
+
+/// The shrunk counterexample `finished_study_steps_read_done` found with
+/// the fix switched off: one finished step at MACS3 with no sample's tag
+/// (FRiP's, here untagged) made the study's row there, which read
+/// waiting for ever. It reads done.
+#[test]
+fn an_untagged_finished_step_at_macs3_reads_done() {
+    let tasks = vec![task(
+        "BAM_PEAKS_CALL_QC_ANNOTATE_MACS3_HOMER:FRIP_SCORE",
+        "",
+        TaskState::Completed,
+    )];
+    let rows = rows_of(&six(), tasks, false, "macs3").rows;
+    let study = rows
+        .iter()
+        .find(|r| r.sample.is_empty())
+        .expect("the study's row");
+    assert_eq!(study.state, Row::Done);
+}
