@@ -2992,13 +2992,21 @@ Found by the run:
   region passes, its heat map and the changed regions' signal are
   skipped, and a skipped figure leaves the step unfinished with a red
   error and no Continue, in every bulk Guide (`run.rs`,
-  `incomplete_bulk_step`). Asked of Juanjose.
+  `incomplete_bulk_step`). Asked as Q1228: finish the step with "0
+  changed", the MA plot and volcano drawn and the skipped figures as a
+  grey line, drawn first (recommended), or keep it as it is.
 - Read quality passed libraries with no factor signal: without IgG,
   SEACR's strongest 5% always finds peaks, and 44% to 49% of fragments
   in peaks over about a quarter of the genome looks good.
 - The study used EpiCypher's CUTANA kit, which adds *E. coli* DNA; it
   wasn't named in Your reads, so the spike-in's way (Q1218) ran in tests
   only, not on these reads.
+- Asked as Q1227: run a second public set, GSE252993 (LNCaP, 16 hours
+  of R1881 or vehicle after hormone starvation, AR CUT&RUN with Input
+  controls, two replicates), whose own tracks show AR peaks with R1881
+  at KLK3's enhancer, FKBP5 and TMPRSS2 (recommended), or report this
+  run as it is. Nothing was installed into the test folder's R library:
+  Motifs and Pathways never ran.
 
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
