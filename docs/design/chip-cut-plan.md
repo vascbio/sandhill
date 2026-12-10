@@ -3075,6 +3075,21 @@ Asked (2026-12-10):
   reads (Sandhill's no-IgG way, about 2.5 hours; recommended), or wait
   for Q1229's way, or stop the check here.
 
+**Q1228 answered (2026-12-10): A.** When no region passes the cutoffs,
+Find changed regions finishes normally and says 0 changed, drawn first.
+The drawing (`ui/chip-cut/nothing-changed-page.html`) asks two things,
+for every bulk Guide (Bulk RNA-seq's Find changed genes the same, in
+genes):
+- **Q1231:** the finished step with 0 changed: the MA plot and volcano
+  drawn, cards for 0 gained, 0 lost and the regions tested, one grey line
+  in place of the heat map and the changed regions' signal; a green tick
+  and "0 changed regions. Ready to continue." (recommended), or an amber
+  triangle and "No region changed".
+- **Q1232:** with fewer than 10 changed, Motifs runs only its test
+  against the genome (all the antibody's peaks, the factor's own motif
+  near the top) and says why, and Pathways shows "Skipped: no changed
+  regions" (recommended); or both skipped, straight to the Report.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.

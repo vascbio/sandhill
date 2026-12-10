@@ -1,0 +1,103 @@
+{
+ "title": "没有区域变化时：Find changed regions、Motifs 和 Pathways 怎么显示",
+ "area": "Sandhill · 所有 bulk 向导 · Q1228 的画面",
+ "summary": "你在 Q1228 选了：没有区域通过阈值时，Find changed regions 正常完成并写明 0 个，先画图。这里画了两处要你定的地方：这一步完成后的样子，以及之后 Motifs 和 Pathways 怎么办。Bulk RNA-seq 的 Find changed genes 也一样，只是字换成 genes。",
+ "facts": [
+  "2 个问题",
+  "先画图",
+  "第二次检查在等 Q1229、Q1230"
+ ],
+ "submit": "发送回答",
+ "sections": [
+  {
+   "heading": "1. 0 个变化区域时，这一步完成的样子",
+   "text": "照常画 MA 图和火山图，上面三张小卡写 0 个增加、0 个减少和测了多少个区域；热图和变化区域的信号不画，换成一行灰字，说明原因和怎么放宽阈值。要定的是：这一步在步骤列表和底栏里算“完成”（绿勾），还是“完成但提醒”（黄色三角）。",
+   "question": "0 个变化区域时，Find changed regions 显示成什么？",
+   "tag": "Q1231",
+   "options": [
+    {
+     "title": "绿勾，算正常完成",
+     "value": "A",
+     "recommended": true,
+     "html": "<div style=\"max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)\"><div style=\"display:flex;flex-wrap:wrap;gap:10px\"><div style=\"flex:0 1 150px;min-width:0\"><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;\"><span style=\"color:#2e9d57;flex:none\">✓</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">7 Nearby genes</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">449,615 peaks</div></div></div><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;background:color-mix(in srgb,var(--gx-line) 35%,transparent);\"><span style=\"color:#2e9d57;flex:none\">✓</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">8 Find changed regions</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">0 changed regions</div></div></div><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;\"><span style=\"color:var(--gx-muted);flex:none\">○</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">9 Motifs</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">which proteins’ DNA words mark the peaks</div></div></div></div><div style=\"flex:1 1 220px;min-width:0\"><div style=\"font-weight:600;font-size:14px;margin-bottom:6px\">Find changed regions</div><div style=\"display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px\"><div style=\"flex:1 1 70px;min-width:0;padding:6px 8px;border:1px solid var(--gx-line);border-radius:8px\"><div style=\"font-size:16px;font-weight:600\">0</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">Gained</div></div><div style=\"flex:1 1 70px;min-width:0;padding:6px 8px;border:1px solid var(--gx-line);border-radius:8px\"><div style=\"font-size:16px;font-weight:600\">0</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">Lost</div></div><div style=\"flex:1 1 70px;min-width:0;padding:6px 8px;border:1px solid var(--gx-line);border-radius:8px\"><div style=\"font-size:16px;font-weight:600\">449,615</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">Tested</div></div></div><div style=\"display:flex;flex-wrap:wrap;gap:6px\"><div style=\"flex:1 1 120px;min-width:0;height:74px;border:1px solid var(--gx-line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--gx-muted);font-size:12px;line-height:1.45\">MA plot</div><div style=\"flex:1 1 120px;min-width:0;height:74px;border:1px solid var(--gx-line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--gx-muted);font-size:12px;line-height:1.45\">Volcano</div></div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45;margin-top:8px\">No region passed the cutoffs (adjusted p below 0.05 and more than 2-fold), so the heat map and the changed regions’ signal have nothing to show. Change… can loosen the cutoffs.</div><div style=\"display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--gx-line)\"><span style=\"color:#2e9d57;flex:none\">✓</span><span style=\"flex:1 1 120px;min-width:0;font-size:12px\">0 changed regions. Ready to continue.</span><span style=\"padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;border:1px solid var(--gx-line)\">Change…</span><span style=\"padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;border:1px solid var(--gx-line)\">Run Again</span><span style=\"padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff\">Continue</span></div></div></div></div>",
+     "summary": "0 个也是一个结果：步骤列表写“0 changed regions”，底栏绿勾“Ready to continue”。",
+     "pros": "不把正常结果当成问题；和其他完成的步骤一样。",
+     "cons": "不太显眼，要看数字才知道没有变化。",
+     "stats": [
+      [
+       "工作量",
+       "小"
+      ],
+      [
+       "每个 bulk 向导",
+       "一样"
+      ]
+     ]
+    },
+    {
+     "title": "黄色三角，完成但提醒",
+     "value": "B",
+     "html": "<div style=\"max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)\"><div style=\"display:flex;flex-wrap:wrap;gap:10px\"><div style=\"flex:0 1 150px;min-width:0\"><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;\"><span style=\"color:#2e9d57;flex:none\">✓</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">7 Nearby genes</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">449,615 peaks</div></div></div><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;background:color-mix(in srgb,var(--gx-line) 35%,transparent);\"><span style=\"color:#d18b00;flex:none\">⚠</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">8 Find changed regions</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">No region changed</div></div></div><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;\"><span style=\"color:var(--gx-muted);flex:none\">○</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">9 Motifs</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">which proteins’ DNA words mark the peaks</div></div></div></div><div style=\"flex:1 1 220px;min-width:0\"><div style=\"font-weight:600;font-size:14px;margin-bottom:6px\">Find changed regions</div><div style=\"display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px\"><div style=\"flex:1 1 70px;min-width:0;padding:6px 8px;border:1px solid var(--gx-line);border-radius:8px\"><div style=\"font-size:16px;font-weight:600\">0</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">Gained</div></div><div style=\"flex:1 1 70px;min-width:0;padding:6px 8px;border:1px solid var(--gx-line);border-radius:8px\"><div style=\"font-size:16px;font-weight:600\">0</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">Lost</div></div><div style=\"flex:1 1 70px;min-width:0;padding:6px 8px;border:1px solid var(--gx-line);border-radius:8px\"><div style=\"font-size:16px;font-weight:600\">449,615</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">Tested</div></div></div><div style=\"display:flex;flex-wrap:wrap;gap:6px\"><div style=\"flex:1 1 120px;min-width:0;height:74px;border:1px solid var(--gx-line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--gx-muted);font-size:12px;line-height:1.45\">MA plot</div><div style=\"flex:1 1 120px;min-width:0;height:74px;border:1px solid var(--gx-line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--gx-muted);font-size:12px;line-height:1.45\">Volcano</div></div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45;margin-top:8px\">No region passed the cutoffs (adjusted p below 0.05 and more than 2-fold), so the heat map and the changed regions’ signal have nothing to show. Change… can loosen the cutoffs.</div><div style=\"display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--gx-line)\"><span style=\"color:#d18b00;flex:none\">⚠</span><span style=\"flex:1 1 120px;min-width:0;font-size:12px\">No region changed. You can continue, or loosen the cutoffs in Change….</span><span style=\"padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;border:1px solid var(--gx-line)\">Change…</span><span style=\"padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;border:1px solid var(--gx-line)\">Run Again</span><span style=\"padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff\">Continue</span></div></div></div></div>",
+     "summary": "能 Continue，但步骤列表和底栏用黄色三角提醒“No region changed”。",
+     "pros": "一眼看到没有变化。",
+     "cons": "黄色三角平时表示有问题要看，这里其实不是错。",
+     "stats": [
+      [
+       "工作量",
+       "小"
+      ],
+      [
+       "每个 bulk 向导",
+       "一样"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "2. 之后的 Motifs 和 Pathways",
+   "text": "现在 Motifs 要至少 10 个变化区域，否则报错停住；Pathways 会说没有基因通过阈值。Motifs 里还有一部分是把所有峰和整个基因组比（不需要变化区域），对一个转录因子，它能看出这个因子自己的 motif 是不是在峰里。",
+   "question": "少于 10 个变化区域时，Motifs 和 Pathways 怎么办？",
+   "tag": "Q1232",
+   "options": [
+    {
+     "title": "Motifs 只和基因组比，Pathways 跳过",
+     "value": "A",
+     "recommended": true,
+     "html": "<div style=\"max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)\"><div style=\"display:flex;flex-wrap:wrap;gap:10px\"><div style=\"flex:0 1 150px;min-width:0\"><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;\"><span style=\"color:#2e9d57;flex:none\">✓</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">8 Find changed regions</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">0 changed regions</div></div></div><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;background:color-mix(in srgb,var(--gx-line) 35%,transparent);\"><span style=\"color:#2e9d57;flex:none\">✓</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">9 Motifs</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">against the genome only</div></div></div><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;\"><span style=\"color:var(--gx-muted);flex:none\">○</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">10 Pathways</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">Skipped: no changed regions</div></div></div><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;\"><span style=\"color:var(--gx-muted);flex:none\">○</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">11 Report</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">figures, tables and methods</div></div></div></div><div style=\"flex:1 1 220px;min-width:0\"><div style=\"font-weight:600;font-size:14px;margin-bottom:6px\">Motifs</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45;margin-bottom:8px\">Fewer than 10 regions changed, so the changed regions weren’t tested. The motifs below compare all of the antibody’s peaks with the genome: the factor’s own motif should be near the top.</div><div style=\"display:flex;flex-wrap:wrap;gap:6px\"><div style=\"flex:1 1 120px;min-width:0;height:74px;border:1px solid var(--gx-line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--gx-muted);font-size:12px;line-height:1.45\">Motifs against the genome</div></div><div style=\"display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--gx-line)\"><span style=\"color:#2e9d57;flex:none\">✓</span><span style=\"flex:1 1 120px;min-width:0;font-size:12px\">Ready to continue</span><span style=\"padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;border:1px solid var(--gx-line)\">Run Again</span><span style=\"padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff\">Continue</span></div></div></div></div>",
+     "summary": "Motifs 只做“所有峰对基因组”那部分，写明为什么没测变化区域；Pathways 像 Experiment design 那样显示“Skipped: no changed regions”，直接去 Report；报告里也写明。",
+     "pros": "没有变化时还能看到因子自己的 motif，检查抗体有没有起作用。",
+     "cons": "Motifs 多一种情况要做。",
+     "stats": [
+      [
+       "工作量",
+       "中"
+      ],
+      [
+       "对因子有用",
+       "是"
+      ]
+     ]
+    },
+    {
+     "title": "两步都跳过",
+     "value": "B",
+     "html": "<div style=\"max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)\"><div style=\"display:flex;flex-wrap:wrap;gap:10px\"><div style=\"flex:0 1 150px;min-width:0\"><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;\"><span style=\"color:#2e9d57;flex:none\">✓</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">8 Find changed regions</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">0 changed regions</div></div></div><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;background:color-mix(in srgb,var(--gx-line) 35%,transparent);\"><span style=\"color:var(--gx-muted);flex:none\">○</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">9 Motifs</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">Skipped: no changed regions</div></div></div><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;\"><span style=\"color:var(--gx-muted);flex:none\">○</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">10 Pathways</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">Skipped: no changed regions</div></div></div><div style=\"display:flex;gap:6px;padding:4px 6px;border-radius:6px;\"><span style=\"color:var(--gx-muted);flex:none\">○</span><div style=\"min-width:0\"><div style=\"font-weight:600;font-size:12px\">11 Report</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45\">figures, tables and methods</div></div></div></div><div style=\"flex:1 1 220px;min-width:0\"><div style=\"font-weight:600;font-size:14px;margin-bottom:6px\">Motifs</div><div style=\"color:var(--gx-muted);font-size:12px;line-height:1.45;margin-bottom:8px\">Skipped: no changed regions to test. Loosen the cutoffs in Find changed regions to test them.</div><div style=\"display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--gx-line)\"><span style=\"color:var(--gx-muted);flex:none\">○</span><span style=\"flex:1 1 120px;min-width:0;font-size:12px\">Skipped</span><span style=\"padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff\">Continue</span></div></div></div></div>",
+     "summary": "Motifs 和 Pathways 都显示“Skipped”，直接去 Report。",
+     "pros": "最简单。",
+     "cons": "看不到因子自己的 motif。",
+     "stats": [
+      [
+       "工作量",
+       "小"
+      ],
+      [
+       "对因子有用",
+       "否"
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}
