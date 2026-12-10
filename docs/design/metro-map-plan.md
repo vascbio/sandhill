@@ -1574,3 +1574,174 @@ rows from a progress file (times, logs, a failure, reused counts), the
 call in the pipeline's integration test, and a screen test of the small
 map's popup with a Log.
 
+## Phase 3, 2026-12-09: Find the peaks (Bulk ATAC-seq)
+
+**Status: built and checked on a real run.** Juanjose said to start it on
+2026-12-09 (Q1182). The Bulk ATAC-seq run page and the tab have a map of
+nf-core/atacseq, with the hover box and the popup as for Bulk RNA-seq.
+Before it, on its own: the run page's section titles end at the map's
+right edge ("Post-processing" ran past it at 1,512 points), with a screen
+test that reads the drawn titles at three widths.
+
+### What was built
+
+**Sandhill's own map** (`tools/metro-map/nf-core-atacseq/`): nf-core ships
+no metro map for nf-core/atacseq, so `metro_map.mmd` was written for it
+from the pinned release's steps (2.2.0dev, `73155d2b`), following drawing
+`atac`: six sections (Pre-processing, Alignment and filtering, Alignment
+quality, Tracks; Peaks, shared regions and counts under the right two;
+Report to their left), pinned to nf-metro's grid. Its lines: each
+sample's (BWA, nf-core's default, green), each group's once its
+replicates are merged (blue), and Bowtie2, Chromap and STAR as short
+lines of their own from Trim Galore! to Picard. Each station's steps are
+the release's step names under its scope, as in nf-core's own maps.
+
+**nf-metro, run once on the lab server:** version 2.1.0 (the one that
+laid out nf-core/rnaseq's map), from the container nf-metro publishes
+(`quay.io/biocontainers/nf-metro:2.1.0--pyhdfd78af_0`), pulled into the
+test folder with Apptainer and deleted with it; nothing was installed on
+the server or this Mac. `nf-metro validate` passed; `nf-metro render
+--validate` (nf-metro's own checks on the drawn picture) refused the first
+two layouts: the groups' line shared a channel with the samples' line,
+then ran through deepTools' name. The fix was the grid, and the groups'
+line passing through deepTools (as nf-core's maps pass a line through a
+station its settings skip). Its drawing is `metro_map.svg` beside the
+`.mmd`, and `convert.py`, now naming its sources, made
+`crates/daemon/assets/quick/metro/nf-core-atacseq.json` from both (23
+stations, 38 stretches, 6 sections).
+
+**The daemon's table, one per pipeline** (`map.rs`): each line's stations
+stopped at or passed, the whole study's stations, helper steps, steps
+under a subworkflow, reference preparation, and now the steps every unit
+must finish at a station. For ATAC:
+- The samples' line stops everywhere but Preseq (`skip_preseq = true`).
+  The groups' line is taken only when a group has more than one sample
+  (nf-core merges only those): it starts at Filtering and stops at Merge
+  replicates, bigWig tracks, MACS3, HOMER and the three study stations;
+  after Continue without the groups' tracks it passes bigWig tracks.
+- A station counts its samples and, where the groups' line stops, its
+  groups: MACS3 "4/6" for four samples in two groups (the drawing's "1/8"
+  for six and two). A study station counts the study, and the groups
+  together where both lines make it (Shared regions, featureCounts,
+  DESeq2: "1 of 2" until the groups' are made too). A step of the whole
+  study at a station of samples (the plot of every sample's peaks) shows
+  when it works or fails but isn't counted. The FASTQ mark lights when
+  nf-core has checked the sample sheet, once for the study.
+- deepTools counts a sample done once its profile, heatmap and
+  fingerprint are, as nf-core hands them out one after another.
+- The groups' study steps' unit is "The groups"; the popup calls the
+  study's "The samples" beside it.
+
+**The app:** it carries the same map file and picks the map by the
+run's pipeline; a run's second line is drawn in its own colour
+(`look::METRO_GROUPS`, nf-core's blue, lighter in Dark); the ATAC
+stations have names and plain lines (Picard "joins each sample's files
+and marks reads that are copies of others", Merge replicates, Shared
+regions…); the popup's count says "4 of 6 done" where groups count too;
+the tab shows the ATAC rows, and its bar the peaks run's words ("Found
+peaks in 4 of 4 samples in 1h 17m."); the finished ATAC page has Show the
+Map. The check aid shows a real state on a made-up Bulk ATAC-seq analysis
+(`quick guided-pipeline-file PATH atac`).
+
+**Notices:** the map file names nf-core/atacseq's steps, so its MIT
+licence is in the map folder's `NOTICE`, in `notices/nf-core-atacseq-MIT.txt`
+and in both programs' notices (`notices/make.sh`), as nf-core/rnaseq's.
+
+### Different from the drawing `atac`
+
+- **Merge replicates**, a station of the groups' line alone, where nf-core
+  merges each group's replicates and marks copied reads again; the drawing
+  started the groups' line at Filtering with no station of its own.
+- **The groups' line passes deepTools** in colour (nf-metro couldn't route
+  around it cleanly), and bends under Alignment quality, as drawn.
+- **The other aligners** are short lines of their own from Trim Galore! to
+  Picard rather than grey branches off the samples' line; on the map they
+  look the same: grey, beside the green.
+- **nf-metro placed the stations** within each section, so names sit a
+  little differently from the hand-placed drawing; "Shared regions" is
+  left out on the page when MACS3's and HOMER's names need its room, as
+  the naming rule says, and shows in the tab.
+- **The legend line** doesn't say what the blue line is, as drawn; the
+  hover box and the popup name the groups.
+- **Show the Map on the finished ATAC page** stands under the run's
+  results, after a gap the notes column beside them leaves.
+
+### Checks
+
+- **Tests:** the map file and the step list are the pin's; every one of
+  the pin's 116 steps has a place; every rule of the table and every step
+  a station needs is a step of the pin; each line's stops have steps of
+  that line; the real run's 71 steps all have a place and none ran at a
+  station the run passes; the two lines' counts (groups where they stop,
+  none when each group has one sample, bigWig without the groups' tracks,
+  the study's own step, Shared regions waiting for the groups, the FASTQ
+  mark, deepTools' three plots); and a property test that for any mix of
+  the two lines' steps a station's count stays within its total, its
+  state follows its counts and its popup's rows agree. In the app: the
+  map file is the daemon's, an ATAC run draws its groups' line, and a
+  screen test of the ATAC popup (the groups after the samples, "The
+  samples" and "The groups" at Shared regions). The RNA-seq tests still
+  pass.
+- **`nf-metro check-mapping`:** against the graph of Nextflow's own preview
+  of the run (`-preview -with-dag`, same settings) it can't match: that
+  graph names each step without the subworkflow it runs in, so every
+  pattern reads as unmatched. Against the real run's 71 full names
+  (`--processes`): the only patterns matching nothing are Bowtie2,
+  Chromap, STAR and Preseq, the stations a default run doesn't take; the
+  43 steps nf-metro alone can't place are the sorting, indexing and
+  statistics steps, the plotting helpers and reference preparation, all of
+  which Sandhill's table places.
+
+### The real run on the lab server
+
+- **How:** as phase 1: this branch's background program built for Linux,
+  in one fresh test folder on the server's data disk with a home of its
+  own, driven by its calls; the human GENCODE 50 sources, ATAC annotation
+  and BWA index copied in from the server's reference folder (only read;
+  the copied index's receipt resealed for its new place) and the tools'
+  images copied too; deleted by its literal path afterwards, with the two
+  setup scripts it used. Juanjose's folders and Sandhill were not touched.
+- **The data (human):** ENCODE's ATAC-seq of K562 (ENCSR868FGK) and HepG2
+  (ENCSR042AWH), Snyder lab, two replicates each, paired 100-base reads;
+  the first 3 million read pairs of each, streamed; K562's first
+  replicate as two lanes of 1.5 million, so that Picard joins a sample's
+  files. Two groups of two: the groups' line is taken.
+- **Times:** started at 16:55 (Nextflow installed, the copied BWA index
+  kept); **stopped at 17:19:38**, during HOMER, in about 20 seconds;
+  **Continue Finding Peaks at 17:20:23**, which reused 145 finished
+  steps; **done at 18:38** (1h 17m by Sandhill's count from the
+  continue). The background program was swapped three times during the
+  run, as the fixes below came; the pipeline's own worker went on.
+- **Watched from start to end:** the state once a minute, the whole state
+  every ten minutes; the popups' rows asked of the real run while it
+  worked and when it had finished.
+
+**What the real run found, fixed with a test each:**
+1. **The FASTQ mark stayed waiting:** on ATAC-seq its only step checks the
+   whole sample sheet once. It now counts the study.
+2. **Shared regions said done** once the samples' shared regions were
+   made, with the groups' still to come. A study station on both lines now
+   counts the samples' and the groups' apart.
+3. **deepTools went from 3 of 4 to 1 of 4:** a sample whose fingerprint
+   was done looked done before its profile and heatmap were handed out. A
+   station can now name the steps every unit must finish there.
+
+Also seen: Stop left one HOMER step "FAILED" in Nextflow's trace (killed
+with a signal); the map and the rows said stopped, as phase 1's rule has
+it. Not the map's: while the groups' shared regions were being made,
+Sandhill's study rows already said "Consensus regions and counts: Done".
+
+### Pictures
+
+In [`ui/metro-map/phase-3/`](ui/metro-map/phase-3/), Light and Dark
+unless said, taken by the check aid with the final build from the real
+run's states and popup rows (on a made-up analysis page around them):
+`page-running`, `page-hover` (HOMER), `page-popup-macs3` (Light) and
+`page-popup-shared-regions`, `stopped` (the work folder's path on the
+server covered), `continued`, `tab-1512` (Light), `tab-popup-1512` (HOMER),
+`tab-2560`, `tab-popup-2560` (bigWig tracks, Light), `finished-page` (Show
+the Map; cut to the page's top, as the rest names the test folders),
+`finished-tab-popup` (Merge replicates, deepTools), the quick count's
+`quick-popup` (rows made by hand), and `nf-metro-layout-light`, nf-metro's
+own drawing of the map source.
+

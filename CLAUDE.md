@@ -191,7 +191,11 @@ like PR and CI.
   run pages, built on 2026-12-09 and checked on a real human run on the
   lab server; phase 2, the Pipeline map tab and the stations' hover box
   and popup with each sample's state, time and Log (Q1095), built on
-  2026-12-09 (Q1166). Drawings in `docs/design/ui/metro-map/`.
+  2026-12-09 (Q1166), with the popup on the quick count's small map too
+  (Q1181); phase 3, the Bulk ATAC-seq map (Sandhill's own map of
+  nf-core/atacseq laid out by nf-metro, each sample's and each group's
+  line), built on 2026-12-09 (Q1182) and checked on a real human run on
+  the lab server. Drawings in `docs/design/ui/metro-map/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

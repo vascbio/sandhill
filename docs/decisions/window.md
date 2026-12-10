@@ -668,7 +668,8 @@ differs, this wins.
   rows stay. The
   quick count on This Mac has a small map of Sandhill's own in the same
   place (fastp, Salmon, tximport, MultiQC; Juanjose, 2026-12-09, Q1096),
-  with the hover box only.
+  with the hover box and, since Juanjose's answer to Q1181 (2026-12-09),
+  the popup: each sample's fastp and Salmon state, time and Log; no tab.
   Helper steps join the station they serve, and preparing the reference
   stays in the setting-up lines (Q1094). Stop
   is asked in the
@@ -713,6 +714,12 @@ differs, this wins.
   since Juanjose tried Bulk RNA-seq's planning (question 882; it waited
   for that: question 859, question 861).
   Your reads confirms the groups and replicates before Find the peaks.
+  Its run page has the metro map as Bulk RNA-seq's does, with the hover
+  box, the popup and the tab (phase 3 of `docs/design/metro-map-plan.md`,
+  2026-12-09, Q1182): Sandhill's own map of nf-core/atacseq, laid out by
+  nf-metro, each sample's line green and, when a group has more than one
+  sample, each group's line blue (its replicates merged), a station
+  counting its samples and its groups ("MACS3 4/6").
   The first phase then opens Read quality with MultiQC and ataqv for the
   Viewer. The run resumes with Continue Finding Peaks. After a reference
   download fails, Find the peaks offers the same Download on This Mac
