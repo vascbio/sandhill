@@ -2473,3 +2473,171 @@ recommendation and approved the six drawings:
    order, a test for trend (Cochran–Armitage) is in Change….
 7. (Q1200) Approved: phase 4 is built from the six drawings and these
    answers.
+
+## Phase 4, as built (2026-12-09)
+
+Built from the six approved drawings and Q1194–Q1200, in this order:
+the known answers, the engine, the request and its script, then the
+app. Each part is a commit of its own.
+
+### What was built
+
+- **The known answers first** (`tests/fixtures/stats-phase4-answers.json`,
+  `crates/daemon/tests/stats_phase4_r.rs`): Freireich's 6-MP trial (42
+  people with leukaemia; the log-rank test, Cox's hazard ratio, the
+  medians, the stratified test by pair and Gehan's W), survival's lung
+  (228 people; the median, the log-rank test by sex and its hazard ratio,
+  status written 1 and 2), the lady tasting tea, Fisher's twins (an
+  exact interval for the odds ratio), Agresti's job satisfaction (Fisher's
+  exact test on a 4 by 4 table) and party by gender (chi-square), Fleiss's
+  smokers (chi-square and the test for trend), R's own Wilson interval
+  and Newcombe's printed differences (his method 10). Each is run through
+  Sandhill's own request as well as its parts.
+- **The engine** (`stats.R`, `sandhill_survival` and `sandhill_counts`):
+  - Survival on R's survival package (in the Statistics kit): each
+    group's Kaplan–Meier curve with log intervals and its median; the
+    log-rank test across the groups, then each pair with Holm's (or all
+    at once only); Cox's hazard ratio (Efron's ties), said so that it is
+    1 or more ("People on placebo relapsed 4.8 times as fast as those on
+    6-MP"), Mantel–Haenszel's, exp((O − E) / V) as Prism works it out, in
+    Change… with Cox's beside it (Q1196); Gehan–Breslow–Wilcoxon, the
+    stratified log-rank test and the log-rank test for trend as Sandhill's
+    own sums, the log-rank test's with other weights or scores.
+  - The event's value is always said (Q1194); one row a person, or
+    Prism's layout read by its groups' named columns (Q1195).
+  - Counts: Fisher's exact test for two by two; the two shares with
+    Wilson's intervals and their difference with Newcombe's first
+    (Q1198), the risk ratio (log interval) and the odds ratio (Fisher's
+    conditional estimate and exact interval) in the table. Larger
+    tables: chi-square, or Fisher's exact test across the table when a
+    box expects fewer than 5 (said with chi-square's own answer), then
+    each pair of rows by Fisher's with Holm's; the test for trend (R's
+    prop.trend.test) in Change… for rows in an order (Q1199).
+  - The sentences, checks (warnings first), methods in a paper's words,
+    and the figures: the curves with a tick for each person last seen
+    without the event and the numbers still followed in a block under the
+    axis; stacked shares with the counts written in and the p over the
+    pairs said to differ.
+- **The request** (`sandhill-proto`): `SurvivalSpec` and `CountsSpec`
+  in Compare's request, `SurvivalFacts` and `CountsFacts` in What we know,
+  `SurvivalResult` and `CountsResult` in the reply; `compare_survival()`
+  and `test_counts()` in the script Script and Methods… writes, which
+  runs outside Sandhill and gives the same `groups.tsv`, `counts.tsv` and
+  `comparisons.tsv`.
+- **Explore a Table:**
+  - Time to an event found in the table before X and Y: a column of
+    times and a column of two values, one of them named for a time or
+    an event (Weeks, Days, Relapsed, Status, Died…), at least 4 rows; or
+    Prism's layout, the times first and a column for each group holding 1
+    or 0, one filled in each row. Counts found from 2 to 10 rows named in
+    words (not as samples: "Exp 1", "Mouse A"), 2 to 6 columns, every box
+    a whole number; or picked.
+  - Your numbers as drawn (`p4-survival-table`, `p4-counts-table`): the
+    layout cards with the layout picked, the grid, and the one question,
+    its guess marked and waiting (Q1194, Q1197): which value of the event
+    column means it happened (1 of 1 and 0, 2 of 1 and 2, a word for the
+    event); what each count is (cells when a heading says so or the
+    counts run to hundreds).
+  - Counts of cells from a few samples (Q1197): Make a Table of Shares
+    makes a new table, `tables/<name>-shares.tsv`, each sample's share of
+    the first column in per cent, a column for each group (the rows'
+    names without their number: Ctrl 1, Ctrl 2), for Groups side by
+    side; without such rows, the page says to give each sample a row.
+  - Compare survival and Test the counts as drawn (`p4-survival-curves`,
+    `p4-counts-result`, `p4-counts-larger`): the sentence, the test with
+    Change…, the figure beside the grid, the medians and the hazard ratio
+    (each pair's with three groups or more), the shares and the
+    difference, risk ratio and odds ratio, or each pair with Holm's; the
+    engine's checks, warnings first; the footer counting what was
+    compared and why it warns.
+  - Change… (`p4-survival-choose`, and counts' own, not drawn): the
+    hazard ratio's method, three groups or more, the test suggested with
+    why, those that fit and those that do not with why; for counts the
+    test, three rows or more and whether the rows are in an order.
+  - What we know: Time, Event, Groups and One row is; Rows, Columns,
+    Each count is, Compare with and Counted (what was counted, typed);
+    the Table fact offers all four layouts on a typed table. New Table…
+    offers Time to an event and Counts; the Guide's header counts people,
+    groups and events, or the table's size and what was counted;
+    Options… offers what these figures take; Script and Methods… is titled
+    by what was done and cites Kaplan and Meier, Mantel, Cox and Therneau,
+    or Fisher, Wilson and Newcombe.
+
+### Checks
+
+- **The known answers:** Freireich's log-rank 16.8 (p = 4e-05) and
+  hazard ratio 4.817 (2.147 to 10.81) to the printed digits; the medians
+  23 (16 to not reached) and 8 (4 to 12); stratified by pair 10.7 (p =
+  0.001); Gehan's W = 271; lung's median 310 days (285 to 363), log-rank
+  by sex 10.3 (p = 0.001), hazard ratio 0.5880 (1.7007 when said as 1 or
+  more); the tea's one-sided p 0.2429 and odds ratio 6.40832 with its
+  lower limit 0.3135738; the twins' p 0.0005367 and odds ratio 0.04693664
+  (0.003317164 to 0.363189602); job satisfaction's p 0.7827; party's
+  chi-square 30.07 (p = 2.954e-07); the smokers' 12.6 (p = 0.005585) and
+  trend 8.2249 (p = 0.004132); Wilson's 0.4231658 to 0.6153545;
+  Newcombe's 0.0524 to 0.3339 and 0.1705 to 0.8090.
+- **R 4.6.2's own fisher.test** stops its search for the odds ratio
+  early (the twins' lower limit 0.0033258); the engine searches to 1e-12
+  and gives the saved output's numbers (newer R's), so the conditional
+  odds ratio is the engine's own few lines.
+- **The drawings' tables:** placebo 4.8 times as fast as 6-MP (hazard
+  ratio 4.82, 2.15 to 10.8); 54 percentage points fewer (19 to 74), risk
+  ratio 0.21 (0.055 to 0.78), odds ratio 0.084 (0.0067 to 0.58), p =
+  0.004; the stages' Fisher's p = 0.01, chi-square 8.89, stage II against
+  IV p = 0.02 after Holm's: the drawings' numbers.
+- **The request and its script:** Freireich's table as the app sends
+  it, with a row left out and with Mantel–Haenszel's hazard ratio, and
+  the drawing's two by two, with an empty box (an odds ratio of 0), give
+  the same tables through the request and through the script.
+- **The app's own request:** the replies the page tests read
+  (`made_up_replies/p4-*.json`) are the engine's on the requests the app
+  builds for the drawings' three tables. 8 new page tests cover each
+  page, Change…, the shares table and the guesses, and 6 the models
+  (the layouts read, and groups or curves not taken for them); with
+  phases 1–3's, Explore a Table's 92 tests pass.
+- Pictures in the test app, light and dark, of the seven pages (the
+  survival table waiting, the curves, survival's Change…, the counts
+  waiting, the two by two, the larger table, counts' Change…): the
+  results are the engine's own replies and figures, made with the
+  temporary R; no R ran inside the test app.
+- The full runs, after rebasing onto main: the root suite with the test
+  R, 1,412 tests pass; one fails, not from phase 4: the image Guide's
+  ANOVA test, which needs PubOmixR (not on CRAN, never borrowed from
+  another R). The app's 1,215 tests pass but for the two known unrelated
+  failures (the Console's and the editor's completion). Formatting and
+  lint are clean in both. The test R first lacked ggsci and did not pass
+  the tests' figure device on to R; both were mended in the temporary R,
+  not in Sandhill.
+
+### Not built, or different from the drawings
+
+- **Too few events warns under 10 in all,** not in a group: the drawing
+  called 6-MP's 9 relapses enough while saying "a warning under 10 in a
+  group". 9 and 21 is 30, enough (**proposal**).
+- **Curves that cross** are said where each group still follows a
+  tenth of its people (and at least 3) and each is at least 5 points
+  above the other somewhere (**proposal**).
+- **6-MP's median with no upper limit** is said as the top of its
+  curve's interval staying above half, not the curve itself (it does
+  fall below half, at 23 weeks).
+- **What to look at** names where the group followed longest first has
+  5 people or fewer (6-MP's tail, 5 at 25 weeks; drawn 4 at 30).
+- **The two by two's sentence says "responded",** not "responded to
+  cetuximab": the columns say only Responded. What was counted
+  ("organoid lines") is typed in What we know's Counted, else "samples";
+  the columns' thing (Cetuximab) is the table's name unless it names the
+  rows.
+- **The stratified log-rank test** is in the engine and the script, but
+  the app does not yet find a column that says the pair: Change… shows it
+  greyed, as drawn ("needs a column that says the pair").
+- **Gehan–Breslow–Wilcoxon** uses Breslow's variance, the log-rank
+  test's; Gehan's own (a permutation variance) gives 3.61 where this gives
+  3.67 (as chi-square, 13.0 and 13.5) on Freireich's data.
+- **The figure's name** is "Still in remission by treatment" (drawn
+  "Remission by treatment"); Mantel–Haenszel's hazard ratio, chosen,
+  shows Cox's beside it.
+- **The Event and Each count is facts** say "suggested" while guessed,
+  as the other facts do; the question box under the table says "Guess".
+- **Counts' Change…** was not drawn; it follows survival's.
+- **Prism's layout and Make a Table of Shares** are covered by the
+  models' and the engine's tests, not pictured.

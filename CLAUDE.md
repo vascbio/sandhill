@@ -180,7 +180,11 @@ like PR and CI.
   on R's own nls, behind NIST's, Anscombe's and PC-3's known answers,
   and tried by Juanjose on a table of his lab's (Q1193); phase 4 (Time
   to an event, and Counts) started on 2026-12-09 (Q1191), its screens
-  drawn and approved (Q1194–Q1200, every recommendation) the same day.
+  drawn, approved (Q1194–Q1200, every recommendation) and built the same
+  day: Kaplan–Meier curves, the log-rank test and Cox's hazard ratio on
+  R's survival, Fisher's exact test and chi-square with the shares first,
+  each pair with Holm's, behind Freireich's, lung's, the tea's, the
+  twins', Agresti's and Fleiss's known answers.
   Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;
