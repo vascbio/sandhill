@@ -4323,7 +4323,12 @@ fn pipeline_page<'a>(
         .map(|p| (p.pipeline.name.clone(), p.pipeline.release.clone()))
         .or_else(|| record.map(|p| (p.name.clone(), p.release.clone())))
         .unwrap_or_else(|| {
-            if s.analysis.kind == GuidedKind::ChipCut {
+            // A run under way with no review open and nothing handed over
+            // yet: the method says which pipeline runs it (seen on the lab
+            // server, 2026-12-09: CUT&RUN's run page said nf-core/chipseq).
+            if s.analysis.chip().is_some_and(|chip| chip.method.is_cut()) {
+                ("nf-core/cutandrun".into(), "3.3.0dev".into())
+            } else if s.analysis.kind == GuidedKind::ChipCut {
                 ("nf-core/chipseq".into(), "2.2.0dev".into())
             } else if is_atac {
                 ("nf-core/atacseq".into(), "2.2.0dev".into())
