@@ -2627,3 +2627,20 @@ drawing:
 - **The parameters Sandhill writes** are the pin's own names (`fasta`,
   `gtf`, `blacklist`, `bowtie2`, `mito_name`, `spikein_fasta`,
   `spikein_bowtie2`, `dump_scale_factors`; **read**, its schema).
+
+### Juanjose's answers on the phase 3 screens (2026-12-09)
+
+Asked on `ui/chip-cut/phase3-page.html`; every recommendation, and the
+screens approved as drawn:
+- (Q1187) Read quality's marks for CUT&RUN and CUT&Tag are used as
+  section 9 lists them, with chrM shown without a mark.
+- (Q1188) nf-core's halving of the IgG stays for finding the peaks; the
+  Signal draws the IgG at its own size and says that SEACR compared
+  half of it.
+- (Q1189) Build phase 3 as drawn.
+
+He made no remark on the choices made while drawing, so they stand:
+each IgG written as a group of its own; single-end files in a CUT&RUN or
+CUT&Tag study unticked with nf-core's sentence; *E. coli* from NCBI's
+RefSeq with a checksum Sandhill ships; `use_control: false` without an
+IgG. The 30-base line is limited to ChIP-seq.
