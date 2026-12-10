@@ -691,7 +691,8 @@ fn empty(value: &Value) -> bool {
 }
 
 /// The copy's parts as they are, each a hash: its tables, What we know,
-/// the results (with `steps.R`) and the scripts.
+/// the results (`steps.R`, and which files `results/` holds) and the
+/// scripts.
 fn parts(folder: &Path, card: &QuickCard) -> Result<BTreeMap<String, String>> {
     let mut hashes: BTreeMap<&str, Sha256> = BTreeMap::new();
     for (name, path) in files(folder, card, false)? {
@@ -708,6 +709,13 @@ fn parts(folder: &Path, card: &QuickCard) -> Result<BTreeMap<String, String>> {
         let hash = hashes.entry(part).or_default();
         hash.update(name.as_bytes());
         hash.update([0]);
+        // A result is drawn again, as it was, each time its session opens
+        // in R (a PDF's bytes name the moment): the results changed when
+        // steps.R did, or a result came or went, not when one was drawn
+        // again.
+        if name.starts_with("results/") {
+            continue;
+        }
         let mut input = File::open(&path)?;
         let mut buffer = [0u8; 64 * 1024];
         loop {

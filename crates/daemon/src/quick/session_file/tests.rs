@@ -190,10 +190,19 @@ fn the_same_file_opened_again_goes_back_to_its_copy_and_says_what_changed() {
         (first.as_str(), Some(QuickAgain::Same))
     );
 
-    // A table retyped and compared again, then an answer changed.
+    // A result drawn again as it was, as each opening in R does: not a
+    // change.
     let copy = PathBuf::from(&first);
+    fs::write(copy.join("results/figures/psa.png"), b"drawn again").unwrap();
+    let redrawn = unpack(&explore, &file, false, &[]).unwrap();
+    assert_eq!(redrawn.again, Some(QuickAgain::Same));
+
+    // A table retyped and compared again, then an answer changed.
     fs::write(copy.join("tables/typed.tsv"), b"\tA\tB\n1\t2\t4\n").unwrap();
     fs::write(copy.join("results/comparisons.tsv"), b"group\tp\nB\t0.02\n").unwrap();
+    let mut steps = fs::read_to_string(copy.join("steps.R")).unwrap();
+    steps.push_str("compare_groups(\"tables/typed.tsv\")\n");
+    fs::write(copy.join("steps.R"), steps).unwrap();
     let changed = unpack(&explore, &file, false, &[]).unwrap();
     let Some(QuickAgain::Changed {
         changed,

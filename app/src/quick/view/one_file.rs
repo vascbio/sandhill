@@ -125,7 +125,7 @@ pub(super) fn save_card(wb: &Workbench) -> AnyElement {
         ))
         .child(goes_in(
             "The results",
-            "the comparisons and the figures, so they show without R".into(),
+            "the comparisons and the figures, as files that open without R".into(),
         ))
         .child(goes_in(
             "The steps and scripts",
