@@ -3060,7 +3060,9 @@ thread's Compare groups (now on the shared engine) was left as it is.
   measured with the samples', and for each antibody (and the total-protein
   stain) the range is the longest run of neighbouring loads whose log-log
   fit reaches R² 0.98, three steps at least, a rule fixed in code
-  (`quick/blots/linear.rs`). A warning when the samples' load is above
+  (`quick/blots/linear.rs`); since Q1203 its slope must also be 0.8 to
+  1.25, the signal in proportion to the load (see Juanjose's answers to
+  the real run, below). A warning when the samples' load is above
   the range (differences look smaller than they are), below it, or when
   no range is found; `results/blots/linear-range.tsv`; a third figure
   (`blot_linear`: each antibody against the amount loaded, log-log, the
@@ -3090,8 +3092,8 @@ thread's Compare groups (now on the shared engine) was left as it is.
   line (Q1143) or Juanjose's own series. Nothing was tuned; the rule is
   tested on a made-up series with a planted top-out (GAPDH's range ends at
   10 µg) and on a series in step over 40 to 2.5 µg. Drawn on
-  Pillai-Kastoori's LI-COR series in the real run below; the gate still
-  waits on its cell line.
+  Pillai-Kastoori's LI-COR series in the real run below, and again with
+  the slope check (Q1203); the gate still waits on its cell line.
 
 ### How it differs from the plan and the drawings
 
@@ -3231,4 +3233,70 @@ Experiment design.
 "…" rather than their word (a low-resolution scan isn't drawn larger than
 its pixels); lane finding on the LI-COR series; the range rule accepting
 a line much steeper than one; the protein guessed from a file named
-PAN-AKT.
+PAN-AKT. (All but lane finding were changed after his answers, below.)
+
+### Juanjose's answers to the real run (2026-12-09)
+
+- **Q1202, naming the lanes when one fewer is found:** "可以，这样改"
+  (yes, change it this way). The rule stays as built in the real run:
+  the lanes found are named from the loading order when as many are
+  found as it loads, or when exactly one lane fewer is found, the
+  loading order's first lane is the marker and no lane found holds a
+  marker; then lane 1 is the first sample, and the check says the marker
+  isn't on the picture. A found marker with a sample lane missed is
+  never named (every name would be one lane off). Use the Loading Order
+  Again follows the same rule.
+- **Q1203, the slope:** "加上斜率这一条" (add the slope rule): the
+  linear range must follow the load in proportion, not only be straight.
+
+### Built from the answers (2026-12-09)
+
+**The slope check (Q1203).** A run of the series is the antibody's range
+when its log–log line reaches R² 0.98, as before, and its slope is 0.8
+to 1.25 (`BLOT_LINEAR_SLOPE`). The source is the principle, the window
+is argued: Janes (2015) says a quantitative blot should aim for a signal
+directly proportional to the input, y = bx, which on log–log axes is a
+slope of exactly 1. No paper read gives a window for blots, so the one
+Juanjose was offered was kept and argued: 0.8 to 1.25 is as far either
+side of 1 on the log scale (1/1.25 = 0.8), and within it a twofold
+difference in load reads as 1.74- to 2.38-fold (2^0.8 and 2^1.25), at
+most 13% under or 19% over. A range's check now gives its slope
+("COXIV follows the amount loaded in proportion from 5 to 20 µg (log–log
+R² 1.00, slope 1.14)"); an antibody without one says where its steps
+are straight and how much faster or slower than the load its signal
+grows there, and that differences would look larger or smaller than
+they are. The table (`linear-range.tsv`) has a slope column; the methods
+give the window.
+
+Pillai-Kastoori's series again, as measured in the real run (the lanes
+placed by hand, nothing else tuned):
+
+| Antibody | Before (R² only) | With the slope check |
+|---|---|---|
+| ACTB | 1.25 to 5 µg (R² 1.00) | none: straight from 1.25 to 5 µg with a slope of 2.70 |
+| CPARP | 1.25 to 30 µg (R² 0.99) | none: straight from 1.25 to 30 µg with a slope of 1.96 |
+| COXIV | 1.25 to 30 µg (R² 0.99) | 5 to 20 µg (R² 1.00, slope 1.14) |
+| GAPDH | 1.25 to 10 µg (R² 0.98) | 1.25 to 10 µg (R² 0.98, slope 1.19) |
+
+ACTB, which rose five- to eightfold for each doubling of the load, no
+longer passes, as expected; CPARP, whose signal grows about four times
+for each doubling, doesn't either. The figure's panels say "no range
+found" for both. The gate still waits on the cell line (Q1143).
+
+**The protein from PAN-AKT.** A standalone "PAN" in a picture's name is
+read as every form of the protein, not a protein: PAN-AKT.raw16.tif is
+AKT. PANX1 and PAN2 are one word each and stay as they are.
+
+**The Holds menus under narrow lanes.** A menu too narrow for its arrow
+drops it and shows the word, measured by the Mac's text engine; when the
+word itself doesn't fit, a short form ("Samp.", "Mark.", "Ser.",
+"Emp.", "Off"), the whole word in its tooltip and for VoiceOver. The
+row's narrowest lane chooses the form for every lane, so a row doesn't
+mix "Ser." and "Series". On Pillai-Kastoori's 40-point lanes the row reads
+"Mark., Ser., Emp., Ser., …"; wider lanes get the words (tested, not
+pictured this round).
+
+The R tests (7) and the blot tests (5) ran again with the build folder's
+own R and picture tools, none skipped, and passed; Normalise and Lanes
+were pictured in Light and Dark.
+
