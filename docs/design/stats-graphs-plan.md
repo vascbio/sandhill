@@ -3226,6 +3226,11 @@ Built the same day as answered (Q1220-Q1225), on the daemon's
   left-out line named a table by its card name (`psa_elisa`), a saved file
   was readable only by its owner, and a copy not yet showing a table said
   nothing of the file in its header.
+- The full runs once at the end: formatting and lint clean in both; the
+  workspace's tests 1,475 passed, none failed (without a test R, so the
+  statistics engine's R tests skipped; no R changed in this step); the
+  app's 1,239 passed and 2 failed, the Console's and the editor's
+  completion tests, the same pair as before.
 
 **Not built, or different from the drawings.**
 
