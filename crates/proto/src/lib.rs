@@ -1430,8 +1430,9 @@ pub enum Call {
     },
     /// Packs the Explore session `project` into one file at `path`, which
     /// ends `.sandhill-session` and is not there yet: its tables (the files
-    /// its links name), What we know, the results, `steps.R` and the
-    /// scripts, with no path of this Mac's in it. Returns [`QuickPackSize`].
+    /// its links name), What we know (its card holding no path of this
+    /// Mac's), the results, `steps.R` and the scripts. Returns
+    /// [`QuickPackSize`].
     QuickPack {
         project: String,
         path: String,

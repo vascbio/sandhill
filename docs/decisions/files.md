@@ -162,8 +162,8 @@ wins.
   stays a folder; Save as One File… packs it into `NAME.sandhill-session`,
   a zip of its own plain files (the tables, the links' files included,
   What we know, the results, `steps.R` and the scripts) under Sandhill's
-  own name ending, with no path of the sender's Mac in it; no data format
-  of Sandhill's own. The Mac app declares the type (`dev.sandhill.session`,
+  own name ending, its card rewritten with no path of the sender's Mac;
+  no data format of Sandhill's own. The Mac app declares the type (`dev.sandhill.session`,
   owner) and its icon, a white page with the crane and SESSION, in the
   bundle's `Info.plist`, written alike by `app/bundle-mac.sh` and
   `.github/workflows/mac-app.yml`. A double-click, a drop on any window,

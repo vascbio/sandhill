@@ -3204,7 +3204,9 @@ Built the same day as answered (Q1220-Q1225), on the daemon's
 **Checks.**
 
 - The daemon's tests: a session packs its own files and opens as it
-  was, with no path of this Mac in any file; a missing table is named,
+  was, with no path of this Mac in any of its files (the card rewritten;
+  `steps.R`, the scripts and Export's files were not searched for one on a
+  real session); a missing table is named,
   not packed; the same file opened again goes back to its copy and says
   what changed (a result drawn again is no change), and Open the File
   Again makes "PSA ELISA 2", then "3"; a kept copy is gone back to; a
