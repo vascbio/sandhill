@@ -1460,18 +1460,34 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
         )
     });
     let device = device_said(&wb.host);
+    // CUT&RUN and CUT&Tag (drawn as `signal-own`): nf-core scales by
+    // fragments, or by the E. coli reads when they were named.
+    let scale = wb
+        .with_quick_untracked(|q| {
+            match q
+                .analysis
+                .as_ref()
+                .and_then(|analysis| analysis.chip())
+                .filter(|chip| chip.method.is_cut())
+                .map(|chip| chip.spike_in)
+            {
+                Some(sandhill_proto::ChipSpikeIn::EColi) => {
+                    "Signal scaled by each library’s E. coli reads"
+                }
+                Some(_) => "Signal per million fragments",
+                None => "Signal per million reads",
+            }
+        })
+        .unwrap_or("Signal per million reads");
     let right = dynamic(move || {
         let Described::Ready(d) = described.get() else {
             return None;
         };
         Some(
-            text(format!(
-                "Signal per million reads · {} · on {device}",
-                d.genome
-            ))
-            .text_size(move || px(look::small()))
-            .text_color(p.muted)
-            .number_of_lines(1),
+            text(format!("{scale} · {} · on {device}", d.genome))
+                .text_size(move || px(look::small()))
+                .text_color(p.muted)
+                .number_of_lines(1),
         )
     });
     view()
