@@ -164,20 +164,12 @@ pub(super) fn list_area(wb: &Workbench, tab: &SignalTab) -> View {
     view()
         .flex_none()
         .test_id("signal-list-area")
+        // CUT&RUN and CUT&Tag (drawn as `signal-own`, Q1188): the IgG's size
+        // said, whether Find changed regions has run or not (phase 4).
+        .children(cut.flatten().map(|line| note(line, p.muted)))
         .child(dynamic(move || match listed.get() {
             Listed::Ready(_) => Some(list(&wb, &tab)),
-            // CUT&RUN and CUT&Tag (drawn as `signal-own`, Q1188): the IgG's
-            // size said, and the changed regions still to come.
-            Listed::NotRun if cut.is_some() => Some(
-                view()
-                    .flex_col()
-                    .children(cut.flatten().map(|line| note(line, p.muted)))
-                    .child(note(
-                        "Find changed regions comes to CUT&RUN and CUT&Tag in a later version of Sandhill.",
-                        p.muted,
-                    )),
-            ),
-            Listed::NotRun if chip => Some(note(
+            Listed::NotRun if chip || cut.is_some() => Some(note(
                 "Find changed regions hasn’t run yet. When it has, the peaks it finds gained and lost are listed here.",
                 p.muted,
             )),

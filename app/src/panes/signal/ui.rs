@@ -1471,9 +1471,7 @@ fn footer(wb: &Workbench, tab: &SignalTab) -> View {
                 .filter(|chip| chip.method.is_cut())
                 .map(|chip| chip.spike_in)
             {
-                Some(sandhill_proto::ChipSpikeIn::EColi) => {
-                    "Signal scaled by each library’s E. coli reads"
-                }
+                Some(sandhill_proto::ChipSpikeIn::EColi) => "Signal scaled by the E. coli spike-in",
                 Some(_) => "Signal per million fragments",
                 None => "Signal per million reads",
             }

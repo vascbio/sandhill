@@ -183,6 +183,9 @@ pub(crate) fn chip_methods(
     done: &[&sandhill_proto::GuidedStep],
 ) -> Option<String> {
     use sandhill_proto::GuidedStepId;
+    if analysis.chip().is_some_and(|chip| chip.method.is_cut()) {
+        return cut_methods(analysis, done);
+    }
     let peaks = done
         .iter()
         .find(|step| step.id == GuidedStepId::FindPeaks)?;
@@ -315,6 +318,158 @@ pub(crate) fn chip_methods(
         }
         if let Some(r) = range(samples.iter().filter_map(|s| s.rsc).collect(), &plain) {
             said.push(format!("RSC {r}"));
+        }
+        if said.is_empty() {
+            text.push('.');
+        } else {
+            text.push_str(&format!("; the samples had {}.", said.join(", ")));
+        }
+    } else {
+        text.push('.');
+    }
+    for left in &peaks.left_out {
+        text.push_str(&format!(
+            " {} was left out: {}",
+            left.sample,
+            left.reason.trim()
+        ));
+        if !left.reason.trim_end().ends_with('.') {
+            text.push('.');
+        }
+    }
+    Some(text)
+}
+
+/// CUT&RUN's and CUT&Tag's paragraph (section 10 of the plan): the method,
+/// nf-core/cutandrun and its commit, Bowtie2, the CUT&RUN suspect list,
+/// SEACR against each sample's IgG or without one, the scaling, Sandhill's
+/// count and Read quality's numbers for the samples.
+fn cut_methods(
+    analysis: &sandhill_proto::GuidedAnalysis,
+    done: &[&sandhill_proto::GuidedStep],
+) -> Option<String> {
+    use sandhill_proto::GuidedStepId;
+    let peaks = done
+        .iter()
+        .find(|step| step.id == GuidedStepId::FindPeaks)?;
+    let pipeline = analysis.reads.as_ref()?.pipeline.as_deref()?;
+    let atac = pipeline.atac.as_ref()?;
+    let chip = analysis.chip()?;
+    let container = pipeline
+        .container
+        .as_ref()
+        .map(|container| format!(" with {}", container.kind.name()))
+        .unwrap_or_default();
+    let reference = &pipeline.reference;
+    let antibody = if chip.antibody.is_empty() {
+        "the antibody".to_owned()
+    } else {
+        chip.antibody.clone()
+    };
+    let spike = chip.spike_in == sandhill_proto::ChipSpikeIn::EColi;
+    let mut text = format!(
+        "{} peaks of {antibody} ({}) were found with {} {} at commit {} on Nextflow {}{container}, with nf-core's default settings, leaving out its deepTools heat maps: reads were trimmed with Trim Galore, aligned with Bowtie2 {} to GENCODE {} ({}), duplicates were marked with Picard and removed from the IgG only, reads in the CUT&RUN suspect list (Nordin and others, 2023) were removed",
+        chip.method.label(),
+        chip.target.label().to_ascii_lowercase(),
+        pipeline.name,
+        pipeline.release,
+        pipeline.commit.get(..7).unwrap_or(&pipeline.commit),
+        pipeline.nextflow_version,
+        atac.bwa_version,
+        reference.release,
+        reference.genome,
+    );
+    let controls: Vec<String> = atac
+        .samples
+        .iter()
+        .filter(|sample| !sample.assignment.is_control())
+        .filter_map(|sample| {
+            Some(format!(
+                "{} against {}",
+                sample.assignment.sample,
+                sample.assignment.control.as_deref()?
+            ))
+        })
+        .collect();
+    text.push_str(&if controls.is_empty() {
+        ", and SEACR 1.3 kept each sample's strongest 5% of signal as its peaks, with no IgG".to_owned()
+    } else if spike {
+        format!(
+            ", and SEACR 1.3 found each sample's peaks with its stringent setting against its IgG ({})",
+            controls.join("; ")
+        )
+    } else {
+        format!(
+            ", and SEACR 1.3 found each sample's peaks with its stringent setting against half its IgG's signal ({}; nf-core's igg_scale_factor 0.5)",
+            controls.join("; ")
+        )
+    });
+    text.push_str(if spike {
+        ". Each library was scaled by its read pairs aligned to the E. coli K-12 MG1655 genome (NCBI RefSeq GCF_000005845.2), 10,000 divided by them."
+    } else {
+        ". Each library was scaled by its own size, per million fragments."
+    });
+    text.push_str(&format!(
+        " The samples' peaks were merged into {} peaks, in which Sandhill counted each sample's fragments with featureCounts (subread 2.1.1; -F SAF -O --fracOverlap 0.2 -p --countReadPairs){}. Samples were compared by their own size (usable fragments).",
+        crate::quick::run::thousands(atac.outputs.region_count as u64),
+        if controls.is_empty() { "" } else { "; the IgG were not counted" },
+    ));
+    text.push_str(
+        " Read quality followed the advice of the method's authors, the makers of the kits and nf-core: the share aligned, duplicates, usable fragments, the share of fragments under 120 bases and of fragments in peaks",
+    );
+    let quality = done
+        .iter()
+        .find(|step| step.id == GuidedStepId::ReadQuality)
+        .and_then(|step| {
+            serde_json::from_value::<sandhill_proto::AtacQuality>(step.facts.clone()).ok()
+        });
+    if let Some(quality) = quality {
+        let samples: Vec<&sandhill_proto::AtacQualitySample> = quality
+            .samples
+            .iter()
+            .filter(|sample| sample.control.is_none())
+            .collect();
+        let range = |values: Vec<f64>, said: &dyn Fn(f64) -> String| {
+            let low = values.iter().copied().reduce(f64::min)?;
+            let high = values.iter().copied().reduce(f64::max)?;
+            Some(if said(low) == said(high) {
+                said(low)
+            } else {
+                format!("{} to {}", said(low), said(high))
+            })
+        };
+        let millions = |n: f64| format!("{:.1} million", n / 1e6);
+        let percent = |n: f64| format!("{:.1}%", n * 100.0);
+        let whole = |n: f64| crate::quick::run::thousands(n as u64);
+        let mut said = Vec::new();
+        if let Some(r) = range(
+            samples
+                .iter()
+                .filter_map(|s| s.usable_fragments.map(|n| n as f64))
+                .collect(),
+            &millions,
+        ) {
+            said.push(format!("{r} usable fragments"));
+        }
+        if let Some(r) = range(samples.iter().filter_map(|s| s.frip).collect(), &percent) {
+            said.push(format!("{r} of fragments in peaks"));
+        }
+        if let Some(r) = range(
+            samples.iter().filter_map(|s| s.under_120).collect(),
+            &percent,
+        ) {
+            said.push(format!("{r} of fragments under 120 bases"));
+        }
+        if spike
+            && let Some(r) = range(
+                samples
+                    .iter()
+                    .filter_map(|s| s.spike_in_reads.map(|n| n as f64))
+                    .collect(),
+                &whole,
+            )
+        {
+            said.push(format!("{r} E. coli read pairs"));
         }
         if said.is_empty() {
             text.push('.');

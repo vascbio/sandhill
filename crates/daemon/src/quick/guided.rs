@@ -1449,7 +1449,7 @@ pub(crate) fn report_text_in(
         let label = step.id.label_in(analysis.kind);
         out.push_str(&format!(
             "## {label}\n\n{}\n\n",
-            explanation(analysis.kind, analysis.language, step.id)
+            explanation_for(analysis, step.id)
         ));
         if let Some(sentence) = step.sentence.as_deref().filter(|s| !s.trim().is_empty()) {
             out.push_str(&format!("{}\n\n", sentence.trim()));
@@ -2174,6 +2174,46 @@ fn chip_explanation(id: GuidedStepId) -> Option<&'static str> {
         }
         _ => return None,
     })
+}
+
+/// CUT&RUN's and CUT&Tag's where they differ from ChIP-seq's (phase 4 of
+/// `docs/design/chip-cut-plan.md`): fragments, IgG or none, Bowtie2 and
+/// SEACR, the method's own Read quality, and own size's limit (Q976).
+fn cut_explanation(id: GuidedStepId, igg: bool) -> Option<&'static str> {
+    Some(match id {
+        GuidedStepId::Samples if igg => {
+            "This step reads the merged peak counts, one row per peak of the antibody, counted by Sandhill from each sample's fragments, and says which group each sample belongs to. The groups were set with the reads, before the peaks were found; the IgG have no counts, each sample's peaks having been found against its own. The first group is the reference, and fold changes say how much more or less signal a peak has in another group."
+        }
+        GuidedStepId::Samples => {
+            "This step reads the merged peak counts, one row per peak of the antibody, counted by Sandhill from each sample's fragments, and says which group each sample belongs to. The groups were set with the reads, before the peaks were found; with no IgG, SEACR kept each sample's strongest 5% of signal as its peaks. The first group is the reference, and fold changes say how much more or less signal a peak has in another group."
+        }
+        GuidedStepId::Quality => {
+            "Before looking for changed peaks, this step checks that the samples can be compared. The library sizes plot shows each sample's usable fragments, the part counted in the merged peaks darker; a sample with far fewer fragments than the others gives less reliable counts. The count distribution shows one box per sample for log2(raw count + 1) across its peaks. In the PCA plot samples with similar binding lie close together, and the correlation heatmap shows how alike each pair of samples is: samples of the same group should sit together, apart from the other groups."
+        }
+        GuidedStepId::Changed => {
+            "This step tests every merged peak for a difference in signal between the groups compared, and adjusts the p-values for testing many peaks at once. Counts are normalised by each sample's usable fragments, DiffBind's default: samples are compared by their own size, so a change across the whole genome, a mark lost everywhere after a drug, doesn't show; a spike-in is what would show it. The MA plot comes first: when the treatment brings the protein to the DNA or takes it away, a whole cloud of peaks lifted above or below zero can be the result itself, which normalising by the counts in the peaks would hide. In the volcano plot each dot is a peak: further right it gained signal, further left it lost signal, higher up means stronger evidence; labels are the peaks' nearest genes."
+        }
+        GuidedStepId::ReadQuality => {
+            "These measurements describe each sample's and each IgG's library by the advice of the method's authors, the makers of the kits and nf-core: the read pairs and the share Bowtie2 aligned, the share on the mitochondrial chromosome, the duplicates, the usable fragments left after nf-core's filters, the share of fragments under 120 bases, the share of fragments in the sample's peaks and, with a spike-in, each library's reads from it. The fragment sizes show what the enzyme cut: a histone mark leaves hills at one and two nucleosomes, a transcription factor more short fragments, though CUT&RUN often carries nucleosome-sized ones around a factor."
+        }
+        _ => return None,
+    })
+}
+
+/// The report's text for a step of this analysis: CUT&RUN's and CUT&Tag's
+/// own where they differ, else its kind's.
+pub(super) fn explanation_for(analysis: &GuidedAnalysis, id: GuidedStepId) -> &'static str {
+    if analysis.chip().is_some_and(|chip| chip.method.is_cut()) {
+        let igg = analysis
+            .reads
+            .as_ref()
+            .and_then(|reads| reads.atac.as_ref())
+            .is_some_and(|atac| atac.assignments.iter().any(|row| row.is_control()));
+        if let Some(text) = cut_explanation(id, igg) {
+            return text;
+        }
+    }
+    explanation(analysis.kind, analysis.language, id)
 }
 
 /// What each step is for and how to read its figures, in the report.

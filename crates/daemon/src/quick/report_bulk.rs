@@ -188,7 +188,7 @@ pub(crate) fn deck(analysis: &GuidedAnalysis, extras: &Extras<'_>) -> Deck {
             title,
             caption,
             script,
-            notes: guided::explanation(analysis.kind, analysis.language, step.id),
+            notes: guided::explanation_for(analysis, step.id),
             quality,
         });
         *number += 1;
@@ -2315,6 +2315,97 @@ mod tests {
                 assert!(!text.contains(word), "{word:?} in {id:?}: {text}");
             }
         }
+    }
+
+    /// The same study as CUT&RUN without IgG, as GSE283232's androgen
+    /// receptor (phase 4): nf-core/cutandrun, Bowtie2, SEACR's strongest
+    /// 5%, Sandhill's count, and the method's own Read quality.
+    fn cut_and_run() -> GuidedAnalysis {
+        let mut analysis = chip();
+        let reads = analysis.reads.as_mut().unwrap();
+        if let Some(chip) = reads.atac.as_mut().unwrap().chip.as_mut() {
+            chip.method = sandhill_proto::ChipMethod::CutRun;
+        }
+        let pipeline = reads.pipeline.as_mut().unwrap();
+        pipeline.name = "nf-core/cutandrun".into();
+        pipeline.release = "3.3.0dev".into();
+        let atac = pipeline.atac.as_mut().unwrap();
+        atac.bwa_version = "2.4.4".into();
+        atac.samples
+            .retain(|sample| !sample.assignment.is_control());
+        for sample in &mut atac.samples {
+            sample.assignment.control = None;
+        }
+        analysis
+    }
+
+    #[test]
+    fn cut_and_runs_report_says_its_own_tools_and_numbers() {
+        let mut analysis = cut_and_run();
+        for step in &mut analysis.steps {
+            if step.id == GuidedStepId::ReadQuality {
+                step.facts = serde_json::to_value(sandhill_proto::AtacQuality {
+                    samples: vec![sandhill_proto::AtacQualitySample {
+                        sample: "R1881_AR_rep1".into(),
+                        usable_fragments: Some(14_200_000),
+                        frip: Some(0.212),
+                        under_120: Some(0.31),
+                        paired: true,
+                        ..Default::default()
+                    }],
+                    sentence: String::new(),
+                    checks: Vec::new(),
+                    advisories: Vec::new(),
+                    notes: Vec::new(),
+                    table: String::new(),
+                    multiqc_report: None,
+                    ataqv_report: None,
+                    encode_tss: false,
+                    figures: Vec::new(),
+                    figure_notes: Vec::new(),
+                })
+                .unwrap();
+            }
+        }
+        let done = guided::completed_steps(&analysis);
+        let text = crate::quick::reads::summary::methods(&analysis, &done).unwrap();
+        for said in [
+            "CUT&RUN peaks of AR (transcription factor) were found with nf-core/cutandrun 3.3.0dev",
+            "leaving out its deepTools heat maps",
+            "aligned with Bowtie2 2.4.4",
+            "the CUT&RUN suspect list (Nordin and others, 2023)",
+            "SEACR 1.3 kept each sample's strongest 5% of signal as its peaks, with no IgG",
+            "scaled by its own size, per million fragments",
+            "Sandhill counted each sample's fragments with featureCounts (subread 2.1.1",
+            "14.2 million usable fragments, 21.2% of fragments in peaks, 31.0% of fragments under 120 bases",
+        ] {
+            assert!(text.contains(said), "{said:?} in {text}");
+        }
+        for never in [
+            "MACS3",
+            "BWA",
+            "phantompeakqualtools",
+            "NSC",
+            "ENCODE's",
+            "IgG were not counted",
+        ] {
+            assert!(!text.contains(never), "{never:?} in {text}");
+        }
+        // The steps' texts: fragments and SEACR, not ChIP-seq's tools.
+        for id in GuidedKind::ChipCut.steps() {
+            let said = guided::explanation_for(&analysis, *id);
+            for never in ["NSC", "phantompeak", "ENCODE's ChIP-seq", "usable reads"] {
+                assert!(!said.contains(never), "{never:?} in {id:?}: {said}");
+            }
+        }
+        assert!(
+            guided::explanation_for(&analysis, GuidedStepId::Samples)
+                .contains("with no IgG, SEACR kept each sample's strongest 5%")
+        );
+        assert!(
+            guided::explanation_for(&analysis, GuidedStepId::Changed)
+                .contains("a change across the whole genome, a mark lost everywhere after a drug, doesn't show")
+        );
     }
 
     #[test]
