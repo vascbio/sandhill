@@ -1240,36 +1240,46 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
         };
         if let Some(values) = atac_numbers.get(ix) {
             let atac_data = s.atac.as_ref();
-            table =
-                table.child(
-                    table_row(false, ix % 2 == 1)
-                        .test_id(&format!("pipeline-progress-{ix}"))
-                        .child(cell(name_w).child(cell_text(s.name.clone())))
-                        .child(
-                            cell(group_w).child(cell_text(
-                                atac_data
-                                    .map(|a| a.sample.assignment.group.clone())
-                                    .unwrap_or_default(),
-                            )),
+            table = table.child(
+                table_row(false, ix % 2 == 1)
+                    .test_id(&format!("pipeline-progress-{ix}"))
+                    // Cut in the middle, as the map's popup does:
+                    // GM12878_CTCF_rep1 and _rep2 differ only at their
+                    // ends (Juanjose's real ChIP-seq run, 2026-12-09).
+                    .child(cell(name_w).child(
+                        cell_text(s.name.clone()).text_overflow(nsh_core::EllipsizeMode::Middle),
+                    ))
+                    .child(
+                        cell(group_w).child(cell_text(
+                            atac_data
+                                .map(|a| a.sample.assignment.group.clone())
+                                .unwrap_or_default(),
+                        )),
+                    )
+                    .children(chip.then(|| {
+                        let control = atac_data
+                            .and_then(|a| a.sample.assignment.control.clone())
+                            .unwrap_or_else(|| "–".into());
+                        cell(control_w).child(
+                            cell_text(control).text_overflow(nsh_core::EllipsizeMode::Middle),
                         )
-                        .children(chip.then(|| {
-                            let control = atac_data
-                                .and_then(|a| a.sample.assignment.control.clone())
-                                .unwrap_or_else(|| "–".into());
-                            cell(control_w).child(cell_text(control))
-                        }))
-                        .child(cell(state_w).child(state_cell))
-                        .children(values.iter().zip(widths).enumerate().map(
-                            |(i, (value, width))| {
+                    }))
+                    .child(cell(state_w).child(state_cell))
+                    .children(
+                        values
+                            .iter()
+                            .zip(widths)
+                            .enumerate()
+                            .map(|(i, (value, width))| {
                                 let value = if i == 2 && atac::is_control(s) {
                                     "–".to_owned()
                                 } else {
                                     value.clone()
                                 };
                                 numeric_cell(width, cell_text(value).tabular_nums())
-                            },
-                        )),
-                );
+                            }),
+                    ),
+            );
         } else {
             table = table.child(sample_row(
                 ix,

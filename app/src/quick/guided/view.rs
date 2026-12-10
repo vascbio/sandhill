@@ -4394,7 +4394,12 @@ fn pipeline_page<'a>(
         reference,
         container,
         star_built_here: record.is_some_and(|p| p.star_built_here) || built,
-        chip: s.analysis.chip().map(|chip| chip.target),
+        // A ChIP-cut analysis says ChIP-seq's words even without its
+        // antibody's choice (the check aid's made-up run, 2026-12-09: its
+        // finished page spoke of group tracks ChIP-seq doesn't make).
+        chip: s.analysis.chip().map(|chip| chip.target).or_else(|| {
+            (s.analysis.kind == GuidedKind::ChipCut).then(sandhill_proto::ChipTarget::default)
+        }),
     })
 }
 
