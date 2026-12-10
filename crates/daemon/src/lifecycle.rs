@@ -909,15 +909,25 @@ mod tests {
     /// its PID is left alone (Juanjose, 2026-11-18).
     #[test]
     fn interrupt_reaches_only_the_recorded_process() {
-        use std::os::unix::process::ExitStatusExt;
-        let mut kernel = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
-        let mut other = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        use std::os::unix::process::{CommandExt, ExitStatusExt};
+        // A shell starting the tests as a background job (`cargo test &`)
+        // sets SIGINT to ignored, and children inherit that: the interrupt
+        // would then reach `sleep` and be ignored, the test would wait its 30
+        // seconds and see `other` gone too. Each child takes SIGINT's default.
+        let sleep = || {
+            let mut command = std::process::Command::new("sleep");
+            command.arg("30");
+            // SAFETY: only async-signal-safe signal(2) runs between fork and exec.
+            unsafe {
+                command.pre_exec(|| {
+                    libc::signal(libc::SIGINT, libc::SIG_DFL);
+                    Ok(())
+                });
+            }
+            command.spawn().unwrap()
+        };
+        let mut kernel = sleep();
+        let mut other = sleep();
         let identity = ProcessIdentity::read(kernel.id()).unwrap();
         // `other` holding a PID whose recorded owner was born earlier.
         let mut reused = ProcessIdentity::read(other.id()).unwrap();
