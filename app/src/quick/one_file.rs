@@ -460,6 +460,56 @@ mod tests {
         assert_eq!(read, card);
     }
 
+    /// The bundle's Info.plist, written by `app/bundle-mac.sh` and by the
+    /// Mac app workflow, declares the session file alike in both, with its
+    /// icon copied in by both (Q1225).
+    #[test]
+    fn both_bundles_declare_the_session_file_alike() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        let script = std::fs::read_to_string(format!("{root}/app/bundle-mac.sh")).unwrap();
+        let workflow =
+            std::fs::read_to_string(format!("{root}/.github/workflows/mac-app.yml")).unwrap();
+        // From the note before the file type to the end of the list, its
+        // note (which names the other place) left out.
+        let block = |text: &str| -> Vec<String> {
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            let start = lines
+                .iter()
+                .position(|l| l.starts_with("<!-- A session saved as one file"))
+                .expect("the session file's type");
+            let end = start
+                + lines[start..]
+                    .iter()
+                    .position(|l| *l == "</plist>")
+                    .expect("the list's end");
+            let body = start
+                + lines[start..]
+                    .iter()
+                    .position(|l| l.ends_with("-->"))
+                    .unwrap()
+                + 1;
+            lines[body..end].iter().map(|l| l.to_string()).collect()
+        };
+        let declared = block(&script);
+        assert_eq!(declared, block(&workflow));
+        let text = declared.join("\n");
+        for needed in [
+            format!("<string>{SESSION_FILE_EXTENSION}</string>"),
+            "<key>CFBundleDocumentTypes</key>".to_string(),
+            "<key>UTExportedTypeDeclarations</key>".to_string(),
+            "<string>SandhillSession</string>".to_string(),
+            "<string>Owner</string>".to_string(),
+        ] {
+            assert!(text.contains(&needed), "{needed} in {text}");
+        }
+        for writer in [&script, &workflow] {
+            assert!(writer.contains(
+                "cp app/assets/icon/session.icns \"$app/Contents/Resources/SandhillSession.icns\""
+            ));
+        }
+        assert!(std::path::Path::new(&format!("{root}/app/assets/icon/session.icns")).is_file());
+    }
+
     #[test]
     fn a_session_file_is_known_by_its_whole_ending() {
         assert!(is_session_file(

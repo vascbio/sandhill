@@ -122,6 +122,8 @@ jobs:
           # The app finds sandhilld next to itself.
           cp target/release/sandhilld "$app/Contents/MacOS/"
           cp app/assets/icon/icon.icns "$app/Contents/Resources/Sandhill.icns"
+          # The icon of a session saved as one file (CFBundleTypeIconFile, Q1220).
+          cp app/assets/icon/session.icns "$app/Contents/Resources/SandhillSession.icns"
           # The icon macOS 26 and later draw for light, dark, tinted and clear
           # (CFBundleIconName); older macOS keeps icon.icns.
           cp app/assets/icon/Assets.car "$app/Contents/Resources/"
@@ -161,6 +163,33 @@ jobs:
             <key>CFBundleVersion</key><string>${GITHUB_SHA::7}</string>
             <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSHighResolutionCapable</key><true/>
+            <!-- A session saved as one file (.sandhill-session, Q1220): Sandhill
+                 opens it, and Finder shows its icon. Kept in step with
+                 app/bundle-mac.sh. -->
+            <key>CFBundleDocumentTypes</key>
+            <array>
+              <dict>
+                <key>CFBundleTypeName</key><string>Sandhill Session</string>
+                <key>CFBundleTypeRole</key><string>Editor</string>
+                <key>LSHandlerRank</key><string>Owner</string>
+                <key>CFBundleTypeIconFile</key><string>SandhillSession</string>
+                <key>LSItemContentTypes</key><array><string>dev.sandhill.session</string></array>
+              </dict>
+            </array>
+            <key>UTExportedTypeDeclarations</key>
+            <array>
+              <dict>
+                <key>UTTypeIdentifier</key><string>dev.sandhill.session</string>
+                <key>UTTypeDescription</key><string>Sandhill Session</string>
+                <key>UTTypeIconFile</key><string>SandhillSession</string>
+                <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+                <key>UTTypeTagSpecification</key>
+                <dict>
+                  <key>public.filename-extension</key><array><string>sandhill-session</string></array>
+                  <key>public.mime-type</key><array><string>application/x-sandhill-session</string></array>
+                </dict>
+              </dict>
+            </array>
           </dict>
           </plist>
           EOF

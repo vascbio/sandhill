@@ -41,6 +41,8 @@ cp target/release/sandhilld "$app/Contents/MacOS/"
 # macOS chooses the Dock appearance from the catalog.
 cp app/assets/icon/Assets.car "$app/Contents/Resources/"
 cp app/assets/icon/icon.icns "$app/Contents/Resources/Sandhill.icns"
+# The icon of a session saved as one file (CFBundleTypeIconFile, Q1220).
+cp app/assets/icon/session.icns "$app/Contents/Resources/SandhillSession.icns"
 
 # Share the release workflow's Linux daemon build and its pinned ty and
 # Ruff downloads, including the Apple silicon builds used on this Mac.
@@ -116,6 +118,33 @@ cat > "$app/Contents/Info.plist" <<EOF
   <key>CFBundleVersion</key><string>$commit</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- A session saved as one file (.sandhill-session, Q1220): Sandhill
+       opens it, and Finder shows its icon. Kept in step with
+       .github/workflows/mac-app.yml. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Sandhill Session</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>CFBundleTypeIconFile</key><string>SandhillSession</string>
+      <key>LSItemContentTypes</key><array><string>dev.sandhill.session</string></array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>dev.sandhill.session</string>
+      <key>UTTypeDescription</key><string>Sandhill Session</string>
+      <key>UTTypeIconFile</key><string>SandhillSession</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>sandhill-session</string></array>
+        <key>public.mime-type</key><array><string>application/x-sandhill-session</string></array>
+      </dict>
+    </dict>
+  </array>
 </dict>
 </plist>
 EOF
