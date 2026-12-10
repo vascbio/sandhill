@@ -41,9 +41,17 @@ fn boxed() -> View {
 }
 
 pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
-    let head = column()
-        .gap(px(look::GAP_4))
-        .child(title("Script and methods · Compare groups"));
+    let head =
+        column()
+            .gap(px(look::GAP_4))
+            .child(title(match d.facts.xy.as_ref().map(|x| x.kind) {
+                Some(sandhill_proto::XyKind::Curve) => "Script and methods · Fit a curve",
+                Some(sandhill_proto::XyKind::Line) => "Script and methods · Fit a line",
+                Some(sandhill_proto::XyKind::Standard) => {
+                    "Script and methods · Read off a standard curve"
+                }
+                None => "Script and methods · Compare groups",
+            }));
     let a = a.clone();
     let results = view().child(dynamic(move || {
         let p = gp();
@@ -136,15 +144,35 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         }
         None => "",
     };
+    // X and Y (phase 3) cites what its fits use: R's nls for a curve,
+    // Fisher's z for a line's correlation.
+    let (needs, cited) = match d.facts.xy.as_ref().map(|x| x.kind) {
+        Some(sandhill_proto::XyKind::Line) => (
+            "R 4.6 or later. The line and the correlation use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same line.tsv.".to_string(),
+            " Fisher RA (1921), On the “probable error” of a coefficient of correlation deduced from a small sample, Metron 1:3–32.".to_string(),
+        ),
+        Some(kind) => (
+            format!(
+                "R 4.6 or later. The fits use R alone (its nls); the figure needs ggplot2. It runs outside Sandhill and gives the same {}.",
+                if kind == sandhill_proto::XyKind::Standard {
+                    "unknowns.tsv"
+                } else {
+                    "parameters.tsv"
+                }
+            ),
+            " Bates DM, Watts DG (1988), Nonlinear Regression Analysis and Its Applications, Wiley.".to_string(),
+        ),
+        None => (
+            "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same comparisons.tsv.".to_string(),
+            format!(" Dunnett CW (1955), A multiple comparison procedure for comparing several treatments with a control, Journal of the American Statistical Association 50:1096–1121.{across}"),
+        ),
+    };
     let notes = column()
         .gap(px(look::GAP_8))
-        .child(note(
-            "What it needs",
-            "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same comparisons.tsv.",
-        ))
+        .child(note("What it needs", needs))
         .child(note(
             "References",
-            format!("R Core Team (2026), R: A Language and Environment for Statistical Computing. Dunnett CW (1955), A multiple comparison procedure for comparing several treatments with a control, Journal of the American Statistical Association 50:1096–1121.{across} Wickham H (2016), ggplot2. Each package’s own citation follows when it is used."),
+            format!("R Core Team (2026), R: A Language and Environment for Statistical Computing.{cited} Wickham H (2016), ggplot2. Each package’s own citation follows when it is used."),
         ));
     beside_notes(d.beside, head, results, notes)
 }

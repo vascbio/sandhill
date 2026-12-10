@@ -213,7 +213,7 @@
       "lowest": 3.125,
       "highest": 400
     },
-    "methods": "8 standards were fitted with a four-number logistic curve on log10 of the concentration (R's nls); each sample's wells were averaged, read off the curve and multiplied by its dilution (2 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+    "methods": "8 standards were fitted with a four-parameter logistic curve on log10 of the concentration (R's nls); each sample's wells were averaged, read off the curve and multiplied by its dilution (2 times). Samples outside the standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
   },
   "figures": [
     {

@@ -1595,3 +1595,32 @@ fn options_on_a_curve_offer_only_what_its_figure_takes() {
         lacks(&texts, unwanted);
     }
 }
+
+#[test]
+fn script_and_methods_for_a_curve_say_what_was_fitted() {
+    use super::made_up as m;
+    let mut s = xy_answered(
+        m::DOCETAXEL,
+        m::docetaxel_reply(),
+        ("Viability", "% of untreated"),
+    );
+    s.panel = Panel::Methods;
+    let texts = texts(s);
+    has(&texts, "Script and methods · Fit a curve");
+    has(
+        &texts,
+        "Viability was measured at 8 doses of docetaxel, 0.1 to 300 nM, in 3 independent experiments, for each of PC-3 and DU145. A four-parameter logistic curve (top, bottom, IC50 and slope) was fitted by least squares (R’s nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the IC50 on the log scale). IC50s were compared inside each experiment (paired t-test on log10 IC50), as ratios with 95% intervals. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0.",
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("Bates DM, Watts DG (1988)") && !t.contains("Dunnett")),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("# Fit a curve, as Sandhill ran it") && t.contains("fit_xy(")),
+        "{texts:?}"
+    );
+}

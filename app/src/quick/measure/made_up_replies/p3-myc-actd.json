@@ -69,7 +69,7 @@
       "guesses": [],
       "n": 3
     },
-    "methods": "MYC mRNA was measured at 7 values of Minutes after actinomycin D in 3 independent experiments. Decay to a plateau was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (an IC50 or a half-life on the log scale). The start was fixed at 100. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+    "methods": "MYC mRNA was measured at 7 times (minutes after actinomycin D, 0 to 120) in 3 independent experiments. A one-phase decay to a plateau (start, floor and half-life) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the half-life on the log scale). The start was fixed at 100. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
   },
   "figures": [
     {

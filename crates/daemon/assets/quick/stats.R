@@ -1855,7 +1855,7 @@ sandhill_xy <- local({
       out$checks <- checks
       out$xy <- list(kind = "line", model = "line", correlation = if (spearman) "spearman" else "pearson",
                      line = l[setdiff(names(l), c("model", "loo_undefined", "moves"))])
-      out$methods <- paste0(y_name, " and ", x_name, " were measured in ", plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"),
+      out$methods <- paste0(y_name, " and ", lower_first(x_name), " were measured in ", plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"),
         ". A straight line was fitted by least squares (R's lm), with 95% intervals for its slope and intercept, and Pearson's correlation ",
         "with its 95% interval (Fisher's z); Spearman's rank correlation is given beside it. Each row was left out in turn to see whether ",
         "one moved the line. ", paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
@@ -1945,7 +1945,7 @@ sandhill_xy <- local({
                      standards = backs[, c("row", "x", "mean", "read", "percent")], dilution = dil,
                      lowest = lowest, highest = highest)
       out$methods <- paste0(plural(length(unique(std$x[std$x > 0])), "standard", "standards"), " were fitted with ",
-        if (model == "standard4") "a four-number logistic curve on log10 of the concentration (R's nls)" else "a straight line (R's lm)",
+        if (model == "standard4") "a four-parameter logistic curve on log10 of the concentration (R's nls)" else "a straight line (R's lm)",
         "; each sample's wells were averaged, read off the curve and multiplied by its dilution (", num(dil), " times). Samples outside the ",
         "standards were not read off. Each standard was read back from the curve and held to 80 to 120% (75 to 125% at the lowest). ",
         paste(sprintf("%s %s", names(versions), versions), collapse = "; "), ".")
@@ -2068,12 +2068,29 @@ sandhill_xy <- local({
     names(curves) <- names(per)
     out$xy <- list(kind = "curve", model = model, params = params, comparisons = cmp, curves = curves,
                    guesses = I(guesses), n = n_each)
-    out$methods <- paste0(y_name, " was measured at ", length(unique(u$x)), " values of ", x_name, " in ",
+    # The methods in a paper's words: the curve and its numbers named,
+    # X said as doses or times with their range, and only the number
+    # put together on the log scale named.
+    said <- c(dose4 = "A four-parameter logistic curve (top, bottom, IC50 and slope)",
+              dose3 = "A three-parameter logistic curve (top, bottom and IC50; slope fixed at 1)",
+              dose5 = "A five-parameter logistic curve (top, bottom, IC50, slope and asymmetry)",
+              line_log = "A straight line on log10 of the dose", saturating = "A saturating curve (plateau and half-maximal X)",
+              decay = "A one-phase decay to a plateau (start, floor and half-life)",
+              rise = "A one-phase rise to a plateau (start, plateau and half-life)", line = "A straight line")[[model]]
+    logged <- c(dose4 = "the IC50", dose3 = "the IC50", dose5 = "the IC50", decay = "the half-life", rise = "the half-life",
+                saturating = "the half-maximal X")[model]
+    xs <- sort(unique(u$x))
+    at <- if (model %in% c("dose4", "dose3", "dose5", "line_log")) sprintf("%d doses of %s, %s to %s%s,", length(xs), lower_first(x_name),
+                                                                         num(xs[1L]), num(xs[length(xs)]), per_unit(x_unit))
+      else if (model %in% c("decay", "rise")) sprintf("%d times (%s, %s to %s)", length(xs), lower_first(x_name), num(xs[1L]), num(xs[length(xs)]))
+      else sprintf("%d values of %s, %s to %s%s,", length(xs), lower_first(x_name), num(xs[1L]), num(xs[length(xs)]), per_unit(x_unit))
+    out$methods <- paste0(y_name, " was measured at ", at, " in ",
       if (identical(xy$repeat_is, "wells")) "wells of one experiment, averaged at each value" else sprintf("%d independent experiments", n_each),
       if (length(per) > 1L) sprintf(", for each of %s", paste(names(per), collapse = " and ")) else "", ". ",
-      models[[model]]$words, " was fitted by least squares (R's nls)",
+      said, " was fitted by least squares (R's nls)",
       if (identical(xy$combine %||% "each", "each") && !identical(xy$repeat_is, "wells") && n_each > 1L)
-        " to each experiment, and each number put together across the experiments as a mean with its 95% interval (an IC50 or a half-life on the log scale)"
+        paste0(" to each experiment, and each number put together across the experiments as a mean with its 95% interval",
+               if (!is.na(logged)) sprintf(" (%s on the log scale)", logged) else "")
       else " with 95% intervals from the fit", ".",
       if (!is.null(xy$fix_bottom)) sprintf(" The bottom was fixed at %s.", num(xy$fix_bottom)) else "",
       if (!is.null(xy$fix_top)) sprintf(" The %s was fixed at %s.", if (model == "decay") "start" else "top", num(xy$fix_top)) else "",

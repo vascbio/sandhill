@@ -150,7 +150,7 @@
       "guesses": ["DU145"],
       "n": 3
     },
-    "methods": "Viability was measured at 8 values of Docetaxel in 3 independent experiments, for each of PC-3 and DU145. Dose and response, four numbers was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (an IC50 or a half-life on the log scale). IC50s were compared inside each experiment (paired t-test on log10 IC50), as ratios with 95% intervals. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+    "methods": "Viability was measured at 8 doses of docetaxel, 0.1 to 300 nM, in 3 independent experiments, for each of PC-3 and DU145. A four-parameter logistic curve (top, bottom, IC50 and slope) was fitted by least squares (R's nls) to each experiment, and each number put together across the experiments as a mean with its 95% interval (the IC50 on the log scale). IC50s were compared inside each experiment (paired t-test on log10 IC50), as ratios with 95% intervals. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
   },
   "figures": [
     {

@@ -60,7 +60,7 @@
         "bend_p": 0.615321750832649
       }
     },
-    "methods": "HbA1c and Mean glucose were measured in 24 people. A straight line was fitted by least squares (R's lm), with 95% intervals for its slope and intercept, and Pearson's correlation with its 95% interval (Fisher's z); Spearman's rank correlation is given beside it. Each row was left out in turn to see whether one moved the line. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
+    "methods": "HbA1c and mean glucose were measured in 24 people. A straight line was fitted by least squares (R's lm), with 95% intervals for its slope and intercept, and Pearson's correlation with its 95% interval (Fisher's z); Spearman's rank correlation is given beside it. Each row was left out in turn to see whether one moved the line. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
   },
   "figures": [
     {
