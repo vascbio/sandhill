@@ -535,6 +535,19 @@ pub(crate) fn for_view(project: &Path) -> Option<AtacQuality> {
     if let Ok(analysis) = crate::quick::guided::read(project)
         && analysis.kind == sandhill_proto::GuidedKind::ChipCut
     {
+        // CUT&RUN and CUT&Tag: their own marks (Q1187) and MultiQC's place;
+        // never ChIP-seq's readers, which know nf-core/chipseq's files
+        // (seen on the lab server, 2026-12-09: ENCODE's 10 million showed).
+        if let Some(chip) = analysis.chip().filter(|chip| chip.method.is_cut()) {
+            super::cutrun_quality::assess(
+                &mut report,
+                chip.method,
+                chip.target,
+                chip.spike_in == sandhill_proto::ChipSpikeIn::EColi,
+            );
+            report.multiqc_report = super::cutrun_quality::multiqc_report(project);
+            return Some(report);
+        }
         // A measurement saved before the readers knew the pinned names is
         // measured again from the run's small files, once, and saved.
         if super::chip_quality::stale(&report)
