@@ -2962,7 +2962,15 @@ peaks, 31% at promoters. Each line as written:
   the Signal at the 200 most changed: not measured.** There are no
   changed regions to measure them on, and Find changed regions stays
   unfinished (below), so Motifs and Pathways can't run.
-- **The report renders: not measured** for the same reason.
+- **The report renders: passed.** Report can be written without the
+  later steps; its page, document and slides were made from the steps
+  done, and its methods say CUT&RUN, nf-core/cutandrun 3.3.0dev, Bowtie2,
+  "SEACR 1.3 kept each sample's strongest 5% of signal as its peaks,
+  with no IgG", "compared by their own size (usable fragments)" and Read
+  quality's numbers (13.7 to 16.8 million usable fragments, 44.4% to
+  48.9% in peaks, 41.3% to 55.3% under 120 bases), with no MACS3, BWA or
+  ENCODE's measures. Its Read quality text spoke of IgG libraries there
+  were none of; fixed.
 
 Why: the six libraries carry no androgen receptor signal at the
 receptor's best-known sites. nf-core's own tracks are flat background
