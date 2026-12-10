@@ -292,11 +292,15 @@ fn left_out(draft: &Draft) -> Vec<String> {
     lines
 }
 
-/// Reads too short for BWA, ticked or not: the line stays (Q1007).
+/// Reads too short for BWA, ticked or not: the line stays (Q1007). ChIP-seq
+/// only: CUT&RUN's and CUT&Tag's Bowtie2 places 25-base reads (phase 3).
 fn short_lines(draft: &Draft) -> Vec<String> {
     let Some(chip) = &draft.chip else {
         return Vec::new();
     };
+    if cut(draft) {
+        return Vec::new();
+    }
     chip.read_lengths
         .iter()
         .filter(|(_, n)| *n < 30)

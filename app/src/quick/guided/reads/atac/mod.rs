@@ -27,6 +27,9 @@ pub(crate) const LATER_STEPS: [&str; 7] = [
 pub(crate) const ATAC_GROUP: &str = "Group";
 pub(crate) const READS_PURPOSE: &str = "the FASTQ files of each sample";
 pub(crate) const PEAKS_PURPOSE: &str = "where each sample’s DNA is open";
+/// ChIP-seq's, CUT&RUN's and CUT&Tag's: their peaks are where the antibody
+/// bound, not open DNA.
+pub(crate) const CHIP_PEAKS_PURPOSE: &str = "where the antibody bound";
 pub(crate) const QUALITY_PURPOSE: &str = "how good each sample’s library is";
 pub(crate) const CONFIRM_FIRST: &str = "Confirm the groups to continue.";
 pub(crate) const ONE_SAMPLE: &str = "With one sample there are no consensus regions, so no region counts or FRiP: the steps after Read quality need two or more samples with peaks. Start a new analysis with more samples to go on.";

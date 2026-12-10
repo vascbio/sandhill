@@ -271,8 +271,27 @@ fn error_line(s: impl Into<String>) -> View {
     view().child(line(s.into(), gp().err).max_w(|| px(look::reading_measure())))
 }
 
+/// CUT&RUN's and CUT&Tag's "What this step makes" (drawn as `review`,
+/// approved on 2026-12-09): the antibody, whether any sample has an IgG,
+/// and whether E. coli DNA scales the tracks.
+struct CutMakes {
+    antibody: String,
+    igg: bool,
+    spike: bool,
+}
+
+fn cut_makes(page: &PipelinePage) -> Option<CutMakes> {
+    let atac = page.guide.plan.as_ref()?.atac.as_ref()?;
+    let chip = atac.chip.as_ref().filter(|chip| chip.method.is_cut())?;
+    Some(CutMakes {
+        antibody: chip.antibody.clone(),
+        igg: atac.samples.iter().any(|s| s.assignment.is_control()),
+        spike: chip.spike_in == sandhill_proto::ChipSpikeIn::EColi,
+    })
+}
+
 /// "What this step makes", as the quick count says it.
-fn makes(is_atac: bool, chip: Option<sandhill_proto::ChipTarget>) -> View {
+fn makes(is_atac: bool, chip: Option<sandhill_proto::ChipTarget>, cut: Option<CutMakes>) -> View {
     let p = gp();
     let item = |name: &str, detail: &str| {
         view()
@@ -298,7 +317,25 @@ fn makes(is_atac: bool, chip: Option<sandhill_proto::ChipTarget>) -> View {
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(bold("Tables"));
-    if let Some(target) = chip {
+    if let Some(cut) = cut {
+        let against = if cut.igg {
+            "found against its IgG"
+        } else {
+            "its strongest 5% of regions, as nf-core does without IgG"
+        };
+        let scaled = if cut.spike {
+            "scaled by its reads from E. coli DNA"
+        } else {
+            "scaled to 1 million fragments"
+        };
+        base.child(item("Peak counts", "One row per merged peak, named by its place (chr1:10001-10500), and a column of whole numbers per sample, counted by Sandhill once nf-core has ended; controls have none. The table Your samples will open."))
+            .child(item("Library sizes", "Each sample’s usable fragments, used to normalise."))
+            .child(bold("Files"))
+            .child(item("Peaks", &format!("Each sample’s peaks from SEACR, {against}, and {}’s merged peaks. SEACR gives no summit: the middle of each peak’s strongest stretch stands in.", cut.antibody)))
+            .child(item("Tracks", &format!("Coverage per sample and per control, {scaled}, for the Signal tab.")))
+            .child(item("Alignments", "A filtered BAM file per sample and per control, with its index. Sandhill counts the fragments in the peaks from them."))
+            .child(item("Reports", "nf-core’s MultiQC page."))
+    } else if let Some(target) = chip {
         let peaks = if target.narrow() { "sharp" } else { "wide" };
         base.child(item("Peak counts", "One row per merged peak, named by its place (chr1:10001-10500), and a column of whole numbers per sample; controls have none. The table Your samples will open."))
             .child(item("Library sizes", "Each sample’s usable reads, used to normalise."))
@@ -915,7 +952,7 @@ pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
                             .plan
                             .as_ref()
                             .is_some_and(|plan| plan.containers.chosen.is_none()))
-                    .then(|| makes(page.is_atac(), page.chip)),
+                    .then(|| makes(page.is_atac(), page.chip, cut_makes(page))),
                 );
         }
         Phase::Running => body = running(page, a, body),
@@ -961,6 +998,16 @@ fn running(page: &PipelinePage, a: &PipelineActions, mut body: View) -> View {
                     .and_then(|atac| atac.bwa_builder.as_deref()),
             ))
             .replace("STAR", "BWA"),
+        ),
+        PipelineStage::WaitingForBowtie2Index => Some(
+            atac::resume_words(&words::waiting_detail(
+                &page.device,
+                state
+                    .atac
+                    .as_ref()
+                    .and_then(|atac| atac.bwa_builder.as_deref()),
+            ))
+            .replace("STAR", "Bowtie2"),
         ),
         PipelineStage::InstallingNextflow if page.is_atac() => None,
         PipelineStage::InstallingNextflow | PipelineStage::NotStarted => {

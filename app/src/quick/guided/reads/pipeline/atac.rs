@@ -58,15 +58,15 @@ fn build_time(seconds: u64) -> String {
     }
 }
 
-pub(super) fn index_time(index: &PipelineBwaIndex, device: &Device) -> String {
+pub(super) fn index_time(index: &PipelineBwaIndex, device: &Device, tool: &str) -> String {
     match index.state {
         PipelineStarIndexState::BuiltByThisRun => format!(
-            ", {} of it building the BWA index, once on {}",
+            ", {} of it building the {tool} index, once on {}",
             build_time(index.build_seconds),
             device.label
         ),
         PipelineStarIndexState::BuildingElsewhere => format!(
-            ", once {} has built the BWA index",
+            ", once {} has built the {tool} index",
             index
                 .builder
                 .as_ref()

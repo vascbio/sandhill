@@ -1,0 +1,188 @@
+//! CUT&RUN's and CUT&Tag's review, drawn as `review` and `review-spike` in
+//! `docs/design/ui/chip-cut/phase3-drawings.html` (approved on 2026-12-09),
+//! rendered without a window.
+
+use sandhill_proto::{
+    AtacAssignment, AtacReferenceFile, AtacReview, AtacSample, ChipChoice, ChipControlKind,
+    ChipMethod, ChipSpikeIn, ChipTarget, PipelineBwaIndex,
+};
+
+use super::*;
+
+/// The Henikoff lab's K562 CTCF CUT&RUN, each replicate with its own IgG.
+fn cut_plan(spike_in: ChipSpikeIn) -> PipelinePlan {
+    let mut plan = ready_plan();
+    plan.pipeline.name = "nf-core/cutandrun".into();
+    let mut samples = Vec::new();
+    for (name, control, replicate) in [
+        ("K562_CTCF_rep1", Some("K562_IgG_rep1"), 1),
+        ("K562_CTCF_rep2", Some("K562_IgG_rep2"), 2),
+        ("K562_IgG_rep1", None, 1),
+        ("K562_IgG_rep2", None, 2),
+    ] {
+        samples.push(AtacSample {
+            assignment: AtacAssignment {
+                sample: name.into(),
+                group: if control.is_some() {
+                    "K562".into()
+                } else {
+                    String::new()
+                },
+                replicate: if control.is_some() { replicate } else { 0 },
+                antibody: control.map(|_| "CTCF".into()),
+                control: control.map(str::to_owned),
+                control_kind: control.is_none().then_some(ChipControlKind::Igg),
+            },
+            pipeline_group: if control.is_some() {
+                "K562".into()
+            } else {
+                format!("K562_IgG_{replicate}")
+            },
+            pipeline_replicate: if control.is_some() { replicate } else { 1 },
+        });
+    }
+    let mut reference_files = Vec::new();
+    if spike_in == ChipSpikeIn::EColi {
+        reference_files.push(AtacReferenceFile {
+            label: "Spike-in genome".into(),
+            path: "/scratch/sandhill-references/spike-in/ecoli-k12-mg1655/GCF_000005845.2_ASM584v2_genomic.fna.gz".into(),
+            source: "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/005/845/GCF_000005845.2_ASM584v2/GCF_000005845.2_ASM584v2_genomic.fna.gz".into(),
+            bytes: Some(1_379_902),
+            ready: false,
+            sha256: None,
+        });
+    }
+    plan.atac = Some(AtacReview {
+        samples,
+        bwa_index: PipelineBwaIndex {
+            state: PipelineStarIndexState::Kept,
+            folder: "/scratch/sandhill-references/human-50/bowtie2-2.4.4".into(),
+            version: "2.4.4".into(),
+            bytes: Some(4_185_662_197),
+            built_on: Some("2026-12-09".into()),
+            built_by: Some("k562-h3k4me3".into()),
+            build_bytes: 0,
+            build_seconds: 0,
+            builder: None,
+            builder_started_at: None,
+        },
+        reference_files,
+        read_length: Some(25),
+        macs_gsize: None,
+        mito_name: Some("chrM".into()),
+        warnings: vec![],
+        chip: Some(ChipChoice {
+            method: ChipMethod::CutRun,
+            antibody: "CTCF".into(),
+            target: ChipTarget::Factor,
+            spike_in,
+        }),
+    });
+    plan
+}
+
+fn drawing_cut(id: &str, plan: PipelinePlan) -> View {
+    let guide = PipelineGuide {
+        plan: Some(plan),
+        reviewing: true,
+        ..Default::default()
+    };
+    let page = PipelinePage {
+        device: lab(),
+        organism: "human".into(),
+        samples: 4,
+        input_bytes: 2_200_000_000,
+        groups_ready: true,
+        guide: &guide,
+        finished: false,
+        cores: signal("16".into()),
+        genes: None,
+        wide: true,
+        pills: None,
+        way_line: false,
+        second: false,
+        now: 1000,
+        library: None,
+        release: ("nf-core/cutandrun".into(), "3.3.0dev".into()),
+        reference: Some(human()),
+        container: Some(PipelineContainerKind::Apptainer),
+        star_built_here: false,
+        chip: Some(ChipTarget::Factor),
+    };
+    drawn(
+        id,
+        view::body(&page, &actions()),
+        view::footer(&page, &actions()),
+    )
+}
+
+#[component]
+fn CutPages() -> impl IntoElement {
+    view()
+        .child(drawing_cut("cut-review", cut_plan(ChipSpikeIn::None)))
+        .child(drawing_cut("cut-spike", cut_plan(ChipSpikeIn::EColi)))
+}
+
+fn all(app: &Headless, id: &str, lines: &[&str], none: &[&str]) {
+    for line in lines {
+        let query = format!(
+            "id:{id} >> {}",
+            crate::quick::guided::reads::tests::text_contains(line)
+        );
+        assert!(has(app, &query), "{id}: {line}");
+    }
+    for line in none {
+        let query = format!(
+            "id:{id} >> {}",
+            crate::quick::guided::reads::tests::text_contains(line)
+        );
+        assert!(!has(app, &query), "{id} still says: {line}");
+    }
+}
+
+#[test]
+fn the_cut_and_run_review_says_bowtie2_seacr_and_the_spike_in_as_drawn() {
+    let mut app = headless::<CutPages>(7000.);
+    app.wait_for_within("id:cut-review >> id:pipeline-review", LIMIT)
+        .unwrap();
+    app.wait_for_within("id:cut-spike >> id:pipeline-review", LIMIT)
+        .unwrap();
+    let bwa = ["BWA"];
+    all(
+        &app,
+        "cut-review",
+        &[
+            "The kept Bowtie2 index is used, so nothing is built.",
+            "CTCF, a transcription factor. SEACR finds each sample’s peaks against its IgG, with nf-core’s stringent setting:",
+            "K562_CTCF_rep1 against K562_IgG_rep1 · K562_CTCF_rep2 against K562_IgG_rep2.",
+            "SEACR compares each sample with half its IgG’s signal",
+            "No spike-in was named in Your reads",
+            "Each sample’s peaks from SEACR, found against its IgG, and CTCF’s merged peaks. SEACR gives no summit",
+            "Coverage per sample and per control, scaled to 1 million fragments, for the Signal tab.",
+            "counted by Sandhill once nf-core has ended; controls have none.",
+            "Sandhill counts the fragments in the peaks from them.",
+        ],
+        &bwa,
+    );
+    all(
+        &app,
+        "cut-spike",
+        &[
+            "E. coli DNA, named in Your reads: each sample and control is scaled by its reads from the E. coli genome",
+            "fetched once, 1.4 MB, and checked against the checksum Sandhill ships",
+            "Coverage per sample and per control, scaled by its reads from E. coli DNA, for the Signal tab.",
+        ],
+        &[
+            "SEACR compares each sample with half its IgG’s signal",
+            "BWA",
+        ],
+    );
+    let checks = super::super::words::server_checks(&cut_plan(ChipSpikeIn::None));
+    assert!(
+        checks.iter().any(|check| check
+            .text
+            .ends_with("; Bowtie2 uses up to about 6 GB for the human genome.")),
+        "{:?}",
+        checks.iter().map(|check| &check.text).collect::<Vec<_>>()
+    );
+}

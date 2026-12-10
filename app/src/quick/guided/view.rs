@@ -1069,7 +1069,13 @@ fn frame(s: &Shown) -> View {
                         }
                         reads::pipeline::atac::rail_line(state)
                     })
-                    .unwrap_or_else(|| atac::PEAKS_PURPOSE.into()),
+                    .unwrap_or_else(|| {
+                        if s.analysis.kind == GuidedKind::ChipCut {
+                            atac::CHIP_PEAKS_PURPOSE.into()
+                        } else {
+                            atac::PEAKS_PURPOSE.into()
+                        }
+                    }),
                 GuidedStepId::ReadQuality => {
                     if let Some(report) = &guide.atac.quality {
                         if let Some(summary) = atac::quality::rail(report) {

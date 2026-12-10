@@ -163,7 +163,8 @@ pub fn will_happen(
         && atac.bwa_index.state == PipelineStarIndexState::BuiltByThisRun
     {
         first.push(format!(
-            "the BWA index for the {} genome",
+            "the {} index for the {} genome",
+            super::atac::index_tool(plan),
             organism_name(&plan.reference.reference)
         ));
     }
@@ -186,7 +187,7 @@ pub fn will_happen(
         }
     }
     if first.is_empty() && plan.atac.is_some() && all_ready(plan) {
-        lines.push(("doc.download", format!("Everything it needs is already on {}: the pipeline, its tools’ images and the BWA index.", device.label)));
+        lines.push(("doc.download", format!("Everything it needs is already on {}: the pipeline, its tools’ images and the {} index.", device.label, super::atac::index_tool(plan))));
     }
     if !first.is_empty() {
         let what = if plan.atac.is_some() {
@@ -204,7 +205,7 @@ pub fn will_happen(
     }
     if let Some(seconds) = plan.estimated_seconds {
         let star = if let Some(atac) = &plan.atac {
-            super::atac::index_time(&atac.bwa_index, device)
+            super::atac::index_time(&atac.bwa_index, device, super::atac::index_tool(plan))
         } else {
             match plan.reference.star_index.state {
                 PipelineStarIndexState::BuiltByThisRun => format!(
@@ -228,6 +229,8 @@ pub fn will_happen(
             {
                 if atac.bwa_index.folder.contains("atacseq") {
                     " The BWA index Bulk ATAC-seq built is used, so nothing is built."
+                } else if super::atac::index_tool(plan) == "Bowtie2" {
+                    " The kept Bowtie2 index is used, so nothing is built."
                 } else {
                     " The kept BWA index is used, so nothing is built."
                 }
@@ -283,7 +286,7 @@ pub const NEXTFLOW: &str = "Nextflow and Java";
 fn holds(disk: &ReadsSpace, purpose: &str) -> bool {
     disk.purposes
         .iter()
-        .any(|p| p == purpose || purpose == REFERENCE && p == "Reference and BWA index")
+        .any(|p| p == purpose || purpose == REFERENCE && p.starts_with("Reference and "))
 }
 
 /// The disk a purpose is on.
@@ -363,6 +366,10 @@ const STAR_HUMAN_MEMORY: u64 = 38_000_000_000;
 /// BWA with its sort on the human genome: 21.7 and 22.8 GB at most on
 /// ENCODE's CTCF and H3K27me3 (measured, Juanjose, 2026-12-09, Q1111).
 const BWA_HUMAN_MEMORY: u64 = 22_000_000_000;
+/// Bowtie2 on the human genome: 3.6 GB to align and 6.3 GB to build its
+/// index, at most, on the CUT&Tag tutorial's K562 libraries (measured on the
+/// lab server, 2026-12-09, phase 3).
+const BOWTIE2_HUMAN_MEMORY: u64 = 6_400_000_000;
 
 fn check(ok: bool, text: impl Into<String>) -> Check {
     Check {
@@ -398,9 +405,15 @@ pub fn server_checks(plan: &PipelinePlan) -> Vec<Check> {
             let human = plan.reference.reference.organism == ReadsOrganism::Human
                 && plan.reference.reference.origin == ReadsReferenceOrigin::Gencode;
             let star = if plan.atac.is_some() && human {
+                let tool = super::atac::index_tool(plan);
+                let most = if tool == "Bowtie2" {
+                    BOWTIE2_HUMAN_MEMORY
+                } else {
+                    BWA_HUMAN_MEMORY
+                };
                 format!(
-                    "; BWA uses up to about {} for the human genome",
-                    threshold(BWA_HUMAN_MEMORY)
+                    "; {tool} uses up to about {} for the human genome",
+                    threshold(most)
                 )
             } else if human {
                 format!(
@@ -456,7 +469,7 @@ pub fn disk_line(disk: &ReadsSpace, several: bool, plan: &PipelinePlan) -> Strin
         }
         if let Some(atac) = &plan.atac {
             if atac.bwa_index.state == PipelineStarIndexState::BuiltByThisRun {
-                what.push("the BWA index".into());
+                what.push(format!("the {} index", super::atac::index_tool(plan)));
             }
         } else if plan.reference.star_index.state == PipelineStarIndexState::BuiltByThisRun {
             what.push("the STAR index".into());
@@ -991,10 +1004,15 @@ pub fn in_all(plan: &PipelinePlan) -> String {
             "{}{}",
             about(seconds),
             if let Some(atac) = &plan.atac {
+                let tool = super::atac::index_tool(plan);
                 match atac.bwa_index.state {
-                    PipelineStarIndexState::BuiltByThisRun => ", the BWA index included",
-                    PipelineStarIndexState::BuildingElsewhere => ", once the BWA index is kept",
-                    PipelineStarIndexState::Kept => "",
+                    PipelineStarIndexState::BuiltByThisRun => {
+                        format!(", the {tool} index included")
+                    }
+                    PipelineStarIndexState::BuildingElsewhere => {
+                        format!(", once the {tool} index is kept")
+                    }
+                    PipelineStarIndexState::Kept => String::new(),
                 }
             } else {
                 match plan.reference.star_index.state {
@@ -1002,6 +1020,7 @@ pub fn in_all(plan: &PipelinePlan) -> String {
                     PipelineStarIndexState::BuildingElsewhere => ", once the STAR index is kept",
                     PipelineStarIndexState::Kept => "",
                 }
+                .to_owned()
             }
         ));
     }

@@ -1174,3 +1174,4 @@ fn the_rna_seq_pipelines_card_continues_counting() {
 
 mod atac;
 mod chip;
+mod cut;

@@ -507,6 +507,10 @@ fn chip_page(id: &str, pending: bool, short: bool) -> View {
 }
 
 fn chip_page_with(id: &str, pending: bool, short: bool, ends: bool) -> View {
+    chip_page_method(id, pending, short, ends, ChipMethod::ChipSeq)
+}
+
+fn chip_page_method(id: &str, pending: bool, short: bool, ends: bool, method: ChipMethod) -> View {
     let samples = CHIP
         .iter()
         .map(|&(name, _, _)| ReadsSample {
@@ -527,7 +531,7 @@ fn chip_page_with(id: &str, pending: bool, short: bool, ends: bool) -> View {
         })
         .collect();
     let choice = ChipChoice {
-        method: ChipMethod::ChipSeq,
+        method,
         antibody: "CTCF".into(),
         target: ChipTarget::Factor,
         spike_in: Default::default(),
@@ -619,6 +623,13 @@ fn ChipReads() -> impl IntoElement {
         .child(chip_page("chip-confirmed", false, false))
         .child(chip_page("chip-short", true, true))
         .child(chip_page_with("chip-ends", true, false, true))
+        .child(chip_page_method(
+            "cut-short",
+            false,
+            true,
+            false,
+            ChipMethod::CutRun,
+        ))
 }
 
 #[test]
@@ -660,6 +671,17 @@ fn chipseq_your_reads_draws_controls_antibodies_and_short_reads_as_approved() {
         "chip-short",
         "K562_CTCF_1’s reads are 24 bases long. BWA can’t place reads shorter than about 30 bases, so none of them would be left: it is unticked. Tick it to keep it anyway.",
     );
+    // CUT&RUN's Bowtie2 places 25-base reads: no BWA line (phase 3).
+    has(
+        &app,
+        "cut-short",
+        "Pick E. coli DNA if you added it to every tube",
+    );
+    let query = format!(
+        "id:cut-short >> {}",
+        super::super::tests::text_contains("BWA can’t place reads")
+    );
+    assert!(!app.screen().matches(&query).unwrap(), "{query}");
     // Files named _1 and _2 whose ends differ: said, with the offer (Q1109).
     has(
         &app,
