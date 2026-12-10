@@ -761,7 +761,7 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
             );
         }
         if i % label_every == 0 && slanted {
-            let name: String = series.sample.sample.chars().take(18).collect();
+            let name = middle_cut(&series.sample.sample, 18);
             let (lx, ly) = (x + width * 0.3, BOTTOM + 9.);
             let _ = write!(
                 plot.svg,
@@ -769,8 +769,15 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
                 escape(&name)
             );
         } else if i % label_every == 0 {
-            let name: String = series.sample.sample.chars().take(15).collect();
-            plot.label(x + width * 0.3, BOTTOM + 15., &name, "middle");
+            // Unslanted, every name fits under its bar: kept whole (the
+            // CUT&Tag tutorial's K562_K27me3_rep1 and _rep2 both read
+            // K562_K27me3_rep when cut at 15).
+            plot.label(
+                x + width * 0.3,
+                BOTTOM + 15.,
+                &series.sample.sample,
+                "middle",
+            );
         }
     }
     for (value, label) in cuts {
@@ -802,4 +809,37 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
                 .map(|n| (n as f64, n.to_string())),
         ),
     )
+}
+
+/// A long name shortened in its middle, so replicates' endings (`_rep1`,
+/// `_rep2`) still tell them apart.
+fn middle_cut(name: &str, most: usize) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= most {
+        return name.to_owned();
+    }
+    let tail = (most - 1) / 2;
+    let head = most - 1 - tail;
+    chars[..head]
+        .iter()
+        .chain(std::iter::once(&'…'))
+        .chain(&chars[chars.len() - tail..])
+        .collect()
+}
+
+#[cfg(test)]
+mod middle_cut_tests {
+    #[test]
+    fn a_long_name_keeps_its_replicate_number() {
+        assert_eq!(
+            super::middle_cut("K562_K27me3_rep1", 18),
+            "K562_K27me3_rep1"
+        );
+        let cut = super::middle_cut("GM12878_H3K27me3_input_rep2", 18);
+        assert_eq!(cut.chars().count(), 18);
+        assert!(
+            cut.starts_with("GM12878_") && cut.ends_with("_rep2"),
+            "{cut}"
+        );
+    }
 }
