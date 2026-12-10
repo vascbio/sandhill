@@ -252,18 +252,23 @@ pub(super) fn review(
     review
 }
 
-/// On 14 cores, 1,500 seconds for each GB of compressed paired-end reads,
-/// at least 30 minutes, plus the Bowtie2 index once (first estimates until
-/// phase 3's runs measure them).
+/// Forty minutes, plus 1,700 seconds for each GB of compressed reads on 14
+/// cores, plus the Bowtie2 index once (phase 3's runs on the lab server's
+/// 16 cores, 2026-12-09, recalculated without nf-core's heat maps, Q1205).
+/// Measured with the heat maps on and up to four runs sharing the server:
+/// the CUT&Tag tutorial's H3K27me3 (0.41 GB) took 2 h 23 min, its peaks
+/// all merged by 45 minutes, and the heat maps held its cores for more
+/// than an hour; Henikoff's CTCF CUT&RUN (3.29 GB) took 4 h 10 min, its
+/// heat maps about three hours of it. Without them, about 35 to 55 minutes
+/// and one to three hours.
 pub(super) fn estimate(bytes: super::plan::ReadBytes, cores: u32, building: bool) -> u64 {
-    bytes
+    2400 + bytes
         .paired
         .saturating_add(bytes.single)
-        .saturating_mul(1500)
+        .saturating_mul(1700)
         .div_ceil(1_000_000_000)
         .saturating_mul(14)
         .div_ceil(u64::from(cores.max(1)))
-        .max(1800)
         + if building {
             index::BOWTIE2_BUILD_SECONDS
         } else {
@@ -520,5 +525,23 @@ mod tests {
         };
         assert!(estimate(bytes, 16, true) > estimate(bytes, 16, false));
         assert!(estimate(bytes, 16, false) >= 1800);
+    }
+
+    /// The measured runs on 16 cores, without the heat maps (Q1205): the
+    /// estimate falls between what each would have taken at least and at
+    /// most (see `estimate`).
+    #[test]
+    fn the_estimate_falls_within_the_measured_runs() {
+        let paired = |bytes| super::super::plan::ReadBytes {
+            single: 0,
+            paired: bytes,
+        };
+        let h3k27me3 = estimate(paired(405_472_140), 16, false);
+        assert!((35 * 60..=55 * 60).contains(&h3k27me3), "{h3k27me3}");
+        let ctcf = estimate(paired(3_293_294_477), 16, false);
+        assert!((3600..=3 * 3600).contains(&ctcf), "{ctcf}");
+        // H3K4me3 built the index too: 10 min 17 s measured.
+        let h3k4me3 = estimate(paired(318_913_300), 16, true);
+        assert!(h3k4me3 > h3k27me3, "{h3k4me3}");
     }
 }

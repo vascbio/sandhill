@@ -785,7 +785,7 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
             ),
     );
     lines.push(muted(if page.is_atac() {
-        atac::work_review(page.input_bytes, page.chip())
+        atac::work_review(page.input_bytes, page.chip(), page.cut())
     } else {
         words::WORK_FOLDER_REVIEW.into()
     }));
@@ -801,7 +801,13 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
         }
     }
     if let Some(atac) = &plan.atac {
-        lines.push(muted(format!("Sizes, times and the server line (8 cores, 32 GB) are first estimates until a run on {} measures them.", page.device.label)));
+        lines.push(muted(if page.cut() {
+            // Measured on phase 3's runs and recalculated without the heat
+            // maps (Juanjose, 2026-12-10).
+            format!("Sizes and times are measured on Sandhill’s CUT&RUN and CUT&Tag runs on a server’s 16 cores, without nf-core’s heat maps. The server line (8 cores, 32 GB) is a first estimate until a run on {} measures it.", page.device.label)
+        } else {
+            format!("Sizes, times and the server line (8 cores, 32 GB) are first estimates until a run on {} measures them.", page.device.label)
+        }));
         for warning in atac
             .warnings
             .iter()

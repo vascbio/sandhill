@@ -704,11 +704,15 @@ pub(crate) static CUTANDRUN: Pipeline = Pipeline {
         minimum_memory_bytes: 32_000_000_000,
         typical_free_bytes: 100_000_000_000,
         firm_minimum: false,
-        // First estimates until phase 3's runs measure them: the tracks,
-        // bedGraphs and alignments, and IGV's copy of the genome (about
-        // 3 GB, made in every run).
-        results_room: (4, 5_000_000_000),
-        work_room: (8, 2_000_000_000),
+        // Measured on phase 3's runs (2026-12-09): the work folder 21.0 GB
+        // for the CUT&Tag tutorial's 0.41 GB of reads, 58.3 GB for CTCF's
+        // 3.29 GB and 62.3 GB with E. coli named, about 13 times the reads
+        // and 16 GB more (the genome unpacked and prepared in every run),
+        // the spike-in's files beside; the alignments 0.66 to 1.02 times
+        // the reads, the tracks and peaks 3% to 9% of them, with the
+        // fragment files and reports beside. No IGV genome copy is kept.
+        results_room: (2, 1_000_000_000),
+        work_room: (14, 17_000_000_000),
         filtered_annotation: true,
         estimate: cutrun::estimate,
     },
@@ -723,6 +727,26 @@ pub(crate) static CUTANDRUN: Pipeline = Pipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CUT&RUN's room covers each measured work folder (2026-12-09)
+    /// without asking for a quarter more than it took.
+    #[test]
+    fn cut_and_runs_work_room_follows_the_measured_runs() {
+        let (multiple, extra) = CUTANDRUN.server.work_room;
+        for (reads, measured) in [
+            (405_472_140_u64, 20_956_107_029_u64),
+            (3_293_294_477, 58_347_127_496),
+            (3_293_294_477, 62_264_005_982),
+        ] {
+            let room = reads * multiple + extra;
+            assert!(room >= measured, "{room} for {measured}");
+            assert!(room * 4 <= measured * 5, "{room} for {measured}");
+        }
+        let (multiple, extra) = CUTANDRUN.server.results_room;
+        // The alignments alone: 0.41 GB and 2.18 GB.
+        assert!(405_472_140 * multiple + extra > 2 * 413_492_367);
+        assert!(3_293_294_477 * multiple + extra > 2 * 2_175_413_099);
+    }
 
     #[test]
     fn every_record_is_found_by_its_kind_title_steps_and_release() {

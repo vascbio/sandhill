@@ -922,7 +922,16 @@ pub(super) fn handover(
     body
 }
 
-pub(super) fn work_review(bytes: u64, chip: bool) -> String {
+pub(super) fn work_review(bytes: u64, chip: bool, cut: bool) -> String {
+    // CUT&RUN's and CUT&Tag's, measured on phase 3's runs (2026-12-09):
+    // about 13 times the reads and 16 GB more, the genome prepared in every
+    // run (the daemon's room for it, `nf_core::CUTANDRUN`).
+    if cut {
+        return format!(
+            "Nextflow’s working files, about 14 times the reads and 17 GB more: {} here. They stay until you delete them, so Continue Finding Peaks can reuse finished steps.",
+            decimal_size(bytes.saturating_mul(14).saturating_add(17_000_000_000))
+        );
+    }
     // ChIP-seq's, measured on ENCODE's CTCF (2026-12-08): 9.6 times.
     let times = if chip { 10 } else { 5 };
     format!(

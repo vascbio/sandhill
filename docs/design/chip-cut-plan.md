@@ -2860,3 +2860,18 @@ Also asked: Sandhill's Files names each pipeline and version its folders
 hold; the run page's study row for Sandhill's count is no longer cut off;
 CUT&RUN's and CUT&Tag's sizes and times are recalculated from the
 measured runs, the heat maps off, and no longer called first estimates.
+
+**Sizes and times recalculated from the measured runs (2026-12-10).**
+The work folders measured 21.0 GB for the CUT&Tag tutorial's 0.41 GB of
+reads, 58.3 GB for CTCF's 3.29 GB, and 62.3 GB with *E. coli* named:
+about 13 times the reads and 16 GB more, the genome unpacked and prepared
+in every run. The review now allows 14 times and 17 GB, and for the
+results twice the reads and 1 GB (the alignments were 0.66 to 1.02 times
+the reads). With the heat maps off, the runs would have taken about 35 to
+55 minutes (H3K27me3, its peaks merged by 45 minutes) and one to three
+hours (CTCF, three hours of its 4 h 10 min being heat maps), with up to
+four runs sharing the server. The estimate is 40 minutes plus 1,700
+seconds for each GB of reads on 14 cores, plus the Bowtie2 index once: 50
+minutes and 2 hours for those runs on 16 cores. The review says the sizes
+and times are measured, the server line (8 cores, 32 GB) still a first
+estimate.

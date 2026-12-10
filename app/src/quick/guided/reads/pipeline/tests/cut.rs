@@ -147,7 +147,6 @@ fn the_cut_and_run_review_says_bowtie2_seacr_and_the_spike_in_as_drawn() {
         .unwrap();
     app.wait_for_within("id:cut-spike >> id:pipeline-review", LIMIT)
         .unwrap();
-    let bwa = ["BWA"];
     all(
         &app,
         "cut-review",
@@ -162,8 +161,13 @@ fn the_cut_and_run_review_says_bowtie2_seacr_and_the_spike_in_as_drawn() {
             "Coverage per sample and per control, scaled to 1 million fragments, for the Signal tab.",
             "counted by Sandhill once nf-core has ended; controls have none.",
             "Sandhill counts the fragments in the peaks from them.",
+            "Sizes and times are measured on Sandhill’s CUT&RUN and CUT&Tag runs",
+            "about 14 times the reads and 17 GB more",
         ],
-        &bwa,
+        &[
+            "BWA",
+            "Sizes, times and the server line (8 cores, 32 GB) are first estimates",
+        ],
     );
     all(
         &app,
