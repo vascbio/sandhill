@@ -541,7 +541,17 @@ impl PlotWindow {
                 .figure
                 .as_ref()
                 .map_or((5.0, 4.0), |f| (f.width, f.height)),
+            // A figure page keeps its own size (phase 5).
+            sandhill_proto::QuickRequest::FigurePage { spec } => spec
+                .figure
+                .as_ref()
+                .map_or((7.2, 5.5), |f| (f.width, f.height)),
             _ => (5.0, 4.0),
+        };
+        let note = if matches!(request, sandhill_proto::QuickRequest::FigurePage { .. }) {
+            "Drawn again at the page’s own size, every word one size.".to_string()
+        } else {
+            "Drawn again by Compare Groups with this figure's options.".to_string()
         };
         self.open_guide_png(
             wb,
@@ -552,7 +562,7 @@ impl PlotWindow {
                 step: sandhill_proto::GuidedStepId::CompareGroups,
                 title,
                 file: file.to_string(),
-                note: "Drawn again by Compare Groups with this figure's options.".into(),
+                note,
                 size,
                 explore: Some(Box::new(request)),
             },

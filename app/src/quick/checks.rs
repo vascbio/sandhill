@@ -55,6 +55,12 @@
 //!   pasted and waiting for its one answer; `quick measure-p4-cells`:
 //!   Ki67 counts of cells in three samples a group, Cells said; `quick
 //!   measure-make-shares`: Make a Table of Shares.
+//!   `quick measure-p5-table colonies|viability|pairs|remission`: phase
+//!   5's tables pasted as drawn; `quick measure-result-phase5 pairs [PNG]`:
+//!   Freireich's pairs answered, with the engine's reply; `quick
+//!   measure-groups-layout`: Groups side by side picked; `quick figure-page
+//!   [PNG]`: Figure 2 with four drawn tables and the engine's reply (and
+//!   its picture); `quick figure-page-methods`: its Script and Methods….
 //!   `quick measure-xy-table`: the docetaxel table pasted and waiting for
 //!   what each repeat is; `quick measure-xy-choose`: Change… on the shown
 //!   curve;
@@ -532,6 +538,8 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             if which == "remission" {
                 wb.measure_event_value("1".into());
             } else {
+                // Counts, said (phase 5, Q1212), then what each count is.
+                wb.measure_numbers(sandhill_proto::NumbersAre::Counts);
                 wb.measure_each_count(sandhill_proto::CountIs::Person);
             }
             wb.measure_show_reply(&reply)?;
@@ -560,6 +568,86 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }
         "measure-make-shares" => {
             wb.measure_make_shares();
+            Ok(String::new())
+        }
+        // Phase 5's drawings: a table pasted as drawn (colonies waiting for
+        // what its numbers are, viability read as X and Y, Freireich's
+        // pairs), and the pairs' result with the engine's reply.
+        "measure-p5-table" | "measure-result-phase5" => {
+            use crate::quick::measure::made_up as m;
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let (which, png) = rest.split_once(' ').unwrap_or((rest, ""));
+            let text = match which {
+                "colonies" => m::COLONIES,
+                "viability" => m::VIABILITY4,
+                "pairs" => m::REMISSION_PAIRS,
+                "remission" => m::REMISSION,
+                _ => return Err("colonies, viability, pairs or remission".into()),
+            };
+            if ui.grid.with_untracked(crate::quick::measure::grid::Grid::no_values) {
+                ui.grid.update(|g| {
+                    g.paste(text);
+                });
+                wb.measure_changed();
+            }
+            if cmd == "measure-p5-table" {
+                return Ok(String::new());
+            }
+            wb.measure_event_value("1".into());
+            wb.measure_show_reply(&m::pairs_reply())?;
+            if !png.is_empty() {
+                use base64::Engine as _;
+                let bytes = std::fs::read(png).map_err(|e| format!("{png}: {e}"))?;
+                ui.figure.set(Some(format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                )));
+            }
+            Ok(String::new())
+        }
+        // Groups side by side picked on the shown table (Q1212).
+        "measure-groups-layout" => {
+            wb.measure_groups_layout();
+            Ok(String::new())
+        }
+        // The figure page (`p5-figure-page`): four of the drawings' tables
+        // answered and drawn, on Figure 2, with the engine's reply on the
+        // app's own request and, given, the page it drew.
+        "figure-page" => {
+            use crate::quick::measure::made_up as m;
+            let tables = m::page_tables();
+            wb.update_quick(|q| {
+                for t in &tables {
+                    if !q.card.tables.iter().any(|x| x.name == t.name) {
+                        q.card.tables.push(t.clone());
+                    }
+                }
+                let mut page = sandhill_proto::FigurePage::new("Figure 2".into());
+                page.panels = tables
+                    .iter()
+                    .map(|t| sandhill_proto::PageRef { table: t.name.clone(), wide: false })
+                    .collect();
+                q.card.pages.retain(|p| p.name != "Figure 2");
+                q.card.pages.push(page);
+                q.page = Some(("Figure 2".into(), crate::quick::measure::page::PageUi::new()));
+                q.measure = None;
+            });
+            let png = if rest.is_empty() {
+                None
+            } else {
+                use base64::Engine as _;
+                let bytes = std::fs::read(rest).map_err(|e| format!("{rest}: {e}"))?;
+                Some(format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                ))
+            };
+            wb.page_show_reply(&m::page_reply(), png)?;
+            Ok(String::new())
+        }
+        "figure-page-methods" => {
+            let (_, ui) = wb.page_shown().ok_or("no figure page is shown")?;
+            ui.methods.set(true);
             Ok(String::new())
         }
         "measure-xy-choose" => {

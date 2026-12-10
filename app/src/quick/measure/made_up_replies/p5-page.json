@@ -1,0 +1,67 @@
+{
+  "sentence": "a, PSA in the medium by group. Dots: every experiment, joined. Line: the mean. Bar: its 95% interval; b, Viability by dose. Dots: 3 experiments at each dose. Lines: each series' curve from its experiments. Dashed: the IC50; c, Responded by KRAS. Bars: the share of each row’s organoid lines. Written in: the counts; d, Still in remission by treatment. Steps: Kaplan–Meier. Ticks: people who were still in remission when last seen. Under the axis: the people still followed.",
+  "facts": {
+    "can_draw": true,
+    "why": "",
+    "width_mm": 183,
+    "height_mm": 160.625,
+    "legend": "a, PSA in the medium by group. Dots: every experiment, joined. Line: the mean. Bar: its 95% interval; b, Viability by dose. Dots: 3 experiments at each dose. Lines: each series' curve from its experiments. Dashed: the IC50; c, Responded by KRAS. Bars: the share of each row’s organoid lines. Written in: the counts; d, Still in remission by treatment. Steps: Kaplan–Meier. Ticks: people who were still in remission when last seen. Under the axis: the people still followed.",
+    "methods": "The figure's 4 panels were drawn by Sandhill at their sizes on a page 183 mm wide and 161 mm tall, every word at 7 pt, and put together with patchwork. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0; survival 3.8.13; patchwork 1.3.2; Sandhill 0.1.0.",
+    "panels": [
+      {
+        "letter": "a",
+        "label": "PSA in the medium by group",
+        "caption": "Dots: every experiment, joined. Line: the mean. Bar: its 95% interval.",
+        "height_mm": 71.6
+      },
+      {
+        "letter": "b",
+        "label": "Viability by dose",
+        "caption": "Dots: 3 experiments at each dose. Lines: each series' curve from its experiments. Dashed: the IC50.",
+        "height_mm": 67.125
+      },
+      {
+        "letter": "c",
+        "label": "Responded by KRAS",
+        "caption": "Bars: the share of each row’s organoid lines. Written in: the counts.",
+        "height_mm": 85.025
+      },
+      {
+        "letter": "d",
+        "label": "Still in remission by treatment",
+        "caption": "Steps: Kaplan–Meier. Ticks: people who were still in remission when last seen. Under the axis: the people still followed.",
+        "height_mm": 78.76
+      }
+    ],
+    "checks": [
+      {
+        "kind": "text",
+        "level": "ok",
+        "text": "Every word is 7 pt and each letter 8 pt, in all 4 panels: Nature asks 5 to 7 pt, its letters 8 pt."
+      },
+      {
+        "kind": "size",
+        "level": "ok",
+        "text": "183 by 161 mm, inside a page's 247 mm."
+      },
+      {
+        "kind": "again",
+        "level": "ok",
+        "text": "Each panel is drawn again from its table's latest result at its place's size; nothing is shrunk or stretched."
+      },
+      {
+        "kind": "legend",
+        "level": "ok",
+        "text": "The lines under the figures are left off the page: Script and Methods… gives them as the figure's legend."
+      }
+    ],
+    "versions": {
+      "R": "4.6.2",
+      "ggplot2": "4.0.5",
+      "Sandhill": "0.1.0",
+      "survival": "3.8.13",
+      "patchwork": "1.3.2",
+      "Sandhill.1": "0.1.0"
+    }
+  }
+}

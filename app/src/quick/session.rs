@@ -2003,6 +2003,8 @@ impl Workbench {
 
 /// The card and the Data Explorer turn to `name`.
 fn select_source(quick: &mut Quick, name: &str) {
+    // A table picked closes the figure page shown (phase 5).
+    quick.page = None;
     quick.shown = Some(name.to_string());
     quick.viewing = Some(name.to_string());
     quick.open = None;

@@ -50,6 +50,7 @@ fn data(facts: MeasureFacts) -> PageData {
         beside: true,
         middle: 1000.0,
         editable: true,
+        on_page: None,
     }
 }
 
@@ -2079,4 +2080,144 @@ fn a_pair_column_is_found_as_matched_by_and_suggests_the_stratified_test() {
         f.survival.map(|s| (s.strata_column, s.test)),
         Some((None, SurvivalTest::Logrank))
     );
+}
+
+/// Writes the app's own requests for phase 5's made-up replies (the
+/// figure page, Freireich's pairs) into the folder SANDHILL_WRITE_REQUESTS
+/// names, to be run by the engine: `cargo test write_phase5_requests --
+/// --ignored`.
+#[test]
+#[ignore]
+fn write_phase5_requests() {
+    let Some(dir) = std::env::var_os("SANDHILL_WRITE_REQUESTS") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let tables = super::made_up::page_tables();
+    let mut page = sandhill_proto::FigurePage::new("Figure 2".into());
+    page.panels = tables
+        .iter()
+        .map(|t| sandhill_proto::PageRef {
+            table: t.name.clone(),
+            wide: false,
+        })
+        .collect();
+    let (spec, missing) = super::page::page_spec(&page, &tables, "0.1.0");
+    assert!(missing.is_empty(), "{missing:?}");
+    let page_request = sandhill_proto::QuickRequest::FigurePage {
+        spec: Box::new(spec),
+    };
+    let (_, pairs) = super::made_up::answered(super::made_up::REMISSION_PAIRS, "remission-pairs");
+    let pairs_request = sandhill_proto::QuickRequest::CompareGroups {
+        spec: pairs.drawn.expect("the pairs' request"),
+        live: false,
+        record: false,
+    };
+    std::fs::write(
+        dir.join("p5-page.request.json"),
+        serde_json::to_string_pretty(&page_request).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("p5-pairs.request.json"),
+        serde_json::to_string_pretty(&pairs_request).unwrap(),
+    )
+    .unwrap();
+    for (name, text) in [
+        ("psa-elisa", super::made_up::PSA),
+        ("docetaxel", super::made_up::DOCETAXEL),
+        ("cetuximab", super::made_up::CETUXIMAB),
+        ("remission", super::made_up::REMISSION),
+        ("remission-pairs", super::made_up::REMISSION_PAIRS),
+    ] {
+        let (grid, _) = super::made_up::answered(text, name);
+        std::fs::write(dir.join(format!("{name}.tsv")), grid.tsv()).unwrap();
+    }
+}
+
+/// The page of a table that could be counts or measurements asks what its
+/// numbers are, the guess waiting, with the layouts each saying what they
+/// would make of it.
+#[test]
+fn whole_numbers_page_asks_what_they_are() {
+    let (grid, f) = pasted(super::made_up::COLONIES);
+    let texts = texts(Drawn::new(data(f), grid));
+    for want in [
+        "Your numbers",
+        "What are these numbers?",
+        "Guess",
+        "A measurement of each sample: colonies in a well",
+        "How many people or samples fell in each box",
+        "Sandhill guesses the first because the columns are named like groups, with a control (siCtrl), not like outcomes (responded, did not). Only you know what the numbers are.",
+        "Whether these are measurements or counts decides the test, and only you know it. Answer it under the table.",
+        "Waiting for one answer: what the numbers are.",
+        "This table: each column a group.",
+        "This table: how many fell in each box.",
+        "Needs a time and a column of 1 and 0.",
+    ] {
+        has(&texts, want);
+    }
+    lacks(&texts, "What is one row?");
+}
+
+/// Freireich's trial in its pairs (Q1213): the result says the test and
+/// the hazard ratio inside each pair, with the engine's own reply.
+#[test]
+fn survival_in_pairs_says_the_test_inside_each_pair() {
+    use super::made_up as m;
+    let texts = texts(p4_drawn(
+        m::REMISSION_PAIRS,
+        "tables/remission-pairs.tsv",
+        true,
+        Some(m::pairs_reply()),
+    ));
+    for want in [
+        "Compare survival",
+        "Log-rank, stratified by pair",
+        "the hazard ratio from Cox’s model by pair",
+        "Compared, inside each pair",
+        "p (log-rank, by pair)",
+        "Inside each pair, the person on placebo relapsed 6.0 times as fast as the one on 6-MP (hazard ratio 6.0, 95% interval 1.8 to 20; log-rank stratified by pair, p = 0.001): in 18 of the 21 pairs the person on placebo relapsed first, in 3 the one on 6-MP.",
+        "the hazard ratio’s interval (1.8 to 20). Inside each pair only which one had the event first counts, not how much later, so it is wider than the one from every person’s weeks.",
+    ] {
+        has(&texts, want);
+    }
+}
+
+/// A figure page's request: each panel its table's drawn request, in the
+/// page's order; a table not drawn yet is left out and named.
+#[test]
+fn a_figure_page_asks_for_each_tables_drawn_figure() {
+    let mut tables = super::made_up::page_tables();
+    let mut page = sandhill_proto::FigurePage::new("Figure 2".into());
+    page.panels = ["remission", "psa-elisa", "docetaxel"]
+        .into_iter()
+        .map(|t| sandhill_proto::PageRef {
+            table: t.into(),
+            wide: t == "remission",
+        })
+        .collect();
+    let (spec, missing) = super::page::page_spec(&page, &tables, "0.1.0");
+    assert!(missing.is_empty());
+    assert_eq!(spec.panels.len(), 3);
+    assert!(spec.panels[0].spec.survival.is_some() && spec.panels[0].wide);
+    assert_eq!(spec.panels[1].spec.table, "tables/psa-elisa.tsv");
+    assert_eq!((spec.width_mm, spec.columns, spec.text_pt), (183.0, 2, 7.0));
+    assert_eq!(
+        spec.figure.as_ref().map(|f| f.file.as_str()),
+        Some("results/figures/figure-2.png")
+    );
+    tables[0].measure.as_mut().unwrap().drawn = None;
+    let (spec, missing) = super::page::page_spec(&page, &tables, "0.1.0");
+    assert_eq!(
+        (spec.panels.len(), missing),
+        (2, vec!["psa-elisa".to_string()])
+    );
+    let drawn = super::page::drawn_tables(&tables);
+    assert_eq!(drawn.len(), 3);
+    assert_eq!(
+        drawn[0],
+        ("docetaxel".to_string(), "Viability by dose".to_string())
+    );
+    assert_eq!(super::page::stem("Figure 2"), "figure-2");
 }

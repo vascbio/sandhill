@@ -1,0 +1,188 @@
+{
+  "sentence": "Inside each pair, the person on placebo relapsed 6.0 times as fast as the one on 6-MP (hazard ratio 6.0, 95% interval 1.8 to 20; log-rank stratified by pair, p = 0.001): in 18 of the 21 pairs the person on placebo relapsed first, in 3 the one on 6-MP.",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "comparisons": [],
+    "groups": [],
+    "spread": null,
+    "left_out_blocks": [],
+    "left_out": [],
+    "versions": {
+      "R": "4.6.2",
+      "survival": "3.8.13",
+      "ggplot2": "4.0.5",
+      "Sandhill": "0.1.0"
+    },
+    "test": "Log-rank, stratified",
+    "overall": "",
+    "checks": [
+      {
+        "kind": "events",
+        "level": "ok",
+        "text": "30 relapses, 21 on placebo and 9 on 6-MP: enough for the test and the hazard ratio (a warning under 10 in all)."
+      },
+      {
+        "kind": "ticks",
+        "level": "ok",
+        "text": "12 people on 6-MP were still in remission when last seen (the ticks): each counts until then."
+      },
+      {
+        "kind": "cross",
+        "level": "ok",
+        "text": "The curves do not cross, so one hazard ratio describes them."
+      },
+      {
+        "kind": "median",
+        "level": "ok",
+        "text": "6-MP’s median has no upper limit: the top of its curve's 95% interval stays above half through the 35 weeks followed."
+      },
+      {
+        "kind": "strata",
+        "level": "ok",
+        "text": "21 pairs, each with one person on placebo and one on 6-MP (Pair): compared inside each pair."
+      },
+      {
+        "kind": "strata",
+        "level": "ok",
+        "text": "Not counting the pairs, the log-rank test gives 16.8 (p < 0.0001) and the hazard ratio 4.8 (2.1 to 11). The people were matched in pairs, so the answer by pair is the one to report."
+      },
+      {
+        "kind": "strata",
+        "level": "ok",
+        "text": "Every pair says which relapsed first: in each, one relapsed while the other was still followed (18 on placebo, 3 on 6-MP)."
+      }
+    ],
+    "survival": {
+      "groups": [
+        {
+          "group": "Placebo",
+          "n": 21,
+          "events": 21,
+          "censored": 0,
+          "median": 8,
+          "low": 4,
+          "high": 12,
+          "last": 23
+        },
+        {
+          "group": "6-MP",
+          "n": 21,
+          "events": 9,
+          "censored": 12,
+          "median": 23,
+          "low": 16,
+          "high": null,
+          "last": 35
+        }
+      ],
+      "pairs": [
+        {
+          "group": "Placebo",
+          "against": "6-MP",
+          "statistic": 10.7142857142857,
+          "p": 0.0010631149171586,
+          "hazard_ratio": 5.99999999999998,
+          "low": 1.76739583312156,
+          "high": 20.3689514965172,
+          "cox": 5.99999999999998,
+          "p_adjusted": 0.0010631149171586
+        }
+      ],
+      "at_risk": [
+        {
+          "group": "Placebo",
+          "at": 0,
+          "n": 21
+        },
+        {
+          "group": "Placebo",
+          "at": 5,
+          "n": 14
+        },
+        {
+          "group": "Placebo",
+          "at": 10,
+          "n": 8
+        },
+        {
+          "group": "Placebo",
+          "at": 15,
+          "n": 4
+        },
+        {
+          "group": "Placebo",
+          "at": 20,
+          "n": 2
+        },
+        {
+          "group": "Placebo",
+          "at": 25,
+          "n": 0
+        },
+        {
+          "group": "Placebo",
+          "at": 30,
+          "n": 0
+        },
+        {
+          "group": "Placebo",
+          "at": 35,
+          "n": 0
+        },
+        {
+          "group": "6-MP",
+          "at": 0,
+          "n": 21
+        },
+        {
+          "group": "6-MP",
+          "at": 5,
+          "n": 21
+        },
+        {
+          "group": "6-MP",
+          "at": 10,
+          "n": 15
+        },
+        {
+          "group": "6-MP",
+          "at": 15,
+          "n": 11
+        },
+        {
+          "group": "6-MP",
+          "at": 20,
+          "n": 8
+        },
+        {
+          "group": "6-MP",
+          "at": 25,
+          "n": 5
+        },
+        {
+          "group": "6-MP",
+          "at": 30,
+          "n": 4
+        },
+        {
+          "group": "6-MP",
+          "at": 35,
+          "n": 1
+        }
+      ],
+      "test": "stratified",
+      "hazard": "cox",
+      "statistic": 10.7142857142857,
+      "df": 1,
+      "p": 0.0010631149171586,
+      "tail": {
+        "group": "6-MP",
+        "at": 25,
+        "n": 5
+      },
+      "crossing": []
+    },
+    "methods": "42 people were followed for 1 to 35 weeks (30 relapses). Survival was estimated by the Kaplan–Meier method, with 95% intervals on the log scale and medians read from the curves, and compared between the groups by the log-rank stratified by pair test. Hazard ratios with 95% intervals came from a Cox proportional hazards model (coxph, Efron's method for ties), stratified by pair. Analysed with R's survival package (survfit, survdiff, coxph). R 4.6.2; survival 3.8.13; ggplot2 4.0.5; Sandhill 0.1.0."
+  }
+}

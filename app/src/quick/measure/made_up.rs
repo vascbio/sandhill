@@ -302,3 +302,71 @@ pub fn cetuximab_reply() -> QuickResult {
 pub fn stages_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/p4-stages.json"))
 }
+
+/// A table pasted and answered as its drawing answers it, with the
+/// request its figure would be drawn by (`MeasureFacts::drawn`).
+pub fn answered(text: &str, name: &str) -> (super::grid::Grid, sandhill_proto::MeasureFacts) {
+    use sandhill_proto::{CountIs, Known, NumbersAre, OneRowIs, XyRepeat};
+    let mut grid = super::grid::Grid::new(3, 5);
+    grid.paste(text);
+    let mut f = sandhill_proto::MeasureFacts::new(Vec::new(), true, true);
+    super::spec::follow(&mut f, &super::grid::Grid::new(3, 5), &grid);
+    if let Some(x) = f.xy.as_mut() {
+        x.repeat_is = Some(Known::told(XyRepeat::Experiment));
+        f.values_name = Some(Known::told("Viability".into()));
+        f.unit = Some("% of untreated".into());
+    }
+    if let Some(s) = f.survival.as_mut() {
+        s.event_value = Some(Known::told("1".into()));
+    }
+    if f.counts.is_some() {
+        f.numbers = Some(Known::told(NumbersAre::Counts));
+        f.values_name = Some(Known::told("Organoid lines".into()));
+    }
+    if let Some(c) = f.counts.as_mut() {
+        c.each_is = Some(Known::told(CountIs::Person));
+    }
+    if f.xy.is_none() && f.survival.is_none() && f.counts.is_none() {
+        f.one_row_is = Some(Known::told(OneRowIs::Experiment));
+        if f.values_name.is_none() && text == PSA {
+            f.values_name = Some(Known::told("PSA in the medium".into()));
+            f.unit = Some("ng/mL".into());
+        }
+    }
+    let file = format!("tables/{name}.tsv");
+    f.drawn = super::spec::compare_spec(&file, &f, &grid, "0.1.0").map(Box::new);
+    (grid, f)
+}
+
+/// Phase 5's figure page (`p5-figure-page`, its check): four of the
+/// drawings' tables, a figure of each kind, answered and drawn.
+pub fn page_tables() -> Vec<sandhill_proto::QuickCardTable> {
+    [
+        ("psa-elisa", PSA),
+        ("docetaxel", DOCETAXEL),
+        ("cetuximab", CETUXIMAB),
+        ("remission", REMISSION),
+    ]
+    .into_iter()
+    .map(|(name, text)| {
+        let (_, facts) = answered(text, name);
+        let mut t: sandhill_proto::QuickCardTable = serde_json::from_value(serde_json::json!({
+            "name": name,
+            "file": format!("tables/{name}.tsv"),
+            "kind": {"value": "measurements", "from": "told"}
+        }))
+        .expect("a card table");
+        t.measure = Some(facts);
+        t
+    })
+    .collect()
+}
+
+/// The engine's reply on phase 5's page and on Freireich's pairs.
+pub fn page_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p5-page.json"))
+}
+
+pub fn pairs_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p5-pairs.json"))
+}

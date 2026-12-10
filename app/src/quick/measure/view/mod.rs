@@ -18,6 +18,7 @@ pub use methods::{script, script_file};
 mod counts;
 mod new_table;
 mod options;
+pub mod page;
 mod several;
 mod survival;
 mod two_way;
@@ -62,6 +63,10 @@ pub struct Actions {
     pub numbers: Rc<dyn Fn(sandhill_proto::NumbersAre)>,
     /// Survival's Matched by, picked (Q1213).
     pub strata: Rc<dyn Fn(Option<usize>)>,
+    /// Add to Page beside a figure's Options… (phase 5, Q1208).
+    pub add_to_page: Act,
+    /// The figure page named opened.
+    pub open_page: Rc<dyn Fn(String)>,
     pub xy_repeat: Rc<dyn Fn(sandhill_proto::XyRepeat)>,
     /// Time to an event and counts (phase 4): the layout picked, which
     /// value means the event happened (Q1194), what each count is (Q1197),
@@ -115,6 +120,8 @@ impl Actions {
             groups_layout: nothing.clone(),
             numbers: Rc::new(|_| {}),
             strata: Rc::new(|_| {}),
+            add_to_page: nothing.clone(),
+            open_page: Rc::new(|_| {}),
             xy_repeat: Rc::new(|_| {}),
             survival_layout: nothing.clone(),
             counts_layout: nothing.clone(),
@@ -158,6 +165,8 @@ pub struct PageData {
     pub middle: f32,
     /// Typed in Sandhill: the grid takes typing.
     pub editable: bool,
+    /// The figure page its figure is on (phase 5).
+    pub on_page: Option<String>,
 }
 
 impl PageData {
@@ -1126,6 +1135,25 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
                 .items_center()
                 .gap(px(look::GAP_8))
                 .child(t(label))
+                .child({
+                    // Add to Page (Q1208): onto the newest figure page, or
+                    // a new one; once on a page, it opens that page.
+                    let (add, open, on) = (
+                        a.add_to_page.clone(),
+                        a.open_page.clone(),
+                        d.on_page.clone(),
+                    );
+                    match on {
+                        Some(page) => {
+                            small_button(&format!("On {page}"), Kind::Plain, true, move || {
+                                open(page.clone())
+                            })
+                            .test_id("measure-on-page")
+                        }
+                        None => small_button("Add to Page", Kind::Plain, true, move || add())
+                            .test_id("measure-add-to-page"),
+                    }
+                })
                 .child(
                     small_button("Options…", Kind::Plain, true, move || {
                         let current = options.outcome.with_untracked(|o| {

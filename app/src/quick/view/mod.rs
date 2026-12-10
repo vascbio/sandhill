@@ -125,7 +125,11 @@ fn body(wb: &Workbench, q: &Quick, narrow: bool) -> AnyElement {
     } else {
         room
     };
-    if let Some(page) = wb.measure_page(q, beside && !narrow, middle) {
+    // A figure page shown (phase 5) takes the table's place.
+    let page = wb
+        .page_view(q, beside && !narrow)
+        .or_else(|| wb.measure_page(q, beside && !narrow, middle));
+    if let Some(page) = page {
         if narrow {
             return view()
                 .flex_1()
@@ -236,6 +240,27 @@ fn facts_column(wb: &Workbench, q: &Quick) -> View {
     let mut body = view().items_start().gap(px(look::GAP_8)).child(actions);
     if let Some(tables) = guide_tables(wb, q) {
         body = body.child(heading("Tables")).child(tables);
+    }
+    // The session's figure pages (statistics and graphs, phase 5): under
+    // its tables, with New Figure Page once a table of measurements is in.
+    let measured = q.card.tables.iter().any(|t| t.measure.is_some());
+    if measured || !q.card.pages.is_empty() {
+        let mut pages = view().items_start().min_w(px(0.0)).gap(px(look::GAP_2));
+        for page in &q.card.pages {
+            let shown = q.page.as_ref().is_some_and(|(n, _)| *n == page.name);
+            let (wb, name) = (wb.clone(), page.name.clone());
+            pages = pages.child(pill(&page.name, shown, move || wb.page_open(name.clone())));
+        }
+        let new = wb.clone();
+        body = body.child(heading("Figure pages")).child(pages).child(
+            small_button(
+                "New Figure Page",
+                Kind::Plain,
+                q.loaded_in.is_some(),
+                move || new.page_new(),
+            )
+            .test_id("quick-new-figure-page"),
+        );
     }
     if q.not_ready {
         body = body.child(

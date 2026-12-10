@@ -21,6 +21,7 @@ pub mod grid;
 pub mod guess;
 pub mod live;
 pub mod made_up;
+pub mod page;
 mod session;
 pub mod several;
 pub mod spec;

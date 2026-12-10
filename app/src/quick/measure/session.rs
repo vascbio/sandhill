@@ -269,6 +269,7 @@ impl Workbench {
             asking: q.open == Some(crate::quick::Item::OneRow),
             beside,
             middle,
+            on_page: self.page_of_table(&table.name),
         };
         Some(view::page(d, self.measure_actions(), ui))
     }
@@ -307,6 +308,18 @@ impl Workbench {
             strata: {
                 let wb = self.clone();
                 Rc::new(move |c| wb.measure_strata(c))
+            },
+            add_to_page: {
+                let wb = self.clone();
+                Rc::new(move || {
+                    if let Some((name, _)) = wb.measure_ui() {
+                        wb.page_add_from_table(name);
+                    }
+                })
+            },
+            open_page: {
+                let wb = self.clone();
+                Rc::new(move |page| wb.page_open(page))
             },
             survival_layout: w(Workbench::measure_survival_layout),
             counts_layout: w(Workbench::measure_counts_layout),
@@ -1134,6 +1147,26 @@ impl Workbench {
                     if shown {
                         if outcome.result.can_test {
                             ui.error.set(None);
+                            // A figure page draws this request again (phase 5).
+                            let drawn = outcome.spec.clone();
+                            let table = table.name.clone();
+                            let mut changed = false;
+                            wb.update_quick(|q| {
+                                if let Some(m) = q
+                                    .card
+                                    .tables
+                                    .iter_mut()
+                                    .find(|t| t.name == table)
+                                    .and_then(|t| t.measure.as_mut())
+                                    && m.drawn.as_deref() != Some(&drawn)
+                                {
+                                    m.drawn = Some(Box::new(drawn));
+                                    changed = true;
+                                }
+                            });
+                            if changed {
+                                wb.quick_save_card();
+                            }
                             let figure = outcome.figure.clone();
                             ui.outcome.set(Some(outcome));
                             wb.measure_figure(ui, figure);

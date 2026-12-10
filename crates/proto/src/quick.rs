@@ -804,6 +804,9 @@ pub struct QuickCard {
     /// Where the user kept it, which what it writes is copied to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
+    /// The session's figure pages (statistics and graphs, phase 5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<crate::FigurePage>,
 }
 
 /// The tools that reach the Explore window rather than the filesystem.

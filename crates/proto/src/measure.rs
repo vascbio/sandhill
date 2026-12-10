@@ -361,6 +361,10 @@ pub struct MeasureFacts {
     /// until said (Q1212).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub numbers: Option<Known<NumbersAre>>,
+    /// The request its figure was last drawn by: a figure page draws it
+    /// again (phase 5, Q1208).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<Box<CompareSpec>>,
 }
 
 /// What a table's numbers are, when it could be counts or measurements
@@ -402,6 +406,7 @@ impl MeasureFacts {
             typed,
             groups_picked: false,
             numbers: None,
+            drawn: None,
         }
     }
 }
@@ -548,6 +553,43 @@ pub struct FigurePageSpec {
     pub figure: Option<CompareFigure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandhill: Option<String>,
+}
+
+/// A figure page of an Explore session as its card keeps it (phase 5,
+/// Q1208): its panels by table, in order, and how the page is set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FigurePage {
+    /// "Figure 1".
+    pub name: String,
+    #[serde(default)]
+    pub panels: Vec<PageRef>,
+    pub width_mm: f64,
+    pub columns: u8,
+    pub text_pt: f64,
+    #[serde(default)]
+    pub letters: PageLetters,
+}
+
+impl FigurePage {
+    /// A new page: two of Nature's columns, two panels a row, 7 pt.
+    pub fn new(name: String) -> Self {
+        FigurePage {
+            name,
+            panels: Vec::new(),
+            width_mm: 183.0,
+            columns: 2,
+            text_pt: 7.0,
+            letters: PageLetters::Lower,
+        }
+    }
+}
+
+/// A panel of a kept figure page: the table whose figure it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageRef {
+    pub table: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wide: bool,
 }
 
 /// One panel of a figure page: its table's request, and whether it takes

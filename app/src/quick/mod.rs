@@ -334,6 +334,9 @@ pub struct Quick {
     /// The typed table open in the Guide, with its grid and result
     /// (`measure`).
     pub measure: Option<(String, measure::MeasureUi)>,
+    /// The figure page shown in place of a table, by name, with its
+    /// picture and result (`measure::page`, phase 5).
+    pub page: Option<(String, measure::page::PageUi)>,
 }
 
 #[derive(Clone)]
