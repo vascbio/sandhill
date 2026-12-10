@@ -2968,6 +2968,14 @@ app, each part a commit of its own.
   rows as typed and dotting columns that were not groups, the page
   showing a table's facts and header, the paired hazard table too wide,
   and Sandhill's version twice in the page's methods; all fixed.
+- The full runs once at the end, with a temporary R library of the
+  test's own (deleted after): formatting and lint clean in both; the
+  workspace's tests 1,464 passed and 1 failed, the image Guide's ANOVA
+  test that needs PubOmixR (not on CRAN), as phases 3 and 4 recorded (two
+  figure tests first failed on the temporary R's wrapper, which split
+  their setting at its spaces, and passed once it no longer did); the
+  app's 1,232 passed and 2 failed, the Console's and the editor's
+  completion tests, the same pair as before.
 
 ### Not built, or different from the drawings
 
