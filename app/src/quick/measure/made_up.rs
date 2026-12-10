@@ -228,7 +228,7 @@ pub const DOCETAXEL: &str = "Cell line\tPC-3\tPC-3\tPC-3\tDU145\tDU145\tDU145\nD
 
 /// Enzalutamide on LNCaP cells (the first round's `dose-response`): one
 /// series, 3 experiments.
-pub const ENZA_DOSE: &str = "Enza (µM)\tExp 1\tExp 2\tExp 3\n0.01\t94.9\t101.3\t103.8\n0.03\t97.2\t94.0\t99.0\n0.1\t99.3\t101.8\t92.6\n0.3\t86.8\t94.8\t93.9\n1\t82.8\t80.6\t76.3\n3\t53.5\t64.9\t53.5\n10\t32.4\t31.0\t36.0\n30\t28.5\t26.5\t27.6\n100\t26.2\t27.8\t29.5\n";
+pub const ENZA_DOSE: &str = "Enzalutamide (µM)\tExp 1\tExp 2\tExp 3\n0.01\t94.9\t101.3\t103.8\n0.03\t97.2\t94.0\t99.0\n0.1\t99.3\t101.8\t92.6\n0.3\t86.8\t94.8\t93.9\n1\t82.8\t80.6\t76.3\n3\t53.5\t64.9\t53.5\n10\t32.4\t31.0\t36.0\n30\t28.5\t26.5\t27.6\n100\t26.2\t27.8\t29.5\n";
 
 /// HbA1c and mean glucose in 24 people, a person a row.
 pub const HBA1C: &str = "Sample\tMean glucose (mmol/L)\tHbA1c (%)\nPerson 1\t5.2\t5.5\nPerson 2\t5.4\t4.9\nPerson 3\t5.6\t4.7\nPerson 4\t5.8\t5.0\nPerson 5\t5.9\t5.0\nPerson 6\t6.0\t5.6\nPerson 7\t6.3\t5.8\nPerson 8\t6.9\t5.7\nPerson 9\t8.2\t7.0\nPerson 10\t8.7\t7.7\nPerson 11\t9.2\t7.8\nPerson 12\t9.5\t7.0\nPerson 13\t9.6\t7.8\nPerson 14\t9.7\t7.6\nPerson 15\t10.1\t7.9\nPerson 16\t10.7\t8.2\nPerson 17\t10.9\t8.0\nPerson 18\t11.2\t8.3\nPerson 19\t11.4\t8.9\nPerson 20\t12.8\t9.1\nPerson 21\t13.2\t10.0\nPerson 22\t13.2\t10.5\nPerson 23\t14.2\t11.5\nPerson 24\t14.7\t10.4\n";

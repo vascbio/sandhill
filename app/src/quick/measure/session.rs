@@ -698,6 +698,30 @@ impl Workbench {
         self.measure_changed();
     }
 
+    /// Groups side by side again, after X and Y was picked (the card's
+    /// Table fact).
+    pub fn measure_groups_layout(&self) {
+        let picked = self
+            .measure_ui()
+            .and_then(|(name, _)| {
+                self.with_quick_untracked(|q| {
+                    q.card
+                        .tables
+                        .iter()
+                        .find(|t| t.name == name)
+                        .and_then(|t| t.measure.as_ref())
+                        .and_then(|m| m.xy.as_ref())
+                        .is_some_and(|x| x.picked)
+                })
+            })
+            .unwrap_or(false);
+        if !picked {
+            return;
+        }
+        self.measure_edit(|m| m.xy = None);
+        self.measure_changed();
+    }
+
     /// New Table…'s Two things varied, picked on an empty table
     /// (`p2-two-way-table`): two column levels of three repeats each, the
     /// repeats' names in the first row, two rows to type into.

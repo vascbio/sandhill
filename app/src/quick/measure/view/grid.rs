@@ -656,7 +656,7 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                 }
                 c => {
                     let pos = Pos::new(0, c - 1);
-                    let (name, active, words, two) = head_moves.ui.grid.with(|g| {
+                    let (name, active, words, two, xy) = head_moves.ui.grid.with(|g| {
                         // Two things varied: a column level's name over its
                         // first repeat only, with its colour (`p2-two-way-table`).
                         let two = head_facts.two_way.as_ref().map(|_| {
@@ -673,6 +673,25 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                                 .unwrap_or(0);
                             (level, first, ix)
                         });
+                        // X and Y (`p3-xy-table`): a series' name and colour
+                        // over its first repeat only; none over X or over
+                        // the repeats of one unnamed series.
+                        let xy = head_facts.xy.as_ref().map(|x| {
+                            let shape = crate::quick::measure::xy::shape(g, x.picked);
+                            let named = shape
+                                .as_ref()
+                                .is_some_and(|s| s.two_lines && s.series.len() > 1);
+                            shape
+                                .as_ref()
+                                .and_then(|s| {
+                                    s.series
+                                        .iter()
+                                        .enumerate()
+                                        .find(|(_, se)| se.cols.contains(&(pos.col - 1)))
+                                })
+                                .filter(|_| named)
+                                .map(|(ix, se)| (se.name.clone(), se.cols[0] == pos.col - 1, ix))
+                        });
                         (
                             g.text(pos).to_string(),
                             g.active == pos,
@@ -681,12 +700,18 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                                 crate::quick::measure::several::label_cols(g, s).contains(&pos.col)
                             }),
                             two,
+                            xy,
                         )
                     });
-                    let (name, dot_at) = match &two {
-                        Some((level, true, ix)) => (level.clone(), Some(*ix)),
-                        Some((_, false, _)) => (String::new(), None),
-                        None => (name, (head_facts.several.is_none()).then_some(c - 2)),
+                    let (name, dot_at) = match (&two, &xy) {
+                        (Some((level, true, ix)), _) | (_, Some(Some((level, true, ix)))) => {
+                            (level.clone(), Some(*ix))
+                        }
+                        (Some((_, false, _)), _) | (_, Some(Some((_, false, _)))) => {
+                            (String::new(), None)
+                        }
+                        (None, Some(None)) => (name, None),
+                        (None, None) => (name, (head_facts.several.is_none()).then_some(c - 2)),
                     };
                     // A column is a group's only in groups side by side, or
                     // over a column level's first repeat.
@@ -709,10 +734,13 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                         .px(px(look::GAP_6))
                         .child(dot)
                         .child(
+                            // A long name ends in an ellipsis inside its
+                            // column, not past its start.
                             t(name)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .number_of_lines(1)
-                                .min_w(px(0.0)),
+                                .min_w(px(0.0))
+                                .flex_shrink(1.0),
                         );
                     if active {
                         h = h.border_2().border_color(p.accent);

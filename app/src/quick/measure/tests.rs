@@ -151,6 +151,7 @@ fn Shown() -> impl IntoElement {
     CALLS.lock().unwrap().clear();
     let call = |s: String| CALLS.lock().unwrap().push(s);
     a.compare = std::rc::Rc::new(move || call("compare".into()));
+    a.xy_layout = std::rc::Rc::new(move || call("xy layout".into()));
     a.leave_out = std::rc::Rc::new(move |pos: Pos, reason: String| {
         call(format!("leave out {},{}: {reason}", pos.row, pos.col))
     });
@@ -1623,4 +1624,14 @@ fn script_and_methods_for_a_curve_say_what_was_fitted() {
             .any(|t| t.starts_with("# Fit a curve, as Sandhill ran it") && t.contains("fit_xy(")),
         "{texts:?}"
     );
+}
+
+#[test]
+fn new_tables_x_and_y_card_lays_the_table_out_for_x_and_y() {
+    let grid = Grid::new(3, 5);
+    let f = MeasureFacts::new(Vec::new(), true, true);
+    look_at(Drawn::new(data(f), grid), |app| {
+        app.press("id:measure-layout-xy").unwrap();
+    });
+    assert_eq!(calls(), ["xy layout"]);
 }

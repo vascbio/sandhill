@@ -416,6 +416,35 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
         row
     };
     let body: View = match item {
+        // A typed table as groups or as X and Y (phase 3): two measures of
+        // the same rows are X and Y when said so (`p3-line`), and a pick
+        // made by mistake goes back. X and Y read from the table's shape
+        // says so.
+        Item::Kind
+            if table
+                .measure
+                .as_ref()
+                .is_some_and(|m| m.typed && m.two_way.is_none()) =>
+        {
+            let m = table.measure.as_ref().expect("checked above");
+            match m.xy.as_ref() {
+                Some(x) if !x.picked => view().child(line(
+                    "Read from the table: X goes one way down the first column, so it is X and Y.",
+                    p.muted,
+                )),
+                xy => {
+                    let (a, b) = (wb.clone(), wb.clone());
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(px(look::GAP_4))
+                        .child(pill("Groups side by side", xy.is_none(), move || {
+                            a.measure_groups_layout()
+                        }))
+                        .child(pill("X and Y", xy.is_some(), move || b.measure_xy_layout()))
+                }
+            }
+        }
         Item::Kind if table.measure.as_ref().is_some_and(|m| m.typed) => view().child(line(
             "Typed in Sandhill: one column for each group, one row for each sample or experiment.",
             p.muted,

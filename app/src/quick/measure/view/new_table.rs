@@ -46,8 +46,8 @@ const LAYOUTS: [(&str, &str, bool); 5] = [
 /// A layout's card: a small table drawn in lines, its name and what it
 /// holds. Groups side by side is picked; Two things varied, and X and Y
 /// (phase 3), lay the grid out for themselves when pressed.
-fn layout_card(name: &str, detail: &str, offered: bool, a: &Actions) -> View {
-    let on = name == "Groups side by side";
+fn layout_card(name: &str, detail: &str, offered: bool, picked: &str, a: &Actions) -> View {
+    let on = name == picked;
     let p = gp();
     let mini = {
         let mut m = view().gap(px(1.0)).w(px(56.0));
@@ -76,7 +76,7 @@ fn layout_card(name: &str, detail: &str, offered: bool, a: &Actions) -> View {
         .child(mini)
         .child(bold(name.to_string()))
         .child(line(detail.to_string(), p.muted));
-    if on {
+    if name == "Groups side by side" {
         card.test_id("measure-layout-groups")
     } else if offered && name == "X and Y" {
         let pick = a.xy_layout.clone();
@@ -104,8 +104,17 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .items_stretch()
         .gap(px(look::GAP_8))
         .max_w(px(800.0));
+    // The layout picked so far: X and Y, or Two things varied, once
+    // pressed; else Groups side by side.
+    let picked = if d.facts.xy.is_some() {
+        "X and Y"
+    } else if d.facts.two_way.is_some() {
+        "Two things varied"
+    } else {
+        "Groups side by side"
+    };
     for (name, detail, offered) in LAYOUTS {
-        cards = cards.child(layout_card(name, detail, offered, a));
+        cards = cards.child(layout_card(name, detail, offered, picked, a));
     }
     let results = column()
         .gap(px(look::GAP_8))
