@@ -195,10 +195,16 @@ fn the_same_file_opened_again_goes_back_to_its_copy_and_says_what_changed() {
     fs::write(copy.join("tables/typed.tsv"), b"\tA\tB\n1\t2\t4\n").unwrap();
     fs::write(copy.join("results/comparisons.tsv"), b"group\tp\nB\t0.02\n").unwrap();
     let changed = unpack(&explore, &file, false, &[]).unwrap();
-    let Some(QuickAgain::Changed { changed, opened_on }) = changed.again else {
+    let Some(QuickAgain::Changed {
+        changed,
+        opened_on,
+        fresh,
+    }) = changed.again
+    else {
         panic!("{changed:?}");
     };
     assert_eq!(changed, ["the tables", "the results"]);
+    assert_eq!(fresh, "PSA ELISA 2");
     assert_eq!(opened_on, crate::quick::design::today());
     let mut card = opened_card(&first);
     card.organism = None;

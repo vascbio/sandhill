@@ -372,6 +372,18 @@ pub fn unpack(explore: &Path, file: &Path, fresh: bool, kept: &[String]) -> Resu
         .map(str::to_owned)
         .unwrap_or_else(|| manifest.name.clone());
     let copies = copies(explore, kept, &manifest.id);
+    // A second copy beside the first: "PSA ELISA 2".
+    let mut name = named.clone();
+    if !copies.is_empty() {
+        let taken: Vec<String> = copies
+            .iter()
+            .filter_map(|(_, c)| c.opened_from.as_ref().map(|f| f.name.clone()))
+            .collect();
+        name = (2..)
+            .map(|n| format!("{named} {n}"))
+            .find(|n| !taken.contains(n))
+            .unwrap_or(named);
+    }
     // The latest copy, the one in Sandhill's storage first (its project is
     // the one open).
     let latest = copies.iter().max_by_key(|(_, card)| {
@@ -392,21 +404,10 @@ pub fn unpack(explore: &Path, file: &Path, fresh: bool, kept: &[String]) -> Resu
                 QuickAgain::Changed {
                     opened_on: from.opened_on,
                     changed,
+                    fresh: name,
                 }
             }),
         });
-    }
-    // A second copy beside the first: "PSA ELISA 2".
-    let mut name = named.clone();
-    if !copies.is_empty() {
-        let taken: Vec<String> = copies
-            .iter()
-            .filter_map(|(_, c)| c.opened_from.as_ref().map(|f| f.name.clone()))
-            .collect();
-        name = (2..)
-            .map(|n| format!("{named} {n}"))
-            .find(|n| !taken.contains(n))
-            .unwrap_or(named);
     }
     fs::create_dir_all(explore).context("cannot make Sandhill's explore folder")?;
     let id = uuid::Uuid::new_v4().simple().to_string();

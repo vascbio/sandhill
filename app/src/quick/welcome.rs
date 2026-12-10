@@ -158,6 +158,12 @@ pub fn quick_open(w: &Welcome, paths: Vec<String>) {
     if e.opening.get_untracked() || e.archive_picker.with_untracked(Option::is_some) {
         return;
     }
+    // A session saved as one file opens as the session it was (Q1217).
+    let had = paths.len();
+    let paths = super::one_file::take_session_files(paths);
+    if paths.is_empty() && had > 0 {
+        return;
+    }
     let (tables, archives): (Vec<_>, Vec<_>) = paths
         .into_iter()
         .filter(|p| is_table(p) || is_archive(p))
@@ -462,7 +468,7 @@ fn drop_area(w: &Welcome) -> AnyElement {
                 "Drop a table or archive here"
             }))
             .child(widgets::small(
-                "CSV, TSV, text and Excel, including gzip, ZIP and TAR",
+                "CSV, TSV, text and Excel, including gzip, ZIP and TAR, and sessions saved as one file",
                 p.muted,
             ))
             .child(

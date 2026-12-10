@@ -885,10 +885,13 @@ pub enum QuickAgain {
     /// Its copy, unchanged since it was opened.
     Same,
     /// Its copy changed since it was opened on `opened_on`: `changed` says
-    /// what ("the tables", "What we know", "the results", "the scripts").
+    /// what ("the tables", "What we know", "the results", "the scripts"),
+    /// and `fresh` the name a fresh copy beside it would take ("PSA ELISA
+    /// 2").
     Changed {
         opened_on: String,
         changed: Vec<String>,
+        fresh: String,
     },
 }
 

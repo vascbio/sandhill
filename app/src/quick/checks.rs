@@ -28,6 +28,10 @@
 //!   groups, comparison, cutoffs, organism);
 //! - `quick keep close|save|export`: the Keep card, as closing (or Save
 //!   Session…, Export…) asks it; `quick keep cancel`: its Cancel;
+//! - `quick one-file [save|cancel]`: Save as One File…'s card, its Save
+//!   (the file written for real) or its Cancel; `quick again [fresh]`: the
+//!   question for a file opened again answered Go to the Copy (or Open the
+//!   File Again);
 //! - `quick archive`: the archive checklist with made-up members;
 //! - `quick suggest`: an AI suggestion on the card;
 //! - `quick de [off]`: Find Changed Genes' Set Up a Comparison…;
@@ -740,6 +744,21 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }
         "keep" if rest == "cancel" => {
             wb.quick_cancel_keep();
+            Ok(String::new())
+        }
+        "one-file" => {
+            match rest {
+                "save" => wb.one_file_save(),
+                "cancel" => wb.one_file_cancel(),
+                _ => wb.one_file_ask(),
+            }
+            Ok(String::new())
+        }
+        "again" => {
+            match rest {
+                "fresh" => wb.again_open_fresh(),
+                _ => wb.again_go(),
+            }
             Ok(String::new())
         }
         "keep" => {

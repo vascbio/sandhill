@@ -429,7 +429,7 @@ fn header(wb: &Workbench) -> View {
             } else if q.record == GuideRecord::Analysis {
                 ("Guide".to_string(), Vec::new())
             } else if let Some(facts) = measure_header(q, &wb.host) {
-                (facts, Vec::new())
+                (opened_from_a_file(q, facts), Vec::new())
             } else {
                 let (facts, files) = explored_header(q);
                 (facts, files.into_iter().map(|f| ("table", f)).collect())
@@ -690,6 +690,18 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
     Some(format!(
         "Explore a Table · measurements by group · {groups} groups, {rows} · on {device}"
     ))
+}
+
+/// A copy opened from one file says so before its device (the drawing
+/// `of-opened`, Q1222): "… · opened from a file · on This Mac".
+fn opened_from_a_file(q: &crate::quick::Quick, facts: String) -> String {
+    if q.card.opened_from.is_none() || !q.card.scratch {
+        return facts;
+    }
+    match facts.rsplit_once(" · on ") {
+        Some((before, device)) => format!("{before} · opened from a file · on {device}"),
+        None => format!("{facts} · opened from a file"),
+    }
 }
 
 /// An explored table's header: "Explore a table · 2 files" and the files

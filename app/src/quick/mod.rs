@@ -23,6 +23,7 @@ pub mod checks;
 pub mod differential;
 pub mod guided;
 pub mod measure;
+pub mod one_file;
 pub mod pathways;
 pub mod samples;
 mod session;
@@ -136,6 +137,8 @@ pub struct Inputs {
     pub max_size: Signal<String>,
     /// The kept folder's name.
     pub keep_name: Signal<String>,
+    /// The name of the one file a session is saved as (Q1220).
+    pub one_file_name: Signal<String>,
     /// Why a sample is left out of a guided analysis.
     pub reason: Signal<String>,
     /// A Guide figure's options (`guided::figure_options`): the names
@@ -169,6 +172,7 @@ impl Inputs {
             min_size: field(),
             max_size: field(),
             keep_name: field(),
+            one_file_name: field(),
             reason: field(),
             figure_genes: field(),
             figure_fold: field(),
@@ -337,6 +341,12 @@ pub struct Quick {
     /// The figure page shown in place of a table, by name, with its
     /// picture and result (`measure::page`, phase 5).
     pub page: Option<(String, measure::page::PageUi)>,
+    /// Save as One File…'s card, showing (`one_file`, Q1220, Q1221).
+    pub one_file: Option<one_file::Saving>,
+    /// The file the session was last saved as, said under its actions.
+    pub saved_as: Option<String>,
+    /// The same file opened again, its copy changed since (Q1223).
+    pub again: Option<one_file::Again>,
 }
 
 #[derive(Clone)]

@@ -168,6 +168,27 @@ def app_icon(dark=True, small=False):
             f'<g transform="translate({tx:.1f} {ty:.1f}) scale({s})">{layers(crane, TEAL, RED, small)}</g></svg>\n')
 
 
+def session_icon(small=False):
+    """A Sandhill session saved as one file (Juanjose, 2026-12-10, Q1220): a
+    white page with its corner folded, as Finder draws documents, the crane
+    in its colours, and the word SESSION under it. The small drawing (16
+    and 32 px) has the small crane and no word, which would not read."""
+    page = ('<path d="M232 92H664L832 260V932H232Z" fill="#FFFFFF" stroke="#C9CBD1" stroke-width="10" stroke-linejoin="round"/>'
+            '<path d="M664 92V260H832" fill="#ECEDF1" stroke="#C9CBD1" stroke-width="10" stroke-linejoin="round"/>')
+    if small:
+        s = 0.52
+        tx, ty = 532 - CX * s, 560 - CY * s
+        word = ""
+    else:
+        s = 0.42
+        tx, ty = 532 - CX * s, 470 - CY * s
+        word = (f'<text x="532" y="812" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" '
+                f'font-size="92" font-weight="700" letter-spacing="10" fill="{NAVY}">SESSION</text>')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Sandhill session">'
+            f'<title>Sandhill session</title>{page}'
+            f'<g transform="translate({tx:.1f} {ty:.1f}) scale({s})">{layers(NAVY, TEAL, RED, small)}</g>{word}</svg>\n')
+
+
 def srgb(hex_color):
     h = hex_color.lstrip("#")
     return "srgb:" + ",".join(f"{int(h[i:i + 2], 16) / 255:.5f}" for i in (0, 2, 4)) + ",1.00000"
@@ -247,12 +268,18 @@ FILES = {
     "app-icon/app-icon-dark-small.svg": app_icon(True, small=True),
     "app-icon/app-icon-light.svg": app_icon(False),
     "app-icon/app-icon-light-small.svg": app_icon(False, small=True),
+    # a session saved as one file, as Finder shows it (Q1220)
+    "session-icon/session-icon.svg": session_icon(),
+    "session-icon/session-icon-small.svg": session_icon(small=True),
 }
 
 # the app's icon sources; app/assets/icon/make.mjs makes the bundle icon from them
 APP_ICONS = HERE.parents[3] / "app" / "assets" / "icon"
 APP_FILES = {"source.svg": FILES["app-icon/app-icon-dark.svg"], "source-small.svg": FILES["app-icon/app-icon-dark-small.svg"]}
 APP_FILES.update({f"Sandhill.icon/{rel}": text for rel, text in icon_package().items()})
+# the session file's icon sources; app/assets/icon/make-session.sh makes its icns
+APP_FILES.update({"session.svg": FILES["session-icon/session-icon.svg"],
+                  "session-small.svg": FILES["session-icon/session-icon-small.svg"]})
 
 if __name__ == "__main__":
     for rel, text in FILES.items():

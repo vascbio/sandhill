@@ -8,6 +8,7 @@
 mod card;
 pub mod differential;
 mod make;
+mod one_file;
 pub mod pathways;
 
 use nsh_core::prelude::*;
@@ -237,7 +238,31 @@ fn facts_column(wb: &Workbench, q: &Quick) -> View {
         ready && q.keeping.is_none(),
         move || export.quick_needs_folder(KeepReason::Export),
     ));
+    // The session packed into one file to send (Q1217, Q1220).
+    if q.record == super::GuideRecord::Table {
+        let one = wb.clone();
+        actions = actions.child(
+            small_button(
+                "Save as One File…",
+                Kind::Plain,
+                q.busy.is_none()
+                    && q.keeping.is_none()
+                    && q.one_file.is_none()
+                    && !q.card.tables.is_empty(),
+                move || one.one_file_ask(),
+            )
+            .test_id("quick-save-one-file"),
+        );
+    }
     let mut body = view().items_start().gap(px(look::GAP_8)).child(actions);
+    if let Some(from) = &q.card.opened_from
+        && (q.card.scratch || !from.left_out.is_empty())
+    {
+        body = body.child(one_file::opened_note(from, q.card.kept.is_some()));
+    }
+    if let Some(path) = &q.saved_as {
+        body = body.child(one_file::saved_line(path));
+    }
     if let Some(tables) = guide_tables(wb, q) {
         body = body.child(heading("Tables")).child(tables);
     }
@@ -464,10 +489,19 @@ fn card_title(s: impl Into<String>) -> Text {
 pub fn cards(wb: &Workbench) -> AnyElement {
     let wb = wb.clone();
     dynamic(move || {
-        let asking = wb.with_quick(|q| (q.keeping.is_some(), q.archive_picker.is_some()));
+        let asking = wb.with_quick(|q| {
+            (
+                q.keeping.is_some(),
+                q.archive_picker.is_some(),
+                q.one_file.is_some(),
+                q.again.is_some(),
+            )
+        });
         match asking {
-            Some((true, _)) => keep_card(&wb),
-            Some((false, true)) => over_window(archive_card(&wb).w(px(look::CARD_FORM_WIDTH))),
+            Some((true, ..)) => keep_card(&wb),
+            Some((false, true, ..)) => over_window(archive_card(&wb).w(px(look::CARD_FORM_WIDTH))),
+            Some((false, false, true, _)) => one_file::save_card(&wb),
+            Some((false, false, false, true)) => one_file::again_card(&wb),
             _ => view().into_element(),
         }
     })

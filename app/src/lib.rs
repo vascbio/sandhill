@@ -62,6 +62,8 @@ use tracing_subscriber::EnvFilter;
 
 /// The folder named on the command line.
 static FOLDER: OnceLock<Option<String>> = OnceLock::new();
+/// A session file named on the command line instead (Q1217).
+static OPEN_FILE: OnceLock<Option<String>> = OnceLock::new();
 
 /// The projects open at the last quit, read once as Sandhill starts,
 /// before the main window saves its own: first in Recent throughout this
@@ -104,6 +106,11 @@ pub fn App() -> impl IntoElement {
         None => desktop::open_window(welcome::window_spec()),
     };
     desktop::on_reopen(reopen);
+    // Session files opened by a double-click in Finder (Q1217).
+    quick::one_file::listen();
+    if let Some(file) = OPEN_FILE.get().cloned().flatten() {
+        quick::one_file::open_file(file, false);
+    }
     view()
 }
 
@@ -124,7 +131,7 @@ pub fn init() -> anyhow::Result<()> {
     daemon::init_runtime()
 }
 
-/// Runs the app (the program's `main`): `sandhill [PROJECT_FOLDER]`.
+/// Runs the app (the program's `main`): `sandhill [PROJECT_FOLDER | SESSION_FILE]`.
 // `AppOptions` is non-exhaustive: its fields are set after `default()`.
 #[allow(clippy::field_reassign_with_default)]
 pub fn run() -> std::process::ExitCode {
@@ -144,6 +151,12 @@ pub fn run() -> std::process::ExitCode {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or(p)
     });
+    // A session saved as one file opens as a session, not a project.
+    let (file, folder) = match folder {
+        Some(path) if quick::one_file::is_session_file(&path) => (Some(path), None),
+        other => (None, other),
+    };
+    let _ = OPEN_FILE.set(file);
     let _ = FOLDER.set(folder);
     // Read before the main window saves its own list.
     let _ = last_open();
@@ -164,5 +177,10 @@ pub fn run() -> std::process::ExitCode {
     media::native::register(&options.components);
     screens::register(&options.components);
     sandhill_terminal::register_native_terminal(&options.components);
-    run_app(AppSource::Rust(Root::of::<App>()), options)
+    // The files of the types the bundle declares (`.sandhill-session`)
+    // come as `file:` links (`next_open_files`).
+    run_app(
+        AppSource::Rust(Root::of::<App>().url_schemes([nsh_core::file_type::FILE_SCHEME])),
+        options,
+    )
 }

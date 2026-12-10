@@ -1016,16 +1016,23 @@ pub fn open_folder_from_main(host: &str) {
 }
 
 /// Folders dropped anywhere on the main window open as projects on this
-/// Mac (question Q728).
+/// Mac (question Q728), and session files as sessions (Q1217).
 pub fn dropped_on_main(uris: &[String]) {
-    let folders: Vec<String> = uris
-        .iter()
-        .filter_map(|uri| file_url_path(uri))
+    let paths: Vec<String> = uris.iter().filter_map(|uri| file_url_path(uri)).collect();
+    let folders: Vec<String> = crate::quick::one_file::take_session_files(paths)
+        .into_iter()
         .filter(|path| std::path::Path::new(path).is_dir())
         .collect();
     if !folders.is_empty() {
         Welcome::shared().open_projects_at(sandhill_link::LOCAL.to_string(), folders);
     }
+}
+
+/// Says on Explore a Table why a session file couldn't be opened, Welcome
+/// brought up there.
+pub fn explore_problem(message: String) {
+    open_on(Page::Explore, Some(sandhill_link::LOCAL));
+    Welcome::shared().problem.set(Some(message));
 }
 
 /// Brings Welcome up on Resources and Storage with a device ticked (the

@@ -391,6 +391,10 @@ impl Workbench {
             if crate::quick::welcome::take_pending_new_table(&project) {
                 wb.quick_new_table();
             }
+            // The same file opened again, its copy changed since (Q1223).
+            if let Some(again) = crate::quick::one_file::take_again(&project) {
+                wb.update_quick(|q| q.again = Some(again));
+            }
             // A session a Guide's Explore This Table started: its table is
             // measurements by group with the Guide's design (Q1150).
             if let Some(pending) = crate::quick::welcome::take_pending_guide(&project) {
@@ -1718,12 +1722,20 @@ impl Workbench {
 
     // ---- Keeping and closing ---------------------------------------------------
 
-    /// The session's name: the kept folder's, else the first table's.
+    /// The session's name: the kept folder's, else the file's it was
+    /// opened from, else the first table's.
     pub fn quick_name(&self) -> String {
         let project = self.project_path();
         self.with_quick_untracked(|quick| {
             if let Some(kept) = &quick.card.kept {
                 return crate::panes::files::names::base_name(kept).to_string();
+            }
+            // Opened from one file (Q1222): "PSA ELISA", "PSA ELISA 2".
+            if quick.card.scratch
+                && let Some(from) = &quick.card.opened_from
+                && !from.name.is_empty()
+            {
+                return from.name.clone();
             }
             // Opened by a Guide's Explore This Table: "From LNCaP R1881 qPCR".
             if quick.card.scratch
@@ -1796,14 +1808,23 @@ impl Workbench {
         }
         self.update_quick(|quick| {
             // A table from a Guide's Explore This Table is kept in the
-            // Guide's project folder (Q1150).
+            // Guide's project folder (Q1150); a copy opened from one file
+            // beside the file (Q1222).
             let guide = quick
                 .card
                 .tables
                 .iter()
                 .find_map(|t| t.measure.as_ref()?.from_guide.as_ref())
-                .map(|g| g.folder.clone());
-            let parent = guide
+                .map(|g| g.folder.clone())
+                .filter(|folder| std::path::Path::new(folder).is_dir());
+            let opened = quick.card.opened_from.as_ref().and_then(|from| {
+                std::path::Path::new(&from.file)
+                    .parent()
+                    .filter(|p| p.is_dir())
+                    .map(|p| p.to_string_lossy().into_owned())
+            });
+            let parent = opened
+                .or(guide)
                 .or_else(|| {
                     quick
                         .card

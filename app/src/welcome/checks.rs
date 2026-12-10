@@ -71,6 +71,8 @@
 //!   Otherwise none presses Install,
 //!   Run, Remove, Finish It, Undo It or Open Terminal Here;
 //! - `explore-choose`: Explore a Table's Choose Tables… (after `pick`);
+//! - `open-file PATH`: a session file opened as a double-click in Finder
+//!   opens it (Q1217);
 //! - `explore-new-table`: Explore a Table's New Table… (statistics phase 1);
 //! - `analysis-…`: Start an Analysis's choices (`start_analysis::check`),
 //!   with "Work in R or Python?" (`analysis-language r|python`,
@@ -343,6 +345,12 @@ pub async fn run(line: &str) -> Result<String, String> {
         "explore-choose" => {
             w.show_page(Page::from_name("explore").ok_or("no Explore a Table page")?);
             crate::quick::welcome::choose_tables(&w);
+        }
+        // A session file opened as a double-click in Finder opens it.
+        "open-file" => {
+            if !crate::quick::one_file::take_session_files(vec![arg.to_string()]).is_empty() {
+                return Err(format!("{arg} isn't a session file"));
+            }
         }
         "ready-state" => return Ok(super::ready::state_line(&w)),
         cmd if cmd.starts_with("ready-") => super::ready::command(&w, cmd, arg)?,
