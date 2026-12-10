@@ -347,14 +347,25 @@ impl Workbench {
 
     /// Continue with 200 Bases: MACS3 is told this sample's fragment length.
     pub fn pipeline_with_fragment(&self, sample: String) {
-        self.pipeline_resume_with(Some(sample), false);
+        self.pipeline_resume_with(Some(sample), false, false);
+    }
+
+    /// Find the Peaks Again by Sample Size: a CUT&RUN or CUT&Tag run with
+    /// too few spike-in reads, run again by each sample's own size.
+    pub fn pipeline_by_sample_size(&self) {
+        self.pipeline_resume_with(None, false, true);
     }
 
     fn pipeline_resume(&self, skip_group_tracks: bool) {
-        self.pipeline_resume_with(None, skip_group_tracks);
+        self.pipeline_resume_with(None, skip_group_tracks, false);
     }
 
-    fn pipeline_resume_with(&self, fragment: Option<String>, skip_group_tracks: bool) {
+    fn pipeline_resume_with(
+        &self,
+        fragment: Option<String>,
+        skip_group_tracks: bool,
+        by_size: bool,
+    ) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -363,7 +374,11 @@ impl Workbench {
             g.action_error = None;
             g.asking = None;
         });
-        let continued = daemon.call::<PipelineRunState>(if let Some(sample) = fragment {
+        let continued = daemon.call::<PipelineRunState>(if by_size {
+            Call::FindPeaksBySampleSize {
+                project: project.clone(),
+            }
+        } else if let Some(sample) = fragment {
             Call::ContinuePipelineWithFragmentLength {
                 project: project.clone(),
                 sample,

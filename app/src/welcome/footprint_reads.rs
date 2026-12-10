@@ -714,15 +714,28 @@ fn star_row(
         folder: star.folder.clone(),
     });
     // Bulk ATAC-seq's and ChIP-seq's shared BWA index (Juanjose,
-    // 2026-12-08, Q1011): its own words, the same Remove.
+    // 2026-12-08, Q1011), and CUT&RUN's and CUT&Tag's Bowtie2 index
+    // (phase 3, 2026-12-09): their own words, the same Remove.
     let bwa = star.tool == "BWA";
-    let tool = if bwa { "BWA" } else { "STAR" };
+    let bowtie2 = star.tool == "Bowtie2";
+    let tool = if bwa {
+        "BWA"
+    } else if bowtie2 {
+        "Bowtie2"
+    } else {
+        "STAR"
+    };
     if asked(&item) {
         let organism = star.reference.organism_name();
         let (_, line) = remove_question(&item, star.bytes, device, None);
         let line = if bwa {
             format!(
                 "{} on {device}. The next Bulk ATAC-seq or ChIP-seq run on {device} builds it again, in about 40 minutes.",
+                decimal_size(star.bytes)
+            )
+        } else if bowtie2 {
+            format!(
+                "{} on {device}. The next CUT&RUN or CUT&Tag run on {device} builds it again, in about 1 to 3 hours.",
                 decimal_size(star.bytes)
             )
         } else {
@@ -744,6 +757,8 @@ fn star_row(
     };
     let made_for = if bwa {
         "Bulk ATAC-seq and ChIP-seq".to_owned()
+    } else if bowtie2 {
+        "CUT&RUN and CUT&Tag".to_owned()
     } else {
         star.pipeline.clone()
     };
@@ -769,13 +784,21 @@ fn star_row(
             !star.in_use && !busy,
             if bwa {
                 format!("footprint-bwa-remove-{ix}")
+            } else if bowtie2 {
+                format!("footprint-bowtie2-remove-{ix}")
             } else {
                 format!("footprint-star-remove-{ix}")
             },
         )),
         star.in_use.then(|| match running {
             Some(name) => {
-                format!("{name} is running the full pipeline with it. Remove it once the run ends.")
+                if bwa || bowtie2 {
+                    format!("{name} is finding peaks with it. Remove it once the run ends.")
+                } else {
+                    format!(
+                        "{name} is running the full pipeline with it. Remove it once the run ends."
+                    )
+                }
             }
             None => "A full pipeline run is using it. Remove it once the run ends.".into(),
         }),

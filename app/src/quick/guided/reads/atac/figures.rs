@@ -174,6 +174,94 @@ pub(super) fn chip_grid(
     ])
 }
 
+/// CUT&RUN's and CUT&Tag's four figures (`docs/design/chip-cut-plan.md`,
+/// section 9; drawn as `quality-cuttag` and `quality-cutrun`, approved on
+/// 2026-12-09): fragment sizes, duplicates, fragments in peaks, and usable
+/// fragments, or the spike-in's share when one was named.
+pub(super) fn cut_grid(
+    samples: &[AtacQualitySample],
+    groups: &BTreeMap<&str, &str>,
+    cut_run: bool,
+    mark: bool,
+    spike: bool,
+) -> View {
+    let mut colors = BTreeMap::new();
+    for sample in samples.iter().filter(|s| s.control.is_none()) {
+        let name = sample.sample.as_str();
+        let group = groups.get(name).copied().unwrap_or(name);
+        let i = colors.len();
+        colors.entry(group).or_insert(i);
+    }
+    let palette = if colors.len() <= NPG_GROUPS.len() {
+        &NPG_GROUPS
+    } else {
+        &D3_GROUPS
+    };
+    let data: Vec<_> = samples
+        .iter()
+        .map(|sample| match sample.control {
+            Some(kind) => Series {
+                sample,
+                group: kind.label(),
+                color: CONTROL_GREY,
+            },
+            None => {
+                let name = sample.sample.as_str();
+                let group = groups.get(name).copied().unwrap_or(name);
+                Series {
+                    sample,
+                    group,
+                    color: palette[colors[group] % palette.len()],
+                }
+            }
+        })
+        .collect();
+    let samples_only: Vec<Series<'_>> = data
+        .iter()
+        .filter(|s| s.sample.control.is_none())
+        .map(|s| Series {
+            sample: s.sample,
+            group: s.group,
+            color: s.color,
+        })
+        .collect();
+    plot_grid(vec![
+        chart(
+            "Fragment sizes",
+            "fragment-sizes",
+            profiles(&samples_only, Profile::CutFragments),
+            "Fragment sizes are unavailable.",
+        ),
+        chart(
+            "Duplicates",
+            "duplicates",
+            bars(&data, Bars::Duplicates { cut_run }),
+            "Duplicates are unavailable.",
+        ),
+        chart(
+            "Fragments in peaks",
+            "fragments-in-peaks",
+            bars(&samples_only, Bars::CutFrip { mark }),
+            "Fragments in peaks need the merged peaks.",
+        ),
+        if spike {
+            chart(
+                "Spike-in share",
+                "spike-in-share",
+                bars(&data, Bars::SpikeShare),
+                "The spike-in’s reads are unavailable.",
+            )
+        } else {
+            chart(
+                "Usable fragments",
+                "usable-fragments",
+                bars(&data, Bars::CutUsable),
+                "Usable fragments are unavailable.",
+            )
+        },
+    ])
+}
+
 /// Legend order for ChIP-seq: the groups, then the controls' grey.
 fn legend_order<'a>(drawn: &[&'a Series<'a>]) -> Vec<&'a Series<'a>> {
     let mut out: Vec<&Series<'_>> = drawn
@@ -417,19 +505,21 @@ impl Plot {
 #[derive(Clone, Copy)]
 enum Profile {
     Fragments,
+    /// CUT&RUN and CUT&Tag: the 120-base line and one nucleosome shaded.
+    CutFragments,
     Tss,
 }
 
 fn profiles<'a>(data: &'a [Series<'a>], kind: Profile) -> Option<String> {
     let (low, high) = match kind {
-        Profile::Fragments => (0., 600.),
+        Profile::Fragments | Profile::CutFragments => (0., 600.),
         Profile::Tss => (-2000., 2000.),
     };
     let x = |value| LEFT + (value - low) / (high - low) * WIDTH;
     let mut traces = Vec::new();
     for series in data {
         let points: Vec<_> = match kind {
-            Profile::Fragments => {
+            Profile::Fragments | Profile::CutFragments => {
                 let peak = series
                     .sample
                     .fragment_sizes
@@ -466,7 +556,7 @@ fn profiles<'a>(data: &'a [Series<'a>], kind: Profile) -> Option<String> {
         return None;
     }
     let max = match kind {
-        Profile::Fragments => 1.3,
+        Profile::Fragments | Profile::CutFragments => 1.3,
         Profile::Tss => {
             traces
                 .iter()
@@ -476,11 +566,16 @@ fn profiles<'a>(data: &'a [Series<'a>], kind: Profile) -> Option<String> {
         }
     };
     let mut plot = Plot::start(max);
-    if matches!(kind, Profile::Fragments) {
-        for (a, b, label) in [
-            (0., 100., "nucleosome-free"),
-            (147., 294., "one nucleosome"),
-        ] {
+    if matches!(kind, Profile::Fragments | Profile::CutFragments) {
+        let shaded: &[(f64, f64, &str)] = if matches!(kind, Profile::CutFragments) {
+            &[(0., 120., "under 120"), (147., 294., "one nucleosome")]
+        } else {
+            &[
+                (0., 100., "nucleosome-free"),
+                (147., 294., "one nucleosome"),
+            ]
+        };
+        for &(a, b, label) in shaded {
             let left = x(a);
             let width = x(b) - left;
             let _ = write!(
@@ -504,7 +599,7 @@ fn profiles<'a>(data: &'a [Series<'a>], kind: Profile) -> Option<String> {
     }
     let data: Vec<_> = traces.iter().map(|(series, _)| *series).collect();
     let (x_label, y_label, x_ticks, ticks) = match kind {
-        Profile::Fragments => (
+        Profile::Fragments | Profile::CutFragments => (
             "Fragment length (bases)",
             "Fragments (scaled)",
             (0..=6)
@@ -553,6 +648,18 @@ enum Bars {
     ChipUsable {
         wide: bool,
     },
+    /// CUT&RUN and CUT&Tag: Picard's duplicates, the 20% line for CUT&RUN.
+    Duplicates {
+        cut_run: bool,
+    },
+    /// Fragments in the merged peaks, the 20% line for a histone mark.
+    CutFrip {
+        mark: bool,
+    },
+    /// Usable fragments against 3 and 1 million.
+    CutUsable,
+    /// The share of read pairs from the spike-in, the 0.2% line.
+    SpikeShare,
 }
 
 fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
@@ -564,10 +671,13 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
                 .usable_fragments
                 .map(|n| n as f64 / 1_000_000.),
             Bars::Frip | Bars::ChipFrip => series.sample.frip.map(|n| n * 100.),
-            Bars::ChipUsable { .. } => series
+            Bars::ChipUsable { .. } | Bars::CutUsable => series
                 .sample
                 .usable_fragments
                 .map(|n| n as f64 / 1_000_000.),
+            Bars::Duplicates { .. } => series.sample.duplicates.map(|n| n * 100.),
+            Bars::CutFrip { .. } => series.sample.frip.map(|n| n * 100.),
+            Bars::SpikeShare => series.sample.spike_in_share.map(|n| n * 100.),
         })
         .collect();
     if measured.iter().all(Option::is_none) {
@@ -603,6 +713,26 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
             50.,
             "Usable reads (millions)",
             [(45., "45 million (ENCODE)"), (20., "20 million")],
+        ),
+        Bars::Duplicates { cut_run } => (
+            25.,
+            "Duplicates (%)",
+            [(20., if cut_run { "20%" } else { "" }), (20., "")],
+        ),
+        Bars::CutFrip { mark } => (
+            25.,
+            "Fragments in peaks (%)",
+            [(20., if mark { "20%" } else { "" }), (20., "")],
+        ),
+        Bars::CutUsable => (
+            4.,
+            "Usable fragments (millions)",
+            [(3., "3 million"), (1., "1 million")],
+        ),
+        Bars::SpikeShare => (
+            1.,
+            "Reads from the spike-in (%)",
+            [(0.2, "0.2%"), (0.2, "")],
         ),
     };
     let max = measured.iter().flatten().copied().fold(minimum, f64::max);
@@ -656,7 +786,13 @@ fn bars(data: &[Series<'_>], kind: Bars) -> Option<String> {
             y - 4.
         );
     }
-    let step = ((max / 50.).ceil() as usize).max(1) * 10;
+    // Small scales (a spike-in's share, a few million fragments) get a
+    // tick at each whole number.
+    let step = if max <= 10. {
+        1
+    } else {
+        ((max / 50.).ceil() as usize).max(1) * 10
+    };
     Some(
         plot.finish(
             &data.iter().collect::<Vec<_>>(),

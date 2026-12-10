@@ -48,6 +48,12 @@ pub fn explanation(
             "{pipeline} {release} with nf-core’s defaults and {peaks}: Trim Galore trims each sample’s and each control’s reads, BWA aligns them to the {organism} genome, and MACS3 finds each sample’s peaks against its control. Reads in problem regions, duplicates and reads placed in several places are left out first. Your FASTQ files are only read, never changed."
         );
     }
+    // CUT&RUN and CUT&Tag (drawn as `review`, approved on 2026-12-09).
+    if pipeline == "nf-core/cutandrun" {
+        return format!(
+            "{pipeline} {release} with nf-core’s defaults: Trim Galore trims each sample’s and each control’s reads, Bowtie2 aligns them to the {organism} genome, and SEACR finds each sample’s peaks against its IgG. Reads in the CUT&RUN suspect list and reads placed in several places are left out first; duplicates are left out of the IgG only, as nf-core does. Your FASTQ files are only read, never changed."
+        );
+    }
     if pipeline == "nf-core/atacseq" {
         return format!(
             "{pipeline} {release} with nf-core’s defaults and narrow peaks: Trim Galore trims each sample’s reads, BWA aligns them to the {organism} genome, and MACS3 finds each sample’s peaks. Reads on mitochondrial DNA or in problem regions, duplicates and reads placed in several places are left out first. Your FASTQ files are only read, never changed."
@@ -1166,6 +1172,19 @@ fn study_word(step: PipelineStudyStep) -> &'static str {
 /// The study's row in the table: "Adding up the counts".
 pub fn study_row(step: PipelineStudyStep) -> String {
     capital(study_word(step))
+}
+
+/// CUT&RUN's and CUT&Tag's study rows: nf-core merges the peaks, and
+/// Sandhill counts the fragments in them once nf-core has ended (drawn as
+/// `running`, approved on 2026-12-09).
+pub fn cut_study_row(step: PipelineStudyStep) -> String {
+    match step {
+        PipelineStudyStep::ConsensusRegions => "Merging the peaks".into(),
+        PipelineStudyStep::CountingFragments => {
+            "Counting the fragments in the peaks · Sandhill, after nf-core".into()
+        }
+        other => study_row(other),
+    }
 }
 
 /// ChIP-seq's study rows: nf-core merges the antibody's peaks and counts

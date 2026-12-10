@@ -4022,6 +4022,10 @@ fn atac_quality(s: &Shown, footer: bool) -> View {
         error: guide.atac.quality_error.as_deref(),
     };
     if s.analysis.kind == GuidedKind::ChipCut && !footer {
+        // CUT&RUN and CUT&Tag by their authors' advice (Q1187).
+        if let Some(choice) = s.analysis.chip().filter(|chip| chip.method.is_cut()) {
+            return atac::cut_quality::body(&page, choice, &pipeline_actions(&s.wb), &s.wb);
+        }
         let target = s.analysis.chip_target();
         return atac::chip_quality::body(&page, target, &pipeline_actions(&s.wb), &s.wb);
     }
@@ -4261,6 +4265,7 @@ fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
             let wb = wb.clone();
             std::rc::Rc::new(move |sample| wb.pipeline_with_fragment(sample))
         },
+        by_sample_size: w(Workbench::pipeline_by_sample_size),
         choose_control: w(|wb| wb.guided_open(GuidedStepId::Reads)),
         start_again: w(Workbench::guide_start_an_analysis),
         log: w(Workbench::pipeline_show_log),

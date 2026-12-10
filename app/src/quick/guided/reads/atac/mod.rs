@@ -2,6 +2,7 @@
 
 pub(crate) mod chip_inputs;
 pub(crate) mod chip_quality;
+pub(crate) mod cut_quality;
 mod figures;
 pub(crate) mod inputs;
 pub(crate) mod quality;

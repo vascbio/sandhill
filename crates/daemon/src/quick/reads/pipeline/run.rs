@@ -719,7 +719,8 @@ fn prepare_cut_to_genome(
                     error.context(Reported(issue))
                 }
             })?;
-    if review.macs_gsize.is_none() {
+    // SEACR uses no effective genome size: only MACS3 does.
+    if review.macs_gsize.is_none() && flavor != crate::quick::reads::reference::atac::Flavor::Cut {
         ensure!(
             non_n > 0,
             "The reference genome has no bases MACS3 can use."
@@ -810,6 +811,75 @@ pub(crate) fn fix_fragment_length(project: &Path, sample: &str) -> Result<()> {
     text.push_str(FIXED_MARK);
     text.push_str(&files::fixed_fragments(&work.fixed_fragment));
     update_approved_file(project, &mut work, path, text)
+}
+
+/// Find the Peaks Again by Sample Size (plan section 5): a CUT&RUN or
+/// CUT&Tag run with *E. coli* DNA named is set to each sample's own size,
+/// as if no spike-in had been named, and continued: nf-core reuses the
+/// alignments and makes the tracks, peaks and counts again.
+pub(crate) fn by_sample_size(project: &Path) -> Result<()> {
+    let _lock = try_lock(project)?;
+    let mut work = work(project)?;
+    ensure!(
+        work.pipeline().name == sandhill_proto::PipelineName::Cutandrun,
+        "Only a CUT&RUN or CUT&Tag run is scaled by a spike-in."
+    );
+    let review = work
+        .plan
+        .atac
+        .as_mut()
+        .context("The CUT&RUN review is missing.")?;
+    let chip = review
+        .chip
+        .as_mut()
+        .context("The CUT&RUN choices are missing.")?;
+    ensure!(
+        chip.spike_in == sandhill_proto::ChipSpikeIn::EColi,
+        "This run is already scaled by each sample's own size."
+    );
+    chip.spike_in = sandhill_proto::ChipSpikeIn::None;
+    review
+        .reference_files
+        .retain(|file| file.label != crate::quick::reads::reference::atac::SPIKE_GENOME);
+    let after = files::cut_params(review);
+    let path = sandhill_proto::PIPELINE_PARAMS;
+    let text = work
+        .plan
+        .files
+        .iter()
+        .find(|file| file.path == path)
+        .context("The reviewed parameters are missing.")?
+        .text
+        .clone();
+    let changed = replace_cut_settings(&text, &after)?;
+    update_approved_file(project, &mut work, path, changed)?;
+    crate::quick::reads::pipeline::update_record(project, |analysis| {
+        if let Some(chip) = analysis
+            .reads
+            .as_mut()
+            .and_then(|reads| reads.atac.as_mut())
+            .and_then(|atac| atac.chip.as_mut())
+        {
+            chip.spike_in = sandhill_proto::ChipSpikeIn::None;
+        }
+        Ok(())
+    })
+}
+
+/// nf-core/cutandrun's settings Sandhill wrote stand between the genome and
+/// the index or `save_reference`: new ones take their place.
+fn replace_cut_settings(text: &str, settings: &str) -> Result<String> {
+    let start = text
+        .find("gtf: ")
+        .context("The reviewed parameters have no annotation.")?;
+    let end = text
+        .find("igenomes_ignore: true\n")
+        .map(|at| at + "igenomes_ignore: true\n".len())
+        .context("The reviewed parameters have changed.")?;
+    ensure!(start < end, "The reviewed parameters have changed.");
+    let mut changed = text.to_owned();
+    changed.replace_range(start..end, settings);
+    Ok(changed)
 }
 
 /// Where the limits file's MACS3 settings for fixed fragment lengths begin.
@@ -1526,5 +1596,24 @@ fn save_notice(project: &Path) {
     })();
     if let Err(error) = result {
         eprintln!("Could not save the notice for this run: {error:#}");
+    }
+}
+
+#[cfg(test)]
+mod sample_size_tests {
+    use super::replace_cut_settings;
+
+    #[test]
+    fn the_spike_in_settings_give_way_to_each_samples_own_size() {
+        let before = "input: \"/p/pipeline/samplesheet.csv\"\nfasta: \"/r/genome.fa.gz\"\ngtf: \"/r/genes.gtf.gz\"\nblacklist: \"/r/suspects.bed.gz\"\nspikein_fasta: \"/r/ecoli.fna.gz\"\nmito_name: \"chrM\"\npeakcaller: \"seacr\"\nconsensus_peak_mode: \"all\"\nnormalisation_mode: \"Spikein\"\ndump_scale_factors: true\nigenomes_ignore: true\nbowtie2: \"/r/bowtie2-2.4.4/index\"\nsave_reference: true\nmultiqc_title: \"ctcf\"\n";
+        let settings = "gtf: \"/r/genes.gtf.gz\"\nblacklist: \"/r/suspects.bed.gz\"\nmito_name: \"chrM\"\npeakcaller: \"seacr\"\nconsensus_peak_mode: \"all\"\nnormalisation_mode: \"CPM\"\ndump_scale_factors: true\nigenomes_ignore: true\n";
+        let after = replace_cut_settings(before, settings).unwrap();
+        assert!(after.contains("normalisation_mode: \"CPM\""));
+        assert!(!after.contains("spikein"));
+        assert!(after.starts_with("input: \"/p/pipeline/samplesheet.csv\"\nfasta:"));
+        assert!(after.ends_with(
+            "bowtie2: \"/r/bowtie2-2.4.4/index\"\nsave_reference: true\nmultiqc_title: \"ctcf\"\n"
+        ));
+        assert!(replace_cut_settings("fasta: x\n", settings).is_err());
     }
 }

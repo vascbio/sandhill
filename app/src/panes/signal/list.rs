@@ -159,12 +159,24 @@ pub(super) fn list_area(wb: &Workbench, tab: &SignalTab) -> View {
     let p = palette();
     let listed = tab.inner().changes.listed;
     let chip = words(wb).chip;
+    let cut = cut_note(wb);
     let (wb, tab) = (wb.clone(), tab.clone());
     view()
         .flex_none()
         .test_id("signal-list-area")
         .child(dynamic(move || match listed.get() {
             Listed::Ready(_) => Some(list(&wb, &tab)),
+            // CUT&RUN and CUT&Tag (drawn as `signal-own`, Q1188): the IgG's
+            // size said, and the changed regions still to come.
+            Listed::NotRun if cut.is_some() => Some(
+                view()
+                    .flex_col()
+                    .children(cut.flatten().map(|line| note(line, p.muted)))
+                    .child(note(
+                        "Find changed regions comes to CUT&RUN and CUT&Tag in a later version of Sandhill.",
+                        p.muted,
+                    )),
+            ),
             Listed::NotRun if chip => Some(note(
                 "Find changed regions hasn’t run yet. When it has, the peaks it finds gained and lost are listed here.",
                 p.muted,
@@ -177,6 +189,25 @@ pub(super) fn list_area(wb: &Workbench, tab: &SignalTab) -> View {
             Listed::Reading => Some(note("Reading the changed regions…", p.muted)),
             Listed::Idle => None,
         }))
+}
+
+/// A CUT&RUN or CUT&Tag analysis's line on its IgG: under each sample's
+/// own size nf-core halves the IgG SEACR compares with, and the Signal
+/// draws it at its own size (Q1188). Empty for a spike-in run or no IgG.
+fn cut_note(wb: &Workbench) -> Option<Option<&'static str>> {
+    wb.with_quick_untracked(|q| {
+        let analysis = q.analysis.as_ref()?;
+        let chip = analysis.chip().filter(|chip| chip.method.is_cut())?;
+        let igg = analysis
+            .reads
+            .as_ref()
+            .and_then(|reads| reads.atac.as_ref())
+            .is_some_and(|atac| atac.assignments.iter().any(|row| row.is_control()));
+        Some((chip.spike_in == sandhill_proto::ChipSpikeIn::None && igg).then_some(
+            "SEACR compared each sample with half its IgG’s signal, nf-core’s default when samples are scaled by their own size. The IgG is drawn here at its own size, on the samples’ scale.",
+        ))
+    })
+    .flatten()
 }
 
 /// Opened and closed, or ChIP-seq's gained and lost, for the analysis in

@@ -44,6 +44,7 @@ pub(in crate::quick::guided::reads) fn actions() -> PipelineActions {
         resume: nothing.clone(),
         resume_without_tracks: nothing.clone(),
         resume_with_fragment: std::rc::Rc::new(|_| {}),
+        by_sample_size: std::rc::Rc::new(|| {}),
         choose_control: nothing.clone(),
         start_again: nothing.clone(),
         log: nothing.clone(),

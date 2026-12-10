@@ -627,6 +627,9 @@ impl Daemon {
                 self.continue_pipeline_with_fragment_length(project, sample)
                     .await?
             }
+            Call::FindPeaksBySampleSize { project } => {
+                self.find_peaks_by_sample_size(project).await?
+            }
             Call::PipelineState { project } => self.pipeline_state(project).await?,
             Call::PipelineStation { project, station } => {
                 self.pipeline_station(project, station).await?

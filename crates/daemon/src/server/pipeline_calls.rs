@@ -169,6 +169,25 @@ impl Daemon {
         self.launch_pipeline(project, true).await
     }
 
+    /// Find the Peaks Again by Sample Size: the finished spike-in run is
+    /// continued with each sample's own size (plan section 5).
+    pub(super) async fn find_peaks_by_sample_size(&self, project: String) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "find the peaks again by sample size")
+            .await?;
+        let _gate = self.reads_gate.lock().await;
+        let state = self.pipeline_state_at(&project).await?;
+        if !(state.can_continue || state.stage == sandhill_proto::PipelineStage::Done) {
+            bail!("Find the peaks again once the run has ended.");
+        }
+        blocking({
+            let project = project.clone();
+            move || run::by_sample_size(&project)
+        })
+        .await?;
+        self.launch_pipeline(project, true).await
+    }
+
     async fn launch_pipeline(&self, project: PathBuf, resume: bool) -> Result<Value> {
         let executable = self.options.executable.clone();
         let record = self.install_record();

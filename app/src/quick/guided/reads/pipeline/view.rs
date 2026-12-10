@@ -122,6 +122,8 @@ pub struct PipelineActions {
     pub resume_without_tracks: Act,
     /// Continue with 200 Bases, for the sample MACS3 couldn't measure.
     pub resume_with_fragment: Rc<dyn Fn(String)>,
+    /// Find the Peaks Again by Sample Size (CUT&RUN and CUT&Tag).
+    pub by_sample_size: Act,
     /// Choose Another Control…: back to Your reads.
     pub choose_control: Act,
     pub start_again: Act,
@@ -604,6 +606,62 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
         lines.push(muted(images));
     }
     if let Some(atac) = plan.atac.as_ref()
+        && let Some(chip) = atac.chip.as_ref().filter(|chip| chip.method.is_cut())
+    {
+        // CUT&RUN and CUT&Tag (drawn as `review` and `review-spike`,
+        // approved on 2026-12-09).
+        lines.push(section("Samples and controls"));
+        let what = match chip.target {
+            sandhill_proto::ChipTarget::Factor => "a transcription factor",
+            sandhill_proto::ChipTarget::SharpMark => "a sharp histone mark",
+            sandhill_proto::ChipTarget::BroadMark => "a wide histone mark",
+        };
+        let spike = chip.spike_in == sandhill_proto::ChipSpikeIn::EColi;
+        let with_igg = atac.samples.iter().any(|s| s.assignment.is_control());
+        let pairs: Vec<String> = atac
+            .samples
+            .iter()
+            .filter(|s| !s.assignment.is_control())
+            .map(|s| match &s.assignment.control {
+                Some(control) => format!("{} against {control}", s.assignment.sample),
+                None => s.assignment.sample.clone(),
+            })
+            .collect();
+        if with_igg {
+            lines.push(wide_text(format!(
+                "{}, {what}. SEACR finds each sample’s peaks against its IgG, with nf-core’s stringent setting:",
+                chip.antibody
+            )));
+            lines.push(muted(format!("{}.", pairs.join(" · "))).test_id("chip-review-pairs"));
+            if !spike {
+                lines.push(muted("SEACR compares each sample with half its IgG’s signal, nf-core’s default when samples are scaled by their own size."));
+            }
+        } else {
+            lines.push(wide_text(format!(
+                "{}, {what}. No IgG: SEACR keeps each sample’s strongest 5% of regions as its peaks, nf-core’s rule without one:",
+                chip.antibody
+            )));
+            lines.push(muted(format!("{}.", pairs.join(" · "))).test_id("chip-review-pairs"));
+        }
+        if spike {
+            lines.push(section("Spike-in"));
+            lines.push(wide_text("E. coli DNA, named in Your reads: each sample and control is scaled by its reads from the E. coli genome, nf-core’s default, so a change across the whole genome shows."));
+            let ready = atac
+                .reference_files
+                .iter()
+                .find(|f| f.label == "Spike-in genome")
+                .is_some_and(|f| f.ready);
+            lines.push(if ready {
+                ok_line("E. coli K-12 MG1655’s genome, NCBI’s RefSeq GCF_000005845.2: fetched and checked. nf-core makes its small Bowtie2 index in each run, in under a minute.")
+            } else {
+                wide_text("E. coli K-12 MG1655’s genome, NCBI’s RefSeq GCF_000005845.2 (4.6 million bases): fetched once, 1.4 MB, and checked against the checksum Sandhill ships; nf-core makes its small Bowtie2 index in each run, in under a minute.")
+            });
+            lines.push(muted("Its reads are only counted: nothing about E. coli is analysed, or shown beyond a number for each sample."));
+        } else {
+            lines.push(section("Scaling"));
+            lines.push(wide_text("No spike-in was named in Your reads: each sample and control is scaled by its own size, per million fragments. Nothing about E. coli is fetched."));
+        }
+    } else if let Some(atac) = plan.atac.as_ref()
         && let Some(chip) = &atac.chip
     {
         lines.push(section("Samples and controls"));
@@ -1001,8 +1059,16 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
     // ChIP-seq: each sample's control in its own column, and the
     // controls under the samples (drawn as `running`, approved on
     // 2026-12-08).
-    let chip = state.samples.iter().any(atac::is_control);
-    let atac_headings: [&str; 3] = if chip {
+    // CUT&RUN and CUT&Tag: only nf-core/cutandrun's runs have Sandhill's
+    // count as a study row (drawn as `running`, approved on 2026-12-09).
+    let cut = state
+        .study
+        .iter()
+        .any(|row| row.step == PipelineStudyStep::CountingFragments);
+    let chip = state.samples.iter().any(atac::is_control) || cut;
+    let atac_headings: [&str; 3] = if cut {
+        ["Read pairs", "Usable fragments", "Peaks"]
+    } else if chip {
         ["Reads", "Usable reads", "Peaks"]
     } else {
         ["Read pairs", "Usable fragments", "Peaks"]
@@ -1198,7 +1264,9 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
             };
             let row = table_row(false, ix % 2 == 1)
                 .test_id(&format!("pipeline-study-{ix}"))
-                .child(cell(study_w).child(cell_text(if chip {
+                .child(cell(study_w).child(cell_text(if cut {
+                    words::cut_study_row(r.step)
+                } else if chip {
                     words::chip_study_row(r.step)
                 } else {
                     words::study_row(r.step)
@@ -1770,7 +1838,10 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                 kept_row(
                     view().child(picture("bio/alignment", look::icon)),
                     "Alignments".into(),
-                    if page.chip() {
+                    if page.cut() {
+                        // Sandhill counts from them (drawn as `done`).
+                        format!("A filtered BAM file per sample and per control, with its index, in {}. Sandhill counted the peaks from them: once they are deleted, the counts can’t be made again without a new run.", al.folder)
+                    } else if page.chip() {
                         format!("A filtered BAM file per sample and per control, with its index, in {}. The peaks, tracks and counts don’t need them.", al.folder)
                     } else if page.is_atac() {
                         format!("A filtered BAM file per sample and per group, with its index, in {}. The peaks, tracks and counts don’t need them.", al.folder)

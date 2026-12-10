@@ -39,6 +39,12 @@ pub(super) const CHIP_COUNTS_NOTE: &str = "The peak counts are featureCounts’ 
 pub(super) const PEAKS_NOTE: &str = "Each peak is named by its place, such as chr1:10001-10500, so the names stay the same if the pipeline runs again.";
 pub(super) const NEXT: &str =
     "Read quality, the next step: how good each sample’s library is, by ENCODE’s marks.";
+/// CUT&RUN's and CUT&Tag's done page (drawn as `done`, approved on
+/// 2026-12-09).
+pub(super) const CUT_COUNTS_NOTE: &str = "The peak counts are Sandhill’s: featureCounts, in the image nf-core/chipseq uses, counted each sample’s fragments in the merged peaks with nf-core/chipseq’s settings, one column per sample in your names. Controls have no column.";
+pub(super) const SUMMIT_NOTE: &str =
+    "SEACR gives no summit: each peak’s summit is the middle of its strongest stretch.";
+pub(super) const CUT_NEXT: &str = "Read quality, the next step: how good each library is, by the advice of the method’s authors and nf-core.";
 
 pub(super) fn resume_words(line: &str) -> String {
     line.replace("Continue Counting", CONTINUE)
@@ -106,24 +112,27 @@ pub(super) fn pipeline_lines(plan: &PipelinePlan) -> ((bool, String), Option<Str
             .and_then(|atac| atac.chip.as_ref())
             .map(|chip| chip.target),
     );
+    // SEACR finds sharp and wide peaks alike: nf-core/cutandrun's defaults.
+    let with = if index_tool(plan) == "Bowtie2" {
+        "with nf-core’s defaults".to_owned()
+    } else {
+        format!("with nf-core’s defaults and {peaks}")
+    };
     let first = if p.fetched && p.image_download_bytes == 0 && !docker {
         (
             true,
             format!(
-                "{title} (commit {commit}), with nf-core’s defaults and {peaks}: ready, with its tools’ images ({}).",
+                "{title} (commit {commit}), {with}: ready, with its tools’ images ({}).",
                 decimal_size(p.image_bytes)
             ),
         )
     } else if p.fetched {
-        (
-            true,
-            format!("{title} (commit {commit}), with nf-core’s defaults and {peaks}: ready."),
-        )
+        (true, format!("{title} (commit {commit}), {with}: ready."))
     } else {
         (
             false,
             format!(
-                "{title} at commit {commit}, with nf-core’s defaults and {peaks}: from GitHub with its plugin, kept in ~/.sandhill/nextflow."
+                "{title} at commit {commit}, {with}: from GitHub with its plugin, kept in ~/.sandhill/nextflow."
             ),
         )
     };
@@ -155,11 +164,23 @@ pub(super) fn pipeline_lines(plan: &PipelinePlan) -> ((bool, String), Option<Str
     (first, images)
 }
 
+/// The aligner whose index the reviewed pipeline keeps: BWA, or Bowtie2
+/// for nf-core/cutandrun.
+pub(super) fn index_tool(plan: &PipelinePlan) -> &'static str {
+    sandhill_proto::PipelineName::from_nf_core(&plan.pipeline.name)
+        .map_or("BWA", sandhill_proto::PipelineName::index_tool)
+}
+
+/// The CUT&RUN suspect list's line (drawn as `review`).
+pub(super) const SUSPECTS: &str = "The CUT&RUN suspect list for hg38 (Nordin and others, 2023): 1,049 places where negative controls keep giving peaks, the whole mitochondrial chromosome among them. Shipped with Sandhill; it and the annotation are cut to the genome’s own sequences.";
+
 pub(super) fn reference_lines(
     device: &Device,
     plan: &PipelinePlan,
     atac: &AtacReview,
 ) -> Vec<RefLine> {
+    let tool = index_tool(plan);
+    let cut = tool == "Bowtie2";
     let reference = &plan.reference;
     let title = words::reference_title(&reference.reference);
     let mut lines = vec![
@@ -185,6 +206,19 @@ pub(super) fn reference_lines(
             .any(|f| f.source.contains("ENCFF766FGL"))
     {
         lines.push(RefLine::Ready("ENCODE’s GRCh38 problem regions (ENCFF356LFX) and gene starts (ENCFF766FGL), shipped with Sandhill; the annotation is filtered to the genome’s own sequences.".into()));
+    } else if cut {
+        let suspects = atac
+            .reference_files
+            .iter()
+            .find(|f| f.label == "Problem regions");
+        if suspects.is_some_and(|f| f.path.contains("hg38")) {
+            lines.push(RefLine::Ready(SUSPECTS.into()));
+        } else if let Some(file) = suspects {
+            lines.push(RefLine::Ready(format!(
+                "The CUT&RUN suspect list (Nordin and others, 2023), shipped with Sandhill: {}.",
+                file.path
+            )));
+        }
     } else if atac.chip.is_some()
         && atac
             .reference_files
@@ -221,13 +255,21 @@ pub(super) fn reference_lines(
                 format!("kept ({detail}).")
             };
             // One BWA index for both kinds (Juanjose, 2026-12-08, Q1011).
-            let shared = if atac.chip.is_some() {
+            let shared = if cut {
+                " Nothing to build."
+            } else if atac.chip.is_some() {
                 " Bulk ATAC-seq and ChIP-seq share it."
             } else {
                 ""
             };
-            RefLine::Ready(format!("BWA index: {kept}{shared}"))
+            RefLine::Ready(format!("{tool} index: {kept}{shared}"))
         }
+        PipelineStarIndexState::BuiltByThisRun if cut => RefLine::Plain(format!(
+            "Bowtie2 index: none on {} yet. This run builds it, about {} in {}, and Sandhill keeps it for later CUT&RUN and CUT&Tag runs.",
+            device.label,
+            words::round_size(index.build_bytes),
+            "1 to 3 hours",
+        )),
         PipelineStarIndexState::BuiltByThisRun => RefLine::Plain(format!(
             "BWA index: built by this run, then kept. About {} and {}, once on {}.",
             words::round_size(index.build_bytes),
@@ -246,12 +288,12 @@ pub(super) fn reference_lines(
                     format!(", started {} ago", words::span(elapsed))
                 });
             RefLine::Busy(format!(
-                "BWA index: being built by {who}{age}. This run waits for it, then uses it."
+                "{tool} index: being built by {who}{age}. This run waits for it, then uses it."
             ))
         }
     });
     let mut details = Vec::new();
-    if let Some(size) = atac.macs_gsize {
+    if let Some(size) = atac.macs_gsize.filter(|_| !cut) {
         if let Some(shortest) = atac.read_length
             && reference.reference.origin.is_gencode()
         {
@@ -270,7 +312,11 @@ pub(super) fn reference_lines(
         }
     }
     if let Some(chromosome) = &atac.mito_name {
-        details.push(format!("Mitochondrial chromosome: {chromosome}."));
+        if cut {
+            details.push(format!("Mitochondrial chromosome: {chromosome}, named for nf-core. Read quality counts its fragments; the suspect list then leaves them out of the peaks and tracks."));
+        } else {
+            details.push(format!("Mitochondrial chromosome: {chromosome}."));
+        }
     }
     if !details.is_empty() {
         lines.push(RefLine::Plain(details.join(" ")));
@@ -297,6 +343,16 @@ pub(super) fn setup_line(
         (S::FetchingPipeline, _) => format!("Fetching {release} and its plugin"),
         // ChIP-seq has no gene starts: its review's line, as run.
         (S::PreparingReference, T::Done) if page.chip() => "Reference prepared: the annotation and ENCODE’s problem regions cut to the genome’s own sequences.".into(),
+        (S::PreparingReference, T::Done) if page.cut() => "Reference prepared: the annotation and the CUT&RUN suspect list cut to the genome’s own sequences.".into(),
+        (S::PreparingReference, _) if page.cut() => "Preparing the reference for Bowtie2".into(),
+        (S::BuildingBowtie2Index, T::Done) => "Bowtie2 index: built.".into(),
+        (S::BuildingBowtie2Index, _) => {
+            format!("Building the human Bowtie2 index, once on {}: about 1 to 3 hours.", page.device.label)
+        }
+        (S::KeepingBowtie2Index, T::Done) => "Bowtie2 index: kept for later CUT&RUN and CUT&Tag runs.".into(),
+        (S::KeepingBowtie2Index, _) => "Then keeping it for later runs.".into(),
+        (S::WaitingForBowtie2Index, T::Done) => return None,
+        (S::WaitingForBowtie2Index, _) => "Waiting for the Bowtie2 index another analysis is building".into(),
         (S::PreparingReference, T::Done) => "Reference prepared: the annotation filtered to the genome’s own sequences, the problem regions and the gene starts.".into(),
         (S::PreparingReference, _) => "Preparing the reference for BWA".into(),
         (S::BuildingBwaIndex, T::Done) => "BWA index: built.".into(),
@@ -331,6 +387,7 @@ pub(super) fn bwa_kept(page: &PipelinePage, state: &PipelineRunState) -> Option<
         words::capital(&page.organism),
         words::release_name(reference)
     );
+    let tool = if page.cut() { "Bowtie2" } else { "BWA" };
     let Some(seconds) = atac.bwa_build_seconds else {
         // ChIP-seq on the index Bulk ATAC-seq left (Q1011): who built it
         // and when, from the review (drawn as `running`).
@@ -356,8 +413,15 @@ pub(super) fn bwa_kept(page: &PipelinePage, state: &PipelineRunState) -> Option<
                 "{title}: {who}{on}, kept for later runs. Nothing was built."
             ));
         }
-        return Some(format!("{title}: BWA index kept for later runs."));
+        return Some(format!("{title}: {tool} index kept for later runs."));
     };
+    if page.cut() {
+        // Drawn as `running`: built by this run, kept for later runs.
+        return Some(format!(
+            "{title}: this run built the Bowtie2 index in {}. It is kept for later CUT&RUN and CUT&Tag runs.",
+            time(seconds)
+        ));
+    }
     let date = match atac.bwa_built_on.as_deref() {
         Some(date) if date != words::date_of(page.now) => format!("on {date}"),
         _ => "today".into(),
@@ -392,6 +456,8 @@ fn setting_up(state: &PipelineRunState) -> Option<&'static str> {
         PipelineStage::InstallingNextflow => Some("making sandhill-nextflow"),
         PipelineStage::DownloadingGenome => Some("the reference"),
         PipelineStage::WaitingForBwaIndex => Some("waiting for the BWA index"),
+        PipelineStage::WaitingForBowtie2Index => Some("waiting for the Bowtie2 index"),
+        _ if active(S::BuildingBowtie2Index) => Some("the Bowtie2 index"),
         _ => match (active(S::GettingImages), active(S::BuildingBwaIndex)) {
             (true, true) => Some("the tools’ images and the BWA index"),
             (true, false) if !samples_started => Some("the tools’ images"),
@@ -657,7 +723,8 @@ pub(super) fn handover(
     // ChIP-seq: the samples apart from their controls, and the antibody
     // the merged peaks are of.
     let ((samples_done, samples_all), controls) = counted(state);
-    let chip = controls.is_some();
+    let cut = page.cut();
+    let chip = controls.is_some() || cut;
     let (n, total) = if chip {
         (samples_done, samples_all)
     } else {
@@ -692,7 +759,12 @@ pub(super) fn handover(
                 ),
             );
     } else {
-        let against = if chip { " against their controls" } else { "" };
+        let against = match (cut, controls.is_some()) {
+            (true, true) => " against their IgG",
+            (true, false) => " without IgG",
+            (false, true) => " against their controls",
+            (false, false) => "",
+        };
         let peaks = match (good.first(), good.last()) {
             (Some((_, low)), Some((_, high))) if low != high => {
                 format!(
@@ -709,7 +781,27 @@ pub(super) fn handover(
         } else {
             "counted in the samples kept."
         };
-        let sentence = if chip {
+        let built = state.setup.iter().any(|line| {
+            line.step == PipelineSetupStep::BuildingBowtie2Index
+                && line.state == sandhill_proto::PipelineStepState::Done
+        });
+        let sentence = if cut {
+            let peaks = peaks.trim_end_matches(", and ");
+            format!(
+                "Found peaks in {n} of {total} samples in {elapsed}{}: {peaks}, and {} merged {antibody} peaks. Sandhill counted the fragments in them in {}.",
+                if built {
+                    ", the Bowtie2 index included"
+                } else {
+                    ""
+                },
+                count(regions),
+                if state.left_out.is_empty() && n == total {
+                    "every sample"
+                } else {
+                    "the samples kept"
+                }
+            )
+        } else if chip {
             format!(
                 "Found peaks in {n} of {total} samples in {elapsed}: {peaks}{} merged {antibody} peaks, {where_counted}",
                 count(regions)
@@ -745,14 +837,35 @@ pub(super) fn handover(
         }
         let mut notes = column().max_w(px(super::super::view::READS_NOTE_WIDTH));
         if state.counts.is_some() {
-            notes = notes.child(ok_line(if chip { CHIP_COUNTS_NOTE } else { COUNTS_NOTE }));
+            notes = notes.child(ok_line(if cut {
+                CUT_COUNTS_NOTE
+            } else if chip {
+                CHIP_COUNTS_NOTE
+            } else {
+                COUNTS_NOTE
+            }));
+        }
+        if cut && state.counts.is_some() {
+            notes = notes.child(ok_line(SUMMIT_NOTE));
         }
         // Nothing was built when the run had no BWA index to build.
         let kept_before = !state
             .setup
             .iter()
             .any(|line| line.step == PipelineSetupStep::BuildingBwaIndex);
-        if chip
+        if cut && let Some(index) = state.atac.as_ref().and_then(|a| a.bwa_index.as_ref()) {
+            let folder =
+                crate::quick::guided::reads::words::parent_folder(index.trim_end_matches("/index"));
+            notes = notes.child(ok_line(
+                match state.atac.as_ref().and_then(|a| a.bwa_build_seconds) {
+                    Some(seconds) if built => format!(
+                        "Bowtie2 index: built by this run in {} and kept in {folder}, for later CUT&RUN and CUT&Tag runs.",
+                        time(seconds)
+                    ),
+                    _ => format!("Bowtie2 index: the one kept, in {folder}. Nothing was built."),
+                },
+            ));
+        } else if chip
             && kept_before
             && let Some(index) = state.atac.as_ref().and_then(|a| a.bwa_index.as_ref())
         {
@@ -784,7 +897,7 @@ pub(super) fn handover(
         if state.counts.is_some() {
             notes = notes.child(ok_line(if chip { PEAKS_NOTE } else { REGIONS_NOTE }));
         }
-        notes = notes.child(look_at_note(NEXT));
+        notes = notes.child(look_at_note(if cut { CUT_NEXT } else { NEXT }));
         body = beside_notes(page.wide, body, results, notes);
     }
     for missing in &state.missing_samples {

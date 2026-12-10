@@ -1706,6 +1706,13 @@ pub enum Call {
         project: String,
         sample: String,
     },
+    /// Find the Peaks Again by Sample Size: a finished CUT&RUN or CUT&Tag
+    /// run with too few spike-in reads, run again with each sample's own
+    /// size, its alignments reused (`docs/design/chip-cut-plan.md`,
+    /// section 5). Returns [PipelineRunState].
+    FindPeaksBySampleSize {
+        project: String,
+    },
     /// Returns [PipelineRunState] from disk and the current job, if any.
     PipelineState {
         project: String,
