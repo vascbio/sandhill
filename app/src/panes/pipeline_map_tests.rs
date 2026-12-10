@@ -221,6 +221,69 @@ fn the_atac_tab_fits_its_whole_map_at_1512_and_2560_points() {
     }
 }
 
+/// The ChIP-seq map in the tab (phase 4): its own shape.
+#[component]
+fn ChipTab() -> impl IntoElement {
+    let tab = MapTab::new();
+    let ui = tab.ui;
+    let acts = MapActs {
+        ui,
+        open: None,
+        ask: Rc::new(|_| {}),
+        log: Rc::new(|_| {}),
+    };
+    let now = PipelineRunState {
+        map: Some(crate::quick::guided::reads::metro::tests::chip_map(&[(
+            "macs3",
+            State::Running,
+            2,
+            4,
+        )])),
+        ..running_state()
+    };
+    view()
+        .size_full()
+        .child(tab_body(tab, Rc::new(move || Some(now.clone())), acts))
+}
+
+#[test]
+fn the_chip_tab_fits_its_whole_map_at_1512_and_2560_points() {
+    for (width, height) in [(1512.0, 860.0), (2560.0, 1340.0)] {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<ChipTab>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(width), px(height));
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for_within("id:station-crosscorrelation", LIMIT)
+            .unwrap();
+        let area = app
+            .screen()
+            .layout("id:pipeline-map-area")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        for st in &crate::quick::guided::reads::metro::CHIPSEQ.stations {
+            let at = app
+                .screen()
+                .layout(&format!("id:station-{}", st.id))
+                .unwrap()
+                .unwrap_or_else(|| panic!("{} at {width}", st.id));
+            assert!(!at.clipped, "{} is cut off at {width}", st.id);
+            let b = at.bounds;
+            assert!(
+                b.origin.x.0 >= area.origin.x.0
+                    && b.origin.x.0 + b.size.width.0 <= area.origin.x.0 + area.size.width.0
+                    && b.origin.y.0 + b.size.height.0 <= area.origin.y.0 + area.size.height.0,
+                "{} outside the area at {width}",
+                st.id
+            );
+        }
+        assert!(has(
+            &app,
+            "id:pipeline-map-bar >> text:nf-core/chipseq 2.2.0dev"
+        ));
+    }
+}
+
 #[test]
 fn a_drag_moves_the_map() {
     let mut app = headless(1512.0, 860.0);

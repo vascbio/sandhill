@@ -355,6 +355,106 @@ const ATAC_WORDS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// The ChIP-seq map's stations (Sandhill's map of nf-core/chipseq, phase
+/// 4), looked up first on that map: a station runs for the samples and
+/// their controls where both lines stop.
+const CHIP_WORDS: &[(&str, &str, &str)] = &[
+    (
+        "fastq_in",
+        "Your reads",
+        "The FASTQ files the run starts from, once nf-core has checked the sample sheet.",
+    ),
+    (
+        "fastqc",
+        "FastQC",
+        "Measures the reads' quality as they came from the sequencer.",
+    ),
+    (
+        "trimgalore",
+        "Trim Galore!",
+        "Trims adapters and poor bases from the reads' ends.",
+    ),
+    (
+        "bwa",
+        "BWA",
+        "Aligns each sample's and each control's reads to the genome.",
+    ),
+    ("bowtie2", "Bowtie2", "Aligns the reads to the genome."),
+    ("chromap", "Chromap", "Aligns the reads to the genome."),
+    ("star", "STAR", "Aligns the reads to the genome."),
+    (
+        "picard",
+        "Picard",
+        "Joins each sample's files and marks reads that are copies of others.",
+    ),
+    (
+        "filtering",
+        "Filtering",
+        "Leaves out copied reads, reads in problem regions and badly placed ones.",
+    ),
+    (
+        "picard_metrics",
+        "Picard metrics",
+        "Measures each sample's and each control's alignments.",
+    ),
+    (
+        "preseq",
+        "Preseq",
+        "Estimates how many new fragments deeper sequencing would find.",
+    ),
+    (
+        "bigwig",
+        "bigWig tracks",
+        "Writes each sample's and each control's coverage as a track for a genome browser.",
+    ),
+    (
+        "deeptools",
+        "deepTools",
+        "Draws each sample's fingerprint beside its control's: how strongly its reads gather.",
+    ),
+    (
+        "crosscorrelation",
+        "Cross-correlation",
+        "Measures the strand cross-correlation (NSC and RSC) of each sample and each control.",
+    ),
+    (
+        "macs3",
+        "MACS3",
+        "Finds each sample's peaks against its control.",
+    ),
+    ("homer", "HOMER", "Says which genes the peaks lie near."),
+    (
+        "consensus",
+        "Shared regions",
+        "Merges the samples' peaks into the antibody's regions.",
+    ),
+    (
+        "featurecounts",
+        "featureCounts",
+        "Counts each sample's reads in the merged peaks.",
+    ),
+    (
+        "deseq2",
+        "DESeq2",
+        "Checks how the samples group, from the counts in the merged peaks.",
+    ),
+    (
+        "igv",
+        "IGV session",
+        "Writes a session that opens the tracks and peaks in IGV.",
+    ),
+    (
+        "multiqc",
+        "MultiQC",
+        "Gathers every quality measure into one report.",
+    ),
+    (
+        "report_final",
+        "The report",
+        "MultiQC's report, a web page.",
+    ),
+];
+
 /// A station's name and what it does on nf-core/rnaseq's map or the quick
 /// count's.
 pub(crate) fn words_of(id: &str) -> (&'static str, &'static str) {
@@ -368,6 +468,11 @@ pub(crate) fn words_of(id: &str) -> (&'static str, &'static str) {
 pub(crate) fn words_in(data: &super::MapData, id: &str) -> (&'static str, &'static str) {
     if std::ptr::eq(data, &*super::ATACSEQ)
         && let Some((_, name, does)) = ATAC_WORDS.iter().find(|(i, ..)| *i == id)
+    {
+        return (name, does);
+    }
+    if std::ptr::eq(data, &*super::CHIPSEQ)
+        && let Some((_, name, does)) = CHIP_WORDS.iter().find(|(i, ..)| *i == id)
     {
         return (name, does);
     }
@@ -410,6 +515,7 @@ impl MapUi {
                     .stations
                     .iter()
                     .chain(super::ATACSEQ.stations.iter())
+                    .chain(super::CHIPSEQ.stations.iter())
                     .map(move |st| (place, st.id.clone()))
             })
             .chain(

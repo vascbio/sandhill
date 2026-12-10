@@ -312,6 +312,7 @@ fn every_station_has_a_name_and_what_it_does() {
         &*super::super::RNASEQ,
         &*super::super::QUICK,
         &*super::super::ATACSEQ,
+        &*super::super::CHIPSEQ,
     ] {
         for st in &data.stations {
             let (name, does) = words_in(data, &st.id);
@@ -404,6 +405,94 @@ fn the_atac_maps_popup_names_the_groups() {
     app.wait_for_within("id:station-row-0 >> text:The samples", LIMIT)
         .unwrap();
     assert!(has(&app, "id:station-row-1 >> text:The groups"));
+    assert!(has(&app, "id:station-popup >> text:Shared regions"));
+}
+
+/// The ChIP-seq map's popup (phase 4): the samples and their controls where
+/// both lines stop, the samples alone at MACS3, and the study's row at the
+/// antibody's shared regions; the legend line names the controls' line.
+#[component]
+fn ChipPage() -> impl IntoElement {
+    let ui = MapUi::new();
+    let map = super::super::tests::chip_map(&[
+        ("crosscorrelation", State::Running, 5, 6),
+        ("macs3", State::Running, 2, 4),
+    ]);
+    let run = MapRun::pipeline(&map, true).expect("the ChIP-seq map is drawn");
+    let acts = MapActs {
+        ui,
+        open: None,
+        ask: Rc::new(move |id: String| {
+            let rows = match id.as_str() {
+                "crosscorrelation" => vec![
+                    row("K562_CTCF_rep1", Row::Done, Some(48), None),
+                    row("K562_CTCF_rep2", Row::Done, Some(51), None),
+                    row("GM12878_CTCF_rep1", Row::Done, Some(45), None),
+                    row("GM12878_CTCF_rep2", Row::Done, Some(50), None),
+                    row("K562_input", Row::Done, Some(62), None),
+                    row("GM12878_input", Row::Running, Some(20), None),
+                ],
+                "consensus" => vec![row("", Row::Waiting, None, None)],
+                _ => vec![
+                    row("K562_CTCF_rep1", Row::Done, Some(301), None),
+                    row("K562_CTCF_rep2", Row::Done, Some(288), None),
+                    row("GM12878_CTCF_rep1", Row::Running, Some(40), None),
+                    row("GM12878_CTCF_rep2", Row::Waiting, None, None),
+                ],
+            };
+            ui.detail.set(Some(Ok(PipelineStationDetail {
+                id,
+                rows,
+                logs_gone: false,
+            })));
+        }),
+        log: Rc::new(|_| {}),
+    };
+    let shown = run.clone();
+    let run_of: Rc<dyn Fn() -> Option<MapRun>> = Rc::new(move || Some(shown.clone()));
+    view()
+        .w(px(1100.0))
+        .p(px(10.0))
+        .test_id("chip-page")
+        .child(section(run, Some(acts.clone())))
+        .child(popup(run_of, acts, Where::Page))
+}
+
+#[test]
+fn the_chip_maps_popup_lists_the_controls_where_their_line_stops() {
+    let mut app = headless::<ChipPage>(1120.0, 1000.0);
+    app.wait_for_within("id:chip-page >> id:station-crosscorrelation", LIMIT)
+        .unwrap();
+    assert!(has(
+        &app,
+        "text:nf-core/chipseq 2.2.0dev · BWA and MACS3 · controls in blue"
+    ));
+    app.hover("id:station-macs3").unwrap();
+    app.wait_for_within("text:MACS3 · 2 of 4 done · 1 running", LIMIT)
+        .unwrap();
+    app.press("id:station-crosscorrelation").unwrap();
+    app.wait_for_within(
+        "id:station-popup >> text:Measures the strand cross-correlation (NSC and RSC) of each sample and each control. 5 of 6 done, 1 running.",
+        LIMIT,
+    )
+    .unwrap();
+    assert!(has(&app, "id:station-row-4 >> text:K562_input"));
+    assert!(has(&app, "id:station-row-5 >> text:GM12878_input"));
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:station-popup", LIMIT).unwrap();
+    app.press("id:station-macs3").unwrap();
+    app.wait_for_within(
+        "id:station-popup >> text:Finds each sample's peaks against its control. 2 of 4 done, 1 running.",
+        LIMIT,
+    )
+    .unwrap();
+    assert!(has(&app, "id:station-row-3 >> text:GM12878_CTCF_rep2"));
+    assert!(!has(&app, "id:station-row-4"));
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:station-popup", LIMIT).unwrap();
+    app.press("id:station-consensus").unwrap();
+    app.wait_for_within("id:station-row-0 >> text:The study", LIMIT)
+        .unwrap();
     assert!(has(&app, "id:station-popup >> text:Shared regions"));
 }
 

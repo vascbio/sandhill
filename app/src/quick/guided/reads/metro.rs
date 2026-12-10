@@ -129,6 +129,15 @@ pub(crate) static ATACSEQ: LazyLock<MapData> = LazyLock::new(|| {
     .expect("the map file reads")
 });
 
+/// nf-core/chipseq 2.2.0dev's map: Sandhill's own, laid out by nf-metro, the
+/// file the daemon carries (phase 4).
+pub(crate) static CHIPSEQ: LazyLock<MapData> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../crates/daemon/assets/quick/metro/nf-core-chipseq.json"
+    ))
+    .expect("the map file reads")
+});
+
 /// The quick count's small map of Sandhill's own (Q1096): the reads,
 /// fastp, Salmon, tximport, MultiQC and the report, on one line, placed
 /// by hand in points.
@@ -231,6 +240,9 @@ impl MapRun {
         let (data, route): (&'static MapData, &str) = match map.pipeline.as_str() {
             "nf-core/rnaseq" => (&RNASEQ, "STAR and Salmon"),
             "nf-core/atacseq" => (&ATACSEQ, "BWA and MACS3, narrow peaks"),
+            // Sharp or wide peaks by what the antibody is against; the
+            // legend names the second line, drawn for no other map.
+            "nf-core/chipseq" => (&CHIPSEQ, "BWA and MACS3 · controls in blue"),
             _ => return None,
         };
         (map.commit == data.commit).then(|| MapRun {
@@ -542,8 +554,8 @@ pub(crate) fn draw(run: &MapRun, frame: Frame, every_name: bool) -> Painter {
         .filter(|st| st.route == Route::Stop)
         .collect();
     // Each line of the run in its own colour: the samples' green, the
-    // groups' blue.
-    let colours = [green, now(look::METRO_GROUPS)];
+    // second line (ATAC-seq's groups, ChIP-seq's controls) blue.
+    let colours = [green, now(look::METRO_SECOND_LINE)];
     let mine: Vec<(&PipelineStation, Vec<&Stretch>, Hsla)> = run
         .lines
         .iter()

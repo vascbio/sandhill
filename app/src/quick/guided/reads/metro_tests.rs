@@ -494,3 +494,116 @@ fn an_atac_run_draws_its_groups_line_beside_the_samples() {
     assert!(run.stretches_on("groups", "macs3").is_empty() || run.lines == ["samples"]);
     assert_eq!(run.lines, ["samples"]);
 }
+
+// ---- The ChIP-seq map (phase 4) ---------------------------------------------------
+
+/// A ChIP-seq run's stations with Sandhill's settings, as the daemon's
+/// table has them (Preseq passed; both lines stop from FastQC to the
+/// cross-correlation, the samples' alone after).
+const CHIP_ROUTE: &[(&str, bool)] = &[
+    ("fastq_in", true),
+    ("fastqc", true),
+    ("trimgalore", true),
+    ("bwa", true),
+    ("picard", true),
+    ("filtering", true),
+    ("picard_metrics", true),
+    ("preseq", false),
+    ("bigwig", true),
+    ("deeptools", true),
+    ("crosscorrelation", true),
+    ("macs3", true),
+    ("homer", true),
+    ("consensus", true),
+    ("featurecounts", true),
+    ("deseq2", true),
+    ("igv", true),
+    ("multiqc", true),
+    ("report_final", true),
+];
+
+/// A ChIP-seq run's map with these stations' states, the others waiting.
+pub(crate) fn chip_map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
+    let mut map = atac_map(states);
+    map.pipeline = "nf-core/chipseq".into();
+    map.commit = CHIPSEQ.commit.clone();
+    map.more_lines = vec!["controls".into()];
+    map.stations = CHIP_ROUTE
+        .iter()
+        .map(|(id, stop)| {
+            let (state, done, total) = states
+                .iter()
+                .find(|(s, ..)| s == id)
+                .map(|(_, st, d, t)| (*st, *d, *t))
+                .unwrap_or((
+                    if *stop {
+                        State::Waiting
+                    } else {
+                        State::NotInRun
+                    },
+                    0,
+                    6,
+                ));
+            PipelineStation {
+                id: (*id).into(),
+                route: if *stop { Route::Stop } else { Route::Pass },
+                state,
+                done,
+                total,
+                running: u32::from(state == State::Running),
+                reused: 0,
+                failed: Vec::new(),
+                retrying: false,
+            }
+        })
+        .collect();
+    map
+}
+
+#[test]
+fn the_app_carries_the_daemons_chip_map_of_the_pinned_commit() {
+    let pin: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../crates/daemon/assets/quick/nf-core-chipseq.json"
+    ))
+    .unwrap();
+    assert_eq!(CHIPSEQ.commit, pin["commit"].as_str().unwrap());
+    let run = MapRun::pipeline(&chip_map(&[]), true).expect("a ChIP-seq run's map is drawn");
+    assert!(std::ptr::eq(run.data, &*CHIPSEQ));
+    // The legend line names the controls' line.
+    assert_eq!(
+        run.caption,
+        "nf-core/chipseq 2.2.0dev · BWA and MACS3 · controls in blue"
+    );
+    assert_eq!(run.lines, ["samples", "controls"]);
+}
+
+#[test]
+fn a_chip_run_draws_its_controls_line_as_far_as_macs3() {
+    let run = MapRun::pipeline(&chip_map(&[]), true).unwrap();
+    for id in [
+        "fastqc",
+        "bwa",
+        "picard",
+        "filtering",
+        "picard_metrics",
+        "bigwig",
+        "crosscorrelation",
+        "macs3",
+    ] {
+        assert!(
+            !run.stretches_on("controls", id).is_empty(),
+            "controls into {id}"
+        );
+        assert!(
+            !run.stretches_on("samples", id).is_empty(),
+            "samples into {id}"
+        );
+    }
+    // After MACS3 the samples' line goes on alone.
+    for id in ["homer", "consensus", "featurecounts", "deseq2", "igv"] {
+        assert!(run.stretches_on("controls", id).is_empty(), "{id}");
+        assert!(!run.stretches_on("samples", id).is_empty(), "{id}");
+    }
+    // A dot into a station travels on the samples' line first.
+    assert_eq!(run.stretches_into("macs3")[0].line, "samples");
+}
