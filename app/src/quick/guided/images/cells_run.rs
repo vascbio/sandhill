@@ -992,9 +992,26 @@ impl Workbench {
     }
 
     /// The SuperPlots' Options… opened (with their options now) or closed.
-    pub fn images_figure_options(&self, open: bool) {
+    pub fn images_figure_options(&self, open: bool, groups: Vec<String>) {
+        let now = self.cells_with(|c| c.figure.clone().unwrap_or_default());
+        let words = open.then(|| {
+            self.in_window(|| super::cells::FigureWords {
+                title: signal(now.title.clone().unwrap_or_default()),
+                axis: signal(now.axis_name.clone().unwrap_or_default()),
+                names: groups
+                    .iter()
+                    .map(|g| {
+                        (
+                            g.clone(),
+                            signal(now.names.get(g).cloned().unwrap_or_default()),
+                        )
+                    })
+                    .collect(),
+            })
+        });
         self.cells_update(|c| {
             c.figure_draft = open.then(|| c.figure.clone().unwrap_or_default());
+            c.figure_words = words;
         });
     }
 
@@ -1013,12 +1030,26 @@ impl Workbench {
     /// Draw Again: the options become the SuperPlots', drawn again with the
     /// groups compared again (the same numbers).
     pub fn images_figure_use(&self) {
-        let Some(chosen) = self.cells_with(|c| c.figure_draft.clone()) else {
+        let Some(mut chosen) = self.cells_with(|c| c.figure_draft.clone()) else {
             return;
         };
+        // The typed words (phase 5): a name left empty keeps the group's own.
+        if let Some(w) = self.cells_with(|c| c.figure_words.clone()) {
+            let typed = |s: &Signal<String>| {
+                Some(s.get_untracked().trim().to_string()).filter(|t| !t.is_empty())
+            };
+            chosen.title = typed(&w.title);
+            chosen.axis_name = typed(&w.axis);
+            chosen.names = w
+                .names
+                .iter()
+                .filter_map(|(g, s)| typed(s).filter(|t| t != g).map(|t| (g.clone(), t)))
+                .collect();
+        }
         self.cells_update(|c| {
             c.figure = Some(chosen.clone());
             c.figure_draft = None;
+            c.figure_words = None;
         });
         self.images_compare();
     }

@@ -171,6 +171,9 @@ pub struct CellsGuide {
     /// Options… for every SuperPlot, and its draft while it is open.
     pub figure: Option<sandhill_proto::GroupFigureOptions>,
     pub figure_draft: Option<sandhill_proto::GroupFigureOptions>,
+    /// Options…'s typed words while it is open (phase 5): each group's
+    /// name, and with one SuperPlot its title and axis.
+    pub figure_words: Option<FigureWords>,
     pub compare_change: bool,
     /// Holm's adjustment across the measures, or none.
     pub adjustment: ImageMeasureAdjustment,
@@ -252,6 +255,7 @@ impl Default for CellsGuide {
             draft: None,
             figure: None,
             figure_draft: None,
+            figure_words: None,
             compare_change: false,
             adjustment: ImageMeasureAdjustment::Holm,
             min_fields: 2,
@@ -339,4 +343,13 @@ impl FindDraft {
             growth_um,
         })
     }
+}
+
+/// The SuperPlots' Options…'s boxes (phase 5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FigureWords {
+    pub title: Signal<String>,
+    pub axis: Signal<String>,
+    /// Each group and the name typed for it.
+    pub names: Vec<(String, Signal<String>)>,
 }

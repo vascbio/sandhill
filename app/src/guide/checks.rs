@@ -1393,7 +1393,18 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         "images-anyway" => wb.images_tick_measure(arg.to_string(), true, true),
         "images-compare-change" => wb.images_compare_change(on(arg)?),
         "images-compare-use" => wb.images_compare_use(),
-        "images-figure-options" => wb.images_figure_options(on(arg)?),
+        "images-figure-options" => {
+            let groups = wb
+                .guide
+                .images
+                .with_untracked(|g| {
+                    g.imaging
+                        .as_ref()
+                        .map(crate::quick::guided::images::facts::group_names)
+                })
+                .unwrap_or_default();
+            wb.images_figure_options(on(arg)?, groups)
+        }
         "images-figure-safe" => {
             let names: Vec<String> = arg.split(',').map(str::to_string).collect();
             wb.images_figure_draft(move |f| {

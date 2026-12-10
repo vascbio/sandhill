@@ -492,6 +492,10 @@ pub struct ComparisonPlan {
     pub defaults: ComparisonDefaults,
     pub r_packages: Vec<String>,
     pub mixed_model_packages: Vec<String>,
+    /// Those this analysis's R lacks (phase 5): none, or `None` when R
+    /// could not be asked.
+    #[serde(default)]
+    pub mixed_model_missing: Option<Vec<String>>,
     /// Each named region: the groups with it, and their samples (question
     /// 541).
     pub region_groups: BTreeMap<String, BTreeMap<String, Vec<String>>>,

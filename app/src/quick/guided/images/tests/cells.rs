@@ -1238,6 +1238,32 @@ fn three_groups_say_dunnett_and_offer_kruskal_and_every_pair() {
         "{texts:?}"
     );
     assert!(!texts.iter().any(|t| t.contains("lme4")), "{texts:?}");
+    // The analysis's R has nlme: no "Needs the Statistics kit".
+    assert!(
+        !texts
+            .iter()
+            .any(|t| t.starts_with("Needs the Statistics kit")),
+        "{texts:?}"
+    );
+    // Without it (phase 5), the mixed model says so.
+    let texts = draw_with(
+        i.clone(),
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            let mut missing = plan();
+            missing.mixed_model_missing = Some(vec!["nlme".into()]);
+            g.cells.plan = Some(Ok(missing));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            open_change(g, sandhill_proto::ImageMeasureAdjustment::Holm);
+        },
+    );
+    assert!(
+        texts.iter().any(|t| t.starts_with(
+            "Needs the Statistics kit: Get the Statistics Kit…, beside. Keeps every field"
+        )),
+        "{texts:?}"
+    );
     // Every pair chosen: the words say Tukey's.
     let texts = draw_with(
         i.clone(),

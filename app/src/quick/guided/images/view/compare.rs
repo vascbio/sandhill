@@ -803,11 +803,18 @@ fn choose_page(page: &Page, a: &Actions) -> View {
         d.engine.test = None;
         d.engine.correction = None;
     });
+    // "Needs the Statistics kit" when this analysis's R lacks nlme (phase
+    // 5, as `p2-image-choose` drew it).
+    let needs_kit = matches!(&c.plan, Some(Ok(plan)) if plan
+        .mixed_model_missing
+        .as_ref()
+        .is_some_and(|missing| !missing.is_empty()));
     col = col.child(choice(
         d.every_field,
         &format!("Every field, with the {unit1} as a grouping (a mixed model)"),
         &format!(
-            "Keeps every field and lets each {unit1} have its own level. For {units} with very different numbers of fields. Worked out with nlme, from the Statistics kit."
+            "{}Keeps every field and lets each {unit1} have its own level. For {units} with very different numbers of fields. Worked out with nlme, from the Statistics kit.",
+            if needs_kit { "Needs the Statistics kit: Get the Statistics Kit…, beside. " } else { "" }
         ),
         Some(std::rc::Rc::new(move || field_pick())),
         "compare-every-field",
@@ -1123,7 +1130,12 @@ fn results(
     if let Some(step) = step {
         a.cells.sync_figures(step);
         if let Some(chosen) = &page.g.cells.figure_draft {
-            res = res.child(figure_options(page, a, chosen));
+            let superplots = step
+                .figures
+                .iter()
+                .filter(|f| is_superplot(done, &f.file))
+                .count();
+            res = res.child(figure_options(page, a, chosen, superplots));
         }
         let busy = page.sending() || page.g.running.is_some();
         let plots: Vec<_> = step
@@ -1132,7 +1144,10 @@ fn results(
             .filter(|f| is_superplot(done, &f.file))
             .map(|f| {
                 // Each figure's name with Options… under it, as drawn.
-                let open = a.cells.act(|wb| wb.images_figure_options(true));
+                let groups = facts::group_names(page.imaging);
+                let open = a
+                    .cells
+                    .act(move |wb| wb.images_figure_options(true, groups.clone()));
                 column()
                     .gap(px(look::GAP_4))
                     .child(a.cells.figure(GuidedStepId::CompareGroups, f))
@@ -1357,7 +1372,12 @@ fn test_words(page: &Page, done: &CompareFacts) -> String {
 
 /// Options… for the SuperPlots (phase 2): what the engine's figure can
 /// change, kept until Draw Again; the numbers stay the same.
-fn figure_options(page: &Page, a: &Actions, o: &sandhill_proto::GroupFigureOptions) -> View {
+fn figure_options(
+    page: &Page,
+    a: &Actions,
+    o: &sandhill_proto::GroupFigureOptions,
+    superplots: usize,
+) -> View {
     use crate::quick::measure::view::track;
     let p = gp();
     let set = |change: fn(&mut sandhill_proto::GroupFigureOptions)| {
@@ -1394,7 +1414,9 @@ fn figure_options(page: &Page, a: &Actions, o: &sandhill_proto::GroupFigureOptio
     let only = a
         .cells
         .act(|wb| wb.images_figure_draft(|f| f.significant_only = !f.significant_only));
-    let cancel = a.cells.act(|wb| wb.images_figure_options(false));
+    let cancel = a
+        .cells
+        .act(|wb| wb.images_figure_options(false, Vec::new()));
     let draw = a.cells.act(|wb| wb.images_figure_use());
     column()
         .gap(px(look::GAP_6))
@@ -1451,6 +1473,27 @@ fn figure_options(page: &Page, a: &Actions, o: &sandhill_proto::GroupFigureOptio
                 ("Colour-blind safe", safe_on, to_safe),
             ],
         ))
+        .children(page.g.cells.figure_words.as_ref().map(|w| {
+            // Phase 5: the groups' names on every SuperPlot; with one
+            // SuperPlot, its title and axis too.
+            let mut words = column().gap(px(look::GAP_6));
+            let mut names = row().child(label("Groups"));
+            for (g, s) in &w.names {
+                names = names.child(crate::quick::view::field(*s, g).w(px(140.0)));
+            }
+            words = words.child(names);
+            if superplots == 1 {
+                words = words
+                    .child(row().child(label("Title")).child(crate::quick::view::field(w.title, "").w(px(260.0))))
+                    .child(row().child(label("Axis")).child(crate::quick::view::field(w.axis, "").w(px(260.0))));
+            } else {
+                words = words.child(row().child(view().w(px(110.0)).flex_none()).child(line(
+                    "A title and an axis name each SuperPlot keeps its own: compare one measure to set them.",
+                    p.muted,
+                )));
+            }
+            words
+        }))
         .child(
             row()
                 .child(view().w(px(110.0)).flex_none())

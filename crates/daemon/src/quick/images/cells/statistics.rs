@@ -298,8 +298,39 @@ pub(crate) fn comparison_plan(project: &Path, expected: u64) -> Result<Value> {
     Ok(
         json!({"measures":comparison_options(&analysis)?, "region_groups":region_groups(&analysis)?,
         "defaults":{"adjustment":defaults.adjustment,"min_fields":defaults.min_fields,"min_cells":defaults.min_cells},
-        "r_packages":["ggplot2","PubOmixR"], "mixed_model_packages":["nlme"]}),
+        "r_packages":["ggplot2","PubOmixR"], "mixed_model_packages":["nlme"],
+        "mixed_model_missing": missing_r_packages(project, &["nlme"])}),
     )
+}
+
+/// Which of `packages` this analysis's R lacks (phase 5 of the
+/// statistics plan: "Needs the Statistics kit" beside the mixed model);
+/// `None` when R could not be asked.
+fn missing_r_packages(project: &Path, packages: &[&str]) -> Option<Vec<String>> {
+    let script =
+        crate::jobs::project_rscript(project).or_else(|| crate::agents::find("Rscript"))?;
+    let names = packages
+        .iter()
+        .map(|p| format!("'{p}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut command = Command::new(script);
+    command
+        .current_dir(project)
+        .args(["--no-save", "--no-restore", "--no-site-file", "-e"])
+        .arg(format!(
+            "x <- c({names}); cat(x[!vapply(x, requireNamespace, logical(1), quietly = TRUE)], sep = '\\n')"
+        ))
+        .envs(crate::preview::env(project));
+    let out = command.output().ok()?;
+    out.status.success().then(|| {
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect()
+    })
 }
 
 fn selected_measures(comparison: &ImageComparison, options: &[Value]) -> Result<Vec<String>> {

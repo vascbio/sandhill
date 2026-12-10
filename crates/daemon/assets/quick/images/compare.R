@@ -377,7 +377,12 @@ sandhill_image_compare <- function(s, theme, palette, draw = NULL) {
     chosen <- config$figure
     if (length(chosen)) {
       if (!length(chosen$colours)) chosen$colours <- NULL
-      chosen$title <- NULL
+      # A title and an axis name belong to one SuperPlot (phase 5): kept
+      # only when one measure is compared; the groups' names go on each.
+      if (length(engine_figures) > 1L) {
+        chosen$title <- NULL
+        chosen$axis_name <- NULL
+      }
       options <- utils::modifyList(options, chosen)
     }
     spec <- list(groups = e$groups, one_row_is = if (e$paired) "experiment" else "sample", faint = faint,
