@@ -432,7 +432,10 @@ fn header(wb: &Workbench) -> View {
                 (opened_from_a_file(q, facts), Vec::new())
             } else {
                 let (facts, files) = explored_header(q);
-                (facts, files.into_iter().map(|f| ("table", f)).collect())
+                (
+                    opened_from_a_file(q, facts),
+                    files.into_iter().map(|f| ("table", f)).collect(),
+                )
             }
         })
         .unwrap_or_default();

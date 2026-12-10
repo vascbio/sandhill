@@ -97,6 +97,11 @@ fn a_session_packs_its_own_files_with_no_path_of_this_mac_and_opens_as_it_was() 
     let packed = pack(&folder, &file).unwrap();
     assert_eq!((packed.tables, packed.results, packed.scripts), (2, 2, 2));
     assert_eq!(packed.bytes, fs::metadata(&file).unwrap().len());
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&file).unwrap().permissions())
+            & 0o777,
+        0o644
+    );
     assert_eq!(size(&folder).unwrap().tables, 2);
 
     let inside = entries(&file);
@@ -343,9 +348,9 @@ fn a_file_from_a_newer_sandhill_opens_what_this_one_reads_and_names_the_rest() {
         [
             "2 settings of Figure 1",
             "2 settings of the session",
-            "1 setting of the table dose",
-            "1 setting of the table psa",
-            "what was known about the table hologram",
+            "1 setting of the table dose.csv",
+            "1 setting of the table psa.csv",
+            "what was known about the table h.csv",
             "2 files this Sandhill does not use",
         ]
     );

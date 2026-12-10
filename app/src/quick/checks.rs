@@ -28,8 +28,9 @@
 //!   groups, comparison, cutoffs, organism);
 //! - `quick keep close|save|export`: the Keep card, as closing (or Save
 //!   Session…, Export…) asks it; `quick keep cancel`: its Cancel;
-//! - `quick one-file [save|cancel]`: Save as One File…'s card, its Save
-//!   (the file written for real) or its Cancel; `quick again [fresh]`: the
+//! - `quick one-file [save|cancel|NAME]`: Save as One File…'s card, its
+//!   Save (the file written for real), its Cancel, or NAME typed in it;
+//!   `quick again [fresh]`: the
 //!   question for a file opened again answered Go to the Copy (or Open the
 //!   File Again);
 //! - `quick archive`: the archive checklist with made-up members;
@@ -750,7 +751,13 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             match rest {
                 "save" => wb.one_file_save(),
                 "cancel" => wb.one_file_cancel(),
-                _ => wb.one_file_ask(),
+                "" => wb.one_file_ask(),
+                // The name typed in the card.
+                name => {
+                    if let Some(Some(inputs)) = wb.with_quick_untracked(|q| q.inputs) {
+                        inputs.one_file_name.set(name.to_string());
+                    }
+                }
             }
             Ok(String::new())
         }

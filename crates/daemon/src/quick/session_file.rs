@@ -267,6 +267,12 @@ pub fn pack(folder: &Path, path: &Path) -> Result<QuickPackSize> {
         }
     })?;
     let size = write(folder, name, BufWriter::new(temp.as_file().try_clone()?))?;
+    // A file to send: readable as any document, not only by its owner (a
+    // temporary file's own).
+    fs::set_permissions(
+        temp.path(),
+        std::os::unix::fs::PermissionsExt::from_mode(0o644),
+    )?;
     temp.as_file().sync_all()?;
     temp.persist_noclobber(path).map_err(|err| {
         if err.error.kind() == io::ErrorKind::AlreadyExists {
@@ -526,7 +532,13 @@ pub fn lenient(value: Value) -> Result<(QuickCard, Vec<String>)> {
     let mut lost: Vec<String> = Vec::new();
     if let Some(Value::Array(tables)) = map.get_mut("tables") {
         tables.retain_mut(|t| {
-            let owner = format!("the table {}", entry_name(t, "a table"));
+            let owner = format!(
+                "the table {}",
+                t.get("file")
+                    .and_then(Value::as_str)
+                    .map(shown_name)
+                    .unwrap_or_else(|| entry_name(t, "a table"))
+            );
             match readable::<QuickCardTable>(t, &["name", "file", "kind", "sheet"]) {
                 Some(0) => true,
                 Some(n) => {
@@ -583,7 +595,7 @@ pub fn lenient(value: Value) -> Result<(QuickCard, Vec<String>)> {
                 i.parse::<usize>()
                     .ok()
                     .and_then(|i| card.tables.get(i))
-                    .map_or("a table", |t| t.name.as_str())
+                    .map_or_else(|| "a table".to_string(), |t| shown_name(&t.file))
             ),
             (Some("pages"), Some(i)) => i
                 .parse::<usize>()
@@ -606,6 +618,16 @@ pub fn lenient(value: Value) -> Result<(QuickCard, Vec<String>)> {
         .collect();
     left_out.extend(lost);
     Ok((card, left_out))
+}
+
+/// A table's name as the session's pills show it: its file's, a typed
+/// table's without `.tsv` ("psa-elisa", "dose.csv").
+fn shown_name(file: &str) -> String {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    match file.strip_prefix("tables/") {
+        Some(_) => name.strip_suffix(".tsv").unwrap_or(name).to_string(),
+        None => name.to_string(),
+    }
 }
 
 fn entry_name(entry: &Value, otherwise: &str) -> String {
