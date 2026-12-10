@@ -2837,3 +2837,35 @@ Options…, and a picture of Prism's layout.
 
 - **A (recommended): approve.**
 - B: change some things first (say which in the note).
+
+### Juanjose's answers to phase 5's screens (2026-12-10)
+
+Asked on `phase-5-page.html` as Q1208–Q1215. He took every
+recommendation and approved the five drawings:
+1. (Q1208) A figure page lives in the session, under its tables ("Figure
+   pages", New Figure Page), opened where a table opens; any figure the
+   session draws is added from the page's Add a Figure… or from Add to
+   Page beside the figure's Options….
+2. (Q1209) A panel is only a figure Sandhill draws, drawn again at its
+   place's size so the text is one size; pictures later.
+3. (Q1210) The panels' letters are plain, 8 pt, a, b, c (A, B, C a
+   choice); the rule that no text in a figure is bold stays.
+4. (Q1211) The lines under the figures are left off the page; Script and
+   Methods… writes them as the figure's legend ("a, …; b, …").
+5. (Q1212) A table that fits more than one layout (whole numbers with
+   rows named in words) waits with a guess; every layout card and the
+   Table fact can be picked, the one read marked Found; X and Y picked as
+   groups makes each X a group, time to an event picked as groups warns
+   that the people still followed are miscounted, and counts picked as
+   groups ask what one row is.
+6. (Q1213) A survival table's column that says the pair (named Pair,
+   Block, Hospital or Centre, or picked, every value holding people of
+   more than one group) is found as Matched by, and the log-rank test and
+   Cox's model stratified by it are suggested; the plain test is in
+   Change….
+7. (Q1214) Phase 4's two rules stay as built: the few-events warning
+   under 10 events in all, and the crossing rule.
+8. (Q1215) Approved: phase 5 is built from the five drawings and these
+   answers, with "Needs the Statistics kit" beside the mixed model, the
+   SuperPlots' title, axis and names in Options…, and a picture of
+   Prism's layout.
