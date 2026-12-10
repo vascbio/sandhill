@@ -2945,6 +2945,49 @@ first group, as the lines say. Nothing is tuned to pass.
 - Recorded, no line: phase 2's ChIP-seq results were deleted at its end,
   so the overlap with its gained regions isn't measured.
 
+### What the run on LNCaP's androgen receptor gave (2026-12-10)
+
+Run on the lab server in 2 h 41 min (the Bowtie2 index built first);
+Read quality: 13.7 to 16.8 million usable fragments, 96 to 98% aligned,
+13 to 17% duplicates, 41% to 55% of fragments under 120 bases, 193,688
+to 215,732 peaks each, 44% to 49% of fragments in peaks; 449,615 merged
+peaks, 31% at promoters. Each line as written:
+
+- **The run finishes for the six samples, with no IgG: passed.**
+- **More lost than gained, at least 2,000 changed: failed.** No region
+  passes; none reaches even an adjusted p of 0.1 (the smallest is 0.99998).
+  The p-values sit below chance: 29 regions under 0.001 where about 450
+  are expected.
+- **KLK3, TMPRSS2 and FKBP5 among the lost; the AR motif in the top 5;
+  the Signal at the 200 most changed: not measured.** There are no
+  changed regions to measure them on, and Find changed regions stays
+  unfinished (below), so Motifs and Pathways can't run.
+- **The report renders: not measured** for the same reason.
+
+Why: the six libraries carry no androgen receptor signal at the
+receptor's best-known sites. nf-core's own tracks are flat background
+(0.1 to 0.7 per million) across KLK3, its enhancer, TMPRSS2 and FKBP5
+in all six samples, DHT included, and the region counts there match (the
+KLK3 enhancer's region: 37, 60, 51 fragments with DHT, 59, 51, 67
+without). The authors' own bigWig tracks on GEO (DHT and EtOH,
+replicate 1) are just as flat, with the same shape, so it is the data,
+not the processing. The samples' labels were checked against ENA's and
+GEO's titles. The strongest regions are repeats near centromeres
+(chr12:34.3M, KI270438.1), what an IgG looks like. Nothing was tuned.
+
+Found by the run:
+- **A Find changed regions with nothing changed can't finish.** When no
+  region passes, its heat map and the changed regions' signal are
+  skipped, and a skipped figure leaves the step unfinished with a red
+  error and no Continue, in every bulk Guide (`run.rs`,
+  `incomplete_bulk_step`). Asked of Juanjose.
+- Read quality passed libraries with no factor signal: without IgG,
+  SEACR's strongest 5% always finds peaks, and 44% to 49% of fragments
+  in peaks over about a quarter of the genome looks good.
+- The study used EpiCypher's CUTANA kit, which adds *E. coli* DNA; it
+  wasn't named in Your reads, so the spike-in's way (Q1218) ran in tests
+  only, not on these reads.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.
