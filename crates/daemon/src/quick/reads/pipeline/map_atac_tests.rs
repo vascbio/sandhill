@@ -16,6 +16,7 @@ use super::*;
 
 const PIN_STEPS: &str = "nf-core-atacseq-2.2.0dev-steps.txt";
 const REAL_RUN: &str = "nf-core-atacseq-2.2.0dev-default-run.txt";
+const GRAPH: &str = "nf-core-atacseq-2.2.0dev-preview-graph.txt";
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pipeline")
@@ -160,6 +161,25 @@ fn every_stop_has_steps_in_the_pin_on_its_own_line() {
             assert!(mine > 0, "{} stops at {id} with none of its steps", line.id);
         }
     }
+}
+
+/// Nextflow's own graph of a default run (its preview, the names rebuilt
+/// from its subworkflows): every step has a place, and none sits at a
+/// station the run passes.
+#[test]
+fn every_step_of_nextflows_graph_has_a_place() {
+    let (commit, names) = list(GRAPH).expect("the preview graph's steps");
+    assert_eq!(commit, ATAC_PIN.commit);
+    let nowhere: Vec<&String> = names
+        .iter()
+        .filter(|n| place(table(), n).is_none())
+        .collect();
+    assert!(nowhere.is_empty(), "{nowhere:#?}");
+    let passed: Vec<&String> = names
+        .iter()
+        .filter(|n| matches!(place(table(), n), Some(Place::Station(id)) if !stops(table(), id)))
+        .collect();
+    assert!(passed.is_empty(), "{passed:#?}");
 }
 
 /// When the real run's list is recorded: every step it ran has a place,
@@ -452,6 +472,79 @@ fn deeptools_waits_for_each_samples_three_plots() {
     );
     let deeptools = station(&m, "deeptools");
     assert_eq!((deeptools.done, deeptools.total), (1, 4));
+}
+
+/// Picard joins a sample's files, then marks copied reads; Merge replicates
+/// joins a group's samples, then marks them again: a unit whose join is
+/// done isn't done there until its marking is.
+#[test]
+fn picard_and_merge_replicates_wait_for_their_marking() {
+    let samples = four();
+    let m = fold_run(
+        &samples,
+        vec![
+            task(
+                "PICARD_MERGESAMFILES_LIBRARY",
+                "K562_REP1",
+                TaskState::Completed,
+            ),
+            task(
+                "PICARD_MERGESAMFILES_REPLICATE",
+                "K562",
+                TaskState::Completed,
+            ),
+        ],
+        true,
+        &[],
+    );
+    assert_eq!(station(&m, "picard").done, 0);
+    assert_eq!(station(&m, "merge_groups").done, 0);
+    let m = fold_run(
+        &samples,
+        vec![
+            task(
+                "PICARD_MERGESAMFILES_LIBRARY",
+                "K562_REP1",
+                TaskState::Completed,
+            ),
+            task(
+                "MERGED_LIBRARY_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES",
+                "K562_REP1",
+                TaskState::Completed,
+            ),
+            task(
+                "PICARD_MERGESAMFILES_REPLICATE",
+                "K562",
+                TaskState::Completed,
+            ),
+            task(
+                "MERGED_REPLICATE_MARKDUPLICATES_PICARD:PICARD_MARKDUPLICATES",
+                "K562",
+                TaskState::Completed,
+            ),
+        ],
+        true,
+        &[],
+    );
+    assert_eq!(station(&m, "picard").done, 1);
+    assert_eq!(station(&m, "merge_groups").done, 1);
+    // BWA's alignment isn't done until it is sorted.
+    let bwa = |more: bool| {
+        let mut tasks = vec![task(
+            "FASTQ_ALIGN_BWA:BWA_MEM",
+            "K562_REP1",
+            TaskState::Completed,
+        )];
+        if more {
+            tasks.push(task(
+                "FASTQ_ALIGN_BWA:BAM_SORT_STATS_SAMTOOLS:SAMTOOLS_SORT",
+                "K562_REP1",
+                TaskState::Completed,
+            ));
+        }
+        station(&fold_run(&samples, tasks, true, &[]), "bwa").done
+    };
+    assert_eq!((bwa(false), bwa(true)), (0, 1));
 }
 
 /// The FASTQ mark lights once nf-core has checked the sample sheet.

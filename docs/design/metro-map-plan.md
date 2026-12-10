@@ -1596,8 +1596,11 @@ replicates are merged (blue), and Bowtie2, Chromap and STAR as short
 lines of their own from Trim Galore! to Picard. Each station's steps are
 the release's step names under its scope, as in nf-core's own maps.
 
-**nf-metro, run once on the lab server:** version 2.1.0 (the one that
-laid out nf-core/rnaseq's map), from the container nf-metro publishes
+**nf-metro, run once on the lab server.** Phase 0 never ran nf-metro: it
+converted the drawing nf-core ships, which nf-metro had laid out. Here,
+with no drawing to convert, nf-metro ran for the first time, as section 7
+settled: version 2.1.0 (the one that laid out nf-core/rnaseq's map), from
+the container nf-metro publishes
 (`quay.io/biocontainers/nf-metro:2.1.0--pyhdfd78af_0`), pulled into the
 test folder with Apptainer and deleted with it; nothing was installed on
 the server or this Mac. `nf-metro validate` passed; `nf-metro render
@@ -1627,8 +1630,12 @@ must finish at a station. For ATAC:
   study at a station of samples (the plot of every sample's peaks) shows
   when it works or fails but isn't counted. The FASTQ mark lights when
   nf-core has checked the sample sheet, once for the study.
-- deepTools counts a sample done once its profile, heatmap and
-  fingerprint are, as nf-core hands them out one after another.
+- A station whose unit runs several steps one after another counts it
+  done only once each has finished: deepTools (each sample's profile,
+  heatmap and fingerprint), Picard (joining a sample's files, then marking
+  copied reads), Merge replicates (joining a group's samples, then marking
+  them), BWA (aligning, then sorting). Without it a unit looked done
+  between its steps, and a count went down again.
 - The groups' study steps' unit is "The groups"; the popup calls the
   study's "The samples" beside it.
 
@@ -1677,20 +1684,34 @@ and in both programs' notices (`notices/make.sh`), as nf-core/rnaseq's.
   the study's own step, Shared regions waiting for the groups, the FASTQ
   mark, deepTools' three plots); and a property test that for any mix of
   the two lines' steps a station's count stays within its total, its
-  state follows its counts and its popup's rows agree. In the app: the
-  map file is the daemon's, an ATAC run draws its groups' line, and a
-  screen test of the ATAC popup (the groups after the samples, "The
-  samples" and "The groups" at Shared regions). The RNA-seq tests still
-  pass.
-- **`nf-metro check-mapping`:** against the graph of Nextflow's own preview
-  of the run (`-preview -with-dag`, same settings) it can't match: that
-  graph names each step without the subworkflow it runs in, so every
-  pattern reads as unmatched. Against the real run's 71 full names
-  (`--processes`): the only patterns matching nothing are Bowtie2,
-  Chromap, STAR and Preseq, the stations a default run doesn't take; the
-  43 steps nf-metro alone can't place are the sorting, indexing and
-  statistics steps, the plotting helpers and reference preparation, all of
-  which Sandhill's table places.
+  state follows its counts and its popup's rows agree; Picard, Merge
+  replicates and BWA waiting for their second step; every step of
+  Nextflow's own graph having a place. In the app: the map file is the
+  daemon's, an ATAC run draws its groups' line, a screen test of the
+  ATAC popup (the groups after the samples, "The samples" and "The
+  groups" at Shared regions), and the tab fitting the whole ATAC map at
+  1,512 and 2,560 points. The RNA-seq tests still pass. The property
+  tests found no fault in the code this phase: the seeds in
+  `proptest-regressions/…/map_atac_tests.txt` come from a check of mine
+  that was too strict, since loosened.
+- **`nf-metro check-mapping` against the pipeline's own graph did not
+  work as asked.** Given Nextflow's preview of the run (`-preview
+  -with-dag`, the run's own settings), it matched nothing either way: the
+  graph names each step without the subworkflow it runs in
+  (`HOMER_ANNOTATEPEAKS`), and the map's patterns hold the full path. Two
+  stand-ins:
+  - Against the real run's 71 full names (`--processes`): the only
+    patterns matching nothing are Bowtie2, Chromap, STAR and Preseq, the
+    stations a default run doesn't take; the 43 steps nf-metro alone
+    can't place are the sorting, indexing and statistics steps, the
+    plotting helpers and reference preparation, all of which Sandhill's
+    table places.
+  - The full names rebuilt from the graph itself (each step after its
+    innermost subworkflow's id, which the graph does give): 75 steps,
+    the run's 71 among them and four statistics steps under Filtering the
+    run didn't need; a test checks every one has a place and none sits at
+    a station the run passes
+    (`tests/fixtures/pipeline/nf-core-atacseq-2.2.0dev-preview-graph.txt`).
 
 ### The real run on the lab server
 
@@ -1714,7 +1735,14 @@ and in both programs' notices (`notices/make.sh`), as nf-core/rnaseq's.
   run, as the fixes below came; the pipeline's own worker went on.
 - **Watched from start to end:** the state once a minute, the whole state
   every ten minutes; the popups' rows asked of the real run while it
-  worked and when it had finished.
+  worked and when it had finished. **But the map itself came late:** the
+  background program with the ATAC map reached the server at about 17:08,
+  when Pre-processing, BWA, Picard, Filtering, Merge replicates and Picard
+  metrics had already finished. Those stations were only ever seen done,
+  then reused after Continue, never working; phase 1's real-run bugs were
+  in such early stations. The gap Picard and Merge replicates had between
+  their two steps (above) was found in review afterwards, not on the run,
+  and BWA's sorting was given the same rule then.
 
 **What the real run found, fixed with a test each:**
 1. **The FASTQ mark stayed waiting:** on ATAC-seq its only step checks the

@@ -31,3 +31,49 @@ stations. It prints how many of the pin's steps match a station.
 
 The map file's licence and what was changed are in
 `crates/daemon/assets/quick/metro/NOTICE`.
+
+## nf-core/atacseq: a map of Sandhill's own (phase 3, 2026-12-09)
+
+nf-core ships no metro map for nf-core/atacseq, so Sandhill writes one:
+`nf-core-atacseq/metro_map.mmd`, laid out by nf-metro into
+`nf-core-atacseq/metro_map.svg`. nf-metro runs only when the map or the
+pin changes, on the lab server from the container nf-metro publishes, in a
+fresh folder deleted afterwards; nothing is installed:
+
+```sh
+# On the server, in a fresh folder D (Apptainer is there)
+APPTAINER_CACHEDIR=$D/cache apptainer pull nf-metro-2.1.0.sif \
+    docker://quay.io/biocontainers/nf-metro:2.1.0--pyhdfd78af_0
+apptainer exec nf-metro-2.1.0.sif nf-metro validate metro_map.mmd
+# --validate: nf-metro's own checks on the drawn picture (a line through a
+# station's name, two lines on one stroke) refuse a bad layout
+apptainer exec nf-metro-2.1.0.sif nf-metro render metro_map.mmd \
+    -o metro_map.svg --theme light --validate
+# Against a run's full step names (a preview's graph names each step
+# without its subworkflow, so --dag matches nothing)
+apptainer exec nf-metro-2.1.0.sif nf-metro check-mapping metro_map.mmd \
+    --processes steps.txt
+```
+
+Then on this Mac, as for nf-core/rnaseq, each download in a new folder:
+
+```sh
+C=73155d2b59d37f521e3f00228d559031d2e7847f
+curl -L -o src.tar.gz https://codeload.github.com/nf-core/atacseq/tar.gz/$C
+mkdir src && tar -xzf src.tar.gz -C src
+/usr/bin/python3 -I tools/metro-map/pin_steps.py src/atacseq-$C $C nf-core/atacseq \
+    > tests/fixtures/pipeline/nf-core-atacseq-2.2.0dev-steps.txt
+/usr/bin/python3 -I tools/metro-map/convert.py \
+    tools/metro-map/nf-core-atacseq/metro_map.svg \
+    tools/metro-map/nf-core-atacseq/metro_map.mmd \
+    tests/fixtures/pipeline/nf-core-atacseq-2.2.0dev-steps.txt \
+    nf-core/atacseq 2.2.0dev $C \
+    tools/metro-map/nf-core-atacseq/metro_map.svg \
+    tools/metro-map/nf-core-atacseq/metro_map.mmd \
+    > crates/daemon/assets/quick/metro/nf-core-atacseq.json
+```
+
+The daemon's table for it is `ATACSEQ` in
+`crates/daemon/src/quick/reads/pipeline/map.rs`; its tests check it against
+the pin's steps, a real run's and Nextflow's own graph of one
+(`tests/fixtures/pipeline/nf-core-atacseq-2.2.0dev-*.txt`).
