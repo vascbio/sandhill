@@ -2956,3 +2956,20 @@ Both recommendations.
 - (Q1219) Without a spike-in, Normalise by's explanation in Change…
   says, for CUT&RUN and CUT&Tag only, that samples are compared by their
   own size and that a change across the whole genome doesn't show.
+
+**Built after these answers (2026-12-10).** `QuickNormalise` gains
+`spike`; the app starts Find changed regions on it when *E. coli* DNA was
+named, with Change… offering E. coli spike-in, Usable fragments and
+Reads in regions and the two drawn lines; without a spike-in, CUT&RUN's
+and CUT&Tag's Change… adds the own-size line. R takes each sample's
+`spike_in_reads` as the size factors, says so in the methods, and
+refuses a table without them or a sample with none, naming Usable
+fragments and Find the Peaks Again by Sample Size as the ways out. The
+step's line and the report's text say which was used; the line no longer
+speaks of controls when there is no IgG.
+
+**Also fixed (2026-12-10):** `interrupt_reaches_only_the_recorded_process`
+failed in full runs started as a background job: the shell sets SIGINT
+to ignored there and the test's `sleep` children inherited it, so the
+interrupt was sent and ignored. The children now take SIGINT's default.
+
