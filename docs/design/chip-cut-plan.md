@@ -3008,6 +3008,35 @@ Found by the run:
   run as it is. Nothing was installed into the test folder's R library:
   Motifs and Pathways never ran.
 
+### How phase 4's second run, on GSE252993, is measured (written before the run)
+
+Asked as Q1227 after the first set showed no AR signal; Juanjose chose to run it (2026-12-10). The data: GEO's
+GSE252993 (the WDR77 study), AR CUT&RUN of LNCaP cells kept 80 hours in
+charcoal-stripped serum, then 16 hours of 5 nM R1881 or ethanol, with
+the non-targeting siRNA only: vehicle GSM8012129 and GSM8012141 (runs
+SRR27496333, SRR27496321), R1881 GSM8012130 and GSM8012142
+(SRR27496332, SRR27496320), each with its Input as its control
+(SRR27496329, SRR27496317, SRR27496328, SRR27496316), from ENA's copies
+checked against ENA's MD5. It was chosen because the authors' own
+tracks show AR peaks with R1881 at KLK3's enhancer, FKBP5 and TMPRSS2
+and none with vehicle: the antibody has to have worked before the Guide
+can be tested. "Vehicle" is a name Sandhill reads as a control, so it
+is the first group and R1881 the second. Two replicates a group.
+Nothing is tuned to pass.
+
+- **The run finishes for the four samples, each with its Input.**
+- **More regions are gained than lost with R1881, and at least 2,000
+  change.** Find changed regions' own numbers, its defaults.
+- **Among the regions gained are ones nearest KLK3, TMPRSS2 and FKBP5.**
+- **An androgen receptor motif (JASPAR's AR, NR3C1, NR3C2 or PGR) is
+  among the first 5 in the bin that gains most.**
+- **In the Signal, at the 200 most changed regions, the group the table
+  says is higher is higher, and higher than its Input,** in at least 95%
+  of the 200.
+- **The report renders**, its methods saying CUT&RUN, nf-core/cutandrun,
+  SEACR against half its Input's signal, own size and Read quality's
+  numbers.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.
