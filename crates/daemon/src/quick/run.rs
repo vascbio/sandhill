@@ -2410,6 +2410,8 @@ mod tests {
             row_name: None,
             column_name: None,
             xy: None,
+            survival: None,
+            counts: None,
         };
         let first = QuickRequest::CompareGroups {
             spec: Box::new(spec.clone()),

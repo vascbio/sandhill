@@ -301,6 +301,13 @@ pub struct MeasureFacts {
     /// is, and the curve; none for the other layouts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xy: Option<XyFacts>,
+    /// Time to an event (phase 4): what each column is and the event's
+    /// value (Q1194).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub survival: Option<SurvivalFacts>,
+    /// Counts (phase 4): what each count is (Q1197).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<CountsFacts>,
     /// A result of this table is in `steps.R` (its first is added even
     /// when it was worked out live, Q1125).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -353,6 +360,8 @@ impl MeasureFacts {
             two_way: None,
             from_guide: None,
             xy: None,
+            survival: None,
+            counts: None,
             recorded: false,
             groups: Known::found(groups),
             row_names,
@@ -453,6 +462,13 @@ pub struct CompareSpec {
     /// or a standard curve.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xy: Option<XySpec>,
+    /// Time to an event (phase 4): its presence makes the request
+    /// survival curves and their test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub survival: Option<SurvivalSpec>,
+    /// Counts (phase 4): its presence makes the request a test of counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<CountsSpec>,
 }
 
 /// What X is: it decides the curve suggested and the axis.
@@ -743,6 +759,360 @@ pub struct XyResult {
     pub highest: Option<f64>,
 }
 
+/// How a time-to-an-event table is laid out (Q1195).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurvivalLayout {
+    /// One row a person: the time, the event, the group.
+    #[default]
+    Rows,
+    /// Prism's: the time, then a column for each group holding the
+    /// event's value (or the other) in the rows of its people.
+    Prism,
+}
+
+/// The test comparing survival curves (Change…).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurvivalTest {
+    #[default]
+    Logrank,
+    /// Gehan–Breslow–Wilcoxon: the early part weighs more.
+    Gehan,
+    /// Log-rank inside each pair or block of a column (`strata_column`).
+    Stratified,
+    /// Log-rank for trend: three groups or more in their order.
+    Trend,
+}
+
+/// How the hazard ratio is worked out (Q1196).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HazardMethod {
+    /// Cox's model, Efron's ties (R's survival).
+    #[default]
+    Cox,
+    /// exp((O − E) / V), as Prism shows it first.
+    MantelHaenszel,
+}
+
+/// A time-to-an-event request (phase 4, Q1194–Q1196), as `stats.R`'s
+/// `sandhill_survival` reads it. Columns count from 0 in the file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SurvivalSpec {
+    pub layout: SurvivalLayout,
+    pub time_column: usize,
+    pub event_column: usize,
+    /// The event column's value that means it happened (Q1194).
+    pub event_value: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_column: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub names_column: Option<usize>,
+    /// The groups in their order; empty: as they come.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
+    pub test: SurvivalTest,
+    pub hazard: HazardMethod,
+    /// Three groups or more: `pairs` (all at once, then each pair with
+    /// Holm's) or `all` (all at once only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub three: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strata_column: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strata_name: Option<String>,
+    /// The words: the time's name and unit ("Weeks", "weeks"), the
+    /// event's column name, what happened and what a tick is, each a verb
+    /// phrase ("relapsed", "had not yet relapsed"), the events' plural
+    /// ("relapses"), a person and people, the groups' column name, and
+    /// whether groups are treatments ("People on placebo").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_unit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_word: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub without_word: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub events_word: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person_word: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub people_word: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_name: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub on_words: bool,
+    /// The figure's Y axis ("Not yet relapsed"), "(%)" added.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub y_name: Option<String>,
+}
+
+/// What we know of a time-to-an-event table (phase 4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SurvivalFacts {
+    pub layout: SurvivalLayout,
+    /// Columns counted from 0 among the grid's columns (the rows' names
+    /// are not one).
+    pub time_column: usize,
+    pub event_column: usize,
+    pub group_column: Option<usize>,
+    pub time_name: String,
+    pub time_unit: String,
+    pub event_name: String,
+    /// The value that means it happened: guessed, waiting until said
+    /// (Q1194); `None` until the table is read.
+    pub event_value: Option<Known<String>>,
+    pub test: SurvivalTest,
+    pub hazard: HazardMethod,
+    pub three: Option<String>,
+    pub strata_column: Option<usize>,
+    /// Picked in New Table… or the layout cards.
+    pub picked: bool,
+}
+
+/// What each count is (Q1197).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CountIs {
+    /// A separate person or sample, each counted once.
+    Person,
+    /// Cells, fields or wells from a few samples: not tested as counts.
+    Cells,
+}
+
+/// The test across a table of counts (Change…).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CountsTest {
+    Fisher,
+    Chisq,
+    /// Cochran–Armitage, for rows in an order and two columns.
+    Trend,
+}
+
+/// How a counts table is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CountsLayout {
+    /// The counts, the rows' names in the first column.
+    #[default]
+    Counts,
+    /// One row a person, a word in each of two columns: counted here.
+    People,
+}
+
+/// A counts request (phase 4, Q1197–Q1199), as `stats.R`'s
+/// `sandhill_counts` reads it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CountsSpec {
+    pub layout: CountsLayout,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_column: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column_column: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub each_is: Option<CountIs>,
+    /// The row the other is compared with (the first, or a name like WT).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
+    /// None: Fisher's for two by two or a box expecting under 5, else
+    /// chi-square.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub test: Option<CountsTest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub three: Option<String>,
+    /// The rows are in an order (stages, doses).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ordered: bool,
+    /// The words: the rows' and columns' names ("KRAS", "Cetuximab"),
+    /// their plurals ("stages"), a row ("stage"), what was counted
+    /// ("organoid lines", "organoid line") and the first column as a verb
+    /// ("responded").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows_plural: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows_word: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub columns_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub columns_plural: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count_word: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count_word_one: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+}
+
+/// What we know of a counts table (phase 4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CountsFacts {
+    /// What each count is: guessed, waiting until said (Q1197).
+    pub each_is: Option<Known<CountIs>>,
+    pub control: Option<Known<String>>,
+    pub test: Option<CountsTest>,
+    pub three: Option<String>,
+    pub ordered: bool,
+    /// The rows' and columns' names, from the top-left cell and the
+    /// table's name ("KRAS", "Cetuximab").
+    pub rows_name: String,
+    pub columns_name: String,
+    /// What was counted, plural and one ("organoid lines").
+    pub count_word: String,
+    pub count_word_one: String,
+    /// Picked in New Table… or the layout cards.
+    pub picked: bool,
+}
+
+/// One group's curve (`survival.groups`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SurvivalGroup {
+    pub group: String,
+    pub n: u32,
+    pub events: u32,
+    pub censored: u32,
+    /// None: not reached.
+    pub median: Option<f64>,
+    pub low: Option<f64>,
+    pub high: Option<f64>,
+    /// The longest time followed.
+    pub last: Option<f64>,
+}
+
+/// Two groups compared (`survival.pairs`): the hazard ratio of `group`
+/// against `against`, said as 1 or more.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SurvivalPair {
+    pub group: String,
+    pub against: String,
+    pub statistic: Option<f64>,
+    pub p: Option<f64>,
+    pub p_adjusted: Option<f64>,
+    pub hazard_ratio: Option<f64>,
+    pub low: Option<f64>,
+    pub high: Option<f64>,
+    /// Cox's hazard ratio, beside Mantel–Haenszel's when that is shown.
+    pub cox: Option<f64>,
+}
+
+/// The people still followed at a time (`survival.at_risk`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct AtRisk {
+    pub group: String,
+    pub at: f64,
+    pub n: u32,
+}
+
+/// Where the longest-followed group has 5 people or fewer left.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SurvivalTail {
+    pub group: String,
+    pub at: f64,
+    pub n: u32,
+}
+
+/// What `stats.R` found on a time-to-an-event table (`facts.survival`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SurvivalResult {
+    pub groups: Vec<SurvivalGroup>,
+    pub pairs: Vec<SurvivalPair>,
+    pub at_risk: Vec<AtRisk>,
+    pub test: SurvivalTest,
+    pub hazard: HazardMethod,
+    /// The test across every group.
+    pub statistic: Option<f64>,
+    pub df: Option<f64>,
+    pub p: Option<f64>,
+    pub tail: Option<SurvivalTail>,
+    /// The pairs whose curves cross, in words.
+    pub crossing: Vec<String>,
+}
+
+/// One box of a counts table (`counts.rows`), its row's share with
+/// Wilson's interval and what it would expect.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CountsCell {
+    pub row: String,
+    pub column: String,
+    pub count: f64,
+    pub total: f64,
+    pub share: Option<f64>,
+    pub low: Option<f64>,
+    pub high: Option<f64>,
+    pub expected: Option<f64>,
+}
+
+/// A two-by-two table's measures (`counts.measures`): `difference`,
+/// `risk_ratio` and `odds_ratio` of `of` against `against`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CountsMeasure {
+    pub measure: String,
+    pub of: String,
+    pub against: String,
+    pub estimate: Option<f64>,
+    pub low: Option<f64>,
+    pub high: Option<f64>,
+    pub p: Option<f64>,
+}
+
+/// Two rows compared (`counts.pairs`), Fisher's with Holm's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CountsPair {
+    pub row: String,
+    pub against: String,
+    pub share: Option<f64>,
+    pub share_against: Option<f64>,
+    pub p: Option<f64>,
+    pub p_adjusted: Option<f64>,
+}
+
+/// What `stats.R` found on a counts table (`facts.counts`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CountsResult {
+    pub rows: Vec<CountsCell>,
+    pub measures: Vec<CountsMeasure>,
+    pub pairs: Vec<CountsPair>,
+    pub test: Option<CountsTest>,
+    pub statistic: Option<f64>,
+    pub df: Option<f64>,
+    pub p: Option<f64>,
+    /// Chi-square's own answer, said beside Fisher's.
+    pub chisq: Option<f64>,
+    pub chisq_df: Option<f64>,
+    pub chisq_p: Option<f64>,
+    pub fisher_p: Option<f64>,
+    pub simulated: bool,
+    pub trend: Option<f64>,
+    pub trend_p: Option<f64>,
+    pub smallest_expected: Option<f64>,
+    pub control: String,
+    pub n: f64,
+}
+
 /// One line of a two-way ANOVA (`facts.anova`): `interplay`, `columns`,
 /// `rows` or `block`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -848,6 +1218,12 @@ pub struct GroupResult {
     /// X and Y (phase 3): the line, the curves or the standard curve.
     #[serde(default)]
     pub xy: Option<XyResult>,
+    /// Time to an event (phase 4).
+    #[serde(default)]
+    pub survival: Option<SurvivalResult>,
+    /// Counts (phase 4).
+    #[serde(default)]
+    pub counts: Option<CountsResult>,
 }
 
 /// The rows a matched table leaves out of the test (Q1102), as `stats.R`

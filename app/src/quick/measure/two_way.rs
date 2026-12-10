@@ -256,6 +256,8 @@ pub fn compare_spec(
         row_name: Some(t.row_name.clone()),
         column_name: Some(t.column_name.clone()),
         xy: None,
+        survival: None,
+        counts: None,
     })
 }
 

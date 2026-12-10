@@ -66,6 +66,8 @@ fn spec(table: &str) -> CompareSpec {
         row_name: None,
         column_name: None,
         xy: None,
+        survival: None,
+        counts: None,
     }
 }
 

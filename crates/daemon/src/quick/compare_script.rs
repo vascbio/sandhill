@@ -54,6 +54,12 @@ pub fn compare_script(spec: &CompareSpec, stem: &str, date: &str) -> String {
     if let Some(xy) = &spec.xy {
         return fit_script(spec, xy, stem, date);
     }
+    if let Some(sv) = &spec.survival {
+        return survival_script(spec, sv, stem, date);
+    }
+    if let Some(ct) = &spec.counts {
+        return counts_script(spec, ct, stem, date);
+    }
     let one_row = match spec.one_row_is {
         OneRowIs::Sample => "sample",
         OneRowIs::Experiment => "experiment",
@@ -384,6 +390,186 @@ fit_xy(\n\
     )
 }
 
+/// An R value's text for an option: its string, or NULL.
+fn optional_r(value: &Option<String>) -> String {
+    value.as_deref().map_or("NULL".to_string(), r)
+}
+
+/// The figure's colours as `c(name = "#...")`, or NULL.
+fn colours_r(o: &sandhill_proto::GroupFigureOptions) -> String {
+    if o.colours.is_empty() {
+        "NULL".to_string()
+    } else {
+        format!(
+            "c({})",
+            o.colours
+                .iter()
+                .map(|(group, colour)| format!("{} = {}", r_name(group), r(colour)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
+}
+
+/// An enum's name as serde writes it (`mantel_haenszel`).
+fn word_of<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// Time to an event's script (phase 4): `compare_survival()` with the
+/// request's arguments.
+fn survival_script(
+    spec: &CompareSpec,
+    sv: &sandhill_proto::SurvivalSpec,
+    stem: &str,
+    date: &str,
+) -> String {
+    let column = |c: Option<usize>| c.map_or("NULL".to_string(), |c| c.to_string());
+    let left_out = if spec.left_out.is_empty() {
+        "NULL".to_string()
+    } else {
+        format!(
+            "list({})",
+            spec.left_out
+                .iter()
+                .map(|l| format!("list(row = {}, reason = {})", r(&l.row), r(&l.reason)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let o = &spec.options;
+    format!(
+        "# Compare survival, as Sandhill ran it on {date}. Change the arguments and run\n\
+# again; it writes into results/redrawn/, never over what Sandhill saved.\n\
+source(\"scripts/sandhill-stats.R\")\n\
+compare_survival(\n\
+\x20 table = {table},\n\
+\x20 layout = {layout},  # or \"rows\" (one row a person), \"prism\" (Prism's layout)\n\
+\x20 time_column = {time}, event_column = {event}, group_column = {group}, names_column = {names},\n\
+\x20 event_value = {value},  # the value that means it happened\n\
+\x20 groups = {groups},\n\
+\x20 test = {test},  # or \"logrank\", \"gehan\", \"stratified\", \"trend\"\n\
+\x20 hazard_ratio = {hazard},  # or \"cox\", \"mantel_haenszel\"\n\
+\x20 three_or_more = {three},  # or \"pairs\" (then each pair, Holm's), \"all\"\n\
+\x20 strata_column = {strata}, strata_name = {strata_name},\n\
+\x20 time_name = {time_name}, time_unit = {time_unit}, event_name = {event_name},\n\
+\x20 event_word = {event_word}, without_word = {without_word}, events_word = {events_word},\n\
+\x20 person_word = {person_word}, people_word = {people_word}, group_name = {group_name},\n\
+\x20 on_words = {on_words}, y_name = {y_name},\n\
+\x20 left_out = {left_out},\n\
+\x20 # How it looks (Options… in Sandhill).\n\
+\x20 colours = {colours}, text_size = {text_size}, title = {title}, axis_name = {axis_name},\n\
+\x20 caption = {caption},\n\
+\x20 output = \"results/redrawn\",\n\
+\x20 file = {file}, width_mm = 120, height_mm = 100\n\
+)\n",
+        table = r(&spec.table),
+        layout = r(&word_of(&sv.layout)),
+        time = sv.time_column,
+        event = sv.event_column,
+        group = column(sv.group_column),
+        names = column(sv.names_column),
+        value = r(&sv.event_value),
+        groups = if sv.groups.is_empty() {
+            "NULL".to_string()
+        } else {
+            vector(&sv.groups)
+        },
+        test = r(&word_of(&sv.test)),
+        hazard = r(&word_of(&sv.hazard)),
+        three = r(sv.three.as_deref().unwrap_or("pairs")),
+        strata = column(sv.strata_column),
+        strata_name = optional_r(&sv.strata_name),
+        time_name = optional_r(&sv.time_name),
+        time_unit = optional_r(&sv.time_unit),
+        event_name = optional_r(&sv.event_name),
+        event_word = optional_r(&sv.event_word),
+        without_word = optional_r(&sv.without_word),
+        events_word = optional_r(&sv.events_word),
+        person_word = optional_r(&sv.person_word),
+        people_word = optional_r(&sv.people_word),
+        group_name = optional_r(&sv.group_name),
+        on_words = if sv.on_words { "TRUE" } else { "FALSE" },
+        y_name = optional_r(&sv.y_name),
+        colours = colours_r(o),
+        text_size = o.text_size,
+        title = optional_r(&o.title),
+        axis_name = optional_r(&o.axis_name),
+        caption = if o.caption { "TRUE" } else { "FALSE" },
+        file = r(&format!("results/redrawn/{stem}-survival.pdf")),
+    )
+}
+
+/// Counts' script (phase 4): `test_counts()` with the request's arguments.
+fn counts_script(
+    spec: &CompareSpec,
+    ct: &sandhill_proto::CountsSpec,
+    stem: &str,
+    date: &str,
+) -> String {
+    let column = |c: Option<usize>| c.map_or("NULL".to_string(), |c| c.to_string());
+    let names = |v: &[String]| {
+        if v.is_empty() {
+            "NULL".to_string()
+        } else {
+            vector(v)
+        }
+    };
+    let o = &spec.options;
+    format!(
+        "# Test the counts, as Sandhill ran it on {date}. Change the arguments and run\n\
+# again; it writes into results/redrawn/, never over what Sandhill saved.\n\
+source(\"scripts/sandhill-stats.R\")\n\
+test_counts(\n\
+\x20 table = {table},\n\
+\x20 layout = {layout},  # or \"counts\", \"people\" (one row a person, counted here)\n\
+\x20 rows = {rows}, columns = {columns},\n\
+\x20 row_column = {row_column}, column_column = {column_column},\n\
+\x20 each_count_is = {each},  # or \"person\", \"cells\"\n\
+\x20 compare_with = {control},\n\
+\x20 test = {test},  # NULL: Fisher's for 2 by 2 or a small box, else chi-square; or \"fisher\", \"chisq\", \"trend\"\n\
+\x20 three_or_more = {three},  # or \"pairs\" (then each pair, Holm's), \"all\"\n\
+\x20 ordered = {ordered},\n\
+\x20 rows_name = {rows_name}, rows_plural = {rows_plural}, rows_word = {rows_word},\n\
+\x20 columns_name = {columns_name}, columns_plural = {columns_plural},\n\
+\x20 count_word = {count_word}, count_word_one = {count_word_one}, outcome = {outcome},\n\
+\x20 # How it looks (Options… in Sandhill).\n\
+\x20 colours = {colours}, text_size = {text_size}, title = {title}, axis_name = {axis_name},\n\
+\x20 caption = {caption},\n\
+\x20 output = \"results/redrawn\",\n\
+\x20 file = {file}, width_mm = 89, height_mm = 90\n\
+)\n",
+        table = r(&spec.table),
+        layout = r(&word_of(&ct.layout)),
+        rows = names(&ct.rows),
+        columns = names(&ct.columns),
+        row_column = column(ct.row_column),
+        column_column = column(ct.column_column),
+        each = r(&ct.each_is.map_or("person".to_string(), |e| word_of(&e))),
+        control = optional_r(&ct.control),
+        test = ct.test.map_or("NULL".to_string(), |t| r(&word_of(&t))),
+        three = r(ct.three.as_deref().unwrap_or("pairs")),
+        ordered = if ct.ordered { "TRUE" } else { "FALSE" },
+        rows_name = optional_r(&ct.rows_name),
+        rows_plural = optional_r(&ct.rows_plural),
+        rows_word = optional_r(&ct.rows_word),
+        columns_name = optional_r(&ct.columns_name),
+        columns_plural = optional_r(&ct.columns_plural),
+        count_word = optional_r(&ct.count_word),
+        count_word_one = optional_r(&ct.count_word_one),
+        outcome = optional_r(&ct.outcome),
+        colours = colours_r(o),
+        text_size = o.text_size,
+        title = optional_r(&o.title),
+        axis_name = optional_r(&o.axis_name),
+        caption = if o.caption { "TRUE" } else { "FALSE" },
+        file = r(&format!("results/redrawn/{stem}-counts.pdf")),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -434,6 +620,8 @@ mod tests {
             row_name: None,
             column_name: None,
             xy: None,
+            survival: None,
+            counts: None,
         };
         let script = compare_script(&spec, "psa-elisa", "2026-12-09");
         // Each argument is indented two spaces inside compare_groups().

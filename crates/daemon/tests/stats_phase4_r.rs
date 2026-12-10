@@ -174,3 +174,311 @@ near(stats::fisher.test(tb)$p.value, kr$p, 5e-10, "kras p")
     .replace("FIXTURE", &fixture());
     r_code(&rscript, dir.path(), &code);
 }
+
+/// A request as the app sends it: resolved, run by `quick.R`, its reply
+/// read into the result types; then the script Script and Methods…
+/// writes, run outside Sandhill, giving the same tables.
+fn request_and_script(
+    rscript: &Path,
+    folder: &Path,
+    spec: &sandhill_proto::CompareSpec,
+    stem: &str,
+    tables: &[&str],
+) -> sandhill_proto::GroupResult {
+    use sandhill_proto::QuickRequest;
+    std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
+    let request = QuickRequest::CompareGroups {
+        spec: Box::new(spec.clone()),
+        live: false,
+        record: false,
+    };
+    let resolved =
+        serde_json::to_value(sandhill_daemon::quick::run::resolve(folder, &request).unwrap())
+            .unwrap();
+    std::fs::write(
+        folder.join("requests.json"),
+        serde_json::to_string(&vec![resolved]).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("test.R"),
+        r#"source("quick.R")
+requests <- jsonlite::fromJSON("requests.json", simplifyVector = FALSE)
+out <- lapply(requests, function(r) tryCatch(sandhill_quick(r), error = function(e) list(error = conditionMessage(e))))
+writeLines(as.character(jsonlite::toJSON(out, auto_unbox = TRUE, null = "null", na = "null", digits = NA)), "replies.json")
+"#,
+    )
+    .unwrap();
+    let out = Command::new(rscript)
+        .args(["--vanilla", "test.R"])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let replies: Vec<serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(folder.join("replies.json")).unwrap()).unwrap();
+    let result: sandhill_proto::GroupResult = serde_json::from_value(replies[0]["facts"].clone())
+        .unwrap_or_else(|e| panic!("{e}: {:?}", replies[0]));
+    let figure = spec.figure.as_ref().unwrap();
+    assert!(folder.join(&figure.file).is_file(), "no figure");
+    let saved: Vec<String> = tables
+        .iter()
+        .map(|t| {
+            std::fs::read_to_string(folder.join(format!("results/stats/{stem}/{t}")))
+                .unwrap_or_else(|e| panic!("{t}: {e}"))
+        })
+        .collect();
+
+    std::fs::create_dir_all(folder.join("scripts")).unwrap();
+    std::fs::write(
+        folder.join("scripts/sandhill-stats.R"),
+        sandhill_daemon::quick::compare_script::STATS_R,
+    )
+    .unwrap();
+    let script = sandhill_daemon::quick::compare_script::compare_script(spec, stem, "2026-12-09");
+    std::fs::write(folder.join(format!("scripts/{stem}.R")), &script).unwrap();
+    let out = Command::new(rscript)
+        .args(["--vanilla", &format!("scripts/{stem}.R")])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{script}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for (t, text) in tables.iter().zip(saved) {
+        assert_eq!(
+            std::fs::read_to_string(folder.join(format!("results/redrawn/{t}"))).unwrap(),
+            text,
+            "the script's {t} differs from Sandhill's"
+        );
+    }
+    result
+}
+
+fn spec_for(table: &str, figure: &str) -> sandhill_proto::CompareSpec {
+    use sandhill_proto::{
+        CompareAs, CompareFigure, CompareSpec, CompareWith, GroupFigureOptions, OneRowIs,
+    };
+    CompareSpec {
+        table: table.into(),
+        groups: Vec::new(),
+        row_names: true,
+        one_row_is: OneRowIs::Sample,
+        compare: CompareWith::Control,
+        control: None,
+        pairs: Vec::new(),
+        correction: None,
+        compare_as: CompareAs::Differences,
+        test: None,
+        left_out: Vec::new(),
+        values_name: None,
+        unit: None,
+        options: GroupFigureOptions::default(),
+        output: None,
+        figure: Some(CompareFigure {
+            file: figure.into(),
+            format: "png".into(),
+            width: 4.7,
+            height: 3.9,
+            dpi: 100,
+            label: String::new(),
+            relative: String::new(),
+        }),
+        sandhill: Some("0.1.0".into()),
+        measures: Vec::new(),
+        group_column: None,
+        block_column: None,
+        repeat_is: None,
+        inside: None,
+        rows: Vec::new(),
+        row_name: None,
+        column_name: None,
+        xy: None,
+        survival: None,
+        counts: None,
+    }
+}
+
+/// Freireich's 42 people as the drawing's table (a name, the weeks,
+/// Relapsed, the treatment), one row left out with its reason: the
+/// request and its script give the same groups and comparison.
+#[test]
+fn survival_runs_as_a_request_and_as_its_script() {
+    use sandhill_proto::{HazardMethod, LeftOut, SurvivalSpec, SurvivalTest};
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let folder = dir.path();
+    let k: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture()).unwrap()).unwrap();
+    let f = &k["freireich"];
+    let mut text = String::from("\tWeeks\tRelapsed\tTreatment\n");
+    for i in 0..f["time"].as_array().unwrap().len() {
+        text.push_str(&format!(
+            "Patient {}\t{}\t{}\t{}\n",
+            i + 1,
+            f["time"][i],
+            f["event"][i],
+            f["group"][i].as_str().unwrap()
+        ));
+    }
+    std::fs::create_dir_all(folder.join("tables")).unwrap();
+    std::fs::write(folder.join("tables/remission.tsv"), text).unwrap();
+    let mut spec = spec_for(
+        "tables/remission.tsv",
+        "results/figures/remission-survival.png",
+    );
+    spec.survival = Some(SurvivalSpec {
+        time_column: 1,
+        event_column: 2,
+        event_value: "1".into(),
+        group_column: Some(3),
+        names_column: Some(0),
+        groups: vec!["6-MP".into(), "Placebo".into()],
+        test: SurvivalTest::Logrank,
+        hazard: HazardMethod::Cox,
+        time_name: Some("Weeks".into()),
+        time_unit: Some("weeks".into()),
+        event_name: Some("Relapsed".into()),
+        event_word: Some("relapsed".into()),
+        without_word: Some("had not yet relapsed".into()),
+        events_word: Some("relapses".into()),
+        group_name: Some("Treatment".into()),
+        on_words: true,
+        y_name: Some("Not yet relapsed".into()),
+        ..Default::default()
+    });
+    let r = request_and_script(
+        &rscript,
+        folder,
+        &spec,
+        "remission",
+        &["groups.tsv", "comparisons.tsv"],
+    );
+    let sv = r.survival.expect("a survival result");
+    assert!(
+        r.overall.is_empty() && r.test == "Log-rank",
+        "{} / {}",
+        r.overall,
+        r.test
+    );
+    assert_eq!(sv.groups.len(), 2);
+    assert_eq!(sv.groups[0].median, Some(23.0));
+    assert_eq!(sv.groups[0].high, None, "6-MP's upper limit is not reached");
+    assert_eq!(sv.pairs.len(), 1);
+    let p = &sv.pairs[0];
+    assert_eq!((p.group.as_str(), p.against.as_str()), ("Placebo", "6-MP"));
+    assert!((p.hazard_ratio.unwrap() - 4.817).abs() < 0.0005, "{p:?}");
+    assert!(sv.tail.is_some() && sv.crossing.is_empty(), "{sv:?}");
+    assert!(r.checks.iter().all(|c| c.level == "ok"), "{:?}", r.checks);
+
+    // Mantel–Haenszel's hazard ratio (Change…), Cox's beside it, and a
+    // row left out with its reason.
+    spec.survival.as_mut().unwrap().hazard = HazardMethod::MantelHaenszel;
+    spec.left_out = vec![LeftOut {
+        row: "Patient 1".into(),
+        group: String::new(),
+        reason: "Lost to follow-up at once".into(),
+        measure: None,
+    }];
+    let r = request_and_script(
+        &rscript,
+        folder,
+        &spec,
+        "remission",
+        &["groups.tsv", "comparisons.tsv"],
+    );
+    let sv = r.survival.unwrap();
+    assert_eq!(sv.groups.iter().map(|g| g.n).sum::<u32>(), 41);
+    assert_eq!(sv.hazard, HazardMethod::MantelHaenszel);
+    let p = &sv.pairs[0];
+    assert!(p.cox.is_some() && p.cox != p.hazard_ratio, "{p:?}");
+}
+
+/// The drawing's two-by-two table (KRAS by response to cetuximab) and a
+/// table with an empty box: the request and its script give the same
+/// counts and measures; an odds ratio of 0 or one without an end comes
+/// back as a number or nothing, never text.
+#[test]
+fn counts_run_as_a_request_and_as_their_script() {
+    use sandhill_proto::{CountIs, CountsSpec};
+    let Some(rscript) = rscript() else { return };
+    let dir = common::tempdir().unwrap();
+    let folder = dir.path();
+    std::fs::create_dir_all(folder.join("tables")).unwrap();
+    std::fs::write(
+        folder.join("tables/cetuximab.tsv"),
+        "\tResponded\tDid not respond\nKRAS wild-type\t11\t5\nKRAS mutant\t2\t12\n",
+    )
+    .unwrap();
+    let mut spec = spec_for(
+        "tables/cetuximab.tsv",
+        "results/figures/cetuximab-counts.png",
+    );
+    spec.counts = Some(CountsSpec {
+        each_is: Some(CountIs::Person),
+        control: Some("KRAS wild-type".into()),
+        rows_name: Some("KRAS".into()),
+        columns_name: Some("Cetuximab".into()),
+        count_word: Some("organoid lines".into()),
+        count_word_one: Some("organoid line".into()),
+        outcome: Some("responded to cetuximab".into()),
+        ..Default::default()
+    });
+    let r = request_and_script(
+        &rscript,
+        folder,
+        &spec,
+        "cetuximab",
+        &["counts.tsv", "comparisons.tsv"],
+    );
+    let c = r.counts.expect("a counts result");
+    assert_eq!(c.rows.len(), 4);
+    let d = c
+        .measures
+        .iter()
+        .find(|m| m.measure == "difference")
+        .unwrap();
+    assert_eq!(d.of, "KRAS mutant");
+    assert!(
+        (d.estimate.unwrap() + 0.5446).abs() < 0.0001 && (d.low.unwrap() + 0.7440).abs() < 0.0001,
+        "{d:?}"
+    );
+    assert!((c.p.unwrap() - 0.003913).abs() < 0.000001);
+
+    // An empty box: the odds ratio is 0 and its interval starts at 0.
+    std::fs::write(
+        folder.join("tables/cetuximab.tsv"),
+        "\tResponded\tDid not respond\nKRAS wild-type\t11\t5\nKRAS mutant\t0\t14\n",
+    )
+    .unwrap();
+    let r = request_and_script(
+        &rscript,
+        folder,
+        &spec,
+        "cetuximab",
+        &["counts.tsv", "comparisons.tsv"],
+    );
+    let c = r.counts.unwrap();
+    let o = c
+        .measures
+        .iter()
+        .find(|m| m.measure == "odds_ratio")
+        .unwrap();
+    assert_eq!((o.estimate, o.low), (Some(0.0), Some(0.0)), "{o:?}");
+    assert!(o.high.is_some_and(f64::is_finite), "{o:?}");
+
+    // Cells from a few samples are not tested as counts (Q1197).
+    spec.counts.as_mut().unwrap().each_is = Some(CountIs::Cells);
+    std::fs::write(folder.join("quick.R"), sandhill_daemon::quick::run::SCRIPT).unwrap();
+    let code = format!(
+        "r <- sandhill_compare$run(list(table = '{}', counts = list(each_is = 'cells')))\nstopifnot(!r$can_test, grepl('Groups side by side', r$why))",
+        folder.join("tables/cetuximab.tsv").display()
+    );
+    r_code(&rscript, folder, &code);
+}

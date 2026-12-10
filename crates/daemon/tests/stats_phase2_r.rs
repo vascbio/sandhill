@@ -219,6 +219,8 @@ fn two_way_spec(table: &str) -> CompareSpec {
         row_name: Some("Cell line".into()),
         column_name: Some("Treatment".into()),
         xy: None,
+        survival: None,
+        counts: None,
     }
 }
 

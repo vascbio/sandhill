@@ -863,6 +863,8 @@ pub fn compare_spec(
             row_word: (shape.kind == XyKind::Line).then_some(row_word),
             rows_word: (shape.kind == XyKind::Line).then_some(rows_word),
         }),
+        survival: None,
+        counts: None,
     })
 }
 
