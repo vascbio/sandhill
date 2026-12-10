@@ -177,7 +177,10 @@ like PR and CI.
   screens drawn, approved (Q1174–Q1180, every recommendation) and built
   the same day: the curves fitted to each experiment and compared, a
   line and a correlation, a standard curve with its samples read off,
-  on R's own nls, behind NIST's, Anscombe's and PC-3's known answers.
+  on R's own nls, behind NIST's, Anscombe's and PC-3's known answers,
+  and tried by Juanjose on a table of his lab's (Q1193); phase 4 (Time
+  to an event, and Counts) started on 2026-12-09 (Q1191), its screens
+  drawn and asked as Q1194–Q1200.
   Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;

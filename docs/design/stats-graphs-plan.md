@@ -2329,3 +2329,122 @@ app. Each part is a commit of its own.
 - **Two measures of the same rows** start as groups when pasted and
   become X and Y when said so (the drawing's "you said"), as the
   layout cannot be told from the table.
+
+### Juanjose on a table of his lab's
+
+Done on 2026-12-09 (Q1193), in the Mac app built from cc870ab5: Juanjose
+tried Fit a Curve and a standard curve on a table of his lab's, with his
+own R, and reported nothing wrong.
+
+## Phase 4's changed screens (2026-12-09)
+
+Juanjose started phase 4, Time to an event and Counts, with "现在开始，先画图"
+(start now, the drawings first; Q1191). The drawings are in
+`ui/stats-graphs/`, made by `phase4.py` (`phase4-drawings.html`,
+`p4-*-light.png` and `-dark.png`), and asked in Chinese on
+[`phase-4-page.html`](ui/stats-graphs/phase-4-page.html). Settled
+already and not asked again: Kaplan–Meier, the log-rank test, the
+median and the hazard ratio, three groups or more tested together then
+in pairs with Holm's (section 3); Fisher's exact test for two by two,
+chi-square for larger tables with a warning and Fisher's when a box
+expects fewer than 5; the figures of section 4; and the one thing only
+the person knows always asked, its guess waiting (Q1067).
+
+The survival example is real and public: Freireich's 6-MP trial, 42
+people with leukaemia in remission (the plan's known answer [K8]); the
+drawing's numbers meet the published ones (log-rank 16.8; hazard ratio
+4.817, 2.147 to 10.81). The counts are made up, on organoid lines from
+human patients, and the tea data checked the odds ratio (6.40832).
+
+- **`p4-survival-table`: Time to an event.** One row a person: the
+  weeks in remission, Relapsed (1 or 0), the treatment. What we know
+  names the time, the event, the groups and one row a person; what the
+  event column says waits (1 relapsed, 0 still in remission when last
+  seen, or the other way round).
+- **`p4-survival-curves`: two groups compared.** A Kaplan–Meier curve
+  for each treatment with a tick for each person still in remission
+  when last seen, the numbers still followed under the axis; the
+  sentence with the hazard ratio, the log-rank p and the medians; the
+  medians' table (6-MP's upper limit not reached) and the hazard ratio's.
+- **`p4-survival-choose`: Compare survival's Change….** The hazard
+  ratio's method; three groups or more all at once then each pair; the
+  log-rank test suggested with why; Gehan–Breslow–Wilcoxon and the
+  stratified log-rank that fit; a trend test, a t-test on the weeks and
+  Fisher's on who relapsed that do not, with why.
+- **`p4-counts-table`: Counts.** A two-by-two table of 30 organoid
+  lines, KRAS by response to cetuximab; what each count is waits (a
+  person each, or cells and fields from a few samples, which are then
+  tested as samples in Groups side by side).
+- **`p4-counts-result`: a two-by-two table tested.** Fisher's exact
+  test; the two shares with Wilson's intervals and their difference
+  (Newcombe's interval) first, the risk ratio and the odds ratio in the
+  table; mutant against wild-type, the first row (as groups compare with
+  the first column or a name like WT); stacked bars of shares with the
+  counts written in and the p over them.
+- **`p4-counts-larger`: a larger table, one box small.** Three tumour
+  stages: a box expects 3.9, so Fisher's exact test across the table in
+  place of chi-square (said with chi-square's own answer); each pair
+  with Fisher's and Holm's; a trend test in Change… for rows in an
+  order.
+
+### Questions for Juanjose (phase 4's screens)
+
+Each has a recommended choice, first.
+
+**Q1194. Which value of the event column means it happened: asked for
+every table?**
+
+- **A (recommended): asked once for each table,** guessed from the
+  column's name and values, marked Guess and waiting, as what one row is
+  (Q1067). Why: written the other way round, the whole answer turns over
+  and nothing on the figure shows it.
+- B: take 1 as happened without asking when the column holds only 1
+  and 0; ask for any other coding (1 and 2, words).
+
+**Q1195. Which survival tables are read?**
+
+- **A (recommended): one row a person, and Prism's layout when pasted
+  from Prism** (the time, then a column for each group holding 1 or 0),
+  turned into one row a person; two dates later. Why: tables move from
+  Prism by pasting; dates bring time zones, formats and gaps.
+- B: one row a person only.
+- C: A, and two dates (the start and the last seen) turned into the time.
+
+**Q1196. How is the hazard ratio worked out?**
+
+- **A (recommended): Cox's model,** Mantel–Haenszel's in Change…. Why:
+  it is R's survival package's (the known answer 4.817 is Cox's), the
+  script gives the same number outside Sandhill, and other factors can
+  join it later.
+- B: Mantel–Haenszel's first, as Prism shows it.
+- C: both, side by side in the table.
+
+**Q1197. What each count is: asked for every counts table?**
+
+- **A (recommended): asked once for each table,** the guess waiting;
+  cells or fields become each sample's share in a table for Groups side
+  by side, and the samples are tested. Why: counting cells as samples is
+  the commonest mistake with these tables.
+- B: asked only when the counts are large (hundreds), as cells are.
+
+**Q1198. A two-by-two table's sentence leads with which number?**
+
+- **A (recommended): the two shares and their difference in percentage
+  points with its interval;** the risk ratio and the odds ratio in the
+  table. Why: "54 out of every 100 fewer" can be pictured; the odds ratio
+  is unsure with small counts (0.0067 to 0.58 here).
+- B: the odds ratio, as Fisher's test gives it and many papers write it.
+- C: the risk ratio ("how many times as likely").
+
+**Q1199. A table larger than two by two: after the test across it?**
+
+- **A (recommended): each pair of rows too,** Fisher's exact test with
+  Holm's, as survival with three groups; for rows in an order, a test
+  for trend (Cochran–Armitage) in Change…. Why: after "the three
+  differ", the next question is always which two.
+- B: the test across the table only; pairs and trend later.
+
+**Q1200. Build phase 4 from these six drawings and the answers above?**
+
+- **A (recommended): approve.**
+- B: change some things first (say which in the note).

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>统计作图第 4 阶段：生存曲线和计数表，7 个问题</title>
+<style>
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 统计作图 · 第 4 阶段</span>
+    <h1>第 4 阶段要改的画面：6 张图和 7 个问题</h1>
+    <p class="gx-lede">你在 Q1191 说现在开始、先画图。第 4 阶段做最后两种表：“到某个事件的时间”（生存曲线：每行一个人，时间、事件有没有发生、分组）和“计数”（每个格子里有几个，比如两种处理各有几个有效、几个无效）。下面 6 张图，6 个要你定的问题（Q1194 到 Q1199），最后一个问题是要不要按图开始做（Q1200）。生存的例子是真实、公开的 Freireich 6-MP 白血病试验（42 个病人），也是计划里写好的标准答案之一；计数的例子是编出来的病人来源的类器官。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>6</b> 张图，浅色和深色</span>
+      <span class="gx-chip"><b>7</b> 个问题</span>
+      <span class="gx-chip"><b>survival</b> 已在工具包里</span>
+    </div>
+  </header>
+
+  <div class="gx-callout"><b>已经定好、这次不再问的：</b>① 计划第 3 节：生存曲线用 Kaplan–Meier，比较用 log-rank 检验，给中位生存时间和风险比（hazard ratio）；三组或更多先一起检验，再两两比较并用 Holm 校正。② 计数：2×2 的表用 Fisher 精确检验；更大的表用卡方检验，有格子的期望数小于 5 就警告并改用 Fisher 精确检验。③ 图：生存曲线是台阶线，还在随访、没发生事件的人在线上画一个小竖线，坐标轴下面写每个时间点还在随访的人数；计数画成堆叠的比例柱，柱子里写上个数。④ 和其他表一样，Sandhill 只能猜、只有你知道的那件事一定要问，猜测标“Guess”并等你回答（Q1067）。</div>
+
+  <h2>1. “到某个事件的时间”这种表</h2>
+  <p>例子：Freireich 1963 年的试验，42 个缓解期的急性白血病病人，21 个吃 6-MP（巯嘌呤），21 个吃安慰剂，记录每个人缓解了几周、有没有复发。每行一个人：周数、Relapsed（1 或 0）、治疗。What we know 里有时间、事件、分组、每行是一个人。只有你知道的是：Relapsed 里哪个数表示“复发了”。1 = 复发、0 = 最后一次见到时还在缓解，这是最常见的写法；但也有表反过来写，R 自带的 lung 数据还用 2 = 死亡、1 = 还活着。写反了，整个结论就反过来。</p>
+  <gx-wide data-question="Q1194" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p4-survival-table-dark.png" alt="生存的表，深色"><img class="lt" src="p4-survival-table-light.png" alt="生存的表，浅色"><figcaption>第 4 种表现在可以选了；“Relapsed 是什么意思”照样等你回答。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1194" title="事件那一列哪个数表示“发生了”，要不要每张表都问？">
+    <p>和“每行是什么”一样，这件事 Sandhill 只能猜。</p>
+    <gx-choice value="always ask" recommended>A. 每张表都问一次：从列名和里面的数猜，标 Guess，等你点“That Is Right”或改<small>和 Q1067 一样；写反了整个结论反过来，而且图上看不出来。</small></gx-choice>
+    <gx-choice value="ask when unclear">B. 只有 1 和 0 时就当 1 = 发生了，不问；其他写法（比如 1 和 2、文字）才问<small>少点一下；遇到反过来写的表，结论会反过来而没人发现。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1195" title="生存的表能读哪几种写法？">
+    <p>计划写的是“每行一个人：时间、事件、分组”。Prism 的生存表是另一种样子：第一列时间，后面每组一列，里面写 1（发生了）或 0（还在随访），一个人只在自己那组的列里有数。医院的表还常常是两个日期（开始日期和最后一次随访日期）。</p>
+    <gx-choice value="rows and prism" recommended>A. 每行一个人；从 Prism 粘贴过来的那种也认，自动转成每行一个人；两个日期以后再做<small>从 Prism 搬数据的人直接能用；日期有时区、格式、缺失等很多细节，先不做。</small></gx-choice>
+    <gx-choice value="rows only">B. 只认每行一个人<small>最简单；从 Prism 来的表要自己先改。</small></gx-choice>
+    <gx-choice value="rows prism dates">C. A，再加上两个日期，自动算出时间<small>最方便；要多做不少，也多一些出错的地方。</small></gx-choice>
+  </gx-question>
+
+  <h2>2. 两组的生存曲线比较</h2>
+  <p>结果：每种治疗一条 Kaplan–Meier 曲线，线上的小竖线是最后一次见到时还没复发的人（他们算到那一周为止），坐标轴下面是每个时间点还在随访的人数。句子：吃安慰剂的人复发速度是吃 6-MP 的 4.8 倍（风险比 4.8，95% 区间 2.1 到 11，log-rank p &lt; 0.0001）；安慰剂组 8 周时一半人已复发，6-MP 组是 23 周。表里有每组的人数、复发数、中位周数和它的区间（6-MP 的上限“没有到”，因为它的曲线到最后都没低于一半）。这些数和发表的标准答案一样：log-rank 16.8，风险比 4.817（2.147 到 10.81）。</p>
+  <gx-wide data-question="Q1196" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p4-survival-curves-dark.png" alt="两组生存曲线，深色"><img class="lt" src="p4-survival-curves-light.png" alt="两组生存曲线，浅色"><figcaption>两条曲线很早就分开、没有交叉，所以一个风险比就能说清楚。</figcaption></figure></gx-wide>
+
+  <h2>3. 生存的 Change…</h2>
+  <p>和其他 Change… 一样的样子：建议的检验和为什么、其他合适的检验和什么时候用、不合适的和为什么。上面两行：风险比用哪种方法算；三组或更多时，是先一起检验再两两比较（Holm 校正），还是只做一起的检验。不合适的里面写了：对周数做 t 检验（会把还没复发的人丢掉或算错）、对“复发了没有”做 Fisher 检验（不管什么时候复发）。</p>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p4-survival-choose-dark.png" alt="生存的 Change…，深色"><img class="lt" src="p4-survival-choose-light.png" alt="生存的 Change…，浅色"><figcaption>建议：log-rank。其他合适的：Gehan–Breslow–Wilcoxon（更看重早期）、分层的 log-rank（成对或分块的病人）。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1196" title="风险比（hazard ratio）用哪种方法算？">
+    <p>两种方法算出来的数差一点。R 的 survival 包用 Cox 模型；Prism 结果里先给 Mantel–Haenszel 法。计划的标准答案 4.817 是 Cox 模型的。</p>
+    <gx-choice value="cox" recommended>A. Cox 模型，Mantel–Haenszel 放在 Change… 里<small>R 里大家都这样算，脚本在 Sandhill 外面重跑也是这个数；以后还能加别的因素。</small></gx-choice>
+    <gx-choice value="mantel-haenszel">B. 先给 Mantel–Haenszel，和 Prism 一样<small>和 Prism 的结果对得上；R 的脚本里要另外写。</small></gx-choice>
+    <gx-choice value="both">C. 两个都写在表里<small>最全；读的人要知道为什么有两个数。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. “计数”这种表</h2>
+  <p>例子（编的）：30 个病人来源的结直肠癌类器官（每个病人一株），按 KRAS 是野生型还是突变分两行，按对西妥昔单抗（cetuximab）有没有反应分两列。只有你知道的是：每个数是什么。如果每个数是一个人（或一个独立样本），可以直接检验；如果数的是细胞、视野或孔，比如两个培养物里数了 400 个细胞，那是 2 个培养物，不是 400 个样本，直接检验 p 会小得离谱。</p>
+  <gx-wide data-question="Q1197" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p4-counts-table-dark.png" alt="计数的表，深色"><img class="lt" src="p4-counts-table-light.png" alt="计数的表，浅色"><figcaption>第 5 种表现在可以选了；“每个数是什么”照样等你回答。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1197" title="计数表要不要每张都问“每个数是什么”？">
+    <gx-choice value="always ask" recommended>A. 每张表都问一次，猜测标 Guess 等你回答；数的是细胞或视野时，Sandhill 把每个样本的比例做成一张“各组并排”的表，检验样本<small>和 Q1067 一样；伪重复是这类表最常见的错误。</small></gx-choice>
+    <gx-choice value="ask when large">B. 只在数很大（比如几百）、像是数细胞时才问<small>少点一下；几十个细胞数出来的表就会被当成独立样本。</small></gx-choice>
+  </gx-question>
+
+  <h2>5. 2×2 表的结果</h2>
+  <p>KRAS 突变的类器官 14 株里 2 株有反应（14%），野生型 16 株里 11 株（69%）：少 54 个百分点（95% 区间 19 到 74），Fisher 精确检验 p = 0.004。比较的基准是第一行（名字里有 wild-type、WT 的那一行），和各组并排的表一样。表里还有风险比（0.21 倍，0.055 到 0.78）和比值比（odds ratio，0.084，0.0067 到 0.58）。图是两根堆叠的比例柱，柱子里写个数，上面的括号写 p。</p>
+  <gx-wide data-question="Q1198" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p4-counts-result-dark.png" alt="2×2 表的结果，深色"><img class="lt" src="p4-counts-result-light.png" alt="2×2 表的结果，浅色"><figcaption>句子先说两个比例和它们的差；风险比和比值比在下面的表里。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1198" title="2×2 表的句子里先说哪个数？">
+    <p>Fisher 精确检验本身给的是比值比；很多论文也写比值比。但比值比在小样本里很不稳（这里区间从 0.0067 到 0.58），读的人也很难想象它是多少。</p>
+    <gx-choice value="shares first" recommended>A. 先说两个比例和它们的差（百分点）及区间；风险比和比值比放在表里<small>读的人能直接想象“100 个里多几个有反应”。</small></gx-choice>
+    <gx-choice value="odds ratio first">B. 句子里先说比值比（Fisher 检验给的那个）<small>和很多论文一样；小样本时很不稳。</small></gx-choice>
+    <gx-choice value="risk ratio first">C. 句子里先说风险比（“有反应的可能是几倍”）<small>比比值比好懂；一组接近 0 时也会很不稳。</small></gx-choice>
+  </gx-question>
+
+  <h2>6. 更大的表，有一个格子太小</h2>
+  <p>例子（编的）：30 株类器官按肿瘤分期（II、III、IV）分三行。II 期有反应的期望数只有 3.9（小于 5），卡方检验就不够准，所以整张表改用 Fisher 精确检验（p = 0.01），右边警告说为什么、卡方会给多少。然后两两比较，用 Holm 校正：只有 II 期对 IV 期有差别（校正后 p = 0.02）。分期是有顺序的，Change… 里还有趋势检验。</p>
+  <gx-wide data-question="Q1199" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p4-counts-larger-dark.png" alt="更大的计数表，深色"><img class="lt" src="p4-counts-larger-light.png" alt="更大的计数表，浅色"><figcaption>有反应的比例随分期下降，从 78% 到 10%。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1199" title="比 2×2 大的表，检验完整张表以后还要两两比较吗？">
+    <gx-choice value="all then pairs" recommended>A. 要：先检验整张表，再两两比较各行（Fisher 精确检验，Holm 校正），和三组以上的生存曲线一样；行有顺序时，Change… 里有趋势检验（Cochran–Armitage）<small>“三组有差别”之后，大家总会问“是哪两组”。</small></gx-choice>
+    <gx-choice value="all only">B. 只检验整张表；两两比较和趋势检验以后再说<small>少一张表；要知道哪两组不同得自己再做。</small></gx-choice>
+  </gx-question>
+
+  <h2>7. 做完以后怎么检查</h2>
+  <ul class="pts">
+    <li>先写好标准答案再写引擎（计划第 7 节）：Freireich 的 6-MP 试验（log-rank 16.8，p = 4e-05，风险比 4.817，2.147 到 10.81）；R 自带的 lung 数据（228 个肺癌病人：中位 310 天，285 到 363；按性别 log-rank 10.3，p = 0.001，风险比 0.5880）；“女士品茶”（Fisher 精确检验单侧 p = 0.2429，比值比 6.40832）；Agresti 的性别和政党表（卡方 30.07，2 个自由度，p = 2.954e-07）。画图时已经用 Freireich 和品茶的数据核对过：上面的数都对得上。</li>
+    <li>真 R 里跑每一种新的表，每个结果留下的脚本在 Sandhill 外面重跑，结果一样。</li>
+    <li>不开窗口的 App 测试，和每个改过的画面的截图（浅色和深色）。</li>
+  </ul>
+
+  <gx-question tag="Q1200" title="按这 6 张图做第 4 阶段吗？">
+    <p>选一个。选 B 的话，请在备注里写哪里要改。</p>
+    <gx-choice value="approve" recommended>A. 批准：按这 6 张图和上面的回答开始做</gx-choice>
+    <gx-choice value="change first">B. 先改一些地方再做</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
