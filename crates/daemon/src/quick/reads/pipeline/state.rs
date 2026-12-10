@@ -178,18 +178,20 @@ fn sample_view_ending(
             && !pipeline.ignored_steps.contains(&last(&task.process))
     };
     let mut tasks: Vec<&Task> = progress.tasks.values().filter(ours).collect();
-    // After Continue or Try Again: a sample Nextflow hasn't reported
-    // anything for in this attempt keeps its earlier finished steps, as the
-    // map, its popups and the study rows do, not Waiting until it does.
-    if tasks.is_empty() {
-        tasks = progress
-            .before
-            .iter()
-            .filter(|(hash, _)| !progress.tasks.contains_key(*hash))
-            .map(|(_, task)| task)
-            .filter(ours)
-            .collect();
-    }
+    // After Continue or Try Again: each of a sample's earlier finished steps
+    // stays until Nextflow reports that step for it in this attempt, as the
+    // map, its popups and the study rows keep theirs, so the row neither
+    // starts again from Waiting nor dips back while its first reused steps
+    // come in.
+    let earlier: Vec<&Task> = progress
+        .before
+        .iter()
+        .filter(|(hash, _)| !progress.tasks.contains_key(*hash))
+        .map(|(_, task)| task)
+        .filter(ours)
+        .filter(|task| !tasks.iter().any(|now| now.process == task.process))
+        .collect();
+    tasks.extend(earlier);
     let mut view = SampleView {
         stage: Stage::Waiting,
         retrying: false,
@@ -1037,18 +1039,26 @@ mod tests {
         }
         let before = active_stage(&progress);
         assert_ne!(before, Stage::Waiting);
-        // Nextflow reports this sample again: only this attempt counts.
+        // Nextflow reports an early step again: the row doesn't dip back.
         progress
             .tasks
             .insert("b1".into(), sample_task("NFCORE_RNASEQ:RNASEQ:TRIMGALORE"));
-        assert_eq!(active_stage(&progress), Stage::Trimming);
+        assert_eq!(active_stage(&progress), before);
+        // Each step Nextflow reports again is this attempt's: the earlier
+        // alignment no longer counts once STAR runs again.
+        progress.before.remove("a2");
+        progress
+            .tasks
+            .insert("b2".into(), sample_task("NFCORE_RNASEQ:RNASEQ:STAR_ALIGN"));
+        assert_eq!(active_stage(&progress), Stage::Aligning);
     }
 
     proptest! {
-        /// Kept earlier steps never change a sample Nextflow has reported
-        /// in this attempt (the map's rule, `map_chip_tests`).
+        /// Kept earlier steps never change a step Nextflow has reported
+        /// in this attempt (the map's rule, `map_chip_tests`): earlier
+        /// tasks of steps all reported again change nothing.
         #[test]
-        fn earlier_steps_never_change_a_reported_sample(
+        fn earlier_steps_never_change_a_reported_step(
             now in prop::sample::select(vec![
                 "NFCORE_RNASEQ:RNASEQ:TRIMGALORE",
                 "NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:STAR_ALIGN",
@@ -1080,7 +1090,8 @@ mod tests {
             let alone = reported();
             let mut kept = reported();
             for (i, name) in earlier.iter().enumerate() {
-                let mut task = sample_task(name);
+                // Only earlier tasks of the step reported now.
+                let mut task = sample_task(if *name == now { name } else { now });
                 task.state = TaskState::Completed;
                 kept.before.insert(format!("e{i}"), task);
             }
