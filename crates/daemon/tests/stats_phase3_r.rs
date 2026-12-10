@@ -216,7 +216,14 @@ f <- lm(a ~ g); ct <- cor.test(g, a)
 stopifnot(abs(l$slope - coef(f)[[2L]]) < 1e-12, abs(l$r - unname(ct$estimate)) < 1e-12, abs(l$r_low - ct$conf.int[1L]) < 1e-12,
           abs(l$slope_low - confint(f)[2L, 1L]) < 1e-12, l$n == 24L)
 stopifnot(startsWith(r$sentence, "HbA1c rises"), grepl("percentage points", r$sentence, fixed = TRUE), grepl("24 people", r$sentence, fixed = TRUE))
-stopifnot(any(grepl("No one row moves the line", r$checks$text, fixed = TRUE)), any(grepl("Spearman", r$checks$text, fixed = TRUE)))
+stopifnot(any(grepl("No one person moves the line", r$checks$text, fixed = TRUE)), any(grepl("Spearman", r$checks$text, fixed = TRUE)),
+          any(r$checks$text == "The dots follow the line: what is left over shows no bend, and spreads alike along it."))
+# What is left over growing along the line is said (a spread that fans out).
+set.seed(7); fx <- seq(1, 40, length.out = 30); fy <- 2 * fx + rnorm(30, sd = fx * 0.4)
+writeLines(c("Sample\tX\tY", sprintf("S%d\t%s\t%s", seq_along(fx), signif(fx, 4), signif(fy, 4))), "fan.tsv")
+rf <- sandhill_compare$run(list(table = "fan.tsv", values_name = "Y",
+  xy = list(kind = "line", x_column = 1L, names_column = 0L, x_name = "X", series = list(list(name = "Y", columns = 2L, reps = "Y")))))
+stopifnot(any(rf$checks$kind == "spread" & rf$checks$level == "warn"))
 # Spearman's asked for in Change…: the sentence says ρ.
 rs <- sandhill_compare$run(list(table = "hb.tsv", values_name = "HbA1c", unit = "%",
   xy = list(kind = "line", x_column = 1L, names_column = 0L, correlation = "spearman", x_name = "Mean glucose", x_unit = "mmol/L",

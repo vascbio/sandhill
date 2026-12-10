@@ -1321,6 +1321,7 @@ pub(super) fn result_footer(outcome: &Outcome, series_name: &str) -> String {
             "standards" => "a standard read back off its value".into(),
             "cv" => "wells that differ".into(),
             "bend" => "the dots bend away from the line".into(),
+            "spread" => "what is left over grows or shrinks along the line".into(),
             "one" => "one row moves the line".into(),
             "unit" => "wells of one experiment".into(),
             "fit" => "a curve that did not fit".into(),

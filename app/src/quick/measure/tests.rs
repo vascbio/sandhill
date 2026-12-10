@@ -1466,7 +1466,8 @@ fn a_line_a_standard_curve_and_a_decay_show_their_own_tables() {
         "0.57 to 0.70",
         "Pearson’s r",
         "how close the dots lie to a line; p < 0.0001",
-        "No one row moves the line: left out in turn, the slope stays between 0.61 and 0.65.",
+        "No one person moves the line: left out in turn, the slope stays between 0.61 and 0.65.",
+        "The dots follow the line: what is left over shows no bend, and spreads alike along it.",
         "A line and a correlation, 24 people.",
     ] {
         has(&line, want);

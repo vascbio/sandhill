@@ -1769,11 +1769,16 @@ sandhill_xy <- local({
       stats::coef(stats::lm(y[-i] ~ x[-i]))[[2L]]
     }, numeric(1))
     bend <- if (length(unique(x)) >= 4L) summary(stats::lm(y ~ x + I(x^2)))$coefficients[3L, 4L] else NA_real_
+    # Whether what is left over spreads alike along the line: its size
+    # against the line's value, by rank (8 rows or more).
+    spread <- if (length(x) >= 8L) suppressWarnings(stats::cor.test(abs(stats::residuals(f)), stats::fitted(f),
+                                                                    method = "spearman", exact = FALSE)) else NULL
     list(n = length(x), slope = co[2L, 1L], slope_low = ci[2L, 1L], slope_high = ci[2L, 2L], intercept = co[1L, 1L],
          intercept_low = ci[1L, 1L], intercept_high = ci[1L, 2L], r_squared = summary(f)$r.squared,
          r = unname(pear$estimate), r_low = pear$conf.int[1L], r_high = pear$conf.int[2L], p = pear$p.value,
          spearman = unname(spear$estimate), spearman_p = spear$p.value, loo_low = min(loo, na.rm = TRUE),
          loo_high = max(loo, na.rm = TRUE), loo_undefined = rows[is.na(loo)], bend_p = bend,
+         spread_rho = if (is.null(spread)) NA_real_ else unname(spread$estimate), spread_p = if (is.null(spread)) NA_real_ else spread$p.value,
          moves = rows[is.finite(loo) & (loo < ci[2L, 1L] | loo > ci[2L, 2L])], model = f)
   }
 
@@ -1838,13 +1843,18 @@ sandhill_xy <- local({
       checks <- rbind(checks, check("rows", "ok", sprintf("%s, one row each: each counts once.", plural(l$n, xy$row_word %||% "row", xy$rows_word %||% "rows"))))
       checks <- rbind(checks, if (is.finite(l$bend_p) && l$bend_p < 0.05) check("bend", "warn", sprintf(
         "The dots bend away from the line (a curve fits better, p = %s): a straight line may not describe them; look at the dots before the slope.",
-        sprintf("%.3f", l$bend_p))) else check("bend", "ok", "The dots follow the line: what is left over shows no bend."))
+        sprintf("%.3f", l$bend_p))) else check("bend", "ok", if (is.finite(l$spread_p) && l$spread_p < 0.05)
+        "The dots follow the line: what is left over shows no bend." else
+        "The dots follow the line: what is left over shows no bend, and spreads alike along it."))
+      if (is.finite(l$spread_p) && l$spread_p < 0.05) checks <- rbind(checks, check("spread", "warn", sprintf(
+        "What is left over %s along the line (Spearman's ρ = %.2f between its size and the line, p = %s): the intervals are too narrow where it is wide. Y on a log scale may suit.",
+        if (l$spread_rho > 0) "grows" else "shrinks", l$spread_rho, sprintf("%.3f", l$spread_p))))
       checks <- rbind(checks, if (length(l$loo_undefined)) check("one", "warn", sprintf(
         "Without %s every X is the same: that one row alone makes the line. Look at the dots (Anscombe's fourth set).",
         paste(l$loo_undefined, collapse = ", "))) else if (length(l$moves)) check("one", "warn", sprintf(
         "%s alone moves the line: left out, the slope leaves its 95%% interval. Check %s's values.", paste(l$moves, collapse = ", "),
         if (length(l$moves) == 1L) "its" else "their")) else check("one", "ok", sprintf(
-        "No one row moves the line: left out in turn, the slope stays between %s and %s.", sig2(l$loo_low), sig2(l$loo_high))))
+        "No one %s moves the line: left out in turn, the slope stays between %s and %s.", xy$row_word %||% "row", sig2(l$loo_low), sig2(l$loo_high))))
       checks <- rbind(checks, if (spearman) check("spearman", "ok", sprintf(
         "Spearman's ρ uses only the ranks: a few values far from the rest weigh no more than the others. Pearson's r here is %.2f.", l$r))
         else check("spearman", "ok", sprintf(

@@ -23,12 +23,12 @@
       {
         "kind": "bend",
         "level": "ok",
-        "text": "The dots follow the line: what is left over shows no bend."
+        "text": "The dots follow the line: what is left over shows no bend, and spreads alike along it."
       },
       {
         "kind": "one",
         "level": "ok",
-        "text": "No one row moves the line: left out in turn, the slope stays between 0.61 and 0.65."
+        "text": "No one person moves the line: left out in turn, the slope stays between 0.61 and 0.65."
       },
       {
         "kind": "spearman",
@@ -57,7 +57,9 @@
         "spearman_p": 1.17396988396149e-15,
         "loo_low": 0.609961518739847,
         "loo_high": 0.65139494354564,
-        "bend_p": 0.615321750832649
+        "bend_p": 0.615321750832649,
+        "spread_rho": 0.0756686254026178,
+        "spread_p": 0.725277645798827
       }
     },
     "methods": "HbA1c and mean glucose were measured in 24 people. A straight line was fitted by least squares (R's lm), with 95% intervals for its slope and intercept, and Pearson's correlation with its 95% interval (Fisher's z); Spearman's rank correlation is given beside it. Each row was left out in turn to see whether one moved the line. R 4.6.2; ggplot2 4.0.5; Sandhill 0.1.0."
