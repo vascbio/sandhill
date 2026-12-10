@@ -87,11 +87,20 @@ pub(crate) fn paths(project: &Path) -> Result<GuidePaths> {
         gene_table: release.join(ATAC_GENE_TABLE_DIR),
         annotation: gtf_file.source.clone(),
         gtf,
+        // A CUT&RUN or CUT&Tag run handed over before its genome copy was
+        // recorded: found beside the IGV session.
         genome: atac
             .outputs
             .genome
             .as_ref()
-            .map(|genome| genome.path.clone()),
+            .map(|genome| genome.path.clone())
+            .or_else(|| {
+                analysis
+                    .chip()
+                    .filter(|chip| chip.method.is_cut())
+                    .and_then(|_| super::cutrun_outputs::genome_copy(project))
+                    .map(|genome| genome.path)
+            }),
     })
 }
 

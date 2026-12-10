@@ -304,8 +304,37 @@ pub(super) fn count(
 /// track takes the group of the samples it serves, drawn grey under it.
 /// Scaled by each sample's own size, nf-core halves each IgG's track
 /// (`igg_scale_factor: 0.5`); the Signal draws it at its own size (Q1188).
+/// nf-core/cutandrun's copy of the genome: `00_genome` keeps only its
+/// index and sizes, and the sequence is copied beside the IGV session, so
+/// Motifs reads it there (seen on LNCaP's androgen receptor runs,
+/// 2026-12-10).
+pub(super) fn genome_copy(project: &Path) -> Option<sandhill_proto::AtacKeptFile> {
+    ["04_reporting/igv", "00_genome"].iter().find_map(|dir| {
+        fs::read_dir(project.join(PIPELINE_RESULTS).join(dir))
+            .ok()?
+            .filter_map(Result::ok)
+            .find_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                (name.ends_with(".fa") || name.ends_with(".fasta"))
+                    .then(|| {
+                        kept(
+                            project,
+                            format!("{PIPELINE_RESULTS}/{dir}/{name}"),
+                            "Genome copy",
+                            None,
+                            None,
+                        )
+                    })
+                    .flatten()
+            })
+    })
+}
+
 fn files(project: &Path, samples: &[SheetSample], halved_igg: bool) -> AtacOutputs {
-    let mut out = AtacOutputs::default();
+    let mut out = AtacOutputs {
+        genome: genome_copy(project),
+        ..AtacOutputs::default()
+    };
     for sample in samples {
         let Some(row) = &sample.atac else { continue };
         let id = nf_id(row);
@@ -708,6 +737,31 @@ pub(super) fn empty_samples(project: &Path, work: &Work) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The genome's sequence beside the IGV session, where nf-core/cutandrun
+    /// copies it; `00_genome`'s index alone isn't a copy.
+    #[test]
+    fn the_genome_copy_is_found_beside_the_igv_session() {
+        let folder = crate::quick::test_common::tempdir().unwrap();
+        let results = folder.path().join(PIPELINE_RESULTS);
+        fs::create_dir_all(results.join("00_genome")).unwrap();
+        fs::write(
+            results.join("00_genome/genome.fa.fai"),
+            "chr1\t10\t6\t10\t11\n",
+        )
+        .unwrap();
+        assert!(genome_copy(folder.path()).is_none());
+        fs::create_dir_all(results.join("04_reporting/igv")).unwrap();
+        fs::write(
+            results.join("04_reporting/igv/genome.fa"),
+            ">chr1\nACGTACGTAC\n",
+        )
+        .unwrap();
+        assert_eq!(
+            genome_copy(folder.path()).map(|file| file.path),
+            Some(format!("{PIPELINE_RESULTS}/04_reporting/igv/genome.fa"))
+        );
+    }
 
     #[test]
     fn a_merged_peak_takes_the_middle_of_its_strongest_stretch() {
