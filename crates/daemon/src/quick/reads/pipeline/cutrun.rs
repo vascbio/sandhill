@@ -27,6 +27,15 @@ use reference::pipeline::Sources;
 /// a failure there marks no sample Failed.
 pub(super) const IGNORED_STEPS: &[&str] = &["PRESEQ_LCEXTRAP"];
 
+/// nf-core's heat maps of a sample, drawn after its peaks, track and
+/// fingerprint: they don't take a done sample back (`Pipeline::after_ends`).
+pub(super) const AFTER_ENDS: &[&str] = &[
+    "DEEPTOOLS_COMPUTEMATRIX_GENE",
+    "DEEPTOOLS_PLOTHEATMAP_GENE",
+    "DEEPTOOLS_COMPUTEMATRIX_PEAKS",
+    "DEEPTOOLS_PLOTHEATMAP_PEAKS",
+];
+
 /// The group a row has in nf-core's sheet: a sample's group, or for a
 /// control a group of its own (its group and number, `K562_IgG_1`).
 pub(crate) fn nf_group(row: &AtacSample) -> String {

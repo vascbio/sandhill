@@ -210,7 +210,10 @@ fn sample_view_ending(
         && !tasks
             .iter()
             .any(|task| task.state == TaskState::Completed && task.attempt > 1);
-    let any_busy = running && tasks.iter().any(|task| task.state == TaskState::Running);
+    let any_busy = running
+        && tasks.iter().any(|task| {
+            task.state == TaskState::Running && !pipeline.after_ends.contains(&last(&task.process))
+        });
     if ends.iter().all(|name| ended(name)) && !any_busy {
         view.stage = Stage::Done;
         return view;
@@ -1009,6 +1012,49 @@ mod tests {
                 };
                 let after = active_stage(&progress);
                 prop_assert!(rank(after) >= rank(before), "{name}: {before:?} to {after:?}");
+            }
+        }
+    }
+
+    proptest! {
+        /// A CUT&RUN or CUT&Tag sample done with its peaks, track and
+        /// fingerprint stays done while nf-core draws its heat maps, in any
+        /// order (seen on the lab server, 2026-12-09: 4 of 4 done became
+        /// 3 of 4 when a sample's heat map started).
+        #[test]
+        fn a_done_cut_and_run_sample_stays_done_through_its_heat_maps(
+            order in Just(super::super::cutrun::AFTER_ENDS.to_vec()).prop_shuffle(),
+            cached in any::<bool>(),
+        ) {
+            let pipeline = &nf_core::CUTANDRUN;
+            let stage = |progress: &Progress| {
+                sample_view_for(pipeline, progress, true, |tag| tag == "K562_R1").stage
+            };
+            let mut progress = Progress::default();
+            // nf-core's own paths (its trace, 2026-12-09).
+            let path = |name: &str| match name {
+                "UCSC_BEDGRAPHTOBIGWIG" => format!("NFCORE_CUTANDRUN:CUTANDRUN:PREPARE_PEAKCALLING:{name}"),
+                "DEEPTOOLS_PLOTFINGERPRINT" => format!("NFCORE_CUTANDRUN:CUTANDRUN:DEEPTOOLS_QC:{name}"),
+                _ => format!("NFCORE_CUTANDRUN:CUTANDRUN:{name}"),
+            };
+            for name in pipeline.sample_ends {
+                let mut task = sample_task(&path(name));
+                task.tag = Some("K562_R1".into());
+                task.state = TaskState::Completed;
+                progress.tasks.insert((*name).into(), task);
+            }
+            prop_assert_eq!(stage(&progress), Stage::Done);
+            for name in order {
+                let mut task = sample_task(&path(name));
+                task.tag = Some("K562_R1".into());
+                progress.tasks.insert(name.into(), task);
+                prop_assert_eq!(stage(&progress), Stage::Done, "{} running", name);
+                progress.tasks.get_mut(name).unwrap().state = if cached {
+                    TaskState::Cached
+                } else {
+                    TaskState::Completed
+                };
+                prop_assert_eq!(stage(&progress), Stage::Done, "{} ended", name);
             }
         }
     }

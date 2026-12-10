@@ -139,6 +139,10 @@ pub(crate) struct Pipeline {
     pub control_ends: &'static [&'static str],
     /// Steps nf-core lets fail without stopping the run: they fail no sample.
     pub ignored_steps: &'static [&'static str],
+    /// Steps nf-core runs for a sample after its own last ones (nf-core/cutandrun's
+    /// heat maps): a sample stays done while they run, not back to measuring
+    /// quality (seen on the lab server, 2026-12-09: 4 of 4 done became 3 of 4).
+    pub after_ends: &'static [&'static str],
     /// The rows for the whole study, with or without group tracks.
     pub study_steps: fn(bool) -> &'static [Study],
     /// The sample a step's tag belongs to.
@@ -414,6 +418,7 @@ pub(crate) static RNASEQ: Pipeline = Pipeline {
     ],
     control_ends: &[],
     ignored_steps: &[],
+    after_ends: &[],
     study_steps: rnaseq_study,
     sample_for_tag: rnaseq_sample,
     numbers_replicates: false,
@@ -491,6 +496,7 @@ pub(crate) static ATACSEQ: Pipeline = Pipeline {
     ],
     control_ends: &[],
     ignored_steps: &[],
+    after_ends: &[],
     study_steps: atacseq_study,
     sample_for_tag: atacseq_sample,
     numbers_replicates: true,
@@ -575,6 +581,7 @@ pub(crate) static CHIPSEQ: Pipeline = Pipeline {
         "UCSC_BEDGRAPHTOBIGWIG",
     ],
     ignored_steps: &[],
+    after_ends: &[],
     study_steps: chipseq_study,
     sample_for_tag: atacseq_sample,
     numbers_replicates: true,
@@ -655,6 +662,7 @@ pub(crate) static CUTANDRUN: Pipeline = Pipeline {
     ],
     control_ends: &["DEEPTOOLS_PLOTFINGERPRINT", "UCSC_BEDGRAPHTOBIGWIG"],
     ignored_steps: cutrun::IGNORED_STEPS,
+    after_ends: cutrun::AFTER_ENDS,
     study_steps: cutandrun_study,
     sample_for_tag: cutrun::sample_for_tag,
     numbers_replicates: true,
