@@ -12,7 +12,7 @@
 
 use sandhill_proto::{
     CompareAs, CompareFigure, CompareSpec, CompareWith, Known, LeftOut, MeasureFacts, OneRowIs,
-    QuickFrom, SurvivalFacts, SurvivalLayout, SurvivalSpec,
+    QuickFrom, SurvivalFacts, SurvivalLayout, SurvivalSpec, SurvivalTest,
 };
 
 use super::grid::{Grid, Pos};
@@ -69,6 +69,12 @@ const EVENT_WORDS: [&str; 21] = [
 /// Words a group's heading holds when the groups are treatments: "People
 /// on placebo" (`p4-survival-curves`).
 const TREATMENT_WORDS: [&str; 6] = ["treatment", "drug", "arm", "therapy", "regimen", "treated"];
+/// A column that says the pair or block the people were matched in
+/// (Q1213).
+const STRATA_WORDS: [&str; 12] = [
+    "pair", "pairs", "block", "blocks", "hospital", "centre", "center", "site", "stratum",
+    "strata", "matched", "litter",
+];
 
 fn words_of(text: &str) -> Vec<String> {
     text.to_lowercase()
@@ -430,6 +436,26 @@ pub fn follow(facts: &mut MeasureFacts, grid: &Grid) -> bool {
             from: QuickFrom::Suggested,
         });
     }
+    // Matched by (Q1213): found unless picked; when it comes or goes, the
+    // test suggested follows it (stratified by it, or not).
+    let told = s.strata_told
+        && s.strata_column
+            .is_none_or(|c| shape.group.is_some_and(|g| c != g && matches(grid, c, g)));
+    if !told {
+        s.strata_told = false;
+        let found = find_strata(grid, &shape);
+        if found != s.strata_column {
+            match (found, s.test) {
+                (Some(_), SurvivalTest::Logrank) => s.test = SurvivalTest::Stratified,
+                (None, SurvivalTest::Stratified) => s.test = SurvivalTest::Logrank,
+                _ => {}
+            }
+            s.strata_column = found;
+        }
+    }
+    if s.strata_column.is_none() && s.test == SurvivalTest::Stratified {
+        s.test = SurvivalTest::Logrank;
+    }
     let names = groups(grid, &shape);
     if facts.groups.value != names {
         facts.groups = Known::found(names);
@@ -444,11 +470,60 @@ pub fn follow(facts: &mut MeasureFacts, grid: &Grid) -> bool {
     *facts != was
 }
 
+/// Matched by (Q1213): a column named for a pair or block (Pair, Block,
+/// Hospital, Centre…) other than the time, the event and the groups, of
+/// at least two values, each holding people of more than one group.
+pub fn find_strata(grid: &Grid, shape: &Shape) -> Option<FileCol> {
+    let (Some(event), Some(group)) = (shape.event, shape.group) else {
+        return None;
+    };
+    (0..=grid.cols())
+        .filter(|&c| c != shape.time && c != event && c != group)
+        .find(|&c| says(&heading(grid, c), &STRATA_WORDS) && matches(grid, c, group))
+}
+
+/// Whether every value of column `c` holds people of more than one group.
+pub fn matches(grid: &Grid, c: FileCol, group: FileCol) -> bool {
+    let mut blocks: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
+        Default::default();
+    for r in data_rows(grid) {
+        let (b, g) = (text(grid, c, r), text(grid, group, r));
+        if b.is_empty() || g.is_empty() {
+            return false;
+        }
+        blocks.entry(b).or_default().insert(g);
+    }
+    blocks.len() >= 2 && blocks.values().all(|g| g.len() >= 2)
+}
+
+/// How many pairs or blocks, and whether each is one person of each of
+/// two groups (pairs).
+pub fn strata_count(grid: &Grid, c: FileCol, group: FileCol) -> (usize, bool) {
+    let mut blocks: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for r in data_rows(grid) {
+        blocks
+            .entry(text(grid, c, r))
+            .or_default()
+            .push(text(grid, group, r));
+    }
+    let pairs = blocks.values().all(|g| g.len() == 2 && g[0] != g[1]);
+    (blocks.len(), pairs)
+}
+
+/// The rows' names are names when none repeats (a Pair column first is
+/// not).
+fn unique_names(grid: &Grid) -> bool {
+    let rows = data_rows(grid);
+    let names: std::collections::BTreeSet<&str> =
+        rows.iter().map(|&r| grid.names[r].trim()).collect();
+    names.len() == rows.len() && !names.contains("")
+}
+
 /// A row as the engine names it: its name when the time is in a column
-/// of its own, else "Row 3" by its place among the rows with anything in
-/// them.
+/// of its own and the names don't repeat, else "Row 3" by its place among
+/// the rows with anything in them.
 pub fn row_label(grid: &Grid, shape: &Shape, r: usize) -> String {
-    if shape.time != 0 && !grid.names[r].trim().is_empty() {
+    if shape.time != 0 && unique_names(grid) {
         return grid.names[r].trim().to_string();
     }
     let k = data_rows(grid).iter().position(|&x| x == r).unwrap_or(r);
@@ -457,11 +532,7 @@ pub fn row_label(grid: &Grid, shape: &Shape, r: usize) -> String {
 
 /// Whether the rows' names are a column of names the engine reads.
 fn names_column(grid: &Grid, shape: &Shape) -> bool {
-    shape.layout == SurvivalLayout::Rows
-        && shape.time != 0
-        && data_rows(grid)
-            .iter()
-            .all(|&r| !grid.names[r].trim().is_empty())
+    shape.layout == SurvivalLayout::Rows && shape.time != 0 && unique_names(grid)
 }
 
 /// The rows left out, by the engine's name for them.

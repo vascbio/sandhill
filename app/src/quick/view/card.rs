@@ -104,12 +104,14 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
                             QuickFrom::Found
                         },
                     ),
+                    // Counts, or what the numbers are guessed or said
+                    // when the table could be either (Q1212).
                     Some(m) if m.counts.is_some() => (
                         "Counts".to_string(),
                         if m.counts.as_ref().is_some_and(|c| c.picked) {
                             QuickFrom::Told
                         } else {
-                            QuickFrom::Found
+                            m.numbers.as_ref().map_or(QuickFrom::Found, |k| k.from)
                         },
                     ),
                     // X and Y (phase 3): picked, or read from the table.
@@ -120,6 +122,15 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
                         } else {
                             QuickFrom::Found
                         },
+                    ),
+                    // Groups side by side picked, or measurements guessed
+                    // or said of a table that could be counts (Q1212).
+                    Some(m) if m.groups_picked => {
+                        ("Measurements by group".to_string(), QuickFrom::Told)
+                    }
+                    Some(m) if m.numbers.is_some() => (
+                        "Measurements by group".to_string(),
+                        m.numbers.as_ref().map_or(QuickFrom::Found, |k| k.from),
                     ),
                     _ => (kind_label(kind).to_string(), table.kind.from),
                 }
@@ -434,10 +445,9 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
         row
     };
     let body: View = match item {
-        // A typed table as groups or as X and Y (phase 3): two measures of
-        // the same rows are X and Y when said so (`p3-line`), and a pick
-        // made by mistake goes back. X and Y read from the table's shape
-        // says so.
+        // A typed table's layout (phases 3 to 5): every layout can be
+        // picked, Groups side by side always (Q1212); the one read from the
+        // table says why, and a picked one what it makes of the table.
         Item::Kind
             if table
                 .measure
@@ -445,22 +455,41 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 .is_some_and(|m| m.typed && m.two_way.is_none()) =>
         {
             let m = table.measure.as_ref().expect("checked above");
-            match (m.xy.as_ref(), m.survival.as_ref(), m.counts.as_ref()) {
-                (Some(x), _, _) if !x.picked => view().child(line(
-                    "Read from the table: X goes one way down the first column, so it is X and Y.",
-                    p.muted,
-                )),
-                (_, Some(s), _) if !s.picked => view().child(line(
-                    "Read from the table: a time and whether the event happened, one row a person, so it is time to an event.",
-                    p.muted,
-                )),
-                (_, _, Some(c)) if !c.picked => view().child(line(
-                    "Read from the table: whole numbers, words naming the rows and the columns, so it is counts.",
-                    p.muted,
-                )),
-                (xy, survival, counts) => {
-                    let (a, b, c, d) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
-                    let groups = xy.is_none() && survival.is_none() && counts.is_none();
+            let grid = q.measure.as_ref().map(|(_, ui)| ui.grid.get_untracked());
+            let read = match (m.xy.as_ref(), m.survival.as_ref(), m.counts.as_ref()) {
+                (Some(x), _, _) if !x.picked => {
+                    Some("Read from the table: X goes one way down the first column, so it is X and Y.".to_string())
+                }
+                (_, Some(s), _) if !s.picked => Some(
+                    "Read from the table: a time and whether the event happened, one row a person, so it is time to an event."
+                        .to_string(),
+                ),
+                (_, _, Some(c)) if !c.picked && m.numbers.as_ref().is_none_or(|k| k.from == QuickFrom::Found) => Some(
+                    "Read from the table: whole numbers, words naming the rows and the columns, so it is counts.".to_string(),
+                ),
+                _ if m.groups_picked => grid.as_ref().map(|g| {
+                    match crate::quick::measure::spec::turn(m, g) {
+                        crate::quick::measure::spec::Turn::Rows => {
+                            "You said: groups side by side. Each row is a group, its repeats the samples.".to_string()
+                        }
+                        crate::quick::measure::spec::Turn::Times => {
+                            "You said: groups side by side. The times are compared by group; the people still followed are miscounted, which time to an event does not do.".to_string()
+                        }
+                        crate::quick::measure::spec::Turn::Columns => {
+                            "You said: groups side by side, each column a group.".to_string()
+                        }
+                    }
+                }),
+                _ if m.numbers.as_ref().is_some_and(|k| k.from == QuickFrom::Suggested) => Some(
+                    "Whole numbers with rows named in words can be measurements or counts: answer under the table.".to_string(),
+                ),
+                _ => None,
+            };
+            let (a, b, c, d) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
+            let groups = m.xy.is_none() && m.survival.is_none() && m.counts.is_none();
+            view()
+                .gap(px(look::GAP_4))
+                .child(
                     view()
                         .flex_row()
                         .flex_wrap()
@@ -468,13 +497,17 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                         .child(pill("Groups side by side", groups, move || {
                             a.measure_groups_layout()
                         }))
-                        .child(pill("X and Y", xy.is_some(), move || b.measure_xy_layout()))
-                        .child(pill("Time to an event", survival.is_some(), move || {
+                        .child(pill("X and Y", m.xy.is_some(), move || {
+                            b.measure_xy_layout()
+                        }))
+                        .child(pill("Time to an event", m.survival.is_some(), move || {
                             c.measure_survival_layout()
                         }))
-                        .child(pill("Counts", counts.is_some(), move || d.measure_counts_layout()))
-                }
-            }
+                        .child(pill("Counts", m.counts.is_some(), move || {
+                            d.measure_counts_layout()
+                        })),
+                )
+                .child(read.map(|r| line(r, p.muted)))
         }
         Item::Kind if table.measure.as_ref().is_some_and(|m| m.typed) => view().child(line(
             "Typed in Sandhill: one column for each group, one row for each sample or experiment.",
@@ -577,7 +610,7 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
             p.muted,
         )),
         Item::Groups => crate::quick::samples::view::sample_factors(wb, q, &table),
-        Item::OneRow | Item::Control | Item::Measured | Item::CompareAs => {
+        Item::OneRow | Item::Control | Item::Measured | Item::CompareAs | Item::Matched => {
             measure_choices(wb, q, &table, item)
         }
         Item::Comparison => {
@@ -1110,6 +1143,50 @@ fn survival_facts(
             )),
         ));
     }
+    // Matched by (Q1213): the column that says the pair or block, found
+    // or picked; none says so when nothing was found.
+    if let (Some(g), Some(sh)) = (grid.as_ref(), shape.as_ref())
+        && sh.layout == sandhill_proto::SurvivalLayout::Rows
+    {
+        let said = match (s.strata_column, sh.group) {
+            (Some(c), Some(gc)) => {
+                let head = model::heading(g, c);
+                let (n, pairs) = model::strata_count(g, c, gc);
+                let group_head = model::heading(g, gc).to_lowercase();
+                let each = if group_head.is_empty() {
+                    "group".to_string()
+                } else {
+                    group_head
+                };
+                let value = if pairs {
+                    format!("{head}: {n} pairs, one person on each {each}")
+                } else {
+                    format!("{head}: {n} blocks, each holding more than one {each}")
+                };
+                let from = if s.strata_told {
+                    "you said".to_string()
+                } else if pairs {
+                    format!(
+                        "found in the table: the column named {head}, each value twice, once in each group"
+                    )
+                } else {
+                    format!(
+                        "found in the table: the column named {head}, each value holding more than one group"
+                    )
+                };
+                (value, from)
+            }
+            _ => (
+                "Not matched".to_string(),
+                if s.strata_told {
+                    "you said".to_string()
+                } else {
+                    "found in the table: no column says a pair or block".to_string()
+                },
+            ),
+        };
+        card = card.child(fact_said(wb, q, Item::Matched, "Matched by", Some(said)));
+    }
     card.child(fact_said(
         wb,
         q,
@@ -1117,7 +1194,7 @@ fn survival_facts(
         "One row is",
         Some((
             "One person".to_string(),
-            "found in the table: each person once".to_string(),
+            "found in the table: one time and one group a row".to_string(),
         )),
     ))
 }
@@ -1541,6 +1618,41 @@ fn measure_choices(wb: &Workbench, q: &Quick, table: &QuickCardTable, item: Item
                 })
                 .collect(),
             )
+        }
+        // Matched by (Q1213): any column but the time, the event and the
+        // groups whose every value holds more than one group, or none.
+        Item::Matched => {
+            use crate::quick::measure::survival as model;
+            let (Some(s), Some((_, ui))) = (m.survival.as_ref(), q.measure.as_ref()) else {
+                return view();
+            };
+            let g = ui.grid.get_untracked();
+            let Some(sh) = model::shape(&g, s.picked) else {
+                return view();
+            };
+            let Some(gc) = sh.group else {
+                return view();
+            };
+            let mut choices: Vec<Choice> = (0..=g.cols())
+                .filter(|&c| {
+                    c != sh.time && Some(c) != sh.event && c != gc && model::matches(&g, c, gc)
+                })
+                .map(|c| {
+                    let wb = wb.clone();
+                    (
+                        model::heading(&g, c),
+                        s.strata_column == Some(c),
+                        Rc::new(move || wb.measure_strata(Some(c))) as Rc<dyn Fn()>,
+                    )
+                })
+                .collect();
+            let wb2 = wb.clone();
+            choices.push((
+                "Not matched".to_string(),
+                s.strata_column.is_none(),
+                Rc::new(move || wb2.measure_strata(None)),
+            ));
+            pills(choices)
         }
         Item::OneRow => {
             let now = m.one_row_is.as_ref().map(|k| k.value);

@@ -2,9 +2,11 @@
 //! facts kept in step with the grid, whether Compare Groups can run (and
 //! why not), and the request it sends (`CompareSpec`).
 
+use std::borrow::Cow;
+
 use sandhill_proto::{
-    CompareAs, CompareFigure, CompareSpec, CompareWith, GroupTest, Known, LeftOut, MeasureFacts,
-    OneRowIs, QuickFrom,
+    AsGroups, CompareAs, CompareFigure, CompareSpec, CompareWith, GroupTest, Known, LeftOut,
+    MeasureFacts, NumbersAre, OneRowIs, QuickFrom,
 };
 
 use super::grid::Grid;
@@ -133,6 +135,9 @@ pub struct Used {
 
 impl Used {
     pub fn of(facts: &MeasureFacts, grid: &Grid) -> Used {
+        // A table picked as groups another way is read as such (Q1212).
+        let logic = groups_grid(facts, grid);
+        let grid = &*logic;
         let groups = grid
             .named_groups()
             .into_iter()
@@ -252,10 +257,134 @@ pub enum Waiting {
     Cells,
     /// Counts: a box (row, column, text) that is not a whole number.
     NotCount(String, String, String),
+    /// A table that could be counts or measurements: what its numbers are
+    /// has not been said (Q1212).
+    Numbers,
+}
+
+/// How a table picked as groups side by side is read (Q1212).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// One column for each group, as typed.
+    Columns,
+    /// Shaped for X and Y: each row a group named by its first cell, each
+    /// other column a sample.
+    Rows,
+    /// Shaped for time to an event: the times by their group's column.
+    Times,
+}
+
+/// How the table is read as groups: as typed, unless groups side by side
+/// was picked on a table shaped for X and Y or time to an event.
+pub fn turn(facts: &MeasureFacts, grid: &Grid) -> Turn {
+    if !facts.groups_picked {
+        return Turn::Columns;
+    }
+    if super::survival::shape(grid, false).is_some_and(|sh| {
+        sh.layout == sandhill_proto::SurvivalLayout::Rows
+            && sh.group.is_some()
+            && sh.event.is_some()
+    }) {
+        return Turn::Times;
+    }
+    if super::xy::shape(grid, false).is_some_and(|sh| sh.series.len() == 1) {
+        return Turn::Rows;
+    }
+    Turn::Columns
+}
+
+/// The grid the groups' logic reads (Q1212): the table as typed; turned,
+/// each row a group; or each group's times in a column of its own, the
+/// people left out aside.
+pub fn groups_grid<'a>(facts: &MeasureFacts, grid: &'a Grid) -> Cow<'a, Grid> {
+    match turn(facts, grid) {
+        Turn::Columns => Cow::Borrowed(grid),
+        Turn::Rows => {
+            // X in the rows' names or the first column; one series, its
+            // repeats the samples.
+            let Some(shape) = super::xy::shape(grid, false).filter(|sh| sh.series.len() == 1)
+            else {
+                return Cow::Borrowed(grid);
+            };
+            let cols = shape.series[0].cols.clone();
+            let rows: Vec<usize> = (0..grid.rows())
+                .filter(|&r| !super::xy::row_label(grid, &shape, r).is_empty())
+                .collect();
+            let mut out = Grid::new(rows.len().max(1), cols.len().max(1));
+            out.names_head = String::new();
+            out.groups = rows
+                .iter()
+                .map(|&r| super::xy::row_label(grid, &shape, r))
+                .collect();
+            out.names = cols
+                .iter()
+                .map(|&c| grid.groups[c].trim().to_string())
+                .collect();
+            out.cells = cols
+                .iter()
+                .map(|&c| rows.iter().map(|&r| grid.cells[r][c].clone()).collect())
+                .collect();
+            Cow::Owned(out)
+        }
+        Turn::Times => {
+            let Some(shape) = super::survival::shape(grid, false) else {
+                return Cow::Borrowed(grid);
+            };
+            let (Some(gcol), tcol) = (shape.group, shape.time) else {
+                return Cow::Borrowed(grid);
+            };
+            let groups = super::survival::groups(grid, &shape);
+            let out_rows: Vec<String> = facts.left_out.iter().map(|l| l.row.clone()).collect();
+            let mut columns: Vec<Vec<super::grid::Cell>> = vec![Vec::new(); groups.len()];
+            for r in super::survival::data_rows(grid) {
+                if out_rows.contains(&super::survival::row_label(grid, &shape, r)) {
+                    continue;
+                }
+                let g = super::survival::text(grid, gcol, r);
+                if let Some(k) = groups.iter().position(|x| *x == g) {
+                    columns[k].push(super::grid::Cell {
+                        text: super::survival::text(grid, tcol, r),
+                        mark: None,
+                    });
+                }
+            }
+            let n = columns.iter().map(Vec::len).max().unwrap_or(0).max(1);
+            let mut out = Grid::new(groups.len().max(1), n);
+            out.names_head = String::new();
+            out.groups = groups;
+            out.names = vec![String::new(); n];
+            out.cells = (0..n)
+                .map(|r| {
+                    columns
+                        .iter()
+                        .map(|c| c.get(r).cloned().unwrap_or_default())
+                        .collect()
+                })
+                .collect();
+            Cow::Owned(out)
+        }
+    }
+}
+
+/// Whether what the numbers are is asked: a table that fits counts and
+/// groups side by side (whole numbers, rows named in words), not yet
+/// said, and no layout picked (Q1212).
+pub fn numbers_asked(facts: &MeasureFacts, grid: &Grid) -> bool {
+    facts
+        .numbers
+        .as_ref()
+        .is_some_and(|k| k.from == QuickFrom::Suggested)
+        && !facts.groups_picked
+        && facts.counts.as_ref().is_none_or(|c| !c.picked)
+        && super::counts::shape(grid, false).is_some()
 }
 
 /// Why Compare Groups can't run yet, if it can't.
 pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
+    if numbers_asked(facts, grid) {
+        return Some(Waiting::Numbers);
+    }
+    let grid = &*groups_grid(facts, grid);
     if facts.survival.is_some() {
         return super::survival::waiting(facts, grid);
     }
@@ -408,7 +537,28 @@ pub fn compare_spec(
         return None;
     }
     let mut one_row_is = facts.one_row_is.as_ref().and_then(Known::usable).copied()?;
-    let groups = Used::of(facts, grid).names();
+    // Read another way as groups (Q1212): the engine turns the table, or
+    // reads the times by their group's column, as the app does here.
+    let how = turn(facts, grid);
+    let groups = Used::of(facts, &groups_grid(facts, grid)).names();
+    let as_groups = match how {
+        Turn::Columns => None,
+        Turn::Rows => Some(AsGroups::Rows),
+        Turn::Times => {
+            let shape = super::survival::shape(grid, false)?;
+            let (event, group) = (shape.event?, shape.group?);
+            let name = super::survival::heading(grid, event);
+            Some(AsGroups::Times {
+                value: super::survival::heading(grid, shape.time),
+                group: super::survival::heading(grid, group),
+                event_value: super::survival::guess_event(
+                    &super::survival::event_values(grid, &shape),
+                    &name,
+                ),
+                event: name,
+            })
+        }
+    };
     let mut test = facts.test;
     if test == Some(GroupTest::Anova) && one_row_is == OneRowIs::Experiment {
         one_row_is = OneRowIs::Sample;
@@ -417,7 +567,7 @@ pub fn compare_spec(
     let left_out = facts
         .left_out
         .iter()
-        .filter(|l| groups.contains(&l.group))
+        .filter(|l| groups.contains(&l.group) || (how == Turn::Times && l.group.is_empty()))
         .cloned()
         .collect();
     let stem = stem(file);
@@ -462,7 +612,7 @@ pub fn compare_spec(
         xy: None,
         survival: None,
         counts: None,
-        as_groups: None,
+        as_groups,
     })
 }
 
@@ -472,6 +622,32 @@ pub fn compare_spec(
 /// what one row is is guessed again while it is only a guess; the control
 /// is guessed while the card only found it. True when the facts changed.
 pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
+    let start = facts.clone();
+    follow_layout(facts, before, grid);
+    *facts != start
+}
+
+fn follow_layout(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
+    // Groups side by side picked (Q1212): no other layout is read; a table
+    // shaped for X and Y is read turned, one for time to an event by its
+    // group's column, each row one person.
+    if facts.groups_picked {
+        facts.survival = None;
+        facts.counts = None;
+        facts.xy = None;
+        facts.several = None;
+        facts.two_way = None;
+        let times = turn(facts, grid) == Turn::Times;
+        let (b, g) = (
+            groups_grid(facts, before).into_owned(),
+            groups_grid(facts, grid).into_owned(),
+        );
+        follow_groups(facts, &b, &g);
+        if times {
+            facts.one_row_is = Some(Known::found(OneRowIs::Sample));
+        }
+        return true;
+    }
     // Time to an event (phase 4): picked, or a time and an event found in
     // the table, before X and Y (whose first column of numbers it shares).
     let picked = facts.survival.as_ref().is_some_and(|s| s.picked);
@@ -486,13 +662,43 @@ pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
         facts.survival = None;
     }
     // Counts (phase 4): picked, or rows named in words over whole numbers.
+    // Such a table could be measurements by group too, so what its numbers
+    // are is asked, the guess read meanwhile (Q1212).
     let picked = facts.counts.as_ref().is_some_and(|c| c.picked);
+    let mut measurements = false;
     if super::counts::shape(grid, picked).is_some()
         && facts.two_way.is_none()
         && facts.xy.as_ref().is_none_or(|x| !x.picked)
         && facts.survival.is_none()
     {
-        return super::counts::follow(facts, grid);
+        if !picked {
+            let told = facts
+                .numbers
+                .as_ref()
+                .is_some_and(|k| k.from == QuickFrom::Told);
+            if !told {
+                facts.numbers = Some(Known {
+                    value: super::counts::guess_numbers(grid),
+                    from: QuickFrom::Suggested,
+                });
+            }
+            measurements = facts
+                .numbers
+                .as_ref()
+                .is_some_and(|k| k.value == NumbersAre::Measurements);
+        }
+        if !measurements {
+            return super::counts::follow(facts, grid);
+        }
+    } else if facts
+        .numbers
+        .as_ref()
+        .is_some_and(|k| k.from == QuickFrom::Suggested)
+    {
+        facts.numbers = None;
+    }
+    if measurements {
+        facts.counts = None;
     }
     if facts.counts.as_ref().is_some_and(|c| !c.picked) {
         facts.counts = None;
@@ -531,6 +737,12 @@ pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
         super::two_way::follow(facts, grid);
         return *facts != was;
     }
+    follow_groups(facts, before, grid)
+}
+
+/// Groups side by side: the groups, what one row is and the control
+/// follow the grid.
+fn follow_groups(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
     let was = facts.clone();
     if facts.several.take().is_some() {
         // No longer that shape: groups side by side again, guessed afresh.

@@ -279,6 +279,17 @@ pub const CETUXIMAB: &str =
 pub const STAGES: &str =
     "\tResponded\tDid not respond\nStage II\t7\t2\nStage III\t5\t6\nStage IV\t1\t9\n";
 
+/// Phase 5's drawings (`p5-*`), made up but for Freireich's trial in its
+/// pairs (public): colonies counted after KRAS was knocked down in three
+/// human colorectal cancer lines (measurements, or counts?); one organoid
+/// line's viability at four doses (X and Y, or groups?); and the trial as
+/// it was run, 21 pairs with one person on each treatment.
+pub const COLONIES: &str = "Colonies in a well\tsiCtrl\tsiKRAS\tsiKRAS + Cetuximab\nRKO\t182\t64\t71\nLoVo\t143\t58\t49\nLS174T\t126\t52\t60\n";
+
+pub const VIABILITY4: &str = "Cetuximab (µg/mL)\tExp 1\tExp 2\tExp 3\n0\t98.4\t102.1\t99.5\n0.1\t91.2\t95.4\t88.7\n1\t62.5\t70.1\t58.9\n10\t31.8\t40.2\t35.5\n";
+
+pub const REMISSION_PAIRS: &str = "Pair\tWeeks\tRelapsed\tTreatment\n1\t1\t1\tPlacebo\n1\t10\t1\t6-MP\n2\t22\t1\tPlacebo\n2\t7\t1\t6-MP\n3\t3\t1\tPlacebo\n3\t32\t0\t6-MP\n4\t12\t1\tPlacebo\n4\t23\t1\t6-MP\n5\t8\t1\tPlacebo\n5\t22\t1\t6-MP\n6\t17\t1\tPlacebo\n6\t6\t1\t6-MP\n7\t2\t1\tPlacebo\n7\t16\t1\t6-MP\n8\t11\t1\tPlacebo\n8\t34\t0\t6-MP\n9\t8\t1\tPlacebo\n9\t32\t0\t6-MP\n10\t12\t1\tPlacebo\n10\t25\t0\t6-MP\n11\t2\t1\tPlacebo\n11\t11\t0\t6-MP\n12\t5\t1\tPlacebo\n12\t20\t0\t6-MP\n13\t4\t1\tPlacebo\n13\t19\t0\t6-MP\n14\t15\t1\tPlacebo\n14\t6\t1\t6-MP\n15\t8\t1\tPlacebo\n15\t17\t0\t6-MP\n16\t23\t1\tPlacebo\n16\t35\t0\t6-MP\n17\t5\t1\tPlacebo\n17\t6\t1\t6-MP\n18\t11\t1\tPlacebo\n18\t13\t1\t6-MP\n19\t4\t1\tPlacebo\n19\t9\t0\t6-MP\n20\t1\t1\tPlacebo\n20\t6\t0\t6-MP\n21\t8\t1\tPlacebo\n21\t10\t0\t6-MP\n";
+
 /// Their results, as the engine gave them on the app's own requests.
 pub fn remission_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/p4-remission.json"))

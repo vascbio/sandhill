@@ -61,6 +61,56 @@ fn named_cols(grid: &Grid, rows: &[usize]) -> Vec<usize> {
         .collect()
 }
 
+/// Words that name an outcome over a column (Responded, Did not, Yes,
+/// Alive): a counts table's columns.
+const OUTCOME_WORDS: [&str; 24] = [
+    "yes",
+    "no",
+    "responded",
+    "respond",
+    "response",
+    "responders",
+    "responder",
+    "positive",
+    "negative",
+    "alive",
+    "dead",
+    "died",
+    "present",
+    "absent",
+    "relapsed",
+    "remission",
+    "cured",
+    "improved",
+    "worse",
+    "success",
+    "failure",
+    "survived",
+    "not",
+    "none",
+];
+
+/// What the numbers of a table shaped for counts are, guessed (Q1212):
+/// measurements when its columns are named like groups with a control
+/// (siCtrl, Vehicle) and none like an outcome; counts otherwise.
+pub fn guess_numbers(grid: &Grid) -> sandhill_proto::NumbersAre {
+    let rows = named_rows(grid);
+    let heads: Vec<String> = named_cols(grid, &rows)
+        .into_iter()
+        .map(|c| grid.groups[c].trim().to_string())
+        .collect();
+    let outcome = heads.iter().any(|h| {
+        h.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| OUTCOME_WORDS.contains(&w))
+    });
+    if !outcome && heads.iter().any(|h| super::guess::says_control(h)) {
+        sandhill_proto::NumbersAre::Measurements
+    } else {
+        sandhill_proto::NumbersAre::Counts
+    }
+}
+
 /// The table read as counts, if it is one. Picked: any table with names
 /// over its columns and rows (one row a person when two columns hold
 /// words). Read from the table alone: 2 to 10 rows named in words, not

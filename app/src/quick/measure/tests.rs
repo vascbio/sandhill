@@ -1665,6 +1665,8 @@ fn p4_drawn(
     }
     if f.counts.is_some() {
         f.values_name = Some(Known::told("Organoid lines".into()));
+        // Phase 4's drawings came after what the numbers are (Q1212).
+        f.numbers = Some(Known::told(sandhill_proto::NumbersAre::Counts));
     }
     let stem = spec::stem(file);
     let mut d = data(f.clone());
@@ -1927,4 +1929,154 @@ fn the_apps_own_requests_are_those_the_replies_were_made_from() {
         .unwrap();
     assert!(ct.ordered && ct.columns_name.is_none(), "{ct:?}");
     assert_eq!(ct.rows_plural.as_deref(), Some("stages"));
+}
+
+// ---- Phase 5 (Q1212, Q1213) -----------------------------------------------
+
+/// Whole numbers with rows named in words could be counts or measurements:
+/// what they are waits with a guess (measurements, the columns named like
+/// groups with a control), and an answer of counts reads them as counts.
+#[test]
+fn whole_numbers_named_in_words_ask_what_they_are() {
+    use sandhill_proto::NumbersAre;
+    let (grid, mut f) = pasted(super::made_up::COLONIES);
+    let numbers = f.numbers.clone().expect("the numbers' guess");
+    assert_eq!(
+        (numbers.value, numbers.from),
+        (NumbersAre::Measurements, QuickFrom::Suggested)
+    );
+    assert!(f.counts.is_none(), "{f:?}");
+    assert_eq!(f.groups.value, ["siCtrl", "siKRAS", "siKRAS + Cetuximab"]);
+    assert_eq!(spec::waiting(&f, &grid), Some(spec::Waiting::Numbers));
+    assert!(spec::compare_spec("tables/colonies.tsv", &f, &grid, "0.1.0").is_none());
+    // Said measurements: then what one row is, as any groups table.
+    let mut said = f.clone();
+    said.numbers = Some(Known::told(NumbersAre::Measurements));
+    spec::follow(&mut said, &grid, &grid);
+    assert_eq!(spec::waiting(&said, &grid), Some(spec::Waiting::OneRow));
+    // Said counts: the counts' own question.
+    f.numbers = Some(Known::told(NumbersAre::Counts));
+    spec::follow(&mut f, &grid, &grid);
+    assert!(f.counts.is_some(), "{f:?}");
+    assert_eq!(spec::waiting(&f, &grid), Some(spec::Waiting::EachCount));
+    // The KRAS table's columns are outcomes: counts guessed, still asked.
+    let (grid, f) = pasted(super::made_up::CETUXIMAB);
+    assert_eq!(
+        f.numbers.as_ref().map(|k| (k.value, k.from)),
+        Some((NumbersAre::Counts, QuickFrom::Suggested))
+    );
+    assert!(f.counts.is_some());
+    assert_eq!(spec::waiting(&f, &grid), Some(spec::Waiting::Numbers));
+}
+
+/// Groups side by side picked on a table read as X and Y (Q1212): each
+/// dose a group, the repeats its samples, compared with 0; the engine is
+/// told to turn the table.
+#[test]
+fn groups_picked_on_an_x_and_y_table_make_each_dose_a_group() {
+    let (grid, mut f) = pasted(super::made_up::VIABILITY4);
+    assert!(f.xy.is_some(), "{f:?}");
+    f.groups_picked = true;
+    spec::follow(&mut f, &grid, &grid);
+    assert!(f.xy.is_none());
+    assert_eq!(spec::turn(&f, &grid), spec::Turn::Rows);
+    assert_eq!(f.groups.value, ["0", "0.1", "1", "10"]);
+    assert_eq!(f.control.as_ref().map(|c| c.value.as_str()), Some("0"));
+    assert_eq!(
+        f.one_row_is.as_ref().map(|k| k.value),
+        Some(OneRowIs::Experiment)
+    );
+    assert_eq!(spec::waiting(&f, &grid), Some(spec::Waiting::OneRow));
+    f.one_row_is = Some(Known::told(OneRowIs::Experiment));
+    let s =
+        spec::compare_spec("tables/viability-4.tsv", &f, &grid, "0.1.0").expect("nothing waits");
+    assert_eq!(s.as_groups, Some(sandhill_proto::AsGroups::Rows));
+    assert_eq!(s.groups, ["0", "0.1", "1", "10"]);
+    assert_eq!(s.control.as_deref(), Some("0"));
+    // Picking X and Y again goes back to the curve.
+    f.groups_picked = false;
+    f.xy = Some(super::xy::picked());
+    spec::follow(&mut f, &grid, &grid);
+    assert!(f.xy.is_some() && spec::turn(&f, &grid) == spec::Turn::Columns);
+}
+
+/// Groups side by side picked on a time-to-an-event table (Q1212): the
+/// weeks by treatment, one person a row; the engine counts the people
+/// still followed and warns.
+#[test]
+fn groups_picked_on_a_survival_table_compare_the_times_by_group() {
+    let (grid, mut f) = pasted(super::made_up::REMISSION);
+    assert!(f.survival.is_some(), "{f:?}");
+    f.groups_picked = true;
+    spec::follow(&mut f, &grid, &grid);
+    assert!(f.survival.is_none());
+    assert_eq!(spec::turn(&f, &grid), spec::Turn::Times);
+    assert_eq!(f.groups.value, ["6-MP", "Placebo"]);
+    assert_eq!(
+        f.one_row_is.as_ref().map(|k| (k.value, k.from)),
+        Some((OneRowIs::Sample, QuickFrom::Found))
+    );
+    let s = spec::compare_spec("tables/remission.tsv", &f, &grid, "0.1.0").expect("nothing waits");
+    assert_eq!(
+        s.as_groups,
+        Some(sandhill_proto::AsGroups::Times {
+            value: "Weeks".into(),
+            group: "Treatment".into(),
+            event: "Relapsed".into(),
+            event_value: "1".into(),
+        })
+    );
+    assert_eq!(spec::Used::of(&f, &grid).count(), 42);
+}
+
+/// A column named Pair, each value once in each group, is Matched by
+/// (Q1213): the stratified test is suggested and sent; the rows' names
+/// that repeat are not names. Picked as not matched, the plain test.
+#[test]
+fn a_pair_column_is_found_as_matched_by_and_suggests_the_stratified_test() {
+    use sandhill_proto::SurvivalTest;
+    let (grid, mut f) = pasted(super::made_up::REMISSION_PAIRS);
+    let s = f.survival.clone().expect("time to an event");
+    assert_eq!(
+        (s.time_column, s.event_column, s.group_column),
+        (2, 3, Some(4))
+    );
+    assert_eq!(
+        (s.strata_column, s.test, s.strata_told),
+        (Some(1), SurvivalTest::Stratified, false)
+    );
+    if let Some(s) = f.survival.as_mut() {
+        s.event_value = Some(Known::told("1".into()));
+    }
+    let spec =
+        spec::compare_spec("tables/remission.tsv", &f, &grid, "0.1.0").expect("nothing waits");
+    let sv = spec.survival.expect("a survival request");
+    assert_eq!(
+        (sv.strata_column, sv.strata_name.as_deref(), sv.test),
+        (Some(1), Some("Pair"), SurvivalTest::Stratified)
+    );
+    assert_eq!(
+        sv.names_column, None,
+        "the pairs' numbers repeat: not names"
+    );
+    let sh = super::survival::shape(&grid, false).unwrap();
+    assert_eq!(
+        super::survival::strata_count(&grid, 1, sh.group.unwrap()),
+        (21, true)
+    );
+    // Not matched, said: the plain log-rank test stays.
+    if let Some(s) = f.survival.as_mut() {
+        s.strata_column = None;
+        s.strata_told = true;
+        s.test = SurvivalTest::Logrank;
+    }
+    spec::follow(&mut f, &grid, &grid);
+    let s = f.survival.unwrap();
+    assert_eq!((s.strata_column, s.test), (None, SurvivalTest::Logrank));
+    // Freireich's table without its pairs has no Matched by.
+    let (_, f) = pasted(super::made_up::REMISSION);
+    assert_eq!(
+        f.survival.map(|s| (s.strata_column, s.test)),
+        Some((None, SurvivalTest::Logrank))
+    );
 }

@@ -299,6 +299,15 @@ impl Workbench {
             },
             two_way_layout: w(Workbench::measure_two_way_layout),
             xy_layout: w(Workbench::measure_xy_layout),
+            groups_layout: w(Workbench::measure_groups_layout),
+            numbers: {
+                let wb = self.clone();
+                Rc::new(move |n| wb.measure_numbers(n))
+            },
+            strata: {
+                let wb = self.clone();
+                Rc::new(move |c| wb.measure_strata(c))
+            },
             survival_layout: w(Workbench::measure_survival_layout),
             counts_layout: w(Workbench::measure_counts_layout),
             event_value: {
@@ -723,6 +732,7 @@ impl Workbench {
         self.measure_edit(|m| {
             m.two_way = None;
             m.several = None;
+            m.groups_picked = false;
             m.xy = Some(super::xy::picked());
         });
         self.measure_changed();
@@ -749,6 +759,7 @@ impl Workbench {
             m.several = None;
             m.xy = None;
             m.counts = None;
+            m.groups_picked = false;
             m.survival = Some(super::survival::picked());
         });
         self.measure_changed();
@@ -775,6 +786,8 @@ impl Workbench {
             m.several = None;
             m.xy = None;
             m.survival = None;
+            m.groups_picked = false;
+            m.numbers = Some(Known::told(sandhill_proto::NumbersAre::Counts));
             m.counts = Some(super::counts::picked());
         });
         self.measure_changed();
@@ -834,30 +847,48 @@ impl Workbench {
     /// Groups side by side again, after X and Y was picked (the card's
     /// Table fact).
     pub fn measure_groups_layout(&self) {
-        let picked = self
-            .measure_ui()
-            .and_then(|(name, _)| {
-                self.with_quick_untracked(|q| {
-                    q.card
-                        .tables
-                        .iter()
-                        .find(|t| t.name == name)
-                        .and_then(|t| t.measure.as_ref())
-                        .is_some_and(|m| {
-                            m.xy.as_ref().is_some_and(|x| x.picked)
-                                || m.survival.as_ref().is_some_and(|s| s.picked)
-                                || m.counts.as_ref().is_some_and(|c| c.picked)
-                        })
-                })
-            })
-            .unwrap_or(false);
-        if !picked {
-            return;
-        }
+        // Groups side by side, picked (Q1212): from any layout read or
+        // picked; a table shaped for X and Y is then read turned, one for
+        // time to an event by its group's column.
         self.measure_edit(|m| {
             m.xy = None;
             m.survival = None;
             m.counts = None;
+            m.groups_picked = true;
+            if m.numbers.is_some() {
+                m.numbers = Some(Known::told(sandhill_proto::NumbersAre::Measurements));
+            }
+        });
+        self.measure_changed();
+    }
+
+    /// What the numbers are, said for a table that could be counts or
+    /// measurements (or the guess confirmed; Q1212).
+    pub fn measure_numbers(&self, answer: sandhill_proto::NumbersAre) {
+        self.measure_edit(|m| {
+            m.numbers = Some(Known::told(answer));
+            m.groups_picked = false;
+        });
+        self.measure_changed();
+    }
+
+    /// Survival's Matched by, picked (Q1213): a column, or none; the test
+    /// suggested follows it.
+    pub fn measure_strata(&self, column: Option<usize>) {
+        self.measure_edit(|m| {
+            if let Some(s) = m.survival.as_mut() {
+                s.strata_column = column;
+                s.strata_told = true;
+                s.test = match (column, s.test) {
+                    (Some(_), sandhill_proto::SurvivalTest::Logrank) => {
+                        sandhill_proto::SurvivalTest::Stratified
+                    }
+                    (None, sandhill_proto::SurvivalTest::Stratified) => {
+                        sandhill_proto::SurvivalTest::Logrank
+                    }
+                    (_, t) => t,
+                };
+            }
         });
         self.measure_changed();
     }

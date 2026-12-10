@@ -236,7 +236,7 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
     let head = column()
         .gap(px(look::GAP_4))
         .child(title("Your numbers"))
-        .child(layout_cards(a, "Counts"))
+        .child(ui.grid.with_untracked(|g| layout_cards(a, &d.facts, g)))
         .child(dynamic(move || {
             prose(ui.grid.with(|g| numbers_prose(&pd, g)))
         }));
@@ -245,7 +245,10 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
         .pt(px(look::GAP_6))
         .child(grid_column(d, a, ui));
     let waiting = ui.grid.with_untracked(|g| spec::waiting(&d.facts, g));
-    if d.asking || matches!(waiting, Some(Waiting::EachCount)) {
+    // Counts or measurements first (Q1212), then what each count is.
+    if matches!(waiting, Some(Waiting::Numbers)) {
+        results = results.children(super::numbers_box(d, a, ui));
+    } else if d.asking || matches!(waiting, Some(Waiting::EachCount)) {
         results = results.children(question_box(d, a, ui));
     }
     if matches!(waiting, Some(Waiting::Cells)) {
@@ -262,6 +265,7 @@ fn numbers_notes(d: &Rc<PageData>, ui: MeasureUi) -> View {
     let (waiting, read) = ui.grid.with(|g| (spec::waiting(&d.facts, g), read(g, &c)));
     let mut warnings = Vec::new();
     match &waiting {
+        Some(Waiting::Numbers) => warnings.push(check(super::NUMBERS_NOTE, true)),
         Some(Waiting::EachCount) => warnings.push(check(
             "What each count is decides whether the counts can be tested as they are, and only you know it. Answer it under the table.",
             true,

@@ -350,6 +350,29 @@ pub struct MeasureFacts {
     /// changed in the grid. A file dropped in is read, not changed.
     #[serde(default)]
     pub typed: bool,
+    /// Groups side by side picked by hand (phase 5, Q1212): no other
+    /// layout is read from the table; one shaped for X and Y is read
+    /// turned (each row a group), one shaped for time to an event by its
+    /// group's column.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub groups_picked: bool,
+    /// What the numbers are, for a table that fits counts and groups side
+    /// by side (whole numbers, rows named in words): guessed, waiting
+    /// until said (Q1212).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbers: Option<Known<NumbersAre>>,
+}
+
+/// What a table's numbers are, when it could be counts or measurements
+/// (Q1212).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NumbersAre {
+    /// A measurement of each sample (colonies in a well): groups side by
+    /// side.
+    Measurements,
+    /// How many people or samples fell in each box: counts.
+    Counts,
 }
 
 impl MeasureFacts {
@@ -377,6 +400,8 @@ impl MeasureFacts {
             left_out: Vec::new(),
             options: GroupFigureOptions::default(),
             typed,
+            groups_picked: false,
+            numbers: None,
         }
     }
 }
@@ -970,7 +995,10 @@ pub struct SurvivalFacts {
     pub test: SurvivalTest,
     pub hazard: HazardMethod,
     pub three: Option<String>,
+    /// Matched by (phase 5, Q1213): the column that says the pair or
+    /// block, found in the table or picked (`strata_told`).
     pub strata_column: Option<usize>,
+    pub strata_told: bool,
     /// Picked in New Table… or the layout cards.
     pub picked: bool,
 }

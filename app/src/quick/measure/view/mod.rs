@@ -56,6 +56,12 @@ pub struct Actions {
     pub two_way_layout: Act,
     /// X and Y (phase 3): the layout picked, and what each repeat is.
     pub xy_layout: Act,
+    /// Groups side by side picked (Q1212), from any layout.
+    pub groups_layout: Act,
+    /// What the numbers are, said (Q1212).
+    pub numbers: Rc<dyn Fn(sandhill_proto::NumbersAre)>,
+    /// Survival's Matched by, picked (Q1213).
+    pub strata: Rc<dyn Fn(Option<usize>)>,
     pub xy_repeat: Rc<dyn Fn(sandhill_proto::XyRepeat)>,
     /// Time to an event and counts (phase 4): the layout picked, which
     /// value means the event happened (Q1194), what each count is (Q1197),
@@ -106,6 +112,9 @@ impl Actions {
             each_repeat: Rc::new(|_| {}),
             two_way_layout: nothing.clone(),
             xy_layout: nothing.clone(),
+            groups_layout: nothing.clone(),
+            numbers: Rc::new(|_| {}),
+            strata: Rc::new(|_| {}),
             xy_repeat: Rc::new(|_| {}),
             survival_layout: nothing.clone(),
             counts_layout: nothing.clone(),
@@ -330,64 +339,250 @@ pub(crate) fn choice(on: bool, title: &str, detail: &str, pick: Option<Act>, id:
 /// The layout cards over Your numbers (`p3-xy-table`, `p4-survival-table`,
 /// `p4-counts-table`), `picked` outlined; X and Y, Time to an event and
 /// Counts are a press away.
-pub(super) fn layout_cards(a: &Actions, picked: &str) -> View {
+pub(super) fn layout_cards(
+    a: &Actions,
+    facts: &MeasureFacts,
+    grid: &crate::quick::measure::grid::Grid,
+) -> View {
+    use crate::quick::measure::{counts, survival, xy};
+    use sandhill_proto::NumbersAre;
     let p = gp();
+    let on = if facts.survival.is_some() {
+        "Time to an event"
+    } else if facts.counts.is_some() {
+        "Counts"
+    } else if facts.xy.is_some() {
+        "X and Y"
+    } else if facts.two_way.is_some() {
+        "Two things varied"
+    } else {
+        "Groups side by side"
+    };
+    let told = |n: NumbersAre| {
+        facts
+            .numbers
+            .as_ref()
+            .is_some_and(|k| k.value == n && k.from == QuickFrom::Told)
+    };
+    // Read from the table (Found), guessed while what the numbers are
+    // waits (Guess), or picked (Q1212).
+    let tag_of = |name: &str| -> Option<&'static str> {
+        if name != on || grid.no_values() {
+            return None;
+        }
+        if spec::numbers_asked(facts, grid) {
+            return Some("Guess");
+        }
+        let picked = match name {
+            "Time to an event" => facts.survival.as_ref().is_some_and(|s| s.picked),
+            "Counts" => facts.counts.as_ref().is_some_and(|c| c.picked) || told(NumbersAre::Counts),
+            "X and Y" => facts.xy.as_ref().is_some_and(|x| x.picked),
+            "Groups side by side" => {
+                facts.groups_picked || facts.numbers.is_none() || told(NumbersAre::Measurements)
+            }
+            _ => true,
+        };
+        (!picked).then_some("Found")
+    };
+    let empty = grid.no_values();
+    let as_groups = if survival::shape(grid, false).is_some_and(|sh| {
+        sh.layout == sandhill_proto::SurvivalLayout::Rows
+            && sh.group.is_some()
+            && sh.event.is_some()
+    }) {
+        "This table: the times compared by group, the people still followed miscounted."
+    } else if xy::shape(grid, false).is_some() {
+        "This table: each row a group, its repeats the samples."
+    } else {
+        "This table: each column a group."
+    };
+    let xy_fits = xy::shape(grid, true).is_some();
+    let survival_fits = survival::shape(grid, true).is_some();
+    let counts_fits = counts::shape(grid, true).is_some();
     let mut cards = view()
         .flex_row()
         .flex_wrap()
         .items_stretch()
         .gap(px(look::GAP_8))
         .max_w(px(1000.0));
-    for (name, detail, pick, id) in [
+    for (name, detail, pick, can, here, id) in [
         (
             "Groups side by side",
             "One column for each group, one row for each sample or experiment.",
-            None,
+            Some(a.groups_layout.clone()),
+            true,
+            as_groups,
             "measure-layout-groups",
         ),
         (
             "Two things varied",
             "Rows are one thing, columns the other, with repeats side by side.",
             None,
+            facts.two_way.is_some() || empty,
+            "Needs repeats side by side under each column.",
             "measure-layout-two-way",
         ),
         (
             "X and Y",
             "A dose, a time or another measure in the first column, then each series with its repeats side by side.",
             Some(a.xy_layout.clone()),
+            xy_fits || empty,
+            if xy_fits {
+                "This table: a curve or a line through the first column."
+            } else {
+                "Needs numbers down the first column."
+            },
             "measure-layout-xy",
         ),
         (
             "Time to an event",
             "One row a person: the time, whether the event happened, the group.",
             Some(a.survival_layout.clone()),
+            survival_fits || empty,
+            if survival_fits {
+                "This table: one row a person."
+            } else {
+                "Needs a time and a column of 1 and 0."
+            },
             "measure-layout-survival",
         ),
         (
             "Counts",
             "How many fell in each box: responders by treatment, and the like.",
             Some(a.counts_layout.clone()),
+            counts_fits || empty,
+            if counts_fits {
+                "This table: how many fell in each box."
+            } else {
+                "Needs whole numbers, named over the rows and columns."
+            },
             "measure-layout-counts",
         ),
     ] {
-        let on = name == picked;
+        let is_on = name == on;
+        let tag_now = tag_of(name);
         let card = view()
             .flex_1()
             .min_w(px(120.0))
             .gap(px(look::GAP_4))
             .p(px(look::GAP_8))
             .rounded(px(look::RADIUS))
-            .border(px(if on { 1.0 } else { look::HAIRLINE }))
-            .border_color(if on { p.accent } else { p.line })
+            .border(px(if is_on { 1.0 } else { look::HAIRLINE }))
+            .border_color(if is_on { p.accent } else { p.line })
+            .opacity(if can { 1.0 } else { 0.5 })
             .test_id(id)
             .child(bold(name.to_string()))
-            .child(line(detail.to_string(), p.muted));
+            .child(line(detail.to_string(), p.muted))
+            .child((!empty).then(|| {
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(look::GAP_4))
+                    .child(tag_now.map(tag))
+                    .child(line(here.to_string(), if can { p.text } else { p.muted }))
+            }));
         cards = cards.child(match pick {
-            Some(pick) if !on => card.on_press(move || pick()),
+            Some(pick) if !is_on && can => card.on_press(move || pick()),
             _ => card,
         });
     }
     cards
+}
+
+/// The note while what the numbers are waits (Q1212).
+pub(super) const NUMBERS_NOTE: &str = "Whether these are measurements or counts decides the test, and only you know it. Answer it under the table.";
+
+/// "What are these numbers?" for a table that could be counts or
+/// measurements (Q1212), the guess waiting.
+pub(super) fn numbers_box(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
+    use sandhill_proto::NumbersAre;
+    let p = gp();
+    let grid = ui.grid.get_untracked();
+    if !spec::numbers_asked(&d.facts, &grid) {
+        return None;
+    }
+    let guess = d.facts.numbers.as_ref().map(|k| k.value)?;
+    let what = grid.names_head.trim().to_string();
+    let heads: Vec<String> = grid
+        .groups
+        .iter()
+        .map(|g| g.trim().to_string())
+        .filter(|g| !g.is_empty())
+        .collect();
+    let control = heads
+        .iter()
+        .find(|h| crate::quick::measure::guess::says_control(h))
+        .cloned();
+    let mut q = view()
+        .gap(px(look::GAP_6))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border(px(look::HAIRLINE))
+        .border_color(p.line)
+        .bg(p.chrome)
+        .max_w(px(640.0))
+        .test_id("measure-numbers")
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(bold("What are these numbers?"))
+                .child(tag("Guess")),
+        );
+    for (answer, title, detail, id) in [
+        (
+            NumbersAre::Measurements,
+            if what.is_empty() {
+                "A measurement of each sample".to_string()
+            } else {
+                format!("A measurement of each sample: {}", what.to_lowercase())
+            },
+            "Each row is measured in every column: the columns are compared as groups (Groups side by side), each row with itself.",
+            "measure-numbers-measurements",
+        ),
+        (
+            NumbersAre::Counts,
+            "How many people or samples fell in each box".to_string(),
+            "Each number counts separate things sorted by row and column, as responders by treatment: tested as Counts.",
+            "measure-numbers-counts",
+        ),
+    ] {
+        let pick = a.numbers.clone();
+        q = q.child(choice(
+            guess == answer,
+            &title,
+            detail,
+            Some(Rc::new(move || pick(answer))),
+            id,
+        ));
+    }
+    let why = match (guess, control) {
+        (NumbersAre::Measurements, Some(c)) => format!(
+            "Sandhill guesses the first because the columns are named like groups, with a control ({c}), not like outcomes (responded, did not). Only you know what the numbers are."
+        ),
+        (NumbersAre::Measurements, None) => {
+            "Sandhill guesses the first because the columns are named like groups, not like outcomes. Only you know what the numbers are.".to_string()
+        }
+        (NumbersAre::Counts, _) => format!(
+            "Sandhill guesses the second because the columns are named like outcomes{}, not like groups with a control. Only you know what the numbers are.",
+            heads.first().map(|h| format!(" ({h})")).unwrap_or_default()
+        ),
+    };
+    let confirm = a.numbers.clone();
+    q = q.child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(line(why, p.muted).flex_1().min_w(px(0.0)))
+            .child(
+                small_button("That Is Right", Kind::Primary, true, move || confirm(guess))
+                    .test_id("measure-numbers-right"),
+            ),
+    );
+    Some(q)
 }
 
 /// A box that stops: a warn edge, a heading, what to do.
@@ -656,6 +851,11 @@ fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let head = column()
         .gap(px(look::GAP_4))
         .child(title("Your numbers"))
+        // A table that could be read another way shows the layouts (Q1212).
+        .child(
+            (d.facts.groups_picked || d.facts.numbers.is_some())
+                .then(|| ui.grid.with_untracked(|g| layout_cards(a, &d.facts, g))),
+        )
         .child(dynamic(move || {
             let marks = ui.grid.with(|g| spec::open_marks(&pd.facts, g));
             prose(ui.grid.with(|g| words::numbers_prose(&pd.facts, g, marks)))
@@ -665,7 +865,10 @@ fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .gap(px(look::GAP_8))
         .pt(px(look::GAP_6))
         .child(grid_column(d, a, ui));
-    if asks_one_row(d) && !ui.grid.with_untracked(|g| g.no_values()) {
+    // Measurements or counts first (Q1212), then what one row is.
+    if let Some(numbers) = numbers_box(d, a, ui) {
+        results = results.child(numbers);
+    } else if asks_one_row(d) && !ui.grid.with_untracked(|g| g.no_values()) {
         results = results.child(one_row_box(d, a, ui));
     }
     results = results.child(dynamic(move || {
@@ -706,6 +909,9 @@ fn numbers_notes(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             spec::left_out(facts, &grid, pos.row - 1, group).is_none()
         })
         .collect();
+    if waiting == Some(Waiting::Numbers) {
+        warnings.push(check(NUMBERS_NOTE, true));
+    }
     if waiting == Some(Waiting::OneRow) {
         warnings.push(check(
             "What one row is decides the test, and only you know it. Answer it under the table.",

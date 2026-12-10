@@ -92,6 +92,8 @@ pub enum Item {
     Control,
     Measured,
     CompareAs,
+    /// Time to an event: the column that says the pair or block (Q1213).
+    Matched,
 }
 
 /// A change to the card.

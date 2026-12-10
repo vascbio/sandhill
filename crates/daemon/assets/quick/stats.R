@@ -791,6 +791,8 @@ sandhill_compare <- local({
     # X and Y picked as groups (Q1212): each row a group named by its
     # first cell, each other column a sample named by its heading.
     if (identical(as, "rows")) {
+      # A table typed with X in its first column has its rows' names empty.
+      if (ncol(t) > 2L && !any(nzchar(trimws(t[[1L]])))) t <- t[, -1L, drop = FALSE]
       first <- trimws(t[[1L]])
       keep <- nzchar(first)
       body <- t[keep, -1L, drop = FALSE]

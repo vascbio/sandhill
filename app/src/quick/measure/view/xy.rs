@@ -75,11 +75,6 @@ fn sig2(v: f64) -> String {
 
 // ---- Your numbers ---------------------------------------------------------------
 
-/// The layout cards, X and Y picked.
-fn layout_cards(a: &Actions) -> View {
-    super::layout_cards(a, "X and Y")
-}
-
 /// Your numbers' first line: "48 numbers: 8 doses in the first column,
 /// then 2 cell lines, each with 3 repeats side by side."
 fn numbers_prose(x: &XyFacts, grid: &Grid, facts: &sandhill_proto::MeasureFacts) -> String {
@@ -364,7 +359,10 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
     let head = column()
         .gap(px(look::GAP_4))
         .child(title("Your numbers"))
-        .child(layout_cards(a))
+        .child(
+            ui.grid
+                .with_untracked(|g| super::layout_cards(a, &d.facts, g)),
+        )
         .child(dynamic(move || {
             let x = xy(&pd);
             prose(ui.grid.with(|g| numbers_prose(&x, g, &pd.facts)))

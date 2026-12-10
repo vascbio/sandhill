@@ -183,7 +183,7 @@ pub(super) fn numbers_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View
     let head = column()
         .gap(px(look::GAP_4))
         .child(title("Your numbers"))
-        .child(layout_cards(a, "Time to an event"))
+        .child(ui.grid.with_untracked(|g| layout_cards(a, &d.facts, g)))
         .child(dynamic(move || {
             let s = facts(&pd);
             prose(ui.grid.with(|g| numbers_prose(&s, g)))
@@ -406,6 +406,13 @@ fn result_prose(outcome: &Outcome) -> String {
         0 | 1 => format!(
             "{people} people, one row each. One Kaplan–Meier curve for everyone, with its median."
         ),
+        // Matched (Q1213): compared inside each pair or block.
+        2 if sv.test == SurvivalTest::Stratified => {
+            let word = sv.strata_name.as_deref().unwrap_or("pair").to_lowercase();
+            format!(
+                "{people} people, one row each, by {by}, matched by {word}. A Kaplan–Meier curve for each {by}; the two are compared inside each {word}: the log-rank test stratified by {word}, and Cox’s model by {word}."
+            )
+        }
         2 => format!(
             "{people} people, one row each, by {by}. A Kaplan–Meier curve for each {by}, the two compared by the {test} test."
         ),
@@ -484,11 +491,16 @@ fn hazard_table(outcome: &Outcome) -> Option<View> {
     let sv = outcome.spec.survival.as_ref()?;
     let r = outcome.result.survival.as_ref()?;
     let test = test_name(sv.test);
-    let p_head = format!(
-        "p ({})",
-        test.to_lowercase()
-            .replace("gehan–breslow–wilcoxon", "Gehan–Breslow–Wilcoxon")
-    );
+    let strata = (sv.test == SurvivalTest::Stratified)
+        .then(|| sv.strata_name.as_deref().unwrap_or("pair").to_lowercase());
+    let p_head = match &strata {
+        Some(word) => format!("p (log-rank, by {word})"),
+        None => format!(
+            "p ({})",
+            test.to_lowercase()
+                .replace("gehan–breslow–wilcoxon", "Gehan–Breslow–Wilcoxon")
+        ),
+    };
     let interval = |lo: Option<f64>, hi: Option<f64>| match (lo, hi) {
         (Some(a), Some(b)) => format!("{} to {}", words::sig(a, 3), words::sig(b, 3)),
         _ => "—".into(),
@@ -517,13 +529,21 @@ fn hazard_table(outcome: &Outcome) -> Option<View> {
         }
         return Some(table(
             vec![
-                "Compared".into(),
+                match &strata {
+                    Some(word) => format!("Compared, inside each {word}"),
+                    None => "Compared".into(),
+                },
                 format!("{} against {}", pr.group, pr.against),
                 "95% interval".into(),
                 p_head,
             ],
             rows,
-            &[if mh { 230.0 } else { 110.0 }, 170.0, 130.0, 150.0],
+            &[
+                if mh || strata.is_some() { 230.0 } else { 110.0 },
+                170.0,
+                130.0,
+                160.0,
+            ],
             "measure-survival-hazard",
         ));
     }
@@ -590,15 +610,36 @@ pub(super) fn result_body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View 
                             .items_center()
                             .gap(px(look::GAP_8))
                             .child(t("Test").text_color(p.muted))
-                            .child(bold(test_name(sv.test).to_string()))
+                            .child(bold(match (sv.test, sv.strata_name.as_deref()) {
+                                (SurvivalTest::Stratified, Some(w)) => {
+                                    format!("Log-rank, stratified by {}", w.to_lowercase())
+                                }
+                                (t, _) => test_name(t).to_string(),
+                            }))
                             .child(
-                                t(if k < 2 {
-                                    "the median from the curve"
-                                } else if sv.hazard == HazardMethod::Cox {
-                                    "the hazard ratio from Cox’s model"
-                                } else {
-                                    "the hazard ratio by Mantel–Haenszel"
-                                })
+                                t(
+                                    match (k < 2, sv.hazard, sv.test == SurvivalTest::Stratified) {
+                                        (true, ..) => "the median from the curve".to_string(),
+                                        (_, HazardMethod::Cox, true) => format!(
+                                            "the hazard ratio from Cox’s model by {}",
+                                            sv.strata_name
+                                                .as_deref()
+                                                .unwrap_or("pair")
+                                                .to_lowercase()
+                                        ),
+                                        (_, HazardMethod::Cox, false) => {
+                                            "the hazard ratio from Cox’s model".to_string()
+                                        }
+                                        (_, _, true) => format!(
+                                            "the hazard ratio by Mantel–Haenszel, by {}",
+                                            sv.strata_name
+                                                .as_deref()
+                                                .unwrap_or("pair")
+                                                .to_lowercase()
+                                        ),
+                                        _ => "the hazard ratio by Mantel–Haenszel".to_string(),
+                                    },
+                                )
                                 .text_color(p.muted),
                             )
                             .child(
@@ -676,15 +717,44 @@ fn result_notes(d: &Rc<PageData>, ui: MeasureUi) -> Option<View> {
         .as_ref()
         .and_then(|s| s.time_unit.clone())
         .unwrap_or_default();
-    let look_at = match outcome.result.survival.as_ref().and_then(|r| r.tail.clone()) {
-        Some(tail) => format!(
+    // In matched pairs (Q1213): the interval, as only the order inside
+    // each pair counts.
+    let paired = outcome
+        .spec
+        .survival
+        .as_ref()
+        .filter(|s| s.test == SurvivalTest::Stratified)
+        .and_then(|s| s.strata_name.clone())
+        .zip(
+            outcome
+                .result
+                .survival
+                .as_ref()
+                .and_then(|r| r.pairs.first().cloned()),
+        )
+        .filter(|_| {
+            outcome
+                .result
+                .survival
+                .as_ref()
+                .is_some_and(|r| r.pairs.len() == 1)
+        });
+    let look_at = match (paired, outcome.result.survival.as_ref().and_then(|r| r.tail.clone())) {
+        (Some((word, pr)), _) => format!(
+            "the hazard ratio’s interval ({} to {}). Inside each {} only which one had the event first counts, not how much later, so it is wider than the one from every person’s {}.",
+            pr.low.map_or("—".into(), |v| words::sig(v, 2)),
+            pr.high.map_or("—".into(), |v| words::sig(v, 2)),
+            word.to_lowercase(),
+            if unit.is_empty() { "times".to_string() } else { unit.clone() }
+        ),
+        (None, Some(tail)) => format!(
             "the tail of {}’s curve. Few people are still followed there ({} at {}{}), so each step is large and the curve’s end is the least sure part.",
             tail.group,
             tail.n,
             num(tail.at),
             unit_after(&unit)
         ),
-        None => "the ticks. Each is someone last seen without the event: many ticks early mean many people left before the end, and the curve after them rests on fewer people.".to_string(),
+        (None, None) => "the ticks. Each is someone last seen without the event: many ticks early mean many people left before the end, and the curve after them rests on fewer people.".to_string(),
     };
     Some(notes(warnings, oks, Some(look_at)))
 }
@@ -842,7 +912,17 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                         p.muted,
                     )),
             );
-        let sug_on = dr.test == SurvivalTest::Logrank;
+        // Matched by (Q1213): the stratified test suggested, the plain
+        // one beside it.
+        let (strata_word, pairs) = ui.grid.with_untracked(|g| match (s.strata_column, s.group_column) {
+            (Some(c), Some(gc)) => {
+                let (_, pairs) = model::strata_count(g, c, gc);
+                (Some(model::heading(g, c).to_lowercase()), pairs)
+            }
+            _ => (None, false),
+        });
+        let suggested = if strata_word.is_some() { SurvivalTest::Stratified } else { SurvivalTest::Logrank };
+        let sug_on = dr.test == suggested;
         let mut sug_card = view()
             .gap(px(look::GAP_4))
             .p(px(look::GAP_8))
@@ -851,17 +931,24 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             .border_color(if sug_on { p.text } else { p.line })
             .max_w(px(780.0))
             .test_id("measure-survival-suggested")
-            .on_press(move || set(ui, |d| d.test = SurvivalTest::Logrank))
+            .on_press(move || set(ui, |d| d.test = suggested))
             .child(
                 view()
                     .flex_row()
                     .items_center()
                     .gap(px(look::GAP_6))
-                    .child(bold("Log-rank"))
+                    .child(bold(match &strata_word {
+                        Some(w) => format!("Log-rank, stratified by {w}"),
+                        None => "Log-rank".to_string(),
+                    }))
                     .child(tag("Suggested")),
             );
-        for r in [
-            format!(
+        let first = match &strata_word {
+            Some(w) if pairs => format!(
+                "Each {w} has one person in each group: the test compares them inside each {w}, as the people were matched."
+            ),
+            Some(w) => format!("The people were matched by {w}: the test compares the groups inside each {w}, then adds them up."),
+            None => format!(
                 "{}, each person in one: the log-rank test compares the whole curves, weighing every {} alike.",
                 match k {
                     0 | 1 => "One group".to_string(),
@@ -870,6 +957,9 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
                 },
                 unit.trim_end_matches('s')
             ),
+        };
+        for r in [
+            first,
             if crossing {
                 "The curves cross: the log-rank test can miss a difference that turns round (see the warning).".to_string()
             } else {
@@ -884,6 +974,17 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             sug_card = sug_card.child(line(format!("• {r}"), p.muted));
         }
         col = col.child(sug_card).child(bold("Other tests that fit"));
+        if let Some(word) = &strata_word {
+            col = col.child(choice(
+                dr.test == SurvivalTest::Logrank,
+                &format!("Log-rank, not by {word}"),
+                &format!(
+                    "Treats the people as unmatched. For a table whose {word} column only numbers the rows, not a matching made before treatment."
+                ),
+                Some(Rc::new(move || set(ui, |d| d.test = SurvivalTest::Logrank))),
+                "measure-survival-plain",
+            ));
+        }
         col = col.child(choice(
             dr.test == SurvivalTest::Gehan,
             "Gehan–Breslow–Wilcoxon",
@@ -891,14 +992,15 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
             Some(Rc::new(move || set(ui, |d| d.test = SurvivalTest::Gehan))),
             "measure-survival-gehan",
         ));
-        let strata = s.strata_column.is_some();
-        col = col.child(choice(
-            dr.test == SurvivalTest::Stratified,
-            "Log-rank, stratified",
-            "For people matched in pairs or blocks (by hospital, by risk), compared inside each; needs a column that says the pair.",
-            strata.then(|| Rc::new(move || set(ui, |d| d.test = SurvivalTest::Stratified)) as Rc<dyn Fn()>),
-            "measure-survival-stratified",
-        ));
+        if strata_word.is_none() {
+            col = col.child(choice(
+                false,
+                "Log-rank, stratified",
+                "For people matched in pairs or blocks (by hospital, by risk), compared inside each; needs a column that says the pair (Matched by, in What we know).",
+                None,
+                "measure-survival-stratified",
+            ));
+        }
         if k >= 3 {
             col = col.child(choice(
                 dr.test == SurvivalTest::Trend,
@@ -949,7 +1051,11 @@ pub(super) fn choose_body(d: &Rc<PageData>, _a: &Actions, ui: MeasureUi) -> View
         .gap(px(look::GAP_8))
         .child(note(
             "How Sandhill chose",
-            "From What we know: the time, the event and what it says, the groups, and one row a person.",
+            if s.strata_column.is_some() {
+                "From What we know: the time, the event and what it says, the groups, one row a person, and Matched by."
+            } else {
+                "From What we know: the time, the event and what it says, the groups, and one row a person."
+            },
         ))
         .child(note(
             "Nothing to install",
