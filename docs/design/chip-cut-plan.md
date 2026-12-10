@@ -2727,3 +2727,55 @@ builds the Bowtie2 index), one for CTCF without a spike-in and one with
   least 70% of the merged peaks overlap ENCODE's K562 CTCF peaks
   (ENCFF769AUF).** CTCF's motif first in Motifs against the genome is
   phase 4's Guide and is recorded then.
+
+### The checks on the lab server (2026-12-09 and 10)
+
+Four analyses ran on the lab server in one test folder with Sandhill's
+own home, the test program built from this branch: the CUT&Tag tutorial's
+H3K4me3 (which built the Bowtie2 index) and H3K27me3, and the Henikoff
+lab's CTCF CUT&RUN without a spike-in and with *E. coli* DNA named. They
+overlapped one another, and other people's work, so the server ran at a
+load of 20 to 60 on its 32 cores: the times below are slower than one run
+alone would be.
+
+**The CUT&Tag tutorial (K562, two replicates each, with two IgG).** Every
+line passed.
+
+| Line | Measured | Result |
+|---|---|---|
+| Both finish, nothing fetched for *E. coli* | H3K4me3 in 2 h 38 min, the Bowtie2 index included; H3K27me3 in 2 h 23 min, the index reused. Neither `params.yaml` has `spikein_fasta`; no spike-in step ran | Passed |
+| Alignment above 80%; H3K27me3 rep 1 within 3 points of 95.81% | Bowtie2's overall rate: H3K27me3 97.07% and 98.17%, H3K4me3 95.80% and 95.07%, IgG 84.54% and 92.58%; H3K27me3 rep 1 1.3 points above | Passed |
+| One- and two-nucleosome hills for both marks | Read quality's check passed for all four samples; the figure shows Tn5's 10-base ripple | Passed |
+| Sandhill's count against a second count, within 1% | featureCounts' Assigned and the second count: H3K4me3 1,261,150 and 1,261,150, 1,114,953 and 1,114,953; H3K27me3 843,509 and 843,509, 380,807 and 380,806 | Passed |
+| H3K4me3: at least 60% in ENCODE's H3K4me3, under 10% in its H3K27me3 | 7,761 of 7,769 merged peaks (99.9%) overlap ENCFF885FQN, which has 21,146 peaks, 9,146 of them touched (43.3%); 57 (0.7%) overlap ENCFF323WOT | Passed |
+
+Read quality, as the Guide shows it: H3K4me3 1.37 and 1.52 million usable
+fragments, 92% and 73% in peaks, 5,431 and 7,757 peaks; H3K27me3 2.48 and
+2.24 million, 34% and 17% in peaks, 5,713 and 1,779 peaks (a note: more
+than 3-fold apart, and 17% under the 20% expected of a histone mark).
+The IgG have 0.19 and 0.98 million usable fragments, 86% and 34%
+duplicates, 11% on chrM; the samples 0.04% to 0.4%. No warnings; the
+notes say the samples are under the 3 million the method's authors find
+enough for most marks.
+
+**Measured on the way.** The human Bowtie2 index took 10 min 17 s on 16
+cores, 4.19 GB, at most 6.3 GB of memory to build and 3.6 GB to align:
+the review now says about a quarter of an hour and 6 GB, not the first
+guess of 1 to 3 hours and BWA's 22 GB. SEACR took 14 to 21 s per sample;
+nf-core's deepTools heat maps took about 25 minutes per sample and about an
+hour for all samples together, and held SEACR back while they had the
+run's cores (a question below).
+
+**What the runs found, fixed the same day.** Read quality served
+ChIP-seq's checks (ENCODE's 10 and 20 million) for CUT&RUN and CUT&Tag;
+the run page said nf-core/chipseq, BWA and MACS3 once Sandhill was opened
+again during a run; the review said BWA where Bowtie2 runs; Your reads
+warned that 25-base reads are too short for BWA, and that a wide mark
+needs ENCODE's 45 million; a done sample went back to measuring quality
+while nf-core drew its heat maps (4 of 4 done became 3 of 4); the done
+page named ChIP-seq's folder for the tracks; the Signal said "per million
+reads"; Read quality cut the bar names, so both H3K27me3 replicates read
+`K562_K27me3_rep`. The drawn "Genome copy" row is left out: nf-core/
+cutandrun saves no copy of the genome's sequence in `00_genome`, only its
+index (which Sandhill keeps among its references), the annotation and
+small files.
