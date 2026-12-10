@@ -268,7 +268,7 @@ pub(super) fn reference_lines(
             "Bowtie2 index: none on {} yet. This run builds it, about {} in {}, and Sandhill keeps it for later CUT&RUN and CUT&Tag runs.",
             device.label,
             words::round_size(index.build_bytes),
-            "1 to 3 hours",
+            build_time(index.build_seconds),
         )),
         PipelineStarIndexState::BuiltByThisRun => RefLine::Plain(format!(
             "BWA index: built by this run, then kept. About {} and {}, once on {}.",
@@ -347,7 +347,8 @@ pub(super) fn setup_line(
         (S::PreparingReference, _) if page.cut() => "Preparing the reference for Bowtie2".into(),
         (S::BuildingBowtie2Index, T::Done) => "Bowtie2 index: built.".into(),
         (S::BuildingBowtie2Index, _) => {
-            format!("Building the human Bowtie2 index, once on {}: about 1 to 3 hours.", page.device.label)
+            let seconds = page.guide.plan.as_ref().and_then(|plan| plan.atac.as_ref()).map_or(900, |atac| atac.bwa_index.build_seconds);
+            format!("Building the {} Bowtie2 index, once on {}: about {}.", page.organism, page.device.label, time(seconds))
         }
         (S::KeepingBowtie2Index, T::Done) => "Bowtie2 index: kept for later CUT&RUN and CUT&Tag runs.".into(),
         (S::KeepingBowtie2Index, _) => "Then keeping it for later runs.".into(),

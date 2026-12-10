@@ -2172,7 +2172,7 @@ phase ends at Read quality. The pinned pipeline is nf-core/chipseq
 |---|---|---|
 | `reads_ends_differ` | `samples` | `[[sample, sentence]]`: the samples whose files named `_1` and `_2` differ in read length, or in size by 1.5 times with reads as long, with the sentence Your reads says before Read as Two Samples (Bulk RNA-seq and ATAC-seq; ChIP-seq gets it in `suggest_chip_reads`) |
 | `suggest_chip_reads` | `samples`, optional `sample_sheet`, `method` (`chip-seq`, `cut-run`, `cut-tag`), optional `antibody` | `ChipSuggestion`: `assignments`, the `antibodies` found, the `choice` (`method`, `antibody`, `target`: `factor`, `sharp-mark` or `broad-mark`), `unticked` (each name with its reason: another antibody, a control no kept sample uses, reads shorter than 30 bases), `read_lengths` (the longest of each file's first 200 reads), `nothing_guessed`, `ends_differ` (each sample whose files named `_1` and `_2` differ in read length, or in size by 1.5 times with reads as long, with the sentence Your reads says before Read as Two Samples) |
-| `create_atac_reads`, `save_atac_reads` | as above, with `chip` (the `choice`) | as above; the kind is `chip-cut`; a method not built yet (CUT&RUN, CUT&Tag) is refused |
+| `create_atac_reads`, `save_atac_reads` | as above, with `chip` (the `choice`) | as above; the kind is `chip-cut` for every method |
 | `continue_pipeline_with_fragment_length` | `project`, `sample` | `PipelineRunState`: Continue with 200 Bases, MACS3 told this one sample's fragment length |
 
 - **Assignments.** A sample's `AtacAssignment` adds `antibody` and
@@ -2237,6 +2237,61 @@ phase ends at Read quality. The pinned pipeline is nf-core/chipseq
   size, and Read quality's numbers for the samples. A Signal figure's
   `settings.signal.tracks` mark a control with `control`: it is never in
   its group's mean, drawn grey under it, and left out of the scale.
+
+### Find the peaks for CUT&RUN and CUT&Tag (nf-core/cutandrun)
+
+The same `chip-cut` Guide with `choice.method` `cut-run` or `cut-tag`
+runs nf-core/cutandrun 3.3.0dev at
+`4dbdddb27145752199a0932b6b17d8bb9daeef28`, with Bowtie2 2.4.4
+(`docs/design/chip-cut-plan.md`, phase 3); `plan_pipeline` takes
+`pipeline: "nf-core/cutandrun"`. Its phase ends at Read quality.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `find_peaks_by_sample_size` | `project` | `PipelineRunState`: a finished CUT&RUN or CUT&Tag run with *E. coli* DNA named, continued with each sample's own size (`normalisation_mode: CPM`), its alignments reused; the analysis's `choice.spike_in` becomes `none` |
+
+- **Choice.** `ChipChoice` adds `spike_in`: `none` (left out) or
+  `e-coli` (Q976).
+- **Your reads.** `suggest_chip_reads` with `cut-run` or `cut-tag` keeps
+  reads shorter than 30 bases (that line is BWA's); a single-end sample in
+  a study with paired ones is unticked with nf-core's sentence; a study
+  with none paired is refused in the review. A sample may have no
+  control; then every sample must have none.
+- **Sheet and settings.** nf-core's five columns
+  `group,replicate,fastq_1,fastq_2,control`, each control a group of its
+  own (`<group>_<replicate>`, replicate 1), so a sample gets the control
+  named for it; nf-core names every step and file `<group>_R<replicate>`.
+  `params.yaml` has the filtered annotation, the CUT&RUN suspect list
+  (`cutrun-suspects-hg38.on_assembly.bed.gz`), `mito_name`,
+  `peakcaller: "seacr"`, `consensus_peak_mode: "all"`,
+  `normalisation_mode` (`CPM`, or `Spikein` with `spikein_fasta`),
+  `use_control: false` without IgG, `dump_scale_factors` and
+  `igenomes_ignore`, and the kept index as `bowtie2`. The limits file
+  stops nf-core saving the spike-in's Bowtie2 index.
+- **Review.** `atac.macs_gsize` is none; the reference files are the
+  filtered annotation, the suspect list and, with *E. coli* DNA named,
+  `Spike-in genome` (NCBI's RefSeq GCF_000005845.2, fetched once beside
+  the releases in `spike-in/ecoli-k12-mg1655/`). `bwa_index` is the
+  Bowtie2 index's status, kept as `bowtie2-2.4.4` with `bowtie2.json`.
+- **Progress and failures.** New setup steps `waiting_for_bowtie2_index`,
+  `building_bowtie2_index`, `keeping_bowtie2_index`, the stage
+  `waiting_for_bowtie2_index`, and the study row `counting_fragments`
+  (Sandhill's count after nf-core ends). Preseq's failures, which nf-core
+  ignores, fail no sample. New failure kind `count_failed` (Sandhill's
+  count; its action `count_again` continues the run); a sample with no
+  fragment left after filtering is `no_reads_aligned`.
+- **Hand-over.** The merged peaks become `results/peaks/regions.bed`, each
+  thick interval the middle of SEACR's strongest stretch. Sandhill counts
+  the samples' duplicate-marked alignments in them with featureCounts
+  (subread 2.1.1, `-F SAF -O --fracOverlap 0.2 -p --countReadPairs`), in
+  `results/peaks/fragment_counts/`; `library_sizes.tsv` adds
+  `spike_in_reads` with a spike-in. A halved IgG's track has `scale: 2`
+  (`AtacKeptFile`, `SignalTrackInfo`, `QuickSignalTrack`): the Signal and
+  its figures multiply its values by it (Q1188).
+- **Read quality.** Rows add `duplicates`, `under_120` (the share of
+  fragments under 120 bases), `spike_in_reads` and `spike_in_share`;
+  `mitochondrial` is the share on chrM before the suspect list removes it.
+  MultiQC is under `results/pipeline/04_reporting/multiqc/`.
 
 ### Immunofluorescence images
 

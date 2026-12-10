@@ -27,10 +27,11 @@ pub(crate) const BUILD_BYTES: u64 = 32_000_000_000;
 pub(crate) const BUILD_SECONDS: u64 = 3600;
 pub(crate) const BWA_BUILD_BYTES: u64 = 6_000_000_000;
 pub(crate) const BWA_BUILD_SECONDS: u64 = 5400;
-/// Bowtie2's human index: about 4 GB, 1 to 3 hours to build (plan section
-/// 6, estimates until a run measures them).
-pub(crate) const BOWTIE2_BUILD_BYTES: u64 = 4_000_000_000;
-pub(crate) const BOWTIE2_BUILD_SECONDS: u64 = 7200;
+/// Bowtie2's human index: measured on the lab server (2026-12-09, the CUT&Tag
+/// tutorial's first run), 4.19 GB built in 10 min 17 s on 16 cores; a
+/// quarter of an hour allows a slower server.
+pub(crate) const BOWTIE2_BUILD_BYTES: u64 = 4_200_000_000;
+pub(crate) const BOWTIE2_BUILD_SECONDS: u64 = 900;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Receipt {

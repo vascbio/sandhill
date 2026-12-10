@@ -735,7 +735,7 @@ fn star_row(
             )
         } else if bowtie2 {
             format!(
-                "{} on {device}. The next CUT&RUN or CUT&Tag run on {device} builds it again, in about 1 to 3 hours.",
+                "{} on {device}. The next CUT&RUN or CUT&Tag run on {device} builds it again, in about a quarter of an hour.",
                 decimal_size(star.bytes)
             )
         } else {
