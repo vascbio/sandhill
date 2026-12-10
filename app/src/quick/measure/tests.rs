@@ -511,6 +511,8 @@ fn change_offers_the_tests_that_fit_and_says_why_others_do_not() {
         correction: None,
         inside: None,
         xy: None,
+        survival: None,
+        counts: None,
     });
     s.outcome = Some(outcome);
     let texts = texts(s);
@@ -1240,6 +1242,8 @@ fn several_measures_results_show_a_panel_each_and_one_table() {
         correction: None,
         inside: None,
         xy: None,
+        survival: None,
+        counts: None,
     });
     s.outcome = Some(outcome);
     has(
@@ -1542,6 +1546,8 @@ fn change_offers_the_curves_that_fit_and_says_why_others_do_not() {
             compare: "ic50".into(),
             ..Default::default()
         }),
+        survival: None,
+        counts: None,
     });
     let texts = texts(s);
     for want in [
@@ -1635,4 +1641,288 @@ fn new_tables_x_and_y_card_lays_the_table_out_for_x_and_y() {
         app.press("id:measure-layout-xy").unwrap();
     });
     assert_eq!(calls(), ["xy layout"]);
+}
+
+// ---- Phase 4: time to an event, and counts ------------------------------------------
+
+/// A phase 4 drawing's table as pasted, its one question answered when
+/// `answered`, and its result as the engine gave it on the app's own
+/// request (`made_up_replies/p4-*.json`).
+fn p4_drawn(
+    text: &str,
+    file: &str,
+    answered: bool,
+    reply: Option<sandhill_proto::QuickResult>,
+) -> Drawn {
+    let (grid, mut f) = pasted(text);
+    if answered {
+        if let Some(s) = f.survival.as_mut() {
+            s.event_value = Some(Known::told("1".into()));
+        }
+        if let Some(c) = f.counts.as_mut() {
+            c.each_is = Some(Known::told(sandhill_proto::CountIs::Person));
+        }
+    }
+    if f.counts.is_some() {
+        f.values_name = Some(Known::told("Organoid lines".into()));
+    }
+    let stem = spec::stem(file);
+    let mut d = data(f.clone());
+    d.name = stem.clone();
+    d.file = file.to_string();
+    let mut s = Drawn::new(d, grid.clone());
+    if let Some(reply) = reply {
+        let spec = spec::compare_spec(file, &f, &grid, "0.1.0").expect("nothing waits");
+        s.outcome = Some(Outcome::from_reply(spec, 1, &reply).unwrap());
+    }
+    s
+}
+
+#[test]
+fn a_survival_table_reads_its_columns_and_asks_what_the_event_says() {
+    use super::made_up as m;
+    let s = p4_drawn(m::REMISSION, "tables/remission.tsv", false, None);
+    assert!(s.d.facts.survival.is_some(), "{:?}", s.d.facts);
+    let texts = texts(s);
+    for want in [
+        "Your numbers",
+        "Time to an event",
+        "42 rows, one person each: the weeks each was followed, whether they relapsed, and the treatment they had.",
+        "What does Relapsed say?",
+        "Guess",
+        "1: relapsed. 0: still in remission when last seen",
+        "A 0 is a person followed for that many weeks without it: they count until then, then drop out of the curve (a tick on it).",
+        "1: still in remission when last seen. 0: relapsed",
+        "The other way round, as some trials write it.",
+        "Sandhill guesses the first because the column is named for the event and holds only 1 and 0. Only you know which way your table writes it, and the other way round turns the answer over.",
+        "Which value of Relapsed means it happened decides the whole answer, and only you know it. Answer it under the table.",
+        "42 people, none missing a time or a group.",
+        "Weeks is the time: every value is a whole number of weeks, 1 to 35.",
+        "Treatment has two groups, 21 people each.",
+        "the people with a 0. They were still in remission when last seen, not cured: the curve counts them until then, which a test of the weeks alone cannot do.",
+        "Waiting for one answer: what Relapsed says.",
+        "Compare Survival",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn two_survival_curves_show_the_medians_and_the_hazard_ratio() {
+    use super::made_up as m;
+    let texts = texts(p4_drawn(
+        m::REMISSION,
+        "tables/remission.tsv",
+        true,
+        Some(m::remission_reply()),
+    ));
+    for want in [
+        "Compare survival",
+        "42 people, one row each, by treatment. A Kaplan–Meier curve for each treatment, the two compared by the log-rank test.",
+        "People on placebo relapsed 4.8 times as fast as those on 6-MP (hazard ratio 4.8, 95% interval 2.1 to 11; log-rank p < 0.0001): half had relapsed by 8 weeks on placebo, by 23 weeks on 6-MP.",
+        "Log-rank",
+        "the hazard ratio from Cox’s model",
+        "Still in remission by treatment",
+        "Median weeks",
+        "16 to not reached",
+        "4 to 12",
+        "Placebo against 6-MP",
+        "4.82",
+        "2.15 to 10.8",
+        "p (log-rank)",
+        "No warnings",
+        "30 relapses, 9 on 6-MP and 21 on placebo: enough for the test and the hazard ratio (a warning under 10 in all).",
+        "12 people on 6-MP were still in remission when last seen (the ticks): each counts until then.",
+        "The curves do not cross, so one hazard ratio describes them.",
+        "2 groups, 42 people, 30 relapses.",
+    ] {
+        has(&texts, want);
+    }
+    assert!(
+        texts.iter().any(|t| t.starts_with("the tail of 6-MP’s curve. Few people are still followed there")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn survival_change_offers_the_hazard_ratio_and_the_tests_that_fit() {
+    use super::made_up as m;
+    let mut s = p4_drawn(
+        m::REMISSION,
+        "tables/remission.tsv",
+        true,
+        Some(m::remission_reply()),
+    );
+    let spec = s.outcome.as_ref().unwrap().spec.clone();
+    s.panel = Panel::Choose(ChooseDraft {
+        compare: spec.compare,
+        compare_as: spec.compare_as,
+        test: spec.test,
+        pairs: Vec::new(),
+        correction: None,
+        inside: None,
+        xy: None,
+        survival: Some(super::SurvivalDraft::default()),
+        counts: None,
+    });
+    let texts = texts(s);
+    for want in [
+        "Compare survival: the test",
+        "From Cox’s model",
+        "Mantel–Haenszel",
+        "All at once, then each pair (Holm’s)",
+        "Two groups here: one test.",
+        "Suggested",
+        "• Two groups, each person in one: the log-rank test compares the whole curves, weighing every week alike.",
+        "• The curves do not cross, which is what the log-rank test and one hazard ratio assume.",
+        "• 12 people still in remission when last seen count until then; nobody is dropped.",
+        "Gehan–Breslow–Wilcoxon",
+        "Log-rank, stratified",
+        "Log-rank for trend",
+        "For three groups or more in an order (doses, stages); here two groups.",
+        "A t-test or Mann–Whitney on the weeks",
+        "It drops or miscounts the 12 people still in remission when last seen.",
+        "Fisher’s exact test on who relapsed",
+        "Use This Test",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn a_counts_table_asks_what_each_count_is() {
+    use super::made_up as m;
+    let s = p4_drawn(m::CETUXIMAB, "tables/cetuximab.tsv", false, None);
+    assert!(s.d.facts.counts.is_some(), "{:?}", s.d.facts);
+    let texts = texts(s);
+    for want in [
+        "Counts",
+        "4 counts in 2 rows and 2 columns: how many organoid lines responded or not, by KRAS. A table of one row a person, with a word in each column, is counted for you.",
+        "What is each count?",
+        "A separate person or sample, each counted once",
+        "Cells, fields or wells from a few samples",
+        "What each count is decides whether the counts can be tested as they are, and only you know it. Answer it under the table.",
+        "4 whole numbers, 30 in all.",
+        "Two rows and two columns: Fisher’s exact test, which needs no large counts.",
+        "the totals of each row (16 and 14). Shares from a handful move a lot: 2 of 14 is 14%, and one more responded would make it 21%.",
+        "Waiting for one answer: what each count is.",
+        "Test the Counts",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn a_two_by_two_leads_with_the_shares_and_their_difference() {
+    use super::made_up as m;
+    let texts = texts(p4_drawn(
+        m::CETUXIMAB,
+        "tables/cetuximab.tsv",
+        true,
+        Some(m::cetuximab_reply()),
+    ));
+    for want in [
+        "Test the counts",
+        "30 organoid lines, each counted once, by KRAS and by whether they responded. The two shares are compared by Fisher’s exact test.",
+        "2 of 14 KRAS mutant organoid lines responded (14%) against 11 of 16 wild-type (69%): 54 percentage points fewer (95% interval 19 to 74; Fisher’s exact test, p = 0.004).",
+        "Fisher’s exact test",
+        "two-sided",
+        "Responded by KRAS",
+        "Share responded",
+        "69%",
+        "44% to 86%",
+        "14%",
+        "4% to 40%",
+        "Mutant against wild-type",
+        "Difference in shares",
+        "−54 points",
+        "−74 to −19",
+        "Risk ratio",
+        "0.21 times",
+        "0.055 to 0.78",
+        "Odds ratio",
+        "0.084",
+        "0.0067 to 0.58",
+        "2 by 2, 30 organoid lines: Fisher’s exact test.",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn a_larger_table_says_its_small_box_and_each_pair() {
+    use super::made_up as m;
+    let texts = texts(p4_drawn(
+        m::STAGES,
+        "tables/stages.tsv",
+        true,
+        Some(m::stages_reply()),
+    ));
+    for want in [
+        "The share that responded falls with the stage, from 78% at stage II to 10% at stage IV (Fisher’s exact test across the 3, p = 0.01). Of the pairs, only stage II against stage IV differs (p = 0.02 after Holm’s).",
+        "in place of chi-square: a box expects fewer than 5",
+        "Responded by stage",
+        "Stage IV against Stage II",
+        "10% against 78%",
+        "p, 3 pairs (Holm’s)",
+        "1 warning",
+        "3 by 2, 30 organoid lines. 1 warning: a box expects fewer than 5.",
+    ] {
+        has(&texts, want);
+    }
+    assert!(
+        texts.iter().any(|t| t.starts_with("Stage II, responded: 3.9 expected if stage made no difference")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn counts_of_cells_offer_a_table_of_each_samples_share() {
+    let text = "\tKi67+ cells\tKi67− cells\nCtrl 1\t120\t380\nCtrl 2\t90\t410\nsiKD 1\t40\t460\nsiKD 2\t55\t445\n";
+    let (grid, mut f) = pasted(text);
+    assert!(
+        f.counts.is_none(),
+        "samples' names are not counts by themselves"
+    );
+    f.counts = Some(super::counts::picked());
+    spec::follow(&mut f, &Grid::new(3, 5), &grid);
+    f.counts.as_mut().unwrap().each_is = Some(Known::told(sandhill_proto::CountIs::Cells));
+    let texts = texts(Drawn::new(data(f), grid));
+    for want in [
+        "Tested as samples, not as counts",
+        "Make a Table of Shares",
+        "Counts of cells from a few samples are tested as the samples’ shares, in a table of their own.",
+    ] {
+        has(&texts, want);
+    }
+}
+
+#[test]
+fn the_apps_own_requests_are_those_the_replies_were_made_from() {
+    use super::made_up as m;
+    let (grid, mut f) = pasted(m::REMISSION);
+    f.survival.as_mut().unwrap().event_value = Some(Known::told("1".into()));
+    let sv = spec::compare_spec("tables/remission.tsv", &f, &grid, "0.1.0")
+        .unwrap()
+        .survival
+        .unwrap();
+    assert_eq!(
+        (
+            sv.time_column,
+            sv.event_column,
+            sv.group_column,
+            sv.names_column
+        ),
+        (1, 2, Some(3), Some(0))
+    );
+    assert_eq!(sv.groups, vec!["6-MP".to_string(), "Placebo".into()]);
+    assert_eq!(sv.without_word.as_deref(), Some("were still in remission"));
+    let (grid, mut f) = pasted(m::STAGES);
+    f.counts.as_mut().unwrap().each_is = Some(Known::told(sandhill_proto::CountIs::Person));
+    let ct = spec::compare_spec("tables/stages.tsv", &f, &grid, "0.1.0")
+        .unwrap()
+        .counts
+        .unwrap();
+    assert!(ct.ordered && ct.columns_name.is_none(), "{ct:?}");
+    assert_eq!(ct.rows_plural.as_deref(), Some("stages"));
 }

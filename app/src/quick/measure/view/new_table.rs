@@ -34,12 +34,12 @@ const LAYOUTS: [(&str, &str, bool); 5] = [
     (
         "Time to an event",
         "One row for each person: the time, whether the event happened, and the group.",
-        false,
+        true,
     ),
     (
         "Counts",
         "How many fell in each box, such as responders and non-responders by treatment.",
-        false,
+        true,
     ),
 ];
 
@@ -81,6 +81,14 @@ fn layout_card(name: &str, detail: &str, offered: bool, picked: &str, a: &Action
     } else if offered && name == "X and Y" {
         let pick = a.xy_layout.clone();
         card.on_press(move || pick()).test_id("measure-layout-xy")
+    } else if offered && name == "Time to an event" {
+        let pick = a.survival_layout.clone();
+        card.on_press(move || pick())
+            .test_id("measure-layout-survival")
+    } else if offered && name == "Counts" {
+        let pick = a.counts_layout.clone();
+        card.on_press(move || pick())
+            .test_id("measure-layout-counts")
     } else if offered {
         let pick = a.two_way_layout.clone();
         card.on_press(move || pick())
@@ -106,7 +114,11 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .max_w(px(800.0));
     // The layout picked so far: X and Y, or Two things varied, once
     // pressed; else Groups side by side.
-    let picked = if d.facts.xy.is_some() {
+    let picked = if d.facts.survival.is_some() {
+        "Time to an event"
+    } else if d.facts.counts.is_some() {
+        "Counts"
+    } else if d.facts.xy.is_some() {
         "X and Y"
     } else if d.facts.two_way.is_some() {
         "Two things varied"
@@ -138,7 +150,7 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         .gap(px(look::GAP_8))
         .child(note(
             "Which layout?",
-            "Ask what differs between your samples. One thing (the treatment): Groups side by side. Two things (the treatment and the cell line): Two things varied. A number that goes up step by step (a dose, hours): X and Y.",
+            "Ask what differs between your samples. One thing (the treatment): Groups side by side. Two things (the treatment and the cell line): Two things varied. A number that goes up step by step (a dose, hours): X and Y. How long each person went until an event: Time to an event. How many fell in each box: Counts.",
         ))
         .child(note(
             "What one row is matters most",

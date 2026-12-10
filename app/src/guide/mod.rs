@@ -487,10 +487,14 @@ fn header(wb: &Workbench) -> View {
 /// measures read from a file as well (`p1b-measures-table`).
 fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
     let table = crate::quick::view::shown_table(q)?;
-    let m = table
-        .measure
-        .as_ref()
-        .filter(|m| m.typed || m.several.is_some() || m.two_way.is_some() || m.xy.is_some())?;
+    let m = table.measure.as_ref().filter(|m| {
+        m.typed
+            || m.several.is_some()
+            || m.two_way.is_some()
+            || m.xy.is_some()
+            || m.survival.is_some()
+            || m.counts.is_some()
+    })?;
     let device = if host == sandhill_link::LOCAL {
         "This Mac".to_string()
     } else {
@@ -510,6 +514,34 @@ fn measure_header(q: &crate::quick::Quick, host: &str) -> Option<String> {
         .as_ref()
         .and_then(sandhill_proto::Known::usable)
         .is_some_and(|k| *k == sandhill_proto::OneRowIs::Experiment);
+    // Time to an event and counts (phase 4): "42 people, 2 groups, 30
+    // relapses"; "2 by 2, 30 organoid lines".
+    if m.survival.is_some() || m.counts.is_some() {
+        let said = q
+            .measure
+            .as_ref()
+            .filter(|(name, _)| *name == table.name)
+            .map(|(_, ui)| {
+                ui.grid.with_untracked(|g| {
+                    if m.survival.is_some() {
+                        crate::quick::measure::survival::header(g, m)
+                    } else {
+                        crate::quick::measure::counts::header(g, m)
+                    }
+                })
+            })
+            .unwrap_or_default();
+        let kind = if m.survival.is_some() {
+            "time to an event"
+        } else {
+            "counts"
+        };
+        return Some(if said.is_empty() {
+            format!("Explore a Table · {kind} · on {device}")
+        } else {
+            format!("Explore a Table · {kind} · {said} · on {device}")
+        });
+    }
     // X and Y: "8 doses, 2 cell lines, 3 experiments", "24 people",
     // "8 standards, 8 samples", "7 times, 3 experiments".
     if let Some(x) = &m.xy {

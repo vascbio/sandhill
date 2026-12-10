@@ -47,6 +47,17 @@ pub fn figure_name(file: &str, facts: &MeasureFacts) -> String {
     if facts.xy.is_some() {
         return super::xy::figure_label(facts);
     }
+    // Time to an event and counts (phase 4): the request names them.
+    if facts.survival.is_some() {
+        return super::survival::figure_label(facts, None);
+    }
+    if let Some(c) = facts.counts.as_ref() {
+        return if c.rows_name.is_empty() {
+            "Counts".to_string()
+        } else {
+            format!("Counts by {}", c.rows_name)
+        };
+    }
     // Two things varied: "Viable cells by cell line and treatment".
     if let Some(t) = &facts.two_way {
         let values = facts
@@ -225,10 +236,32 @@ pub enum Waiting {
     NotPositive(String, String, f64),
     /// A group has fewer than two values to test.
     Few(String),
+    /// Time to an event: which value of the event column (named) means it
+    /// happened has not been said (Q1194).
+    EventValue(String),
+    /// Time to an event: the event column (named) holds more than two
+    /// values.
+    EventValues(String),
+    /// Time to an event: a row (named) lacks its event or its group
+    /// (the column named).
+    Missing(String, String),
+    /// Counts: what each count is has not been said (Q1197).
+    EachCount,
+    /// Counts: cells, fields or wells from a few samples, not tested as
+    /// counts.
+    Cells,
+    /// Counts: a box (row, column, text) that is not a whole number.
+    NotCount(String, String, String),
 }
 
 /// Why Compare Groups can't run yet, if it can't.
 pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
+    if facts.survival.is_some() {
+        return super::survival::waiting(facts, grid);
+    }
+    if facts.counts.is_some() {
+        return super::counts::waiting(facts, grid);
+    }
     if facts.xy.is_some() {
         return super::xy::waiting(facts, grid);
     }
@@ -300,6 +333,12 @@ pub fn waiting(facts: &MeasureFacts, grid: &Grid) -> Option<Waiting> {
 /// Cells holding text that are not left out: each must become a number
 /// or be left out with a reason before a test (Q1101).
 pub fn open_marks(facts: &MeasureFacts, grid: &Grid) -> usize {
+    if facts.survival.is_some() {
+        return super::survival::open_marks(grid, facts);
+    }
+    if facts.counts.is_some() {
+        return 0;
+    }
     if facts.xy.is_some() {
         return super::xy::open_marks(grid, facts);
     }
@@ -323,7 +362,9 @@ pub fn open_marks(facts: &MeasureFacts, grid: &Grid) -> usize {
 pub fn group_names(facts: &MeasureFacts, grid: &Grid) -> Vec<String> {
     match &facts.several {
         Some(s) => super::several::groups(grid, s),
-        None if facts.xy.is_some() => facts.groups.value.clone(),
+        None if facts.xy.is_some() || facts.survival.is_some() || facts.counts.is_some() => {
+            facts.groups.value.clone()
+        }
         None if facts.two_way.is_some() => super::two_way::groups(grid),
         None => Used::of(facts, grid).names(),
     }
@@ -348,6 +389,12 @@ pub fn compare_spec(
     grid: &Grid,
     sandhill: &str,
 ) -> Option<CompareSpec> {
+    if facts.survival.is_some() {
+        return super::survival::compare_spec(file, facts, grid, sandhill);
+    }
+    if facts.counts.is_some() {
+        return super::counts::compare_spec(file, facts, grid, sandhill);
+    }
     if facts.xy.is_some() {
         return super::xy::compare_spec(file, facts, grid, sandhill);
     }
@@ -424,6 +471,36 @@ pub fn compare_spec(
 /// what one row is is guessed again while it is only a guess; the control
 /// is guessed while the card only found it. True when the facts changed.
 pub fn follow(facts: &mut MeasureFacts, before: &Grid, grid: &Grid) -> bool {
+    // Time to an event (phase 4): picked, or a time and an event found in
+    // the table, before X and Y (whose first column of numbers it shares).
+    let picked = facts.survival.as_ref().is_some_and(|s| s.picked);
+    if super::survival::shape(grid, picked).is_some()
+        && facts.two_way.is_none()
+        && facts.counts.as_ref().is_none_or(|c| !c.picked)
+        && facts.xy.as_ref().is_none_or(|x| !x.picked)
+    {
+        return super::survival::follow(facts, grid);
+    }
+    if facts.survival.as_ref().is_some_and(|s| !s.picked) {
+        facts.survival = None;
+    }
+    // Counts (phase 4): picked, or rows named in words over whole numbers.
+    let picked = facts.counts.as_ref().is_some_and(|c| c.picked);
+    if super::counts::shape(grid, picked).is_some()
+        && facts.two_way.is_none()
+        && facts.xy.as_ref().is_none_or(|x| !x.picked)
+        && facts.survival.is_none()
+    {
+        return super::counts::follow(facts, grid);
+    }
+    if facts.counts.as_ref().is_some_and(|c| !c.picked) {
+        facts.counts = None;
+    }
+    // A layout picked that the table does not fit yet (an empty grid):
+    // it stays picked, and nothing else is read.
+    if facts.survival.is_some() || facts.counts.is_some() {
+        return false;
+    }
     // X and Y (phase 3): picked, or X found in the rows' names (going one
     // way) or a standard curve's samples without an X.
     let picked = facts.xy.as_ref().is_some_and(|x| x.picked);

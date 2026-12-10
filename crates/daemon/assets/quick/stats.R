@@ -2265,7 +2265,10 @@ sandhill_survival <- local({
     ncol <- col(sv$names_column)
     names_all <- if (is.null(ncol)) paste("Row", seq_len(nrow(t))) else trimws(t[[ncol]])
     if (identical(sv$layout, "prism")) {
-      gcols <- setdiff(seq_along(t), c(tcol, ncol))
+      # The groups' columns: those named in the request, else every other.
+      named <- unlist(sv[["groups"]])
+      gcols <- if (length(named)) match(named, names(t)) else setdiff(seq_along(t), c(tcol, ncol))
+      if (anyNA(gcols)) stop(sprintf("The table has no column %s.", paste(named[is.na(gcols)], collapse = ", ")))
       long <- do.call(rbind, lapply(gcols, function(j) {
         cells <- trimws(t[[j]])
         keep <- nzchar(cells)
@@ -2914,7 +2917,8 @@ sandhill_counts <- local({
                        smallest_expected = min(expected), control = control, n = n)
     out$methods <- paste0(
       sprintf("%s were counted by %s and by %s. ", paste0(toupper(substr(word_n, 1L, 1L)), substr(word_n, 2L, nchar(word_n))),
-              lower_first(ct$rows_name %||% "row"), lower_first(ct$columns_name %||% "column")),
+              lower_first(ct$rows_name %||% "row"),
+              if (cc == 2L) sprintf("whether they %s", outcome) else lower_first(ct$columns_name %||% "column")),
       if (r == 2L && cc == 2L) paste0("The two shares were compared by Fisher's exact test (two-sided); the shares are given with Wilson's 95% intervals, ",
         "their difference with Newcombe's hybrid score interval, the risk ratio with a 95% interval on the log scale, and the odds ratio as Fisher's conditional estimate with its exact interval.")
       else paste0(sprintf("The %s were compared across the table by %s", lower_first(ct$rows_plural %||% "rows"),

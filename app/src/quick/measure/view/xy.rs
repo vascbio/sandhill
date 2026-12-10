@@ -77,51 +77,7 @@ fn sig2(v: f64) -> String {
 
 /// The layout cards, X and Y picked.
 fn layout_cards(a: &Actions) -> View {
-    let p = gp();
-    let mut cards = view()
-        .flex_row()
-        .flex_wrap()
-        .items_stretch()
-        .gap(px(look::GAP_8))
-        .max_w(px(1000.0));
-    for (name, detail, on) in [
-        (
-            "Groups side by side",
-            "One column for each group, one row for each sample or experiment.",
-            false,
-        ),
-        (
-            "Two things varied",
-            "Rows are one thing, columns the other, with repeats side by side.",
-            false,
-        ),
-        (
-            "X and Y",
-            "A dose, a time or another measure in the first column, then each series with its repeats side by side.",
-            true,
-        ),
-        ("Time to an event", "Comes later.", false),
-        ("Counts", "Comes later.", false),
-    ] {
-        let card = view()
-            .flex_1()
-            .min_w(px(120.0))
-            .gap(px(look::GAP_4))
-            .p(px(look::GAP_8))
-            .rounded(px(look::RADIUS))
-            .border(px(if on { 1.0 } else { look::HAIRLINE }))
-            .border_color(if on { p.accent } else { p.line })
-            .child(bold(name.to_string()))
-            .child(line(detail.to_string(), p.muted));
-        let card = if on {
-            let pick = a.xy_layout.clone();
-            card.on_press(move || pick()).test_id("measure-layout-xy")
-        } else {
-            card
-        };
-        cards = cards.child(card);
-    }
-    cards
+    super::layout_cards(a, "X and Y")
 }
 
 /// Your numbers' first line: "48 numbers: 8 doses in the first column,
@@ -597,7 +553,7 @@ fn param_name(p: &str, model: Option<CurveModel>) -> &'static str {
 }
 
 /// A table: a head row, then rows; widths per column (0: the rest).
-fn table(head: Vec<String>, rows: Vec<Vec<String>>, widths: &[f32], id: &str) -> View {
+pub(super) fn table(head: Vec<String>, rows: Vec<Vec<String>>, widths: &[f32], id: &str) -> View {
     let p = gp();
     let row_of = |cells: Vec<String>, is_head: bool| {
         let mut r = view()

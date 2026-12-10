@@ -86,6 +86,19 @@ impl Workbench {
     /// rows, told it is a table of measurements by group, shown with the
     /// first cell waiting for typing.
     pub fn quick_new_table(&self) {
+        self.quick_new_table_from(
+            Grid::new(NEW_GROUPS, NEW_ROWS),
+            // No group holds a value yet: What we know says Groups are
+            // still needed (`new-table`) until one does.
+            MeasureFacts::new(Vec::new(), true, true),
+            "table",
+        );
+    }
+
+    /// A new typed table holding `grid`, its file `tables/<base>.tsv` (or
+    /// `-2`, `-3`… after it when taken; New Table…'s own are `table-1`,
+    /// `table-2`…), shown at once.
+    pub fn quick_new_table_from(&self, grid: Grid, facts: MeasureFacts, base: &str) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -106,13 +119,22 @@ impl Workbench {
         }) else {
             return;
         };
-        let mut n = 1;
-        while files.contains(&format!("{TABLES}/table-{n}.tsv")) {
-            n += 1;
-        }
-        let file = format!("{TABLES}/table-{n}.tsv");
+        let file = if base == "table" {
+            let mut n = 1;
+            while files.contains(&format!("{TABLES}/table-{n}.tsv")) {
+                n += 1;
+            }
+            format!("{TABLES}/table-{n}.tsv")
+        } else {
+            let mut file = format!("{TABLES}/{base}.tsv");
+            let mut n = 2;
+            while files.contains(&file) {
+                file = format!("{TABLES}/{base}-{n}.tsv");
+                n += 1;
+            }
+            file
+        };
         let name = crate::quick::variable_name(&file, None, &names);
-        let grid = Grid::new(NEW_GROUPS, NEW_ROWS);
         let written = daemon.call::<Value>(Call::WriteFile {
             path: format!("{project}/{file}"),
             text: grid.tsv(),
@@ -131,9 +153,6 @@ impl Workbench {
             }
             let ui = wb.in_window(|| MeasureUi::new(grid.clone()));
             ui.wants_focus.set(true);
-            // No group holds a value yet: What we know says Groups are still
-            // needed (`new-table`) until one does.
-            let facts = MeasureFacts::new(Vec::new(), true, true);
             let table = typed_table(name.clone(), file, facts);
             wb.update_quick(|q| {
                 q.card.tables.push(table);
@@ -280,6 +299,17 @@ impl Workbench {
             },
             two_way_layout: w(Workbench::measure_two_way_layout),
             xy_layout: w(Workbench::measure_xy_layout),
+            survival_layout: w(Workbench::measure_survival_layout),
+            counts_layout: w(Workbench::measure_counts_layout),
+            event_value: {
+                let wb = self.clone();
+                Rc::new(move |value| wb.measure_event_value(value))
+            },
+            each_count: {
+                let wb = self.clone();
+                Rc::new(move |answer| wb.measure_each_count(answer))
+            },
+            make_shares: w(Workbench::measure_make_shares),
             xy_repeat: {
                 let wb = self.clone();
                 Rc::new(move |answer| wb.measure_xy_repeat(answer))
@@ -698,6 +728,109 @@ impl Workbench {
         self.measure_changed();
     }
 
+    /// Time to an event picked (New Table… or the layout cards): an empty
+    /// table gets the weeks, the event and the treatment to type into; a
+    /// table with numbers is read as time to an event.
+    pub fn measure_survival_layout(&self) {
+        let Some((_, ui)) = self.measure_ui() else {
+            return;
+        };
+        if ui.grid.with_untracked(Grid::no_values) {
+            ui.grid.update(|g| {
+                let mut start = Grid::new(3, 6);
+                start.names_head = String::new();
+                start.groups = ["Weeks", "Event", "Group"].map(String::from).to_vec();
+                start.active = super::grid::Pos::new(1, 1);
+                *g = start;
+            });
+        }
+        self.measure_edit(|m| {
+            m.two_way = None;
+            m.several = None;
+            m.xy = None;
+            m.counts = None;
+            m.survival = Some(super::survival::picked());
+        });
+        self.measure_changed();
+    }
+
+    /// Counts picked (New Table… or the layout cards): an empty table gets
+    /// two rows and two columns to type the counts into.
+    pub fn measure_counts_layout(&self) {
+        let Some((_, ui)) = self.measure_ui() else {
+            return;
+        };
+        if ui.grid.with_untracked(Grid::no_values) {
+            ui.grid.update(|g| {
+                let mut start = Grid::new(2, 2);
+                start.names_head = String::new();
+                start.groups = ["Yes", "No"].map(String::from).to_vec();
+                start.names = ["Group A", "Group B"].map(String::from).to_vec();
+                start.active = super::grid::Pos::new(1, 1);
+                *g = start;
+            });
+        }
+        self.measure_edit(|m| {
+            m.two_way = None;
+            m.several = None;
+            m.xy = None;
+            m.survival = None;
+            m.counts = Some(super::counts::picked());
+        });
+        self.measure_changed();
+    }
+
+    /// Time to an event: which value of the event column means it
+    /// happened, said (or the guess confirmed; Q1194).
+    pub fn measure_event_value(&self, value: String) {
+        self.measure_edit(|m| {
+            if let Some(s) = m.survival.as_mut() {
+                s.event_value = Some(Known::told(value));
+            }
+        });
+        self.measure_settled(false);
+    }
+
+    /// Counts: what each count is, said (or the guess confirmed; Q1197).
+    pub fn measure_each_count(&self, answer: sandhill_proto::CountIs) {
+        self.measure_edit(|m| {
+            if let Some(c) = m.counts.as_mut() {
+                c.each_is = Some(Known::told(answer));
+            }
+        });
+        self.measure_settled(false);
+    }
+
+    /// Counts of cells from a few samples (Q1197): a new table of each
+    /// sample's share, for Groups side by side, opened beside this one.
+    pub fn measure_make_shares(&self) {
+        let Some((name, ui)) = self.measure_ui() else {
+            return;
+        };
+        let Some(facts) = self
+            .with_quick_untracked(|q| {
+                q.card
+                    .tables
+                    .iter()
+                    .find(|t| t.name == name)
+                    .and_then(|t| t.measure.clone())
+            })
+            .flatten()
+        else {
+            return;
+        };
+        let Some((grid, first)) = ui.grid.with_untracked(|g| super::counts::shares(g, &facts))
+        else {
+            return;
+        };
+        let mut made = MeasureFacts::new(Vec::new(), true, true);
+        spec::follow(&mut made, &Grid::new(0, 0), &grid);
+        made.one_row_is = Some(Known::told(OneRowIs::Sample));
+        made.values_name = Some(Known::told(format!("{first} (% of the row)")));
+        made.unit = Some("%".into());
+        self.quick_new_table_from(grid, made, &format!("{name}-shares"));
+    }
+
     /// Groups side by side again, after X and Y was picked (the card's
     /// Table fact).
     pub fn measure_groups_layout(&self) {
@@ -710,15 +843,22 @@ impl Workbench {
                         .iter()
                         .find(|t| t.name == name)
                         .and_then(|t| t.measure.as_ref())
-                        .and_then(|m| m.xy.as_ref())
-                        .is_some_and(|x| x.picked)
+                        .is_some_and(|m| {
+                            m.xy.as_ref().is_some_and(|x| x.picked)
+                                || m.survival.as_ref().is_some_and(|s| s.picked)
+                                || m.counts.as_ref().is_some_and(|c| c.picked)
+                        })
                 })
             })
             .unwrap_or(false);
         if !picked {
             return;
         }
-        self.measure_edit(|m| m.xy = None);
+        self.measure_edit(|m| {
+            m.xy = None;
+            m.survival = None;
+            m.counts = None;
+        });
         self.measure_changed();
     }
 
@@ -1135,6 +1275,18 @@ impl Workbench {
             if let (Some(inside), Some(t)) = (draft.inside, m.two_way.as_mut()) {
                 t.inside = inside;
             }
+            // Time to an event and counts (phase 4): the test and its
+            // choices (Q1196, Q1199).
+            if let (Some(d), Some(sv)) = (draft.survival.as_ref(), m.survival.as_mut()) {
+                sv.test = d.test;
+                sv.hazard = d.hazard;
+                sv.three = d.all.then(|| "all".to_string());
+            }
+            if let (Some(d), Some(c)) = (draft.counts.as_ref(), m.counts.as_mut()) {
+                c.test = d.test;
+                c.three = d.all.then(|| "all".to_string());
+                c.ordered = d.ordered;
+            }
             // X and Y (phase 3): the curve and its choices (Q1174–Q1177).
             if let (Some(d), Some(x)) = (draft.xy.as_ref(), m.xy.as_mut()) {
                 if let Some(curve) = d.curve {
@@ -1175,6 +1327,27 @@ impl Workbench {
             self.measure_edit(|m| {
                 m.left_out
                     .retain(|l| !(l.row == left.row && l.measure == left.measure));
+                m.left_out.push(left);
+            });
+            self.measure_schedule();
+            return;
+        }
+        // Time to an event: the whole row, by the engine's name for it.
+        let survival = self
+            .with_quick_untracked(|q| {
+                crate::quick::view::shown_table(q).and_then(|t| t.measure.clone())
+            })
+            .flatten()
+            .filter(|m| m.survival.is_some());
+        if let Some(m) = survival {
+            let Some(left) = ui
+                .grid
+                .with_untracked(|g| super::survival::leave_out_at(g, &m, pos, reason))
+            else {
+                return;
+            };
+            self.measure_edit(|m| {
+                m.left_out.retain(|l| l.row != left.row);
                 m.left_out.push(left);
             });
             self.measure_schedule();

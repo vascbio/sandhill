@@ -261,3 +261,33 @@ pub fn il6_elisa_reply() -> QuickResult {
 pub fn myc_actd_reply() -> QuickResult {
     engine_reply(include_str!("made_up_replies/p3-myc-actd.json"))
 }
+
+// ---- Phase 4 (Q1194–Q1200) -----------------------------------------------------
+
+/// The approved drawing's time to an event (`p4-survival-table`):
+/// Freireich's 6-MP trial, 42 people with leukaemia in remission (real,
+/// public: MASS's gehan), one row a person, the two arms in turn.
+pub const REMISSION: &str = "\tWeeks\tRelapsed\tTreatment\nPatient 1\t6\t1\t6-MP\nPatient 2\t1\t1\tPlacebo\nPatient 3\t6\t1\t6-MP\nPatient 4\t1\t1\tPlacebo\nPatient 5\t6\t1\t6-MP\nPatient 6\t2\t1\tPlacebo\nPatient 7\t6\t0\t6-MP\nPatient 8\t2\t1\tPlacebo\nPatient 9\t7\t1\t6-MP\nPatient 10\t3\t1\tPlacebo\nPatient 11\t9\t0\t6-MP\nPatient 12\t4\t1\tPlacebo\nPatient 13\t10\t1\t6-MP\nPatient 14\t4\t1\tPlacebo\nPatient 15\t10\t0\t6-MP\nPatient 16\t5\t1\tPlacebo\nPatient 17\t11\t0\t6-MP\nPatient 18\t5\t1\tPlacebo\nPatient 19\t13\t1\t6-MP\nPatient 20\t8\t1\tPlacebo\nPatient 21\t16\t1\t6-MP\nPatient 22\t8\t1\tPlacebo\nPatient 23\t17\t0\t6-MP\nPatient 24\t8\t1\tPlacebo\nPatient 25\t19\t0\t6-MP\nPatient 26\t8\t1\tPlacebo\nPatient 27\t20\t0\t6-MP\nPatient 28\t11\t1\tPlacebo\nPatient 29\t22\t1\t6-MP\nPatient 30\t11\t1\tPlacebo\nPatient 31\t23\t1\t6-MP\nPatient 32\t12\t1\tPlacebo\nPatient 33\t25\t0\t6-MP\nPatient 34\t12\t1\tPlacebo\nPatient 35\t32\t0\t6-MP\nPatient 36\t15\t1\tPlacebo\nPatient 37\t32\t0\t6-MP\nPatient 38\t17\t1\tPlacebo\nPatient 39\t34\t0\t6-MP\nPatient 40\t22\t1\tPlacebo\nPatient 41\t35\t0\t6-MP\nPatient 42\t23\t1\tPlacebo\n";
+
+/// The approved drawing's counts (`p4-counts-table`): 30 organoid lines,
+/// each from its own patient, by KRAS and response to cetuximab (made up).
+pub const CETUXIMAB: &str =
+    "\tResponded\tDid not respond\nKRAS wild-type\t11\t5\nKRAS mutant\t2\t12\n";
+
+/// The approved drawing's larger table (`p4-counts-larger`): the same 30
+/// lines by tumour stage (made up).
+pub const STAGES: &str =
+    "\tResponded\tDid not respond\nStage II\t7\t2\nStage III\t5\t6\nStage IV\t1\t9\n";
+
+/// Their results, as the engine gave them on the app's own requests.
+pub fn remission_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p4-remission.json"))
+}
+
+pub fn cetuximab_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p4-cetuximab.json"))
+}
+
+pub fn stages_reply() -> QuickResult {
+    engine_reply(include_str!("made_up_replies/p4-stages.json"))
+}

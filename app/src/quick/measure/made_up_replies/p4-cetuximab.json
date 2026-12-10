@@ -1,0 +1,125 @@
+{
+  "sentence": "2 of 14 KRAS mutant organoid lines responded (14%) against 11 of 16 wild-type (69%): 54 percentage points fewer (95% interval 19 to 74; Fisher’s exact test, p = 0.004).",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "comparisons": [],
+    "groups": [],
+    "spread": null,
+    "left_out_blocks": [],
+    "left_out": [],
+    "overall": "",
+    "test": "Fisher’s exact test",
+    "checks": [
+      {
+        "kind": "each",
+        "level": "ok",
+        "text": "30 organoid lines, each counted once (you said)."
+      },
+      {
+        "kind": "test",
+        "level": "ok",
+        "text": "Two rows and two columns: Fisher’s exact test needs no large counts, so small ones are fine."
+      },
+      {
+        "kind": "wilson",
+        "level": "ok",
+        "text": "The shares are said with Wilson’s intervals, which stay between 0 and 100% for small counts."
+      },
+      {
+        "kind": "odds",
+        "level": "ok",
+        "text": "The odds ratio’s interval is wide (0.0067 to 0.58) because the counts are small: the difference in shares says the same more plainly."
+      }
+    ],
+    "counts": {
+      "rows": [
+        {
+          "row": "KRAS wild-type",
+          "column": "Responded",
+          "count": 11,
+          "total": 16,
+          "share": 0.6875,
+          "low": 0.44404355835,
+          "high": 0.85835356145,
+          "expected": 6.9333333333
+        },
+        {
+          "row": "KRAS wild-type",
+          "column": "Did not respond",
+          "count": 5,
+          "total": 16,
+          "share": 0.3125,
+          "low": 0.14164643855,
+          "high": 0.55595644165,
+          "expected": 9.0666666667
+        },
+        {
+          "row": "KRAS mutant",
+          "column": "Responded",
+          "count": 2,
+          "total": 14,
+          "share": 0.14285714286,
+          "low": 0.040093921271,
+          "high": 0.39941379497,
+          "expected": 6.0666666667
+        },
+        {
+          "row": "KRAS mutant",
+          "column": "Did not respond",
+          "count": 12,
+          "total": 14,
+          "share": 0.85714285714,
+          "low": 0.60058620503,
+          "high": 0.95990607873,
+          "expected": 7.9333333333
+        }
+      ],
+      "measures": [
+        {
+          "measure": "difference",
+          "of": "KRAS mutant",
+          "against": "KRAS wild-type",
+          "estimate": -0.54464285714,
+          "low": -0.74401993499,
+          "high": -0.19095888136,
+          "p": 0.0039134818556
+        },
+        {
+          "measure": "risk_ratio",
+          "of": "KRAS mutant",
+          "against": "KRAS wild-type",
+          "estimate": 0.20779220779,
+          "low": 0.055234975902,
+          "high": 0.78170762119,
+          "p": 0.0039134818556
+        },
+        {
+          "measure": "odds_ratio",
+          "of": "KRAS mutant",
+          "against": "KRAS wild-type",
+          "estimate": 0.084145522135,
+          "low": 0.0066986112832,
+          "high": 0.58454390796,
+          "p": 0.0039134818556
+        }
+      ],
+      "pairs": [],
+      "test": "fisher",
+      "statistic": null,
+      "df": null,
+      "p": 0.0039134818556,
+      "chisq": 9.0198771816,
+      "chisq_df": 1,
+      "chisq_p": 0.0026705933704,
+      "fisher_p": 0.0039134818556,
+      "simulated": false,
+      "trend": null,
+      "trend_p": null,
+      "smallest_expected": 6.0666666667,
+      "control": "KRAS wild-type",
+      "n": 30
+    },
+    "methods": "30 organoid lines were counted by KRAS and by whether they responded. The two shares were compared by Fisher's exact test (two-sided); the shares are given with Wilson's 95% intervals, their difference with Newcombe's hybrid score interval, the risk ratio with a 95% interval on the log scale, and the odds ratio as Fisher's conditional estimate with its exact interval. Analysed with R's stats package (fisher.test, chisq.test, prop.trend.test). R 4.6.2."
+  }
+}

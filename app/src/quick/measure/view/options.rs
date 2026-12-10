@@ -262,8 +262,10 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
     let o = draft.options.clone();
     // X and Y's figures (phase 3) take the colours, the dot size, the
     // axis's name and the text; the groups' kinds, bars and marks do not
-    // apply to them.
-    let xy = d.facts.xy.is_some();
+    // apply to them. Survival curves and counts' bars (phase 4) have no
+    // dots either.
+    let lines_or_bars = d.facts.survival.is_some() || d.facts.counts.is_some();
+    let xy = d.facts.xy.is_some() || lines_or_bars;
     let groups = ui.grid.with(|g| spec::group_names(&d.facts, g));
     let matched = d
         .facts
@@ -361,6 +363,9 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
         "large" => "Large",
         _ => "Medium",
     };
+    if lines_or_bars {
+        return Some(left);
+    }
     left = left.child(option_row(
         "Dot size",
         dropdown(
@@ -434,8 +439,8 @@ fn left_controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> Option<View> {
 /// keyboard while their text changes the options.
 fn controls(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     // X and Y: X's axis is the curve's own (tenfold for a dose), and the
-    // series keep their order and names.
-    let xy = d.facts.xy.is_some();
+    // series keep their order and names; survival and counts likewise.
+    let xy = d.facts.xy.is_some() || d.facts.survival.is_some() || d.facts.counts.is_some();
     let (ld, la) = (d.clone(), a.clone());
     let left = view().child(dynamic(move || left_controls(&ld, &la, ui)));
     let (sd, sa) = (d.clone(), a.clone());

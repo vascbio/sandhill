@@ -1,0 +1,172 @@
+{
+  "sentence": "People on placebo relapsed 4.8 times as fast as those on 6-MP (hazard ratio 4.8, 95% interval 2.1 to 11; log-rank p < 0.0001): half had relapsed by 8 weeks on placebo, by 23 weeks on 6-MP.",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "comparisons": [],
+    "groups": [],
+    "spread": null,
+    "left_out_blocks": [],
+    "left_out": [],
+    "test": "Log-rank",
+    "overall": "",
+    "checks": [
+      {
+        "kind": "events",
+        "level": "ok",
+        "text": "30 relapses, 9 on 6-MP and 21 on placebo: enough for the test and the hazard ratio (a warning under 10 in all)."
+      },
+      {
+        "kind": "ticks",
+        "level": "ok",
+        "text": "12 people on 6-MP were still in remission when last seen (the ticks): each counts until then."
+      },
+      {
+        "kind": "cross",
+        "level": "ok",
+        "text": "The curves do not cross, so one hazard ratio describes them."
+      },
+      {
+        "kind": "median",
+        "level": "ok",
+        "text": "6-MP’s median has no upper limit: the top of its curve's 95% interval stays above half through the 35 weeks followed."
+      },
+      {
+        "kind": "people",
+        "level": "ok",
+        "text": "Each person is one row and one group: the groups share no one."
+      }
+    ],
+    "survival": {
+      "groups": [
+        {
+          "group": "6-MP",
+          "n": 21,
+          "events": 9,
+          "censored": 12,
+          "median": 23,
+          "low": 16,
+          "high": null,
+          "last": 35
+        },
+        {
+          "group": "Placebo",
+          "n": 21,
+          "events": 21,
+          "censored": 0,
+          "median": 8,
+          "low": 4,
+          "high": 12,
+          "last": 23
+        }
+      ],
+      "pairs": [
+        {
+          "group": "Placebo",
+          "against": "6-MP",
+          "statistic": 16.7929409892,
+          "p": 4.1688091093e-05,
+          "hazard_ratio": 4.8168738983,
+          "low": 2.1465082127,
+          "high": 10.8093106816,
+          "cox": 4.8168738983,
+          "p_adjusted": 4.1688091093e-05
+        }
+      ],
+      "at_risk": [
+        {
+          "group": "6-MP",
+          "at": 0,
+          "n": 21
+        },
+        {
+          "group": "6-MP",
+          "at": 5,
+          "n": 21
+        },
+        {
+          "group": "6-MP",
+          "at": 10,
+          "n": 15
+        },
+        {
+          "group": "6-MP",
+          "at": 15,
+          "n": 11
+        },
+        {
+          "group": "6-MP",
+          "at": 20,
+          "n": 8
+        },
+        {
+          "group": "6-MP",
+          "at": 25,
+          "n": 5
+        },
+        {
+          "group": "6-MP",
+          "at": 30,
+          "n": 4
+        },
+        {
+          "group": "6-MP",
+          "at": 35,
+          "n": 1
+        },
+        {
+          "group": "Placebo",
+          "at": 0,
+          "n": 21
+        },
+        {
+          "group": "Placebo",
+          "at": 5,
+          "n": 14
+        },
+        {
+          "group": "Placebo",
+          "at": 10,
+          "n": 8
+        },
+        {
+          "group": "Placebo",
+          "at": 15,
+          "n": 4
+        },
+        {
+          "group": "Placebo",
+          "at": 20,
+          "n": 2
+        },
+        {
+          "group": "Placebo",
+          "at": 25,
+          "n": 0
+        },
+        {
+          "group": "Placebo",
+          "at": 30,
+          "n": 0
+        },
+        {
+          "group": "Placebo",
+          "at": 35,
+          "n": 0
+        }
+      ],
+      "test": "logrank",
+      "hazard": "cox",
+      "statistic": 16.7929409892,
+      "df": 1,
+      "p": 4.1688091093e-05,
+      "tail": {
+        "group": "6-MP",
+        "at": 25,
+        "n": 5
+      },
+      "crossing": []
+    },
+    "methods": "42 people were followed for 1 to 35 weeks (30 relapses). Survival was estimated by the Kaplan–Meier method, with 95% intervals on the log scale and medians read from the curves, and compared between the groups by the log-rank test. Hazard ratios with 95% intervals came from a Cox proportional hazards model (coxph, Efron's method for ties). Analysed with R's survival package (survfit, survdiff, coxph). R 4.6.2."
+  }
+}

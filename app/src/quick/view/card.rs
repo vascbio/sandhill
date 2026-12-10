@@ -94,6 +94,24 @@ pub(crate) fn card(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
                     Some(m) if m.two_way.is_some() => {
                         ("Two things varied".to_string(), QuickFrom::Found)
                     }
+                    // Time to an event and counts (phase 4): picked, or
+                    // read from the table.
+                    Some(m) if m.survival.is_some() => (
+                        "Time to an event".to_string(),
+                        if m.survival.as_ref().is_some_and(|s| s.picked) {
+                            QuickFrom::Told
+                        } else {
+                            QuickFrom::Found
+                        },
+                    ),
+                    Some(m) if m.counts.is_some() => (
+                        "Counts".to_string(),
+                        if m.counts.as_ref().is_some_and(|c| c.picked) {
+                            QuickFrom::Told
+                        } else {
+                            QuickFrom::Found
+                        },
+                    ),
                     // X and Y (phase 3): picked, or read from the table.
                     Some(m) if m.xy.is_some() => (
                         "X and Y".to_string(),
@@ -427,21 +445,34 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 .is_some_and(|m| m.typed && m.two_way.is_none()) =>
         {
             let m = table.measure.as_ref().expect("checked above");
-            match m.xy.as_ref() {
-                Some(x) if !x.picked => view().child(line(
+            match (m.xy.as_ref(), m.survival.as_ref(), m.counts.as_ref()) {
+                (Some(x), _, _) if !x.picked => view().child(line(
                     "Read from the table: X goes one way down the first column, so it is X and Y.",
                     p.muted,
                 )),
-                xy => {
-                    let (a, b) = (wb.clone(), wb.clone());
+                (_, Some(s), _) if !s.picked => view().child(line(
+                    "Read from the table: a time and whether the event happened, one row a person, so it is time to an event.",
+                    p.muted,
+                )),
+                (_, _, Some(c)) if !c.picked => view().child(line(
+                    "Read from the table: whole numbers, words naming the rows and the columns, so it is counts.",
+                    p.muted,
+                )),
+                (xy, survival, counts) => {
+                    let (a, b, c, d) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
+                    let groups = xy.is_none() && survival.is_none() && counts.is_none();
                     view()
                         .flex_row()
                         .flex_wrap()
                         .gap(px(look::GAP_4))
-                        .child(pill("Groups side by side", xy.is_none(), move || {
+                        .child(pill("Groups side by side", groups, move || {
                             a.measure_groups_layout()
                         }))
                         .child(pill("X and Y", xy.is_some(), move || b.measure_xy_layout()))
+                        .child(pill("Time to an event", survival.is_some(), move || {
+                            c.measure_survival_layout()
+                        }))
+                        .child(pill("Counts", counts.is_some(), move || d.measure_counts_layout()))
                 }
             }
         }
@@ -851,6 +882,13 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
     if let Some(x) = m.xy.as_ref() {
         return xy_facts(wb, q, m, x, card);
     }
+    // Time to an event and counts (`p4-survival-table`, `p4-counts-table`).
+    if let Some(s) = m.survival.as_ref() {
+        return survival_facts(wb, q, m, s, card);
+    }
+    if let Some(c) = m.counts.as_ref() {
+        return counts_facts(wb, q, m, c, card);
+    }
     // Two things varied (`p2-two-way-table`): the rows' and the columns'
     // things, and what each repeat is.
     if let Some(tw) = m.two_way.as_ref() {
@@ -986,6 +1024,218 @@ fn measure_facts(wb: &Workbench, q: &Quick, m: &sandhill_proto::MeasureFacts, ca
         ));
     }
     card
+}
+
+fn survival_facts(
+    wb: &Workbench,
+    q: &Quick,
+    m: &sandhill_proto::MeasureFacts,
+    s: &sandhill_proto::SurvivalFacts,
+    card: View,
+) -> View {
+    use crate::quick::measure::survival as model;
+    let grid = q.measure.as_ref().map(|(_, ui)| ui.grid.get_untracked());
+    let shape = grid.as_ref().and_then(|g| model::shape(g, s.picked));
+    let w = model::event_words(&s.event_name);
+    let time_said = match shape.as_ref().map(|sh| sh.time) {
+        Some(0) => "found in the table: the rows’ first column".to_string(),
+        Some(_) => "found in the table: the first column of numbers".to_string(),
+        None => "found in the table".to_string(),
+    };
+    let mut card = card.child(fact_said(
+        wb,
+        q,
+        Item::Groups,
+        "Time",
+        shape.as_ref().map(|_| {
+            (
+                if s.time_unit.is_empty() || s.time_name.to_lowercase().contains(&s.time_unit) {
+                    s.time_name.clone()
+                } else {
+                    format!("{}, {}", s.time_name, s.time_unit)
+                },
+                time_said,
+            )
+        }),
+    ));
+    let values = match (grid.as_ref(), shape.as_ref()) {
+        (Some(g), Some(sh)) => model::event_values(g, sh),
+        _ => Vec::new(),
+    };
+    card = card.child(fact(
+        wb,
+        q,
+        Item::OneRow,
+        "Event",
+        s.event_value.as_ref().map(|k| {
+            let other = model::other_value(&values, &k.value);
+            let tick = w
+                .without
+                .strip_prefix("were ")
+                .or_else(|| w.without.strip_prefix("had "))
+                .unwrap_or(&w.without)
+                .to_string();
+            (
+                format!(
+                    "{}: {} = {}, {other} = {tick} when last seen",
+                    s.event_name, k.value, w.happened
+                ),
+                k.from,
+            )
+        }),
+    ));
+    let groups = m.groups.value.clone();
+    if !groups.is_empty() {
+        let head = match (grid.as_ref(), shape.as_ref().and_then(|sh| sh.group)) {
+            (Some(g), Some(c)) => model::heading(g, c),
+            _ => String::new(),
+        };
+        card = card.child(fact_said(
+            wb,
+            q,
+            Item::Groups,
+            "Groups",
+            Some((
+                if head.is_empty() {
+                    groups.join(", ")
+                } else {
+                    format!("{head}: {}", groups.join(", "))
+                },
+                match shape.as_ref().map(|sh| sh.layout) {
+                    Some(sandhill_proto::SurvivalLayout::Prism) => {
+                        "found in the table: a column for each, Prism’s layout".to_string()
+                    }
+                    _ => "found in the table: the column of words".to_string(),
+                },
+            )),
+        ));
+    }
+    card.child(fact_said(
+        wb,
+        q,
+        Item::Groups,
+        "One row is",
+        Some((
+            "One person".to_string(),
+            "found in the table: each person once".to_string(),
+        )),
+    ))
+}
+
+fn counts_facts(
+    wb: &Workbench,
+    q: &Quick,
+    m: &sandhill_proto::MeasureFacts,
+    c: &sandhill_proto::CountsFacts,
+    card: View,
+) -> View {
+    use crate::quick::measure::counts as model;
+    use sandhill_proto::CountIs;
+    let grid = q.measure.as_ref().map(|(_, ui)| ui.grid.get_untracked());
+    let names = grid
+        .as_ref()
+        .and_then(|g| model::shape(g, c.picked).map(|sh| model::names(g, &sh)));
+    let Some((rows, cols)) = names else {
+        return card;
+    };
+    let lower = |v: &[String]| {
+        v.iter()
+            .map(|s| s.to_lowercase())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let short_rows: Vec<String> = if c.rows_name.is_empty() {
+        rows.clone()
+    } else {
+        rows.iter()
+            .map(|r| {
+                r.strip_prefix(&format!("{} ", c.rows_name))
+                    .unwrap_or(r)
+                    .to_string()
+            })
+            .collect()
+    };
+    let table_name = q
+        .shown
+        .as_ref()
+        .map(|n| model::columns_name(&format!("tables/{n}.tsv")))
+        .filter(|n| {
+            let (n, r) = (n.to_lowercase(), c.rows_name.to_lowercase());
+            r.is_empty() || (n != r && n != crate::quick::measure::words::lower_plural(&r))
+        })
+        .unwrap_or_default();
+    let mut card = card
+        .child(fact_said(
+            wb,
+            q,
+            Item::Groups,
+            "Rows",
+            Some((
+                if c.rows_name.is_empty() {
+                    rows.join(", ")
+                } else {
+                    format!("{}: {}", c.rows_name, short_rows.join(", "))
+                },
+                "found in the table: the rows’ names".to_string(),
+            )),
+        ))
+        .child(fact_said(
+            wb,
+            q,
+            Item::Groups,
+            "Columns",
+            Some((
+                if table_name.is_empty() {
+                    cols.join(", ")
+                } else {
+                    format!("{table_name}: {}", lower(&cols))
+                },
+                "found in the table: the names over the columns".to_string(),
+            )),
+        ))
+        .child(fact(
+            wb,
+            q,
+            Item::OneRow,
+            "Each count is",
+            c.each_is.as_ref().map(|k| {
+                (
+                    match k.value {
+                        CountIs::Person => "A separate person or sample".to_string(),
+                        CountIs::Cells => "Cells, fields or wells from a few samples".to_string(),
+                    },
+                    k.from,
+                )
+            }),
+        ));
+    if let Some(control) = c.control.as_ref() {
+        let first = rows.first() == Some(&control.value);
+        card = card.child(fact_said(
+            wb,
+            q,
+            Item::Control,
+            "Compare with",
+            Some((
+                control.value.clone(),
+                match (first, model::says_control(&control.value)) {
+                    (true, true) => {
+                        "found in the table: the first row, named as the one to compare with".into()
+                    }
+                    (true, false) => "found in the table: the first row".into(),
+                    (false, _) => "found in the table: its name".into(),
+                },
+            )),
+        ));
+    }
+    card.child(fact(
+        wb,
+        q,
+        Item::Measured,
+        "Counted",
+        m.values_name
+            .as_ref()
+            .map(|v| (v.value.clone(), QuickFrom::Told)),
+    ))
 }
 
 fn xy_facts(
@@ -1183,6 +1433,61 @@ fn measure_choices(wb: &Workbench, q: &Quick, table: &QuickCardTable, item: Item
                             ),
                             now == Some(answer),
                             Rc::new(move || wb.measure_xy_repeat(answer)) as Rc<dyn Fn()>,
+                        )
+                    })
+                    .collect(),
+            )
+        }
+        // Time to an event: which value means it happened (Q1194).
+        Item::OneRow if m.survival.is_some() => {
+            use crate::quick::measure::survival as model;
+            let s = m.survival.as_ref().expect("checked above");
+            let values = q
+                .measure
+                .as_ref()
+                .and_then(|(_, ui)| {
+                    ui.grid.with_untracked(|g| {
+                        model::shape(g, s.picked).map(|sh| model::event_values(g, &sh))
+                    })
+                })
+                .unwrap_or_default();
+            let w = model::event_words(&s.event_name);
+            let now = s.event_value.as_ref().map(|k| k.value.clone());
+            pills(
+                values
+                    .into_iter()
+                    .map(|v| {
+                        let wb = wb.clone();
+                        let pick = v.clone();
+                        (
+                            format!("{v} = {}", w.happened),
+                            now.as_deref() == Some(v.as_str()),
+                            Rc::new(move || wb.measure_event_value(pick.clone())) as Rc<dyn Fn()>,
+                        )
+                    })
+                    .collect(),
+            )
+        }
+        // Counts: what each count is (Q1197).
+        Item::OneRow if m.counts.is_some() => {
+            use sandhill_proto::CountIs;
+            let now = m
+                .counts
+                .as_ref()
+                .and_then(|c| c.each_is.as_ref())
+                .map(|k| k.value);
+            pills(
+                [CountIs::Person, CountIs::Cells]
+                    .into_iter()
+                    .map(|answer| {
+                        let wb = wb.clone();
+                        (
+                            match answer {
+                                CountIs::Person => "A separate person or sample".to_string(),
+                                CountIs::Cells => "Cells from a few samples".to_string(),
+                            },
+                            now == Some(answer),
+                            Rc::new(move || wb.measure_each_count(answer)) as Rc<dyn Fn()>,
                         )
                     })
                     .collect(),

@@ -1,0 +1,142 @@
+{
+  "sentence": "The share that responded falls with the stage, from 78% at stage II to 10% at stage IV (Fisher’s exact test across the 3, p = 0.01). Of the pairs, only stage II against stage IV differs (p = 0.02 after Holm’s).",
+  "facts": {
+    "can_test": true,
+    "why": "",
+    "comparisons": [],
+    "groups": [],
+    "spread": null,
+    "left_out_blocks": [],
+    "left_out": [],
+    "overall": "",
+    "test": "Fisher’s exact test",
+    "checks": [
+      {
+        "kind": "expected",
+        "level": "warn",
+        "text": "Stage II, responded: 3.9 expected if stage made no difference, under 5. Chi-square is then too rough, so Fisher’s exact test is used across the table (p = 0.01; chi-square would give 8.89, 2 df, p = 0.01)."
+      },
+      {
+        "kind": "each",
+        "level": "ok",
+        "text": "30 organoid lines, each counted once (you said)."
+      },
+      {
+        "kind": "pairs",
+        "level": "ok",
+        "text": "Each pair of stages compared by Fisher’s exact test, the 3 p-values adjusted with Holm’s."
+      },
+      {
+        "kind": "trend",
+        "level": "ok",
+        "text": "If the stages are in an order, a test for a trend is in Change…."
+      }
+    ],
+    "counts": {
+      "rows": [
+        {
+          "row": "Stage II",
+          "column": "Responded",
+          "count": 7,
+          "total": 9,
+          "share": 0.77777777778,
+          "low": 0.45258896911,
+          "high": 0.93677489288,
+          "expected": 3.9
+        },
+        {
+          "row": "Stage II",
+          "column": "Did not respond",
+          "count": 2,
+          "total": 9,
+          "share": 0.22222222222,
+          "low": 0.063225107118,
+          "high": 0.54741103089,
+          "expected": 5.1
+        },
+        {
+          "row": "Stage III",
+          "column": "Responded",
+          "count": 5,
+          "total": 11,
+          "share": 0.45454545455,
+          "low": 0.21271271622,
+          "high": 0.71990846259,
+          "expected": 4.7666666667
+        },
+        {
+          "row": "Stage III",
+          "column": "Did not respond",
+          "count": 6,
+          "total": 11,
+          "share": 0.54545454545,
+          "low": 0.28009153741,
+          "high": 0.78728728378,
+          "expected": 6.2333333333
+        },
+        {
+          "row": "Stage IV",
+          "column": "Responded",
+          "count": 1,
+          "total": 10,
+          "share": 0.1,
+          "low": 0.017876213095,
+          "high": 0.4041500268,
+          "expected": 4.3333333333
+        },
+        {
+          "row": "Stage IV",
+          "column": "Did not respond",
+          "count": 9,
+          "total": 10,
+          "share": 0.9,
+          "low": 0.5958499732,
+          "high": 0.9821237869,
+          "expected": 5.6666666667
+        }
+      ],
+      "measures": [],
+      "pairs": [
+        {
+          "row": "Stage III",
+          "against": "Stage II",
+          "share": 0.45454545455,
+          "share_against": 0.77777777778,
+          "p": 0.19680876399,
+          "p_adjusted": 0.29721362229
+        },
+        {
+          "row": "Stage IV",
+          "against": "Stage II",
+          "share": 0.1,
+          "share_against": 0.77777777778,
+          "p": 0.0054774946416,
+          "p_adjusted": 0.016432483925
+        },
+        {
+          "row": "Stage IV",
+          "against": "Stage III",
+          "share": 0.1,
+          "share_against": 0.45454545455,
+          "p": 0.14860681115,
+          "p_adjusted": 0.29721362229
+        }
+      ],
+      "test": "fisher",
+      "statistic": null,
+      "df": null,
+      "p": 0.011412338943,
+      "chisq": 8.8934594817,
+      "chisq_df": 2,
+      "chisq_p": 0.011716821428,
+      "fisher_p": 0.011412338943,
+      "simulated": false,
+      "trend": 8.88651202,
+      "trend_p": 0.0028728502903,
+      "smallest_expected": 3.9,
+      "control": "Stage II",
+      "n": 30
+    },
+    "methods": "30 organoid lines were counted by stage and by whether they responded. The stages were compared across the table by Fisher's exact test, used in place of chi-square because a box expected fewer than 5, then each pair by Fisher's exact test with Holm's adjustment; shares are given with Wilson's 95% intervals. Analysed with R's stats package (fisher.test, chisq.test, prop.trend.test). R 4.6.2."
+  }
+}

@@ -363,6 +363,8 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                     correction: spec.correction.clone(),
                     inside: None,
                     xy: None,
+                    survival: None,
+                    counts: None,
                 })
             };
             let panel = match (cmd, rest) {

@@ -50,6 +50,8 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 Some(sandhill_proto::XyKind::Standard) => {
                     "Script and methods · Read off a standard curve"
                 }
+                None if d.facts.survival.is_some() => "Script and methods · Compare survival",
+                None if d.facts.counts.is_some() => "Script and methods · Test the counts",
                 None => "Script and methods · Compare groups",
             }));
     let a = a.clone();
@@ -161,6 +163,15 @@ pub(super) fn body(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
                 }
             ),
             " Bates DM, Watts DG (1988), Nonlinear Regression Analysis and Its Applications, Wiley.".to_string(),
+        ),
+        // Time to an event and counts (phase 4).
+        None if d.facts.survival.is_some() => (
+            "R 4.6 or later with its survival package (in the Statistics kit); the figure needs ggplot2. It runs outside Sandhill and gives the same groups.tsv.".to_string(),
+            " Kaplan EL, Meier P (1958), Nonparametric estimation from incomplete observations, Journal of the American Statistical Association 53:457–481. Mantel N (1966), Evaluation of survival data and two new rank order statistics arising in its consideration, Cancer Chemotherapy Reports 50:163–170. Cox DR (1972), Regression models and life-tables, Journal of the Royal Statistical Society B 34:187–220. Therneau T (2024), A Package for Survival Analysis in R.".to_string(),
+        ),
+        None if d.facts.counts.is_some() => (
+            "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same counts.tsv.".to_string(),
+            " Fisher RA (1935), The logic of inductive inference, Journal of the Royal Statistical Society 98:39–82. Wilson EB (1927), Probable inference, the law of succession, and statistical inference, Journal of the American Statistical Association 22:209–212. Newcombe RG (1998), Interval estimation for the difference between independent proportions: comparison of eleven methods, Statistics in Medicine 17:873–890.".to_string(),
         ),
         None => (
             "R 4.6 or later. The tests use R alone; the figure needs ggplot2. It runs outside Sandhill and gives the same comparisons.tsv.".to_string(),

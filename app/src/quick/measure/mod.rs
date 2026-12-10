@@ -16,6 +16,7 @@
 //!   bundle, and the grid;
 //! - `session`: the workbench's side (files, runs, the card).
 
+pub mod counts;
 pub mod grid;
 pub mod guess;
 pub mod live;
@@ -23,6 +24,7 @@ pub mod made_up;
 mod session;
 pub mod several;
 pub mod spec;
+pub mod survival;
 pub mod two_way;
 pub mod view;
 pub mod words;
@@ -121,6 +123,30 @@ pub struct ChooseDraft {
     pub inside: Option<sandhill_proto::Inside>,
     /// X and Y (phase 3): the curve and its choices.
     pub xy: Option<XyDraft>,
+    /// Time to an event (phase 4): the test, the hazard ratio, three
+    /// groups or more.
+    pub survival: Option<SurvivalDraft>,
+    /// Counts (phase 4): the test, three rows or more, the order.
+    pub counts: Option<CountsDraft>,
+}
+
+/// Change… for time to an event (`p4-survival-choose`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SurvivalDraft {
+    pub test: sandhill_proto::SurvivalTest,
+    pub hazard: sandhill_proto::HazardMethod,
+    /// Three groups or more: all at once only (not then each pair).
+    pub all: bool,
+}
+
+/// Change… for counts: the test (none: Fisher's or chi-square as the
+/// table needs), three rows or more, and whether the rows are in an order.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CountsDraft {
+    pub test: Option<sandhill_proto::CountsTest>,
+    /// Three rows or more: across the table only (not then each pair).
+    pub all: bool,
+    pub ordered: bool,
 }
 
 /// Change… for an X and Y table (`p3-curve-choose`): the curve (none: the
@@ -152,6 +178,9 @@ pub struct OptionsDraft {
 
 /// What takes the result's place: Change…, Options… or Script and
 /// Methods…, each in the step's place as the Guides open them.
+// One draft for each table shown: Change…'s (X and Y's choices are typed
+// text) may be larger than the others without cost.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Panel {
     #[default]

@@ -374,6 +374,18 @@ pub fn waiting_footer(w: &Waiting) -> String {
         Waiting::Few(group) => {
             format!("{group} has fewer than two values: a group needs two to be tested.")
         }
+        Waiting::EventValue(name) => format!("Waiting for one answer: what {name} says."),
+        Waiting::EventValues(name) => format!(
+            "{name} holds more than two values: it must say only whether the event happened (1 and 0, or two words)."
+        ),
+        Waiting::Missing(row, what) => {
+            format!("{row} has a time but no {}: type it, or leave the row out.", what.to_lowercase())
+        }
+        Waiting::EachCount => "Waiting for one answer: what each count is.".into(),
+        Waiting::Cells => "Counts of cells from a few samples are tested as the samples’ shares, in a table of their own.".into(),
+        Waiting::NotCount(row, col, text) => {
+            format!("{row}, {col}: “{text}” is not a count. Type a whole number of 0 or more.")
+        }
     }
 }
 

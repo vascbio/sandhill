@@ -15,9 +15,11 @@ mod choose;
 pub mod grid;
 mod methods;
 pub use methods::{script, script_file};
+mod counts;
 mod new_table;
 mod options;
 mod several;
+mod survival;
 mod two_way;
 mod xy;
 
@@ -55,6 +57,14 @@ pub struct Actions {
     /// X and Y (phase 3): the layout picked, and what each repeat is.
     pub xy_layout: Act,
     pub xy_repeat: Rc<dyn Fn(sandhill_proto::XyRepeat)>,
+    /// Time to an event and counts (phase 4): the layout picked, which
+    /// value means the event happened (Q1194), what each count is (Q1197),
+    /// and a table of each sample's share made from counts of cells.
+    pub survival_layout: Act,
+    pub counts_layout: Act,
+    pub event_value: Rc<dyn Fn(String)>,
+    pub each_count: Rc<dyn Fn(sandhill_proto::CountIs)>,
+    pub make_shares: Act,
     /// Compare Groups.
     pub compare: Act,
     /// Leave Out…'s cell and reason.
@@ -97,6 +107,11 @@ impl Actions {
             two_way_layout: nothing.clone(),
             xy_layout: nothing.clone(),
             xy_repeat: Rc::new(|_| {}),
+            survival_layout: nothing.clone(),
+            counts_layout: nothing.clone(),
+            event_value: Rc::new(|_| {}),
+            each_count: Rc::new(|_| {}),
+            make_shares: nothing.clone(),
             compare: nothing.clone(),
             leave_out: Rc::new(|_, _| {}),
             put_back: Rc::new(|_, _, _| {}),
@@ -312,6 +327,69 @@ pub(crate) fn choice(on: bool, title: &str, detail: &str, pick: Option<Act>, id:
     }
 }
 
+/// The layout cards over Your numbers (`p3-xy-table`, `p4-survival-table`,
+/// `p4-counts-table`), `picked` outlined; X and Y, Time to an event and
+/// Counts are a press away.
+pub(super) fn layout_cards(a: &Actions, picked: &str) -> View {
+    let p = gp();
+    let mut cards = view()
+        .flex_row()
+        .flex_wrap()
+        .items_stretch()
+        .gap(px(look::GAP_8))
+        .max_w(px(1000.0));
+    for (name, detail, pick, id) in [
+        (
+            "Groups side by side",
+            "One column for each group, one row for each sample or experiment.",
+            None,
+            "measure-layout-groups",
+        ),
+        (
+            "Two things varied",
+            "Rows are one thing, columns the other, with repeats side by side.",
+            None,
+            "measure-layout-two-way",
+        ),
+        (
+            "X and Y",
+            "A dose, a time or another measure in the first column, then each series with its repeats side by side.",
+            Some(a.xy_layout.clone()),
+            "measure-layout-xy",
+        ),
+        (
+            "Time to an event",
+            "One row a person: the time, whether the event happened, the group.",
+            Some(a.survival_layout.clone()),
+            "measure-layout-survival",
+        ),
+        (
+            "Counts",
+            "How many fell in each box: responders by treatment, and the like.",
+            Some(a.counts_layout.clone()),
+            "measure-layout-counts",
+        ),
+    ] {
+        let on = name == picked;
+        let card = view()
+            .flex_1()
+            .min_w(px(120.0))
+            .gap(px(look::GAP_4))
+            .p(px(look::GAP_8))
+            .rounded(px(look::RADIUS))
+            .border(px(if on { 1.0 } else { look::HAIRLINE }))
+            .border_color(if on { p.accent } else { p.line })
+            .test_id(id)
+            .child(bold(name.to_string()))
+            .child(line(detail.to_string(), p.muted));
+        cards = cards.child(match pick {
+            Some(pick) if !on => card.on_press(move || pick()),
+            _ => card,
+        });
+    }
+    cards
+}
+
 /// A box that stops: a warn edge, a heading, what to do.
 fn stop(heading: String, body: String) -> View {
     let p = gp();
@@ -362,8 +440,16 @@ fn body(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     let several = d.facts.several.is_some();
     let two = d.facts.two_way.is_some();
     let xy = d.facts.xy.is_some();
+    let survival = d.facts.survival.is_some();
+    let counts = d.facts.counts.is_some();
     match l {
         Layout::New => new_table::body(d, a, ui),
+        Layout::Numbers if survival => survival::numbers_body(d, a, ui),
+        Layout::Result if survival => survival::result_body(d, a, ui),
+        Layout::Choose if survival => survival::choose_body(d, a, ui),
+        Layout::Numbers if counts => counts::numbers_body(d, a, ui),
+        Layout::Result if counts => counts::result_body(d, a, ui),
+        Layout::Choose if counts => counts::choose_body(d, a, ui),
         Layout::Numbers if xy => xy::numbers_body(d, a, ui),
         Layout::Result if xy => xy::result_body(d, a, ui),
         Layout::Choose if xy => xy::choose_body(d, a, ui),
@@ -773,7 +859,18 @@ fn figure_cell(d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
 fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) -> View {
     let p = gp();
     let open = a.open_figure.clone();
-    let label = spec::figure_name(&d.file, &d.facts);
+    // Time to an event and counts name their figure from the table's
+    // columns, as the request does ("Still in remission by treatment").
+    let asked = ui.outcome.with_untracked(|o| {
+        o.as_ref()
+            .and_then(|o| o.spec.figure.as_ref())
+            .map(|f| f.label.clone())
+            .filter(|l| !l.is_empty())
+    });
+    let label = match asked {
+        Some(l) if d.facts.survival.is_some() || d.facts.counts.is_some() => l,
+        _ => spec::figure_name(&d.file, &d.facts),
+    };
     let options = ui;
     view()
         .gap(px(look::GAP_4))
@@ -1036,6 +1133,16 @@ pub(crate) fn open_choose(ui: MeasureUi) {
         correction: spec.correction.clone(),
         inside: spec.inside,
         xy,
+        survival: spec.survival.as_ref().map(|s| super::SurvivalDraft {
+            test: s.test,
+            hazard: s.hazard,
+            all: s.three.as_deref() == Some("all"),
+        }),
+        counts: spec.counts.as_ref().map(|c| super::CountsDraft {
+            test: c.test,
+            all: c.three.as_deref() == Some("all"),
+            ordered: c.ordered,
+        }),
     }));
 }
 
@@ -1147,8 +1254,13 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
         Some(sandhill_proto::XyKind::Curve) => "Fit a Curve",
         Some(sandhill_proto::XyKind::Line) => "Fit a Line",
         Some(sandhill_proto::XyKind::Standard) => "Read Off",
+        // Time to an event and counts (phase 4).
+        None if d.facts.survival.is_some() => "Compare Survival",
+        None if d.facts.counts.is_some() => "Test the Counts",
         None => "Compare Groups",
     };
+    // The engine's checks alone say a phase 3 or 4 result's warnings.
+    let own_checks = d.facts.xy.is_some() || d.facts.survival.is_some() || d.facts.counts.is_some();
     let compare_button = |on: bool, primary: bool| {
         let compare = a.compare.clone();
         small_button(
@@ -1196,6 +1308,10 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             Some((SPINNER, p.busy)),
             if d.facts.xy.is_some() {
                 "Fitting…".into()
+            } else if d.facts.survival.is_some() {
+                "Comparing the curves…".into()
+            } else if d.facts.counts.is_some() {
+                "Testing the counts…".into()
             } else {
                 "Comparing the groups…".into()
             },
@@ -1257,6 +1373,10 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             Some(("step.done", p.ok)),
             if d.facts.xy.is_some() {
                 "Ready to fit.".into()
+            } else if d.facts.survival.is_some() {
+                "Ready to compare survival.".into()
+            } else if d.facts.counts.is_some() {
+                "Ready to test the counts.".into()
             } else {
                 "Ready to compare the groups.".into()
             },
@@ -1288,7 +1408,7 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
     }
     // X and Y's warnings are the engine's checks alone (below); the
     // groups' own (a far value, the spreads) do not apply to it.
-    let warnings: Vec<(String, String)> = if d.facts.xy.is_some() {
+    let warnings: Vec<(String, String)> = if own_checks {
         Vec::new()
     } else {
         result_warnings(&d.facts, ui, &outcome)
@@ -1296,7 +1416,7 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             .map(|(kind, _, short)| (kind, short))
             .collect()
     };
-    let xy_warned = d.facts.xy.is_some() && outcome.result.checks.iter().any(|c| c.level == "warn");
+    let xy_warned = own_checks && outcome.result.checks.iter().any(|c| c.level == "warn");
     let mark = if warnings.is_empty() && !xy_warned {
         ("step.done", p.ok)
     } else {
@@ -1315,7 +1435,11 @@ fn footer(l: Layout, d: &Rc<PageData>, a: &Actions, ui: MeasureUi) -> View {
             }),
         );
     }
-    let said = if d.facts.xy.is_some() {
+    let said = if d.facts.survival.is_some() {
+        survival::result_footer(&outcome)
+    } else if d.facts.counts.is_some() {
+        counts::result_footer(&outcome)
+    } else if d.facts.xy.is_some() {
         let thing = d
             .facts
             .xy

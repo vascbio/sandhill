@@ -858,8 +858,8 @@ pub struct SurvivalSpec {
 #[serde(default)]
 pub struct SurvivalFacts {
     pub layout: SurvivalLayout,
-    /// Columns counted from 0 among the grid's columns (the rows' names
-    /// are not one).
+    /// The file's columns, from 0: 0 is the rows' names (or the times,
+    /// in a table without names), then the grid's columns.
     pub time_column: usize,
     pub event_column: usize,
     pub group_column: Option<usize>,
