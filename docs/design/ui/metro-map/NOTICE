@@ -57,6 +57,17 @@ check aid and drawn from the same file. The maps show the states the
 real run above sent (running, and finished); the popups' rows are made
 by hand to match them, and the log shown is a stand-in file.
 
+phase-3/ (2026-12-09) holds pictures of the Bulk ATAC-seq run pages and
+tab, drawn from crates/daemon/assets/quick/metro/nf-core-atacseq.json,
+Sandhill's own map of nf-core/atacseq 2.2.0dev (MIT; that folder's NOTICE
+says how it was made): the states and the popups' rows are the ones a real
+run of four human samples sent (ENCODE's K562 and HepG2 ATAC-seq), the
+stopped page with the work folder's path on the server covered.
+nf-metro-layout-light.png is nf-metro 2.1.0's own drawing of Sandhill's
+map source (tools/metro-map/nf-core-atacseq/metro_map.mmd), with nf-metro's
+styles. quick-popup-… is the quick count's small map of Sandhill's own,
+with rows made by hand.
+
 ----------------------------------------------------------------------
 
 MIT License

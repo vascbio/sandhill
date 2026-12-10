@@ -396,7 +396,7 @@ pub(crate) fn tab_body(tab: MapTab, state: StateOf, acts: MapActs) -> View {
         let run = now.as_ref().and_then(run_of);
         let top = now
             .as_ref()
-            .map(crate::quick::guided::reads::pipeline::words::top_line);
+            .map(crate::quick::guided::reads::pipeline::view::map_top_line);
         let running = now.as_ref().is_some_and(working);
         let zoom_run = run.clone();
         let (minus_run, plus_run) = (zoom_run.clone(), zoom_run.clone());

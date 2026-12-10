@@ -1649,6 +1649,22 @@ fn done(page: &PipelinePage, a: &PipelineActions, body: View) -> View {
     body.children(kept(page, a))
 }
 
+/// The run's top line for the map's tab: a peaks run's in its own words
+/// ("Found peaks in…"), else the full pipeline's.
+pub(crate) fn map_top_line(state: &PipelineRunState) -> String {
+    match (state.atac.is_some(), state.stage) {
+        // Finished, as the page's first line begins.
+        (true, PipelineStage::Done) => format!(
+            "Found peaks in {} of {} samples in {}.",
+            state.completed_samples,
+            state.samples.len(),
+            duration(state.elapsed_seconds as i64 * 1000)
+        ),
+        (true, _) => atac::top_line(state, state.reused_steps > 0),
+        (false, _) => words::top_line(state),
+    }
+}
+
 /// A finished run's "Show the Map" line, which opens the map's tab with the
 /// finished run (`docs/design/metro-map-plan.md`, section 3).
 fn show_the_map(state: &PipelineRunState, a: &PipelineActions) -> Option<View> {
