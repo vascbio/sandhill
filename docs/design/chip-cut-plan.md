@@ -2686,6 +2686,10 @@ builds the Bowtie2 index), one for CTCF without a spike-in and one with
 
 - **Both tutorial analyses finish, with nothing fetched for *E. coli*.**
   Read from each run's state and its reference folder.
+  *Changed on 2026-12-09, before the runs ended:* the *E. coli* analysis
+  was started beside them, so the shared reference folder holds its
+  genome; the evidence is each tutorial run's own `params.yaml` (no
+  `spikein_fasta`) and Nextflow log (no spike-in step).
 - **Alignment above 80%, and H3K27me3's first replicate within 3 points of
   the tutorial's 95.81%.** Read quality's Aligned, which is Bowtie2's own
   overall alignment rate from its log.
@@ -2697,6 +2701,18 @@ builds the Bowtie2 index), one for CTCF without a spike-in and one with
   `<id>.frags.cut.bed` that overlaps a merged peak with at least a fifth
   of its length is counted once, against featureCounts' Assigned for the
   same sample.
+  *Changed on 2026-12-09, before any count existed:* featureCounts'
+  manual measures the fifth on the two reads' own aligned bases (`-p`
+  counts the overlapping bases from both reads), not on the fragment's
+  span, so the wording above checked a different rule (a fragment whose
+  middle covers a peak and whose 25-base ends don't). The second count
+  instead reads each sample's duplicate-marked alignments through
+  samtools (nf-core's own image, already fetched) and counts a pair once
+  when at least a fifth of its two reads' aligned bases fall in one merged
+  peak; secondary and supplementary alignments are skipped, duplicates
+  kept, a pair with one mate unmapped counted on its one read. The same
+  1% holds. ENCODE's peaks are merged before the overlap search (they can
+  overlap each other).
 - **H3K4me3: at least 60% of Sandhill's merged peaks overlap ENCODE's K562
   H3K4me3 peaks (ENCFF885FQN), and under 10% its H3K27me3 peaks
   (ENCFF323WOT).** A merged peak overlapping any ENCODE peak by one base
