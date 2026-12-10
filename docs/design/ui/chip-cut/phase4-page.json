@@ -1,0 +1,147 @@
+{
+ "title": "CUT&RUN 的 Find changed regions：大肠杆菌 spike-in 怎么用",
+ "area": "Sandhill · CUT&RUN 向导 · 第 4 阶段",
+ "summary": "第 4 阶段把 Your samples 到报告这些步骤接到 CUT&RUN 和 CUT&Tag 上。其余都照 ChIP-seq 已批准的画面，只有 Find changed regions 的归一化（Normalise by）是新的画面，所以先问这两件事。",
+ "facts": [
+  "2 个问题",
+  "其余已在做",
+  "服务器在跑"
+ ],
+ "submit": "发送回答",
+ "sections": [
+  {
+   "heading": "1. 选了 E. coli DNA 时怎么归一化",
+   "text": "你在 Q976 选了：默认按每个样本自身大小；只有在 Your reads 里选了 E. coli DNA，峰、信号轨迹和 Find changed regions 才都用 spike-in。现在 Find changed regions 的 Change… 里只有 Usable fragments 和 Reads in regions 两个选项。",
+   "question": "选了 E. coli DNA 时，Find changed regions 的 Normalise by 怎么显示？",
+   "tag": "Q1218",
+   "options": [
+    {
+     "title": "spike-in 为默认，三选一",
+     "value": "A",
+     "recommended": true,
+     "html": "<div style=\"max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)\">\n<div style=\"font-weight:600;margin-bottom:6px\">Find changed regions · Change…</div>\n<div style=\"font-weight:600;font-size:12px;margin:8px 0 6px\">Normalise by</div><div style=\"display:flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--gx-line);border-radius:9px;font-size:12px;max-width:100%;width:fit-content\"><span style=\"padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff\">E. coli spike-in</span><span style=\"padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;color:var(--gx-ink)\">Usable fragments</span><span style=\"padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;color:var(--gx-ink)\">Reads in regions</span></div><div style=\"color:var(--gx-muted);font-size:12px;margin-top:6px;line-height:1.45\">E. coli spike-in: each sample’s E. coli read pairs, as DiffBind does with a spike-in, because E. coli DNA was named in Your reads. It shows a change across the whole genome.</div><div style=\"color:var(--gx-muted);font-size:12px;margin-top:6px;line-height:1.45\">If Read quality warned that a sample has too few, choose Usable fragments here, or Find the Peaks Again by Sample Size.</div></div>",
+     "summary": "按每个样本的大肠杆菌 read 对数归一化（DiffBind 的做法），默认选中；仍可改成按自身大小或按峰内读数。",
+     "pros": "和峰、轨迹一致；spike-in 太少时不用重跑也能改。",
+     "cons": "多一个选项。",
+     "stats": [
+      [
+       "工作量",
+       "小"
+      ],
+      [
+       "和 Q976 一致",
+       "是"
+      ]
+     ]
+    },
+    {
+     "title": "只用 spike-in，不给选择",
+     "value": "B",
+     "html": "<div style=\"max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)\">\n<div style=\"font-weight:600;margin-bottom:6px\">Find changed regions · Change…</div>\n<div style=\"font-weight:600;font-size:12px;margin:8px 0 6px\">Normalise by</div><div style=\"color:var(--gx-muted);font-size:12px;margin-top:6px;line-height:1.45\">Normalised by each sample’s E. coli read pairs, named in Your reads, as DiffBind does with a spike-in. To compare by own size, Find the Peaks Again by Sample Size in Read quality.</div></div>",
+     "summary": "选了 E. coli DNA 就一定用它；想换只能在 Read quality 里重找峰。",
+     "pros": "最简单，峰、轨迹和比较永远一致。",
+     "cons": "spike-in 太少时，要重跑整个流程才能换。",
+     "stats": [
+      [
+       "工作量",
+       "小"
+      ],
+      [
+       "和 Q976 一致",
+       "是"
+      ]
+     ]
+    },
+    {
+     "title": "自身大小为默认，spike-in 作为第三个选项",
+     "value": "C",
+     "html": "<div style=\"max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)\">\n<div style=\"font-weight:600;margin-bottom:6px\">Find changed regions · Change…</div>\n<div style=\"font-weight:600;font-size:12px;margin:8px 0 6px\">Normalise by</div><div style=\"display:flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--gx-line);border-radius:9px;font-size:12px;max-width:100%;width:fit-content\"><span style=\"padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff\">Usable fragments</span><span style=\"padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;color:var(--gx-ink)\">Reads in regions</span><span style=\"padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;color:var(--gx-ink)\">E. coli spike-in</span></div><div style=\"color:var(--gx-muted);font-size:12px;margin-top:6px;line-height:1.45\">Usable fragments: each sample’s whole library, DiffBind’s default. E. coli spike-in: each sample’s E. coli read pairs, named in Your reads.</div></div>",
+     "summary": "和没选 spike-in 时一样默认按自身大小，spike-in 要自己点。",
+     "pros": "和 ATAC-seq、ChIP-seq 的默认一样。",
+     "cons": "和 Q976 说的「比较也用 spike-in」不一致；容易忘了点。",
+     "stats": [
+      [
+       "工作量",
+       "小"
+      ],
+      [
+       "和 Q976 一致",
+       "否"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "2. 没选 spike-in 时，「按自身大小会看不到全基因组变化」这句放哪",
+   "text": "Q976 也说：没选 spike-in 时，向导要在 Find changed regions 里说明是按自身大小比较的，以及这会掩盖什么。报告里的步骤说明已经写了这句（已做）。",
+   "question": "这句话在 Find changed regions 的页面上放在哪里？",
+   "tag": "Q1219",
+   "options": [
+    {
+     "title": "放在 Normalise by 的说明里",
+     "value": "A",
+     "recommended": true,
+     "html": "<div style=\"max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)\">\n<div style=\"font-weight:600;margin-bottom:6px\">Find changed regions · Change…</div>\n<div style=\"font-weight:600;font-size:12px;margin:8px 0 6px\">Normalise by</div><div style=\"display:flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--gx-line);border-radius:9px;font-size:12px;max-width:100%;width:fit-content\"><span style=\"padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff\">Usable fragments</span><span style=\"padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;color:var(--gx-ink)\">Reads in regions</span></div><div style=\"color:var(--gx-muted);font-size:12px;margin-top:6px;line-height:1.45\">Usable fragments: each sample’s whole library, DiffBind’s default. Reads in regions: DESeq2’s own way, for a study where only a few regions should change. If the MA plot’s cloud sits off zero, try the other.</div><div style=\"color:var(--gx-muted);font-size:12px;margin-top:6px;line-height:1.45\"><b>No spike-in was named in Your reads, so samples are compared by their own size: a change across the whole genome, such as a mark lost everywhere after a drug, doesn’t show.</b></div></div>",
+     "summary": "在 Change… 里现有说明的下面加一句，只对 CUT&RUN 和 CUT&Tag。",
+     "pros": "选归一化的时候就看到。",
+     "cons": "Change… 不打开就看不到。",
+     "stats": [
+      [
+       "工作量",
+       "小"
+      ]
+     ]
+    },
+    {
+     "title": "只写在报告里",
+     "value": "B",
+     "html": "<div style=\"max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)\">\n<div style=\"font-weight:600;margin-bottom:6px\">Find changed regions · Change…</div>\n<div style=\"font-weight:600;font-size:12px;margin:8px 0 6px\">Normalise by</div><div style=\"display:flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--gx-line);border-radius:9px;font-size:12px;max-width:100%;width:fit-content\"><span style=\"padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff\">Usable fragments</span><span style=\"padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;color:var(--gx-ink)\">Reads in regions</span></div><div style=\"color:var(--gx-muted);font-size:12px;margin-top:6px;line-height:1.45\">Usable fragments: each sample’s whole library, DiffBind’s default. Reads in regions: DESeq2’s own way, for a study where only a few regions should change. If the MA plot’s cloud sits off zero, try the other.</div></div>",
+     "summary": "页面不变，这句只在报告的步骤说明里（已做）。",
+     "pros": "页面最安静。",
+     "cons": "在向导里看不到。",
+     "stats": [
+      [
+       "工作量",
+       "无"
+      ]
+     ]
+    },
+    {
+     "title": "运行后放在结果旁的提示里",
+     "value": "C",
+     "html": "<div style=\"max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:12px;color:var(--gx-muted);line-height:1.45\"><div style=\"font-weight:600;color:var(--gx-ink);font-size:13px;margin-bottom:6px\">What to look at</div>the MA plot first. …<div style=\"margin-top:8px\"><b>No spike-in was named, so samples were compared by their own size: a change across the whole genome doesn’t show.</b></div></div>",
+     "summary": "跑完以后，在右边 What to look at 栏里多一句。",
+     "pros": "看结果时一定看到。",
+     "cons": "跑之前看不到。",
+     "stats": [
+      [
+       "工作量",
+       "小"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "不需要新画面、已经在做的",
+   "cards": [
+    {
+     "label": "已做",
+     "title": "报告的步骤说明和方法段",
+     "text": "CUT&RUN 和 CUT&Tag 有自己的说明：fragment、IgG 或没有 IgG、Bowtie2、SEACR、Sandhill 自己的计数，不再写 ChIP-seq 的 ENCODE 标准。"
+    },
+    {
+     "label": "已做",
+     "title": "Signal 里的变化区域",
+     "text": "不再说「以后的版本才有」：像 ChIP-seq 一样列出 gained 和 lost 的峰；IgG 那句一直显示；有 spike-in 时底部写 Signal scaled by the E. coli spike-in。"
+    },
+    {
+     "label": "在跑",
+     "title": "LNCaP 雄激素受体 CUT&RUN（GSE283232）",
+     "text": "DHT 30 分钟和乙醇 30 分钟各 3 个重复，没有 IgG（这个数据集没有）。会跑到 motif、Signal 和报告。"
+    }
+   ]
+  }
+ ]
+}

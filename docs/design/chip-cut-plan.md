@@ -2875,3 +2875,39 @@ seconds for each GB of reads on 14 cores, plus the Bowtie2 index once: 50
 minutes and 2 hours for those runs on 16 cores. The review says the sizes
 and times are measured, the server line (8 cores, 32 GB) still a first
 estimate.
+
+## Phase 4 (2026-12-10)
+
+Started on Juanjose's word (Q1216). The steps after the peaks run on
+nf-core/cutandrun's hand-over through ChIP-seq's phase 2, which needs the
+same three files; what differs for CUT&RUN and CUT&Tag:
+
+- **Built without a new screen.** The report's texts for Your samples,
+  Quality check, Find changed regions and Read quality say fragments,
+  IgG or none, Bowtie2 and SEACR, and what own size can hide (Q976), not
+  ChIP-seq's ENCODE standards; the methods paragraph names
+  nf-core/cutandrun and its commit, Bowtie2, the CUT&RUN suspect list,
+  SEACR against each IgG or its strongest 5%, the scaling, Sandhill's
+  count and Read quality's numbers; the Signal lists gained and lost
+  peaks as for ChIP-seq, keeps the IgG's line in every state, and says
+  "Signal scaled by the *E. coli* spike-in" (section 11).
+- **Asked first: the one new screen,** Find changed regions' Normalise by
+  with *E. coli* DNA named, and where it says what own size can hide.
+  Page `docs/design/ui/chip-cut/phase4-page.html`.
+
+### Questions on phase 4's screens (asked 2026-12-10)
+
+1. **(Q1218) With *E. coli* DNA named, Find changed regions' Normalise
+   by.**
+   - **A (recommended): E. coli spike-in by default, beside Usable
+     fragments and Reads in regions,** with a line saying why and what to
+     do when Read quality warned of too few.
+   - B: the spike-in only, no choice; Find the Peaks Again by Sample Size
+     is the way to own size.
+   - C: own size by default, the spike-in as a third choice.
+2. **(Q1219) Without a spike-in, where Find changed regions says that
+   own size can hide a change across the whole genome.**
+   - **A (recommended): a line under Normalise by,** for CUT&RUN and
+     CUT&Tag only.
+   - B: in the report only (built).
+   - C: in What to look at, once the step has run.
