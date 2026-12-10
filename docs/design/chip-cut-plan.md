@@ -2817,3 +2817,27 @@ reads"; Read quality cut the bar names, so both H3K27me3 replicates read
 cutandrun saves no copy of the genome's sequence in `00_genome`, only its
 index (which Sandhill keeps among its references), the annotation and
 small files.
+
+### Questions from phase 3's checks (unnumbered until asked)
+
+1. **nf-core/cutandrun's heat maps.** Its deepTools heat maps (each
+   sample's around genes and peaks, then all samples around every gene)
+   took about 25 minutes per sample and an hour for all, on a busy server,
+   and held SEACR back while they had the run's cores; Sandhill shows none
+   of them (MultiQC has them). ChIP-seq turned its profile figures off
+   (Q1107). Recommendation: turn them off for CUT&RUN and CUT&Tag too
+   (`skip_heatmaps: true`), saying so in the review, as an hour or more
+   saved on every run. Or keep nf-core's defaults, as drawn.
+2. **A factor's short fragments.** The Henikoff lab's CTCF libraries have
+   13% to 23% of their fragments under 120 bases, and their peaks are
+   CTCF's all the same (95.8% in ENCODE's). Read quality says it as a
+   note. Recommendation: keep the note, and say in it that CUT&RUN often
+   carries nucleosome-sized fragments around a factor, so the peaks are
+   what to judge; no size selection in this phase. Or offer finding a
+   factor's peaks from the fragments under 120 bases alone (nf-core has
+   no setting for it; Sandhill would filter before SEACR).
+3. **A spike-in with almost no reads.** These CUT&RUN libraries carry
+   172 to 996 *E. coli* pairs, so Read quality warns and offers Find the
+   Peaks Again by Sample Size. Recommendation: keep it as built. Or, with
+   every sample under 1,000, also say before the run (in the review) that
+   a library's *E. coli* share is only known afterwards.
