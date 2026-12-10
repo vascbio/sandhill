@@ -1290,11 +1290,33 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
         }
     }
     if !state.study.is_empty() {
+        let label = |step: PipelineStudyStep| {
+            if cut {
+                words::cut_study_row(step)
+            } else if chip {
+                words::chip_study_row(step)
+            } else {
+                words::study_row(step)
+            }
+        };
         let (study_w, study_state_w) = if is_atac {
-            (
-                name_w + group_w + control_w,
-                state_w + reads_w + fragments_w + peaks_w,
-            )
+            // A label longer than the samples' first columns ("Counting the
+            // fragments in the peaks · Sandhill, after nf-core", cut off on
+            // the CTCF run) takes room from the study's State column, whose
+            // words are short; the table keeps its width.
+            let first = name_w + group_w + control_w;
+            let rest = state_w + reads_w + fragments_w + peaks_w;
+            let font = format!("{}px {}", look::small(), look::UI_FONT);
+            let longest = state
+                .study
+                .iter()
+                .map(|r| measure_text(&font, &label(r.step)).0)
+                .fold(0.0_f32, f32::max)
+                .ceil()
+                + look::GAP_6
+                + look::GAP_2;
+            let wanted = longest.clamp(first, first + rest - row_h * 5.0);
+            (wanted, first + rest - wanted)
         } else {
             (name_w, state_w)
         };
@@ -1321,13 +1343,7 @@ pub(crate) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> Vi
             };
             let row = table_row(false, ix % 2 == 1)
                 .test_id(&format!("pipeline-study-{ix}"))
-                .child(cell(study_w).child(cell_text(if cut {
-                    words::cut_study_row(r.step)
-                } else if chip {
-                    words::chip_study_row(r.step)
-                } else {
-                    words::study_row(r.step)
-                })))
+                .child(cell(study_w).child(cell_text(label(r.step))))
                 .child(cell(study_state_w).child(state_cell));
             table = table.child(if is_atac {
                 row

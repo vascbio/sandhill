@@ -4,7 +4,7 @@
 
 use sandhill_proto::{
     AtacAssignment, AtacReferenceFile, AtacReview, AtacSample, ChipChoice, ChipControlKind,
-    ChipMethod, ChipSpikeIn, ChipTarget, PipelineBwaIndex,
+    ChipMethod, ChipSpikeIn, ChipTarget, PipelineBwaIndex, PipelineStudyStep,
 };
 
 use super::*;
@@ -185,5 +185,71 @@ fn the_cut_and_run_review_says_bowtie2_seacr_and_the_spike_in_as_drawn() {
             .ends_with("; Bowtie2 uses up to about 6 GB for the human genome.")),
         "{:?}",
         checks.iter().map(|check| &check.text).collect::<Vec<_>>()
+    );
+}
+
+/// A CUT&RUN run with its study rows, Sandhill's count last.
+#[component]
+fn CutRunTable() -> impl IntoElement {
+    let mut state = running_state();
+    state.samples = (0..2)
+        .map(|ix| {
+            let mut row = sample(ix, PipelineSampleStage::Aligning);
+            row.name = format!("K562_CTCF_rep{}", ix + 1);
+            row
+        })
+        .collect();
+    state.study = [
+        PipelineStudyStep::ConsensusRegions,
+        PipelineStudyStep::ComparingSamples,
+        PipelineStudyStep::MakingReport,
+        PipelineStudyStep::CountingFragments,
+    ]
+    .into_iter()
+    .map(|step| sandhill_proto::PipelineStudyRow {
+        step,
+        state: sandhill_proto::PipelineStepState::Waiting,
+    })
+    .collect();
+    view()
+        .w(crate::quick::guided::reads::tests::default_table_viewport())
+        .child(view::rows(&state, false, true))
+        // The same label with all the room it wants, to compare widths.
+        .child(
+            view().w(px(2000.)).flex_row().child(
+                crate::quick::guided::reads::view::cell_text(
+                    "Counting the fragments in the peaks · Sandhill, after nf-core",
+                )
+                .test_id("whole-label"),
+            ),
+        )
+}
+
+/// The count's study row was cut off at the table's width on the CTCF run
+/// (2026-12-09): its label now has the room it needs.
+#[test]
+fn the_counts_study_row_is_not_cut_off() {
+    let mut app = headless::<CutRunTable>(600.);
+    app.wait_for_within("id:pipeline-rows", LIMIT).unwrap();
+    let query = format!(
+        "id:pipeline-study-3 >> {}",
+        crate::quick::guided::reads::tests::text_contains(
+            "Counting the fragments in the peaks · Sandhill, after nf-core"
+        )
+    );
+    let label = app.screen().layout(&query).unwrap().expect("laid out");
+    // Laid out as wide as the whole label: not shortened with "…".
+    let whole = app
+        .screen()
+        .layout("id:whole-label")
+        .unwrap()
+        .expect("laid out")
+        .bounds
+        .size
+        .width
+        .0;
+    assert!(
+        label.bounds.size.width.0 + 1.0 >= whole,
+        "{label:?} for {whole}"
     );
 }
