@@ -1915,7 +1915,13 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                 .chain(&outputs.peaks)
                 .map(|file| file.bytes)
                 .sum();
-            let detail = if let Some(target) = page.chip {
+            let detail = if page.cut() {
+                // Drawn as `done` (phase 3): SEACR's peaks, nf-core/cutandrun's folder.
+                format!(
+                    "Each sample’s and each control’s track, and each sample’s peaks, in results/pipeline/03_peak_calling: {}, for the Signal tab.",
+                    decimal_size(bytes)
+                )
+            } else if let Some(target) = page.chip {
                 format!(
                     "Each sample’s and each control’s track, and each sample’s {} peaks, in results/pipeline/bwa: {}, for the Signal tab.",
                     if target.narrow() { "sharp" } else { "wide" },
