@@ -49,6 +49,10 @@
 //!   `quick measure-result-phase3 docetaxel|enza|hba1c|elisa|myc [PNG]`:
 //!   phase 3's, answered as drawn, with the engine's own reply on them
 //!   and, given, its figure drawn from the same table;
+//!   `quick measure-result-phase4 remission|cetuximab|stages [PNG]`:
+//!   phase 4's drawings answered, with the engine's reply on the app's own
+//!   request; `quick measure-p4-table remission|cetuximab`: the table
+//!   pasted and waiting for its one answer.
 //!   `quick measure-xy-table`: the docetaxel table pasted and waiting for
 //!   what each repeat is; `quick measure-xy-choose`: Change… on the shown
 //!   curve;
@@ -473,6 +477,50 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                     wb.measure_xy_dilution(2.0);
                 }
                 _ => wb.measure_xy_repeat(XyRepeat::Experiment),
+            }
+            wb.measure_show_reply(&reply)?;
+            if !png.is_empty() {
+                use base64::Engine as _;
+                let bytes = std::fs::read(png).map_err(|e| format!("{png}: {e}"))?;
+                let url = format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                );
+                ui.figure.set(Some(url));
+            }
+            Ok(String::new())
+        }
+        // Phase 4's drawings: the table waiting for its one answer, or
+        // answered with the engine's reply on the app's own request (and
+        // the engine's figure, when given).
+        "measure-result-phase4" | "measure-p4-table" => {
+            use crate::quick::measure::made_up as m;
+            let (_, ui) = wb.measure_ui().ok_or("no typed table is shown")?;
+            let (which, png) = rest.split_once(' ').unwrap_or((rest, ""));
+            let (text, reply) = match which {
+                "remission" => (m::REMISSION, m::remission_reply()),
+                "cetuximab" => (m::CETUXIMAB, m::cetuximab_reply()),
+                "stages" => (m::STAGES, m::stages_reply()),
+                _ => return Err("remission, cetuximab or stages".into()),
+            };
+            // A table pasted already (its question pictured) is answered
+            // as it is.
+            if ui.grid.with_untracked(crate::quick::measure::grid::Grid::no_values) {
+                ui.grid.update(|g| {
+                    g.paste(text);
+                });
+                wb.measure_changed();
+            }
+            if which != "remission" {
+                wb.measure_set_values("Organoid lines".into(), String::new());
+            }
+            if cmd == "measure-p4-table" {
+                return Ok(String::new());
+            }
+            if which == "remission" {
+                wb.measure_event_value("1".into());
+            } else {
+                wb.measure_each_count(sandhill_proto::CountIs::Person);
             }
             wb.measure_show_reply(&reply)?;
             if !png.is_empty() {

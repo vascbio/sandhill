@@ -539,7 +539,10 @@ pub fn compare_spec(
             rows_name: (!c.rows_name.is_empty()).then(|| c.rows_name.clone()),
             rows_plural: (!c.rows_name.is_empty())
                 .then(|| super::words::lower_plural(&c.rows_name)),
-            rows_word: (!c.rows_name.is_empty()).then(|| c.rows_name.to_lowercase()),
+            // "stage" for the words; a name in capitals (KRAS) stays a row.
+            rows_word: (!c.rows_name.is_empty()
+                && !c.rows_name.chars().nth(1).is_some_and(char::is_uppercase))
+            .then(|| c.rows_name.to_lowercase()),
             columns_name: (!columns.is_empty()).then_some(columns),
             columns_plural: None,
             count_word: Some(count_word),

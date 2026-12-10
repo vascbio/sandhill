@@ -340,9 +340,22 @@ fn cell_view(
                 };
             // Two things varied: the first row holds the repeats' names,
             // words under the column levels (`p2-two-way-table`).
+            // Time to an event (phase 4): words are a group or an event,
+            // never marked, but in the times' column; counts of one row a
+            // person are words throughout.
+            let survival_words = facts.survival.as_ref().is_some_and(|s| {
+                crate::quick::measure::survival::shape(g, s.picked)
+                    .is_some_and(|shape| shape.time != pos.col)
+            });
+            let people_words = facts.counts.as_ref().is_some_and(|c| {
+                crate::quick::measure::counts::shape(g, c.picked)
+                    .is_some_and(|shape| shape.layout == sandhill_proto::CountsLayout::People)
+            });
             let words_col = facts.several.as_ref().is_some_and(|s| {
                 crate::quick::measure::several::label_cols(g, s).contains(&pos.col)
-            }) || (facts.two_way.is_some() && pos.row == 1);
+            }) || (facts.two_way.is_some() && pos.row == 1)
+                || survival_words
+                || people_words;
             let gap = facts.several.is_none()
                 && facts.two_way.is_none()
                 && matched
@@ -711,7 +724,15 @@ pub fn grid(name: &str, facts: &MeasureFacts, a: &Actions, ui: MeasureUi, editab
                             (String::new(), None)
                         }
                         (None, Some(None)) => (name, None),
-                        (None, None) => (name, (head_facts.several.is_none()).then_some(c - 2)),
+                        // Time to an event's and counts' columns are not
+                        // groups: no colour over them (phase 4).
+                        (None, None) => (
+                            name,
+                            (head_facts.several.is_none()
+                                && head_facts.survival.is_none()
+                                && head_facts.counts.is_none())
+                            .then_some(c - 2),
+                        ),
                     };
                     // A column is a group's only in groups side by side, or
                     // over a column level's first repeat.

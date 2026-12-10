@@ -67,6 +67,28 @@ fn upper_first(s: &str) -> String {
 }
 
 /// The table's counts with its rows' and columns' names.
+/// "respond" from "responded"; else "have" before it ("have Ki67").
+fn infinitive(outcome: &str) -> String {
+    match outcome.strip_suffix("ed") {
+        Some(stem) if !outcome.contains(' ') => stem.to_string(),
+        _ => format!("have {outcome}"),
+    }
+}
+
+/// "responding" from "responded"; "dying" from "died".
+fn gerund(outcome: &str) -> String {
+    if outcome.contains(' ') {
+        return outcome.to_string();
+    }
+    if let Some(stem) = outcome.strip_suffix("ied") {
+        format!("{stem}ying")
+    } else if let Some(stem) = outcome.strip_suffix("ed") {
+        format!("{stem}ing")
+    } else {
+        outcome.to_string()
+    }
+}
+
 /// A counts table: its rows' and columns' names, and the counts.
 type Read = (Vec<String>, Vec<String>, Vec<Vec<f64>>);
 
@@ -285,16 +307,11 @@ fn numbers_notes(d: &Rc<PageData>, ui: MeasureUi) -> View {
         {
             let x = counts[i][0];
             look_at = Some(format!(
-                "the totals of each row ({}). Shares from a handful move a lot: {} of {} is {}, and one more {} would make it {}.",
+                "the totals of each row ({}). Shares from a handful move a lot: {} of {} is {}, and one more would make it {}.",
                 words::list(&totals.iter().map(|t| words::num(*t)).collect::<Vec<_>>()),
                 words::num(x),
                 words::num(n),
                 pct(x / n),
-                if cols.len() == 2 {
-                    lower_first(&cols[0])
-                } else {
-                    "in the first column".to_string()
-                },
                 pct((x + 1.0).min(n) / n)
             ));
         }
@@ -322,7 +339,7 @@ fn result_prose(outcome: &Outcome) -> String {
     let by = ct
         .rows_name
         .as_deref()
-        .map_or_else(|| "row".to_string(), |r| r.to_string());
+        .map_or_else(|| "row".to_string(), lower_first);
     let what = ct
         .outcome
         .as_deref()
@@ -436,7 +453,7 @@ fn measures_table(outcome: &Outcome) -> Option<View> {
         interval(d.low, d.high, &fmt_points),
         String::new(),
         format!(
-            "how many more (here {}) out of every 100 {outcome_word}",
+            "how many more (here {}) of every 100 {outcome_word}",
             if d.estimate.is_some_and(|v| v < 0.0) {
                 "fewer"
             } else {
@@ -452,8 +469,7 @@ fn measures_table(outcome: &Outcome) -> Option<View> {
                 .map_or("—".into(), |v| format!("{} times", ratio(v))),
             interval(rr.low, rr.high, &ratio),
             String::new(),
-            format!("how many times as likely to have {outcome_word}")
-                .replace("to have responded", "to respond"),
+            format!("how many times as likely to {}", infinitive(&outcome_word)),
         ]);
     }
     if let Some(o) = find("odds_ratio") {
@@ -463,7 +479,8 @@ fn measures_table(outcome: &Outcome) -> Option<View> {
             interval(o.low, o.high, &ratio),
             String::new(),
             format!(
-                "the odds of {outcome_word}, times; Fisher’s {}",
+                "the odds of {}, times; Fisher’s {}",
+                gerund(&outcome_word),
                 o.p.map_or("p = NA".into(), words::p_words)
             ),
         ]);
@@ -477,7 +494,7 @@ fn measures_table(outcome: &Outcome) -> Option<View> {
             "What it is".into(),
         ],
         rows,
-        &[190.0, 110.0, 120.0, 18.0, 0.0],
+        &[170.0, 100.0, 120.0, 8.0, 0.0],
         "measure-counts-measures",
     ))
 }

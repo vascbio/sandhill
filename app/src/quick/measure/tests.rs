@@ -1804,7 +1804,7 @@ fn a_counts_table_asks_what_each_count_is() {
         "What each count is decides whether the counts can be tested as they are, and only you know it. Answer it under the table.",
         "4 whole numbers, 30 in all.",
         "Two rows and two columns: Fisher’s exact test, which needs no large counts.",
-        "the totals of each row (16 and 14). Shares from a handful move a lot: 2 of 14 is 14%, and one more responded would make it 21%.",
+        "the totals of each row (16 and 14). Shares from a handful move a lot: 2 of 14 is 14%, and one more would make it 21%.",
         "Waiting for one answer: what each count is.",
         "Test the Counts",
     ] {
@@ -1824,6 +1824,8 @@ fn a_two_by_two_leads_with_the_shares_and_their_difference() {
     for want in [
         "Test the counts",
         "30 organoid lines, each counted once, by KRAS and by whether they responded. The two shares are compared by Fisher’s exact test.",
+        "how many times as likely to respond",
+        "the odds of responding, times; Fisher’s p = 0.004",
         "2 of 14 KRAS mutant organoid lines responded (14%) against 11 of 16 wild-type (69%): 54 percentage points fewer (95% interval 19 to 74; Fisher’s exact test, p = 0.004).",
         "Fisher’s exact test",
         "two-sided",

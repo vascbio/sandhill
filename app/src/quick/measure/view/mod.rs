@@ -867,8 +867,9 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
             .map(|f| f.label.clone())
             .filter(|l| !l.is_empty())
     });
+    let phase4 = d.facts.survival.is_some() || d.facts.counts.is_some();
     let label = match asked {
-        Some(l) if d.facts.survival.is_some() || d.facts.counts.is_some() => l,
+        Some(l) if phase4 => l,
         _ => spec::figure_name(&d.file, &d.facts),
     };
     let options = ui;
@@ -886,7 +887,10 @@ fn figure_cell_wide(d: &Rc<PageData>, a: &Actions, ui: MeasureUi, width: f32) ->
                     .map(|f| (f.width / f.height) as f32)
             });
             let mut frame = figures::frame();
-            if let Some(ratio) = shape.filter(|r| *r > 1.6) {
+            // Survival curves and counts' bars keep their own shape too, so
+            // no band shows beside them (phase 4).
+            let own = phase4;
+            if let Some(ratio) = shape.filter(|r| *r > 1.6 || own) {
                 frame = frame.max_w(px(width)).aspect_ratio(ratio);
             }
             let frame = frame

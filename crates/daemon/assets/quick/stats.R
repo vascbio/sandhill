@@ -2868,7 +2868,7 @@ sandhill_counts <- local({
       if (nrow(pairs)) checks <- rbind(checks, check("pairs", "ok", sprintf("Each pair of %s compared by Fisher’s exact test, the %d p-values adjusted with Holm’s.",
                                                                          lower_first(ct$rows_plural %||% "rows"), nrow(pairs))))
       if (cc == 2L && r >= 3L && test != "trend") checks <- rbind(checks, check("trend", "ok", sprintf(
-        "If the %s are in an order, a test for a trend is in Change….", lower_first(ct$rows_plural %||% "rows"))))
+        "If the %s are in an order, Change… has a test for a trend.", lower_first(ct$rows_plural %||% "rows"))))
     }
 
     # The sentence (Q1198, Q1199).
