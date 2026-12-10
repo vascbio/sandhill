@@ -184,7 +184,10 @@ like PR and CI.
   day: Kaplan–Meier curves, the log-rank test and Cox's hazard ratio on
   R's survival, Fisher's exact test and chi-square with the shares first,
   each pair with Holm's, behind Freireich's, lung's, the tea's, the
-  twins', Agresti's and Fleiss's known answers.
+  twins', Agresti's and Fleiss's known answers; phase 5 (panels, and
+  what was left) started on 2026-12-10 (Q1204), its screens drawn (the
+  figure page, measurements or counts asked, going back to Groups side by
+  side, survival in matched pairs) and asked as Q1208–Q1215.
   Drawings in `docs/design/ui/stats-graphs/`.
 - `docs/design/metro-map-plan.md`: a metro map of the pipeline as the
   run's progress, from nf-core's own map, on the run page and in a tab;

@@ -2655,3 +2655,177 @@ app. Each part is a commit of its own.
   whose rows are named in words (not as samples) is read as counts, so
   such a groups table would need its rows named as samples (Donor 1,
   Donor 2).
+
+## Phase 5's changed screens (2026-12-10)
+
+Juanjose started phase 5, panels and what was left, with "现在开始，先画图"
+(start now, the drawings first; Q1204). The drawings are in
+`ui/stats-graphs/`, made by `phase5.py` (`phase5-drawings.html`,
+`p5-*-light.png` and `-dark.png`), and asked in Chinese on
+[`phase-5-page.html`](ui/stats-graphs/phase-5-page.html). Settled already
+and not asked again: the figure page of section 4 (the session's figures
+in a grid, lettered, at a journal's width, each drawn again at its final
+size so the text is one size; patchwork, in the plots kit); Save with
+TIFF and the journals' widths (Q1076); and Prism's own files, which stay
+unread (Q1075: not at first), so `.pzfx` is not drawn.
+
+Nature's final artwork guide [J9], read again on 2026-12-10 for the page:
+89 mm for one column and 183 mm for two, 120 or 136 mm for one and a
+half; a page 247 mm deep; text 5 to 7 pt; "Separate panels in multi-part
+figures should be labelled with 8 pt bold, upright (not italic) a, b,
+c's"; white space kept to a minimum, and Nature may rearrange the parts.
+The bold letters meet Juanjose's rule that no text in a figure is bold
+(`docs/decisions/editor-and-kernels.md`, 2026-12-07), so the drawing keeps
+them plain and Q1210 asks.
+
+What phases 1 to 4 left, and where it goes:
+- **A screen, drawn here:** a table read as Counts, Time to an event or
+  X and Y cannot be turned back into Groups side by side (the Table fact
+  shows only "Read from the table…" and the Groups card does nothing),
+  and a groups table of whole numbers whose rows are named in words is
+  read as counts without a word (phase 4); the stratified log-rank test,
+  greyed for want of a column that says the pair (phase 4).
+- **No new screen** (each follows a drawing already approved), built in
+  phase 5 if Q1215 approves: "Needs the Statistics kit" beside the mixed
+  model in the image Guide's Change…, once the app asks the project's R
+  (phase 2); Options… under the SuperPlots gains the title, the axis and
+  the groups' names, as `graph-options` (phase 2); a picture of Prism's
+  layout pasted, beside phase 4's (phase 4).
+- **Proposals of phase 4,** kept as built unless Q1214 says otherwise.
+
+The drawings:
+- **`p5-figure-page`: a figure page.** A session's figures on a page
+  183 mm wide, two columns, lettered a to d: viability over cetuximab's
+  doses for a KRAS wild-type and a KRAS mutant organoid line (X and Y),
+  phase 4's responses by KRAS (counts), Ki67-positive cells in six
+  wild-type lines untreated and treated (groups, matched), and the
+  progression-free months of the 30 patients the lines came from, by
+  KRAS (time to an event); made up, on human patient-derived organoids.
+  Each panel is drawn at its place's size in millimetres, every word at
+  7 pt and each letter at 8 pt (`phase5.py` stops if any other size is
+  used): the plan's check. The page lives under the session's tables
+  ("Figure pages", New Figure Page); its width (89, 120 or 183 mm, or
+  typed), columns (1 to 3), text (5 to 7 pt) and letters (a, b, c or
+  A, B, C) are picked over it; the panels are listed in order, each one
+  column or the whole width, with Add a Figure… for the session's other
+  figures (a figure with several measures is one panel). A changed table
+  draws its panel again. The lines under the figures are left off the
+  page (Q1211). Save… is the plot window's, at the page's size;
+  Script and Methods… writes the page's R (patchwork) and its legend.
+- **`p5-counts-or-groups`: measurements or counts, asked.** Colonies in
+  a well after KRAS was knocked down, in three human colorectal cancer
+  lines (HCT116, SW480, LoVo), pasted: whole numbers with rows named in
+  words. The Table fact waits, its guess Measurements by group, with a
+  box under the table ("What are these numbers?"); every layout card
+  says what it would make of this table, and the ones that cannot say
+  what they need.
+- **`p5-table-kind`: X and Y turned into groups.** Viability of one
+  organoid line at 0, 0.1, 1 and 10 µg/mL, read as X and Y. The Table
+  fact, open, and the cards offer every layout, the one read from the
+  table marked Found: Groups side by side makes each dose a group,
+  compared with 0. A layout picked by hand says "you said", and picking
+  the one read goes back.
+- **`p5-survival-pairs`: survival in matched pairs.** Freireich's trial as
+  it was run, 21 pairs with one person on each treatment: a column named
+  Pair is found as Matched by; the log-rank test stratified by pair
+  (10.7, p = 0.001, the fixture's known answer) and Cox's model stratified
+  by pair (hazard ratio 6.0, 1.77 to 20.4, as R 4.6.2's survival gives
+  with `strata(pair)`, checked on 2026-12-10); "in 18 of the 21 pairs the
+  person on placebo relapsed first, in 3 the one on 6-MP" (18 / 3 = 6).
+  Not counting the pairs (16.8; 4.8) is said in the checks.
+- **`p5-pairs-choose`: Change… with the pairs found.** The stratified
+  test suggested with why; the plain log-rank test and Gehan's by pair
+  beside it; a column is Matched by when it is named Pair, Block,
+  Hospital or Centre (or picked) and every value holds people of more
+  than one group.
+
+The check, when built: the known answers first (Freireich's pairs: the
+stratified log-rank test 10.7, p = 0.001; Cox's model by pair 6.0, 1.77
+to 20.4), then a page of four panels at 183 mm arranged by patchwork in
+R, saved as a PDF, with every word's size read back from the PDF: 7 pt,
+the letters 8 pt (section 9).
+
+### Questions for Juanjose (phase 5's screens)
+
+Each has a recommended choice, first.
+
+**Q1208. Where does a figure page live, and how does a figure get onto
+it?**
+
+- **A (recommended): in the session, under its tables** ("Figure pages",
+  New Figure Page), opened where a table opens; any figure the session
+  draws is added from the page's Add a Figure… or from Add to Page beside
+  the figure's Options…. Why: the figures are the session's, and each is
+  drawn again by the session's R.
+- B: a page of its own in the project, holding figures from several
+  sessions and from the Guides. Why one might: a paper's figure mixes a
+  Guide's figure and Explore's. Costs: a new kind of file, and each panel
+  drawn again by whichever R made it.
+
+**Q1209. What can a panel be?**
+
+- **A (recommended): only figures Sandhill draws,** each drawn again at
+  its place's size, so the text is one size; pictures later. Why: that
+  is the page's point and its check.
+- B: also a picture file (a blot, a micrograph) placed as it is. Why: a
+  bench figure often puts a blot beside its numbers. Costs: the
+  picture's own words cannot be made 7 pt; Sandhill would say so.
+
+**Q1210. The panels' letters: bold, as Nature asks?**
+
+- **A (recommended): plain, 8 pt, a, b, c** (A, B, C a choice), keeping
+  the rule that no text in a figure is bold. Why: your rule; PDF and SVG
+  keep the letters as text, so a journal's staff can make them bold.
+- B: bold 8 pt letters only, as Nature asks: the one bold thing Sandhill
+  draws (the rule changes for the letters).
+- C: plain, with bold letters a choice on the page.
+
+**Q1211. The line under each figure, on the page?**
+
+- **A (recommended): left off the page;** Script and Methods… writes
+  them as the figure's legend, a sentence for each panel, to paste into
+  the paper. Why: journals put these in the legend, and a page has no
+  room for four.
+- B: kept under each panel, at 7 pt.
+
+**Q1212. A table that could be counts or measurements, and going back to
+Groups side by side?**
+
+- **A (recommended): the layout waits with a guess** when a table fits
+  more than one (whole numbers with rows named in words), as one row
+  does; every layout card and the Table fact can be picked, the one read
+  marked Found, those that cannot fit saying what they need; X and Y
+  picked as groups makes each X a group.
+- B: keep reading such tables as counts, and let the cards and the Table
+  fact switch back without asking.
+
+**Q1213. A survival table with a column that says the pair?**
+
+- **A (recommended): found as Matched by** (a column named Pair, Block,
+  Hospital or Centre, or picked, whose every value holds people of more
+  than one group); the log-rank test and Cox's model stratified by it are
+  then suggested, the plain test in Change…. Why: the design decides the
+  test, as matched groups do (Q1068).
+- B: found, but the plain log-rank test stays suggested; the stratified
+  one in Change….
+- C: not found; picked in Change… only.
+
+**Q1214. Phase 4's two proposals: keep them as built?**
+
+The few-events warning counts events in all groups together (under 10
+in all; 6-MP's 9 and placebo's 21 are 30, no warning), and curves are
+said to cross where each group still follows a tenth of its people (at
+least 3) and each is at least 5 points above the other somewhere.
+
+- **A (recommended): keep both as built.**
+- B: warn under 10 events in any one group (6-MP's 9 would then warn).
+- C: change them (say how in the note).
+
+**Q1215. Build phase 5 from these five drawings and the answers above?**
+
+With the three things that need no new screen: "Needs the Statistics
+kit" beside the mixed model, the SuperPlots' title, axis and names in
+Options…, and a picture of Prism's layout.
+
+- **A (recommended): approve.**
+- B: change some things first (say which in the note).

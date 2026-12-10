@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>统计作图第 5 阶段：拼图页和剩下的事，8 个问题</title>
+<style>
+  html:not([data-gx-theme=light]) .shot .lt { display: none; }
+  [data-gx-theme=light] .shot .dk { display: none; }
+  .pts { margin: 4px 0 14px; padding-left: 20px; }
+  .pts li { margin: 6px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给 Claude">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 统计作图 · 第 5 阶段</span>
+    <h1>第 5 阶段要改的画面：5 张图和 8 个问题</h1>
+    <p class="gx-lede">你在 Q1204 说现在开始、先画图。第 5 阶段做两件事：一是“拼图页”（figure page），把一个会话里画好的几张图按期刊的宽度拼成一张大图，标上 a、b、c、d，而且每一小张都按它在页上的大小重新画，所以整页的字一样大；二是前 4 个阶段留下、需要新画面的事：读错了的表能改回“各组并排”，以及生存表里成对的病人。下面 5 张图，7 个要你定的问题（Q1208 到 Q1214），最后一个问题是要不要按图开始做（Q1215）。拼图页的例子是编出来的病人来源类器官；成对生存的例子还是真实、公开的 Freireich 6-MP 试验。</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>5</b> 张图，浅色和深色</span>
+      <span class="gx-chip"><b>8</b> 个问题</span>
+      <span class="gx-chip"><b>183 mm</b> 整页的字都是 7 pt</span>
+    </div>
+  </header>
+
+  <div class="gx-callout"><b>已经定好、这次不再问的：</b>① 计划第 4 节：拼图页用会话里的图，排成网格，标字母，按期刊宽度，每张按最终大小重画，用 patchwork（已在作图工具包里）。② 保存时有 TIFF 和期刊的几种宽度（Q1076）。③ Prism 自己的文件（.pzfx、.prism）还是不读（Q1075 选了“先不读”），所以这次不画；从 Prism 复制粘贴照样能用。</div>
+
+  <h2>1. 拼图页</h2>
+  <p>例子（编的）：一个“类器官和西妥昔单抗”的会话里有 4 张表画出的 4 张图：a 两株类器官（KRAS 野生型和突变）在 9 个浓度下的存活率曲线；b 第 4 阶段那张 KRAS 和有没有反应的计数表；c 6 株野生型类器官处理前后 Ki67 阳性细胞的比例（配对）；d 这 30 株类器官来源的病人按 KRAS 分组的无进展生存。拼成 183 mm 宽（Nature 的两栏宽）、140 mm 高的一页。每张小图都按它在页上的大小重新画，所以所有的字都是 7 pt，字母 8 pt（Nature 要求正文字 5 到 7 pt）；画图的脚本会检查，有一个字不是这个大小就停下。页面上面可以选宽度（89、120、183 mm 或自己输入）、几栏、字多大、字母大写还是小写；下面列出每一块，可以拖动换顺序，每块可以占一栏或整页宽，还有 Add a Figure… 加会话里别的图。表里的数一改，那一块就自动重画。</p>
+  <gx-wide data-question="Q1208" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p5-figure-page-dark.png" alt="拼图页，深色"><img class="lt" src="p5-figure-page-light.png" alt="拼图页，浅色"><figcaption>4 块拼在 183 mm 宽的一页上，每个字都是 7 pt；左栏的 Tables 下面多了 Figure pages。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1208" title="拼图页放在哪里？图怎么放上去？">
+    <gx-choice value="in the session" recommended>A. 放在会话里，在表的下面（Figure pages、New Figure Page），和表一样点开；会话画的任何图都能放：在拼图页上点 Add a Figure…，或在图下面 Options… 旁边点 Add to Page<small>图本来就是这个会话的，由这个会话的 R 重画；没有新东西要学。</small></gx-choice>
+    <gx-choice value="own page">B. 拼图页单独成一个文件，放在项目里，可以放好几个会话和各个 Guide 的图<small>论文的一张图常常把 Guide 的图和 Explore 的图拼在一起；但要多一种文件，每块还要由画它的那个 R 重画。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1209" title="一块（panel）可以是什么？">
+    <p>实验室的图常常是左边一张 Western blot 或显微镜照片，右边是它的定量。</p>
+    <gx-choice value="drawn figures" recommended>A. 先只放 Sandhill 自己画的图，每块按大小重画，整页的字一样大；照片以后再加<small>这正是拼图页要解决的问题，也是这一阶段的检查。</small></gx-choice>
+    <gx-choice value="pictures too">B. 也能放一张照片文件（blot、显微照片），原样放进去<small>更像论文的图；但照片里自己的字没法变成 7 pt，Sandhill 会提醒。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1210" title="小图的字母 a、b、c 要不要加粗？">
+    <p>Nature 的作图指南原话：“Separate panels in multi-part figures should be labelled with 8 pt bold, upright (not italic) a, b, c's”，也就是 8 pt、加粗、小写。可是你 2026-12-07 定过“全部不要粗体，任何图都是”。两个对不上，所以问你。</p>
+    <gx-choice value="plain" recommended>A. 不加粗，8 pt 的 a、b、c（也可以选大写 A、B、C），照你的规定<small>PDF 和 SVG 里字母还是文字，期刊的美编要加粗一点就行。</small></gx-choice>
+    <gx-choice value="bold letters">B. 只有字母加粗，照 Nature 的要求：这是 Sandhill 唯一画的粗体<small>你的规定要为字母改一下。</small></gx-choice>
+    <gx-choice value="choice">C. 默认不加粗，拼图页上可以选“字母加粗”<small>两边都照顾；多一个选项。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1211" title="每张图下面那行说明，放到拼图页上怎么办？">
+    <p>单张图下面有一行小字，比如“点是每个样本，横线是均值，竖线是 95% 区间”。</p>
+    <gx-choice value="legend" recommended>A. 拼图页上不放；Script and Methods… 把它们写成这张图的图注（每块一句，“a, …；b, …”），复制到论文里<small>期刊都是把这些写在图注里；一页上也放不下四行。</small></gx-choice>
+    <gx-choice value="keep">B. 保留在每块下面，也是 7 pt</gx-choice>
+  </gx-question>
+
+  <h2>2. 是计数还是测量值？要问，不再直接当成计数</h2>
+  <p>第 4 阶段做完时我报告过：整数、行名是文字（不是 Exp 1、Donor 1 这种）的表，会被直接读成“计数”，不问。例子（编的）：三株人结直肠癌细胞系（HCT116、SW480、LoVo）敲低 KRAS 后每孔的克隆数，三列是 siCtrl、siKRAS 1、siKRAS 2。这其实是“各组并排”的测量值（每行一个细胞系，每组都做了），当成计数表做 Fisher 检验就错了。现在这种两样都说得通的表会等你回答：表下面问“这些数是什么”，猜测标 Guess；上面每张布局卡片都写出“这张表会变成什么”，做不了的写出缺什么。</p>
+  <gx-wide data-question="Q1212" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p5-counts-or-groups-dark.png" alt="计数还是测量值，深色"><img class="lt" src="p5-counts-or-groups-light.png" alt="计数还是测量值，浅色"><figcaption>猜的是“各组并排”，因为列名像分组（有对照 siCtrl），不像结果（有反应、没反应）。</figcaption></figure></gx-wide>
+
+  <h2>3. 读成 X 和 Y 的表，改回各组并排</h2>
+  <p>第 4 阶段时还有一个问题：读成计数、生存或 X 和 Y 的表，就再也改不回“各组并排”了（卡片点了没反应，What we know 的 Table 只写“从表里读出来的”）。例子（编的）：一株类器官在 0、0.1、1、10 µg/mL 四个浓度下的存活率，读成了 X 和 Y（第一列一直往上走）。如果你想问的是“哪些浓度和 0 不一样”，现在可以点“各组并排”：每个浓度变成一组，都和 0 比（Dunnett 检验）。读出来的那种标 Found；你自己选的标“you said”；再点回读出来的那种就回去了。</p>
+  <gx-wide data-question="Q1212" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p5-table-kind-dark.png" alt="改回各组并排，深色"><img class="lt" src="p5-table-kind-light.png" alt="改回各组并排，浅色"><figcaption>左边 Table 打开后列出全部 5 种；“各组并排”永远可以选。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1212" title="两样都说得通的表，以及改回“各组并排”，怎么做？">
+    <gx-choice value="ask and switch" recommended>A. 两样都说得通时（整数、行名是文字）先等你回答，猜测标 Guess，和“每行是什么”一样；每张卡片和 Table 都能点，读出来的标 Found，做不了的写缺什么；X 和 Y 改成各组并排时，每个 X 变成一组<small>只有你知道这些数是什么；选错了也能改回来。</small></gx-choice>
+    <gx-choice value="switch only">B. 还是直接读成计数，不问；只是卡片和 Table 能改回去<small>少点一下；没注意到的人会拿克隆数做 Fisher 检验。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. 成对的病人：分层的 log-rank 检验</h2>
+  <p>Freireich 的试验其实是成对做的：病情相近的两个人一对，一个吃 6-MP，一个吃安慰剂，共 21 对。第 4 阶段引擎已经会算分层的 log-rank，可是 App 找不到“哪一列是配对”，所以 Change… 里是灰的。现在表里有一列叫 Pair（或 Block、Hospital、Centre，或你自己选的列），而且每个值里都有不同组的人，What we know 就多一条 Matched by，建议的检验变成“按配对分层的 log-rank”，风险比也按配对算（Cox 模型加 strata）。结果：log-rank 10.7，p = 0.001（计划里的标准答案）；风险比 6.0（95% 区间 1.77 到 20.4），和 R 4.6.2 的 survival 包算的一样；很好懂：21 对里有 18 对是吃安慰剂的人先复发，3 对是吃 6-MP 的先复发，18 ÷ 3 = 6。不按配对算是 16.8 和 4.8，写在右边的检查里。</p>
+  <gx-wide data-question="Q1213" data-choice="A"><figure class="gx-figure shot"><img class="dk" src="p5-survival-pairs-dark.png" alt="成对的生存比较，深色"><img class="lt" src="p5-survival-pairs-light.png" alt="成对的生存比较，浅色"><figcaption>按配对比较：每一对里，吃安慰剂的人复发速度是吃 6-MP 的 6 倍。</figcaption></figure></gx-wide>
+  <gx-wide><figure class="gx-figure shot"><img class="dk" src="p5-pairs-choose-dark.png" alt="有配对时的 Change…，深色"><img class="lt" src="p5-pairs-choose-light.png" alt="有配对时的 Change…，浅色"><figcaption>建议：按配对分层的 log-rank；不按配对的放在“其他合适的检验”里。</figcaption></figure></gx-wide>
+
+  <gx-question tag="Q1213" title="生存表里有一列写着配对，怎么办？">
+    <gx-choice value="suggest stratified" recommended>A. 找出来放在 Matched by，建议按它分层的 log-rank 和 Cox 模型；不分层的放在 Change… 里<small>和“各组并排”里配对的样本一样，由实验设计决定检验（Q1068）。</small></gx-choice>
+    <gx-choice value="find only">B. 找出来，但建议的还是不分层的 log-rank；分层的在 Change… 里</gx-choice>
+    <gx-choice value="pick only">C. 不自动找；要在 Change… 里自己选那一列</gx-choice>
+  </gx-question>
+
+  <h2>5. 第 4 阶段的两个“提议”</h2>
+  <p>第 4 阶段做的时候有两条规则是我提议的，你还没确认：① “事件太少”的警告看所有组加起来少于 10 个（6-MP 组 9 个、安慰剂组 21 个，一共 30，不警告）；② 两条曲线“交叉”的判断：在每组都还有至少十分之一的人（至少 3 人）在随访的范围里，两条线各自在某处比对方高 5 个百分点以上。</p>
+
+  <gx-question tag="Q1214" title="第 4 阶段这两条提议，照现在这样保留吗？">
+    <gx-choice value="keep" recommended>A. 两条都照现在这样保留</gx-choice>
+    <gx-choice value="per group">B. 事件警告改成任何一组少于 10 个就警告（6-MP 组的 9 个就会警告）</gx-choice>
+    <gx-choice value="change">C. 要改（请在备注里写怎么改）</gx-choice>
+  </gx-question>
+
+  <h2>6. 不用新画面、照已批准的图做的</h2>
+  <ul class="pts">
+    <li>图像 Guide 的 Change… 里，混合模型旁边写“需要统计工具包”：App 先问项目的 R 里有没有这个包（第 2 阶段留下的）。</li>
+    <li>SuperPlots 的 Options… 加上标题、坐标轴名字和组名，和其他图的 Options… 一样（第 2 阶段留下的）。</li>
+    <li>从 Prism 粘贴过来的生存表截一张图（第 4 阶段做了、测了，但没截图）。</li>
+  </ul>
+
+  <h2>7. 做完以后怎么检查</h2>
+  <ul class="pts">
+    <li>计划第 9 节的检查：一页 183 mm 宽的四块拼图，所有的字一样大。真 R 里用 patchwork 拼，存成 PDF，读出 PDF 里每个字的大小，都是 7 pt（字母 8 pt）。</li>
+    <li>先写好标准答案再写代码：Freireich 按配对分层的 log-rank 10.7、p = 0.001，风险比 6.0（1.77 到 20.4）。</li>
+    <li>不开窗口的 App 测试，和每个改过的画面的截图（浅色和深色）。</li>
+  </ul>
+
+  <gx-question tag="Q1215" title="按这 5 张图做第 5 阶段吗？">
+    <p>包括上面第 6 节三件不用新画面的事。选 B 的话，请在备注里写哪里要改。</p>
+    <gx-choice value="approve" recommended>A. 批准：按这 5 张图和上面的回答开始做</gx-choice>
+    <gx-choice value="change first">B. 先改一些地方再做</gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
