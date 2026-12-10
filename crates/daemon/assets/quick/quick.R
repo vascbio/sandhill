@@ -4867,6 +4867,8 @@ sandhill_quick <- local({
     group[at_table[known & changed & fc > 0]] <- "opened"
     group[at_table[known & changed & fc < 0]] <- "closed"
     group[at_table[known & tested & !changed]] <- "unchanged"
+    # The bins' table, which would have made the folder, isn't written.
+    if (!dir.exists(s$directory)) dir.create(s$directory, recursive = TRUE)
     against <- atac_motifs_genome(s, bed, group, fasta, lengths, half, pfms, pwms, workers, render)
     if (is.null(against)) fail(paste0("Too few ", w$regions, " to compare with the genome."))
     n <- sum(changed)
