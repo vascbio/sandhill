@@ -1014,3 +1014,313 @@ fn an_untagged_finished_step_at_macs3_reads_done() {
         .expect("the study's row");
     assert_eq!(study.state, Row::Done);
 }
+
+// ---- A step that failed before it started ---------------------------------------------
+
+/// The real run's first attempt: the server couldn't fetch MACS3's image,
+/// so no MACS3 step ever started and the map marked nothing.
+fn image_failure(step: &str, sample: Option<&str>) -> sandhill_proto::PipelineFailure {
+    sandhill_proto::PipelineFailure {
+        kind: sandhill_proto::PipelineFailureKind::Network,
+        sample: sample.map(str::to_owned),
+        step: Some(step.into()),
+        tool: Some("MACS3".into()),
+        message: "This server couldn't fetch the image for MACS3.".into(),
+        advice: String::new(),
+        actions: Vec::new(),
+        step_log: None,
+        file: None,
+        reason: None,
+        image: Some("docker://community.wave.seqera.io/library/macs3".into()),
+    }
+}
+
+fn with_failures(tasks: Vec<Task>, failures: Vec<sandhill_proto::PipelineFailure>) -> Progress {
+    let mut p = progress(tasks);
+    p.failures = failures;
+    p.stage = sandhill_proto::PipelineStage::Failed;
+    p
+}
+
+fn map_of(samples: &[SheetSample], p: &Progress, running: bool) -> PipelineMap {
+    stations(table(), p, &run(samples), running, sample_for_tag(samples))
+}
+
+fn popup_of(
+    samples: &[SheetSample],
+    p: &Progress,
+    running: bool,
+    id: &str,
+) -> PipelineStationDetail {
+    station_rows(
+        table(),
+        p,
+        &run(samples),
+        running,
+        id,
+        RowsWith {
+            sample_for_tag: sample_for_tag(samples),
+            log_of: |_: &Task| None,
+            now: 0,
+        },
+    )
+}
+
+#[test]
+fn a_step_that_never_started_turns_its_station_red() {
+    let samples = six();
+    let filtered = vec![
+        task(
+            "BAM_FILTER_BAMTOOLS:BAMTOOLS_FILTER",
+            "K562_REP1",
+            TaskState::Completed,
+        ),
+        task(
+            "BAM_FILTER_BAMTOOLS:SAMTOOLS_INDEX",
+            "K562_REP1",
+            TaskState::Completed,
+        ),
+    ];
+    // No sample named: MACS3 failed for every sample it serves.
+    let p = with_failures(
+        filtered.clone(),
+        vec![image_failure("MACS3_CALLPEAK", None)],
+    );
+    let m = map_of(&samples, &p, false);
+    let macs3 = station(&m, "macs3");
+    assert_eq!(macs3.state, State::Failed);
+    // Named in the map's order, as for a step that failed while it ran.
+    assert_eq!(macs3.failed, ["GM12878_1", "GM12878_2", "K562_1", "K562_2"]);
+    let rows = popup_of(&samples, &p, false, "macs3").rows;
+    assert_eq!(rows.len(), 4);
+    assert!(
+        rows.iter()
+            .all(|r| r.state == Row::Failed && r.seconds.is_none() && r.log.is_none())
+    );
+    // The other stations as they were.
+    assert_eq!(station(&m, "filtering").state, State::PartDone);
+    assert_eq!(station(&m, "homer").state, State::Waiting);
+    // A failure naming its sample fails that sample alone.
+    let p = with_failures(
+        filtered.clone(),
+        vec![image_failure("MACS3_CALLPEAK", Some("K562_2"))],
+    );
+    let m = map_of(&samples, &p, false);
+    assert_eq!(station(&m, "macs3").failed, ["K562_2"]);
+    // A step that ran shows its own state, not the failure's.
+    let mut ran = filtered;
+    ran.push(task(MACS3, "K562_REP1", TaskState::Completed));
+    let p = with_failures(ran, vec![image_failure("MACS3_CALLPEAK", None)]);
+    let m = map_of(&samples, &p, false);
+    assert_ne!(station(&m, "macs3").state, State::Failed);
+    // A study station's step fails the study.
+    let p = with_failures(vec![], vec![image_failure("MULTIQC", None)]);
+    let m = map_of(&samples, &p, false);
+    assert_eq!(station(&m, "multiqc").failed, ["the study"]);
+    assert_eq!(
+        study_row(
+            table(),
+            &p,
+            &run(&samples),
+            false,
+            Study::MakingReport,
+            sample_for_tag(&samples)
+        ),
+        Some(Step::Failed)
+    );
+}
+
+// ---- After Continue: the last known states ------------------------------------------
+
+/// The real run's Continue and Try Again: the map was all waiting for 15
+/// to 40 seconds until Nextflow reported the steps it reused. The record
+/// keeps the earlier attempts' finished steps; the map reads them for a
+/// unit until Nextflow reports anything for it.
+#[test]
+fn after_continue_the_map_keeps_its_last_known_states() {
+    let folder = crate::quick::test_common::tempdir().unwrap();
+    let project = folder.path();
+    std::fs::create_dir_all(project.join(".sandhill/pipeline")).unwrap();
+    let row = |hash: &str, process: &str, tag: &str, status: &str| {
+        format!(
+            "{{\"hash\":\"{hash}\",\"process\":\"NFCORE_CHIPSEQ:CHIPSEQ:{process}\",\"tag\":\"{tag}\",\"status\":\"{status}\",\"exit\":0,\"attempt\":1}}"
+        )
+    };
+    let named = |process: &str, tag: &str| {
+        format!("{{\"process\":\"NFCORE_CHIPSEQ:CHIPSEQ:{process}\",\"tag\":\"{tag}\"}}")
+    };
+    let lines = [
+        "1\treset\t\t".to_owned(),
+        "1\tbegin\t\t".to_owned(),
+        format!(
+            "2\ttask\taa/000001\t{}",
+            row(
+                "aa/000001",
+                "FASTQ_ALIGN_BWA:BWA_MEM",
+                "K562_REP1_T1",
+                "COMPLETED"
+            )
+        ),
+        format!(
+            "2\ttask\taa/000002\t{}",
+            row(
+                "aa/000002",
+                "FASTQ_ALIGN_BWA:BAM_SORT_STATS_SAMTOOLS:SAMTOOLS_SORT",
+                "K562_REP1_T1",
+                "COMPLETED"
+            )
+        ),
+        format!(
+            "3\ttask\taa/000003\t{}",
+            row(
+                "aa/000003",
+                "FASTQ_ALIGN_BWA:BWA_MEM",
+                "K562_REP2_T1",
+                "ABORTED"
+            )
+        ),
+        "4\tstage\tstopped\t".to_owned(),
+        // Continue Finding Peaks: nothing reported yet.
+        "5\tbegin\t\t".to_owned(),
+        "5\tstage\trunning\t".to_owned(),
+    ];
+    let progress_file = project.join(".sandhill/pipeline/progress.tsv");
+    std::fs::write(&progress_file, lines.join("\n") + "\n").unwrap();
+    let p = super::super::events::read_progress(project).unwrap();
+    assert!(p.tasks.is_empty());
+    assert_eq!(p.before.len(), 2, "the finished steps, not the stopped one");
+    let samples = six();
+    let m = map_of(&samples, &p, true);
+    let bwa = station(&m, "bwa");
+    assert_eq!((bwa.done, bwa.total), (1, 6), "its last known count");
+    let rows = popup_of(&samples, &p, true, "bwa").rows;
+    assert_eq!(rows[0].state, Row::Done);
+    assert_eq!(rows[1].state, Row::Waiting, "stopped there: it runs again");
+    // Nextflow reports BWA reused for K562_REP1 (its steps cached), and
+    // K562_REP2 running again.
+    let more = [
+        format!(
+            "6\tcached\taa/000001\t{}",
+            named("FASTQ_ALIGN_BWA:BWA_MEM", "K562_REP1_T1")
+        ),
+        format!(
+            "6\tcached\taa/000002\t{}",
+            named(
+                "FASTQ_ALIGN_BWA:BAM_SORT_STATS_SAMTOOLS:SAMTOOLS_SORT",
+                "K562_REP1_T1"
+            )
+        ),
+        format!(
+            "7\tsubmitted\tbb/000003\t{}",
+            named("FASTQ_ALIGN_BWA:BWA_MEM", "K562_REP2_T1")
+        ),
+    ];
+    std::fs::write(
+        &progress_file,
+        lines.join("\n") + "\n" + &more.join("\n") + "\n",
+    )
+    .unwrap();
+    let p = super::super::events::read_progress(project).unwrap();
+    let rows = popup_of(&samples, &p, true, "bwa").rows;
+    assert_eq!(rows[0].state, Row::Reused);
+    assert_eq!(rows[1].state, Row::Running);
+    // A new start forgets the earlier attempts.
+    std::fs::write(
+        &progress_file,
+        lines.join("\n") + "\n9\treset\t\t\n9\tbegin\t\t\n",
+    )
+    .unwrap();
+    assert!(
+        super::super::events::read_progress(project)
+            .unwrap()
+            .before
+            .is_empty()
+    );
+}
+
+fn any_failure() -> impl Strategy<Value = sandhill_proto::PipelineFailure> {
+    (
+        prop_oneof![
+            Just("MACS3_CALLPEAK"),
+            Just("PHANTOMPEAKQUALTOOLS"),
+            Just("FRIP_SCORE"),
+            Just("DESEQ2_QC"),
+            Just("MULTIQC"),
+            Just("SOMETHING_NEW"),
+        ],
+        prop_oneof![Just(None), Just(Some("K562_1")), Just(Some("K562_input")),],
+    )
+        .prop_map(|(step, sample)| image_failure(step, sample))
+}
+
+proptest! {
+    /// For any mix of steps and failures: a station is failed exactly when
+    /// its popup has a failed row, for the same units; and a failure naming
+    /// a step no task ran turns that step's station red.
+    #[test]
+    fn the_map_and_its_popups_agree_on_failures(
+        tasks in proptest::collection::vec(any_task(), 0..30),
+        failures in proptest::collection::vec(any_failure(), 0..3),
+        running in any::<bool>(),
+    ) {
+        let samples = six();
+        let p = with_failures(tasks.clone(), failures.clone());
+        let m = map_of(&samples, &p, running);
+        for s in &m.stations {
+            let rows = popup_of(&samples, &p, running, &s.id).rows;
+            let mut failed: Vec<String> = rows
+                .iter()
+                .filter(|r| r.state == Row::Failed)
+                .map(|r| if r.sample.is_empty() { "the study".to_owned() } else { r.sample.clone() })
+                .collect();
+            failed.sort();
+            let mut said = s.failed.clone();
+            said.sort();
+            prop_assert_eq!(&said, &failed, "{}", s.id);
+            prop_assert_eq!(s.state == State::Failed, !s.failed.is_empty(), "{}", s.id);
+        }
+        for f in &failures {
+            let step = f.step.as_deref().unwrap();
+            let ran = tasks.iter().any(|t| t.process.rsplit(':').next() == Some(step));
+            let Some(id) = station_of_step(table(), step, &samples) else { continue };
+            if !ran && station(&m, id).route == Route::Stop {
+                prop_assert_eq!(station(&m, id).state, State::Failed, "{} at {}", step, id);
+            }
+        }
+    }
+
+    /// Keeping the earlier attempts' steps never changes a unit Nextflow has
+    /// reported anything for in this attempt: its popup row reads as it
+    /// would with nothing kept.
+    #[test]
+    fn earlier_steps_never_change_a_reported_unit(
+        tasks in proptest::collection::vec(any_task(), 0..30),
+        earlier in proptest::collection::vec(any_finished_task(), 0..30),
+        running in any::<bool>(),
+    ) {
+        let samples = six();
+        let now = progress(tasks);
+        let mut kept = progress(Vec::new());
+        kept.tasks = now.tasks.clone();
+        kept.before = earlier
+            .into_iter()
+            .enumerate()
+            .map(|(i, t)| (format!("before-{i:04}"), t))
+            .collect();
+        let for_tag = sample_for_tag(&samples);
+        for s in &map_of(&samples, &now, running).stations {
+            let plain = popup_of(&samples, &now, running, &s.id).rows;
+            let with = popup_of(&samples, &kept, running, &s.id).rows;
+            for row in &plain {
+                let reported = now.tasks.values().any(|t| {
+                    place(table(), &t.process) == Some(Place::Station(s.id.as_str()))
+                        && t.tag.as_deref().and_then(&for_tag).unwrap_or_default() == row.sample
+                });
+                if reported {
+                    let other = with.iter().find(|r| r.sample == row.sample);
+                    prop_assert_eq!(other.map(|r| r.state), Some(row.state), "{} {}", s.id, row.sample);
+                }
+            }
+        }
+    }
+}

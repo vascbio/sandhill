@@ -2037,3 +2037,37 @@ controls), `page-popup-macs3` and `page-popup-shared-regions` (Light),
 (Light), Light and Dark unless said; the work folder's path on the server
 is covered on `failed` and `stopped`. `nf-metro-layout-light` is nf-metro's
 own drawing of the map source, with nf-metro's styles.
+
+### Two follow-ups from the real run (2026-12-10)
+
+Asked for after the report (the map's code only; the ChIP-seq page's own
+table and finished page are the CUT&RUN thread's words):
+- **A failure naming a step that never started turns its station red.**
+  The first attempt's failure (MACS3's image couldn't be fetched) named
+  MACS3_CALLPEAK, but no MACS3 step ever started, so the map marked
+  nothing. Now one rule (`map::failed_steps`) puts such a failure on the
+  step's station, for the failure's sample or, when it names none, for
+  every unit the station serves (the image is missing for all of them),
+  and the map, its popups and the study rows read it alike: MACS3 failed
+  for the four samples, their popup rows Failed with no time or log; on
+  Bulk ATAC-seq, Comparing the samples fails with the groups' MACS3; a
+  step of a study station (MultiQC) fails the study. A step that ran shows
+  its own state. Tests: the example (with and without a sample, a step
+  that ran, a study station), Bulk ATAC-seq's row, and a property test
+  that for any mix of steps and failures a station is failed exactly when
+  its popup has failed rows, for the same units, and a failure naming a
+  step no task ran turns that station red. With the rule switched off the
+  three fail.
+- **After Continue (and Try Again) the map keeps its last known states.**
+  Continue starts the run's record afresh, so for 15 to 40 seconds the
+  map was all waiting until Nextflow reported the steps it reused. The
+  record now keeps the earlier attempts' finished steps aside (`before`),
+  and the map reads them for a unit, at a station that still serves it,
+  until Nextflow reports anything for that unit in this attempt; a unit
+  stopped mid-step waits, as it runs again. Tests: a progress file with a
+  stop and a Continue (the last known count "1 of 6" before anything is
+  reported, then reused and running as Nextflow says; a new start forgets
+  them), a group's track not kept after Continue without the groups'
+  tracks, and a property test that the kept steps never change a unit
+  this attempt has reported. With the change switched off the example
+  fails. The page's sample rows still start from waiting, as before.

@@ -921,3 +921,76 @@ fn the_studys_plots_are_done_once_they_finish() {
         Some(Step::Done)
     );
 }
+
+/// MACS3's image couldn't be fetched: no MACS3 step started, so MACS3
+/// fails for the samples and the groups it serves, and Comparing the
+/// samples (the groups' peaks) fails with it, by the same rule.
+#[test]
+fn a_step_that_never_started_fails_its_station_and_its_row() {
+    use sandhill_proto::{PipelineStepState as Step, PipelineStudyStep as Study};
+    let samples = four();
+    let mut p = progress(vec![]);
+    p.failures.push(sandhill_proto::PipelineFailure {
+        kind: sandhill_proto::PipelineFailureKind::Network,
+        sample: None,
+        step: Some("MACS3_CALLPEAK".into()),
+        tool: Some("MACS3".into()),
+        message: "This server couldn't fetch the image for MACS3.".into(),
+        advice: String::new(),
+        actions: Vec::new(),
+        step_log: None,
+        file: None,
+        reason: None,
+        image: None,
+    });
+    let run = RunOf {
+        samples: &samples,
+        groups_pass: &[],
+    };
+    let m = stations(table(), &p, &run, false, sample_for_tag(&samples));
+    let macs3 = m.stations.iter().find(|s| s.id == "macs3").unwrap();
+    assert_eq!(macs3.state, State::Failed);
+    assert_eq!(macs3.failed.len(), 6, "four samples and two groups");
+    assert_eq!(
+        study_row(
+            table(),
+            &p,
+            &run,
+            false,
+            Study::ComparingSamples,
+            sample_for_tag(&samples)
+        ),
+        Some(Step::Failed)
+    );
+}
+
+/// After Continue without the groups' tracks, a group's track finished
+/// before isn't kept at bigWig tracks: the station counts the samples.
+#[test]
+fn kept_steps_are_only_the_units_a_station_still_serves() {
+    let samples = four();
+    let mut p = progress(vec![]);
+    p.before.insert(
+        "aa/000001".into(),
+        task(
+            "MERGED_REPLICATE_BAM_TO_BIGWIG:UCSC_BEDGRAPHTOBIGWIG",
+            "K562",
+            TaskState::Completed,
+        ),
+    );
+    p.before.insert(
+        "aa/000002".into(),
+        task(
+            "MERGED_LIBRARY_BAM_TO_BIGWIG:UCSC_BEDGRAPHTOBIGWIG",
+            "K562_REP1",
+            TaskState::Completed,
+        ),
+    );
+    let run = RunOf {
+        samples: &samples,
+        groups_pass: &["bigwig"],
+    };
+    let m = stations(table(), &p, &run, true, sample_for_tag(&samples));
+    let bigwig = m.stations.iter().find(|s| s.id == "bigwig").unwrap();
+    assert_eq!((bigwig.done, bigwig.total), (1, 4));
+}

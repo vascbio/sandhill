@@ -415,6 +415,11 @@ pub(crate) struct Progress {
     pub work_deleted: bool,
     /// The first time a sample's step was handed out in this attempt.
     pub samples_started_at: Option<u64>,
+    /// The earlier attempts' finished steps, by hash, kept when Continue
+    /// (or Try Again) begins another: the map reads them for a unit until
+    /// Nextflow reports anything for it in this attempt, so it keeps its
+    /// last known states instead of turning all grey for half a minute.
+    pub before: BTreeMap<String, Task>,
 }
 
 impl Progress {
@@ -473,10 +478,20 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
         match kind {
             "reset" => state = Progress::default(),
             "begin" => {
+                // The finished steps so far, the latest attempt's last.
+                let mut before = std::mem::take(&mut state.before);
+                before.extend(
+                    std::mem::take(&mut state.tasks)
+                        .into_iter()
+                        .filter(|(_, task)| {
+                            matches!(task.state, TaskState::Completed | TaskState::Cached)
+                        }),
+                );
                 state = Progress {
                     started_at: Some(at),
                     stage: PipelineStage::Starting,
                     terminal: (!second.is_empty()).then(|| second.to_owned()),
+                    before,
                     ..Progress::default()
                 };
             }

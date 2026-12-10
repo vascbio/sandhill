@@ -884,7 +884,16 @@ pub(crate) fn stations(
     let map: &MetroMap = table.map;
     let samples = run.samples;
     let groups = merged_groups(samples);
-    let (mut at, unplaced) = group(table, progress, running, &sample_for_tag, &groups);
+    let failed = failed_steps(table, progress, run, &groups);
+    let (mut at, unplaced) = group(
+        table,
+        progress,
+        &failed,
+        run,
+        running,
+        &sample_for_tag,
+        &groups,
+    );
     let mut out = Vec::new();
     let mut multiqc = None;
     for (id, part) in route(table, samples) {
@@ -934,6 +943,8 @@ pub(crate) fn stations(
 fn group<'a>(
     table: &'a Table,
     progress: &'a Progress,
+    failed: &'a [Failed<'a>],
+    run: &RunOf,
     running: bool,
     sample_for_tag: &impl Fn(&str) -> Option<String>,
     groups: &[(String, String)],
@@ -942,17 +953,20 @@ fn group<'a>(
     BTreeMap<String, PipelineStepState>,
 ) {
     let map: &'a MetroMap = table.map;
+    let own_step = |id: &str, task: &Task| {
+        map.stations.iter().find(|s| s.id == id).is_some_and(|s| {
+            s.steps
+                .iter()
+                .any(|e| matches(&map.scope, &task.process, e))
+        })
+    };
     let mut at: BTreeMap<&str, ByUnit> = BTreeMap::new();
     let mut unplaced: BTreeMap<String, PipelineStepState> = BTreeMap::new();
     for task in progress.tasks.values() {
         match place(table, &task.process) {
             Some(Place::Station(id)) => {
                 let unit = unit_of(table, id, task, sample_for_tag, groups);
-                let own = map.stations.iter().find(|s| s.id == id).is_some_and(|s| {
-                    s.steps
-                        .iter()
-                        .any(|e| matches(&map.scope, &task.process, e))
-                });
+                let own = own_step(id, task);
                 at.entry(id)
                     .or_default()
                     .entry(unit)
@@ -973,7 +987,135 @@ fn group<'a>(
             }
         }
     }
+    // After Continue or Try Again: a unit Nextflow hasn't reported anything
+    // for in this attempt keeps its earlier finished steps, so the map keeps
+    // its last known states until Nextflow says which it reuses.
+    let mut earlier: BTreeMap<&str, ByUnit> = BTreeMap::new();
+    for task in progress
+        .before
+        .iter()
+        .filter(|(hash, _)| !progress.tasks.contains_key(*hash))
+        .map(|(_, task)| task)
+    {
+        if let Some(Place::Station(id)) = place(table, &task.process) {
+            let unit = unit_of(table, id, task, sample_for_tag, groups);
+            earlier
+                .entry(id)
+                .or_default()
+                .entry(unit)
+                .or_default()
+                .push((task, own_step(id, task)));
+        }
+    }
+    for (id, units) in earlier {
+        // Only the units the station still serves, and the study's own: a
+        // group's track kept from before isn't one after Continue without
+        // the groups' tracks.
+        let serves = expected(table, id, run, groups);
+        let here = at.entry(id).or_default();
+        for (unit, seen) in units {
+            if unit.is_empty() || serves.contains(&unit) {
+                here.entry(unit).or_insert(seen);
+            }
+        }
+    }
+    // A failure naming a step that never started fails its station's units.
+    for f in failed {
+        at.entry(f.station)
+            .or_default()
+            .entry(f.unit.clone())
+            .or_default()
+            .push((&f.task, true));
+    }
     (at, unplaced)
+}
+
+/// A step that failed before any of its tasks started (its tool's image
+/// couldn't be fetched), on the station it belongs to: for the failure's
+/// sample, or for every unit the station serves when it names none. The
+/// map, its popups and the study rows read it alike, through `group`.
+pub(crate) struct Failed<'a> {
+    station: &'a str,
+    unit: String,
+    task: Task,
+}
+
+/// This attempt's failures that name a step no task of it ran: each
+/// becomes a failed step at that step's station.
+fn failed_steps<'a>(
+    table: &'a Table,
+    progress: &Progress,
+    run: &RunOf,
+    groups: &[(String, String)],
+) -> Vec<Failed<'a>> {
+    let mut out = Vec::new();
+    for failure in &progress.failures {
+        let Some(step) = failure.step.as_deref() else {
+            continue;
+        };
+        let ran = progress
+            .tasks
+            .values()
+            .any(|t| t.process.rsplit(':').next() == Some(step));
+        if ran {
+            continue;
+        }
+        let Some(id) = station_of_step(table, step, run.samples) else {
+            continue;
+        };
+        let units = match failure.sample.as_deref() {
+            Some(sample) if !table.study.contains(&id) => vec![sample.to_owned()],
+            _ => expected(table, id, run, groups),
+        };
+        for unit in units {
+            out.push(Failed {
+                station: id,
+                unit,
+                task: Task {
+                    process: format!("{}:{step}", table.map.scope),
+                    tag: None,
+                    state: TaskState::Failed,
+                    exit: None,
+                    attempt: 1,
+                    workdir: None,
+                    retried: false,
+                    submitted_at: 0,
+                    ended_at: None,
+                    realtime_ms: None,
+                },
+            });
+        }
+    }
+    out
+}
+
+/// The station a step belongs to by its name alone (a failure names only
+/// the step, `MACS3_CALLPEAK`): a station's own step, the one this run
+/// stops at first; else a helper's.
+fn station_of_step<'a>(table: &'a Table, step: &str, samples: &[SheetSample]) -> Option<&'a str> {
+    let map: &'a MetroMap = table.map;
+    let named = |ending: &str| ending.rsplit(':').next() == Some(step);
+    let route = route(table, samples);
+    let stops = |id: &str| route.iter().any(|(r, p)| *r == id && *p == Route::Stop);
+    let own: Vec<&'a str> = map
+        .stations
+        .iter()
+        .filter(|s| s.steps.iter().any(|e| named(e)))
+        .map(|s| s.id.as_str())
+        .collect();
+    if let Some(id) = own.iter().find(|id| stops(id)).or(own.first()) {
+        return Some(id);
+    }
+    let id = table
+        .helpers
+        .iter()
+        .chain(table.exact)
+        .find(|(ending, _)| named(ending))
+        .map(|(_, id)| *id)?;
+    map.stations
+        .iter()
+        .find(|s| s.id == id)
+        .map(|s| s.id.as_str())
 }
 
 /// What a station's rows are read with: the sample a task's tag belongs
@@ -1004,7 +1146,16 @@ pub(crate) fn station_rows(
         now,
     } = with;
     let groups = merged_groups(run.samples);
-    let (mut at, _) = group(table, progress, running, &sample_for_tag, &groups);
+    let failed = failed_steps(table, progress, run, &groups);
+    let (mut at, _) = group(
+        table,
+        progress,
+        &failed,
+        run,
+        running,
+        &sample_for_tag,
+        &groups,
+    );
     if let Some((report, of)) = table.report.filter(|(report, _)| *report == id) {
         // The report is MultiQC's: done when MultiQC is, with its log.
         let units = at.remove(of).unwrap_or_default();
@@ -1174,7 +1325,16 @@ fn row_units(
     sample_for_tag: &impl Fn(&str) -> Option<String>,
 ) -> Vec<Row> {
     let groups = merged_groups(run.samples);
-    let (at, _) = group(table, progress, running, sample_for_tag, &groups);
+    let failed = failed_steps(table, progress, run, &groups);
+    let (at, _) = group(
+        table,
+        progress,
+        &failed,
+        run,
+        running,
+        sample_for_tag,
+        &groups,
+    );
     // Only the stations this run stops at: Merge replicates isn't one when
     // no group has more than one sample.
     let stops: Vec<&str> = route(table, run.samples)
