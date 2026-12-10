@@ -829,6 +829,9 @@ fn sample_row(
             })
             .text_size(small)
             .number_of_lines(1)
+            // Cut in the middle: ChIP-seq's "GM12878_CTCF_rep1" and
+            // "…_rep2" differ only at their ends.
+            .text_overflow(nsh_core::EllipsizeMode::Middle)
             .w(px(96.0))
             .flex_none(),
         )
