@@ -100,6 +100,10 @@ fn is_noise(word: &str) -> bool {
                 | "COPY"
                 | "800"
                 | "700"
+                // "PAN-AKT": pan- is every form of the protein, not a
+                // protein (phase 5's real run guessed PAN); PANX1 and PAN2
+                // are one word and stay.
+                | "PAN"
         )
         || blot_word(&w).is_some()
         || (w.starts_with("FIG") && w[3..].starts_with(|c: char| c.is_ascii_digit() || c == 'S'))
@@ -155,6 +159,15 @@ pub(crate) fn guess(file: &str) -> (Option<String>, BlotRole) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Phase 5's real run: Starost's PAN-AKT.raw16.tif was guessed PAN.
+    #[test]
+    fn pan_before_a_protein_is_every_form_of_it() {
+        assert_eq!(guess("PAN-AKT.raw16.tif").0.as_deref(), Some("AKT"));
+        assert_eq!(guess("pan_ERK_blot1.tif").0.as_deref(), Some("ERK"));
+        assert_eq!(guess("PANX1_blot2.tif").0.as_deref(), Some("PANX1"));
+        assert_eq!(guess("PAN2.tif").0.as_deref(), Some("PAN2"));
+    }
 
     #[test]
     fn a_pictures_name_says_its_protein_role_exposure_and_blot() {

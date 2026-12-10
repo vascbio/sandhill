@@ -608,22 +608,46 @@ pub fn dropdown_with(
     id: &str,
     items: Vec<Option<(String, bool, Act)>>,
 ) -> View {
+    dropdown_drawn(value, value, width, id, items, false)
+}
+
+/// A dropdown too narrow for its arrow (the Holds menus under narrow
+/// lanes, phase 5's real run): `word` centred, less padding, no arrow;
+/// `full` is what VoiceOver and the tooltip say.
+pub fn dropdown_compact(
+    word: &str,
+    full: &str,
+    width: f32,
+    id: &str,
+    items: Vec<Option<(String, bool, Act)>>,
+) -> View {
+    dropdown_drawn(word, full, width, id, items, true).tooltip(look::tip(full))
+}
+
+fn dropdown_drawn(
+    value: &str,
+    full: &str,
+    width: f32,
+    id: &str,
+    items: Vec<Option<(String, bool, Act)>>,
+    compact: bool,
+) -> View {
     let p = gp();
-    view()
+    let drawn = view()
         .flex_row()
         .items_center()
         .justify_between()
         .flex_none()
         .w(px(width))
         .h(move || px(look::control_row()))
-        .px(px(look::GAP_6))
+        .px(px(if compact { look::GAP_2 } else { look::GAP_6 }))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
         .border(px(look::HAIRLINE))
         .border_color(p.line)
         .bg(p.bg)
         .role(AccessibilityRole::Button)
-        .label(value.to_string())
+        .label(full.to_string())
         .test_id(id)
         .on_press(move || {
             let menu = items
@@ -639,15 +663,19 @@ pub fn dropdown_with(
                 })
                 .collect();
             drop(popup_menu(menu));
-        })
-        .child(
-            t(value.to_string())
-                .number_of_lines(1)
-                .text_overflow(nsh_core::EllipsizeMode::Tail)
-                .flex_1()
-                .min_w(px(0.0)),
-        )
-        .child(icon("chevron.down", look::icon_tick, p.muted))
+        });
+    let word = t(value.to_string())
+        .number_of_lines(1)
+        .text_overflow(nsh_core::EllipsizeMode::Tail)
+        .flex_1()
+        .min_w(px(0.0));
+    if compact {
+        drawn.child(word.text_center())
+    } else {
+        drawn
+            .child(word)
+            .child(icon("chevron.down", look::icon_tick, p.muted))
+    }
 }
 
 /// A switch, named for VoiceOver by `label`: the one switch

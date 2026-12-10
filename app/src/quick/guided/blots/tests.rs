@@ -1034,3 +1034,36 @@ fn the_plans_marker_is_left_out_only_when_no_lane_holds_one() {
     ]);
     assert_eq!(run::planned_for(planned, &all).len(), 3);
 }
+
+/// Phase 5's real run: under a low-resolution scan's narrow lanes every
+/// Holds menu showed "…". The word shows, alone when its arrow doesn't
+/// fit, and a short form only when the word itself doesn't.
+#[test]
+fn a_holds_menu_shows_its_word_under_a_narrow_lane() {
+    assert_eq!(
+        blot::holds_word(BlotLaneHolds::Series, 120.0, 11.0),
+        ("Series", false)
+    );
+    // Pillai-Kastoori's lanes: about 46 points.
+    assert_eq!(
+        blot::holds_word(BlotLaneHolds::Series, 46.0, 11.0),
+        ("Series", true)
+    );
+    assert_eq!(
+        blot::holds_word(BlotLaneHolds::Sample, 46.0, 11.0),
+        ("Sample", true)
+    );
+    assert_eq!(
+        blot::holds_word(BlotLaneHolds::NotUsed, 46.0, 11.0),
+        ("Off", true)
+    );
+    // The narrowest column, 40 points, with larger text.
+    assert_eq!(
+        blot::holds_word(BlotLaneHolds::Sample, 40.0, 13.0),
+        ("Samp.", true)
+    );
+    assert_eq!(
+        blot::holds_word(BlotLaneHolds::Empty, 40.0, 11.0),
+        ("Empty", true)
+    );
+}

@@ -13,10 +13,10 @@ use std::path::Path;
 
 use anyhow::{Result, ensure};
 use sandhill_proto::{
-    BLOT_LINEAR_R2, BLOTS_LINEAR, BLOTS_LOADING, BLOTS_NORMALISED, BLOTS_SAMPLES, BlotDivide,
-    BlotLaneHolds, BlotLaneLoading, BlotLinear, BlotNormalise, BlotNormalised, BlotRole, BlotShow,
-    GuidedBlots, GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStepId, blot_band_names,
-    blot_housekeeping,
+    BLOT_LINEAR_R2, BLOT_LINEAR_SLOPE, BLOTS_LINEAR, BLOTS_LOADING, BLOTS_NORMALISED,
+    BLOTS_SAMPLES, BlotDivide, BlotLaneHolds, BlotLaneLoading, BlotLinear, BlotNormalise,
+    BlotNormalised, BlotRole, BlotShow, GuidedBlots, GuidedCheck, GuidedOutcome, GuidedStatus,
+    GuidedStepId, blot_band_names, blot_housekeeping,
 };
 
 use super::record::{
@@ -957,9 +957,10 @@ fn linear_ranges(blots: &GuidedBlots, kept: &[Measure]) -> Vec<BlotLinear> {
             picture,
             membrane,
             points,
-            low: found.map(|f| f.0),
-            high: found.map(|f| f.1),
-            r2: found.map(|f| f.2),
+            low: found.map(|f| f.low),
+            high: found.map(|f| f.high),
+            r2: found.map(|f| f.r2),
+            slope: found.map(|f| f.slope),
             samples_ug: samples,
         }
     };
@@ -1029,11 +1030,14 @@ fn linear_words(l: &BlotLinear) -> (GuidedOutcome, String) {
     match (l.low, l.high, l.r2) {
         (Some(low), Some(high), Some(r2)) => {
             let follows = format!(
-                "{} follows the amount loaded from {} to {} µg (log–log R² {})",
+                "{} follows the amount loaded in proportion from {} to {} µg (log–log R² {}{})",
                 l.protein,
                 ug(low),
                 ug(high),
-                sandhill_proto::qpcr_half_up(r2, 2)
+                sandhill_proto::qpcr_half_up(r2, 2),
+                l.slope
+                    .map(|s| format!(", slope {}", sandhill_proto::qpcr_half_up(s, 2)))
+                    .unwrap_or_default()
             );
             match l.samples_ug {
                 Some(u) if u > high * 1.0001 => (
@@ -1055,15 +1059,41 @@ fn linear_words(l: &BlotLinear) -> (GuidedOutcome, String) {
                 None => (GuidedOutcome::Pass, format!("{follows}.")),
             }
         }
-        _ => (
-            GuidedOutcome::Warning,
-            format!(
-                "{}: no {} neighbouring steps of the series follow the amount loaded (log–log R² {} or more), so its range wasn’t found and its differences can’t be trusted.",
-                l.protein,
-                number_word(super::linear::FEWEST),
-                sandhill_proto::qpcr_half_up(BLOT_LINEAR_R2, 2)
-            ),
-        ),
+        _ => {
+            // Q1203: a band on a straight line, but steeper or flatter
+            // than the load, says how far out of proportion it was.
+            let pairs: Vec<(f64, f64)> = l
+                .points
+                .iter()
+                .filter_map(|&(_, u, s)| s.map(|s| (u, s)))
+                .collect();
+            let why = super::linear::straight(&pairs)
+                .map(|run| {
+                    let (grows, looks) = if run.slope > 1.0 {
+                        ("faster", "larger")
+                    } else {
+                        ("slower", "smaller")
+                    };
+                    format!(
+                        " Where its steps lie on a line, from {} to {} µg, its signal grows {grows} than the load (slope {}): differences between samples would look {looks} than they are.",
+                        ug(run.low),
+                        ug(run.high),
+                        sandhill_proto::qpcr_half_up(run.slope, 2)
+                    )
+                })
+                .unwrap_or_default();
+            (
+                GuidedOutcome::Warning,
+                format!(
+                    "{}: no {} neighbouring steps of the series follow the amount loaded in proportion (log–log R² {} or more, slope {} to {}), so its range wasn’t found and its differences can’t be trusted.{why}",
+                    l.protein,
+                    number_word(super::linear::FEWEST),
+                    sandhill_proto::qpcr_half_up(BLOT_LINEAR_R2, 2),
+                    ug(BLOT_LINEAR_SLOPE.0),
+                    ug(BLOT_LINEAR_SLOPE.1)
+                ),
+            )
+        }
     }
 }
 
@@ -1131,6 +1161,9 @@ fn write_linear(project: &Path, n: &BlotNormalise) -> Result<()> {
                 opt(l.high),
                 l.r2.map(|r| sandhill_proto::qpcr_half_up(r, 3))
                     .unwrap_or_default(),
+                l.slope
+                    .map(|s| sandhill_proto::qpcr_half_up(s, 3))
+                    .unwrap_or_default(),
                 opt(l.samples_ug),
             ]);
         }
@@ -1149,6 +1182,7 @@ fn write_linear(project: &Path, n: &BlotNormalise) -> Result<()> {
             "range_low",
             "range_high",
             "r2",
+            "slope",
             "samples_ug",
         ],
         rows,
@@ -1411,11 +1445,13 @@ fn linear_methods(n: &BlotNormalise) -> String {
         })
         .collect();
     format!(
-        " A dilution series of a pooled lysate ({} steps, {} to {} µg) was run on the membrane; each antibody's linear range was taken as the longest run of neighbouring loads whose log-log fit reached R² {} (three steps at least): {}.",
+        " A dilution series of a pooled lysate ({} steps, {} to {} µg) was run on the membrane; each antibody's linear range was taken as the longest run of neighbouring loads whose log-log fit reached R² {} with a slope of {} to {}, the signal in proportion to the load (three steps at least): {}.",
         loads.len(),
         ug(most),
         ug(least),
         sandhill_proto::qpcr_half_up(BLOT_LINEAR_R2, 2),
+        ug(BLOT_LINEAR_SLOPE.0),
+        ug(BLOT_LINEAR_SLOPE.1),
         and_list(&each)
     )
 }
@@ -1491,6 +1527,52 @@ pub(crate) fn save_normalise(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Q1203, on Pillai-Kastoori's series as measured in phase 5's real
+    /// run: ACTB's steps under 5 µg lie on a line five to eight times
+    /// steeper per doubling, so it has no range and the words say how far
+    /// out of proportion it was; a band in proportion says its slope.
+    #[test]
+    fn the_range_follows_the_load_in_proportion_and_says_its_slope() {
+        let series = |signals: &[f64]| -> BlotLinear {
+            let loads = [40.0, 30.0, 20.0, 10.0, 5.0, 2.5, 1.25];
+            let points: Vec<(u32, f64, Option<f64>)> = loads
+                .iter()
+                .zip(signals)
+                .enumerate()
+                .map(|(i, (&u, &s))| (i as u32, u, Some(s)))
+                .collect();
+            let pairs: Vec<(f64, f64)> = points.iter().map(|&(_, u, s)| (u, s.unwrap())).collect();
+            let found = super::super::linear::range(&pairs);
+            BlotLinear {
+                protein: "ACTB".into(),
+                points,
+                low: found.map(|f| f.low),
+                high: found.map(|f| f.high),
+                r2: found.map(|f| f.r2),
+                slope: found.map(|f| f.slope),
+                ..BlotLinear::default()
+            }
+        };
+        let actb = series(&[0.88, 1.0, 0.53, 0.39, 0.17, 0.031, 0.004]);
+        let (outcome, said) = linear_words(&actb);
+        assert_eq!(outcome, GuidedOutcome::Warning);
+        assert!(
+            said.starts_with("ACTB: no three neighbouring steps of the series follow the amount loaded in proportion (log–log R² 0.98 or more, slope 0.8 to 1.25)"),
+            "{said}"
+        );
+        assert!(
+            said.contains("from 1.25 to 5 µg, its signal grows faster than the load (slope 2."),
+            "{said}"
+        );
+        let even = series(&[40.0, 30.0, 20.0, 10.0, 5.0, 2.5, 1.25]);
+        let (outcome, said) = linear_words(&even);
+        assert_eq!(outcome, GuidedOutcome::Pass);
+        assert_eq!(
+            said,
+            "ACTB follows the amount loaded in proportion from 1.25 to 40 µg (log–log R² 1.00, slope 1.00)."
+        );
+    }
 
     #[test]
     fn a_modified_protein_finds_its_own_total() {

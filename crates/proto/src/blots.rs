@@ -29,6 +29,11 @@ pub const BLOTS_LOADING: &str = "results/blots/loading.tsv";
 pub const BLOTS_LINEAR: &str = "results/blots/linear-range.tsv";
 /// The log–log fit a run of series steps must reach to count as linear.
 pub const BLOT_LINEAR_R2: f64 = 0.98;
+/// The log–log slope a run of series steps must have to follow the load
+/// in proportion (Q1203): 1 is in proportion (Janes 2015, y = bx), and
+/// 0.8 to 1.25 is as far either side of it on the log scale, a twofold
+/// difference in load read as 1.74- to 2.38-fold.
+pub const BLOT_LINEAR_SLOPE: (f64, f64) = (0.8, 1.25);
 /// One value for each sample and protein (log2), what Compare groups
 /// tests; lanes of one sample are averaged first.
 pub const BLOTS_SAMPLES: &str = "results/blots/samples.tsv";
@@ -548,6 +553,9 @@ pub struct BlotLinear {
     /// The log–log fit over the range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r2: Option<f64>,
+    /// The log–log slope over the range: 1 is in proportion (Q1203).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slope: Option<f64>,
     /// The samples' load on the membrane, µg.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub samples_ug: Option<f64>,

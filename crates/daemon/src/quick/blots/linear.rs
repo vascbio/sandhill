@@ -1,17 +1,31 @@
 //! The linear range from a dilution series (phase 5 of
-//! `docs/design/western-qpcr-plan.md`, Q1162): the longest run of
-//! neighbouring loads over which an antibody's signal follows the amount
-//! loaded, judged by a straight line on log–log axes reaching R² 0.98
-//! (`BLOT_LINEAR_R2`), three steps at least. A rule fixed in code, so a
-//! series is read the same way on every blot.
+//! `docs/design/western-qpcr-plan.md`, Q1162 and Q1203): the longest run
+//! of neighbouring loads over which an antibody's signal follows the
+//! amount loaded in proportion, judged by a straight line on log–log axes
+//! reaching R² 0.98 (`BLOT_LINEAR_R2`) with a slope of 0.8 to 1.25
+//! (`BLOT_LINEAR_SLOPE`), three steps at least. A signal in proportion to
+//! the load (Janes 2015: y = bx) is a slope of 1 on log–log axes; 0.8 to
+//! 1.25 is the same distance either side of 1 on the log scale, so a
+//! twofold difference in load reads between 1.74-fold and 2.38-fold. A
+//! rule fixed in code, so a series is read the same way on every blot.
 
-use sandhill_proto::BLOT_LINEAR_R2;
+use sandhill_proto::{BLOT_LINEAR_R2, BLOT_LINEAR_SLOPE};
 
 /// The fewest steps a range is found from.
 pub(crate) const FEWEST: usize = 3;
 
-/// R² of the straight line through `points` (x, y).
-pub(crate) fn r_squared(points: &[(f64, f64)]) -> Option<f64> {
+/// A run of neighbouring loads and its log–log line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Run {
+    /// The lowest and highest load in the run, µg.
+    pub low: f64,
+    pub high: f64,
+    pub r2: f64,
+    pub slope: f64,
+}
+
+/// The straight line through `points` (x, y): its slope and R².
+pub(crate) fn fit(points: &[(f64, f64)]) -> Option<(f64, f64)> {
     let n = points.len() as f64;
     if points.len() < 2 {
         return None;
@@ -24,13 +38,19 @@ pub(crate) fn r_squared(points: &[(f64, f64)]) -> Option<f64> {
     if sxx <= 0.0 || syy <= 0.0 {
         return None;
     }
-    Some(sxy * sxy / (sxx * syy))
+    Some((sxy / sxx, sxy * sxy / (sxx * syy)))
 }
 
-/// The run of loads that follows the amount: (lowest µg, highest µg, R²),
-/// from (µg, signal) pairs; signals at or below 0 can't be on log axes
-/// and are left out. Longest run first, then the better fit.
-pub(crate) fn range(points: &[(f64, f64)]) -> Option<(f64, f64, f64)> {
+/// Whether a log–log slope is the signal in proportion to the load.
+pub(crate) fn in_proportion(slope: f64) -> bool {
+    slope >= BLOT_LINEAR_SLOPE.0 && slope <= BLOT_LINEAR_SLOPE.1
+}
+
+/// The longest run of `points` (µg, signal) whose log–log line is
+/// straight (R² 0.98 or more) and rising, and that `keep` accepts by its
+/// slope; the better fit when two are as long. Signals at or below 0
+/// can't be on log axes and are left out.
+fn longest(points: &[(f64, f64)], keep: impl Fn(f64) -> bool) -> Option<Run> {
     let mut usable: Vec<(f64, f64)> = points
         .iter()
         .copied()
@@ -41,27 +61,41 @@ pub(crate) fn range(points: &[(f64, f64)]) -> Option<(f64, f64, f64)> {
         .iter()
         .map(|&(x, y)| (x.log10(), y.log10()))
         .collect();
-    let mut best: Option<(usize, usize, f64)> = None;
+    let mut best: Option<(usize, usize, f64, f64)> = None;
     for i in 0..logs.len() {
         for j in (i + FEWEST - 1)..logs.len() {
-            let Some(r2) = r_squared(&logs[i..=j]) else {
+            let Some((slope, r2)) = fit(&logs[i..=j]) else {
                 continue;
             };
-            // The signal must rise with the load, and fit the line.
-            let rises = logs[j].1 > logs[i].1;
-            if r2 < BLOT_LINEAR_R2 || !rises {
+            if r2 < BLOT_LINEAR_R2 || slope <= 0.0 || !keep(slope) {
                 continue;
             }
-            let better = best.is_none_or(|(a, b, r)| {
+            let better = best.is_none_or(|(a, b, r, _)| {
                 let (len, old) = (j - i, b - a);
                 len > old || (len == old && r2 > r)
             });
             if better {
-                best = Some((i, j, r2));
+                best = Some((i, j, r2, slope));
             }
         }
     }
-    best.map(|(i, j, r2)| (usable[i].0, usable[j].0, r2))
+    best.map(|(i, j, r2, slope)| Run {
+        low: usable[i].0,
+        high: usable[j].0,
+        r2,
+        slope,
+    })
+}
+
+/// The range: the longest run that follows the load in proportion.
+pub(crate) fn range(points: &[(f64, f64)]) -> Option<Run> {
+    longest(points, in_proportion)
+}
+
+/// The longest straight run whatever its slope, to say why there is no
+/// range: a band that grows faster or slower than the load.
+pub(crate) fn straight(points: &[(f64, f64)]) -> Option<Run> {
+    longest(points, |_| true)
 }
 
 #[cfg(test)]
@@ -73,9 +107,10 @@ mod tests {
     #[test]
     fn a_band_in_step_with_the_load_is_linear_over_the_whole_series() {
         let points: Vec<(f64, f64)> = LOADS.iter().map(|&l| (l, 1000.0 * l)).collect();
-        let (low, high, r2) = range(&points).unwrap();
-        assert_eq!((low, high), (2.5, 40.0));
-        assert!(r2 > 0.999);
+        let r = range(&points).unwrap();
+        assert_eq!((r.low, r.high), (2.5, 40.0));
+        assert!(r.r2 > 0.999);
+        assert!((r.slope - 1.0).abs() < 1e-9);
     }
 
     /// The planted top-out: GAPDH follows the load to 10 µg and then
@@ -90,8 +125,8 @@ mod tests {
             }
         };
         let points: Vec<(f64, f64)> = LOADS.iter().map(|&l| (l, signal(l))).collect();
-        let (low, high, _) = range(&points).unwrap();
-        assert_eq!((low, high), (2.5, 10.0));
+        let r = range(&points).unwrap();
+        assert_eq!((r.low, r.high), (2.5, 10.0));
     }
 
     #[test]
@@ -105,8 +140,43 @@ mod tests {
             (5.0, 0.0),
             (2.5, -3.0),
         ];
-        assert_eq!(range(&points).map(|r| (r.0, r.1)), Some((10.0, 40.0)));
+        assert_eq!(range(&points).map(|r| (r.low, r.high)), Some((10.0, 40.0)));
         let flat: Vec<(f64, f64)> = LOADS.iter().map(|&l| (l, 5_000.0)).collect();
         assert_eq!(range(&flat), None);
+    }
+
+    /// Q1203: a straight line is not enough. Pillai-Kastoori's ACTB rose
+    /// five- to eightfold for each doubling of the load under 5 µg (a
+    /// log–log R² of 1.00, a slope near 2.7); a band that grows as the
+    /// load squared, or as its square root, has no range, and the words
+    /// can say how steep it was.
+    #[test]
+    fn a_straight_band_out_of_proportion_with_the_load_has_no_range() {
+        let power = |p: f64| -> Vec<(f64, f64)> { LOADS.iter().map(|&l| (l, l.powf(p))).collect() };
+        for p in [2.7, 2.0, 1.3, 0.75, 0.5] {
+            assert_eq!(range(&power(p)), None, "slope {p}");
+            let s = straight(&power(p)).unwrap();
+            assert!((s.slope - p).abs() < 1e-9 && (s.low, s.high) == (2.5, 40.0));
+        }
+        // Inside the window, near either end.
+        for p in [0.81, 1.0, 1.24] {
+            assert_eq!(
+                range(&power(p)).map(|r| (r.low, r.high)),
+                Some((2.5, 40.0)),
+                "slope {p}"
+            );
+        }
+        // A steep start, then in proportion: the range is the second part.
+        let points = [
+            (1.25, 0.004),
+            (2.5, 0.031),
+            (5.0, 0.17),
+            (10.0, 0.34),
+            (20.0, 0.66),
+            (40.0, 1.35),
+        ];
+        let r = range(&points).unwrap();
+        assert_eq!((r.low, r.high), (5.0, 40.0));
+        assert!(in_proportion(r.slope));
     }
 }

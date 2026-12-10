@@ -430,11 +430,11 @@ stopifnot(h$facts$control == "GAPDH", identical(as.integer(unlist(h$facts$flatte
 fn the_linear_range_is_drawn_from_the_series() {
     let dir = common::tempdir().unwrap();
     let mut table = String::from(
-        "protein\tpicture\tmembrane\tlane\tload_ug\tsignal\tin_range\trange_low\trange_high\tr2\tsamples_ug\n",
+        "protein\tpicture\tmembrane\tlane\tload_ug\tsignal\tin_range\trange_low\trange_high\tr2\tslope\tsamples_ug\n",
     );
     for (lane, load) in [(11, 40.0), (12, 20.0), (13, 10.0), (14, 5.0), (15, 2.5)] {
         table.push_str(&format!(
-            "PSA\tp1\t1\t{lane}\t{load}\t{}\tyes\t2.5\t40\t0.999\t20\n",
+            "PSA\tp1\t1\t{lane}\t{load}\t{}\tyes\t2.5\t40\t0.999\t1\t20\n",
             1000.0 * load
         ));
         let gapdh = if load <= 10.0 {
@@ -443,7 +443,7 @@ fn the_linear_range_is_drawn_from_the_series() {
             9000.0 + 60.0 * (load - 10.0)
         };
         table.push_str(&format!(
-            "GAPDH\tp2\t1\t{lane}\t{load}\t{gapdh}\t{}\t2.5\t10\t0.999\t20\n",
+            "GAPDH\tp2\t1\t{lane}\t{load}\t{gapdh}\t{}\t2.5\t10\t0.999\t1\t20\n",
             if load <= 10.0 { "yes" } else { "no" }
         ));
     }

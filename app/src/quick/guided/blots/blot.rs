@@ -729,12 +729,43 @@ fn holds_menu(d: &Do, lane: usize, now: BlotLaneHolds, width: f32) -> View {
         false,
         d.act(move |wb| wb.blots_remove_ask(Some(lane))),
     )));
-    crate::quick::guided::images::view::dropdown_with(
-        now.label(),
-        width,
-        &format!("blots-holds-{}", lane + 1),
-        items,
-    )
+    let id = format!("blots-holds-{}", lane + 1);
+    match holds_word(now, width, look::small()) {
+        (word, false) => crate::quick::guided::images::view::dropdown_with(word, width, &id, items),
+        (word, true) => crate::quick::guided::images::view::dropdown_compact(
+            word,
+            now.label(),
+            width,
+            &id,
+            items,
+        ),
+    }
+}
+
+/// What a lane's Holds menu says in `width` points with text `size`
+/// points high, and whether it is drawn compact (no arrow, less padding):
+/// the word with its arrow when it fits, else the word alone, else a short
+/// form. Under a low-resolution scan's narrow lanes the menus showed only
+/// "…" (phase 5's real run).
+pub(super) fn holds_word(holds: BlotLaneHolds, width: f32, size: f32) -> (&'static str, bool) {
+    // A generous guess at the text's width: 0.6 of its size a letter.
+    let fits = |word: &str, room: f32| word.chars().count() as f32 * size * 0.6 <= room;
+    let full = holds.label();
+    // The arrow is about as wide as the text is high.
+    if fits(full, width - 2.0 * look::GAP_6 - look::GAP_4 - size - 2.0) {
+        return (full, false);
+    }
+    if fits(full, width - 2.0 * look::GAP_2 - 2.0) {
+        return (full, true);
+    }
+    let short = match holds {
+        BlotLaneHolds::Sample => "Samp.",
+        BlotLaneHolds::Marker => "Mark.",
+        BlotLaneHolds::Series => "Ser.",
+        BlotLaneHolds::Empty => "Emp.",
+        BlotLaneHolds::NotUsed => "Off",
+    };
+    (short, true)
 }
 
 fn lanes_table(
