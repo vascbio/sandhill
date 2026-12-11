@@ -2194,8 +2194,15 @@ fn chip_explanation(id: GuidedStepId) -> Option<&'static str> {
 /// CUT&RUN's and CUT&Tag's where they differ from ChIP-seq's (phase 4 of
 /// `docs/design/chip-cut-plan.md`): fragments, IgG or none, Bowtie2 and
 /// SEACR, the method's own Read quality, and own size's limit (Q976).
-fn cut_explanation(id: GuidedStepId, igg: bool, spike: bool) -> Option<&'static str> {
+fn cut_explanation(id: GuidedStepId, igg: bool, spike: bool, input: bool) -> Option<&'static str> {
     Some(match id {
+        // Input DNA for controls: MACS2 found the peaks (Q1229).
+        GuidedStepId::Samples if input => {
+            "This step reads the merged peak counts, one row per peak of the antibody, counted by Sandhill from each sample's fragments, and says which group each sample belongs to. The groups were set with the reads, before the peaks were found; the Input DNA has no counts, each sample's peaks having been found against its own with MACS2. The first group is the reference, and fold changes say how much more or less signal a peak has in another group."
+        }
+        GuidedStepId::ReadQuality if input => {
+            "These measurements describe each sample's and each Input DNA's library by the advice of the method's authors, the makers of the kits and nf-core: the read pairs and the share Bowtie2 aligned, the share on the mitochondrial chromosome, the duplicates, the usable fragments left after nf-core's filters, the share of fragments under 120 bases, the share of fragments in the sample's MACS2 peaks and, with a spike-in, each library's reads from it. The fragment sizes show what the enzyme cut: a histone mark leaves hills at one and two nucleosomes, a transcription factor more short fragments, though CUT&RUN often carries nucleosome-sized ones around a factor."
+        }
         GuidedStepId::Changed if spike => {
             "This step tests every merged peak for a difference in signal between the groups compared, and adjusts the p-values for testing many peaks at once. With E. coli DNA named in Your reads, counts are normalised by each sample's E. coli spike-in read pairs, as DiffBind does with a spike-in, so a change across the whole genome shows; Change… can compare them by usable fragments or by the counts in the peaks instead, as the methods say. The MA plot comes first: a whole cloud of peaks lifted above or below zero can be the result itself. In the volcano plot each dot is a peak: further right it gained signal, further left it lost signal, higher up means stronger evidence; labels are the peaks' nearest genes."
         }
@@ -2254,7 +2261,13 @@ pub(super) fn explanation_for(analysis: &GuidedAnalysis, id: GuidedStepId) -> &'
         let spike = analysis
             .chip()
             .is_some_and(|chip| chip.spike_in == sandhill_proto::ChipSpikeIn::EColi);
-        if let Some(text) = cut_explanation(id, igg, spike) {
+        let input = analysis
+            .reads
+            .as_ref()
+            .and_then(|reads| reads.atac.as_ref())
+            .and_then(|atac| sandhill_proto::CutCaller::of(&atac.assignments))
+            == Some(sandhill_proto::CutCaller::Macs2);
+        if let Some(text) = cut_explanation(id, igg, spike, input) {
             return text;
         }
     }

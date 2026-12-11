@@ -159,6 +159,47 @@ impl AtacAssignment {
     }
 }
 
+/// How CUT&RUN and CUT&Tag find a study's peaks (Juanjose, 2026-12-10,
+/// Q1229, Q1234): SEACR against IgG or with no control, MACS2 against
+/// Input DNA. nf-core/cutandrun finds a whole study's peaks one way, so a
+/// study with both kinds of control has none ([`CUT_MIXED_CONTROLS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CutCaller {
+    Seacr,
+    Macs2,
+}
+
+impl CutCaller {
+    /// The caller the controls among `assignments` (the ticked rows) give.
+    pub fn of<'a>(assignments: impl IntoIterator<Item = &'a AtacAssignment>) -> Option<Self> {
+        let (mut igg, mut input) = (false, false);
+        for row in assignments {
+            match row.control_kind {
+                Some(ChipControlKind::Igg) => igg = true,
+                Some(ChipControlKind::InputDna) => input = true,
+                None => {}
+            }
+        }
+        match (igg, input) {
+            (true, true) => None,
+            (_, true) => Some(Self::Macs2),
+            _ => Some(Self::Seacr),
+        }
+    }
+
+    /// nf-core/cutandrun's name for it, in `peakcaller` and its files.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Seacr => "seacr",
+            Self::Macs2 => "macs2",
+        }
+    }
+}
+
+/// A CUT&RUN or CUT&Tag study with IgG and Input DNA among its controls
+/// (Q1234, as drawn in `docs/design/ui/chip-cut/input-controls-page.html`).
+pub const CUT_MIXED_CONTROLS: &str = "Some controls are IgG and some Input DNA. nf-core/cutandrun finds a whole study’s peaks one way: make them one kind in the Antibody menu, or untick one kind.";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AtacReadGroups {
     pub assignments: Vec<AtacAssignment>,

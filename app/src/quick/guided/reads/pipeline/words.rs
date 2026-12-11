@@ -41,6 +41,7 @@ pub fn explanation(
     release: &str,
     organism: &str,
     chip: Option<ChipTarget>,
+    input_dna: bool,
 ) -> String {
     if pipeline == "nf-core/chipseq" {
         let peaks = peaks_word(chip);
@@ -49,6 +50,17 @@ pub fn explanation(
         );
     }
     // CUT&RUN and CUT&Tag (drawn as `review`, approved on 2026-12-09).
+    // CUT&RUN and CUT&Tag against Input DNA: MACS2 (Q1229, Q1235).
+    if pipeline == "nf-core/cutandrun" && input_dna {
+        let peaks = if chip.is_some_and(|target| !target.narrow()) {
+            "broad"
+        } else {
+            "narrow"
+        };
+        return format!(
+            "{pipeline} {release} with nf-core’s defaults, without its heat maps: Trim Galore trims each sample’s and each control’s reads, Bowtie2 aligns them to the {organism} genome, and MACS2 finds each sample’s {peaks} peaks against its Input DNA, as for ChIP-seq. Reads in the CUT&RUN suspect list and reads placed in several places are left out first; duplicates are left out of the Input DNA only, as nf-core does. Your FASTQ files are only read, never changed."
+        );
+    }
     if pipeline == "nf-core/cutandrun" {
         return format!(
             "{pipeline} {release} with nf-core’s defaults, without its heat maps: Trim Galore trims each sample’s and each control’s reads, Bowtie2 aligns them to the {organism} genome, and SEACR finds each sample’s peaks against its IgG. Reads in the CUT&RUN suspect list and reads placed in several places are left out first; duplicates are left out of the IgG only, as nf-core does. Your FASTQ files are only read, never changed."

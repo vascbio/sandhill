@@ -2380,6 +2380,53 @@ mod tests {
         );
     }
 
+    /// CUT&RUN against Input DNA (Q1229, Q1235): the methods say MACS2's
+    /// narrow peaks against each sample's Input DNA, its duplicates removed
+    /// from the Input DNA only and not counted; the explanations say Input
+    /// DNA, not IgG.
+    #[test]
+    fn cut_and_run_against_input_dna_says_macs2() {
+        let mut analysis = chip();
+        let reads = analysis.reads.as_mut().unwrap();
+        let atac_reads = reads.atac.as_mut().unwrap();
+        if let Some(chip) = atac_reads.chip.as_mut() {
+            chip.method = sandhill_proto::ChipMethod::CutRun;
+        }
+        let pipeline = reads.pipeline.as_mut().unwrap();
+        pipeline.name = "nf-core/cutandrun".into();
+        pipeline.release = "3.3.0dev".into();
+        let run = pipeline.atac.as_mut().unwrap();
+        run.bwa_version = "2.4.4".into();
+        assert!(
+            run.samples
+                .iter()
+                .any(|s| s.assignment.control_kind
+                    == Some(sandhill_proto::ChipControlKind::InputDna))
+        );
+        let assignments: Vec<_> = run.samples.iter().map(|s| s.assignment.clone()).collect();
+        reads.atac.as_mut().unwrap().assignments = assignments;
+        let done = guided::completed_steps(&analysis);
+        let text = crate::quick::reads::summary::methods(&analysis, &done).unwrap();
+        for said in [
+            "MACS2 2.2.7.1 found each sample's narrow peaks against its Input DNA",
+            "q below 0.01, duplicates kept, nf-core's settings",
+            "duplicates were marked with Picard and removed from the Input DNA only",
+            "; the Input DNA was not counted",
+        ] {
+            assert!(text.contains(said), "{said:?} in {text}");
+        }
+        for never in ["SEACR", "IgG"] {
+            assert!(!text.contains(never), "{never:?} in {text}");
+        }
+        for id in [GuidedStepId::Samples, GuidedStepId::ReadQuality] {
+            let said = guided::explanation_for(&analysis, id);
+            assert!(
+                said.contains("Input DNA") && !said.contains("IgG"),
+                "{id:?}: {said}"
+            );
+        }
+    }
+
     #[test]
     fn cut_and_runs_report_says_its_own_tools_and_numbers() {
         let mut analysis = cut_and_run();

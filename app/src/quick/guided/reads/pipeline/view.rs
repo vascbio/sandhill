@@ -163,6 +163,28 @@ pub enum Phase {
     Done,
 }
 
+/// CUT&RUN and CUT&Tag whose controls are Input DNA, whose peaks MACS2
+/// finds (Q1229): from the run, else its plan.
+fn input_dna(page: &PipelinePage) -> bool {
+    use sandhill_proto::CutCaller;
+    let state = page.guide.state.as_ref().map(|state| {
+        CutCaller::of(
+            state
+                .samples
+                .iter()
+                .filter_map(|s| s.atac.as_ref())
+                .map(|a| &a.sample.assignment),
+        )
+    });
+    let plan = page
+        .guide
+        .plan
+        .as_ref()
+        .and_then(|plan| plan.atac.as_ref())
+        .map(|atac| CutCaller::of(atac.samples.iter().map(|s| &s.assignment)));
+    state.or(plan).flatten() == Some(CutCaller::Macs2)
+}
+
 pub fn phase(page: &PipelinePage) -> Phase {
     let Some(state) = &page.guide.state else {
         return if page.finished {
@@ -278,6 +300,8 @@ struct CutMakes {
     antibody: String,
     igg: bool,
     spike: bool,
+    /// Input DNA for controls: MACS2's peaks (Q1229), narrow or broad.
+    input: Option<bool>,
 }
 
 fn cut_makes(page: &PipelinePage) -> Option<CutMakes> {
@@ -287,6 +311,9 @@ fn cut_makes(page: &PipelinePage) -> Option<CutMakes> {
         antibody: chip.antibody.clone(),
         igg: atac.samples.iter().any(|s| s.assignment.is_control()),
         spike: chip.spike_in == sandhill_proto::ChipSpikeIn::EColi,
+        input: (sandhill_proto::CutCaller::of(atac.samples.iter().map(|s| &s.assignment))
+            == Some(sandhill_proto::CutCaller::Macs2))
+        .then(|| chip.target.narrow()),
     })
 }
 
@@ -331,7 +358,14 @@ fn makes(is_atac: bool, chip: Option<sandhill_proto::ChipTarget>, cut: Option<Cu
         base.child(item("Peak counts", "One row per merged peak, named by its place (chr1:10001-10500), and a column of whole numbers per sample, counted by Sandhill once nf-core has ended; controls have none. The table Your samples will open."))
             .child(item("Library sizes", "Each sample’s usable fragments, used to normalise."))
             .child(bold("Files"))
-            .child(item("Peaks", &format!("Each sample’s peaks from SEACR, {against}, and {}’s merged peaks. SEACR gives no summit: the middle of each peak’s strongest stretch stands in.", cut.antibody)))
+            .child(item("Peaks", &match cut.input {
+                Some(narrow) => format!(
+                    "Each sample’s {} peaks from MACS2, found against its Input DNA, and {}’s merged peaks; the middle of each merged peak’s best-scoring peak stands in for its summit.",
+                    if narrow { "narrow" } else { "broad" },
+                    cut.antibody
+                ),
+                None => format!("Each sample’s peaks from SEACR, {against}, and {}’s merged peaks. SEACR gives no summit: the middle of each peak’s strongest stretch stands in.", cut.antibody),
+            }))
             .child(item("Tracks", &format!("Coverage per sample and per control, {scaled}, for the Signal tab.")))
             .child(item("Alignments", "A filtered BAM file per sample and per control, with its index. Sandhill counts the fragments in the peaks from them."))
             .child(item("Reports", "nf-core’s MultiQC page."))
@@ -664,7 +698,26 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                 None => s.assignment.sample.clone(),
             })
             .collect();
-        if with_igg {
+        let macs2 = sandhill_proto::CutCaller::of(atac.samples.iter().map(|s| &s.assignment))
+            == Some(sandhill_proto::CutCaller::Macs2);
+        if macs2 {
+            // Input DNA (Q1229, Q1235, as drawn): MACS2's peaks as ChIP-seq's.
+            let (shape, cutoff) = if chip.target.narrow() {
+                ("narrow", "q below 0.01")
+            } else {
+                ("broad", "broad cutoff 0.1")
+            };
+            lines.push(wide_text(format!(
+                "{}, {what}. MACS2 finds each sample’s {shape} peaks against its Input DNA, {cutoff}, nf-core’s default:",
+                chip.antibody
+            )));
+            lines.push(muted(format!("{}.", pairs.join(" · "))).test_id("chip-review-pairs"));
+            lines.push(muted(if chip.target.narrow() {
+                "A broad histone mark gets broad peaks instead (broad cutoff 0.1), as the ChIP-seq Guide does."
+            } else {
+                "A transcription factor or a sharp mark gets narrow peaks instead (q below 0.01), as the ChIP-seq Guide does."
+            }));
+        } else if with_igg {
             lines.push(wide_text(format!(
                 "{}, {what}. SEACR finds each sample’s peaks against its IgG, with nf-core’s stringent setting:",
                 chip.antibody
@@ -933,6 +986,7 @@ pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
             &page.release.1,
             &page.organism,
             page.chip,
+            input_dna(page),
         )));
     }
     match phase {

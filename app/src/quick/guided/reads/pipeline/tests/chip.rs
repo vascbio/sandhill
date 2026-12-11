@@ -196,6 +196,7 @@ fn the_review_says_samples_against_controls_and_sharp_or_wide_peaks() {
         "2.2.0dev",
         "human",
         Some(ChipTarget::Factor),
+        false,
     );
     assert!(
         sharp.contains(
@@ -212,6 +213,7 @@ fn the_review_says_samples_against_controls_and_sharp_or_wide_peaks() {
         "2.2.0dev",
         "human",
         Some(ChipTarget::BroadMark),
+        false,
     );
     assert!(
         wide.contains("defaults and wide peaks at ENCODE’s looser cut-off (p below 0.01)"),

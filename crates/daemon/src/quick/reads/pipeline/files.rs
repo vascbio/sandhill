@@ -348,7 +348,20 @@ pub(crate) fn cut_params(atac: &sandhill_proto::AtacReview) -> String {
     if let Some(mito) = &atac.mito_name {
         let _ = writeln!(text, "mito_name: {}", yaml(mito));
     }
-    text.push_str("peakcaller: \"seacr\"\n");
+    // MACS2 against Input DNA, SEACR otherwise (Q1229); MACS2's peaks
+    // as ChIP-seq's (Q1235): broad for a broad histone mark, narrow
+    // otherwise, with the genome's effective size it needs.
+    let caller = sandhill_proto::CutCaller::of(atac.samples.iter().map(|s| &s.assignment))
+        .unwrap_or(sandhill_proto::CutCaller::Seacr);
+    let _ = writeln!(text, "peakcaller: {}", yaml(caller.name()));
+    if caller == sandhill_proto::CutCaller::Macs2 {
+        if let Some(size) = atac.macs_gsize {
+            let _ = writeln!(text, "macs_gsize: {size}");
+        }
+        if atac.chip.as_ref().is_some_and(|chip| !chip.target.narrow()) {
+            text.push_str("macs2_narrow_peak: false\n");
+        }
+    }
     text.push_str("consensus_peak_mode: \"all\"\n");
     // Its deepTools heat maps, which Sandhill doesn't show, took about 25
     // minutes a sample and an hour for all on the lab server and held SEACR
@@ -573,6 +586,11 @@ mod tests {
         if let Some(chip) = review.chip.as_mut() {
             chip.method = sandhill_proto::ChipMethod::CutRun;
         }
+        for sample in &mut review.samples {
+            if sample.assignment.is_control() {
+                sample.assignment.control_kind = Some(sandhill_proto::ChipControlKind::Igg);
+            }
+        }
         let text = cut_params(&review);
         for line in [
             "peakcaller: \"seacr\"\n",
@@ -583,6 +601,57 @@ mod tests {
             assert!(text.contains(line), "{line} in {text}");
         }
         assert_eq!(text.matches("skip_heatmaps").count(), 1);
+        assert!(!text.contains("macs"), "{text}");
+    }
+
+    /// Input DNA for controls (Q1229, Q1235): MACS2 with the genome's
+    /// size, narrow peaks for a factor and broad for a histone mark.
+    #[test]
+    fn cut_and_run_against_input_dna_finds_peaks_with_macs2() {
+        for (target, broad) in [
+            (sandhill_proto::ChipTarget::Factor, false),
+            (sandhill_proto::ChipTarget::SharpMark, false),
+            (sandhill_proto::ChipTarget::BroadMark, true),
+        ] {
+            let mut review = chip_review(target);
+            review.macs_gsize = Some(2_913_022_398);
+            if let Some(chip) = review.chip.as_mut() {
+                chip.method = sandhill_proto::ChipMethod::CutRun;
+            }
+            let row = |sample: &str,
+                       control: Option<&str>,
+                       kind: Option<sandhill_proto::ChipControlKind>| {
+                sandhill_proto::AtacSample {
+                    assignment: sandhill_proto::AtacAssignment {
+                        sample: sample.into(),
+                        group: if kind.is_some() {
+                            String::new()
+                        } else {
+                            "R1881".into()
+                        },
+                        replicate: 1,
+                        antibody: kind.is_none().then(|| "AR".into()),
+                        control: control.map(str::to_owned),
+                        control_kind: kind,
+                    },
+                    pipeline_group: sample.into(),
+                    pipeline_replicate: 1,
+                }
+            };
+            review.samples = vec![
+                row("R1881_rep1", Some("R1881_Input_rep1"), None),
+                row(
+                    "R1881_Input_rep1",
+                    None,
+                    Some(sandhill_proto::ChipControlKind::InputDna),
+                ),
+            ];
+            let text = cut_params(&review);
+            assert!(text.contains("peakcaller: \"macs2\"\n"), "{text}");
+            assert!(text.contains("macs_gsize: 2913022398\n"), "{text}");
+            assert_eq!(text.contains("macs2_narrow_peak: false\n"), broad, "{text}");
+            assert!(!text.contains("use_control: false"), "{text}");
+        }
     }
 
     /// GM12878's two H3K27me3 replicates with their inputs (Q1167).

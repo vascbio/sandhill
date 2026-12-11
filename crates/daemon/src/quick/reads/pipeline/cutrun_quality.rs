@@ -19,7 +19,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use sandhill_proto::{
-    AtacQuality, AtacQualitySample, ChipMethod, ChipSpikeIn, ChipTarget, GuidedCheck,
+    AtacQuality, AtacQualitySample, ChipMethod, ChipSpikeIn, ChipTarget, CutCaller, GuidedCheck,
     GuidedOutcome as Mark, PIPELINE_RESULTS,
 };
 
@@ -58,11 +58,26 @@ fn results(project: &Path) -> std::path::PathBuf {
     project.join(PIPELINE_RESULTS)
 }
 
-/// A library's SEACR peaks file under the results.
-pub(super) fn sample_peak(id: &str) -> String {
-    format!(
-        "{PIPELINE_RESULTS}/03_peak_calling/04_called_peaks/seacr/{id}.seacr.peaks.stringent.bed"
-    )
+/// A library's peaks file under the results: SEACR's, or MACS2's first
+/// six columns as nf-core's `PEAK_TO_BED` writes them (Q1229).
+pub(super) fn sample_peak(id: &str, caller: CutCaller) -> String {
+    match caller {
+        CutCaller::Seacr => format!(
+            "{PIPELINE_RESULTS}/03_peak_calling/04_called_peaks/seacr/{id}.seacr.peaks.stringent.bed"
+        ),
+        CutCaller::Macs2 => format!(
+            "{PIPELINE_RESULTS}/03_peak_calling/04_called_peaks/macs2/{id}.macs2.peaks.cut.bed"
+        ),
+    }
+}
+
+/// The caller the run's controls gave: MACS2 against Input DNA, else SEACR.
+pub(super) fn caller(work: &Work) -> CutCaller {
+    work.plan
+        .atac
+        .as_ref()
+        .and_then(|review| CutCaller::of(review.samples.iter().map(|s| &s.assignment)))
+        .unwrap_or(CutCaller::Seacr)
 }
 
 fn count_lines(path: &Path) -> Option<u64> {
@@ -207,6 +222,7 @@ pub(super) fn sample_numbers(
     project: &Path,
     sample: &SheetSample,
     spike: bool,
+    caller: CutCaller,
 ) -> AtacQualitySample {
     let mut out = AtacQualitySample {
         sample: sample.name.clone(),
@@ -259,7 +275,7 @@ pub(super) fn sample_numbers(
         .ok()
         .and_then(|text| flagstat(&text, "read1"));
     } else {
-        out.peaks = count_lines(&project.join(sample_peak(&id)));
+        out.peaks = count_lines(&project.join(sample_peak(&id, caller)));
         if let Ok(text) = fs::read_to_string(base.join(format!(
             "03_peak_calling/06_fragments_from_bams/{id}.frags.len.txt"
         ))) {
@@ -305,7 +321,7 @@ pub(super) fn measure(
     let samples: Vec<AtacQualitySample> = active
         .iter()
         .map(|sample| {
-            let mut row = sample_numbers(project, sample, spike);
+            let mut row = sample_numbers(project, sample, spike, caller(work));
             if row.mitochondrial.is_none() {
                 row.mitochondrial = saved
                     .as_ref()
@@ -565,7 +581,15 @@ pub(crate) fn assess(
                 } else {
                     format!("{} to {}", percent(lo), percent(hi))
                 };
-                let _ = write!(note, " The IgG’s {range} is higher, as it should be.");
+                // Input DNA holds the cells' DNA, so no higher share is
+                // expected of it (Q1229).
+                if libraries.iter().any(|&i| {
+                    quality.samples[i].control == Some(sandhill_proto::ChipControlKind::InputDna)
+                }) {
+                    let _ = write!(note, " The Input DNA’s is {range}.");
+                } else {
+                    let _ = write!(note, " The IgG’s {range} is higher, as it should be.");
+                }
             }
             notes.push(note);
         }
@@ -716,9 +740,18 @@ pub(crate) fn assess(
         } else {
             format!("{} to {}", percent(lo), percent(hi))
         };
-        notes.push(format!(
-            "The IgG’s duplicates, {range}, are expected to be high in a control with little DNA; nf-core leaves them out of the IgG only."
-        ));
+        let input = libraries.iter().any(|&i| {
+            quality.samples[i].control == Some(sandhill_proto::ChipControlKind::InputDna)
+        });
+        notes.push(if input {
+            format!(
+                "The Input DNA’s duplicates, {range}, are left out of the Input DNA only, by nf-core, before MACS2 compares each sample with it."
+            )
+        } else {
+            format!(
+                "The IgG’s duplicates, {range}, are expected to be high in a control with little DNA; nf-core leaves them out of the IgG only."
+            )
+        });
     }
     // Fragment sizes.
     if target.is_mark() {

@@ -761,7 +761,16 @@ pub(super) fn handover(
                 ),
             );
     } else {
+        // CUT&RUN's Input DNA, with MACS2 (Q1229).
+        let input = sandhill_proto::CutCaller::of(
+            state
+                .samples
+                .iter()
+                .filter_map(|s| s.atac.as_ref())
+                .map(|a| &a.sample.assignment),
+        ) == Some(sandhill_proto::CutCaller::Macs2);
         let against = match (cut, controls.is_some()) {
+            (true, true) if input => " against their Input DNA",
             (true, true) => " against their IgG",
             (true, false) => " without IgG",
             (false, true) => " against their controls",

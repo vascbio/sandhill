@@ -376,15 +376,19 @@ fn cut_methods(
         chip.antibody.clone()
     };
     let spike = chip.spike_in == sandhill_proto::ChipSpikeIn::EColi;
-    // nf-core/cutandrun removes duplicates from the IgG only by default.
+    // nf-core/cutandrun removes duplicates from the controls only by
+    // default; with Input DNA, MACS2 finds the peaks (Q1229).
     let igg = atac
         .samples
         .iter()
         .any(|sample| sample.assignment.is_control());
+    let macs2 = sandhill_proto::CutCaller::of(atac.samples.iter().map(|s| &s.assignment))
+        == Some(sandhill_proto::CutCaller::Macs2);
+    let control_word = if macs2 { "Input DNA" } else { "IgG" };
     let duplicates = if igg {
-        "marked with Picard and removed from the IgG only"
+        format!("marked with Picard and removed from the {control_word} only")
     } else {
-        "marked with Picard and kept"
+        "marked with Picard and kept".to_owned()
     };
     let mut text = format!(
         "{} peaks of {antibody} ({}) were found with {} {} at commit {} on Nextflow {}{container}, with nf-core's default settings, leaving out its deepTools heat maps: reads were trimmed with Trim Galore, aligned with Bowtie2 {} to GENCODE {} ({}), duplicates were {duplicates}, reads in the CUT&RUN suspect list (Nordin and others, 2023) were removed",
@@ -412,6 +416,18 @@ fn cut_methods(
         .collect();
     text.push_str(&if controls.is_empty() {
         ", and SEACR 1.3 kept each sample's strongest 5% of signal as its peaks, with no IgG".to_owned()
+    } else if macs2 {
+        // Q1235: broad peaks for a broad histone mark, as ChIP-seq's.
+        let shape = if chip.target.narrow() {
+            "narrow peaks against its Input DNA"
+        } else {
+            "broad peaks against its Input DNA"
+        };
+        format!(
+            ", and MACS2 2.2.7.1 found each sample's {shape} ({}; q below 0.01{}, duplicates kept, nf-core's settings)",
+            controls.join("; "),
+            if chip.target.narrow() { "" } else { ", broad cutoff 0.1" }
+        )
     } else if spike {
         format!(
             ", and SEACR 1.3 found each sample's peaks with its stringent setting against its IgG ({})",
@@ -431,7 +447,13 @@ fn cut_methods(
     text.push_str(&format!(
         " The samples' peaks were merged into {} peaks, in which Sandhill counted each sample's fragments with featureCounts (subread 2.1.1; -F SAF -O --fracOverlap 0.2 -p --countReadPairs){}. Samples were compared by their own size (usable fragments).",
         crate::quick::run::thousands(atac.outputs.region_count as u64),
-        if controls.is_empty() { "" } else { "; the IgG were not counted" },
+        if controls.is_empty() {
+            ""
+        } else if macs2 {
+            "; the Input DNA was not counted"
+        } else {
+            "; the IgG were not counted"
+        },
     ));
     text.push_str(
         " Read quality followed the advice of the method's authors, the makers of the kits and nf-core: the share aligned, duplicates, usable fragments, the share of fragments under 120 bases and of fragments in peaks",

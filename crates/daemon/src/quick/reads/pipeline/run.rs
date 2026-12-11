@@ -719,8 +719,13 @@ fn prepare_cut_to_genome(
                     error.context(Reported(issue))
                 }
             })?;
-    // SEACR uses no effective genome size: only MACS3 does.
-    if review.macs_gsize.is_none() && flavor != crate::quick::reads::reference::atac::Flavor::Cut {
+    // SEACR uses no effective genome size: only MACS3 does, and CUT&RUN's
+    // MACS2 against Input DNA (Q1229).
+    let macs2 = sandhill_proto::CutCaller::of(review.samples.iter().map(|s| &s.assignment))
+        == Some(sandhill_proto::CutCaller::Macs2);
+    if review.macs_gsize.is_none()
+        && (flavor != crate::quick::reads::reference::atac::Flavor::Cut || macs2)
+    {
         ensure!(
             non_n > 0,
             "The reference genome has no bases MACS3 can use."

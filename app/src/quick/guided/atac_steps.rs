@@ -825,6 +825,16 @@ fn normalise_line(normalise: QuickNormalise, analysis: &GuidedAnalysis) -> &'sta
             (QuickNormalise::Spike, _) => {
                 "Normalised by each sample’s E. coli spike-in read pairs, as DiffBind does with a spike-in."
             }
+            (QuickNormalise::Library, true)
+                if analysis
+                    .reads
+                    .as_ref()
+                    .and_then(|reads| reads.atac.as_ref())
+                    .and_then(|atac| sandhill_proto::CutCaller::of(&atac.assignments))
+                    == Some(sandhill_proto::CutCaller::Macs2) =>
+            {
+                "Normalised by each sample’s usable fragments, DiffBind’s default. The Input DNA isn’t counted: each sample’s peaks were found against its own."
+            }
             (QuickNormalise::Library, true) => {
                 "Normalised by each sample’s usable fragments, DiffBind’s default. The IgG aren’t counted: each sample’s peaks were found against its own."
             }

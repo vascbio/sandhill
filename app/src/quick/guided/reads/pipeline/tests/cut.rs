@@ -81,6 +81,20 @@ fn cut_plan(spike_in: ChipSpikeIn) -> PipelinePlan {
     plan
 }
 
+/// The same study with Input DNA for controls (Q1229): MACS2's peaks.
+fn input_plan() -> PipelinePlan {
+    let mut plan = cut_plan(ChipSpikeIn::None);
+    if let Some(atac) = plan.atac.as_mut() {
+        for sample in &mut atac.samples {
+            if sample.assignment.is_control() {
+                sample.assignment.control_kind = Some(ChipControlKind::InputDna);
+            }
+        }
+        atac.macs_gsize = Some(2_913_022_398);
+    }
+    plan
+}
+
 fn drawing_cut(id: &str, plan: PipelinePlan) -> View {
     let guide = PipelineGuide {
         plan: Some(plan),
@@ -121,6 +135,7 @@ fn CutPages() -> impl IntoElement {
     view()
         .child(drawing_cut("cut-review", cut_plan(ChipSpikeIn::None)))
         .child(drawing_cut("cut-spike", cut_plan(ChipSpikeIn::EColi)))
+        .child(drawing_cut("cut-input", input_plan()))
 }
 
 fn all(app: &Headless, id: &str, lines: &[&str], none: &[&str]) {
@@ -181,6 +196,23 @@ fn the_cut_and_run_review_says_bowtie2_seacr_and_the_spike_in_as_drawn() {
             "SEACR compares each sample with half its IgG’s signal",
             "BWA",
         ],
+    );
+    // Input DNA (Q1229, Q1233, Q1235, as drawn in
+    // `docs/design/ui/chip-cut/input-controls-page.html`).
+    app.wait_for_within("id:cut-input >> id:pipeline-review", LIMIT)
+        .unwrap();
+    all(
+        &app,
+        "cut-input",
+        &[
+            "Bowtie2 aligns them to the human genome, and MACS2 finds each sample’s narrow peaks against its Input DNA, as for ChIP-seq.",
+            "duplicates are left out of the Input DNA only, as nf-core does.",
+            "CTCF, a transcription factor. MACS2 finds each sample’s narrow peaks against its Input DNA, q below 0.01, nf-core’s default:",
+            "K562_CTCF_rep1 against K562_IgG_rep1 · K562_CTCF_rep2 against K562_IgG_rep2.",
+            "A broad histone mark gets broad peaks instead (broad cutoff 0.1), as the ChIP-seq Guide does.",
+            "Each sample’s narrow peaks from MACS2, found against its Input DNA, and CTCF’s merged peaks",
+        ],
+        &["SEACR", "half its IgG’s signal"],
     );
     let checks = super::super::words::server_checks(&cut_plan(ChipSpikeIn::None));
     assert!(

@@ -511,6 +511,18 @@ fn chip_page_with(id: &str, pending: bool, short: bool, ends: bool) -> View {
 }
 
 fn chip_page_method(id: &str, pending: bool, short: bool, ends: bool, method: ChipMethod) -> View {
+    chip_page_kinds(id, pending, short, ends, method, false)
+}
+
+/// With `mixed`, K562_input_1 is an IgG beside the other Inputs (Q1234).
+fn chip_page_kinds(
+    id: &str,
+    pending: bool,
+    short: bool,
+    ends: bool,
+    method: ChipMethod,
+    mixed: bool,
+) -> View {
     let samples = CHIP
         .iter()
         .map(|&(name, _, _)| ReadsSample {
@@ -523,7 +535,12 @@ fn chip_page_method(id: &str, pending: bool, short: bool, ends: bool, method: Ch
                     path: format!("/data/encode-ctcf/{name}.fastq.gz"),
                     bytes: 800_000_000,
                 },
-                read2: None,
+                // The mixed page is paired, as CUT&RUN needs, so its own
+                // footer line shows.
+                read2: mixed.then(|| ReadsFile {
+                    path: format!("/data/encode-ctcf/{name}_2.fastq.gz"),
+                    bytes: 800_000_000,
+                }),
             }],
             sample_name: None,
             kit: None,
@@ -588,6 +605,9 @@ fn chip_page_method(id: &str, pending: bool, short: bool, ends: bool, method: Ch
             Vec::new()
         },
     });
+    if mixed && let Some(field) = draft.groups.iter().find(|f| f.sample == "K562_input_1") {
+        field.control_kind.set(Some(ChipControlKind::Igg));
+    }
     let guide = ReadsGuide {
         state: Some(ReadsRunState::default()),
         ..Default::default()
@@ -630,11 +650,19 @@ fn ChipReads() -> impl IntoElement {
             false,
             ChipMethod::CutRun,
         ))
+        .child(chip_page_kinds(
+            "cut-mixed",
+            false,
+            false,
+            false,
+            ChipMethod::CutRun,
+            true,
+        ))
 }
 
 #[test]
 fn chipseq_your_reads_draws_controls_antibodies_and_short_reads_as_approved() {
-    let mut app = app::<ChipReads>(4200.);
+    let mut app = app::<ChipReads>(6400.);
     app.wait_for_within("id:chip-guess >> id:chip-reads-table", LIMIT)
         .unwrap();
     for line in [
@@ -682,6 +710,20 @@ fn chipseq_your_reads_draws_controls_antibodies_and_short_reads_as_approved() {
         super::super::tests::text_contains("BWA can’t place reads")
     );
     assert!(!app.screen().matches(&query).unwrap(), "{query}");
+    // CUT&RUN with Input DNA for controls: MACS2 (Q1229, Q1233, as drawn).
+    has(
+        &app,
+        "cut-short",
+        "MACS2 finds each sample’s peaks against its Input DNA, as for ChIP-seq: SEACR’s control is an IgG.",
+    );
+    // IgG beside Input DNA: one kind, or no Continue (Q1234).
+    has(
+        &app,
+        "cut-mixed",
+        "Some controls are IgG and some Input DNA. nf-core/cutandrun finds a whole study’s peaks one way: make them one kind in the Antibody menu, or untick one kind.",
+    );
+    has(&app, "cut-mixed", "Make the controls one kind");
+    assert!(app.press("id:cut-mixed >> id:guided-continue").is_err());
     // Files named _1 and _2 whose ends differ: said, with the offer (Q1109).
     has(
         &app,

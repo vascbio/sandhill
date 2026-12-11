@@ -105,7 +105,9 @@ fn number(token: &str) -> Option<u32> {
 }
 
 /// A file is a control when a word of its name is input, IgG, control,
-/// ctrl or WCE: IgG's kind is IgG, the others the method's.
+/// ctrl or WCE: IgG's kind is IgG, input's and WCE's Input DNA (CUT&RUN's
+/// too, which then finds its peaks with MACS2, Q1229), the others the
+/// method's.
 pub(crate) fn control_kind(name: &str, method: ChipMethod) -> Option<ChipControlKind> {
     let words: Vec<String> = tokens(name)
         .iter()
@@ -113,6 +115,9 @@ pub(crate) fn control_kind(name: &str, method: ChipMethod) -> Option<ChipControl
         .collect();
     if words.iter().any(|word| word == "igg") {
         return Some(ChipControlKind::Igg);
+    }
+    if words.iter().any(|word| word == "input" || word == "wce") {
+        return Some(ChipControlKind::InputDna);
     }
     words
         .iter()
@@ -635,6 +640,33 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
     use sandhill_proto::{ReadsFile, ReadsLane};
+
+    /// A library's kind from its name (Q1229): input and WCE are Input DNA
+    /// for every method, so a CUT&RUN study with Inputs finds its peaks
+    /// with MACS2; control and ctrl keep the method's kind.
+    #[test]
+    fn input_and_wce_are_input_dna_for_every_method() {
+        use ChipMethod::*;
+        for method in [ChipSeq, CutRun, CutTag] {
+            assert_eq!(
+                control_kind("R1881_Input_rep1", method),
+                Some(ChipControlKind::InputDna)
+            );
+            assert_eq!(
+                control_kind("K562_WCE_1", method),
+                Some(ChipControlKind::InputDna)
+            );
+            assert_eq!(
+                control_kind("K562_IgG_rep1", method),
+                Some(ChipControlKind::Igg)
+            );
+            assert_eq!(
+                control_kind("Ctrl_rep1", method),
+                Some(method.control_kind())
+            );
+            assert_eq!(control_kind("R1881_rep1", method), None);
+        }
+    }
 
     fn sample(name: &str) -> ReadsSample {
         ReadsSample {

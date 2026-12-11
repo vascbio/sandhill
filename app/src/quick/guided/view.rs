@@ -2484,7 +2484,29 @@ fn and_list(items: &[String]) -> String {
 pub(crate) fn peak_tools(analysis: &GuidedAnalysis) -> &'static [&'static str] {
     // CUT&RUN and CUT&Tag: nf-core/cutandrun's, Bowtie2 and SEACR.
     let cut = analysis.chip().is_some_and(|chip| chip.method.is_cut());
-    if cut {
+    // Input DNA: MACS2 found the peaks (Q1229).
+    let macs2 = analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.atac.as_ref())
+        .and_then(|atac| sandhill_proto::CutCaller::of(&atac.assignments))
+        == Some(sandhill_proto::CutCaller::Macs2);
+    if cut && macs2 {
+        &[
+            "nf-core/cutandrun",
+            "Nextflow",
+            "Bowtie2",
+            "MACS2",
+            "the CUT&RUN suspect list",
+            "featureCounts",
+            "GENCODE",
+            "ChIPseeker",
+            "DESeq2",
+            "monaLisa",
+            "JASPAR",
+            "clusterProfiler",
+        ]
+    } else if cut {
         &[
             "nf-core/cutandrun",
             "Nextflow",

@@ -33,8 +33,14 @@ use super::{
 };
 use crate::quick::reads::counts;
 
-/// The peaks nf-core merged across every sample (`consensus_peak_mode: all`).
-const CONSENSUS: &str = "results/pipeline/03_peak_calling/05_consensus_peaks/all_samples.seacr.consensus.peak_counts.bed";
+/// The peaks nf-core merged across every sample (`consensus_peak_mode: all`),
+/// named by the caller.
+fn consensus(caller: sandhill_proto::CutCaller) -> String {
+    format!(
+        "results/pipeline/03_peak_calling/05_consensus_peaks/all_samples.{}.consensus.peak_counts.bed",
+        caller.name()
+    )
+}
 /// Sandhill's count: its regions, table, summary and log.
 const COUNTS: &str = "results/peaks/fragment_counts";
 /// The featureCounts image nf-core/chipseq's pin names, for Docker.
@@ -104,6 +110,32 @@ pub(super) fn consensus_regions(path: &Path) -> Result<Vec<Region>> {
                     && summit.is_none_or(|(best, _): (f64, u64)| signal > best)
                 {
                     summit = Some((signal, middle));
+                }
+            }
+        }
+        // MACS2's merged peaks carry each peak's score and no strongest
+        // stretch (Q1229): the middle of the highest-scoring peak.
+        if summit.is_none()
+            && let (Some(starts), Some(ends), Some(scores)) =
+                (fields.get(3), fields.get(4), fields.get(6))
+        {
+            for ((a, b), score) in starts
+                .split(',')
+                .zip(ends.split(','))
+                .zip(scores.split(','))
+            {
+                let (Ok(a), Ok(b), Ok(score)) = (
+                    a.trim().parse::<u64>(),
+                    b.trim().parse::<u64>(),
+                    score.trim().parse::<f64>(),
+                ) else {
+                    continue;
+                };
+                let middle = (a + b) / 2;
+                if (start..end).contains(&middle)
+                    && summit.is_none_or(|(best, _): (f64, u64)| score > best)
+                {
+                    summit = Some((score, middle));
                 }
             }
         }
@@ -330,7 +362,12 @@ pub(super) fn genome_copy(project: &Path) -> Option<sandhill_proto::AtacKeptFile
     })
 }
 
-fn files(project: &Path, samples: &[SheetSample], halved_igg: bool) -> AtacOutputs {
+fn files(
+    project: &Path,
+    samples: &[SheetSample],
+    halved_igg: bool,
+    caller: sandhill_proto::CutCaller,
+) -> AtacOutputs {
     let mut out = AtacOutputs {
         genome: genome_copy(project),
         ..AtacOutputs::default()
@@ -352,7 +389,7 @@ fn files(project: &Path, samples: &[SheetSample], halved_igg: bool) -> AtacOutpu
         if !row.assignment.is_control() {
             out.peaks.extend(kept(
                 project,
-                cutrun_quality::sample_peak(&id),
+                cutrun_quality::sample_peak(&id, caller),
                 "Peaks",
                 name,
                 group.as_deref(),
@@ -432,8 +469,9 @@ pub(super) fn hand_over(project: &Path, work: &Work, index_folder: Option<String
         .context("The CUT&RUN review is missing.")?;
     let chip = review.chip.clone().unwrap_or_default();
     let spike = chip.spike_in == ChipSpikeIn::EColi;
-    let mut outputs = files(project, &active, !spike);
-    let consensus = project.join(CONSENSUS);
+    let caller = cutrun_quality::caller(work);
+    let mut outputs = files(project, &active, !spike, caller);
+    let consensus = project.join(consensus(caller));
     let mut sizes = BTreeMap::new();
     let mut counted = Vec::new();
     if consensus.is_file() {
@@ -602,11 +640,22 @@ pub(super) fn hand_over(project: &Path, work: &Work, index_folder: Option<String
             ))
         })
         .collect();
+    let caller = cutrun_quality::caller(work);
     let against = if controls.is_empty() {
-        "without a control, keeping each sample's strongest 5% of regions".to_owned()
+        "SEACR 1.3 stringent peaks, without a control, keeping each sample's strongest 5% of regions".to_owned()
+    } else if caller == sandhill_proto::CutCaller::Macs2 {
+        format!(
+            "MACS2 2.2.7.1 {} peaks against each sample's Input DNA ({}), q below 0.01",
+            if chip.target.narrow() {
+                "narrow"
+            } else {
+                "broad"
+            },
+            controls.join("; ")
+        )
     } else {
         format!(
-            "against each sample's IgG ({}), compared with half its signal (nf-core's igg_scale_factor 0.5)",
+            "SEACR 1.3 stringent peaks against each sample's IgG ({}), compared with half its signal (nf-core's igg_scale_factor 0.5)",
             controls.join("; ")
         )
     };
@@ -616,7 +665,7 @@ pub(super) fn hand_over(project: &Path, work: &Work, index_folder: Option<String
         "each library scaled by its own size (CPM)"
     };
     let methods = format!(
-        "{} at {}, Bowtie2 {}, the CUT&RUN suspect list (Nordin and others 2023), SEACR 1.3 stringent peaks of {antibody} {against}, {scaling}. The peaks were merged across every sample, and Sandhill counted each sample's fragments in them with featureCounts (subread 2.1.1; -F SAF -O --fracOverlap 0.2 -p --countReadPairs).",
+        "{} at {}, Bowtie2 {}, the CUT&RUN suspect list (Nordin and others 2023), the peaks of {antibody}: {against}, {scaling}. The peaks were merged across every sample, and Sandhill counted each sample's fragments in them with featureCounts (subread 2.1.1; -F SAF -O --fracOverlap 0.2 -p --countReadPairs).",
         work.plan.pipeline.name, work.plan.pipeline.commit, review.bwa_index.version,
     );
     update_record(project, |analysis| {
@@ -761,6 +810,52 @@ mod tests {
             genome_copy(folder.path()).map(|file| file.path),
             Some(format!("{PIPELINE_RESULTS}/04_reporting/igv/genome.fa"))
         );
+    }
+
+    /// MACS2's merged peaks (Q1229): starts, ends, names, scores, strands
+    /// and files, no strongest stretch; the middle of the best-scoring peak.
+    #[test]
+    fn a_macs2_merged_peak_takes_the_middle_of_its_best_scoring_peak() {
+        let folder = crate::quick::test_common::tempdir().unwrap();
+        let path = folder.path().join("consensus.bed");
+        fs::write(
+            &path,
+            "chr1\t1000\t2000\t1000,1500\t1400,2000\tR1_peak_1,R2_peak_7\t52,118\t.,.\tR1.macs2.peaks.cut.bed,R2.macs2.peaks.cut.bed\t2\n\
+             chr1\t5000\t5600\t5000\t5600\tR1_peak_2\t30\t.\tR1.macs2.peaks.cut.bed\t1\n",
+        )
+        .unwrap();
+        let regions = consensus_regions(&path).unwrap();
+        assert_eq!(regions[0].summit, Some((118.0, 1750)));
+        assert_eq!(regions[1].summit, Some((30.0, 5300)));
+    }
+
+    proptest::proptest! {
+        /// Whatever the peaks and their scores, a merged peak's centre is
+        /// one of its peaks' middles, inside the merged peak.
+        #[test]
+        fn a_macs2_merged_peaks_centre_lies_inside_it(
+            start in 0u64..1_000_000,
+            peaks in proptest::collection::vec((0u64..5_000, 1u64..2_000, 0u32..1_000), 1..6),
+        ) {
+            let end = start + peaks.iter().map(|(a, w, _)| a + w).max().unwrap() + 1;
+            let starts: Vec<String> = peaks.iter().map(|(a, _, _)| (start + a).to_string()).collect();
+            let ends: Vec<String> = peaks.iter().map(|(a, w, _)| (start + a + w).to_string()).collect();
+            let scores: Vec<String> = peaks.iter().map(|(_, _, s)| s.to_string()).collect();
+            let folder = crate::quick::test_common::tempdir().unwrap();
+            let path = folder.path().join("consensus.bed");
+            fs::write(
+                &path,
+                format!(
+                    "chr1\t{start}\t{end}\t{}\t{}\tpeaks\t{}\t.\tfiles\t{}\n",
+                    starts.join(","), ends.join(","), scores.join(","), peaks.len()
+                ),
+            )
+            .unwrap();
+            let regions = consensus_regions(&path).unwrap();
+            let (_, middle) = regions[0].summit.unwrap();
+            proptest::prop_assert!((start..end).contains(&middle));
+            proptest::prop_assert!(peaks.iter().any(|(a, w, _)| (start + a + start + a + w) / 2 == middle));
+        }
     }
 
     #[test]

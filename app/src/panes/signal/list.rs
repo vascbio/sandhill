@@ -190,14 +190,22 @@ fn cut_note(wb: &Workbench) -> Option<Option<&'static str>> {
     wb.with_quick_untracked(|q| {
         let analysis = q.analysis.as_ref()?;
         let chip = analysis.chip().filter(|chip| chip.method.is_cut())?;
-        let igg = analysis
+        let assignments = analysis
             .reads
             .as_ref()
             .and_then(|reads| reads.atac.as_ref())
-            .is_some_and(|atac| atac.assignments.iter().any(|row| row.is_control()));
-        Some((chip.spike_in == sandhill_proto::ChipSpikeIn::None && igg).then_some(
-            "SEACR compared each sample with half its IgG’s signal, nf-core’s default when samples are scaled by their own size. The IgG is drawn here at its own size, on the samples’ scale.",
-        ))
+            .map(|atac| atac.assignments.as_slice())
+            .unwrap_or_default();
+        let igg = assignments.iter().any(|row| row.is_control());
+        // Input DNA: MACS2 found the peaks (Q1229); nf-core still halves
+        // the control's track, which is drawn back at its own size.
+        let input = sandhill_proto::CutCaller::of(assignments)
+            == Some(sandhill_proto::CutCaller::Macs2);
+        Some((chip.spike_in == sandhill_proto::ChipSpikeIn::None && igg).then_some(if input {
+            "MACS2 compared each sample with its Input DNA. The Input DNA is drawn here at its own size, on the samples’ scale."
+        } else {
+            "SEACR compared each sample with half its IgG’s signal, nf-core’s default when samples are scaled by their own size. The IgG is drawn here at its own size, on the samples’ scale."
+        }))
     })
     .flatten()
 }

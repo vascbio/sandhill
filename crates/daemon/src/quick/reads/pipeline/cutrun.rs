@@ -133,6 +133,17 @@ pub(super) fn sheet_problems(samples: &[SheetSample]) -> Vec<String> {
         .iter()
         .filter_map(|sample| sample.atac.as_ref())
         .any(|row| row.assignment.is_control());
+    // One way for the whole study (Q1234).
+    if sandhill_proto::CutCaller::of(
+        samples
+            .iter()
+            .filter_map(|sample| sample.atac.as_ref())
+            .map(|row| &row.assignment),
+    )
+    .is_none()
+    {
+        problems.push(sandhill_proto::CUT_MIXED_CONTROLS.into());
+    }
     for sample in samples {
         let Some(row) = sample
             .atac
@@ -143,7 +154,7 @@ pub(super) fn sheet_problems(samples: &[SheetSample]) -> Vec<String> {
         };
         match &row.assignment.control {
             None if any_control => problems.push(format!(
-                "{} has no IgG while other samples have one: nf-core/cutandrun would find no peaks in it. Give it one in Your reads, or leave every IgG out.",
+                "{} has no control while other samples have one: nf-core/cutandrun would find no peaks in it. Give it one in Your reads, or leave every control out.",
                 sample.name
             )),
             Some(control) if !samples.iter().any(|other| other.name == *control) => {
@@ -195,6 +206,9 @@ pub(super) fn classify(process: &str) -> Option<Step> {
         _ if under("PREPARE_PEAKCALLING") => Step::Sample(Sample::FindingPeaks),
         "SEACR_CALLPEAK_IGG"
         | "SEACR_CALLPEAK_NOIGG"
+        | "MACS2_CALLPEAK_IGG"
+        | "MACS2_CALLPEAK_NOIGG"
+        | "PEAK_TO_BED"
         | "AWK_EXTRACT_SUMMITS"
         | "AWK_NAME_PEAK_BED" => Step::Sample(Sample::FindingPeaks),
         "PRESEQ_LCEXTRAP"
@@ -213,7 +227,7 @@ pub(super) fn classify(process: &str) -> Option<Step> {
 
 /// The review's part for CUT&RUN and CUT&Tag: the choices, `chrM` named,
 /// the CUT&RUN suspect list and, with *E. coli* DNA named, its genome.
-/// SEACR uses no effective genome size.
+/// SEACR uses no effective genome size; MACS2, against Input DNA, does.
 pub(super) fn review(
     sources: Option<&Sources>,
     samples: &[SheetSample],
@@ -230,7 +244,15 @@ pub(super) fn review(
             .reference_files
             .push(reference::spike::genome_file(&sources.release));
     }
-    review.macs_gsize = None;
+    let caller = sandhill_proto::CutCaller::of(
+        samples
+            .iter()
+            .filter_map(|sample| sample.atac.as_ref())
+            .map(|row| &row.assignment),
+    );
+    if caller != Some(sandhill_proto::CutCaller::Macs2) {
+        review.macs_gsize = None;
+    }
     review.warnings.retain(|warning| {
         !warning.starts_with("Single-end reads can find peaks")
             && !warning.starts_with("nf-core writes consensus counts")
@@ -394,6 +416,34 @@ mod tests {
         assert_eq!(sample_for_tag("K562_IgG_R1", &samples, &[]), None);
     }
 
+    /// IgG and Input DNA in one study (Q1234): nf-core/cutandrun finds a
+    /// whole study's peaks one way, so the run is refused.
+    #[test]
+    fn igg_and_input_dna_in_one_study_are_refused() {
+        let mut samples = study();
+        assert!(sheet_problems(&samples).is_empty());
+        let control = samples
+            .iter_mut()
+            .filter_map(|s| s.atac.as_mut())
+            .find(|row| row.assignment.is_control())
+            .unwrap();
+        control.assignment.control_kind = Some(sandhill_proto::ChipControlKind::InputDna);
+        let mixed = samples
+            .iter()
+            .filter_map(|s| s.atac.as_ref())
+            .filter(|row| row.assignment.is_control())
+            .count()
+            > 1;
+        let problems = sheet_problems(&samples);
+        assert_eq!(
+            problems
+                .iter()
+                .any(|p| p == sandhill_proto::CUT_MIXED_CONTROLS),
+            mixed,
+            "{problems:?}"
+        );
+    }
+
     #[test]
     fn a_sample_without_igg_beside_others_with_one_is_refused() {
         let mut samples = study();
@@ -401,7 +451,7 @@ mod tests {
         samples[1].atac.as_mut().unwrap().assignment.control = None;
         let problems = sheet_problems(&samples);
         assert_eq!(problems.len(), 1);
-        assert!(problems[0].starts_with("K562_CTCF_rep2 has no IgG"));
+        assert!(problems[0].starts_with("K562_CTCF_rep2 has no control"));
         // Without any IgG the run is nf-core's 5% rule, not a problem.
         let alone: Vec<_> = samples
             .into_iter()
@@ -484,6 +534,8 @@ mod tests {
             ),
             ("SEACR_CALLPEAK_IGG", Step::Sample(Sample::FindingPeaks)),
             ("SEACR_CALLPEAK_NOIGG", Step::Sample(Sample::FindingPeaks)),
+            ("MACS2_CALLPEAK_IGG", Step::Sample(Sample::FindingPeaks)),
+            ("PEAK_TO_BED", Step::Sample(Sample::FindingPeaks)),
             ("AWK_NAME_PEAK_BED", Step::Sample(Sample::FindingPeaks)),
             (
                 "CONSENSUS_PEAKS_ALL:BEDTOOLS_MERGE",

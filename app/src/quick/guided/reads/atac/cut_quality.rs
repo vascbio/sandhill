@@ -45,8 +45,25 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
     Some((values[(values.len() - 1) / 2] + values[values.len() / 2]) / 2.)
 }
 
-fn look_at(method: ChipMethod, target: ChipTarget, spike: bool) -> String {
+/// Input DNA among the libraries: MACS2 found the peaks (Q1229).
+fn input_dna(samples: &[AtacQualitySample]) -> bool {
+    samples
+        .iter()
+        .any(|s| s.control == Some(sandhill_proto::ChipControlKind::InputDna))
+}
+
+fn look_at(method: ChipMethod, target: ChipTarget, spike: bool, input: bool) -> String {
+    // What an IgG should look like isn't said of Input DNA (Q1229).
     let sizes = match (method, target) {
+        (_, ChipTarget::Factor) if input => {
+            "in the fragment sizes, a transcription factor leaves mostly short fragments, under 120 bases."
+        }
+        (ChipMethod::CutTag, _) if input => {
+            "in the fragment sizes, a histone mark shows hills near 180 and 360 bases, one and two nucleosomes, with a ripple every 10 bases from the way Tn5 cuts."
+        }
+        _ if input => {
+            "in the fragment sizes, a histone mark shows hills near 180 and 360 bases, one and two nucleosomes."
+        }
         (ChipMethod::CutTag, ChipTarget::Factor) | (_, ChipTarget::Factor) => {
             "in the fragment sizes, a transcription factor leaves mostly short fragments, under 120 bases; IgG should look like neither."
         }
@@ -208,7 +225,12 @@ pub(crate) fn body(
     if let Some(error) = &page.pipeline.action_error {
         notes = notes.child(mark_line(GuidedOutcome::Fail, error.clone(), true));
     }
-    notes = notes.child(look_at_note(look_at(choice.method, choice.target, spike)));
+    notes = notes.child(look_at_note(look_at(
+        choice.method,
+        choice.target,
+        spike,
+        input_dna(&report.samples),
+    )));
     body = body.child(t(report.sentence.clone()));
     body = beside_notes(page.wide, body, results, notes);
     body = body.child(table(&report.samples, choice.target, spike));
@@ -240,7 +262,11 @@ pub(crate) fn body(
             show.show_signal(None)
         });
         body = body.child(row().child(button.test_id("cut-show-signal")).child(line(
-            "Each group’s signal along the genome, with its IgG in grey, in a tab beside the Guide.",
+            if input_dna(&report.samples) {
+                "Each group’s signal along the genome, with its Input DNA in grey, in a tab beside the Guide."
+            } else {
+                "Each group’s signal along the genome, with its IgG in grey, in a tab beside the Guide."
+            },
             p.muted,
         )));
     }
@@ -356,9 +382,11 @@ fn table(samples: &[AtacQualitySample], target: ChipTarget, spike: bool) -> View
                             .gap(px(look::GAP_8))
                             .child(cell_text("Controls").font_weight(FontWeight::SEMIBOLD))
                             .child(
-                                cell_text(
-                                    "IgG has no peaks of its own; its numbers show the background.",
-                                )
+                                cell_text(if input_dna(samples) {
+                                    "Input DNA has no peaks of its own; its numbers show the background."
+                                } else {
+                                    "IgG has no peaks of its own; its numbers show the background."
+                                })
                                 .text_color(p.muted),
                             ),
                     ),

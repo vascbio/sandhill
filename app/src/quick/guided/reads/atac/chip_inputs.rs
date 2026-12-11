@@ -10,7 +10,10 @@ use std::rc::Rc;
 
 use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
-use sandhill_proto::{ChipControlKind, ChipSpikeIn, ChipTarget, GuidedOutcome, ReadsOrganism};
+use sandhill_proto::{
+    AtacAssignment, ChipControlKind, ChipSpikeIn, ChipTarget, CutCaller, GuidedOutcome,
+    ReadsOrganism,
+};
 
 use super::Draft;
 use super::inputs::Page;
@@ -44,6 +47,11 @@ const IGG_WORD: &str =
 /// `reads-cuttag`, `reads-noigg` and `reads-single`, approved 2026-12-09).
 const CUT_EXPLANATION: &str = "Check that Sandhill found each sample’s files, its group, its antibody and its control. They are set here, before the peaks are found: nf-core/cutandrun finds each sample’s peaks against its control, and merges the peaks of one antibody.";
 const IGG_NOTE: &str = "SEACR keeps a sample’s peak only where its signal stands above its IgG’s.";
+/// Input DNA for controls (Q1229, Q1233, as drawn in
+/// `docs/design/ui/chip-cut/input-controls-page.html`).
+const INPUT_NOTE: &str = "MACS2 finds each sample’s peaks against its Input DNA, as for ChIP-seq: SEACR’s control is an IgG.";
+/// IgG and Input DNA in one study (Q1234): the footer's line.
+const ONE_KIND: &str = "Make the controls one kind";
 pub(crate) const NO_IGG: &str =
     "No control: peaks are the strongest 5% of regions, nf-core’s rule without one.";
 const NO_IGG_CARD: &str = "With IgG, SEACR keeps a peak only where the sample’s signal stands above the IgG’s. Without, it keeps each sample’s strongest 5% of regions.";
@@ -66,6 +74,30 @@ pub(crate) struct ChipActions {
     pub control: Rc<dyn Fn(String, String)>,
     /// Read the flagged `_1` and `_2` files as two samples each (Q1109).
     pub two_samples: Act,
+}
+
+/// CUT&RUN and CUT&Tag: how the ticked controls find the peaks (Q1229,
+/// Q1234): SEACR against IgG or with none, MACS2 against Input DNA, none
+/// when both kinds are ticked.
+fn cut_caller(draft: &Draft) -> Option<CutCaller> {
+    let rows: Vec<AtacAssignment> = draft
+        .groups
+        .iter()
+        .filter(|field| field.is_control())
+        .filter(|field| {
+            draft
+                .selection
+                .samples
+                .iter()
+                .any(|s| s.included && s.name == field.sample)
+        })
+        .map(|field| AtacAssignment {
+            sample: field.sample.clone(),
+            control_kind: field.control_kind.get_untracked(),
+            ..AtacAssignment::default()
+        })
+        .collect();
+    CutCaller::of(&rows)
 }
 
 fn included_controls(draft: &Draft) -> Vec<String> {
@@ -655,14 +687,18 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
     for text in controls_card_lines(draft) {
         controls_card = controls_card.child(line(text, palette.muted));
     }
-    controls_card = controls_card.child(line(
-        match (cut(draft), controls) {
-            (false, _) => CONTROL_NOTE,
-            (true, 0) => NO_IGG_CARD,
-            (true, _) => IGG_NOTE,
-        },
-        palette.muted,
-    ));
+    let caller = cut_caller(draft);
+    controls_card = controls_card.child(match (cut(draft), controls, caller) {
+        (false, _, _) => line(CONTROL_NOTE, palette.muted),
+        (true, 0, _) => line(NO_IGG_CARD, palette.muted),
+        (true, _, None) => {
+            line(sandhill_proto::CUT_MIXED_CONTROLS, palette.warn).test_id("chip-mixed-controls")
+        }
+        (true, _, Some(CutCaller::Macs2)) => {
+            line(INPUT_NOTE, palette.muted).test_id("chip-input-note")
+        }
+        (true, _, Some(CutCaller::Seacr)) => line(IGG_NOTE, palette.muted),
+    });
     if draft.pending {
         controls_card = controls_card.child(
             small_button(
@@ -735,11 +771,15 @@ pub(crate) fn footer(page: &Page, next: &Act) -> View {
         .chip
         .as_ref()
         .is_some_and(|chip| chip.choice.method == sandhill_proto::ChipMethod::CutTag);
+    let mixed = cut(page.draft) && cut_caller(page.draft).is_none();
+    let ready = ready && !mixed;
     let (mark, message) = if refused {
         (
             ("warning", p.warn),
             if tag { PAIRED_ONLY_TAG } else { PAIRED_ONLY },
         )
+    } else if mixed {
+        (("warning", p.warn), ONE_KIND)
     } else if page.draft.pending && missing(page.draft) {
         (("warning", p.warn), GIVE_CONTROLS)
     } else if page.draft.pending {
@@ -1079,7 +1119,10 @@ fn table(page: &Page, a: &ReadsActions, c: &ChipActions, editable: bool) -> View
     table = rows_of(false, table, &mut count);
     let has_controls = draft.groups.iter().any(|f| f.is_control());
     if has_controls {
-        let word = if kind_word == ChipControlKind::Igg {
+        // CUT&RUN's Inputs are Input DNA too (Q1229).
+        let word = if kind_word == ChipControlKind::Igg
+            && !(cut(draft) && cut_caller(draft) == Some(CutCaller::Macs2))
+        {
             IGG_WORD
         } else {
             INPUT_WORD
