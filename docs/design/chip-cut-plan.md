@@ -3373,7 +3373,7 @@ when phase 5 is built.
   third Sequencing row, "ChIP-seq, CUT&RUN or CUT&Tag", which goes
   straight to Name and place, a connected server first, as ATAC-seq's
   plan does. The method is Experiment design's first question
-  (Q1243). `window.md`'s "An experiment I'm planning" then offers it,
+  (Q1248). `window.md`'s "An experiment I'm planning" then offers it,
   as section 15 said.
 - **Experiment design for a decided method** (`design-cutrun`,
   `design-chip-broad`): the questions below, then the suggestions, each
@@ -3383,7 +3383,7 @@ when phase 5 is built.
   rail has ten steps.
 - **Method not decided yet** (`design-undecided`): the three methods
   side by side for the answers given, the best fit named with its
-  reason, and Make the Sheet off until a method is picked (Q1244).
+  reason, and Make the Sheet off until a method is picked (Q1249).
 - **The sheet** (`design-sheet`): Make the Sheet writes
   `design/sequencing-request.pdf` and `.txt`, `design/samples.csv` and
   `design/design.md`, as for Bulk RNA-seq. The request gains the method,
@@ -3395,7 +3395,7 @@ when phase 5 is built.
   answers, so nothing is a guess. A line says where the reads and the
   plan differ, and the reads win.
 - **Recent and the notification** (`recent-notify`), for all three
-  methods (Q1246).
+  methods (Q1251).
 
 ### The questions (nine)
 
@@ -3405,7 +3405,7 @@ Section 12's eight, changed by what phases 1 to 4 decided:
 |---|---|---|---|
 | 1 | **Method** | ChIP-seq · CUT&RUN · CUT&Tag · Not decided yet | everything below; "Not decided yet" shows the three side by side and the sheet waits |
 | 2 | **Antibody against** | its name, then Transcription factor · Histone mark, sharp · Histone mark, broad, guessed from the name by Your reads' rules (ENCODE's lists) | reads per sample; the Motifs step |
-| 3 | **Control** | ChIP-seq: Input DNA, the only choice (Q984). CUT&RUN and CUT&Tag: IgG · Input DNA (Q1229, Q1245) | the control rows of the groups table; how the peaks are found |
+| 3 | **Control** | ChIP-seq: Input DNA, the only choice (Q984). CUT&RUN and CUT&Tag: IgG · Input DNA (Q1229, Q1250) | the control rows of the groups table; how the peaks are found |
 | 4 | **Samples**, **Kept as** | Cells · Tissue; Fresh · Frozen · Fixed, for every method | the cells and fixing suggestions; Fixed points an undecided plan to ChIP-seq |
 | 5 | **Cells per sample** | 1 million or more · 100,000 to 1 million · 5,000 to 100,000 · Under 5,000 · Not counted yet | which method fits; the cells suggestion |
 | 6 | **Organism** | as for RNA-seq | the reference |
@@ -3616,7 +3616,7 @@ check and Europe PMC answered 503. So phase 5 doesn't cite it.
 Today they use Bulk ATAC-seq's words, which count the controls as
 samples ("Finding peaks: 5 of 8 samples"; "peaks ready, 8 samples";
 "Found the peaks with the full pipeline on lab-server in 2h 56m.").
-Drawn (Q1246 A), for ChIP-seq, CUT&RUN and CUT&Tag:
+Drawn (Q1251 A), for ChIP-seq, CUT&RUN and CUT&Tag:
 
 - Recent: "Finding peaks: 3 of 6 samples", the samples alone, as the
   peaks are theirs; "Peaks ready" and "Stopped: no space left" stay.
@@ -3630,29 +3630,29 @@ Drawn (Q1246 A), for ChIP-seq, CUT&RUN and CUT&Tag:
 On one page for Juanjose, in Chinese, with the drawings in light and
 dark: [`phase5-page.html`](ui/chip-cut/phase5-page.html).
 
-1. **(Q1243) Where the method is asked when planning.**
+1. **(Q1248) Where the method is asked when planning.**
    - **A (recommended): one row in "What will you plan?", straight to
      Name and place; the method is Experiment design's first question,
      with "Not decided yet".** Someone who hasn't chosen can be helped
      to choose.
    - B: the row, then "Which method made the libraries?" as for data
      (Q973); Experiment design without "Not decided yet".
-2. **(Q1244) "Not decided yet".**
+2. **(Q1249) "Not decided yet".**
    - **A (recommended): the three side by side for the answers given,
      the best fit named with its reason, the sheet waiting for a
      method.**
    - B: Sandhill picks the best fit and shows its full suggestions; the
      method can be changed.
    - C: no "Not decided yet".
-3. **(Q1245) The control for CUT&RUN and CUT&Tag in Experiment design.**
+3. **(Q1250) The control for CUT&RUN and CUT&Tag in Experiment design.**
    - **A (recommended): IgG chosen, Input DNA offered,** as Your reads
      takes both since Q1229; never both in one study (Q1234).
    - B: IgG only, with a line that Input DNA also works.
-4. **(Q1246) Recent's and the notification's words for these
+4. **(Q1251) Recent's and the notification's words for these
    analyses.**
    - **A (recommended): as drawn,** the samples alone in Recent, the
      samples and controls apart in the notification, which names the
      antibody and the pipeline.
    - B: count libraries ("Finding peaks: 5 of 8 libraries").
    - C: keep Bulk ATAC-seq's words.
-5. **(Q1247) Are phase 5's screens approved as drawn, so it is built?**
+5. **(Q1252) Are phase 5's screens approved as drawn, so it is built?**

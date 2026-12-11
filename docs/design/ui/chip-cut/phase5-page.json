@@ -24,7 +24,7 @@
   },
   {
    "question": "计划实验时，方法在哪里选？",
-   "tag": "Q1243",
+   "tag": "Q1248",
    "choices": [
     {
      "title": "在实验设计里选，可以“还没决定”",
@@ -54,7 +54,7 @@
   },
   {
    "question": "方法选“还没决定”时显示什么？",
-   "tag": "Q1244",
+   "tag": "Q1249",
    "choices": [
     {
      "title": "三种并排，说哪种最合适，单子先等着",
@@ -89,7 +89,7 @@
   },
   {
    "question": "CUT&RUN 和 CUT&Tag 的对照在实验设计里怎么问？",
-   "tag": "Q1245",
+   "tag": "Q1250",
    "choices": [
     {
      "title": "默认 IgG，也可以选 Input DNA",
@@ -149,7 +149,7 @@
   },
   {
    "question": "这三种分析在 Recent 和通知里怎么说？",
-   "tag": "Q1246",
+   "tag": "Q1251",
    "choices": [
     {
      "title": "如图：样本和对照分开数",
@@ -186,7 +186,7 @@
    "heading": "9. 是否按图开工",
    "text": "批准后按图做第 5 阶段：实验设计的规则写进 design-rules.json（每条带来源和 2026-12-11），单子、samples.csv 带到 Your reads，Recent 和通知的说法，再加测试。",
    "question": "第 5 阶段的画面按图批准，开始做吗？",
-   "tag": "Q1247",
+   "tag": "Q1252",
    "choices": [
     {
      "title": "按图批准，开始做",
