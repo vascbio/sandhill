@@ -291,6 +291,7 @@ fn run(samples: &[SheetSample]) -> RunOf<'_> {
     RunOf {
         samples,
         groups_pass: &[],
+        spike_in: false,
     }
 }
 
@@ -1282,7 +1283,7 @@ proptest! {
         for f in &failures {
             let step = f.step.as_deref().unwrap();
             let ran = tasks.iter().any(|t| t.process.rsplit(':').next() == Some(step));
-            let Some(id) = station_of_step(table(), step, &samples) else { continue };
+            let Some(id) = station_of_step(table(), step, &run(&samples)) else { continue };
             if !ran && station(&m, id).route == Route::Stop {
                 prop_assert_eq!(station(&m, id).state, State::Failed, "{} at {}", step, id);
             }

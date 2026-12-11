@@ -63,6 +63,10 @@ pub(crate) struct Table {
     pub reference: &'static [&'static str],
     /// The report's file mark and the MultiQC station it follows.
     pub report: Option<(&'static str, &'static str)>,
+    /// The reads' file mark where no step of the pipeline checks the sample
+    /// sheet (nf-core/cutandrun's plugin checks it before Nextflow starts any
+    /// step): done once a step has started.
+    pub start: Option<&'static str>,
     /// The station that joins a sample's files from several lanes: a stop
     /// only when a sample has more than one (cat FASTQ, Q1121).
     pub joins_lanes: Option<&'static str>,
@@ -81,17 +85,31 @@ pub(crate) struct Table {
     pub when: &'static [(&'static str, When)],
 }
 
-/// What a sample sheet needs for nf-core to run a station's steps, read
-/// for each antibody from its samples (not its controls) and their groups
-/// (nf-core/chipseq's `conf/modules.config`).
+/// What a run needs for nf-core to run a station's steps: read from the
+/// sample sheet, for each antibody from its samples (not its controls) and
+/// their groups (nf-core/chipseq's `conf/modules.config`), or from the
+/// run's settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum When {
     /// More than one sample: `MACS3_CONSENSUS` runs when there is more
     /// than one group or a group with replicates, and featureCounts counts
-    /// in the regions it makes.
+    /// in the regions it makes; nf-core/cutandrun merges every sample's
+    /// peaks only when more than one sample has some.
     SeveralSamples,
     /// More than one group and a group with replicates (`DESEQ2_QC`).
     GroupsAndReplicates,
+    /// More than one library, the controls counted: nf-core/cutandrun
+    /// compares every alignment (deepTools' `multiBamSummary`, its
+    /// correlation and PCA) only then.
+    SeveralLibraries,
+    /// The controls are IgG, or there are none: nf-core/cutandrun finds the
+    /// peaks with SEACR (Sandhill's `files::cut_params`, Q1229).
+    Seacr,
+    /// The controls are input DNA: with MACS2 (Q1229).
+    Macs2,
+    /// The run names a spike-in genome (*E. coli*, Q976): nf-core aligns
+    /// every library to it as well.
+    SpikeIn,
 }
 
 /// Which of a station's units a study row covers.
@@ -250,6 +268,7 @@ pub(crate) static RNASEQ: Table = Table {
     ],
     reference: &["PREPARE_GENOME_REFERENCES", "PREPARE_GENOME_INDICES"],
     report: Some(("report_final", "multiqc_final")),
+    start: None,
     joins_lanes: Some("cat_fastq"),
     group_steps: &[],
     needs: &[],
@@ -372,6 +391,7 @@ pub(crate) static ATACSEQ: Table = Table {
     ],
     reference: &["PREPARE_GENOME"],
     report: Some(("report_final", "multiqc")),
+    start: None,
     joins_lanes: None,
     group_steps: &["MERGED_REPLICATE_", "PICARD_MERGESAMFILES_REPLICATE"],
     // Steps a station runs one after another for each unit: deepTools draws
@@ -546,6 +566,7 @@ pub(crate) static CHIPSEQ: Table = Table {
     ],
     reference: &["PREPARE_GENOME"],
     report: Some(("report_final", "multiqc")),
+    start: None,
     joins_lanes: None,
     group_steps: &[],
     // As on the ATAC map: Picard joins a sample's files, then marks copied
@@ -635,6 +656,196 @@ pub(crate) const CHIPSEQ_CONTROLS: &[(&str, bool)] = &[
     ("macs3", false),
 ];
 
+pub(crate) static CUTANDRUN_MAP: LazyLock<MetroMap> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../assets/quick/metro/nf-core-cutandrun.json"
+    ))
+    .expect("the map file reads")
+});
+
+/// nf-core/cutandrun with Sandhill's settings (`files::cut_params`): Bowtie2,
+/// each sample's and each control's alignment, duplicates removed from the
+/// controls only, tracks and fingerprints, then each sample's peaks against
+/// its control, with SEACR or (against input DNA) MACS2, and the antibody's
+/// peaks merged across every sample. CUT&RUN and CUT&Tag run it alike: it
+/// has no switch between them and Sandhill sets none.
+pub(crate) static CUTANDRUN: Table = Table {
+    map: &CUTANDRUN_MAP,
+    lines: &[
+        Line {
+            id: "samples",
+            route: CUTANDRUN_SAMPLES,
+            kind: LineKind::Samples,
+        },
+        Line {
+            id: "controls",
+            route: CUTANDRUN_CONTROLS,
+            kind: LineKind::Controls,
+        },
+    ],
+    // The reads' mark, and the steps nf-core runs once for every library
+    // together: deepTools' comparison, the merged peaks, IGV and MultiQC.
+    study: &["fastq_in", "correlation", "consensus", "igv", "multiqc"],
+    exact: &[],
+    helpers: &[
+        // SEACR's summits (MACS2 writes its own), and MACS2's peaks made a
+        // BED file.
+        ("AWK_EXTRACT_SUMMITS", "seacr"),
+        ("PEAK_TO_BED", "macs2"),
+        // Each sample's peaks named, after either peak finder.
+        ("AWK_NAME_PEAK_BED", "peak_checks"),
+        // The merged peaks counted, for MultiQC.
+        ("PEAK_QC:CONSENSUS_PEAK_COUNTS", "consensus"),
+        // The study's plots at stations of samples: how the samples' peaks
+        // overlap, every sample's fragment lengths, every sample's heat map
+        // around the genes.
+        ("PEAK_QC:PLOT_CONSENSUS_PEAKS", "peak_checks"),
+        ("FRAG_LEN_HIST", "fraglen"),
+        ("DEEPTOOLS_COMPUTEMATRIX_GENE_ALL", "heatmaps"),
+        ("DEEPTOOLS_PLOTHEATMAP_GENE_ALL", "heatmaps"),
+    ],
+    // By subworkflow; the spike-in's sorting before the alignment's, whose
+    // subworkflow holds it.
+    under: &[
+        ("BAM_SORT_STATS_SAMTOOLS_SPIKEIN", "spikein"),
+        ("EXTRACT_BT2_SPIKEIN_META", "spikein"),
+        ("ALIGN_BOWTIE2", "bowtie2"),
+        ("EXTRACT_BT2_TARGET_META", "bowtie2"),
+        ("FASTQC_TRIMGALORE", "trimgalore"),
+        ("FILTER_READS", "filtering"),
+        ("MARK_DUPLICATES_PICARD", "picard"),
+        ("EXTRACT_PICARD_DUP_META", "picard"),
+        ("DEDUPLICATE_PICARD", "dedup"),
+        ("DEDUPLICATE_LINEAR", "dedup"),
+        ("PREPARE_PEAKCALLING", "bigwig"),
+        ("EXTRACT_FRAGMENTS", "peak_checks"),
+        ("PEAK_QC", "peak_checks"),
+        ("CONSENSUS_PEAKS_ALL", "consensus"),
+        ("CONSENSUS_PEAKS", "consensus"),
+    ],
+    reference: &["PREPARE_GENOME"],
+    report: Some(("report_final", "multiqc")),
+    start: Some("fastq_in"),
+    joins_lanes: Some("cat_fastq"),
+    group_steps: &[],
+    // Each library's alignment, marked and deduplicated files are sorted
+    // and indexed after the tool; the filtered one indexed; the track made
+    // after its bedGraph; the comparison's two plots drawn after its
+    // summary; the merged peaks filtered after merging.
+    needs: &[
+        (
+            "bowtie2",
+            &["ALIGN_BOWTIE2:BAM_SORT_STATS_SAMTOOLS:SAMTOOLS_INDEX"],
+        ),
+        (
+            "spikein",
+            &["ALIGN_BOWTIE2:BAM_SORT_STATS_SAMTOOLS_SPIKEIN:SAMTOOLS_INDEX"],
+        ),
+        ("filtering", &["FILTER_READS:SAMTOOLS_INDEX"]),
+        (
+            "picard",
+            &["MARK_DUPLICATES_PICARD:BAM_SORT_STATS_SAMTOOLS:SAMTOOLS_INDEX"],
+        ),
+        (
+            "dedup",
+            &["DEDUPLICATE_PICARD:BAM_SORT_STATS_SAMTOOLS:SAMTOOLS_INDEX"],
+        ),
+        ("bigwig", &["PREPARE_PEAKCALLING:UCSC_BEDGRAPHTOBIGWIG"]),
+        (
+            "correlation",
+            &[
+                "DEEPTOOLS_QC:DEEPTOOLS_PLOTCORRELATION",
+                "DEEPTOOLS_QC:DEEPTOOLS_PLOTPCA",
+            ],
+        ),
+        ("consensus", &["CONSENSUS_PEAKS_ALL:AWK"]),
+    ],
+    // The rows' steps, as cutrun.rs's classify groups them; Sandhill's own
+    // count after nf-core has no station and keeps its own rule.
+    rows: &[
+        (
+            PipelineStudyStep::ConsensusRegions,
+            &[("consensus", Part::All)],
+        ),
+        (
+            PipelineStudyStep::ComparingSamples,
+            &[("correlation", Part::All)],
+        ),
+        (
+            PipelineStudyStep::MakingReport,
+            &[
+                ("igv", Part::All),
+                ("multiqc", Part::All),
+                ("peak_checks", Part::Study),
+                ("fraglen", Part::Study),
+                ("heatmaps", Part::Study),
+            ],
+        ),
+    ],
+    when: &[
+        ("spikein", When::SpikeIn),
+        ("correlation", When::SeveralLibraries),
+        ("seacr", When::Seacr),
+        ("macs2", When::Macs2),
+        ("consensus", When::SeveralSamples),
+    ],
+};
+
+/// The samples' line with Sandhill's settings (nf-core's defaults, read in
+/// the pinned `nextflow.config` and `conf/flowswitch.config`: `skip_preseq =
+/// false`, `dedup_target_reads = false`, linear duplicates kept; and
+/// Sandhill's `skip_heatmaps: true`, Q1205). FastQC runs as a step of its
+/// own only when trimming is skipped: Trim Galore! runs it before and after
+/// trimming (the pin's `FASTQC_TRIMGALORE`; the real run's FastQC waited).
+/// The spike-in, SEACR and MACS2 are stops the run's settings and sheet
+/// decide (`table.when`).
+pub(crate) const CUTANDRUN_SAMPLES: &[(&str, bool)] = &[
+    ("fastq_in", true),
+    ("cat_fastq", true),
+    ("fastqc", false),
+    ("trimgalore", true),
+    ("bowtie2", true),
+    ("spikein", true),
+    ("filtering", true),
+    ("preseq", true),
+    ("picard", true),
+    ("dedup", false),
+    ("bigwig", true),
+    ("deeptools", true),
+    ("correlation", true),
+    ("seacr", true),
+    ("macs2", true),
+    ("peak_checks", true),
+    ("fraglen", true),
+    ("consensus", true),
+    ("heatmaps", false),
+    ("igv", true),
+    ("multiqc", true),
+    ("report_final", true),
+];
+
+/// The controls' line: aligned, filtered, measured and made a track like a
+/// sample, its duplicates removed (nf-core removes them from the controls
+/// only), its fingerprint drawn; it ends at the peak finder, which finds
+/// each sample's peaks against its control.
+pub(crate) const CUTANDRUN_CONTROLS: &[(&str, bool)] = &[
+    ("fastq_in", true),
+    ("cat_fastq", true),
+    ("fastqc", false),
+    ("trimgalore", true),
+    ("bowtie2", true),
+    ("spikein", true),
+    ("filtering", true),
+    ("preseq", true),
+    ("picard", true),
+    ("dedup", true),
+    ("bigwig", true),
+    ("deeptools", true),
+    ("correlation", false),
+    ("seacr", false),
+    ("macs2", false),
+];
+
 /// Where a step goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Place<'a> {
@@ -711,12 +922,14 @@ pub(crate) fn place<'a>(table: &'a Table, name: &str) -> Option<Place<'a>> {
         .and_then(|(_, id)| station(id))
 }
 
-/// What a map is made for: the run's active samples, and the stations its
+/// What a map is made for: the run's active samples, the stations its
 /// settings make the groups' line pass (bigWig tracks after Continue
-/// without the groups' tracks).
+/// without the groups' tracks), and whether it names a spike-in.
+#[derive(Default)]
 pub(crate) struct RunOf<'a> {
     pub samples: &'a [SheetSample],
     pub groups_pass: &'a [&'a str],
+    pub spike_in: bool,
 }
 
 /// The groups of a run that have more than one sample, in the sheet's
@@ -763,12 +976,29 @@ fn is_control(sample: &SheetSample) -> bool {
         .is_some_and(|row| row.assignment.is_control())
 }
 
-/// Whether nf-core runs station `id`'s steps for this sheet (`table.when`):
-/// for some antibody, its samples (not its controls) by nf-core's group.
-fn held(table: &Table, id: &str, samples: &[SheetSample]) -> bool {
+/// Whether nf-core runs station `id`'s steps for this run (`table.when`):
+/// for some antibody, its samples (not its controls) by nf-core's group;
+/// the libraries, controls counted; the controls' kind; the spike-in.
+fn held(table: &Table, id: &str, run: &RunOf) -> bool {
     let Some((_, when)) = table.when.iter().find(|(s, _)| *s == id) else {
         return true;
     };
+    let samples = run.samples;
+    let rows = || samples.iter().filter_map(|s| s.atac.as_ref());
+    // nf-core/cutandrun's one peak finder for the whole sheet: MACS2 when
+    // the controls are input DNA, else SEACR (a sheet with both kinds is
+    // refused before it runs, and `files::cut_params` writes SEACR).
+    let caller = || {
+        sandhill_proto::CutCaller::of(rows().map(|row| &row.assignment))
+            .unwrap_or(sandhill_proto::CutCaller::Seacr)
+    };
+    match when {
+        When::SeveralLibraries => return samples.len() > 1,
+        When::Seacr => return caller() == sandhill_proto::CutCaller::Seacr,
+        When::Macs2 => return caller() == sandhill_proto::CutCaller::Macs2,
+        When::SpikeIn => return run.spike_in,
+        When::SeveralSamples | When::GroupsAndReplicates => {}
+    }
     let mut by: BTreeMap<&str, BTreeMap<&str, usize>> = BTreeMap::new();
     for row in samples
         .iter()
@@ -784,8 +1014,8 @@ fn held(table: &Table, id: &str, samples: &[SheetSample]) -> bool {
         let several_groups = groups.len() > 1;
         let replicates = groups.values().any(|n| *n > 1);
         match when {
-            When::SeveralSamples => several_groups || replicates,
             When::GroupsAndReplicates => several_groups && replicates,
+            _ => several_groups || replicates,
         }
     })
 }
@@ -794,7 +1024,8 @@ fn held(table: &Table, id: &str, samples: &[SheetSample]) -> bool {
 /// takes, else another line's. The station that joins lanes is a stop only
 /// when a sample has more than one file for a read, as Sandhill's own sheet
 /// says (Q1121).
-pub(crate) fn route<'a>(table: &'a Table, samples: &[SheetSample]) -> Vec<(&'a str, Route)> {
+pub(crate) fn route<'a>(table: &'a Table, run: &RunOf) -> Vec<(&'a str, Route)> {
+    let samples = run.samples;
     let joins = samples.iter().any(|s| s.lanes.len() > 1);
     let lines = taken(table, samples, &merged_groups(samples));
     table
@@ -813,7 +1044,7 @@ pub(crate) fn route<'a>(table: &'a Table, samples: &[SheetSample]) -> Vec<(&'a s
                 })
                 .collect();
             let part = if on.contains(&true) {
-                if (table.joins_lanes == Some(id) && !joins) || !held(table, id, samples) {
+                if (table.joins_lanes == Some(id) && !joins) || !held(table, id, run) {
                     Route::Pass
                 } else {
                     Route::Stop
@@ -896,7 +1127,7 @@ pub(crate) fn stations(
     );
     let mut out = Vec::new();
     let mut multiqc = None;
-    for (id, part) in route(table, samples) {
+    for (id, part) in route(table, run) {
         let units = at.remove(id).unwrap_or_default();
         if part == Route::Off && units.is_empty() {
             continue;
@@ -906,6 +1137,9 @@ pub(crate) fn stations(
         let total = total(table, id, run, &groups, &units);
         let pictured = own_of(table, id);
         let mut station = fold(id, part, total, &units, running, pictured, study);
+        if table.start == Some(id) {
+            station = start_mark(id, part, progress);
+        }
         if let Some((report, of)) = table.report {
             if id == of {
                 multiqc = Some(station.state);
@@ -934,6 +1168,7 @@ pub(crate) fn stations(
             .into_iter()
             .map(|(name, state)| PipelineUnplaced { name, state })
             .collect(),
+        method: None,
     }
 }
 
@@ -1060,7 +1295,7 @@ fn failed_steps<'a>(
         if ran {
             continue;
         }
-        let Some(id) = station_of_step(table, step, run.samples) else {
+        let Some(id) = station_of_step(table, step, run) else {
             continue;
         };
         let units = match failure.sample.as_deref() {
@@ -1092,10 +1327,10 @@ fn failed_steps<'a>(
 /// The station a step belongs to by its name alone (a failure names only
 /// the step, `MACS3_CALLPEAK`): a station's own step, the one this run
 /// stops at first; else a helper's.
-fn station_of_step<'a>(table: &'a Table, step: &str, samples: &[SheetSample]) -> Option<&'a str> {
+fn station_of_step<'a>(table: &'a Table, step: &str, run: &RunOf) -> Option<&'a str> {
     let map: &'a MetroMap = table.map;
     let named = |ending: &str| ending.rsplit(':').next() == Some(step);
-    let route = route(table, samples);
+    let route = route(table, run);
     let stops = |id: &str| route.iter().any(|(r, p)| *r == id && *p == Route::Stop);
     let own: Vec<&'a str> = map
         .stations
@@ -1178,6 +1413,20 @@ pub(crate) fn station_rows(
             logs_gone: progress.work_deleted,
         };
     }
+    if table.start == Some(id) {
+        // The reads' mark: the study's one row, done once a step has started.
+        let begun = start_mark(id, Route::Stop, progress).state == State::Done;
+        return PipelineStationDetail {
+            id: id.to_owned(),
+            rows: vec![PipelineStationRow {
+                sample: String::new(),
+                state: if begun { Row::Done } else { Row::Waiting },
+                seconds: None,
+                log: None,
+            }],
+            logs_gone: progress.work_deleted,
+        };
+    }
     let mut units = at.remove(id).unwrap_or_default();
     let pictured = own_of(table, id);
     let study = table.study.contains(&id);
@@ -1215,7 +1464,7 @@ pub(crate) fn station_rows(
 /// controls where theirs does; every sample elsewhere.
 fn expected(table: &Table, id: &str, run: &RunOf, groups: &[(String, String)]) -> Vec<String> {
     let samples = run.samples;
-    if !held(table, id, samples) {
+    if !held(table, id, run) {
         return Vec::new();
     }
     let lines = taken(table, samples, groups);
@@ -1301,7 +1550,7 @@ pub(crate) fn row_in_run(table: &Table, run: &RunOf, step: PipelineStudyStep) ->
         return true;
     };
     let groups = merged_groups(run.samples);
-    let route = route(table, run.samples);
+    let route = route(table, run);
     parts.iter().any(|(id, part)| {
         let stops = route.iter().any(|(r, p)| r == id && *p == Route::Stop);
         stops
@@ -1337,7 +1586,7 @@ fn row_units(
     );
     // Only the stations this run stops at: Merge replicates isn't one when
     // no group has more than one sample.
-    let stops: Vec<&str> = route(table, run.samples)
+    let stops: Vec<&str> = route(table, run)
         .into_iter()
         .filter(|(_, part)| *part == Route::Stop)
         .map(|(id, _)| id)
@@ -1404,6 +1653,23 @@ fn fold_row(states: &[Row]) -> Option<PipelineStepState> {
     } else {
         PipelineStepState::Waiting
     })
+}
+
+/// The reads' mark where nf-core checks the sheet before any step: done
+/// once a step of the run has started, in this attempt or an earlier one.
+fn start_mark(id: &str, part: Route, progress: &Progress) -> PipelineStation {
+    let begun = !progress.tasks.is_empty() || !progress.before.is_empty();
+    PipelineStation {
+        id: id.to_owned(),
+        route: part,
+        state: if begun { State::Done } else { State::Waiting },
+        done: u32::from(begun),
+        total: 1,
+        running: 0,
+        reused: 0,
+        failed: Vec::new(),
+        retrying: false,
+    }
 }
 
 /// The report's mark, from MultiQC's: done (or reused) when MultiQC is,
@@ -1625,3 +1891,7 @@ mod atac_tests;
 #[cfg(test)]
 #[path = "map_chip_tests.rs"]
 mod chip_tests;
+
+#[cfg(test)]
+#[path = "map_cut_tests.rs"]
+mod cut_tests;

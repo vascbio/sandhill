@@ -665,6 +665,11 @@ pub struct PipelineMap {
     /// a setting nobody foresaw): the map leaves them out and says so.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unplaced: Vec<PipelineUnplaced>,
+    /// The method a pipeline that serves two ran for: nf-core/cutandrun
+    /// runs CUT&RUN and CUT&Tag alike, so its map is the same for both and
+    /// its legend names which (metro map plan, phase 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<crate::ChipMethod>,
 }
 
 /// One station of the map in this run.

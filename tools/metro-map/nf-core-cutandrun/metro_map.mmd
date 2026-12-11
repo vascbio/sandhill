@@ -1,0 +1,156 @@
+%%metro title: nf-core/cutandrun
+%%metro style: dark
+%%metro diamond_style: symmetric
+%%metro file: fastq_in | FASTQ
+%%metro file: report_final | HTML
+%%metro line: samples | Each sample, aligned with Bowtie2 | #2db572
+%%metro line: controls | Each control (IgG or input DNA) | #0570b0
+%%metro legend: bl
+
+%% The sections in the order of nf-core's own picture (cutandrun-flow-
+%% diagram-v3.0.png): four along the top, the peaks under the right two,
+%% the report to their left.
+%%metro grid: preprocessing | 0,0
+%%metro grid: alignment | 1,0
+%%metro grid: duplicates | 2,0
+%%metro grid: tracks | 3,0
+%%metro grid: peaks | 2,1,1,2
+%%metro grid: report | 1,1
+
+%% Sandhill's map of nf-core/cutandrun 3.3.0dev (commit 4dbdddb2), written
+%% for nf-metro from the pipeline's own steps (docs/design/metro-map-plan.md,
+%% phase 5), in the order of nf-core's picture, which is a drawing with no
+%% step names. One pipeline serves CUT&RUN and CUT&Tag alike. The samples'
+%% line runs each sample's steps; the controls' line runs each control's
+%% (IgG, or input DNA for MACS2) as far as the peak finder, which finds each
+%% sample's peaks against its control. The spike-in, SEACR against MACS2,
+%% and the duplicates removed from the controls only are the run's settings
+%% and sheet (Sandhill's table in the daemon says which a run takes).
+%%metro process_scope: NFCORE_CUTANDRUN:CUTANDRUN
+
+%% Pre-processing
+%%metro process: cat_fastq          | CAT_FASTQ
+%%metro process: fastqc             | FASTQC_TRIMGALORE:FASTQC
+%%metro process: trimgalore         | FASTQC_TRIMGALORE:TRIMGALORE
+
+%% Alignment and filtering
+%%metro process: bowtie2            | ALIGN_BOWTIE2:BOWTIE2_TARGET_ALIGN
+%%metro process: spikein            | ALIGN_BOWTIE2:BOWTIE2_SPIKEIN_ALIGN
+%%metro process: filtering          | FILTER_READS:SAMTOOLS_VIEW
+
+%% Duplicates
+%%metro process: preseq             | PRESEQ_LCEXTRAP
+%%metro process: picard             | MARK_DUPLICATES_PICARD:PICARD_MARKDUPLICATES
+%%metro process: dedup              | DEDUPLICATE_PICARD:PICARD_MARKDUPLICATES
+%%metro process: dedup              | DEDUPLICATE_LINEAR:FIND_UNIQUE_READS
+
+%% Tracks
+%%metro process: bigwig             | PREPARE_PEAKCALLING:DEEPTOOLS_BAMCOVERAGE
+%%metro process: bigwig             | PREPARE_PEAKCALLING:BEDTOOLS_GENOMECOV
+%%metro process: bigwig             | PREPARE_PEAKCALLING:UCSC_BEDGRAPHTOBIGWIG
+%%metro process: deeptools          | DEEPTOOLS_QC:DEEPTOOLS_PLOTFINGERPRINT
+%%metro process: correlation        | DEEPTOOLS_QC:DEEPTOOLS_MULTIBAMSUMMARY
+%%metro process: correlation        | DEEPTOOLS_QC:DEEPTOOLS_PLOTCORRELATION
+%%metro process: correlation        | DEEPTOOLS_QC:DEEPTOOLS_PLOTPCA
+
+%% Peaks and merged peaks
+%%metro process: seacr              | SEACR_CALLPEAK_IGG
+%%metro process: seacr              | SEACR_CALLPEAK_NOIGG
+%%metro process: macs2              | MACS2_CALLPEAK_IGG
+%%metro process: macs2              | MACS2_CALLPEAK_NOIGG
+%%metro process: peak_checks        | PEAK_QC:PRIMARY_PEAK_COUNTS
+%%metro process: peak_checks        | PEAK_QC:PEAK_FRIP
+%%metro process: peak_checks        | PEAK_QC:CALCULATE_PEAK_REPROD
+%%metro process: fraglen            | SAMTOOLS_CUSTOMVIEW
+%%metro process: consensus          | CONSENSUS_PEAKS_ALL:BEDTOOLS_MERGE
+%%metro process: consensus          | CONSENSUS_PEAKS:BEDTOOLS_MERGE
+
+%% Report
+%%metro process: heatmaps           | DEEPTOOLS_COMPUTEMATRIX_GENE
+%%metro process: heatmaps           | DEEPTOOLS_PLOTHEATMAP_GENE
+%%metro process: heatmaps           | DEEPTOOLS_COMPUTEMATRIX_PEAKS
+%%metro process: heatmaps           | DEEPTOOLS_PLOTHEATMAP_PEAKS
+%%metro process: igv                | IGV_SESSION
+%%metro process: multiqc            | MULTIQC
+
+graph LR
+    subgraph preprocessing [Pre-processing]
+        %%metro exit: right | samples, controls
+        fastq_in[ ]
+        cat_fastq[cat FASTQ]
+        fastqc[FastQC]
+        trimgalore[Trim Galore!]
+
+        fastq_in -->|samples,controls| cat_fastq
+        cat_fastq -->|samples,controls| fastqc
+        fastqc -->|samples,controls| trimgalore
+    end
+
+    subgraph alignment [Alignment and filtering]
+        %%metro entry: left | samples, controls
+        %%metro exit: right | samples, controls
+        bowtie2[Bowtie2]
+        spikein[Spike-in]
+        filtering[Filtering]
+
+        bowtie2 -->|samples,controls| spikein
+        spikein -->|samples,controls| filtering
+    end
+
+    subgraph duplicates [Duplicates]
+        %%metro entry: left | samples, controls
+        %%metro exit: right | samples, controls
+        preseq[Preseq]
+        picard[Picard]
+        dedup[Remove duplicates]
+
+        preseq -->|samples,controls| picard
+        picard -->|samples,controls| dedup
+    end
+
+    subgraph tracks [Tracks]
+        %%metro entry: left | samples, controls
+        %%metro exit: bottom | samples, controls
+        bigwig[bigWig tracks]
+        deeptools[deepTools]
+        correlation[Correlation]
+
+        bigwig -->|samples,controls| deeptools
+        deeptools -->|samples,controls| correlation
+    end
+
+    subgraph peaks [Peaks and merged peaks]
+        %%metro direction: RL
+        %%metro entry: top | samples, controls
+        %%metro exit: left | samples
+        seacr[SEACR]
+        macs2[MACS2]
+        peak_checks[Peak checks]
+        fraglen[Fragment lengths]
+        consensus[Merged peaks]
+
+        seacr -->|samples,controls| macs2
+        macs2 -->|samples| peak_checks
+        peak_checks -->|samples| fraglen
+        fraglen -->|samples| consensus
+    end
+
+    subgraph report [Report]
+        %%metro direction: RL
+        %%metro entry: right | samples
+        heatmaps[Heat maps]
+        igv[IGV session]
+        multiqc[MultiQC]
+        report_final[ ]
+
+        heatmaps -->|samples| igv
+        igv -->|samples| multiqc
+        multiqc -->|samples| report_final
+    end
+
+    %% Inter-section edges
+    trimgalore -->|samples,controls| bowtie2
+    filtering -->|samples,controls| preseq
+    dedup -->|samples,controls| bigwig
+    correlation -->|samples,controls| seacr
+    consensus -->|samples| heatmaps

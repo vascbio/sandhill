@@ -322,6 +322,15 @@ pub(crate) fn chip_params(atac: &sandhill_proto::AtacReview) -> String {
     text
 }
 
+/// Whether a CUT&RUN or CUT&Tag review names a spike-in genome: its
+/// settings then scale the tracks by it, and the map's Spike-in is a stop.
+pub(crate) fn names_spike_in(atac: &sandhill_proto::AtacReview) -> bool {
+    use crate::quick::reads::reference::atac::SPIKE_GENOME;
+    atac.reference_files
+        .iter()
+        .any(|file| file.label == SPIKE_GENOME)
+}
+
 /// nf-core/cutandrun's settings (plan section 4): the filtered annotation and
 /// the CUT&RUN suspect list cut to the genome, `chrM` named, SEACR, the
 /// antibody's peaks merged across every sample, each sample's own size

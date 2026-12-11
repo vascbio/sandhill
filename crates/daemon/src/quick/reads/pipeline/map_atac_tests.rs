@@ -286,6 +286,7 @@ fn fold_run(
     let run = RunOf {
         samples,
         groups_pass,
+        spike_in: false,
     };
     stations(
         table(),
@@ -308,6 +309,7 @@ fn rows_of(
         &RunOf {
             samples,
             groups_pass: &[],
+            spike_in: false,
         },
         running,
         id,
@@ -719,6 +721,7 @@ fn study_of(
         &RunOf {
             samples,
             groups_pass: &[],
+            spike_in: false,
         },
         running,
         step,
@@ -946,6 +949,7 @@ fn a_step_that_never_started_fails_its_station_and_its_row() {
     let run = RunOf {
         samples: &samples,
         groups_pass: &[],
+        spike_in: false,
     };
     let m = stations(table(), &p, &run, false, sample_for_tag(&samples));
     let macs3 = m.stations.iter().find(|s| s.id == "macs3").unwrap();
@@ -989,6 +993,7 @@ fn kept_steps_are_only_the_units_a_station_still_serves() {
     let run = RunOf {
         samples: &samples,
         groups_pass: &["bigwig"],
+        spike_in: false,
     };
     let m = stations(table(), &p, &run, true, sample_for_tag(&samples));
     let bigwig = m.stations.iter().find(|s| s.id == "bigwig").unwrap();

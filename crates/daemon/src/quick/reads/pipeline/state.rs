@@ -433,14 +433,7 @@ pub(crate) fn station_detail(
     Ok(super::map::station_rows(
         metro,
         &progress,
-        &super::map::RunOf {
-            samples: &active,
-            groups_pass: if work.skip_group_tracks {
-                &["bigwig"]
-            } else {
-                &[]
-            },
-        },
+        &work.map_run(&active),
         running,
         station,
         super::map::RowsWith {
@@ -593,14 +586,7 @@ pub(crate) fn state(
     }
     // Where the pipeline has a map, its study rows read the map's units, so
     // they say what the map does (`map::study_row`).
-    let map_run = super::map::RunOf {
-        samples: &active,
-        groups_pass: if work.skip_group_tracks {
-            &["bigwig"]
-        } else {
-            &[]
-        },
-    };
+    let map_run = work.map_run(&active);
     let study = (pipeline.study_steps)(work.skip_group_tracks)
         .iter()
         .copied()
@@ -796,17 +782,15 @@ pub(crate) fn state(
             .metro
             .filter(|_| progress.stage != PipelineStage::NotStarted)
             .map(|metro| {
-                let run = super::map::RunOf {
-                    samples: &active,
-                    groups_pass: if work.skip_group_tracks {
-                        &["bigwig"]
-                    } else {
-                        &[]
-                    },
-                };
-                super::map::stations(metro, &progress, &run, running, |tag| {
-                    work.sample_for_tag(tag, &active, &all).map(str::to_owned)
-                })
+                let mut map = super::map::stations(
+                    metro,
+                    &progress,
+                    &work.map_run(&active),
+                    running,
+                    |tag| work.sample_for_tag(tag, &active, &all).map(str::to_owned),
+                );
+                map.method = work.cut_method();
+                map
             }),
     })
 }

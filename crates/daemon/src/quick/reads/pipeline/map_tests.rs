@@ -253,6 +253,7 @@ fn fold_run(
     let run = RunOf {
         samples,
         groups_pass: &[],
+        spike_in: false,
     };
     stations(table(), &progress(tasks), &run, running, move |tag| {
         names.iter().find(|n| *n == tag).cloned()
@@ -392,6 +393,7 @@ fn a_step_killed_by_stop_is_not_a_failure() {
     let run = RunOf {
         samples: &samples,
         groups_pass: &[],
+        spike_in: false,
     };
     let m = stations(table(), &p, &run, false, move |tag| {
         names.iter().find(|n| *n == tag).cloned()
@@ -664,6 +666,7 @@ fn rows_of(
         &RunOf {
             samples,
             groups_pass: &[],
+            spike_in: false,
         },
         running,
         id,

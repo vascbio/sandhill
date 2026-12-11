@@ -636,7 +636,7 @@ pub(crate) static CHIPSEQ: Pipeline = Pipeline {
 /// across every sample and counted by Sandhill (`docs/design/chip-cut-plan.md`,
 /// sections 4 to 10).
 pub(crate) static CUTANDRUN: Pipeline = Pipeline {
-    metro: None,
+    metro: Some(&super::map::CUTANDRUN),
     name: PipelineName::Cutandrun,
     kind: GuidedKind::ChipCut,
     pin: &CUT_PIN,

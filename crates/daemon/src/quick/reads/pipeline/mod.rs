@@ -195,6 +195,31 @@ impl Work {
         nf_core::for_plan(&self.plan)
     }
 
+    /// What the map is drawn for: the active samples, the groups' tracks
+    /// left out after Continue without them, the spike-in named.
+    pub(crate) fn map_run<'a>(&self, active: &'a [SheetSample]) -> map::RunOf<'a> {
+        map::RunOf {
+            samples: active,
+            groups_pass: if self.skip_group_tracks {
+                &["bigwig"]
+            } else {
+                &[]
+            },
+            spike_in: self.plan.atac.as_ref().is_some_and(files::names_spike_in),
+        }
+    }
+
+    /// The method a run of nf-core/cutandrun is for (its map is the same
+    /// for CUT&RUN and CUT&Tag; the legend names it).
+    pub(crate) fn cut_method(&self) -> Option<sandhill_proto::ChipMethod> {
+        self.plan
+            .atac
+            .as_ref()
+            .and_then(|review| review.chip.as_ref())
+            .map(|chip| chip.method)
+            .filter(|method| method.is_cut())
+    }
+
     fn active_samples(&self) -> Vec<SheetSample> {
         let mut kept: Vec<_> = self
             .samples
