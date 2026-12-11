@@ -2413,7 +2413,7 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                                 let b = byte_at(&copy, selection.head);
                                 (a != b).then(|| copy[a.min(b)..a.max(b)].to_string())
                             });
-                            drop(set_clipboard(selected.unwrap_or_else(|| copy.clone())));
+                            drop(set_clipboard_text(selected.unwrap_or_else(|| copy.clone())));
                         }),
                     editor_ref,
                     true,

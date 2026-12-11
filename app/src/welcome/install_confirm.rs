@@ -212,7 +212,7 @@ pub fn command_block(command: &str) -> View {
                     widgets::button("Copy", None, Kind::Plain, Size::Card)
                         .test_id("install-copy-command")
                         .on_press(move || {
-                            drop(set_clipboard(copied.clone()));
+                            drop(set_clipboard_text(copied.clone()));
                         }),
                 ),
         )

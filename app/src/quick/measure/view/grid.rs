@@ -169,7 +169,7 @@ impl Moves {
     fn paste_clipboard(&self) {
         let moves = self.clone();
         spawn(async move {
-            let text = clipboard_string().await;
+            let text = clipboard_text().await;
             moves.paste(&text);
         });
     }

@@ -1504,13 +1504,13 @@ fn export_menu(wb: &Workbench, table: &Table, anchor: ElementRef) {
         anchor,
         vec![
             MenuItem::new("Copy as Code").on_select(move || {
-                drop(set_clipboard(code.clone()));
+                drop(set_clipboard_text(code.clone()));
             }),
             MenuItem::new("Copy Filters as Code")
                 .disabled(state.filters.is_empty())
                 .on_select(move || {
                     if let Some(code) = filter_code(&table_code) {
-                        drop(set_clipboard(code));
+                        drop(set_clipboard_text(code));
                     }
                 }),
             MenuItem::new("Save as CSV…").on_select(move || export_csv(&upload.0, &upload.1)),

@@ -632,12 +632,13 @@ by sentence); where an older plan differs, this wins.
   - **The drawing.** nsh's GpuView with wgpu; nsh's `shader` feature is
     on for it. This replaces "no `js` or `shader`" in the stack
     (`CLAUDE.md`, until 2026-12-04).
-  - **Four frame buffers.** Sandhill keeps its own patched copy of
+  - **Four frame buffers.** Sandhill kept its own patched copy of
     nsh-engine with four frame buffers per GPU view, not nsh's three, so
     the map zooms at 60 frames a second, not 40, until nsh makes the
     change (Juanjose, 2026-12-04, Q629; nsh issue
-    <https://github.com/longbridge/nsh/issues/4415>;
-    `app/vendor/nsh-engine/SANDHILL.md`).
+    <https://github.com/longbridge/nsh/issues/4415>). nsh 0.9.0 keeps
+    four itself, so the copy was dropped with the move to it (2026-12-11,
+    Q1239).
   - **Where.** A tab beside the documents, opened by the map button on
     an AnnData, Seurat object or SingleCellExperiment in Variables; one
     tab per object; Open in a New Window as a Data Explorer has (Q619 A).

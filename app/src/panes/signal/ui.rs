@@ -410,7 +410,7 @@ fn more_menu(wb: &Workbench, tab: &SignalTab, anchor: ElementRef) {
     }
     items.push(MenuItem::new("Copy the Place").on_select(move || {
         if let Some(w) = copy_tab.inner().window.get_untracked() {
-            drop(set_clipboard(w.said()));
+            drop(set_clipboard_text(w.said()));
         }
     }));
     if let Some(d) = tab.description_untracked() {

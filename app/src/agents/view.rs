@@ -954,7 +954,7 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
                         "edit.copy",
                         "Copy",
                         "agent-reply-copy",
-                        move || drop(set_clipboard(copy.clone())),
+                        move || drop(set_clipboard_text(copy.clone())),
                     ))
                     .child(icon_button(
                         "edit.compose",
@@ -1590,7 +1590,7 @@ fn selectable_message(wb: &Workbench, text: impl Fn() -> String + 'static) -> Vi
             let fill = value.clone();
             drop(popup_menu_at(
                 vec![
-                    copy.on_select(move || drop(set_clipboard(value.clone()))),
+                    copy.on_select(move || drop(set_clipboard_text(value.clone()))),
                     MenuItem::new("Send to Message Box")
                         .on_select(move || send_to_box(&composer, &fill)),
                 ],

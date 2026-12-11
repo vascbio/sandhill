@@ -427,7 +427,7 @@ fn row(
     }
     if let Some(code) = variable.accessor.clone().filter(|s| !s.is_empty()) {
         row = row.child(icon_action("edit.copy", "Copy as code").on_press(move || {
-            drop(set_clipboard(code.clone()));
+            drop(set_clipboard_text(code.clone()));
         }));
     }
     row

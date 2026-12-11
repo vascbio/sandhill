@@ -178,7 +178,7 @@ pub(crate) fn selection_menu(
     drop(popup_menu_at(
         vec![
             MenuItem::new("Copy").on_select(move || {
-                drop(set_clipboard(text.clone()));
+                drop(set_clipboard_text(text.clone()));
             }),
             MenuItem::new("Ask AI About Selection").on_select(move || {
                 if wb.trusted() {
@@ -516,7 +516,7 @@ pub(super) fn table_actions(wb: &Workbench, table: &Table) -> View {
         .gap(px(crate::look::GAP_4))
         .child(
             widgets::button("Copy", None, Kind::Plain, Size::Row).on_press(move || {
-                drop(set_clipboard(tsv.clone()));
+                drop(set_clipboard_text(tsv.clone()));
             }),
         )
         .child(

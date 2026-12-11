@@ -3,7 +3,7 @@
 use std::ops::{Range, RangeInclusive};
 
 use nsh_base::DataTableSelection;
-use nsh_core::prelude::{batch, set_clipboard, set_timeout};
+use nsh_core::prelude::{batch, set_clipboard_text, set_timeout};
 use sandhill_daemon::tables::{MAX_COPY_CELLS, copy_cell_text, copy_text};
 use sandhill_proto::{Call, TableCopy, TableCopyLabels};
 use serde_json::Value;
@@ -417,7 +417,7 @@ impl Table {
     }
 
     fn finish_copy(&self, copy: u64, cells: u64, text: String) {
-        drop(set_clipboard(text));
+        drop(set_clipboard_text(text));
         self.0.copied.set(Some(cells));
         let table = self.clone();
         set_timeout(std::time::Duration::from_secs(5), move || {

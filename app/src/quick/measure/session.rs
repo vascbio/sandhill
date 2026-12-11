@@ -363,7 +363,7 @@ impl Workbench {
                 cancel.measure_run(true, Some(before));
             }),
             save_script: w(Workbench::measure_save_script),
-            copy: Rc::new(|text| drop(set_clipboard(text))),
+            copy: Rc::new(|text| drop(set_clipboard_text(text))),
             // The figure in the plot window, whose Save draws it again at a
             // paper's size and format (Q1076).
             open_figure: w(Workbench::measure_open_figure),

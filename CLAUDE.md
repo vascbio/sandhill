@@ -273,17 +273,18 @@ its date.
   links Ghostty's prebuilt library instead, checked against the fingerprint
   pinned in that crate. Both need access to release.files.ghostty.org. Where that host is blocked, `DOCS_RS=1 cargo
   clippy` still checks the code (it skips the library, so nothing links).
-  Current stack: nsh 0.8.1 (`nsh-core`, `nsh-base`,
+  Current stack: nsh 0.9.0 (`nsh-core`, `nsh-base`,
   `nsh-platform-macos`, `nsh-gpu`, exact versions, no `js`; `shader` is on
   for the cell map: Juanjose, 2026-12-04,
   `docs/design/cell-map-plan.md`);
   Rust 1.97 or later. Keep nsh on its newest release, never nightly
   builds (Juanjose, 2026-11-24).
-  The patched copies under `app/vendor/nsh-base`,
-  `app/vendor/nsh-platform-macos` and `app/vendor/nsh-engine` describe
-  their changes in their `SANDHILL.md` files. They hold the release's
-  files without its own `tests/` folder and `Cargo.lock`, which Sandhill
-  never runs. Every licence file stays (Juanjose, 2026-12-04,
+  The patched copies under `app/vendor/nsh-base` and
+  `app/vendor/nsh-platform-macos` describe their changes in their
+  `SANDHILL.md` files (the copy of nsh-engine was dropped with 0.9.0,
+  which has its change: Juanjose, 2026-12-11, Q1239). They hold the
+  release's files without its own `tests/` folder and `Cargo.lock`,
+  which Sandhill never runs. Every licence file stays (Juanjose, 2026-12-04,
   `docs/design/less-code-plan.md`). Drop them when nsh offers the same
   behaviour.
   tree-sitter and its grammars are Sandhill's own dependencies (the

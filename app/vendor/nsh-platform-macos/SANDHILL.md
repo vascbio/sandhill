@@ -1,9 +1,10 @@
-# Sandhill's copy of nsh-platform-macos 0.8.1
+# Sandhill's copy of nsh-platform-macos 0.9.0
 
-Source: crates.io release `nsh-platform-macos` 0.8.1
+Source: crates.io release `nsh-platform-macos` 0.9.0
 (<https://github.com/longbridge/nsh>), Apache-2.0 (`LICENSE-APACHE`).
 Used through `[patch.crates-io]` in `app/Cargo.toml`. Copied again from
-0.8.1 and every change below re-applied on 2026-12-04 (before: 0.7.1).
+0.9.0 and every change below re-applied on 2026-12-11 (Q1239; before:
+0.8.1, from 2026-12-04).
 
 The release's `tests/` folder and `Cargo.lock` are left out, with the
 `[[test]]` entries of `Cargo.toml` that point into `tests/`
@@ -30,6 +31,8 @@ again when the copy is made from a newer release.
   AppKit's application appearance so System keeps following macOS when the
   host window is hidden. Explicit Light and Dark apply to windows opened
   later too, and switching back to System clears the host's override.
+  nsh 0.9.0 still follows only the root view's appearance (checked
+  2026-12-11).
 
 - `src/text.rs` and `src/lib.rs`: ligatures can be turned off in code
   (2026-11-29, General's Ligatures switch). nsh 0.7.1 has no ligature
@@ -39,16 +42,27 @@ again when the copy is made from a newer release.
   and `calt` off for monospaced fonts; proportional fonts (the interface)
   keep theirs. It is part of the font cache's key and the layout's, so a
   change lays text out again. `without_ligatures` gives an `NSFont` the
-  same settings, for the Terminal's AppKit grid.
+  same settings, for the Terminal's AppKit grid. nsh 0.9.0 added
+  `fontFeatureSettings` (#4926), which can turn features off, but for
+  every font a view uses, the interface's included, and not from the
+  window's root down to code alone; so the bit stays, now applied with
+  those settings (a feature the settings name keeps their value).
 - `src/view.rs`: the Edit menu's Copy and Select All (`copy:`,
   `selectAll:`) find their window's surface from a focused view inside
   the root too, as its keys do (2026-12-03). nsh 0.7.1 looked only at the
   view itself, which only a root has, so with a `focusable` view focused
-  (the Console's runs after a press in them) Copy copied nothing.
+  (the Console's runs after a press in them) Copy copied nothing. nsh
+  0.9.0 first runs the key's binding where the focus is (a table's
+  cells), and greys Copy out when there is nothing to copy
+  (`validateMenuItem`), but still asks the view itself: Copy and Select
+  All take their surface from the root above a focused view, and so does
+  the check of whether Copy can copy, without entering the input as a
+  key does.
 
 nsh 0.8.1 has none of these (checked 2026-12-04): a scroll view at its
 edge still keeps the rest of a scroll, web views still take every scroll
 over them, the host still follows only its root view's appearance,
 `fontVariant` still has no ligature setting, and Copy and Select All
-still ask the view itself. Return to the crates.io release once upstream
-offers the same behavior.
+still ask the view itself. Nor has 0.9.0 (checked 2026-12-11), as each
+item says. Return to the crates.io release once upstream offers the same
+behavior.

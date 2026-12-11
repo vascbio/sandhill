@@ -1,13 +1,15 @@
-# Sandhill's copy of nsh-base 0.8.1
+# Sandhill's copy of nsh-base 0.9.0
 
-Source: the crates.io release `nsh-base` 0.8.1 (<https://github.com/longbridge/nsh>,
+Source: the crates.io release `nsh-base` 0.9.0 (<https://github.com/longbridge/nsh>,
 <https://nsh.dev>), Apache-2.0 (its `Cargo.toml`; the licence text is
 `LICENSE-APACHE`, beside this file), used through `[patch.crates-io]` in
 `app/Cargo.toml` (first 0.6.1 on 2026-11-24, phase 2 of
 `docs/design/done/nsh-rewrite-plan.md`, which allows a patched copy of an nsh crate
 when Sandhill needs a change nsh does not have yet; copied again from 0.7.0
 and the changes re-applied on 2026-11-24; moved to 0.7.1 on 2026-11-25;
-copied again from 0.8.1 and every change re-applied on 2026-12-04).
+copied again from 0.8.1 and every change re-applied on 2026-12-04;
+copied again from 0.9.0 and every change re-applied on 2026-12-11,
+Q1239).
 
 The release's `tests/` folder and `Cargo.lock` are left out, with the
 `[[test]]` entries of `Cargo.toml` that point into `tests/`
@@ -15,7 +17,10 @@ The release's `tests/` folder and `Cargo.lock` are left out, with the
 again when the copy is made from a newer release.
 
 Every file is the release's, unchanged, except the files below and
-those left out above.
+those left out above. In `src/editor/completion.rs`, 0.9.0's own snippet
+session (`SnippetSession`) and its unit tests are left out too:
+Sandhill's walk (`snippet::Walk`, below) takes its place, as it took
+0.8.1's.
 
 ## Sandhill changes
 
@@ -77,7 +82,9 @@ those left out above.
     context the editor binds the walk's keys as before.
   - The blank Tab is on grows with what is typed at either of its edges
     (0.8.1 kept text typed at a blank's end out of it, so a third letter
-    typed there ended the walk); the other blanks keep it out.
+    typed there ended the walk); the other blanks keep it out. 0.9.0's
+    own session grows it too, but the walk replaces that session whole,
+    for the calls above, so this stays part of the walk.
   - The walk survives a suggestion accepted inside the blank Tab is on:
     its edit moves the blanks (an accepted item's edit no longer skips
     them), and a suggestion with blanks of its own is walked first, then
@@ -98,6 +105,7 @@ those left out above.
   the sizes and font are nsh's. 0.8 moved the centring of an image in a
   line into `inline_image_shift`, which takes the spacing, and sizes
   the stand-in for a long list run it defers by the text's own line.
+  0.9 gave headings an `align`; the heading sizes keep it.
 - `src/editor/controller.rs` and `src/editor/mod.rs`: an
   `EditorReadOnlyTyping` an app gives the editors below it with
   `provide_context`. A read-only editor hands it what is typed there (a
@@ -118,7 +126,8 @@ those left out above.
   and Select All reached that input: greyed out, or selecting nothing.
   Sandhill's Edit menu runs these in the chat box instead
   (`app/src/editor/edit_menu.rs`). nsh 0.8.1's ref offers no clipboard
-  commands (checked 2026-12-04).
+  commands (checked 2026-12-04), nor does 0.9.0's (checked 2026-12-11:
+  its new right-click edit menu has no Rust call).
 - `src/data_table/mod.rs` and `src/data_table/controller.rs`: a
   `DataTable` event, `FocusChange(bool)` (`onFocusChange`), when the table
   takes the keyboard or gives it up (2026-12-04,
@@ -126,7 +135,11 @@ those left out above.
   the keyboard, and nsh tells an app nothing of it, so Sandhill binds its
   own ⌘C (a block of cells, where nsh copies one cell), ⌘A and Shift-arrows
   for the table only for as long. nsh 0.8.1 has no such event (checked
-  2026-12-04).
+  2026-12-04), nor has 0.9.0 (checked 2026-12-11). 0.9.0's table copies a
+  block of cells itself, extends it with Shift and the arrows, and leaves
+  on Tab at its edges and on Escape; each way out still passes through
+  `set_focus`, so the event follows them. Sandhill's own keys are bound
+  over the table's (`OverFocused::Always`), as before.
 
 - `src/editor/mod.rs` and `src/editor/display.rs`: Sandhill can read the
   current lines of its blocks after an edit. The Quarto page uses its run
@@ -141,6 +154,8 @@ suggestion is accepted inside a blank and lingers after its last stop;
 its editors drop typing
 while read-only; its RichEditor offers Rust no key hook and no clipboard
 commands; its TextView has
-no body size, code font, spacing or heading sizes). Offering these
-changes to nsh waits (Juanjose, 2026-12-04, Q637: not now). Return to the
+no body size, code font, spacing or heading sizes). Nor has 0.9.0
+(checked 2026-12-11: the same, and its DataTable still has no focus
+event; only the growing blank is in its own snippet session, which the
+walk replaces). Offering these changes to nsh waits (Juanjose, 2026-12-04, Q637: not now). Return to the
 crates.io release and remove the patch once nsh offers the same.

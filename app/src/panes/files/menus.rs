@@ -342,7 +342,7 @@ fn tree_menu_body(wb: &Workbench, menu: &TreeMenu) -> Option<View> {
             "Copy path",
             "⌥⌘C",
             move |_| {
-                drop(set_clipboard(at.clone()));
+                drop(set_clipboard_text(at.clone()));
             },
         ));
     }

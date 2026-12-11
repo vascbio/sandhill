@@ -328,8 +328,8 @@ Jupyter Server keeps kernels alive after the browser closes. But in the classic 
 ## 3. Mac app choice: nsh (previously GPUI and Tauri)
 
 > **Update 2026-11-26: the switch to nsh.** Juanjose tried the rewrite and chose
-> to switch that day. The Mac app in `app/` is built on nsh 0.8.1 (0.7.1 until
-> 2026-12-04) and needs macOS 14 or later. The
+> to switch that day. The Mac app in `app/` is built on nsh 0.9.0 (0.8.1 until
+> 2026-12-11, 0.7.1 until 2026-12-04) and needs macOS 14 or later. The
 > [rewrite plan](design/done/nsh-rewrite-plan.md)
 > records the switch and the checks. Keep nsh on its newest release, never
 > nightly builds (Juanjose, 2026-11-24).

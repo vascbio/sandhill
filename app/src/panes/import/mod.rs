@@ -850,7 +850,7 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                     let wb = wb.clone();
                     move || {
                         if let Some(code) = code.clone() {
-                            drop(set_clipboard(code));
+                            drop(set_clipboard_text(code));
                             wb.notice.notice("Copied import code.");
                         }
                     }
@@ -1101,7 +1101,7 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
                         .test_id("import-copy");
                 if !blocked {
                     copy_button = copy_button.on_press(move || {
-                        drop(set_clipboard(code.get_untracked().0));
+                        drop(set_clipboard_text(code.get_untracked().0));
                         copy.notice.notice("Copied import code.");
                     });
                 }

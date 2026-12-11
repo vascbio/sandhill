@@ -902,7 +902,7 @@ fn review_box(w: &Welcome, which: Which, review: &ReadsToolsReview) -> View {
                     .items_center()
                     .child(detail("Command").flex_1())
                     .child(btn("Copy", Kind::Plain, true).on_press(move || {
-                        drop(set_clipboard(copy.clone()));
+                        drop(set_clipboard_text(copy.clone()));
                     })),
             )
             .child(

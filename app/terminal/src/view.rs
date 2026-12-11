@@ -432,12 +432,12 @@ pub fn GhosttyTerminal(
                     "v" if !down.read_only => {
                         let api = down.clone();
                         spawn(async move {
-                            send_paste(&api, clipboard_string().await);
+                            send_paste(&api, clipboard_text().await);
                         });
                     }
                     "c" => {
                         if let Some(text) = down.selected_text() {
-                            drop(set_clipboard(text));
+                            drop(set_clipboard_text(text));
                         }
                     }
                     "a" if matches!(down.renderer, Renderer::Native(..))
