@@ -19,7 +19,7 @@
     <span class="gx-eyebrow">Sandhill · ChIP-seq、CUT&amp;RUN 和 CUT&amp;Tag 向导 · 第 5 阶段的画面（Q1242）</span>
     <h1>ChIP-seq、CUT&amp;RUN、CUT&amp;Tag 的实验设计：先画好的图和 5 个问题</h1>
     <p class="gx-lede">你在 Q1242 说“现在开始，先画图”。这里是第 5 阶段要改的画面：计划实验时能选这三种方法；实验设计按方法给出细胞数、对照、reads、读长、spike-in 的建议，每条都附理由和来源；写出给测序公司的单子；reads 来了按计划填好 Your reads；Recent 和通知的说法。每个来源都在 2026-12-11 重新读过，句子逐字核对。还没写任何代码，等你批准。</p>
-    <div class="gx-chips"><span class="gx-chip">5 个问题</span><span class="gx-chip">先画图</span><span class="gx-chip">17 个来源，2026-12-11 重新读过</span></div>
+    <div class="gx-chips"><span class="gx-chip">5 个问题</span><span class="gx-chip">先画图</span><span class="gx-chip">18 个来源，2026-12-11 重新读过</span></div>
   </header>
 
   <h2>1. 计划实验时，从哪里选方法</h2>
@@ -85,7 +85,7 @@
 
   <h2>8. 来源：2026-12-11 都重新读过</h2>
   <p>论文读 Europe PMC 的全文，ENCODE 读它网站自己的 JSON（网页要浏览器验证），其余读网页。完整的句子和链接写在计划的“Phase 5’s changed screens”一节。重新读时改正了第 12 节的三处：</p>
-  <ul><li>CUT&amp;Tag 在 Kaya-Okur 2019 里是“从 100,000 到 60 个细胞”（H3K27me3），不是原来写的“60 到 500,000 个细胞”。</li><li>“组蛋白修饰通常 300 万对 reads 就够”这句在读过的来源里都找不到，删掉。</li><li>原来没有来源的三条现在有了：转录因子选 CUT&amp;RUN（Abbasova 2025、EpiCypher），固定过的样本选 ChIP-seq（Henikoff 实验室的方案：固定会降低 CUT&amp;RUN 的效率），ChIP-seq 的 Input 至少测得和样本一样深（Landt 2012）。</li><li>ENCODE 的 2,000 万（转录因子、窄峰）和 4,500 万（宽峰）个可用片段没变。</li><li>没读到的就没用：EpiCypher 的试剂盒说明书（PDF）、它的核小体 spike-in、IgG 应该测多深。</li></ul>
+  <ul><li>CUT&amp;Tag 在 Kaya-Okur 2019 里是“从 100,000 到 60 个细胞”（H3K27me3），不是原来写的“60 到 500,000 个细胞”。</li><li>“组蛋白修饰通常 300 万对 reads 就够”这句在读过的来源里都找不到，删掉。</li><li>原来没有来源的三条现在有了：转录因子选 CUT&amp;RUN（Abbasova 2025、EpiCypher），固定过的样本选 ChIP-seq（Henikoff 实验室的方案：固定会降低 CUT&amp;RUN 的效率），ChIP-seq 的 Input 至少测得和样本一样深（Landt 2012）。</li><li>ENCODE 的 2,000 万（转录因子、窄峰）和 4,500 万（宽峰）个可用片段没变。</li><li>没读到的就没用：EpiCypher 的试剂盒说明书（PDF）、它的核小体 spike-in、IgG 应该测多深。</li><li>Auer 和 Doerge 2010（其他向导批次规则引用的）今天读不到：出版社要订阅，PMC 要浏览器验证，Europe PMC 当时返回 503。所以第 5 阶段不引用它，批次的建议改用 Conesa 2016 和 Landt 2012。</li><li>CUT&amp;RUN 的“3 到 800 万 reads”是 EpiCypher 的算法，不清楚一对 reads 算一条还是两条，所以单子上要 800 万对，两种算法都够。</li></ul>
 
   <h2>9. 是否按图开工</h2>
   <p>批准后按图做第 5 阶段：实验设计的规则写进 design-rules.json（每条带来源和 2026-12-11），单子、samples.csv 带到 Your reads，Recent 和通知的说法，再加测试。</p>

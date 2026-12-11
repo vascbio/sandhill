@@ -1077,6 +1077,9 @@ rest are read when the phase is built.
 | Batches | In batches | every group, and a control, in each batch | as for RNA-seq | the RNA-seq rule's source |
 | Antibody | Always | One that has been shown to work for this method; say which in the sheet | "Antibodies must be characterized according to standards set by the ENCODE Consortium"; the antibody is the commonest reason a library fails | ENCODE; the second half is a **rule of thumb** |
 
+Phase 5 read these sources again on 2026-12-11 and corrected this
+table: see "Phase 5's changed screens" below, whose table replaces it.
+
 **What the step never does** stays as written: it names no kit to buy,
 never says a design is wrong, and asks no AI.
 
@@ -3432,17 +3435,17 @@ sources are listed below with the sentence each was checked against.
 | Reads | ChIP-seq, a factor or a sharp mark | At least 20 million usable fragments a sample: ask for about 30 million reads | "Each replicate should have 20 million usable fragments"; ChIP-seq "requires ~30 million reads". The 30 million asked for is a **rule of thumb** | C1, C2, C13 |
 | Reads | ChIP-seq, a wide mark | At least 45 million usable fragments: ask for about 60 million reads | "For broad-peak histone experiments, each replicate should have 45 million usable fragments." The 60 million is a **rule of thumb** | C2 |
 | Reads | ChIP-seq, the Inputs | At least as many as the deepest sample each serves | "ENCODE groups sequence to a depth at least equal to, and preferably larger than, that of the ChIP sample" | C3 |
-| Reads | CUT&RUN | 3 to 8 million reads a library, the IgG too: ask for 8 million read pairs | "Libraries should be sequenced to a depth of 3-8 million total reads"; "only ~1/10th the sequencing depth as ChIP". The IgG's and the 8 million pairs are a **rule of thumb** | C9, C6 |
-| Reads | CUT&Tag | 5 to 8 million read pairs a library | "CUT&Tag only requires 5-8 million paired-end reads"; "~5 million paired-end reads, which provides high-quality profiling for abundant chromatin features" | C13, C14 |
+| Reads | CUT&RUN | 3 to 8 million reads a library, as EpiCypher counts them, the IgG too: ask for 8 million read pairs, which covers both ways of counting reads | "Libraries should be sequenced to a depth of 3-8 million total reads"; "only ~1/10th the sequencing depth as ChIP". The IgG's and the 8 million pairs are a **rule of thumb** | C9, C6 |
+| Reads | CUT&Tag | 5 to 8 million paired-end reads a library: ask for 8 million read pairs | "CUT&Tag only requires 5-8 million paired-end reads"; "~5 million paired-end reads, which provides high-quality profiling for abundant chromatin features". The 8 million pairs are a **rule of thumb** | C13, C14 |
 | Read length | ChIP-seq | Single-end 50 or longer, or paired-end; the Inputs the same | "The read length should be a minimum of 50 base pairs"; controls with "matching run type, read length" | C2, C1 |
 | Read length | CUT&RUN or CUT&Tag | Paired-end; 2×25 is enough, 2×50 is common | "This pipeline does not support single-end reads". The lengths are a **rule of thumb** | C15 |
-| Replicates | Always | At least 2, and 3 or more per group to find changed regions; a wide mark's peaks are kept where 2 replicates of a group agree (Q1167) | "Experiments should have two or more biological replicates"; three is the least for a test | C1, S5 |
+| Replicates | Always | At least 2, and 3 or more per group to find changed regions; a wide mark's peaks are kept where 2 replicates of a group agree (Q1167) | "Experiments should have two or more biological replicates"; "three replicates being the minimum for any inferential analysis" | C1, S5 |
 | Spike-in | CUT&RUN, across the genome Yes | *E. coli* DNA in every tube, about 1% of the reads: 0.5 to 1 ng for 500,000 cells; the same number of cells in every tube | "The major goal is for E. coli DNA to comprise ~1% (0.2-5%) of total sequencing reads"; "For reactions using 500,000 cells, add 0.5-1 ng"; the scaling "is dependant on the cell count between samples being constant"; "many commercially available kits now have very low levels of E. coli DNA" | C10, C15 |
 | Spike-in | CUT&Tag, across the genome Yes | Ask the enzyme's maker whether it carries *E. coli* DNA: the Henikoff lab's pA-Tn5 does, and its reads scale the samples; EpiCypher's is cleaned of it | "we used the small amount of tracer genomic DNA derived from the E. coli during transposase protein production to normalize sample read counts"; "CUTANA pAG-Tn5 is highly purified … residual E. coli DNA cannot be used for sequencing normalization" | C5, C14, C11 |
 | Spike-in | ChIP-seq, across the genome Yes | The known way adds another species' chromatin, which Sandhill can't use yet: samples are compared by their own size | "standard ChIP-seq normalization and analysis methods fail to detect a decrease upon EZH2 inhibitor treatment"; nf-core/chipseq's spike-in request is still open | C17, C16 |
-| Batches | In batches | Every group in each batch, with its control | "a control library should be prepared from every chromatin preparation and sonication batch"; otherwise a batch's effect can't be told from the groups' | C3, S19 |
+| Batches | In batches | Every group in each batch, with its control; all at once, every library in each sequencing lane | "a control library should be prepared from every chromatin preparation and sonication batch"; "randomize samples across library preparation batches and lanes"; "include all samples in each lane" | C3, S5 |
 | Antibody | ChIP-seq | One characterised for ChIP-seq: note its maker, catalogue number and lot | "Antibodies must be characterized according to standards set by the ENCODE Consortium." Noting the lot is a **rule of thumb** | C1 |
-| Antibody | CUT&RUN or CUT&Tag | One shown to work in the method: note its maker, catalogue number and lot | "antibodies successfully tested for specificity by immunofluorescence (IF) would be likely to work with CUT&RUN, with the caveat that IF generally involves fixation" | C8 |
+| Antibody | CUT&RUN or CUT&Tag | One shown to work in the method: note its maker, catalogue number and lot | "antibodies successfully tested for specificity by immunofluorescence (IF) would be likely to work with CUT&RUN, with the caveat that IF generally involves fixation". Noting the lot is a **rule of thumb** | C8 |
 | Before sequencing | CUT&RUN or CUT&Tag | Count the live cells just before, the same number for every tube; the spike-in from one dilution | as the spike-in row | C15 |
 | Before sequencing | ChIP-seq | Fix and shear each batch's chromatin together; set its Input aside before the antibody | the Input is "isolated from cells that have been cross-linked and fragmented under the same conditions as the immunoprecipitated DNA" | C3 |
 | Note | A histone mark | Motifs isn't a step for a histone mark: Sandhill finds motifs only for a transcription factor | Q981 | – |
@@ -3461,8 +3464,16 @@ them.
 
 Papers through Europe PMC's full text; ENCODE's pages through the
 portal's own JSON (its web page asks for a browser check); the rest as
-web pages. S5 (Conesa 2016) and S19 (Auer and Doerge 2010) are the rules
-file's, read on 2026-12-06.
+web pages. S5 is the rules file's Conesa 2016, read again the same day
+from PMC's copy (Europe PMC had stopped answering by then).
+
+- **S5** Conesa and others, Genome Biology 2016,
+  <https://doi.org/10.1186/s13059-016-0881-8>: "three replicates being
+  the minimum for any inferential analysis"; "caution should be taken
+  to randomize samples across library preparation batches and lanes so
+  as to avoid technical factors becoming confounded with experimental
+  factors"; "include all samples in each lane, which would minimize any
+  possible lane effect".
 
 - **C1** ENCODE, Transcription Factor ChIP-seq Data Standards,
   <https://www.encodeproject.org/chip-seq/transcription_factor/>:
@@ -3570,7 +3581,10 @@ file's, read on 2026-12-06.
 
 **Not read, so not used:** EpiCypher's kit manuals (PDF) and its
 nucleosome spike-ins, the CUT&Tag protocol's own page, and any number
-for how deep an IgG should be sequenced.
+for how deep an IgG should be sequenced. Auer and Doerge 2010 (S19,
+cited by the other Guides' batch rules) couldn't be read on 2026-12-11:
+the publisher's page is for subscribers, PMC's asked for a browser
+check and Europe PMC answered 503. So phase 5 doesn't cite it.
 
 ### How the answers carry into the later steps
 

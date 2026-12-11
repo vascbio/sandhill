@@ -205,7 +205,7 @@ def ar_suggestions(extra_sheet=False):
     out = ('<div class="ghd">What Sandhill suggests</div>'
            f'<div class="sumline">{AR_SUMMARY}</div><div class="sug">'
            + sug('Cells', '500,000 live cells a tube, counted just before; it works down to 5,000',
-                 'EpiCypher starts every CUT&amp;RUN from 500,000 cells; the Henikoff lab profiled a transcription factor from about 1,000.',
+                 'EpiCypher recommends starting with 500,000 cells; the Henikoff lab profiled a transcription factor from about 1,000.',
                  ['EpiCypher 2022', 'Meers 2019'])
            + sug('Control', 'An IgG for each group, made with its samples; not a tube with no antibody',
                  'SEACR keeps a peak only where a sample stands above its IgG. Without an antibody, a little loose enzyme cuts the most open DNA.',
@@ -213,18 +213,18 @@ def ar_suggestions(extra_sheet=False):
            + sug('Spike-in', '<i>E. coli</i> DNA in every tube, about 1% of the reads: 0.5 to 1 ng for 500,000 cells, the same number of cells in every tube',
                  'Then a change in AR’s binding across the whole genome shows. Scaling by it assumes every tube held as many cells, and many bought enzymes '
                  'carry too little <i>E. coli</i> DNA of their own.', ['EpiCypher’s spike-in guide', 'nf-core/cutandrun'])
-           + sug('Reads', '3 to 8 million reads a library, the IgG too: ask for 8 million read pairs',
-                 'CUT&amp;RUN’s background is low, about a tenth of ChIP-seq’s reads; duplicates and the spike-in take a share.',
+           + sug('Reads', '3 to 8 million reads a library, as EpiCypher counts them, the IgG too: ask for 8 million read pairs',
+                 'CUT&amp;RUN’s background is low, about a tenth of ChIP-seq’s reads. Asking for pairs covers both ways of counting reads.',
                  ['EpiCypher’s sequencing metrics', 'Skene 2017'], rot=True)
            + sug('Read length', 'Paired-end; 2×25 is enough, 2×50 is common',
                  'nf-core/cutandrun reads paired-end files only, and the fragment sizes are Read quality’s main check.', ['nf-core/cutandrun'], rot=True)
            + sug('Replicates', '3 per group, as planned', 'ENCODE asks for at least two; three is the least for a test of changed regions.',
                  ['ENCODE', 'Conesa 2016'])
            + sug('Batches', 'Process all 8 together, every library in each sequencing lane', 'Otherwise a batch’s effect can’t be told from the groups’.',
-                 ['Auer 2010', 'Conesa 2016'])
+                 ['Conesa 2016'])
            + sug('Antibody', 'One shown to work in CUT&amp;RUN: note its maker, catalogue number and lot',
-                 'One that works in immunofluorescence is likely to work, though fixing for it lowers CUT&amp;RUN’s yield; journals ask for the lot.',
-                 ['Henikoff lab protocol', 'ENCODE'])
+                 'One that works in immunofluorescence is likely to work, though fixing for it lowers CUT&amp;RUN’s yield.',
+                 ['Henikoff lab protocol'], rot=True)
            + '</div>')
     if not extra_sheet:
         out += ('<div class="ghd">Before sequencing</div><div class="files">'
@@ -284,9 +284,9 @@ def design_chip_broad():
             + sug('Replicates', '3 per group, as planned; a wide mark’s peaks are kept where 2 replicates of a group agree',
                   'ENCODE asks for at least two; three is the least for a test of changed regions.', ['ENCODE', 'Conesa 2016'])
             + sug('Batches', 'Normal and tumour in each batch, each with its Input, written in the sample sheet', 'Otherwise a batch’s effect can’t be told '
-                  'from the groups’.', ['Landt 2012', 'Auer 2010'])
+                  'from the groups’.', ['Landt 2012', 'Conesa 2016'])
             + sug('Antibody', 'One characterised for ChIP-seq: note its maker, catalogue number and lot', 'ENCODE: “Antibodies must be characterized”.',
-                  ['ENCODE', 'Landt 2012'])
+                  ['ENCODE'], rot=True)
             + '</div>'
             '<div class="ghd">Before sequencing</div><div class="files">'
             '<div class="f"><span>Fix and shear each batch’s chromatin together, the same way for every sample, and set its Input aside before the antibody.</span></div>'
@@ -326,13 +326,13 @@ def design_undecided():
         return f'<span class="{cls}">{mk}{text}</span>'
     rows = [
         ('Cells', [('About 1 to 10 million a sample: more than these samples hold', 'warn'),
-                   ('500,000 is the usual start; it works down to 5,000', 'ok'),
-                   ('100,000 nuclei is the usual start; H3K27me3 was shown down to 60 cells', 'ok')]),
+                   ('500,000 recommended; it works down to 5,000', 'ok'),
+                   ('100,000 nuclei; H3K27me3 was shown down to 60 cells', 'ok')]),
         ('This antibody', [('Works for a transcription factor', 'ok'),
                            ('Works for every target class EpiCypher tested, factors too', 'ok'),
                            ('Its high-salt washes can strip a factor from the DNA', 'warn')]),
         ('Control', [('Input DNA for every sample', None), ('IgG, one for each group', None), ('IgG, one for each group', None)]),
-        ('Reads a library', [('20 million usable fragments: about 30 million reads', None), ('3 to 8 million reads', None), ('5 to 8 million read pairs', None)]),
+        ('Reads a library', [('20 million usable fragments: about 30 million reads', None), ('3 to 8 million reads, as EpiCypher counts them', None), ('5 to 8 million paired-end reads', None)]),
         ('Read layout', [('Single-end 50 or longer, or paired-end', None), ('Paired-end only', None), ('Paired-end only', None)]),
         ('Pipeline', [('nf-core/chipseq, MACS3', None), ('nf-core/cutandrun, SEACR', None), ('nf-core/cutandrun, SEACR', None)]),
     ]
