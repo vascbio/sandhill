@@ -3779,9 +3779,19 @@ real run to show, so their words are checked by tests only.
   times the others’" clause compares a thin sample only with samples that
   aren't thin, and never with the IgG, so it says nothing of the 160 to
   340 times above the IgG; and Read quality comes after SEACR has found
-  the peaks on the scaled signal. Not changed (asked not to).
+  the peaks on the scaled signal. Not changed then (asked not to); Q1254
+  below changes its words.
 - **"The tools’ images" still waiting after a finished run** isn't this
   Guide's: it is the setup line every nf-core run shares (2026-11-28 and
   29), done only when the bytes fetched reach the estimate, which a run
   using fewer tools never does; the metro map's phase 1 saw it on
   RNA-seq. Not changed.
+
+### Juanjose's answer on the thin spike-in's warning (2026-12-11)
+
+- **Q1254: A.** The warning at CUT&RUN's and CUT&Tag's Read quality for a
+  sample under nf-core's 1,000 spike-in reads also says how far its track
+  was scaled above its control's, worked out from the run's own scale
+  factors: "By the run’s scale factors, 21.1 against 0.13, its track was
+  scaled about 160 times above its IgG’s." Only the warning's words
+  change.

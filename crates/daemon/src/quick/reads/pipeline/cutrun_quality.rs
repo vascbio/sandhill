@@ -19,8 +19,8 @@ use std::path::Path;
 
 use anyhow::Result;
 use sandhill_proto::{
-    AtacQuality, AtacQualitySample, ChipMethod, ChipSpikeIn, ChipTarget, CutCaller, GuidedCheck,
-    GuidedOutcome as Mark, PIPELINE_RESULTS,
+    AtacQuality, AtacQualitySample, AtacSample, ChipMethod, ChipSpikeIn, ChipTarget, CutCaller,
+    GuidedCheck, GuidedOutcome as Mark, PIPELINE_RESULTS,
 };
 
 use super::atac_quality::{self, InPeaks};
@@ -30,6 +30,49 @@ use super::{SheetSample, Work, events, quality};
 const TABLE: &str = "results/peaks/read_quality.tsv";
 /// nf-core's line for a spike-in to scale by (its usage page).
 pub(super) const SPIKE_LEAST: u64 = 1000;
+/// Where nf-core writes each library's scale factor with
+/// `dump_scale_factors`: in the folder Nextflow was started from, beside
+/// the sheet Sandhill wrote, not in the results.
+const SCALE_FACTORS: &str = "pipeline/scale-factors.csv";
+
+/// The run's own scale factors, by Sandhill's name for each sample and
+/// control. nf-core writes one line a library, controls too, with no
+/// header: its id, its group and the factor, 10,000 divided by the
+/// library's *E. coli* read pairs (1 when there are none), read in its
+/// code at `4dbdddb2`.
+pub(crate) fn scale_factors(project: &Path, work: &Work) -> BTreeMap<String, f64> {
+    let rows = work
+        .plan
+        .atac
+        .as_ref()
+        .map_or(&[][..], |review| review.samples.as_slice());
+    factors_in(project, rows)
+}
+
+fn factors_in(project: &Path, rows: &[AtacSample]) -> BTreeMap<String, f64> {
+    fs::read_to_string(project.join(SCALE_FACTORS))
+        .map(|text| factors_by_name(&text, rows))
+        .unwrap_or_default()
+}
+
+fn factors_by_name(text: &str, rows: &[AtacSample]) -> BTreeMap<String, f64> {
+    let by_id: BTreeMap<&str, f64> = text
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.trim().split(',');
+            let id = fields.next()?.trim();
+            let _group = fields.next()?;
+            let factor = fields.next()?.trim().parse::<f64>().ok()?;
+            (factor.is_finite() && factor > 0.0).then_some((id, factor))
+        })
+        .collect();
+    rows.iter()
+        .filter_map(|row| {
+            let factor = by_id.get(nf_id(row).as_str())?;
+            Some((row.assignment.sample.clone(), *factor))
+        })
+        .collect()
+}
 
 /// The method's words for the notes under the table.
 fn notes(method: ChipMethod, spike: bool, target: ChipTarget) -> Vec<String> {
@@ -349,7 +392,13 @@ pub(super) fn measure(
         figures: Vec::new(),
         figure_notes: Vec::new(),
     };
-    assess(&mut quality, chip.method, chip.target, spike);
+    assess(
+        &mut quality,
+        chip.method,
+        chip.target,
+        spike,
+        &scale_factors(project, work),
+    );
     save(project, &quality)?;
     Ok(quality)
 }
@@ -447,13 +496,73 @@ fn has(n: usize) -> &'static str {
     if n == 1 { "has" } else { "have" }
 }
 
+/// "About N times": to the nearest 10 from 20 up; none under 2.
+fn about_times(ratio: f64) -> Option<u64> {
+    let times = if ratio >= 20.0 {
+        (ratio / 10.0).round() * 10.0
+    } else {
+        ratio.round()
+    };
+    (times >= 2.0).then_some(times as u64)
+}
+
+/// A scale factor as nf-core's numbers are read: three figures, 44.6,
+/// 21.1, 0.13 or 1.
+fn factor(value: f64) -> String {
+    if value >= 1000.0 {
+        return whole(value.round() as u64);
+    }
+    let decimals = (2 - value.log10().floor() as i32).max(0) as usize;
+    let text = format!("{value:.decimals$}");
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        text
+    }
+}
+
+/// How far a thin sample's track was scaled above its control's, by the
+/// run's own scale factors (Juanjose, 2026-12-11, Q1254).
+fn above_control(
+    quality: &AtacQuality,
+    i: usize,
+    factors: &BTreeMap<String, f64>,
+) -> Option<String> {
+    let row = &quality.samples[i];
+    let against = row.against.as_deref()?;
+    let control = quality
+        .samples
+        .iter()
+        .find(|c| c.sample == against && c.control.is_some())?;
+    let kind = control.control?.label();
+    let own = *factors.get(&row.sample)?;
+    let theirs = *factors.get(against)?;
+    let times = about_times(own / theirs)?;
+    Some(if row.spike_in_reads == Some(0) {
+        format!(
+            " Its {kind}’s track was scaled by {}, leaving its own about {} times above it.",
+            factor(theirs),
+            whole(times)
+        )
+    } else {
+        format!(
+            " By the run’s scale factors, {} against {}, its track was scaled about {} times above its {kind}’s.",
+            factor(own),
+            factor(theirs),
+            whole(times)
+        )
+    })
+}
+
 /// The marks of plan section 9 (Q1187): only a warning stops to be read;
-/// the rest are notes.
+/// the rest are notes. `factors` are the run's own scale factors by
+/// sample name, from [`scale_factors`].
 pub(crate) fn assess(
     quality: &mut AtacQuality,
     method: ChipMethod,
     target: ChipTarget,
     spike: bool,
+    factors: &BTreeMap<String, f64>,
 ) {
     let mut checks = Vec::new();
     let mut notes = Vec::new();
@@ -509,22 +618,19 @@ pub(crate) fn assess(
             );
             if let (Some(n), false) = (row.spike_in_reads.filter(|n| *n > 0), others.is_empty()) {
                 let mean = others.iter().sum::<f64>() / others.len() as f64;
-                let ratio = mean / n as f64;
-                let times = if ratio >= 20.0 {
-                    (ratio / 10.0).round() * 10.0
-                } else {
-                    ratio.round()
-                };
-                if times >= 2.0 {
+                if let Some(times) = about_times(mean / n as f64) {
                     let _ = write!(
                         text,
-                        " Scaled by them, its track would be about {times:.0} times the others’, and so would the signal its peaks are found and compared by."
+                        " Scaled by them, its track would be about {times} times the others’, and so would the signal its peaks are found and compared by."
                     );
                 }
             } else if row.spike_in_reads == Some(0) {
                 text.push_str(
                     " With none, nf-core leaves it unscaled beside samples scaled by theirs.",
                 );
+            }
+            if let Some(above) = above_control(quality, i, factors) {
+                text.push_str(&above);
             }
             checks.push(warn(quality, &[i], text));
         }
@@ -1017,7 +1123,13 @@ mod tests {
             samples.push(r);
         }
         let mut q = quality(samples);
-        assess(&mut q, ChipMethod::CutRun, ChipTarget::Factor, false);
+        assess(
+            &mut q,
+            ChipMethod::CutRun,
+            ChipTarget::Factor,
+            false,
+            &BTreeMap::new(),
+        );
         assert!(
             q.checks.iter().all(|c| c.outcome != Mark::Warning),
             "{:?}",
@@ -1057,7 +1169,13 @@ mod tests {
         igg.spike_in_share = Some(0.029);
         samples.push(igg);
         let mut q = quality(samples);
-        assess(&mut q, ChipMethod::CutRun, ChipTarget::Factor, true);
+        assess(
+            &mut q,
+            ChipMethod::CutRun,
+            ChipTarget::Factor,
+            true,
+            &BTreeMap::new(),
+        );
         let warnings: Vec<&GuidedCheck> = q
             .checks
             .iter()
@@ -1083,6 +1201,201 @@ mod tests {
         assert_eq!(q.samples[2].checks.len(), 1);
     }
 
+    fn library(sample: &str, group: &str, replicate: u32, control: Option<&str>) -> AtacSample {
+        let is_control = control.is_none();
+        AtacSample {
+            assignment: sandhill_proto::AtacAssignment {
+                sample: sample.into(),
+                group: if is_control {
+                    String::new()
+                } else {
+                    group.into()
+                },
+                replicate,
+                control: control.map(str::to_owned),
+                control_kind: is_control.then_some(sandhill_proto::ChipControlKind::Igg),
+                ..Default::default()
+            },
+            pipeline_group: group.into(),
+            pipeline_replicate: replicate,
+        }
+    }
+
+    /// nf-core's file as its code writes it: no header, its id, its group
+    /// and the factor, controls too, sorted by id.
+    #[test]
+    fn nf_cores_scale_factors_are_read_by_each_librarys_id() {
+        let rows = [
+            library("K562_K27me3_rep1", "H3K27me3", 1, Some("K562_IgG_rep1")),
+            library("K562_K27me3_rep2", "H3K27me3", 2, Some("K562_IgG_rep2")),
+            library("K562_IgG_rep1", "IgG", 1, None),
+            library("K562_IgG_rep2", "IgG", 2, None),
+            library("K562_K27me3_rep3", "H3K27me3", 3, Some("K562_IgG_rep1")),
+        ];
+        let project = tempfile::tempdir().unwrap();
+        assert!(factors_in(project.path(), &rows).is_empty());
+        fs::create_dir(project.path().join("pipeline")).unwrap();
+        fs::write(
+            project.path().join(SCALE_FACTORS),
+            "H3K27me3_R1,H3K27me3,44.6428571429\nH3K27me3_R2,H3K27me3,21.0970464135\nIgG_1_R1,IgG_1,0.1298701299\nIgG_2_R1,IgG_2,0.1298701299\nnot,a factor\n",
+        )
+        .unwrap();
+        let factors = factors_in(project.path(), &rows);
+        assert_eq!(factors.len(), 4, "{factors:?}");
+        assert!((factors["K562_K27me3_rep1"] - 44.642_857_142_9).abs() < 1e-9);
+        assert!((factors["K562_K27me3_rep2"] - 21.097_046_413_5).abs() < 1e-9);
+        assert!((factors["K562_IgG_rep2"] - 0.129_870_129_9).abs() < 1e-12);
+        // A library nf-core didn't list has no factor, so no figure.
+        assert!(!factors.contains_key("K562_K27me3_rep3"));
+        assert_eq!(
+            [
+                44.642_857_142_9,
+                21.097_046_413_5,
+                0.129_870_129_9,
+                1.0,
+                0.5,
+                343.2,
+                12_345.6
+            ]
+            .map(factor),
+            ["44.6", "21.1", "0.13", "1", "0.5", "343", "12,346"]
+        );
+    }
+
+    /// The CUT&Tag tutorial's K562 H3K27me3 with IgG and *E. coli* named,
+    /// run on the lab server on 2026-12-11: nf-core's scale factors 44.6 and
+    /// 21.1 for the samples (about 224 and 474 *E. coli* reads), 0.13 for
+    /// each IgG (about 77,000), and SEACR found 204,983 and 304,875 peaks
+    /// against 5,713 and 1,779 by the samples' own size (Q1254).
+    #[test]
+    fn the_k562_h3k27me3_warning_says_how_far_above_its_igg_each_track_was_scaled() {
+        let rows = [
+            library("K562_K27me3_rep1", "H3K27me3", 1, Some("K562_IgG_rep1")),
+            library("K562_K27me3_rep2", "H3K27me3", 2, Some("K562_IgG_rep2")),
+            library("K562_IgG_rep1", "IgG", 1, None),
+            library("K562_IgG_rep2", "IgG", 2, None),
+        ];
+        let factors = factors_by_name(
+            "H3K27me3_R1,H3K27me3,44.6428571429\nH3K27me3_R2,H3K27me3,21.0970464135\nIgG_1_R1,IgG_1,0.1298701299\nIgG_2_R1,IgG_2,0.1298701299\n",
+            &rows,
+        );
+        let mut samples = Vec::new();
+        for (name, reads, igg) in [
+            ("K562_K27me3_rep1", 224, "K562_IgG_rep1"),
+            ("K562_K27me3_rep2", 474, "K562_IgG_rep2"),
+        ] {
+            let mut r = row(name, false);
+            r.against = Some(igg.into());
+            r.spike_in_reads = Some(reads);
+            samples.push(r);
+        }
+        for name in ["K562_IgG_rep1", "K562_IgG_rep2"] {
+            let mut r = row(name, true);
+            r.spike_in_reads = Some(77_000);
+            samples.push(r);
+        }
+        let mut q = quality(samples);
+        assess(
+            &mut q,
+            ChipMethod::CutTag,
+            ChipTarget::BroadMark,
+            true,
+            &factors,
+        );
+        let warnings: Vec<&str> = q
+            .checks
+            .iter()
+            .filter(|c| c.outcome == Mark::Warning)
+            .map(|c| c.text.as_str())
+            .collect();
+        assert_eq!(
+            warnings,
+            [
+                "K562_K27me3_rep1 has 224 reads from the spike-in, under nf-core’s 1,000: too few to scale by. By the run’s scale factors, 44.6 against 0.13, its track was scaled about 340 times above its IgG’s.",
+                "K562_K27me3_rep2 has 474 reads from the spike-in, under nf-core’s 1,000: too few to scale by. By the run’s scale factors, 21.1 against 0.13, its track was scaled about 160 times above its IgG’s.",
+            ]
+        );
+        // Each sample's own row carries the same words.
+        assert_eq!(q.samples[1].checks[0].text, warnings[1]);
+        assert!(q.samples[2].checks.is_empty() && q.samples[3].checks.is_empty());
+
+        // Without the run's file there is no figure, and the first
+        // sentence is as before.
+        let mut plain = quality(q.samples.clone());
+        assess(
+            &mut plain,
+            ChipMethod::CutTag,
+            ChipTarget::BroadMark,
+            true,
+            &BTreeMap::new(),
+        );
+        assert_eq!(
+            plain.checks[0].text,
+            "K562_K27me3_rep1 has 224 reads from the spike-in, under nf-core’s 1,000: too few to scale by."
+        );
+    }
+
+    /// A sample with no *E. coli* reads is left at 1 beside its IgG's
+    /// factor; a thin IgG gets no figure of its own, and a sample scaled
+    /// less than twice its IgG none either.
+    #[test]
+    fn a_sample_with_no_spike_in_reads_is_named_against_its_iggs_factor() {
+        let mut samples = Vec::new();
+        for (name, reads) in [("K562_CTCF_rep1", 0), ("K562_CTCF_rep2", 592)] {
+            let mut r = row(name, false);
+            r.against = Some("K562_IgG_rep1".into());
+            r.spike_in_reads = Some(reads);
+            samples.push(r);
+        }
+        let mut igg = row("K562_IgG_rep1", true);
+        igg.spike_in_reads = Some(860);
+        samples.push(igg);
+        let factors = BTreeMap::from([
+            ("K562_CTCF_rep1".to_owned(), 1.0),
+            ("K562_CTCF_rep2".to_owned(), 10_000.0 / 592.0),
+            ("K562_IgG_rep1".to_owned(), 10_000.0 / 860.0),
+        ]);
+        let mut q = quality(samples);
+        assess(
+            &mut q,
+            ChipMethod::CutRun,
+            ChipTarget::Factor,
+            true,
+            &factors,
+        );
+        let warnings: Vec<&str> = q
+            .checks
+            .iter()
+            .filter(|c| c.outcome == Mark::Warning)
+            .map(|c| c.text.as_str())
+            .collect();
+        assert_eq!(
+            warnings,
+            [
+                "K562_CTCF_rep1 has 0 reads from the spike-in, under nf-core’s 1,000: too few to scale by. With none, nf-core leaves it unscaled beside samples scaled by theirs.",
+                "K562_CTCF_rep2 has 592 reads from the spike-in, under nf-core’s 1,000: too few to scale by.",
+                "K562_IgG_rep1 has 860 reads from the spike-in, under nf-core’s 1,000: too few to scale by.",
+            ]
+        );
+        // Beside an IgG at 0.13, the unscaled sample stands about 8 times
+        // above it.
+        let factors = BTreeMap::from([
+            ("K562_CTCF_rep1".to_owned(), 1.0),
+            ("K562_IgG_rep1".to_owned(), 10_000.0 / 77_000.0),
+        ]);
+        assess(
+            &mut q,
+            ChipMethod::CutRun,
+            ChipTarget::Factor,
+            true,
+            &factors,
+        );
+        assert_eq!(
+            q.checks[0].text,
+            "K562_CTCF_rep1 has 0 reads from the spike-in, under nf-core’s 1,000: too few to scale by. With none, nf-core leaves it unscaled beside samples scaled by theirs. Its IgG’s track was scaled by 0.13, leaving its own about 8 times above it."
+        );
+    }
+
     #[test]
     fn small_tutorial_libraries_get_a_note_not_a_warning() {
         let mut samples = Vec::new();
@@ -1099,7 +1412,13 @@ mod tests {
             samples.push(r);
         }
         let mut q = quality(samples);
-        assess(&mut q, ChipMethod::CutTag, ChipTarget::SharpMark, false);
+        assess(
+            &mut q,
+            ChipMethod::CutTag,
+            ChipTarget::SharpMark,
+            false,
+            &BTreeMap::new(),
+        );
         assert!(
             q.checks.iter().all(|c| c.outcome == Mark::Pass),
             "{:?}",

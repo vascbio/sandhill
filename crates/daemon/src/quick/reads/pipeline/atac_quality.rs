@@ -539,12 +539,15 @@ pub(crate) fn for_view(project: &Path) -> Option<AtacQuality> {
         // never ChIP-seq's readers, which know nf-core/chipseq's files
         // (seen on the lab server, 2026-12-09: ENCODE's 10 million showed).
         if let Some(chip) = analysis.chip().filter(|chip| chip.method.is_cut()) {
-            super::cutrun_quality::assess(
-                &mut report,
-                chip.method,
-                chip.target,
-                chip.spike_in == sandhill_proto::ChipSpikeIn::EColi,
-            );
+            let spike = chip.spike_in == sandhill_proto::ChipSpikeIn::EColi;
+            // The run's own scale factors, read again each time, so a run
+            // measured before Q1254 shows them too.
+            let factors = spike
+                .then(|| super::work(project).ok())
+                .flatten()
+                .map(|work| super::cutrun_quality::scale_factors(project, &work))
+                .unwrap_or_default();
+            super::cutrun_quality::assess(&mut report, chip.method, chip.target, spike, &factors);
             report.multiqc_report = super::cutrun_quality::multiqc_report(project);
             return Some(report);
         }
