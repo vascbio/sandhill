@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<meta name="generator" content="ghostex visual build">
+<title>ChIP-seq、CUT&amp;RUN、CUT&amp;Tag 的实验设计：先画好的图和 5 个问题</title>
+<style>
+  /* Built by `ghostex visual build`: an option's numbers sit at the bottom of its card. */
+  .gx-options > section { display: flex; flex-direction: column; gap: 10px; }
+  .gx-options > section > .gx-stats { margin-top: auto; }
+  .gx-options > section > ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<gx-questions submit="发送回答">
+  <header>
+    <span class="gx-eyebrow">Sandhill · ChIP-seq、CUT&amp;RUN 和 CUT&amp;Tag 向导 · 第 5 阶段的画面（Q1242）</span>
+    <h1>ChIP-seq、CUT&amp;RUN、CUT&amp;Tag 的实验设计：先画好的图和 5 个问题</h1>
+    <p class="gx-lede">你在 Q1242 说“现在开始，先画图”。这里是第 5 阶段要改的画面：计划实验时能选这三种方法；实验设计按方法给出细胞数、对照、reads、读长、spike-in 的建议，每条都附理由和来源；写出给测序公司的单子；reads 来了按计划填好 Your reads；Recent 和通知的说法。每个来源都在 2026-12-11 重新读过，句子逐字核对。还没写任何代码，等你批准。</p>
+    <div class="gx-chips"><span class="gx-chip">5 个问题</span><span class="gx-chip">先画图</span><span class="gx-chip">17 个来源，2026-12-11 重新读过</span></div>
+  </header>
+
+  <h2>1. 计划实验时，从哪里选方法</h2>
+  <p>Start an Analysis 的“An experiment I’m planning”里，Sequencing 多了一行“ChIP-seq, CUT&amp;RUN or CUT&amp;Tag”。点进去直接到起名和放哪里（先放在已连接的服务器上，和 ATAC-seq 一样），方法在实验设计的第一个问题里选，可以选“还没决定”。</p>
+
+  <h2>A. 在实验设计里选，可以“还没决定”</h2>
+  <figure class="gx-figure"><img src="p5-plan-start-light.png" alt=""><figcaption>Start an Analysis：计划实验时多了第三行（浅色）</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-plan-start-dark.png" alt=""><figcaption>同上，暗色</figcaption></figure>
+  <gx-question name="计划实验时，方法在哪里选？" title="计划实验时，方法在哪里选？" tag="Q1243">
+    <gx-choice value="A" recommended>A. 在实验设计里选，可以“还没决定”<small>一行进去，直接起名；方法是实验设计的第一个问题。还没选方法的人能得到帮助。</small></gx-choice>
+    <gx-choice value="B">B. 先问“用哪种方法做的”<small>和从数据开始时一样（Q973）先选方法；实验设计里就没有“还没决定”。</small></gx-choice>
+  </gx-question>
+
+  <h2>2. 方法还没定时</h2>
+  <p>按你填的答案把三种方法并排比较，说哪种最合适和为什么，单子要等选了方法才能写（每种方法向测序公司要的 reads 不同）。图里是 AR（转录因子）、每份 5,000 到 100,000 个细胞：ChIP-seq 要 1 到 1,000 万个细胞，CUT&amp;Tag 的高盐洗涤可能把转录因子洗掉，所以建议 CUT&amp;RUN。</p>
+
+  <h2>A. 三种并排，说哪种最合适，单子先等着</h2>
+  <figure class="gx-figure"><img src="p5-design-undecided-light.png" alt=""><figcaption>实验设计：方法还没定（浅色）</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-design-undecided-dark.png" alt=""><figcaption>同上，暗色</figcaption></figure>
+  <gx-question name="方法选“还没决定”时显示什么？" title="方法选“还没决定”时显示什么？" tag="Q1244">
+    <gx-choice value="A" recommended>A. 三种并排，说哪种最合适，单子先等着<small>如图。选了方法后才显示完整建议和写单子。</small></gx-choice>
+    <gx-choice value="B">B. 直接按最合适的方法给出全部建议<small>Sandhill 替你先选一种，可以再改。</small></gx-choice>
+    <gx-choice value="C">C. 不要“还没决定”<small>必须先选方法。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. 已经选了方法：CUT&amp;RUN 的建议</h2>
+  <p>LNCaP 细胞的 AR CUT&amp;RUN，Vehicle 和 R1881 各 3 份，激素可能改变 AR 在全基因组的结合，所以建议加 E. coli spike-in。每条建议下面是理由和来源，来源说的数字之外 Sandhill 自己定的部分标“rule of thumb”。对照默认 IgG，也可以选 Input DNA（Q1229 以后 Your reads 两种都能用，但一个研究里不能混用）。</p>
+
+  <h2>A. 默认 IgG，也可以选 Input DNA</h2>
+  <figure class="gx-figure"><img src="p5-design-cutrun-light.png" alt=""><figcaption>实验设计：LNCaP 的 AR CUT&amp;RUN（浅色）</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-design-cutrun-dark.png" alt=""><figcaption>同上，暗色</figcaption></figure>
+  <gx-question name="CUT&amp;RUN 和 CUT&amp;Tag 的对照在实验设计里怎么问？" title="CUT&amp;RUN 和 CUT&amp;Tag 的对照在实验设计里怎么问？" tag="Q1245">
+    <gx-choice value="A" recommended>A. 默认 IgG，也可以选 Input DNA<small>如图。IgG 是方法作者推荐的；选 Input DNA 时用 MACS2 找峰，和 ChIP-seq 一样。</small></gx-choice>
+    <gx-choice value="B">B. 只给 IgG<small>写一行说明 Input DNA 也能用。</small></gx-choice>
+  </gx-question>
+
+  <h2>4. ChIP-seq、宽峰的组蛋白修饰</h2>
+  <p>冷冻的前列腺组织，正常和肿瘤各 3 份，分两批做。H3K27me3 是宽峰：ENCODE 要每份 4,500 万个可用片段；每组每批一个 Input DNA，测得至少和它服务的最深的样本一样多；宽峰只保留同组 2 个重复都找到的峰（Q1167）。组蛋白修饰没有 Motifs 这一步，所以步骤是 10 步。</p>
+  <figure class="gx-figure"><img src="p5-design-chip-broad-light.png" alt=""><figcaption>实验设计：组织的 H3K27me3 ChIP-seq（浅色）</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-design-chip-broad-dark.png" alt=""><figcaption>同上，暗色</figcaption></figure>
+
+  <h2>5. 写出的单子和 samples.csv</h2>
+  <p>“Make the Sheet”写出给测序公司的单子（PDF 和纯文本）、samples.csv 和 design.md。samples.csv 用的是 Your reads 现在就能读的格式（sample、group、replicate、antibody、control，再加 batch）：对照那一行的 antibody 写 IgG 或 Input，Your reads 本来就靠这个认出对照，所以不用新写读取的代码。方法和抗体针对什么记在分析里。</p>
+  <figure class="gx-figure"><img src="p5-design-sheet-light.png" alt=""><figcaption>实验设计：单子和 samples.csv 写好以后（浅色）</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-design-sheet-dark.png" alt=""><figcaption>同上，暗色</figcaption></figure>
+
+  <h2>6. reads 来了以后</h2>
+  <p>测序公司按计划给文件起名，Your reads 就从 samples.csv 填好每个文库的组、重复、AR 和它的 IgG，抗体针对什么和 spike-in 来自实验设计的答案，什么都不用猜。和计划不一样的地方写一行，以 reads 为准，比如“Planned 2×50 or longer; these reads are 2×42. They are used as they are.”</p>
+  <figure class="gx-figure"><img src="p5-reads-from-plan-light.png" alt=""><figcaption>Your reads：按计划填好（浅色）</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-reads-from-plan-dark.png" alt=""><figcaption>同上，暗色</figcaption></figure>
+
+  <h2>7. Recent 和通知</h2>
+  <p>现在这三种方法用的是 ATAC-seq 的说法，把对照也算成样本（“Finding peaks: 5 of 8 samples”“peaks ready, 8 samples”）。图里右边/下面是新的：Recent 只数样本，因为峰是样本的；通知把样本和对照分开数，并说是谁的峰、用的哪个流程。</p>
+
+  <h2>A. 如图：样本和对照分开数</h2>
+  <figure class="gx-figure"><img src="p5-recent-notify-light.png" alt=""><figcaption>Recent 和 macOS 通知：现在和第 5 阶段（浅色）</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-recent-notify-dark.png" alt=""><figcaption>同上，暗色</figcaption></figure>
+  <gx-question name="这三种分析在 Recent 和通知里怎么说？" title="这三种分析在 Recent 和通知里怎么说？" tag="Q1246">
+    <gx-choice value="A" recommended>A. 如图：样本和对照分开数<small>Recent 只数样本；通知写“6 samples and 2 controls”，并写抗体和流程。</small></gx-choice>
+    <gx-choice value="B">B. 数文库<small>“Finding peaks: 5 of 8 libraries”。</small></gx-choice>
+    <gx-choice value="C">C. 保持 ATAC-seq 的说法<small>不改。</small></gx-choice>
+  </gx-question>
+
+  <h2>8. 来源：2026-12-11 都重新读过</h2>
+  <p>论文读 Europe PMC 的全文，ENCODE 读它网站自己的 JSON（网页要浏览器验证），其余读网页。完整的句子和链接写在计划的“Phase 5’s changed screens”一节。重新读时改正了第 12 节的三处：</p>
+  <ul><li>CUT&amp;Tag 在 Kaya-Okur 2019 里是“从 100,000 到 60 个细胞”（H3K27me3），不是原来写的“60 到 500,000 个细胞”。</li><li>“组蛋白修饰通常 300 万对 reads 就够”这句在读过的来源里都找不到，删掉。</li><li>原来没有来源的三条现在有了：转录因子选 CUT&amp;RUN（Abbasova 2025、EpiCypher），固定过的样本选 ChIP-seq（Henikoff 实验室的方案：固定会降低 CUT&amp;RUN 的效率），ChIP-seq 的 Input 至少测得和样本一样深（Landt 2012）。</li><li>ENCODE 的 2,000 万（转录因子、窄峰）和 4,500 万（宽峰）个可用片段没变。</li><li>没读到的就没用：EpiCypher 的试剂盒说明书（PDF）、它的核小体 spike-in、IgG 应该测多深。</li></ul>
+
+  <h2>9. 是否按图开工</h2>
+  <p>批准后按图做第 5 阶段：实验设计的规则写进 design-rules.json（每条带来源和 2026-12-11），单子、samples.csv 带到 Your reads，Recent 和通知的说法，再加测试。</p>
+  <gx-question name="第 5 阶段的画面按图批准，开始做吗？" title="第 5 阶段的画面按图批准，开始做吗？" tag="Q1247">
+    <gx-choice value="A" recommended>A. 按图批准，开始做<small>用上面 4 个问题的回答。</small></gx-choice>
+    <gx-choice value="B">B. 先改（请写出要改什么）<small>改完再给你看。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

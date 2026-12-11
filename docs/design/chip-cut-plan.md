@@ -3353,3 +3353,292 @@ failed in full runs started as a background job: the shell sets SIGINT
 to ignored there and the test's `sleep` children inherited it, so the
 interrupt was sent and ignored. The children now take SIGINT's default.
 
+
+## Phase 5's changed screens (2026-12-11)
+
+Juanjose answered Q1242 ("现在开始，先画图": start now, drawings first).
+Drawn only where a screen differs from the approved ones, in light and
+dark, in `ui/chip-cut/` (`build_phase5.py`, the `p5-*.png` pictures),
+on made-up human studies: AR CUT&RUN in LNCaP cells with Vehicle and
+R1881, shaped like GSE252993, and H3K27me3 ChIP-seq in frozen prostate
+tissue, normal and tumour. Nothing is built until he approves them.
+Every source below was read again on 2026-12-11, its sentence checked
+word for word; the rules go into `design-rules.json` with that date
+when phase 5 is built.
+
+- **Start an Analysis** (`plan-start`): "What will you plan?" gains a
+  third Sequencing row, "ChIP-seq, CUT&RUN or CUT&Tag", which goes
+  straight to Name and place, a connected server first, as ATAC-seq's
+  plan does. The method is Experiment design's first question
+  (Q1243). `window.md`'s "An experiment I'm planning" then offers it,
+  as section 15 said.
+- **Experiment design for a decided method** (`design-cutrun`,
+  `design-chip-broad`): the questions below, then the suggestions, each
+  with its reason and sources, then what to do before sequencing. The
+  rail's line is the summary ("CUT&RUN · IgG · *E. coli* · 3 per
+  group"). A histone mark's Guide has no Motifs step (Q981), so its
+  rail has ten steps.
+- **Method not decided yet** (`design-undecided`): the three methods
+  side by side for the answers given, the best fit named with its
+  reason, and Make the Sheet off until a method is picked (Q1244).
+- **The sheet** (`design-sheet`): Make the Sheet writes
+  `design/sequencing-request.pdf` and `.txt`, `design/samples.csv` and
+  `design/design.md`, as for Bulk RNA-seq. The request gains the method,
+  the antibody and what it is against, each sample's control and the
+  spike-in.
+- **When the reads come** (`reads-from-plan`): Your reads fills in each
+  library's group, replicate, antibody and control from
+  `design/samples.csv`, and the target and the spike-in from the
+  answers, so nothing is a guess. A line says where the reads and the
+  plan differ, and the reads win.
+- **Recent and the notification** (`recent-notify`), for all three
+  methods (Q1246).
+
+### The questions (nine)
+
+Section 12's eight, changed by what phases 1 to 4 decided:
+
+| # | Question | Choices | What it changes |
+|---|---|---|---|
+| 1 | **Method** | ChIP-seq · CUT&RUN · CUT&Tag · Not decided yet | everything below; "Not decided yet" shows the three side by side and the sheet waits |
+| 2 | **Antibody against** | its name, then Transcription factor · Histone mark, sharp · Histone mark, broad, guessed from the name by Your reads' rules (ENCODE's lists) | reads per sample; the Motifs step |
+| 3 | **Control** | ChIP-seq: Input DNA, the only choice (Q984). CUT&RUN and CUT&Tag: IgG · Input DNA (Q1229, Q1245) | the control rows of the groups table; how the peaks are found |
+| 4 | **Samples**, **Kept as** | Cells · Tissue; Fresh · Frozen · Fixed, for every method | the cells and fixing suggestions; Fixed points an undecided plan to ChIP-seq |
+| 5 | **Cells per sample** | 1 million or more · 100,000 to 1 million · 5,000 to 100,000 · Under 5,000 · Not counted yet | which method fits; the cells suggestion |
+| 6 | **Organism** | as for RNA-seq | the reference |
+| 7 | **Across the genome** | No, or only at some places · Yes, or I don't know | the spike-in suggestion |
+| 8 | **Groups** | the groups table, and a row for the controls with their names | `samples.csv` |
+| 9 | **Collected** | All at once · In batches | batches; ChIP-seq's Inputs per batch |
+
+### The suggestions
+
+"Rule of thumb" marks a number or a choice no source states. The
+sources are listed below with the sentence each was checked against.
+
+| Setting | When | Suggest | Why | Sources |
+|---|---|---|---|---|
+| Method | Not decided, under 1 million cells | CUT&RUN or CUT&Tag; CUT&RUN for a transcription factor | ChIP-seq requires "approximately 1-10 million cells as input" | C4 |
+| Method | Not decided, a transcription factor | CUT&RUN | "CUT&RUN is likely to be superior for mapping TF binding, as CUT&Tag employs elevated salt conditions … This, in turn, can strip away transcription factor-DNA interactions"; EpiCypher "does NOT recommend using CUT&Tag to map chromatin-associated proteins" | C4, C12 |
+| Method | Not decided, Fixed | ChIP-seq | "formaldehyde fixation decreases the efficiency of CUT&RUN"; the CUTANA assays are "compatible with light to moderate cross-linking". Pointing to ChIP-seq is a **rule of thumb** | C8, C12 |
+| Method | Not decided, a histone mark, 1 million cells or more, unfixed | any of the three; CUT&Tag needs the fewest reads, CUT&RUN is the easier to learn | "~2 million reads are equivalent to 8 million for CUT&RUN (or 20 million for ChIP-seq)"; "CUT&Tag is NOT recommended if you are: New to epigenomic mapping assays" | C5, C12 |
+| Cells | ChIP-seq | The chromatin of 1 to 10 million cells a sample; under 1 million, a line that CUT&RUN and CUT&Tag were made for fewer | as above | C4 |
+| Cells | CUT&RUN | 500,000 live cells a tube, counted just before; it works down to 5,000 | "While it is recommended to start with 500,000 cells, CUTANA CUT&RUN can generate high quality data down to 5,000 cells"; the Henikoff lab's protocol profiles "~100 human cells for an abundant histone modification and ~1000 cells for a transcription factor" | C12, C7 |
+| Cells | CUT&Tag | 100,000 nuclei a tube; H3K27me3 was shown down to 60 cells | "slightly higher cell requirements in CUT&RUN (500,000 cells) vs. CUT&Tag (100,000 nuclei)"; "from 100,000 down to 60 cells" | C13, C5 |
+| Cells | CUT&RUN or CUT&Tag, under 5,000 | Possible for an abundant target; ask the facility | the numbers above; the line itself is a **rule of thumb** | C7, C5 |
+| Fixing | CUT&RUN or CUT&Tag, Fixed | Light fixation works with a lower yield; native cells or nuclei are best | as above | C8, C12 |
+| Control | ChIP-seq | An Input DNA for each group in each batch, from the same chromatin, the run type and read length of the samples; Sandhill needs one for every sample (Q984) | "a separate control experiment for each cell line, developmental stage, and different culture condition/treatment"; "a control library should be prepared from every chromatin preparation and sonication batch"; "a corresponding input control experiment with matching run type, read length, and replicate structure" | C3, C1 |
+| Control | CUT&RUN or CUT&Tag, IgG | An IgG for each group, made with its samples; not a tube with no antibody | "As a negative control, we recommend the use of a non-specific rabbit IgG antibody … We do not recommend a no-antibody control". One for each group is a **rule of thumb** | C8 |
+| Control | CUT&RUN or CUT&Tag, Input DNA | An Input DNA for each group: MACS2 finds each sample's peaks against it, as for ChIP-seq; never IgG and Input DNA in one study | Sandhill's own rules (Q1229, Q1234) | – |
+| Reads | ChIP-seq, a factor or a sharp mark | At least 20 million usable fragments a sample: ask for about 30 million reads | "Each replicate should have 20 million usable fragments"; ChIP-seq "requires ~30 million reads". The 30 million asked for is a **rule of thumb** | C1, C2, C13 |
+| Reads | ChIP-seq, a wide mark | At least 45 million usable fragments: ask for about 60 million reads | "For broad-peak histone experiments, each replicate should have 45 million usable fragments." The 60 million is a **rule of thumb** | C2 |
+| Reads | ChIP-seq, the Inputs | At least as many as the deepest sample each serves | "ENCODE groups sequence to a depth at least equal to, and preferably larger than, that of the ChIP sample" | C3 |
+| Reads | CUT&RUN | 3 to 8 million reads a library, the IgG too: ask for 8 million read pairs | "Libraries should be sequenced to a depth of 3-8 million total reads"; "only ~1/10th the sequencing depth as ChIP". The IgG's and the 8 million pairs are a **rule of thumb** | C9, C6 |
+| Reads | CUT&Tag | 5 to 8 million read pairs a library | "CUT&Tag only requires 5-8 million paired-end reads"; "~5 million paired-end reads, which provides high-quality profiling for abundant chromatin features" | C13, C14 |
+| Read length | ChIP-seq | Single-end 50 or longer, or paired-end; the Inputs the same | "The read length should be a minimum of 50 base pairs"; controls with "matching run type, read length" | C2, C1 |
+| Read length | CUT&RUN or CUT&Tag | Paired-end; 2×25 is enough, 2×50 is common | "This pipeline does not support single-end reads". The lengths are a **rule of thumb** | C15 |
+| Replicates | Always | At least 2, and 3 or more per group to find changed regions; a wide mark's peaks are kept where 2 replicates of a group agree (Q1167) | "Experiments should have two or more biological replicates"; three is the least for a test | C1, S5 |
+| Spike-in | CUT&RUN, across the genome Yes | *E. coli* DNA in every tube, about 1% of the reads: 0.5 to 1 ng for 500,000 cells; the same number of cells in every tube | "The major goal is for E. coli DNA to comprise ~1% (0.2-5%) of total sequencing reads"; "For reactions using 500,000 cells, add 0.5-1 ng"; the scaling "is dependant on the cell count between samples being constant"; "many commercially available kits now have very low levels of E. coli DNA" | C10, C15 |
+| Spike-in | CUT&Tag, across the genome Yes | Ask the enzyme's maker whether it carries *E. coli* DNA: the Henikoff lab's pA-Tn5 does, and its reads scale the samples; EpiCypher's is cleaned of it | "we used the small amount of tracer genomic DNA derived from the E. coli during transposase protein production to normalize sample read counts"; "CUTANA pAG-Tn5 is highly purified … residual E. coli DNA cannot be used for sequencing normalization" | C5, C14, C11 |
+| Spike-in | ChIP-seq, across the genome Yes | The known way adds another species' chromatin, which Sandhill can't use yet: samples are compared by their own size | "standard ChIP-seq normalization and analysis methods fail to detect a decrease upon EZH2 inhibitor treatment"; nf-core/chipseq's spike-in request is still open | C17, C16 |
+| Batches | In batches | Every group in each batch, with its control | "a control library should be prepared from every chromatin preparation and sonication batch"; otherwise a batch's effect can't be told from the groups' | C3, S19 |
+| Antibody | ChIP-seq | One characterised for ChIP-seq: note its maker, catalogue number and lot | "Antibodies must be characterized according to standards set by the ENCODE Consortium." Noting the lot is a **rule of thumb** | C1 |
+| Antibody | CUT&RUN or CUT&Tag | One shown to work in the method: note its maker, catalogue number and lot | "antibodies successfully tested for specificity by immunofluorescence (IF) would be likely to work with CUT&RUN, with the caveat that IF generally involves fixation" | C8 |
+| Before sequencing | CUT&RUN or CUT&Tag | Count the live cells just before, the same number for every tube; the spike-in from one dilution | as the spike-in row | C15 |
+| Before sequencing | ChIP-seq | Fix and shear each batch's chromatin together; set its Input aside before the antibody | the Input is "isolated from cells that have been cross-linked and fragmented under the same conditions as the immunoprecipitated DNA" | C3 |
+| Note | A histone mark | Motifs isn't a step for a histone mark: Sandhill finds motifs only for a transcription factor | Q981 | – |
+| Note | Two antibodies to compare | One antibody in an analysis: plan each as its own | Q978 | – |
+
+**Corrected from section 12 by reading the sources again:** CUT&Tag
+was shown "from 100,000 down to 60 cells" (for H3K27me3), not on
+"60–500,000 cells"; "typically 3 million paired-end reads suffice for
+nucleosome modifications" is in none of the pages read, so it is left
+out; the method rows for a factor and for fixed samples, and the depth
+of a ChIP-seq control, now have sources where section 12 had none.
+ENCODE's 20 and 45 million usable fragments stand as section 12 had
+them.
+
+### The sources, read on 2026-12-11
+
+Papers through Europe PMC's full text; ENCODE's pages through the
+portal's own JSON (its web page asks for a browser check); the rest as
+web pages. S5 (Conesa 2016) and S19 (Auer and Doerge 2010) are the rules
+file's, read on 2026-12-06.
+
+- **C1** ENCODE, Transcription Factor ChIP-seq Data Standards,
+  <https://www.encodeproject.org/chip-seq/transcription_factor/>:
+  "Each replicate should have 20 million usable fragments."
+  "Experiments should have two or more biological replicates."
+  "Each ChIP-seq experiment should have a corresponding input control
+  experiment with matching run type, read length, and replicate
+  structure." "Antibodies must be characterized according to standards
+  set by the ENCODE Consortium."
+- **C2** ENCODE, Histone ChIP-seq Data Standards,
+  <https://www.encodeproject.org/chip-seq/histone/>: "For narrow-peak
+  histone experiments, each replicate should have 20 million usable
+  fragments." "For broad-peak histone experiments, each replicate should
+  have 45 million usable fragments." "The read length should be a
+  minimum of 50 base pairs". H3K9me3 is listed as an exception.
+- **C3** Landt and others, Genome Research 2012,
+  <https://doi.org/10.1101/gr.136184.111>: "For both types of controls,
+  ENCODE groups sequence to a depth at least equal to, and preferably
+  larger than, that of the ChIP sample." "Regardless of the type of
+  control used, ENCODE and modENCODE groups perform a separate control
+  experiment for each cell line, developmental stage, and different
+  culture condition/treatment". "If cost constraints allow, a control
+  library should be prepared from every chromatin preparation and
+  sonication batch".
+- **C4** Abbasova and others, Nature Communications 2025,
+  <https://doi.org/10.1038/s41467-025-58137-2>: ChIP-seq "requiring
+  approximately 1-10 million cells as input". "CUT&RUN is likely to be
+  superior for mapping TF binding, as CUT&Tag employs elevated salt
+  conditions for pA-Tn5 binding to prevent tagmentation of accessible
+  DNA. This, in turn, can strip away transcription factor-DNA
+  interactions, while histone modifications stay intact."
+- **C5** Kaya-Okur and others, Nature Communications 2019,
+  <https://doi.org/10.1038/s41467-019-09982-5>: "from 100,000 down to 60
+  cells"; "~2 million reads are equivalent to 8 million for CUT&RUN (or
+  20 million for ChIP-seq)"; "we used the small amount of tracer genomic
+  DNA derived from the E. coli during transposase protein production to
+  normalize sample read counts".
+- **C6** Skene and Henikoff, eLife 2017,
+  <https://doi.org/10.7554/eLife.21856>: "requiring only ~1/10th the
+  sequencing depth as ChIP"; CTCF CUT&RUN "with starting K562 cell
+  numbers ranging from 600,000 to 10 million".
+- **C7** Meers and others, eLife 2019,
+  <https://doi.org/10.7554/eLife.46314>: "capable of profiling ~100 human
+  cells for an abundant histone modification and ~1000 cells for a
+  transcription factor"; "the carry-over of E. coli DNA from
+  purification of pA/MNase or pAG/MNase is sufficient to calibrate
+  samples in a series".
+- **C8** Janssens and Henikoff, the CUT&RUN protocol on protocols.io
+  (last changed 9 May 2019),
+  <https://www.protocols.io/view/cut-amp-run-targeted-in-situ-genome-wide-profiling-zcpf2vn.html>:
+  "As a negative control, we recommend the use of a non-specific rabbit
+  IgG antibody that will randomly coat the chromatin at low efficiency
+  without sequence bias. We do not recommend a no-antibody control";
+  "formaldehyde fixation decreases the efficiency of CUT&RUN".
+- **C9** EpiCypher, CUT&RUN Sequencing Metrics,
+  <https://support.epicypher.com/docs/cut-and-run-sequencing-metrics>:
+  "Libraries should be sequenced to a depth of 3-8 million total reads."
+- **C10** EpiCypher, Optimizing E. coli Spike-in DNA,
+  <https://support.epicypher.com/docs/optimizing-e-coli-spike-in-dna>:
+  "The major goal is for E. coli DNA to comprise ~1% (0.2-5%) of total
+  sequencing reads"; "For reactions using 500,000 cells, add 0.5-1 ng
+  E. coli Spike-in DNA."
+- **C11** EpiCypher, Can I use E. coli DNA for CUT&Tag sequencing
+  normalization?, <https://support.epicypher.com/docs/e-coli-dna-cut-and-tag>:
+  "CUTANA pAG-Tn5 is highly purified and depleted of contaminating
+  nucleic acids, so residual E. coli DNA cannot be used for sequencing
+  normalization. We do not recommend adding exogenous E. coli Spike-in
+  DNA".
+- **C12** EpiCypher, "ChIP-seq vs. CUT&RUN vs. CUT&Tag: Which should you
+  use?" (17 November 2022),
+  <https://www.epicypher.com/resources/blog/chip-seq-vs-cutrun-vs-cuttag-which-should-you-use/>:
+  "While it is recommended to start with 500,000 cells, CUTANA CUT&RUN
+  can generate high quality data down to 5,000 cells"; "EpiCypher does
+  NOT recommend using CUT&Tag to map chromatin-associated proteins,
+  which often are often weakly bound to chromatin and stripped during
+  high-salt CUT&Tag washes"; "CUTANA assays are compatible with light
+  to moderate cross-linking conditions"; "CUT&Tag is NOT recommended if
+  you are: New to epigenomic mapping assays".
+- **C13** EpiCypher, "The Complete Guide to CUT&Tag Experiments",
+  <https://www.epicypher.com/resources/blog/the-complete-guide-to-cuttag-experiments/>:
+  "CUT&Tag only requires 5-8 million paired-end reads to generate high
+  quality genomic maps, compared to more than 30 million with ChIP-seq";
+  "slightly higher cell requirements in CUT&RUN (500,000 cells) vs.
+  CUT&Tag (100,000 nuclei)"; ChIP-seq "requires ~30 million reads".
+- **C14** Zheng, Ahmad and Henikoff, CUT&Tag Data Processing and
+  Analysis Tutorial, <https://yezhengstat.github.io/CUTTag_tutorial/>:
+  "Amounts for each library are adjusted to provide ~5 million
+  paired-end reads, which provides high-quality profiling for abundant
+  chromatin features"; "Since a constant amount of pATn5 is added to
+  CUT&Tag reactions and brings along a fixed amount of E. coli DNA, E.
+  coli reads can be used to normalize epitope abundance".
+- **C15** nf-core/cutandrun's usage page at the pinned commit 4dbdddb2,
+  <https://github.com/nf-core/cutandrun/blob/4dbdddb2/docs/usage.md>:
+  "This pipeline does not support single-end reads"; "many commercially
+  available kits now have very low levels of E. coli DNA in them";
+  "the normalisation approach is dependant on the cell count between
+  samples being constant".
+- **C16** nf-core/chipseq issue 321, "Spike ins normalization",
+  <https://github.com/nf-core/chipseq/issues/321>: open since
+  2022-10-28, its last comment 2025-05-21.
+- **C17** Egan and others, PLoS One 2016,
+  <https://doi.org/10.1371/journal.pone.0166438>: "standard ChIP-seq
+  normalization and analysis methods fail to detect a decrease upon
+  EZH2 inhibitor treatment."
+
+**Not read, so not used:** EpiCypher's kit manuals (PDF) and its
+nucleosome spike-ins, the CUT&Tag protocol's own page, and any number
+for how deep an IgG should be sequenced.
+
+### How the answers carry into the later steps
+
+- **`design/samples.csv`** is Your reads' own sheet kind, which it reads
+  today: sample, group, replicate, antibody and control, then batch. A
+  control's row names IgG or Input as its antibody, which is how Your
+  reads already tells a control (`chip_samples.rs`); nothing new is
+  parsed.
+- **The analysis's record** keeps the method, what the antibody is
+  against, the control kind, the spike-in, the read layout and the reads
+  planned. Opened from a plan, Your reads uses the planned method (no
+  method page), the target and the spike-in.
+- **Where the reads differ, the reads win**, with one line in the step
+  that sees it, as for RNA-seq: "Planned 2×50 or longer; these reads are
+  2×42. They are used as they are." "Planned 8 libraries; 7 arrived.
+  R1881_IgG is missing." "Planned *E. coli* DNA; R1881_2 has 412 *E. coli*
+  reads." (Read quality, beside its existing spike-in warning). Single-end
+  reads in a CUT&RUN or CUT&Tag plan are still unticked with nf-core's
+  sentence.
+- **The report** starts its methods with the plan, as Bulk RNA-seq's
+  does: "The experiment was planned in Sandhill before sequencing, with
+  suggestions checked against published sources on 11 December 2026:
+  CUT&RUN of AR in fresh LNCaP cells, 500,000 a tube, Vehicle and
+  R1881, 3 of each, an IgG for each group and *E. coli* spike-in DNA;
+  paired-end, 8 million read pairs a library."
+
+### Recent and the notification
+
+Today they use Bulk ATAC-seq's words, which count the controls as
+samples ("Finding peaks: 5 of 8 samples"; "peaks ready, 8 samples";
+"Found the peaks with the full pipeline on lab-server in 2h 56m.").
+Drawn (Q1246 A), for ChIP-seq, CUT&RUN and CUT&Tag:
+
+- Recent: "Finding peaks: 3 of 6 samples", the samples alone, as the
+  peaks are theirs; "Peaks ready" and "Stopped: no space left" stay.
+- The notification's title: "LNCaP AR CUT&RUN: peaks ready, 6 samples and
+  2 controls"; its line: "Found AR's peaks with nf-core/cutandrun on
+  lab-server in 2h 56m." When it stops: "3 of 6 samples and both
+  controls are done."
+
+### Questions on phase 5's screens
+
+On one page for Juanjose, in Chinese, with the drawings in light and
+dark: [`phase5-page.html`](ui/chip-cut/phase5-page.html).
+
+1. **(Q1243) Where the method is asked when planning.**
+   - **A (recommended): one row in "What will you plan?", straight to
+     Name and place; the method is Experiment design's first question,
+     with "Not decided yet".** Someone who hasn't chosen can be helped
+     to choose.
+   - B: the row, then "Which method made the libraries?" as for data
+     (Q973); Experiment design without "Not decided yet".
+2. **(Q1244) "Not decided yet".**
+   - **A (recommended): the three side by side for the answers given,
+     the best fit named with its reason, the sheet waiting for a
+     method.**
+   - B: Sandhill picks the best fit and shows its full suggestions; the
+     method can be changed.
+   - C: no "Not decided yet".
+3. **(Q1245) The control for CUT&RUN and CUT&Tag in Experiment design.**
+   - **A (recommended): IgG chosen, Input DNA offered,** as Your reads
+     takes both since Q1229; never both in one study (Q1234).
+   - B: IgG only, with a line that Input DNA also works.
+4. **(Q1246) Recent's and the notification's words for these
+   analyses.**
+   - **A (recommended): as drawn,** the samples alone in Recent, the
+     samples and controls apart in the notification, which names the
+     antibody and the pipeline.
+   - B: count libraries ("Finding peaks: 5 of 8 libraries").
+   - C: keep Bulk ATAC-seq's words.
+5. **(Q1247) Are phase 5's screens approved as drawn, so it is built?**
