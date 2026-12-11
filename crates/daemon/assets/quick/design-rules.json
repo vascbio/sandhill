@@ -607,7 +607,7 @@
     {"id": "replicates", "kind": "chip-cut", "label": "Replicates", "group": "suggest"},
     {"id": "batches", "kind": "chip-cut", "label": "Batches", "group": "suggest"},
     {"id": "antibody", "kind": "chip-cut", "label": "Antibody", "group": "suggest"},
-    {"id": "prep", "kind": "chip-cut", "label": "Before sequencing", "group": "prepare"},
+    {"id": "prep", "kind": "chip-cut", "label": "Preparing", "group": "prepare"},
     {"id": "note-motifs", "kind": "chip-cut", "label": "Motifs", "group": "note"},
     {"id": "note-antibodies", "kind": "chip-cut", "label": "One antibody", "group": "note"}
   ],

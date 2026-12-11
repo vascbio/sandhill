@@ -960,6 +960,29 @@ fn frame(s: &Shown) -> View {
                     summary,
                     open == Some(step.id),
                 ));
+            } else if s.analysis.kind == GuidedKind::ChipCut {
+                // ChIP-seq's plan says its line as it is answered, as
+                // drawn: "CUT&RUN · IgG · E. coli · 3 per group", then
+                // "; sheet written"; not decided yet, the method suggested.
+                let live = s.wb.guide.design.with(|d| {
+                    d.advice
+                        .as_ref()
+                        .filter(|a| a.complete && !a.rail.is_empty())
+                        .map(|a| a.rail.clone())
+                });
+                let summary = match (super::design::view::rail(step), live) {
+                    (Some(done), _) => format!("{done}; sheet written"),
+                    (None, Some(live)) => live,
+                    (None, None) => super::design::purpose(&s.analysis).into(),
+                };
+                rows.push(step_row(
+                    s,
+                    ix,
+                    step,
+                    open == Some(step.id),
+                    narrow,
+                    summary,
+                ));
             } else {
                 let summary = super::design::view::rail(step)
                     .unwrap_or_else(|| super::design::purpose(&s.analysis).into());
@@ -1792,14 +1815,34 @@ fn reads_waiting_names(s: &Shown) -> Option<Vec<String>> {
             .filter(|state| !state.assignment_samples.is_empty())
             .map(|state| state.assignment_samples.clone())
     });
-    Some(names.unwrap_or_else(|| {
-        selection
-            .samples
-            .iter()
-            .filter(|row| row.included)
-            .map(|row| row.name.clone())
-            .collect()
-    }))
+    Some(without_controls(
+        &s.analysis,
+        names.unwrap_or_else(|| {
+            selection
+                .samples
+                .iter()
+                .filter(|row| row.included)
+                .map(|row| row.name.clone())
+                .collect()
+        }),
+    ))
+}
+
+/// ChIP-seq's, CUT&RUN's and CUT&Tag's samples alone: their controls
+/// have no peaks of their own to compare (as Recent counts them, Q1251).
+pub(crate) fn without_controls(analysis: &GuidedAnalysis, names: Vec<String>) -> Vec<String> {
+    let Some(groups) = analysis.reads.as_ref().and_then(|r| r.atac.as_ref()) else {
+        return names;
+    };
+    names
+        .into_iter()
+        .filter(|name| {
+            !groups
+                .assignments
+                .iter()
+                .any(|row| row.is_control() && row.sample == *name)
+        })
+        .collect()
 }
 
 /// Your samples while a bulk analysis's reads are counted (the drawings'

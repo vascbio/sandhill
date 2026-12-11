@@ -395,3 +395,40 @@ fn a_chip_plans_header_names_its_method_and_controls() {
     ));
     assert_eq!(mark.step_order().len(), 10);
 }
+
+/// Your samples' rail line before the peaks: the samples alone, as after
+/// them (the plan's reads drawn in phase 5 counted the IgGs too).
+#[test]
+fn your_samples_counts_the_samples_alone() {
+    let mut analysis = plan(answers(ChipPlanMethod::CutRun, "AR", &[("Vehicle", 1)]));
+    let row = |name: &str, control: bool| sandhill_proto::AtacAssignment {
+        sample: name.into(),
+        control_kind: control.then_some(sandhill_proto::ChipControlKind::Igg),
+        ..Default::default()
+    };
+    analysis.reads = Some(sandhill_proto::GuidedReads {
+        selection: sandhill_proto::ReadsSelection {
+            organism: sandhill_proto::ReadsOrganism::Human,
+            samples: Vec::new(),
+            sample_sheet: None,
+            reference: None,
+        },
+        reference: None,
+        tools: Vec::new(),
+        counts: None,
+        pipeline: None,
+        compare_in_report: false,
+        atac: Some(Box::new(sandhill_proto::AtacReadGroups {
+            assignments: vec![row("Vehicle_1", false), row("Vehicle_IgG", true)],
+            needs_confirmation: false,
+            chip: None,
+        })),
+    });
+    assert_eq!(
+        crate::quick::guided::view::without_controls(
+            &analysis,
+            vec!["Vehicle_1".into(), "Vehicle_IgG".into()]
+        ),
+        ["Vehicle_1"]
+    );
+}
