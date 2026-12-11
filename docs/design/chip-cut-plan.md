@@ -3656,3 +3656,21 @@ dark: [`phase5-page.html`](ui/chip-cut/phase5-page.html).
    - B: count libraries ("Finding peaks: 5 of 8 libraries").
    - C: keep Bulk ATAC-seq's words.
 5. **(Q1252) Are phase 5's screens approved as drawn, so it is built?**
+
+### Juanjose's answers on phase 5's screens (2026-12-11)
+
+Every recommendation; the screens are approved as drawn (Q1252 A).
+
+- (Q1248) "What will you plan?" gains one Sequencing row, "ChIP-seq,
+  CUT&RUN or CUT&Tag", straight to Name and place, a connected server
+  first; the method is Experiment design's first question, with "Not
+  decided yet".
+- (Q1249) "Not decided yet" shows the three methods side by side for the
+  answers given, names the best fit with its reason and sources, and
+  Make the Sheet waits for a method.
+- (Q1250) The control for CUT&RUN and CUT&Tag: IgG chosen, Input DNA
+  offered; never both in one study (Q1234).
+- (Q1251) Recent counts the samples alone ("Finding peaks: 3 of 6
+  samples"); the notification names the samples and the controls apart,
+  the antibody and the pipeline.
+- (Q1252) Phase 5 is built as drawn, its rules exactly as sourced above.
