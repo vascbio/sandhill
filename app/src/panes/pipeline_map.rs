@@ -50,6 +50,8 @@ pub struct MapTab {
     pub pan: Signal<(f64, f64)>,
     /// The map's area: its width and height.
     area: Signal<(f64, f64)>,
+    /// The legend's width and height, in the area's bottom-left corner.
+    legend: Signal<(f64, f64)>,
     /// The project it belongs to.
     project: Signal<Option<String>>,
     /// What the page's and the tab's maps have open.
@@ -70,6 +72,7 @@ impl MapTab {
             zoom: signal(1.0),
             pan: signal((0.0, 0.0)),
             area: signal((0.0, 0.0)),
+            legend: signal((0.0, 0.0)),
             project: signal(None),
             ui: MapUi::new(),
         }
@@ -78,24 +81,31 @@ impl MapTab {
     /// The map's frame in the tab's area at its zoom and place (tracked).
     fn frame(&self, run: &MapRun) -> Option<Frame> {
         let (w, h) = self.area.get();
-        frame_in(run, (w, h), self.zoom.get(), self.pan.get())
+        frame_in(
+            run,
+            (w, h),
+            self.zoom.get(),
+            self.pan.get(),
+            self.legend.get(),
+        )
     }
 
     /// Zooms by `by` about `at` (a point of the area), keeping the map's
     /// place under it.
     fn zoom_about(&self, run: &MapRun, by: f64, at: (f64, f64)) {
-        let (area, zoom, pan) = (
+        let (area, zoom, pan, legend) = (
             self.area.get_untracked(),
             self.zoom.get_untracked(),
             self.pan.get_untracked(),
+            self.legend.get_untracked(),
         );
         let next = (zoom * by).clamp(LEAST, MOST);
         if (next - zoom).abs() < 1e-9 {
             return;
         }
         let (Some(was), Some(fit)) = (
-            frame_in(run, area, zoom, pan),
-            frame_in(run, area, next, (0.0, 0.0)),
+            frame_in(run, area, zoom, pan, legend),
+            frame_in(run, area, next, (0.0, 0.0), legend),
         ) else {
             return;
         };
@@ -119,24 +129,47 @@ impl MapTab {
 }
 
 /// The map's frame in an area of `(w, h)` points at `zoom` times its fitted
-/// scale, moved by `pan` from the middle.
+/// scale, moved by `pan` from the middle; lifted, as far as the room above
+/// allows, when a section box would run under the `legend` (its width and
+/// height) in the area's bottom-left corner. A wide, short map (CUT&RUN's)
+/// left its Report box under the legend at 1,512 points with the files
+/// shown (phase 5).
 pub(crate) fn frame_in(
     run: &MapRun,
     (w, h): (f64, f64),
     zoom: f64,
     pan: (f64, f64),
+    (legend_w, legend_h): (f64, f64),
 ) -> Option<Frame> {
     if w <= 2.0 * MAP_PAD || h <= 2.0 * MAP_PAD {
         return None;
     }
-    let (u, v) = run.data.extent();
+    let data = run.data;
+    let (u, v) = data.extent();
     let fit = ((w - 2.0 * MAP_PAD) / u).min((h - 2.0 * MAP_PAD) / v);
     let s = fit * zoom;
-    Some(Frame {
+    let mut frame = Frame {
         s,
-        x: (w - u * s) / 2.0 - MAP_PAD + pan.0,
-        y: (h - v * s) / 2.0 - MAP_PAD + pan.1,
-    })
+        x: (w - u * s) / 2.0 - MAP_PAD,
+        y: (h - v * s) / 2.0 - MAP_PAD,
+    };
+    if legend_h > 0.0 {
+        let inset = f64::from(look::GAP_12);
+        // The legend's top, with a little room above it.
+        let top = h - inset - legend_h - f64::from(look::GAP_8);
+        let lowest = data
+            .sections
+            .iter()
+            .filter(|sec| f64::from(data.at(frame, sec.x, sec.y).0) < inset + legend_w)
+            .map(|sec| f64::from(data.at(frame, sec.x, sec.y + sec.h).1))
+            .fold(f64::MIN, f64::max);
+        if lowest > top {
+            frame.y = (frame.y - (lowest - top)).max(-MAP_PAD).min(frame.y);
+        }
+    }
+    frame.x += pan.0;
+    frame.y += pan.1;
+    Some(frame)
 }
 
 /// The run works now: its dots travel and its bar turns.
@@ -605,6 +638,13 @@ fn map_area(tab: MapTab, run_of: Rc<dyn Fn() -> Option<MapRun>>, acts: MapActs) 
                 .left(px(look::GAP_12))
                 .bottom(px(look::GAP_12))
                 .pointer_events(PointerEvents::None)
+                .on_layout(move |b: &Bounds<Points>| {
+                    let now = (f64::from(b.size.width.0), f64::from(b.size.height.0));
+                    let was = tab.legend.get_untracked();
+                    if (now.0 - was.0).abs() > 0.5 || (now.1 - was.1).abs() > 0.5 {
+                        tab.legend.set(now);
+                    }
+                })
                 .child(metro::legend_list()),
         )
 }

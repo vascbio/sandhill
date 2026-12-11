@@ -394,7 +394,7 @@ fn a_drag_that_starts_on_a_station_moves_the_map_and_opens_nothing() {
 fn a_zoom_about_a_point_keeps_that_place_under_it() {
     let run = run_of(&state()).unwrap();
     let area = (1400.0, 700.0);
-    let was = frame_in(&run, area, 1.0, (0.0, 0.0)).unwrap();
+    let was = frame_in(&run, area, 1.0, (0.0, 0.0), (0.0, 0.0)).unwrap();
     let at = (300.0, 200.0);
     // The map's place under `at` before.
     let (u, v) = (
@@ -402,11 +402,11 @@ fn a_zoom_about_a_point_keeps_that_place_under_it() {
         (at.1 - was.y - MAP_PAD) / was.s,
     );
     // As MapTab::zoom_about computes it, without a window.
-    let next = frame_in(&run, area, 2.0, (0.0, 0.0)).unwrap();
+    let next = frame_in(&run, area, 2.0, (0.0, 0.0), (0.0, 0.0)).unwrap();
     let k = next.s / was.s;
     let x = at.0 - (at.0 - (was.x + MAP_PAD)) * k - MAP_PAD;
     let y = at.1 - (at.1 - (was.y + MAP_PAD)) * k - MAP_PAD;
-    let moved = frame_in(&run, area, 2.0, (x - next.x, y - next.y)).unwrap();
+    let moved = frame_in(&run, area, 2.0, (x - next.x, y - next.y), (0.0, 0.0)).unwrap();
     let back = (
         u * moved.s + moved.x + MAP_PAD,
         v * moved.s + moved.y + MAP_PAD,
@@ -414,5 +414,39 @@ fn a_zoom_about_a_point_keeps_that_place_under_it() {
     assert!(
         (back.0 - at.0).abs() < 1e-6 && (back.1 - at.1).abs() < 1e-6,
         "{back:?}"
+    );
+}
+
+/// At 1,512 points with the files shown, the CUT&RUN map's Report box ran
+/// under the legend in the area's corner (phase 5): a map whose box would
+/// is lifted into the room above it, and a map whose corner is clear
+/// (ChIP-seq's in a wide area) keeps its place in the middle.
+#[test]
+fn a_map_is_lifted_clear_of_the_legend() {
+    use crate::quick::guided::reads::metro::tests::{chip_map, cut_map};
+    // The area and the legend as the picture measured them.
+    let (area, legend) = ((1176.0, 520.0), (413.0, 150.0));
+    let cut = MapRun::pipeline(&cut_map(&[]), true).unwrap();
+    let centred = frame_in(&cut, area, 1.0, (0.0, 0.0), (0.0, 0.0)).unwrap();
+    let lifted = frame_in(&cut, area, 1.0, (0.0, 0.0), legend).unwrap();
+    assert!(lifted.y < centred.y, "{lifted:?} {centred:?}");
+    assert!(lifted.y >= -MAP_PAD);
+    let top = area.1 - f64::from(look::GAP_12) - legend.1;
+    for sec in &cut.data.sections {
+        let (x, _) = cut.data.at(lifted, sec.x, sec.y);
+        let (_, bottom) = cut.data.at(lifted, sec.x, sec.y + sec.h);
+        if f64::from(x) < f64::from(look::GAP_12) + legend.0 {
+            assert!(f64::from(bottom) <= top, "{} under the legend", sec.id);
+        }
+    }
+    // A pan moves the lifted map as it moves any.
+    let panned = frame_in(&cut, area, 1.0, (5.0, -7.0), legend).unwrap();
+    assert!((panned.x - lifted.x - 5.0).abs() < 1e-9 && (panned.y - lifted.y + 7.0).abs() < 1e-9);
+    // ChIP-seq's map in the tab at 2,560 points: its corner is clear.
+    let chip = MapRun::pipeline(&chip_map(&[]), true).unwrap();
+    let wide = (2300.0, 1000.0);
+    assert_eq!(
+        frame_in(&chip, wide, 1.0, (0.0, 0.0), legend),
+        frame_in(&chip, wide, 1.0, (0.0, 0.0), (0.0, 0.0))
     );
 }
