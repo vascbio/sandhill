@@ -718,7 +718,10 @@ pub(crate) static CUTANDRUN: Table = Table {
         ("DEDUPLICATE_PICARD", "dedup"),
         ("DEDUPLICATE_LINEAR", "dedup"),
         ("PREPARE_PEAKCALLING", "bigwig"),
-        ("EXTRACT_FRAGMENTS", "peak_checks"),
+        // Each sample's fragments, taken from its alignment as soon as it
+        // is ready (for FRiP), with its fragment lengths: the real run's
+        // Peak checks lit up before any peak was found.
+        ("EXTRACT_FRAGMENTS", "fraglen"),
         ("PEAK_QC", "peak_checks"),
         ("CONSENSUS_PEAKS_ALL", "consensus"),
         ("CONSENSUS_PEAKS", "consensus"),

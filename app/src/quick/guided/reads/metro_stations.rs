@@ -539,7 +539,7 @@ const CUT_WORDS: &[(&str, &str, &str)] = &[
     (
         "fraglen",
         "Fragment lengths",
-        "Measures each sample's fragment lengths, for the histogram of all of them.",
+        "Takes each sample's fragments from its alignment and measures their lengths, for the histogram of all of them.",
     ),
     (
         "consensus",

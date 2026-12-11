@@ -185,10 +185,10 @@ const EVERY_STEP: &[(&str, &str)] = &[
     ("EXTRACT_BT2_SPIKEIN_META:AWK_SCRIPT", "spikein"),
     ("EXTRACT_BT2_TARGET_META:AWK", "bowtie2"),
     ("EXTRACT_BT2_TARGET_META:AWK_SCRIPT", "bowtie2"),
-    ("EXTRACT_FRAGMENTS:AWK", "peak_checks"),
-    ("EXTRACT_FRAGMENTS:BEDTOOLS_BAMTOBED", "peak_checks"),
-    ("EXTRACT_FRAGMENTS:CUT", "peak_checks"),
-    ("EXTRACT_FRAGMENTS:SAMTOOLS_SORT", "peak_checks"),
+    ("EXTRACT_FRAGMENTS:AWK", "fraglen"),
+    ("EXTRACT_FRAGMENTS:BEDTOOLS_BAMTOBED", "fraglen"),
+    ("EXTRACT_FRAGMENTS:CUT", "fraglen"),
+    ("EXTRACT_FRAGMENTS:SAMTOOLS_SORT", "fraglen"),
     ("EXTRACT_PICARD_DUP_META:AWK", "picard"),
     ("EXTRACT_PICARD_DUP_META:AWK_SCRIPT", "picard"),
     ("FASTQC_TRIMGALORE:FASTQC", "fastqc"),
@@ -372,7 +372,9 @@ fn every_stop_has_steps_in_the_pin() {
 
 /// When the real run's list is recorded (the CUT&Tag tutorial's H3K27me3,
 /// two samples and two IgG, *E. coli* named): every step it ran has a
-/// place, and none ran at a station that run passes.
+/// place, none ran at a station that run passes, and every station it
+/// stops at had a step (its FastQC, a stop at first, had none: Trim Galore!
+/// runs FastQC at the pin).
 #[test]
 fn the_real_runs_steps_fit_the_route() {
     let Some((commit, names)) = list(REAL_RUN) else {
@@ -401,6 +403,21 @@ fn the_real_runs_steps_fit_the_route() {
         passed.is_empty(),
         "steps ran at stations the run passes: {passed:#?}"
     );
+    let idle: Vec<&str> = route
+        .iter()
+        .filter(|(id, p)| {
+            *p == Route::Stop
+                && map()
+                    .stations
+                    .iter()
+                    .any(|s| s.id == *id && !s.steps.is_empty())
+                && !names
+                    .iter()
+                    .any(|n| place(table(), n) == Some(Place::Station(id)))
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    assert!(idle.is_empty(), "stops with no step in the run: {idle:?}");
 }
 
 // ---- The sheets ------------------------------------------------------------------
@@ -662,8 +679,16 @@ fn trim_galore_runs_fastqc_itself() {
     let m = fold_run(
         &samples,
         vec![
-            task("FASTQC_TRIMGALORE:TRIMGALORE", "K562_R1", TaskState::Completed),
-            task("FASTQC_TRIMGALORE:TRIMGALORE", "IGG_1_R1", TaskState::Completed),
+            task(
+                "FASTQC_TRIMGALORE:TRIMGALORE",
+                "K562_R1",
+                TaskState::Completed,
+            ),
+            task(
+                "FASTQC_TRIMGALORE:TRIMGALORE",
+                "IGG_1_R1",
+                TaskState::Completed,
+            ),
         ],
         true,
     );
@@ -672,9 +697,36 @@ fn trim_galore_runs_fastqc_itself() {
     let trim = station(&m, "trimgalore");
     assert_eq!((trim.route, trim.done, trim.total), (Route::Stop, 2, 4));
     assert_eq!(
-        place(table(), "NFCORE_CUTANDRUN:CUTANDRUN:FASTQC_TRIMGALORE:FASTQC"),
+        place(
+            table(),
+            "NFCORE_CUTANDRUN:CUTANDRUN:FASTQC_TRIMGALORE:FASTQC"
+        ),
         Some(Place::Station("fastqc"))
     );
+}
+
+/// nf-core takes each sample's fragments from its alignment as soon as it
+/// is ready: they belong to Fragment lengths, not to Peak checks, which
+/// the real run lit before any peak was found.
+#[test]
+fn peak_checks_wait_for_the_peaks() {
+    let samples = tutorial();
+    let m = fold_run(
+        &samples,
+        vec![
+            task(
+                "EXTRACT_FRAGMENTS:SAMTOOLS_SORT",
+                "K562_R1",
+                TaskState::Running,
+            ),
+            task("SAMTOOLS_CUSTOMVIEW", "K562_R2", TaskState::Running),
+        ],
+        true,
+    );
+    let checks = station(&m, "peak_checks");
+    assert_eq!((checks.state, checks.running), (State::Waiting, 0));
+    let lengths = station(&m, "fraglen");
+    assert_eq!((lengths.state, lengths.running), (State::Running, 2));
 }
 
 /// Input DNA as the controls: nf-core finds the peaks with MACS2, which the
