@@ -3267,6 +3267,61 @@ and one for the fix itself. Nothing is tuned to pass.
   MACS2's narrow peaks against each sample's Input DNA, own size and
   Read quality's numbers.
 
+### What the fourth run, GSE252993 with its Inputs on MACS2, gave (2026-12-11)
+
+Run on the lab server in 2 h 56 min, in a fresh folder, so the Bowtie2
+index was built again; nf-core ran MACS2 once for each sample with its
+own Input (its MACS2_CALLPEAK_IGG). Read quality: 13.9 to 23.0 million
+read pairs a library; the samples 89.5% to 93.8% aligned, 12% to 14%
+duplicates, 11.2 to 13.7 million usable fragments, 38% to 49% under 120
+bases and 0.7% to 3.6% of fragments in peaks; the Inputs 97.7% to 97.9%
+aligned with 12% to 13% duplicates; one warning, Vehicle_rep2's 490
+peaks, under a third of the median (3,195). 13,322 merged peaks. The
+Quality check gave no warning. The later steps ran in the test app on
+the server. Each line as written:
+
+- **The run finishes for the four samples, each with its Input:
+  passed.**
+- **The peaks come from MACS2 against each sample's Input DNA, each
+  R1881 sample over 1,000: passed.** R1881_rep1 11,626 and R1881_rep2
+  4,773 in nf-core's `macs2.peaks.cut.bed` files; Vehicle_rep1 1,617 and
+  Vehicle_rep2 490. The merged peaks are
+  `all_samples.macs2.consensus.peak_counts.bed`.
+- **More gained than lost, at least 2,000 changed: passed.** 4,753
+  gained and 20 lost with R1881 (4,773), against 3,473 and 18 without
+  the Inputs.
+- **KLK3, TMPRSS2 and FKBP5 among the gained: passed.** KLK3's upstream
+  enhancer (chr19:50,850,611-50,851,050, log2 fold change 2.22, adjusted
+  p 0.006), TMPRSS2's (chr21:41,521,545-41,521,889, 2.68, 0.037) and
+  three of FKBP5's four regions (the strongest 4.29, 7 × 10⁻⁶).
+- **An AR motif among the first 5 in the bin that gains most: passed.**
+  AR first (adjusted p 2 × 10⁻²⁴), then NR3C2, NR3C1, PGR and ZNF816;
+  the step list says "Most gained: AR, NR3C2 and NR3C1 motifs". Against
+  the genome AR's family comes first again, then FOX factors.
+- **In the Signal, at the 200 most changed regions, the higher group
+  higher, and higher than its Input: passed, 200 of 200 for both.**
+- **The report renders: passed**, its methods saying nf-core/cutandrun,
+  "MACS2 2.2.7.1 found each sample's narrow peaks against its Input DNA"
+  with the four pairs, q below 0.01 and duplicates kept, duplicates
+  removed from the Input DNA only, "the Input DNA was not counted", own
+  size and Read quality's numbers.
+
+Found by the run:
+
+- Motifs against the genome stopped the step: two groups of HOX motifs
+  were both shown and both named "HOX: 8 factors", and R refused the
+  figure ("factor level [9] is duplicated"). Fixed: a name already used
+  takes the group's own first factors ("HOXA13, HOXB13, CDX4 and 5
+  alike"), then a number, with a test in real R; the step was run again
+  and passed. The motif line was read from the table written before the
+  figure, which the fix does not change.
+- Pathways found no Gene Ontology term near the gained peaks (the third
+  run found one).
+- The report names each FASTQ file with an empty SHA-256, "SHA-256"
+  and nothing after it: every reads Guide records its FASTQ files
+  without one (since
+  2026-11-21), and the report prints what it has. Not changed here.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.
