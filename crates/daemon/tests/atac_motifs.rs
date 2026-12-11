@@ -66,6 +66,27 @@ fn run_r(folder: &Path, code: &str, packages: &[&str], test: &str) -> Option<Str
     Some(stdout)
 }
 
+/// Two groups of one family among the rows shown get two names, so the
+/// figure's rows stay apart (HOX twice on GSE252993, 2026-12-11: "factor
+/// level [9] is duplicated").
+#[test]
+fn two_rows_of_one_family_get_two_names() {
+    let dir = common::tempdir().unwrap();
+    let code = r##"
+label <- environment(sandhill_quick)$motif_row_label
+hox <- c("HOXA13", "HOXB13", "HOXC13", "HOXD13", "CDX1", "CDX2", "CDX4", "HOXC12")
+other <- c("HOXA9", "HOXB9", "HOXC9", "HOXD9", "HOXA10", "HOXC10", "HOXD10", "HOXA11")
+first <- label(hox, "HOX", character())
+second <- label(other, "HOX", first)
+stopifnot(identical(first, "HOX: 8 factors"),
+          identical(second, "HOXA9, HOXB9, HOXC9 and 5 alike"))
+third <- label(other, "HOX", c(first, second))
+stopifnot(identical(third, "HOXA9, HOXB9, HOXC9 and 5 alike (2)"))
+stopifnot(identical(label(c("AR", "PGR"), "Steroid hormone receptors", first), "AR, PGR"))
+"##;
+    run_r(dir.path(), code, &["jsonlite"], "two rows of one family");
+}
+
 #[test]
 fn motifs_against_the_genome_finds_the_motif_open_everywhere() {
     let dir = common::tempdir().unwrap();

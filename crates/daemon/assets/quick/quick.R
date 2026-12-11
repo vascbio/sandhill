@@ -4622,6 +4622,26 @@ sandhill_quick <- local({
   # up to 5,000 of each, the same way, for the table only.
   # `group` is each consensus region's: "opened", "unchanged", "closed"
   # or NA. Gives the table, the facts and the step's line.
+  # A row of the figure against the genome: one family's count, else its
+  # first factors; never a name already used, since two groups of one
+  # family can both be shown (HOX twice on GSE252993, 2026-12-11).
+  motif_row_label <- function(factors, families, taken) {
+    listed <- if (length(factors) > 3L) {
+      paste0(paste(factors[1:3], collapse = ", "), " and ", length(factors) - 3L, " alike")
+    } else paste(factors, collapse = ", ")
+    label <- if (length(factors) > 4L && length(families) == 1L && nzchar(families)) {
+      paste0(sub(" factors$", "", sub("/winged helix", "", families)), ": ", length(factors), " factors")
+    } else listed
+    if (label %in% taken) label <- listed
+    base <- label
+    n <- 2L
+    while (label %in% taken) {
+      label <- paste0(base, " (", n, ")")
+      n <- n + 1L
+    }
+    label
+  }
+
   atac_motifs_genome <- function(s, bed, group, fasta, lengths, half, pfms, pwms, workers, render) {
     seed <- if (is.null(s$seed)) 1L else as.integer(s$seed)
     wanted <- if (is.null(s$genome_regions)) 20000L else as.integer(s$genome_regions)
@@ -4719,11 +4739,7 @@ sandhill_quick <- local({
         members <- candidates[alike == shown[k]]
         factors <- unique(out$transcription_factor[members])
         families <- unique(out$family[members])
-        label <- if (length(factors) > 4L && length(families) == 1L && nzchar(families)) {
-          paste0(sub(" factors$", "", sub("/winged helix", "", families)), ": ", length(factors), " factors")
-        } else if (length(factors) > 3L) {
-          paste0(paste(factors[1:3], collapse = ", "), " and ", length(factors) - 3L, " alike")
-        } else paste(factors, collapse = ", ")
+        label <- motif_row_label(factors, families, rows)
         out$figure_row[members] <- label
         out$figure_order[members] <- k
         rows <- c(rows, label)
