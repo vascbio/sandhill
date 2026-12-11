@@ -32,6 +32,11 @@ pub(crate) struct Page<'a> {
     pub guide: &'a ReadsGuide,
     pub fixed: bool,
     pub name: Signal<String>,
+    /// A ChIP-seq, CUT&RUN or CUT&Tag plan's answers, when the reads came
+    /// for one, and its lines on how the reads differ (phase 5's
+    /// `reads-from-plan`).
+    pub planned: Option<&'a sandhill_proto::ChipPlan>,
+    pub compared: &'a [String],
 }
 
 fn groups(draft: &Draft) -> BTreeMap<String, Vec<u32>> {

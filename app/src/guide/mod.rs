@@ -73,6 +73,9 @@ pub struct Guide {
     pub design_protein: Signal<String>,
     pub design_genes: Signal<String>,
     pub design_references: Signal<String>,
+    /// A ChIP-seq, CUT&RUN or CUT&Tag plan's antibody as typed (phase 5 of
+    /// chip-cut-plan.md).
+    pub design_antibody: Signal<String>,
     /// The open step's page, scrolled by the check aid's `guide scroll Y`.
     pub page: ElementRef,
 }
@@ -109,6 +112,7 @@ impl Guide {
             design_protein: signal(String::new()),
             design_genes: signal(String::new()),
             design_references: signal(String::new()),
+            design_antibody: signal(String::new()),
             page: element_ref(),
         }
     }
@@ -409,8 +413,16 @@ fn header(wb: &Workbench) -> View {
             {
                 (crate::quick::guided::view::header_facts(q, analysis), chips)
             } else if let Some(analysis) = &q.analysis {
+                let mut facts = crate::quick::guided::view::header_facts(q, analysis);
+                // A ChIP-seq plan says where it is kept, as drawn: its
+                // peaks are found on a server.
+                if analysis.kind == sandhill_proto::GuidedKind::ChipCut
+                    && analysis.waits_for_reads()
+                {
+                    facts.push_str(&format!(" · on {}", crate::welcome::host_label(&wb.host)));
+                }
                 (
-                    crate::quick::guided::view::header_facts(q, analysis),
+                    facts,
                     analysis
                         .inputs
                         .iter()

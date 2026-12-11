@@ -3674,3 +3674,71 @@ Every recommendation; the screens are approved as drawn (Q1252 A).
   samples"); the notification names the samples and the controls apart,
   the antibody and the pipeline.
 - (Q1252) Phase 5 is built as drawn, its rules exactly as sourced above.
+
+## Phase 5 (2026-12-11)
+
+Built after Juanjose's answers (Q1248 to Q1252), on local main with the
+CUT&RUN and CUT&Tag metro map (6604bbf2).
+
+- **Start an Analysis:** "What will you plan?" has a third Sequencing
+  row, "ChIP-seq, CUT&RUN or CUT&Tag", which goes to Name and place with a
+  connected server first, as Bulk ATAC-seq's does. The analysis opens on
+  Experiment design; the method is its first question.
+- **The answers** (`sandhill-proto`'s `ChipPlan`): the method or Not
+  decided yet, the antibody and what it is against (guessed by Your
+  reads' own rules, which moved into `sandhill-proto` so the page and
+  Your reads guess alike), the control (IgG chosen for CUT&RUN and
+  CUT&Tag, Input DNA offered; ChIP-seq's always Input DNA), cells or
+  tissue kept fresh, frozen or fixed, ChIP's own five cell bands, across
+  the genome, the groups and the batches. A new plan's groups are
+  Untreated and Treated: Your reads takes a library named "Control" for a
+  control.
+- **The rules** (`design-rules.json`, kind `chip-cut`, checked
+  2026-12-11): C1 to C17 with the quotes of the sources section above,
+  each checked against this plan's text by the script that wrote them,
+  and S5 read again; one rule for each row of the suggestions table, with
+  its rule-of-thumb marks. CUT&RUN's and CUT&Tag's Input DNA row is
+  Sandhill's own (Q1229, Q1234) and names no source; the file marks it
+  `own`. Not decided yet gets only the method's reason and the three side
+  by side, each cell from the file's `compare` table, the first that
+  matches for each method; Make the Sheet waits for a method.
+- **The sheet:** every library, the controls after the samples, named
+  from the group with IgG or Input (`Vehicle_IgG`; `Normal_Input_b1` and
+  so on when the batches are set, a control for each group in each
+  batch). `design/samples.csv` is Your reads' own sheet kind (sample,
+  group, replicate, antibody, control, batch); a control's group,
+  replicate and control are empty, and its antibody cell says IgG or
+  Input. A test writes it and reads it back through Your reads' reader
+  for CUT&RUN with IgG and ChIP-seq with Inputs by batch.
+- **The steps:** a histone mark's plan has no Motifs step before its
+  reads come (ten steps), and changing the antibody reshapes them.
+- **When the reads come:** each library takes its row from the samples
+  list through Your reads' reader, the method, the antibody, the target
+  and *E. coli* (for CUT&RUN across the genome) from the answers; Your
+  reads asks to confirm only when a library isn't named as planned. The
+  reads are compared as libraries, the controls counted: "Planned 8
+  libraries; all 8 arrived.", "… 7 arrived. R1881_IgG is missing.",
+  "Planned paired-end, 2×50 or longer; these reads are 2×42. They are used
+  as they are." Your reads says "From Experiment design" beside the
+  target, the spike-in and the sample sheet.
+- **Recent and the notification (Q1251):** Recent counts the samples
+  alone ("Finding peaks: 3 of 6 samples", "Stopped: 3 of 6 done"). The
+  notification's title says "peaks ready, 6 samples and 2 controls", its
+  line "Found AR’s peaks with nf-core/cutandrun on lab-server in 2h 56m."
+  and, when it stops, "… 3 of 6 samples and both controls are done." The
+  run page's top line, Recent and the notification count from one place
+  (`PipelineRunState::samples_and_controls`).
+- **The report:** the plan's paragraph, "The experiment was planned in
+  Sandhill before sequencing, with suggestions checked against published
+  sources on 11 December 2026: CUT&RUN of AR in fresh cells, 500,000
+  cells a tube, Vehicle and R1881, 3 of each, an IgG for each group and
+  E. coli DNA, about 1% of the reads; paired-end, 3 to 8 million reads a
+  library."
+
+**Different from the drawings, on purpose:** the tubes keep the other
+kinds' naming (`Vehicle_1`, not the drawings' `Veh_1`); the sources'
+short names follow the rules file's style ("ENCODE’s factor standards",
+"Landt et al. 2012"); the ChIP-seq reads row's second sentence quotes
+Landt ("ENCODE sequences each control at least as deep as its sample")
+where the drawing paraphrased it; the written sheet's footer keeps Open
+the Sheet beside Continue.

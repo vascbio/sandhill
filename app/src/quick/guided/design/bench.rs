@@ -153,7 +153,7 @@ fn samples_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
 }
 
 /// A typed answer: kept on Return and when the field is left.
-fn typed(
+pub(super) fn typed(
     wb: &Workbench,
     value: Signal<String>,
     placeholder: &str,
@@ -330,7 +330,7 @@ fn genes_section(wb: &Workbench, a: &DesignAnswers) -> View {
 }
 
 /// "written", beside a heading.
-fn written(name: &str) -> View {
+pub(super) fn written(name: &str) -> View {
     let p = gp();
     row().gap(px(look::GAP_6)).child(heading(name)).child(
         view()
@@ -341,7 +341,7 @@ fn written(name: &str) -> View {
     )
 }
 
-fn files(list: &[(&str, &str)], pdf: bool) -> View {
+pub(super) fn files(list: &[(&str, &str)], pdf: bool) -> View {
     let p = gp();
     let mut out = column().gap(px(look::GAP_2)).test_id("design-files");
     for (file, what) in list.iter().filter(|(f, _)| pdf || !f.ends_with(".pdf")) {

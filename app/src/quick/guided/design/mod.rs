@@ -8,6 +8,7 @@
 //! draws what the daemon returns.
 
 pub mod bench;
+pub mod chip;
 pub mod view;
 
 use sandhill_proto::{
@@ -78,11 +79,14 @@ pub struct DesignGuide {
     pub continue_parent: Option<String>,
     /// RT-qPCR's plate layout: the plate shown.
     pub plate: usize,
+    /// ChIP-seq's written request, as the facility reads it (`design-sheet`).
+    pub request: Option<String>,
 }
 
 /// The devices Count on: offers for a plan's reads: This Mac first, then
-/// the connected servers; for ATAC-seq the servers only, since its peaks
-/// are found only on a server ("Find the peaks on:").
+/// the connected servers; for ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag the
+/// servers only, since their peaks are found only on a server ("Find the
+/// peaks on:").
 pub fn reads_hosts(analysis: &GuidedAnalysis, own: &str) -> Vec<String> {
     let devices = crate::devices::devices();
     devices
@@ -105,7 +109,7 @@ pub fn reads_host(d: &DesignGuide, analysis: &GuidedAnalysis, own: &str) -> Opti
 }
 
 fn is_atac(analysis: &GuidedAnalysis) -> bool {
-    analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq
+    analysis.kind.peaks()
 }
 
 pub fn design(analysis: &GuidedAnalysis) -> Option<&GuidedDesign> {
@@ -198,6 +202,16 @@ impl Workbench {
         self.guide.design_references.set(joined(
             typed.and_then(|a| a.qpcr.as_ref()).map(|q| &q.references),
         ));
+        self.guide.design_antibody.set(
+            typed
+                .and_then(|a| a.chip.as_ref())
+                .map(|c| c.antibody.clone())
+                .unwrap_or_default(),
+        );
+        // A ChIP plan's sheet, once written: the request shown under it.
+        if fresh.made.is_some() && typed.is_some_and(DesignAnswers::chip_cut) {
+            self.design_read_request();
+        }
         self.guide.design.set(fresh);
         let (Some(answers), Some(daemon)) = (answers, self.daemon()) else {
             return;
@@ -320,7 +334,7 @@ impl Workbench {
             return;
         };
         let ready = self.guide.design.with_untracked(|d| {
-            !d.making && !d.saving && d.answers.as_ref().is_some_and(DesignAnswers::complete)
+            !d.making && !d.saving && d.answers.as_ref().is_some_and(DesignAnswers::sheet_ready)
         });
         if !ready {
             return;
@@ -347,6 +361,32 @@ impl Workbench {
                 }
             });
             wb.design_reread(&daemon, &project).await;
+            let chip = wb.guide.design.with_untracked(|d| {
+                d.made.is_some() && d.answers.as_ref().is_some_and(DesignAnswers::chip_cut)
+            });
+            if chip {
+                wb.design_read_request();
+            }
+        });
+    }
+
+    /// A ChIP plan's request as written, shown under the sheet's files.
+    pub fn design_read_request(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let wb = self.clone();
+        self.task(async move {
+            let read = daemon
+                .call::<sandhill_proto::FileText>(Call::ReadFile {
+                    path: format!("{project}/{DESIGN_SHEET_TEXT}"),
+                })
+                .await;
+            wb.guide.design.update(|d| {
+                if d.project.as_deref() == Some(project.as_str()) {
+                    d.request = read.ok().map(|file| file.text);
+                }
+            });
         });
     }
 
@@ -899,8 +939,14 @@ async fn read_base64(daemon: &crate::daemon::Daemon, path: &str) -> anyhow::Resu
 /// Your reads, the folder as if chosen), `design-use-reads`,
 /// `design-use-counts PATH`, `design-state`; for ATAC-seq `design-cells
 /// 50000-or-more|5000-to-50000|under-5000|not-counted` and `design-mito
-/// on|off`, and `design-find open-regions|footprints|nucleosomes`; for a
-/// plan's Your reads `design-reads-host HOST` (Count on:'s device).
+/// on|off`, and `design-find open-regions|footprints|nucleosomes`; for
+/// ChIP-seq, CUT&RUN and CUT&Tag `design-method
+/// chip-seq|cut-run|cut-tag|not-decided`, `design-antibody NAME`,
+/// `design-target factor|sharp-mark|broad-mark`, `design-control
+/// igg|input-dna`, `design-chip-cells
+/// 1-million-or-more|100000-to-1-million|5000-to-100000|under-5000|not-counted`
+/// and `design-across no|yes` (`design-kept` takes `fixed`); for a plan's
+/// Your reads `design-reads-host HOST` (Count on:'s device).
 pub fn check(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
     fn wire<T: serde::de::DeserializeOwned>(arg: &str) -> Result<T, String> {
         serde_json::from_value(serde_json::Value::String(arg.to_string()))
@@ -1020,6 +1066,31 @@ pub fn check(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, Str
             let v = on()?;
             wb.design_change(|a| a.mito_rich = v);
         }
+        // ChIP-seq, CUT&RUN and CUT&Tag (phase 5 of chip-cut-plan.md).
+        "design-method" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.chip.get_or_insert_with(Default::default).method = Some(v));
+        }
+        "design-antibody" => {
+            wb.guide.design_antibody.set(arg.to_string());
+            wb.design_antibody_done();
+        }
+        "design-target" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.chip.get_or_insert_with(Default::default).target = Some(v));
+        }
+        "design-control" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.chip.get_or_insert_with(Default::default).control = Some(v));
+        }
+        "design-chip-cells" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.chip.get_or_insert_with(Default::default).cells = Some(v));
+        }
+        "design-across" => {
+            let v = wire(arg)?;
+            wb.design_change(|a| a.chip.get_or_insert_with(Default::default).across = Some(v));
+        }
         "design-reads-host" => wb.design_choose_reads_host(arg.to_string()),
         "design-fill-in" => wb.design_fill_in(),
         "design-reads-folder" => wb.design_find_reads(arg.to_string()),
@@ -1046,5 +1117,7 @@ pub fn check(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, Str
 
 #[cfg(test)]
 mod bench_tests;
+#[cfg(test)]
+mod chip_tests;
 #[cfg(test)]
 mod tests;

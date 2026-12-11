@@ -735,19 +735,36 @@ pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
             images::words::header(imaging)
         );
     }
-    // A plan: "Bulk RNA-seq · human · 12 samples planned".
+    // A plan: "Bulk RNA-seq · human · 12 samples planned"; ChIP-seq's
+    // says its method once picked and its controls apart: "CUT&RUN · human
+    // · 6 samples and 2 controls planned" (phase 5's drawings).
     if analysis.waits_for_reads()
         && let Some(answers) = super::design::design(analysis).and_then(|d| d.answers.as_ref())
     {
-        let mut facts = analysis.kind.label().to_string();
+        let chip = answers.chip.as_ref().filter(|_| answers.chip_cut());
+        let mut facts = chip
+            .and_then(sandhill_proto::ChipPlan::decided)
+            .map_or(analysis.kind.label(), |method| method.label())
+            .to_string();
         if let Some(organism) = answers.organism {
             facts.push_str(&format!(" · {}", organism.label().to_lowercase()));
         }
         let n = answers.total_samples();
         facts.push_str(&format!(
-            " · {n} {} planned",
+            " · {n} {}",
             if n == 1 { "sample" } else { "samples" }
         ));
+        let controls = sandhill_proto::design_chip_libraries(answers)
+            .iter()
+            .filter(|l| l.is_control())
+            .count();
+        if chip.is_some() && controls > 0 {
+            facts.push_str(&format!(
+                " and {controls} {}",
+                if controls == 1 { "control" } else { "controls" }
+            ));
+        }
+        facts.push_str(" planned");
         return facts;
     }
     // "Bulk RNA-seq · human, GENCODE 50 · 12 samples".
@@ -4052,6 +4069,11 @@ fn atac_inputs(s: &Shown, footer: bool) -> View {
             || guide.pipeline.started()
             || guide.pipeline.sending,
         name: s.wb.guide.reads_text,
+        planned: super::design::design(&s.analysis)
+            .filter(|design| design.start == sandhill_proto::DesignStart::Planned)
+            .and_then(|design| design.answers.as_ref())
+            .and_then(|answers| answers.chip.as_ref()),
+        compared: super::design::design(&s.analysis).map_or(&[], |design| &design.compared),
     };
     let actions = reads_actions(&s.wb);
     let chip = draft.chip.is_some();

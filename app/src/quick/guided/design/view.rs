@@ -114,6 +114,9 @@ pub fn body(s: &Shown, step: &GuidedStep) -> View {
     if answers.bench() {
         return super::bench::body(s, step, &d, &answers);
     }
+    if answers.chip_cut() {
+        return super::chip::body(s, step, &d, &answers);
+    }
     let atac = answers.atac();
     body = body.child(prose(if atac { EXPLANATION_ATAC } else { EXPLANATION }));
     if let Some(error) = &d.error {
@@ -528,6 +531,10 @@ pub(super) fn groups_table(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> Vie
         }
         table = table.child(r);
     }
+    // ChIP-seq, CUT&RUN and CUT&Tag: the controls after the groups.
+    if a.chip_cut() {
+        table = table.children(super::chip::controls_row(a, GROUP_NAME, GROUP_COUNT));
+    }
     let add = {
         let wb = wb.clone();
         small_button("+ Group", Kind::Plain, a.groups.len() < 12, move || {
@@ -594,7 +601,7 @@ fn groups_section(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View {
 }
 
 /// "Batches: − 2 +" beside In batches (question 860); not set at first.
-fn batches(wb: &Workbench, a: &DesignAnswers) -> View {
+pub(super) fn batches(wb: &Workbench, a: &DesignAnswers) -> View {
     let p = gp();
     let (fewer, more) = (wb.clone(), wb.clone());
     let count = a.batch_count();
@@ -681,7 +688,7 @@ fn sources_line(wb: &Workbench, s: &DesignSuggestion) -> View {
 }
 
 /// One suggestion: the setting, then the suggestion, why and the sources.
-fn suggestion_row(s: &Shown, item: &DesignSuggestion, extra: Option<View>) -> View {
+pub(super) fn suggestion_row(s: &Shown, item: &DesignSuggestion, extra: Option<View>) -> View {
     let p = gp();
     let mut right = view()
         .gap(px(look::GAP_2))
@@ -720,7 +727,12 @@ pub(super) fn suggestions(s: &Shown, d: &DesignGuide, a: &DesignAnswers) -> View
             p.muted,
         ));
     };
-    for note in advice.suggestions.iter().filter(|s| s.group == "note") {
+    // ChIP's notes are beside the checks, as drawn.
+    for note in advice
+        .suggestions
+        .iter()
+        .filter(|s| s.group == "note" && !a.chip_cut())
+    {
         section = section.child(
             view()
                 .flex_row()
@@ -1019,12 +1031,18 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> View {
         return super::bench::footer(s, step, &d, answers);
     }
     let complete = answers.complete();
+    let chip = answers.chip_cut();
     let made = d.made.clone().filter(|_| step.status == GuidedStatus::Done);
     if d.making {
         return footer_bar(None, "Making the sheet…".into(), Vec::new());
     }
     if let Some(sheet) = made {
-        let shown = format!("Sheet made: {}", sheet_file(&sheet));
+        // ChIP-seq's says what comes next, as drawn (`design-sheet`).
+        let shown = if chip {
+            "The sheet is written. Send it with the samples; Your reads asks for the reads when they come.".to_string()
+        } else {
+            format!("Sheet made: {}", sheet_file(&sheet))
+        };
         let (open, finder, next) = (wb.clone(), wb.clone(), wb.clone());
         let mut buttons = vec![
             small_button("Open the Sheet", Kind::Plain, true, move || {
@@ -1056,12 +1074,15 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> View {
     let again = d.made.is_some();
     let message = if !complete {
         "Answer every question to make the sheet for your sequencing facility."
+    } else if !answers.sheet_ready() {
+        // Not decided yet (Q1249): the sheet waits for a method.
+        "Choose a method to make the sheet."
     } else if again {
         "The answers changed since the sheet was made: make it again."
     } else {
         "Make the sheet to send to your sequencing facility."
     };
-    let ready = complete && !d.saving;
+    let ready = answers.sheet_ready() && !d.saving;
     footer_bar(
         None,
         message.into(),
@@ -1210,7 +1231,10 @@ pub fn reads_body(s: &Shown) -> View {
     let d = s.wb.guide.design.get();
     let design = super::design(&s.analysis);
     let answers = design.and_then(|d| d.answers.as_ref());
-    let atac = s.analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq;
+    // ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag: the peaks are found on a
+    // server.
+    let atac = s.analysis.kind.peaks();
+    let chip = s.analysis.kind == sandhill_proto::GuidedKind::ChipCut;
     let mut page = column()
         .test_id("design-reads-page")
         .child(title("Your reads"));
@@ -1244,7 +1268,9 @@ pub fn reads_body(s: &Shown) -> View {
                     ),
             );
     }
-    page = page.child(prose(if atac {
+    page = page.child(prose(if chip {
+        "When the facility’s FASTQ files come, choose the server that holds them and their folder. Sandhill links to them without copying, takes each library’s group, replicate, antibody and control from your plan, and says plainly where the reads differ from it. The reads win: the peaks are found in them as they are."
+    } else if atac {
         "When the facility’s FASTQ files come, choose the server that holds them and their folder. Sandhill links to them without copying, takes each sample’s group and replicate from your plan, and says plainly where the reads differ from it. The reads win: the peaks are found in them as they are."
     } else {
         "When the facility’s FASTQ files come, choose where they are and their folder. Sandhill links to them without copying, uses your plan’s samples list as the sample sheet and its organism, and says plainly where the reads differ from the plan. The reads win: they are counted as they are."
@@ -1305,6 +1331,9 @@ pub fn reads_body(s: &Shown) -> View {
         None => {}
     }
     let sheet = match (design.is_some_and(|d| d.sheet.is_some()), atac) {
+        (true, true) if chip => {
+            "Sample sheet: design/samples.csv, from your plan, fills Your reads’ Group, Replicate, Antibody and Control columns."
+        }
         (true, true) => {
             "Groups and replicates: design/samples.csv, from your plan, fill Your reads’ Group and Replicate columns."
         }
@@ -1417,7 +1446,7 @@ pub fn reads_footer(s: &Shown) -> View {
             Vec::new(),
         );
     }
-    let atac = s.analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq;
+    let atac = s.analysis.kind.peaks();
     let host = super::reads_host(&d, &s.analysis, &s.wb.host);
     let there = host
         .as_deref()

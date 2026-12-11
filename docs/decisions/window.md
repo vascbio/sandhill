@@ -512,8 +512,12 @@ differs, this wins.
   840; `docs/design/done/experiment-design-plan.md`), asks what will be
   sequenced (Bulk RNA-seq or Bulk ATAC-seq: question 882; until then
   Bulk RNA-seq only, with a line saying Bulk ATAC-seq came later:
-  question 859, question 861), then its name and place
-  with "Keep it on:" (a connected server first for Bulk ATAC-seq), and
+  question 859, question 861; and ChIP-seq, CUT&RUN or CUT&Tag as one
+  row, the method Experiment design's first question with Not decided
+  yet: Juanjose, 2026-12-11, Q1248, `docs/design/chip-cut-plan.md`,
+  phase 5), then its name and place
+  with "Keep it on:" (a connected server first for Bulk ATAC-seq and
+  ChIP-seq, CUT&RUN or CUT&Tag), and
   makes an analysis with no data yet, which opens on Experiment design.
   Bulk RNA-seq also starts from FASTQ on the device that holds the reads
   (Juanjose, 2026-11-27, [Bulk RNA-seq from FASTQ files](../design/fastq-bulk-plan.md)).

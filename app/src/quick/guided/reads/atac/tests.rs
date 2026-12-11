@@ -115,6 +115,8 @@ fn reads_page(id: &str, pending: bool, from_sheet: bool, no_guess: bool, fixed: 
         guide: &guide,
         fixed,
         name: signal(String::new()),
+        planned: None,
+        compared: &[],
     };
     let actions = crate::quick::guided::reads::tests::reads_actions();
     let nothing: Act = Rc::new(|| {});
@@ -617,6 +619,8 @@ fn chip_page_kinds(
         guide: &guide,
         fixed: false,
         name: signal(String::new()),
+        planned: None,
+        compared: &[],
     };
     let actions = crate::quick::guided::reads::tests::reads_actions();
     let nothing: Act = Rc::new(|| {});
@@ -1005,6 +1009,8 @@ fn AtacEnds() -> impl IntoElement {
         guide: &guide,
         fixed: false,
         name: signal(String::new()),
+        planned: None,
+        compared: &[],
     };
     let actions = crate::quick::guided::reads::tests::reads_actions();
     let nothing: Act = Rc::new(|| {});

@@ -186,6 +186,7 @@ fn a_blot_plan_asks_the_bench_questions_and_makes_the_loading_order() {
                 work_it_out_sources: Vec::new(),
                 rules_version: 1,
                 rules_checked: "2026-12-09".into(),
+                compare: None,
                 layout: Some(BenchLayout {
                     checks: vec![GuidedCheck {
                         outcome: GuidedOutcome::Pass,
@@ -258,6 +259,7 @@ fn a_made_plate_layout_shows_its_plate_and_waits_for_the_export() {
                 work_it_out_sources: Vec::new(),
                 rules_version: 1,
                 rules_checked: "2026-12-09".into(),
+                compare: None,
                 layout: Some(BenchLayout {
                     plates: vec![
                         PlannedPlate {

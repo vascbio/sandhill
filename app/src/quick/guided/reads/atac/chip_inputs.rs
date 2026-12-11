@@ -437,6 +437,21 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
         ok_line(format!(
             "{sheet} names each file’s sample, group, antibody and control: used as written."
         ))
+    } else if page.planned.is_some() && from_plan_sheet(page) {
+        // Phase 5's `reads-from-plan`: the plan's own list, nothing guessed.
+        let control = included_controls(draft)
+            .first()
+            .and_then(|name| draft.groups.iter().find(|f| f.sample == *name))
+            .and_then(|f| f.control_kind.get_untracked())
+            .map_or("control", |kind| kind.label());
+        let antibody = if chip.choice.antibody.trim().is_empty() {
+            "the antibody".to_owned()
+        } else {
+            chip.choice.antibody.trim().to_owned()
+        };
+        ok_line(format!(
+            "Groups, replicates, {antibody} and each sample’s {control} from Experiment design’s list: the names match, so nothing is guessed."
+        ))
     } else {
         ok_line("Groups, the antibody and each sample’s control confirmed.")
     };
@@ -454,6 +469,10 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
         .child(assigned);
     for text in short_lines(draft) {
         checks = checks.child(mark_line(GuidedOutcome::Warning, text, true));
+    }
+    // Where the reads and the plan differ: the reads win (phase 5).
+    for said in page.compared {
+        checks = checks.child(muted(said.clone()).test_id("chip-from-plan"));
     }
     let split: Vec<&(String, String)> = chip
         .ends_differ
@@ -611,7 +630,12 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
                 "no Motifs step. SEACR finds sharp and wide peaks alike; this sets what Read quality expects."
             }
         };
-        if chip.target_guessed {
+        let planned = page
+            .planned
+            .is_some_and(|plan| plan.target() == chip.choice.target);
+        if planned {
+            format!("From Experiment design: {what}")
+        } else if chip.target_guessed {
             format!("Guessed from “{antibody}”: {what}")
         } else {
             let mut what = what.to_owned();
@@ -653,7 +677,18 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
                         .test_id(&format!("chip-spike-{}", spike.label()))
                     })),
             )
-            .child(line(SPIKE_LINE, palette.muted));
+            .child(line(
+                if chip.choice.spike_in == ChipSpikeIn::EColi
+                    && page
+                        .planned
+                        .is_some_and(|plan| plan.across == Some(sandhill_proto::ChipAcross::Yes))
+                {
+                    "From Experiment design: added to every tube."
+                } else {
+                    SPIKE_LINE
+                },
+                palette.muted,
+            ));
     }
     body = body.child(table(page, a, c, editable));
     if page.fixed {
@@ -727,6 +762,16 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
     }
     let sheet_card = card("Sample sheet");
     cards = cards.child(match &sheet {
+        Some(_) if page.planned.is_some() && from_plan_sheet(page) => sheet_card
+            .child(t(sandhill_proto::DESIGN_SAMPLES.to_owned()))
+            .child(line(
+                "From Experiment design: each file’s group, replicate, antibody and control are used as planned.",
+                palette.muted,
+            ))
+            .child(
+                small_button("Choose Another…", Kind::Plain, editable, act(&a.sheet))
+                    .test_id("reads-choose-sheet"),
+            ),
         Some(sheet) => sheet_card
             .child(t((*sheet).to_owned()))
             .child(line(
@@ -760,6 +805,15 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, c: &ChipActions) -> View {
         body = body.child(mark_line(GuidedOutcome::Fail, error.clone(), true));
     }
     body
+}
+
+/// The reads' sheet is the plan's own samples list.
+fn from_plan_sheet(page: &Page) -> bool {
+    page.draft
+        .selection
+        .sample_sheet
+        .as_deref()
+        .is_some_and(|path| path.ends_with(sandhill_proto::DESIGN_SAMPLES))
 }
 
 pub(crate) fn footer(page: &Page, next: &Act) -> View {

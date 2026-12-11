@@ -700,11 +700,12 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         "analysis-plan-kind" => plan::choose(match arg {
             "bulk" => GuidedKind::BulkRnaseq,
             "atac" => GuidedKind::BulkAtacseq,
+            "chip" => GuidedKind::ChipCut,
             "western" => GuidedKind::WesternBlot,
             "rtqpcr" => GuidedKind::Rtqpcr,
             _ => {
                 return Err(format!(
-                    "analysis-plan-kind bulk|atac|western|rtqpcr, not {arg:?}"
+                    "analysis-plan-kind bulk|atac|chip|western|rtqpcr, not {arg:?}"
                 ));
             }
         }),

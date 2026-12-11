@@ -2,8 +2,9 @@
 //! Q840; `docs/design/done/experiment-design-plan.md`, section 1; drawn in
 //! `docs/design/ui/experiment-design/experiment-design-page.html`,
 //! section 1A): "An experiment I'm planning" on the first page, then
-//! "What will you plan?" with two pills, Sequencing (Bulk RNA-seq or Bulk
-//! ATAC-seq) and Blots and qPCR (Western blot or RT-qPCR, phase 5 of
+//! "What will you plan?" with two pills, Sequencing (Bulk RNA-seq, Bulk
+//! ATAC-seq, or ChIP-seq, CUT&RUN or CUT&Tag: phase 5 of
+//! `docs/design/chip-cut-plan.md`, Q1248) and Blots and qPCR (Western blot or RT-qPCR, phase 5 of
 //! `docs/design/western-qpcr-plan.md`, drawing `plan-start`), then Name
 //! and place with "Keep it on:", a connected server first for ATAC-seq
 //! and This Mac only for the bench. Create makes an analysis with no data
@@ -22,6 +23,9 @@ pub const PLAN_TITLE: &str = "An experiment I’m planning";
 pub const PLAN_LINE: &str = "Before sequencing: Sandhill suggests how to prepare the samples and what to ask the sequencing facility for.";
 const BULK_PLAN_LINE: &str = "Genes across samples: mRNA, all RNA or small RNA.";
 const ATAC_PLAN_LINE: &str = "Open chromatin across samples. Its peaks are found on a server, so the analysis continues there.";
+/// The method is Experiment design's first question, with Not decided yet
+/// (Q1248), so one row for the three.
+const CHIP_PLAN_LINE: &str = "Where a protein or a histone mark sits on the DNA: Sandhill helps choose the method, the control and the reads. Its peaks are found on a server, so the analysis continues there.";
 const WESTERN_PLAN_LINE: &str = "Before the gel: Sandhill suggests the loading control, a dilution series and how many experiments, and writes the loading order that Lanes reads back.";
 const QPCR_PLAN_LINE: &str = "Before the plates: Sandhill suggests the reference genes, the blanks and how to spread the genes over plates, and writes the plate layout that Your plates reads back.";
 /// The pills over the kinds a plan can be for.
@@ -66,9 +70,7 @@ fn first_server() -> Option<String> {
 /// its peaks are found only on a server; with none, on This Mac.
 pub fn choose(kind: GuidedKind) {
     let s = setup();
-    let server = (kind == GuidedKind::BulkAtacseq)
-        .then(first_server)
-        .flatten();
+    let server = kind.peaks().then(first_server).flatten();
     batch(|| {
         s.kind.set(kind);
         s.language.set(sandhill_proto::GuidedLanguage::R);
@@ -154,6 +156,12 @@ pub fn plan_page(page: View) -> View {
                     ATAC_PLAN_LINE,
                     || choose(GuidedKind::BulkAtacseq),
                 ))
+                .child(choice(
+                    "analysis-plan-chip",
+                    GuidedKind::ChipCut.label(),
+                    CHIP_PLAN_LINE,
+                    || choose(GuidedKind::ChipCut),
+                ))
             }
         }))
         .child(widgets::small(LATER_LINE, p.muted))
@@ -212,8 +220,8 @@ pub fn place_page(w: &Welcome, page: View) -> View {
         .child(muted(match s.kind.get() {
             GuidedKind::WesternBlot => BLOTS_LATER,
             GuidedKind::Rtqpcr => QPCR_LATER,
-            GuidedKind::BulkAtacseq if host == LOCAL => ATAC_ON_MAC,
-            GuidedKind::BulkAtacseq => ATAC_ON_SERVER,
+            GuidedKind::BulkAtacseq | GuidedKind::ChipCut if host == LOCAL => ATAC_ON_MAC,
+            GuidedKind::BulkAtacseq | GuidedKind::ChipCut => ATAC_ON_SERVER,
             _ => READS_LATER,
         }))
         .child(row().child(back(Stage::Plan)).child(button(
