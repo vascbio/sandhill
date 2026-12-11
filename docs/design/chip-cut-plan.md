@@ -3742,3 +3742,42 @@ short names follow the rules file's style ("ENCODE’s factor standards",
 Landt ("ENCODE sequences each control at least as deep as its sample")
 where the drawing paraphrased it; the written sheet's footer keeps Open
 the Sheet beside Continue.
+
+### The built screens beside the drawings (2026-12-11)
+
+Taken with the check aid's `shot-views` from the debug app and a test
+daemon in one scratch folder on this Mac, Light, on made-up human plans
+(the three drawn ones) and the human test reads named as planned: the
+Live page [`phase5-built-page.html`](ui/chip-cut/phase5-built-page.html),
+each built screen (`p5-built-*.png`) above its drawing. The pictures
+found three things, fixed with a test each: the step list now says a
+plan's line as it is answered, as drawn; Your samples' line before the
+peaks counted the IgGs as samples ("8 samples" for 6 and 2 IgG), now
+the samples alone, as Recent counts them (Q1251); and the Before
+sequencing row is labelled Preparing. Recent and the notification need a
+real run to show, so their words are checked by tests only.
+
+### Three things asked about after the metro map's real run (2026-12-11)
+
+- **"8 samples and 0 controls" on the run page's header** isn't Q1251's
+  counting: the picture's page was the check aid's made-up analysis
+  (`guided-pipeline-file PATH cut`), an RNA-seq record of 8 samples given
+  a CUT&Tag choice and no rows. A real analysis's header counts Your
+  reads' rows ("6 samples and 2 controls" above). The same slip was found
+  in Your samples' line, fixed as said above.
+- **The thin spike-in's warning (Q1207) on the tutorial's K562 H3K27me3
+  with *E. coli* named:** nf-core's scale factors 44.6 and 21.1 (10,000
+  divided by the *E. coli* reads) mean about 224 and 474 reads, against
+  about 77,000 for each IgG. Read quality's checks, run on those numbers,
+  warn about both samples ("… has 224 reads from the spike-in, under
+  nf-core’s 1,000: too few to scale by."), a warning that stops to be
+  read. They don't say how far the tracks were scaled: the "about N
+  times the others’" clause compares a thin sample only with samples that
+  aren't thin, and never with the IgG, so it says nothing of the 160 to
+  340 times above the IgG; and Read quality comes after SEACR has found
+  the peaks on the scaled signal. Not changed (asked not to).
+- **"The tools’ images" still waiting after a finished run** isn't this
+  Guide's: it is the setup line every nf-core run shares (2026-11-28 and
+  29), done only when the bytes fetched reach the estimate, which a run
+  using fewer tools never does; the metro map's phase 1 saw it on
+  RNA-seq. Not changed.
