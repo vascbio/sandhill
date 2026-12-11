@@ -108,3 +108,38 @@ The daemon's table for it is `CHIPSEQ` in
 (`files::chip_params`: deepTools draws only each sample's fingerprint). Its
 tests check it against the pin's steps and a real run's
 (`tests/fixtures/pipeline/nf-core-chipseq-2.2.0dev-*.txt`).
+
+## nf-core/cutandrun: a map of Sandhill's own (phase 5, 2026-12-11)
+
+nf-core/cutandrun ships only a flow picture drawn by hand
+(`docs/images/cutandrun-flow-diagram-v3.0.png`), so Sandhill writes its map
+as for nf-core/chipseq, in that picture's order:
+`nf-core-cutandrun/metro_map.mmd`, laid out by nf-metro into
+`nf-core-cutandrun/metro_map.svg`, in the same way (the commands above, in a
+fresh folder on the server). One map serves CUT&RUN and CUT&Tag: the
+pipeline runs both alike. A station's name must fit on one line (nf-metro
+wraps a long one, which the converter can't carry: "Correlation and PCA"
+became "Correlation"). Then on this Mac, each download in a new folder:
+
+```sh
+C=4dbdddb27145752199a0932b6b17d8bb9daeef28
+curl -L -o src.tar.gz https://codeload.github.com/nf-core/cutandrun/tar.gz/$C
+mkdir src && tar -xzf src.tar.gz -C src
+/usr/bin/python3 -I tools/metro-map/pin_steps.py src/cutandrun-$C $C nf-core/cutandrun \
+    > tests/fixtures/pipeline/nf-core-cutandrun-3.3.0dev-steps.txt
+/usr/bin/python3 -I tools/metro-map/convert.py \
+    tools/metro-map/nf-core-cutandrun/metro_map.svg \
+    tools/metro-map/nf-core-cutandrun/metro_map.mmd \
+    tests/fixtures/pipeline/nf-core-cutandrun-3.3.0dev-steps.txt \
+    nf-core/cutandrun 3.3.0dev $C \
+    tools/metro-map/nf-core-cutandrun/metro_map.svg \
+    tools/metro-map/nf-core-cutandrun/metro_map.mmd \
+    > crates/daemon/assets/quick/metro/nf-core-cutandrun.json
+```
+
+The daemon's table for it is `CUTANDRUN` in
+`crates/daemon/src/quick/reads/pipeline/map.rs`, with Sandhill's settings
+(`files::cut_params`: no heat maps; SEACR, or MACS2 against input DNA; the
+spike-in only when named). Its tests check every one of the pin's steps
+lands at the station written out for it, and a real run's steps
+(`tests/fixtures/pipeline/nf-core-cutandrun-3.3.0dev-*.txt`).

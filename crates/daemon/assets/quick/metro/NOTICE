@@ -54,6 +54,18 @@ names; nf-core/chipseq is under the MIT licence, whose notice is in
 notices/nf-core-chipseq-MIT.txt and in both programs' notices. Nothing of
 nf-core's name, logo or picture is drawn.
 
+nf-core-cutandrun.json (2026-12-11, phase 5) is Sandhill's own map of
+nf-core/cutandrun 3.3.0dev (commit 4dbdddb27145752199a0932b6b17d8bb9daeef28,
+https://github.com/nf-core/cutandrun), which ships only a flow picture drawn
+by hand: tools/metro-map/nf-core-cutandrun/metro_map.mmd was written for
+Sandhill from the release's steps, in the order of that picture, laid out
+by nf-metro 2.1.0 (its published container, run once on the lab server)
+into metro_map.svg beside it, and converted by tools/metro-map/convert.py.
+Each station's steps are the release's process names; nf-core/cutandrun is
+under the MIT licence, whose notice is in notices/nf-core-cutandrun-MIT.txt
+and in both programs' notices. Nothing of nf-core's name, logo or picture
+is drawn.
+
 ----------------------------------------------------------------------
 
 MIT License

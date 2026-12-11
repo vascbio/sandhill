@@ -89,7 +89,11 @@ are in `look.md`.
   (`notices/nf-core-atacseq-MIT.txt`). The ChIP-seq map (phase 4,
   2026-12-09) is made the same way from nf-core/chipseq's step names, in
   the order of the grey picture the release ships; both programs' notices
-  carry nf-core/chipseq's MIT licence (`notices/nf-core-chipseq-MIT.txt`).
+  carry nf-core/chipseq's MIT licence (`notices/nf-core-chipseq-MIT.txt`). The CUT&RUN and CUT&Tag map (phase 5,
+  2026-12-11) is made the same way from nf-core/cutandrun's step names,
+  in the order of the flow picture the release ships; both programs'
+  notices carry nf-core/cutandrun's MIT licence
+  (`notices/nf-core-cutandrun-MIT.txt`).
 - Bulk ATAC-seq (Juanjose, 2026-11-29) uses nf-core/atacseq (MIT), fetched
   by Nextflow with the tools' images after review. Sandhill ships two human
   reference files from ENCODE (GRCh38 problem regions and gene starts) and
