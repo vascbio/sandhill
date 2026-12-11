@@ -3085,6 +3085,22 @@ narrow peaks unless `macs2_narrow_peak` is false (broad cutoff 0.1),
 `macs_gsize` the genome's size; the caller is chosen for the whole
 study, not per sample. **Q1230 answered: A**, run and recorded above.
 
+Asked (2026-12-10), drawn in `ui/chip-cut/input-controls-page.html`; a
+library named input (or WCE) becomes Input DNA in CUT&RUN and CUT&Tag
+too, and Read quality, the Signal, Find changed regions and the methods
+say Input DNA where they say IgG now:
+- **Q1233:** Your reads with Inputs says in one line that MACS2 finds
+  each sample's peaks against its Input DNA, unticking them as now for
+  the no-control way (recommended), or adds a choice between the Input
+  with MACS2 and without it.
+- **Q1234:** IgG and Input DNA in one study: Your reads stops with a
+  line asking to make the controls one kind (recommended), or any Input
+  makes the whole study MACS2, the IgG too.
+- **Q1235:** MACS2's peaks as the ChIP-seq Guide's, narrow for a
+  transcription factor and broad for a histone mark (broad cutoff 0.1;
+  recommended), or narrow for every antibody, nf-core/cutandrun's
+  default.
+
 **Q1228 answered (2026-12-10): A.** When no region passes the cutoffs,
 Find changed regions finishes normally and says 0 changed, drawn first.
 The drawing (`ui/chip-cut/nothing-changed-page.html`) asks two things,

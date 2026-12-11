@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<meta name="generator" content="ghostex visual build">
+<title>CUT&amp;RUN 的对照是 Input 时：Your reads 和 Find the peaks 怎么显示</title>
+<style>
+  /* Built by `ghostex visual build`: an option's numbers sit at the bottom of its card. */
+  .gx-options > section { display: flex; flex-direction: column; gap: 10px; }
+  .gx-options > section > .gx-stats { margin-top: auto; }
+  .gx-options > section > ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<gx-questions submit="发送回答">
+  <header>
+    <span class="gx-eyebrow">Sandhill · CUT&amp;RUN 向导 · Q1229 的画面</span>
+    <h1>CUT&amp;RUN 的对照是 Input 时：Your reads 和 Find the peaks 怎么显示</h1>
+    <p class="gx-lede">你在 Q1229 选了：对照是 Input 时用 MACS2，对照是 IgG 时照旧用 SEACR，先画图。nf-core/cutandrun 一整个研究只能用一种找峰工具，MACS2 直接比样本和 Input 的比对（IgG 的 0.5 缩放只给 SEACR 用）。这里有三处要你定。之后 Read quality、Signal、Find changed regions 和方法里的“IgG”会照样换成“Input DNA”。</p>
+    <div class="gx-chips"><span class="gx-chip">3 个问题</span><span class="gx-chip">先画图</span><span class="gx-chip">名字带 input 的文库改成 Input DNA</span></div>
+  </header>
+
+  <h2>1. 对照是 Input 时，Your reads 怎么显示</h2>
+  <p>名字里有 input 的文库会自动标成 Input DNA（现在 CUT&amp;RUN 会标成 IgG）。要定的是：只写一行说明，还是再给一个选择，让人可以不用 Input（按没有 IgG 的办法）。</p>
+  <gx-wide><div class="gx-options">
+      <section data-question="对照是 Input 时，Your reads 显示什么？" data-choice="A">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. 只写一行说明</h3>
+        <p>写明会用 MACS2 对 Input 找峰。不想用 Input 时，照现在一样取消勾选。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)"><div style="font-weight:600;font-size:14px;margin-bottom:6px">Your reads · CUT&RUN</div><div style="display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1.4fr);gap:4px 8px;font-size:12px;margin:6px 0"><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Sample</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Group</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Antibody</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Control</div><div style="min-width:0;overflow-wrap:anywhere">R1881_rep1</div><div style="min-width:0;overflow-wrap:anywhere">R1881</div><div style="min-width:0;overflow-wrap:anywhere">AR</div><div style="min-width:0;overflow-wrap:anywhere">R1881_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_rep1</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle</div><div style="min-width:0;overflow-wrap:anywhere">AR</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">R1881_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">Input DNA</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">Input DNA</div><div style="min-width:0;overflow-wrap:anywhere">—</div></div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;margin-top:6px">Input DNA: what the antibody’s signal is measured against. Not compared between groups.</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;margin-top:6px">MACS2 finds each sample’s peaks against its Input DNA, as for ChIP-seq: SEACR’s control is an IgG.</div><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--gx-line)"><span style="color:#2e9d57;flex:none">✓</span><span style="flex:1 1 140px;min-width:0;font-size:12px">4 samples, each with its Input DNA</span><span style="padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff">Continue</span></div></div></div></figure>
+        <ul><li><b>Good:</b> 简单；和 ChIP-seq 一样。</li><li><b>Costs:</b> 不用 Input 要自己取消勾选。</li></ul>
+        <div class="gx-stats"><div class="gx-stat"><small>工作量</small><b>小</b></div><div class="gx-stat"><small>新控件</small><b>无</b></div></div>
+      </section>
+      <section data-question="对照是 Input 时，Your reads 显示什么？" data-choice="B">
+        <h3>B. 再给一个选择</h3>
+        <p>多一组按钮：“对 Input 用 MACS2”或“不用 Input，取最强的 5%”。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)"><div style="font-weight:600;font-size:14px;margin-bottom:6px">Your reads · CUT&RUN</div><div style="display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1.4fr);gap:4px 8px;font-size:12px;margin:6px 0"><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Sample</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Group</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Antibody</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Control</div><div style="min-width:0;overflow-wrap:anywhere">R1881_rep1</div><div style="min-width:0;overflow-wrap:anywhere">R1881</div><div style="min-width:0;overflow-wrap:anywhere">AR</div><div style="min-width:0;overflow-wrap:anywhere">R1881_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_rep1</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle</div><div style="min-width:0;overflow-wrap:anywhere">AR</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">R1881_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">Input DNA</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">Input DNA</div><div style="min-width:0;overflow-wrap:anywhere">—</div></div><div style="font-weight:600;font-size:12px;margin-top:8px">Peaks</div><div style="display:flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--gx-line);border-radius:9px;font-size:12px;max-width:100%;width:fit-content;margin-top:6px"><span style="padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff">Against the Input, with MACS2</span><span style="padding:3px 10px;border-radius:7px;white-space:nowrap;flex:none;color:var(--gx-ink)">Without it, the strongest 5%</span></div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;margin-top:6px">Against the Input: MACS2, as for ChIP-seq. Without it: SEACR keeps each sample’s strongest 5% of regions, and the Inputs are only drawn in the Signal.</div><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--gx-line)"><span style="color:#2e9d57;flex:none">✓</span><span style="flex:1 1 140px;min-width:0;font-size:12px">4 samples, each with its Input DNA</span><span style="padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff">Continue</span></div></div></div></figure>
+        <ul><li><b>Good:</b> 两种做法一眼看到。</li><li><b>Costs:</b> 多一个选择；大多数人不需要。</li></ul>
+        <div class="gx-stats"><div class="gx-stat"><small>工作量</small><b>中</b></div><div class="gx-stat"><small>新控件</small><b>1 组</b></div></div>
+      </section>
+  </div></gx-wide>
+  <gx-question name="对照是 Input 时，Your reads 显示什么？" title="对照是 Input 时，Your reads 显示什么？" tag="Q1233">
+    <gx-choice value="A" recommended>A. 只写一行说明<small>写明会用 MACS2 对 Input 找峰。不想用 Input 时，照现在一样取消勾选。</small></gx-choice>
+    <gx-choice value="B">B. 再给一个选择<small>多一组按钮：“对 Input 用 MACS2”或“不用 Input，取最强的 5%”。</small></gx-choice>
+  </gx-question>
+
+  <h2>2. 同一个研究里 IgG 和 Input 混在一起</h2>
+  <p>nf-core/cutandrun 一个研究只能用一种找峰工具，所以不能一部分样本用 SEACR、一部分用 MACS2。</p>
+  <gx-wide><div class="gx-options">
+      <section data-question="IgG 和 Input 混在一起时怎么办？" data-choice="A">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. 停下来，请人改成一种</h3>
+        <p>Your reads 黄色提示，Continue 不能按，直到对照只剩一种。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)"><div style="font-weight:600;font-size:14px;margin-bottom:6px">Your reads · CUT&RUN</div><div style="display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1.4fr);gap:4px 8px;font-size:12px;margin:6px 0"><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Sample</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Group</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Antibody</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Control</div><div style="min-width:0;overflow-wrap:anywhere">R1881_rep1</div><div style="min-width:0;overflow-wrap:anywhere">R1881</div><div style="min-width:0;overflow-wrap:anywhere">AR</div><div style="min-width:0;overflow-wrap:anywhere">R1881_IgG_rep1</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_rep1</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle</div><div style="min-width:0;overflow-wrap:anywhere">AR</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">R1881_IgG_rep1</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">IgG</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">Input DNA</div><div style="min-width:0;overflow-wrap:anywhere">—</div></div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;color:#d18b00;margin-top:6px">Some controls are IgG and some Input DNA. nf-core/cutandrun finds a whole study’s peaks one way: make them one kind in the Antibody menu, or untick one kind.</div><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--gx-line)"><span style="color:#d18b00;flex:none">⚠</span><span style="flex:1 1 140px;min-width:0;font-size:12px">Make the controls one kind</span><span style="padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;border:1px solid var(--gx-line);color:var(--gx-muted)">Continue</span></div></div></div></figure>
+        <ul><li><b>Good:</b> 不会悄悄用错工具。</li><li><b>Costs:</b> 要多做一步。</li></ul>
+        <div class="gx-stats"><div class="gx-stat"><small>工作量</small><b>小</b></div><div class="gx-stat"><small>少见</small><b>是</b></div></div>
+      </section>
+      <section data-question="IgG 和 Input 混在一起时怎么办？" data-choice="B">
+        <h3>B. 有 Input 就全部用 MACS2</h3>
+        <p>只要有一个 Input，所有样本都用 MACS2，IgG 也当成 MACS2 的对照。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)"><div style="font-weight:600;font-size:14px;margin-bottom:6px">Your reads · CUT&RUN</div><div style="display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1.4fr);gap:4px 8px;font-size:12px;margin:6px 0"><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Sample</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Group</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Antibody</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;font-weight:600">Control</div><div style="min-width:0;overflow-wrap:anywhere">R1881_rep1</div><div style="min-width:0;overflow-wrap:anywhere">R1881</div><div style="min-width:0;overflow-wrap:anywhere">AR</div><div style="min-width:0;overflow-wrap:anywhere">R1881_IgG_rep1</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_rep1</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle</div><div style="min-width:0;overflow-wrap:anywhere">AR</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">R1881_IgG_rep1</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">IgG</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">Vehicle_Input_rep1</div><div style="min-width:0;overflow-wrap:anywhere">—</div><div style="min-width:0;overflow-wrap:anywhere">Input DNA</div><div style="min-width:0;overflow-wrap:anywhere">—</div></div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;margin-top:6px">With any Input DNA, MACS2 finds every sample’s peaks against its own control, the IgG too.</div><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--gx-line)"><span style="color:#2e9d57;flex:none">✓</span><span style="flex:1 1 140px;min-width:0;font-size:12px">4 samples, each with a control</span><span style="padding:2px 9px;border-radius:6px;font-size:12px;white-space:nowrap;flex:none;background:var(--gx-accent,#2f6fed);color:#fff">Continue</span></div></div></div></figure>
+        <ul><li><b>Good:</b> 不用改。</li><li><b>Costs:</b> IgG 本来是给 SEACR 用的。</li></ul>
+        <div class="gx-stats"><div class="gx-stat"><small>工作量</small><b>小</b></div><div class="gx-stat"><small>少见</small><b>是</b></div></div>
+      </section>
+  </div></gx-wide>
+  <gx-question name="IgG 和 Input 混在一起时怎么办？" title="IgG 和 Input 混在一起时怎么办？" tag="Q1234">
+    <gx-choice value="A" recommended>A. 停下来，请人改成一种<small>Your reads 黄色提示，Continue 不能按，直到对照只剩一种。</small></gx-choice>
+    <gx-choice value="B">B. 有 Input 就全部用 MACS2<small>只要有一个 Input，所有样本都用 MACS2，IgG 也当成 MACS2 的对照。</small></gx-choice>
+  </gx-question>
+
+  <h2>3. MACS2 找哪种峰</h2>
+  <p>nf-core/cutandrun 默认找窄峰。ChIP-seq 向导是转录因子找窄峰、组蛋白修饰找宽峰。</p>
+  <gx-wide><div class="gx-options">
+      <section data-question="对 Input 用 MACS2 时，找窄峰还是宽峰？" data-choice="A">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. 跟 ChIP-seq 一样：因子窄、组蛋白宽</h3>
+        <p>转录因子找窄峰；组蛋白修饰找宽峰（broad cutoff 0.1）。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)"><div style="font-weight:600;font-size:14px;margin-bottom:6px">Find the peaks · Review</div><div style="font-size:12px;line-height:1.5">AR, a transcription factor. MACS2 finds each sample’s narrow peaks against its Input DNA, q below 0.01, nf-core’s default:</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;margin-top:6px">R1881_rep1 against R1881_Input_rep1 · Vehicle_rep1 against Vehicle_Input_rep1.</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;margin-top:6px">A histone mark gets broad peaks instead (broad cutoff 0.1), as the ChIP-seq Guide does.</div></div></div></figure>
+        <ul><li><b>Good:</b> 和 ChIP-seq 向导一致；宽的修饰不会被切碎。</li><li><b>Costs:</b> 不是 nf-core/cutandrun 的默认。</li></ul>
+        <div class="gx-stats"><div class="gx-stat"><small>工作量</small><b>小</b></div><div class="gx-stat"><small>和 ChIP-seq 一致</small><b>是</b></div></div>
+      </section>
+      <section data-question="对 Input 用 MACS2 时，找窄峰还是宽峰？" data-choice="B">
+        <h3>B. 都找窄峰</h3>
+        <p>所有抗体都找窄峰，nf-core/cutandrun 的默认。</p>
+        <figure class="gx-figure"><div class="gx-frame"><div style="max-width:100%;min-width:0;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--gx-line);border-radius:10px;font-family:-apple-system,system-ui,sans-serif;font-size:13px;color:var(--gx-ink)"><div style="font-weight:600;font-size:14px;margin-bottom:6px">Find the peaks · Review</div><div style="font-size:12px;line-height:1.5">AR, a transcription factor. MACS2 finds each sample’s narrow peaks against its Input DNA, q below 0.01, nf-core’s default:</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;margin-top:6px">R1881_rep1 against R1881_Input_rep1 · Vehicle_rep1 against Vehicle_Input_rep1.</div><div style="color:var(--gx-muted);font-size:12px;line-height:1.45;margin-top:6px">Narrow peaks for every antibody, histone marks too: nf-core/cutandrun’s default.</div></div></div></figure>
+        <ul><li><b>Good:</b> 完全照 nf-core 默认。</li><li><b>Costs:</b> H3K27me3 这类宽的修饰会被切成很多小峰。</li></ul>
+        <div class="gx-stats"><div class="gx-stat"><small>工作量</small><b>最小</b></div><div class="gx-stat"><small>和 ChIP-seq 一致</small><b>否</b></div></div>
+      </section>
+  </div></gx-wide>
+  <gx-question name="对 Input 用 MACS2 时，找窄峰还是宽峰？" title="对 Input 用 MACS2 时，找窄峰还是宽峰？" tag="Q1235">
+    <gx-choice value="A" recommended>A. 跟 ChIP-seq 一样：因子窄、组蛋白宽<small>转录因子找窄峰；组蛋白修饰找宽峰（broad cutoff 0.1）。</small></gx-choice>
+    <gx-choice value="B">B. 都找窄峰<small>所有抗体都找窄峰，nf-core/cutandrun 的默认。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>
