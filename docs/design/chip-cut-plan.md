@@ -3795,3 +3795,7 @@ real run to show, so their words are checked by tests only.
   factors: "By the run’s scale factors, 21.1 against 0.13, its track was
   scaled about 160 times above its IgG’s." Only the warning's words
   change.
+- **Q1255: A (2026-12-11).** A sample with no *E. coli* reads, which
+  nf-core leaves at a factor of 1, keeps the sentence as built: "Its
+  IgG’s track was scaled by 0.13, leaving its own about 8 times above
+  it."
