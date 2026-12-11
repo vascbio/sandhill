@@ -3240,6 +3240,33 @@ replicates. The check correlates the 500 most variable regions without
 centring them, and here those are R1881's new AR peaks, where the
 vehicle samples sit at background; every bulk Guide uses that check.
 
+### How the fourth run, GSE252993 with its Inputs on MACS2, is measured (written before the run)
+
+Q1229 and Q1233 to Q1235 built; the same eight libraries as the second
+run, downloaded again from ENA and checked against its MD5, each sample
+with its own Input, which is now Input DNA and gives MACS2. "Vehicle" is
+the first group. The second run's lines, word for word but the methods',
+and one for the fix itself. Nothing is tuned to pass.
+
+- **The run finishes for the four samples, each with its Input.**
+- **The peaks come from MACS2 against each sample's Input DNA, and each
+  R1881 sample has more than 1,000 of them** (SEACR against the same
+  Inputs gave 9 to 33). The vehicle samples' counts are recorded, with no
+  bar: without hormone AR binds little.
+- **More regions are gained than lost with R1881, and at least 2,000
+  change.** Find changed regions' own numbers, its defaults.
+- **Among the regions gained are ones nearest KLK3, TMPRSS2 and FKBP5.**
+- **An androgen receptor motif (JASPAR's AR, NR3C1, NR3C2 or PGR) is
+  among the first 5 in the bin that gains most.**
+- **In the Signal, at the 200 most changed regions, the group the table
+  says is higher is higher, and higher than its Input, in at least 95%
+  of the 200.** Each track's mean over the region as the Signal draws
+  it: the Input at its own size (the track's scale applied, as nf-core
+  halves a control's track), and a track with no coverage there as 0.
+- **The report renders**, its methods saying CUT&RUN, nf-core/cutandrun,
+  MACS2's narrow peaks against each sample's Input DNA, own size and
+  Read quality's numbers.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.
