@@ -3080,7 +3080,8 @@ peaks are found with MACS2 against the Input, nf-core/cutandrun's other
 caller; with an IgG, SEACR as now; the changed screens drawn first. From
 the pinned pipeline (`4dbdddb2`): `peakcaller: macs2` with `use_control`
 pairs each sample's alignments with its control's (`MACS2_CALLPEAK_IGG`;
-the IgG's 0.5 scaling is SEACR's only), q below 0.01 (`macs2_qvalue`),
+the control's 0.5 scaling halves its track whatever the caller, and only
+SEACR's peaks use it), q below 0.01 (`macs2_qvalue`),
 narrow peaks unless `macs2_narrow_peak` is false (broad cutoff 0.1),
 `macs_gsize` the genome's size; the caller is chosen for the whole
 study, not per sample. **Q1230 answered: A**, run and recorded above.
@@ -3100,6 +3101,22 @@ say Input DNA where they say IgG now:
   transcription factor and broad for a histone mark (broad cutoff 0.1;
   recommended), or narrow for every antibody, nf-core/cutandrun's
   default.
+
+**Answered (2026-12-10): all three A.**
+- (Q1233) With Input controls, Your reads says in one line that MACS2
+  finds each sample's peaks against its Input DNA.
+- (Q1234) IgG and Input DNA in one study: Your reads stops and asks to
+  make the controls one kind.
+- (Q1235) MACS2's peaks as the ChIP-seq Guide's: narrow for a
+  transcription factor, broad for a histone mark (broad cutoff 0.1).
+
+From the pinned pipeline for the build: MACS2 2.2.7.1 runs with
+`--keep-dup all -q 0.01` (`--broad --broad-cutoff 0.1` for broad), on
+paired-end fragments; each sample's peaks are
+`03_peak_calling/04_called_peaks/macs2/{id}.macs2.peaks.cut.bed`
+(the narrowPeak's first six columns) and the merged peaks
+`05_consensus_peaks/all_samples.macs2.consensus.peak_counts.bed`, whose
+columns carry each peak's score but no strongest stretch.
 
 **Q1228 answered (2026-12-10): A.** When no region passes the cutoffs,
 Find changed regions finishes normally and says 0 changed, drawn first.
