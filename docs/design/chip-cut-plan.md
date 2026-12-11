@@ -3318,9 +3318,12 @@ Found by the run:
 - Pathways found no Gene Ontology term near the gained peaks (the third
   run found one).
 - The report names each FASTQ file with an empty SHA-256, "SHA-256"
-  and nothing after it: every reads Guide records its FASTQ files
-  without one (since
-  2026-11-21), and the report prints what it has. Not changed here.
+  and nothing after it. Your reads records the files without one; the
+  quick count and single-cell counting fill it in from each sample's
+  `hashes.tsv`, but nf-core's pipeline route (Bulk RNA-seq's full
+  pipeline, ATAC-seq, ChIP-seq, CUT&RUN and CUT&Tag) never does, and
+  the report prints what it has. Older than this phase; not changed
+  here.
 
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
