@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BenchLayout, BlotPlan, GuidedKind, QpcrPlan};
+use crate::{BenchLayout, BlotPlan, ChipPlan, GuidedKind, QpcrPlan};
 
 /// `design/` in the analysis: Make the Sheet's files.
 pub const DESIGN_FOLDER: &str = "design";
@@ -154,6 +154,10 @@ pub struct DesignAnswers {
     /// RT-qPCR's own answers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub qpcr: Option<QpcrPlan>,
+    /// ChIP-seq's, CUT&RUN's and CUT&Tag's own answers (phase 5 of
+    /// `docs/design/chip-cut-plan.md`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chip: Option<ChipPlan>,
 }
 
 fn is_bulk_rnaseq(kind: &GuidedKind) -> bool {
@@ -167,17 +171,32 @@ impl DesignAnswers {
         Self::first_for(GuidedKind::BulkRnaseq)
     }
 
-    /// A new plan's answers for `kind`.
+    /// A new plan's answers for `kind`. ChIP-seq's groups aren't called
+    /// Control: Your reads takes a library named so for a control.
     pub fn first_for(kind: GuidedKind) -> Self {
+        let first = if kind == GuidedKind::ChipCut {
+            "Untreated"
+        } else {
+            "Control"
+        };
         Self {
             kind,
-            groups: vec![
-                DesignGroup::new("Control", 3),
-                DesignGroup::new("Treated", 3),
-            ],
+            groups: vec![DesignGroup::new(first, 3), DesignGroup::new("Treated", 3)],
             ..Self::default()
         }
         .for_kind(kind)
+    }
+
+    /// A ChIP-seq, CUT&RUN or CUT&Tag plan.
+    pub fn chip_cut(&self) -> bool {
+        self.kind == GuidedKind::ChipCut
+    }
+
+    /// Every question is answered and, for ChIP-seq, CUT&RUN or CUT&Tag, a
+    /// method picked: Make the Sheet can run (Q1249).
+    pub fn sheet_ready(&self) -> bool {
+        self.complete()
+            && (!self.chip_cut() || self.chip.as_ref().and_then(ChipPlan::decided).is_some())
     }
 
     /// A Western blot or RT-qPCR plan: the bench's questions, not
@@ -219,6 +238,30 @@ impl DesignAnswers {
         }
         self.blot = None;
         self.qpcr = None;
+        if self.chip_cut() {
+            // Cells or tissue, fresh, frozen or fixed (cross-linked), the
+            // organism, the groups and the batches, and its own answers.
+            let chip = self.chip.take().unwrap_or_default();
+            let samples = self
+                .samples
+                .filter(|s| matches!(s, DesignSamples::Cells | DesignSamples::Tissue));
+            let kept = self.kept.filter(|k| *k != DesignKept::Ffpe);
+            return Self {
+                kind,
+                samples,
+                kept,
+                organism: self.organism,
+                groups: std::mem::take(&mut self.groups),
+                collected: self.collected,
+                batches: self.batches,
+                chip: Some(chip),
+                ..Self::default()
+            };
+        }
+        self.chip = None;
+        if self.kept == Some(DesignKept::Fixed) {
+            self.kept = None;
+        }
         if self.atac() {
             self.paired = false;
             self.rich_in_blood = false;
@@ -276,6 +319,22 @@ impl DesignAnswers {
                             && q.plate.is_some()
                             && q.chemistry.is_some()
                             && q.efficiency.is_some()
+                    });
+            }
+            GuidedKind::ChipCut => {
+                return groups
+                    && self.organism.is_some()
+                    && matches!(
+                        self.samples,
+                        Some(DesignSamples::Cells | DesignSamples::Tissue)
+                    )
+                    && self.kept.is_some_and(|k| k != DesignKept::Ffpe)
+                    && self.collected.is_some()
+                    && self.chip.as_ref().is_some_and(|c| {
+                        c.method.is_some()
+                            && !c.antibody().is_empty()
+                            && c.cells.is_some()
+                            && c.across.is_some()
                     });
             }
             _ => {}
@@ -414,6 +473,9 @@ pub enum DesignKept {
     Frozen,
     /// Fixed in paraffin; tissue only.
     Ffpe,
+    /// Fixed with formaldehyde (cross-linked): ChIP-seq, CUT&RUN and
+    /// CUT&Tag only.
+    Fixed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -851,6 +913,10 @@ pub struct DesignAdvice {
     /// layout the answers make, with its checks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<BenchLayout>,
+    /// ChIP-seq, CUT&RUN or CUT&Tag not decided yet: the three side by
+    /// side for these answers (Q1249).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compare: Option<crate::ChipCompare>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -885,23 +951,26 @@ pub struct DesignSheet {
     pub date: String,
 }
 
+/// A group's name as tube names carry it: only letters, digits and
+/// underscores ("IL-6 treated" → `IL_6_treated`), `Group` when none is left.
+pub fn design_tube_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('_') && !out.is_empty() {
+            out.push('_');
+        }
+    }
+    let out = out.trim_end_matches('_').to_string();
+    if out.is_empty() { "Group".into() } else { out }
+}
+
 /// A group's suggested names for the tubes: `P1_N` … when paired (the
 /// person, then the group's shortest distinct initial), else `Control_1` ….
 /// Only letters, digits and underscores.
 pub fn design_sample_names(groups: &[DesignGroup], paired: bool) -> Vec<Vec<String>> {
-    let clean = |name: &str| -> String {
-        let mut out = String::new();
-        for c in name.trim().chars() {
-            if c.is_ascii_alphanumeric() {
-                out.push(c);
-            } else if !out.ends_with('_') && !out.is_empty() {
-                out.push('_');
-            }
-        }
-        let out = out.trim_end_matches('_').to_string();
-        if out.is_empty() { "Group".into() } else { out }
-    };
-    let names: Vec<String> = groups.iter().map(|g| clean(&g.name)).collect();
+    let names: Vec<String> = groups.iter().map(|g| design_tube_name(&g.name)).collect();
     let tags: Vec<String> = if paired {
         (0..names.len())
             .map(|ix| {
@@ -949,13 +1018,17 @@ impl DesignSamples {
 }
 
 impl DesignKept {
+    /// Bulk RNA-seq's.
     pub const ALL: [Self; 3] = [Self::Fresh, Self::Frozen, Self::Ffpe];
+    /// ChIP-seq's, CUT&RUN's and CUT&Tag's.
+    pub const CHIP: [Self; 3] = [Self::Fresh, Self::Frozen, Self::Fixed];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Fresh => "Fresh",
             Self::Frozen => "Frozen",
             Self::Ffpe => "FFPE (fixed in paraffin)",
+            Self::Fixed => "Fixed",
         }
     }
 }

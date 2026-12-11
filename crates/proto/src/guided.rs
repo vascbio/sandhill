@@ -295,9 +295,19 @@ impl GuidedAnalysis {
         self.reads.as_ref()?.atac.as_ref()?.chip.as_ref()
     }
 
-    /// What the antibody is against; a transcription factor until chosen.
+    /// What the antibody is against: Your reads' choice, else a plan's
+    /// (phase 5: a histone mark's plan has no Motifs step before its reads
+    /// come); a transcription factor until chosen.
     pub fn chip_target(&self) -> crate::ChipTarget {
-        self.chip().map(|chip| chip.target).unwrap_or_default()
+        self.chip()
+            .map(|chip| chip.target)
+            .or_else(|| self.chip_plan().map(crate::ChipPlan::target))
+            .unwrap_or_default()
+    }
+
+    /// A ChIP-seq, CUT&RUN or CUT&Tag plan's own answers.
+    pub fn chip_plan(&self) -> Option<&crate::ChipPlan> {
+        self.design.as_ref()?.answers.as_ref()?.chip.as_ref()
     }
 
     /// Adds, not run, the steps of its kind that a record made by an

@@ -141,7 +141,11 @@ fn create_with_groups(
 /// Your reads step done, the plan's differences recorded, the plan kept
 /// (`docs/design/done/experiment-design-plan.md`, section 6). An ATAC-seq
 /// plan's groups and replicates come from its samples list; Your reads
-/// asks to confirm them only when a sample isn't named as planned.
+/// asks to confirm them only when a sample isn't named as planned. A
+/// ChIP-seq, CUT&RUN or CUT&Tag plan's libraries come from its samples
+/// list too, each with its group, replicate, antibody and control, and
+/// the method, the target and the spike-in from its answers (phase 5 of
+/// `docs/design/chip-cut-plan.md`).
 pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Result<GuidedAnalysis> {
     let _record = guided::record_lock(project)?;
     let mut analysis = guided::read(project)?;
@@ -161,15 +165,20 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
     let atac = analysis.kind == GuidedKind::BulkAtacseq;
     let organism = reference::selection_name(&selection, false)?;
     find::validate(&mut selection, false)?;
+    let chip = if analysis.kind == GuidedKind::ChipCut {
+        Some(plan_chip(&answers, &mut selection)?)
+    } else {
+        None
+    };
     let data = project.join("data");
     ensure!(
         fs::symlink_metadata(&data)?.is_dir(),
         "The analysis data folder has moved."
     );
-    let groups = if atac {
-        Some(plan_groups(&answers, &selection)?)
-    } else {
-        None
+    let (groups, choice) = match chip {
+        Some((rows, confirm, choice)) => (Some((rows, confirm)), Some(choice)),
+        None if atac => (Some(plan_groups(&answers, &selection)?), None),
+        None => (None, None),
     };
     let rows = groups
         .as_ref()
@@ -195,7 +204,7 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
         counts: None,
         pipeline: None,
         compare_in_report: false,
-        atac: rows.map(|rows| record_groups(rows, confirm, None)),
+        atac: rows.map(|rows| record_groups(rows, confirm, choice)),
     });
     if let Some(step) = analysis
         .steps
@@ -211,6 +220,10 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
         design.compared = compared;
         design.sequenced = Some(sequenced);
     }
+    // The plan's target set its steps; Your reads' choice now does.
+    let order = analysis.step_order();
+    analysis.steps.retain(|step| order.contains(&step.id));
+    analysis.add_missing_steps();
     let design = analysis.design.as_deref().cloned();
     if let Some(design) = &design
         && let Some(step) = analysis
@@ -235,6 +248,70 @@ pub(crate) fn attach_plan(project: &Path, mut selection: ReadsSelection) -> Resu
         .collect();
     folder::save_card(project, &card)?;
     Ok(analysis)
+}
+
+/// A ChIP-seq, CUT&RUN or CUT&Tag plan's rows for the reads that came,
+/// as Your reads reads them from the plan's samples list (or guesses them
+/// without one), the files its guesses leave out unticked; whether Your
+/// reads asks to confirm them (some library isn't named as planned); and
+/// the method, antibody, target and spike-in from the plan.
+fn plan_chip(
+    answers: &sandhill_proto::DesignAnswers,
+    selection: &mut ReadsSelection,
+) -> Result<(Vec<AtacAssignment>, bool, ChipChoice)> {
+    let plan = answers
+        .chip
+        .as_ref()
+        .context("Fill in Experiment design first.")?;
+    let method = plan.decided().context(
+        "Choose a method in Experiment design first: each asks the facility for different reads.",
+    )?;
+    let suggestion = chip_samples::suggest(
+        &selection.samples,
+        selection.sample_sheet.as_deref(),
+        method,
+        Some(plan.antibody()),
+    )?;
+    for sample in &mut selection.samples {
+        if suggestion
+            .unticked
+            .iter()
+            .any(|(name, _)| *name == sample.name)
+        {
+            sample.included = false;
+        }
+    }
+    let included: Vec<&str> = selection
+        .samples
+        .iter()
+        .filter(|s| s.included)
+        .map(|s| s.name.as_str())
+        .collect();
+    let planned = super::design::planned_names(answers);
+    let named = !included.is_empty()
+        && included
+            .iter()
+            .all(|name| planned.iter().any(|p| p.eq_ignore_ascii_case(name)));
+    let rows = suggestion
+        .assignments
+        .into_iter()
+        .filter(|row| included.contains(&row.sample.as_str()))
+        .collect();
+    let spike_in = if method == sandhill_proto::ChipMethod::CutRun
+        && plan.across == Some(sandhill_proto::ChipAcross::Yes)
+    {
+        sandhill_proto::ChipSpikeIn::EColi
+    } else {
+        sandhill_proto::ChipSpikeIn::None
+    };
+    let choice = ChipChoice {
+        method,
+        antibody: plan.antibody().to_owned(),
+        target: plan.target(),
+        spike_in,
+    };
+    // Named as planned and read from the plan's list: nothing to confirm.
+    Ok((rows, !(named && selection.sample_sheet.is_some()), choice))
 }
 
 /// An ATAC-seq plan's groups and replicates for the reads that came: each

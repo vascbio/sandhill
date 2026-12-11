@@ -44,6 +44,21 @@ pub(crate) struct Rules {
     pub sources: Vec<Source>,
     pub settings: Vec<Setting>,
     pub rules: Vec<Rule>,
+    /// ChIP-seq, CUT&RUN and CUT&Tag side by side while the method isn't
+    /// decided: each row's cell for each method, the first that matches.
+    #[serde(default)]
+    pub compare: Vec<CompareRule>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct CompareRule {
+    pub row: String,
+    pub label: String,
+    pub method: sandhill_proto::ChipMethod,
+    pub when: Vec<BTreeMap<String, Vec<String>>>,
+    pub text: String,
+    #[serde(default)]
+    pub mark: Option<sandhill_proto::ChipCompareMark>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,21 +130,36 @@ pub(crate) struct Rule {
     pub paired: Option<bool>,
     #[serde(default)]
     pub length_from: Option<u32>,
+    /// A chip-cut method rule's best fits, marked in the three side by side.
+    #[serde(default)]
+    pub best: Vec<sandhill_proto::ChipMethod>,
+    /// Sandhill's own rule (Q1229, Q1234), which names no source.
+    #[serde(default)]
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub own: bool,
 }
 
 fn yes() -> bool {
     true
 }
 
+/// One of `when`'s alternatives holds: each of its answers is listed.
+pub(crate) fn matches(
+    when: &[BTreeMap<String, Vec<String>>],
+    facts: &BTreeMap<&'static str, String>,
+) -> bool {
+    when.iter().any(|alternative| {
+        alternative.iter().all(|(key, allowed)| {
+            facts
+                .get(key.as_str())
+                .is_some_and(|value| allowed.iter().any(|a| a == value))
+        })
+    })
+}
+
 impl Rule {
     fn matches(&self, facts: &BTreeMap<&'static str, String>) -> bool {
-        self.when.iter().any(|alternative| {
-            alternative.iter().all(|(key, allowed)| {
-                facts
-                    .get(key.as_str())
-                    .is_some_and(|value| allowed.iter().any(|a| a == value))
-            })
-        })
+        matches(&self.when, facts)
     }
 }
 
@@ -217,6 +247,9 @@ pub(crate) fn facts(answers: &DesignAnswers) -> BTreeMap<&'static str, String> {
     if answers.bench() {
         bench::facts(answers, &mut facts);
     }
+    if answers.chip_cut() {
+        chip::facts(answers, &mut facts);
+    }
     facts
 }
 
@@ -273,18 +306,20 @@ pub fn advise(answers: &DesignAnswers) -> DesignAdvice {
     } else {
         None
     };
-    let words = bench::words(answers, layout.as_ref());
+    let mut words = bench::words(answers, layout.as_ref());
+    words.extend(chip::words(answers));
     let mut advice = DesignAdvice {
         complete: answers.complete(),
         summary: String::new(),
         rail: String::new(),
         suggestions: Vec::new(),
-        work_it_out: if answers.bench() {
+        // Work It Out is the RNA-seq and ATAC-seq Guides' own.
+        work_it_out: if answers.bench() || answers.chip_cut() {
             Vec::new()
         } else {
             work_it_out_table()
         },
-        work_it_out_sources: if answers.bench() {
+        work_it_out_sources: if answers.bench() || answers.chip_cut() {
             Vec::new()
         } else {
             work_it_out_sources()
@@ -294,6 +329,7 @@ pub fn advise(answers: &DesignAnswers) -> DesignAdvice {
             .and_then(|k| k.checked.clone())
             .unwrap_or_else(|| rules.checked.clone()),
         layout,
+        compare: None,
     };
     if !advice.complete {
         return advice;
@@ -328,8 +364,33 @@ pub fn advise(answers: &DesignAnswers) -> DesignAdvice {
         advice.summary = line(&lines.summary, |r| &r.short);
         advice.rail = line(&lines.rail, |r| &r.rail);
     }
+    // ChIP-seq, CUT&RUN and CUT&Tag: the method first; not decided yet,
+    // the three side by side, the method's reason and the notes alone
+    // (Q1249).
+    let undecided = answers.chip_cut()
+        && answers
+            .chip
+            .as_ref()
+            .is_some_and(|chip| chip.decided().is_none());
+    if answers.chip_cut() {
+        advice.summary = chip::with_method(answers, std::mem::take(&mut advice.summary));
+        advice.rail = chip::with_method(answers, std::mem::take(&mut advice.rail));
+    }
+    if undecided {
+        let method = picked
+            .iter()
+            .find(|(s, _)| s.id == "method")
+            .and_then(|(_, rule)| *rule)
+            .filter(|rule| rule.show);
+        advice.summary = String::new();
+        advice.rail = method
+            .map(|rule| fill(&rule.rail, answers, &words))
+            .unwrap_or_default();
+        advice.compare = chip::compare(answers, method, &words);
+    }
     advice.suggestions = picked
         .into_iter()
+        .filter(|(setting, _)| !undecided || setting.id == "method" || setting.group == "note")
         .filter_map(|(setting, rule)| {
             let rule = rule.filter(|rule| rule.show)?;
             Some(DesignSuggestion {
@@ -432,6 +493,13 @@ pub fn save(project: &Path, answers: DesignAnswers) -> Result<DesignAdvice> {
         // The sheet no longer says what the answers do.
         step.status = GuidedStatus::NotRun;
     }
+    // A plan's antibody sets its steps before the reads come: Motifs only
+    // for a transcription factor (Q981).
+    if analysis.kind == GuidedKind::ChipCut && analysis.reads.is_none() {
+        let order = analysis.step_order();
+        analysis.steps.retain(|step| order.contains(&step.id));
+        analysis.add_missing_steps();
+    }
     save_record(project, &analysis)?;
     Ok(advice)
 }
@@ -451,6 +519,9 @@ pub fn write_sheet(project: &Path, date: &str) -> Result<(Vec<String>, String)> 
         .context("Fill in Experiment design first.")?;
     if !answers.complete() {
         bail!("Answer every question first: the sheet needs them all.");
+    }
+    if !answers.sheet_ready() {
+        bail!("Choose a method first: each asks the facility for different reads.");
     }
     let advice = advise(answers);
     if answers.bench() {
@@ -587,13 +658,6 @@ pub fn methods_paragraph(
             .map(|s| lower_first(&s.suggest))
     };
     let pick = |setting: &str| find(setting).unwrap_or_default();
-    let library = if answers.atac() {
-        // "ATAC-seq on 50,000 live cells …" or "… isolate nuclei: …".
-        let on = find("nuclei").or_else(|| find("cells")).unwrap_or_default();
-        format!("ATAC-seq, {on}")
-    } else {
-        pick("library")
-    };
     let when = match start {
         sandhill_proto::DesignStart::Planned => {
             "The experiment was planned in Sandhill before sequencing"
@@ -601,6 +665,16 @@ pub fn methods_paragraph(
         sandhill_proto::DesignStart::FromData => {
             "The experiment's design was recorded in Sandhill after sequencing"
         }
+    };
+    if answers.chip_cut() {
+        return chip::methods(answers, when, &date);
+    }
+    let library = if answers.atac() {
+        // "ATAC-seq on 50,000 live cells …" or "… isolate nuclei: …".
+        let on = find("nuclei").or_else(|| find("cells")).unwrap_or_default();
+        format!("ATAC-seq, {on}")
+    } else {
+        pick("library")
     };
     format!(
         "{when}, with suggestions checked against published sources on {date}: {}; the suggested library was {}; {}; {}.",
@@ -762,6 +836,9 @@ impl<'a> Sheet<'a> {
         if self.answers.atac() {
             return self.atac_lines();
         }
+        if self.answers.chip_cut() {
+            return chip::lines(self.answers, self.advice);
+        }
         let a = self.answers;
         let mut number = format!("{} (", a.total_samples());
         let groups: Vec<String> = a
@@ -803,6 +880,7 @@ impl<'a> Sheet<'a> {
                             sandhill_proto::DesignKept::Ffpe => "FFPE",
                             sandhill_proto::DesignKept::Fresh => "Fresh",
                             sandhill_proto::DesignKept::Frozen => "Frozen",
+                            sandhill_proto::DesignKept::Fixed => "Fixed",
                         })
                         .unwrap_or(""),
                     samples.label().to_lowercase()
@@ -954,6 +1032,9 @@ impl<'a> Sheet<'a> {
     /// when in batches, and the RNA numbers to fill in; for ATAC-seq the
     /// replicate, then the batch and the cells counted.
     fn header(&self) -> Vec<&'static str> {
+        if self.answers.chip_cut() {
+            return chip::HEADER.to_vec();
+        }
         if self.answers.atac() {
             let mut header = vec!["Sample", "Group", "Replicate"];
             if self.batches() {
@@ -999,6 +1080,15 @@ impl<'a> Sheet<'a> {
         cells
     }
 
+    /// The table's rows: each planned sample's, or for ChIP-seq, CUT&RUN
+    /// and CUT&Tag each library's, the controls after the samples.
+    fn table(&self) -> Vec<Vec<String>> {
+        if self.answers.chip_cut() {
+            return chip::rows(self.answers);
+        }
+        self.rows.iter().map(|row| self.row(row)).collect()
+    }
+
     fn footer(&self) -> String {
         format!(
             "Sandhill’s suggestions from your answers, checked against published sources on {}. Your facility’s own advice comes first: please tell us if your usual settings differ.",
@@ -1013,7 +1103,7 @@ impl<'a> Sheet<'a> {
         }
         out.push('\n');
         let header = self.header();
-        let rows: Vec<Vec<String>> = self.rows.iter().map(|row| self.row(row)).collect();
+        let rows = self.table();
         let widths: Vec<usize> = (0..header.len())
             .map(|col| {
                 rows.iter()
@@ -1049,6 +1139,9 @@ impl<'a> Sheet<'a> {
     /// when paired and batch when in batches (filled in when the number of
     /// batches is set, else left to fill in).
     fn samples_csv(&self) -> String {
+        if self.answers.chip_cut() {
+            return chip::samples_csv(self.answers);
+        }
         let atac = self.answers.atac();
         let mut header = vec!["sample", "group"];
         if atac {
@@ -1094,8 +1187,13 @@ impl<'a> Sheet<'a> {
             }
         };
         let blood = a.samples == Some(DesignSamples::WholeBlood);
-        answer("Samples", a.samples.map(|s| s.label().to_owned()));
-        if !blood {
+        for (label, value) in chip::answers_md(a) {
+            answer(label, Some(value));
+        }
+        if !a.chip_cut() {
+            answer("Samples", a.samples.map(|s| s.label().to_owned()));
+        }
+        if !blood && !a.chip_cut() {
             answer("Kept as", a.kept.map(|k| k.label().to_owned()));
         }
         if a.atac() {
@@ -1113,9 +1211,11 @@ impl<'a> Sheet<'a> {
         if blood {
             answer("Collected in", a.collected_in.map(|t| t.label().to_owned()));
         }
-        answer("Organism", a.organism.map(|o| o.label().to_owned()));
+        if !a.chip_cut() {
+            answer("Organism", a.organism.map(|o| o.label().to_owned()));
+        }
         answer("To find", a.find.map(|f| f.label().to_owned()));
-        if !a.atac() {
+        if !a.atac() && !a.chip_cut() {
             answer("RNA", a.rna.map(|r| r.label().to_owned()));
             answer("RNA per sample", a.amount.map(|x| x.label().to_owned()));
             answer(
@@ -1133,7 +1233,7 @@ impl<'a> Sheet<'a> {
             .map(|g| format!("{} {}", g.name.trim(), g.samples))
             .collect();
         answer("Groups", Some(groups.join(", ")));
-        if !a.atac() {
+        if !a.atac() && !a.chip_cut() {
             answer("Paired", Some(if a.paired { "yes" } else { "no" }.into()));
         }
         answer("Collected", a.collected.map(|c| c.label().to_owned()));
@@ -1193,11 +1293,12 @@ impl<'a> Sheet<'a> {
                 out.push_str("\n\n");
             }
         }
-        out.push_str("## The samples\n\n");
-        out.push_str(&markdown_table(
-            &self.header(),
-            &self.rows.iter().map(|r| self.row(r)).collect::<Vec<_>>(),
-        ));
+        out.push_str(if a.chip_cut() {
+            "## The libraries\n\n"
+        } else {
+            "## The samples\n\n"
+        });
+        out.push_str(&markdown_table(&self.header(), &self.table()));
         out.push('\n');
         out
     }
@@ -1214,11 +1315,12 @@ impl<'a> Sheet<'a> {
                 .expect("writing to a string cannot fail");
         }
         out.push('\n');
-        out.push_str("## The samples\n\n");
-        out.push_str(&markdown_table(
-            &self.header(),
-            &self.rows.iter().map(|r| self.row(r)).collect::<Vec<_>>(),
-        ));
+        out.push_str(if self.answers.chip_cut() {
+            "## The libraries\n\n"
+        } else {
+            "## The samples\n\n"
+        });
+        out.push_str(&markdown_table(&self.header(), &self.table()));
         out.push('\n');
         out.push_str(&md_escape(&self.footer()));
         out.push('\n');
@@ -1288,10 +1390,7 @@ pub fn sequenced(
     samples: &[sandhill_proto::ReadsSample],
     length: Option<u32>,
 ) -> DesignSequenced {
-    let planned: Vec<String> = design_sample_names(&answers.groups, answers.paired)
-        .into_iter()
-        .flatten()
-        .collect();
+    let planned = planned_names(answers);
     let included: Vec<&sandhill_proto::ReadsSample> =
         samples.iter().filter(|s| s.included).collect();
     let arrived: Vec<&str> = included.iter().map(|s| s.sample_name()).collect();
@@ -1316,6 +1415,31 @@ pub fn sequenced(
         planned: planned.len() as u32,
         missing,
         extra,
+    }
+}
+
+/// The names the plan gives the tubes: each sample's, and for ChIP-seq,
+/// CUT&RUN and CUT&Tag each control's after them.
+pub fn planned_names(answers: &DesignAnswers) -> Vec<String> {
+    if answers.chip_cut() {
+        return sandhill_proto::design_chip_libraries(answers)
+            .into_iter()
+            .map(|library| library.name)
+            .collect();
+    }
+    design_sample_names(&answers.groups, answers.paired)
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// "samples", or "libraries" for ChIP-seq, CUT&RUN and CUT&Tag, whose
+/// controls are planned too.
+fn things(answers: &DesignAnswers) -> &'static str {
+    if answers.chip_cut() {
+        "libraries"
+    } else {
+        "samples"
     }
 }
 
@@ -1384,12 +1508,24 @@ pub fn compare_reads(
 ) -> Vec<String> {
     let mut lines = Vec::new();
     let counted = format!(
-        "Planned {} samples; {} arrived.",
-        sequenced.planned, sequenced.samples
+        "Planned {} {}; {} arrived.",
+        sequenced.planned,
+        things(answers),
+        sequenced.samples
     );
     if sequenced.named() {
         // Some names are the plan's: what is missing and what is new.
-        if sequenced.samples != sequenced.planned || !sequenced.missing.is_empty() {
+        if answers.chip_cut()
+            && sequenced.samples == sequenced.planned
+            && sequenced.missing.is_empty()
+            && sequenced.extra.is_empty()
+        {
+            // As drawn (`reads-from-plan`): the controls are counted too.
+            lines.push(format!(
+                "Planned {} libraries; all {} arrived.",
+                sequenced.planned, sequenced.samples
+            ));
+        } else if sequenced.samples != sequenced.planned || !sequenced.missing.is_empty() {
             let mut line = counted;
             if !sequenced.missing.is_empty() {
                 let verb = if sequenced.missing.len() == 1 {
@@ -1422,6 +1558,8 @@ pub fn compare_reads(
     if let Some((planned, these)) = layout_differs(suggestions, sequenced) {
         let used = if answers.atac() {
             "Sandhill finds the peaks in them as they are."
+        } else if answers.chip_cut() {
+            "They are used as they are."
         } else {
             "They are counted as they are."
         };
@@ -1439,7 +1577,6 @@ pub fn as_sequenced(
     suggestions: &[DesignSuggestion],
     sequenced: &DesignSequenced,
 ) -> Option<String> {
-    let _ = answers;
     let mut parts = Vec::new();
     if let Some((planned, _)) = layout_differs(suggestions, sequenced) {
         parts.push(format!(
@@ -1455,9 +1592,10 @@ pub fn as_sequenced(
             "were"
         };
         parts.push(format!(
-            "{} of the {} planned samples were sequenced ({} {verb} not)",
+            "{} of the {} planned {} were sequenced ({} {verb} not)",
             sequenced.samples - sequenced.extra.len() as u32,
             sequenced.planned,
+            things(answers),
             listed(&sequenced.missing)
         ));
     }
@@ -1474,8 +1612,10 @@ pub fn as_sequenced(
     }
     if !named && sequenced.samples > 0 {
         parts.push(format!(
-            "{} samples were sequenced, {} planned, none named as planned",
-            sequenced.samples, sequenced.planned
+            "{} {} were sequenced, {} planned, none named as planned",
+            sequenced.samples,
+            things(answers),
+            sequenced.planned
         ));
     }
     if parts.is_empty() {
@@ -1558,7 +1698,12 @@ pub fn write_as_sequenced(
             .expect("writing to a string cannot fail");
     }
     let mut rows = vec![[
-        "Samples".to_owned(),
+        if answers.chip_cut() {
+            "Libraries"
+        } else {
+            "Samples"
+        }
+        .to_owned(),
         format!("{} ({})", sequenced.planned, groups.join(", ")),
         arrived,
     ]];
@@ -1639,6 +1784,7 @@ pub fn today() -> String {
 }
 
 mod bench;
+mod chip;
 
 pub(crate) use bench::amount as bench_amount;
 

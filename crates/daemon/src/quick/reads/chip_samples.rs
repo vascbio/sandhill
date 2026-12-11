@@ -18,75 +18,19 @@ use super::{check, find};
 /// nf-core/chipseq's default lowest score of 30 (found in phase 0).
 pub(crate) const SHORTEST_READ: u32 = 30;
 
-/// ENCODE's histone marks with wide peaks; the rest of the ones it lists
-/// are sharp (plan section 7). H3K9me3 is wide, in repeats.
-const BROAD_MARKS: &[&str] = &[
-    "H3K27ME3", "H3K36ME3", "H3K4ME1", "H3K79ME2", "H3K79ME3", "H3K9ME1", "H3K9ME2", "H4K20ME1",
-    "H3K9ME3",
-];
-const SHARP_MARKS: &[&str] = &[
-    "H3K27AC", "H3K4ME2", "H3K4ME3", "H3K9AC", "H2A.Z", "H2AZ", "H2AFZ",
-];
-
 /// Words that make a file a control, lower case.
 const CONTROL_WORDS: &[&str] = &["input", "igg", "control", "ctrl", "wce"];
 
 /// A histone mark's name in full (`H3K27me3`), from itself or from the
-/// short form names often use (`K27me3`, `k4me3`); none for anything else.
+/// short form names often use; none for anything else.
 pub(crate) fn histone_mark(token: &str) -> Option<String> {
-    let upper = token.trim().to_ascii_uppercase();
-    if upper == "H2A.Z" || upper == "H2AZ" || upper == "H2AFZ" {
-        return Some("H2A.Z".into());
-    }
-    let (histone, rest) = if let Some(rest) = upper.strip_prefix('K') {
-        ("H3", rest)
-    } else {
-        let at = upper
-            .find('K')
-            .filter(|at| *at >= 2 && upper.starts_with('H'))?;
-        let histone = &upper[..at];
-        if !histone[1..]
-            .chars()
-            .all(|c| c.is_ascii_digit() || c == 'A' || c == 'B')
-        {
-            return None;
-        }
-        (histone, &upper[at + 1..])
-    };
-    let digits = rest.chars().take_while(char::is_ascii_digit).count();
-    if digits == 0 {
-        return None;
-    }
-    let modification = &rest[digits..];
-    let known = matches!(
-        modification,
-        "ME1" | "ME2" | "ME3" | "AC" | "UB" | "CR" | "BU" | "PR" | "SU"
-    );
-    if !known {
-        return None;
-    }
-    Some(format!(
-        "{histone}K{}{}",
-        &rest[..digits],
-        modification.to_ascii_lowercase()
-    ))
+    sandhill_proto::chip_histone_mark(token)
 }
 
-/// What an antibody is against, guessed by ENCODE's lists: a name that
-/// isn't a histone mark is a transcription factor. An acetylation ENCODE
-/// doesn't list is sharp; another methylation, wide.
+/// What an antibody is against, guessed by ENCODE's lists
+/// ([`ChipTarget::guess`], which Experiment design uses too).
 pub(crate) fn guess_target(antibody: &str) -> ChipTarget {
-    let Some(mark) = histone_mark(antibody) else {
-        return ChipTarget::Factor;
-    };
-    let upper = mark.to_ascii_uppercase();
-    if BROAD_MARKS.contains(&upper.as_str()) {
-        ChipTarget::BroadMark
-    } else if SHARP_MARKS.contains(&upper.as_str()) || upper.ends_with("AC") {
-        ChipTarget::SharpMark
-    } else {
-        ChipTarget::BroadMark
-    }
+    ChipTarget::guess(antibody)
 }
 
 fn tokens(name: &str) -> Vec<&str> {

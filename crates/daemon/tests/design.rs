@@ -141,8 +141,9 @@ async fn a_planned_human_study_gets_its_suggestions_and_its_sheet() {
         .await
         .unwrap_err();
     assert!(
-        format!("{refused:#}")
-            .contains("Only Bulk RNA-seq, Bulk ATAC-seq, Western blot and RT-qPCR"),
+        format!("{refused:#}").contains(
+            "Only Bulk RNA-seq, Bulk ATAC-seq, ChIP-seq, CUT&RUN, CUT&Tag, Western blot and RT-qPCR"
+        ),
         "{refused:#}"
     );
 
@@ -943,4 +944,151 @@ async fn a_human_plan_continues_where_the_reads_are() {
         made
     );
     assert!(noted.waits_for_reads());
+}
+
+/// A CUT&RUN plan of human cells (phase 5 of `docs/design/chip-cut-plan.md`):
+/// its own questions, a sheet listing every library with its IgG, and the
+/// human test reads, named as planned, taking each library's group,
+/// replicate, antibody and control from the plan, with the method, the
+/// target and the spike-in from its answers and nothing to confirm.
+#[tokio::test]
+async fn a_human_cut_and_run_plan_carries_its_libraries_and_controls_into_the_reads() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (client, _child) = daemon(&root).await;
+    let folder: String = client
+        .call(Call::GuidedCreatePlan {
+            kind: GuidedKind::ChipCut,
+            parent: root.to_string_lossy().into_owned(),
+            name: "LNCaP AR CUT&RUN".into(),
+        })
+        .await
+        .unwrap();
+    let analysis = read(&client, &folder).await;
+    assert_eq!(analysis.steps.len(), 11);
+    assert!(analysis.waits_for_reads());
+    let first = analysis.design.as_ref().unwrap().answers.clone().unwrap();
+    assert_eq!(first.kind, GuidedKind::ChipCut);
+    let advice: DesignAdvice = client
+        .call(Call::GuidedDesignSave {
+            project: folder.clone(),
+            answers: DesignAnswers {
+                samples: Some(DesignSamples::Cells),
+                kept: Some(DesignKept::Fresh),
+                organism: Some(DesignOrganism::Human),
+                groups: vec![DesignGroup::new("Vehicle", 2), DesignGroup::new("R1881", 2)],
+                collected: Some(DesignCollected::AtOnce),
+                // RNA's answers sent by mistake are dropped.
+                find: Some(DesignFind::Changed),
+                chip: Some(sandhill_proto::ChipPlan {
+                    method: Some(sandhill_proto::ChipPlanMethod::CutRun),
+                    antibody: "AR".into(),
+                    cells: Some(sandhill_proto::ChipCells::From100000),
+                    across: Some(sandhill_proto::ChipAcross::Yes),
+                    ..Default::default()
+                }),
+                ..first
+            },
+        })
+        .await
+        .unwrap();
+    assert!(advice.complete);
+    assert_eq!(advice.rail, "CUT&RUN · IgG · E. coli · 3+ per group");
+    let _: DesignSheet = client
+        .call(Call::GuidedDesignSheet {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let project = Path::new(&folder);
+    assert_eq!(
+        fs::read_to_string(project.join("design/samples.csv")).unwrap(),
+        "sample,group,replicate,antibody,control,batch\nVehicle_1,Vehicle,1,AR,Vehicle_IgG,1\nVehicle_2,Vehicle,2,AR,Vehicle_IgG,1\nR1881_1,R1881,1,AR,R1881_IgG,1\nR1881_2,R1881,2,AR,R1881_IgG,1\nVehicle_IgG,,,IgG,,1\nR1881_IgG,,,IgG,,1\n"
+    );
+    let text = fs::read_to_string(project.join("design/sequencing-request.txt")).unwrap();
+    assert!(
+        text.contains("Libraries: 6 CUT&RUN libraries from fresh cells"),
+        "{text}"
+    );
+    // The human test reads, paired, named as the plan names its libraries.
+    let fastq = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reads/fastq");
+    let reads_folder = root.join("cut reads");
+    fs::create_dir(&reads_folder).unwrap();
+    for (from, to) in [
+        ("control1", "Vehicle_1"),
+        ("control2", "Vehicle_2"),
+        ("control3", "Vehicle_IgG"),
+        ("treated1", "R1881_1"),
+        ("treated2", "R1881_2"),
+    ] {
+        for entry in fs::read_dir(&fastq).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some(rest) = name.strip_prefix(&format!("{from}_")) {
+                fs::copy(entry.path(), reads_folder.join(format!("{to}_{rest}"))).unwrap();
+            }
+        }
+    }
+    // The R1881 IgG: control3's reads again under its name.
+    for read in ["R1", "R2"] {
+        fs::copy(
+            fastq.join(format!("control3_S3_L001_{read}_001.fastq.gz")),
+            reads_folder.join(format!("R1881_IgG_S6_L001_{read}_001.fastq.gz")),
+        )
+        .unwrap();
+    }
+    let found: sandhill_proto::ReadsFound = client
+        .call(Call::FindReads {
+            folder: reads_folder.to_string_lossy().into_owned(),
+            single_cell: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(found.samples.len(), 6);
+    let analysis: GuidedAnalysis = client
+        .call(Call::GuidedPlanReads {
+            project: folder.clone(),
+            selection: sandhill_proto::ReadsSelection {
+                organism: sandhill_proto::ReadsOrganism::Human,
+                samples: found.samples,
+                sample_sheet: Some(
+                    project
+                        .join("design/samples.csv")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                reference: None,
+            },
+        })
+        .await
+        .unwrap();
+    let groups = analysis.reads.as_ref().unwrap().atac.as_ref().unwrap();
+    assert!(!groups.needs_confirmation);
+    let chip = groups.chip.as_ref().unwrap();
+    assert_eq!(chip.method, sandhill_proto::ChipMethod::CutRun);
+    assert_eq!(chip.antibody, "AR");
+    assert_eq!(chip.target, sandhill_proto::ChipTarget::Factor);
+    assert_eq!(chip.spike_in, sandhill_proto::ChipSpikeIn::EColi);
+    let row = |name: &str| {
+        groups
+            .assignments
+            .iter()
+            .find(|a| a.sample == name)
+            .unwrap_or_else(|| panic!("{name}"))
+    };
+    assert_eq!(row("R1881_2").group, "R1881");
+    assert_eq!(row("R1881_2").replicate, 2);
+    assert_eq!(row("R1881_2").antibody.as_deref(), Some("AR"));
+    assert_eq!(row("R1881_2").control.as_deref(), Some("R1881_IgG"));
+    assert_eq!(
+        row("Vehicle_IgG").control_kind,
+        Some(sandhill_proto::ChipControlKind::Igg)
+    );
+    assert_eq!(status(&analysis, GuidedStepId::Reads), GuidedStatus::Done);
+    assert_eq!(analysis.steps.len(), 11);
+    let compared = &analysis.design.as_ref().unwrap().compared;
+    assert_eq!(
+        compared[0], "Planned 6 libraries; all 6 arrived.",
+        "{compared:?}"
+    );
 }

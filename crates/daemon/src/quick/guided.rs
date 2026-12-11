@@ -186,10 +186,11 @@ pub fn create_plan_with(
             kind,
             GuidedKind::BulkRnaseq
                 | GuidedKind::BulkAtacseq
+                | GuidedKind::ChipCut
                 | GuidedKind::WesternBlot
                 | GuidedKind::Rtqpcr
         ),
-        "Only Bulk RNA-seq, Bulk ATAC-seq, Western blot and RT-qPCR can be planned in Sandhill."
+        "Only Bulk RNA-seq, Bulk ATAC-seq, ChIP-seq, CUT&RUN, CUT&Tag, Western blot and RT-qPCR can be planned in Sandhill."
     );
     anyhow::ensure!(
         !(kind.bench() && copied.is_some()),

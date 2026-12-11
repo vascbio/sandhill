@@ -478,8 +478,10 @@ fn check(answers: &DesignAnswers) -> Result<(), String> {
     let advice = advise(answers);
     for s in &advice.suggestions {
         let sourced = !s.sources.is_empty();
+        // Sandhill's own rule (Q1229, Q1234) names no source and says so.
+        let own = rules().rules.iter().any(|r| r.id == s.rule && r.own);
         let ok = match s.group.as_str() {
-            "suggest" => sourced,
+            "suggest" => sourced || (own && s.why.starts_with("Sandhill’s own rule")),
             "prepare" => sourced || s.rule_of_thumb,
             _ => true,
         };
@@ -1598,3 +1600,6 @@ fn no_pdf_says_where_quarto_is_looked_for() {
     assert!(no_pdf(None, false).contains("install Quarto from https://quarto.org"));
     assert!(no_pdf(Some((1, 3)), true).contains("this Quarto is 1.3"));
 }
+
+#[path = "chip_tests.rs"]
+mod chip_tests;

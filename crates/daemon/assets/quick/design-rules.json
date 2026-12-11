@@ -1,5 +1,5 @@
 {
-  "about": "Experiment design's rules for Bulk RNA-seq and Bulk ATAC-seq (docs/design/done/experiment-design-plan.md, sections 3 and 4), and for Western blot and RT-qPCR (docs/design/western-qpcr-plan.md, phase 5). Each setting and rule belongs to one kind, bulk-rnaseq, bulk-atacseq, western-blot or rtqpcr; a kind with its own checked date was checked on that day, the rest on the file's; kinds gives the order of each kind's summary line and rail line (settings in one list are joined with a comma). For each setting of the plan's kind, in order, the first rule whose answers match is the suggestion; a rule with show false shows nothing. A rule's when is a list of alternatives: any one matches when each of its answers is one of those listed. A reads rule's reads_from is its lower bound, which Read quality compares with the median reads. A layout rule's paired (true: paired-end asked for, false: single-end) and length_from (the shortest read suggested) are what Your reads compares with the reads that came. Every number that is Sandhill's reading of the sources rather than a number a source states is marked rule_of_thumb. Updating a rule changes this file, its checked date and a test; nothing else.",
+  "about": "Experiment design's rules for Bulk RNA-seq and Bulk ATAC-seq (docs/design/done/experiment-design-plan.md, sections 3 and 4), for Western blot and RT-qPCR (docs/design/western-qpcr-plan.md, phase 5), and for ChIP-seq, CUT&RUN and CUT&Tag (docs/design/chip-cut-plan.md, phase 5, its sources read again on 2026-12-11). Each setting and rule belongs to one kind, bulk-rnaseq, bulk-atacseq, western-blot, rtqpcr or chip-cut; a kind with its own checked date was checked on that day, the rest on the file's; kinds gives the order of each kind's summary line and rail line (settings in one list are joined with a comma). For each setting of the plan's kind, in order, the first rule whose answers match is the suggestion; a rule with show false shows nothing. A rule's when is a list of alternatives: any one matches when each of its answers is one of those listed. A reads rule's reads_from is its lower bound, which Read quality compares with the median reads. A layout rule's paired (true: paired-end asked for, false: single-end) and length_from (the shortest read suggested) are what Your reads compares with the reads that came. Every number that is Sandhill's reading of the sources rather than a number a source states is marked rule_of_thumb. For chip-cut, a method rule (shown only while the method is not decided) names in best the methods it suggests and in short the heading over the three side by side; compare gives each row of that table, the first entry matching for each method; a rule marked own is Sandhill's own (Q1229, Q1234) and names no source. Updating a rule changes this file, its checked date and a test; nothing else.",
   "version": 1,
   "checked": "2026-12-06",
   "kinds": [
@@ -7,6 +7,8 @@
     {"kind": "bulk-atacseq", "summary": [["cells", "nuclei"], ["reads"], ["layout"], ["replicates"]], "rail": [["cells", "nuclei"], ["reads"], ["layout"], ["replicates"]]},
     {"kind": "western-blot", "checked": "2026-12-09", "summary": [["loading-control"], ["series"], ["load"], ["experiments"], ["picture"]], "rail": [["loading-control"], ["series"], ["experiments"]]},
     {"kind": "rtqpcr", "checked": "2026-12-09", "summary": [["wells"], ["blanks"], ["plates", "efficiency"]], "rail": [["wells"], ["plates"]]}
+,
+    {"kind": "chip-cut", "checked": "2026-12-11", "summary": [["cells"], ["control"], ["spike-in"], ["reads"], ["layout"], ["replicates", "batches"]], "rail": [["control"], ["spike-in"], ["reads"], ["replicates"]]}
   ],
   "sources": [
     {
@@ -47,7 +49,7 @@
       "citation": "Conesa A et al. A survey of best practices for RNA-seq data analysis. Genome Biol. 2016;17:13.",
       "url": "https://doi.org/10.1186/s13059-016-0881-8",
       "quote": "Poly(A) selection typically requires a relatively high proportion of mRNA with minimal degradation as measured by RNA integrity number (RIN)… The cheaper, short SE reads are normally sufficient for studies of gene expression levels in well-annotated organisms, whereas longer and PE reads are preferable to characterize poorly annotated transcriptomes. …three replicates being the minimum for any inferential analysis. …randomize samples across library preparation batches and lanes… include all samples in each lane… sRNA-seq libraries are rarely sequenced as deeply as regular RNA-seq libraries…, with a typical range of 2–10 million reads.",
-      "checked": "2026-12-06"
+      "checked": "2026-12-11"
     },
     {
       "id": "S6",
@@ -408,6 +410,142 @@
       "url": "https://doi.org/10.1186/gb-2007-8-2-r19",
       "quote": "When using only one reference gene, its stability can not be evaluated.",
       "checked": "2026-12-09"
+    },
+    {
+      "id": "C1",
+      "short": "ENCODE’s factor standards",
+      "citation": "ENCODE, Transcription Factor ChIP-seq Data Standards.",
+      "url": "https://www.encodeproject.org/chip-seq/transcription_factor/",
+      "quote": "Each replicate should have 20 million usable fragments. … Experiments should have two or more biological replicates. … Each ChIP-seq experiment should have a corresponding input control experiment with matching run type, read length, and replicate structure. … Antibodies must be characterized according to standards set by the ENCODE Consortium.",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C2",
+      "short": "ENCODE’s histone standards",
+      "citation": "ENCODE, Histone ChIP-seq Data Standards.",
+      "url": "https://www.encodeproject.org/chip-seq/histone/",
+      "quote": "For narrow-peak histone experiments, each replicate should have 20 million usable fragments. … For broad-peak histone experiments, each replicate should have 45 million usable fragments. … The read length should be a minimum of 50 base pairs",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C3",
+      "short": "Landt et al. 2012",
+      "citation": "Landt SG et al. ChIP-seq guidelines and practices of the ENCODE and modENCODE consortia. Genome Res. 2012;22(9):1813–1831.",
+      "url": "https://doi.org/10.1101/gr.136184.111",
+      "quote": "For both types of controls, ENCODE groups sequence to a depth at least equal to, and preferably larger than, that of the ChIP sample. … Regardless of the type of control used, ENCODE and modENCODE groups perform a separate control experiment for each cell line, developmental stage, and different culture condition/treatment … If cost constraints allow, a control library should be prepared from every chromatin preparation and sonication batch",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C4",
+      "short": "Abbasova et al. 2025",
+      "citation": "Abbasova L et al. CUT&Tag recovers up to half of ENCODE ChIP-seq histone acetylation peaks. Nat Commun. 2025;16:2993.",
+      "url": "https://doi.org/10.1038/s41467-025-58137-2",
+      "quote": "requiring approximately 1-10 million cells as input … CUT&RUN is likely to be superior for mapping TF binding, as CUT&Tag employs elevated salt conditions for pA-Tn5 binding to prevent tagmentation of accessible DNA. This, in turn, can strip away transcription factor-DNA interactions, while histone modifications stay intact.",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C5",
+      "short": "Kaya-Okur et al. 2019",
+      "citation": "Kaya-Okur HS et al. CUT&Tag for efficient epigenomic profiling of small samples and single cells. Nat Commun. 2019;10:1930.",
+      "url": "https://doi.org/10.1038/s41467-019-09982-5",
+      "quote": "from 100,000 down to 60 cells … ~2 million reads are equivalent to 8 million for CUT&RUN (or 20 million for ChIP-seq) … we used the small amount of tracer genomic DNA derived from the E. coli during transposase protein production to normalize sample read counts",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C6",
+      "short": "Skene and Henikoff 2017",
+      "citation": "Skene PJ, Henikoff S. An efficient targeted nuclease strategy for high-resolution mapping of DNA binding sites. eLife. 2017;6:e21856.",
+      "url": "https://doi.org/10.7554/eLife.21856",
+      "quote": "requiring only ~1/10th the sequencing depth as ChIP … with starting K562 cell numbers ranging from 600,000 to 10 million",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C7",
+      "short": "Meers et al. 2019",
+      "citation": "Meers MP et al. Improved CUT&RUN chromatin profiling tools. eLife. 2019;8:e46314.",
+      "url": "https://doi.org/10.7554/eLife.46314",
+      "quote": "capable of profiling ~100 human cells for an abundant histone modification and ~1000 cells for a transcription factor … the carry-over of E. coli DNA from purification of pA/MNase or pAG/MNase is sufficient to calibrate samples in a series",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C8",
+      "short": "Henikoff lab’s CUT&RUN protocol",
+      "citation": "Janssens DH, Henikoff S. CUT&RUN: Targeted in situ genome-wide profiling with high efficiency for low cell numbers. protocols.io (last changed 9 May 2019).",
+      "url": "https://www.protocols.io/view/cut-amp-run-targeted-in-situ-genome-wide-profiling-zcpf2vn.html",
+      "quote": "As a negative control, we recommend the use of a non-specific rabbit IgG antibody that will randomly coat the chromatin at low efficiency without sequence bias. We do not recommend a no-antibody control … formaldehyde fixation decreases the efficiency of CUT&RUN",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C9",
+      "short": "EpiCypher’s sequencing metrics",
+      "citation": "EpiCypher, CUT&RUN Sequencing Metrics.",
+      "url": "https://support.epicypher.com/docs/cut-and-run-sequencing-metrics",
+      "quote": "Libraries should be sequenced to a depth of 3-8 million total reads.",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C10",
+      "short": "EpiCypher’s spike-in guide",
+      "citation": "EpiCypher, Optimizing E. coli Spike-in DNA for CUT&RUN Normalization.",
+      "url": "https://support.epicypher.com/docs/optimizing-e-coli-spike-in-dna",
+      "quote": "The major goal is for E. coli DNA to comprise ~1% (0.2-5%) of total sequencing reads … For reactions using 500,000 cells, add 0.5-1 ng E. coli Spike-in DNA.",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C11",
+      "short": "EpiCypher on E. coli in CUT&Tag",
+      "citation": "EpiCypher, Can I use E. coli DNA for CUT&Tag sequencing normalization?",
+      "url": "https://support.epicypher.com/docs/e-coli-dna-cut-and-tag",
+      "quote": "CUTANA pAG-Tn5 is highly purified and depleted of contaminating nucleic acids, so residual E. coli DNA cannot be used for sequencing normalization. We do not recommend adding exogenous E. coli Spike-in DNA",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C12",
+      "short": "EpiCypher 2022",
+      "citation": "EpiCypher, ChIP-seq vs. CUT&RUN vs. CUT&Tag: Which should you use? (17 November 2022).",
+      "url": "https://www.epicypher.com/resources/blog/chip-seq-vs-cutrun-vs-cuttag-which-should-you-use/",
+      "quote": "While it is recommended to start with 500,000 cells, CUTANA CUT&RUN can generate high quality data down to 5,000 cells … EpiCypher does NOT recommend using CUT&Tag to map chromatin-associated proteins, which often are often weakly bound to chromatin and stripped during high-salt CUT&Tag washes … CUTANA assays are compatible with light to moderate cross-linking conditions … CUT&Tag is NOT recommended if you are: New to epigenomic mapping assays",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C13",
+      "short": "EpiCypher’s CUT&Tag guide",
+      "citation": "EpiCypher, The Complete Guide to CUT&Tag Experiments.",
+      "url": "https://www.epicypher.com/resources/blog/the-complete-guide-to-cuttag-experiments/",
+      "quote": "CUT&Tag only requires 5-8 million paired-end reads to generate high quality genomic maps, compared to more than 30 million with ChIP-seq … slightly higher cell requirements in CUT&RUN (500,000 cells) vs. CUT&Tag (100,000 nuclei) … requires ~30 million reads",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C14",
+      "short": "CUT&Tag tutorial",
+      "citation": "Zheng Y, Ahmad K, Henikoff S. CUT&Tag Data Processing and Analysis Tutorial.",
+      "url": "https://yezhengstat.github.io/CUTTag_tutorial/",
+      "quote": "Amounts for each library are adjusted to provide ~5 million paired-end reads, which provides high-quality profiling for abundant chromatin features … Since a constant amount of pATn5 is added to CUT&Tag reactions and brings along a fixed amount of E. coli DNA, E. coli reads can be used to normalize epitope abundance",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C15",
+      "short": "nf-core/cutandrun",
+      "citation": "nf-core/cutandrun, usage, at the pinned commit 4dbdddb2.",
+      "url": "https://github.com/nf-core/cutandrun/blob/4dbdddb2/docs/usage.md",
+      "quote": "This pipeline does not support single-end reads … many commercially available kits now have very low levels of E. coli DNA in them … the normalisation approach is dependant on the cell count between samples being constant",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C16",
+      "short": "nf-core/chipseq issue 321",
+      "citation": "nf-core/chipseq issue 321, Spike ins normalization (open since 2022-10-28; last comment 2025-05-21).",
+      "url": "https://github.com/nf-core/chipseq/issues/321",
+      "quote": "Spike ins normalization",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "C17",
+      "short": "Egan et al. 2016",
+      "citation": "Egan B et al. An alternative approach to ChIP-seq normalization enables detection of genome-wide changes in histone H3 lysine 27 trimethylation upon EZH2 inhibition. PLoS One. 2016;11(11):e0166438.",
+      "url": "https://doi.org/10.1371/journal.pone.0166438",
+      "quote": "standard ChIP-seq normalization and analysis methods fail to detect a decrease upon EZH2 inhibitor treatment.",
+      "checked": "2026-12-11"
     }
   ],
   "settings": [
@@ -457,7 +595,21 @@
     {"id": "blanks", "kind": "rtqpcr", "label": "Blanks", "group": "suggest", "always": true},
     {"id": "plates", "kind": "rtqpcr", "label": "Plates", "group": "suggest", "always": true},
     {"id": "efficiency", "kind": "rtqpcr", "label": "Efficiency", "group": "suggest", "always": true},
-    {"id": "melt", "kind": "rtqpcr", "label": "Melt curve", "group": "suggest"}
+    {"id": "melt", "kind": "rtqpcr", "label": "Melt curve", "group": "suggest"},
+    {"id": "method", "kind": "chip-cut", "label": "Method", "group": "suggest"},
+    {"id": "cells", "kind": "chip-cut", "label": "Cells", "group": "suggest"},
+    {"id": "few-cells", "kind": "chip-cut", "label": "Few cells", "group": "suggest"},
+    {"id": "fixing", "kind": "chip-cut", "label": "Fixing", "group": "suggest"},
+    {"id": "control", "kind": "chip-cut", "label": "Control", "group": "suggest"},
+    {"id": "spike-in", "kind": "chip-cut", "label": "Spike-in", "group": "suggest"},
+    {"id": "reads", "kind": "chip-cut", "label": "Reads", "group": "suggest"},
+    {"id": "layout", "kind": "chip-cut", "label": "Read length", "group": "suggest"},
+    {"id": "replicates", "kind": "chip-cut", "label": "Replicates", "group": "suggest"},
+    {"id": "batches", "kind": "chip-cut", "label": "Batches", "group": "suggest"},
+    {"id": "antibody", "kind": "chip-cut", "label": "Antibody", "group": "suggest"},
+    {"id": "prep", "kind": "chip-cut", "label": "Before sequencing", "group": "prepare"},
+    {"id": "note-motifs", "kind": "chip-cut", "label": "Motifs", "group": "note"},
+    {"id": "note-antibodies", "kind": "chip-cut", "label": "One antibody", "group": "note"}
   ],
   "rules": [
     {
@@ -1174,6 +1326,333 @@
       "id": "q-melt-none", "kind": "rtqpcr", "setting": "melt",
       "when": [{}],
       "show": false, "checked": "2026-12-09"
-    }
+    },
+    {
+      "id": "chip-method-fixed", "kind": "chip-cut", "setting": "method",
+      "when": [{"method": ["not-decided"], "kept": ["fixed"]}],
+      "suggest": "Fixed samples: ChIP-seq",
+      "why": "Formaldehyde fixation lowers CUT&RUN’s yield, and EpiCypher’s CUT&RUN and CUT&Tag take only light to moderate cross-linking; ChIP-seq starts from cross-linked chromatin.",
+      "short": "ChIP-seq fits these answers best: fixed samples.", "rail": "Method not decided: ChIP-seq suggested", "sources": ["C8", "C12"], "rule_of_thumb": true, "best": ["chip-seq"], "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-method-few-factor", "kind": "chip-cut", "setting": "method",
+      "when": [{"method": ["not-decided"], "target": ["factor"], "cells": ["100000-to-1-million", "5000-to-100000", "under-5000"]}],
+      "suggest": "Few cells, and a factor that high salt can strip",
+      "why": "ChIP-seq needs about 1 to 10 million cells. CUT&Tag washes with high salt so its enzyme leaves open DNA alone, which can strip a transcription factor; CUT&RUN is “likely to be superior for mapping TF binding”.",
+      "short": "CUT&RUN fits these answers best: {cells}, and a transcription factor.", "rail": "Method not decided: CUT&RUN suggested", "sources": ["C4", "C12"], "rule_of_thumb": false, "best": ["cut-run"], "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-method-factor", "kind": "chip-cut", "setting": "method",
+      "when": [{"method": ["not-decided"], "target": ["factor"]}],
+      "suggest": "A factor that high salt can strip",
+      "why": "CUT&Tag washes with high salt so its enzyme leaves open DNA alone, which can strip a transcription factor; CUT&RUN is “likely to be superior for mapping TF binding”. EpiCypher doesn’t recommend CUT&Tag for proteins bound to chromatin.",
+      "short": "CUT&RUN fits these answers best: a transcription factor.", "rail": "Method not decided: CUT&RUN suggested", "sources": ["C4", "C12"], "rule_of_thumb": false, "best": ["cut-run"], "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-method-few-mark", "kind": "chip-cut", "setting": "method",
+      "when": [{"method": ["not-decided"], "cells": ["100000-to-1-million", "5000-to-100000", "under-5000"]}],
+      "suggest": "Few cells: CUT&RUN or CUT&Tag",
+      "why": "ChIP-seq needs about 1 to 10 million cells; CUT&RUN and CUT&Tag were made for fewer.",
+      "short": "CUT&RUN or CUT&Tag fits these answers best: {cells}, and a histone mark.", "rail": "Method not decided: CUT&RUN or CUT&Tag suggested", "sources": ["C4"], "rule_of_thumb": false, "best": ["cut-run", "cut-tag"], "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-method-any", "kind": "chip-cut", "setting": "method",
+      "when": [{"method": ["not-decided"]}],
+      "suggest": "Any of the three: CUT&Tag needs the fewest reads, CUT&RUN is the easier to learn",
+      "why": "About 2 million CUT&Tag reads do the work of 8 million for CUT&RUN or 20 million for ChIP-seq; EpiCypher doesn’t recommend CUT&Tag to someone new to these assays.",
+      "short": "Any of the three fits these answers: {cells}, and a histone mark.", "rail": "Method not decided: any of the three", "sources": ["C5", "C12"], "rule_of_thumb": false, "best": ["chip-seq", "cut-run", "cut-tag"], "checked": "2026-12-11"
+    },
+    {"id": "chip-method-none", "kind": "chip-cut", "setting": "method", "when": [{}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-cells-chipseq-few", "kind": "chip-cut", "setting": "cells",
+      "when": [{"method": ["chip-seq"], "cells": ["100000-to-1-million", "5000-to-100000", "under-5000"]}],
+      "suggest": "The chromatin of 1 to 10 million cells a sample: more than these samples hold",
+      "why": "ChIP-seq needs about that many; CUT&RUN and CUT&Tag were made for fewer.",
+      "sources": ["C4"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-cells-chipseq", "kind": "chip-cut", "setting": "cells",
+      "when": [{"method": ["chip-seq"]}],
+      "suggest": "The chromatin of 1 to 10 million cells a sample",
+      "why": "ChIP-seq needs about that many; fewer is where CUT&RUN and CUT&Tag help.",
+      "sources": ["C4"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-cells-cutrun-live", "kind": "chip-cut", "setting": "cells",
+      "when": [{"method": ["cut-run"], "samples": ["cells"], "kept": ["fresh"]}],
+      "suggest": "500,000 live cells a tube, counted just before; it works down to 5,000",
+      "why": "EpiCypher recommends starting with 500,000 cells; the Henikoff lab profiled about 1,000 cells for a transcription factor and about 100 for a histone mark.",
+      "short": "500,000 cells a tube", "sources": ["C12", "C7"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-cells-cutrun", "kind": "chip-cut", "setting": "cells",
+      "when": [{"method": ["cut-run"]}],
+      "suggest": "500,000 cells or nuclei a tube, counted just before; it works down to 5,000",
+      "why": "EpiCypher recommends starting with 500,000 cells; the Henikoff lab profiled about 1,000 cells for a transcription factor and about 100 for a histone mark.",
+      "short": "500,000 cells or nuclei a tube", "sources": ["C12", "C7"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-cells-cuttag", "kind": "chip-cut", "setting": "cells",
+      "when": [{"method": ["cut-tag"]}],
+      "suggest": "100,000 nuclei a tube, counted just before; H3K27me3 was shown down to 60 cells",
+      "why": "EpiCypher puts CUT&Tag at 100,000 nuclei against CUT&RUN’s 500,000 cells; the method’s paper went from 100,000 down to 60 cells.",
+      "short": "100,000 nuclei a tube", "sources": ["C13", "C5"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {"id": "chip-cells-none", "kind": "chip-cut", "setting": "cells", "when": [{}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-few-cells", "kind": "chip-cut", "setting": "few-cells",
+      "when": [{"method": ["cut-run", "cut-tag"], "cells": ["under-5000"]}],
+      "suggest": "Possible for an abundant target; ask the facility",
+      "why": "The Henikoff lab profiled about 100 cells for an abundant histone mark and about 1,000 for a transcription factor; CUT&Tag’s paper went down to 60 cells.",
+      "sources": ["C7", "C5"], "rule_of_thumb": true, "checked": "2026-12-11"
+    },
+    {"id": "chip-few-cells-none", "kind": "chip-cut", "setting": "few-cells", "when": [{}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-fixing", "kind": "chip-cut", "setting": "fixing",
+      "when": [{"method": ["cut-run", "cut-tag"], "kept": ["fixed"]}],
+      "suggest": "Light fixation works with a lower yield; native cells or nuclei are best",
+      "why": "Formaldehyde fixation lowers CUT&RUN’s yield; EpiCypher’s assays take light to moderate cross-linking.",
+      "sources": ["C8", "C12"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {"id": "chip-fixing-none", "kind": "chip-cut", "setting": "fixing", "when": [{}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-control-chipseq-batches", "kind": "chip-cut", "setting": "control",
+      "when": [{"method": ["chip-seq"], "collected": ["in-batches"]}],
+      "suggest": "An Input DNA for each group in each batch, from the same fixed and sheared chromatin",
+      "why": "ENCODE makes a control for every cell type and treatment, and for every batch of sheared chromatin when it can. Sandhill needs one for every sample: each Input serves its group’s samples of that batch.",
+      "short": "an Input DNA for each group in each batch", "rail": "Input DNA", "sources": ["C3", "C1"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-control-chipseq", "kind": "chip-cut", "setting": "control",
+      "when": [{"method": ["chip-seq"]}],
+      "suggest": "An Input DNA for each group, from the same fixed and sheared chromatin, with the samples’ run type and read length",
+      "why": "ENCODE makes a control for every cell type and treatment, with matching run type, read length and replicates. Sandhill needs one for every sample: each Input serves its group’s samples.",
+      "short": "an Input DNA for each group", "rail": "Input DNA", "sources": ["C3", "C1"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-control-igg", "kind": "chip-cut", "setting": "control",
+      "when": [{"method": ["cut-run", "cut-tag"], "control": ["igg"]}],
+      "suggest": "An IgG for each group, made with its samples; not a tube with no antibody",
+      "why": "SEACR keeps a peak only where a sample stands above its IgG. Without an antibody, a little loose enzyme cuts the most open DNA.",
+      "short": "an IgG for each group", "rail": "IgG", "sources": ["C8"], "rule_of_thumb": true, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-control-input", "kind": "chip-cut", "setting": "control",
+      "when": [{"method": ["cut-run", "cut-tag"], "control": ["input-dna"]}],
+      "suggest": "An Input DNA for each group: MACS2 finds each sample’s peaks against it, as for ChIP-seq; never IgG and Input DNA in one study",
+      "why": "Sandhill’s own rule (Q1229, Q1234): nf-core/cutandrun finds a whole study’s peaks one way, against IgG with SEACR or against Input DNA with MACS2.",
+      "short": "an Input DNA for each group", "rail": "Input DNA", "sources": [], "rule_of_thumb": false, "own": true, "checked": "2026-12-11"
+    },
+    {"id": "chip-control-none", "kind": "chip-cut", "setting": "control", "when": [{}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-spike-cutrun", "kind": "chip-cut", "setting": "spike-in",
+      "when": [{"method": ["cut-run"], "across": ["yes"]}],
+      "suggest": "E. coli DNA in every tube, about 1% of the reads: 0.5 to 1 ng for 500,000 cells, the same number of cells in every tube",
+      "why": "Then a change in {antibody}’s binding across the whole genome shows. Scaling by it assumes every tube held as many cells, and many bought enzymes carry too little E. coli DNA of their own.",
+      "short": "E. coli DNA, about 1% of the reads", "rail": "E. coli", "sources": ["C10", "C15"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-spike-cuttag", "kind": "chip-cut", "setting": "spike-in",
+      "when": [{"method": ["cut-tag"], "across": ["yes"]}],
+      "suggest": "Ask the enzyme’s maker whether it carries E. coli DNA: the Henikoff lab’s pA-Tn5 does, and its reads scale the samples; EpiCypher’s is cleaned of it",
+      "why": "Then a change in {antibody}’s binding across the whole genome shows.",
+      "short": "the enzyme’s own E. coli DNA, if it carries some", "sources": ["C5", "C14", "C11"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-spike-chipseq", "kind": "chip-cut", "setting": "spike-in",
+      "when": [{"method": ["chip-seq"], "across": ["yes"]}],
+      "suggest": "The known way adds another species’ chromatin, which Sandhill can’t use yet: samples are compared by their own size",
+      "why": "Compared by their own size, a drop across the whole genome can hide: standard methods missed EZH2 inhibition’s on H3K27me3. nf-core/chipseq’s request for spike-ins is still open.",
+      "sources": ["C17", "C16"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {"id": "chip-spike-none", "kind": "chip-cut", "setting": "spike-in", "when": [{}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-reads-broad", "kind": "chip-cut", "setting": "reads",
+      "when": [{"method": ["chip-seq"], "target": ["broad-mark"]}],
+      "suggest": "At least 45 million usable fragments a sample: ask for about 60 million reads; each Input at least as many as its deepest sample",
+      "why": "ENCODE’s standard for a wide mark; duplicates and reads placed at several places take a share. ENCODE sequences each control at least as deep as its sample.",
+      "short": "45 million usable fragments: about 60 million reads", "rail": "60M reads", "sources": ["C2", "C3"], "rule_of_thumb": true, "reads_from": 45000000, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-reads-narrow", "kind": "chip-cut", "setting": "reads",
+      "when": [{"method": ["chip-seq"]}],
+      "suggest": "At least 20 million usable fragments a sample: ask for about 30 million reads; each Input at least as many as its deepest sample",
+      "why": "ENCODE’s standard for a factor or a sharp mark; EpiCypher puts ChIP-seq at about 30 million reads. ENCODE sequences each control at least as deep as its sample.",
+      "short": "20 million usable fragments: about 30 million reads", "rail": "30M reads", "sources": ["C1", "C2", "C13", "C3"], "rule_of_thumb": true, "reads_from": 20000000, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-reads-cutrun", "kind": "chip-cut", "setting": "reads",
+      "when": [{"method": ["cut-run"]}],
+      "suggest": "3 to 8 million reads a library, as EpiCypher counts them, the {control} too: ask for 8 million read pairs",
+      "why": "CUT&RUN’s background is low, about a tenth of ChIP-seq’s reads. Asking for pairs covers both ways of counting reads.",
+      "short": "3 to 8 million reads a library", "sources": ["C9", "C6"], "rule_of_thumb": true, "reads_from": 3000000, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-reads-cuttag", "kind": "chip-cut", "setting": "reads",
+      "when": [{"method": ["cut-tag"]}],
+      "suggest": "5 to 8 million paired-end reads a library, the {control} too: ask for 8 million read pairs",
+      "why": "EpiCypher’s range; the Henikoff lab aims for about 5 million pairs for abundant marks.",
+      "short": "5 to 8 million paired-end reads a library", "sources": ["C13", "C14"], "rule_of_thumb": true, "reads_from": 5000000, "checked": "2026-12-11"
+    },
+    {"id": "chip-reads-none", "kind": "chip-cut", "setting": "reads", "when": [{}], "show": false, "reads_from": 0, "checked": "2026-12-11"},
+    {
+      "id": "chip-layout-cut", "kind": "chip-cut", "setting": "layout",
+      "when": [{"method": ["cut-run", "cut-tag"]}],
+      "suggest": "Paired-end; 2×25 is enough, 2×50 is common",
+      "why": "nf-core/cutandrun reads paired-end files only, and the fragment sizes are Read quality’s main check.",
+      "short": "paired-end", "sources": ["C15"], "rule_of_thumb": true, "paired": true, "length_from": 50, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-layout-chipseq", "kind": "chip-cut", "setting": "layout",
+      "when": [{"method": ["chip-seq"]}],
+      "suggest": "Single-end 50 or longer, or paired-end; the Inputs the same as the samples",
+      "why": "ENCODE: “a minimum of 50 base pairs”, and controls with matching run type and read length. Paired-end also gives the fragment sizes.",
+      "short": "single-end 50 or longer", "sources": ["C2", "C1"], "rule_of_thumb": false, "length_from": 50, "checked": "2026-12-11"
+    },
+    {"id": "chip-layout-none", "kind": "chip-cut", "setting": "layout", "when": [{}], "show": false, "length_from": 0, "checked": "2026-12-11"},
+    {"id": "chip-replicates-undecided", "kind": "chip-cut", "setting": "replicates", "when": [{"method": ["not-decided"]}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-replicates-one", "kind": "chip-cut", "setting": "replicates",
+      "when": [{"replicates": ["one"]}],
+      "suggest": "At least 2 per group, and 3 or more to find changed regions",
+      "why": "ENCODE asks for at least two; three is the least for a test of changed regions.",
+      "short": "at least 3 per group", "rail": "3+ per group", "sources": ["C1", "S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-replicates-two", "kind": "chip-cut", "setting": "replicates",
+      "when": [{"replicates": ["two"]}],
+      "suggest": "3 or more per group to find changed regions; 2 is ENCODE’s least",
+      "why": "ENCODE asks for at least two; three is the least for a test of changed regions.",
+      "short": "3 or more per group", "rail": "3+ per group", "sources": ["C1", "S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-replicates-broad", "kind": "chip-cut", "setting": "replicates",
+      "when": [{"target": ["broad-mark"]}],
+      "suggest": "{planned} per group, as planned; a wide mark’s peaks are kept where 2 replicates of a group agree",
+      "why": "ENCODE asks for at least two; three is the least for a test of changed regions.",
+      "short": "{planned} per group", "rail": "{planned} per group", "sources": ["C1", "S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-replicates-planned", "kind": "chip-cut", "setting": "replicates",
+      "when": [{}],
+      "suggest": "{planned} per group, as planned",
+      "why": "ENCODE asks for at least two; three is the least for a test of changed regions.",
+      "short": "{planned} per group", "rail": "{planned} per group", "sources": ["C1", "S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {"id": "chip-batches-undecided", "kind": "chip-cut", "setting": "batches", "when": [{"method": ["not-decided"]}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-batches-chipseq-set", "kind": "chip-cut", "setting": "batches",
+      "when": [{"method": ["chip-seq"], "collected": ["in-batches"], "batches-set": ["yes"]}],
+      "suggest": "{groups} in each batch, each with its Input, written in the sample sheet",
+      "why": "Otherwise a batch’s effect can’t be told from the groups’; ENCODE makes a control from every batch of sheared chromatin.",
+      "short": "in {batches} batches", "sources": ["C3", "S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-batches-chipseq", "kind": "chip-cut", "setting": "batches",
+      "when": [{"method": ["chip-seq"], "collected": ["in-batches"]}],
+      "suggest": "{groups} in each batch, each with its Input, written in the sample sheet",
+      "why": "Otherwise a batch’s effect can’t be told from the groups’; ENCODE makes a control from every batch of sheared chromatin.",
+      "short": "in batches", "sources": ["C3", "S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-batches-cut-set", "kind": "chip-cut", "setting": "batches",
+      "when": [{"method": ["cut-run", "cut-tag"], "collected": ["in-batches"], "batches-set": ["yes"]}],
+      "suggest": "{groups} in each batch, each with its {control}, written in the sample sheet",
+      "why": "Otherwise a batch’s effect can’t be told from the groups’.",
+      "short": "in {batches} batches", "sources": ["S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-batches-cut", "kind": "chip-cut", "setting": "batches",
+      "when": [{"method": ["cut-run", "cut-tag"], "collected": ["in-batches"]}],
+      "suggest": "{groups} in each batch, each with its {control}, written in the sample sheet",
+      "why": "Otherwise a batch’s effect can’t be told from the groups’.",
+      "short": "in batches", "sources": ["S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-batches-together", "kind": "chip-cut", "setting": "batches",
+      "when": [{}],
+      "suggest": "Process all {libraries} together, every library in each sequencing lane",
+      "why": "Otherwise a batch’s effect can’t be told from the groups’.",
+      "sources": ["S5"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-antibody-chipseq", "kind": "chip-cut", "setting": "antibody",
+      "when": [{"method": ["chip-seq"]}],
+      "suggest": "One characterised for ChIP-seq: note its maker, catalogue number and lot",
+      "why": "ENCODE: “Antibodies must be characterized”.",
+      "sources": ["C1"], "rule_of_thumb": true, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-antibody-cut", "kind": "chip-cut", "setting": "antibody",
+      "when": [{"method": ["cut-run", "cut-tag"]}],
+      "suggest": "One shown to work in {method}: note its maker, catalogue number and lot",
+      "why": "The Henikoff lab expects one that works in immunofluorescence to work in CUT&RUN, though immunofluorescence usually fixes the cells.",
+      "sources": ["C8"], "rule_of_thumb": true, "checked": "2026-12-11"
+    },
+    {"id": "chip-antibody-none", "kind": "chip-cut", "setting": "antibody", "when": [{}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-prep-cutrun-spike", "kind": "chip-cut", "setting": "prep",
+      "when": [{"method": ["cut-run"], "across": ["yes"]}],
+      "suggest": "Count the live cells just before, the same number for every tube, and add the E. coli DNA from one dilution to all {libraries}",
+      "sources": ["C15"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-prep-cut", "kind": "chip-cut", "setting": "prep",
+      "when": [{"method": ["cut-run", "cut-tag"]}],
+      "suggest": "Count the cells or nuclei just before, the same number for every tube",
+      "sources": ["C15"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {
+      "id": "chip-prep-chipseq", "kind": "chip-cut", "setting": "prep",
+      "when": [{"method": ["chip-seq"]}],
+      "suggest": "Fix and shear each batch’s chromatin together, the same way for every sample, and set its Input aside before the antibody",
+      "sources": ["C3"], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {"id": "chip-prep-none", "kind": "chip-cut", "setting": "prep", "when": [{}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-note-motifs", "kind": "chip-cut", "setting": "note-motifs",
+      "when": [{"method": ["chip-seq", "cut-run", "cut-tag"], "target": ["sharp-mark", "broad-mark"]}],
+      "suggest": "Motifs isn’t a step for a histone mark: Sandhill finds motifs only for a transcription factor.",
+      "sources": [], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {"id": "chip-note-motifs-none", "kind": "chip-cut", "setting": "note-motifs", "when": [{}], "show": false, "checked": "2026-12-11"},
+    {
+      "id": "chip-note-antibodies", "kind": "chip-cut", "setting": "note-antibodies",
+      "when": [{"antibodies": ["several"]}],
+      "suggest": "One antibody in an analysis: plan each antibody as its own analysis.",
+      "sources": [], "rule_of_thumb": false, "checked": "2026-12-11"
+    },
+    {"id": "chip-note-antibodies-none", "kind": "chip-cut", "setting": "note-antibodies", "when": [{}], "show": false, "checked": "2026-12-11"}
+  ],
+  "compare": [
+    {"row": "cells", "label": "Cells", "method": "chip-seq", "when": [{"cells": ["1-million-or-more"]}], "text": "About 1 to 10 million a sample", "mark": "ok"},
+    {"row": "cells", "label": "Cells", "method": "chip-seq", "when": [{"cells": ["not-counted"]}], "text": "About 1 to 10 million a sample"},
+    {"row": "cells", "label": "Cells", "method": "chip-seq", "when": [{}], "text": "About 1 to 10 million a sample: more than these samples hold", "mark": "warn"},
+    {"row": "cells", "label": "Cells", "method": "cut-run", "when": [{"cells": ["under-5000"]}], "text": "500,000 recommended; under 5,000 only for an abundant target", "mark": "warn"},
+    {"row": "cells", "label": "Cells", "method": "cut-run", "when": [{"cells": ["not-counted"]}], "text": "500,000 recommended; it works down to 5,000"},
+    {"row": "cells", "label": "Cells", "method": "cut-run", "when": [{}], "text": "500,000 recommended; it works down to 5,000", "mark": "ok"},
+    {"row": "cells", "label": "Cells", "method": "cut-tag", "when": [{"cells": ["not-counted"]}], "text": "100,000 nuclei; H3K27me3 was shown down to 60 cells"},
+    {"row": "cells", "label": "Cells", "method": "cut-tag", "when": [{}], "text": "100,000 nuclei; H3K27me3 was shown down to 60 cells", "mark": "ok"},
+    {"row": "fixed", "label": "Fixed samples", "method": "chip-seq", "when": [{"kept": ["fixed"]}], "text": "Starts from cross-linked chromatin", "mark": "ok"},
+    {"row": "fixed", "label": "Fixed samples", "method": "cut-run", "when": [{"kept": ["fixed"]}], "text": "Fixation lowers its yield", "mark": "warn"},
+    {"row": "fixed", "label": "Fixed samples", "method": "cut-tag", "when": [{"kept": ["fixed"]}], "text": "Light to moderate fixation only", "mark": "warn"},
+    {"row": "antibody", "label": "This antibody", "method": "chip-seq", "when": [{"target": ["factor"]}], "text": "Works for a transcription factor", "mark": "ok"},
+    {"row": "antibody", "label": "This antibody", "method": "chip-seq", "when": [{}], "text": "Works for a histone mark", "mark": "ok"},
+    {"row": "antibody", "label": "This antibody", "method": "cut-run", "when": [{}], "text": "Works for factors and histone marks", "mark": "ok"},
+    {"row": "antibody", "label": "This antibody", "method": "cut-tag", "when": [{"target": ["factor"]}], "text": "Its high-salt washes can strip a factor from the DNA", "mark": "warn"},
+    {"row": "antibody", "label": "This antibody", "method": "cut-tag", "when": [{}], "text": "Works for a histone mark", "mark": "ok"},
+    {"row": "control", "label": "Control", "method": "chip-seq", "when": [{}], "text": "Input DNA for every sample"},
+    {"row": "control", "label": "Control", "method": "cut-run", "when": [{}], "text": "IgG, one for each group"},
+    {"row": "control", "label": "Control", "method": "cut-tag", "when": [{}], "text": "IgG, one for each group"},
+    {"row": "reads", "label": "Reads a library", "method": "chip-seq", "when": [{"target": ["broad-mark"]}], "text": "45 million usable fragments: about 60 million reads"},
+    {"row": "reads", "label": "Reads a library", "method": "chip-seq", "when": [{}], "text": "20 million usable fragments: about 30 million reads"},
+    {"row": "reads", "label": "Reads a library", "method": "cut-run", "when": [{}], "text": "3 to 8 million reads, as EpiCypher counts them"},
+    {"row": "reads", "label": "Reads a library", "method": "cut-tag", "when": [{}], "text": "5 to 8 million paired-end reads"},
+    {"row": "layout", "label": "Read layout", "method": "chip-seq", "when": [{}], "text": "Single-end 50 or longer, or paired-end"},
+    {"row": "layout", "label": "Read layout", "method": "cut-run", "when": [{}], "text": "Paired-end only"},
+    {"row": "layout", "label": "Read layout", "method": "cut-tag", "when": [{}], "text": "Paired-end only"},
+    {"row": "pipeline", "label": "Pipeline", "method": "chip-seq", "when": [{}], "text": "nf-core/chipseq, MACS3"},
+    {"row": "pipeline", "label": "Pipeline", "method": "cut-run", "when": [{}], "text": "nf-core/cutandrun, SEACR"},
+    {"row": "pipeline", "label": "Pipeline", "method": "cut-tag", "when": [{}], "text": "nf-core/cutandrun, SEACR"}
   ]
 }
