@@ -3160,6 +3160,43 @@ tuned to pass.
 - **The report renders**, its methods saying CUT&RUN, nf-core/cutandrun,
   SEACR's strongest 5% with no IgG, own size and Read quality's numbers.
 
+### What the third run, GSE252993 without its Inputs, gave (2026-12-10)
+
+Run on the lab server in 1 h 11 min, the Bowtie2 index reused. Read
+quality passed: 11.2 to 13.7 million usable fragments, 89.5% to 93.9%
+aligned, 12% to 14% duplicates, 38% to 49% under 120 bases, 182,342 to
+202,787 peaks a sample, 38% to 39% of fragments in peaks; 487,721 merged
+peaks. The later steps ran in the test app on the server. Each line as
+written:
+
+- **The run finishes for the four samples, with no IgG: passed.**
+- **More gained than lost, at least 2,000 changed: passed.** 3,473
+  gained and 18 lost with R1881 (3,491).
+- **KLK3, TMPRSS2 and FKBP5 among the gained: failed as written.**
+  FKBP5's are (three regions gained); KLK3's enhancer region
+  (chr19:50,850,051-50,853,900) rose 2.2-fold but its adjusted p is
+  0.084, and TMPRSS2's upstream enhancer (chr21:41,518,951-41,522,300)
+  2.4-fold at 0.073: both short of 0.05 with two replicates a group.
+- **An AR motif among the first 5 in the bin that gains most: passed.**
+  AR first (adjusted p 3 × 10⁻¹⁷), then NR3C2, NR3C1 and PGR; against
+  the genome too AR's family comes first, then FOX factors. The step
+  list says "Most gained: AR, NR3C2 and NR3C1 motifs".
+- **In the Signal, the higher group higher at the 200 most changed:
+  passed, 200 of 200.** A track with no coverage over a region reads
+  as no value; the measure first counted that as not lower (80%), then,
+  rightly, as 0.
+- **The report renders: passed**, its methods with SEACR's strongest 5%
+  and no IgG, own size, "duplicates were marked with Picard and kept",
+  Read quality's numbers, no MACS3, BWA or ENCODE's measures.
+
+Pathways found one GO term near the gained peaks (synapse organization).
+Found by the run: the Quality check warned that both vehicle samples are
+"more like the R1881 samples", though the PCA separates the groups on
+its first axis (96.6%) and the correlation heat map's tree joins the
+replicates. The check correlates the 500 most variable regions without
+centring them, and here those are R1881's new AR peaks, where the
+vehicle samples sit at background; every bulk Guide uses that check.
+
 ### Juanjose's answers on phase 4's screens (2026-12-10)
 
 Both recommendations.
