@@ -212,8 +212,10 @@ like PR and CI.
   line), built on 2026-12-09 (Q1182) and checked on a real human run on
   the lab server; phase 4, the ChIP-seq map (each sample's and each
   control's line), built on 2026-12-09 (Q1201) and checked on a real
-  human run on the lab server; CUT&RUN's and CUT&Tag's wait for their
-  Guide. Drawings in `docs/design/ui/metro-map/`.
+  human run on the lab server; phase 5, the CUT&RUN and CUT&Tag map (one
+  map for both methods, its legend naming which; SEACR or MACS2 by the
+  controls), built on 2026-12-11 (Q1243) and checked on a real human run
+  on the lab server. Drawings in `docs/design/ui/metro-map/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

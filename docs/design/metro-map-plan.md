@@ -2071,3 +2071,247 @@ table and finished page are the CUT&RUN thread's words):
   tracks, and a property test that the kept steps never change a unit
   this attempt has reported. With the change switched off the example
   fails. The page's sample rows still start from waiting, as before.
+
+## Phase 5, 2026-12-11: CUT&RUN and CUT&Tag
+
+**Status: built and checked on a real run.** Juanjose said to start on
+2026-12-11 (Q1243), once the CUT&RUN and CUT&Tag Guide was built through
+its phase 4. The CUT&RUN and CUT&Tag run page and the tab have a map of
+nf-core/cutandrun, with the hover box and the popup as for the other maps,
+and the page's study rows read it.
+
+### What was built
+
+**Sandhill's own map** (`tools/metro-map/nf-core-cutandrun/`):
+nf-core/cutandrun ships only a flow picture drawn by hand
+(`docs/images/cutandrun-flow-diagram-v3.0.png`, no step names a program can
+read), so `metro_map.mmd` was written for it from the pinned commit's steps
+(3.3.0dev, `4dbdddb2`), in that picture's order: six sections
+(Pre-processing, Alignment and filtering, Duplicates, Tracks along the top;
+Peaks and merged peaks under the right two; Report to their left). Two
+lines: each sample's (green) and each control's (IgG or input DNA, blue).
+nf-metro 2.1.0 laid it out from its published container in the server's
+test folder, `validate` and `render --validate` passing (the same two notes
+as ChIP-seq's: gaps widened by a few points). One name had to change:
+nf-metro wraps "Correlation and PCA" onto two lines, which the converter
+can't carry, so the station is "Correlation". `convert.py` made
+`crates/daemon/assets/quick/metro/nf-core-cutandrun.json` (22 stations, 35
+stretches, 6 sections); all 110 of the pin's steps have a place, each
+checked against the station written out for it by hand in the test (the
+same tool names, `AWK`, `SAMTOOLS_SORT`, `PICARD_MARKDUPLICATES`, run in
+many of its subworkflows).
+
+**One map for CUT&RUN and CUT&Tag.** nf-core/cutandrun has no switch between
+the two methods, and Sandhill's settings for it (`files::cut_params`) don't
+read the method: the steps are the same. So the map is the same, and what
+differs is said in its legend line, which names the method: "nf-core/
+cutandrun 3.3.0dev · CUT&Tag · Bowtie2 and SEACR · IgG in blue" (the map
+carries the method, `PipelineMap::method`).
+
+**What the run's sheet and settings decide** (the daemon's table, `when`):
+- **SEACR or MACS2.** SEACR against IgG, or each sample's strongest 5%
+  without a control; MACS2 against input DNA (Q1229). Both are stations on
+  the samples' line; the run stops at one and passes the other, and the
+  controls' line runs to the one it stops at. The legend says which, and
+  what the blue line's controls are ("IgG in blue", "input DNA in blue", "no
+  control").
+- **Spike-in**, a stop on both lines only when *E. coli* is named: every
+  library is aligned to it too (`BOWTIE2_SPIKEIN_ALIGN`), and the tracks are
+  scaled by it.
+- **Remove duplicates**, the controls' alone: nf-core removes duplicates
+  from the controls only (`dedup_target_reads: false`), so the samples'
+  line passes it. Picard marks every library's before.
+- **Correlation**, once for every library, controls counted, when there are
+  two or more (deepTools' `multiBamSummary`, correlation and PCA run only
+  then); **Merged peaks**, when two samples or more have peaks; **cat
+  FASTQ**, for the libraries in more than one lane.
+
+**Passed for Sandhill's settings:** the heat maps (Q1205), and FastQC: at the
+pin, FastQC runs as a step of its own only when the reads aren't trimmed,
+and Trim Galore! runs it before and after trimming (found by the real run,
+below); Trim Galore!'s line says so.
+**Preseq** runs on both lines, as nf-core's default; nf-core lets it fail
+(it can on a small library) and carries on, so a failure shows red at Preseq
+alone, and its line says so.
+
+**The reads' mark.** nf-core/cutandrun checks its sample sheet with its
+plugin before Nextflow starts any step, so no step lights the FASTQ mark:
+it is done once a step has started (a new rule in the table, `start`).
+
+**The study rows read the map,** as the other peaks maps': Merging the peaks
+(Merged peaks and the merged peaks' count), Comparing the samples
+(Correlation), Making the report (IGV, MultiQC, and the study's plots at
+stations of samples: how the samples' peaks overlap, at Peak checks; every
+sample's fragment lengths, at Fragment lengths). Each sample's fragments,
+which nf-core takes from its alignment for FRiP as soon as it is ready,
+belong to Fragment lengths too (found by the real run, below). Sandhill's own count after
+nf-core has no station and keeps its rule. A row none of whose stations
+serves a unit leaves the page (Merging the peaks with one sample, Comparing
+the samples with one library). The rows' words are the CUT&RUN page's, not
+changed.
+
+**The app:** it carries the same map file and picks it by the run's
+pipeline; each station has its name and plain line (Remove duplicates
+"Removes the copies from each control. The samples keep theirs, as nf-core
+advises for these methods."; SEACR "Finds each sample's peaks against its
+control, or its strongest regions without one."). The check aid shows a
+real state on a made-up CUT&Tag page (`quick guided-pipeline-file PATH
+cut`).
+
+**Notices:** the map file names nf-core/cutandrun's steps, so its MIT
+licence is in the map folder's `NOTICE`, in
+`notices/nf-core-cutandrun-MIT.txt` and in both programs' notices
+(`notices/make.sh`).
+
+### Different from nf-core's flow picture
+
+- **The lines are the samples and the controls,** not nf-core's reporting,
+  target, spike-in and reference lines.
+- **The spike-in is a station on both lines,** passed unless one is named,
+  not a line of its own: it is a step of every library.
+- **FastQC is one station, passed:** nf-core's picture has FastQC before and
+  after Trim Galore!, which runs both itself at the pin.
+- **The duplicates are two stations,** Picard's marking for every library
+  and the controls' removal.
+- **Correlation, Peak checks and Fragment lengths** are nf-core's deepTools
+  and peak QC steps, named by what they do; **Merged peaks** is its
+  consensus peaks.
+- **nf-metro placed the stations** within each section.
+
+### Checks
+
+- **Tests (the daemon):** the map file and the step list are the pin's (110
+  steps), and each step lands at the station written out for it by hand in
+  the test, not by the table's rules; every rule of the table, every step a
+  station needs and every stop has steps of the pin; the real run's 78 steps
+  all have a place, none ran at a station the run passes, and every station
+  it stops at had one. The two lines' counts (the tutorial's sheet: both lines
+  to deepTools, the IgG alone at Remove duplicates, the samples alone at
+  SEACR, Peak checks and Fragment lengths, the study's stations once); input
+  DNA taking MACS2, the controls' line running past SEACR to it; no control
+  (one line, SEACR, nothing to remove); the spike-in a stop only when named,
+  its sorting at the spike-in; the stations nf-core skips for the sheet (one
+  library, one sample, lanes); each station waiting for the file the next
+  reads (the alignment, marked and deduplicated files indexed, the track
+  made, the comparison's plots, the merged peaks filtered); the reads' mark;
+  an ignored Preseq failure staying at Preseq; a peak finder that never
+  started turning red (the rule of 2026-12-10); FastQC passed; the
+  fragments at Fragment lengths; the study rows and the rows that leave the
+  page. Three property tests, each also run with 5,000 cases: for any mix of
+  the two lines' steps, any of three sheets (IgG, input DNA, none) and either
+  spike-in, a station's count stays within its total, its state follows its
+  counts and its popup's rows agree; for any sheet of one to three groups of
+  one to three samples and none, one or two controls of either kind, with or
+  without a spike-in, SEACR, MACS2, Spike-in, Remove duplicates,
+  Correlation and Merged peaks stop exactly as nf-core's rules say in plain
+  words, and the rows with them; each study row says what its units' popup
+  rows say. None found a fault. With two of the table's rules broken on
+  purpose (the spike-in's sorting rule after Bowtie2's, MACS2's rule
+  removed), 7 of the tests failed; with FastQC a stop again, the real run's
+  test fails.
+- **Tests (the app):** the map file is the daemon's; the legend line names
+  the method, the peak finder and the controls ("… · CUT&Tag · Bowtie2 and
+  SEACR · IgG in blue", "… · CUT&RUN · Bowtie2 and MACS2 · input DNA in
+  blue", "… · Bowtie2 and SEACR · no control"); the controls' line runs as
+  far as the peak finder; a screen test of the popup (the IgG alone at
+  Remove duplicates, the samples at SEACR, the hover box); the tab fits the
+  whole map at 1,512 and 2,560 points; the tab lifts a map clear of its
+  legend (below). The RNA-seq, ATAC-seq and ChIP-seq tests still pass.
+
+### The real run on the lab server
+
+- **How:** as phase 4's, in one fresh test folder on the server's data disk
+  with a home of its own, driven by the background program's calls; the
+  human GENCODE 50 sources copied in from the server's reference folder
+  (only read); the server keeps no Bowtie2 index, so the run built one and
+  kept it in the test folder; deleted by its literal path afterwards.
+  Juanjose's folders and Sandhill were not touched. The background program
+  with the map was on the server before the run started (08:02:15), and
+  was swapped twice for a fixed one (below), the run going on.
+- **The data (human):** the CUT&Tag tutorial's K562 H3K27me3 (SRR12246717,
+  SRR11074240) and IgG (SRR11923224, SRR8754611), paired-end 2×25, 2.1 to
+  3.0 million read pairs each, 0.41 GB, fetched from ENA (over plain HTTP:
+  ENA's HTTPS port didn't answer from the server) and each file checked
+  against ENA's MD5. Sandhill guessed the method, the antibody (a wide
+  mark), each sample's IgG and the groups from the file names. *E. coli*
+  was named, so the spike-in is seen. The run had 16 of the server's 32
+  cores, the server otherwise idle.
+- **Times:** 21 min 24 s by Sandhill's count, the Bowtie2 index 10 min
+  19 s of it. Trim Galore! was done within two minutes, then the index;
+  Bowtie2 and the spike-in from 08:13, Filtering, Preseq and Picard by
+  08:20, Remove duplicates, the tracks and the fingerprints by 08:21, SEACR,
+  Peak checks and Merged peaks by 08:23, MultiQC at 08:23:36.
+- **Watched from start to end:** the state every 30 seconds, the whole
+  state and eleven stations' popups every ten minutes, and from 08:19 the
+  busy stations' popups every minute. The study rows agreed with the map
+  throughout (Comparing the samples done with Correlation, Merging the
+  peaks working with Merged peaks), and every station but Preseq ended
+  done.
+- **Preseq failed for one sample** (K27me3 rep 2: "too many defects in the
+  approximation", its known failure on a small library). nf-core carried on
+  (it is marked to be ignored); the map showed it red at Preseq alone, 3 of
+  4 done, its popup row Failed with its Log; no failure was recorded, every
+  sample and study row ended done.
+- **Checked against the pipeline's steps:** 198 tasks of 78 steps, all with a
+  place, none at a station the run passes, every stop with one
+  (`tests/fixtures/pipeline/nf-core-cutandrun-3.3.0dev-tutorial-run.txt`,
+  with a test). nf-metro's own `check-mapping --processes` against them:
+  the 13 patterns matching nothing are exactly the steps this run's
+  settings or sheet skip (MACS2, the heat maps, FastQC on its own, joining
+  lanes, SEACR without a control, linear duplicates, the track by size,
+  FRiP, merging by group); the 58 steps nf-metro can't place alone are the
+  sorting, statistics, helpers and reference preparation, all of which
+  Sandhill's table places.
+- **What the run gave:** Bowtie2 aligned 97.07% and 98.17% of the samples'
+  pairs (as in the Guide's phase 3 run of the same files), 84.54% and
+  92.58% of the IgG's; 2.48 and 2.24 million usable fragments; SEACR found
+  204,983 and 304,875 peaks, merged into 316,286.
+
+**What the real run found, fixed with a test each:**
+1. **FastQC waited while Trim Galore! was done.** At the pin FastQC is a step
+   of its own only when the reads aren't trimmed; Trim Galore! runs it
+   itself. FastQC is now passed, and Trim Galore!'s line says it measures
+   the reads' quality before and after. An example test, and the real run's
+   test now also checks every stop had a step (it fails with FastQC a stop).
+   The fixed program was swapped onto the server at 08:13, the run going on.
+2. **Peak checks lit up before any peak was found.** nf-core takes each
+   sample's fragments from its alignment as soon as it is ready (for FRiP,
+   which it doesn't compute at its defaults); they now belong to Fragment
+   lengths. An example test. The pictures of the run's middle are from
+   08:19, before those steps started; the fixed program was swapped on after
+   the run.
+3. **The tab's legend ran into the Report box** at 1,512 points with the
+   files shown: this map is wide and short, and the tab centred it with
+   room to spare above. The tab now measures its legend and lifts a map as
+   far as the room above allows when a section box would run under it; a
+   map whose corner is clear keeps its place (ChIP-seq's at 2,560 points,
+   tested). A test, which fails with the lift switched off.
+
+Also seen, not changed (not the map's):
+- **With *E. coli* named, SEACR found 36 and 171 times the peaks** of the
+  Guide's phase 3 run of the same files by their own size (5,713 and
+  1,779): the samples carry few *E. coli* reads (nf-core's scale factors
+  44.6 and 21.1, against 0.13 for each IgG), so their tracks are scaled far
+  above their IgG's. Read quality's warning under 1,000 spike-in reads
+  (phase 3) is for this; the CUT&RUN Guide's thread may want to see it.
+- **The setup line "The tools' images" read waiting** once the run had
+  finished (14 of 24 during it): the images of steps that never run are
+  never fetched.
+- **A popup's sentence counts done steps only:** Preseq's says "3 of 4
+  done", its failed row below it.
+
+### Pictures
+
+In [`ui/metro-map/phase-5/`](ui/metro-map/phase-5/), taken by the check aid
+with the final build from the real run's states and popup rows (08:19:48,
+Picard working and Preseq red; and the finished run), on a made-up CUT&Tag
+page around them (its header says "8 samples and 0 controls", the made-up
+analysis's): `page-running` (Light, Dark), `page-hover-spikein`,
+`page-popup-preseq`, `tab-1512` (Light, Dark), `tab-popup-spikein-1512`,
+`finished-page` (Light, Dark; cut to the page's top, as the rest names the
+test folder), `finished-tab-1512-dark`, `finished-tab-popup-dedup-dark`,
+`finished-tab-popup-seacr-light`, `tab-2560` (Light, Dark; the finished
+run), `tab-popup-correlation-2560-light`, Light unless said. A popup and the
+hover box are windows of their own since nsh 0.9; each is laid over the
+window's picture where it stood on screen. `nf-metro-layout-light` is
+nf-metro's own drawing of the map source.
