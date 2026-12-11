@@ -46,6 +46,7 @@ const ROUTE: &[(&str, bool)] = &[
 /// waiting, or passed and not in this run (8 samples).
 pub(crate) fn map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
     PipelineMap {
+        method: None,
         more_lines: Vec::new(),
         pipeline: "nf-core/rnaseq".into(),
         release: "3.28.0".into(),
@@ -418,6 +419,7 @@ const ATAC_ROUTE: &[(&str, bool)] = &[
 /// An ATAC run's map with these stations' states, the others waiting.
 pub(crate) fn atac_map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
     PipelineMap {
+        method: None,
         more_lines: vec!["groups".into()],
         pipeline: "nf-core/atacseq".into(),
         release: "2.2.0dev".into(),
@@ -606,4 +608,152 @@ fn a_chip_run_draws_its_controls_line_as_far_as_macs3() {
     }
     // A dot into a station travels on the samples' line first.
     assert_eq!(run.stretches_into("macs3")[0].line, "samples");
+}
+
+/// The CUT&RUN and CUT&Tag route as the daemon's table has it for the
+/// CUT&Tag tutorial's sheet (two samples, two IgG, *E. coli* named): SEACR
+/// stops, MACS2 and the heat maps are passed; the controls' duplicates
+/// removed.
+const CUT_ROUTE: &[(&str, bool)] = &[
+    ("fastq_in", true),
+    ("cat_fastq", false),
+    ("fastqc", false),
+    ("trimgalore", true),
+    ("bowtie2", true),
+    ("spikein", true),
+    ("filtering", true),
+    ("preseq", true),
+    ("picard", true),
+    ("dedup", true),
+    ("bigwig", true),
+    ("deeptools", true),
+    ("correlation", true),
+    ("seacr", true),
+    ("macs2", false),
+    ("peak_checks", true),
+    ("fraglen", true),
+    ("consensus", true),
+    ("heatmaps", false),
+    ("igv", true),
+    ("multiqc", true),
+    ("report_final", true),
+];
+
+/// A CUT&Tag run's map with these stations' states, the others waiting.
+pub(crate) fn cut_map(states: &[(&str, State, u32, u32)]) -> PipelineMap {
+    let mut map = chip_map(states);
+    map.pipeline = "nf-core/cutandrun".into();
+    map.release = "3.3.0dev".into();
+    map.commit = CUTANDRUN.commit.clone();
+    map.method = Some(sandhill_proto::ChipMethod::CutTag);
+    map.stations = CUT_ROUTE
+        .iter()
+        .map(|(id, stop)| {
+            let (state, done, total) = states
+                .iter()
+                .find(|(s, ..)| s == id)
+                .map(|(_, st, d, t)| (*st, *d, *t))
+                .unwrap_or((
+                    if *stop {
+                        State::Waiting
+                    } else {
+                        State::NotInRun
+                    },
+                    0,
+                    4,
+                ));
+            PipelineStation {
+                id: (*id).into(),
+                route: if *stop { Route::Stop } else { Route::Pass },
+                state,
+                done,
+                total,
+                running: u32::from(state == State::Running),
+                reused: 0,
+                failed: Vec::new(),
+                retrying: false,
+            }
+        })
+        .collect();
+    map
+}
+
+/// The same map with input DNA as the controls: MACS2 stops, SEACR passed.
+fn with_macs2(mut map: PipelineMap) -> PipelineMap {
+    for st in &mut map.stations {
+        match st.id.as_str() {
+            "seacr" => (st.route, st.state) = (Route::Pass, State::NotInRun),
+            "macs2" => (st.route, st.state) = (Route::Stop, State::Waiting),
+            _ => {}
+        }
+    }
+    map
+}
+
+#[test]
+fn the_app_carries_the_daemons_cut_map_of_the_pinned_commit() {
+    let pin: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../crates/daemon/assets/quick/nf-core-cutandrun.json"
+    ))
+    .unwrap();
+    assert_eq!(CUTANDRUN.commit, pin["commit"].as_str().unwrap());
+    let run = MapRun::pipeline(&cut_map(&[]), true).expect("a CUT&Tag run's map is drawn");
+    assert!(std::ptr::eq(run.data, &*CUTANDRUN));
+    assert_eq!(run.lines, ["samples", "controls"]);
+    // nf-core runs CUT&RUN and CUT&Tag alike: the legend line names the
+    // method, the peak finder and what the blue line's controls are.
+    assert_eq!(
+        run.caption,
+        "nf-core/cutandrun 3.3.0dev · CUT&Tag · Bowtie2 and SEACR · IgG in blue"
+    );
+    let mut cut_run = with_macs2(cut_map(&[]));
+    cut_run.method = Some(sandhill_proto::ChipMethod::CutRun);
+    assert_eq!(
+        MapRun::pipeline(&cut_run, true).unwrap().caption,
+        "nf-core/cutandrun 3.3.0dev · CUT&RUN · Bowtie2 and MACS2 · input DNA in blue"
+    );
+    let mut alone = cut_map(&[]);
+    alone.more_lines.clear();
+    alone.method = None;
+    assert_eq!(
+        MapRun::pipeline(&alone, true).unwrap().caption,
+        "nf-core/cutandrun 3.3.0dev · Bowtie2 and SEACR · no control"
+    );
+}
+
+#[test]
+fn a_cut_run_draws_its_controls_line_as_far_as_its_peak_finder() {
+    let run = MapRun::pipeline(&cut_map(&[]), true).unwrap();
+    for id in [
+        "trimgalore",
+        "bowtie2",
+        "spikein",
+        "filtering",
+        "preseq",
+        "picard",
+        "dedup",
+        "bigwig",
+        "deeptools",
+        "seacr",
+    ] {
+        assert!(
+            !run.stretches_on("controls", id).is_empty(),
+            "controls into {id}"
+        );
+        assert!(
+            !run.stretches_on("samples", id).is_empty(),
+            "samples into {id}"
+        );
+    }
+    for id in ["peak_checks", "fraglen", "consensus", "igv", "multiqc"] {
+        assert!(run.stretches_on("controls", id).is_empty(), "{id}");
+        assert!(!run.stretches_on("samples", id).is_empty(), "{id}");
+    }
+    // Against input DNA the controls' line runs on, past SEACR, to MACS2.
+    let macs2 = MapRun::pipeline(&with_macs2(cut_map(&[])), true).unwrap();
+    let into = macs2.stretches_on("controls", "macs2");
+    assert_eq!(
+        (into.first().map(|s| s.start.as_str()), into.len()),
+        (Some("correlation"), 2)
+    );
 }

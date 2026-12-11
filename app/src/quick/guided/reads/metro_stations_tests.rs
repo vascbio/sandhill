@@ -496,6 +496,82 @@ fn the_chip_maps_popup_lists_the_controls_where_their_line_stops() {
     assert!(has(&app, "id:station-popup >> text:Shared regions"));
 }
 
+/// The CUT&RUN and CUT&Tag map's popup (phase 5): the controls alone where
+/// their duplicates are removed, the samples alone at SEACR, every library
+/// at the spike-in; the legend line names the method and the controls.
+#[component]
+fn CutPage() -> impl IntoElement {
+    let ui = MapUi::new();
+    let map = super::super::tests::cut_map(&[
+        ("dedup", State::Running, 1, 2),
+        ("seacr", State::Running, 1, 2),
+        ("spikein", State::Done, 4, 4),
+    ]);
+    let run = MapRun::pipeline(&map, true).expect("the CUT&Tag map is drawn");
+    let acts = MapActs {
+        ui,
+        open: None,
+        ask: Rc::new(move |id: String| {
+            let rows = match id.as_str() {
+                "dedup" => vec![
+                    row("K562_IgG_rep1", Row::Done, Some(41), None),
+                    row("K562_IgG_rep2", Row::Running, Some(12), None),
+                ],
+                _ => vec![
+                    row("K562_K27me3_rep1", Row::Done, Some(14), None),
+                    row("K562_K27me3_rep2", Row::Running, Some(6), None),
+                ],
+            };
+            ui.detail.set(Some(Ok(PipelineStationDetail {
+                id,
+                rows,
+                logs_gone: false,
+            })));
+        }),
+        log: Rc::new(|_| {}),
+    };
+    let shown = run.clone();
+    let run_of: Rc<dyn Fn() -> Option<MapRun>> = Rc::new(move || Some(shown.clone()));
+    view()
+        .w(px(1100.0))
+        .p(px(10.0))
+        .test_id("cut-page")
+        .child(section(run, Some(acts.clone())))
+        .child(popup(run_of, acts, Where::Page))
+}
+
+#[test]
+fn the_cut_maps_popup_lists_the_controls_where_their_duplicates_go() {
+    let mut app = headless::<CutPage>(1120.0, 1000.0);
+    app.wait_for_within("id:cut-page >> id:station-dedup", LIMIT)
+        .unwrap();
+    assert!(has(
+        &app,
+        "text:nf-core/cutandrun 3.3.0dev · CUT&Tag · Bowtie2 and SEACR · IgG in blue"
+    ));
+    app.hover("id:station-seacr").unwrap();
+    app.wait_for_within("text:SEACR · 1 of 2 done · 1 running", LIMIT)
+        .unwrap();
+    app.press("id:station-dedup").unwrap();
+    app.wait_for_within(
+        "id:station-popup >> text:Removes the copies from each control. The samples keep theirs, as nf-core advises for these methods. 1 of 2 done, 1 running.",
+        LIMIT,
+    )
+    .unwrap();
+    assert!(has(&app, "id:station-row-0 >> text:K562_IgG_rep1"));
+    assert!(has(&app, "id:station-row-1 >> text:K562_IgG_rep2"));
+    assert!(!has(&app, "id:station-row-2"));
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:station-popup", LIMIT).unwrap();
+    app.press("id:station-seacr").unwrap();
+    app.wait_for_within(
+        "id:station-popup >> text:Finds each sample's peaks against its control, or its strongest regions without one. 1 of 2 done, 1 running.",
+        LIMIT,
+    )
+    .unwrap();
+    assert!(has(&app, "id:station-row-1 >> text:K562_K27me3_rep2"));
+}
+
 /// The quick count's small map gets the popup too (Juanjose, 2026-12-09,
 /// Q1181): each sample's fastp and Salmon, with its time and Log.
 #[component]

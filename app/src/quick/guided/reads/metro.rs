@@ -138,6 +138,16 @@ pub(crate) static CHIPSEQ: LazyLock<MapData> = LazyLock::new(|| {
     .expect("the map file reads")
 });
 
+/// nf-core/cutandrun 3.3.0dev's map: Sandhill's own, laid out by nf-metro,
+/// the file the daemon carries (phase 5). nf-core runs CUT&RUN and CUT&Tag
+/// alike, so it is the same map for both.
+pub(crate) static CUTANDRUN: LazyLock<MapData> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../crates/daemon/assets/quick/metro/nf-core-cutandrun.json"
+    ))
+    .expect("the map file reads")
+});
+
 /// The quick count's small map of Sandhill's own (Q1096): the reads,
 /// fastp, Salmon, tximport, MultiQC and the report, on one line, placed
 /// by hand in points.
@@ -201,6 +211,29 @@ pub(crate) static QUICK: LazyLock<MapData> = LazyLock::new(|| {
     }
 });
 
+/// CUT&RUN's and CUT&Tag's legend line: the method (nf-core runs both
+/// alike, so it is all that differs), the peak finder this run stops at,
+/// and what its controls are: IgG for SEACR, input DNA for MACS2.
+fn cut_route(map: &PipelineMap) -> String {
+    let stops = |id: &str| {
+        map.stations
+            .iter()
+            .any(|s| s.id == id && s.route == Route::Stop)
+    };
+    let macs2 = stops("macs2");
+    let finder = if macs2 { "MACS2" } else { "SEACR" };
+    let controls = match (map.more_lines.iter().any(|l| l == "controls"), macs2) {
+        (true, true) => "input DNA in blue",
+        (true, false) => "IgG in blue",
+        (false, _) => "no control",
+    };
+    let method = map
+        .method
+        .map(|m| format!("{} · ", m.label()))
+        .unwrap_or_default();
+    format!("{method}Bowtie2 and {finder} · {controls}")
+}
+
 /// What a map shows of a run: each station's state, the line it takes,
 /// the words under it.
 #[derive(Clone)]
@@ -237,12 +270,13 @@ impl MapRun {
     /// The full pipeline's map, when the daemon's stations are of the map
     /// file this app carries.
     pub(crate) fn pipeline(map: &PipelineMap, running: bool) -> Option<Self> {
-        let (data, route): (&'static MapData, &str) = match map.pipeline.as_str() {
-            "nf-core/rnaseq" => (&RNASEQ, "STAR and Salmon"),
-            "nf-core/atacseq" => (&ATACSEQ, "BWA and MACS3, narrow peaks"),
+        let (data, route): (&'static MapData, String) = match map.pipeline.as_str() {
+            "nf-core/rnaseq" => (&RNASEQ, "STAR and Salmon".into()),
+            "nf-core/atacseq" => (&ATACSEQ, "BWA and MACS3, narrow peaks".into()),
             // Sharp or wide peaks by what the antibody is against; the
             // legend names the second line, drawn for no other map.
-            "nf-core/chipseq" => (&CHIPSEQ, "BWA and MACS3 · controls in blue"),
+            "nf-core/chipseq" => (&CHIPSEQ, "BWA and MACS3 · controls in blue".into()),
+            "nf-core/cutandrun" => (&CUTANDRUN, cut_route(map)),
             _ => return None,
         };
         (map.commit == data.commit).then(|| MapRun {

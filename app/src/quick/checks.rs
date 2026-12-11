@@ -13,7 +13,7 @@
 //!   same analysis while the full pipeline runs (nf-core/rnaseq on
 //!   lab-server), with its metro map as the drawings `run`, `failed` and
 //!   `resumed` show it (made up; `docs/design/metro-map-plan.md`, phase 1);
-//! - `quick guided-pipeline-file PATH [atac|chip]`: the same page with a state a
+//! - `quick guided-pipeline-file PATH [atac|chip|cut]`: the same page with a state a
 //!   real run's background program sent (its reply, as saved); with `atac`
 //!   the made-up analysis is a Bulk ATAC-seq one;
 //! - `quick guided-station-file PATH`: the metro map's station popups
@@ -251,13 +251,17 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }
         "guided-pipeline-file" => {
             // A state a real run's daemon sent (its reply as saved), shown
-            // on the made-up analysis's page; with `atac` or `chip` after
-            // it, the made-up analysis is a Bulk ATAC-seq or a ChIP-seq one
-            // (its Find the peaks page and step list).
+            // on the made-up analysis's page; with `atac`, `chip` or `cut`
+            // after it, the made-up analysis is a Bulk ATAC-seq, a ChIP-seq or
+            // a CUT&Tag one (its Find the peaks page and step list).
             let rest = rest.trim();
+            let cut = rest.ends_with(" cut");
             let (path, kind) = if let Some(path) = rest.strip_suffix(" atac") {
                 (path, Some(sandhill_proto::GuidedKind::BulkAtacseq))
-            } else if let Some(path) = rest.strip_suffix(" chip") {
+            } else if let Some(path) = rest
+                .strip_suffix(" chip")
+                .or_else(|| rest.strip_suffix(" cut"))
+            {
                 (path, Some(sandhill_proto::GuidedKind::ChipCut))
             } else {
                 (rest, None)
@@ -274,11 +278,25 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             {
                 use sandhill_proto::{GuidedKind, GuidedStatus, GuidedStepId};
                 analysis.kind = kind;
-                analysis.name = if kind == GuidedKind::ChipCut {
+                analysis.name = if cut {
+                    "H3K27me3 K562 CUT&Tag".into()
+                } else if kind == GuidedKind::ChipCut {
                     "CTCF K562 and GM12878".into()
                 } else {
                     "K562 and HepG2 ATAC".into()
                 };
+                if cut && let Some(reads) = analysis.reads.as_mut() {
+                    reads.atac = Some(Box::new(sandhill_proto::AtacReadGroups {
+                        assignments: Vec::new(),
+                        needs_confirmation: false,
+                        chip: Some(sandhill_proto::ChipChoice {
+                            method: sandhill_proto::ChipMethod::CutTag,
+                            antibody: "H3K27me3".into(),
+                            target: sandhill_proto::ChipTarget::BroadMark,
+                            spike_in: sandhill_proto::ChipSpikeIn::EColi,
+                        }),
+                    }));
+                }
                 analysis.steps.clear();
                 analysis.add_missing_steps();
                 for step in &mut analysis.steps {
@@ -1236,6 +1254,7 @@ pub fn guided_pipeline_session(kind: &str) -> (Quick, crate::quick::guided::read
         })
         .collect();
     let map = PipelineMap {
+        method: None,
         more_lines: Vec::new(),
         pipeline: "nf-core/rnaseq".into(),
         release: "3.28.0".into(),

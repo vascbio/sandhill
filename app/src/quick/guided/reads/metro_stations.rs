@@ -455,6 +455,119 @@ const CHIP_WORDS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// The CUT&RUN and CUT&Tag map's stations (Sandhill's map of
+/// nf-core/cutandrun, phase 5), the same words for both methods: nf-core
+/// runs them alike. The legend names the method, the peak finder and the
+/// controls' kind.
+const CUT_WORDS: &[(&str, &str, &str)] = &[
+    (
+        "fastq_in",
+        "Your reads",
+        "The FASTQ files the run starts from, once nf-core has checked the sample sheet.",
+    ),
+    (
+        "cat_fastq",
+        "cat FASTQ",
+        "Joins a sample's files from several lanes into one.",
+    ),
+    (
+        "fastqc",
+        "FastQC",
+        "Runs on its own only when the reads aren't trimmed; Trim Galore! runs it here.",
+    ),
+    (
+        "trimgalore",
+        "Trim Galore!",
+        "Trims adapters and poor bases from the reads' ends, and measures the reads' quality with FastQC before and after.",
+    ),
+    (
+        "bowtie2",
+        "Bowtie2",
+        "Aligns each sample's and each control's read pairs to the genome.",
+    ),
+    (
+        "spikein",
+        "Spike-in",
+        "Aligns each library to the E. coli genome too, to scale its track by those reads.",
+    ),
+    (
+        "filtering",
+        "Filtering",
+        "Leaves out badly placed reads and reads in problem regions.",
+    ),
+    (
+        "preseq",
+        "Preseq",
+        "Estimates how many new fragments deeper sequencing would find. It can fail on a small library; nf-core carries on without it.",
+    ),
+    ("picard", "Picard", "Marks reads that are copies of others."),
+    (
+        "dedup",
+        "Remove duplicates",
+        "Removes the copies from each control. The samples keep theirs, as nf-core advises for these methods.",
+    ),
+    (
+        "bigwig",
+        "bigWig tracks",
+        "Writes each sample's and each control's coverage as a track for a genome browser.",
+    ),
+    (
+        "deeptools",
+        "deepTools",
+        "Draws each sample's and each control's fingerprint: how strongly its reads gather.",
+    ),
+    (
+        "correlation",
+        "Correlation",
+        "Compares every sample and control across the genome: a correlation heat map and a PCA.",
+    ),
+    (
+        "seacr",
+        "SEACR",
+        "Finds each sample's peaks against its control, or its strongest regions without one.",
+    ),
+    (
+        "macs2",
+        "MACS2",
+        "Finds each sample's peaks against its input DNA.",
+    ),
+    (
+        "peak_checks",
+        "Peak checks",
+        "Counts each sample's peaks and how its replicates' peaks overlap.",
+    ),
+    (
+        "fraglen",
+        "Fragment lengths",
+        "Measures each sample's fragment lengths, for the histogram of all of them.",
+    ),
+    (
+        "consensus",
+        "Merged peaks",
+        "Merges every sample's peaks into the antibody's peaks.",
+    ),
+    (
+        "heatmaps",
+        "Heat maps",
+        "deepTools' heat maps around genes and peaks: Sandhill turns them off.",
+    ),
+    (
+        "igv",
+        "IGV session",
+        "Writes a session that opens the tracks and peaks in IGV.",
+    ),
+    (
+        "multiqc",
+        "MultiQC",
+        "Gathers every quality measure into one report.",
+    ),
+    (
+        "report_final",
+        "The report",
+        "MultiQC's report, a web page.",
+    ),
+];
+
 /// A station's name and what it does on nf-core/rnaseq's map or the quick
 /// count's.
 pub(crate) fn words_of(id: &str) -> (&'static str, &'static str) {
@@ -473,6 +586,11 @@ pub(crate) fn words_in(data: &super::MapData, id: &str) -> (&'static str, &'stat
     }
     if std::ptr::eq(data, &*super::CHIPSEQ)
         && let Some((_, name, does)) = CHIP_WORDS.iter().find(|(i, ..)| *i == id)
+    {
+        return (name, does);
+    }
+    if std::ptr::eq(data, &*super::CUTANDRUN)
+        && let Some((_, name, does)) = CUT_WORDS.iter().find(|(i, ..)| *i == id)
     {
         return (name, does);
     }
@@ -516,6 +634,7 @@ impl MapUi {
                     .iter()
                     .chain(super::ATACSEQ.stations.iter())
                     .chain(super::CHIPSEQ.stations.iter())
+                    .chain(super::CUTANDRUN.stations.iter())
                     .map(move |st| (place, st.id.clone()))
             })
             .chain(
