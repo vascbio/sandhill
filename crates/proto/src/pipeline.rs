@@ -641,6 +641,33 @@ pub struct PipelineRunState {
     pub map: Option<PipelineMap>,
 }
 
+impl PipelineRunState {
+    /// The samples' rows done and in all, without the controls; and the
+    /// controls' apart, when the run has any (ChIP-seq, CUT&RUN and
+    /// CUT&Tag: the run page's top line, Recent and the notification,
+    /// Q1251).
+    pub fn samples_and_controls(&self) -> ((usize, usize), Option<(usize, usize)>) {
+        let control = |row: &&PipelineSampleProgress| {
+            row.atac
+                .as_ref()
+                .is_some_and(|atac| atac.sample.assignment.is_control())
+        };
+        let (controls, samples): (Vec<_>, Vec<_>) = self.samples.iter().partition(control);
+        if controls.is_empty() {
+            return ((self.completed_samples, self.samples.len()), None);
+        }
+        let done = |rows: &[&PipelineSampleProgress]| {
+            rows.iter()
+                .filter(|row| row.stage == PipelineSampleStage::Done)
+                .count()
+        };
+        (
+            (done(&samples), samples.len()),
+            Some((done(&controls), controls.len())),
+        )
+    }
+}
+
 /// The metro map of a run: each station's state, joined by its id to the
 /// map file the app carries, drawn only when `commit` is that file's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

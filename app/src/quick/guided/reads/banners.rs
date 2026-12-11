@@ -40,6 +40,22 @@ pub fn words(notice: &ReadsNotice, device: &str) -> (String, String) {
         .map_or(notice.title.as_str(), |(name, _)| name);
     let took = crate::units::duration(notice.elapsed_seconds as i64 * 1000);
     let curly = |s: &str| s.replace('\'', "’");
+    // ChIP-seq, CUT&RUN and CUT&Tag name the antibody and the pipeline
+    // (Q1251, drawn in `docs/design/ui/chip-cut/p5-recent-notify-*`).
+    if let (Some(chip), ReadsNoticeKind::Ready) = (&notice.chip, notice.kind) {
+        let peaks = if chip.antibody.is_empty() {
+            "the peaks".to_owned()
+        } else {
+            format!("{}’s peaks", chip.antibody)
+        };
+        return (
+            curly(&notice.title),
+            format!(
+                "Found {peaks} with {} on {device} in {took}.",
+                chip.pipeline
+            ),
+        );
+    }
     match (pipeline, notice.kind) {
         (true, ReadsNoticeKind::Ready) if peaks => (
             curly(&notice.title),
@@ -148,7 +164,47 @@ mod tests {
             completed_samples: 12,
             total_samples: 12,
             elapsed_seconds: 16 * 3600 + 42 * 60,
+            chip: None,
         }
+    }
+
+    /// Q1251, as drawn in `docs/design/ui/chip-cut/p5-recent-notify-*`: the
+    /// samples and the controls apart, the antibody and the pipeline.
+    #[test]
+    fn a_cut_and_run_banner_names_the_antibody_the_pipeline_and_the_controls() {
+        let mut ready = notice(
+            ReadsNoticeKind::Ready,
+            "LNCaP AR CUT&RUN: peaks ready, 6 samples and 2 controls",
+            "The full pipeline (nf-core/cutandrun 3.3.0dev) found AR’s peaks in 2h 56m.",
+        );
+        ready.elapsed_seconds = 2 * 3600 + 56 * 60;
+        ready.chip = Some(sandhill_proto::ReadsNoticeChip {
+            antibody: "AR".into(),
+            pipeline: "nf-core/cutandrun".into(),
+            completed_controls: 2,
+            total_controls: 2,
+        });
+        assert_eq!(
+            words(&ready, "lab-server"),
+            (
+                "LNCaP AR CUT&RUN: peaks ready, 6 samples and 2 controls".into(),
+                "Found AR’s peaks with nf-core/cutandrun on lab-server in 2h 56m.".into()
+            )
+        );
+        let mut stopped = notice(
+            ReadsNoticeKind::Stopped,
+            "LNCaP AR CUT&RUN: full pipeline stopped",
+            "The disk holding the analysis is full. 3 of 6 samples and both controls are done.",
+        );
+        stopped.chip = ready.chip.clone();
+        assert_eq!(
+            words(&stopped, "lab-server"),
+            (
+                "LNCaP AR CUT&RUN: the pipeline stopped".into(),
+                "The disk holding the analysis is full. 3 of 6 samples and both controls are done."
+                    .into()
+            )
+        );
     }
 
     #[test]

@@ -801,7 +801,9 @@ pub fn pipeline_word(state: &sandhill_proto::PipelineRunState) -> Option<(String
         state.counts.is_some()
     };
     let ready = if atac { "Peaks ready" } else { "Counts ready" };
-    let n = state.samples.len();
+    // ChIP-seq, CUT&RUN and CUT&Tag: the samples alone, as the peaks are
+    // theirs (Q1251); their controls aren't counted.
+    let ((completed, n), _) = state.samples_and_controls();
     match state.stage {
         PipelineStage::NotStarted => None,
         PipelineStage::Done => Some((ready.into(), false)),
@@ -816,10 +818,7 @@ pub fn pipeline_word(state: &sandhill_proto::PipelineRunState) -> Option<(String
             {
                 Some(("Stopped: no space left".into(), true))
             } else {
-                Some((
-                    format!("Stopped: {} of {n} done", state.completed_samples),
-                    true,
-                ))
+                Some((format!("Stopped: {completed} of {n} done"), true))
             }
         }
         _ => Some((
@@ -830,7 +829,7 @@ pub fn pipeline_word(state: &sandhill_proto::PipelineRunState) -> Option<(String
                 } else {
                     "Full pipeline"
                 },
-                state.completed_samples,
+                completed,
                 if n == 1 { "sample" } else { "samples" }
             ),
             false,

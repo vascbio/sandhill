@@ -483,20 +483,7 @@ pub(super) fn is_control(row: &PipelineSampleProgress) -> bool {
 /// The samples' rows done and in all, without the controls; and the
 /// controls', when the run has any (ChIP-seq).
 fn counted(state: &PipelineRunState) -> ((usize, usize), Option<(usize, usize)>) {
-    let controls: Vec<_> = state.samples.iter().filter(|r| is_control(r)).collect();
-    if controls.is_empty() {
-        return ((state.completed_samples, state.samples.len()), None);
-    }
-    let done = |rows: &[&PipelineSampleProgress]| {
-        rows.iter()
-            .filter(|row| row.stage == PipelineSampleStage::Done)
-            .count()
-    };
-    let samples: Vec<_> = state.samples.iter().filter(|r| !is_control(r)).collect();
-    (
-        (done(&samples), samples.len()),
-        Some((done(&controls), controls.len())),
-    )
+    state.samples_and_controls()
 }
 
 pub(super) fn top_line(state: &PipelineRunState, continued: bool) -> String {

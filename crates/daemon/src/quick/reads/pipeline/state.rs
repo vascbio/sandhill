@@ -858,18 +858,16 @@ pub(crate) fn notice(
     state: &PipelineRunState,
 ) -> Option<sandhill_proto::ReadsNotice> {
     use sandhill_proto::ReadsNoticeKind as Kind;
-    let done = state.completed_samples;
-    let total = state.samples.len();
     let reason = state
         .failures
         .first()
         .map(|f| f.message.clone())
         .unwrap_or_else(|| "Finished steps are kept.".into());
-    let label = if done == 1 { "sample" } else { "samples" };
     // The page's state names no pipeline: the reviewed run, else its
     // peaks part says which.
-    let pipeline = super::work(project).map_or_else(
-        |_| {
+    let work = super::work(project).ok();
+    let pipeline = work.as_ref().map_or_else(
+        || {
             if state.atac.is_some() {
                 &nf_core::ATACSEQ
             } else {
@@ -878,21 +876,43 @@ pub(crate) fn notice(
         },
         |work| work.pipeline(),
     );
+    // ChIP-seq, CUT&RUN and CUT&Tag count the samples alone and the
+    // controls apart (Q1251).
+    let chip = work
+        .as_ref()
+        .and_then(|work| work.plan.atac.as_ref()?.chip.clone());
+    let ((done, total), controls) = state.samples_and_controls();
+    let label = if done == 1 { "sample" } else { "samples" };
     let atac = state.atac.is_some();
+    let done_words = match controls {
+        Some((c_done, c_n)) => sandhill_proto::chip_done_words(done, total, c_done, c_n),
+        None => format!("{done} of {total} samples"),
+    };
     let (kind, title, body) = match state.stage {
         // ATAC-seq's words name the peaks (the Bulk ATAC-seq plan, section
-        // 10; `docs/design/done/genome-browser-plan.md`, section 7).
+        // 10; `docs/design/done/genome-browser-plan.md`, section 7);
+        // ChIP-seq's, CUT&RUN's and CUT&Tag's the samples and controls and
+        // the antibody (Q1251).
         PipelineStage::Done if state.missing_samples.is_empty() => (
             Kind::Ready,
-            if atac {
-                format!("peaks ready, {done} {label}")
-            } else {
-                format!("counts ready, {done} {label}")
+            match (atac, controls) {
+                (true, Some((_, c_n))) if c_n > 0 => format!(
+                    "peaks ready, {done} {label} and {c_n} {}",
+                    if c_n == 1 { "control" } else { "controls" }
+                ),
+                (true, _) => format!("peaks ready, {done} {label}"),
+                (false, _) => format!("counts ready, {done} {label}"),
             },
             format!(
                 "The full pipeline ({}) {} in {}.",
                 pipeline.pin().label(),
-                if atac { "found the peaks" } else { "finished" },
+                match &chip {
+                    Some(chip) if !chip.antibody.is_empty() => {
+                        format!("found {}’s peaks", chip.antibody)
+                    }
+                    _ if atac => "found the peaks".into(),
+                    _ => "finished".into(),
+                },
                 duration(state.elapsed_seconds)
             ),
         ),
@@ -916,12 +936,12 @@ pub(crate) fn notice(
         PipelineStage::Stopped => (
             Kind::Stopped,
             "full pipeline stopped".into(),
-            format!("{reason} {done} of {total} samples are done."),
+            format!("{reason} {done_words} are done."),
         ),
         PipelineStage::Failed => (
             Kind::Failed,
             "full pipeline stopped".into(),
-            format!("{reason} {done} of {total} samples are done."),
+            format!("{reason} {done_words} are done."),
         ),
         _ => return None,
     };
@@ -935,6 +955,12 @@ pub(crate) fn notice(
         completed_samples: done,
         total_samples: total,
         elapsed_seconds: state.elapsed_seconds,
+        chip: chip.map(|chip| sandhill_proto::ReadsNoticeChip {
+            antibody: chip.antibody,
+            pipeline: pipeline.name.nf_core().to_owned(),
+            completed_controls: controls.map_or(0, |(c, _)| c),
+            total_controls: controls.map_or(0, |(_, n)| n),
+        }),
     })
 }
 

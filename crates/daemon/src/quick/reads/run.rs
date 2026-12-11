@@ -2220,6 +2220,7 @@ fn notice(
         completed_samples: done,
         total_samples: total,
         elapsed_seconds: state.elapsed_seconds,
+        chip: None,
     })
 }
 

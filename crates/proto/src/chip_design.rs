@@ -220,6 +220,36 @@ pub enum ChipCompareMark {
     Warn,
 }
 
+/// How many samples and controls a ChIP-seq, CUT&RUN or CUT&Tag run has
+/// done, as the notification says it (Q1251): "3 of 6 samples and both
+/// controls", "6 samples and 2 controls" when all are done and `all`.
+pub fn chip_done_words(
+    done: usize,
+    samples: usize,
+    controls_done: usize,
+    controls: usize,
+) -> String {
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let samples_part = format!("{done} of {}", plural(samples, "sample", "samples"));
+    if controls == 0 {
+        return samples_part;
+    }
+    let controls_part = if controls_done == controls {
+        match controls {
+            1 => "the control".to_owned(),
+            2 => "both controls".to_owned(),
+            n => format!("all {n} controls"),
+        }
+    } else {
+        format!(
+            "{controls_done} of {}",
+            plural(controls, "control", "controls")
+        )
+    };
+    format!("{samples_part} and {controls_part}")
+}
+
 /// One library of a ChIP-seq, CUT&RUN or CUT&Tag plan, as the sheet and
 /// `design/samples.csv` list it: the samples, then the controls.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -387,6 +417,24 @@ mod tests {
             assert!(control.starts_with(group), "{sample:?}");
             assert!(control.ends_with(&format!("_b{}", sample.batch.unwrap())));
         }
+    }
+
+    #[test]
+    fn the_notification_says_the_samples_and_the_controls_apart() {
+        assert_eq!(
+            chip_done_words(3, 6, 2, 2),
+            "3 of 6 samples and both controls"
+        );
+        assert_eq!(chip_done_words(1, 1, 1, 1), "1 of 1 sample and the control");
+        assert_eq!(
+            chip_done_words(6, 6, 4, 4),
+            "6 of 6 samples and all 4 controls"
+        );
+        assert_eq!(
+            chip_done_words(2, 6, 1, 4),
+            "2 of 6 samples and 1 of 4 controls"
+        );
+        assert_eq!(chip_done_words(2, 6, 0, 0), "2 of 6 samples");
     }
 
     #[test]

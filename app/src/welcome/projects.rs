@@ -1551,6 +1551,54 @@ mod tests {
             crate::welcome::pipeline_word(&atac),
             Some(("Peaks ready".into(), false))
         );
+
+        // ChIP-seq, CUT&RUN and CUT&Tag: the samples alone, as the peaks
+        // are theirs (Q1251; drawn in `chip-cut/p5-recent-notify`).
+        let row = |name: &str, done: bool, control: bool| PipelineSampleProgress {
+            stage: if done {
+                sandhill_proto::PipelineSampleStage::Done
+            } else {
+                Default::default()
+            },
+            atac: Some(sandhill_proto::AtacSampleProgress {
+                sample: sandhill_proto::AtacSample {
+                    assignment: sandhill_proto::AtacAssignment {
+                        sample: name.into(),
+                        control_kind: control.then_some(sandhill_proto::ChipControlKind::Igg),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                usable_fragments: None,
+                peaks: None,
+            }),
+            ..sample(name)
+        };
+        let mut cut = PipelineRunState {
+            stage: PipelineStage::Running,
+            completed_samples: 5,
+            samples: vec![
+                row("Vehicle_1", true, false),
+                row("Vehicle_2", true, false),
+                row("Vehicle_3", true, false),
+                row("R1881_1", false, false),
+                row("R1881_2", false, false),
+                row("R1881_3", false, false),
+                row("Vehicle_IgG", true, true),
+                row("R1881_IgG", true, true),
+            ],
+            atac: Some(Default::default()),
+            ..Default::default()
+        };
+        assert_eq!(
+            crate::welcome::pipeline_word(&cut),
+            Some(("Finding peaks: 3 of 6 samples".into(), false))
+        );
+        cut.stage = PipelineStage::Stopped;
+        assert_eq!(
+            crate::welcome::pipeline_word(&cut),
+            Some(("Stopped: 3 of 6 done".into(), true))
+        );
     }
 
     #[test]

@@ -907,4 +907,18 @@ pub struct ReadsNotice {
     pub completed_samples: usize,
     pub total_samples: usize,
     pub elapsed_seconds: u64,
+    /// ChIP-seq, CUT&RUN or CUT&Tag (Q1251): the antibody, the pipeline,
+    /// and the controls apart from the samples, which the counts above then
+    /// hold alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chip: Option<ReadsNoticeChip>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsNoticeChip {
+    pub antibody: String,
+    /// nf-core's name: `nf-core/cutandrun`.
+    pub pipeline: String,
+    pub completed_controls: usize,
+    pub total_controls: usize,
 }
