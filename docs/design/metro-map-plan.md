@@ -2315,3 +2315,13 @@ run), `tab-popup-correlation-2560-light`, Light unless said. A popup and the
 hover box are windows of their own since nsh 0.9; each is laid over the
 window's picture where it stood on screen. `nf-metro-layout-light` is
 nf-metro's own drawing of the map source.
+
+### Juanjose's answer (2026-12-11, Q1253)
+
+When Preseq fails for a sample, the map keeps it red on the finished run
+(answer A), since nf-core lets Preseq fail on a small library and carries
+on. Its popup already says so under its name: "Estimates how many new
+fragments deeper sequencing would find. It can fail on a small library;
+nf-core carries on without it.", with the failed sample's row and its Log
+below. Nothing else changed. The other choice, a mark of its own for the
+failures nf-core ignores, was not taken.
