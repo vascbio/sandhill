@@ -3075,6 +3075,16 @@ Asked (2026-12-10):
   reads (Sandhill's no-IgG way, about 2.5 hours; recommended), or wait
   for Q1229's way, or stop the check here.
 
+**Q1229 answered (2026-12-10): A.** With an Input for a control, the
+peaks are found with MACS2 against the Input, nf-core/cutandrun's other
+caller; with an IgG, SEACR as now; the changed screens drawn first. From
+the pinned pipeline (`4dbdddb2`): `peakcaller: macs2` with `use_control`
+pairs each sample's alignments with its control's (`MACS2_CALLPEAK_IGG`;
+the IgG's 0.5 scaling is SEACR's only), q below 0.01 (`macs2_qvalue`),
+narrow peaks unless `macs2_narrow_peak` is false (broad cutoff 0.1),
+`macs_gsize` the genome's size; the caller is chosen for the whole
+study, not per sample. **Q1230 answered: A**, run and recorded above.
+
 **Q1228 answered (2026-12-10): A.** When no region passes the cutoffs,
 Find changed regions finishes normally and says 0 changed, drawn first.
 The drawing (`ui/chip-cut/nothing-changed-page.html`) asks two things,
