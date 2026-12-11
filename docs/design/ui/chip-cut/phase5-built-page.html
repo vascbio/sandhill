@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<meta name="generator" content="ghostex visual build">
+<title>第 5 阶段做好了：ChIP-seq、CUT&amp;RUN、CUT&amp;Tag 的实验设计，做出来的画面和图对照</title>
+<style>
+  /* Built by `ghostex visual build`: an option's numbers sit at the bottom of its card. */
+  .gx-options > section { display: flex; flex-direction: column; gap: 10px; }
+  .gx-options > section > .gx-stats { margin-top: auto; }
+  .gx-options > section > ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · ChIP-seq、CUT&amp;RUN 和 CUT&amp;Tag 向导 · 第 5 阶段（Q1248–Q1252）</span>
+    <h1>第 5 阶段做好了：ChIP-seq、CUT&amp;RUN、CUT&amp;Tag 的实验设计，做出来的画面和图对照</h1>
+    <p class="gx-lede">你的回答 Q1248 到 Q1252 都选 A，画面按图做。下面每个画面先放做出来的样子（用测试用的人类数据在这台 Mac 上截的，浅色），再放当时画的图。规则逐条按计划里的来源写进规则文件，每条引文在写入时都和计划原文逐字核对过，日期 2026-12-11。最后是牛魔王让我查的三件事，和几处有意和图不一样的地方。</p>
+    <div class="gx-chips"><span class="gx-chip">7 个画面对照</span><span class="gx-chip">规则 55 条，来源 C1–C17</span><span class="gx-chip">reads 按计划自动填好</span></div>
+  </header>
+
+  <h2>1. 做了什么</h2>
+  <ul><li>计划实验：“What will you plan?”的 Sequencing 多了第三行“ChIP-seq, CUT&amp;RUN or CUT&amp;Tag”，先放在已连接的服务器上（和 ATAC-seq 一样）；方法是实验设计的第一个问题，可以选“Not decided yet”。</li><li>实验设计：先问方法和抗体（按名字猜是转录因子还是组蛋白修饰，可以改），再问对照（CUT&amp;RUN 和 CUT&amp;Tag 默认 IgG，可选 Input DNA；ChIP-seq 只有 Input DNA）、样本、细胞数、会不会整个基因组一起变、分组和批次。</li><li>建议：每条都有理由、来源和日期，计划表里标“经验值”的也标出来。还没决定方法时，三种方法并排比较，说哪种最合适、为什么，单子等选了方法才能写。</li><li>单子：每个文库一行，对照排在样本后面（Vehicle_IgG；分批时 Normal_Input_b1 这样）。design/samples.csv 就是 Your reads 自己读的那种表，有测试把它写出来再用 Your reads 读回去，每行的组、重复、抗体、对照都对。</li><li>组蛋白修饰的计划在 reads 来之前就没有 Motifs 这一步（10 步），换抗体会跟着变。</li><li>reads 来了：每个文库从计划的表里拿到组、重复、抗体和对照，方法、靶点和 E. coli 从回答里拿，名字对得上就不用再确认；按文库（含对照）和计划比较。Read quality 里，计划了 E. coli 而某个文库太少时，在原来的警告旁边多一行“Planned E. coli DNA; R1881_2 has 412 E. coli reads.”（这一行用测试核对，没有截图：要真的跑完流程）。</li><li>Recent 和通知（Q1251）：Recent 只数样本；通知分开说样本和对照，写出抗体和流程。</li><li>报告：方法段落开头写计划（见第 9 节；有测试从建计划到写报告核对）。</li></ul>
+
+  <h2>2. 计划实验：第三行</h2>
+  <figure class="gx-figure"><img src="p5-built-plan-start.png" alt=""><figcaption>做出来的（浅色）</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-plan-start-light.png" alt=""><figcaption>当时的图</figcaption></figure>
+
+  <h2>3. 决定了方法：AR 的 CUT&amp;RUN</h2>
+  <p>右上是检查结果，下面是“该看什么”。左边步骤 1 随回答更新：CUT&amp;RUN · IgG · E. coli · 3 per group。这台测试机没连服务器，所以顶上写 on This Mac。</p>
+  <figure class="gx-figure"><img src="p5-built-design-cutrun.png" alt=""><figcaption>做出来的：上半页</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-built-design-cutrun-lower.png" alt=""><figcaption>做出来的：往下翻，后面几条建议和写单子前要做的</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-design-cutrun-light.png" alt=""><figcaption>当时的图</figcaption></figure>
+
+  <h2>4. ChIP-seq，宽峰组蛋白修饰（H3K27me3），分两批</h2>
+  <p>10 步，没有 Motifs；每组每批一个 Input，共 4 个；右边说明 Motifs 只给转录因子。</p>
+  <figure class="gx-figure"><img src="p5-built-design-chip-broad.png" alt=""><figcaption>做出来的</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-design-chip-broad-light.png" alt=""><figcaption>当时的图</figcaption></figure>
+
+  <h2>5. 还没决定方法</h2>
+  <p>5,000 到 100,000 个细胞、AR（转录因子）：建议 CUT&amp;RUN。三种方法的每一格也来自规则文件。按钮 Make the Sheet 是灰的，底下写“Choose a method to make the sheet.”</p>
+  <figure class="gx-figure"><img src="p5-built-design-undecided.png" alt=""><figcaption>做出来的</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-design-undecided-light.png" alt=""><figcaption>当时的图</figcaption></figure>
+
+  <h2>6. 单子写好之后</h2>
+  <p>Quarto 也做出了 PDF。左边步骤 1 变成“…; sheet written”。</p>
+  <figure class="gx-figure"><img src="p5-built-design-sheet.png" alt=""><figcaption>做出来的：单子的文字和 samples.csv</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-design-sheet-light.png" alt=""><figcaption>当时的图</figcaption></figure>
+
+  <h2>7. reads 来了</h2>
+  <p>8 个文库（6 个样本、2 个 IgG）按计划命名，用的是测试用的人类小 reads。组、重复、AR 和每个样本的 IgG 都从计划的表来，不用确认；靶点和 spike-in 旁边写 From Experiment design；右边写“Planned 8 libraries; all 8 arrived.”。这些 reads 是 85 个碱基，比计划的 2×50 长，所以没有读长那一行。</p>
+  <figure class="gx-figure"><img src="p5-built-reads-from-plan.png" alt=""><figcaption>做出来的</figcaption></figure>
+  <figure class="gx-figure"><img src="p5-reads-from-plan-light.png" alt=""><figcaption>当时的图</figcaption></figure>
+
+  <h2>8. Recent 和通知（Q1251）</h2>
+  <p>这两处要真的跑完一次流程才会出现，这次没有截图，用测试核对了每句话和图一样：Recent 写“Finding peaks: 3 of 6 samples”、“Stopped: 3 of 6 done”；通知标题“LNCaP AR CUT&amp;RUN: peaks ready, 6 samples and 2 controls”，正文“Found AR’s peaks with nf-core/cutandrun on lab-server in 2h 56m.”，停下时“… 3 of 6 samples and both controls are done.”。ATAC-seq 的说法没变（也有测试）。</p>
+  <figure class="gx-figure"><img src="p5-recent-notify-light.png" alt=""><figcaption>当时的图（右边是做出来的说法）</figcaption></figure>
+
+  <h2>9. 报告里的方法段落</h2>
+  <p>The experiment was planned in Sandhill before sequencing, with suggestions checked against published sources on 11 December 2026: CUT&amp;RUN of AR in fresh cells, 500,000 cells a tube, Vehicle and R1881, 3 of each, an IgG for each group and E. coli DNA, about 1% of the reads; paired-end, 3 to 8 million reads a library.</p>
+
+  <h2>10. 牛魔王让我查的三件事</h2>
+  <ul><li><strong>运行页顶上的“8 samples and 0 controls”</strong>：和 Q1251 不是同一处。那张图是检查工具拼出来的假分析：真实运行的状态放在一个原本是 RNA-seq 的假分析上，它有 8 个样本、没有对照的行。真实的分析顶上按 Your reads 的行数，比如这次是“6 samples and 2 controls”。不过截图时发现了同一类问题：步骤 5 Your samples 在找峰之前把 IgG 也算成样本（写“8 samples”），已经和 Q1251 一起改成只数样本（“6 samples”）。</li><li><strong>spike-in 的警告（Q1207）能不能抓到那次 K562 H3K27me3 的运行</strong>：能抓到，但说得不够。按 nf-core 的算法（10,000 除以 E. coli 的 reads），缩放倍数 44.6 和 21.1 说明两个样本只有大约 224 和 474 条 E. coli reads，IgG 各有大约 77,000 条。我用这些数跑了一次 Read quality 的检查：两个样本都得到警告“has 224 (474) reads from the spike-in, under nf-core’s 1,000: too few to scale by.”，Read quality 会停下来让人看。但是：警告只和其他样本比，两个样本都太少，所以不会说“比别的大多少倍”，也完全不和 IgG 比，所以不会说轨道比 IgG 高了 160 到 340 倍；而且 Read quality 在找峰之后，SEACR 已经用放大的信号找完峰了。我没有改它。</li><li><strong>“tools’ images”那行跑完了还写 waiting</strong>：不是我做的。这是所有 nf-core 流程共用的准备步骤（2026-11-28 RNA-seq、2026-11-29 ATAC-seq 时写的），只有下载的字节数到了估计的总数才算完成；Nextflow 只拉这次用到的工具，总数永远到不了。metro map 第 1 阶段在 RNA-seq 上也记过同样的现象。没有改。</li></ul>
+
+  <h2>11. 有意和图不一样的地方</h2>
+  <ul><li>试管名字沿用其他向导的规则：Vehicle_1，不是图里的 Veh_1。</li><li>新计划默认的两组叫 Untreated 和 Treated，不叫 Control：Your reads 会把名字里有 control 的文库当成对照。</li><li>来源的短名按规则文件的写法：ENCODE’s factor standards、Landt et al. 2012。</li><li>ChIP-seq reads 那条的第二句直接用 Landt 的话（ENCODE 让对照至少和样本一样深），不再是图里的意译。</li><li>单子写好后，底部除了 Continue 还留着 Open the Sheet 和 Show in Finder。</li><li>“Before sequencing”下面那一行的标签叫 Preparing，免得同一个词出现两次。</li><li><strong>要你知道的一个选择</strong>：计划里回答“会整个基因组一起变”时，只有 CUT&amp;RUN 的 reads 来了会自动把 Spike-in 设成 E. coli DNA。CUT&amp;Tag 的建议是先问酶的厂家（Henikoff 实验室的 pA-Tn5 带 E. coli DNA，EpiCypher 的去掉了），所以 Your reads 里 CUT&amp;Tag 还是从 None 开始，由你选。</li></ul>
+
+  <h2>12. 测试</h2>
+  <ul><li>新加的测试：daemon 10 个（画的三种计划、5,760 种人类回答的组合每种都有一条带来源的建议、单子、samples.csv 读回、reads 按文库比较、抗体决定步骤）、proto 6 个（文库和对照的名字、靶点的猜测、通知里样本和对照的说法、Read quality 的计划那一行）、报告 1 个、一个用测试 reads 从建计划走到 reads 进来的集成测试；app 7 个（四个画面、顶部那行、Your samples 只数样本、通知），Recent 的测试加了 CUT&amp;RUN 的说法。</li><li>完整测试（最后一次提交，已在本地 main 84f54612 之上）：workspace 1,526 个通过、0 个失败；app 1,254 个通过、2 个失败，就是以前每次都失败的那两个（console_completes_with_python_and_ark 和 find_the_outline_and_completion_in_scripts_and_cells，它们要一个这台 Mac 上没有的 Python 测试解释器），没有新的失败。</li></ul>
+</gx-page>
+</body>
+</html>

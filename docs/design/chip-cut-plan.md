@@ -3720,7 +3720,11 @@ CUT&RUN and CUT&Tag metro map (6604bbf2).
   libraries; all 8 arrived.", "… 7 arrived. R1881_IgG is missing.",
   "Planned paired-end, 2×50 or longer; these reads are 2×42. They are used
   as they are." Your reads says "From Experiment design" beside the
-  target, the spike-in and the sample sheet.
+  target, the spike-in and the sample sheet. Only a CUT&RUN plan sets
+  *E. coli* in Your reads: a CUT&Tag plan's suggestion is to ask the
+  enzyme's maker, so its Spike-in starts at None. CUT&RUN's Read quality
+  adds "Planned E. coli DNA; R1881_2 has 412 E. coli reads." beside its
+  own warning (Q1207, unchanged) when a library carries under 1,000.
 - **Recent and the notification (Q1251):** Recent counts the samples
   alone ("Finding peaks: 3 of 6 samples", "Stopped: 3 of 6 done"). The
   notification's title says "peaks ready, 6 samples and 2 controls", its

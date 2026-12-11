@@ -16,9 +16,9 @@
     "建议：每条都有理由、来源和日期，计划表里标“经验值”的也标出来。还没决定方法时，三种方法并排比较，说哪种最合适、为什么，单子等选了方法才能写。",
     "单子：每个文库一行，对照排在样本后面（Vehicle_IgG；分批时 Normal_Input_b1 这样）。design/samples.csv 就是 Your reads 自己读的那种表，有测试把它写出来再用 Your reads 读回去，每行的组、重复、抗体、对照都对。",
     "组蛋白修饰的计划在 reads 来之前就没有 Motifs 这一步（10 步），换抗体会跟着变。",
-    "reads 来了：每个文库从计划的表里拿到组、重复、抗体和对照，方法、靶点和 E. coli 从回答里拿，名字对得上就不用再确认；按文库（含对照）和计划比较。",
+    "reads 来了：每个文库从计划的表里拿到组、重复、抗体和对照，方法、靶点和 E. coli 从回答里拿，名字对得上就不用再确认；按文库（含对照）和计划比较。Read quality 里，计划了 E. coli 而某个文库太少时，在原来的警告旁边多一行“Planned E. coli DNA; R1881_2 has 412 E. coli reads.”（这一行用测试核对，没有截图：要真的跑完流程）。",
     "Recent 和通知（Q1251）：Recent 只数样本；通知分开说样本和对照，写出抗体和流程。",
-    "报告：方法段落开头写计划（见第 9 节）。"
+    "报告：方法段落开头写计划（见第 9 节；有测试从建计划到写报告核对）。"
    ]
   },
   {
@@ -110,14 +110,15 @@
     "来源的短名按规则文件的写法：ENCODE’s factor standards、Landt et al. 2012。",
     "ChIP-seq reads 那条的第二句直接用 Landt 的话（ENCODE 让对照至少和样本一样深），不再是图里的意译。",
     "单子写好后，底部除了 Continue 还留着 Open the Sheet 和 Show in Finder。",
-    "“Before sequencing”下面那一行的标签叫 Preparing，免得同一个词出现两次。"
+    "“Before sequencing”下面那一行的标签叫 Preparing，免得同一个词出现两次。",
+    "**要你知道的一个选择**：计划里回答“会整个基因组一起变”时，只有 CUT&RUN 的 reads 来了会自动把 Spike-in 设成 E. coli DNA。CUT&Tag 的建议是先问酶的厂家（Henikoff 实验室的 pA-Tn5 带 E. coli DNA，EpiCypher 的去掉了），所以 Your reads 里 CUT&Tag 还是从 None 开始，由你选。"
    ]
   },
   {
    "heading": "12. 测试",
    "bullets": [
-    "新加的测试：daemon 10 个（画的三种计划、5,760 种人类回答的组合每种都有一条带来源的建议、单子、samples.csv 读回、reads 按文库比较、抗体决定步骤）、proto 5 个（文库和对照的名字、靶点的猜测、通知里样本和对照的说法）、一个用测试 reads 从建计划走到 reads 进来的集成测试；app 7 个（四个画面、顶部那行、Your samples 只数样本、通知），Recent 的测试加了 CUT&RUN 的说法。",
-    "完整测试：FULL_RESULTS"
+    "新加的测试：daemon 10 个（画的三种计划、5,760 种人类回答的组合每种都有一条带来源的建议、单子、samples.csv 读回、reads 按文库比较、抗体决定步骤）、proto 6 个（文库和对照的名字、靶点的猜测、通知里样本和对照的说法、Read quality 的计划那一行）、报告 1 个、一个用测试 reads 从建计划走到 reads 进来的集成测试；app 7 个（四个画面、顶部那行、Your samples 只数样本、通知），Recent 的测试加了 CUT&RUN 的说法。",
+    "完整测试（最后一次提交，已在本地 main 84f54612 之上）：workspace 1,526 个通过、0 个失败；app 1,254 个通过、2 个失败，就是以前每次都失败的那两个（console_completes_with_python_and_ark 和 find_the_outline_and_completion_in_scripts_and_cells，它们要一个这台 Mac 上没有的 Python 测试解释器），没有新的失败。"
    ]
   }
  ]
