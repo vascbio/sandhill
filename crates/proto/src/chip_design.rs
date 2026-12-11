@@ -250,6 +250,44 @@ pub fn chip_done_words(
     format!("{samples_part} and {controls_part}")
 }
 
+/// Read quality's line from a CUT&RUN plan that planned *E. coli* DNA
+/// (phase 5: "Planned E. coli DNA; R1881_2 has 412 E. coli reads."): the
+/// libraries under nf-core's 1,000 spike-in reads, beside Read quality's
+/// own warning about them (Q1207), which says what to do. None when the
+/// plan didn't plan it or every library has enough.
+pub fn design_chip_quality_note(
+    design: &crate::GuidedDesign,
+    quality: &crate::AtacQuality,
+) -> Option<String> {
+    let answers = design.answers.as_ref().filter(|a| a.chip_cut())?;
+    let chip = answers.chip.as_ref()?;
+    if chip.decided() != Some(ChipMethod::CutRun) || chip.across != Some(crate::ChipAcross::Yes) {
+        return None;
+    }
+    let thin: Vec<(&str, u64)> = quality
+        .samples
+        .iter()
+        .filter_map(|s| s.spike_in_reads.map(|n| (s.sample.as_str(), n)))
+        .filter(|(_, n)| *n < 1_000)
+        .collect();
+    let and = |items: Vec<String>| match items.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    };
+    match thin.as_slice() {
+        [] => None,
+        [(name, n)] => Some(format!(
+            "Planned E. coli DNA; {name} has {n} E. coli reads."
+        )),
+        many => Some(format!(
+            "Planned E. coli DNA; {} have {} E. coli reads.",
+            and(many.iter().map(|(name, _)| (*name).to_owned()).collect()),
+            and(many.iter().map(|(_, n)| n.to_string()).collect())
+        )),
+    }
+}
+
 /// One library of a ChIP-seq, CUT&RUN or CUT&Tag plan, as the sheet and
 /// `design/samples.csv` list it: the samples, then the controls.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -435,6 +473,59 @@ mod tests {
             "2 of 6 samples and 1 of 4 controls"
         );
         assert_eq!(chip_done_words(2, 6, 0, 0), "2 of 6 samples");
+    }
+
+    #[test]
+    fn read_quality_says_which_libraries_carry_too_little_of_the_planned_e_coli() {
+        let mut answers = plan(ChipPlanMethod::CutRun, &[("Vehicle", 2), ("R1881", 2)]);
+        answers.chip.as_mut().unwrap().across = Some(crate::ChipAcross::Yes);
+        let design = crate::GuidedDesign {
+            answers: Some(answers),
+            ..crate::GuidedDesign::new(crate::DesignStart::Planned)
+        };
+        let row = |name: &str, n: u64| crate::AtacQualitySample {
+            sample: name.into(),
+            spike_in_reads: Some(n),
+            ..Default::default()
+        };
+        let mut quality: crate::AtacQuality = serde_json::from_value(serde_json::json!({
+            "sentence": "",
+            "samples": [],
+            "notes": [],
+            "table": "",
+            "multiqc_report": null,
+            "ataqv_report": null
+        }))
+        .unwrap();
+        quality.samples = vec![
+            row("Vehicle_1", 31_600),
+            row("R1881_2", 412),
+            row("Vehicle_IgG", 113_100),
+        ];
+        assert_eq!(
+            design_chip_quality_note(&design, &quality).as_deref(),
+            Some("Planned E. coli DNA; R1881_2 has 412 E. coli reads.")
+        );
+        quality.samples.push(row("R1881_1", 640));
+        assert_eq!(
+            design_chip_quality_note(&design, &quality).as_deref(),
+            Some("Planned E. coli DNA; R1881_2 and R1881_1 have 412 and 640 E. coli reads.")
+        );
+        // Not planned, or enough in every library: nothing to say.
+        let mut unplanned = design.clone();
+        unplanned
+            .answers
+            .as_mut()
+            .unwrap()
+            .chip
+            .as_mut()
+            .unwrap()
+            .across = Some(crate::ChipAcross::No);
+        assert_eq!(design_chip_quality_note(&unplanned, &quality), None);
+        quality
+            .samples
+            .retain(|s| s.spike_in_reads.unwrap_or(0) >= 1_000);
+        assert_eq!(design_chip_quality_note(&design, &quality), None);
     }
 
     #[test]

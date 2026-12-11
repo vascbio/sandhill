@@ -185,6 +185,16 @@ pub(crate) fn body(
             );
         }
     }
+    // A plan that planned E. coli DNA says which libraries carry too
+    // little, beside the warning (phase 5 of chip-cut-plan.md).
+    if let Some(note) = wb.guided_analysis().and_then(|analysis| {
+        analysis
+            .design
+            .as_deref()
+            .and_then(|design| sandhill_proto::design_chip_quality_note(design, report))
+    }) {
+        notes = notes.child(muted(note).test_id("cut-from-plan"));
+    }
     for note in &report.advisories {
         notes = notes.child(muted(note.clone()));
     }

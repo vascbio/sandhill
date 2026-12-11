@@ -3501,6 +3501,56 @@ mod tests {
         );
     }
 
+    /// A CUT&RUN plan's report starts its methods with the plan (phase 5
+    /// of `docs/design/chip-cut-plan.md`), as Bulk RNA-seq's does.
+    #[test]
+    fn a_cut_and_run_plans_report_starts_with_the_plan() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = create_plan(
+            GuidedKind::ChipCut,
+            dir.path().to_str().unwrap(),
+            "LNCaP AR CUT&RUN",
+        )
+        .unwrap();
+        let answers = sandhill_proto::DesignAnswers {
+            samples: Some(sandhill_proto::DesignSamples::Cells),
+            kept: Some(sandhill_proto::DesignKept::Fresh),
+            organism: Some(sandhill_proto::DesignOrganism::Human),
+            groups: vec![
+                sandhill_proto::DesignGroup::new("Vehicle", 3),
+                sandhill_proto::DesignGroup::new("R1881", 3),
+            ],
+            collected: Some(sandhill_proto::DesignCollected::AtOnce),
+            chip: Some(sandhill_proto::ChipPlan {
+                method: Some(sandhill_proto::ChipPlanMethod::CutRun),
+                antibody: "AR".into(),
+                cells: Some(sandhill_proto::ChipCells::From100000),
+                across: Some(sandhill_proto::ChipAcross::Yes),
+                ..Default::default()
+            }),
+            ..sandhill_proto::DesignAnswers::first_for(GuidedKind::ChipCut)
+        };
+        super::super::design::save(&project, answers).unwrap();
+        let (files, _) = super::super::design::write_sheet(&project, "2026-12-11").unwrap();
+        super::super::design::finish_sheet(
+            &project,
+            &sandhill_proto::DesignSheet {
+                files,
+                pdf: None,
+                note: None,
+                date: "2026-12-11".into(),
+            },
+        )
+        .unwrap();
+        let analysis = read(&project).unwrap();
+        let methods = report_methods(&analysis, &completed_steps(&analysis));
+        assert!(
+            methods[0].starts_with("The experiment was planned in Sandhill before sequencing")
+                && methods[0].contains("CUT&RUN of AR in fresh cells"),
+            "{methods:?}"
+        );
+    }
+
     #[test]
     fn python_report_separates_legacy_methods_into_one_paragraph_per_step() {
         let dir = tempfile::tempdir().unwrap();
