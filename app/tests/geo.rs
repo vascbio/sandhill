@@ -294,6 +294,18 @@ fn a_geo_study_becomes_a_guided_analysis() {
     // the counts. If R is available, a missing table is a test failure.
     app.wait_for_within("text:Your samples", long).unwrap();
     if r.is_some() {
+        // With a kernel to pick, the project's first opening asks which R
+        // and Python it uses, in a card over the Guide: Not now, as
+        // fastq_start.rs answers it. nsh 0.8.1's test driver pressed the
+        // table through the card; 0.9.0's refuses, as a click would land
+        // on the card.
+        app.wait_for_within(
+            "text:Which R and Python should GSE159851 Blood-brain barrier alterations in human brain use?",
+            long,
+        )
+        .unwrap();
+        app.press("id:settings-cancel").unwrap();
+        app.wait_for_gone("id:settings-card", long).unwrap();
         app.wait_for_within("id:quick-keep-all-samples", long)
             .unwrap();
         app.wait_for_within("text:/^12 samples · 3 conditions \\(/", long)
