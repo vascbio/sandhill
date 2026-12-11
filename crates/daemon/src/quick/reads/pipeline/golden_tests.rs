@@ -2,7 +2,8 @@
 //! `tests/fixtures/pipeline/golden.txt` before the runner became one
 //! record per pipeline, and unchanged since. Any change to these files,
 //! names or words shows here. `SANDHILL_WRITE_GOLDEN=1` rewrites the
-//! record after a change that is meant.
+//! record after a change that is meant. The record is the same on a Mac
+//! and on Linux: see [`as_recorded`].
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,31 @@ use super::*;
 
 fn record_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pipeline/golden.txt")
+}
+
+/// The launcher runs Nextflow at low priority on Linux, where a lab server
+/// is shared (`nice -n 10`; fastq-nfcore plan: "On Linux at low priority"),
+/// and at its own on a Mac. The record holds the Mac's words, so the test
+/// holds on both: on Linux the low priority is checked here and taken out.
+fn as_recorded(path: &str, text: String) -> String {
+    const LOW: &str = "\nexec nice -n 10 ";
+    if path != sandhill_proto::PIPELINE_SCRIPT {
+        return text;
+    }
+    if cfg!(target_os = "linux") {
+        assert_eq!(
+            text.matches(LOW).count(),
+            1,
+            "On Linux the launcher runs Nextflow at low priority:\n{text}"
+        );
+        text.replacen(LOW, "\nexec ", 1)
+    } else {
+        assert!(
+            !text.contains("nice "),
+            "Only on Linux does the launcher lower Nextflow's priority:\n{text}"
+        );
+        text
+    }
 }
 
 fn samples(atac: bool) -> Vec<SheetSample> {
@@ -119,11 +145,8 @@ fn render_all(
             nextflow_home: Path::new("/srv/me/.sandhill/environment/nextflow-tools/nextflow-home"),
         };
         for file in files::render(&inputs).unwrap() {
-            let _ = writeln!(
-                out,
-                "--- {} ({star:?}, {container:?})\n{}",
-                file.path, file.text
-            );
+            let text = as_recorded(&file.path, file.text);
+            let _ = writeln!(out, "--- {} ({star:?}, {container:?})\n{text}", file.path);
         }
     }
 }
@@ -234,8 +257,20 @@ fn the_two_pipelines_write_and_say_what_they_did_before_the_records() {
         std::fs::write(&path, &got).unwrap();
     }
     let want = std::fs::read_to_string(&path).unwrap();
-    for (n, (got, want)) in got.lines().zip(want.lines()).enumerate() {
-        assert_eq!(got, want, "line {}", n + 1);
-    }
+    // Every line that differs at once, so one run on another system shows
+    // them all.
+    let differ: Vec<String> = got
+        .lines()
+        .zip(want.lines())
+        .enumerate()
+        .filter(|(_, (got, want))| got != want)
+        .map(|(n, (got, want))| format!("line {}:\n  got:  {got}\n  want: {want}", n + 1))
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "{} lines differ from the record:\n{}",
+        differ.len(),
+        differ.join("\n")
+    );
     assert_eq!(got.lines().count(), want.lines().count());
 }
