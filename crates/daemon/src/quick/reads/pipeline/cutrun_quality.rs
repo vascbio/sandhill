@@ -1199,6 +1199,25 @@ mod tests {
                 .any(|a| a.contains("within the 0.2 to 5%") && a.contains("IgG"))
         );
         assert_eq!(q.samples[2].checks.len(), 1);
+
+        // With the run's scale factors, the figure against its IgG follows
+        // the one against the other samples (Q1254).
+        q.samples[2].against = Some("K562_IgG_rep1".into());
+        let factors = BTreeMap::from([
+            ("K562_CTCF_rep3".to_owned(), 10_000.0 / 640.0),
+            ("K562_IgG_rep1".to_owned(), 10_000.0 / 113_100.0),
+        ]);
+        assess(
+            &mut q,
+            ChipMethod::CutRun,
+            ChipTarget::Factor,
+            true,
+            &factors,
+        );
+        assert_eq!(
+            q.samples[2].checks[0].text,
+            "K562_CTCF_rep3 has 640 reads from the spike-in, under nf-core’s 1,000: too few to scale by. Scaled by them, its track would be about 50 times the others’, and so would the signal its peaks are found and compared by. By the run’s scale factors, 15.6 against 0.0884, its track was scaled about 180 times above its IgG’s."
+        );
     }
 
     fn library(sample: &str, group: &str, replicate: u32, control: Option<&str>) -> AtacSample {
