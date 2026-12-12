@@ -2473,7 +2473,47 @@ sandhill_quick <- local({
       paste0(p, " ", utils::packageVersion(p),
              if (p == "scop") " (source pin b889fd7c43324cfe0037bb31b23a9957ebf1abbc)")
     }, character(1))
-    paste0("Software: ", paste(c(R.version.string, versions), collapse = "; "), ".")
+    paste0("Software: ", paste(c(R.version.string, versions), collapse = "; "), ". ", sc_matrix_library())
+  }
+
+  # Which matrix library this R session finds first, and whether its
+  # threads are limited (Juanjose, 2026-12-12, Q1277,
+  # docs/design/performance-plan.md): after several samples are
+  # integrated, another library or another number of threads can put about
+  # one cell in a hundred in another cluster, so the methods say which made
+  # these numbers. It only reads; nothing is set.
+  sc_matrix_library <- function(path = tryCatch(extSoftVersion()[["BLAS"]], error = function(e) ""),
+                                limits = Sys.getenv(c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+                                                      "VECLIB_MAXIMUM_THREADS", "MKL_NUM_THREADS"), unset = ""),
+                                cores = parallel::detectCores()) {
+    file <- basename(path)
+    found <- function(pattern, x = file) grepl(pattern, x, ignore.case = TRUE)
+    name <- if (!nzchar(path)) {
+      NULL
+    } else if (found("Accelerate|vecLib", path)) {
+      "Apple's Accelerate"
+    } else if (found("openblas")) {
+      paste(c("OpenBLAS", regmatches(file, regexpr("[0-9]+\\.[0-9]+\\.[0-9]+", file))), collapse = " ")
+    } else if (found("mkl")) {
+      "Intel MKL"
+    } else if (found("flexiblas")) {
+      "FlexiBLAS"
+    } else if (found("blis")) {
+      "BLIS"
+    } else if (found("^libRblas")) {
+      "R's own BLAS"
+    } else {
+      file
+    }
+    set <- limits[nzchar(limits)]
+    threads <- if (length(set)) paste0("threads limited by ", paste0(names(set), "=", set, collapse = ", ")) else
+      "threads not limited"
+    cores <- if (length(cores) == 1L && is.finite(cores)) {
+      paste0(" (", cores, if (cores == 1L) " processor core)" else " processor cores)")
+    }
+    paste0(if (is.null(name)) "This R session could not tell which matrix library it uses" else
+             paste0("This R session found ", name, " first as its matrix library"),
+           ", with ", threads, cores, ".")
   }
 
   sc_number <- function(x) format(x, big.mark = ",", scientific = FALSE, trim = TRUE)

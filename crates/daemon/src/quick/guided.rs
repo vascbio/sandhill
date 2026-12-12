@@ -1443,6 +1443,10 @@ pub(crate) fn report_text_in(
     ));
     if single_cell {
         out.push_str(SC_PLACED_NOTE);
+        if integrated(analysis) {
+            out.push_str(SC_INTEGRATED_NOTE);
+        }
+        out.push_str(":::\n\n");
     } else if placed {
         out.push_str(PLACED_NOTE);
     } else if python {
@@ -1619,7 +1623,19 @@ const PLACED_NOTE: &str = "::: {.callout-note}\nThe figures and tables are the o
 
 /// The same note for the single-cell Guide, which has no scripts folder:
 /// `steps.R` is what runs the analysis again.
-const SC_PLACED_NOTE: &str = "::: {.callout-note}\nThe figures and tables are the ones each step saved when it ran. The code under each figure is how it was drawn; it is shown here, not run again, so changing it here doesn't change the figures. To run the whole analysis again, run `steps.R`.\n:::\n\n";
+const SC_PLACED_NOTE: &str = "::: {.callout-note}\nThe figures and tables are the ones each step saved when it ran. The code under each figure is how it was drawn; it is shown here, not run again, so changing it here doesn't change the figures. To run the whole analysis again, run `steps.R`.\n";
+
+/// Added to that note when Clusters integrated several samples (Juanjose,
+/// 2026-12-12, Q1277): a run elsewhere does not give every cell the same
+/// cluster.
+const SC_INTEGRATED_NOTE: &str = "\nThis analysis integrated its samples. Clustering after integration magnifies the last digits of the arithmetic, so a run on another computer, with another R or with another number of threads can put about one cell in a hundred in another cluster, and the numbers after it follow. The numbers here are the ones this analysis saved; Methods names the matrix library and threads that made them.\n";
+
+/// Whether a finished Clusters step integrated the samples.
+fn integrated(analysis: &GuidedAnalysis) -> bool {
+    completed_steps(analysis)
+        .iter()
+        .any(|step| step.requests.iter().any(run::integrates))
+}
 
 /// A step of the single-cell report (Juanjose, 2026-12-12, Q1271): the
 /// figures the step saved, each the file itself with its name under it,
@@ -3473,6 +3489,44 @@ mod tests {
         }
         // Every figure once.
         assert_eq!(text.matches("](results/figures/").count(), 11, "{text}");
+
+        // The note says what a run elsewhere does only when Clusters
+        // integrated the samples (Juanjose, 2026-12-12, Q1277).
+        assert!(!text.contains("integrated its samples"), "{text}");
+        if let QuickRequest::ScCluster { settings, .. } = &mut analysis.steps[1].requests[0] {
+            settings.integrate = true;
+        }
+        let integrated = report_text(&analysis, "2026-12-12");
+        let (_, note) = integrated.split_once("::: {.callout-note}\n").unwrap();
+        let (note, _) = note.split_once("\n:::\n").unwrap();
+        for words in [
+            "run `steps.R`.",
+            "This analysis integrated its samples.",
+            "another computer, with another R or with another number of threads",
+            "about one cell in a hundred in another cluster",
+            "The numbers here are the ones this analysis saved",
+            "Methods names the matrix library and threads",
+        ] {
+            assert!(note.contains(words), "{words}: {note}");
+        }
+        // Apart from the note, the report is the same.
+        assert_eq!(
+            integrated
+                .replace(SC_INTEGRATED_NOTE, "")
+                .replace("\"integrate\":true", "\"integrate\":false"),
+            report_text(
+                &{
+                    let mut plain = analysis.clone();
+                    if let QuickRequest::ScCluster { settings, .. } =
+                        &mut plain.steps[1].requests[0]
+                    {
+                        settings.integrate = false;
+                    }
+                    plain
+                },
+                "2026-12-12"
+            )
+        );
 
         // The Python Guide's report still replays its steps (Q1273).
         analysis.language = GuidedLanguage::Python;

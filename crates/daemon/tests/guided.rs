@@ -2265,6 +2265,30 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
     assert_png(project.path(), &marked.figures[0].file);
     let methods = marked.facts["methods"].as_str().unwrap();
     assert!(methods.contains("Bonferroni"), "{methods}");
+    // Each step's methods end by naming the matrix library and the threads
+    // its run used (Juanjose, 2026-12-12, Q1277).
+    for result in [&qc, &result, &marked] {
+        let methods = result.facts["methods"].as_str().unwrap();
+        let (_, library) = methods
+            .split_once("This R session ")
+            .unwrap_or_else(|| panic!("no matrix library in the methods: {methods}"));
+        assert!(
+            (library.starts_with("found ")
+                && library.contains(" first as its matrix library, with threads "))
+                || library
+                    .starts_with("could not tell which matrix library it uses, with threads "),
+            "{library}"
+        );
+        assert!(
+            library.contains("threads not limited") || library.contains("threads limited by "),
+            "{library}"
+        );
+        assert!(
+            library.ends_with(").") || library.ends_with("limited."),
+            "{library}"
+        );
+    }
+    offline_sc(&r, project.path(), SC_MATRIX_LIBRARY_WORDS, &[]).await;
     assert!(
         methods.contains("not evidence of differences between conditions"),
         "{methods}"
@@ -2782,6 +2806,33 @@ stopifnot(all(rowSums(votes) > 0))
 jsonlite::write_json(lapply(seq_len(nrow(votes)), function(i) {
   list(cluster = rownames(votes)[i], name = colnames(votes)[which.max(votes[i, ])])
 }), stdout(), auto_unbox = TRUE)
+"#;
+
+/// The words for each matrix library and thread setting, from the
+/// function in the project's own `.sandhill/quick.R`.
+const SC_MATRIX_LIBRARY_WORDS: &str = r#"
+src <- readLines('.sandhill/quick.R')
+from <- grep('^  sc_matrix_library <- function', src)
+stopifnot(length(from) == 1L)
+to <- from + which(src[from:length(src)] == '  }')[1L] - 1L
+eval(parse(text = src[from:to]))
+none <- c(OMP_NUM_THREADS = '', OPENBLAS_NUM_THREADS = '', VECLIB_MAXIMUM_THREADS = '', MKL_NUM_THREADS = '')
+said <- function(...) sc_matrix_library(...)
+stopifnot(
+  identical(said('/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib', none, 20L),
+            "This R session found Apple's Accelerate first as its matrix library, with threads not limited (20 processor cores)."),
+  identical(said('/opt/homebrew/Cellar/openblas/0.3.34/lib/libopenblasp-r0.3.34.dylib', replace(none, 'OMP_NUM_THREADS', '4'), 20L),
+            'This R session found OpenBLAS 0.3.34 first as its matrix library, with threads limited by OMP_NUM_THREADS=4 (20 processor cores).'),
+  identical(said('/usr/lib/x86_64-linux-gnu/openblas-pthread/libopenblas.so.0', replace(none, c('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS'), c('1', '1')), 1L),
+            'This R session found OpenBLAS first as its matrix library, with threads limited by OMP_NUM_THREADS=1, OPENBLAS_NUM_THREADS=1 (1 processor core).'),
+  identical(said('/usr/lib/R/lib/libRblas.so', none, 8L),
+            "This R session found R's own BLAS first as its matrix library, with threads not limited (8 processor cores)."),
+  identical(said('/opt/intel/mkl/lib/libmkl_rt.so', none, NA_integer_),
+            'This R session found Intel MKL first as its matrix library, with threads not limited.'),
+  identical(said('', none, 4L),
+            'This R session could not tell which matrix library it uses, with threads not limited (4 processor cores).'),
+  # The session's own answer is one sentence of the same form.
+  grepl('^This R session .+, with threads .+[.]$', said()))
 "#;
 
 const SC_COMPARE_SUBSETS: &str = r#"

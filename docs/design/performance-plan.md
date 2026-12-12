@@ -670,6 +670,55 @@ may be installed), an IRkernel session, and the lab server.
 The page for Juanjose, in Chinese:
 `docs/design/ui/performance/clusters-second-run-page.html`.
 
+## Built: the matrix library said and recorded (2026-12-12)
+
+Juanjose chose to say it and record it, and to change no number
+(Q1277). Built for the R Guide:
+
+- **Each step's methods** end with one sentence from the session itself
+  (`sc_matrix_library` in `quick.R`): "This R session found Apple's
+  Accelerate first as its matrix library, with threads not limited (20
+  processor cores)." A plain R of the same installation says OpenBLAS
+  and its version; a limit says which setting made it
+  ("threads limited by OMP_NUM_THREADS=4"). It only reads: nothing is
+  set.
+- **The report's note** gains a second paragraph when the analysis
+  integrated its samples: a run on another computer, with another R or
+  with another number of threads can put about one cell in a hundred in
+  another cluster, the numbers after it follow, and the numbers in the
+  report are the ones the analysis saved. An analysis of one sample, or
+  one not integrated, keeps the short note.
+- **`steps.R`** says the same in a comment above a Clusters step that
+  integrates.
+
+What R can know about threads is whether a setting limits them
+(`OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS`,
+`MKL_NUM_THREADS`) and how many processor cores there are; the library
+chooses for itself when nothing limits it. The usual query for the
+library's own count gave 1 on this Mac while the arithmetic ran on 17
+cores, so it is not used. On this Homebrew R only `OMP_NUM_THREADS`
+changed the arithmetic.
+
+Checked on Kang 2018, the whole Guide run again on the new build
+against the run from before it: every step's numbers, sentence, checks
+and figure names the same, the methods longer by that one sentence
+only; all 40 saved tables the same bytes; the report's 2,108 table
+cells the same, and of its 73 pieces of text only the six methods
+paragraphs differ.
+
+Tests: `cargo test --workspace` and the app's `cargo test`, 2,794 passed and none failed (15 are marked to be left out);
+the format check and clippy clean on both. New tests: the comment in
+`steps.R` and the note (unit tests), and in the real-R test of the
+single-cell Guide the sentence in each step's methods and its wording
+for each library and thread setting.
+
+Not done: the Python Guide's methods (its clustering is likely as
+sensitive, but it was not measured). A step run before this keeps its
+old methods until it runs again.
+
+The page for Juanjose, in Chinese, with pictures of the note and the
+methods: `docs/design/ui/performance/matrix-library-note-page.html`.
+
 ## Questions for Juanjose
 
 - **Q1260. The goal.** 100 times overall is not reachable. Aim instead
@@ -763,3 +812,5 @@ The page for Juanjose, in Chinese:
   run elsewhere can move about one cell in a hundred), also start the
   Guide's session with R's own library, both, or leave it?
   Recommended: say it and record it.
+  **Answer (Juanjose, 2026-12-12):** say it and record it; change no
+  numbers.

@@ -236,9 +236,12 @@ like PR and CI.
   report's second run (accepted, Q1275); the cause measured the same day
   (Q1276): inside Ark R finds Apple's Accelerate first and on its own
   Homebrew's OpenBLAS, and clustering after integration magnifies their
-  last digits until about one cell in a hundred changes cluster (what
-  to do about it asked as Q1277, nothing built); phases 2 to 4 (the lab
-  server, the window, small things) waiting. The timing scripts are
+  last digits until about one cell in a hundred changes cluster;
+  answered (Q1277: say it and record it, change no numbers) and built
+  the same day: each single-cell step's methods name the matrix library
+  and threads, and the report and `steps.R` say what a run elsewhere
+  does after integration; phases 2 to 4 (the lab server, the window,
+  small things) waiting. The timing scripts are
   in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.

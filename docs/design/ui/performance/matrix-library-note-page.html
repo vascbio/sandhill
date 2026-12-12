@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>单细胞：方法里记下数学库，报告和 steps.R 写明换环境会怎样</title>
+<style>
+  .rp-shot { display: block; width: 100%; height: auto; border: 1px solid var(--gx-line, rgba(128,128,128,.35)); border-radius: 6px; background: #fff; }
+  .rp-table { width: 100%; border-collapse: collapse; }
+  .rp-table th, .rp-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--gx-line, rgba(128,128,128,.35)); vertical-align: top; overflow-wrap: anywhere; }
+  .rp-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pf-good { color: var(--gx-good); }
+</style>
+</head>
+<body>
+<gx-page>
+  <header>
+    <span class="gx-eyebrow">Sandhill · 单细胞 · Q1277</span>
+    <h1>单细胞：方法里记下数学库，报告和 steps.R 写明换环境会怎样</h1>
+    <p class="gx-lede">按您的回答做好了：只是把话说清楚、把用的库记下来，没有改任何数字。R 向导的每个单细胞步骤，方法文字的最后多一句，写明这次会话用的数学库和线程；合并过样本的分析，报告顶部的说明和 <code>steps.R</code> 里多一段话，写明换一台电脑、换一个 R 或换一个线程数，大约百分之一的细胞可能换群。</p>
+  </header>
+
+  <h2>报告顶部的说明</h2>
+  <p>Kang 2018（16 个样本，合并过）。说明的第二段是新加的；没有合并样本的分析（比如 PBMC3k）没有这一段。</p>
+  <figure class="gx-figure">
+    <img src="img/matrix-library-note.png" alt="报告顶部的说明：第二段写明合并样本后换环境重跑，大约百分之一的细胞可能换群">
+    <figcaption>真实生成的报告网页的截图。</figcaption>
+  </figure>
+
+  <h2>方法文字</h2>
+  <p>每一步方法的最后一句是新加的（这里是 Clusters 那一段）。在向导的 R 会话里它写的是苹果的 Accelerate；同一个 R 单独运行时会写 OpenBLAS 和它的版本。</p>
+  <figure class="gx-figure">
+    <img src="img/matrix-library-methods.png" alt="报告的 Methods 一节：Clusters 那一段的最后一句写明数学库和线程">
+    <figcaption>真实生成的报告网页的截图。同一句也出现在向导每一步的方法文字里。</figcaption>
+  </figure>
+
+  <h2>steps.R 里</h2>
+  <p>只写在“合并样本的 Clusters”那一行的上面：</p>
+  <pre class="rp-code"><code># The next step integrates several samples. Clustering after integration
+# magnifies the last digits of the arithmetic, so on another computer, with
+# another R or with another number of threads, about one cell in a hundred
+# can land in another cluster. The results saved in results/ are the record.
+sandhill_quick(jsonlite::fromJSON('{"action":"sc_cluster", … "integrate":true}, …}', simplifyVector = FALSE))</code></pre>
+
+  <h2>写出来的话</h2>
+  <div class="gx-card"><small>每一步的方法（应用里是英文）</small>
+    <p>This R session found Apple's Accelerate first as its matrix library, with threads not limited (20 processor cores).</p>
+    <p>意思：这个 R 会话先找到的数学库是苹果的 Accelerate，线程数没有限制（20 个处理器核）。</p></div>
+  <div class="gx-card"><small>线程被限制时</small>
+    <p>… found OpenBLAS 0.3.34 first as its matrix library, with threads limited by OMP_NUM_THREADS=4 (20 processor cores).</p>
+    <p>意思：写出是哪个设置把线程限制成了几个。</p></div>
+  <div class="gx-card"><small>报告的说明（合并过样本时）</small>
+    <p>This analysis integrated its samples. Clustering after integration magnifies the last digits of the arithmetic, so a run on another computer, with another R or with another number of threads can put about one cell in a hundred in another cluster, and the numbers after it follow. The numbers here are the ones this analysis saved; Methods names the matrix library and threads that made them.</p>
+    <p>意思：这个分析合并过样本。合并后的聚类会放大运算最后几位小数，所以换一台电脑、换一个 R 或换一个线程数重跑，大约百分之一的细胞可能分到别的群，后面的数字也跟着变。这里的数字是这次分析保存的；方法里写了是哪个数学库和线程算出来的。</p></div>
+
+  <h2>核对：数字没有变</h2>
+  <ul>
+    <li>用新的版本把 Kang 2018 的整个向导重新跑了一遍，和改动之前那次逐项比较：每一步算出的数字、那句结果、各项检查、保存的图名都相同；方法文字只在最后多了那一句。<b class="pf-good">通过</b></li>
+    <li>保存的 40 张表（聚类、标记基因、比较、Pathways 等）全部逐字节相同。<b class="pf-good">通过</b></li>
+    <li>报告里 2,108 个表格单元全部相同；73 段文字里只有 6 段方法文字不同，不同之处就是多出的那一句。<b class="pf-good">通过</b></li>
+    <li>生成报告仍然是 4.5 秒，不改写任何结果文件，33 张图仍是保存的文件本身。</li>
+  </ul>
+
+  <h2>测试</h2>
+  <ul>
+    <li>完整测试跑了一遍，测试用的后台程序已就位：整个工作区 1,536 个通过，应用 1,258 个通过，合计 2,794 个通过、0 个失败（15 个本来就标记为不运行）；格式检查和两边的 clippy 都没有警告。</li>
+    <li>新增的测试：<code>steps.R</code> 里那段话只写在合并样本的 Clusters 上面；报告的说明只在合并过样本时多出第二段，其余不变；用真实的 R 核对每一步方法里都有那一句，并逐种情况核对它的写法（Accelerate、带版本的 OpenBLAS、线程被限制、认不出库）。真实 R 的 6 个单细胞测试都通过。</li>
+  </ul>
+
+  <h2>说明和没做的</h2>
+  <ul>
+    <li><b>线程数只能记到“有没有被限制”。</b>R 自己问不出数学库此刻用了几个线程（常用的那个查询在这台 Mac 上给的数不对），所以方法里写的是：有没有设置把线程限制住、限制成几个，以及这台电脑有多少个处理器核。没有限制时，库会自己按核数决定。</li>
+    <li><b>“先找到的库”是如实的说法。</b>在向导的会话里，R 自带的运算和各个包可能分别用到不同的库；这句话记下的是决定结果的那一个，也就是上次测量里对调后结果跟着对调的那一个。</li>
+    <li><b>只做了 R 向导。</b>Python 版向导的方法文字没有动；它的聚类很可能同样敏感，但没有测过。</li>
+    <li><b>以前跑过的步骤不会自动多出这句话。</b>方法文字是步骤运行时记下的，重新运行那一步才会有。</li>
+  </ul>
+</gx-page>
+</body>
+</html>

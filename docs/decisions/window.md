@@ -1064,6 +1064,15 @@ differs, this wins.
   lower in each comparison, each named for its direction first; in one wide
   picture the terms' names ran into one another. Only how the figure is
   saved changed, not the terms or their tables.
+  Clustering after several samples are integrated magnifies the last
+  digits of the arithmetic (Juanjose, 2026-12-12, Q1276–Q1277, measured
+  on Kang 2018): another matrix library, another R or another number of
+  threads puts about one cell in a hundred in another cluster. Sandhill
+  says it and records it, and changes no number: every single-cell step's
+  methods in R end by naming the matrix library its session found first
+  and whether its threads were limited; the report's note says it when
+  the analysis integrated its samples; and `steps.R` says it above an
+  integrating Clusters step. The saved results are the record.
   In Python (Juanjose, 2026-11-26,
   `docs/design/single-cell-python-plan.md`), OmicVerse runs its own
   workflow with its defaults and the agreed cutoffs. The nine steps are

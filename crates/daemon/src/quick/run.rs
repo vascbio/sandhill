@@ -2179,9 +2179,22 @@ pub fn record_step(folder: &Path, request: &QuickRequest) -> Result<()> {
             "# What Sandhill ran in this folder, in order. Run it in R from this folder\n# to repeat the session; it needs the packages for exploring tables.\nsource(\".sandhill/quick.R\")\n"
         )?;
     }
+    if integrates(request) {
+        write!(file, "{INTEGRATION_COMMENT}")?;
+    }
     writeln!(file, "{}", recorded_line(request)?)?;
     Ok(())
 }
+
+/// Whether the request is the single-cell Guide's Clusters step with its
+/// samples integrated.
+pub(super) fn integrates(request: &QuickRequest) -> bool {
+    matches!(request, QuickRequest::ScCluster { settings, .. } if settings.integrate)
+}
+
+/// Above an integrating Clusters step in `steps.R` (Juanjose, 2026-12-12,
+/// Q1277, `docs/design/performance-plan.md`).
+const INTEGRATION_COMMENT: &str = "# The next step integrates several samples. Clustering after integration\n# magnifies the last digits of the arithmetic, so on another computer, with\n# another R or with another number of threads, about one cell in a hundred\n# can land in another cluster. The results saved in results/ are the record.\n";
 
 /// Writes `.sandhill/quick.R`, which `steps.R` and the guided report
 /// source, unless this version is already there.
@@ -2781,6 +2794,49 @@ mod tests {
         record_step(dir.path(), &request).unwrap();
         let steps = fs::read_to_string(dir.path().join("steps.R")).unwrap();
         assert!(steps.contains(&recorded_line(&request).unwrap()));
+    }
+
+    /// A Clusters step that integrates its samples is recorded with the
+    /// words about running it elsewhere above it (Juanjose, 2026-12-12,
+    /// Q1277).
+    #[test]
+    fn steps_r_says_what_a_run_elsewhere_does_after_integration() {
+        let clusters = |integrate| QuickRequest::ScCluster {
+            input: "results/sc_filtered.rds".into(),
+            settings: sandhill_proto::ScClusterSettings {
+                integrate,
+                ..Default::default()
+            },
+            output: "results/sc_clustered.rds".into(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let steps = || fs::read_to_string(dir.path().join("steps.R")).unwrap();
+        record_step(dir.path(), &clusters(false)).unwrap();
+        assert!(!steps().contains("one cell in a hundred"), "{}", steps());
+        record_step(dir.path(), &clusters(true)).unwrap();
+        let line = recorded_line(&clusters(true)).unwrap();
+        assert!(
+            steps().ends_with(&format!("{INTEGRATION_COMMENT}{line}\n")),
+            "{}",
+            steps()
+        );
+        for words in [
+            "another computer",
+            "another R",
+            "another number of threads",
+            "about one cell in a hundred",
+            "results/ are the record",
+        ] {
+            assert!(
+                INTEGRATION_COMMENT.replace("\n# ", " ").contains(words),
+                "{words}"
+            );
+        }
+        assert!(
+            INTEGRATION_COMMENT
+                .lines()
+                .all(|line| line.starts_with("# ") && line.len() <= 78)
+        );
     }
 
     #[test]
