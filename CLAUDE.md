@@ -226,8 +226,11 @@ like PR and CI.
   longer waits for a running step, a Guide request's floor went from 98
   to 9.5 ms, and the single-cell Quality check runs 3.4 to 3.6 times
   faster with every cell's result the same, short of its time gate
-  (asked as Q1269; the single-cell report as Q1270); phases 2 to 4 (the
-  lab server, the window, small things) waiting. The timing scripts are
+  (accepted as its gate, Q1269); the single-cell report timed the same
+  day (Q1270: making its page runs every step again, 38 s on PBMC3k and
+  4 min 21 s on Kang 2018) and its change drawn and asked as
+  Q1271–Q1274, nothing built for it yet; phases 2 to 4 (the lab server,
+  the window, small things) waiting. The timing scripts are
   in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.

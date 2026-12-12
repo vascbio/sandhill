@@ -43,6 +43,11 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
   figures, DESeq2) on a count table and its sample sheet.
 - `single_cell_steps.py`: the single-cell Guide's reading, Quality check
   and Clusters on Cell Ranger matrices.
+- `single_cell_report.py`: the single-cell Guide's report. It runs the
+  whole Guide on Cell Ranger matrices as the app does (with a sample
+  sheet of two conditions, also Compare conditions and Pathways), keeps
+  the record the app keeps, writes the report and makes its HTML page as
+  many times as asked. Making the page needs Quarto.
 - `tables.py`: the data explorer's reads (written for the airway table:
   its row counts are in the script).
 - `quality_gate.py`: the Quality check's gate. It runs the check as it

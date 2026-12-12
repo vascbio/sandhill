@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>单细胞报告：现在要多久，改成放已保存的图会是什么样</title>
+<style>
+  .pf-chart { display: grid; gap: 14px; }
+  .pf-row { display: grid; gap: 4px; min-width: 0; }
+  .pf-label { min-width: 0; }
+  .pf-label small { display: block; opacity: .7; }
+  .pf-bar { display: grid; gap: 2px; min-width: 0; }
+  .pf-fill { display: block; height: 10px; border-radius: 5px; }
+  .pf-steps { background: var(--chart-3); }
+  .pf-now { background: var(--chart-1); }
+  .pf-goal { background: var(--chart-2); }
+  .pf-val { font-size: .9em; overflow-wrap: anywhere; }
+  .pf-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; }
+  .pf-key span { display: inline-flex; align-items: center; gap: 6px; }
+  .pf-key i { display: inline-block; width: 22px; height: 10px; border-radius: 5px; flex: none; }
+  .rp-shot { display: block; width: 100%; height: auto; border: 1px solid var(--gx-line, rgba(128,128,128,.35)); border-radius: 6px; background: #fff; }
+  .rp-how { margin: 4px 0 10px; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给黑熊精">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 性能 · 单细胞报告</span>
+    <h1>单细胞报告：现在要多久，改成放已保存的图会是什么样</h1>
+    <p class="gx-lede">测完了，还没有改任何代码。现在点“生成 HTML”，Sandhill 会把每一步重新跑一遍：PBMC3k 要 38 秒，Kang 2018（16 个样本）要 4 分 21 秒。如果报告直接放各步骤已经保存的图，同一页大约 3 到 4 秒 就能做好，图也和您在向导里看到的一样。下面是计时、两种报告并排的样子，和三个问题。</p>
+  </header>
+
+  <h2>计时（改动之前）</h2>
+  <p>发布模式编译，一次性的测试主目录，人类数据。先像应用一样把整个向导跑完并保存记录，再写报告、生成 HTML。“试样”是我手工把今天的报告改写成“放已保存的图”后用 Quarto 生成的，不是 Sandhill 的代码。每组的条按该组最长的一条来画。</p>
+  <div class="pf-key"><span><i style="background:var(--chart-3)"></i>在向导里跑完所有步骤</span><span><i style="background:var(--chart-1)"></i>今天：生成 HTML</span><span><i style="background:var(--chart-2)"></i>试样：放已保存的图</span></div>
+  <figure class="gx-figure">
+  <div class="pf-chart">
+    <div class="pf-row">
+      <div class="pf-label"><b>PBMC3k（1 个样本，2,700 个细胞，5 个步骤，6 张图）</b><small>生成 HTML 测了 3 次：38.6、37.6、37.6 秒；试样 3 次：2.52、2.46、2.45 秒</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-steps" style="width:97.7%"></span><span class="pf-val">所有步骤 37.7 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:100%"></span><span class="pf-val">今天生成 HTML 38 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:6.5%"></span><span class="pf-val">试样 2.5 秒</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>Kang 2018（16 个样本，24,679 个细胞，7 个步骤，26 张图）</b><small>生成 HTML 测了 2 次：261.0、260.3 秒；试样 3 次：4.08、4.08、4.06 秒</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-steps" style="width:100%"></span><span class="pf-val">所有步骤 5 分 19 秒（318.6 秒）</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:81.9%"></span><span class="pf-val">今天生成 HTML 4 分 21 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:1.5%"></span><span class="pf-val">试样 4.1 秒</span></div>
+    </div>
+  </div>
+  <figcaption>M1 Ultra（20 核、64 GB）。测量脚本：tools/perf/single_cell_report.py。“写报告”（只写 report.qmd）本身只要 0.01 秒，慢的是生成 HTML。</figcaption>
+  </figure>
+
+  <h3>计时中看到的三件事</h3>
+  <ul>
+    <li><b>生成 HTML 的时间，差不多就是把所有步骤再跑一遍的时间。</b>PBMC3k 是 38 秒对 37.7 秒，Kang 是 261 秒对 319 秒。Quality check、Clusters、Marker genes、Name the clusters（Kang 还有 Compare conditions 和 Pathways）都重新算一次，只为了把图再画出来。</li>
+    <li><b>每次生成报告都会改写结果文件。</b>两个数据集都是这样；PBMC3k 上，<code>sc_filtered.rds</code>、<code>sc_clustered.rds</code>、<code>sc_named.rds</code> 和两张表在生成 HTML 时被重新写了一遍；各步骤保存的图（<code>results/figures/</code>）没有被动过，但报告并不用它们。</li>
+    <li><b>今天报告里的图是重画的，比向导里的小，有的画坏了。</b>报告用统一的小尺寸重画每张图。PBMC3k 的 Quality check 小提琴图被压成一条线；Kang 的 16 个样本时，这张图里只剩样本名，小提琴完全看不到（见下面）。向导保存的那张是按它自己的尺寸画的，没有这个问题。</li>
+  </ul>
+
+  <h3>16 个样本时，今天的报告里 Quality check 的图</h3>
+  <p>Kang 2018，同一张图（每个细胞的基因数、计数、线粒体比例等）。左边是今天生成的报告，右边是试样里放的、向导保存的那张。</p>
+  <gx-wide>
+    <div class="gx-grid" style="--gx-grid-min:330px">
+      <div class="gx-card"><h3>今天的报告</h3><img class="rp-shot" src="img/report-today-kang-quality.png" alt="今天的报告：16 个样本的 Quality check 图里只有样本名，没有小提琴"></div>
+      <div class="gx-card"><h3>放向导保存的图</h3><img class="rp-shot" src="img/report-placed-kang-quality.png" alt="放已保存的图：16 个样本的小提琴都看得见"></div>
+    </div>
+  </gx-wide>
+
+  <h2>今天的报告，和放已保存的图的报告</h2>
+  <p>同一个 PBMC3k 分析，同一段（报告开头到 Quality check 的第一张图）。两张都是真实生成的网页的截图。</p>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:330px">
+      <section data-question="Q1271" data-choice="保持今天这样">
+        <h3>A. 保持今天这样</h3>
+        <p class="rp-how">生成 HTML 时把每一步重新跑一遍，图重新画。</p>
+        <img class="rp-shot" src="img/report-today-quality.png" alt="今天的报告：Quality check 的小提琴图被压扁，坐标轴数字重叠">
+        <div class="gx-stats">
+          <div class="gx-stat"><small>PBMC3k</small><b>38 秒</b></div>
+          <div class="gx-stat"><small>Kang 2018</small><b>4 分 21 秒</b></div>
+          <div class="gx-stat"><small>结果文件</small><b>被改写</b></div>
+        </div>
+      </section>
+      <section data-question="Q1271" data-choice="改成放各步骤已保存的图">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>B. 放各步骤已保存的图</h3>
+        <p class="rp-how">不再运行任何步骤；图就是向导里保存的那一张，下面写着图名。</p>
+        <img class="rp-shot" src="img/report-placed-quality.png" alt="放已保存的图的报告：顶部有一条说明，小提琴图和向导里一样，图下有图名">
+        <div class="gx-stats">
+          <div class="gx-stat"><small>PBMC3k</small><b>约 3 秒</b></div>
+          <div class="gx-stat"><small>Kang 2018</small><b>约 4 秒</b></div>
+          <div class="gx-stat"><small>结果文件</small><b>不动</b></div>
+        </div>
+      </section>
+    </div>
+  </gx-wide>
+
+  <gx-question tag="Q1271" title="单细胞报告（R 向导）怎么生成？">
+    <p>B 和批量 RNA-seq、ATAC-seq 报告现在的做法一样（您在 Q807–Q812 里定的）。验收我建议定为：生成 HTML，PBMC3k 在 5 秒以内、Kang 2018 在 10 秒 以内；报告里的每张图和步骤保存的文件逐字节相同；生成报告前后结果文件没有被改动。</p>
+    <gx-choice value="保持今天这样">保持今天这样<small>每次生成 HTML 都把各步骤重跑一遍。</small></gx-choice>
+    <gx-choice value="改成放各步骤已保存的图" recommended>放各步骤已保存的图<small>按上面的样子做，带上面的验收。</small></gx-choice>
+  </gx-question>
+
+  <h2>B 具体改什么</h2>
+  <div class="gx-grid">
+    <div class="gx-card"><h3>会变的</h3>
+      <ul>
+        <li>生成 HTML 不再运行任何步骤，所以快，也不再改写结果文件。</li>
+        <li>每张图就是该步骤保存的那个文件，图下面有它的名字（今天的图没有名字）。</li>
+        <li>Kang 的报告从 33 张图变成 26 张：少的 7 张是 Pathways（今天每种细胞类型两张，向导每种保存一张，见下面的 Q1274）。其余的图一张不少。</li>
+        <li>代码还在，折叠着，标题从“Code”改成“Code (not run here)”，放在图的下面；页面顶部多一条说明：图和表是各步骤运行时保存的，这里的代码只是展示，没有再运行。</li>
+        <li>哪张已保存的图不见了，报告在那个位置写明“缺少这张图，请重新运行这一步”，不会悄悄重画。</li>
+      </ul>
+    </div>
+    <div class="gx-card"><h3>不变的</h3>
+      <ul>
+        <li>每一步的说明文字、结果的那句话、各项检查、表格的前几行、方法、参考文献。</li>
+        <li>您改过的 <code>report.qmd</code> 不会被覆盖（和现在一样另写一份）。</li>
+        <li>项目里的 <code>steps.R</code> 仍然按顺序记着每一步，想把整个分析重跑一遍时运行它。</li>
+      </ul>
+    </div>
+    <div class="gx-card"><h3>会失去的</h3>
+      <ul>
+        <li>今天“重新生成报告”顺带把整个分析重算了一遍，算是一次核对。改后报告不再做这件事；要核对就运行 <code>steps.R</code>。</li>
+        <li>有人拿到 <code>report.qmd</code> 想自己重新渲染时，需要连同 <code>results/figures/</code> 里的图一起拿到。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>反过来的一处：Pathways 的图</h2>
+  <p>只有这一张，向导保存的图不如今天报告里的。向导把“升高”和“降低”画在一张宽图里，图本身很小，字叠在一起；今天的报告是升高、降低各画一张，看得清。照 B 原样去放，报告里的 Pathways 图会变差。下面是 Kang 2018 里 CD14+ 单核细胞的同一个结果。</p>
+  <gx-wide>
+    <div class="gx-grid" style="--gx-grid-min:330px">
+      <div class="gx-card"><h3>今天报告里的画法</h3><p class="rp-how">升高、降低各一张（这里是“升高”那张）。</p><img class="rp-shot" src="img/report-today-pathways.png" alt="今天报告里的 Pathways 图：一个方向一张，字清楚"></div>
+      <div class="gx-card"><h3>向导保存的那张</h3><p class="rp-how">两个方向在一张宽图里，字重叠。</p><img class="rp-shot" src="img/report-saved-pathways.png" alt="向导保存的 Pathways 图：两个方向挤在一张图里，字重叠"></div>
+    </div>
+  </gx-wide>
+
+  <gx-question tag="Q1274" title="单细胞 Pathways 的图怎么办？">
+    <p>只在您对 Q1271 选 B 时才有关系。三种做法都不改变富集的结果和表格，只关系到图怎么画。</p>
+    <gx-choice value="向导也改成升高、降低各存一张，报告放这些图" recommended>向导也改成升高、降低各存一张<small>就是左边今天报告里的画法；向导里和报告里的图都变清楚，报告仍然不运行任何步骤。</small></gx-choice>
+    <gx-choice value="报告里的 Pathways 保持今天的做法，其余步骤放已保存的图">只有 Pathways 保持今天的做法<small>生成报告时这一步仍要重画（不重新做富集），会比 4 秒慢，慢多少做了才知道；向导里的图不变。</small></gx-choice>
+    <gx-choice value="原样放向导保存的那张">原样放向导保存的那张<small>最省事，但报告里的 Pathways 图会像右边那样。</small></gx-choice>
+  </gx-question>
+
+  <h2>范围：两个要您定的地方</h2>
+  <gx-question tag="Q1272" title="单细胞报告要不要也有幻灯片和每张图的脚本？">
+    <p>批量 RNA-seq 和 ATAC-seq 的 Report 步骤除了报告，还会写幻灯片（.pptx）、可以直接贴进文章的方法文字，和每张图一个的脚本（Q807–Q812）。单细胞的 Report 步骤现在只有报告。</p>
+    <gx-choice value="这次只改报告" recommended>这次只改报告<small>改动小，只为了快和图一致；幻灯片和脚本以后需要再说。</small></gx-choice>
+    <gx-choice value="也做幻灯片和每张图的脚本">也做幻灯片和每张图的脚本<small>工作量大得多：先单独写计划、画出幻灯片请您确认，再做。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1273" title="Python 版单细胞向导的报告呢？">
+    <p>从代码看，Python 版（OmicVerse）的报告也是生成时把各步骤重放一遍。它这次没有计时：它用的那套 Python 环境不在一次性的测试主目录里，而我不能在这台 Mac 上安装东西，也不能用您自己的环境。</p>
+    <gx-choice value="先做 R 版；Python 版等能计时后再问" recommended>先做 R 版<small>Python 版等有办法计时后，带着数字再来问您。</small></gx-choice>
+    <gx-choice value="R 版和 Python 版一起改">两个一起改<small>Python 版没有改前的数字，只能改完后在您的环境里由您看效果。</small></gx-choice>
+    <gx-choice value="只改 R 版，Python 版不动">只改 R 版<small>Python 版保持现在这样。</small></gx-choice>
+  </gx-question>
+
+  <h2>怎么测的，和没测的</h2>
+  <ul>
+    <li>用的是今天上午合并后的代码编译的发布版本；后台程序、R 会话和 Quarto 都在一次性的主目录里运行，没有碰 <code>~/.sandhill</code>，没有安装任何东西。</li>
+    <li>向导的每一步都用应用的默认设置。PBMC3k 的聚类按“Cluster 1、Cluster 2……”命名；Kang 2018 的聚类按作者给的细胞类型命名，两个条件（ctrl 和 stim）各 8 个样本。</li>
+    <li>这次整个向导里，Quality check 在 PBMC3k 上是 20.0 秒，在 Kang 上是 107.1 秒（都是新开的 R 会话里的第一次）；您在 Q1269 里接受的 18.5 秒和 104.4 秒是用 Quality check 专用的测量脚本测的，这次没有重测那两个数字。</li>
+    <li><b>没测的：</b>Python 版的报告（见 Q1273）；应用窗口里点按钮到页面打开之间的时间（这里量的是后台程序收到请求到做完）。</li>
+  </ul>
+</gx-questions>
+</body>
+</html>

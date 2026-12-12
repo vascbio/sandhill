@@ -401,6 +401,10 @@ hopeful. The real gain is 3.4 times (PBMC3k) and 3.6 times (Kang). Going
 further means checking the samples side by side, which Juanjose turned
 down for now, or a new question.
 
+Juanjose accepted today's numbers as the Quality check's gate on
+2026-12-12 (Q1269): 18.5 s for PBMC3k and 104.4 s for Kang 2018, with
+every cell's result the same.
+
 What was built:
 
 - **The lock.** A connection's first request shares the daemon's gate
@@ -442,7 +446,8 @@ Not built, and why:
   timing it needs a whole Guide run to its Report step. Placing the
   figures is also a change to what that report shows, like the one
   Juanjose answered for the bulk reports (Q807–Q812), so it needs its own
-  drawing and answers first.
+  drawing and answers first. Timed and drawn since, on 2026-12-12: see
+  "The single-cell report, timed" below.
 - **Still not measured**: Clusters' profile, the quick count's adding up
   (its tools are not in a throwaway home), the Guide page's rebuilds,
   and the frame rates (waiting for the time Juanjose names, Q1265).
@@ -451,6 +456,66 @@ The before-and-after page for Juanjose, in Chinese, with the two
 questions this leaves (Q1269: the Quality check's missed time gate;
 Q1270: the single-cell report):
 `docs/design/ui/performance/phase-0-1-page.html`.
+
+## The single-cell report, timed (2026-12-12)
+
+Juanjose asked for the report to be timed before any change, and the
+change drawn for his approval (Q1270). Nothing is built for it yet.
+
+Measured on the release build of the merged code, in a throwaway home,
+with `tools/perf/single_cell_report.py`: the whole Guide run as the app
+runs it, with the app's defaults, its record saved, then Write the
+Report and Make the HTML.
+
+| | PBMC3k (1 sample, 2,700 cells) | Kang 2018 (16 samples, 24,679 cells, 2 conditions) |
+|---|---|---|
+| Steps done, figures saved | 5 steps, 6 figures | 7 steps, 26 figures |
+| All the steps in the Guide, a new R session | 37.7 s | 318.6 s |
+| Write the Report (`report.qmd` alone) | 0.01 s | 0.01 s |
+| Make the HTML today | 38.6, 37.6, 37.6 s | 261.0, 260.3 s |
+| A hand-made trial that places the saved figures | 2.52, 2.46, 2.45 s | 4.08, 4.08, 4.06 s |
+
+What the timing showed:
+
+- Making the page costs about what running every step again costs,
+  because that is what it does: each step's recorded request is a chunk
+  that Quarto runs.
+- Making the page rewrites the result files (`sc_filtered.rds`,
+  `sc_clustered.rds`, `sc_named.rds`, the marker and name tables, and on
+  Kang `sc_compared.rds` and the comparison's tables). The figures the
+  steps saved in `results/figures/` are left alone and not used.
+- The report's figures are drawn again at knitr's own size, smaller
+  than the Guide's. PBMC3k's Quality check violins come out flattened;
+  with Kang's 16 samples that figure shows only the sample names and no
+  violins at all.
+- The other way round for Pathways: the figure the Guide saves (both
+  directions in one wide picture) is cramped, with words over one
+  another, and today's report draws each direction on its own, which
+  reads well. Today's Kang report holds 33 figures, the trial 26: the
+  seven fewer are Pathways'.
+
+The trial is not Sandhill's code: today's `report.qmd` rewritten by
+hand so that each figure is the file its step saved, with the code
+shown and not run, as the Bulk RNA-seq and ATAC-seq reports do
+(`report-slides-plan.md`), then rendered with the same Quarto and R.
+
+Proposed gate, if Juanjose approves the change: Make the HTML in 5 s or
+less on PBMC3k and 10 s or less on Kang 2018; every figure in the page
+the same bytes as the file its step saved; the result files untouched
+by making the report.
+
+Not measured: the Python Guide's report, which also replays its steps
+(`python_report.rs`); its Python environment is not in a throwaway home
+and nothing may be installed. Also not measured: the time from the
+button in the window to the page opening (the numbers are the daemon's,
+from the request to its answer). In these whole-Guide runs the Quality
+check took 20.0 s (PBMC3k) and 107.1 s (Kang), the first request of a
+new R session; Q1269's 18.5 s and 104.4 s are `quality_gate.py`'s and
+were not measured again.
+
+The page for Juanjose, in Chinese, with both reports side by side and
+the questions below (Q1271–Q1274):
+`docs/design/ui/performance/single-cell-report-page.html`.
 
 ## Questions for Juanjose
 
@@ -491,3 +556,32 @@ Q1270: the single-cell report):
   May phase 0 do that, at a time Juanjose names? Recommended: yes.
   **Answer (Juanjose, 2026-12-12):** yes, at a time he names; not
   before he has named it.
+- **Q1269. The Quality check's time.** It runs 3.4 to 3.6 times faster
+  with every cell's result the same, but short of the plan's 15 s and
+  75 s, and what is left is the doublet finder's own work. Accept
+  today's numbers as its gate, also check the samples side by side, or
+  undo the change? Recommended: accept today's numbers.
+  **Answer (Juanjose, 2026-12-12):** accept today's numbers as the
+  Quality check's gate: 18.5 s for PBMC3k and 104.4 s for Kang 2018.
+- **Q1270. The single-cell report.** Time the report and draw what it
+  would look like placing the figures its steps saved, for his
+  approval, or leave it as it is? Recommended: time it, then draw it.
+  **Answer (Juanjose, 2026-12-12):** time the single-cell report first,
+  then draw the change for him to approve. Nothing is built for the
+  report before he approves.
+- **Q1271. The single-cell report (the R Guide).** Keep it as today, or
+  place the figures the steps saved, with the gate above? Recommended:
+  place them.
+- **Q1272. Slides and scripts.** The Bulk Guides' Report step also
+  writes slides, the methods to paste and a script per figure. For the
+  single-cell report, only the report this time, or those too (a much
+  larger piece, with its own plan and drawings)? Recommended: only the
+  report.
+- **Q1273. The Python Guide's report.** The R Guide first and the
+  Python one asked again once it can be timed, both at once, or the R
+  Guide only? Recommended: the R Guide first.
+- **Q1274. The single-cell Pathways figure.** Have the Guide save one
+  figure for each direction, as today's report draws them, and place
+  those; keep today's way for Pathways alone (that step would still be
+  drawn again when the report is made); or place the cramped figure as
+  it is? Recommended: the Guide saves one for each direction.
