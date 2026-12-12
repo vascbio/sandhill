@@ -1558,11 +1558,14 @@ fn no_figure_has_bold_text() {
     let code = format!(
         "{TABLE}{COUNTS}{PATHWAYS}{}",
         r##"
+# Each font's name. Cairo's carry a subset tag ("VMCGMM+Helvetica-Bold"),
+# taken off here; R's own pdf() writes the bare name.
 fonts_of <- function(file) {
   raw <- readBin(file, "raw", file.size(file))
   text <- rawToChar(raw[raw != as.raw(0)])
   Encoding(text) <- "bytes"
-  sub("/BaseFont /", "", unique(regmatches(text, gregexpr("/BaseFont /[A-Za-z-]+", text, useBytes = TRUE))[[1L]]))
+  named <- regmatches(text, gregexpr("/BaseFont /[A-Za-z+-]+", text, useBytes = TRUE))[[1L]]
+  unique(sub("^[A-Z]{6}[+]", "", sub("/BaseFont /", "", named)))
 }
 dir.create("pdfs", showWarnings = FALSE)
 checked <- character()
