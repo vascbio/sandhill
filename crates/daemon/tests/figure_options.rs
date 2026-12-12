@@ -6,6 +6,7 @@
 
 mod common;
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -716,6 +717,90 @@ fn an_svgs_size_reads_in_points_with_or_without_the_unit() {
     assert_eq!(svg_size("<svg width=\"3in\" height=\"2in\">"), None);
 }
 
+/// A PDF's page width and height in points. R's own `pdf()` writes
+/// `/MediaBox [0 0 504 216]` in plain text; Cairo's `cairo_pdf()`, which
+/// Sandhill draws with wherever R has Cairo (Linux's R, Homebrew's),
+/// writes `/MediaBox [ 0 0 504 216 ]` inside a compressed object stream.
+fn pdf_size(pdf: &[u8]) -> Option<(f64, f64)> {
+    fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+        hay.windows(needle.len()).position(|w| w == needle)
+    }
+    fn page_box(text: &[u8]) -> Option<(f64, f64)> {
+        let text = String::from_utf8_lossy(text);
+        let at = text.find("/MediaBox")? + "/MediaBox".len();
+        let inside = text[at..]
+            .trim_start()
+            .strip_prefix('[')?
+            .split(']')
+            .next()?;
+        let n: Vec<f64> = inside
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<Result<_, _>>()
+            .ok()?;
+        (n.len() == 4).then(|| (n[2] - n[0], n[3] - n[1]))
+    }
+    if let Some(size) = page_box(pdf) {
+        return Some(size);
+    }
+    let mut at = 0;
+    while let Some(i) = find(&pdf[at..], b"stream") {
+        let mut start = at + i + b"stream".len();
+        if pdf.get(start) == Some(&b'\r') {
+            start += 1;
+        }
+        if pdf.get(start) == Some(&b'\n') {
+            start += 1;
+        }
+        let len = find(&pdf[start..], b"endstream")?;
+        let mut inflated = Vec::new();
+        let _ = flate2::read::ZlibDecoder::new(&pdf[start..start + len]).read_to_end(&mut inflated);
+        if let Some(size) = page_box(&inflated) {
+            return Some(size);
+        }
+        at = start + len + b"endstream".len();
+    }
+    None
+}
+
+#[test]
+fn a_pdfs_size_reads_from_rs_own_pdf_and_from_cairos() {
+    // Cairo's page, as its object stream holds it.
+    let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    std::io::Write::write_all(
+        &mut packed,
+        b"3 0 4 61 << /Type /Pages /Kids [ 4 0 R ] /Count 1 >> << /Type /Page /MediaBox [ 0 0 504 216 ] /Parent 3 0 R >>",
+    )
+    .unwrap();
+    let mut cairo =
+        b"%PDF-1.7\n5 0 obj\n<< /Type /ObjStm /N 2 /First 8 /Filter /FlateDecode >>\nstream\n"
+            .to_vec();
+    cairo.extend(packed.finish().unwrap());
+    cairo.extend(b"\nendstream\nendobj\n%%EOF\n");
+    assert_eq!(pdf_size(&cairo), Some((504.0, 216.0)));
+    assert_eq!(
+        pdf_size(b"%PDF-1.4\n3 0 obj\n<< /Type /Page /MediaBox [0 0 504 216] >>\nendobj\n"),
+        Some((504.0, 216.0))
+    );
+    assert_eq!(pdf_size(b"%PDF-1.4\nno page here\n"), None);
+    // And as R draws them, 7 by 3 inches, with Cairo where R has it.
+    let dir = common::tempdir().unwrap();
+    let code = r#"
+grDevices::pdf("own.pdf", width = 7, height = 3); plot(1); invisible(grDevices::dev.off())
+if (capabilities("cairo")) { grDevices::cairo_pdf("cairo.pdf", width = 7, height = 3); plot(1); invisible(grDevices::dev.off()) }
+"#;
+    if run_r(dir.path(), code, &[], "a PDF's size").is_none() {
+        return;
+    }
+    for name in ["own.pdf", "cairo.pdf"] {
+        let Ok(pdf) = std::fs::read(dir.path().join(name)) else {
+            eprintln!("skipping {name}: this R has no Cairo");
+            continue;
+        };
+        assert_eq!(pdf_size(&pdf), Some((504.0, 216.0)), "{name}");
+    }
+}
+
 #[test]
 fn read_qualitys_margins_keep_the_names_inside_the_picture() {
     // Juanjose, 2026-12-07, Q877, Q879 and Q887: under the bars, room for
@@ -1049,10 +1134,8 @@ async fn read_qualitys_figure_is_drawn_again_for_a_paper() {
     assert_eq!(drawn.figures.len(), 1, "{drawn:?}");
     let pdf = std::fs::read(&paper).unwrap();
     assert!(pdf.starts_with(b"%PDF"), "drawn again in R as a PDF");
-    assert!(
-        String::from_utf8_lossy(&pdf).contains("/MediaBox [0 0 504 216]"),
-        "a 7 by 3 inch page"
-    );
+    // With Cairo where R has it, as on Linux: the page box is packed.
+    assert_eq!(pdf_size(&pdf), Some((504.0, 216.0)), "a 7 by 3 inch page");
     // As a TIFF (Q1076, Q1104): R draws a PNG at 600 dots per inch, which
     // the daemon writes again as a TIFF compressed without loss.
     let paper = dir.path().join("read-pairs.tiff");
