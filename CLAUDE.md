@@ -216,6 +216,15 @@ like PR and CI.
   map for both methods, its legend naming which; SEACR or MACS2 by the
   controls), built on 2026-12-11 (Q1243) and checked on a real human run
   on the lab server. Drawings in `docs/design/ui/metro-map/`.
+- `docs/design/performance-plan.md`: where Sandhill's time goes,
+  measured on a release build with human data, and what to make faster:
+  100 times overall is not reachable, so each measured wait is removed
+  in turn with its own measured gate; written on 2026-12-11 (Juanjose
+  chose to measure first, Q1257) and answered on 2026-12-12
+  (Q1260–Q1265): phase 0 (meters) and phase 1 (This Mac's Guides) first,
+  phases 2 to 4 (the lab server, the window, small things) waiting. The
+  timing scripts are in `tools/perf/`. Its page in
+  `docs/design/ui/performance/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

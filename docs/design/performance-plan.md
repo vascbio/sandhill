@@ -2,8 +2,9 @@
 
 Status: written on 2026-12-11 for Juanjose's request to make Sandhill
 100 times faster. He chose to measure everything first (Q1257). Nothing
-in the product was changed for this plan. It waits for his answers to
-Q1260–Q1265 at the end.
+in the product was changed for the plan itself. Juanjose answered
+Q1260–Q1265 on 2026-12-12 (the answers are under each question at the
+end): phase 0 and then phase 1 are built first; phases 2 to 4 wait.
 
 The same plan as a page for Juanjose, in Chinese, with the chart of the
 measurements and the questions:
@@ -377,26 +378,38 @@ Only if Juanjose wants them after the rest.
 
 - **Q1260. The goal.** 100 times overall is not reachable. Aim instead
   at the measured waits above, each with its gate? Recommended: yes.
+  **Answer (Juanjose, 2026-12-12):** yes, the measured slow spots one
+  by one, each with its acceptance number.
 - **Q1261. What first.** After phase 0, start with This Mac's Guides
   (phase 1), the lab server (phase 2) or the window (phase 3)?
   Recommended: This Mac's Guides, because it holds the largest wins
   (the lock and the Quality check) and the smallest risk to runs that
   take hours.
+  **Answer (Juanjose, 2026-12-12):** This Mac's Guides (phase 1), after
+  phase 0.
 - **Q1262. The server's processors.** Let a pipeline use all but two of
   the server's processors (30 of 32) and no longer at most 16, so two
   alignments run at once? Recommended: yes, judged by phase 2's gate
   run. It leaves less of the server for other people while a run lasts.
+  **Answer (Juanjose, 2026-12-12):** yes, 30 of the 32, judged by the
+  acceptance run. It waits with phase 2.
 - **Q1263. The server's fast disk.** May Sandhill try, in one test run,
   keeping Nextflow's work folder on the server's solid-state disk (1.7
   TB free) instead of beside the project on the spinning disk?
   Recommended: yes, as a trial only, and adopted only if the run is at
   least a fifth shorter. It means work files outside the project's
   folder, which Sandhill has avoided so far.
+  **Answer (Juanjose, 2026-12-12):** yes, try it once, and adopt it
+  only if the run is at least a fifth shorter. It waits with phase 2.
 - **Q1264. The Quality check.** Keep the doublet finder and its results
   exactly, and only make its slow step fast (4 to 9 times)? Or also
   check the samples side by side, which is faster still on 16 samples
   but needs several GB of memory per sample at once? Recommended: the
   first, then look again with phase 0's numbers.
+  **Answer (Juanjose, 2026-12-12):** only the slow step made faster,
+  with the method and the results exactly unchanged.
 - **Q1265. The screen.** The frame rates need the Mac's screen unlocked
   for about ten minutes while a test window draws on the main display.
   May phase 0 do that, at a time Juanjose names? Recommended: yes.
+  **Answer (Juanjose, 2026-12-12):** yes, at a time he names; not
+  before he has named it.
