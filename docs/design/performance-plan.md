@@ -587,6 +587,89 @@ buttons in the window.
 The page for Juanjose, in Chinese, with pictures of both reports before
 and after: `docs/design/ui/performance/single-cell-report-built-page.html`.
 
+## Why a second run of Clusters differs (2026-12-12)
+
+Juanjose asked for the cause to be found by measuring only (Q1276). No
+product code was changed. It is found, and shown both ways round.
+
+**The cause.** The Guide's R session and a plain run of the same R do
+their matrix arithmetic with different libraries. Inside Ark (the
+program the Guide's R session runs in), R finds Apple's Accelerate
+first; the same R started on its own (`Rscript`, which is how the old
+report and `steps.R` run) finds Homebrew's OpenBLAS, the one that R was
+built with. Both are correct, and they round the last digits of large
+sums differently. In Clusters on integrated samples that is enough: the
+PCA comes out different in the eleventh decimal place, Harmony's
+integration magnifies that to the fourth, the neighbours of some cells
+change, and 191 of Kang 2018's 22,928 cells (0.8%) land in another
+cluster. Everything after Clusters (markers, compared genes, pathways)
+follows the clusters.
+
+The evidence, all on Kang 2018's saved Quality check result (the same
+bytes in every run), each run the Guide's recorded Clusters request:
+
+| Run | Matrix library R finds first | Result |
+|---|---|---|
+| The Guide, four whole runs | Accelerate | 2,011, 2,063, 5,265, … cells: "the Guide's answer", the same every time |
+| The old report's second run, twice | OpenBLAS | 2,003, 2,068, 5,336, …: "the second answer", the same every time; 191 cells differ from the Guide's |
+| Clusters alone in a new Guide session, no step before it | Accelerate | the Guide's answer, bit for bit |
+| Clusters alone with plain `Rscript`, twice | OpenBLAS | the second answer, bit for bit, both times |
+| Plain R with Accelerate put first | Accelerate | the Guide's clusters, every cell |
+| A Guide session with OpenBLAS put first | OpenBLAS | the second answer, bit for bit |
+| Plain `Rscript`, OpenBLAS held to one thread | OpenBLAS | a third answer: 242 cells differ from the Guide's, 256 from the second |
+| Plain `Rscript`, OpenBLAS held to eight threads | OpenBLAS | the second answer's clusters, every cell |
+| The project's `steps.R` on its own, plain R | OpenBLAS | the second answer; 7 of the 39 saved tables the same bytes as the Guide's; CD14+ Monocytes 1,145 higher and 1,000 lower |
+| The project's `steps.R` with Accelerate put first | Accelerate | the Guide's answer; all 39 tables the same bytes; 1,143 and 986 |
+
+Where the two answers first part, stage by stage
+(`tools/perf/compare_clustered.R`): the counts, the normalised data, the
+scaled data and the 2,000 variable genes are identical; the PCA differs
+by at most 4.7e-11; Harmony's result by 1.1e-4; then the neighbour
+graphs and the clusters.
+
+What each place the brief named turned out to be:
+
+- **Seeds and their order**: not the cause. Every setting repeats
+  itself exactly, run after run.
+- **Threads or the matrix library**: the cause. The library decides
+  between the two answers, and the number of threads alone gives a
+  third.
+- **State the Guide carries between steps**: not the cause. Clusters
+  alone in a new session gives the Guide's answer.
+- **The integration's inputs**: identical up to the PCA; the PCA is
+  where they part, and the integration is what magnifies it. PBMC3k,
+  one sample and no integration, gives the same PCA and the same
+  clusters either way.
+- **`steps.R` on its own**: on this Mac it gives the second answer, not
+  the Guide's.
+
+This is not a fault in one line of Sandhill. Clustering after
+integration is sensitive to the last digits of its arithmetic, so the
+same analysis on another computer, another R, or another number of
+threads can move about one cell in a hundred. The lab server will not
+match this Mac to the last cell either.
+
+**Proposed, nothing built** (asked as Q1277):
+
+1. Recommended: say it and record it. Each single-cell step's methods
+   name the matrix library and the threads its session used, so the
+   report says what made its numbers. The report's note and the top of
+   `steps.R` say that, on integrated samples, a run elsewhere can move
+   about one cell in a hundred, and that the saved results are the
+   record. No number changes.
+2. Also possible: start the Guide's R session with R's own library put
+   first, as the trial did. Then the Guide, `steps.R` and an IRkernel
+   session agree on one Mac. But the numbers of an existing analysis
+   move to the second answer when its steps run again; it is tried only
+   with Homebrew's R, not with Sandhill's own; the thread count still
+   matters; and another computer still differs.
+
+Not measured: Sandhill's own R (not in a throwaway home, and nothing
+may be installed), an IRkernel session, and the lab server.
+
+The page for Juanjose, in Chinese:
+`docs/design/ui/performance/clusters-second-run-page.html`.
+
 ## Questions for Juanjose
 
 - **Q1260. The goal.** 100 times overall is not reachable. Aim instead
@@ -667,7 +750,16 @@ and after: `docs/design/ui/performance/single-cell-report-built-page.html`.
   numbers and differ from the old report's, which came from its second
   run. Accept that, hold the change until the cause is found, or undo
   it? Recommended: accept.
+  **Answer (Juanjose, 2026-12-12):** yes, the report should show the
+  numbers the Guide saved.
 - **Q1276. A second run of Clusters outside the Guide.** With several
   samples integrated it groups the cells slightly differently from the
   Guide's run. Look into why, as its own small piece of measuring with
   no code changed, or leave it noted? Recommended: look into it.
+  **Answer (Juanjose, 2026-12-12):** yes, find out why, as its own
+  piece of work, by measuring only.
+- **Q1277. Clusters and the matrix library.** Say it and record it
+  (methods name the library and threads; the report and `steps.R` say a
+  run elsewhere can move about one cell in a hundred), also start the
+  Guide's session with R's own library, both, or leave it?
+  Recommended: say it and record it.

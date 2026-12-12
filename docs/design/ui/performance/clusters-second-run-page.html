@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Clusters 重跑为什么不同：原因找到了</title>
+<style>
+  .pf-chart { display: grid; gap: 12px; }
+  .pf-row { display: grid; gap: 3px; min-width: 0; }
+  .pf-label { min-width: 0; }
+  .pf-label small { display: block; opacity: .7; }
+  .pf-fill { display: block; height: 10px; border-radius: 5px; min-width: 3px; }
+  .pf-a { background: var(--chart-2); }
+  .pf-b { background: var(--chart-1); }
+  .pf-c { background: var(--chart-3); }
+  .pf-val { font-size: .9em; overflow-wrap: anywhere; }
+  .rp-table { width: 100%; border-collapse: collapse; }
+  .rp-table th, .rp-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--gx-line, rgba(128,128,128,.35)); vertical-align: top; overflow-wrap: anywhere; }
+  .rp-steps { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+  .rp-step { border: 1px solid var(--gx-line, rgba(128,128,128,.35)); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .rp-step b { display: block; }
+  .rp-step small { display: block; opacity: .75; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给黑熊精">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 单细胞 · Clusters</span>
+    <h1>Clusters 重跑为什么不同：原因找到了</h1>
+    <p class="gx-lede">只做了测量，没有改任何代码。原因不是随机种子，也不是向导在步骤之间留下的状态，而是做矩阵运算的底层数学库：向导里的 R 用的是苹果的 Accelerate，同一个 R 单独运行时用的是 Homebrew 的 OpenBLAS。两个库都是对的，只是大数相加时最后几位小数的舍入不同；合并多个样本后的聚类会把这点差别放大，于是 Kang 2018 的 22,928 个细胞里有 191 个（0.8%）被分到了别的群。把库对调，结果就跟着对调，两个方向都验证了。</p>
+  </header>
+
+  <h2>差别从哪一步开始</h2>
+  <p>Kang 2018，同一份 Quality check 结果（每次运行逐字节相同），向导记录下来的同一个 Clusters 请求。逐级比较两次运行保存的对象：</p>
+  <div class="rp-steps">
+    <div class="rp-step"><b>计数、标准化、缩放、2,000 个高变基因</b><small>完全相同</small></div>
+    <div class="rp-step"><b>PCA</b><small>最大相差 4.7e-11（小数点后第 11 位）</small></div>
+    <div class="rp-step"><b>Harmony 合并样本</b><small>放大到 1.1e-4（第 4 位）</small></div>
+    <div class="rp-step"><b>邻居关系和分群</b><small>191 个细胞换了群</small></div>
+    <div class="rp-step"><b>后面的步骤</b><small>标记基因、比较、Pathways 的表格跟着变</small></div>
+  </div>
+
+  <h2>证据：换库，结果就跟着换</h2>
+  <p>“向导的结果”指前三个群 2,011、2,063、5,265 个细胞那一套；“第二套”指 2,003、2,068、5,336 那一套（以前的报告重跑出来的）。条的长短是和向导的结果相比，换了群的细胞数。</p>
+  <figure class="gx-figure">
+  <div class="pf-chart">
+    <div class="pf-row"><div class="pf-label"><b>向导里完整跑 4 次</b><small>R 先找到的库：Accelerate</small></div><span class="pf-fill pf-a" style="width:0.5%"></span><span class="pf-val">0 个细胞不同：每次都是向导的结果</span></div>
+    <div class="pf-row"><div class="pf-label"><b>在新的向导会话里只跑 Clusters，前面什么步骤都没跑</b><small>Accelerate</small></div><span class="pf-fill pf-a" style="width:0.5%"></span><span class="pf-val">0 个不同，连 PCA 都逐位相同</span></div>
+    <div class="pf-row"><div class="pf-label"><b>单独用 Rscript 跑 Clusters，2 次</b><small>OpenBLAS</small></div><span class="pf-fill pf-b" style="width:74.6%"></span><span class="pf-val">191 个不同：两次都是第二套，逐位相同</span></div>
+    <div class="pf-row"><div class="pf-label"><b>单独的 R，但让它先找到 Accelerate</b><small>Accelerate</small></div><span class="pf-fill pf-a" style="width:0.5%"></span><span class="pf-val">0 个不同：变回向导的结果</span></div>
+    <div class="pf-row"><div class="pf-label"><b>向导会话，但让它先找到 OpenBLAS</b><small>OpenBLAS</small></div><span class="pf-fill pf-b" style="width:74.6%"></span><span class="pf-val">191 个不同：变成第二套，逐位相同</span></div>
+    <div class="pf-row"><div class="pf-label"><b>Rscript，OpenBLAS 只用 1 个线程</b><small>OpenBLAS</small></div><span class="pf-fill pf-c" style="width:94.5%"></span><span class="pf-val">242 个不同：第三套结果（和第二套也差 256 个）</span></div>
+    <div class="pf-row"><div class="pf-label"><b>Rscript，OpenBLAS 用 8 个线程</b><small>OpenBLAS</small></div><span class="pf-fill pf-b" style="width:74.6%"></span><span class="pf-val">191 个不同：分群和第二套完全一样</span></div>
+  </div>
+  <figcaption>共 22,928 个细胞。M1 Ultra，Homebrew 的 R 4.6.2，OpenBLAS 0.3.34。逐级比较的脚本：tools/perf/compare_clustered.R。</figcaption>
+  </figure>
+
+  <h3>项目里的 steps.R 单独运行</h3>
+  <table class="rp-table">
+    <tr><th>怎么运行</th><th>聚类</th><th>保存的 39 张表里和向导逐字节相同的</th><th>CD14+ 单核细胞：升高、降低</th></tr>
+    <tr><td>直接用 R 运行 <code>steps.R</code></td><td>第二套</td><td>7 张</td><td>1,145、1,000</td></tr>
+    <tr><td>同一个 <code>steps.R</code>，让 R 先找到 Accelerate</td><td>向导的结果</td><td>39 张</td><td>1,143、986</td></tr>
+    <tr><td>向导里</td><td>向导的结果</td><td>—</td><td>1,143、986</td></tr>
+  </table>
+
+  <h2>您让我看的几处，各是什么情况</h2>
+  <ul>
+    <li><b>随机种子和顺序：</b>不是原因。每一种设置自己都能一模一样地重复。</li>
+    <li><b>线程和数学库：</b>是原因。库决定是“向导的结果”还是“第二套”；同一个库只换线程数，又会出第三套。</li>
+    <li><b>向导在步骤之间留下的状态：</b>不是原因。新开会话只跑 Clusters，得到的就是向导的结果。</li>
+    <li><b>合并样本这一步的输入：</b>到 PCA 之前完全相同；PCA 是第一个出现差别的地方，合并（Harmony）把它放大。PBMC3k 只有一个样本、不合并，两种库下 PCA 和分群都完全相同。</li>
+    <li><b>steps.R 单独运行：</b>在这台 Mac 上得到的是第二套，不是向导里的数字。</li>
+  </ul>
+
+  <h2>这意味着什么</h2>
+  <ul>
+    <li><b>不是 Sandhill 哪一行写错了。</b>合并多个样本后的聚类，对运算最后几位小数很敏感。同一个分析换一台电脑、换一个 R、换一个线程数，都可能有大约百分之一的细胞换群。实验室服务器上的结果也不会和这台 Mac 逐个细胞相同。</li>
+    <li><b>为什么向导里的 R 用了苹果的库：</b>向导的 R 会话运行在 Ark 这个程序里。在 Ark 里，R 找矩阵函数时先找到的是苹果的 Accelerate；同一个 R 单独启动时先找到的是它自带的 OpenBLAS。这是 Ark 和这个 R 的装法共同造成的，不是 Sandhill 设的。</li>
+    <li><b>两套结果在科学上没有谁对谁错。</b>差别在 0.8%：最大的一个群从 5,265 变成 5,336 个细胞，CD14+ 单核细胞的变化基因从 1,143/986 变成 1,145/1,000。</li>
+    <li><b>已经合并的改动不受影响：</b>报告现在放的是向导保存的数字，所以报告和向导一致。</li>
+  </ul>
+
+  <h2>建议怎么办（还没有做任何改动）</h2>
+  <gx-question tag="Q1277" title="Clusters 对数学库敏感这件事，怎么处理？">
+    <p>我的建议是第一项：把话说清楚、把用的库记下来，不去改任何数字。第二项能让这台 Mac 上几种运行方式一致，但会让已有分析的数字在重新运行时略有变化。</p>
+    <gx-choice value="说清楚并记下来" recommended>说清楚并记下来<small>单细胞每一步的方法文字里记下会话用的数学库和线程数；报告顶部的说明和 steps.R 开头写明：合并多个样本时，换个环境重跑可能有约百分之一的细胞换群，以保存的结果为准。不改任何数字。</small></gx-choice>
+    <gx-choice value="让向导的会话也用 R 自带的库">让向导的会话也用 R 自带的库<small>这台 Mac 上向导、steps.R 和 IRkernel 会话就一致了。但已有分析重新运行时数字会变成第二套；只在 Homebrew 的 R 上试过，Sandhill 自带的 R 没试；线程数仍有影响；换电脑仍会不同。</small></gx-choice>
+    <gx-choice value="两项都做">两项都做<small>先做第一项；第二项另外画出来、测过 Sandhill 自带的 R 再请您确认。</small></gx-choice>
+    <gx-choice value="先不处理">先不处理<small>只记在计划里。</small></gx-choice>
+  </gx-question>
+
+  <h2>怎么测的，和没测的</h2>
+  <ul>
+    <li>没有改 Sandhill 的任何代码，没有安装任何东西，没有碰 <code>~/.sandhill</code>；只用人类数据（Kang 2018 和 PBMC3k）。所有运行都在一次性的主目录里，用的是您电脑上的 R 和包，只读。</li>
+    <li>“让它先找到某个库”是只对那一次测试运行设的环境变量（<code>DYLD_INSERT_LIBRARIES</code>），测试的 Ark 设置是我自己那份一次性的副本。</li>
+    <li><b>没测的：</b>Sandhill 自带的 R（一次性主目录里没有，而我不能安装）；IRkernel 会话（按原理它和单独的 R 一样用 OpenBLAS，但没有实际跑）；实验室服务器。</li>
+  </ul>
+</gx-questions>
+</body>
+</html>

@@ -53,6 +53,10 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
 - `report_same.py BEFORE.html AFTER.html`: whether two report pages hold
   the same words, numbers and tables, leaving out the folded code, the
   note near the top and the names under the figures.
+- `compare_clustered.R A.rds B.rds`: two clustered single-cell objects
+  compared stage by stage (layers, variable genes, each reduction, the
+  graphs, the clusters), and the matrix library this R finds first. It
+  found why a second run of Clusters differed from the Guide's.
 - `tables.py`: the data explorer's reads (written for the airway table:
   its row counts are in the script).
 - `quality_gate.py`: the Quality check's gate. It runs the check as it

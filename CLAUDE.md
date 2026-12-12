@@ -233,7 +233,11 @@ like PR and CI.
   places the figures its steps saved and runs no step (2.5 s and 4.1 s),
   and Pathways saves one figure for each direction; Kang's report tables
   are now the Guide's own numbers, which differ a little from the old
-  report's second run (asked as Q1275, Q1276); phases 2 to 4 (the lab
+  report's second run (accepted, Q1275); the cause measured the same day
+  (Q1276): inside Ark R finds Apple's Accelerate first and on its own
+  Homebrew's OpenBLAS, and clustering after integration magnifies their
+  last digits until about one cell in a hundred changes cluster (what
+  to do about it asked as Q1277, nothing built); phases 2 to 4 (the lab
   server, the window, small things) waiting. The timing scripts are
   in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
