@@ -423,6 +423,18 @@ What was built:
   `wchar`, `read_bytes`, `write_bytes`); `tools/perf/run_all.sh`, the one
   command for the table, and the two gate scripts.
 
+Phase 0's own gate: `zsh tools/perf/run_all.sh` measured the table again
+in one go on the new build, and every number it covers came within a
+fifth of the plan's (launch 0.29–0.30 s; Python and R sessions 1.63 and
+0.41 s; DESeq2 4.62 and 4.67 s; a page of rows 8 ms; 100,000 printed
+lines 0.50 and 0.80 s). It does not cover the server's rows, the quick
+count or the frame rates. The app's stall watch was checked against
+nsh's own record on the notebook's long outputs: 74 ms beside nsh's 82
+for 10,000 lines, 314 ms beside 311 for 39,377.
+
+Tests: `cargo test --workspace` and the app's `cargo test`, 2,792 passed
+and none failed (15 are marked to be left out); clippy clean on both.
+
 Not built, and why:
 
 - **The single-cell report placing its saved figures** (phase 1, item
@@ -434,6 +446,11 @@ Not built, and why:
 - **Still not measured**: Clusters' profile, the quick count's adding up
   (its tools are not in a throwaway home), the Guide page's rebuilds,
   and the frame rates (waiting for the time Juanjose names, Q1265).
+
+The before-and-after page for Juanjose, in Chinese, with the two
+questions this leaves (Q1269: the Quality check's missed time gate;
+Q1270: the single-cell report):
+`docs/design/ui/performance/phase-0-1-page.html`.
 
 ## Questions for Juanjose
 

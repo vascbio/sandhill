@@ -221,10 +221,14 @@ like PR and CI.
   100 times overall is not reachable, so each measured wait is removed
   in turn with its own measured gate; written on 2026-12-11 (Juanjose
   chose to measure first, Q1257) and answered on 2026-12-12
-  (Q1260–Q1265): phase 0 (meters) and phase 1 (This Mac's Guides) first,
-  phases 2 to 4 (the lab server, the window, small things) waiting. The
-  timing scripts are in `tools/perf/`. Its page in
-  `docs/design/ui/performance/`.
+  (Q1260–Q1265): phase 0 (meters) and phase 1 (This Mac's Guides) built
+  on 2026-12-12 and measured before and after: a new connection no
+  longer waits for a running step, a Guide request's floor went from 98
+  to 9.5 ms, and the single-cell Quality check runs 3.4 to 3.6 times
+  faster with every cell's result the same, short of its time gate
+  (asked as Q1269; the single-cell report as Q1270); phases 2 to 4 (the
+  lab server, the window, small things) waiting. The timing scripts are
+  in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

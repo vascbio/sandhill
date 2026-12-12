@@ -15,6 +15,8 @@
 #                         whose cells 2 to 4 print 1,000, 10,000 and all
 #                         lines of the count table
 # Every daemon and kernel it starts is stopped again by its process id.
+# A new project folder is trusted first (the check aid's `trust`), or its
+# cells would not run.
 set -u
 REPO=${0:A:h:h:h}
 S=$1
@@ -60,7 +62,7 @@ if [ -n "${PERF_NOTEBOOK_PROJECT:-}" ]; then
   echo "== the notebook's long outputs in the app (the window's stalls, from Sandhill's own meter)"
   cp -R $PERF_NOTEBOOK_PROJECT $S/home/notebook-project
   C=$S/notebook; mkdir -p $C
-  printf 'size 1650 962\nwait 1000\nopen airway.ipynb\nwait 3000\nrun 1\nwait 6000\ntimings\nrun 2\nwait 4000\ntimings\nrun 3\nwait 8000\ntimings\nrun 4\nwait 20000\ntimings\nquit\n' > $C/commands
+  printf 'size 1650 962\nwait 2000\ntrust\nwait 2000\nopen airway.ipynb\nwait 3000\nrun 1\nwait 6000\ntimings\nrun 2\nwait 4000\ntimings\nrun 3\nwait 8000\ntimings\nrun 4\nwait 20000\ntimings\nquit\n' > $C/commands
   SANDHILL_CHECKS=$C $S/launchtime --quit-after 60000 --watch $C/log $BUILD/sandhill $S/home/notebook-project > /dev/null
   grep -E 'did: run|timings: .*stall' $C/log
 fi
@@ -68,4 +70,6 @@ fi
 echo "== stopping what was started"
 for pid in $(ps -eo pid,command | grep "$S/state/kernels" | grep -v grep | awk '{print $1}'); do kill $pid; done
 kill $DAEMON
+# The app starts a daemon of its own in the same home when the first has gone.
+for pid in $(ps -eo pid,command | grep "$S/state" | grep -v grep | awk '{print $1}'); do kill $pid; done
 echo "== done"

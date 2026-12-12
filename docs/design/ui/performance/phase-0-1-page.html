@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Sandhill 提速：阶段 0 和 1 的前后对比</title>
+<style>
+  .pf-chart { display: grid; gap: 14px; }
+  .pf-row { display: grid; gap: 4px; min-width: 0; }
+  .pf-label { min-width: 0; }
+  .pf-label small { display: block; opacity: .7; }
+  .pf-bar { display: grid; gap: 2px; min-width: 0; }
+  .pf-fill { display: block; height: 10px; border-radius: 5px; }
+  .pf-now { background: var(--chart-1); }
+  .pf-goal { background: var(--chart-2); }
+  .pf-val { font-size: .9em; overflow-wrap: anywhere; }
+  .pf-good { color: var(--gx-good); }
+  .pf-bad { color: var(--gx-bad); }
+  .pf-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; }
+  .pf-key span { display: inline-flex; align-items: center; gap: 6px; }
+  .pf-key i { display: inline-block; width: 22px; height: 10px; border-radius: 5px; flex: none; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给黑熊精">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 性能 · 阶段 0 和 1</span>
+    <h1>Sandhill 提速：阶段 0 和 1 的前后对比</h1>
+    <p class="gx-lede">阶段 0（装上“表”）和阶段 1（这台 Mac 上的向导）已经做完并按计划重新测量。四个验收里三个通过，一个没有达到：单细胞 Quality check 快了 3.4 到 3.6 倍，结果逐个细胞完全相同，但没有到计划写的秒数。按您的要求，这一项在这里停下来向您报告。</p>
+  </header>
+
+  <h2>改前和改后</h2>
+  <p>条的长短是对数刻度。改前是用改动之前的代码编译的后台程序，2026-12-12 重新测的；改后是带改动的。都是发布模式编译、人类数据。</p>
+  <div class="pf-key"><span><i style="background:var(--chart-1)"></i>改前</span><span><i style="background:var(--chart-2)"></i>改后</span></div>
+  <figure class="gx-figure">
+  <div class="pf-chart">
+    <div class="pf-row">
+      <div class="pf-label"><b>长步骤运行时新开窗口要等多久</b><small>PBMC3k 的 Quality check 运行期间，每 2 秒开一个新连接；改后共 281 个连接</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:82.9%"></span><span class="pf-val">改前 63.3 秒（整个步骤）</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:10.0%"></span><span class="pf-val">改后 最慢 0.5 毫秒　·　验收：50 毫秒以内：<b class="pf-good">通过</b></span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>样本表这样的小请求（60 次的中位数）</b><small>改后重复 3 轮，每轮 60 次：9.5、9.4、9.5 毫秒</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:42.8%"></span><span class="pf-val">改前 98.4 毫秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:28.3%"></span><span class="pf-val">改后 9.5 毫秒　·　验收：15 毫秒以内：<b class="pf-good">通过</b></span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>单细胞 Quality check，PBMC3k（2,700 个细胞）</b><small>每个细胞的结果完全相同</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:82.9%"></span><span class="pf-val">改前 63.3 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:75.2%"></span><span class="pf-val">改后 18.5 秒　·　验收：15 秒以内：<b class="pf-bad">未达到</b></span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>单细胞 Quality check，Kang 2018（16 个样本，24,679 个细胞）</b><small>每个细胞的结果完全相同</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:93.9%"></span><span class="pf-val">改前 374.7 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:86.0%"></span><span class="pf-val">改后 104.4 秒　·　验收：75 秒以内：<b class="pf-bad">未达到</b></span></div>
+    </div>
+  </div>
+  <figcaption>M1 Ultra（20 核、64 GB）。测量脚本在 tools/perf/：quality_gate.py 和 floor_gate.py。</figcaption>
+  </figure>
+
+  <h2>没有达到的那一项：Quality check 的时间</h2>
+  <div class="gx-callout" data-tone="warn">
+    <p><b>结果没有变，但时间没到计划的数字。</b>PBMC3k 18.5 秒（计划 15 秒以内），Kang 2018 104.4 秒（计划 75 秒以内）。计划里的 10–15 秒是修之前的估计，估得太乐观了。</p>
+  </div>
+  <ul>
+    <li><b>慢的那一步确实没了。</b>那次主成分分析从 45 秒降到 1.6 秒。原因找到了：找双细胞用到的一个包（scuttle 1.22）现在返回一个“每乘一次就把自己重算一遍”的矩阵。Sandhill 只在这一步运行期间，把这个矩阵先算好一次再交给它；您的 R 包一个也没有改。</li>
+    <li><b>剩下的 18.5 秒是什么：</b>找双细胞自己的训练 4.3 秒，第一次加载这些包 3.1 秒，找双细胞的其余部分约 2 秒，主成分分析 1.6 秒，读矩阵 1.3 秒，画图 1.1 秒，保存 0.9 秒。这些不改变方法就去不掉，而您在 Q1264 里选的是方法和结果完全不变。</li>
+    <li><b>每个细胞都一样。</b>两种做法各跑一遍，把 scop 返回的整张逐细胞表（每个细胞的双细胞分数和类别、每一项通过与否）用 R 的 <code>identical</code> 比较：PBMC3k 的 2,700 个细胞和 Kang 的 24,679 个细胞全部相同，保留的细胞也相同（2,406 个和 22,928 个；双细胞 115 个和 1,237 个）。</li>
+  </ul>
+
+  <gx-question tag="Q1269" title="Quality check 没到计划的秒数，怎么办？">
+    <p>现在是 3.4 倍（PBMC3k）和 3.6 倍（Kang），结果完全相同。再快就要让多个样本并排检查（您在 Q1264 里暂时没有选），每个样本同时占几 GB 内存。</p>
+    <gx-choice value="接受现在的数字作为验收：18.5 秒和 104.4 秒" recommended>接受现在的数字<small>以 18.5 秒和 104.4 秒作为这一项的验收，保留这个改动。</small></gx-choice>
+    <gx-choice value="再加上多个样本并排检查">再加上多个样本并排检查<small>16 个样本时还能更快，要多占内存；结果仍须逐个细胞相同。</small></gx-choice>
+    <gx-choice value="撤回这个改动">撤回这个改动<small>回到 63 秒和 6 分 14 秒。</small></gx-choice>
+  </gx-question>
+
+  <h2>通过的三项</h2>
+  <div class="gx-grid">
+    <div class="gx-card"><small>63.3 秒 → 0.5 毫秒</small><h3>长步骤运行时不再卡住别的操作</h3><p>新连接的第一个请求，只有在真的要替换后台程序时才要求“独占”；平时和普通请求一样共用。Kang 的 Quality check 运行的 374.7 秒里开了 187 个新连接，最慢 0.4 毫秒。更新后台程序、清理存储时仍然像以前一样等正在运行的工作。</p></div>
+    <div class="gx-card"><small>98.4 毫秒 → 9.5 毫秒</small><h3>每个小请求的底</h3><p>以前每个请求都先把整套 R 代码（606 KB）发给 R，还要写进后台程序的记录里；现在先问 R 一句“已经有这个版本了吗”，没有才发。昨天没找到的那 60 毫秒也在这里。</p></div>
+    <div class="gx-card"><small>阶段 0</small><h3>Sandhill 自己的“表”</h3><p>后台程序记下每个向导请求各段花的时间（检查、准备、运行、读回、记录）；应用在测试时记下窗口卡住超过 50 毫秒的每一次；服务器流程的记录里每一步多了处理器占用和读写量；<code>tools/perf/run_all.sh</code> 一条命令重测整张表。</p></div>
+  </div>
+
+  <h2>没有做的</h2>
+  <ul>
+    <li><b>单细胞报告改成放已保存的图</b>（阶段 1 第 4 项）：没有做。它会改变这份报告显示什么，和批量 RNA-seq 报告那次（Q807–Q812）一样，需要先画出来请您确认；它现在要花多久也还没测（要把整个向导跑到 Report 这一步）。</li>
+    <li>帧率（等您指定屏幕解锁的时间，Q1265）、Clusters 的细分、快速计数最后一步、向导页面的重建：还没有测。</li>
+    <li>阶段 2 到 4（服务器、窗口、小项）按您的要求等待，包括用 30 个处理器和固态盘的试验。</li>
+  </ul>
+
+  <gx-question tag="Q1270" title="单细胞报告：要不要改成放已保存的图？">
+    <p>现在生成单细胞报告时，很可能把整个分析重新跑一遍（从代码看是这样，还没有计时）。改成像批量报告那样放已保存的图，需要先测时间、再画出报告的样子请您确认。</p>
+    <gx-choice value="先测时间，再画出来请我确认" recommended>先测时间，再画出来<small>作为单独的设计步骤，确认后再做。</small></gx-choice>
+    <gx-choice value="先不管，保持现在这样">先不管<small>保持现在这样。</small></gx-choice>
+  </gx-question>
+
+  <h2>测试</h2>
+  <ul>
+    <li>完整测试跑了一遍：整个工作区和应用的 <code>cargo test</code>，2,792 个通过，0 个失败（15 个本来就标记为不运行）；两边的 clippy 都没有警告。</li>
+    <li>新增的测试：同一版本的连接在别的工作运行时立刻得到回答、不同版本仍然等待；用真实的 R 把 PBMC3k 的 Quality check 两种做法各跑一遍并比较；计时记录的顺序和保留数量。</li>
+    <li>应用里新的“卡顿表”和界面库自己的记录对过：1 万行 74 毫秒对 82 毫秒，39,377 行 314 毫秒对 311 毫秒。</li>
+    <li>一条命令重测整张表（<code>zsh tools/perf/run_all.sh</code>）：它覆盖的每个数字都在计划数字的五分之一以内。</li>
+    <li><b>没有实际验证的：</b>服务器流程记录里新加的五列（处理器占用和读写量）只核对了生成的配置文字，没有在服务器上真跑一次，因为阶段 2 按您的要求在等。</li>
+  </ul>
+</gx-questions>
+</body>
+</html>
