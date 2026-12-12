@@ -12,10 +12,10 @@ use std::time::Duration;
 
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
-    BLOB_KEY, Call, GUIDED_RECORD, GeneIds, GuidedAnalysis, GuidedCheck, GuidedInputRole,
-    GuidedInputsStatus, GuidedKind, GuidedLeftOut, GuidedOutcome, GuidedReportWritten,
-    GuidedStatus, GuidedStep, GuidedStepId, QuickComparison, QuickCutoffs, QuickDeBatch,
-    QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
+    BLOB_KEY, Call, GUIDED_RECORD, GeneIds, GuidedAnalysis, GuidedCheck, GuidedFigure,
+    GuidedInputRole, GuidedInputsStatus, GuidedKind, GuidedLeftOut, GuidedOutcome,
+    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickComparison, QuickCutoffs,
+    QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
     QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor, QuickGeneSets,
     QuickPlot, QuickRequest, QuickResult, QuickSettings, QuickTableKind, QuickValues,
     ScClusterName, ScClusterSettings, ScCompareSettings, ScCutoffs, ScEnrichMethod,
@@ -1827,6 +1827,12 @@ impl<'a> ScProject<'a> {
     }
 }
 
+/// As Quarto embeds a picture in a page.
+fn base64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
 fn record_sc_step(
     analysis: &mut GuidedAnalysis,
     id: GuidedStepId,
@@ -2436,7 +2442,13 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
     if !can_render(&r, "the single-cell report").await {
         return;
     }
-    // Replay from the linked matrices, not the outputs of the live session.
+    // The report places what the steps saved and runs no step (Juanjose,
+    // 2026-12-12, Q1271): making it leaves every result file as it was.
+    assert!(
+        qmd.contains("code-summary: \"Code (not run here)\""),
+        "{qmd}"
+    );
+    assert!(!qmd.contains("source(\".sandhill/quick.R\")"), "{qmd}");
     let outputs = [
         SC_FILTERED,
         SC_CLUSTERED,
@@ -2444,9 +2456,8 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
         SC_NAMES_CSV,
         SC_NAMED,
     ];
-    for file in outputs {
-        fs::remove_file(project.path().join(file)).unwrap();
-    }
+    let bytes = |file: &str| fs::read(project.path().join(file)).unwrap();
+    let before: Vec<Vec<u8>> = outputs.iter().map(|file| bytes(file)).collect();
     let rendered = project.report(true).await;
     assert_eq!(rendered.file, "report.qmd");
     assert_eq!(rendered.rendered.as_deref(), Some("report.html"));
@@ -2457,12 +2468,33 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
         "Marker genes",
         "Name the clusters",
         "References",
+        "Code (not run here)",
     ] {
         assert!(html.contains(text), "missing rendered section {text}");
     }
-    assert!(
-        html.contains("data:image/png;base64"),
-        "figures should be embedded"
+    // Each figure in the page is the file its step saved, byte for byte.
+    let figures: Vec<String> = project
+        .read()
+        .await
+        .steps
+        .iter()
+        .flat_map(|step| step.figures.iter().map(|figure| figure.file.clone()))
+        .collect();
+    assert!(figures.len() >= 4, "{figures:?}");
+    for file in &figures {
+        assert!(
+            qmd.contains(&format!("]({file})")),
+            "{file} not placed:\n{qmd}"
+        );
+        assert!(
+            html.contains(&base64(&bytes(file))),
+            "{file} is not in the page as it was saved"
+        );
+    }
+    assert_eq!(
+        html.matches("data:image/png;base64").count(),
+        figures.len(),
+        "only the saved figures are in the page"
     );
     assert!(
         html.contains("avg_log2FC</th>"),
@@ -2472,11 +2504,8 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
         html.contains("markers</th>"),
         "the cluster names table was not rendered"
     );
-    for file in outputs {
-        assert!(
-            project.path().join(file).is_file(),
-            "report didn't replay {file}"
-        );
+    for (file, before) in outputs.iter().zip(&before) {
+        assert!(bytes(file) == *before, "making the report rewrote {file}");
     }
     let saved = project.read().await;
     let report = saved
@@ -3277,7 +3306,7 @@ fn sc_samples(
 }
 
 #[tokio::test]
-async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_report() {
+async fn guided_single_cell_compares_summed_samples_and_places_pathways_in_the_report() {
     let dir = common::tempdir().unwrap();
     let Some(r) = compare_r(dir.path(), "the synthetic Compare conditions analysis").await else {
         return;
@@ -3555,10 +3584,26 @@ async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_
     assert_eq!(
         project.plots().await - before,
         2,
-        "one plot per active contrast"
+        "one plot for each direction with genes"
     );
-    assert_eq!(pathways.figures.len(), 2);
+    // One figure for each direction (Juanjose, 2026-12-12, Q1274), named
+    // for it; only "higher" has genes here.
+    assert_eq!(
+        pathways
+            .figures
+            .iter()
+            .map(|figure| figure.label.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Pathway enrichment, higher in treated: Population A: treated vs control",
+            "Pathway enrichment, higher in recovery: Population B: recovery vs control",
+        ]
+    );
     for figure in &pathways.figures {
+        assert!(
+            figure.file.contains("pathways-enrichment-up-"),
+            "{figure:?}"
+        );
         assert_png(project.path(), &figure.file);
     }
     assert_eq!(
@@ -3679,7 +3724,7 @@ async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_
         r#""action":"sc_pathways""#,
         a_file,
         b_file,
-        "pw_report$plots",
+        "#| eval: false",
     ] {
         assert!(
             pathway_report.contains(text),
@@ -3689,17 +3734,54 @@ async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_
     assert!(!pathway_report.contains("### Population C:"));
     assert!(!pathway_report.contains(r#""action":"enrich""#));
     assert!(!qmd.contains(project.folder.as_str()), "{qmd}");
+    // The report places each saved figure and replays nothing (Juanjose,
+    // 2026-12-12, Q1271): a volcano under its cell type, a pathway figure
+    // under its comparison and direction.
+    assert!(
+        !qmd.contains("request$report") && !qmd.contains("_report$"),
+        "{qmd}"
+    );
+    let placed: Vec<&GuidedFigure> = compared
+        .figures
+        .iter()
+        .chain(&pathway_step.figures)
+        .collect();
+    assert_eq!(placed.len(), 10);
+    for figure in &placed {
+        assert_eq!(
+            qmd.matches(&format!("]({})", figure.file)).count(),
+            1,
+            "{} is not placed once:\n{qmd}",
+            figure.file
+        );
+    }
+    let after = |heading: &str, label: &str| {
+        let (_, rest) = qmd.split_once(heading).unwrap();
+        let next = rest.find("\n### ").unwrap_or(rest.len());
+        assert!(
+            rest[..next].contains(&format!("![{label}](")),
+            "{label} is not under {heading}:\n{qmd}"
+        );
+    };
+    after(
+        "### Population A\n",
+        "Volcano: Population A: treated vs control",
+    );
+    after(
+        "### Population B: recovery vs control\n",
+        "Pathway enrichment, higher in recovery: Population B: recovery vs control",
+    );
 
     if can_render(&r, "the Compare conditions report").await {
-        fs::remove_file(project.path().join(SC_NAMED)).unwrap();
-        fs::remove_file(project.path().join(SC_COMPARED)).unwrap();
-        fs::remove_dir_all(project.path().join(SC_PSEUDOBULK)).unwrap();
-        fs::remove_dir_all(project.path().join(SC_PATHWAYS)).unwrap();
-        // A later-looking database must not replace the one Pathways used.
-        let different = gmt.with_file_name("GO_BP-human-z-newer.gmt");
-        fs::write(&different, "not the recorded GMT\n").unwrap();
+        // Making the page leaves every file the steps saved as it was.
+        let kept: Vec<&str> = [SC_NAMED, SC_COMPARED, SC_FIXTURE_GMT]
+            .into_iter()
+            .chain(outputs.iter().copied())
+            .chain(pathway_step.outputs.iter().map(String::as_str))
+            .collect();
+        let bytes = |file: &str| fs::read(project.path().join(file)).unwrap();
+        let before: Vec<Vec<u8>> = kept.iter().map(|file| bytes(file)).collect();
         let rendered = project.report(true).await;
-        fs::remove_file(different).unwrap();
         assert_eq!(rendered.rendered.as_deref(), Some("report.html"));
         let html = fs::read_to_string(project.path().join("report.html")).unwrap();
         for text in [
@@ -3712,21 +3794,20 @@ async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_
             "Fixture interferon response",
             "log2FoldChange</th>",
             "cell_type</th>",
+            "Code (not run here)",
         ] {
             assert!(html.contains(text), "missing rendered content: {text}");
         }
-        assert_eq!(fs::read_to_string(&gmt).unwrap(), SC_FIXTURE_SETS);
-        assert!(
-            outputs
-                .iter()
-                .all(|file| project.path().join(file).is_file())
-        );
-        assert!(
-            pathway_step
-                .outputs
-                .iter()
-                .all(|file| project.path().join(file).is_file())
-        );
+        for (file, before) in kept.iter().zip(&before) {
+            assert!(bytes(file) == *before, "making the report rewrote {file}");
+        }
+        for figure in &placed {
+            assert!(
+                html.contains(&base64(&bytes(&figure.file))),
+                "{} is not in the page as it was saved",
+                figure.file
+            );
+        }
         let rerun = project.read().await;
         let report = guided_step(&rerun, GuidedStepId::Report);
         assert_eq!(report.status, GuidedStatus::Done);

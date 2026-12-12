@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>单细胞报告：做完后的前后对比，和一处要您决定的不同</title>
+<style>
+  .pf-chart { display: grid; gap: 14px; }
+  .pf-row { display: grid; gap: 4px; min-width: 0; }
+  .pf-label { min-width: 0; }
+  .pf-label small { display: block; opacity: .7; }
+  .pf-bar { display: grid; gap: 2px; min-width: 0; }
+  .pf-fill { display: block; height: 10px; border-radius: 5px; }
+  .pf-now { background: var(--chart-1); }
+  .pf-goal { background: var(--chart-2); }
+  .pf-val { font-size: .9em; overflow-wrap: anywhere; }
+  .pf-good { color: var(--gx-good); }
+  .pf-bad { color: var(--gx-bad); }
+  .pf-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; }
+  .pf-key span { display: inline-flex; align-items: center; gap: 6px; }
+  .pf-key i { display: inline-block; width: 22px; height: 10px; border-radius: 5px; flex: none; }
+  .rp-shot { display: block; width: 100%; height: auto; border: 1px solid var(--gx-line, rgba(128,128,128,.35)); border-radius: 6px; background: #fff; }
+  .rp-how { margin: 4px 0 10px; }
+  .rp-table { width: 100%; border-collapse: collapse; }
+  .rp-table th, .rp-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--gx-line, rgba(128,128,128,.35)); vertical-align: top; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给黑熊精">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 性能 · 单细胞报告</span>
+    <h1>单细胞报告：做完后的前后对比，和一处要您决定的不同</h1>
+    <p class="gx-lede">按您批准的样子做好了：R 向导的单细胞报告直接放各步骤保存的图，不再重跑任何步骤；Pathways 改成升高、降低各存一张图。时间的验收都通过。但有一项核对没有按字面成立：在 Kang 2018 上，报告里的表格和以前的报告不一样了。原因是以前的报告自己把分析重跑了一遍，得到的数字和向导里略有不同；现在的报告放的是向导自己保存的数字。向导算出的结果本身一个也没有变。这一点请您决定（Q1275）。</p>
+  </header>
+
+  <h2>时间：改前和改后</h2>
+  <p>发布模式编译，一次性的测试主目录，人类数据，和上次同一个脚本。改前是用改动之前的代码编译的后台程序，今天重新测的。每组的条按该组最长的一条来画。</p>
+  <div class="pf-key"><span><i style="background:var(--chart-1)"></i>改前</span><span><i style="background:var(--chart-2)"></i>改后</span></div>
+  <figure class="gx-figure">
+  <div class="pf-chart">
+    <div class="pf-row">
+      <div class="pf-label"><b>生成 HTML，PBMC3k（1 个样本，2,700 个细胞）</b><small>改前 3 次：37.8、37.5、37.5 秒；改后 3 次：2.83、2.48、2.48 秒</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:100%"></span><span class="pf-val">改前 37.5 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:6.6%"></span><span class="pf-val">改后 2.5 秒　·　验收：约 5 秒：<b class="pf-good">通过</b></span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>生成 HTML，Kang 2018（16 个样本，24,679 个细胞）</b><small>改前 2 次：261.3、260.3 秒；改后 3 次：4.45、4.12、4.13 秒</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:100%"></span><span class="pf-val">改前 4 分 21 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:1.6%"></span><span class="pf-val">改后 4.1 秒　·　验收：约 10 秒：<b class="pf-good">通过</b></span></div>
+    </div>
+  </div>
+  <figcaption>M1 Ultra（20 核、64 GB）。测量脚本：tools/perf/single_cell_report.py。每次生成 HTML 里，第一次稍慢（Quarto 刚启动）。</figcaption>
+  </figure>
+
+  <h2>各项核对</h2>
+  <table class="rp-table">
+    <tr><th>核对</th><th>改前</th><th>改后</th><th>结果</th></tr>
+    <tr><td>生成报告后，<code>results/</code> 里内容变了的文件</td><td>PBMC3k 2 个；Kang 35 个</td><td>PBMC3k 0 个（共 11 个）；Kang 0 个（共 77 个）</td><td><b class="pf-good">通过</b></td></tr>
+    <tr><td>报告里的图就是步骤保存的文件（逐字节相同）</td><td>0 张（都是重画的）</td><td>PBMC3k 6 张里 6 张；Kang 33 张里 33 张</td><td><b class="pf-good">通过</b></td></tr>
+    <tr><td>Kang 的 Quality check 图看得到小提琴</td><td>看不到</td><td>看得到（见下面的图）</td><td><b class="pf-good">通过</b></td></tr>
+    <tr><td>向导每一步算出的结果（每步的数字、检查、方法文字）</td><td colspan="2">两个数据集、每一步都相同；Pathways 的富集结果和表格也相同，只是图从 1 张变 2 张</td><td><b class="pf-good">通过</b></td></tr>
+    <tr><td>报告里的文字、数字和表格，PBMC3k</td><td colspan="2">28 段文字、77 个表格单元，全部相同</td><td><b class="pf-good">通过</b></td></tr>
+    <tr><td>报告里的文字、数字和表格，Kang 2018</td><td colspan="2">73 段文字全部相同；2,108 个表格单元里有 854 个不同</td><td><b class="pf-bad">没有按字面成立</b></td></tr>
+  </table>
+
+  <h2>要您决定的那一处：Kang 的表格为什么不一样</h2>
+  <div class="gx-callout" data-tone="warn">
+    <p><b>以前的报告，文字和表格其实对不上。</b>文字来自向导那次运行，表格来自报告自己重跑的那一次，而重跑一次 Clusters（合并 16 个样本时）得到的分群和向导里略有不同。现在的报告两处都来自向导保存的结果，对得上了。</p>
+  </div>
+  <table class="rp-table">
+    <tr><th>Kang 2018</th><th>向导里（两次运行都一样）</th><th>以前报告的表格（重跑出来的）</th><th>现在报告的表格</th></tr>
+    <tr><td>前三个群的细胞数</td><td>2,011、2,063、5,265</td><td>2,003、2,068、5,336</td><td>2,011、2,063、5,265</td></tr>
+    <tr><td>CD14+ 单核细胞：升高、降低的基因数</td><td>1,143、986</td><td>1,145、1,000</td><td>1,143、986</td></tr>
+    <tr><td>报告里那句话写的</td><td colspan="3">“1,143 genes higher, 986 lower in stim”（以前和现在都是这句）</td></tr>
+  </table>
+  <ul>
+    <li>保留的细胞数没有差别（都是 22,928 个），Quality check 保存的文件逐字节相同；差别从 Clusters 这一步开始，后面的标记基因、比较和 Pathways 的表格跟着变。</li>
+    <li>两种做法各自都能重复：向导跑两次，结果相同；以前的报告生成两次，表格也相同。只是“向导里”和“向导外重跑”之间不同。</li>
+    <li>PBMC3k（一个样本，不需要合并）没有这个差别，报告前后完全相同。</li>
+    <li><b>原因我还没有找到。</b>这是改动之前就有的问题，这次改动只是让它显出来了。它还关系到报告顶部那句“要重跑整个分析请运行 <code>steps.R</code>”：在向导外运行 <code>steps.R</code>，多样本合并时很可能得到的是右边那一列的数字，而不是向导里的。</li>
+  </ul>
+
+  <gx-question tag="Q1275" title="Kang 的报告表格现在是向导自己的数字，和以前的报告不同，可以吗？">
+    <p>向导算出的结果没有变；变的是报告拿哪一份数字来显示。</p>
+    <gx-choice value="可以：报告就该显示向导保存的数字" recommended>可以<small>报告显示向导保存的数字，文字和表格对得上；保留这次改动。</small></gx-choice>
+    <gx-choice value="先不合并，等查清原因再说">先不合并<small>等查清楚为什么重跑会不同，再决定。</small></gx-choice>
+    <gx-choice value="撤回这次改动">撤回这次改动<small>回到每次生成报告都重跑各步骤。</small></gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1276" title="要不要查清楚：为什么在向导外重跑 Clusters 结果会略有不同？">
+    <p>只在多个样本合并时出现。查清楚需要把同一步在两种环境里各跑几次、逐项比较，不改任何代码；找到原因后再带着办法来问您。</p>
+    <gx-choice value="查：作为单独的一件事" recommended>查<small>作为单独的一件小事，只测量和比较，先不改代码。</small></gx-choice>
+    <gx-choice value="先不查">先不查<small>记在计划里，以后再说。</small></gx-choice>
+  </gx-question>
+
+  <h2>报告的样子：改前和改后</h2>
+  <p>都是真实生成的网页的截图。</p>
+  <h3>PBMC3k：报告开头到 Quality check</h3>
+  <gx-wide>
+    <div class="gx-grid" style="--gx-grid-min:330px">
+      <div class="gx-card"><h3>改前</h3><img class="rp-shot" src="img/report-today-quality.png" alt="改前：小提琴图被压扁"></div>
+      <div class="gx-card"><h3>改后</h3><img class="rp-shot" src="img/report-built-quality.png" alt="改后：顶部有说明，小提琴图和向导里一样，图下有图名"></div>
+    </div>
+  </gx-wide>
+  <h3>Kang 2018（16 个样本）：Quality check 的图</h3>
+  <gx-wide>
+    <div class="gx-grid" style="--gx-grid-min:330px">
+      <div class="gx-card"><h3>改前</h3><img class="rp-shot" src="img/report-today-kang-quality.png" alt="改前：只有样本名，没有小提琴"></div>
+      <div class="gx-card"><h3>改后</h3><img class="rp-shot" src="img/report-built-kang-quality.png" alt="改后：16 个样本的小提琴都看得见"></div>
+    </div>
+  </gx-wide>
+  <h3>Kang 2018：Pathways 的图（CD14+ 单核细胞）</h3>
+  <p>改前，向导把两个方向存成一张宽图，字叠在一起。改后，向导每个方向存一张，报告放的就是这两张；富集的条目和表格没有变。</p>
+  <gx-wide>
+    <div class="gx-grid" style="--gx-grid-min:330px">
+      <div class="gx-card"><h3>改前：向导保存的一张</h3><img class="rp-shot" src="img/report-saved-pathways.png" alt="改前：两个方向挤在一张图里，字重叠"></div>
+      <div class="gx-card"><h3>改后：升高那张</h3><img class="rp-shot" src="img/report-built-pathways-up.png" alt="改后：升高的条目，一张图，字清楚"></div>
+      <div class="gx-card"><h3>改后：降低那张</h3><img class="rp-shot" src="img/report-built-pathways-down.png" alt="改后：降低的条目，一张图，字清楚"></div>
+    </div>
+  </gx-wide>
+
+  <h2>做了什么</h2>
+  <ul>
+    <li><b>报告</b>：每一步先放它保存的图（图下是图名），再是折叠的代码（标明没有在这里运行），再是表格。Compare conditions 里，火山图放在各自细胞类型的标题下；Pathways 里，每张图放在各自的比较和方向下。顶部有一条说明。</li>
+    <li><b>不再改写结果</b>：生成报告不运行任何步骤，只读已保存的表格。</li>
+    <li><b>缺了东西会说</b>：哪张已保存的图或表不见了，报告在那个位置写明缺什么、该重新运行哪一步。某一步是在保存图之前的旧版本里跑的，报告会写“这一步的图没有保存，请重新运行”。</li>
+    <li><b>旧分析</b>：改动之前跑过 Pathways 的分析，报告照样放它当时保存的那一张合并图；重新运行 Pathways 后变成两张。</li>
+    <li><b>没有动的</b>：Python 版向导的报告（Q1273）；幻灯片和脚本（Q1272，没有做）。</li>
+  </ul>
+
+  <h2>测试</h2>
+  <ul>
+    <li>完整测试跑了一遍，测试用的后台程序已就位：整个工作区 1,535 个通过，应用 1,258 个通过，合计 2,793 个通过、0 个失败（15 个本来就标记为不运行）；格式检查和两边的 clippy 都没有警告。</li>
+    <li>新增和改写的测试：报告的写法（每张图放在哪个标题下、缺图缺表怎么说、没有任何一段会运行步骤）；用真实的 R 跑合成数据的两个测试，现在核对“生成报告前后结果文件逐字节不变”和“网页里的每张图就是保存的那个文件”；Pathways 每个方向一张图、图名带方向。真实 R 的 6 个单细胞测试（含 PBMC3k 和 Kang 2018）都通过。</li>
+    <li><b>在测试应用里看过的：</b>用一次性主目录打开 Kang 的分析，向导的 Pathways 这一步每行排两张图，图名开头就写着方向（“Pathway enrichment, higher in stim: CD8 T cells…”）。当时右半边被第一次打开项目的“选 R 和 Python”卡片挡住，我只看到了左边一列。</li>
+    <li><b>没有实际验证的：</b>没有在应用窗口里点“写报告”和“生成 HTML”这两个按钮（这次改的都在后台程序里，测的是后台程序收到请求到做完）。</li>
+  </ul>
+</gx-questions>
+</body>
+</html>

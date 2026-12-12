@@ -2203,21 +2203,6 @@ pub fn recorded_line(request: &QuickRequest) -> Result<String> {
     ))
 }
 
-/// Replay once with the per-type plots returned instead of printed.
-pub(super) fn sc_report_line(
-    request: &QuickRequest,
-    variable: &str,
-    genesets: Option<&str>,
-) -> Result<String> {
-    let genesets = genesets.map_or_else(String::new, |file| {
-        format!("  request$genesets <- {}\n", r_string(file))
-    });
-    Ok(format!(
-        "{variable} <- local({{\n  request <- jsonlite::fromJSON({}, simplifyVector = FALSE)\n  request$report <- TRUE\n{genesets}  sandhill_quick(request)\n}})",
-        r_single(&serde_json::to_string(request)?)
-    ))
-}
-
 /// 12345 as "12,345".
 pub(crate) fn thousands(n: u64) -> String {
     let digits = n.to_string();

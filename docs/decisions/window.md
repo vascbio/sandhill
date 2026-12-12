@@ -1049,6 +1049,21 @@ differs, this wins.
   replaces "shown, never tested" of earlier the same day). Pathways runs
   for every compared cell type with changed genes, with scop's
   enrichment; bulk keeps PubOmixR.
+  The single-cell Guide's report in R (Juanjose, 2026-12-12,
+  Q1271–Q1274, `docs/design/performance-plan.md`): like the Bulk Guides'
+  report, it places the figures each step saved, as the files they are
+  with their names under them, and shows each step's code folded but not
+  run, saying so near its top; `steps.R` is what runs the analysis
+  again. Making the report runs no step and writes no result file (it
+  ran every step again before: 38 s on PBMC3k, 4 min 21 s on Kang 2018's
+  16 samples; now about 3 s). A saved figure or table that has gone is
+  named in its place with the step to run again. Only the report this
+  time: no slides or scripts for single-cell. The Python Guide's report
+  still replays its steps, to be asked again once it can be timed.
+  Pathways saves one figure for the genes higher and one for the genes
+  lower in each comparison, each named for its direction first; in one wide
+  picture the terms' names ran into one another. Only how the figure is
+  saved changed, not the terms or their tables.
   In Python (Juanjose, 2026-11-26,
   `docs/design/single-cell-python-plan.md`), OmicVerse runs its own
   workflow with its defaults and the agreed cutoffs. The nine steps are

@@ -228,9 +228,13 @@ like PR and CI.
   faster with every cell's result the same, short of its time gate
   (accepted as its gate, Q1269); the single-cell report timed the same
   day (Q1270: making its page runs every step again, 38 s on PBMC3k and
-  4 min 21 s on Kang 2018) and its change drawn and asked as
-  Q1271–Q1274, nothing built for it yet; phases 2 to 4 (the lab server,
-  the window, small things) waiting. The timing scripts are
+  4 min 21 s on Kang 2018), its change drawn, approved (Q1271–Q1274,
+  every recommendation) and built the same day: the R Guide's report
+  places the figures its steps saved and runs no step (2.5 s and 4.1 s),
+  and Pathways saves one figure for each direction; Kang's report tables
+  are now the Guide's own numbers, which differ a little from the old
+  report's second run (asked as Q1275, Q1276); phases 2 to 4 (the lab
+  server, the window, small things) waiting. The timing scripts are
   in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.

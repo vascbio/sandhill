@@ -885,8 +885,9 @@ pub struct GuidedStep {
     pub id: GuidedStepId,
     #[serde(default)]
     pub status: GuidedStatus,
-    /// The template requests the step ran, in order: the report runs them
-    /// again to draw its figures.
+    /// The template requests the step ran, in order: the report shows
+    /// them as the step's code (the Python single-cell Guide's report runs
+    /// them again to draw its figures).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requests: Vec<QuickRequest>,
     /// Files the step wrote, relative to the project.

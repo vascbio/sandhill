@@ -16,9 +16,15 @@ reference), Compare conditions and Pathways. Then it writes the report
 with the columns sample, barcode and cell_type (Kang 2018's authors'
 labels); without it the clusters are named "Cluster 1", "Cluster 2", ...
 
+It also says whether making the page changed any file under results/
+(by SHA-256, before and after), and how many of the figures the steps
+saved are in the page as the very same bytes.
+
 Prints seconds. The project is left in PARENT/NAME for looking at.
 """
+import base64
 import csv
+import hashlib
 import json
 import os
 import sys
@@ -37,6 +43,17 @@ local({
     auto_unbox = TRUE))
 })
 """
+
+
+def fingerprints(folder):
+    """SHA-256 of every file under results/."""
+    found = {}
+    for where, _, files in os.walk(os.path.join(folder, "results")):
+        for name in files:
+            path = os.path.join(where, name)
+            with open(path, "rb") as f:
+                found[os.path.relpath(path, folder)] = hashlib.sha256(f.read()).hexdigest()
+    return found
 
 
 def main():
@@ -145,13 +162,28 @@ def main():
     written, ms, _ = d.call("guided_report", {"project": folder, "render": False})
     print(f"Write the Report ({written['file']}): {ms / 1000:.2f} s")
     times = []
+    before = fingerprints(folder)
+    page = None
     for _ in range(int(renders)):
         made, ms, _ = d.call("guided_report", {"project": folder, "render": True})
         times.append(ms / 1000)
         page = os.path.join(folder, made["rendered"])
         print(f"Make the HTML ({made['rendered']}, {os.path.getsize(page) / 1e6:.1f} MB): {ms / 1000:.1f} s")
     if times:
-        print(f"Make the HTML, {len(times)} runs: {' '.join(f'{t:.1f}' for t in times)} s")
+        print(f"Make the HTML, {len(times)} runs: {' '.join(f'{t:.2f}' for t in times)} s")
+        after = fingerprints(folder)
+        changed = sorted(f for f in set(before) | set(after) if before.get(f) != after.get(f))
+        print(f"files under results/ changed by making the page: {len(changed)} of {len(after)}"
+              + (f" ({', '.join(changed[:8])}{', ...' if len(changed) > 8 else ''})" if changed else ""))
+        with open(page, "rb") as f:
+            html = f.read()
+        saved = [f["file"] for s in analysis["steps"] for f in s.get("figures") or []]
+        same = 0
+        for file in saved:
+            with open(os.path.join(folder, file), "rb") as f:
+                same += base64.b64encode(f.read()) in html
+        print(f"saved figures in the page as the same bytes: {same} of {len(saved)}; "
+              f"pictures in the page: {html.count(b'data:image/png;base64,')}")
     d.call("shutdown", {"session": session})
     print(f"project: {folder}")
 

@@ -4145,7 +4145,7 @@ sandhill_quick <- local({
     report <- isTRUE(request$report)
     directions <- if (gsea) "gsea" else c("up", "down")
     versions <- c("scop", if (gsea) c("clusterProfiler", "fgsea"), if (simplify) c("clusterProfiler", "GOSemSim", "GO.db"))
-    need_packages(unique(c(versions, "ggplot2", if (!gsea && !report) "patchwork")))
+    need_packages(unique(c(versions, "ggplot2")))
     if (gsea && !"by" %in% names(formals(clusterProfiler::GSEA))) {
       need_packages("enrichit")
       if (!"as_gseaResult" %in% getNamespaceExports("enrichit")) {
@@ -4155,7 +4155,11 @@ sandhill_quick <- local({
     }
     sem_data <- if (simplify) GOSemSim::godata(ont = sub("^GO_", "", db), computeIC = FALSE)
     naming <- sc_comparison_names(archive$labels, archive$conditions, "pw", directions)
-    pathway_files <- sc_figure_names(request, naming, if (gsea) "gsea" else "enrichment")
+    # One figure for each direction (Juanjose, 2026-12-12, Q1274): side by
+    # side in one picture, the terms' names ran into one another.
+    pathway_files <- lapply(stats::setNames(nm = directions), function(direction) {
+      sc_figure_names(request, naming, if (gsea) "gsea" else paste0("enrichment-", direction))
+    })
     lower <- archive$conditions[1L]
     higher <- archive$conditions[-1L]
     cache <- NULL
@@ -4198,7 +4202,8 @@ sandhill_quick <- local({
         }
 
         active <- which(lengths(inputs) > 0L)
-        figures <- list()
+        figures <- subtitles <- list()
+        captions <- character()
         if (length(active)) {
           if (is.null(cache)) cache <- sc_pathway_genesets(file.path(dirname(directory), "genesets"),
                                                            db, organism, species, report, request$genesets)
@@ -4249,18 +4254,25 @@ sandhill_quick <- local({
             fact$tables[[length(fact$tables) + 1L]] <- list(direction = direction, table = name, file = file)
             outputs <- c(outputs, file)
             figures[[name]] <- figure
+            captions[name] <- caption
+            # A figure with terms names its direction above its panel; one
+            # without has only the words that no terms passed.
+            if (!gsea && !any(passing)) subtitles[[name]] <- caption
           }
         }
         fact$tables <- I(fact$tables)
         pathways[[length(pathways) + 1L]] <- fact
         if (report) {
           plots <- c(plots, figures)
-        } else if (length(figures)) {
-          combined <- length(figures) > 1L
-          p <- if (combined) patchwork::wrap_plots(figures) + patchwork::plot_annotation(title = title) else
-            figures[[1L]] + ggplot2::labs(title = title)
-          render(p, pathway_files[i, j], paste0(if (gsea) "Gene set enrichment: " else "Pathway enrichment: ", title),
-                 width = if (combined) 2400L else 1600L)
+        } else {
+          for (d in active) {
+            name <- naming$tables[i, j, d]
+            # The direction first: a caption cut short in the step still says it.
+            label <- if (gsea) paste0("Gene set enrichment: ", title) else
+              paste0("Pathway enrichment, ", sub("^Higher", "higher", captions[[name]]), ": ", title)
+            render(figures[[name]] + ggplot2::labs(title = title, subtitle = subtitles[[name]]),
+                   pathway_files[[directions[d]]][i, j], label)
+          }
         }
       }
     }

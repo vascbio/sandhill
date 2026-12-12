@@ -30,7 +30,8 @@ use super::run;
 /// The record's version this daemon reads and writes.
 const VERSION: u32 = 1;
 const REPORT: &str = "report.qmd";
-/// Rendering runs every step again, DESeq2 and enrichment included.
+/// The Python single-cell Guide's report still runs every step again when
+/// it is rendered; the others place what the steps saved.
 const RENDER_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// How much of Quarto's output a failed render gives back.
 const RENDER_LINES: usize = 20;
@@ -1363,8 +1364,9 @@ fn geo_tenx_method(analysis: &GuidedAnalysis) -> Option<String> {
     Some(text)
 }
 
-/// The report, in Quarto markdown: a section for each step done, with its
-/// figures drawn again by the templates when it is rendered.
+/// The report, in Quarto markdown: a section for each step done, with the
+/// figures the step saved (the Python single-cell Guide's are drawn again
+/// when it is rendered).
 pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
     report_text_with(analysis, date, None)
 }
@@ -1378,7 +1380,9 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
 /// The report as `write_report` writes it: `exists` says whether a project
 /// file is there, and `compared_figure` is the two countings' picture.
 /// The Bulk RNA-seq and ATAC-seq Guides in R place what their steps saved,
-/// with the code shown but not run (`docs/design/report-slides-plan.md`).
+/// with the code shown but not run (`docs/design/report-slides-plan.md`),
+/// and so does the single-cell Guide in R (Juanjose, 2026-12-12, Q1271,
+/// `docs/design/performance-plan.md`).
 pub(crate) fn report_text_in(
     analysis: &GuidedAnalysis,
     date: &str,
@@ -1386,8 +1390,9 @@ pub(crate) fn report_text_in(
     compared_figure: Option<&GuidedFigure>,
     exists: &dyn Fn(&str) -> bool,
 ) -> String {
-    let placed = super::report_bulk::applies(analysis);
     let python = analysis.language == GuidedLanguage::Python;
+    let single_cell = analysis.kind == GuidedKind::SingleCell && !python;
+    let placed = single_cell || super::report_bulk::applies(analysis);
     let engine = if python {
         super::python_report::HEADER
     } else {
@@ -1436,7 +1441,9 @@ pub(crate) fn report_text_in(
         analysis.kind.label(),
         run::listed(&inputs)
     ));
-    if placed {
+    if single_cell {
+        out.push_str(SC_PLACED_NOTE);
+    } else if placed {
         out.push_str(PLACED_NOTE);
     } else if python {
         out.push_str(super::python_report::SETUP);
@@ -1491,6 +1498,10 @@ pub(crate) fn report_text_in(
             super::python_report::step(&mut out, step);
             continue;
         }
+        if single_cell {
+            sc_placed_step(&mut out, step, exists);
+            continue;
+        }
         if placed {
             let extra = compared_figure.filter(|_| step.id == GuidedStepId::ReadQuality);
             placed_step(&mut out, analysis, step, extra, &comparisons, exists);
@@ -1527,14 +1538,6 @@ pub(crate) fn report_text_in(
                 out.push('\n');
             }
         }
-        if step.id == GuidedStepId::Compare {
-            compare_report(&mut out, step);
-            continue;
-        }
-        if analysis.kind == GuidedKind::SingleCell && step.id == GuidedStepId::Pathways {
-            pathways_report(&mut out, step);
-            continue;
-        }
         // Each line as steps.R records it; a step that made two or more
         // comparisons gives each its own heading.
         for (comparison, lines) in step_chunks(&step.requests, &comparisons) {
@@ -1553,17 +1556,6 @@ pub(crate) fn report_text_in(
                 }
                 out.push_str("```\n\n");
             }
-        }
-        for request in &step.requests {
-            let file = match request {
-                QuickRequest::ScMarkers { table, .. } => format!("results/{table}.csv"),
-                QuickRequest::ScNames { .. } => "results/sc_cluster_names.csv".into(),
-                _ => continue,
-            };
-            let file = serde_json::to_string(&file).expect("a string always serializes");
-            out.push_str(&format!(
-                "```{{r}}\n#| echo: false\nknitr::kable(utils::head(utils::read.csv({file})))\n```\n\n"
-            ));
         }
     }
 
@@ -1624,6 +1616,222 @@ pub(crate) fn report_text_in(
 /// The note under the first line of a report that places what the steps
 /// saved: what the reader can and can't take from it.
 const PLACED_NOTE: &str = "::: {.callout-note}\nThe figures and tables are the ones each step saved when it ran. The code under each figure is how it was drawn; it is shown here, not run again, so changing it here doesn't change the figures. To draw a figure again, run its script in `scripts/`; to run the whole analysis again, run `scripts/00-whole-analysis.R`, which writes into `results-again/`.\n:::\n\n";
+
+/// The same note for the single-cell Guide, which has no scripts folder:
+/// `steps.R` is what runs the analysis again.
+const SC_PLACED_NOTE: &str = "::: {.callout-note}\nThe figures and tables are the ones each step saved when it ran. The code under each figure is how it was drawn; it is shown here, not run again, so changing it here doesn't change the figures. To run the whole analysis again, run `steps.R`.\n:::\n\n";
+
+/// A step of the single-cell report (Juanjose, 2026-12-12, Q1271): the
+/// figures the step saved, each the file itself with its name under it,
+/// then the step's code folded and not run, then its tables as before.
+/// Compare conditions and Pathways put each figure under its cell type's
+/// heading. Making the report runs no step and writes no result file.
+fn sc_placed_step(out: &mut String, step: &GuidedStep, exists: &dyn Fn(&str) -> bool) {
+    let name = step.id.label_in(GuidedKind::SingleCell);
+    let mut left: Vec<&GuidedFigure> = step
+        .figures
+        .iter()
+        .filter(|figure| super::report_bulk::safe_picture(&figure.file))
+        .collect();
+    // Places the figures `wanted` picks, in the order the step saved them.
+    let mut place = |out: &mut String, wanted: &dyn Fn(&GuidedFigure) -> bool| {
+        left.retain(|figure| {
+            if !wanted(figure) {
+                return true;
+            }
+            if exists(&figure.file) {
+                out.push_str(&format!(
+                    "![{}]({})\n\n",
+                    heading(&figure.label),
+                    figure.file
+                ));
+            } else {
+                out.push_str(&format!(
+                    "*Missing: {} ({}). Run {name} again.*\n\n",
+                    heading(&figure.label),
+                    heading(&figure.file)
+                ));
+            }
+            false
+        });
+    };
+    let code = |out: &mut String| {
+        for (_, lines) in step_chunks(&step.requests, &HashMap::new()) {
+            out.push_str("```{r}\n#| eval: false\n");
+            for line in lines {
+                out.push_str(&line.code);
+                out.push('\n');
+            }
+            out.push_str("```\n\n");
+        }
+    };
+    // A table's rows, read from the file the step saved; `read` is the R
+    // call around the quoted file name.
+    let table = |out: &mut String, file: &str, read: &dyn Fn(&str) -> String| {
+        if exists(file) {
+            let quoted = serde_json::to_string(file).expect("a string always serializes");
+            out.push_str(&format!(
+                "```{{r}}\n#| echo: false\nknitr::kable({})\n```\n\n",
+                read(&quoted)
+            ));
+        } else {
+            out.push_str(&format!(
+                "*Missing: {}. Run {name} again.*\n\n",
+                heading(file)
+            ));
+        }
+    };
+    let first_rows =
+        |quoted: &str| format!("utils::head(utils::read.csv({quoted}, check.names = FALSE))");
+    let share = |figure: &GuidedFigure| {
+        figure.file.ends_with("-cell-type-shares.png")
+            || figure.file.ends_with("-cell-type-share-changes.png")
+    };
+    match step.id {
+        GuidedStepId::Compare => {
+            let shares = step.facts["shares"]
+                .as_array()
+                .is_some_and(|rows| !rows.is_empty());
+            place(out, &|figure| {
+                !figure.label.starts_with("Volcano: ") && !(shares && share(figure))
+            });
+            code(out);
+            // No table when the samples were all in one condition.
+            if step.facts["cell_types"]
+                .as_array()
+                .is_some_and(|types| !types.is_empty())
+            {
+                table(
+                    out,
+                    &format!("{}/summary.csv", run::PSEUDOBULK),
+                    &|quoted| format!("utils::read.csv({quoted}, check.names = FALSE)"),
+                );
+            }
+            if shares {
+                out.push_str("### Cell-type shares\n\npropeller tests whether each cell type's share changed between conditions, using the samples as replicates.\n\n");
+                place(out, &share);
+                table(out, &format!("{}/shares.csv", run::PSEUDOBULK), &|quoted| {
+                    format!("utils::read.csv({quoted}, check.names = FALSE)")
+                });
+            }
+            for (cell_type, comparisons) in
+                cell_types(step).filter(|(_, comparisons)| !comparisons.is_empty())
+            {
+                out.push_str(&format!("### {}\n\n", heading(cell_type)));
+                for comparison in comparisons {
+                    let (Some(higher), Some(lower), Some(file)) = (
+                        comparison["higher"].as_str(),
+                        comparison["lower"].as_str(),
+                        comparison["file"].as_str(),
+                    ) else {
+                        continue;
+                    };
+                    if !std::path::Path::new(file).starts_with(run::PSEUDOBULK)
+                        || inside(Path::new(""), file).is_err()
+                    {
+                        continue;
+                    }
+                    if comparisons.len() > 1 {
+                        out.push_str(&format!(
+                            "#### {} vs {}\n\n",
+                            heading(higher),
+                            heading(lower)
+                        ));
+                    }
+                    let volcano = format!("Volcano: {cell_type}: {higher} vs {lower}");
+                    place(out, &|figure| figure.label == volcano);
+                    table(out, file, &first_rows);
+                }
+            }
+        }
+        GuidedStepId::Pathways => {
+            code(out);
+            for pathway in step.facts["pathways"].as_array().into_iter().flatten() {
+                let (Some(cell_type), Some(higher), Some(lower), Some(tables)) = (
+                    pathway["cell_type"].as_str(),
+                    pathway["higher"].as_str(),
+                    pathway["lower"].as_str(),
+                    pathway["tables"].as_array(),
+                ) else {
+                    continue;
+                };
+                out.push_str(&format!(
+                    "### {}: {} vs {}\n\n",
+                    heading(cell_type),
+                    heading(higher),
+                    heading(lower)
+                ));
+                let title = format!("{cell_type}: {higher} vs {lower}");
+                // Saved before 2026-12-12: both directions in one figure.
+                let both = format!("Pathway enrichment: {title}");
+                place(out, &|figure| figure.label == both);
+                for saved in tables {
+                    let (Some(file), Some(direction)) =
+                        (saved["file"].as_str(), saved["direction"].as_str())
+                    else {
+                        continue;
+                    };
+                    if !Path::new(file).starts_with(run::SC_PATHWAYS)
+                        || inside(Path::new(""), file).is_err()
+                    {
+                        continue;
+                    }
+                    let (caption, figure) = match direction {
+                        "up" => (
+                            format!("Higher in {higher}"),
+                            format!("Pathway enrichment, higher in {higher}: {title}"),
+                        ),
+                        "down" => (
+                            format!("Higher in {lower}"),
+                            format!("Pathway enrichment, higher in {lower}: {title}"),
+                        ),
+                        "gsea" => (
+                            "Gene set enrichment".to_owned(),
+                            format!("Gene set enrichment: {title}"),
+                        ),
+                        _ => continue,
+                    };
+                    out.push_str(&format!("#### {}\n\n", heading(&caption)));
+                    place(out, &|saved| saved.label == figure);
+                    table(out, file, &first_rows);
+                }
+                if tables.is_empty() {
+                    out.push_str("No terms table was made for this comparison.\n\n");
+                }
+            }
+        }
+        _ => {
+            if step.figures.is_empty()
+                && matches!(
+                    step.id,
+                    GuidedStepId::Quality
+                        | GuidedStepId::Clusters
+                        | GuidedStepId::Markers
+                        | GuidedStepId::Names
+                )
+            {
+                // A step last run before its figures were saved.
+                out.push_str(&format!(
+                    "*This step's figures were not saved. Run {name} again to add them here.*\n\n"
+                ));
+            }
+            place(out, &|_| true);
+            code(out);
+            for request in &step.requests {
+                let file = match request {
+                    QuickRequest::ScMarkers { table, .. } => format!("results/{table}.csv"),
+                    QuickRequest::ScNames { .. } => "results/sc_cluster_names.csv".into(),
+                    _ => continue,
+                };
+                table(out, &file, &|quoted| {
+                    format!("utils::head(utils::read.csv({quoted}))")
+                });
+            }
+        }
+    }
+    // A figure no heading took still shows: nothing the step saved is dropped.
+    place(out, &|_| true);
+}
 
 /// A step of a report that places what the steps saved: its pictures with
 /// their comparison, then its code folded and not run, then the first rows
@@ -1930,125 +2138,6 @@ fn cell_types(step: &GuidedStep) -> impl Iterator<Item = (&str, &[serde_json::Va
         })
 }
 
-fn compare_report(out: &mut String, step: &GuidedStep) {
-    let Some(line) = step
-        .requests
-        .iter()
-        .find(|r| matches!(r, QuickRequest::ScCompare { .. }))
-        .and_then(|request| run::sc_report_line(request, "pb_report", None).ok())
-    else {
-        return;
-    };
-    out.push_str(&format!("```{{r}}\n{line}\n```\n\n"));
-    out.push_str(&format!(
-        "```{{r}}\n#| echo: false\nif (!is.null(pb_report$table)) knitr::kable(utils::read.csv(\"{}/summary.csv\", check.names = FALSE))\n```\n\n",
-        run::PSEUDOBULK
-    ));
-    if step.facts["shares"]
-        .as_array()
-        .is_some_and(|rows| !rows.is_empty())
-    {
-        out.push_str("### Cell-type shares\n\npropeller tests whether each cell type's share changed between conditions, using the samples as replicates.\n\n");
-        out.push_str(&format!(
-            "```{{r}}\n#| echo: false\nknitr::kable(utils::read.csv(\"{}/shares.csv\", check.names = FALSE))\n```\n\n",
-            run::PSEUDOBULK
-        ));
-    }
-    for (name, comparisons) in cell_types(step).filter(|(_, comparisons)| !comparisons.is_empty()) {
-        out.push_str(&format!("### {}\n\n", heading(name)));
-        for comparison in comparisons {
-            let (Some(higher), Some(lower), Some(table), Some(file)) = (
-                comparison["higher"].as_str(),
-                comparison["lower"].as_str(),
-                comparison["table"].as_str(),
-                comparison["file"].as_str(),
-            ) else {
-                continue;
-            };
-            if !std::path::Path::new(file).starts_with(run::PSEUDOBULK)
-                || inside(Path::new(""), file).is_err()
-            {
-                continue;
-            }
-            if comparisons.len() > 1 {
-                out.push_str(&format!(
-                    "#### {} vs {}\n\n",
-                    heading(higher),
-                    heading(lower)
-                ));
-            }
-            let table = serde_json::to_string(table).expect("a string always serializes");
-            let file = serde_json::to_string(file).expect("a string always serializes");
-            out.push_str(&format!(
-                "```{{r}}\n#| echo: false\nprint(pb_report$volcanoes[[{table}]])\nknitr::kable(utils::head(utils::read.csv({file}, check.names = FALSE)))\n```\n\n"
-            ));
-        }
-    }
-}
-
-fn pathways_report(out: &mut String, step: &GuidedStep) {
-    let genesets = step.facts["genesets"]
-        .get(0)
-        .and_then(serde_json::Value::as_str)
-        .and_then(|file| Path::new(file).strip_prefix(run::SC_GENESETS).ok())
-        .filter(|relative| relative.components().count() == 1)
-        .and_then(Path::to_str);
-    let Some(line) = step
-        .requests
-        .iter()
-        .find(|r| matches!(r, QuickRequest::ScPathways { .. }))
-        .and_then(|request| run::sc_report_line(request, "pw_report", genesets).ok())
-    else {
-        return;
-    };
-    out.push_str(&format!("```{{r}}\n{line}\n```\n\n"));
-    for pathway in step.facts["pathways"].as_array().into_iter().flatten() {
-        let (Some(cell_type), Some(higher), Some(lower), Some(tables)) = (
-            pathway["cell_type"].as_str(),
-            pathway["higher"].as_str(),
-            pathway["lower"].as_str(),
-            pathway["tables"].as_array(),
-        ) else {
-            continue;
-        };
-        out.push_str(&format!(
-            "### {}: {} vs {}\n\n",
-            heading(cell_type),
-            heading(higher),
-            heading(lower)
-        ));
-        for table in tables {
-            let (Some(name), Some(file), Some(direction)) = (
-                table["table"].as_str(),
-                table["file"].as_str(),
-                table["direction"].as_str(),
-            ) else {
-                continue;
-            };
-            if !Path::new(file).starts_with(run::SC_PATHWAYS)
-                || inside(Path::new(""), file).is_err()
-            {
-                continue;
-            }
-            let caption = match direction {
-                "up" => format!("Higher in {}", heading(higher)),
-                "down" => format!("Higher in {}", heading(lower)),
-                "gsea" => "Gene set enrichment".to_owned(),
-                _ => continue,
-            };
-            let name = serde_json::to_string(name).expect("a string always serializes");
-            let file = serde_json::to_string(file).expect("a string always serializes");
-            out.push_str(&format!(
-                "#### {caption}\n\n```{{r}}\n#| echo: false\nif (!is.null(pw_report$plots[[{name}]])) print(pw_report$plots[[{name}]])\nknitr::kable(utils::head(utils::read.csv({file}, check.names = FALSE)))\n```\n\n"
-            ));
-        }
-        if tables.is_empty() {
-            out.push_str("No terms table was made for this comparison.\n\n");
-        }
-    }
-}
-
-/// A single plain Markdown heading from a user-defined label.
 pub(super) fn heading(label: &str) -> String {
     let mut text = String::with_capacity(label.len());
     for c in label.chars() {
@@ -3138,6 +3227,257 @@ mod tests {
         assert!(text.contains("CRAN.package.harmony"));
         assert!(text.contains("Korsunsky I, Nathan A"));
         assert!(!text.contains(['—', '–']));
+    }
+
+    /// The single-cell report places what the steps saved and runs no step
+    /// (Juanjose, 2026-12-12, Q1271 and Q1274).
+    #[test]
+    fn the_single_cell_report_places_the_saved_figures_and_runs_no_step() {
+        let figure = |stem: &str, label: &str| GuidedFigure {
+            file: format!("results/figures/{stem}.png"),
+            label: label.into(),
+            plot: None,
+            table: None,
+        };
+        let step = |id, figures: Vec<GuidedFigure>, facts: serde_json::Value, request| {
+            let mut step = GuidedStep::new(id);
+            step.status = GuidedStatus::Done;
+            step.figures = figures;
+            step.facts = facts;
+            step.requests = vec![request];
+            step
+        };
+        let mut analysis = worked();
+        analysis.kind = GuidedKind::SingleCell;
+        analysis.steps = vec![
+            step(
+                GuidedStepId::Quality,
+                vec![
+                    figure("quality-check-quality-metrics", "Cell quality metrics"),
+                    figure("quality-check-filter-outcomes", "Quality check outcomes"),
+                ],
+                serde_json::Value::Null,
+                QuickRequest::ScQuality {
+                    samples: Vec::new(),
+                    cutoffs: Default::default(),
+                    output: "results/sc_filtered.rds".into(),
+                },
+            ),
+            // Last run before figures were saved.
+            step(
+                GuidedStepId::Clusters,
+                Vec::new(),
+                serde_json::Value::Null,
+                QuickRequest::ScCluster {
+                    input: "results/sc_filtered.rds".into(),
+                    settings: Default::default(),
+                    output: "results/sc_clustered.rds".into(),
+                },
+            ),
+            step(
+                GuidedStepId::Markers,
+                vec![figure(
+                    "marker-genes-marker-heatmap",
+                    "Top cluster marker genes",
+                )],
+                serde_json::Value::Null,
+                QuickRequest::ScMarkers {
+                    input: "results/sc_clustered.rds".into(),
+                    table: "sc_markers".into(),
+                },
+            ),
+            step(
+                GuidedStepId::Compare,
+                vec![
+                    figure(
+                        "compare-conditions-changed-genes-by-cell-type",
+                        "Genes higher and lower by cell type",
+                    ),
+                    figure(
+                        "compare-conditions-cell-type-shares",
+                        "Each sample's share of each cell type",
+                    ),
+                    figure(
+                        "compare-conditions-cell-type-share-changes",
+                        "Cell type share changes",
+                    ),
+                    figure(
+                        "compare-conditions-volcano-B_cells-stim_vs_ctrl",
+                        "Volcano: B cells: stim vs ctrl",
+                    ),
+                    figure(
+                        "compare-conditions-volcano-CD14__Monocytes-stim_vs_ctrl",
+                        "Volcano: CD14+ Monocytes: stim vs ctrl",
+                    ),
+                    figure(
+                        "compare-conditions-volcano-Gone-stim_vs_ctrl",
+                        "Volcano: A type no longer named: stim vs ctrl",
+                    ),
+                ],
+                serde_json::json!({
+                    "shares": [{"cell_type": "B cells"}],
+                    "cell_types": [
+                        {"cell_type": "B cells", "comparisons": [{
+                            "higher": "stim", "lower": "ctrl", "table": "pb_B_cells_stim_vs_ctrl",
+                            "file": "results/pseudobulk/B_cells/stim_vs_ctrl.csv"}]},
+                        {"cell_type": "CD14+ Monocytes", "comparisons": [{
+                            "higher": "stim", "lower": "ctrl", "table": "pb_CD14__Monocytes_stim_vs_ctrl",
+                            "file": "results/pseudobulk/CD14__Monocytes/stim_vs_ctrl.csv"}]},
+                    ],
+                }),
+                QuickRequest::ScCompare {
+                    input: "results/sc_named.rds".into(),
+                    samples: Vec::new(),
+                    conditions: vec!["ctrl".into(), "stim".into()],
+                    settings: Default::default(),
+                    output: "results/sc_compared.rds".into(),
+                    directory: "results/pseudobulk".into(),
+                },
+            ),
+            step(
+                GuidedStepId::Pathways,
+                vec![
+                    figure(
+                        "pathways-enrichment-up-B_cells-stim_vs_ctrl",
+                        "Pathway enrichment, higher in stim: B cells: stim vs ctrl",
+                    ),
+                    figure(
+                        "pathways-enrichment-down-B_cells-stim_vs_ctrl",
+                        "Pathway enrichment, higher in ctrl: B cells: stim vs ctrl",
+                    ),
+                    // Saved before 2026-12-12: both directions in one figure.
+                    figure(
+                        "pathways-enrichment-CD14__Monocytes-stim_vs_ctrl",
+                        "Pathway enrichment: CD14+ Monocytes: stim vs ctrl",
+                    ),
+                ],
+                serde_json::json!({"pathways": [
+                    {"cell_type": "B cells", "higher": "stim", "lower": "ctrl", "tables": [
+                        {"direction": "up", "table": "pw_B_cells_stim_vs_ctrl_up",
+                         "file": "results/pathways/B_cells/stim_vs_ctrl_up.csv"},
+                        {"direction": "down", "table": "pw_B_cells_stim_vs_ctrl_down",
+                         "file": "results/pathways/B_cells/stim_vs_ctrl_down.csv"}]},
+                    {"cell_type": "CD14+ Monocytes", "higher": "stim", "lower": "ctrl", "tables": [
+                        {"direction": "up", "table": "pw_CD14__Monocytes_stim_vs_ctrl_up",
+                         "file": "results/pathways/CD14__Monocytes/stim_vs_ctrl_up.csv"}]},
+                ]}),
+                QuickRequest::ScPathways {
+                    input: "results/sc_compared.rds".into(),
+                    organism: "human".into(),
+                    cutoffs: Default::default(),
+                    settings: Default::default(),
+                    directory: "results/pathways".into(),
+                },
+            ),
+        ];
+        let gone = [
+            "results/figures/quality-check-filter-outcomes.png",
+            "results/pathways/B_cells/stim_vs_ctrl_down.csv",
+        ];
+        let text = report_text_in(&analysis, "2026-12-12", None, None, &|file| {
+            !gone.contains(&file)
+        });
+
+        // Nothing runs a step: every chunk is shown and not run, or reads
+        // a table the step saved.
+        assert!(
+            text.contains("code-summary: \"Code (not run here)\""),
+            "{text}"
+        );
+        assert!(text.contains("it is shown here, not run again"), "{text}");
+        assert!(text.contains("run `steps.R`"), "{text}");
+        assert!(!text.contains("source(\".sandhill/quick.R\")"), "{text}");
+        assert!(!text.contains("request$report"), "{text}");
+        let chunks: Vec<&str> = text.split("```{r}\n").skip(1).collect();
+        assert!(chunks.len() >= 10, "{text}");
+        for chunk in &chunks {
+            let chunk = chunk.split("```").next().unwrap();
+            if chunk.contains("sandhill_quick(") {
+                assert!(chunk.starts_with("#| eval: false\n"), "{chunk}");
+            } else {
+                assert!(
+                    chunk.starts_with("#| echo: false\nknitr::kable("),
+                    "{chunk}"
+                );
+            }
+        }
+        for action in [
+            "sc_quality",
+            "sc_cluster",
+            "sc_markers",
+            "sc_compare",
+            "sc_pathways",
+        ] {
+            assert!(
+                text.contains(&format!(r#""action":"{action}""#)),
+                "{action}: {text}"
+            );
+        }
+
+        // Each figure is the file its step saved, with its name; one that
+        // has gone is said, and so is a step from before figures were saved.
+        let at = |needle: &str| {
+            text.find(needle)
+                .unwrap_or_else(|| panic!("missing {needle}:\n{text}"))
+        };
+        at("![Cell quality metrics](results/figures/quality-check-quality-metrics.png)");
+        at(
+            "*Missing: Quality check outcomes (results/figures/quality-check-filter-outcomes.png). Run Quality check again.*",
+        );
+        at("*This step's figures were not saved. Run Clusters again to add them here.*");
+        assert!(
+            at("![Top cluster marker genes](results/figures/marker-genes-marker-heatmap.png)")
+                < at("knitr::kable(utils::head(utils::read.csv(\"results/sc_markers.csv\")))")
+        );
+
+        // Compare conditions: the summary's figure first, the shares under
+        // their heading, each volcano under its cell type with its table.
+        let order = [
+            "## Compare conditions",
+            "![Genes higher and lower by cell type](",
+            r#""action":"sc_compare""#,
+            "knitr::kable(utils::read.csv(\"results/pseudobulk/summary.csv\", check.names = FALSE))",
+            "### Cell-type shares",
+            "![Each sample's share of each cell type](",
+            "![Cell type share changes](",
+            "knitr::kable(utils::read.csv(\"results/pseudobulk/shares.csv\", check.names = FALSE))",
+            "### B cells\n",
+            "![Volcano: B cells: stim vs ctrl](",
+            "knitr::kable(utils::head(utils::read.csv(\"results/pseudobulk/B_cells/stim_vs_ctrl.csv\", check.names = FALSE)))",
+            "### CD14+ Monocytes\n",
+            "![Volcano: CD14+ Monocytes: stim vs ctrl](",
+            "knitr::kable(utils::head(utils::read.csv(\"results/pseudobulk/CD14__Monocytes/stim_vs_ctrl.csv\", check.names = FALSE)))",
+            // A figure no heading took is still placed.
+            "![Volcano: A type no longer named: stim vs ctrl](results/figures/compare-conditions-volcano-Gone-stim_vs_ctrl.png)",
+            "## Pathways",
+            r#""action":"sc_pathways""#,
+            "### B cells: stim vs ctrl",
+            "#### Higher in stim",
+            "![Pathway enrichment, higher in stim: B cells: stim vs ctrl](results/figures/pathways-enrichment-up-B_cells-stim_vs_ctrl.png)",
+            "knitr::kable(utils::head(utils::read.csv(\"results/pathways/B_cells/stim_vs_ctrl_up.csv\", check.names = FALSE)))",
+            "#### Higher in ctrl",
+            "![Pathway enrichment, higher in ctrl: B cells: stim vs ctrl](results/figures/pathways-enrichment-down-B_cells-stim_vs_ctrl.png)",
+            "*Missing: results/pathways/B\\_cells/stim\\_vs\\_ctrl\\_down.csv. Run Pathways again.*",
+            "### CD14+ Monocytes: stim vs ctrl",
+            // An analysis from before 2026-12-12 keeps its one figure.
+            "![Pathway enrichment: CD14+ Monocytes: stim vs ctrl](results/figures/pathways-enrichment-CD14__Monocytes-stim_vs_ctrl.png)",
+            "#### Higher in stim",
+            "knitr::kable(utils::head(utils::read.csv(\"results/pathways/CD14__Monocytes/stim_vs_ctrl_up.csv\", check.names = FALSE)))",
+        ];
+        let mut from = 0;
+        for needle in order {
+            let found = text[from..]
+                .find(needle)
+                .unwrap_or_else(|| panic!("missing or out of order: {needle}\n{text}"));
+            from += found + needle.len();
+        }
+        // Every figure once.
+        assert_eq!(text.matches("](results/figures/").count(), 11, "{text}");
+
+        // The Python Guide's report still replays its steps (Q1273).
+        analysis.language = GuidedLanguage::Python;
+        let python = report_text(&analysis, "2026-12-12");
+        assert!(!python.contains("Code (not run here)"), "{python}");
     }
 
     /// A new analysis writes its first record under the record's lock, as

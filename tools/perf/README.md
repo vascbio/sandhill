@@ -47,7 +47,12 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
   whole Guide on Cell Ranger matrices as the app does (with a sample
   sheet of two conditions, also Compare conditions and Pathways), keeps
   the record the app keeps, writes the report and makes its HTML page as
-  many times as asked. Making the page needs Quarto.
+  many times as asked. Making the page needs Quarto. It also says
+  whether making the page changed any file under `results/`, and how
+  many of the saved figures are in the page as the very same bytes.
+- `report_same.py BEFORE.html AFTER.html`: whether two report pages hold
+  the same words, numbers and tables, leaving out the folded code, the
+  note near the top and the names under the figures.
 - `tables.py`: the data explorer's reads (written for the airway table:
   its row counts are in the script).
 - `quality_gate.py`: the Quality check's gate. It runs the check as it

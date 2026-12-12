@@ -517,6 +517,76 @@ The page for Juanjose, in Chinese, with both reports side by side and
 the questions below (Q1271–Q1274):
 `docs/design/ui/performance/single-cell-report-page.html`.
 
+## Built: the single-cell report places its saved figures (2026-12-12)
+
+Juanjose approved the change as drawn (Q1271–Q1274, every
+recommendation), and it is built for the R Guide.
+
+- **The report** (`sc_placed_step` in `crates/daemon/src/quick/guided.rs`):
+  each step shows the figures it saved, each the file itself with its
+  name under it, then the step's code folded and not run, then its
+  tables read from the files the step saved. Compare conditions puts
+  each volcano under its cell type; Pathways puts each figure under its
+  comparison and direction. A note near the top says the code is not
+  run and that `steps.R` runs the analysis again. A figure or table that
+  has gone is named in its place with the step to run again, and a step
+  last run before figures were saved says so.
+- **Pathways' figures** (`sc_pathways` in `quick.R`): one figure for the
+  genes higher and one for the genes lower in each comparison, each
+  named for its direction first ("Pathway enrichment, higher in stim:
+  CD14+ Monocytes: stim vs ctrl"). An analysis whose Pathways ran before
+  keeps its one figure in the report until the step runs again. The
+  terms and their tables are as before.
+- Not built, as answered: slides and scripts (Q1272), and the Python
+  Guide's report, which still replays its steps (Q1273).
+
+Measured as before, with `tools/perf/single_cell_report.py`; "before" is
+the daemon built from the code before the change, run again the same
+day.
+
+| Gate or check | Before | After | Passed |
+|---|---|---|---|
+| Make the HTML, PBMC3k (about 5 s) | 37.8, 37.5, 37.5 s | 2.83, 2.48, 2.48 s | yes |
+| Make the HTML, Kang 2018 (about 10 s) | 261.3, 260.3 s | 4.45, 4.12, 4.13 s | yes |
+| Files under `results/` whose bytes making the page changed | 2 of 11 (PBMC3k); 35 of 70 (Kang) | 0 of 11; 0 of 77 | yes |
+| Figures in the page that are the saved file, byte for byte | 0 of 6; 0 of 26 | 6 of 6; 33 of 33 | yes |
+| Kang's Quality check figure shows its violins | no | yes | yes |
+| What each step of the Guide found (its numbers, checks, methods) | | the same for every step of both datasets, Pathways' terms and tables included | yes |
+| The report's words, numbers and tables, PBMC3k (`report_same.py`) | | 28 pieces of text and 77 table cells, all the same | yes |
+| The report's words, numbers and tables, Kang 2018 | | 73 pieces of text the same; 854 of 2,108 table cells differ | **not as written** |
+
+**Kang's tables differ from the old report's, and that is reported, not
+argued away.** The old report's words came from the Guide's run and its
+tables from the report's own second run of every step, and on Kang that
+second run of Clusters (16 samples, integrated) grouped the cells
+slightly differently: the first three clusters hold 2,011, 2,063 and
+5,265 cells in the Guide and 2,003, 2,068 and 5,336 in the old report's
+tables, and CD14+ Monocytes have 1,143 genes higher and 986 lower in the
+Guide (and in the old report's own sentence) against 1,145 and 1,000 in
+the old report's table. The new report shows the Guide's saved tables,
+so its words and tables now agree. Each way repeats itself exactly (two
+Guide runs agree, two old reports agree); they differ only from each
+other, from Clusters on (the Quality check's saved file is the same
+bytes). PBMC3k, one sample and no integration, shows no difference. The
+cause is not found; it was there before this change, and it also means
+`steps.R` run outside the Guide may give the second set of numbers.
+Asked as Q1275 (accept the report's tables being the Guide's own) and
+Q1276 (find out why a second run outside the Guide differs).
+
+Tests: `cargo test --workspace` and the app's `cargo test`, 2,793 passed
+and none failed (15 are marked to be left out); the format check and
+clippy clean on both. New and changed tests: the report's layout (a
+unit test), and the two real-R tests of the single-cell Guide, which now
+check that making the report leaves every saved file the same bytes and
+that each figure in the page is the saved file. Looked at in a test
+copy of the app: the Guide's Pathways step shows the figures two to a
+row, each caption starting with its direction (a first-run card covered
+the right half). Not tried: the Write the Report and Make the HTML
+buttons in the window.
+
+The page for Juanjose, in Chinese, with pictures of both reports before
+and after: `docs/design/ui/performance/single-cell-report-built-page.html`.
+
 ## Questions for Juanjose
 
 - **Q1260. The goal.** 100 times overall is not reachable. Aim instead
@@ -572,16 +642,32 @@ the questions below (Q1271–Q1274):
 - **Q1271. The single-cell report (the R Guide).** Keep it as today, or
   place the figures the steps saved, with the gate above? Recommended:
   place them.
+  **Answer (Juanjose, 2026-12-12):** the R Guide's report places each
+  step's saved figures instead of running the steps again.
 - **Q1272. Slides and scripts.** The Bulk Guides' Report step also
   writes slides, the methods to paste and a script per figure. For the
   single-cell report, only the report this time, or those too (a much
   larger piece, with its own plan and drawings)? Recommended: only the
   report.
+  **Answer (Juanjose, 2026-12-12):** only the report this time, no
+  slides or per-figure scripts.
 - **Q1273. The Python Guide's report.** The R Guide first and the
   Python one asked again once it can be timed, both at once, or the R
   Guide only? Recommended: the R Guide first.
+  **Answer (Juanjose, 2026-12-12):** the R Guide first; ask about the
+  Python Guide again once it can be timed.
 - **Q1274. The single-cell Pathways figure.** Have the Guide save one
   figure for each direction, as today's report draws them, and place
   those; keep today's way for Pathways alone (that step would still be
   drawn again when the report is made); or place the cramped figure as
   it is? Recommended: the Guide saves one for each direction.
+  **Answer (Juanjose, 2026-12-12):** the Guide also saves Pathways as
+  one figure for up and one for down, and the report places those.
+- **Q1275. Kang's report tables.** They are now the Guide's own saved
+  numbers and differ from the old report's, which came from its second
+  run. Accept that, hold the change until the cause is found, or undo
+  it? Recommended: accept.
+- **Q1276. A second run of Clusters outside the Guide.** With several
+  samples integrated it groups the cells slightly differently from the
+  Guide's run. Look into why, as its own small piece of measuring with
+  no code changed, or leave it noted? Recommended: look into it.
