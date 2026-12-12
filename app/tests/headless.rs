@@ -638,20 +638,23 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.press("id:view-df").unwrap();
         app.wait_for_within("text:1,000,000 of 1,000,000 rows · 2 columns", long)
             .unwrap();
-        // Each type its colour, a category's values the plot's D3 colours
-        // (look refresh step 31): `number` is whole numbers, its badge on a
-        // tint of the paler teal; `label`'s one value takes D3's first
-        // colour on its little chart and as a dot before it in the fold.
+        // Each type its colour, a category's values the plot's group colours
+        // (look refresh step 31; NPG's for the first ten since 2026-12-08,
+        // "Use NPG colours for up to ten groups"): `number` is whole numbers,
+        // its badge on a tint of the paler teal; `label`'s one value takes
+        // the first group colour, NPG's red in light, on its little chart
+        // and as a dot before it in the fold.
+        const FIRST_GROUP: u32 = 0xe64b35ff;
         app.wait_until("the columns' colours", long, |s| {
             background(s, "id:data-col-badge-0").map(|c| c >> 8) == Some(0x497970)
-                && background(s, "id:data-col-bar-1-0") == Some(0x1f77b4ff)
+                && background(s, "id:data-col-bar-1-0") == Some(FIRST_GROUP)
         })
         .unwrap();
         app.press("id:data-col-fold-1").unwrap();
         app.wait_for_within("id:data-col-dot-1-0", long).unwrap();
         assert_eq!(
             background(app.screen(), "id:data-col-dot-1-0"),
-            Some(0x1f77b4ff)
+            Some(FIRST_GROUP)
         );
         // A value pressed is the filter: raised under its chip and keeping
         // its colour; the chip's × takes the filter away.
@@ -660,7 +663,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.hover("id:data-col-badge-0").unwrap();
         app.wait_until("the filtered value raised", long, |s| {
             background(s, "id:data-col-value-1-0") == Some(0xffffffff)
-                && background(s, "id:data-col-dot-1-0") == Some(0x1f77b4ff)
+                && background(s, "id:data-col-dot-1-0") == Some(FIRST_GROUP)
         })
         .unwrap();
         app.press("id:data-col-unfilter-1").unwrap();
