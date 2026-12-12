@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Sandhill 提速：实测结果与计划</title>
+<style>
+  .pf-chart { display: grid; gap: 14px; }
+  .pf-row { display: grid; gap: 4px; min-width: 0; }
+  .pf-label { min-width: 0; }
+  .pf-label small { display: block; opacity: .7; }
+  .pf-bar { display: grid; gap: 2px; min-width: 0; }
+  .pf-fill { display: block; height: 10px; border-radius: 5px; }
+  .pf-now { background: var(--chart-1); }
+  .pf-goal { background: var(--chart-2); }
+  .pf-val { font-size: .9em; overflow-wrap: anywhere; }
+  .pf-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; }
+  .pf-key span { display: inline-flex; align-items: center; gap: 6px; }
+  .pf-key i { display: inline-block; width: 22px; height: 10px; border-radius: 5px; flex: none; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给黑熊精">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 性能</span>
+    <h1>Sandhill 提速：实测结果与计划</h1>
+    <p class="gx-lede">您要求把性能提高 100 倍，并选择先全面测量（Q1257）。下面是测量结果、哪些地方真的能快很多、哪些不能，以及分阶段的计划。产品代码一行未改，等您回答页面上的六个问题。</p>
+  </header>
+
+  <div class="gx-callout" data-tone="warn">
+    <p><b>先说结论：整体快 100 倍做不到。</b>您平时等待的东西，大部分要么已经接近一台 Mac 能达到的速度（启动、打开项目、表格、Console），要么是别人的科学计算在按它自己的速度运行（比对读段、DESeq2 的拟合）。但有几处比应有的速度慢很多，值得动手，其中一处能快 1000 倍以上。</p>
+  </div>
+
+  <h2>测量结果：现在多慢，能到多快</h2>
+  <p>按您最能感觉到的顺序排列。条的长短是对数刻度：每长八分之一，时间是 10 倍。</p>
+  <div class="pf-key"><span><i style="background:var(--chart-1)"></i>现在</span><span><i style="background:var(--chart-2)"></i>可以达到</span></div>
+  <figure class="gx-figure">
+  <div class="pf-chart">
+    <div class="pf-row">
+      <div class="pf-label"><b>服务器上的 ChIP-seq 流程（LNCaP，雄激素受体）</b><small>来自已有计划里的记录</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:95.1%"></span><span class="pf-val">现在 11 小时 22 分</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:93.1%"></span><span class="pf-val">可达到 约 7–9 小时（1.3–1.6 倍）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>服务器上的 ATAC-seq 流程（GM12878 与 K562）</b><small>来自已有计划里的记录</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:89.7%"></span><span class="pf-val">现在 4 小时 12 分</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:87.9%"></span><span class="pf-val">可达到 3 小时以内（1.4 倍）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>单细胞 Quality check，16 个样本（Kang 2018）</b><small>本次实测</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:69.7%"></span><span class="pf-val">现在 6 分 14 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:59.7%"></span><span class="pf-val">可达到 40–75 秒（5–9 倍）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>长步骤运行时再开一个窗口：所有操作一起等</b><small>本次实测</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:68.4%"></span><span class="pf-val">现在 296.6 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:21.2%"></span><span class="pf-val">可达到 0.05 秒以内（1000 倍以上）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>快速计数最后一步：把转录本加成基因</b><small>来自已有计划里的记录</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:60.6%"></span><span class="pf-val">现在 70.8 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:50.0%"></span><span class="pf-val">可达到 10 秒以内（7 倍以上）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>单细胞 Quality check，1 个样本（PBMC3k）</b><small>本次实测，2 次</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:60.0%"></span><span class="pf-val">现在 63.5 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:51.0%"></span><span class="pf-val">可达到 10–15 秒（4–6 倍）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>找差异基因（DESeq2，airway 数据）</b><small>本次实测，3 轮</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:45.9%"></span><span class="pf-val">现在 4.7 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:45.9%"></span><span class="pf-val">可达到 基本不变（约 1 倍）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>新的 Python 会话里第一次运行</b><small>本次实测，3 次</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:40.4%"></span><span class="pf-val">现在 1.7 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:31.0%"></span><span class="pf-val">可达到 0.3 秒（5 倍）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>启动并打开一个项目，直到全部就绪</b><small>本次实测，5 次</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:34.0%"></span><span class="pf-val">现在 0.45–0.59 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:31.8%"></span><span class="pf-val">可达到 0.35 秒（1.5 倍）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>画出 39,377 行的长输出时窗口卡住</b><small>本次实测</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:31.3%"></span><span class="pf-val">现在 0.32 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:18.5%"></span><span class="pf-val">可达到 0.03 秒（约 10 倍）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>向导和 Explore a Table 的每一个小请求</b><small>本次实测，60 次</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:25.0%"></span><span class="pf-val">现在 0.10 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:13.5%"></span><span class="pf-val">可达到 0.01–0.015 秒（7–10 倍）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>表格翻一页（31.5 万行）</b><small>本次实测，10 次</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:11.9%"></span><span class="pf-val">现在 0.009 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:11.9%"></span><span class="pf-val">可达到 已经很快（—）</span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>Console 按回车到出结果</b><small>本次实测，5 次</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:6.0%"></span><span class="pf-val">现在 0.003 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:6.0%"></span><span class="pf-val">可达到 已经很快（—）</span></div>
+    </div>
+  </div>
+  <figcaption>M1 Ultra（20 核、64 GB），发布模式编译的程序，全部使用人类数据；服务器的数字取自 docs/design 下各计划里已有的记录。</figcaption>
+  </figure>
+
+
+  <h2>怎么测的</h2>
+  <ul>
+    <li>程序：发布模式编译（<code>cargo build --release</code>）的应用和后台程序，没有打包成 Mac 应用。</li>
+    <li>每次都用一个临时的主文件夹和它自己的测试后台程序；已安装的 Sandhill 和它的文件夹没有使用。</li>
+    <li>数据只用人类的：GSE52778（气道平滑肌细胞，39,376 个基因、8 个样本）、PBMC3k（2,700 个细胞）、Kang 2018（16 个样本、24,679 个细胞）。</li>
+    <li>每个数字都重复测过，次数写在图里；计时脚本在 <code>tools/perf/</code>。</li>
+    <li>服务器上只新做了一件小事：在数据盘的一个新文件夹里写、读 2 GB 各三次，做完就删除了。</li>
+    <li>我自己的一个错误：第一版计时脚本一次只读一个字节，让 10 万行输出看起来要 4.5 秒。查出后修正，真实数字是 0.5 秒。图里的数字都是修正之后测的。</li>
+  </ul>
+
+  <gx-question tag="Q1260" title="目标怎么定？">
+    <p>整体 100 倍达不到。建议把目标改成：按上面的顺序，把每一处实测到的等待去掉，每一处都有一个用同样方法再测的验收数字。</p>
+    <gx-choice value="按实测的慢点逐个解决，每处有验收数字" recommended>按实测的慢点逐个解决<small>每处都有验收数字，不追求一个总倍数。</small></gx-choice>
+    <gx-choice value="只做能快 5 倍以上的几处">只做能快 5 倍以上的几处<small>加锁等待、单细胞 Quality check、小请求、长输出、快速计数的汇总。</small></gx-choice>
+    <gx-choice value="先不做，只保留这份测量">先不做<small>只保留这份测量。</small></gx-choice>
+  </gx-question>
+
+  <h2>最值得做的三处（都在这台 Mac 上）</h2>
+  <div class="gx-grid">
+    <div class="gx-card"><small>现在 296.6 秒 → 0.05 秒以内</small><h3>长步骤运行时，别的操作全部被卡住</h3><p>Kang 的 Quality check 运行时，我在应用里再打开一个项目：它连不上，而且从那一刻起后台程序谁也不回答，一个最简单的询问等了 296.6 秒，直到那一步结束。原因是每个新连接都要先等“没有别的请求在进行”，而一个十分钟的步骤全程都算“在进行”；新连接一排队，其他请求也排在它后面。</p></div>
+    <div class="gx-card"><small>现在 63.5 秒和 6 分 14 秒 → 10–15 秒和 40–75 秒</small><h3>单细胞 Quality check</h3><p>84% 的时间在找双细胞，其中 73%（62 秒里的 45 秒）花在一次主成分分析上：矩阵以一种很慢的形式交给了它，每做一次乘法都要把矩阵重新分块读一遍、重新归一化一遍。2,700 个细胞本来只要一秒左右。验收时逐个细胞比较：保留的细胞和找到的双细胞必须与现在完全一样。</p></div>
+    <div class="gx-card"><small>现在 100 毫秒 → 10–15 毫秒</small><h3>每个小请求都有 100 毫秒的底</h3><p>读一个九行的样本表要 100 毫秒，R 自己只用 5 毫秒。其中 34 毫秒是 Sandhill 每次请求前都把整套 R 代码（606 KB）重新发给 R；另外约 60 毫秒还没有找到在哪里。一个步骤有 5 到 15 个请求；在 Explore a Table 里，每次改数字后的重画最能感觉到。</p></div>
+  </div>
+
+  <gx-question tag="Q1264" title="单细胞 Quality check 怎么提速？">
+    <p>两种做法的结果都必须与现在一样；区别在于要不要同时检查多个样本。</p>
+    <gx-choice value="只把慢的那一步改快，方法和结果完全不变" recommended>只把慢的那一步改快<small>方法和结果完全不变，快 4–9 倍；之后看阶段 0 的数字再决定。</small></gx-choice>
+    <gx-choice value="同时让多个样本并排检查">再加上多个样本并排检查<small>16 个样本时更快，但每个样本同时要占几 GB 内存。</small></gx-choice>
+  </gx-question>
+
+  <h2>服务器上的流程：能短一些，但不是 100 倍</h2>
+  <table>
+    <thead><tr><th>运行</th><th>数据</th><th>时间</th></tr></thead>
+    <tbody>
+      <tr><td>ChIP-seq，LNCaP 雄激素受体</td><td>4 个样本 + 4 个对照，25.3 GB</td><td>11 小时 22 分</td></tr>
+      <tr><td>ATAC-seq，GM12878 与 K562</td><td>4 个样本，18.6 GB</td><td>4 小时 12 分</td></tr>
+      <tr><td>CUT&amp;RUN，LNCaP 雄激素受体</td><td>4 个样本 + 4 个对照</td><td>2 小时 42 分到 2 小时 56 分</td></tr>
+      <tr><td>ChIP-seq，GM12878 H3K27me3（已关掉不显示的图）</td><td>2.8 GB</td><td>41 分</td></tr>
+      <tr><td>CUT&amp;Tag，H3K27me3（已关掉热图）</td><td>0.41 GB</td><td>21 分 24 秒</td></tr>
+      <tr><td>建索引，每个基因组一次</td><td>人类</td><td>BWA 38 分，STAR 39 分，Salmon 22 分，Bowtie2 10 分</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>一次只比对一个样本。</b>比对这一步要 12 个处理器，而 Sandhill 最多给一次运行 16 个（服务器有 32 个），所以同时只放得下一个：LNCaP 的比对一个接一个，每个 32 到 48 分钟，共约 5 小时。ATAC-seq 那次运行里，各步骤自己的时间加起来约 6.8 小时，却用了 4.2 小时的钟表时间，平均同时在跑的步骤不到两个。</li>
+    <li><b>数据盘是机械硬盘。</b>今天实测：写 131、135、140 MB/秒，读 143、146、152 MB/秒。一次运行的工作文件夹有 56 到 461 GB。服务器另一块固态盘还空着 1.7 TB。硬盘到底占一次运行多少时间，现在还不知道。</li>
+    <li><b>Sandhill 不显示的图。</b>ChIP-seq 和 CUT&amp;RUN 已经关掉了（Q1107、Q1205），那是最大的一块；ATAC-seq 还在算它的那一份（每个样本 13 分钟）。</li>
+    <li>比对 7500 万对读段就是需要那么多计算，所以这里现实的是短 1.3 到 1.6 倍。RNA-seq 想要百倍的路已经有了，就是快速计数（Salmon：100 万对读段 32–45 秒）。</li>
+  </ul>
+
+  <gx-question tag="Q1262" title="服务器的处理器：让一次运行用 32 个里的 30 个？">
+    <p>现在最多用 16 个，所以比对只能一个一个来。改成留出两个、其余都用，就能两个样本同时比对；运行期间留给别人的就少了。用阶段 2 的验收运行来判断。</p>
+    <gx-choice value="可以，用 32 个里的 30 个，以验收运行为准" recommended>可以，用 30 个<small>以阶段 2 的验收运行为准。</small></gx-choice>
+    <gx-choice value="保持最多 16 个">保持最多 16 个</gx-choice>
+  </gx-question>
+
+  <gx-question tag="Q1263" title="服务器的固态盘：可以试一次把工作文件夹放在上面吗？">
+    <p>只在一次测试运行里试：Nextflow 的工作文件夹放在固态盘，而不是项目旁边的机械盘。只有当运行至少短五分之一才采用。这意味着工作文件会在项目文件夹之外，Sandhill 以前一直避免这样做。</p>
+    <gx-choice value="可以试一次，至少短五分之一才采用" recommended>可以试一次<small>至少短五分之一才采用。</small></gx-choice>
+    <gx-choice value="不试，工作文件留在项目旁边">不试<small>工作文件留在项目旁边。</small></gx-choice>
+  </gx-question>
+
+  <h2>窗口：长输出会卡，其余已经很快</h2>
+  <table>
+    <thead><tr><th>笔记本里打印的行数</th><th>输出到达</th><th>窗口最长卡住</th></tr></thead>
+    <tbody>
+      <tr><td>1,000</td><td>7 毫秒</td><td>9 毫秒</td></tr>
+      <tr><td>10,000</td><td>36 毫秒</td><td>84 毫秒</td></tr>
+      <tr><td>39,377</td><td>126 毫秒</td><td>318 毫秒</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>卡住的时间随输出一起变长：40 万行大约会卡 3 秒。现在不管看不看得见，每一行都会排版。只排版屏幕上的那一部分，就能不随长度变慢。三个输出一共让应用的内存从 90 MB 涨到 242 MB。</li>
+    <li>启动到 Welcome 窗口：0.29 秒（15 次）。带项目启动到全部就绪：0.45–0.59 秒（5 次）。设计文档自己的目标是 0.5 秒，已经达到。</li>
+    <li>表格翻一页 8–10 毫秒，排序 9–16 毫秒，搜索 59–189 毫秒。Console 回车到结果 2–3 毫秒。</li>
+    <li>Signal、细胞图、流程地铁图今晚没法重新测：Mac 的屏幕锁着，系统这时每秒只画 17 帧左右，与程序无关。计划里以前（未锁屏）测到的是 60、60 和按决定的 30 帧。</li>
+  </ul>
+
+  <gx-question tag="Q1265" title="可以在屏幕解锁时测一次帧率吗？">
+    <p>需要 Mac 的屏幕解锁大约十分钟，一个测试窗口会在主显示器上画图。由您指定时间。</p>
+    <gx-choice value="可以，时间由我指定" recommended>可以<small>时间由我指定（可以写在备注里）。</small></gx-choice>
+    <gx-choice value="不用测，沿用以前的数字">不用测<small>沿用计划里以前的数字。</small></gx-choice>
+  </gx-question>
+
+  <h2>分阶段的计划</h2>
+  <div class="gx-grid">
+    <div class="gx-card"><small>阶段 0 · 小到中</small><h3>装上“表”</h3><p>Sandhill 自己记录时间花在哪里（每个请求的各段、每一步、窗口每次超过 50 毫秒的卡顿），每次服务器运行保留 Nextflow 自己的时间线。补上还没测到的：那 60 毫秒、Clusters、快速计数的汇总、单细胞报告、帧率。<b>验收：</b>一条命令重现上面的图，每个数字相差不超过五分之一。</p></div>
+    <div class="gx-card"><small>阶段 1 · 中</small><h3>这台 Mac 上的向导</h3><p><b>验收：</b>Kang 的 Quality check 运行时新开窗口，50 毫秒内得到回答（现在 296.6 秒）；PBMC3k 不超过 15 秒、Kang 不超过 75 秒，细胞逐个相同；样本表请求的中位数不超过 15 毫秒（现在 100.8）。</p></div>
+    <div class="gx-card"><small>阶段 2 · 中到大</small><h3>服务器</h3><p>两个样本同时比对；ATAC-seq 不再算不显示的图；固态盘（如果试验证明有用）；快速计数的汇总。<b>验收：</b>GM12878 与 K562 的 ATAC-seq 连建索引不超过 3 小时（现在 4 小时 12 分），峰相同；汇总不超过 10 秒（现在 70.8 秒），基因表相同。</p></div>
+    <div class="gx-card"><small>阶段 3 · 中</small><h3>窗口</h3><p>长输出只排版看得见的部分；笔记本一打开就启动内核。<b>验收：</b>39,377 行的输出最长卡 30 毫秒以内（现在 318）；Console 的 2 万行 30 毫秒以内（现在 407）；第一次运行 0.3 秒内有结果（现在 1.7 秒）；解锁屏幕下帧率 60、60、30。</p></div>
+  </div>
+  <p>风险最大的两处：阶段 1 的加锁改动碰到“后台程序如何被替换”，容易出细微的错，需要补测试；Quality check 的改动碰到结果，所以它的验收比较细胞，而不只是秒数。</p>
+
+  <gx-question tag="Q1261" title="阶段 0 之后先做哪一块？">
+    <p>建议先做这台 Mac 上的向导：最大的收益在这里（加锁等待和 Quality check），而且不会碰到要跑几小时的服务器运行。</p>
+    <gx-choice value="先做这台 Mac 上的向导（阶段 1）" recommended>这台 Mac 上的向导<small>阶段 1。</small></gx-choice>
+    <gx-choice value="先做服务器（阶段 2）">服务器<small>阶段 2。</small></gx-choice>
+    <gx-choice value="先做窗口（阶段 3）">窗口<small>阶段 3。</small></gx-choice>
+  </gx-question>
+</gx-questions>
+</body>
+</html>

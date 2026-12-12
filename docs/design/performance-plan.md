@@ -1,0 +1,402 @@
+# Making Sandhill faster: the measurements and a plan
+
+Status: written on 2026-12-11 for Juanjose's request to make Sandhill
+100 times faster. He chose to measure everything first (Q1257). Nothing
+in the product was changed for this plan. It waits for his answers to
+Q1260–Q1265 at the end.
+
+The same plan as a page for Juanjose, in Chinese, with the chart of the
+measurements and the questions:
+`docs/design/ui/performance/measurements-page.html`.
+
+## The short answer
+
+Sandhill as a whole cannot become 100 times faster, and the measurements
+say why: most of what Juanjose waits for is either already close to as
+fast as a Mac can show it (starting, opening a project, tables, the
+Console answer in 2–3 ms) or is other people's science running at its
+own speed (aligning reads, DESeq2's fit).
+
+A few places are far slower than they need to be, and those are worth
+the work:
+
+| Where | Today | Reachable | Times faster |
+|---|---|---|---|
+| Everything else waits while a long step runs and a new window connects | 296.6 s | under 0.05 s | over 1,000 |
+| Single-cell Quality check, 16 samples (Kang 2018) | 6 min 14 s | 40–75 s | 5–9 |
+| Single-cell Quality check, one sample (PBMC3k) | 63.5 s | 10–15 s | 4–6 |
+| Each small request of a Guide or of Explore a Table | 100 ms | 10–15 ms | 7–10 |
+| A long output drawn (39,000 lines) | 0.32 s stall, +83 MB | 0.03 s, +30 MB | about 10 |
+| The quick count's adding up of genes | 71 s | under 10 s | 7 or more |
+| Server pipeline runs | 3–11 hours | 1.3–1.6 times shorter | 1.3–1.6 |
+| The first run in a new Python session | 1.7 s | 0.3 s | 5 |
+
+So the honest goal is not one number. It is to remove each measured
+wait in the order Juanjose feels it, with a measured gate for each.
+
+## How the numbers were measured
+
+- The Mac: an M1 Ultra with 20 cores and 64 GB, macOS 27.2.1.
+- The program: a release build (`cargo build --release`) of commit
+  `bc8b5501`, the app and sandhilld. No Mac app bundle was made.
+- Every run used a throwaway home folder with its own test sandhilld.
+  The installed Sandhill and its own folder were never used.
+- Data: human only. GSE52778 (airway smooth muscle cells, 39,376 genes,
+  8 samples: dexamethasone against untreated), 10x's PBMC3k (2,700
+  cells) and Kang 2018 (GSE96583, 16 samples, 24,679 cells).
+- The scripts are in `tools/perf/` (its README says how to run each).
+  They talk to the test sandhilld the way the app does, or start the
+  release app and record every message between it and sandhilld.
+- Each number was repeated (the count is given). Where a number is one
+  run only, it says so.
+- The lab server's numbers are the ones already written in the plans
+  under `docs/design/`. The only new thing run there was a 2 GB write
+  and read on its data disk, three times, in a fresh folder that was
+  deleted afterwards.
+- The Mac's screen was locked during the session. macOS then draws
+  windows about 17 times a second whatever the program does, so frame
+  rates could not be measured again; the plans' own measurements stand
+  in, and Q1265 asks for a time to repeat them.
+
+One mistake to own: my first timing script read sandhilld's answers one
+byte at a time and made 100,000 printed lines look 4.5 s slow. A profile
+showed sandhilld idle, the script was fixed, and the real figure is 0.5 s.
+Every number below was taken after that fix.
+
+## The measurements, ranked by what Juanjose would feel most
+
+### 1. Pipeline runs on the lab server: hours
+
+From the plans (Nextflow's own trace for each run):
+
+| Run | Data | Time |
+|---|---|---|
+| ChIP-seq, LNCaP androgen receptor | 4 samples + 4 inputs, 25.3 GB | 11 h 22 min |
+| ChIP-seq, ENCODE H3K27me3 | 5 samples + 4 controls, 11.5 GB | 4 h 52 min (before the profiles were turned off) |
+| ATAC-seq, ENCODE GM12878 and K562 | 4 samples, 18.6 GB | 4 h 12 min (3 h 34 min without the index) |
+| CUT&RUN, K562 CTCF | 3 samples + 3 IgG, 3.29 GB | 4 h 10 min (before the heat maps were turned off) |
+| CUT&RUN, LNCaP androgen receptor | 4 samples + 4 inputs | 2 h 42 min to 2 h 56 min |
+| ChIP-seq, GM12878 H3K27me3 again | 2.8 GB, profiles off | 41 min |
+| CUT&Tag, H3K27me3 | 0.41 GB, heat maps off | 21 min 24 s (10 min 19 s of it the index) |
+| Indexes, once per genome | human | BWA 38 min, STAR 39 min, Salmon 22 min, Bowtie2 10 min |
+
+No full-size Bulk RNA-seq run and no quick count on the server has been
+timed yet.
+
+What dominates:
+
+- **The drawing steps Sandhill never shows.** deepTools' profiles and
+  heat maps took about two of CTCF's three hours. This is already
+  fixed: ChIP-seq skips the profiles (Q1107) and CUT&RUN the heat maps
+  (Q1205). ATAC-seq still runs its profile matrix (13 minutes a
+  sample, 16 GB).
+- **One alignment at a time.** nf-core's aligner step asks for 12
+  processors. Sandhill gives a run at most 16 of the server's 32, so
+  only one alignment fits at once: LNCaP's ran one sample at a time, 32
+  to 48 minutes each, about 5 hours in all. In the ATAC-seq run the
+  steps' own times add up to about 6.8 hours inside 4.2 hours of clock,
+  so on average fewer than two steps were running.
+- **HOMER's annotation**: 9 minutes on one processor, each time, ten
+  times in the ATAC-seq run.
+- **The data disk is a spinning disk.** Measured on 2026-12-11: 131, 135
+  and 140 MB/s writing and 143, 146 and 152 MB/s reading (2 GB, three
+  times). A run's work folder is 56 to 461 GB. The server's other disk
+  is a solid-state one with 1.7 TB free. How much of a run's time is
+  disk is not known: no trace with the disk's share exists.
+
+What is realistic: 1.3 to 1.6 times shorter runs, from letting two
+alignments run side by side (30 of the 32 processors), skipping
+ATAC-seq's profile matrix, and, if a trial shows it helps, keeping
+Nextflow's work folder on the fast disk. Not 100 times: aligning 75
+million read pairs is arithmetic that takes the processors it takes.
+The 100-fold route for RNA-seq already exists and is the quick count
+(Salmon: 1 million pairs in 32–45 s on This Mac).
+
+### 2. The single-cell Quality check on This Mac: one to six minutes
+
+Measured through sandhilld, with the requests the Guide sends (one run
+each; PBMC3k's Quality check twice, 63.5 and 63.4 s):
+
+| Step | PBMC3k, 1 sample, 2,700 cells | Kang 2018, 16 samples, 24,679 cells |
+|---|---|---|
+| Your samples (reading) | 3.2 s | 7.0 s |
+| Quality check | 63.5 s | 373.7 s (6 min 14 s) |
+| Clusters | 8.6 s and 9.0 s | 76.7 s and 73.3 s |
+
+Kang's Quality check is 62% of the way to the 10-minute limit after
+which Sandhill gives a step up.
+
+What dominates (R's own profiler, PBMC3k): 84% of the Quality check is
+the doublet finder, and 73% (45 of 62 s) is one step inside it, a
+principal component analysis that runs through a slow path: the counts
+reach it in a form that makes every multiplication read the matrix again
+in blocks and normalise it again. On 2,700 cells that analysis should
+take about a second.
+
+What is realistic: 4 to 9 times, by handing the doublet finder the
+matrix in the form it is fast with. The doublet finder's training (4 s)
+and loading the packages (4 s) stay. With the samples checked side by
+side on the Mac's processors, 16 samples could come down further, at
+the price of memory. The risk is the science: the same cells must be
+kept and the same doublets found, so the gate compares them one by one.
+
+Clusters has not been profiled yet (phase 0).
+
+### 3. Everything waits when a window connects during a long step
+
+While Kang's Quality check was running, I opened the test project in
+the app. The app could not connect, and from that moment sandhilld
+answered nothing to anyone: a plain "are you there?" on a new connection
+waited **296.6 seconds**, until the step ended. Without a step running
+the same question takes 0.4 ms.
+
+Why: every connection starts by asking sandhilld to make ready, and that
+request waits until no other request is in progress. Every ordinary
+request, a ten-minute Guide step included, counts as in progress for as
+long as it runs. And once the newcomer is waiting, new ordinary requests
+queue behind it. So a second window, Welcome, or a reconnect during a
+long step stops the file list, the tables, the Console and every other
+window until the step ends.
+
+What is realistic: from minutes to a few milliseconds. This is the one
+place where far more than 100 times is true. The work is to hold that
+lock only where sandhilld really is being replaced or cleaned up, not
+across a step's whole run. The risk is in exactly those cases
+(updating sandhilld, cleaning up storage), which have tests today and
+need more.
+
+### 4. A 100 ms floor under every Guide and Explore request
+
+Reading a nine-line sample sheet takes 100 ms (60 runs: median 100.8,
+fastest 94.9). R's own work for it is 5.2 ms. Of the rest, 34 ms is
+Sandhill sending its whole R engine (606 KB of text) to R again before
+every request, for R to read and set aside; about 60 ms is elsewhere in
+sandhilld and is not yet located (sandhilld is waiting, not working,
+during it).
+
+A Guide step sends 5 to 15 requests, so this is 0.5 to 1.5 s a step.
+It is felt most in Explore a Table, where a figure is drawn again 0.5 s
+after each keystroke: the plans measured 0.20 to 0.35 s for the test
+and the figure, and this floor is a third to a half of that.
+
+What is realistic: 10 to 15 ms a request (7 to 10 times), by sending the
+engine once per session and finding the other 60 ms in phase 0.
+
+### 5. Find changed genes and its figures: seconds
+
+Bulk RNA-seq on the airway counts, three rounds:
+
+| Request | New R session | Same session (two runs) |
+|---|---|---|
+| Load the counts | 372 ms | 173, 167 ms |
+| Quality checks | 110 ms | 139, 113 ms |
+| The four quality figures | 2.8 s together | 0.96, 0.92 s |
+| Find changed genes (DESeq2) | 7.3 s | 4.70, 4.73 s |
+| The same with shrunken fold changes | 8.5 s | 8.04, 8.04 s |
+| Volcano, MA plot, heat map | 1.5 s together | 1.29, 1.28 s |
+
+What dominates: 81% of Find changed genes is DESeq2's own fit (3.8 of
+4.6 s), and the first run's extra 2.6 s is R loading DESeq2. This is the
+statistics itself. It can't honestly be made much faster without
+changing the method, and the method is not Sandhill's to change. Each
+figure is drawn twice (once for the Console, once for its file), which
+is worth halving but is tenths of a second.
+
+### 6. The quick count's last step: 71 s to add up genes
+
+From the plans (This Mac, 1 million read pairs): trimming and counting
+take 32 to 45 s, and then adding the transcripts up into genes takes
+70.8 s. The slow part is not the counting. It could not be timed again
+here: the quick count's tools are not installed in a throwaway home, and
+nothing was installed for this plan. Phase 0 profiles it; adding up
+180,000 numbers should take a second or two.
+
+### 7. Long outputs: a stall that grows with the output
+
+In the release app, a notebook cell printed the airway table:
+
+| Lines printed | Time for the output to arrive | Longest stall of the window's engine |
+|---|---|---|
+| 1,000 | 7 ms | 9 ms |
+| 10,000 | 36 ms | 84 ms |
+| 39,377 | 126 ms | 318 ms |
+
+The app's memory went from 90 MB to 242 MB over the three cells (2 MB
+of text; 83 MB of it for the last one). In the
+Console, 20,000 lines from R arrived in 176 ms and one piece of them
+held the engine for 407 ms. The stall grows in step with the output:
+400,000 lines would freeze the window for about three seconds. Nothing
+limits how much of an output is laid out; every line is, visible or not.
+
+What is realistic: lay out what is on screen and a little around it,
+whatever the output's length: about 10 times at 39,000 lines and more
+beyond. The daemon and the kernel are not the problem here: 100,000
+lines reach the app's door in 0.5 s (Python) and 0.8 s (R), which is the
+kernel's own printing speed.
+
+### 8. Starting a Python session: 1.7 s
+
+Starting a kernel through sandhilld, three times each: Python 1.62,
+1.70, 1.71 s; R (Ark) 0.42, 0.41, 0.41 s. Of Python's time, 1.0 s is the
+kernel's own start (measured alone, three times). After that a run of
+`1+1` takes 3–4 ms in either. Starting the kernel when the notebook
+opens, not at the first Run, would hide this wait.
+
+### 9. Starting Sandhill and opening a project: already fast
+
+| What | Time | Runs |
+|---|---|---|
+| Launch to the Welcome window on screen | 0.29 s (0.27–0.30) | 15 |
+| The same, the very first launch after building | 1.75 s | 1 |
+| sandhilld ready when the app must start it | 0.33 s after launch | 5 |
+| Launch with a project: window on screen | 0.32–0.37 s | 5 |
+| ... its file list answered | 0.37–0.50 s | 5 |
+| ... every first request answered | 0.45–0.59 s | 5 |
+
+The app builds its window first and only then starts to connect, 0.33 s
+after launch; connecting in step with the window would bring a project
+to about 0.3 s. That is a third faster, not 100 times, and the screen
+itself cannot show anything in under 0.02 s. The design's own target is
+0.5 s, and Sandhill meets it.
+
+### 10. Tables, the Console's answer: already fast
+
+- A page of rows from the airway table (39,376 rows) or its long form
+  (315,008 rows): 8–10 ms (ten calls each). Sorted: 9 and 16 ms.
+  Searched: 59 and 189 ms. Column summaries: 30 and 70 ms.
+- Enter in the Console to the answer back: 2–3 ms (five lines).
+
+### 11. The Signal tab, the cell map, the metro map: not measured again
+
+With the screen locked these could not be judged. The plans' own
+measurements, on an unlocked screen: the Signal tab reads a view of 8
+tracks in 0.0015 s and drags at 60 frames a second; the cell map zooms
+2 million cells at 60.0; the metro map's dots run at 30 by decision
+(Q1154) and cost 1.6% of one processor. Tonight the cell map's sweep
+gave 16.7 frames a second three times with every gap exactly 60 ms,
+which is the locked screen's pace, not Sandhill's.
+
+### Things read in the code but not yet measured
+
+These are suspicions until phase 0 puts a number on them:
+
+- The single-cell report runs the whole analysis again when it is made
+  (the bulk reports only place the saved figures, 3.4 s). If so, that
+  report is minutes where it could be seconds.
+- The Guide's page is built again in full on every change, and every 2 s
+  while a run is followed.
+- Every notebook cell wakes once a second, running or not.
+- Copying tracks from the server: 13.3 MB/s where a plain copy gave 22.1
+  (from the genome browser plan).
+- The release build uses the compiler's plain settings; link-time
+  optimisation may give a few percent everywhere.
+
+## The plan
+
+Sizes: S is about a day's work, M a few days, L a week or more.
+
+### Phase 0: meters (S to M)
+
+Sandhill gets its own record of where time goes, so that every later
+phase is judged by the same meter and Juanjose can see it too:
+
+- each Guide request's stages (waiting, sending, R's work, reading back,
+  recording), each step's total, and the window's stalls over 50 ms;
+- a check command that writes them out;
+- Nextflow's own timeline kept with every run's results, which adds the
+  disk's and the processors' share;
+- `tools/perf/` runs the whole table above with one command.
+
+It also fills the gaps: the missing 60 ms, Clusters' profile, the quick
+count's adding up, the single-cell report, the Guide page, and, with
+the screen unlocked, the frame rates.
+
+Gate: the table above reproduced by the one command within a fifth of
+each number, and a number beside each line of "not yet measured".
+
+Risk: low. The meters cost nothing when off.
+
+### Phase 1: This Mac's Guides (M)
+
+1. The lock (section 3). Gate: with Kang's Quality check running, a new
+   window connects and a question to sandhilld is answered in under
+   50 ms (today 296.6 s); updating sandhilld and cleaning up storage
+   still wait for running work as today.
+2. The Quality check (section 2). Gate: PBMC3k in 15 s or less (today
+   63.5), Kang in 75 s or less (today 373.7), with the same cells kept
+   and the same doublets found, cell by cell, as today's build.
+3. The request floor (section 4). Gate: the sample sheet's request at a
+   median of 15 ms or less over 60 runs (today 100.8).
+4. The single-cell report places its saved figures, if phase 0 confirms
+   it runs the analysis again. Gate: set from phase 0's number.
+
+Risk: item 1 touches how sandhilld is replaced, which is easy to get
+subtly wrong; item 2 touches results, which is why its gate compares
+cells and not only seconds.
+
+### Phase 2: the lab server (M to L)
+
+1. Two alignments side by side: use all but two of the server's
+   processors, with memory still the limit (Q1262).
+2. ATAC-seq without its profile matrix, as ChIP-seq and CUT&RUN already
+   are.
+3. The work folder on the fast disk, only if a trial with phase 0's
+   timeline shows the disk is what a run waits for (Q1263).
+4. The quick count's adding up (section 6).
+
+Gate: ENCODE's GM12878 and K562 ATAC-seq run in 3 h or less with its
+index built (today 4 h 12 min), with the same peaks; the quick count's
+adding up in 10 s or less for 1 million pairs (today 70.8 s), with the
+same gene table.
+
+Risk: more work at once needs more memory (two alignments took up to
+22.8 GB each; the server has 132 GB). The gate run shows it.
+
+### Phase 3: the window (M)
+
+1. Long outputs laid out only where they show (section 7). Gate: the
+   39,377-line cell's longest stall 30 ms or less (today 318) and 30 MB
+   or less added (today 83); the Console's 20,000 lines 30 ms or
+   less (today 407).
+2. The kernel started when its notebook opens (section 8). Gate: the
+   first run answers within 0.3 s of pressing Run (today 1.7 s).
+3. Whatever phase 0 found in the Guide page and the cells' clocks.
+4. The frame rates checked on an unlocked screen: 60 for the Signal tab
+   and the cell map, 30 for the metro map.
+
+Risk: item 1 changes how every output is drawn (selection, search and
+copy across a long output must still work); it needs its screen tests.
+
+### Phase 4: small things (S)
+
+Connecting while the window is built (project ready in 0.35 s or less,
+today 0.45–0.59 s); each figure drawn once; the compiler's settings.
+Only if Juanjose wants them after the rest.
+
+## Questions for Juanjose
+
+- **Q1260. The goal.** 100 times overall is not reachable. Aim instead
+  at the measured waits above, each with its gate? Recommended: yes.
+- **Q1261. What first.** After phase 0, start with This Mac's Guides
+  (phase 1), the lab server (phase 2) or the window (phase 3)?
+  Recommended: This Mac's Guides, because it holds the largest wins
+  (the lock and the Quality check) and the smallest risk to runs that
+  take hours.
+- **Q1262. The server's processors.** Let a pipeline use all but two of
+  the server's processors (30 of 32) and no longer at most 16, so two
+  alignments run at once? Recommended: yes, judged by phase 2's gate
+  run. It leaves less of the server for other people while a run lasts.
+- **Q1263. The server's fast disk.** May Sandhill try, in one test run,
+  keeping Nextflow's work folder on the server's solid-state disk (1.7
+  TB free) instead of beside the project on the spinning disk?
+  Recommended: yes, as a trial only, and adopted only if the run is at
+  least a fifth shorter. It means work files outside the project's
+  folder, which Sandhill has avoided so far.
+- **Q1264. The Quality check.** Keep the doublet finder and its results
+  exactly, and only make its slow step fast (4 to 9 times)? Or also
+  check the samples side by side, which is faster still on 16 samples
+  but needs several GB of memory per sample at once? Recommended: the
+  first, then look again with phase 0's numbers.
+- **Q1265. The screen.** The frame rates need the Mac's screen unlocked
+  for about ten minutes while a test window draws on the main display.
+  May phase 0 do that, at a time Juanjose names? Recommended: yes.
