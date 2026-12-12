@@ -66,6 +66,9 @@
 //! - `pick PATH|PATH…`: the next file or folder chooser answers with
 //!   these paths instead of showing the Mac's open panel;
 //! - `latency`: log the daemon-to-screen times measured so far;
+//! - `timings`: log the window's stalls since this was last asked (the
+//!   engine held for over 50 ms) and where the daemon's latest requests'
+//!   time went, stage by stage (`crate::meters`);
 //! - `size W H`: make the app's windows W × H points (pictures for
 //!   reports are at least 1650 × 962); `frames`: log each visible window's
 //!   title, frame and content size in points, as AppKit has them;
@@ -293,6 +296,7 @@ pub fn start_reader() {
     if READING.with(|r| r.replace(true)) {
         return;
     }
+    crate::meters::start();
     let done = std::rc::Rc::new(std::cell::Cell::new(0usize));
     log(&dir, "checks: reading commands");
     let busy = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -366,6 +370,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "scroll"
             | "close"
             | "latency"
+            | "timings"
             | "samples"
             | "device-menu"
             | "plus"
@@ -641,6 +646,32 @@ async fn run(dir: &std::path::Path, line: &str) {
                 wb().latency().unwrap_or_else(|| "no events yet".into())
             ),
         ),
+        "timings" => {
+            thread_local! {
+                /// The last of the daemon's records already logged.
+                static SEEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+            }
+            log(dir, &format!("timings: {}", crate::meters::stalls()));
+            let Some(daemon) = wb().daemon() else {
+                log(dir, "timings: not connected");
+                return;
+            };
+            let after = SEEN.with(std::cell::Cell::get);
+            match daemon
+                .call::<Vec<sandhill_proto::Timing>>(sandhill_proto::Call::Timings { after })
+                .await
+            {
+                Ok(timings) => {
+                    if let Some(last) = timings.last() {
+                        SEEN.with(|seen| seen.set(last.seq));
+                    }
+                    for timing in &timings {
+                        log(dir, &format!("timings: {}", crate::meters::line(timing)));
+                    }
+                }
+                Err(err) => log(dir, &format!("timings: {err:#}")),
+            }
+        }
         "shot" => {
             let out = dir.to_path_buf();
             let name = arg.clone();

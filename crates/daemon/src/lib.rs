@@ -63,6 +63,7 @@ pub mod tables;
 pub mod terminal;
 #[doc(hidden)]
 pub mod test_runtime;
+pub mod timings;
 pub mod tunnels;
 pub mod url;
 pub mod usage;

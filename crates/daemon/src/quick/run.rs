@@ -38,7 +38,11 @@ pub const SCRIPT: &str = concat!(
 );
 
 fn digest() -> String {
-    hex(&Sha256::digest(SCRIPT.as_bytes()))[..16].to_string()
+    // Worked out once: it is asked for with every request.
+    static DIGEST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIGEST
+        .get_or_init(|| hex(&Sha256::digest(SCRIPT.as_bytes()))[..16].to_string())
+        .clone()
 }
 
 /// A string as R writes one, in double quotes.
@@ -62,6 +66,27 @@ fn r_single(text: &str) -> String {
     }
     out.push('\'');
     out
+}
+
+/// Quiet code that prints `TRUE` when this version of the templates is
+/// already in the session: a few bytes, where [`define_code`] carries all
+/// of them each time.
+pub fn defined_code() -> String {
+    let digest = digest();
+    format!(
+        r#"cat(identical(get0(".sandhill_quick_digest", envir = globalenv(), inherits = FALSE), "{digest}") && is.function(get0(".sandhill_quick", envir = globalenv(), inherits = FALSE)))"#
+    )
+}
+
+/// What the timings call a request: `quick_run differential`, a plot by
+/// its name (`quick_run plot volcano`).
+pub fn timing_name(request: &QuickRequest) -> String {
+    let value = serde_json::to_value(request).unwrap_or_default();
+    let action = value["action"].as_str().unwrap_or("request");
+    match value["plot"].as_str() {
+        Some(plot) => format!("quick_run {action} {plot}"),
+        None => format!("quick_run {action}"),
+    }
 }
 
 /// Quiet code that defines `.sandhill_quick(json, token)` in the session,

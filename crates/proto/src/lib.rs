@@ -2756,6 +2756,14 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bytes: Option<u64>,
     },
+    /// Where the latest requests' time went, oldest first: the Guide's and
+    /// Explore a Table's requests, stage by stage
+    /// (`docs/design/performance-plan.md`, phase 0). Only those numbered
+    /// after `after`. Returns `Vec<Timing>`.
+    Timings {
+        #[serde(default, skip_serializing_if = "is_zero_u64")]
+        after: u64,
+    },
     /// Stops the daemon once it has answered. Kernels and terminals keep
     /// running, and the next `attach --start` starts a daemon that
     /// reattaches to them. Returns `null`.
@@ -3127,6 +3135,10 @@ pub struct Event {
 }
 
 fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+fn is_zero_u64(n: &u64) -> bool {
     *n == 0
 }
 

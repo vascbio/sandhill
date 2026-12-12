@@ -2824,6 +2824,108 @@ stopifnot(!anyNA(i))
 jsonlite::write_json(de[i, c('gene', 'log2FoldChange', 'padj')], stdout(), digits = NA)
 "#;
 
+/// The Quality check hands scDblFinder's PCA its matrix worked out once
+/// (`sc_pca_once` in quick.R; docs/design/performance-plan.md, Q1264).
+/// That may change no result: with it off and with it on, PBMC3k keeps
+/// the same cells, with every value of their table the same to the last
+/// bit, the doublet scores among them, and counts the same doublets.
+#[tokio::test]
+async fn guided_single_cell_quality_is_the_same_with_the_pca_worked_out_once() {
+    let Some(source) = std::env::var_os("SANDHILL_PBMC3K_MATRIX")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                PathBuf::from(home).join("Documents/projects/sandhill-sample-real/data/pbmc3k/filtered_gene_bc_matrices/hg19")
+            })
+        })
+        .filter(|source| source.is_dir())
+    else {
+        eprintln!("skipping the Quality check's two ways: no local SANDHILL_PBMC3K_MATRIX");
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let Some(r) = single_cell_r(dir.path(), "the Quality check's two ways").await else {
+        return;
+    };
+    let missing = r.missing(&["scDblFinder", "scater", "scrapper"]).await;
+    if !missing.is_empty() {
+        eprintln!(
+            "skipping the Quality check's two ways: R lacks {}",
+            missing.join(", ")
+        );
+        return;
+    }
+    let (_daemon, client) = r.start(dir.path()).await;
+    let mut watcher = Client::connect_unix(dir.path().join("s/sandhilld.sock"))
+        .await
+        .unwrap();
+    let mut saved = Vec::new();
+    let mut counted = Vec::new();
+    for (name, as_it_is) in [("as-it-is", "TRUE"), ("worked-out-once", "FALSE")] {
+        let project = ScProject::create(
+            &client,
+            dir.path(),
+            name,
+            std::slice::from_ref(&source),
+            None,
+        )
+        .await;
+        let analysis = project.read().await;
+        let samples = vec![ScSample {
+            name: "pbmc3k".into(),
+            path: analysis.inputs[0].file.clone(),
+            condition: None,
+        }];
+        watcher.subscribe(&project.session, None).await.unwrap();
+        let set = watcher
+            .execute_quietly(
+                &project.session,
+                &format!("options(sandhill.quality.as_it_is = {as_it_is})"),
+            )
+            .await
+            .unwrap();
+        while let Some(event) = watcher.next_event().await {
+            if event.run.as_deref() == Some(set.run.as_str())
+                && event.msg_type == sandhill_proto::EVENT_RUN_FINISHED
+            {
+                break;
+            }
+        }
+        let quality = project
+            .quick(QuickRequest::ScQuality {
+                samples,
+                cutoffs: ScCutoffs::default(),
+                output: SC_FILTERED.into(),
+            })
+            .await
+            .unwrap();
+        let facts = sample_facts(&quality, "pbmc3k");
+        counted.push((
+            facts["cells"].clone(),
+            facts["kept"].clone(),
+            facts["doublets"].clone(),
+        ));
+        saved.push(project.path().join(SC_FILTERED));
+    }
+    assert_eq!(counted[0], counted[1], "cells, kept and doublets");
+    assert!(counted[0].2.as_u64().unwrap() > 0, "{counted:?}");
+    let same = offline_sc(
+        &r,
+        dir.path(),
+        r"
+        args <- commandArgs(trailingOnly = TRUE)
+        a <- readRDS(args[1L]); b <- readRDS(args[2L])
+        stopifnot(!is.null(a$db.scDblFinder_score), identical(colnames(a), colnames(b)),
+                  identical(a$db.scDblFinder_score, b$db.scDblFinder_score),
+                  identical(a[[]], b[[]]))
+        cat('same')
+        ",
+        &[saved[0].to_str().unwrap(), saved[1].to_str().unwrap()],
+    )
+    .await;
+    assert_eq!(same, b"same");
+}
+
 async fn offline_sc(r: &TestR, cwd: &Path, script: &str, args: &[&str]) -> Vec<u8> {
     let output = r
         .script()

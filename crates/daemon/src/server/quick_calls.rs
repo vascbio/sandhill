@@ -898,6 +898,9 @@ impl Daemon {
         request: QuickRequest,
         guided_step: Option<GuidedStepId>,
     ) -> Result<Value> {
+        // Where this request's time goes, kept however it ends
+        // (`crate::timings`; docs/design/performance-plan.md, phase 0).
+        let mut stages = self.timings.start(run::timing_name(&request));
         let root = PathBuf::from(projects::normalize(&project)?);
         self.trusted(vec![root.clone()], "explore tables").await?;
         let info = self.session_info(&session)?;
@@ -1105,23 +1108,36 @@ impl Daemon {
         } else {
             None
         };
-        self.quietly_for(
-            &session,
-            if python {
-                "set up the Python Guide"
-            } else {
-                "set up exploring tables"
-            },
-            Duration::from_secs(60),
-            |_| {
+        stages.mark("checked");
+        let set_up = if python {
+            "set up the Python Guide"
+        } else {
+            "set up exploring tables"
+        };
+        // R is asked first whether it already has this version of the
+        // templates: sending all 606 KB of them for R to read and set
+        // aside cost 34 ms of every request (docs/design/performance-plan.md,
+        // section 4).
+        let defined = !python
+            && self
+                .quietly_for(&session, set_up, Duration::from_secs(60), |_| {
+                    Some(run::defined_code())
+                })
+                .await?
+                .stdout
+                .trim()
+                == "TRUE";
+        if !defined {
+            self.quietly_for(&session, set_up, Duration::from_secs(60), |_| {
                 Some(if python {
                     python_run::define_code()
                 } else {
                     run::define_code()
                 })
-            },
-        )
-        .await?;
+            })
+            .await?;
+        }
+        stages.mark("set up");
         let token = uuid::Uuid::new_v4().simple().to_string();
         let code = if python {
             let context = if python_sheet {
@@ -1184,6 +1200,7 @@ impl Daemon {
             Err(_) => bail!("This took too long; the {name} session may still be busy"),
         }
         drop(staged_sheet);
+        stages.mark("ran");
         let mut stdout = String::new();
         for (msg_type, content) in self.journal.run_events(&started.run, i64::MAX)? {
             match msg_type.as_str() {
@@ -1212,6 +1229,7 @@ impl Daemon {
         if !result.figures.is_empty() {
             result.plot_run = Some(started.run);
         }
+        stages.mark("read back");
         if let Some((paths, lock)) = gene_table
             && result.facts["gene_table_built"].as_bool() == Some(true)
         {
@@ -1275,6 +1293,7 @@ impl Daemon {
             folder::mirror(&root)
         })
         .await?;
+        stages.mark("recorded");
         Ok(serde_json::to_value(result)?)
     }
 

@@ -341,16 +341,26 @@ struct Resource {
 }
 
 impl Daemon {
-    /// Called only while holding the lifecycle write gate, so it runs only
-    /// after any active cleanup or uninstall. Never clear the maintenance
-    /// latch in place: a replacement opens only after this exits.
-    pub(crate) fn prepare_attach(&self, build: &str) -> Result<Value> {
+    /// Whether an attach from `build` replaces this daemon: after a Stop
+    /// All, or when the builds differ. Read while holding the lifecycle
+    /// gate (either side), so after any active cleanup or uninstall.
+    pub(crate) fn attach_replaces(&self, build: &str) -> bool {
         // After an incomplete Stop All, resources may remain. An explicit
         // reopen still replaces the daemon: the replacement adopts what is
         // left, as after an upgrade, and lists it for another Stop All.
         // Refusing here left no way to reach the device to inspect them.
+        self.maintenance.load(Ordering::Acquire)
+            || (!build.is_empty() && build != crate::build_id())
+    }
+
+    /// Called while holding the lifecycle gate, so it runs only after any
+    /// active cleanup or uninstall: alone (the write side) when it
+    /// replaces the daemon, shared when there is nothing to replace.
+    /// Never clear the maintenance latch in place: a replacement opens
+    /// only after this exits.
+    pub(crate) fn prepare_attach(&self, build: &str) -> Result<Value> {
         let stopped = self.maintenance.load(Ordering::Acquire);
-        let restart = stopped || (!build.is_empty() && build != crate::build_id());
+        let restart = self.attach_replaces(build);
         if restart {
             tracing::info!(stopped, "explicit attach accepted daemon replacement");
             self.stopping.store(true, Ordering::Release);

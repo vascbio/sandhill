@@ -162,8 +162,26 @@ impl Daemon {
                 | Call::ListRLibraries { .. }
                 | Call::ListAgents
                 | Call::IsComplete { .. }
+                // The meters answer whatever else is waiting.
+                | Call::Timings { .. }
         );
-        let (_read, _write) = if exclusive {
+        let (_read, _write) = if let Call::PrepareAttach { build } = &request.call {
+            // Every connection starts with this. It needs to be alone only
+            // when it replaces the daemon; asking to be alone each time made
+            // a new window wait for a ten-minute Guide step, and every
+            // other request queue behind that wait (296.6 s measured;
+            // docs/design/performance-plan.md, Juanjose, 2026-12-12). The
+            // shared side still waits for a cleanup or an uninstall, which
+            // hold the gate alone.
+            let read = self.lifecycle_gate.read().await;
+            if self.attach_replaces(build) {
+                drop(read);
+                // Decided again in `prepare_attach`, alone.
+                (None, Some(self.lifecycle_gate.write().await))
+            } else {
+                (Some(read), None)
+            }
+        } else if exclusive {
             (None, Some(self.lifecycle_gate.write().await))
         } else if without_lifecycle_gate {
             (None, None)
@@ -668,6 +686,53 @@ mod lifecycle_tests {
         drop(active);
         let reply = attach.await.unwrap().unwrap();
         assert_eq!(reply["restart"], true);
+        assert!(daemon.stopping.load(Ordering::Acquire));
+    }
+
+    /// A connection that replaces nothing is answered while other work
+    /// runs: asking to be alone made a new window wait for a Guide step,
+    /// and every other request behind it (296.6 s measured, 2026-12-11).
+    #[tokio::test]
+    async fn attach_of_the_same_build_does_not_wait_for_running_work() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = StateDir::new(temp.path().join("state"));
+        let daemon = Daemon::open(state.clone()).await.unwrap();
+        let client = connect(daemon.clone());
+        // What a request in progress holds for as long as it runs.
+        let running = daemon.lifecycle_gate.read().await;
+        let reply = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.call::<Value>(Call::PrepareAttach {
+                build: crate::build_id().into(),
+            }),
+        )
+        .await
+        .expect("the same build's attach waited for running work")
+        .unwrap();
+        assert_eq!(reply["restart"], false);
+        assert!(!daemon.stopping.load(Ordering::Acquire));
+        // And nothing queued behind it: other requests are still answered.
+        tokio::time::timeout(Duration::from_secs(5), client.ping())
+            .await
+            .expect("a ping waited behind the attach")
+            .unwrap();
+        // A different build still waits for the running work, then replaces.
+        let other = connect(daemon.clone());
+        let mut replace = tokio::spawn(async move {
+            other
+                .call::<Value>(Call::PrepareAttach {
+                    build: "different".into(),
+                })
+                .await
+        });
+        assert!(
+            tokio::time::timeout(Duration::from_millis(30), &mut replace)
+                .await
+                .is_err()
+        );
+        assert!(!daemon.stopping.load(Ordering::Acquire));
+        drop(running);
+        assert_eq!(replace.await.unwrap().unwrap()["restart"], true);
         assert!(daemon.stopping.load(Ordering::Acquire));
     }
 

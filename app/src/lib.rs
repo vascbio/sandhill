@@ -27,6 +27,7 @@ pub mod look;
 pub mod md_images;
 pub mod media;
 pub mod menus;
+pub mod meters;
 pub mod missing_packages;
 #[allow(
     dead_code,

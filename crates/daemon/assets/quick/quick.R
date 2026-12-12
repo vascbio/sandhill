@@ -2790,6 +2790,32 @@ sandhill_quick <- local({
     p
   }
 
+  # scDblFinder normalises its counts with scuttle, which since 1.22 hands
+  # back a matrix that works itself out again at each of the hundreds of
+  # multiplications of scater's PCA: 45 of PBMC3k's 62 s, on a matrix of
+  # 1,352 genes (docs/design/performance-plan.md; Juanjose, 2026-12-12,
+  # Q1264: only the slow step, the method and the results unchanged).
+  # While `code` runs, that PCA gets the matrix worked out once, as the
+  # ordinary sparse matrix older versions made. The same functions run on
+  # the same numbers, and every doublet score stays the same to the last
+  # bit (PBMC3k and Kang 2018's 16 samples, cell by cell). The method is
+  # Sandhill's only while `code` runs, and is left alone if there already
+  # is one. `options(sandhill.quality.as_it_is = TRUE)` turns this off,
+  # for the test that compares the two.
+  sc_pca_once <- function(code) {
+    lazy <- "LogNormalizedMatrix"
+    if (isTRUE(getOption("sandhill.quality.as_it_is")) ||
+        !requireNamespace("scater", quietly = TRUE) || !requireNamespace("scrapper", quietly = TRUE) ||
+        !methods::isClass(lazy, where = asNamespace("scrapper"))) return(code)
+    generic <- methods::getGeneric("calculatePCA", package = "scater")
+    if (methods::existsMethod(generic, lazy)) return(code)
+    where <- environment()
+    methods::setMethod(generic, lazy, function(x, ...) scater::calculatePCA(methods::as(x, "dgCMatrix"), ...),
+                       where = where)
+    on.exit(methods::removeMethod(generic, lazy, where = where), add = TRUE)
+    code
+  }
+
   sc_quality <- function(request, render) {
     samples <- request$samples
     s <- request$cutoffs
@@ -2879,7 +2905,7 @@ sandhill_quick <- local({
       mito_pattern <- if (identical(mito, sc_mito(rownames(features)))) c("^MT-", "^mt-")
         else if (any(mito)) paste0("^", gsub("([][{}()+*^$|\\\\?.])", "\\\\\\1", rownames(features)[mito]), "$")
         else "^$"
-      assessed <- scop::RunCellQC(measured, assay = "RNA", split.by = "sample", return_filtered = FALSE,
+      assessed <- sc_pca_once(scop::RunCellQC(measured, assay = "RNA", split.by = "sample", return_filtered = FALSE,
                                  qc_metrics = c(if (doublets) "doublets", "outlier", "mito",
                                                 if (remove_hb && length(hb_gene)) "hb",
                                                 if (!is.null(max_ribo) && length(ribo_gene)) "ribo",
@@ -2890,7 +2916,7 @@ sandhill_quick <- local({
                                  mito_threshold = max_mito, mito_pattern = mito_pattern,
                                  hb_gene = if (length(hb_gene)) hb_gene, hb_pattern = "^$",
                                  hb_range = c(0, max_hb), ribo_gene = ribo_gene,
-                                 ribo_threshold = max_ribo, verbose = FALSE)
+                                 ribo_threshold = max_ribo, verbose = FALSE))
       assessed <- assessed[[]]
       if (!setequal(rownames(assessed), all_cells[positive])) fail("Quality check changed the cells being assessed.")
       at <- match(all_cells, rownames(assessed))

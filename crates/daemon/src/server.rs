@@ -100,6 +100,8 @@ pub struct Daemon {
     /// Ends `serve`, for `stop_daemon`.
     stop: Arc<Notify>,
     lifecycle_gate: tokio::sync::RwLock<()>,
+    /// Where the latest requests' time went (`Call::Timings`).
+    pub(crate) timings: Arc<crate::timings::Recorder>,
     own_sessions: Arc<tokio::sync::RwLock<()>>,
     project_package_plans: Mutex<HashMap<(String, String), sandhill_proto::ProjectFilePlan>>,
     project_setup_plans: Mutex<HashMap<(String, String), crate::quick::project_packages::Work>>,
@@ -219,6 +221,7 @@ impl Daemon {
             askers: Mutex::default(),
             stop: Arc::default(),
             lifecycle_gate: tokio::sync::RwLock::new(()),
+            timings: Arc::default(),
             maintenance: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
             skills_gate: tokio::sync::Mutex::new(()),
@@ -1558,6 +1561,7 @@ impl Daemon {
             | Call::CallConnector { .. }) => self.connectors.call(self.state.root(), call).await?,
             Call::SystemStats { path } => self.system_stats(path).await?,
             Call::ReadLog { bytes } => self.read_log(bytes).await?,
+            Call::Timings { after } => serde_json::to_value(self.timings.after(after))?,
             Call::PrepareAttach { build } => self.prepare_attach(&build)?,
             Call::StopDaemon => {
                 tracing::info!("daemon shutdown accepted; waiting for reply flush");

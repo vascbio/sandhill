@@ -374,6 +374,67 @@ Connecting while the window is built (project ready in 0.35 s or less,
 today 0.45–0.59 s); each figure drawn once; the compiler's settings.
 Only if Juanjose wants them after the rest.
 
+## Built: phases 0 and 1 (2026-12-12)
+
+Measured the way the plan says, on a release build, with human data.
+"Before" is the daemon built from the code before these changes, run
+again on 2026-12-12; "after" the daemon with them.
+
+| Gate | Before | After | The gate | Passed |
+|---|---|---|---|---|
+| A new connection answered while the Quality check runs | 63.3 s on PBMC3k (the whole step); 296.6 s on Kang on 2026-12-11 | 0.5 ms at most, 281 connections, through Kang's 374.7 s step | under 50 ms | yes |
+| The sample sheet's request, median of 60 | 98.4 ms | 9.5 ms (three runs of 60: 9.5, 9.4, 9.5) | 15 ms or less | yes |
+| Quality check, PBMC3k | 63.3 s | 18.5 s | 15 s or less | **no** |
+| Quality check, Kang 2018 (16 samples) | 374.7 s | 104.4 s | 75 s or less | **no** |
+| The same answer for every cell | | every column of scop's per-cell table identical (doublet score and class, each pass and fail), the same cells kept: 2,700 and 24,679 cells | identical | yes |
+
+**The Quality check's time gate was missed, and that is reported, not
+argued away.** The slow step itself is gone: the PCA went from 45 s to
+1.6 s of PBMC3k's check. What is left of the 18.5 s is the doublet
+finder's own training (4.3 s), loading the packages the first time in a
+session (3.1 s), the rest of the doublet finder (about 2 s, and the PCA
+itself 1.6 s), reading the matrix (1.3 s), the figures (1.1 s) and
+saving (0.9 s). None of that can
+go without changing the method, which Q1264 rules out. The plan's 10 to
+15 s was an estimate made before the fix existed, and it was too
+hopeful. The real gain is 3.4 times (PBMC3k) and 3.6 times (Kang). Going
+further means checking the samples side by side, which Juanjose turned
+down for now, or a new question.
+
+What was built:
+
+- **The lock.** A connection's first request shares the daemon's gate
+  unless it replaces the daemon (`crates/daemon/src/server/connections.rs`,
+  `lifecycle.rs`); a test holds running work and checks that the same
+  build's connection and a ping after it are answered, and that a
+  different build still waits and then replaces.
+- **The Quality check.** `sc_pca_once` in `quick.R` gives scDblFinder's
+  PCA the normalised matrix worked out once, only while the check runs.
+  The lazy matrix comes from scuttle 1.22 (through scrapper), not from
+  Sandhill or scop; nothing in Juanjose's R library was changed. A test
+  with a real R session runs PBMC3k both ways and compares.
+- **The request floor.** R is asked whether it has this version of the
+  templates before they are sent. The missing 60 ms were there too: the
+  whole 606 KB went through the daemon's journal with every request.
+- **The meters.** `Call::Timings` in sandhilld (each Guide request's
+  stages: checked, set up, ran, read back, recorded); the app's stall
+  watch and the check aid's `timings` command (`app/src/meters.rs`); five
+  more columns in each pipeline run's Nextflow trace (`%cpu`, `rchar`,
+  `wchar`, `read_bytes`, `write_bytes`); `tools/perf/run_all.sh`, the one
+  command for the table, and the two gate scripts.
+
+Not built, and why:
+
+- **The single-cell report placing its saved figures** (phase 1, item
+  4). It was to follow phase 0's number, and the report was not timed:
+  timing it needs a whole Guide run to its Report step. Placing the
+  figures is also a change to what that report shows, like the one
+  Juanjose answered for the bulk reports (Q807–Q812), so it needs its own
+  drawing and answers first.
+- **Still not measured**: Clusters' profile, the quick count's adding up
+  (its tools are not in a throwaway home), the Guide page's rebuilds,
+  and the frame rates (waiting for the time Juanjose names, Q1265).
+
 ## Questions for Juanjose
 
 - **Q1260. The goal.** 100 times overall is not reachable. Aim instead

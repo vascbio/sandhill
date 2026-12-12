@@ -13,6 +13,23 @@ where an older plan differs, this wins.
   Python, Ark for R; IRkernel also works).
 - Every kernel output is journaled by the daemon so clients can disconnect and
   replay. Never make output delivery depend on a client being connected.
+- A new connection never waits for work in progress unless it replaces
+  the daemon (Juanjose, 2026-12-12, `docs/design/performance-plan.md`,
+  phase 1): its first request (`PrepareAttach`) holds the daemon's
+  lifecycle gate shared, like any request, when the build is the same and
+  nothing was stopped, and alone only when the daemon must be replaced.
+  It still waits for a cleanup or an uninstall. Before, it always asked
+  to be alone: a new window waited for a ten-minute Guide step, and every
+  other request queued behind it (296.6 s measured; 0.5 ms now).
+- The daemon keeps where its latest Guide and Explore requests' time went
+  (`Call::Timings`, in memory only), and each pipeline run's Nextflow
+  trace also has each step's processor share and what it read and wrote
+  (the same plan, phase 0). The app watches for its own stalls only for
+  the check aid or with `SANDHILL_METERS` set.
+- A Guide or Explore request first asks R whether it already has this
+  version of Sandhill's R templates, and sends them only when it hasn't
+  (the same plan, phase 1): sending all 606 KB each time cost 90 of each
+  request's 100 ms.
 - The app requires the same protocol version from the daemon and a readable
   `sandhilld` bridge. A manually installed server daemon can connect without an
   app build if it meets both checks. A protocol mismatch gives an update

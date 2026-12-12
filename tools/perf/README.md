@@ -45,7 +45,28 @@ Run the Python ones with `/usr/bin/python3 -I` (never a personal Python).
   and Clusters on Cell Ranger matrices.
 - `tables.py`: the data explorer's reads (written for the airway table:
   its row counts are in the script).
+- `quality_gate.py`: the Quality check's gate. It runs the check as it
+  was (`options(sandhill.quality.as_it_is = TRUE)`) and as it is, on the
+  same matrices, catches scop's whole per-cell table each time, and
+  compares the two with `identical`. Meanwhile it opens a new connection
+  every two seconds, which is the lock's gate.
+- `floor_gate.py`: the request floor's gate: the sample sheet's request
+  60 times, with the daemon's own record of each stage.
 - `daemonclient.py`: the small client the others share.
+
+## Sandhill's own meters
+
+Since phase 0 (2026-12-12) Sandhill keeps its own record:
+
+- sandhilld's `timings` call (`calltime.py SOCKET --show timings`) returns
+  where each of the latest Guide and Explore requests' time went:
+  `checked`, `set up`, `ran`, `read back`, `recorded`, and the total.
+- In the app, the check aid's `timings` command logs those and the
+  window's stalls (the engine held for over 50 ms) since it was last
+  asked. The stall watch runs only with `SANDHILL_CHECKS` or
+  `SANDHILL_METERS` set.
+- Each pipeline run's Nextflow trace now also has `%cpu`, `rchar`,
+  `wchar`, `read_bytes` and `write_bytes` for every step.
 
 In the app, drive the window with the check aid (`SANDHILL_CHECKS`, see
 `app/src/checks.rs`) and add `NSH_FPS=hidden` for nsh's own record of

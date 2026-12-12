@@ -430,8 +430,13 @@ pub(crate) fn nextflow_gb(bytes: u64) -> u64 {
     (bytes / (1 << 30)).max(1)
 }
 
-/// The trace columns Sandhill reads, as numbers.
-pub(crate) const TRACE_FIELDS: &str = "task_id,hash,native_id,process,tag,name,status,exit,attempt,submit,start,complete,duration,realtime,cpus,memory,peak_rss,workdir";
+/// The trace columns Sandhill reads, as numbers. The last five are for
+/// people and the meters, not for Sandhill's own reading (which finds its
+/// columns by name): how much of its processors a step used, and what it
+/// read and wrote, so a run's record says whether it waited for the
+/// processors or for the disk (`docs/design/performance-plan.md`, phase 0;
+/// Juanjose, 2026-12-12).
+pub(crate) const TRACE_FIELDS: &str = "task_id,hash,native_id,process,tag,name,status,exit,attempt,submit,start,complete,duration,realtime,cpus,memory,peak_rss,workdir,%cpu,rchar,wchar,read_bytes,write_bytes";
 
 /// The limits file: what the run may use on this server.
 pub(crate) fn limits(inputs: &Inputs) -> String {

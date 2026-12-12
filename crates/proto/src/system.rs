@@ -93,6 +93,27 @@ pub struct LogTail {
     pub size: u64,
 }
 
+/// Where one request's time went, for [`crate::Call::Timings`]
+/// (`docs/design/performance-plan.md`, phase 0).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Timing {
+    /// Counts up for as long as the daemon runs; ask for those after it.
+    pub seq: u64,
+    /// When the request began, in milliseconds since the Unix epoch.
+    pub at_ms: i64,
+    /// The call, with its action: `quick_run differential`.
+    pub what: String,
+    pub total_ms: f64,
+    /// In order. They add up to the total, less what came after the last.
+    pub stages: Vec<TimingStage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TimingStage {
+    pub name: String,
+    pub ms: f64,
+}
+
 /// A snapshot of the machine the daemon runs on.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SystemStats {

@@ -1021,6 +1021,13 @@ differs, this wins.
   deviations below or 5 above the median log10 counts and genes), more
   than 20% mitochondrial, and removes doublets found with scDblFinder; all
   changeable, and scop's fixed 3000 counts and 1000 genes are never used.
+  While scDblFinder runs, Sandhill gives its PCA the normalised matrix
+  worked out once (Juanjose, 2026-12-12, Q1264: only the slow step, the
+  method and the results unchanged; `docs/design/performance-plan.md`):
+  scuttle 1.22 hands back a matrix that works itself out again at every
+  multiplication, which took 45 of PBMC3k's 62 s. Every cell's doublet
+  score and every pass or fail stayed the same to the last bit on PBMC3k
+  and on Kang 2018's 16 samples; a test compares the two ways.
   (This replaces Sandhill's 3-deviation cutoffs and "doublets not
   checked" of 2026-11-21.) It also always shows % hemoglobin and %
   ribosomal per cell (Juanjose, 2026-11-22): Remove red blood cells (above 5%
