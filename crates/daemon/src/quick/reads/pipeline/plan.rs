@@ -47,6 +47,15 @@ impl Device {
     }
 }
 
+/// The processors a run uses unless Change… says otherwise: all but two.
+/// The rule stopped at 16 until 2026-12-12; on the lab server's 32 that
+/// left room for one 12-processor alignment at a time (Juanjose, Q1262,
+/// `docs/design/performance-plan.md`, phase 2). Memory is still its own
+/// limit.
+pub(crate) fn default_cores(cores: u32) -> u32 {
+    cores.saturating_sub(2).max(1)
+}
+
 /// Nextflow's home: pipelines and plugins inside Sandhill's folder, never
 /// in `~/.nextflow`.
 pub(crate) fn nextflow_home(environment: &Path) -> PathBuf {
@@ -282,9 +291,7 @@ pub(crate) fn prepare(
             "Sandhill needs the server's memory total and leaves 8 GB for the system.".into(),
         );
     }
-    let cores_to_use = options
-        .cores
-        .unwrap_or_else(|| device.cores.saturating_sub(2).clamp(1, 16));
+    let cores_to_use = options.cores.unwrap_or_else(|| default_cores(device.cores));
     if !(2..=device.cores.max(2)).contains(&cores_to_use) {
         problem(
             Problem::Cores,
@@ -605,6 +612,18 @@ mod tests {
         let hours = estimate(60_000_000_000, 14, true) / 3600;
         assert!((12..=24).contains(&hours), "{hours}");
         assert_eq!(estimate(1_000, 14, false), 3600);
+    }
+
+    #[test]
+    fn a_run_takes_all_but_two_processors_unless_told() {
+        // The lab server's 32 give 30, enough for two 12-processor
+        // alignments and a 6-processor step; the rule stopped at 16 before
+        // (Q1262).
+        assert_eq!(default_cores(32), 30);
+        assert_eq!(default_cores(16), 14);
+        assert_eq!(default_cores(64), 62);
+        assert_eq!(default_cores(2), 1);
+        assert_eq!(default_cores(0), 1);
     }
 
     #[test]

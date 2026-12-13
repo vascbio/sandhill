@@ -395,15 +395,15 @@ pub(crate) static ATACSEQ: Table = Table {
     joins_lanes: None,
     group_steps: &["MERGED_REPLICATE_", "PICARD_MERGESAMFILES_REPLICATE"],
     // Steps a station runs one after another for each unit: deepTools draws
-    // each sample's profile, heatmap and fingerprint, each when its input is
-    // ready (the real run showed 3 of 4 done turn to 1); Picard and Merge
+    // each sample's heatmap and fingerprint, each when its input is ready
+    // (the real run showed 3 of 4 done turn to 1; its profile is left out,
+    // `files::NO_GENE_BODY_MATRIX`); Picard and Merge
     // replicates join files, then mark copied reads; BWA's alignment is
     // sorted after it.
     needs: &[
         (
             "deeptools",
             &[
-                "DEEPTOOLS_PLOTPROFILE",
                 "DEEPTOOLS_PLOTHEATMAP",
                 "MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT",
             ],

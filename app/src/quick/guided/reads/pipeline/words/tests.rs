@@ -499,6 +499,16 @@ fn the_way_lines_and_the_first_page_read_as_drawn() {
         explanation("nf-core/rnaseq", "3.28.0", "human", None, false),
         "nf-core/rnaseq 3.28.0 with nf-core’s default settings: Trim Galore trims each sample’s reads, STAR aligns them to the human genome, and Salmon counts them from the alignments. It keeps the alignments and measures each library along the genome. Your FASTQ files are only read, never changed."
     );
+    // ATAC-seq says what it leaves out, as ChIP-seq does (the gene-body
+    // matrix: `docs/design/performance-plan.md`, phase 2).
+    assert_eq!(
+        explanation("nf-core/atacseq", "2.2.0dev", "human", None, false),
+        "nf-core/atacseq 2.2.0dev with nf-core’s defaults and narrow peaks, without its gene-body profile figure: Trim Galore trims each sample’s reads, BWA aligns them to the human genome, and MACS3 finds each sample’s peaks. Reads on mitochondrial DNA or in problem regions, duplicates and reads placed in several places are left out first. Your FASTQ files are only read, never changed."
+    );
+    assert_eq!(
+        peaks_word(None),
+        "narrow peaks, without its gene-body profile figure"
+    );
     let lines = will_happen(&lab(), &server_plan(), 12);
     assert_eq!(
         lines,

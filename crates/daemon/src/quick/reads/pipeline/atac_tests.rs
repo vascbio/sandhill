@@ -1170,4 +1170,22 @@ fn the_guide_after_the_peaks_finds_its_files_and_keeps_one_gene_table() {
     ] {
         assert!(methods.contains(words), "{words}: {methods}");
     }
+    // This run's settings left deepTools' gene-body matrix out, so its
+    // methods say so; a run from before 2026-12-12 made it, and its
+    // methods keep their words.
+    assert!(
+        methods.contains("narrow peaks, leaving out deepTools' gene-body profile: reads were"),
+        "{methods}"
+    );
+    let mut earlier = analysis.clone();
+    let record = earlier.reads.as_mut().unwrap().pipeline.as_mut().unwrap();
+    record.atac.as_mut().unwrap().gene_profile_skipped = false;
+    let done: Vec<_> = earlier
+        .steps
+        .iter()
+        .filter(|step| step.id == GuidedStepId::FindPeaks)
+        .collect();
+    let methods = atac_guide::methods(&earlier, &done).unwrap();
+    assert!(methods.contains("narrow peaks: reads were"), "{methods}");
+    assert!(!methods.contains("gene-body"), "{methods}");
 }

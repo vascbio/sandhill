@@ -651,6 +651,11 @@ pub(super) fn hand_over(
                     .filter_map(|sample| sample.atac.clone())
                     .collect(),
                 group_tracks_skipped: work.skip_group_tracks,
+                gene_profile_skipped: work
+                    .plan
+                    .files
+                    .iter()
+                    .any(|file| file.text.contains(super::files::NO_GENE_BODY_MATRIX)),
                 outputs: outputs.clone(),
             }),
         }));

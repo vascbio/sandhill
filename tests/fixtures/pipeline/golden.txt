@@ -334,6 +334,21 @@ executor {
     cpus = 14
     memory = '52 GB'
 }
+// nf-core asks 72 GB for each alignment, so two never fit side by side.
+// The most one has used is 22.8 GB: the first try asks for 36 GB, and a
+// second try for nf-core's own amount.
+process {
+    withName: '.*:BWA_MEM' {
+        memory = { task.attempt == 1 ? 36.GB : 72.GB * task.attempt }
+    }
+}
+// deepTools' matrix over every gene body, for a profile figure Sandhill
+// doesn't show, is left out. The matrix at gene starts stays.
+process {
+    withName: '.*:DEEPTOOLS_COMPUTEMATRIX_SCALE_REGIONS' {
+        ext.when = false
+    }
+}
 apptainer {
     cacheDir = '/refs/images'
     pullTimeout = '3h'
@@ -345,7 +360,7 @@ trace {
 
 --- pipeline/run-pipeline.sh (Build, Apptainer)
 #!/bin/bash
-# Runs nf-core/atacseq 2.2.0dev with nf-core's defaults with narrow peaks, as Sandhill reviewed it.
+# Runs nf-core/atacseq 2.2.0dev with nf-core's defaults with narrow peaks, without its gene-body profile figure, as Sandhill reviewed it.
 # Continue Finding Peaks runs it again with -resume; finished steps are reused.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -403,6 +418,21 @@ executor {
     cpus = 14
     memory = '52 GB'
 }
+// nf-core asks 72 GB for each alignment, so two never fit side by side.
+// The most one has used is 22.8 GB: the first try asks for 36 GB, and a
+// second try for nf-core's own amount.
+process {
+    withName: '.*:BWA_MEM' {
+        memory = { task.attempt == 1 ? 36.GB : 72.GB * task.attempt }
+    }
+}
+// deepTools' matrix over every gene body, for a profile figure Sandhill
+// doesn't show, is left out. The matrix at gene starts stays.
+process {
+    withName: '.*:DEEPTOOLS_COMPUTEMATRIX_SCALE_REGIONS' {
+        ext.when = false
+    }
+}
 singularity {
     cacheDir = '/refs/images'
     pullTimeout = '3h'
@@ -414,7 +444,7 @@ trace {
 
 --- pipeline/run-pipeline.sh (Use { folder: "/refs/human-50/kept-index" }, Singularity)
 #!/bin/bash
-# Runs nf-core/atacseq 2.2.0dev with nf-core's defaults with narrow peaks, as Sandhill reviewed it.
+# Runs nf-core/atacseq 2.2.0dev with nf-core's defaults with narrow peaks, without its gene-body profile figure, as Sandhill reviewed it.
 # Continue Finding Peaks runs it again with -resume; finished steps are reused.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -472,6 +502,21 @@ executor {
     cpus = 14
     memory = '52 GB'
 }
+// nf-core asks 72 GB for each alignment, so two never fit side by side.
+// The most one has used is 22.8 GB: the first try asks for 36 GB, and a
+// second try for nf-core's own amount.
+process {
+    withName: '.*:BWA_MEM' {
+        memory = { task.attempt == 1 ? 36.GB : 72.GB * task.attempt }
+    }
+}
+// deepTools' matrix over every gene body, for a profile figure Sandhill
+// doesn't show, is left out. The matrix at gene starts stays.
+process {
+    withName: '.*:DEEPTOOLS_COMPUTEMATRIX_SCALE_REGIONS' {
+        ext.when = false
+    }
+}
 trace {
     fields = 'task_id,hash,native_id,process,tag,name,status,exit,attempt,submit,start,complete,duration,realtime,cpus,memory,peak_rss,workdir,%cpu,rchar,wchar,read_bytes,write_bytes'
     raw = true
@@ -479,7 +524,7 @@ trace {
 
 --- pipeline/run-pipeline.sh (Use { folder: "/refs/human-50/kept-index" }, Docker)
 #!/bin/bash
-# Runs nf-core/atacseq 2.2.0dev with nf-core's defaults with narrow peaks, as Sandhill reviewed it.
+# Runs nf-core/atacseq 2.2.0dev with nf-core's defaults with narrow peaks, without its gene-body profile figure, as Sandhill reviewed it.
 # Continue Finding Peaks runs it again with -resume; finished steps are reused.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -507,8 +552,8 @@ index folder: /refs/human-50/bwa-0.7.19
 saved copy: /data/study/results/pipeline/genome/index/bwa
 continue: Continue Finding Peaks | counts: results/peaks/region_counts.tsv | multiqc: results/pipeline/multiqc/narrow_peak/multiqc_report.html
 title: Find the peaks
-release Apptainer: nf-core/atacseq 2.2.0dev 73155d2b59d37f521e3f00228d559031d2e7847f 25.10.4 ["nf-schema@2.5.1"]   nf-core's default settings, with narrow peaks images 25 bytes 4488233177
-release Docker: nf-core/atacseq 2.2.0dev 73155d2b59d37f521e3f00228d559031d2e7847f 25.10.4 ["nf-schema@2.5.1"]   nf-core's default settings, with narrow peaks images 25 bytes 4488233177
+release Apptainer: nf-core/atacseq 2.2.0dev 73155d2b59d37f521e3f00228d559031d2e7847f 25.10.4 ["nf-schema@2.5.1"]   nf-core's default settings, with narrow peaks and without its gene-body profile figure images 25 bytes 4488233177
+release Docker: nf-core/atacseq 2.2.0dev 73155d2b59d37f521e3f00228d559031d2e7847f 25.10.4 ["nf-schema@2.5.1"]   nf-core's default settings, with narrow peaks and without its gene-body profile figure images 25 bytes 4488233177
 sheet problems: ["nf-core can't read WT_1's file path /reads/a,b/WT_1.fq.gz. Remove spaces, commas or quotes from the path."]
 words: The full pipeline stopped when the server restarted. 1 of 2 samples are done. | Continue Finding Peaks reuses the finished steps.
 words: Stopped: the disk with the work folder has 1 GB left. | Free some space on the disk with /scratch/work, then Continue Finding Peaks.

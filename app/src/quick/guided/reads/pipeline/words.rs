@@ -68,7 +68,7 @@ pub fn explanation(
     }
     if pipeline == "nf-core/atacseq" {
         return format!(
-            "{pipeline} {release} with nf-core’s defaults and narrow peaks: Trim Galore trims each sample’s reads, BWA aligns them to the {organism} genome, and MACS3 finds each sample’s peaks. Reads on mitochondrial DNA or in problem regions, duplicates and reads placed in several places are left out first. Your FASTQ files are only read, never changed."
+            "{pipeline} {release} with nf-core’s defaults and narrow peaks, without its gene-body profile figure: Trim Galore trims each sample’s reads, BWA aligns them to the {organism} genome, and MACS3 finds each sample’s peaks. Reads on mitochondrial DNA or in problem regions, duplicates and reads placed in several places are left out first. Your FASTQ files are only read, never changed."
         );
     }
     format!(
@@ -80,7 +80,10 @@ pub fn explanation(
 /// wide peaks by what the antibody is against.
 pub fn peaks_word(chip: Option<ChipTarget>) -> &'static str {
     match chip {
-        None => "narrow peaks",
+        // ATAC-seq leaves out deepTools' profile over gene bodies, which
+        // Sandhill doesn't show; the one at gene starts stays (Juanjose,
+        // 2026-12-12, `docs/design/performance-plan.md`, phase 2).
+        None => "narrow peaks, without its gene-body profile figure",
         // ChIP-seq leaves out deepTools' profile figures, which Sandhill
         // doesn't show (Juanjose, 2026-12-09, Q1107).
         Some(target) if target.narrow() => "sharp peaks, without its profile figures",

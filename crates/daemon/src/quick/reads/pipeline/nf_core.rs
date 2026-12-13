@@ -477,8 +477,8 @@ pub(crate) static ATACSEQ: Pipeline = Pipeline {
     hand_over: HandOver::Peaks,
     title: "Find the peaks",
     continue_label: "Continue Finding Peaks",
-    script_settings: "nf-core's defaults with narrow peaks",
-    review_settings: "nf-core's default settings, with narrow peaks",
+    script_settings: "nf-core's defaults with narrow peaks, without its gene-body profile figure",
+    review_settings: "nf-core's default settings, with narrow peaks and without its gene-body profile figure",
     needs_linux: "Find the peaks runs on Intel or AMD Linux servers. Choose a connected server that holds the reads.",
     load_failure: Some("Nextflow couldn't load the pinned ATAC-seq pipeline or its plugin."),
     sheet: files::atacseq_sheet,
@@ -491,7 +491,10 @@ pub(crate) static ATACSEQ: Pipeline = Pipeline {
     sample_ends: &[
         "MERGED_LIBRARY_ATAQV_ATAQV",
         "MERGED_LIBRARY_PICARD_COLLECTMULTIPLEMETRICS",
-        "DEEPTOOLS_PLOTPROFILE",
+        // The heat map at gene starts is deepTools' last drawing now that
+        // the gene-body matrix and its profile are left out
+        // (`files::NO_GENE_BODY_MATRIX`); an earlier run drew it too.
+        "DEEPTOOLS_PLOTHEATMAP",
         "MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT",
     ],
     control_ends: &[],

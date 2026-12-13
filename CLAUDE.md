@@ -240,9 +240,17 @@ like PR and CI.
   answered (Q1277: say it and record it, change no numbers) and built
   the same day: each single-cell step's methods name the matrix library
   and threads, and the report and `steps.R` say what a run elsewhere
-  does after integration; phases 2 to 4 (the lab server, the window,
-  small things) waiting. The timing scripts are
-  in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
+  does after integration; phase 2 (the lab server, Q1278) built by
+  2026-12-13: a pipeline run uses all but two of the server's processors,
+  two BWA alignments fit side by side (each asks 36 GB at first, not
+  nf-core's 72; asked as Q1279), ATAC-seq leaves out deepTools' gene-body
+  matrix and keeps the one at gene starts, and the quick count's adding
+  up reads the annotation with Perl: ENCODE's GM12878 and K562 ATAC-seq
+  went from 4 h 40 min to 2 h 56 min with the same peaks, the adding up
+  from 65.9 to 8.0 s with the same tables; the work folder on the fast
+  disk was tried and not adopted (14% shorter, under the fifth of Q1263);
+  phases 3 and 4 (the window, small things) waiting. The timing scripts
+  are in `tools/perf/`. Its pages in `docs/design/ui/performance/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

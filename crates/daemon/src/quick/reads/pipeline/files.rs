@@ -438,6 +438,43 @@ pub(crate) fn nextflow_gb(bytes: u64) -> u64 {
 /// Juanjose, 2026-12-12).
 pub(crate) const TRACE_FIELDS: &str = "task_id,hash,native_id,process,tag,name,status,exit,attempt,submit,start,complete,duration,realtime,cpus,memory,peak_rss,workdir,%cpu,rchar,wchar,read_bytes,write_bytes";
 
+/// Two alignments side by side (Juanjose, 2026-12-12, Q1262,
+/// `docs/design/performance-plan.md`, phase 2). nf-core asks 72 GB for each
+/// BWA alignment; Nextflow adds the asks up, so on a 132 GB server only one
+/// ran at a time however many processors the run had. The most one has
+/// used is 22.8 GB (ENCODE's H3K27me3 ChIP-seq; its ATAC-seq 7.9 GB), so the
+/// first try asks for what nf-core gives its middle-sized steps. A step
+/// that is stopped for memory is tried again by nf-core's own rule, and
+/// that try asks for nf-core's amount. Only the ask changes: Apptainer
+/// doesn't hold a step to it, and the command is nf-core's.
+pub(crate) const ALIGNMENT_MEMORY: &str =
+    "// nf-core asks 72 GB for each alignment, so two never fit side by side.
+// The most one has used is 22.8 GB: the first try asks for 36 GB, and a
+// second try for nf-core's own amount.
+process {
+    withName: '.*:BWA_MEM' {
+        memory = { task.attempt == 1 ? 36.GB : 72.GB * task.attempt }
+    }
+}
+";
+
+/// ATAC-seq without deepTools' matrix over every gene body: 13 minutes a
+/// sample and 16 GB on the lab server, one sample at a time at the run's
+/// end, for a profile figure Sandhill never shows (Juanjose, 2026-12-12,
+/// `docs/design/performance-plan.md`, phase 2). nf-core's own
+/// `skip_plot_profile` would also drop the matrix at gene starts, which
+/// Read quality's figure is read from, so only the one step is switched
+/// off; the profile figure that needs it then has nothing to draw.
+pub(crate) const NO_GENE_BODY_MATRIX: &str =
+    "// deepTools' matrix over every gene body, for a profile figure Sandhill
+// doesn't show, is left out. The matrix at gene starts stays.
+process {
+    withName: '.*:DEEPTOOLS_COMPUTEMATRIX_SCALE_REGIONS' {
+        ext.when = false
+    }
+}
+";
+
 /// The limits file: what the run may use on this server.
 pub(crate) fn limits(inputs: &Inputs) -> String {
     let gb = nextflow_gb(inputs.memory_bytes);
@@ -450,6 +487,16 @@ pub(crate) fn limits(inputs: &Inputs) -> String {
          executor {{\n    cpus = {cores}\n    memory = '{gb} GB'\n}}\n",
         inputs.pipeline.pin().label()
     );
+    use sandhill_proto::PipelineName;
+    if matches!(
+        inputs.pipeline.name,
+        PipelineName::Atacseq | PipelineName::Chipseq
+    ) {
+        text.push_str(ALIGNMENT_MEMORY);
+    }
+    if inputs.pipeline.name == PipelineName::Atacseq {
+        text.push_str(NO_GENE_BODY_MATRIX);
+    }
     if let Some(images) = inputs.images {
         let scope = match inputs.container {
             PipelineContainerKind::Singularity => "singularity",
@@ -835,6 +882,42 @@ mod tests {
         docker.container = PipelineContainerKind::Docker;
         docker.images = None;
         assert!(!limits(&docker).contains("cacheDir"));
+    }
+
+    #[test]
+    fn two_bwa_alignments_fit_side_by_side_and_atac_leaves_out_the_gene_body_matrix() {
+        use crate::quick::reads::pipeline::nf_core::{ATACSEQ, CHIPSEQ, CUTANDRUN};
+        let samples = samples();
+        let limits_of = |pipeline| {
+            let mut inputs = inputs(&samples, &StarUse::Build);
+            inputs.pipeline = pipeline;
+            limits(&inputs)
+        };
+        let memory = "withName: '.*:BWA_MEM' {\n        memory = { task.attempt == 1 ? 36.GB : 72.GB * task.attempt }\n    }";
+        let matrix = "withName: '.*:DEEPTOOLS_COMPUTEMATRIX_SCALE_REGIONS' {\n        ext.when = false\n    }";
+        // The two pipelines that align with BWA ask less for it; only
+        // ATAC-seq leaves a step out, and never the matrix at gene starts.
+        let atac = limits_of(&ATACSEQ);
+        assert!(atac.contains(memory) && atac.contains(matrix), "{atac}");
+        assert!(!atac.contains("REFERENCE_POINT"), "{atac}");
+        let chip = limits_of(&CHIPSEQ);
+        assert!(
+            chip.contains(memory) && !chip.contains("ext.when"),
+            "{chip}"
+        );
+        for other in [&RNASEQ, &CUTANDRUN] {
+            let text = limits_of(other);
+            assert!(
+                !text.contains("BWA_MEM") && !text.contains("ext.when"),
+                "{text}"
+            );
+        }
+        // Every pipeline keeps the server's limits first.
+        assert!(atac.contains("resourceLimits = [cpus: 14, memory: '52.GB', time: '240.h']"));
+        // ATAC-seq's parameters keep nf-core's own profile switch off: it
+        // would also drop the matrix Read quality's figure is read from.
+        let params = atac_params(&chip_review(sandhill_proto::ChipTarget::Factor));
+        assert!(!params.contains("skip_plot_profile"), "{params}");
     }
 
     #[test]

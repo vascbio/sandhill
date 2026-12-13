@@ -918,7 +918,8 @@ fn the_review_says_what_a_mac_or_a_small_server_lacks() {
         "{:?}",
         review.problems
     );
-    assert_eq!(review.cores_to_use, 16);
+    // All but two of its 32 processors (Q1262); the rule stopped at 16 before.
+    assert_eq!(review.cores_to_use, 30);
     assert_eq!(review.memory_to_use_bytes, 120_000_000_000);
     assert_eq!(
         review.reference.star_index.state,
@@ -934,7 +935,7 @@ fn the_review_says_what_a_mac_or_a_small_server_lacks() {
     assert!(sheet.contains("tests/fixtures/reads/fastq/control1_S1_L002_R2_001.fastq.gz"));
     let limits = &review.files[2].text;
     assert!(
-        limits.contains("resourceLimits = [cpus: 16, memory: '111.GB'"),
+        limits.contains("resourceLimits = [cpus: 30, memory: '111.GB'"),
         "{limits}"
     );
     assert!(

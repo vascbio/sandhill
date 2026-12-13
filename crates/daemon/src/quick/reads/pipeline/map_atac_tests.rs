@@ -434,7 +434,7 @@ fn shared_regions_wait_for_the_groups_too() {
 /// fingerprint was done before its profile and heatmap were handed out.
 /// A sample is done there once all three are.
 #[test]
-fn deeptools_waits_for_each_samples_three_plots() {
+fn deeptools_waits_for_each_samples_two_plots() {
     let samples = four();
     let step = |name: &str, state| task(name, "K562_REP1", state);
     let fingerprint = step(
@@ -443,6 +443,8 @@ fn deeptools_waits_for_each_samples_three_plots() {
     );
     let m = fold_run(&samples, vec![fingerprint.clone()], true, &[]);
     assert_eq!(station(&m, "deeptools").done, 0);
+    // A run from before 2026-12-12 also drew the gene-body profile; it
+    // isn't waited for, and it doesn't stand in for the heat map.
     let m = fold_run(
         &samples,
         vec![
@@ -456,14 +458,11 @@ fn deeptools_waits_for_each_samples_three_plots() {
         &[],
     );
     assert_eq!(station(&m, "deeptools").done, 0);
+    // Today's run: the fingerprint and the heat map at gene starts.
     let m = fold_run(
         &samples,
         vec![
             fingerprint,
-            step(
-                "MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_PLOTPROFILE",
-                TaskState::Completed,
-            ),
             step(
                 "MERGED_LIBRARY_BIGWIG_PLOT_DEEPTOOLS:DEEPTOOLS_PLOTHEATMAP",
                 TaskState::Completed,

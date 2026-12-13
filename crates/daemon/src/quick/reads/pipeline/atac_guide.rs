@@ -563,8 +563,15 @@ pub(crate) fn methods(
         .map(|container| format!(" with {}", container.kind.name()))
         .unwrap_or_default();
     let reference = &pipeline.reference;
+    // A run from 2026-12-12 on leaves out deepTools' matrix over gene
+    // bodies (`files::NO_GENE_BODY_MATRIX`); an earlier run made it.
+    let profile = if atac.gene_profile_skipped {
+        ", leaving out deepTools' gene-body profile"
+    } else {
+        ""
+    };
     let mut text = format!(
-        "The peaks were found with {} {} at commit {} on Nextflow {}{container}, with nf-core's default settings and narrow peaks: reads were trimmed with Trim Galore, aligned with BWA {} to GENCODE {} ({}), duplicates were marked with Picard",
+        "The peaks were found with {} {} at commit {} on Nextflow {}{container}, with nf-core's default settings and narrow peaks{profile}: reads were trimmed with Trim Galore, aligned with BWA {} to GENCODE {} ({}), duplicates were marked with Picard",
         pipeline.name,
         pipeline.release,
         pipeline.commit.get(..7).unwrap_or(&pipeline.commit),

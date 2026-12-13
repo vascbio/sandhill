@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>第二阶段：实验室服务器和快速计数，改前和改后</title>
+<style>
+  .pf-chart { display: grid; gap: 14px; }
+  .pf-row { display: grid; gap: 4px; min-width: 0; }
+  .pf-label { min-width: 0; }
+  .pf-label small { display: block; opacity: .7; }
+  .pf-bar { display: grid; gap: 2px; min-width: 0; }
+  .pf-fill { display: block; height: 10px; border-radius: 5px; }
+  .pf-now { background: var(--chart-1); }
+  .pf-goal { background: var(--chart-2); }
+  .pf-third { background: var(--chart-3); }
+  .pf-val { font-size: .9em; overflow-wrap: anywhere; }
+  .pf-good { color: var(--gx-good); }
+  .pf-bad { color: var(--gx-bad); }
+  .pf-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; }
+  .pf-key span { display: inline-flex; align-items: center; gap: 6px; }
+  .pf-key i { display: inline-block; width: 22px; height: 10px; border-radius: 5px; flex: none; }
+  .rp-table { width: 100%; border-collapse: collapse; }
+  .rp-table th, .rp-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--gx-line, rgba(128,128,128,.35)); vertical-align: top; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="把回答发给黑熊精">
+  <header>
+    <span class="gx-eyebrow">Sandhill · 性能 · 第二阶段</span>
+    <h1>第二阶段：实验室服务器和快速计数，改前和改后</h1>
+    <p class="gx-lede">第二阶段的四项都做完、测完了，两条验收都通过：服务器上那次 ATAC-seq 从 4 小时 40 分降到 2 小时 56 分，找到的峰逐字节相同；快速计数的加总从 65.9 秒降到 8.0 秒，基因表逐字节相同。工作文件夹放到快盘上试了一次，快了 14%，没到您定的五分之一，所以没有采用。有一处做法我没有照计划的字面做，放在下面请您决定（Q1279）。</p>
+  </header>
+
+  <h2>两条验收</h2>
+  <div class="pf-key"><span><i style="background:var(--chart-1)"></i>改前</span><span><i style="background:var(--chart-2)"></i>改后</span></div>
+  <figure class="gx-figure">
+  <div class="pf-chart">
+    <div class="pf-row">
+      <div class="pf-label"><b>服务器上跑 ENCODE 的 GM12878 和 K562 ATAC-seq（4 个样本，18.6 GB，含建索引）</b><small>Nextflow 自己记的从开始到结束；改前、改后各跑一次，一次只跑一个</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:100%"></span><span class="pf-val">改前 4 小时 40 分</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:63%"></span><span class="pf-val">改后 2 小时 56 分　·　验收：3 小时以内：<b class="pf-good">通过</b>　·　峰完全相同：<b class="pf-good">通过</b></span></div>
+    </div>
+    <div class="pf-row">
+      <div class="pf-label"><b>快速计数最后一步：把转录本加总成基因（100 万对读段）</b><small>改前 3 次：65.9、65.9、66.0 秒；改后 3 次：8.0、8.0、8.0 秒</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-now" style="width:100%"></span><span class="pf-val">改前 65.9 秒</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:12.1%"></span><span class="pf-val">改后 8.0 秒　·　验收：10 秒以内：<b class="pf-good">通过</b>　·　基因表完全相同：<b class="pf-good">通过</b></span></div>
+    </div>
+  </div>
+  <figcaption>服务器：16 核 32 线程，132 GB 内存。测量脚本在 tools/perf/（server_run.py、pipeline_trace.py、same_peaks.sh、adding_up.R）。</figcaption>
+  </figure>
+  <div class="gx-callout" data-tone="note">
+    <p><b>“改前”为什么是 4 小时 40 分，不是计划里写的 4 小时 12 分。</b>12 月 6 日那次（4 小时 12 分）分析和工作文件夹都在服务器的快盘（固态盘）上。这次按要求在数据盘（机械盘）上的测试文件夹里跑，同样的代码用了 4 小时 40 分。改前、改后是在同一块盘、同一天、同样的做法下比的。</p>
+  </div>
+
+  <h2>服务器那次运行，时间省在哪</h2>
+  <table class="rp-table">
+    <tr><th></th><th>改前</th><th>改后</th></tr>
+    <tr><td>这次运行可以用的处理器</td><td>32 个里的 16 个</td><td>32 个里的 30 个</td></tr>
+    <tr><td>建 BWA 索引（只能用 1 个处理器）</td><td>38 分钟</td><td>39 分钟（没有变，也变不了）</td></tr>
+    <tr><td>4 个样本的比对</td><td>一次一个，共 48 分钟</td><td>一次两个，共 31 分钟</td></tr>
+    <tr><td>比对之后到找完峰、注释完</td><td>134 分钟</td><td>100 分钟（同时跑的步骤更多）</td></tr>
+    <tr><td>最后的 deepTools</td><td>56 分钟（基因全长的矩阵，一次一个样本）</td><td>4 分钟</td></tr>
+    <tr><td>完成的步骤；失败或重试的</td><td>189 个；0 个</td><td>181 个；0 个</td></tr>
+    <tr><td>服务器同一时刻用到的内存，最高</td><td>61 GB</td><td>89 GB（服务器共 132 GB）</td></tr>
+  </table>
+  <p>一共快了 104 分钟（1.59 倍）：约 52 分钟来自不再算那张基因全长的矩阵，17 分钟来自两个比对并排跑，其余来自后面的步骤能同时跑得更多。两个比对并排时，每个比单独跑慢三分之一（两个各 12 线程，挤在 16 个真实的核上），所以这一项省的是 17 分钟，不是 24 分钟。</p>
+
+  <h2>结果变了没有</h2>
+  <table class="rp-table">
+    <tr><th>核对</th><th>结果</th></tr>
+    <tr><td>峰文件，改前和改后逐字节比</td><td>23 个文件全部相同：每个样本和每个组的峰与峰顶、合并后的区域（136,618 个）、每个区域哪些样本有、计数，以及 Sandhill 自己的区域表、计数表和文库大小。<b class="pf-good">通过</b></td></tr>
+    <tr><td>Read quality</td><td>每个数字、每句话、每张图的数据点都相同，包括“基因起点附近的信号”那张图（每个样本 600 个点）。<b class="pf-good">通过</b></td></tr>
+    <tr><td>HOMER 的“最近基因”表（nf-core 自己的表，Sandhill 不读）</td><td>每张表有 22 到 80 行不同（共 6 万到 14 万行），峰本身相同。这不是这次改动造成的：一个峰离两个基因的起点一样远时，HOMER 每次随便写其中一个。同一份代码跑两次（12 月 6 日那次和这次的“改前”）也是这样，差 22 到 70 行。</td></tr>
+  </table>
+
+  <h2>做了什么，和两处我没有照字面做的地方</h2>
+  <ul>
+    <li><b>处理器：</b>一次运行默认用“全部减 2 个”（这台服务器是 30 个），以前最多 16 个。“更改…”里的“使用的核数”照旧可以改。快速计数自己的规则没有动。</li>
+    <li><b>ATAC-seq 不再算基因全长的矩阵：</b>省掉每个样本 13 分钟、16 GB。它只用来画 nf-core 自己的“基因全长信号曲线”，Sandhill 从来不显示这张图。</li>
+    <li><b>快速计数的加总：</b>见下面。</li>
+  </ul>
+  <div class="gx-callout" data-tone="warn">
+    <p><b>第一处：光加处理器，两个比对并排不起来。</b>计划里这一点我写错了。nf-core 给每个比对申请 72 GB 内存，Nextflow 是把申请的数加起来算的，而 Sandhill 让一次运行最多用 116 GB，所以第二个比对总要等第一个，跟处理器多少无关。实际上一个比对用过的最多是 22.8 GB（这次 ATAC-seq 是 8 GB）。我把 ATAC-seq 和 ChIP-seq 的比对第一次申请改成了 36 GB（nf-core 给中等步骤的数），如果真的因为内存被停，第二次按 nf-core 原来的数申请。只改“申请多少”，命令还是 nf-core 的。这件事您没有被明确问过，所以放在下面请您定（Q1279）。</p>
+  </div>
+  <div class="gx-callout" data-tone="note">
+    <p><b>第二处：没有用 ChIP-seq 那个现成的开关。</b>那个开关（<code>skip_plot_profile</code>）会把“基因起点”的矩阵也一起关掉，而 Read quality 里“基因起点附近的信号”那张图正是从它读出来的，图就没了。所以我只关掉慢的那一步。Sandhill 里显示的东西一样没少；少掉的只有 nf-core 自己的那张基因全长曲线（一个 PDF，和 nf-core 的 MultiQC 报告里的一栏），跟 ChIP-seq 当时少掉的是同一类。审阅页和这一步的说明里会写“without its gene-body profile figure”，报告的方法里会写“leaving out deepTools' gene-body profile”；以前跑的分析，方法里的话不变。</p>
+  </div>
+
+  <gx-question tag="Q1279" title="比对步骤的内存申请：第一次 36 GB（原来 72 GB），保留吗？">
+    <p>不这样改，两个比对就不会并排跑。这次验收运行里两个比对各用 8 GB，服务器最高用到 89 GB（共 132 GB）。只对用 BWA 的 ATAC-seq 和 ChIP-seq；RNA-seq 的 STAR 和 CUT&amp;RUN 的 Bowtie2 没有实测过内存，没有动。</p>
+    <gx-choice value="保留" recommended>保留<small>两个比对并排跑；万一因内存被停，nf-core 自己会按原来的数再试一次。</small></gx-choice>
+    <gx-choice value="撤回，只保留 30 个处理器">撤回<small>比对回到一次一个，这次运行估计多 17 分钟（约 3 小时 13 分，过不了 3 小时的验收）。</small></gx-choice>
+  </gx-question>
+
+  <h2>工作文件夹放在快盘上：试了一次，没有采用（Q1263）</h2>
+  <p>把改后的那次运行原样再跑一遍，只把“更改…”里的“工作文件夹放在哪”指到服务器快盘上的一个新文件夹（170 GB 的中间文件在快盘上；结果仍写到数据盘）。</p>
+  <div class="pf-key"><span><i style="background:var(--chart-2)"></i>工作文件夹在数据盘（机械盘）</span><span><i style="background:var(--chart-3)"></i>工作文件夹在快盘</span></div>
+  <figure class="gx-figure">
+  <div class="pf-chart">
+    <div class="pf-row">
+      <div class="pf-label"><b>同一次运行，Nextflow 从开始到结束</b><small>各跑一次；找到的峰和 Read quality 两次完全相同</small></div>
+      <div class="pf-bar"><span class="pf-fill pf-goal" style="width:100%"></span><span class="pf-val">数据盘 2 小时 56 分</span></div>
+      <div class="pf-bar"><span class="pf-fill pf-third" style="width:86%"></span><span class="pf-val">快盘 2 小时 32 分　·　短了 25 分钟，14%　·　您定的线：至少短五分之一（20%）：<b class="pf-bad">没到，不采用</b></span></div>
+    </div>
+  </div>
+  </figure>
+  <ul>
+    <li>机械盘拖慢的只有一类步骤：给比对结果排序。12 次排序在数据盘上共 81 分钟，在快盘上共 11 分钟。</li>
+    <li>没有采用，所以默认不变：工作文件夹仍在分析自己的文件夹里。“更改…”里那个选项还在，哪个研究需要时可以自己选快盘。</li>
+    <li>排序快了以后，这次运行剩下在等的是两件事：建 BWA 索引（1 个处理器跑 38 分钟，每台服务器只做一次），和 HOMER 的“最近基因”注释（8 份，每份 1 个处理器跑 9 分钟，却各申请 6 个处理器和 36 GB，所以一次只能跑 3 份）。</li>
+  </ul>
+
+  <h2>快速计数的加总：71 秒花在哪，现在怎样</h2>
+  <p>GENCODE 50 的注释文件有 1,155 万行（解压后 4.8 GB），其中转录本的行 67 万。以前：R 读这些行 29 秒，从转录本的行里取出三个值 20 秒，tximport 本身 7 秒，其余是拼表和写文件。</p>
+  <ul>
+    <li>现在由 Perl 读文件并取值（Mac 和几乎所有 Linux 都自带）：4 秒。</li>
+    <li>没有 Perl，或者文件里有意外的东西（行中间有回车符、文件不完整）：仍由 R 逐行读，结果一样，大约 49 秒。两种读法用的是同一条规则，有一个测试专门用刁钻的行来保证它们得到同样的表。</li>
+    <li>tximport 的加总没有动，只是把转录本名字按文件里的顺序交给它，省掉它自己 4 秒的排序。</li>
+  </ul>
+  <p>三张基因表（计数、TPM、长度；82,323 个基因）改前、改后逐字节相同。</p>
+  <div class="gx-callout" data-tone="note">
+    <p><b>这一项是怎么测的。</b>因为不能安装任何东西，没有在一次性的主目录里跑完整的计数任务。读段是 GEUVADIS 的 ERR188297（人，公开数据）前 100 万对，用服务器上已有的 Salmon 在测试文件夹里计数（92.6% 比对上）；加总是在这台 Mac 上用它已有的 R 4.6.2 和 tximport、按计数脚本里一模一样的命令跑的，不是计数环境里的 R 4.5.3。读段没有先用 fastp 修剪。</p>
+  </div>
+
+  <h2>没有测的，和要知道的</h2>
+  <ul>
+    <li>没有在 Sandhill 的窗口里点过；服务器上的运行是通过测试用的后台程序、按向导发出的同样请求做的。</li>
+    <li>“30 个处理器”和比对的内存申请，只在这一个 ATAC-seq 数据集上实测过。ChIP-seq、CUT&amp;RUN、RNA-seq 没有重跑。</li>
+    <li>服务器上别人同时在用时，一次运行会占 30 个处理器，留给别人的更少（Q1262 时说过）。</li>
+    <li>审阅页上的“预计时间”没有改算法，现在会偏长（它本来就偏保守）。</li>
+    <li>测试文件夹已从服务器上删除；您在服务器上的文件夹只读过，没有改。</li>
+  </ul>
+</gx-questions>
+</body>
+</html>

@@ -2245,6 +2245,9 @@ fn save_notice(project: &Path) {
 }
 
 #[cfg(test)]
+mod adding_up_tests;
+
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

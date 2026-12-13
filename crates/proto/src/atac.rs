@@ -609,6 +609,11 @@ pub struct GuidedAtacPipeline {
     pub mito_name: Option<String>,
     pub samples: Vec<AtacSample>,
     pub group_tracks_skipped: bool,
+    /// An ATAC-seq run made without deepTools' gene-body matrix and its
+    /// profile figure; its methods say so. False for runs from before
+    /// 2026-12-12, which made them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gene_profile_skipped: bool,
     pub outputs: AtacOutputs,
 }
 

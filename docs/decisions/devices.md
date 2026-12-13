@@ -144,6 +144,31 @@ where an older plan differs, this wins.
   JASPAR 2024's motif database is downloaded once into the analysis's
   `results/motifs`, after its line and the button that names the download,
   then used offline.
+- What a pipeline run may use, and what it leaves out (Juanjose,
+  2026-12-12, Q1262, Q1263 and Q1278; built 2026-12-13, `docs/design/performance-plan.md`, phase
+  2). A run uses all but two of the server's processors unless Change…
+  says otherwise (the rule stopped at 16 before), and the server's memory
+  less 8 GB, as before. For the two pipelines that align with BWA
+  (ATAC-seq and ChIP-seq) the settings file asks 36 GB for an
+  alignment's first try and nf-core's own 72 GB for a second, so that
+  two alignments fit side by side; only the ask changes, never the
+  command. Bulk RNA-seq's STAR and CUT&RUN's Bowtie2 keep nf-core's asks
+  until a run of theirs has been measured. ATAC-seq leaves out deepTools'
+  matrix over every gene body and the profile figure made from it, which
+  Sandhill never shows, by switching that one step off: nf-core's own
+  `skip_plot_profile`, which ChIP-seq uses (Q1107), would also drop the
+  matrix at gene starts that Read quality's figure is read from. The
+  review says "without its gene-body profile figure", and a run's
+  methods say so when that run left it out. Measured on ENCODE's GM12878
+  and K562: 4 h 40 min became 2 h 56 min with every peak file the same
+  bytes, and the server's most memory in use went from 61 to 89 GB of
+  132 GB. The work folder stays inside the analysis by default: on the
+  lab server's fast disk the same run was 14% shorter (2 h 32 min), under
+  the fifth Juanjose set for moving it (Q1263); Change… still offers it.
+- The quick count's adding up reads the annotation with Perl when the
+  device has it, and with R otherwise (the same plan, phase 2): one rule
+  for both, held to the same tables by a test. tximport's own summing is
+  untouched.
 - What Sandhill has put here, and uninstalling (Juanjose, 2026-11-20;
   `docs/design/clean-footprint-plan.md`, section 7): Sandhill's Files,
   the last row of Settings → Resources and Storage, opens What Sandhill

@@ -179,14 +179,65 @@ sandhill_quick <- local({
     samples <- utils::read.delim(request$samples, colClasses = "character", check.names = FALSE)
     if (!nrow(samples)) fail("There are no completed samples to add up.")
     files <- stats::setNames(samples$quant, samples$sample)
-    # gzfile also reads an uncompressed annotation.
-    input <- gzfile(request$annotation, open = "rt")
-    on.exit(close(input), add = TRUE)
-    annotation <- local({
+    # Each transcript's id, gene id and gene name, from the annotation's
+    # transcript rows: the first `key "value";` of each, "" without one.
+    # R reads lines slowly (29 s for GENCODE's 11.5 million, 4.8 GB of
+    # text) and then needed 20 s more to take the three values out of the
+    # 670,670 rows it kept, so Perl, which every Mac and almost every Linux
+    # has, reads the file when it can: 4 s. Without Perl, or with anything
+    # unexpected in the file (a carriage return inside a row, a nul), R
+    # reads every line as before, which gives the same table
+    # (`docs/design/performance-plan.md`, phase 2).
+    keys <- c("transcript_id", "gene_id", "gene_name")
+    with_perl <- function(path) {
+      # The same rule as `field` below, by plain searching (Perl's own
+      # pattern matching took 9 s more): the key at the row's start, or
+      # after a `;` or a tab and any spaces, then a value that isn't empty
+      # and ends in `";`.
+      program <- paste0(
+        'my $path = shift; my @keys = map { "$_ \\"" } qw(', paste(keys, collapse = " "), ');',
+        ' open(my $in, "-|", "gzip", "-dcf", "--", $path) or exit 2; binmode($in); binmode(STDOUT);',
+        ' while (my $row = <$in>) { next if index($row, "\\ttranscript\\t") < 0; $row =~ s/\\r?\\n\\z//;',
+        ' exit 3 if index($row, "\\r") >= 0;',
+        ' for my $key (@keys) { my ($from, $value) = (0, "");',
+        ' while ((my $at = index($row, $key, $from)) >= 0) { $from = $at + 1;',
+        ' if ($at > 0) { my $before = $at - 1; $before-- while $before >= 0 && substr($row, $before, 1) eq " ";',
+        ' next if $before < 0; my $mark = substr($row, $before, 1); next if $mark ne ";" && $mark ne "\\t"; }',
+        ' my $start = $at + length($key); my $stop = index($row, "\\"", $start);',
+        ' next if $stop <= $start || substr($row, $stop, 2) ne "\\";";',
+        ' $value = substr($row, $start, $stop - $start); last; }',
+        ' print $value, "\\n"; } }',
+        ' close($in) or exit 4; print "end\\n";')
+      input <- pipe(paste("perl -e", shQuote(program), shQuote(path)), open = "rb")
+      open <- TRUE
+      on.exit(if (open) close(input), add = TRUE)
+      pieces <- list()
+      repeat {
+        piece <- readBin(input, "raw", 64e6)
+        if (!length(piece)) break
+        pieces[[length(pieces) + 1L]] <- piece
+      }
+      open <- FALSE
+      status <- close(input)
+      if (!is.null(status) && !identical(as.integer(status), 0L)) stop("perl stopped")
+      values <- strsplit(rawToChar(do.call(c, pieces)), "\n", fixed = TRUE)[[1L]]
+      n <- length(values)
+      # The last line says the whole file was read.
+      if (n < 4L || values[n] != "end" || (n - 1L) %% 3L) stop("not the whole table")
+      values <- matrix(values[-n], ncol = 3L, byrow = TRUE)
+      data.frame(transcript = values[, 1L], gene_id = values[, 2L], gene_name = values[, 3L],
+                 stringsAsFactors = FALSE)
+    }
+    with_r <- function(path) {
+      # gzfile also reads an uncompressed annotation.
+      input <- gzfile(path, open = "rt")
+      on.exit(close(input), add = TRUE)
       field <- function(rows, key) {
-        pattern <- paste0('(?:^|[;\\t] *)', key, ' "([^"]+)";')
-        found <- regmatches(rows, regexec(pattern, rows, perl = TRUE))
-        vapply(found, function(m) if (length(m)) m[2L] else "", "")
+        found <- regexpr(paste0('(?:^|[;\\t] *)', key, ' "([^"]+)";'), rows, perl = TRUE)
+        start <- attr(found, "capture.start")[, 1L]
+        value <- substring(rows, start, start + attr(found, "capture.length")[, 1L] - 1L)
+        value[found < 0L] <- ""
+        value
       }
       chunks <- list()
       repeat {
@@ -195,18 +246,27 @@ sandhill_quick <- local({
         rows <- grep("\ttranscript\t", rows, fixed = TRUE, value = TRUE)
         if (length(rows)) {
           chunks[[length(chunks) + 1L]] <- data.frame(
-            transcript = field(rows, "transcript_id"), gene_id = field(rows, "gene_id"),
-            gene_name = field(rows, "gene_name"), stringsAsFactors = FALSE
+            transcript = field(rows, keys[1L]), gene_id = field(rows, keys[2L]),
+            gene_name = field(rows, keys[3L]), stringsAsFactors = FALSE
           )
         }
       }
       do.call(rbind, chunks)
-    })
+    }
+    annotation <- if (isTRUE(request$plain_reader)) NULL else
+      tryCatch(suppressWarnings(with_perl(request$annotation)), error = function(e) NULL)
+    reader <- if (is.null(annotation)) "r" else "perl"
+    if (is.null(annotation)) annotation <- with_r(request$annotation)
     if (is.null(annotation) || any(!nzchar(annotation$transcript) | !nzchar(annotation$gene_id))) {
       fail("The reference annotation is missing transcript or gene identifiers.")
     }
+    # tximport makes the transcript column a factor, and sorting 670,670
+    # names by the language's rules took 4 s; it only looks transcripts up
+    # in it, so a factor in the file's own order gives the same table.
+    tx2gene <- data.frame(transcript = factor(annotation$transcript, levels = unique(annotation$transcript)),
+                          gene_id = annotation$gene_id, stringsAsFactors = FALSE)
     imported <- tximport::tximport(files, type = "salmon",
-      tx2gene = annotation[, c("transcript", "gene_id")],
+      tx2gene = tx2gene,
       countsFromAbundance = "lengthScaledTPM", ignoreAfterBar = TRUE, dropInfReps = TRUE)
     ids <- rownames(imported$counts)
     symbols <- annotation$gene_name[match(ids, annotation$gene_id)]
@@ -222,7 +282,9 @@ sandhill_quick <- local({
     output(imported$abundance, "gene_tpm.tsv")
     output(imported$length, "gene_lengths.tsv")
     output(round(imported$counts), "gene_counts.tsv")
-    list()
+    # Which reader read the annotation, for the test that holds the two
+    # to the same table.
+    list(reader = reader)
   }
 
   load_table <- function(request) {

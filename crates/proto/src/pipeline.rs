@@ -126,7 +126,7 @@ pub struct PipelineContainers {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PipelineOptions {
-    /// Change…: Cores to use. Null keeps the rule (all but two, up to 16).
+    /// Change…: Cores to use. Null keeps the rule (all but two).
     #[serde(default)]
     pub cores: Option<u32>,
     /// If given, it must match the analysis's kind.

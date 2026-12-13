@@ -5,6 +5,8 @@ Status: written on 2026-12-11 for Juanjose's request to make Sandhill
 in the product was changed for the plan itself. Juanjose answered
 Q1260–Q1265 on 2026-12-12 (the answers are under each question at the
 end): phase 0 and then phase 1 are built first; phases 2 to 4 wait.
+Phase 2 was chosen next (Q1278) and built by 2026-12-13; phases 3 and 4
+wait.
 
 The same plan as a page for Juanjose, in Chinese, with the chart of the
 measurements and the questions:
@@ -719,6 +721,216 @@ old methods until it runs again.
 The page for Juanjose, in Chinese, with pictures of the note and the
 methods: `docs/design/ui/performance/matrix-library-note-page.html`.
 
+## Built: phase 2, the lab server and the quick count (2026-12-13)
+
+Juanjose chose phase 2 next (Q1278). The four items, as built and as
+measured.
+
+| Gate | Before | After | The gate | Passed |
+|---|---|---|---|---|
+| ENCODE's GM12878 and K562 ATAC-seq, its index built, Nextflow's start to its end | 4 h 40 min | 2 h 56 min | 3 h or less | yes |
+| The same peaks | | all 23 peak files the same bytes | the same | yes |
+| The quick count's adding up, 1 million pairs | 65.9 s | 8.0 s | 10 s or less | yes |
+| The same gene table | | the three tables the same bytes | the same | yes |
+
+### The server runs
+
+Three runs on the lab server on 2026-12-12 and 13, one at a time, each
+through a test sandhilld with its own home in one test folder on the
+data disk (`tools/perf/server_run.py`): the same reads (4 samples, 18.6
+GB, on the server's fast disk, where they already were), GENCODE 50, the
+tools' images already there, BWA's index built by each run. The review
+was approved as the Guide shows it, with nothing changed in Change….
+"Before" is the daemon built from the code before this phase.
+
+| | Before | After (the gate run) |
+|---|---|---|
+| Processors the run may use | 16 of 32 | 30 of 32 |
+| Nextflow's start to its end | 4 h 40 min (279.9 min) | 2 h 56 min (176.4 min) |
+| Steps finished, failed or tried again | 189, 0, 0 | 181, 0, 0 |
+| BWA's index (one processor) | 38.2 min, ending at minute 42 | 38.9 min, ending at minute 42 |
+| The four alignments | one at a time, 47.7 min (10.0 to 14.2 each) | two at a time, 31.0 min (13.0 to 18.0 each) |
+| From the alignments to the last peaks and nearest genes | 134 min | 100 min |
+| deepTools at the end | 56 min, the gene-body matrix one sample at a time | 4 min |
+| Most steps at once; processors busy on average | 6; 5.0 | 8; 6.6 |
+| Most memory in use on the server (132 GB) | 61 GB | 89 GB |
+| The steps' own peaks added up, at most | 56 GB | 85 GB |
+| Work folder; results | 181 GB; 42 GB | 170 GB; 30 GB |
+
+The run is 1.59 times faster, 104 minutes shorter: about 52 from the
+gene-body matrix, 17 from the alignments side by side, and the rest
+from more of the later steps running at once. Two alignments at once
+each took a third longer than one alone (twice 12 threads on 16 real
+cores), so the pair saves 17 minutes, not 24.
+
+**The same peaks.** Every peak file is the same, byte for byte, between
+the two runs (`tools/perf/same_peaks.sh`): each sample's and each
+group's narrow peaks and summits, the merged regions, which samples have
+each, featureCounts's counts, and Sandhill's own regions, count table
+and library sizes; 62,117 to 91,679 peaks a sample or group, 136,618
+merged regions. Read quality is the same in every number and every
+figure's points, the signal around gene starts included (600 points a
+sample). HOMER's nearest-gene tables are counted apart: HOMER names
+either gene when two start equally far from a peak, so they differ in
+22 to 80 rows of each table (of 62,117 to 145,309) between any two runs,
+the earlier run of 2026-12-06 and "before" included, which are the same
+pipeline; the peaks in them are the same. Sandhill does not read those
+tables.
+
+**Memory.** Two alignments used 8.0 GB each here. The server's most
+memory in use was 89 GB of 132 GB, 28 GB more than before: more steps
+run at once, and the largest, Picard's duplicate marking (29.4 GB
+each), can now run three at a time. Nextflow never let the steps' asks
+pass 114 GB of the 116 GB Sandhill allows.
+
+**What "before" says about the disk.** The same build ran this study on
+2026-12-06 with its analysis and work folder on the fast disk in 4 h 12
+min; on the data disk it took 4 h 40 min. Sorting the alignments is
+where: 56 minutes of work for its twelve sorts on the data disk against
+10 on the fast one, each sort waiting for the disk (0.9 of its 6
+processors busy).
+
+### The work folder on the fast disk: tried once, not adopted (Q1263)
+
+The gate run again, the same build and settings, with Change…'s "Where
+the work folder goes" set to a fresh folder on the server's fast disk
+(170 GB of work there; the results still went to the data disk, 30 GB):
+
+| | Work folder on the data disk (the gate run) | Work folder on the fast disk |
+|---|---|---|
+| Nextflow's start to its end | 2 h 56 min (176.4 min) | 2 h 32 min (151.6 min) |
+| Sorting the alignments, twelve sorts in all | 80.9 min of work, the longest 10.3 | 11.3 min of work, the longest 1.2 |
+| Most memory in use on the server | 89 GB | 83 GB |
+| Peak files; Read quality | | the same bytes, 23 of 23; the same |
+
+25 minutes shorter, 14%. Juanjose's line was a fifth, so it is **not
+adopted**: the work folder stays inside the analysis unless Change… says
+otherwise, as before. The setting is still there for a study where it
+matters. What the disk slowed is one kind of step, the sorts; with them
+fast, what the run waits for is BWA's index (38 minutes on one
+processor, once for a server) and HOMER's nearest genes (75 minutes of
+one-processor work in eight pieces, each asking for 6 processors and 36
+GB, so three at a time).
+
+### Tests, and what was not done
+
+Tests: `cargo test --workspace`, 1,539 passed and none failed (14 are
+marked to be left out), and the app's `cargo test`, 1,258 passed and
+none failed (1 left out); the format check and clippy clean on both. The
+workspace run passed on its second go: on the first,
+`system::tests::measures_this_machine` failed once (it read this Mac's
+processors as 0% busy over 0.4 s), a test of timing that this phase does
+not touch. New tests: the processor rule; the settings file's two new
+parts, for each pipeline; the map's deepTools stop; a run's methods with
+and without the gene-body profile; the review's words in the app; and,
+with a real R, the adding up read by Perl and by R on rows written to
+trip one of them up.
+
+Not done, and to know:
+
+- Nothing was looked at in the app's window; the server runs went
+  through a test sandhilld with the requests the Guide sends.
+- Only this one ATAC-seq study was run. ChIP-seq gets the same ask for
+  its alignments and all four pipelines the processors, unmeasured.
+- A run now takes 30 of the server's 32 processors while it lasts.
+- The review's time estimate was not touched; it divides by the
+  processors and was already too long (it said 9.6 hours for the
+  "before" run).
+- The step's sentence about ATAC-seq ("without its gene-body profile
+  figure") is the same for every analysis, also one whose run was
+  earlier and has the figure; its methods are right, from its record.
+- nf-core names these files the wrong way round, which is its own
+  doing: what a run no longer writes is
+  `*.reference_point.plotProfile.pdf` and `.tab` and
+  `*.scale_regions.computeMatrix.*` under `deeptools/plotprofile`.
+- The server's test folders were deleted by their paths, and the three
+  test daemons stopped by their ids. Juanjose's Sandhill there was only
+  read (its tools, images, reference sources and reads were copied or
+  read; a Salmon in his `simpleaf` environment was run, never changed).
+
+The page for Juanjose, in Chinese, with the numbers and one question
+(Q1279, the alignments' memory ask):
+`docs/design/ui/performance/phase-2-page.html`.
+
+
+### What was built
+
+- **All but two processors.** A run's processors, unless Change… says
+  otherwise, are all but two of the server's (`plan::default_cores`); the
+  rule stopped at 16 before. The lab server's 32 give 30. Change…'s
+  Cores to use still overrides it, and the quick count's own rule (up to
+  16) is untouched.
+- **Two alignments really side by side.** The processors alone would not
+  have done it, and the plan was wrong to say so: nf-core asks 72 GB for
+  each BWA alignment, Nextflow adds the asks up, and Sandhill gives a run
+  the server's memory less 8 GB, 116 GB here, so the second alignment
+  waited for the first whatever the processors. The most an alignment
+  has used is 22.8 GB (ENCODE's H3K27me3 ChIP-seq; 7.9 GB in this
+  ATAC-seq run). So for the two pipelines that align with BWA (ATAC-seq
+  and ChIP-seq) the run's settings file now asks 36 GB for an
+  alignment's first try, what nf-core gives its middle-sized steps, and
+  nf-core's own amount for a second try (`files::ALIGNMENT_MEMORY`).
+  Only the ask changes: Apptainer does not hold a step to it, and the
+  command is nf-core's. Bulk RNA-seq's STAR and CUT&RUN's Bowtie2 keep
+  nf-core's asks: no run of theirs has its alignment's memory on record.
+  This is the one thing here Juanjose was not asked about in so many
+  words; it is what Q1262's "so two alignments run at once" needs.
+- **ATAC-seq without the gene-body matrix.** nf-core's own switch
+  (`skip_plot_profile`, as ChIP-seq uses) would also have dropped the
+  matrix at gene starts, and Read quality's figure of the signal around
+  gene starts is read from that file. So only the slow step is switched
+  off (`DEEPTOOLS_COMPUTEMATRIX_SCALE_REGIONS`, by `ext.when` in the
+  settings file, `files::NO_GENE_BODY_MATRIX`); the profile figure that
+  needs it then has nothing to draw. Kept: the matrix and heat map at
+  gene starts, the fingerprint, everything Sandhill shows. Gone:
+  nf-core's gene-body profile (its PDF under `deeptools/plotprofile` and
+  its panel in nf-core's MultiQC report), as for ChIP-seq (Q1107). The
+  review and the step's sentence say "narrow peaks, without its
+  gene-body profile figure", and a run's methods say "leaving out
+  deepTools' gene-body profile" when that run left it out (recorded with
+  the run, so an earlier run's methods keep their words). A sample now
+  counts as finished at the heat map, and the map's deepTools stop waits
+  for the heat map and the fingerprint.
+- **The quick count's adding up.** See below.
+
+### The quick count's adding up
+
+Where the 71 s went, on GENCODE 50's annotation (11.5 million lines, 4.8
+GB as text, 670,670 transcript rows): R reading the lines 29 s, picking
+the three values out of the transcript rows 20 s, tximport itself 7 s,
+the rest putting tables together and writing them. Now:
+
+- Perl, which every Mac and almost every Linux has, reads the file and
+  takes the three values out: 4 s. macOS's own `grep` took 29 s for the
+  rows alone, as slow as R; that was tried first and dropped.
+- Without Perl, or with anything unexpected in the file (a carriage
+  return inside a row, a nul byte, a file cut short), R reads every line
+  as before, with a faster way of taking the values out (49 s in all).
+  Both readers follow one rule, and a test holds them to the same tables
+  on rows written to trip one of them up.
+- tximport is given the transcript names as a factor in the file's own
+  order. It only looks transcripts up in that column, and sorting
+  670,670 names by the language's rules took 4 of its 7 s.
+
+Measured on 1 million read pairs of GEUVADIS's ERR188297 (human, from
+ENA; Salmon 1.11.4 placed 92.6% of them on GENCODE 50's 654,828
+transcripts), with the exact command the counting script runs, three
+times each:
+
+| | Before | After | The gate |
+|---|---|---|---|
+| The adding up, whole command | 65.9, 65.9, 66.0 s | 8.0, 8.0, 8.0 s (again 8.6, 8.0, 8.2) | 10 s or less: passed |
+| The same without Perl | | 48.9 s | |
+| The three gene tables (counts, TPM, lengths; 82,323 genes) | | the same bytes, both ways | the same table: passed |
+
+How it was measured, and what that leaves out: nothing was installed, so
+it is not the counting job in a throwaway home. The reads were counted
+by a Salmon already on the lab server (in a test folder there, at low
+priority), and the adding up was run on this Mac with its Homebrew R
+4.6.2 and Juanjose's tximport, not the counting environment's R 4.5.3.
+The reads were not trimmed with fastp first. The script is
+`tools/perf/adding_up.R`.
+
 ## Questions for Juanjose
 
 - **Q1260. The goal.** 100 times overall is not reachable. Aim instead
@@ -814,3 +1026,9 @@ methods: `docs/design/ui/performance/matrix-library-note-page.html`.
   Recommended: say it and record it.
   **Answer (Juanjose, 2026-12-12):** say it and record it; change no
   numbers.
+- **Q1278.** Juanjose chose phase 2, the lab server, next (2026-12-12).
+- **Q1279. The alignments' memory ask.** Two alignments only run side by
+  side if each asks for less than nf-core's 72 GB; ATAC-seq and ChIP-seq
+  now ask 36 GB for the first try. Keep it, or undo it and keep only the
+  30 processors (about 17 minutes more on the gate run, which would then
+  miss 3 hours)? Recommended: keep. Asked on 2026-12-13.

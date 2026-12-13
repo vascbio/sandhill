@@ -344,6 +344,7 @@ pub(super) fn hand_over(project: &Path, work: &Work, bwa_index: Option<String>) 
                     .filter_map(|sample| sample.atac.clone())
                     .collect(),
                 group_tracks_skipped: false,
+                gene_profile_skipped: false,
                 outputs: outputs.clone(),
             }),
         }));
