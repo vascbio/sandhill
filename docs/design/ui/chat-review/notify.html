@@ -112,7 +112,7 @@ show agent:local:ef823c23f81a:turn:test-turn-1 | Take your time | Codex worked f
 
   <h2>测试</h2>
   <p id="tests">最后跑了一遍全部：根目录的 <code>cargo test --workspace</code> 和 <code>app/</code> 的 <code>cargo test</code>，测试用的 daemon 已经编好放在那里。</p>
-  <p class="meta"><b>结果：</b>（跑完后填在这里）</p>
+  <p class="meta"><b>结果：</b>全部通过。根目录：<code>cargo fmt --check</code>、<code>cargo clippy --workspace --all-targets -D warnings</code> 干净，<code>cargo test --workspace</code> 1540 个通过、0 个失败、14 个按设计不跑（ignored：要数据文件的 qPCR 核对、几个只在要求时跑的计时和真实数据试验）。<code>app/</code>：fmt、clippy 干净，<code>cargo test</code> 1288 个通过（上次 1276，加了这次的 12 个）、0 个失败、1 个 ignored。测试用的 HOME 是临时文件夹，Python 用的是测试用的那个环境。通过的测试不显示输出，所以如果有测试因为缺某个工具而自己跳过，这里看不出来。跑完后没有留下测试的 daemon 或 kernel。</p>
 
 </gx-page>
 </body>
